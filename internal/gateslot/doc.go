@@ -85,6 +85,7 @@
 // UpkeepGateKey names the key of the upkeep run, whose template scope is ScopeMarked.
 // A GateKey may hold `lints`, which run after its tiers.
 // It may also hold a `fixer` on the `card` key only.
+// `gate.gates.<key>.reuse` false keeps the key's call from carrying a tier on an earlier green pass.
 // Config load fills a template key a tuned `gate.gates` entry lacks into that entry.
 // It ignores a key the GateKey does not hold, such as the `reports` list of an older template.
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.

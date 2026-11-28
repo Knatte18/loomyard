@@ -99,7 +99,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	request.hubEnv = hubEnv
 	request.sessionEnv = os.Environ()
 
-	green := openGreen(gateslot.WaitDir(location.AnchorPath()), request.root, request.goBinary, cfg)
+	green := openGreen(gateslot.WaitDir(location.AnchorPath()), request.root, request.goBinary, cfg, request.gate)
 	if request.checkoutRoot != "" {
 		request.root = request.checkoutRoot
 	}
@@ -381,6 +381,8 @@ type runEnd struct {
 	crash string
 	// pressureStop is set when the memory guard stopped the run and its rerun for a memory limit other load filled.
 	pressureStop bool
+	// log is the log path of the run's record, empty for a run that wrote none.
+	log string
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -631,7 +633,8 @@ func (e *execution) printReport(inHub bool) {
 
 // runListed runs one listed tier with its slots held, and returns how it ended.
 // A tier with no invocation takes no slot.
-// A tier the green record holds green for the current tree takes no slot either, and is reported as carried.
+// A tier the green record holds green for the current tree takes no slot either.
+// It is reported as carried, naming the earlier run it reuses.
 // A tier the record holds green in part runs only the rest, and a pass is recorded.
 // A tier with only a build to run takes its slots for the build,
 // and a tier that opts into a build that failed is reported blocked.
@@ -670,9 +673,10 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		plan = e.green.subtract(e.ctx, run, e.env)
 		e.green.recordInertCarried(run, plan, time.Now())
 		if len(plan.invocations) == 0 {
-			return e.reportCarried(run)
+			return e.reportCarried(run, plan.reusedFrom)
 		}
 		run.invocations = plan.invocations
+		run.reusedFrom = plan.reusedFrom
 	}
 	end := e.runWithSlots(run, false, func(env []string, wait slotWait) tierResult {
 		if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
@@ -685,20 +689,26 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 			return runTierChecked(e.ctx, e.out, run, env, e.request, before, listed)
 		}, func(first tierResult) {
 			first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
+			first.record.ReusedFrom = run.reusedFrom
 			e.writeRecord(first.record, first.log, tierName(run.number))
 		})
 	})
 	if end.code == 0 && !end.halt && e.green != nil {
-		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, time.Now())
+		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
 	}
 	return end
 }
 
 // reportCarried writes the run record and summary line of a tier the green record held green.
+// reusedFrom are the log paths of the earlier passes it reuses; the record carries them,
+// and a line naming them precedes the summary line.
 // The tier took no slot and ran no command, and reportCarried returns its pass.
-func (e *execution) reportCarried(run tierRun) runEnd {
+func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 	now := time.Now()
-	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true}
+	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: now, End: now, Outcome: "passed", Carried: true, ReusedFrom: reusedFrom}
+	if len(reusedFrom) > 0 {
+		printLine(e.request.stderr, reusedLine(runLabel(run), reusedFrom))
+	}
 	return e.report(run, tierResult{record: record}, slotWait{start: now, held: now})
 }
 
@@ -772,6 +782,10 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 		// The slot wait is on the first run's record, so the rerun's own record waited for nothing.
 		record.WaitStart, record.SlotsHeld = record.Start, time.Time{}
 	}
+	// A carried record already names its passes; a run of the rest takes them from the run.
+	if !record.Carried {
+		record.ReusedFrom = run.reusedFrom
+	}
 	logPath := e.writeRecord(record, result.log, tierName(run.number))
 	if result.trimpathNote != "" {
 		printLine(e.request.stderr, result.trimpathNote)
@@ -784,13 +798,20 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	if e.request.observer.Ended != nil {
 		e.request.observer.Ended(record)
 	}
-	return runEnd{code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop}
+	endLog := logPath
+	if endLog == recordNotWritten {
+		endLog = ""
+	}
+	return runEnd{code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog}
 }
+
+// recordNotWritten stands where a log path is printed for a run record that could not be written.
+const recordNotWritten = "(not written)"
 
 // writeRecord adds the call's worktree, slug, tier list, gate key and call id to record.
 // It marks the record abandoned when the call's context is cancelled.
 // It writes the record with log under a stamp later than the previous record's.
-// It returns the log's path, or "(not written)" when the write failed.
+// It returns the log's path, or recordNotWritten when the write failed.
 // run names the record in a failure.
 func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run string) string {
 	record.Worktree = e.request.root
@@ -808,7 +829,7 @@ func (e *execution) writeRecord(record gateslot.RunRecord, log []byte, run strin
 	path, err := gateslot.WriteRunRecord(e.runLogDir, record, log, stamp)
 	if err != nil {
 		logger.Warn("gate test: could not write the run record", "run", run, "cause", err)
-		return "(not written)"
+		return recordNotWritten
 	}
 	return strings.TrimSuffix(path, ".json") + ".log"
 }

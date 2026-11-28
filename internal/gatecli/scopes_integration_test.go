@@ -1269,12 +1269,20 @@ func TestGateTest_Scopes(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
 		f.writeInert(t, "go", nil)
-		f.wantArgs(t, f.real(t, "--all"), []string{"./..."})
+		first := f.real(t, "--all")
+		f.wantArgs(t, first, []string{"./..."})
+		firstLog := summaryLogPath(t, first.stdout.String(), 0)
 
 		current := f.commitChange(t, "docs/note.md", "an inert commit\n")
-		f.wantCarried(t, f.real(t, "--all"))
-		if !slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool { return entry.Commit == current && entry.Whole }) {
-			t.Errorf("green record = %+v; want a whole entry for the current commit %s", readGreen(f.greenPath).Entries, current)
+		second := f.real(t, "--all")
+		f.wantCarried(t, second)
+		if run, _ := runRecordOf(t, second.stdout.String(), 0); !slices.Equal(run.ReusedFrom, []string{firstLog}) {
+			t.Errorf("inert-carried record reused_from = %q; want the ancestor's run %q", run.ReusedFrom, firstLog)
+		}
+		if !slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool {
+			return entry.Commit == current && entry.Whole && slices.Equal(entry.Runs, []string{firstLog})
+		}) {
+			t.Errorf("green record = %+v; want a whole entry for the current commit %s naming the run %s", readGreen(f.greenPath).Entries, current, firstLog)
 		}
 
 		// The entry written for the current tree carries the next call directly: removing the ancestor's leaves it alone.
@@ -1287,6 +1295,25 @@ func TestGateTest_Scopes(t *testing.T) {
 			}
 		}
 		f.wantCarried(t, f.real(t, "--all"))
+	})
+
+	t.Run("an --all run after a narrowed pass of the same tree runs the rest and names both runs", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		first := f.real(t, "./lib")
+		f.wantArgs(t, first, []string{"./lib"})
+		firstLog := summaryLogPath(t, first.stdout.String(), 0)
+
+		second := f.real(t, "--all")
+		run, _ := runRecordOf(t, second.stdout.String(), 0)
+		if second.exit != 0 || run.Carried || !slices.Equal(run.ReusedFrom, []string{firstLog}) {
+			t.Errorf("--all = exit %d, record carried %v, reused_from %q; want a run of the rest naming %q", second.exit, run.Carried, run.ReusedFrom, firstLog)
+		}
+		want := []string{firstLog, summaryLogPath(t, second.stdout.String(), 0)}
+		slices.Sort(want)
+		if !slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool { return entry.Whole && slices.Equal(entry.Runs, want) }) {
+			t.Errorf("green record = %+v; want a whole entry naming the runs %q", readGreen(f.greenPath).Entries, want)
+		}
 	})
 
 	t.Run("an --all run runs after a committed non-inert change although a whole ancestor is green", func(t *testing.T) {

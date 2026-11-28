@@ -27,6 +27,7 @@ func TestGateReport(t *testing.T) {
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at.Add(2 * time.Second), WallSec: 10,
 			Launches: []gateslot.PackageLaunch{{Package: "a", LaunchSeconds: 0.5, ElapsedSeconds: 2}, {Package: "b", LaunchSeconds: 0.5, ElapsedSeconds: 2}}},
 		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, Carried: true},
+		{Slug: "s1", GateKey: "webster-fix", TierList: []int{0}, ScopeForm: "computed", WaitStart: at, Start: at, WallSec: 1, ReusedFrom: []string{"/runs/pass.log"}},
 		{Slug: "s1", TierList: []int{0, 1}, ScopeForm: "all", Start: at, WallSec: 3},
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", WaitStart: at.Add(-time.Second), Start: at, WallSec: 5},
 		{Slug: "s2", GateKey: "finalize", TierList: []int{0}, ScopeForm: "all", Start: at.Add(-72 * time.Hour), WallSec: 7},
@@ -41,6 +42,7 @@ func TestGateReport(t *testing.T) {
 		GateKey       string   `json:"gate_key"`
 		TierRuns      int      `json:"tier_runs"`
 		Carried       int      `json:"carried"`
+		PartlyCarried int      `json:"partly_carried"`
 		WaitSeconds   float64  `json:"wait_seconds"`
 		WallSeconds   float64  `json:"wall_seconds"`
 		LaunchSeconds *float64 `json:"launch_seconds"`
@@ -51,7 +53,7 @@ func TestGateReport(t *testing.T) {
 		AbandonedWait float64  `json:"abandoned_wait_seconds"`
 		AbandonedWall float64  `json:"abandoned_wall_seconds"`
 	}
-	keyed := row{Slug: "s1", GateKey: "webster-fix", TierRuns: 1, Carried: 1, WaitSeconds: 2, WallSeconds: 10, LaunchSeconds: ptr(1), LaunchShare: ptr(0.25), AbandonedRuns: 1, AbandonedWait: 3, AbandonedWall: 6}
+	keyed := row{Slug: "s1", GateKey: "webster-fix", TierRuns: 1, Carried: 1, PartlyCarried: 1, WaitSeconds: 2, WallSeconds: 11, LaunchSeconds: ptr(1), LaunchShare: ptr(0.25), AbandonedRuns: 1, AbandonedWait: 3, AbandonedWall: 6}
 	unkeyed := row{Slug: "s1", GateKey: "tiers 0,1 all", TierRuns: 1, WallSeconds: 3}
 	finalize := row{Slug: "s2", GateKey: "finalize", TierRuns: 2, WaitSeconds: 1, WallSeconds: 12}
 	// An abandoned tier or build record counts in the abandoned totals alone, beside the finished records of its key.

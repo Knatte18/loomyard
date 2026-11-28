@@ -108,7 +108,8 @@ func HoldsTargets(command string) bool {
 // It leaves room above the wall of the slowest package on a heavily loaded machine.
 const DefaultTestTimeoutMin = 20
 
-// GateKey is one gate.yaml key: the tiers a site runs, the scope its call runs them over, and its lints.
+// GateKey is one gate.yaml key: the tiers a site runs and the scope its call runs them over.
+// It also holds the call's lints and whether the call may reuse an earlier pass.
 type GateKey struct {
 	// Tiers are the tier numbers the key runs, in order.
 	Tiers []int `yaml:"tiers"`
@@ -119,6 +120,14 @@ type GateKey struct {
 	// Fixer is the model-spec of the cold fixer that a red agent call of this key hands its verdict to; empty turns it off.
 	// Only the card key may hold one.
 	Fixer string `yaml:"fixer"`
+	// Reuse, when false, keeps the key's call from carrying a tier on an earlier green pass; absent reads as true.
+	// The call still records its own passes.
+	Reuse *bool `yaml:"reuse,omitempty"`
+}
+
+// Reuses reports whether the key's call may carry a tier on an earlier green pass.
+func (k GateKey) Reuses() bool {
+	return k.Reuse == nil || *k.Reuse
 }
 
 // CardGateKey is the name of the gate.yaml key that runs a card's gate, the one key whose agent call may hold a fixer.

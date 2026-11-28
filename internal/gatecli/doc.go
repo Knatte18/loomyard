@@ -366,7 +366,13 @@
 // An entry records the held tests apart from its args.
 // It covers a request, or serves as its base, only when that request holds back each test the entry held back.
 // A tier with nothing left is carried: it takes no slot, runs no command and writes a run record with `carried` set.
+// Each entry names the logs of the runs whose passes it stands on.
+// The record of a tier carried whole or in part lists those logs as `reused_from`.
+// For a tier carried whole, a line before its summary line names them too.
 // A tier with `carry: false` is never carried and writes no entry.
+// Neither `gateslot.BilledTier` nor a manual tier is carried, since such a tier runs only when a call names it.
+// Nor is any tier of a `--gate` call whose key sets `gate.gates.<key>.reuse` to false;
+// that call still writes its passes, so a later call of another key can carry them.
 //
 // A pass is recorded only when HEAD's tree is unchanged and the worktree still clean at that point.
 // A tier writes a whole entry when its carried part and passed remainder cover every package of its `all_targets`;
@@ -702,8 +708,10 @@
 //
 // `lym gate report [--slug <slug>] [--since <YYYY-MM-DD>]` prints one row per slug and gate key.
 // It reads this machine's run records through `gateslot.ReadRunRecords`.
-// A row holds the tier runs, the carried tiers, the summed wall time and slot wait,
+// A row holds the tier runs, the carried tiers, the partly carried tiers, the summed wall time and slot wait,
 // and the launch time with its share.
+// A tier is partly carried when its record names earlier passes and it ran the rest.
+// Such a tier counts in `partly_carried` and not among the tier runs.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.
 // A malformed `--since` is refused naming the expected form before hub resolution.
 // The verb carries the operator audience annotation, takes no slot and changes nothing.

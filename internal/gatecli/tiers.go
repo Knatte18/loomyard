@@ -66,6 +66,9 @@ type tierRun struct {
 	// otherTiers are the declared tiers no listed run of the call's plan is or covers, ascending.
 	// A run that reports no test under a filter of the call's own names them.
 	otherTiers []int
+	// reusedFrom names, by log path, the earlier passes of the targets the green record took out of this run.
+	// The run's records carry them; it is empty for a run the record took nothing out of.
+	reusedFrom []string
 }
 
 // greenArgs returns the args a green entry of run records and matches on: args without the held tests' skip.
