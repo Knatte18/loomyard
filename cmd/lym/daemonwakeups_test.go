@@ -50,6 +50,7 @@ var unboundedWaitFiles = []string{
 	"internal/shedverbs/loop.go",
 	"internal/shedverbs/loopwatchdog.go",
 	"internal/statuspane/pane.go",
+	"internal/boardserve/run.go",
 	"internal/creelengine/deliver.go",
 	"internal/creelengine/sweep.go",
 	"internal/creelengine/machinemail.go",

@@ -63,6 +63,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it wakes at most once a second and backs off to a minute while the child shows no change,
 - the status panes' loop in `internal/statuspane/pane.go`:
   it polls from one second and backs off to eight seconds while the text shows no change,
+- the board server's watch loop in `internal/boardserve/run.go`:
+  it wakes on an `internal/fswatch` event on `board.json` or on a timer from one second,
+  doubling to eight seconds while the board's revision holds;
+  each wake also checks the binary replacement and the idle bound.
 - creel's delivery workers in `internal/creelengine/deliver.go`:
   they probe from one second and double to eight seconds after every wake that delivers nothing,
   and they return to one second on a new post, reply, forward, inject or release and on a wake that delivers,
