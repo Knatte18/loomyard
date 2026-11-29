@@ -96,6 +96,9 @@ func EntryRevision(t Task) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// BoardFileName is the name of the file in a board's data directory that holds its entries.
+const BoardFileName = boardFile
+
 // BoardRevision returns the hex SHA-256 of the bytes of board.json under boardPath, or "" when there is no such file.
 func BoardRevision(boardPath string) (string, error) {
 	path := filepath.Join(boardPath, boardFile)

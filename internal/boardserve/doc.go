@@ -1,5 +1,15 @@
-// Package boardserve is the HTTP handler of the board's loopback server:
+// Package boardserve is the board's loopback server:
 // it serves the viewer page, the board it shows and the writes made from it.
+//
+// # Lifecycle
+//
+// One server runs per hub: it holds the lock in its state directory for as long as it takes requests,
+// so a held lock is the sign of a live server and a state file alone is not.
+// It records its pid, port and token in a state file readable by its owner alone.
+// A launcher page, restricted the same way, carries the token to a browser in the address's fragment.
+// It follows the board's file, so a change made by any writer reaches a waiting page.
+// It exits when no API request arrives within its idle bound or when its binary is replaced,
+// and it then completes the requests in flight after releasing the lock.
 //
 // # Routes
 //
