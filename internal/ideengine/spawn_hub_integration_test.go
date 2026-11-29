@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -130,8 +131,10 @@ func resetPrimeEditorState(t *testing.T, h *hubforge.Hub) {
 // It has no _portals folder.
 // The launch opens beside the workspace, in order, the existing files the hub's ide.yaml lists for the prime.
 // {beam} resolves to the prime's name, and an absent file is skipped.
+// With the workspace content installed, the file holds one task that starts the root in the prime's anchor.
 func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	prime := primeOf(t, h)
 	launched, opened := recordLaunches(t)
@@ -203,6 +206,34 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 		if strings.Contains(f.Path, "_portals") {
 			t.Errorf("folder %d path %q names _portals", i, f.Path)
 		}
+	}
+	assertBeamStartTask(t, wsPath, "root", primeAnchor)
+}
+
+// assertBeamStartTask asserts the workspace file at path holds exactly one task:
+// the "beam start" process task that runs the stand-in lym to start beam in the directory anchor.
+func assertBeamStartTask(t *testing.T, path, beam, anchor string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read workspace file: %v", err)
+	}
+	var ws struct {
+		Tasks struct {
+			Tasks []workspaceTask `json:"tasks"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(data, &ws); err != nil {
+		t.Fatalf("workspace file is not valid JSON: %v\n%s", err, data)
+	}
+	lymPath, err := LymBinary()
+	if err != nil {
+		t.Fatalf("LymBinary: %v", err)
+	}
+	want := workspaceTask{Label: "beam start", Type: "process", Command: lymPath, Args: []string{"beam", "start", beam}}
+	want.Options.Cwd = anchor
+	if got := ws.Tasks.Tasks; !reflect.DeepEqual(got, []workspaceTask{want}) {
+		t.Errorf("tasks of %s = %+v; want %+v alone", path, got, want)
 	}
 }
 
@@ -315,10 +346,12 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 // The spawn opens beside it, in order, the existing files the hub's ide.yaml lists for a beam.
 // {beam} resolves to the beam's slug, and an absent file and a directory are skipped.
 // The workspace's settings open a markdown file rendered.
+// With the workspace content installed, the file holds one task that starts the beam in the beam's anchor.
 // A task forked from the beam opens, through OpenTask and Spawn, the file ide.yaml lists for a task;
 // in that list, {beam} resolves to the beam's slug.
 func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	launched, opened := recordLaunches(t)
 	hubforge.AddPair(t, h, slug)
@@ -375,6 +408,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	if len(ws.Folders) == 0 || ws.Folders[0].Name != slug {
 		t.Errorf("beam workspace folders = %+v, want %q first", ws.Folders, slug)
 	}
+	assertBeamStartTask(t, beamPath, slug, beamAnchor)
 
 	child := slug + "-task"
 	hubforge.AddPairWith(t, h, child, fabricengine.AddOptions{Parent: slug})

@@ -179,6 +179,17 @@ const (
 	beamStartTaskLabel = "beam start"
 )
 
+// focusedTerminalPresentation returns the presentation of a task whose terminal the operator works in:
+// a new panel that is revealed and takes focus on every run.
+func focusedTerminalPresentation() map[string]any {
+	return map[string]any{
+		"reveal": "always",
+		"panel":  "new",
+		"echo":   true,
+		"focus":  true,
+	}
+}
+
 // writeWorktreeTasks writes a tasks.json holding the on-demand "reed attach" and "board open" tasks.
 // It overwrites any existing file.
 // Neither task carries runOptions.
@@ -189,16 +200,11 @@ func writeWorktreeTasks(tasksPath, lymPath string) error {
 		"version": "2.0.0",
 		"tasks": []map[string]any{
 			{
-				"label":   attachTaskLabel,
-				"type":    "shell",
-				"command": lymPath,
-				"args":    []string{"reed", "attach"},
-				"presentation": map[string]any{
-					"reveal": "always",
-					"panel":  "new",
-					"echo":   true,
-					"focus":  true,
-				},
+				"label":        attachTaskLabel,
+				"type":         "shell",
+				"command":      lymPath,
+				"args":         []string{"reed", "attach"},
+				"presentation": focusedTerminalPresentation(),
 			},
 			{
 				"label":   boardOpenTaskLabel,

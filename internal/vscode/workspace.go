@@ -1,5 +1,5 @@
 // workspace.go builds the content of a VS Code .code-workspace file.
-// It sets the workspace look in the settings it splices.
+// It sets the workspace look in the settings it splices, and builds the file's tasks member.
 // It owns VS Code format knowledge only: folder names and paths arrive as values,
 // and no hub geometry is known here.
 
@@ -72,6 +72,31 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 	}
 	out.WriteString("\n}\n")
 	return out.Bytes(), nil
+}
+
+// WorkspaceTasks returns the name and value of the top-level member that gives a .code-workspace file its tasks.
+// The value holds one on-demand "beam start" task, which runs `lymPath beam start <beam>` in the directory cwd.
+// It is a process task, since VS Code admits only shell and process tasks in a workspace file.
+// An empty lymPath becomes "lym", so the task still runs from PATH.
+func WorkspaceTasks(lymPath, beam, cwd string) (name string, value json.RawMessage) {
+	if lymPath == "" {
+		lymPath = "lym"
+	}
+	value, err := json.MarshalIndent(map[string]any{
+		"version": "2.0.0",
+		"tasks": []map[string]any{{
+			"label":        beamStartTaskLabel,
+			"type":         "process",
+			"command":      lymPath,
+			"args":         []string{"beam", "start", beam},
+			"options":      map[string]any{"cwd": cwd},
+			"presentation": focusedTerminalPresentation(),
+		}},
+	}, "  ", "  ")
+	if err != nil {
+		panic(fmt.Sprintf("vscode: encode the workspace tasks: %v", err))
+	}
+	return "tasks", value
 }
 
 // WorkspaceSettings returns settings with the keys lym owns set to the look of a workspace window titled title,
