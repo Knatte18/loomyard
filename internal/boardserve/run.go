@@ -168,6 +168,7 @@ func Run(ctx context.Context, opts Options) error {
 
 // watchBoard tells server of each change of the board until ctx ends or the server is due to exit.
 // It wakes on a change event of the entry store, and on a timer that backs off while the board is unchanged.
+// An event is handled no sooner than a second after the previous wake began, so a burst of writes wakes it once a second.
 // It returns why the server is to exit, or "" when ctx ended.
 func watchBoard(ctx context.Context, opts Options, server *Server) string {
 	started := opts.Now()
@@ -202,6 +203,7 @@ func watchBoard(ctx context.Context, opts Options, server *Server) string {
 	changed()
 
 	interval := watchBase
+	woke := started
 	for {
 		select {
 		case <-ctx.Done():
@@ -210,8 +212,16 @@ func watchBoard(ctx context.Context, opts Options, server *Server) string {
 			if !open {
 				events = nil
 			}
+			if wait := watchBase - opts.Now().Sub(woke); wait > 0 {
+				select {
+				case <-ctx.Done():
+					return ""
+				case <-opts.After(wait):
+				}
+			}
 		case <-opts.After(interval):
 		}
+		woke = opts.Now()
 
 		if changed() {
 			interval = watchBase

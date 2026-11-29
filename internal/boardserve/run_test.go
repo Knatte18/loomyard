@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +38,8 @@ type fakeClock struct {
 	armed chan chan time.Time
 	// read receives one value for each reading of the time, as far as its buffer holds.
 	read chan struct{}
+	// asked is the duration of the timer armed last.
+	asked time.Duration
 }
 
 func (c *fakeClock) Now() time.Time {
@@ -49,10 +52,27 @@ func (c *fakeClock) Now() time.Time {
 	return c.now
 }
 
-func (c *fakeClock) After(time.Duration) <-chan time.Time {
+func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	timer := make(chan time.Time, 1)
+	c.mu.Lock()
+	c.asked = d
+	c.mu.Unlock()
 	c.armed <- timer
 	return timer
+}
+
+func (c *fakeClock) lastAsked() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.asked
+}
+
+// advance moves the clock forward by d, fires no timer and returns the new time.
+func (c *fakeClock) advance(d time.Duration) time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+	return c.now
 }
 
 // runFixture is one Run over its own board and state directory.
@@ -103,6 +123,13 @@ func newRunFixture(t *testing.T) *runFixture {
 // start runs the server and returns the timer its watch loop first armed, by which it serves.
 func (f *runFixture) start(t *testing.T) chan time.Time {
 	t.Helper()
+	f.launch(t)
+	return f.await(t)
+}
+
+// launch calls Run in the background, which a cleanup ends.
+func (f *runFixture) launch(t *testing.T) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	f.cancel = cancel
 	finished := make(chan struct{})
@@ -118,7 +145,6 @@ func (f *runFixture) start(t *testing.T) chan time.Time {
 			t.Error("Run did not return after its context ended")
 		}
 	})
-	return f.await(t)
 }
 
 // await returns the next timer the watch loop arms, which it does only after it handled the last wake.
@@ -137,11 +163,7 @@ func (f *runFixture) await(t *testing.T) chan time.Time {
 
 // fire moves the clock forward by d and fires timer.
 func (f *runFixture) fire(timer chan time.Time, d time.Duration) {
-	f.clock.mu.Lock()
-	f.clock.now = f.clock.now.Add(d)
-	now := f.clock.now
-	f.clock.mu.Unlock()
-	timer <- now
+	timer <- f.clock.advance(d)
 }
 
 func (f *runFixture) wait(t *testing.T) {
@@ -288,6 +310,9 @@ func TestRun(t *testing.T) {
 		if err := Probe(server); err != nil {
 			t.Errorf("Probe = %v", err)
 		}
+		if err := Probe(State{Port: server.Port, Token: "wrong"}); err == nil {
+			t.Error("Probe with a wrong token = nil; want an error")
+		}
 		logged, err := os.ReadFile(paths.Log)
 		if err != nil {
 			t.Fatalf("read the log: %v", err)
@@ -328,6 +353,54 @@ func TestRun(t *testing.T) {
 		f.wait(t)
 		if f.live(t) {
 			t.Error("Live = true after Run returned")
+		}
+	})
+
+	t.Run("WaitsForTheLock", func(t *testing.T) {
+		t.Parallel()
+		f := newRunFixture(t)
+		f.options.LockWait = deadline
+		held, err := lock.AcquireWriteLock(f.options.Paths.Lock)
+		if err != nil {
+			t.Fatalf("take the lock: %v", err)
+		}
+		release := sync.OnceFunc(func() { _ = held.Release() })
+		defer release()
+
+		f.launch(t)
+		// Only an absence can be observed here, so the wait is a short one.
+		select {
+		case err := <-f.done:
+			t.Fatalf("Run = %v while the lock was held; want it waiting", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+		release()
+		f.await(t)
+	})
+
+	t.Run("TheTimerBacksOffWhileTheBoardIsUnchanged", func(t *testing.T) {
+		t.Parallel()
+		f := newRunFixture(t)
+		timer := f.start(t)
+		var got []time.Duration
+		for range 5 {
+			asked := f.clock.lastAsked()
+			got = append(got, asked)
+			f.fire(timer, asked)
+			timer = f.await(t)
+		}
+		want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second}
+		if !slices.Equal(got, want) {
+			t.Errorf("timers of an unchanged board = %v; want %v", got, want)
+		}
+
+		if _, err := f.board.UpsertTask(map[string]any{"slug": "fresh", "labels": []string{"bug"}}); err != nil {
+			t.Fatalf("write the board: %v", err)
+		}
+		f.fire(timer, 8*time.Second)
+		f.await(t)
+		if asked := f.clock.lastAsked(); asked != time.Second {
+			t.Errorf("timer after a change = %v; want 1s", asked)
 		}
 	})
 
@@ -423,9 +496,12 @@ func TestRun(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
 		watched bool
+		// early sends the event inside a second of the previous wake's start.
+		early bool
 	}{
-		{"AnEventWakesAWaitingPoll", true},
-		{"TheTimerWakesAWaitingPollWhenTheWatchFails", false},
+		{"AnEventWakesAWaitingPoll", true, false},
+		{"AnEventInsideASecondWaitsForTheFloor", true, true},
+		{"TheTimerWakesAWaitingPollWhenTheWatchFails", false, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -448,6 +524,9 @@ func TestRun(t *testing.T) {
 			}
 
 			if tt.watched {
+				if !tt.early {
+					f.clock.advance(time.Second)
+				}
 				select {
 				case events <- fswatch.Event{Name: "board.json", Op: "write"}:
 				case <-time.After(deadline):
@@ -455,6 +534,18 @@ func TestRun(t *testing.T) {
 				}
 			} else {
 				f.fire(timer, time.Second)
+			}
+			if tt.early {
+				floor := f.await(t)
+				if asked := f.clock.lastAsked(); asked != time.Second {
+					t.Errorf("floor timer = %v; want 1s", asked)
+				}
+				select {
+				case got := <-replies:
+					t.Fatalf("poll answered %d %q before the floor timer fired", got.status, got.body)
+				default:
+				}
+				f.fire(floor, time.Second)
 			}
 
 			if got := receive(t, replies); got.Unchanged || got.Revision == current {

@@ -99,6 +99,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   and the inbox and forwarding-file watch in `internal/slackengine/relay.go`, never within a second of the previous wake's start, with its on-disk fallback from one second to sixty,
 - the board server's watch loop in `internal/boardserve/run.go`:
   it wakes on an `internal/fswatch` event on `board.json` or on its timer from one second doubling to eight,
+  an event never within a second of the previous wake's start,
   and checks on each wake whether its binary was replaced and whether it has gone idle.
 
 A bounded wait that ends within a minute is outside the rule.
