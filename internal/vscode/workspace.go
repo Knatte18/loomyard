@@ -8,6 +8,9 @@ package vscode
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -26,8 +29,17 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // It splices settings verbatim as the value of the "settings" key.
 // A leading BOM is stripped and trailing whitespace trimmed from settings first;
 // settings holding no JSON value (empty, whitespace, or only comments) become {}.
-// The only error is the folder encoding's.
-func BuildWorkspace(folders []WorkspaceFolder, settings []byte) ([]byte, error) {
+// Each of members becomes a further top-level key after "settings", in name order.
+// A member's value is spliced verbatim with trailing whitespace trimmed.
+// It returns an error for a member named "folders" or "settings".
+// It also returns an error when the folders or a member name cannot be encoded.
+func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[string]json.RawMessage) ([]byte, error) {
+	names := slices.Sorted(maps.Keys(members))
+	for _, name := range names {
+		if name == "folders" || name == "settings" {
+			return nil, fmt.Errorf("workspace member %q is a key the workspace builder writes itself", name)
+		}
+	}
 	if folders == nil {
 		folders = []WorkspaceFolder{}
 	}
@@ -48,6 +60,16 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte) ([]byte, error) 
 	out.Write(bytes.TrimRight(enc.Bytes(), "\n"))
 	out.WriteString(",\n  \"settings\": ")
 	out.Write(value)
+	for _, name := range names {
+		key, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		out.WriteString(",\n  ")
+		out.Write(key)
+		out.WriteString(": ")
+		out.Write(bytes.TrimRight(members[name], " \t\r\n"))
+	}
 	out.WriteString("\n}\n")
 	return out.Bytes(), nil
 }

@@ -7,6 +7,7 @@ package fabricengine_test
 import (
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -158,8 +159,8 @@ func recordedFileWrite(rec *fabricengine.Mutations, hubPath, path string) bool {
 
 // TestRegenerateHubWorkspace covers the folder list, skip exits, mutation record, lock and failures.
 // The top level is not parallel.
-// The lock-ordering, folder-naming and log-capture cases touch process-global state:
-// a test hook, the pair folder namer and the logger output.
+// The lock-ordering, folder-naming, workspace-content and log-capture cases touch process-global state:
+// a test hook, the pair folder namer, the workspace content and the logger output.
 // They run before the parallel cases are released, so no regeneration runs beside them.
 func TestRegenerateHubWorkspace(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -182,6 +183,70 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		prime := primeBranch(t, h)
 		requireFolderNames(t, path, prime, "Bolt", "b", "P1: m", "plain")
 		requireFolderNames(t, fabricengine.BeamWorkspacePath(h.Location, "b"), "b", prime, "Bolt", "m")
+	})
+
+	t.Run("HandsTheWorkspaceContentEachFilesBeamAndAnchor", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		hubforge.ReanchorPair(t, h, "b", "sub")
+		handedAnchors := map[string]string{}
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(hubPath, beam, anchorPath string) map[string]json.RawMessage {
+			if hubPath != h.Path {
+				t.Errorf("hook hub path = %q; want %q", hubPath, h.Path)
+			}
+			handedAnchors[beam] = anchorPath
+			return map[string]json.RawMessage{"extra": json.RawMessage(`"for ` + beam + `"`)}
+		}))
+
+		path, _ := regenerateHub(t, h)
+
+		wantAnchors := map[string]string{"": h.PrimeWorktree(), "b": filepath.Join(h.PairCodeWorktree("b"), "sub")}
+		if !maps.Equal(handedAnchors, wantAnchors) {
+			t.Errorf("hook anchors by beam = %v; want %v", handedAnchors, wantAnchors)
+		}
+		for file, want := range map[string]string{path: "for ", fabricengine.BeamWorkspacePath(h.Location, "b"): "for b"} {
+			if got := workspaceMember(t, file, "extra"); got != want {
+				t.Errorf("%s member extra = %v; want %q", filepath.Base(file), got, want)
+			}
+		}
+	})
+
+	t.Run("RefusesAReservedWorkspaceMemberAndWritesNoFile", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		files := []string{fabricengine.HubWorkspacePath(h.Location), fabricengine.BeamWorkspacePath(h.Location, "b")}
+		before := map[string]string{}
+		for _, file := range files {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			before[file] = string(data)
+		}
+		// New prime settings change what both files would hold, so a file written despite the refusal shows.
+		writeSettingsAt(t, h.PrimeWorktree(), `{"source": "prime"}`)
+
+		for _, member := range []string{"lym.generated", "folders", "settings"} {
+			t.Run(member, func(t *testing.T) {
+				t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+					if beam == "" {
+						return nil
+					}
+					return map[string]json.RawMessage{member: json.RawMessage("true")}
+				}))
+
+				_, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
+
+				if err == nil || !strings.Contains(err.Error(), `"`+member+`"`) {
+					t.Errorf("RegenerateHubWorkspace error = %v; want a refusal naming %q", err, member)
+				}
+				for _, file := range files {
+					if got, readErr := os.ReadFile(file); readErr != nil || string(got) != before[file] {
+						t.Errorf("%s changed (read err %v):\n%s\nwant\n%s", filepath.Base(file), readErr, got, before[file])
+					}
+				}
+			})
+		}
 	})
 
 	t.Run("ListsFolderAddedWhileWaitingForTheLock", func(t *testing.T) {
@@ -358,6 +423,9 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 			}
 			if _, marked := ws["lym.generated"]; marked != want {
 				t.Errorf("%s carries the generated mark = %v; want %v", filepath.Base(file), marked, want)
+			}
+			if tasks, ok := ws["tasks"]; ok {
+				t.Errorf("%s tasks = %v with no workspace content installed; want no key", filepath.Base(file), tasks)
 			}
 		}
 	})
@@ -710,15 +778,20 @@ func writeSettingsAt(t *testing.T, dir, content string) {
 // workspaceSettings returns the settings the workspace file at path carries.
 func workspaceSettings(t *testing.T, path string) map[string]any {
 	t.Helper()
+	settings, _ := workspaceMember(t, path, "settings").(map[string]any)
+	return settings
+}
+
+// workspaceMember returns the decoded value of the top-level key name of the workspace file at path, nil when absent.
+func workspaceMember(t *testing.T, path, name string) any {
+	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	var ws struct {
-		Settings map[string]any `json:"settings"`
-	}
+	var ws map[string]any
 	if err := json.Unmarshal(data, &ws); err != nil {
 		t.Fatalf("%s is not valid JSON: %v\n%s", path, err, data)
 	}
-	return ws.Settings
+	return ws[name]
 }

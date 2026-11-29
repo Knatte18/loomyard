@@ -1783,6 +1783,13 @@
 // The namer is a general seam: fabric hands it the hub path and knows nothing of what it reads.
 // lym's root pre-run installs the board's, which leads a pair's slug with its project's handle, such as `P1: <slug>`.
 // The names are read at every regeneration, so a regeneration after a board change brings them current.
+// Each file also carries the extra top-level members of the process's installed `WorkspaceContent`.
+// That hook is a general seam too: fabric hands it the hub path, the file's beam slug and that worktree's anchor path.
+// The slug is empty and the anchor is the prime's for the hub file.
+// Fabric names no workspace key but its own mark and passes the members on unread.
+// It refuses a member named as that mark, and the workspace builder refuses one named as a key it writes.
+// Every file is built before any is written, so a refusal writes nothing.
+// A beam whose anchor cannot be read logs a Warn, and its file carries no extra member.
 // Each pair whose origin record carries the beam mark also gets a beam file of its own.
 // `BeamWorkspacePath` names it `<hub>/<RepoName>-<beam>.code-workspace`.
 // It lists the beam, its parent, `Bolt` and every pair whose parent is the beam, each named by its slug.
