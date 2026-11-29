@@ -765,7 +765,12 @@
 // # Concurrency and sync
 //
 // Board sequences all mutating operations with a file lock:
-// lock → load → mutate → save board.json → move or remove decision record files → render → write files.
+// lock → load → migrate → check the expected revision → mutate → save board.json.
+// The write then goes on: move or remove decision record files → render → write files.
+// An Expecting copy carries one entry's expected revision, which the write section compares with the loaded entry.
+// A mismatch, or an entry that is no longer there, refuses the write with a *StaleEntryError.
+// An empty revision on an entry that exists is refused the same way.
+// A refused write saves, renders and syncs nothing.
 // After each write but the three below, sync.go launches a detached background process.
 // That process commits and pushes the changes to the remote.
 // Such a write returns immediately without waiting for the sync.
