@@ -76,6 +76,43 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 	return out.Bytes(), nil
 }
 
+// workspaceTasksMember is the top-level key a workspace file reads its tasks from.
+const workspaceTasksMember = "tasks"
+
+// WorkspaceTasks returns the name and raw value of a workspace file's tasks member:
+// one process task running `<lymPath> beam start <beam>` in cwd.
+// An empty lymPath becomes "lym", as WriteConfig does.
+// A workspace file admits only shell and process tasks, so the task is a process task.
+// The value holds only strings and fixed keys, so its encoding cannot fail; a failure is a programmer error and panics.
+func WorkspaceTasks(lymPath, beam, cwd string) (name string, value json.RawMessage) {
+	if lymPath == "" {
+		lymPath = "lym"
+	}
+	tasks := map[string]any{
+		"version": "2.0.0",
+		"tasks": []map[string]any{
+			{
+				"label":   beamStartTaskLabel,
+				"type":    "process",
+				"command": lymPath,
+				"args":    []string{"beam", "start", beam},
+				"options": map[string]any{"cwd": cwd},
+				"presentation": map[string]any{
+					"reveal": "always",
+					"panel":  "new",
+					"echo":   true,
+					"focus":  true,
+				},
+			},
+		},
+	}
+	encoded, err := json.Marshal(tasks)
+	if err != nil {
+		panic("vscode: encode the beam start task: " + err.Error())
+	}
+	return workspaceTasksMember, encoded
+}
+
 // WorkspaceSettings returns settings with the keys lym owns set to the look of a workspace window titled title,
 // so a workspace window is told apart from the worktree windows whose settings it splices.
 // The title bar keeps the project colour that settings hold, or the prime's green when they hold none.

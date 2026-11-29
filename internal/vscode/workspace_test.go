@@ -158,6 +158,48 @@ func TestWorkspaceSettings(t *testing.T) {
 	}
 }
 
+func TestWorkspaceTasks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const cwd = "/hub/beam-a/anchor"
+	tests := []struct {
+		name    string
+		lymPath string
+		command string
+	}{
+		{"StampedPath", "/opt/lym", "/opt/lym"},
+		{"EmptyPathBecomesLym", "", "lym"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			name, value := WorkspaceTasks(tt.lymPath, "beam-a", cwd)
+			if name != "tasks" {
+				t.Errorf("member name = %q; want %q", name, "tasks")
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(value, &decoded); err != nil {
+				t.Fatalf("WorkspaceTasks value is not JSON: %v\n%s", err, value)
+			}
+			want := map[string]any{
+				"version": "2.0.0",
+				"tasks": []any{map[string]any{
+					"label":        "beam start",
+					"type":         "process",
+					"command":      tt.command,
+					"args":         []any{"beam", "start", "beam-a"},
+					"options":      map[string]any{"cwd": cwd},
+					"presentation": map[string]any{"reveal": "always", "panel": "new", "echo": true, "focus": true},
+				}},
+			}
+			if !reflect.DeepEqual(decoded, want) {
+				t.Errorf("WorkspaceTasks value = %v; want %v", decoded, want)
+			}
+		})
+	}
+}
+
 func TestRelativeSettingKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

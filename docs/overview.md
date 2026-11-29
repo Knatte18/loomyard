@@ -571,6 +571,9 @@ User-facing modules each get one `lym <module>` namespace:
   It holds the beam, its parent, `Bolt` and the beam's pairs.
   The files are lym-owned and regenerated on each prime or beam spawn, overwriting any edit made in them;
   a task slug opens its bare folder.
+  Each of these files carries one `beam start` task, which `alt+shift+0` runs.
+  The hub's file runs `lym beam start root` in the prime's anchored directory;
+  a beam's file runs `lym beam start <beam>` in that beam's anchored directory.
   `lym ide spawn` and `lym ide open` also open files beside the folder or workspace.
   The hub-wide `ide.yaml` lists them under `open_files` for the worktree's place: the prime, a beam or a task.
   Paths are relative to the worktree's anchored directory, and `{beam}` stands for the beam's slug.

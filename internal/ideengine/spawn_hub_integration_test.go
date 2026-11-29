@@ -128,10 +128,12 @@ func resetPrimeEditorState(t *testing.T, h *hubforge.Hub) {
 // checkPrimeWritesHubWorkspace asserts the hub workspace file's location, folders and launch argument.
 // It sits at the hub's anchor and lists the prime's branch, Bolt and every task pair the scenario added so far.
 // It has no _portals folder.
+// Its file holds one beam start task, which runs `lym beam start root` in the prime's anchor.
 // The launch opens beside the workspace, in order, the existing files the hub's ide.yaml lists for the prime.
 // {beam} resolves to the prime's name, and an absent file is skipped.
 func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	prime := primeOf(t, h)
 	launched, opened := recordLaunches(t)
@@ -155,6 +157,7 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 		t.Errorf("window command runs after a prime Spawn = %d; want 1, since the command runs in the hub directory beside the workspace file", runs)
 	}
 	assertWorktreeTasks(t, primeAnchor)
+	assertBeamStartTask(t, readWorkspaceTasks(t, wsPath), lymBinaryPath(t), []string{"beam", "start", "root"}, primeAnchor)
 	data, err := os.ReadFile(wsPath)
 	if err != nil {
 		t.Fatalf("read workspace file: %v", err)
@@ -315,10 +318,12 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 // The spawn opens beside it, in order, the existing files the hub's ide.yaml lists for a beam.
 // {beam} resolves to the beam's slug, and an absent file and a directory are skipped.
 // The workspace's settings open a markdown file rendered.
+// Its file holds one beam start task, which runs `lym beam start <beam>` in the beam's anchor.
 // A task forked from the beam opens, through OpenTask and Spawn, the file ide.yaml lists for a task;
 // in that list, {beam} resolves to the beam's slug.
 func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	launched, opened := recordLaunches(t)
 	hubforge.AddPair(t, h, slug)
@@ -360,6 +365,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 		t.Errorf("window command runs after a beam Spawn = %d; want 1", runs)
 	}
 	assertWorktreeTasks(t, beamAnchor)
+	assertBeamStartTask(t, readWorkspaceTasks(t, beamPath), lymBinaryPath(t), []string{"beam", "start", slug}, beamAnchor)
 	data, err := os.ReadFile(beamPath)
 	if err != nil {
 		t.Fatalf("read beam workspace: %v", err)
@@ -689,6 +695,34 @@ func readWorkspaceLook(t *testing.T, path string) primeLook {
 		t.Fatalf("decode workspace: %v\n%s", err, data)
 	}
 	return ws.Settings
+}
+
+// lymBinaryPath returns the stand-in lym path that LymBinary gives the package's tests.
+func lymBinaryPath(t *testing.T) string {
+	t.Helper()
+	lym, err := LymBinary()
+	if err != nil {
+		t.Fatalf("LymBinary: %v", err)
+	}
+	return lym
+}
+
+// readWorkspaceTasks returns the raw tasks member of the workspace file at path.
+func readWorkspaceTasks(t *testing.T, path string) json.RawMessage {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read workspace: %v", err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(data, &members); err != nil {
+		t.Fatalf("decode workspace: %v\n%s", err, data)
+	}
+	tasks, ok := members["tasks"]
+	if !ok {
+		t.Fatalf("workspace file %s holds no tasks member\n%s", path, data)
+	}
+	return tasks
 }
 
 // readPrimeLook reads and decodes the settings.json at path.
