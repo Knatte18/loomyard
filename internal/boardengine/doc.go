@@ -767,6 +767,10 @@
 //
 // Board sequences all mutating operations with a file lock:
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
+// An Expecting copy checks its entry's revision after the load migrations and before the mutation.
+// It refuses with a StaleEntryError in three cases.
+// The entry was removed, its revision changed, or a create names a slug that already exists.
+// A refused write saves, renders and syncs nothing.
 // After each write but the three below, sync.go launches a detached background process.
 // That process commits and pushes the changes to the remote.
 // Such a write returns immediately without waiting for the sync.

@@ -47,6 +47,7 @@ var testSupportPackages = []scankit.Entry{
 var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/boardengine.BoardRevision", Why: "the board server's change wait, added in a later change, calls it; boardengine's view tests use it now"},
 	{Key: "internal/boardengine.Board.View", Why: "the board server's page route, added in a later change, calls it; boardengine's view tests use it now"},
+	{Key: "internal/boardengine.Board.Expecting", Why: "the board server's page writes, added in a later change, call it; boardengine's TestExpectingRevision uses it now"},
 	{Key: "internal/loomrecipe.RecipeEngines", Why: "oracle of internal/shedrecipe's coverage guard test"},
 	{Key: "internal/shedrecipe.Names", Why: "oracle of internal/shedbuild's engine test and internal/shedrecipe's coverage guard test"},
 	{Key: "internal/driftengine.UpdateScope", Why: "writes the scope record driftengine alone writes, for internal/driftcli's and internal/loomcli's tests"},

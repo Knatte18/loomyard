@@ -4,6 +4,7 @@ package boardengine_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1037,5 +1038,154 @@ func TestEntryDates(t *testing.T) {
 		if !got.Created.Equal(step.wantCreated) || !got.Revised.Equal(step.wantRevised) {
 			t.Errorf("%s: %s created %v, revised %v; want %v, %v", step.name, step.slug, got.Created, got.Revised, step.wantCreated, step.wantRevised)
 		}
+	}
+}
+
+// seedExpectingTask upserts the task slug with title through b, as the setup of a TestExpectingRevision row needs.
+func seedExpectingTask(t *testing.T, b *boardengine.Board, slug, title string) {
+	t.Helper()
+	if _, err := b.UpsertTask(map[string]any{"slug": slug, "title": title, "labels": bugLabels}); err != nil {
+		t.Fatalf("seed %s: %v", slug, err)
+	}
+}
+
+// entryRevisionOf returns the revision Board.View gives the entry slug.
+// It fails the test when the view lists no such entry.
+func entryRevisionOf(t *testing.T, b *boardengine.Board, slug string) string {
+	t.Helper()
+	view, err := b.View()
+	if err != nil {
+		t.Fatalf("View: %v", err)
+	}
+	for _, entry := range view.Entries {
+		if entry.Slug == slug {
+			return entry.Revision
+		}
+	}
+	t.Fatalf("View lists no entry %q", slug)
+	return ""
+}
+
+// TestExpectingRevision pins the revision check of a Board.Expecting copy.
+// A write at the revision the page read is saved.
+// A write at a revision the board no longer holds is refused with a StaleEntryError, and no file of the board changes.
+func TestExpectingRevision(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	rows := []struct {
+		name string
+		// setup builds the board in boardPath and returns the slug the write names and the revision it expects.
+		setup func(t *testing.T, b *boardengine.Board, boardPath string) (slug, revision string)
+		// wantStale requires the write to be refused, with an error whose text contains wantMessage.
+		wantStale   bool
+		wantMessage string
+		// freshGone requires the refusal to carry no fresh entry, since its entry was removed.
+		freshGone bool
+	}{
+		{
+			name: "edit at the revision the page read is saved",
+			setup: func(t *testing.T, b *boardengine.Board, _ string) (string, string) {
+				seedExpectingTask(t, b, "x", "X")
+				return "x", entryRevisionOf(t, b, "x")
+			},
+		},
+		{
+			name: "edit at a revision an earlier edit left behind is refused",
+			setup: func(t *testing.T, b *boardengine.Board, _ string) (string, string) {
+				seedExpectingTask(t, b, "x", "X")
+				revision := entryRevisionOf(t, b, "x")
+				seedExpectingTask(t, b, "x", "Changed")
+				return "x", revision
+			},
+			wantStale:   true,
+			wantMessage: "changed since the page read it",
+		},
+		{
+			name: "edit at a revision a status change left behind is refused",
+			setup: func(t *testing.T, b *boardengine.Board, _ string) (string, string) {
+				seedExpectingTask(t, b, "x", "X")
+				revision := entryRevisionOf(t, b, "x")
+				if _, err := b.SetStatusReleasingProject("x", strPtr("active")); err != nil {
+					t.Fatalf("SetStatusReleasingProject: %v", err)
+				}
+				return "x", revision
+			},
+			wantStale:   true,
+			wantMessage: "changed since the page read it",
+		},
+		{
+			name: "edit at the revision of a board.json without draft_status is saved",
+			setup: func(t *testing.T, b *boardengine.Board, boardPath string) (string, string) {
+				seed := `{"version":1,"entries":[{"id":0,"slug":"x","title":"X","kind":"task","labels":["bug"]}]}`
+				if err := os.WriteFile(filepath.Join(boardPath, "board.json"), []byte(seed), 0o644); err != nil {
+					t.Fatalf("seed board.json: %v", err)
+				}
+				return "x", entryRevisionOf(t, b, "x")
+			},
+		},
+		{
+			name: "edit of an entry removed since the page read it is refused with no fresh entry",
+			setup: func(t *testing.T, b *boardengine.Board, _ string) (string, string) {
+				seedExpectingTask(t, b, "x", "X")
+				revision := entryRevisionOf(t, b, "x")
+				if err := b.RemoveTask("x"); err != nil {
+					t.Fatalf("RemoveTask: %v", err)
+				}
+				return "x", revision
+			},
+			wantStale:   true,
+			wantMessage: "was removed since the page read it",
+			freshGone:   true,
+		},
+		{
+			name: "create of a slug that exists is refused with the existing entry",
+			setup: func(t *testing.T, b *boardengine.Board, _ string) (string, string) {
+				seedExpectingTask(t, b, "x", "X")
+				return "x", ""
+			},
+			wantStale:   true,
+			wantMessage: "already exists",
+		},
+		{
+			name: "create of a new slug is saved",
+			setup: func(*testing.T, *boardengine.Board, string) (string, string) {
+				return "new", ""
+			},
+		},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			boardPath := t.TempDir()
+			b := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: testTypes, Labels: testLabels, SkipGit: true})
+			slug, revision := tc.setup(t, b, boardPath)
+			before := dataFiles(t, boardPath)
+
+			_, err := b.Expecting(slug, revision).UpsertTaskReporting(map[string]any{"slug": slug, "title": "Edited", "labels": bugLabels})
+			if !tc.wantStale {
+				if err != nil {
+					t.Fatalf("UpsertTaskReporting = %v; want the write saved", err)
+				}
+				task, found, err := b.GetTask(slug)
+				if err != nil || !found || task.Title != "Edited" {
+					t.Errorf("GetTask(%s) = %+v, found %v, err %v; want the edited title", slug, task, found, err)
+				}
+				return
+			}
+			var stale *boardengine.StaleEntryError
+			if !errors.As(err, &stale) {
+				t.Fatalf("UpsertTaskReporting error = %v; want a *StaleEntryError", err)
+			}
+			if !strings.Contains(stale.Error(), tc.wantMessage) {
+				t.Errorf("error = %q; want it to contain %q", stale.Error(), tc.wantMessage)
+			}
+			switch {
+			case tc.freshGone && stale.Fresh != nil:
+				t.Errorf("Fresh = %+v; want none for a removed entry", *stale.Fresh)
+			case !tc.freshGone && (stale.Fresh == nil || stale.Fresh.Revision != entryRevisionOf(t, b, slug)):
+				t.Errorf("Fresh = %+v; want the entry's current revision", stale.Fresh)
+			}
+			assertSameFiles(t, before, dataFiles(t, boardPath))
+		})
 	}
 }

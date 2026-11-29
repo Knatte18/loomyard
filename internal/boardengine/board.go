@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -31,6 +32,8 @@ type Board struct {
 	validateSlug func(slug string) error
 	// strandName is the writing session's agent name, which the write's task-creation check judges.
 	strandName string
+	// expected is set only on a copy made by Expecting; it is nil on every other Board.
+	expected *expectation
 }
 
 // New returns a Board that runs with cfg, and uses the wall clock when cfg.Clock is nil.
@@ -66,9 +69,84 @@ type noWrite struct{ result any }
 // the write unwraps it, and the promotion keeps the note's dates.
 type promoted struct{ task Task }
 
+// expectation names the entry a write expects and the revision it expects the entry at.
+type expectation struct {
+	slug     string
+	revision string
+}
+
+// StaleEntryError refuses a write whose expected entry is removed, changed, or already present.
+// Fresh is the entry's projection as a reload shows it, and it is nil when the entry was removed.
+type StaleEntryError struct {
+	Fresh   *ViewEntry
+	message string
+}
+
+// Error returns the refusal's message, which names the way forward.
+func (e *StaleEntryError) Error() string {
+	return e.message
+}
+
+// Expecting returns a shallow copy of b whose writes check that the entry slug holds revision.
+// The check runs under the write lock, after the load migrations.
+// An empty revision expects no entry of that slug, so the write creates it.
+// The receiver is not changed, so a Board without Expecting writes as before.
+func (b *Board) Expecting(slug, revision string) *Board {
+	copied := *b
+	copied.expected = &expectation{slug: slug, revision: revision}
+	return &copied
+}
+
+// checkExpected refuses the write when the expected entry is absent, changed, or exists for a create.
+// It judges loaded, the entries the write section has loaded and migrated, before the mutation runs.
+// primeOwner is the prime owner the refusal's fresh projection reads.
+func (b *Board) checkExpected(loaded []Task, primeOwner string) error {
+	if b.expected == nil {
+		return nil
+	}
+	slug, revision := b.expected.slug, b.expected.revision
+	index := slices.IndexFunc(loaded, func(t Task) bool { return t.Slug == slug })
+	var message string
+	switch {
+	case index < 0 && revision == "":
+		return nil
+	case index < 0:
+		message = fmt.Sprintf("entry %q was removed since the page read it, ", slug) +
+			"so nothing was written: way forward: reload the board and act on what it holds now"
+		return &StaleEntryError{message: message}
+	case revision == "":
+		message = fmt.Sprintf("entry %q already exists, ", slug) +
+			"so nothing was written: way forward: pick another slug, or edit the existing entry"
+	default:
+		current, err := EntryRevision(loaded[index])
+		if err != nil {
+			return err
+		}
+		if current == revision {
+			return nil
+		}
+		message = fmt.Sprintf("entry %q changed since the page read it, ", slug) +
+			"so nothing was written: way forward: compare the fresh entry and send the edit again"
+	}
+	ordered, err := RenderOrder(withMissingRecordsUndiscussed(b.boardPath, loaded))
+	if err != nil {
+		return err
+	}
+	view, err := buildView(loaded, newBoardView(ordered, primeOwner, b.out, b.now()))
+	if err != nil {
+		return err
+	}
+	var fresh *ViewEntry
+	if i := slices.IndexFunc(view.Entries, func(e ViewEntry) bool { return e.Slug == slug }); i >= 0 {
+		fresh = &view.Entries[i]
+	}
+	return &StaleEntryError{Fresh: fresh, message: message}
+}
+
 // boardCriticalSection runs the locked write scaffolding shared by every mutating Board method.
 // It takes the write lock and loads the store.
 // It migrates a board that has not been marked draft and every task left discussed.
+// It then refuses a stale entry that Expecting names, before fn runs.
 // It then calls fn to mutate the store, and it gives a new task the draft status except a promoted raddle task.
 // It stamps the entry dates and assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
@@ -115,6 +193,10 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	// Migrated before fn mutates, so a write that releases a task to an empty status is not re-drafted by the migration.
 	migrateLoaded(store)
 	loaded := cloneTasks(store.Tasks())
+	// Judged before fn mutates, so a page's revision is checked against the entries it read.
+	if err := b.checkExpected(loaded, store.primeOwner); err != nil {
+		return nil, err
+	}
 	// Read before fn mutates, so the slug rule judges the raddle store as it stood before the write.
 	raddleStore, raddleStoreErr := ReadRaddleStore(b.boardPath)
 
