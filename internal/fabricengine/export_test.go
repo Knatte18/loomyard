@@ -714,6 +714,12 @@ func RunRemoteTeardownForTest(l *lymcwd.Location, job fabriccore.TeardownJob) er
 	return runRemoteTeardown(NewMutations(l.HubPath), l, job, nil).err
 }
 
+// PushOwedTagsForTest pushes from l the archive tags of job's slug that origin lacks, with no lock taken.
+// It returns the error that stopped the pushes.
+func PushOwedTagsForTest(l *lymcwd.Location, job fabriccore.TeardownJob) error {
+	return pushOwedTagsByRule(NewMutations(l.HubPath), l, job, nil)
+}
+
 // RemoveSnapshotForTest reads the snapshot of a removal of slug as the removal does, with no lock taken.
 // The snapshot's phases are those of the refusals followed by those of the removal.
 func RemoveSnapshotForTest(t *Topology, l *lymcwd.Location, slug string, force, remote bool) (fabriccore.Snapshot, error) {

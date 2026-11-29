@@ -1,6 +1,7 @@
 // remoteteardown_integration_test.go covers the teardown child running a hand-written job against a real hub.
 // It checks what the child reads, the order of its remote steps under the teardown lock and what it records.
 // It also checks what a failure that only git shows leaves behind.
+// It also covers the push of the archive tags an earlier teardown left owed.
 //
 // Every hub is built through hubforge.CopyHub, with the hub's RecordsBare as the weft origin.
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
@@ -112,6 +113,7 @@ func installUpdateHook(t *testing.T, bare, body string) {
 // The child reads the job's facts, pushes the tip, tags it and then deletes the branch on origin.
 // It holds the teardown lock at each step and releases it on return.
 // A failed step keeps the branch, mails one notice and keeps the pending record.
+// A failed read of origin's archive tags fails the push of an earlier teardown's tags with the read's transport error.
 // The rows set package-level hooks and install the process's push notifier.
 // So neither the test nor its rows are parallel.
 func TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock(t *testing.T) {
@@ -251,6 +253,21 @@ func TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock(t *testing.T) {
 
 		if !gitexec.IsTransportFailure(err) {
 			t.Errorf("error = %v; want a git transport failure", err)
+		}
+	})
+
+	t.Run("AnUnreachableOriginFailsTheOwedTagPushWithItsTransportError", func(t *testing.T) {
+		f := newChildFixture(t, "child-owed-broken")
+		gitkit.MustRun(t, f.weftRoot, "git", "tag", wantArchiveTag(f.job.Slug, gitkit.RevParse(t, f.weftRoot, "HEAD")))
+		mustBreakOrigin(t, f.weftRoot)
+
+		err := fabricengine.PushOwedTagsForTest(f.hub.Location, f.job)
+
+		if !errors.Is(err, fabricengine.ErrArchiveFailed) {
+			t.Errorf("PushOwedTagsForTest() error = %v; want one wrapping ErrArchiveFailed", err)
+		}
+		if !gitexec.IsTransportFailure(err) {
+			t.Errorf("PushOwedTagsForTest() error = %v; want it to wrap the read's git transport failure", err)
 		}
 	})
 

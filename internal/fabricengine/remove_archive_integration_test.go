@@ -34,7 +34,7 @@ func archiveTagsAt(t *testing.T, repoRoot string) []string {
 }
 
 // TestRemove_UnreachableOriginFailsClosed covers an unreachable origin.
-// Remove errors and leaves both worktrees and both branches in place.
+// Remove errors, removes both worktrees and keeps the weft tip under its local archive tag.
 func TestRemove_UnreachableOriginFailsClosed(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
