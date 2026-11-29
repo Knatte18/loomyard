@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -73,6 +75,15 @@ func TestBoardServeScenario(t *testing.T) {
 	want := serveEnvelope{OK: true, Address: boardserve.PageAddress(server.Port), Launcher: paths.Launcher, Started: true}
 	if first != want {
 		t.Errorf("first open = %+v; want %+v", first, want)
+	}
+	records, err := runproc.List(fabricengine.RunProcDir(hub.Path), runproc.HubOwner)
+	if err != nil {
+		t.Fatalf("List the hub's processes: %v", err)
+	}
+	if !slices.ContainsFunc(records, func(record runproc.Record) bool {
+		return record.PID == server.PID && record.Role == runproc.RoleBoardServer
+	}) {
+		t.Errorf("hub records = %+v; want the server %d as %s", records, server.PID, runproc.RoleBoardServer)
 	}
 	if strings.Contains(first.Address, server.Token) {
 		t.Errorf("address %q holds the token", first.Address)
