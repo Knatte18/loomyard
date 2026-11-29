@@ -83,6 +83,7 @@ func TestState_RoundTrip(t *testing.T) {
 
 				RecoverySessions: []string{"r1", "r2"},
 				RecoveryEngines:  map[string]string{"r1": "claude", "r2": "fake"},
+				EarlierRenames:   []websterengine.ReportRename{{Old: "internal/foo#Parse", New: "internal/foo#ParseFlags", Reason: "collides"}},
 			},
 		}},
 		SeenForkTranscripts: []string{"subagents/abc.jsonl"},

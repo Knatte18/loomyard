@@ -604,12 +604,18 @@ func TestRecordBatch_AuditOutcomes(t *testing.T) {
 			prepare: func(t *testing.T, fx *recordFixture) {
 				fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
 			},
-			report:     okReport,
+			report: func(fx *recordFixture) string {
+				return okReport(fx) + "renames:\n  - old: internal/foo#Emit\n    new: internal/foo#EmitJSON\n    reason: Emit is taken\n"
+			},
 			wantFailed: true,
 			check: func(t *testing.T, fx *recordFixture, result *websterengine.RecordResult, err error) {
 				var failed *websterengine.BatchFailedError
 				if !errors.As(err, &failed) || !failed.CardAmended {
 					t.Errorf("err = %v; want a BatchFailedError with CardAmended", err)
+				}
+				wantRename := websterengine.ReportRename{Old: "internal/foo#Emit", New: "internal/foo#EmitJSON", Reason: "Emit is taken"}
+				if got := result.Digest.Renames; !slices.Equal(got, []websterengine.ReportRename{wantRename}) {
+					t.Errorf("Digest.Renames = %+v; want %+v", got, wantRename)
 				}
 				if !warningsContain(result.Digest.Reasons, "card 01-json-flag was amended after this attempt began") {
 					t.Errorf("Reasons = %v; want the amended card named", result.Digest.Reasons)
@@ -1236,6 +1242,7 @@ func TestRecordBatch_NamedSpawnWarnsOnceAcrossBatches(t *testing.T) {
 
 // TestRecordBatch_ForgedTerminalRecordFails proves a fork's own state.json write is audited before the refusal:
 // the batch fails with its reasons naming fork-state-write.
+// The failed digest keeps the renames the replaced done digest listed.
 // A terminal batch with no new transcript still refuses untouched.
 func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1244,7 +1251,8 @@ func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	}})
 	fx.Deps.State.Batches[1].Terminal = true
 	fx.Deps.State.Batches[1].Status = websterengine.DigestStatusDone
-	fx.Deps.State.Batches[1].Digest = &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone, HeadSHA: fx.HeadSHA}
+	applied := []websterengine.ReportRename{{Old: "internal/foo#Emit", New: "internal/foo#EmitJSON", Reason: "Emit is taken"}}
+	fx.Deps.State.Batches[1].Digest = &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone, HeadSHA: fx.HeadSHA, Renames: applied}
 
 	// No new transcript: the refusal stands and nothing moves.
 	fx.Deps.State.SeenForkTranscripts = []string{"subagents/f1.jsonl"}
@@ -1283,6 +1291,9 @@ func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	}
 	if !warningsContain(result.Digest.Reasons, "fork-state-write") {
 		t.Errorf("Reasons = %v; want fork-state-write named", result.Digest.Reasons)
+	}
+	if !slices.Equal(result.Digest.Renames, applied) {
+		t.Errorf("Digest.Renames = %+v; want %+v", result.Digest.Renames, applied)
 	}
 }
 

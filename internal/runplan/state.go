@@ -166,6 +166,10 @@ type BatchState struct {
 	// and a crash-resumed run rebuilds its progress context from it.
 	// The report is never re-distilled against a HEAD that has since moved.
 	Digest *Digest `json:"digest,omitempty"`
+	// EarlierRenames is every rename the batch's earlier attempts recorded, oldest first.
+	// The post-batch pass has already applied each to the later cards.
+	// A recovery carries them onto its fresh record, and its done, stuck or dead digest lists them beside its own.
+	EarlierRenames []ReportRename `json:"earlierRenames,omitempty"`
 	// CardSHAs is the ordered per-card commit SHA trail for this batch.
 	// The resume trail and the verify gate's card-hint trail both use it.
 	CardSHAs []string `json:"cardShas,omitempty"`

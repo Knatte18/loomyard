@@ -891,6 +891,88 @@ func recoverRemovedLaterTarget(t *testing.T, renames, wantPending string) {
 	}
 }
 
+// TestRecoverBatch_DigestKeepsEarlierAttemptsRenames walks a stuck fork's batch through four recoveries:
+// stuck, failed on a card amended while it ran, waiting on the parent, and the done resume.
+// The post-batch pass applied the stuck and failed attempts' renames to the later cards,
+// so the done recovery's persisted digest lists them beside its own.
+// A failed digest lists its own attempt's renames, and a waiting digest's renames are never carried on.
+// An old glyph a recovery renames again is listed once, as the recovery renames it.
+func TestRecoverBatch_DigestKeepsEarlierAttemptsRenames(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	fx := newRecoverFixture(t)
+	clk := &recoverFakeClock{now: time.Unix(0, 0)}
+
+	forkRename := websterengine.ReportRename{Old: "internal/foo#Parse", New: "internal/foo#ParseFlags", Reason: "Parse collides with an existing function"}
+	stuckRename := websterengine.ReportRename{Old: "internal/foo#Render", New: "internal/foo#RenderJSON", Reason: "Render is taken"}
+	amendedRename := websterengine.ReportRename{Old: "internal/foo#Emit", New: "internal/foo#EmitJSON", Reason: "Emit is taken"}
+	waitingRename := websterengine.ReportRename{Old: "internal/foo#Load", New: "internal/foo#LoadFile", Reason: "Load is taken"}
+	doneRename := websterengine.ReportRename{Old: "internal/foo#Parse", New: "internal/foo#ParseArgs", Reason: "ParseFlags is taken too"}
+	// The answer is read only by the spawn that resumes the waiting recovery.
+	fx.Deps.Answer = "keep it"
+	fx.Deps.State.Batches[1] = &websterengine.BatchState{
+		Slug: "json-flag", Kind: "fork", Terminal: true, Status: websterengine.DigestStatusStuck, StartSHA: fx.Git.head,
+		Digest: &websterengine.Digest{
+			Batch: "01-json-flag", Status: websterengine.DigestStatusStuck, HeadSHA: fx.Git.head,
+			Renames: []websterengine.ReportRename{forkRename},
+		},
+	}
+
+	steps := []struct {
+		name   string
+		report string
+		// amend accepts a card amendment while the recovery runs, which fails it.
+		amend       bool
+		wantStatus  string
+		wantRenames []websterengine.ReportRename
+	}{
+		{
+			name:        "stuck recovery",
+			report:      "status: FAILED\nrenames:\n  - old: internal/foo#Render\n    new: internal/foo#RenderJSON\n    reason: Render is taken\n",
+			wantStatus:  websterengine.DigestStatusStuck,
+			wantRenames: []websterengine.ReportRename{forkRename, stuckRename},
+		},
+		{
+			name:        "recovery failed on an amended card",
+			report:      "status: OK\nrenames:\n  - old: internal/foo#Emit\n    new: internal/foo#EmitJSON\n    reason: Emit is taken\n",
+			amend:       true,
+			wantStatus:  websterengine.DigestStatusFailed,
+			wantRenames: []websterengine.ReportRename{amendedRename},
+		},
+		{
+			name:        "waiting recovery",
+			report:      "status: NEEDS_PARENT\nneed: keep the old flag?\nrenames:\n  - old: internal/foo#Load\n    new: internal/foo#LoadFile\n    reason: Load is taken\n",
+			wantStatus:  websterengine.DigestStatusWaiting,
+			wantRenames: []websterengine.ReportRename{waitingRename},
+		},
+		{
+			name:        "done recovery",
+			report:      "status: OK\nrenames:\n  - old: internal/foo#Parse\n    new: internal/foo#ParseArgs\n    reason: ParseFlags is taken too\n",
+			wantStatus:  websterengine.DigestStatusDone,
+			wantRenames: []websterengine.ReportRename{stuckRename, amendedRename, doneRename},
+		},
+	}
+	for _, step := range steps {
+		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
+			t.Fatalf("%s: spawn = %+v, %v; want a running spawned recovery", step.name, res, err)
+		}
+		if step.amend {
+			fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
+		}
+		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+step.report)
+		if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); errors.Is(err, websterengine.ErrBatchFailed) != step.amend || (!step.amend && err != nil) {
+			t.Fatalf("%s: RecoverBatch() error = %v; want a batch failure %v and no other error", step.name, err, step.amend)
+		}
+		bs := fx.Deps.State.Batches[1]
+		if bs.Status != step.wantStatus || bs.Digest == nil {
+			t.Fatalf("%s: record = status %q, digest %+v; want status %q with a digest", step.name, bs.Status, bs.Digest, step.wantStatus)
+		}
+		if !slices.Equal(bs.Digest.Renames, step.wantRenames) {
+			t.Errorf("%s: persisted Digest.Renames = %+v; want %+v", step.name, bs.Digest.Renames, step.wantRenames)
+		}
+	}
+}
+
 // TestRecoverBatch_AmendedCards walks one batch's amendment through its recoveries.
 // A spawn renders the amended card into the prompt and carries the entry as rendered.
 // The rendering recovery's own stuck record is therefore not forced failed.

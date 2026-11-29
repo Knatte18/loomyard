@@ -617,6 +617,7 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 			WorktreeRoot: deps.Geom.WorktreeRoot,
 			Git:          deps.Geom.Git,
 			HeadSHA:      report.HeadSHA,
+			Renames:      report.Renames,
 			Now:          time.Now,
 		})
 		if ferr != nil {

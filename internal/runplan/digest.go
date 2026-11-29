@@ -40,6 +40,7 @@ type Digest struct {
 	// informational only, never affects Status.
 	Departures []string `json:"departures,omitempty"`
 	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
+	// A recovery's done, stuck or dead digest also lists those of the batch's earlier attempts.
 	Renames []ReportRename `json:"renames,omitempty"`
 	// DeadReason is set only when Status is Dead.
 	DeadReason string `json:"dead_reason,omitempty"`

@@ -270,6 +270,7 @@ func rendersNewAmendment(prior *BatchState) bool {
 // It records that run's engine under the same id in RecoveryEngines.
 // The record counts the spawn in Recoveries unless a new amendment is rendered or prior waits on its parent.
 // The record carries HEAD at the spawn as RecoveryStartSHA.
+// It carries every rename the prior record's attempts recorded as EarlierRenames.
 // HEAD is read before anything is stopped or started, so a failed read starts nothing and counts nothing.
 func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prevDigest string, clk Clock) (*BatchState, error) {
 	number, slug := runplan.BatchIdentity(batch)
@@ -440,7 +441,33 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 		RecoverySessions: recoverySessions,
 		RecoveryEngines:  recoveryEngines,
 		RecoveryStartSHA: head,
+		EarlierRenames:   recordedRenames(prior),
 	}, nil
+}
+
+// recordedRenames returns every rename prior's attempts recorded, oldest first:
+// those its record carries from earlier attempts, then those its own digest lists.
+// A waiting digest's renames are left out, since no post-batch pass has applied them.
+func recordedRenames(prior *BatchState) []ReportRename {
+	if prior == nil {
+		return nil
+	}
+	if prior.Digest == nil || prior.Digest.Status == DigestStatusWaiting {
+		return prior.EarlierRenames
+	}
+	return mergeRenames(prior.EarlierRenames, prior.Digest.Renames)
+}
+
+// mergeRenames returns the entries of earlier whose old glyph later does not list, followed by later.
+// An old glyph both list is kept once, as later renames it.
+func mergeRenames(earlier, later []ReportRename) []ReportRename {
+	var merged []ReportRename
+	for _, rename := range earlier {
+		if !slices.ContainsFunc(later, func(l ReportRename) bool { return l.Old == rename.Old }) {
+			merged = append(merged, rename)
+		}
+	}
+	return append(merged, later...)
 }
 
 // RecoveryRetry reports whether batch n's dead recovery earns one more recovery.
@@ -670,6 +697,9 @@ func RecoverAwait(deps RecoverDeps, batchNumber int, bs *BatchState, wait time.D
 // PersistRecoveryTerminal runs the shared post-batch mechanical pass and merges a terminal digest into st.
 // The caller loads st fresh under the lease, after the unleased wait.
 // It marks the batch terminal and clears the in-flight cursor.
+// The merged digest lists every rename the batch's earlier attempts recorded beside the recovery's own.
+// The pass already applied each of the earlier ones to the later cards.
+// An old glyph the recovery renames again is listed once.
 // It returns the pass's informational warnings alongside any error, so a caller never loses them.
 //
 // The mechanical pass is required here.
@@ -808,6 +838,7 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 			WorktreeRoot: deps.Geom.WorktreeRoot,
 			Git:          deps.Geom.Git,
 			HeadSHA:      head,
+			Renames:      digest.Renames,
 			Now:          time.Now,
 		})
 		if ferr != nil {
@@ -823,6 +854,8 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 
 	digest.Deviations = deviations
 	digest.Departures = departures
+	// The earlier attempts' renames stay out of the pass above, which already applied them on an earlier record.
+	digest.Renames = mergeRenames(bs.EarlierRenames, digest.Renames)
 	bs.Digest = digest
 	bs.Terminal = true
 	bs.Status = digest.Status

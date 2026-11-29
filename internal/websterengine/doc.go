@@ -211,6 +211,10 @@
 // The distilled Digest is persisted into BatchState.Digest at terminal classification.
 // begin-batch(N+1) and a crash-resumed Master read it, and nothing re-Distills a report.
 // That is because the report's originating HEAD may have moved.
+// A recovery's done, stuck or dead digest also lists every rename its batch's earlier attempts recorded.
+// The post-batch pass already applied each of those to the later cards.
+// A failed digest lists only the renames its own attempt's pass applied before the failure.
+// That holds for a failed digest that replaces the attempt's earlier terminal digest too.
 //
 // # Engine/cli split: webster is fabric-blind
 //
