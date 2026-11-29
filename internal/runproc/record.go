@@ -35,6 +35,8 @@ const (
 	RolePush = "push"
 	// RoleSync is a detached board sync.
 	RoleSync = "sync"
+	// RoleBoardServer is the hub's board server, registered under HubOwner.
+	RoleBoardServer = "board-server"
 	// RoleDobby is a beam's dobby daemon.
 	RoleDobby = "dobby"
 	// RoleCapture is the detached child that runs a task's regression capture.

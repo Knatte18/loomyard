@@ -5,8 +5,21 @@
 //   - From `storeVerbs`:
 //     `upsert`, `upsert-batch`, `set-status`, `remove`, `get`, `list`, `list-full`, `merge` and `set-deps`.
 //   - `promote`, `raddle`, `rename`, `prune`, `find`, `labels`, `profiles` and `retire-legacy` are built in `Command`.
-//     The `rerender` and `sync` maintenance verbs are built there too.
+//     The `rerender` and `sync` maintenance verbs are built there too, as are `open` and `serve`.
 //   - `intake` (list, import, close) comes from `intakeCommand`.
+//
+// `open` opens the hub's board page in the default browser, and `serve` is the loopback server behind it.
+// Both are the operator's tools.
+// They refuse a run agent's session.
+// An orch's session and a call with no strand name pass.
+// They also refuse `--board-path`, since the server needs the hub's board config.
+// `open` reuses the server that holds the hub's server lock.
+// When none holds it, `open` starts `serve` in the prime's anchored directory.
+// It then writes a launcher page that carries the server's token and hands its path to the platform's opener.
+// It prints `{"address":…,"launcher":…,"started":…}`, and the address holds no token.
+// A call with a strand name stops waiting on the opener at its role's keep-warm cap and leaves it running.
+// `serve` writes the board with an empty strand name, so a page's writes are the operator's.
+// A `serve` that finds another server running prints `"running":true` and succeeds.
 //
 // `prune` and `retire-legacy` are read-only dry runs without `--apply`.
 // Each prints the fields an applied run prints, filled with what it would change, plus `"applied": false`;

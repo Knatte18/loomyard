@@ -478,6 +478,7 @@ func TestEndSubject_EndsTheRunsThenTheSubjectAndItsDobbyLast(t *testing.T) {
 		"other": {{PID: 70, StartTime: "700", Role: RoleLoop}},
 		HubOwner: {
 			{PID: 80, StartTime: "800", Role: RolePush},
+			{PID: 81, StartTime: "810", Role: RoleBoardServer},
 			{PID: 82, StartTime: "820", Role: RoleSlackRelay},
 			{PID: 83, StartTime: "830", Role: RoleTeardown},
 			{PID: 84, StartTime: "840", Role: RoleOrch},
@@ -524,8 +525,8 @@ func TestEndSubject_EndsTheRunsThenTheSubjectAndItsDobbyLast(t *testing.T) {
 			name:        "TheHubOwnerSubjectLeavesTheHubWidePushesSlackRelayAndTeardownAlone",
 			subject:     HubOwner,
 			endDobby:    true,
-			wantSignals: []string{"term pid 84", "term pid 85"},
-			wantEnded:   []Ended{{84, RoleOrch}, {85, RoleDobby}},
+			wantSignals: []string{"term pid 81", "term pid 84", "term pid 85"},
+			wantEnded:   []Ended{{81, RoleBoardServer}, {84, RoleOrch}, {85, RoleDobby}},
 		},
 	}
 	for _, tt := range tests {

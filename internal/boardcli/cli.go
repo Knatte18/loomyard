@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -403,7 +404,7 @@ Example:
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
-		Short:       "rebuild the README and design docs from board.json",
+		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Rerender(); err != nil {
@@ -411,6 +412,72 @@ Example:
 			}
 			return outputSuccess(out)
 		}),
+	}
+
+	// refuseViewerCall refuses a call of the viewer's verbs, before either starts a process.
+	refuseViewerCall := func(verb string) error {
+		if err := refuseRunAgent(verb, strandNameFromEnv()); err != nil {
+			return err
+		}
+		if location == nil {
+			return fmt.Errorf("lym board %s needs the hub's board config, which only a run from a worktree of the hub resolves: way forward: run it from a worktree of the hub, without --board-path", verb)
+		}
+		return nil
+	}
+
+	openCmd := &cobra.Command{
+		Use:         "open",
+		Short:       "open the board page in the default browser, starting the hub's board server when none runs",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Open the hub's board page in the default browser. The page shows the board, follows its changes
+and writes to it. A board server that already runs is reused; otherwise one is started in the prime.
+Run it from a worktree of the hub. A run agent's session is refused.
+
+Output:
+  {"ok":true,"address":"http://127.0.0.1:<port>/","launcher":"<path>","started":true}
+
+The address holds no token, so open the launcher file by hand when no browser appears.
+
+Example:
+  lym board open`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			if err := refuseViewerCall("open"); err != nil {
+				return outputError(out, err.Error())
+			}
+			result, err := runOpen(productionOpenDeps(location, strandNameFromEnv()))
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return output.Ok(out, map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started})
+		}),
+	}
+
+	serveCmd := &cobra.Command{
+		Use:         "serve",
+		Short:       "serve the board page on a loopback port until it falls idle",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `Serve the hub's board page, started by "lym board open". One server runs per hub: a second one
+prints "running":true and exits successfully. It exits when no page has asked for a while or when
+the lym binary is replaced. Run it from a worktree of the hub. A run agent's session is refused.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return clihelp.WrapRun(func(out io.Writer, args []string) int {
+				if err := refuseViewerCall("serve"); err != nil {
+					return outputError(out, err.Error())
+				}
+				err := serveBoard(cmd.Context(), location, config, cmd.ErrOrStderr())
+				if errors.Is(err, boardserve.ErrRunning) {
+					return output.Ok(out, map[string]any{"running": true})
+				}
+				if err != nil {
+					// A server started by open has only its stderr, the server log, to be read.
+					fmt.Fprintf(cmd.ErrOrStderr(), "lym board serve: %v\n", err)
+					return outputError(out, err.Error())
+				}
+				return outputSuccess(out)
+			})(cmd, args)
+		},
 	}
 
 	var deferrableSync bool
@@ -500,6 +567,8 @@ Example:
 		retireLegacyCmd,
 		rerenderCmd,
 		syncCmd,
+		openCmd,
+		serveCmd,
 		intakeCommand(board, hubRepo),
 	)
 
