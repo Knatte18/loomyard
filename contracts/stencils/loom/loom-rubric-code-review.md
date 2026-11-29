@@ -104,6 +104,8 @@ Do not flag any of the following as a finding:
   Raise nothing when every declared entry lands, or when your directive declares none.
 - **The change description.**
   A claim in `_lym/landing/summary.md` that the diff does not bear out is a finding.
+  A `fix` key that edits the change description proposes text in the format `{{.specs_dir}}/loom/loom-final-summary-spec.md` defines, which `lym loom validate-description` checks:
+  in its `## Merge danger` section, the `**Door:**` line holds `one-way` or `two-way` alone and the `**Blast radius:**` line one word alone, never prose or a list.
 - **Names of the tooling.**
   A repository document the diff adds or changes, or the change description, that names the tooling which wrote the change is a finding: LoomYard or lym, the board or a board entry, the Sketch or the decision record, another task, a gate or a tier of that tooling, or what the parent recorded.
   A name the repository itself holds, as its own subject, is not flagged.
@@ -112,7 +114,8 @@ Do not flag any of the following as a finding:
   a `two-way` call earns the most suspicion.
   A `two-way` call is a finding when the diff changes a record or board format another binary reads,
   changes what a config setting means, deletes data, or pushes anything outward; the finding names that change.
-  A blast radius that names less than the diff can break is a finding too.
+  A blast radius that names less than the diff can break is a finding too;
+  its `fix` key proposes the one word that covers what the diff can break, since the line holds one word only.
 - **An unrecorded parent correction, with a decision record alone.**
   A deviation from the amended board entry that the change description names as an unrecorded parent correction is never fixed by revert.
   File it as class `decision` at severity MEDIUM.

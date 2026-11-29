@@ -1,5 +1,6 @@
 <!-- This is the fixer's instruction:
-     fix every finding, act on a parent ruling that reaches the fixer mid-round, the write surface and git discipline for the fix, the fixer-report,
+     fix every finding, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
+     the write surface and git discipline for the fix, the fixer-report,
      and the never-push and never-touch-`_lym` rule.
      It is an embedded default in contracts/stencils/stencils.go,
      seeded to the Bolt checkout's `_lym/stencils/burler/`,
@@ -50,6 +51,14 @@ or a capability you do not have);
 even then you must say so explicitly, with the specific reason, in the fixer-report's deferred section.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
 A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
+
+## Change description rule
+
+When you edit the change description at `_lym/landing/summary.md`, run `lym loom validate-description` after your last edit of it and fix every finding it reports before you end your turn.
+A `fix` key that proposes text the validator refuses is never fixed as proposed.
+Prose on the `**Door:**` or `**Blast radius:**` line is one such text.
+Give the finding its disposition in the order above;
+when you fix it, mark it fixed differently and write a form the validator accepts.
 
 ## Parent ruling rule — a ruling on a `decision`-class finding that reaches you this round
 
