@@ -489,6 +489,9 @@ User-facing modules each get one `lym <module>` namespace:
   The priority orders the entry first or last within its subsection.
   A task may name a run profile in its `profile` field,
   and `lym board profiles` prints the hub's profiles with their settings and each recipe's default profile.
+  Every write also renders `board-data.js` and `board.html`.
+  `lym board open` opens the viewer page, served on loopback by `lym board serve`,
+  which edits the board with a per-entry stale-write check.
   Agents use the board through the `ly:board` skill.
   A session keeping it for the operator follows the `ly:board-policy` skill:
   the orch, and the board agent the prime's `board` status-bar button opens for a short talk about one or a few entries.
