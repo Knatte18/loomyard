@@ -14,6 +14,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -149,6 +150,12 @@ func TestRunOpen(t *testing.T) {
 			}
 			deps.Running = func(int) bool { return false }
 		}},
+		{"TheProbeFails", func(t *testing.T, deps *openDeps) {
+			if err := writeTestState(deps.Paths, boardserve.State{PID: 1, Port: 9, Token: openTestToken}); err != nil {
+				t.Fatal(err)
+			}
+			deps.Probe = func(int, string) error { return errors.New("no answer") }
+		}},
 	}
 	for _, tt := range refusals {
 		t.Run("LockHeldAndNoServerRefuses/"+tt.name, func(t *testing.T) {
@@ -256,6 +263,17 @@ func TestRunOpen(t *testing.T) {
 		_, err := runOpen(deps)
 		if err == nil || !strings.Contains(err.Error(), openerName) || !strings.Contains(err.Error(), launcher) {
 			t.Fatalf("runOpen error = %v; want it to name %s and the launcher %s", err, openerName, launcher)
+		}
+	})
+
+	t.Run("ProductionCapsTheOpenerOnlyForAStrand", func(t *testing.T) {
+		t.Parallel()
+		location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "prime", AnchorRel: "."}
+		if got := productionOpenDeps(location, "").OpenerCap; got != 0 {
+			t.Errorf("OpenerCap with no strand = %s; want 0", got)
+		}
+		if got := productionOpenDeps(location, "ly:task-a:orch").OpenerCap; got <= 0 {
+			t.Errorf("OpenerCap of a strand = %s; want a cap", got)
 		}
 	})
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -75,6 +77,13 @@ func TestBoardServeScenario(t *testing.T) {
 	current, found, err := boardserve.ReadState(paths)
 	if err != nil || !found {
 		t.Fatalf("read the server state: found %v, err %v", found, err)
+	}
+	records, err := runproc.List(fabricengine.RunProcDir(h.Path), runproc.HubOwner)
+	if err != nil {
+		t.Fatalf("list the hub's processes: %v", err)
+	}
+	if !slices.ContainsFunc(records, func(r runproc.Record) bool { return r.PID == current.PID && r.Role == runproc.RoleBoardServer }) {
+		t.Errorf("the hub's processes %+v lack the server %d under role %s", records, current.PID, runproc.RoleBoardServer)
 	}
 	if strings.Contains(first.Address, current.Token) {
 		t.Errorf("address %s holds the token", first.Address)

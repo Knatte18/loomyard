@@ -26,6 +26,9 @@ func TestServeOpenRefusals(t *testing.T) {
 		{"ServeWithoutAHubRefuses", "serve", "", "a worktree of the hub"},
 		{"OpenRefusesARunAgent", "open", "ly:task-a:driver", "the operator's tools"},
 		{"ServeRefusesARunAgent", "serve", "ly:task-a:driver", "the operator's tools"},
+		// An orch passes the run-agent check and so reaches the hub refusal.
+		{"OpenLetsAnOrchProceed", "open", "ly:task-a:orch", "a worktree of the hub"},
+		{"ServeLetsAnOrchProceed", "serve", "ly:task-a:orch", "a worktree of the hub"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

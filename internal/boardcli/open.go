@@ -201,13 +201,19 @@ func productionOpenDeps(location *lymcwd.Location, strand string) openDeps {
 	return deps
 }
 
-// spawnServer starts `lym board serve` in dir, with its stderr appended to the server log at logPath.
+// spawnServer starts `lym board serve` in dir, with its output appended to the server log at logPath.
 // The server registers its own process, so the spawn records nothing.
 func spawnServer(dir, logPath string) error {
 	binary, err := selfexec.LymBinary()
 	if err != nil {
 		return err
 	}
+	return startServerProcess(binary, dir, logPath)
+}
+
+// startServerProcess starts the lym binary's `board serve` detached in dir.
+// Both of its streams append to the log at logPath, since a refusal at startup is written to stdout.
+func startServerProcess(binary, dir, logPath string) error {
 	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		return fmt.Errorf("create the board server's state directory: %w", err)
 	}
@@ -218,6 +224,7 @@ func spawnServer(dir, logPath string) error {
 	defer logFile.Close()
 	cmd := exec.Command(binary, "board", "serve")
 	cmd.Dir = dir
+	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	proc.Detach(cmd)
 	logger.Info("boardcli: spawning the board server", "binary", binary, "dir", dir)
@@ -228,22 +235,20 @@ func spawnServer(dir, logPath string) error {
 	return nil
 }
 
-// startDetached starts cmd detached and returns the channel its exit reports to.
+// startDetached starts the opener command cmd detached and returns the channel its exit reports to.
 // The goroutine that waits on cmd is the opener's reap, so the exit status reaches the caller.
 func startDetached(cmd *exec.Cmd) (<-chan error, error) {
 	proc.Detach(cmd)
-	logger.Info("boardcli: spawning the page opener", "opener", openerName)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		logger.Info("boardcli: the page opener exited", "opener", openerName, "error", err)
+		exited <- err
+	}()
 	return exited, nil
-}
-
-// startOpener starts openerName on the launcher at path and returns the channel its exit reports to.
-func startOpener(path string) (<-chan error, error) {
-	return startDetached(exec.Command(openerName, openerArgs(path)...))
 }
 
 // refuseRunAgent refuses the board server verb verb from a run agent's session named strand.
