@@ -419,6 +419,24 @@ func TestRun(t *testing.T) {
 		r.requireExit(t)
 	})
 
+	t.Run("ARequestOutsideTheAPILeavesTheIdleClock", func(t *testing.T) {
+		t.Parallel()
+		r := newRun(t)
+		timer := r.start(t)
+		r.clock.advance(testIdleBound - 10*time.Minute)
+		page, err := http.Get(PageAddress(r.state(t).Port))
+		if err != nil {
+			t.Fatalf("GET the page: %v", err)
+		}
+		_ = page.Body.Close()
+		if page.StatusCode != http.StatusOK {
+			t.Fatalf("GET the page = %s; want 200", page.Status)
+		}
+		r.clock.advance(10 * time.Minute)
+		timer.fire <- time.Time{}
+		r.requireExit(t)
+	})
+
 	t.Run("ReplacedBinaryExit", func(t *testing.T) {
 		t.Parallel()
 		r := newRun(t)
