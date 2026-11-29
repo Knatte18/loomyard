@@ -11,6 +11,10 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 
 - [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md) — which stops runs hit over two weeks, who settled them, a proposed settlement table, and the notices that fired for correct waits.
 
+## board — what the rendered board shows
+
+- [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
+
 ## burler — review rounds, lenses and fixers
 
 - [burler-fan-tuning-bench-2026-10-16](burler/burler-fan-tuning-bench-2026-10-16/report.md) — whether a tuned lens fan broadens a Burler review.
