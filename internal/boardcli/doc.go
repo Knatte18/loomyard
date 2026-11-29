@@ -201,4 +201,11 @@
 // Each list is in `board.yaml` file order,
 // an empty list is `[]`,
 // and a list-shaped `board.yaml` prints its names with empty descriptions.
+//
+// `open` and `serve` run the hub's board viewer, which is the operator's tool.
+// `open` takes no argument: it makes sure the hub's board server answers, then hands the default browser a launcher file.
+// The launcher carries the server's token in its URL fragment, so the token never reaches the opener's command line.
+// `serve` is the server `open` starts, in the prime's anchored directory.
+// It exits with success when another server holds the lock.
+// Both refuse a run agent's session, and both refuse `--board-path`, since they need the hub's config from a worktree.
 package boardcli

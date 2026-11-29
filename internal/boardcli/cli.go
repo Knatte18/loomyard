@@ -14,6 +14,7 @@
 package boardcli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -403,7 +404,7 @@ Example:
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
-		Short:       "rebuild the README and design docs from board.json",
+		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Rerender(); err != nil {
@@ -488,6 +489,36 @@ Example:
 		}),
 	}
 
+	openCmd := &cobra.Command{
+		Use:         "open",
+		Short:       "open the board page in the default browser, starting the hub's board server when none runs",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Open the hub's board page in the default browser.
+The page is served by the hub's board server: open starts one when none runs, and reuses a running one.
+It takes no argument and runs from a worktree of the hub.
+A run agent's session is refused, since the page is the operator's tool.
+
+Example:
+  lym board open`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			return openVerb(out, location, strandNameFromEnv())
+		}),
+	}
+	serveCmd := &cobra.Command{
+		Use:         "serve",
+		Short:       "serve the hub's board page, its data and its writes on loopback, for board open to reach",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `Serve the hub's board page on a loopback address, which lym board open starts and reaches.
+One server runs per hub: a second serve exits with success once the first holds the lock.
+The server exits after a spell with no API request, or when its binary is replaced.
+A run agent's session is refused.`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRunCtx(func(ctx context.Context, out io.Writer, args []string) int {
+			return serveVerb(ctx, out, location, config, strandNameFromEnv())
+		}),
+	}
+
 	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
 	cmd.AddCommand(
 		labelsCmd,
@@ -501,6 +532,8 @@ Example:
 		rerenderCmd,
 		syncCmd,
 		intakeCommand(board, hubRepo),
+		openCmd,
+		serveCmd,
 	)
 
 	return cmd
