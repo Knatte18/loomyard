@@ -57,9 +57,10 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/shuttleengine/claudeengine.New", Why: "builds the engine, unexported state included, for the tests of the packages that drive it"},
 	{Key: "internal/slackengine.WriteSetup", Why: "writes the credentials file slackengine alone writes, for internal/slackcli's and internal/beamcli's tests"},
 	{Key: "internal/websterengine.ConflictRecordRel", Why: "oracle of the conflict record path in internal/loomrecipe's recipe test"},
-	// Temporary: the board server calls these two, and their entries go when lym wires it in.
+	// Temporary: the board server calls these, and their entries go when lym wires it in.
 	{Key: "internal/boardengine.Board.View", Why: "read by internal/boardengine's view test until the board server is wired into lym"},
 	{Key: "internal/boardengine.BoardRevision", Why: "read by internal/boardengine's view test until the board server is wired into lym"},
+	{Key: "internal/boardengine.Board.Expecting", Why: "read by internal/boardengine's revision check test until the board server is wired into lym"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.
