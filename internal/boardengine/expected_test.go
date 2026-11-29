@@ -58,6 +58,9 @@ func TestExpectingRevision(t *testing.T) {
 		return currentEntry(t, board, "kept").Revision
 	}
 	create := func(*testing.T, *boardengine.Board) string { return "" }
+	// discussedBoard holds a discussed task whose decision record file does not exist.
+	const discussedBoard = `{"version":1,"draft_status":true,"entries":[{"id":1,"handle":"T1","slug":"kept","title":"Kept","kind":"task","labels":["bug"],"issues":[],"depends_on":[],"isolated":false,"brief":"","body":"","discussed":true}]}`
+	discussed := boardengine.Task{ID: 1, Handle: "T1", Slug: "kept", Title: "Kept", Kind: boardengine.KindTask, Labels: []string{"bug"}, Issues: []int{}, DependsOn: []string{}, Discussed: true}
 
 	tests := []struct {
 		name string
@@ -70,6 +73,8 @@ func TestExpectingRevision(t *testing.T) {
 		// wantRefusal is the refusal's message, empty for a write that is saved.
 		wantRefusal string
 		wantFresh   bool
+		// stored, when set, is the stored entry the writer's revision must be that of.
+		stored *boardengine.Task
 	}{
 		{name: "CurrentRevision", slug: "kept", revision: read},
 		{
@@ -96,6 +101,15 @@ func TestExpectingRevision(t *testing.T) {
 		},
 		{name: "CreateOfAnExistingSlug", slug: "kept", revision: create, wantRefusal: exists, wantFresh: true},
 		{name: "CreateOfANewSlug", slug: "added", revision: create},
+		{name: "DiscussedWithAMissingRecord", boardJSON: discussedBoard, slug: "kept", revision: read, stored: &discussed},
+		{
+			name: "CreateOverAProject", slug: "group", revision: create,
+			meanwhile: func(board *boardengine.Board) error {
+				_, err := board.UpsertTask(map[string]any{"slug": "group", "title": "Group", "kind": boardengine.KindProject, "labels": bugLabels})
+				return err
+			},
+			wantRefusal: `entry "group" already exists, so nothing was written: way forward: pick another slug, or edit the existing entry`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -110,6 +124,11 @@ func TestExpectingRevision(t *testing.T) {
 				t.Fatalf("UpsertTask: %v", err)
 			}
 			revision := tt.revision(t, board)
+			if tt.stored != nil {
+				if want := revisionOf(t, *tt.stored); revision != want {
+					t.Errorf("revision = %q; want that of the stored entry %q", revision, want)
+				}
+			}
 			if tt.meanwhile != nil {
 				if err := tt.meanwhile(board); err != nil {
 					t.Fatalf("meanwhile: %v", err)
