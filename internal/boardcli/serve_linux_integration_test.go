@@ -1,3 +1,5 @@
+//go:build linux
+
 // serve_linux_integration_test.go runs a built lym through lym board open and serve in a real hub.
 
 package boardcli_test
