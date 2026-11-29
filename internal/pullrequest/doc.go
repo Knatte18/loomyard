@@ -11,7 +11,7 @@
 //
 // A Client is bound to one repository.
 // Open authenticates only through githubclient and calls go-github directly, never the gh command;
-// NewWithClient binds a told client, which tests point at an httptest server.
+// NewWithClient binds a told client, which tests point at a stand-in for GitHub's API.
 // The API interface lists the calls a caller makes, so a test of the caller fakes GitHub behind it.
 // Each call takes the caller's context, and githubclient's own per-request time bound applies as well.
 // The branch rules reads take GitHub's 403 for a repository whose plan has no rules as no rules,
