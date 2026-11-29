@@ -5,6 +5,7 @@
 package ideengine
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -35,6 +36,22 @@ var KeybindingsPath = vscode.UserKeybindingsPath
 // It defaults to `selfexec.LymBinary`, which refuses a test binary.
 // It is exported so that tests can point it at a stand-in lym path.
 var LymBinary = selfexec.LymBinary
+
+// WorkspaceContent returns the extra members of a generated workspace file:
+// its "tasks" key, holding the task that starts beam in the directory anchorPath.
+// An empty beam names the hub's own file, whose task starts the root beam.
+// The task runs the resolved lym binary, or bare "lym" when it cannot be resolved.
+func WorkspaceContent(_, beam, anchorPath string) map[string]json.RawMessage {
+	lymPath, err := LymBinary()
+	if err != nil {
+		lymPath = ""
+	}
+	if beam == "" {
+		beam = boardengine.RootSubject
+	}
+	name, value := vscode.WorkspaceTasks(lymPath, beam, anchorPath)
+	return map[string]json.RawMessage{name: value}
+}
 
 // Spawn writes the worktree slug's window title, colours and .vscode/ config, and seeds the user's lym key bindings.
 // It then launches VS Code and runs the machine's desktop window command.

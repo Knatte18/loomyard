@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -130,7 +131,9 @@ func resetPrimeEditorState(t *testing.T, h *hubforge.Hub) {
 // It has no _portals folder.
 // The launch opens beside the workspace, in order, the existing files the hub's ide.yaml lists for the prime.
 // {beam} resolves to the prime's name, and an absent file is skipped.
+// The file carries one process task that starts the root beam in the prime's anchor.
 func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	resetPrimeEditorState(t, h)
 	l := h.Location
 	prime := primeOf(t, h)
@@ -164,9 +167,20 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 			Name string `json:"name"`
 			Path string `json:"path"`
 		} `json:"folders"`
+		Tasks struct {
+			Tasks []map[string]any `json:"tasks"`
+		} `json:"tasks"`
 	}
 	if err := json.Unmarshal(data, &ws); err != nil {
 		t.Fatalf("workspace file is not valid JSON: %v\n%s", err, data)
+	}
+	lymPath, err := LymBinary()
+	if err != nil {
+		t.Fatalf("LymBinary: %v", err)
+	}
+	if tasks := ws.Tasks.Tasks; len(tasks) != 1 || tasks[0]["label"] != "beam start" || tasks[0]["type"] != "process" || tasks[0]["command"] != lymPath ||
+		!reflect.DeepEqual(tasks[0]["args"], []any{"beam", "start", "root"}) || !reflect.DeepEqual(tasks[0]["options"], map[string]any{"cwd": primeAnchor}) {
+		t.Errorf("hub workspace tasks = %v; want one beam start process task running %q beam start root in %s", tasks, lymPath, primeAnchor)
 	}
 	primeBranch := gitkit.Git(t, filepath.Join(h.Path, prime), "branch", "--show-current")
 	wantNames := []string{primeBranch, "Bolt"}
@@ -316,7 +330,9 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 // The workspace's settings open a markdown file rendered.
 // A task forked from the beam opens, through OpenTask and Spawn, the file ide.yaml lists for a task;
 // in that list, {beam} resolves to the beam's slug.
+// The beam's file carries one process task that starts the beam in the beam's anchor.
 func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	resetPrimeEditorState(t, h)
 	l := h.Location
 	launched, opened := recordLaunches(t)
@@ -367,9 +383,20 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 		Folders []struct {
 			Name string `json:"name"`
 		} `json:"folders"`
+		Tasks struct {
+			Tasks []map[string]any `json:"tasks"`
+		} `json:"tasks"`
 	}
 	if err := json.Unmarshal(data, &ws); err != nil {
 		t.Fatalf("beam workspace is not valid JSON: %v\n%s", err, data)
+	}
+	lymPath, err := LymBinary()
+	if err != nil {
+		t.Fatalf("LymBinary: %v", err)
+	}
+	if tasks := ws.Tasks.Tasks; len(tasks) != 1 || tasks[0]["label"] != "beam start" || tasks[0]["type"] != "process" || tasks[0]["command"] != lymPath ||
+		!reflect.DeepEqual(tasks[0]["args"], []any{"beam", "start", slug}) || !reflect.DeepEqual(tasks[0]["options"], map[string]any{"cwd": beamAnchor}) {
+		t.Errorf("beam workspace tasks = %v; want one beam start process task running %q beam start %s in %s", tasks, lymPath, slug, beamAnchor)
 	}
 	if len(ws.Folders) == 0 || ws.Folders[0].Name != slug {
 		t.Errorf("beam workspace folders = %+v, want %q first", ws.Folders, slug)
