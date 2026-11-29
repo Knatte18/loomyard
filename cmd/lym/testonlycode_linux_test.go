@@ -49,6 +49,44 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/boardengine.Board.View", Why: "the board server's page route, added in a later change, calls it; boardengine's view tests use it now"},
 	{Key: "internal/boardengine.Board.Expecting", Why: "the board server's page writes, added in a later change, call it; boardengine's TestExpectingRevision uses it now"},
 	{Key: "internal/boardengine.ViewerPage", Why: "the board server's page route, added in a later change, serves it; boardengine's TestViewerPage uses it now"},
+	{Key: "internal/boardserve.staleRefusal.Error", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.serveWrite", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.applyWrite", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.runOp", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.create", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.promote", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.setTaskStatus", Why: boardserveWhy},
+	{Key: "internal/boardserve.statusRule", Why: boardserveWhy},
+	{Key: "internal/boardserve.findEntry", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.freshEntry", Why: boardserveWhy},
+	{Key: "internal/boardserve.writeFailure", Why: boardserveWhy},
+	{Key: "internal/boardserve.staleBody", Why: boardserveWhy},
+	{Key: "internal/boardserve.checkFields", Why: boardserveWhy},
+	{Key: "internal/boardserve.fieldsWithSlug", Why: boardserveWhy},
+	{Key: "internal/boardserve.NewServer", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.ServeHTTP", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.BoardChanged", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.beginDrain", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.lastAPIRequest", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.recordRequest", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.currentRevision", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.signal", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.host", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.origin", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.authorized", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.tokenMatches", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.servePage", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.serveBoard", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.waitForChange", Why: boardserveWhy},
+	{Key: "internal/boardserve.Server.serveFile", Why: boardserveWhy},
+	{Key: "internal/boardserve.listsFile", Why: boardserveWhy},
+	{Key: "internal/boardserve.requireMethod", Why: boardserveWhy},
+	{Key: "internal/boardserve.writeBody", Why: boardserveWhy},
+	{Key: "internal/boardserve.writeJSON", Why: boardserveWhy},
+	{Key: "internal/boardserve.writeError", Why: boardserveWhy},
+	{Key: "internal/boardserve.errorBody", Why: boardserveWhy},
+	{Key: "internal/boardserve.contentSecurityPolicy", Why: boardserveWhy},
+	{Key: "internal/boardserve.sourceList", Why: boardserveWhy},
 	{Key: "internal/loomrecipe.RecipeEngines", Why: "oracle of internal/shedrecipe's coverage guard test"},
 	{Key: "internal/shedrecipe.Names", Why: "oracle of internal/shedbuild's engine test and internal/shedrecipe's coverage guard test"},
 	{Key: "internal/driftengine.UpdateScope", Why: "writes the scope record driftengine alone writes, for internal/driftcli's and internal/loomcli's tests"},
@@ -62,6 +100,11 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/slackengine.WriteSetup", Why: "writes the credentials file slackengine alone writes, for internal/slackcli's and internal/beamcli's tests"},
 	{Key: "internal/websterengine.ConflictRecordRel", Why: "oracle of the conflict record path in internal/loomrecipe's recipe test"},
 }
+
+// boardserveWhy is the reason every internal/boardserve function takes.
+// The board server's wiring into lym's verbs is added in a later change.
+// Until then boardserve's own tests are the only callers.
+const boardserveWhy = "the board server's lym board serve wiring, added in a later change, calls it; boardserve's TestServer uses it now"
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.
 const testOnlyCodeMinFunctions = 1000
