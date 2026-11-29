@@ -436,6 +436,11 @@
 // An entry with no handle or not on the board is named by its slug.
 // A pipe in a cell is escaped and a line break becomes a space, so an entry is always one row.
 //
+// Every render also writes board-data.js, a script that assigns the view projection to window.BOARD.
+// The projection carries each entry's README section, project handle and waited-on handles as the README places them.
+// It also carries each entry's design and decision file names.
+// An entry's revision there is the hex SHA-256 of the entry's stored JSON encoding.
+//
 // # Intake
 //
 // The board is the one list, and intake reads the hub's own GitHub repository.

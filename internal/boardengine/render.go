@@ -1,5 +1,6 @@
 // render.go turns the entry list into the board's output files.
 // Those are README.md, a project-<slug>.md for each project and the root, and a design-*.md for each entry with a body.
+// Each render also writes board-data.js, the view projection that view.go builds.
 // Render is a pure function from the entries to a map of filename to content; the caller writes the files.
 // README.md is the overview of every top-level project, each in a collapsible section, with the root's own section last.
 // A project file holds its heading, its facts and brief, and its own entries.
@@ -41,7 +42,7 @@ const renderManifestFile = ".board-rendered.json"
 // An entry flagged discussed whose decision record file is missing from boardPath renders as undiscussed,
 // so no board file links a missing record.
 func RenderToDisk(boardPath string, tasks []Task, primeOwner string, out Outputs, now time.Time) error {
-	files, err := Render(withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, out, now)
+	files, err := renderFiles(tasks, withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, out, now)
 	if err != nil {
 		return err
 	}
@@ -118,7 +119,14 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
 func Render(tasks []Task, primeOwner string, out Outputs, now time.Time) (map[string]string, error) {
-	ordered, err := RenderOrder(tasks)
+	return renderFiles(tasks, tasks, primeOwner, out, now)
+}
+
+// renderFiles builds the board's output files from rendered, the copies the files read, and the view projection.
+// stored holds the entries as the board stores them: the projection takes each entry's revision over its stored copy,
+// and its decision-file name follows the rendered copy.
+func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now time.Time) (map[string]string, error) {
+	ordered, err := RenderOrder(rendered)
 	if err != nil {
 		return nil, err
 	}
@@ -134,9 +142,18 @@ func Render(tasks []Task, primeOwner string, out Outputs, now time.Time) (map[st
 		}
 	}
 
-	for name, content := range renderDesigns(tasks, out.DesignPrefix) {
+	for name, content := range renderDesigns(rendered, out.DesignPrefix) {
 		result[name] = content
 	}
+	view, err := buildView(stored, board)
+	if err != nil {
+		return nil, err
+	}
+	script, err := boardDataScript(view)
+	if err != nil {
+		return nil, err
+	}
+	result[BoardDataFile] = script
 	return result, nil
 }
 
@@ -275,6 +292,14 @@ func typeHeading(typeLabel string) string {
 		return "s"
 	}
 	return strings.ToUpper(typeLabel[:1]) + typeLabel[1:] + "s"
+}
+
+// noteSectionName is the name of the Notes subsection of a type label, Other for the empty label.
+func noteSectionName(typeLabel string) string {
+	if typeLabel == "" {
+		return otherNotesHeading
+	}
+	return typeHeading(typeLabel)
 }
 
 // notesTypeOrder is the order of the Notes subsections.
@@ -712,11 +737,7 @@ func (b boardView) entrySections(project Task, level int) []string {
 		if len(entries) == 0 {
 			continue
 		}
-		sectionName := otherNotesHeading
-		if typeLabel != "" {
-			sectionName = typeHeading(typeLabel)
-		}
-		lines = append(lines, countedHeading(sublevel, sectionName, len(entries)), "")
+		lines = append(lines, countedHeading(sublevel, noteSectionName(typeLabel), len(entries)), "")
 		lines = append(lines, b.table(entries, noteTable)...)
 	}
 
@@ -775,18 +796,27 @@ func (b boardView) childProjects(project Task) []TaskWithLayer {
 // A dependency the board holds no handle for is shown by its slug.
 func (b boardView) afterCell(t Task) string {
 	var after []string
-	for _, dep := range t.DependsOn {
-		entry, found := b.bySlug[dep]
-		switch {
-		case found && b.dependencies.met(dep):
-			// A met dependency does not hold t back.
-		case found && entry.Handle != "":
-			after = append(after, cellText(entry.Handle))
-		default:
+	for _, dep := range b.unmetDependencies(t) {
+		if handle := b.bySlug[dep].Handle; handle != "" {
+			after = append(after, cellText(handle))
+		} else {
 			after = append(after, codeSpan(dep))
 		}
 	}
 	return strings.Join(after, cellBreak)
+}
+
+// unmetDependencies returns the slugs of the dependencies of t that are not met, in depends_on order.
+// A dependency the board holds no entry for is unmet.
+func (b boardView) unmetDependencies(t Task) []string {
+	var unmet []string
+	for _, dep := range t.DependsOn {
+		if _, found := b.bySlug[dep]; found && b.dependencies.met(dep) {
+			continue
+		}
+		unmet = append(unmet, dep)
+	}
+	return unmet
 }
 
 // primeOwnerText is a board file's statement of the prime owner: the machine in a code span, or none recorded.
