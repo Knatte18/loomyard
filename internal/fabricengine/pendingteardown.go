@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -30,37 +30,23 @@ func pendingTeardownPath(hubPath, slug string) string {
 	return filepath.Join(filepath.Dir(fabriclayout.TeardownLockPath(hubPath, slug)), slug+pendingTeardownSuffix)
 }
 
-// pendingTeardownOf returns the record of job, handed over at handedAt, with the tips job tagged locally and its re-run.
-func pendingTeardownOf(job remoteTeardownJob, handedAt time.Time) fabriclayout.PendingTeardown {
-	return fabriclayout.PendingTeardown{
-		Slug: job.Slug, Kind: job.Kind, HandedAt: handedAt.UTC(), Worktree: job.Worktree,
-		WeftTip: job.WeftTip, TaskTip: job.TaskTip, Rerun: job.Rerun,
-	}
-}
-
 // writePendingTeardown records job, handed to a detached child at handedAt, as pending.
-func writePendingTeardown(hubPath string, job remoteTeardownJob, handedAt time.Time) error {
+func writePendingTeardown(hubPath string, job fabriccore.TeardownJob, handedAt time.Time) error {
 	path := pendingTeardownPath(hubPath, job.Slug)
-	return state.WriteJSON(path, path+".lock", pendingTeardownOf(job, handedAt))
+	return state.WriteJSON(path, path+".lock", fabriccore.PendingTeardownOf(job, handedAt))
 }
 
 // keepFailedTeardown keeps the pending-teardown record of job and writes the ways forward of its failed steps into it.
 // The listing then names what each failed step needs, in step order and each way forward once.
 // A job with no record gets one.
 // A failed write is logged; a record left on disk then names the way forward its own fields give.
-func keepFailedTeardown(hubPath string, job remoteTeardownJob, failures []remoteStepFailure) {
-	var steps []string
-	for _, failure := range failures {
-		if !slices.Contains(steps, failure.wayForward) {
-			steps = append(steps, failure.wayForward)
-		}
-	}
+func keepFailedTeardown(hubPath string, job fabriccore.TeardownJob, failures []fabriccore.TeardownStepFailure) {
 	path := pendingTeardownPath(hubPath, job.Slug)
 	err := state.UpdateJSON(path, path+".lock", func(record fabriclayout.PendingTeardown, found bool) (fabriclayout.PendingTeardown, error) {
 		if !found {
-			record = pendingTeardownOf(job, time.Now())
+			record = fabriccore.PendingTeardownOf(job, time.Now())
 		}
-		record.WayForward = strings.Join(steps, "; and ")
+		record.WayForward = fabriccore.TeardownWayForwards(failures)
 		return record, nil
 	})
 	if err != nil {
@@ -87,37 +73,62 @@ func clearPendingTeardown(hubPath, slug string) {
 // A slug with no record, or with any part of its pair left, is left as it is.
 // It holds the slug's teardown lock exclusive, and the refusal of a held lock names rerun as the command to run again.
 func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string) (res fabriclayout.RemoveResult, settled bool, err error) {
-	if !pathPresent(pendingTeardownPath(l.HubPath, slug)) {
-		return res, false, nil
-	}
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
-	release, err := t.lockPairTeardown(rec, l, slug, false, "re-run `"+rerun+"`")
-	if err != nil {
-		return res, false, err
-	}
-	defer release()
 
-	pair, err := t.inspectPair(l, slug)
+	lockPair := func(phase fabriccore.Phase) (func(), error) {
+		if phase != fabriccore.PhaseUnderLock {
+			return func() {}, nil
+		}
+		return t.lockPairTeardown(rec, l, slug, false, "re-run `"+rerun+"`")
+	}
+	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+		facts := &snapshot.Settle
+		for _, field := range fields {
+			switch field {
+			case fabriccore.FieldSettleRecord:
+				facts.Slug, facts.TaskPath = slug, WorktreePath(l, slug)
+				facts.RecordPath = pendingTeardownPath(l.HubPath, slug)
+				facts.RecordPresent = pathPresent(facts.RecordPath)
+			case fabriccore.FieldSettle:
+				pair, err := t.inspectPair(l, slug)
+				if err != nil {
+					return err
+				}
+				facts.Pair = pair.facts()
+				// A pair with a part left costs no network call.
+				if !facts.Pair.Remains() {
+					if facts.OnOrigin, err = t.originPairBranch(l, slug); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	var pushErr error
+	runners := map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
+			// The job reads both stores, since the record does not say which tags its teardown pushed.
+			job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: slug, DeleteTaskOnOrigin: true}
+			pushErr = pushOwedTagsByRule(rec, l, job, t.archiveSleep)
+			return pushErr
+		},
+		fabriccore.ActionPendingClear: func(fabriccore.Action) error {
+			clearPendingTeardown(l.HubPath, slug)
+			return nil
+		},
+	}
+
+	snapshot, err := runRule(fabriccore.SettleGonePair, fabriccore.SettleGonePair(fabriccore.Snapshot{}), read, lockPair, runners, nil)
 	if err != nil {
 		return res, false, err
 	}
-	// A nil error means a part of the pair is left.
-	if _, err := t.refuseWhenNothingRemains(l, slug, pair); !errors.Is(err, ErrPairNotFound) {
-		return res, false, err
+	if pushErr != nil {
+		return res, false, pushErr
 	}
-	// The job reads both stores, since the record does not say which tags its teardown pushed.
-	job := remoteTeardownJob{Kind: remoteTeardownRemove, Slug: slug, DeleteTaskOnOrigin: true}
-	if err := pushOwedArchiveTags(rec, l, job, t.archiveSleep); err != nil {
-		return res, false, err
-	}
-	clearPendingTeardown(l.HubPath, slug)
-	res.Slug = slug
-	res.Steps = []string{fabriclayout.RemoveStepPendingTeardown}
-	if pair.strayPath {
-		res.StrayPath = WorktreePath(l, slug)
-	}
-	return res, true, nil
+	res, settled = fabriccore.SettleResult(snapshot)
+	return res, settled, nil
 }
 
 // PendingTeardowns lists the hub's remote teardowns that did not finish, in slug order:
@@ -173,35 +184,21 @@ func pendingTeardownRecords(hubPath string) ([]fabriclayout.PendingTeardown, err
 			continue
 		}
 		if record.WayForward == "" {
-			record.WayForward = pendingTeardownWayForward(record)
+			// A records tip is the only case that needs the records repository found from the record's worktree.
+			var push *fabriccore.ArchiveTagPush
+			switch fabriccore.TeardownKind(record.Kind) {
+			case fabriccore.TeardownKindRemove, fabriccore.TeardownKindCleanup:
+				if record.WeftTip != "" {
+					push = archiveTagPushOf(recordsRootOf(record.Worktree), record.Slug, record.WeftTip)
+				}
+			case fabriccore.TeardownKindDiscard:
+				push = archiveTagPushOf(record.Worktree, record.Slug, record.TaskTip)
+			}
+			record.WayForward = fabriccore.PendingWayForward(record, push)
 		}
 		records = append(records, record)
 	}
 	return records, nil
-}
-
-// pendingTeardownWayForward returns what finishes the remote teardown record names.
-// It serves a record that holds no way forward of a failed step.
-// A tip the record carries may be tagged on this machine alone,
-// so the hand push of its archive tag comes before the re-run.
-// A records tip whose records repository cannot be found from the record's worktree names the re-run alone.
-func pendingTeardownWayForward(record fabriclayout.PendingTeardown) string {
-	job := remoteTeardownJob{
-		Kind: record.Kind, Slug: record.Slug, Worktree: record.Worktree,
-		WeftTip: record.WeftTip, TaskTip: record.TaskTip, Rerun: record.Rerun,
-	}
-	switch record.Kind {
-	case remoteTeardownRemove, remoteTeardownCleanup:
-		weftRoot := ""
-		if record.WeftTip != "" {
-			weftRoot = recordsRootOf(record.Worktree)
-		}
-		return recordsArchiveWayForward(job, weftRoot)
-	case remoteTeardownDiscard:
-		return discardWayForward(job)
-	default:
-		return unknownKindWayForward(record.Slug)
-	}
 }
 
 // recordsRootOf returns the root of the records repository paired with the code worktree, empty when it cannot be found.

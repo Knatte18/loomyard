@@ -15,7 +15,8 @@ import (
 )
 
 // snapshotRead reads the named fields of phase into snapshot.
-// A read that fails for a field returns a *fieldReadError, or several of them joined.
+// A read that fails for a field a rule may decide on returns a *fieldReadError, or several of them joined.
+// Any other error ends the rule as it stands.
 type snapshotRead func(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
 
 // actionRunner runs one action of the kind it is registered for.

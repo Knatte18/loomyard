@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -47,7 +48,7 @@ func (t *Topology) DiscardTaskBranch(l *lymcwd.Location, slug, rerun string) (re
 	if err != nil {
 		return fabriclayout.DiscardResult{}, err
 	}
-	var job *remoteTeardownJob
+	var job *fabriccore.TeardownJob
 	defer func() {
 		if job == nil {
 			hold.finish(nil)
@@ -86,7 +87,7 @@ func (t *Topology) DiscardTaskBranch(l *lymcwd.Location, slug, rerun string) (re
 		res.ArchiveTags = []string{localTag}
 	}
 
-	job = &remoteTeardownJob{Kind: remoteTeardownDiscard, Slug: slug, Worktree: repoDir, WarpBranch: warpBranch, TaskTip: localTip, Rerun: rerun}
+	job = &fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: slug, Worktree: repoDir, WarpBranch: warpBranch, TaskTip: localTip, Rerun: rerun}
 	out := hold.finish(job)
 	if out.ran {
 		res.ArchiveTags, res.OriginDeleted = out.discard.ArchiveTags, out.discard.OriginDeleted

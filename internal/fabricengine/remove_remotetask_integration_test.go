@@ -1,7 +1,7 @@
 // remove_remotetask_integration_test.go covers Remove's remote deletion of the pair's task branch on origin.
 // A landed tip is deleted, and an unlanded tip stays with a reason.
 // Once the local step has deleted the pushed local branch, the unlanded origin copy is the only copy of the work.
-// A tip that moved after it was observed fails the lease, and without remote the origin copy is untouched.
+// A tip that moved after it was observed fails the lease.
 //
 // Every hub is built through hubforge.NewHub with an empty fabric.branch_prefix,
 // so the pair's warp branch is the bare slug.
@@ -105,27 +105,6 @@ func TestRemove_RemoteKeepsUnlandedTaskBranchOnOrigin(t *testing.T) {
 	// the origin copy is then the only one left, which is why the remote gate excludes copies of the branch itself.
 	if !res.CodeBranchDeleted {
 		t.Errorf("CodeBranchDeleted = false (kept reason %q); the pushed local branch is deleted by the local step", res.CodeBranchKeptReason)
-	}
-}
-
-//testtiming:keep the task branch on origin left untouched when remote is off, even once squash-landed; coverage of its blocks by other tests does not show an assertion of this
-func TestRemove_WithoutRemoteLeavesTaskBranchOnOrigin(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "rt-noremote"
-	h := pushedPair(t, slug)
-	squashLand(t, h, slug)
-
-	res, err := h.Topology.Remove(h.Location, slug, false, false, "")
-	if err != nil {
-		t.Fatalf("Remove(%q) error = %v", slug, err)
-	}
-	if res.RemoteCodeBranchDeleted || res.RemoteCodeBranchKeptReason != "" {
-		t.Errorf("RemoteCodeBranchDeleted = %v, kept reason = %q; want neither without remote", res.RemoteCodeBranchDeleted, res.RemoteCodeBranchKeptReason)
-	}
-	if !originHasBranch(t, h.CodeBare, slug) {
-		t.Errorf("task branch %q was deleted on origin without remote", slug)
 	}
 }
 

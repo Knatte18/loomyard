@@ -94,6 +94,18 @@ type Snapshot struct {
 	Reconcile ReconcileFacts
 	// Ended is what is read for removing the pairs of ended runs.
 	Ended EndedFacts
+	// Teardown is what is read for running the remote steps of one teardown job.
+	Teardown TeardownFacts
+	// Remove is what is read for removing one pair.
+	Remove RemoveFacts
+	// Cleanup is what is read for sweeping the orphan records branches.
+	Cleanup CleanupFacts
+	// RemoteWarp is what is read for sweeping the task branches on the code store's origin.
+	RemoteWarp RemoteWarpFacts
+	// Prune is what is read for pruning stale pairs.
+	Prune PruneFacts
+	// Settle is what is read for settling the pending teardown of a gone pair.
+	Settle SettleFacts
 	// Backoff holds the delays between the attempts of a retried step, in order.
 	Backoff []time.Duration
 	// Outcomes are the outcomes of every action run so far.

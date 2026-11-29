@@ -509,6 +509,47 @@ func TestPushRun_HandsOverOnATakeover(t *testing.T) {
 		}
 	})
 
+	// mergeIntoPrime merges the run's code branch into the prime's, over a prime branch level with its upstream.
+	// It returns the prime's worktree and the upstream's tip.
+	mergeIntoPrime := func(t *testing.T, f *handOverFixture) (string, string) {
+		t.Helper()
+		primeDir := f.h.Location.WorktreePath()
+		gitkit.Git(t, primeDir, "push", "--set-upstream", "origin", gitkit.CurrentBranch(t, primeDir))
+		upstream := gitkit.RevParse(t, primeDir, "HEAD")
+		gitkit.Git(t, primeDir, "merge", "--no-ff", "-m", "merge the run", gitkit.CurrentBranch(t, f.h.PairCodeWorktree(slug)))
+		return primeDir, upstream
+	}
+
+	t.Run("AParentBranchAheadByTheRunsMergeAloneIsTaggedAndResetLevelWithItsUpstream", func(t *testing.T) {
+		t.Parallel()
+		f := newHandOverFixture(t, slug)
+		primeDir, upstream := mergeIntoPrime(t, f)
+		merge := gitkit.RevParse(t, primeDir, "HEAD")
+
+		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: f.h.Location}))
+
+		mergeTag := fabriclayout.OwnerArchiveTagName(slug, merge)
+		if got := gitkit.RevParse(t, f.h.CodeBare, mergeTag+"^{commit}"); got != merge {
+			t.Errorf("origin tag %s points at %s; want the merge %s", mergeTag, got, merge)
+		}
+		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != upstream {
+			t.Errorf("parent branch = %s; want it reset level with its upstream %s", got, upstream)
+		}
+	})
+
+	t.Run("AParentBranchWithACommitBeyondTheRunsMergeIsLeftAlone", func(t *testing.T) {
+		t.Parallel()
+		f := newHandOverFixture(t, slug)
+		primeDir, _ := mergeIntoPrime(t, f)
+		operators := gitkit.CommitFile(t, primeDir, "operator.txt", "operator\n", "the operator's own commit")
+
+		f.requireHandedOver(t, run(f, pairteardown.RunPush{InsidePair: true, Parent: f.h.Location}))
+
+		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != operators {
+			t.Errorf("parent branch = %s; want it left at the operator's commit %s", got, operators)
+		}
+	})
+
 	t.Run("ALocalPauseIntentOriginLacksIsNamedInTheNotice", func(t *testing.T) {
 		t.Parallel()
 		f := newHandOverFixture(t, slug)

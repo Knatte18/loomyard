@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
@@ -161,10 +162,10 @@ func (s *recordingStdin) Close() error {
 func TestChildHold_Finish(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	job := remoteTeardownJob{Kind: remoteTeardownRemove, Slug: "pair", Worktree: "/w", WeftTip: "abc"}
+	job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: "pair", Worktree: "/w", WeftTip: "abc"}
 	tests := []struct {
 		name          string
-		job           *remoteTeardownJob
+		job           *fabriccore.TeardownJob
 		writeErr      error
 		wantHandedOff bool
 		wantWritten   bool
@@ -204,7 +205,7 @@ func TestChildHold_Finish(t *testing.T) {
 				}
 				return
 			}
-			var written remoteTeardownJob
+			var written fabriccore.TeardownJob
 			if err := json.Unmarshal(stdin.Bytes(), &written); err != nil || written != job {
 				t.Errorf("finish() wrote %q; want the JSON of %+v (decode error %v)", stdin.String(), job, err)
 			}

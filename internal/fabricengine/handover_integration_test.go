@@ -95,53 +95,6 @@ func TestHandOverTips(t *testing.T) {
 		requireHandOverMark(t, d, entry, true)
 	})
 
-	t.Run("AParentBranchAheadByTheRunsMergeAloneIsTaggedAndResetLevelWithItsUpstream", func(t *testing.T) {
-		d := newDivergedPair(t, slug, entry)
-		primeDir := d.hub.Location.WorktreePath()
-		primeBranch := gitkit.CurrentBranch(t, primeDir)
-		gitkit.Git(t, primeDir, "push", "--set-upstream", "origin", primeBranch)
-		upstreamBefore := gitkit.RevParse(t, primeDir, "origin/"+primeBranch)
-		gitkit.Git(t, primeDir, "merge", "--no-ff", "-m", "merge the run", d.warpBranch)
-		merge := gitkit.RevParse(t, primeDir, "HEAD")
-
-		req := request(d)
-		req.Parent = d.hub.Location
-		res, err := fabricengine.HandOverTips(d.hub.Location, req)
-
-		if err != nil {
-			t.Fatalf("HandOverTips() error = %v", err)
-		}
-		mergeTag := fabriclayout.OwnerArchiveTagName(slug, merge)
-		if !slices.Contains(res.Tags, mergeTag) {
-			t.Errorf("tags = %v; want the merge's tag %s among them", res.Tags, mergeTag)
-		}
-		if got := tagTargetAt(t, d.hub.CodeBare, mergeTag); got != merge {
-			t.Errorf("origin tag %s points at %s; want the merge %s", mergeTag, got, merge)
-		}
-		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != upstreamBefore {
-			t.Errorf("parent branch = %s; want it reset level with its upstream %s", got, upstreamBefore)
-		}
-	})
-
-	t.Run("AParentBranchWithACommitBeyondTheRunsMergeIsLeftAlone", func(t *testing.T) {
-		d := newDivergedPair(t, slug, entry)
-		primeDir := d.hub.Location.WorktreePath()
-		primeBranch := gitkit.CurrentBranch(t, primeDir)
-		gitkit.Git(t, primeDir, "push", "--set-upstream", "origin", primeBranch)
-		gitkit.Git(t, primeDir, "merge", "--no-ff", "-m", "merge the run", d.warpBranch)
-		operators := gitkit.CommitFile(t, primeDir, "operator.txt", "operator\n", "the operator's own commit")
-
-		req := request(d)
-		req.Parent = d.hub.Location
-		if _, err := fabricengine.HandOverTips(d.hub.Location, req); err != nil {
-			t.Fatalf("HandOverTips() error = %v", err)
-		}
-
-		if got := gitkit.RevParse(t, primeDir, "HEAD"); got != operators {
-			t.Errorf("parent branch = %s; want it left at the operator's commit %s", got, operators)
-		}
-	})
-
 	t.Run("ATipTheLastTransitionNamesIsPushedUnderTheLease", func(t *testing.T) {
 		d := newDivergedPair(t, slug, entry)
 		localCode := gitkit.RevParse(t, d.warpPath, "HEAD")

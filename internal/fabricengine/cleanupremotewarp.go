@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -56,71 +57,174 @@ func (t *Topology) cleanupRemoteWarp(l *lymcwd.Location, apply bool, openPRHeads
 	defer func() { res.Mutations = rec.Snapshot() }()
 	res.Entries = []fabriclayout.RemoteWarpBranchEntry{}
 
-	repoDir := l.WorktreePath()
-	if _, urlErr := gitrepo.New(repoDir).RemoteURL(originRemoteName); urlErr != nil {
-		res.SkippedReason = fmt.Sprintf("no remote sweep attempted: the warp repo has no %q remote configured: %v", originRemoteName, urlErr)
+	run, err := t.readRemoteWarp(rec, l, apply, openPRHeads)
+	if err != nil {
+		return res, err
+	}
+	if res.SkippedReason = fabriccore.RemoteWarpSkippedReason(run.facts); res.SkippedReason != "" {
 		return res, nil
-	}
-
-	tips, err := remoteBranchTips(repoDir)
-	if err != nil {
-		return res, err
-	}
-	defaultBranch, err := remoteDefaultBranch(repoDir)
-	if err != nil {
-		return res, err
-	}
-
-	weftRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return res, fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	weftBranches, err := remoteBranchTips(weftRoot)
-	if err != nil {
-		return res, err
-	}
-	archiveTagRefs, err := remoteTagRefs(weftRoot, fabriclayout.ArchiveTagPrefix+"*")
-	if err != nil {
-		return res, err
-	}
-
-	checkedOut, err := checkedOutBranches(repoDir)
-	if err != nil {
-		return res, err
-	}
-
-	// One fetch makes every observed tip's objects local and brings the default branch's tracking ref up to date;
-	// the landed check compares against that ref.
-	if _, err := gitrepo.New(repoDir).FetchWithArgs("--no-tags", originRemoteName); err != nil {
-		return res, fmt.Errorf("fetch %q: %w", originRemoteName, err)
-	}
-	parent := originRemoteName + "/" + defaultBranch
-
-	for _, branch := range sortedKeys(tips) {
-		entry := fabriclayout.RemoteWarpBranchEntry{Branch: branch}
-		entry.Reason = t.keptReason(branch, defaultBranch, weftBranches, archiveTagRefs, checkedOut, openPRHeads)
-		if entry.Reason == "" {
-			entry.Reason = unlandedReason(repoDir, branch, tips[branch], parent)
-		}
-		entry.Candidate = entry.Reason == ""
-		res.Entries = append(res.Entries, entry)
 	}
 
 	if afterEnumerate != nil {
 		afterEnumerate()
 	}
-	if !apply || openPRHeads == nil {
-		return res, nil
+	if apply && openPRHeads != nil {
+		for _, branch := range run.candidates() {
+			if err := t.deleteLeftoverUnderLock(run, branch); err != nil {
+				return res, err
+			}
+		}
+	}
+	res.Entries = fabriccore.RemoteWarpEntries(run.facts)
+	return res, nil
+}
+
+// remoteWarpRun reads the snapshot of one sweep of origin's task branches and runs the actions of each candidate.
+type remoteWarpRun struct {
+	topology *Topology
+	rec      *Mutations
+	location *lymcwd.Location
+	facts    fabriccore.RemoteWarpFacts
+}
+
+// readRemoteWarp reads what the sweep keeps or offers each of origin's branches on.
+// A code store with no origin reads nothing else.
+func (t *Topology) readRemoteWarp(rec *Mutations, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (*remoteWarpRun, error) {
+	run := &remoteWarpRun{topology: t, rec: rec, location: l, facts: fabriccore.RemoteWarpFacts{
+		Apply: apply, OriginRemote: originRemoteName, OpenPRHeads: openPRHeads, OpenPRsKnown: openPRHeads != nil,
+		Slugs: map[string]string{}, PairBranches: map[string][]string{},
+		Unlanded: map[string]string{}, Candidates: map[string]fabriccore.RemoteWarpCandidate{},
+	}}
+	facts := &run.facts
+	repoDir := l.WorktreePath()
+	if _, urlErr := gitrepo.New(repoDir).RemoteURL(originRemoteName); urlErr != nil {
+		facts.OriginError = urlErr.Error()
+		return run, nil
 	}
 
-	for i := range res.Entries {
-		entry := &res.Entries[i]
-		if !entry.Candidate {
-			continue
-		}
-		t.deleteLeftoverUnderLock(rec, l, entry, defaultBranch, parent, tips[entry.Branch])
+	var err error
+	if facts.Tips, err = remoteBranchTips(repoDir); err != nil {
+		return nil, err
 	}
-	return res, nil
+	if facts.DefaultBranch, err = remoteDefaultBranch(repoDir); err != nil {
+		return nil, err
+	}
+	weftRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return nil, fmt.Errorf("resolve weft repo root: %w", err)
+	}
+	if facts.RecordsBranches, err = remoteBranchTips(weftRoot); err != nil {
+		return nil, err
+	}
+	if facts.ArchiveTagRefs, err = remoteTagRefs(weftRoot, fabriclayout.ArchiveTagPrefix+"*"); err != nil {
+		return nil, err
+	}
+	if facts.CheckedOut, err = checkedOutBranches(repoDir); err != nil {
+		return nil, err
+	}
+	// One fetch makes every observed tip's objects local and brings the default branch's tracking ref up to date;
+	// the landed check compares against that ref.
+	if _, err := gitrepo.New(repoDir).FetchWithArgs("--no-tags", originRemoteName); err != nil {
+		return nil, fmt.Errorf("fetch %q: %w", originRemoteName, err)
+	}
+	for branch := range facts.Tips {
+		slug := slugOfBranch(t.cfg, branch)
+		facts.Slugs[branch], facts.PairBranches[branch] = slug, pairBranchNames(t.cfg, slug)
+	}
+	// With no landed verdict read yet, the candidates are the branches no other condition keeps.
+	for _, branch := range run.candidates() {
+		facts.Unlanded[branch] = unlandedReason(repoDir, branch, facts.Tips[branch], run.parent(), false)
+	}
+	return run, nil
+}
+
+// parent returns the tracking ref the landed check compares against.
+func (r *remoteWarpRun) parent() string {
+	return originRemoteName + "/" + r.facts.DefaultBranch
+}
+
+// candidates returns the branches no condition read so far keeps, sorted.
+func (r *remoteWarpRun) candidates() []string {
+	var branches []string
+	for _, entry := range fabriccore.RemoteWarpEntries(r.facts) {
+		if entry.Candidate {
+			branches = append(branches, entry.Branch)
+		}
+	}
+	return branches
+}
+
+// sweep runs the rule of the candidate branch with runners and returns the snapshot it ended on.
+func (r *remoteWarpRun) sweep(branch string, runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
+	r.facts.Current = branch
+	return runRule(fabriccore.RemoteWarpDelete, fabriccore.RemoteWarpDelete(fabriccore.Snapshot{}), r.read, nil, runners, nil)
+}
+
+// read fills the snapshot of the current candidate; a failed read is a fact of the candidate.
+// The first read is of the checkouts, since the sweep's earlier read may predate an Add of the slug.
+// The read the rule asks for after the owed tag pushes is of the landed verdict with local branches left out.
+// A reread that names no field runs no check.
+func (r *remoteWarpRun) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	branch := r.facts.Current
+	candidate := r.facts.Candidates[branch]
+	repoDir := r.location.WorktreePath()
+	switch {
+	case candidate.LockBusyReason != "" || candidate.LockError != "":
+	case len(snapshot.Outcomes) == 0:
+		checkedOut, err := checkedOutBranches(repoDir)
+		if err != nil {
+			candidate.CheckoutError = err.Error()
+		}
+		candidate.CheckedOut = checkedOut[branch]
+	case len(fields) > 0 && len(snapshot.Outcomes) == 1 && snapshot.Outcomes[0].Class == fabriccore.OutcomeDone:
+		candidate.LandedRead = true
+		candidate.Unlanded = unlandedReason(repoDir, branch, r.facts.Tips[branch], r.parent(), true)
+	}
+	r.facts.Candidates[branch] = candidate
+	snapshot.RemoteWarp = r.facts
+	return nil
+}
+
+// runners returns the runners of the current candidate's actions; what each did is kept on the candidate's facts.
+func (r *remoteWarpRun) runners() map[fabriccore.ActionKind]actionRunner {
+	repoDir := r.location.WorktreePath()
+	keep := func(change func(*fabriccore.RemoteWarpCandidate)) {
+		candidate := r.facts.Candidates[r.facts.Current]
+		change(&candidate)
+		r.facts.Candidates[r.facts.Current] = candidate
+	}
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
+			// A discard job with no tip of its own names the code store alone, and leaves no tag out.
+			job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: r.facts.Slugs[r.facts.Current]}
+			err := pushOwedTagsByRule(r.rec, r.location, job, r.topology.archiveSleep)
+			if err != nil {
+				keep(func(c *fabriccore.RemoteWarpCandidate) { c.PushError = err.Error() })
+			}
+			return err
+		},
+		fabriccore.ActionRefDelete: func(action fabriccore.Action) error {
+			deleted, err := deleteRemoteBranch(r.rec, remoteBranchRequest{
+				what:      "delete leftover task branch on remote",
+				repoDir:   repoDir,
+				remote:    originRemoteName,
+				branch:    action.Ref,
+				ownership: ownedPairWarpBranch(action.Ref, r.facts.DefaultBranch),
+				dirtiness: dirtyUnlandedRemoteTip(r.parent()),
+				leaseSHA:  action.Expect,
+				force:     false,
+			})
+			keep(func(c *fabriccore.RemoteWarpCandidate) {
+				c.Deleted = deleted
+				if refusal, ok := RefusalOf(err); ok {
+					c.RefusalReason = refusal.Reason
+				} else if err != nil {
+					c.DeleteError = err.Error()
+				}
+			})
+			return err
+		},
+	}
 }
 
 // checkedOutBranches lists the branches some worktree of the repository at repoDir has checked out.
@@ -136,144 +240,43 @@ func checkedOutBranches(repoDir string) (map[string]bool, error) {
 	return checkedOut, nil
 }
 
-// deleteLeftoverUnderLock deletes the candidate entry's branch on origin, leased to tip.
-// It takes the slug's teardown lock on one try:
-// a held lock keeps the candidate with a Reason, and any other lock error fills Error.
-// Under the lock it re-reads whether a hub worktree has the branch checked out.
-// The sweep's earlier read may predate an Add of the slug;
-// a checkout found now keeps the candidate with a Reason.
-// It then pushes the slug's local archive tags that origin lacks, since one of them may be all that holds the tip's work;
-// a failed push fills Error and deletes nothing.
-// The landed check then runs with local branches left out, and a tip that fails it keeps its branch with a Reason.
-func (t *Topology) deleteLeftoverUnderLock(rec *Mutations, l *lymcwd.Location, entry *fabriclayout.RemoteWarpBranchEntry, defaultBranch, parent, tip string) {
-	repoDir := l.WorktreePath()
-	slug := slugOfBranch(t.cfg, entry.Branch)
+// deleteLeftoverUnderLock sweeps the candidate branch under the teardown lock of its slug, which it takes on one try.
+// What happened is kept on the candidate's facts; the error returned is a fault of the executor alone.
+func (t *Topology) deleteLeftoverUnderLock(run *remoteWarpRun, branch string) error {
+	slug := run.facts.Slugs[branch]
 	// The lock file is the sweep's scratch state, not a mutation of the branch, so it joins no record.
-	release, lockErr := t.lockPairTeardown(NewMutations(l.HubPath), l, slug, true, cleanupSweepRerun)
+	release, lockErr := t.lockPairTeardown(NewMutations(run.location.HubPath), run.location, slug, true, cleanupSweepRerun)
+	var candidate fabriccore.RemoteWarpCandidate
 	switch {
 	case errors.Is(lockErr, ErrPairBusy):
-		entry.Reason = teardownLockHeldReason(slug)
-		return
+		candidate.LockBusyReason = teardownLockHeldReason(slug)
 	case lockErr != nil:
-		entry.Error = fmt.Sprintf("take the teardown lock of the pair %q failed: %v", slug, lockErr)
-		return
-	}
-	defer release()
-
-	checkedOut, err := checkedOutBranches(repoDir)
-	if err != nil {
-		entry.Error = err.Error()
-		return
-	}
-	if checkedOut[entry.Branch] {
-		entry.Reason = "kept: a hub worktree now has the branch checked out, so its pair is live"
-		return
-	}
-	if err := pushLocalArchiveTags(rec, repoDir, slug, "", t.archiveSleep); err != nil {
-		entry.Error = err.Error()
-		return
-	}
-	// A local branch holds nothing on origin, so the delete below would take origin's only copy of work such a branch holds.
-	if err := checkUnlandedRemoteTip(remoteBranchRequest{
-		what:                   "delete leftover task branch on remote",
-		repoDir:                repoDir,
-		remote:                 originRemoteName,
-		branch:                 entry.Branch,
-		dirtiness:              dirtyUnlandedRemoteTip(parent),
-		leaseSHA:               tip,
-		localBranchesDoNotHold: true,
-	}); err != nil {
-		reason := err.Error()
-		if refusal, ok := RefusalOf(err); ok {
-			reason = refusal.Reason
-		}
-		entry.Reason = "kept: with local branches left out, " + reason
-		return
-	}
-
-	deleted, delErr := deleteRemoteBranch(rec, remoteBranchRequest{
-		what:      "delete leftover task branch on remote",
-		repoDir:   repoDir,
-		remote:    originRemoteName,
-		branch:    entry.Branch,
-		ownership: ownedPairWarpBranch(entry.Branch, defaultBranch),
-		dirtiness: dirtyUnlandedRemoteTip(parent),
-		leaseSHA:  tip,
-		force:     false,
-	})
-	switch {
-	case delErr == nil:
-		entry.Deleted = deleted
+		candidate.LockError = lockErr.Error()
 	default:
-		if refusal, ok := RefusalOf(delErr); ok {
-			entry.Error = refusal.Reason
-		} else {
-			entry.Error = fmt.Sprintf("delete leftover task branch %s on %s: %v", entry.Branch, originRemoteName, delErr)
-		}
+		defer release()
 	}
-}
-
-// keptReason names the first deletion condition the branch fails before the landed check.
-// It returns the empty string when the branch passes them all.
-func (t *Topology) keptReason(branch, defaultBranch string, weftBranches map[string]string, archiveTagRefs []string, checkedOut map[string]bool, openPRHeads map[string]bool) string {
-	if branch == defaultBranch {
-		return "origin's default branch"
-	}
-	slug := slugOfBranch(t.cfg, branch)
-	if slug == "" {
-		return "not fabric-managed: empty slug"
-	}
-	// An archive tag is evidence only for a branch this machine's prefix names:
-	// the slug of any other branch is a guess at where its prefix stops, so a tag of that slug proves nothing of it.
-	evidenceTagRefs := archiveTagRefs
-	if !slices.Contains(pairBranchNames(t.cfg, slug), branch) {
-		evidenceTagRefs = nil
-	}
-	if !hasWeftEvidence(slug, fabriclayout.RecordsBranchName(branch), weftBranches, evidenceTagRefs) {
-		return "not fabric-managed: the weft origin holds neither a weft branch nor an archive tag for it"
-	}
-	if checkedOut[branch] {
-		return "checked out in a hub worktree"
-	}
-	if openPRHeads == nil {
-		return "open pull requests unknown; nothing is deleted"
-	}
-	if openPRHeads[branch] {
-		return "head of an open pull request"
-	}
-	return ""
-}
-
-// hasWeftEvidence reports whether the weft origin holds weftBranch or an archive/<slug>/* tag.
-func hasWeftEvidence(slug, weftBranch string, weftBranches map[string]string, archiveTagRefs []string) bool {
-	if _, ok := weftBranches[weftBranch]; ok {
-		return true
-	}
-	tagPrefix := "refs/tags/" + fabriclayout.ArchiveTagPrefix + slug + "/"
-	for _, ref := range archiveTagRefs {
-		if strings.HasPrefix(ref, tagPrefix) {
-			return true
-		}
-	}
-	return false
+	run.facts.Candidates[branch] = candidate
+	_, err := run.sweep(branch, run.runners())
+	return err
 }
 
 // unlandedReason runs the landed check of tip against parent and returns why it failed.
 // It returns the empty string when the tip's work is landed on parent.
-func unlandedReason(repoDir, branch, tip, parent string) string {
+// With localBranchesDoNotHold, a commit that only a local branch also holds counts as held nowhere else.
+func unlandedReason(repoDir, branch, tip, parent string, localBranchesDoNotHold bool) string {
 	err := checkUnlandedRemoteTip(remoteBranchRequest{
-		what:      "classify leftover task branch on remote",
-		repoDir:   repoDir,
-		remote:    originRemoteName,
-		branch:    branch,
-		dirtiness: dirtyUnlandedRemoteTip(parent),
-		leaseSHA:  tip,
+		what:                   "check leftover task branch on remote",
+		repoDir:                repoDir,
+		remote:                 originRemoteName,
+		branch:                 branch,
+		dirtiness:              dirtyUnlandedRemoteTip(parent),
+		leaseSHA:               tip,
+		localBranchesDoNotHold: localBranchesDoNotHold,
 	})
 	if err == nil {
 		return ""
 	}
-	var refusal *destructiveRefusal
-	if errors.As(err, &refusal) {
+	if refusal, ok := RefusalOf(err); ok {
 		return refusal.Reason
 	}
 	return err.Error()
@@ -390,14 +393,4 @@ func remoteDefaultBranch(dir string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("cannot determine the default branch of %q", originRemoteName)
-}
-
-// sortedKeys returns m's keys in ascending order.
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

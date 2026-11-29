@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -96,12 +97,17 @@ func acquireTeardownShared(hubPath, slug string, wait time.Duration) (release fu
 // The commits stay local for the next push.
 // here names this machine for the takeover read of a rejected records push, as CoalescePushRequest reads it.
 func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.MachineNames) (fabriclayout.PushResult, error) {
-	if !req.ParentLocked && pauserecord.GateCovered() {
-		logger.Info("fabricengine: a pause covers the push; exiting with the commits left local", "slug", req.TeardownSlug)
+	facts := fabriccore.DetachedPushFacts{
+		ParentLocked:    req.ParentLocked,
+		PauseCovers:     !req.ParentLocked && pauserecord.GateCovered(),
+		TeardownSlugSet: req.TeardownSlug != "",
+	}
+	if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
+		logger.Info(skip, "slug", req.TeardownSlug)
 		return fabriclayout.PushResult{}, nil
 	}
 
-	if req.TeardownSlug != "" {
+	if facts.TeardownSlugSet {
 		if err := ensureTeardownLockDir(hubPath, req.TeardownSlug); err != nil {
 			return fabriclayout.PushResult{}, err
 		}
@@ -109,8 +115,9 @@ func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.
 		if err != nil {
 			return fabriclayout.PushResult{}, fmt.Errorf("fabricengine: take the teardown lock: %w", err)
 		}
-		if !acquired {
-			logger.Warn("fabricengine: the pair is being removed; its push is not run", "slug", req.TeardownSlug)
+		facts.LockTried, facts.LockWon = true, acquired
+		if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
+			logger.Warn(skip, "slug", req.TeardownSlug)
 			return fabriclayout.PushResult{}, nil
 		}
 		defer func() { _ = held.Release() }()
@@ -124,8 +131,11 @@ func DetachedPush(hubPath string, req fabriclayout.PushSpawn, here fabriclayout.
 		if worktree == "" {
 			continue
 		}
-		if info, err := os.Stat(worktree); err != nil || !info.IsDir() {
-			logger.Warn("fabricengine: a worktree of the push is gone; its push is not run", "path", worktree)
+		info, err := os.Stat(worktree)
+		facts.PathsRead = true
+		facts.PathIsDir = append(facts.PathIsDir, err == nil && info.IsDir())
+		if skip := fabriccore.DetachedPushSkip(facts); skip != "" {
+			logger.Warn(skip, "path", worktree)
 			return fabriclayout.PushResult{}, nil
 		}
 	}
@@ -167,8 +177,9 @@ func (t *Topology) lockPairTeardown(rec *Mutations, l *lymcwd.Location, slug str
 // teardownLockRefusal is the refusal for a teardown lock of slug that another holder kept.
 // With try set it wraps ErrPairBusy after one attempt; otherwise it wraps ErrPairPushRunning and names rerun.
 func teardownLockRefusal(slug string, try bool, rerun string) error {
+	sentinel := ErrPairPushRunning
 	if try {
-		return fmt.Errorf("the teardown lock of the pair %q is held by a push or another removal: %w", slug, ErrPairBusy)
+		sentinel = ErrPairBusy
 	}
-	return fmt.Errorf("a push or removal of the pair %q is still running or waiting under a pause; %s once it finishes or the pause is resumed, or end the stuck push or teardown child, whose pid `lym tender status` lists under the pair's owner: %w", slug, rerun, ErrPairPushRunning)
+	return fmt.Errorf("%s: %w", fabriccore.TeardownLockRefusal(slug, try, rerun), sentinel)
 }

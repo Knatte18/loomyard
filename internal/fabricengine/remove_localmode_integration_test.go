@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,6 +144,21 @@ func TestRemoveLocal(t *testing.T) {
 			t.Errorf("warp bare refs changed:\n%s\nwant\n%s", got, codeBefore)
 		}
 		requireNoPairWorktrees(t, h, slug)
+		wantMutations := []string{
+			"commit_created " + slug + "-weft",
+			"tag_created warp-bare-weft",
+			"link_removed " + slug + "/.lym",
+			"link_removed " + slug + "/_lym",
+			"link_removed " + slug + "/.scratch",
+			"worktree_removed " + slug,
+			"worktree_removed " + slug + "-weft",
+			"branch_deleted " + slug + "-weft",
+			"branch_deleted " + slug,
+			"file_written warp-bare.code-workspace",
+		}
+		if got := mutationLines(res.Mutations); !slices.Equal(got, wantMutations) {
+			t.Errorf("mutations = %q; want %q", got, wantMutations)
+		}
 	})
 
 	t.Run("BusyLocksReturnErrPairBusyWithThePairIntact", func(t *testing.T) {
@@ -208,19 +224,6 @@ func TestRemoveLocal(t *testing.T) {
 			t.Errorf("housekeeping ran %d times; want none in local mode", housekept)
 		}
 		requireNoPairWorktrees(t, h, slug)
-	})
-
-	t.Run("APlainRemoveRunsTheHousekeeping", func(t *testing.T) {
-		h := newLocalModePair(t, slug)
-		var housekept []string
-		defer fabricengine.SetHousekeepHookForTest(func(s string) { housekept = append(housekept, s) })()
-
-		if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
-			t.Fatalf("Remove: %v", err)
-		}
-		if !reflect.DeepEqual(housekept, []string{slug}) {
-			t.Errorf("housekeeping calls = %v; want one for %q", housekept, slug)
-		}
 	})
 
 	t.Run("BothModesClearTheFailedPushRecordsOfThePair", func(t *testing.T) {

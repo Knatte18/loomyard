@@ -111,8 +111,18 @@ func TestCommand_RemoveRemoteSettlesThePendingRecordOfAGonePair(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("Execute(remove --remote %s) = %d; want 0\noutput: %s", slug, code, output)
 	}
-	if steps := envelope.RequireOK(t, output).Raw["steps"]; !reflect.DeepEqual(steps, []any{fabriclayout.RemoveStepPendingTeardown}) {
+	env := envelope.RequireOK(t, output)
+	if steps := env.Raw["steps"]; !reflect.DeepEqual(steps, []any{fabriclayout.RemoveStepPendingTeardown}) {
 		t.Errorf("steps = %v; want [%s]\noutput: %s", steps, fabriclayout.RemoveStepPendingTeardown, output)
+	}
+	// The settling's one mutation is the teardown lock file it brought into being.
+	lockTarget, err := filepath.Rel(h.Path, fabriclayout.TeardownLockPath(h.Path, slug))
+	if err != nil {
+		t.Fatalf("relate the lock path to the hub: %v", err)
+	}
+	wantMutations := []any{map[string]any{"kind": string(fabriclayout.KindFileWritten), "target": filepath.ToSlash(lockTarget)}}
+	if got := env.Raw["mutations"]; !reflect.DeepEqual(got, wantMutations) {
+		t.Errorf("mutations = %v; want %v\noutput: %s", got, wantMutations, output)
 	}
 	if _, err := os.Stat(record); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("stat of the pending record = %v; want it removed", err)

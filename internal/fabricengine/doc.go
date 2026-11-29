@@ -240,12 +240,14 @@
 // `ValidatePairSlug` is the one slug rule, matching `ErrInvalidSlug`.
 //
 // `Remove` is the paired teardown.
+// Its refusals and action list are the core's `fabriccore.RefuseRemoval` and `fabriccore.Removal`.
 // It never deletes a directory git declined to remove unless it is a registered linked worktree of the warp repo.
 // Deleting the directory after git refuses would lose a whole git clone, gitdir included, and report success.
 // The prime worktree is refused by name.
 // `Remove` tags the local weft tip `archive/<slug>/<tip>` before its first mutation, after its refusals,
 // so the run records stay reachable once the branch is deleted; a failed tag leaves everything in place.
 // Remote steps go to a detached teardown child, and a failure is logged and mailed to the hub's orch.
+// The child's steps are the core rule `fabriccore.TeardownChild`, run by `runRule`.
 // The child first pushes each `archive/<slug>/*` tag an earlier teardown made locally and origin lacks,
 // so a re-run deletes no branch on origin while this machine's tag alone holds a tip of it.
 // A child that ends before its job does, killed outright included, leaves a pending-teardown record.

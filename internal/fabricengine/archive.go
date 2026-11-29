@@ -1,5 +1,5 @@
-// archive.go archives the tips a teardown deletes, under archive/<slug>/ tags pushed to origin.
-// It tags and pushes the local tip, and also an origin tip the local tip does not contain.
+// archive.go holds the helpers that archive the tips a teardown deletes, under archive/<slug>/ tags.
+// They create a tag, push it to the store's archive prefix on origin and read a local branch's tip.
 // The tags keep the run records on those tips reachable after their branch is gone.
 // Tag creation and push destroy nothing, so they stay out of destroy.go.
 
@@ -16,8 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
@@ -40,133 +38,6 @@ func archiveTagPushDelays() []time.Duration {
 // A failed archive leaves the pair untouched, so a plain re-run retries it.
 // The message names neither side of the pair, for callers outside the fabric vocabulary.
 var ErrArchiveFailed = errors.New("archiving the pair's records before teardown failed")
-
-// weftArchive records the tags and tips of one weft-branch archive.
-// The zero value says nothing was archived.
-type weftArchive struct {
-	// localTag is the archive tag at the local weft tip.
-	localTag string
-	// originTag is the archive tag at origin's weft tip, set only when that tip is neither the local tip nor an ancestor of it.
-	originTag string
-	// localTip is the local weft tip, or origin's when the branch exists only there.
-	localTip string
-	// originTip is origin's weft tip after any branch push, empty when origin has no weft branch.
-	originTip string
-	// leaseTip is the origin tip a later delete of the weft branch on origin is leased on.
-	// It is covered by localTag or originTag.
-	leaseTip string
-}
-
-// archiveWeftTip archives the tip of weftBranch under an archive/<slug>/<first 12 hex of the tip SHA> tag.
-// It pushes the tag to the weft repo's origin.
-// When tip is empty, the tip is the local refs/heads/<weftBranch> when present, else origin's copy, which is fetched.
-// A caller that read the tip before deleting the branch passes it as tip.
-// The tag name is deterministic from slug and tip, so a resumed teardown on the same tip finds its own tag and succeeds.
-// A new tip archives under a new name.
-// A non-empty hold replaces tip with the first parent of hold, so nothing pushed to origin reaches hold.
-//
-// With no origin remote, it archives nothing and returns a skippedReason and no error.
-// A branch present neither locally nor on origin also archives nothing, with no reason and no error.
-// There is nothing to archive.
-//
-// With a branch on both sides, it reads origin's tip and fetches it by SHA when it differs from the local tip,
-// so both tips are present locally to compare.
-// With pushBranch set and origin lacking the local tip, it first pushes the local tip alone to the weft branch:
-// origin lacks the local tip when it has no branch, or its tip is neither the local tip nor a descendant of it.
-// The push rebases nothing and does not push the code branch.
-// It writes the tracking ref under the remote-refs lock and needs no local branch.
-// A refused branch push is logged at Warn and never fails the archive.
-// It then tags and pushes the local tip.
-// When origin's tip after that push is neither the local tip nor an ancestor of it, it tags and pushes that tip too.
-// The returned weftArchive names the tags and the origin tip a later delete is leased on.
-//
-// An existing tag of that name pointing elsewhere, and any tag push failure, are returned errors.
-// A push refused with a bare "(failed)", "cannot lock ref" or "missing necessary objects" is retried.
-// Retries wait on the archive push's delay schedule, sleeping through sleep, and a nil sleep sleeps for real.
-// Every returned error wraps ErrArchiveFailed.
-// KindTagPushed is recorded on rec only after the push observably succeeded.
-func archiveWeftTip(rec *Mutations, l *lymcwd.Location, slug, weftBranch, tip string, pushBranch bool, hold string, sleep func(time.Duration)) (archive weftArchive, skippedReason string, err error) {
-	defer func() {
-		if err != nil {
-			err = fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-		}
-	}()
-
-	weftRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return weftArchive{}, "", fmt.Errorf("archive weft tip of %q: resolve weft repo: %w", weftBranch, err)
-	}
-
-	if _, urlErr := gitrepo.New(weftRoot).RemoteURL(originRemoteName); urlErr != nil {
-		return weftArchive{}, fmt.Sprintf(
-			"no archive tag pushed: the weft repo has no %q remote configured: %v",
-			originRemoteName, urlErr), nil
-	}
-
-	switch {
-	case hold != "":
-		tip, err = heldCeiling(weftRoot, hold)
-	case tip == "":
-		tip, err = resolveArchiveTip(weftRoot, weftBranch)
-	}
-	if err != nil {
-		return weftArchive{}, "", err
-	}
-	if tip == "" {
-		return weftArchive{}, "", nil
-	}
-
-	originTip, err := remoteHeadTip(weftRoot, weftBranch)
-	if err != nil {
-		return weftArchive{}, "", fmt.Errorf("push archive tag %q to %q: read the tip of weft branch %q there: %w", fabriclayout.ArchiveTagName(slug, tip), originRemoteName, weftBranch, err)
-	}
-	if originTip != "" && originTip != tip {
-		if _, err := gitrepo.New(weftRoot).FetchWithArgs(originRemoteName, originTip); err != nil {
-			return weftArchive{}, "", fmt.Errorf("fetch the tip %s of weft branch %q from %q: %w", originTip, weftBranch, originRemoteName, err)
-		}
-	}
-
-	if pushBranch {
-		originHoldsTip := originTip == tip
-		if originTip != "" && !originHoldsTip {
-			originHoldsTip, err = isAncestorOrEqual(weftRoot, tip, originTip)
-			if err != nil {
-				return weftArchive{}, "", fmt.Errorf("compare the local and origin tips of weft branch %q: %w", weftBranch, err)
-			}
-		}
-		if !originHoldsTip {
-			ns, err := originNamespaceAt(weftRoot)
-			if err != nil {
-				return weftArchive{}, "", fmt.Errorf("read the layout of the repo holding weft branch %q: %w", weftBranch, err)
-			}
-			if pushErr := gitrepo.New(weftRoot).PushCommit(originRemoteName, tip, weftBranch, ns); pushErr != nil {
-				logger.Warn("fabricengine: pushing the weft branch before its archive tag failed; the tag still holds the local tip", "branch", weftBranch, "error", pushErr)
-			} else {
-				originTip = tip
-			}
-		}
-	}
-
-	localTag, err := tagAndPushArchiveTip(rec, weftRoot, slug, tip, "weft", sleep)
-	if err != nil {
-		return weftArchive{}, "", err
-	}
-	archive = weftArchive{localTag: localTag, localTip: tip, originTip: originTip, leaseTip: originTip}
-
-	if originTip != "" && originTip != tip {
-		originBehind, err := isAncestorOrEqual(weftRoot, originTip, tip)
-		if err != nil {
-			return weftArchive{}, "", fmt.Errorf("compare the origin and local tips of weft branch %q: %w", weftBranch, err)
-		}
-		if !originBehind {
-			archive.originTag, err = tagAndPushArchiveTip(rec, weftRoot, slug, originTip, "weft", sleep)
-			if err != nil {
-				return weftArchive{}, "", err
-			}
-		}
-	}
-	return archive, "", nil
-}
 
 // archiveTaskTip archives tip, a commit of the task branch of slug, under its archive tag in the repo at repoDir.
 // The tag is archive/<slug>/<first 12 hex of tip>, and it is pushed to the repo's origin.
@@ -263,87 +134,6 @@ func pushArchiveTag(rec *Mutations, repoDir, tag string, sleep func(time.Duratio
 	return nil
 }
 
-// pushLocalArchiveTags pushes each archive/<slug>/* tag of the repository at dir that origin lacks.
-// A teardown that ended before its tag push leaves such a tag on this machine alone,
-// and its re-run finds no local branch to archive that tip from.
-// The tag of ownTip is left out, since the caller's own archive step settles that tip; an empty ownTip leaves none out.
-// A repository with no origin remote, and one holding no such tag, is left alone with no read of origin.
-// A push refused retryably is retried on the archive push's delay schedule, sleeping through sleep.
-// Every returned error wraps ErrArchiveFailed.
-func pushLocalArchiveTags(rec *Mutations, dir, slug, ownTip string, sleep func(time.Duration)) error {
-	if _, urlErr := gitrepo.New(dir).RemoteURL(originRemoteName); urlErr != nil {
-		return nil
-	}
-	fail := func(err error) error {
-		return fmt.Errorf("%w: push the archive tags of %q that only %s holds: %w", ErrArchiveFailed, slug, dir, err)
-	}
-
-	listed, err := gitexec.Run([]string{"for-each-ref", "--format=%(refname)", "refs/tags/" + fabriclayout.ArchiveTagPrefix + slug}, dir)
-	if err != nil {
-		return fail(fmt.Errorf("list the local archive tags: %w", err))
-	}
-	ownTag := ""
-	if ownTip != "" {
-		ownTag = fabriclayout.ArchiveTagName(slug, ownTip)
-	}
-	var local []string
-	for _, ref := range strings.Fields(listed) {
-		if tag := strings.TrimPrefix(ref, "refs/tags/"); tag != ownTag {
-			local = append(local, tag)
-		}
-	}
-	if len(local) == 0 {
-		return nil
-	}
-
-	onOrigin, err := remoteTagsUnder(dir, fabriclayout.ArchiveTagPrefix+slug+"/")
-	if err != nil {
-		return fail(fmt.Errorf("list the archive tags on %q: %w", originRemoteName, err))
-	}
-	for _, tag := range local {
-		if _, held := onOrigin[tag]; held {
-			continue
-		}
-		if err := pushArchiveTag(rec, dir, tag, sleep); err != nil {
-			return fail(err)
-		}
-	}
-	return nil
-}
-
-// tagWeftTipForArchive tags the local tip of weftBranch before a teardown deletes the branch.
-// The tag is archive/<slug>/<first 12 hex of the tip>, and the function returns the tip and the tag.
-// A weft repo with no origin remote tags nothing and returns the reason no archive tag is pushed,
-// and a branch with no local copy returns an empty tip and tag.
-// With a non-empty hold the tip tagged and returned is the first parent of hold, never the branch's own.
-// Every returned error wraps ErrArchiveFailed.
-func tagWeftTipForArchive(l *lymcwd.Location, slug, weftBranch, hold string) (tip, tag, skippedReason string, err error) {
-	weftRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return "", "", "", fmt.Errorf("%w: archive weft tip of %q: resolve weft repo: %w", ErrArchiveFailed, weftBranch, err)
-	}
-	if _, urlErr := gitrepo.New(weftRoot).RemoteURL(originRemoteName); urlErr != nil {
-		return "", "", fmt.Sprintf("no archive tag pushed: the weft repo has no %q remote configured: %v", originRemoteName, urlErr), nil
-	}
-	tip, err = localBranchTip(weftRoot, weftBranch)
-	if err != nil || tip == "" {
-		if err != nil {
-			err = fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-		}
-		return "", "", "", err
-	}
-	if hold != "" {
-		if tip, err = heldCeiling(weftRoot, hold); err != nil {
-			return "", "", "", fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-		}
-	}
-	tag, err = createArchiveTag(weftRoot, slug, tip, "weft")
-	if err != nil {
-		return "", "", "", fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-	}
-	return tip, tag, "", nil
-}
-
 // createArchiveTag tags tip as archive/<slug>/<first 12 hex of tip> in the repo at repoDir.
 // It touches no remote and returns the tag name.
 // A tag already at tip is reused.
@@ -385,45 +175,4 @@ func localBranchTip(repoDir, branch string) (string, error) {
 		return "", fmt.Errorf("resolve branch %q: %w", branch, err)
 	}
 	return strings.TrimSpace(out), nil
-}
-
-// resolveArchiveTip returns the full SHA of weftBranch in the weft repo at weftRoot.
-// It is the local branch's SHA when present; otherwise it is the origin's copy, fetched into the repo.
-// It returns an empty SHA and no error when the branch exists in neither place.
-// It returns an error when the origin cannot be read to find out.
-func resolveArchiveTip(weftRoot, weftBranch string) (string, error) {
-	if tip, err := localBranchTip(weftRoot, weftBranch); err != nil || tip != "" {
-		return tip, err
-	}
-
-	ns, err := originNamespaceAt(weftRoot)
-	if err != nil {
-		return "", err
-	}
-	wanted := ns.Branch(weftBranch)
-	listed, err := gitexec.Run([]string{"ls-remote", originRemoteName, wanted}, weftRoot)
-	if err != nil {
-		var gitErr *gitexec.GitError
-		if errors.As(err, &gitErr) {
-			return "", fmt.Errorf("look up weft branch %q on %q: %w", weftBranch, originRemoteName, err)
-		}
-		return "", err
-	}
-	// ls-remote matches a pattern by its tail, so only the line naming exactly this branch is its tip.
-	tip := ""
-	for _, line := range strings.Split(listed, "\n") {
-		sha, ref, found := strings.Cut(strings.TrimSpace(line), "\t")
-		if found && ref == wanted {
-			tip = sha
-		}
-	}
-	if tip == "" {
-		return "", nil
-	}
-	// The tip is fetched by SHA, so the answer never rests on FETCH_HEAD.
-	// Another fetch of the worktree can rewrite FETCH_HEAD once the lock is released.
-	if _, err := gitrepo.New(weftRoot).FetchWithArgs(originRemoteName, tip); err != nil {
-		return "", fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
-	}
-	return tip, nil
 }

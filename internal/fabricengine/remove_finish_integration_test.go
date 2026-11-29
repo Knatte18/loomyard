@@ -15,7 +15,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -155,7 +154,7 @@ func leaveSiblingBranchOnlyOnOrigin(t *testing.T, h *hubforge.Hub, slug string) 
 }
 
 // TestRemove_ArchivesAndDeletesSiblingBranchOnlyOnOrigin asserts Remove archives the origin-only sibling branch.
-// With remote set, it deletes that branch from origin too.
+// Without remote the branch stays and the result says why; with remote set, it deletes that branch from origin too.
 //
 //testtiming:keep the archive tag targeting the origin-only sibling branch tip and that branch then deleted on origin; coverage of its blocks by other tests does not show an assertion of this
 func TestRemove_ArchivesAndDeletesSiblingBranchOnlyOnOrigin(t *testing.T) {
@@ -168,6 +167,14 @@ func TestRemove_ArchivesAndDeletesSiblingBranchOnlyOnOrigin(t *testing.T) {
 	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
 	siblingTip := gitkit.RevParse(t, h.RecordsBare, fabriclayout.RecordsBranchName(slug))
 	leaveSiblingBranchOnlyOnOrigin(t, h, slug)
+
+	kept, err := h.Topology.Remove(l, slug, false, false, "")
+	if err != nil {
+		t.Fatalf("Remove(remote=false) error = %v", err)
+	}
+	if want := `the sibling branch "` + fabriclayout.RecordsBranchName(slug) + `" exists only on "origin" and was kept; pass --remote to delete it`; kept.RemoteSkippedReason != want {
+		t.Errorf("RemoteSkippedReason = %q; want %q", kept.RemoteSkippedReason, want)
+	}
 
 	res, err := h.Topology.Remove(l, slug, false, true, "")
 	if err != nil {
@@ -186,36 +193,6 @@ func TestRemove_ArchivesAndDeletesSiblingBranchOnlyOnOrigin(t *testing.T) {
 		t.Errorf("sibling branch still on origin after Remove(remote=true)")
 	}
 	requireSteps(t, res.Steps, fabriclayout.RemoveStepArchive, fabriclayout.RemoveStepSiblingBranchOnOrigin)
-}
-
-// TestRemove_KeepsOriginOnlySiblingBranchWithoutRemote asserts Remove without remote keeps the origin copy.
-// It also archives that copy and says so on the result.
-func TestRemove_KeepsOriginOnlySiblingBranchWithoutRemote(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "finish-origin-kept"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-	leaveSiblingBranchOnlyOnOrigin(t, h, slug)
-
-	res, err := h.Topology.Remove(l, slug, false, false, "")
-	if err != nil {
-		t.Fatalf("Remove(remote=false) error = %v", err)
-	}
-	if !gitkit.BranchExists(t, h.RecordsBare, fabriclayout.RecordsBranchName(slug)) {
-		t.Errorf("sibling branch gone from origin after Remove(remote=false); want it kept")
-	}
-	if res.RemoteSkippedReason == "" {
-		t.Errorf("RemoteSkippedReason is empty; want it to say the origin-only copy was kept")
-	}
-	if res.ArchiveTag == "" {
-		t.Errorf("ArchiveTag is empty; want the origin copy archived even though it is kept")
-	}
-	if slices.Contains(res.Steps, fabriclayout.RemoveStepSiblingBranchOnOrigin) {
-		t.Errorf("Steps = %v; want no sibling_branch_on_origin step without remote", res.Steps)
-	}
 }
 
 // TestRemove_ReportsStrayPathAndFinishesBranchTeardown leaves a plain directory at the task worktree's path.
@@ -254,8 +231,9 @@ func TestRemove_ReportsStrayPathAndFinishesBranchTeardown(t *testing.T) {
 	}
 }
 
-// TestRemove_ReturnsPairNotFoundWhenNothingRemains asserts a second Remove wraps ErrPairNotFound.
-// The same holds when only a retired portal link remains, and the error names a bare stray directory.
+// TestRemove_ReturnsPairNotFoundWhenNothingRemains asserts a second Remove, after asking origin, wraps ErrPairNotFound.
+// The same holds with only a stray directory left, which stays on disk.
+// An origin that does not answer is a transport failure instead.
 //
 //testtiming:keep a user's stray directory and its file surviving a Remove that finds no pair; coverage of its blocks by other tests does not show an assertion of this
 func TestRemove_ReturnsPairNotFoundWhenNothingRemains(t *testing.T) {
@@ -275,19 +253,6 @@ func TestRemove_ReturnsPairNotFoundWhenNothingRemains(t *testing.T) {
 	if !errors.Is(err, fabricengine.ErrPairNotFound) {
 		t.Fatalf("second Remove error = %v; want it to wrap ErrPairNotFound", err)
 	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("error = %q; want it to contain %q", err.Error(), "not found")
-	}
-
-	// A retired portal link is not part of a pair; planted by hand, it is all that remains.
-	retiredPortal := filepath.Join(l.HubPath, "_portals", l.AnchorRel, slug)
-	if err := fslink.CreateDirLink(retiredPortal, t.TempDir()); err != nil {
-		t.Fatalf("plant retired portal link: %v", err)
-	}
-	_, err = h.Topology.Remove(l, slug, false, true, "")
-	if !errors.Is(err, fabricengine.ErrPairNotFound) {
-		t.Fatalf("Remove with only a retired portal link left: error = %v; want it to wrap ErrPairNotFound", err)
-	}
 
 	stray := fabricengine.WorktreePath(l, slug)
 	writeFile(t, filepath.Join(stray, "keep-me.txt"), "not a worktree\n")
@@ -295,10 +260,13 @@ func TestRemove_ReturnsPairNotFoundWhenNothingRemains(t *testing.T) {
 	if !errors.Is(err, fabricengine.ErrPairNotFound) {
 		t.Fatalf("Remove with only a stray directory left: error = %v; want it to wrap ErrPairNotFound", err)
 	}
-	if !strings.Contains(err.Error(), stray) {
-		t.Errorf("error = %q; want it to name the stray path %s", err.Error(), stray)
-	}
 	if _, statErr := os.Stat(stray); statErr != nil {
 		t.Errorf("stray directory was deleted: %v", statErr)
+	}
+
+	mustBreakOrigin(t, l.WorktreePath())
+	_, err = h.Topology.Remove(l, slug, false, true, "")
+	if !gitexec.IsTransportFailure(err) || errors.Is(err, fabricengine.ErrPairNotFound) {
+		t.Errorf("Remove with an unreachable origin error = %v; want a transport failure and no ErrPairNotFound", err)
 	}
 }

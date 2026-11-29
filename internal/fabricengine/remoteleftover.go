@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -122,7 +123,7 @@ func probeWeftLeftover(l *lymcwd.Location, slug, weftBranch string, localExists 
 		return weftLeftover{}, err
 	}
 	if tip == "" {
-		return weftLeftover{live: localExists, originAbsent: true}, nil
+		return weftLeftoverOf(fabriccore.JudgeWeftLeftover(fabriccore.WeftLeftoverFacts{LocalExists: localExists})), nil
 	}
 
 	if localExists {
@@ -133,69 +134,87 @@ func probeWeftLeftover(l *lymcwd.Location, slug, weftBranch string, localExists 
 	if err != nil {
 		return weftLeftover{}, err
 	}
-	for name, target := range tags {
-		if target == tip {
-			return weftLeftover{tip: tip, tag: name}, nil
+	facts := fabriccore.WeftLeftoverFacts{OriginTip: tip, Tags: tags, TagCovers: map[string]*bool{}}
+	fetched := false
+	for {
+		verdict := fabriccore.JudgeWeftLeftover(facts)
+		if verdict.Next == "" {
+			return weftLeftoverOf(verdict), nil
 		}
-	}
-	if len(tags) == 0 {
-		return weftLeftover{live: true}, nil
-	}
-
-	ns, err := originNamespaceAt(weftRoot)
-	if err != nil {
-		return weftLeftover{}, err
-	}
-	// FETCH_HEAD only: no local branch, remote-tracking ref or tag is created.
-	args := []string{"fetch", "--no-tags", "--refmap=", originRemoteName, ns.Branch(weftBranch)}
-	for name := range tags {
-		args = append(args, ns.Tag(name))
-	}
-	if _, err := gitexec.Run(args, weftRoot); err != nil {
-		return weftLeftover{}, fmt.Errorf("fetch weft branch %q and its archive tags from %q: %w", weftBranch, originRemoteName, err)
-	}
-	for name, target := range tags {
-		ok, err := isAncestorOrEqual(weftRoot, tip, target)
+		if !fetched {
+			ns, err := originNamespaceAt(weftRoot)
+			if err != nil {
+				return weftLeftover{}, err
+			}
+			// FETCH_HEAD only: no local branch, remote-tracking ref or tag is created.
+			args := []string{"fetch", "--no-tags", "--refmap=", originRemoteName, ns.Branch(weftBranch)}
+			for name := range tags {
+				args = append(args, ns.Tag(name))
+			}
+			if _, err := gitexec.Run(args, weftRoot); err != nil {
+				return weftLeftover{}, fmt.Errorf("fetch weft branch %q and its archive tags from %q: %w", weftBranch, originRemoteName, err)
+			}
+			fetched = true
+		}
+		covers, err := isAncestorOrEqual(weftRoot, tip, tags[verdict.NextTag])
 		if err != nil {
 			return weftLeftover{}, err
 		}
-		if ok {
-			return weftLeftover{tip: tip, tag: name}, nil
-		}
+		facts.TagCovers[verdict.NextTag] = &covers
 	}
-	return weftLeftover{live: true}, nil
 }
 
 // probeLiveLocalWeft decides what a live pair's existing local weftBranch needs given the origin tip it found there.
 // The origin tip is fetched into FETCH_HEAD only when it is not already an ancestor of the local tip.
 func probeLiveLocalWeft(weftRoot, slug, weftBranch, originTip string) (weftLeftover, error) {
-	behindOrEqual, err := isAncestorOrEqual(weftRoot, originTip, "refs/heads/"+weftBranch)
-	if err != nil {
-		return weftLeftover{}, err
+	facts := fabriccore.WeftLeftoverFacts{LocalExists: true, OriginTip: originTip}
+	originRef := ""
+	for {
+		verdict := fabriccore.JudgeWeftLeftover(facts)
+		switch verdict.Next {
+		case fabriccore.WeftFactOriginBehindLocal:
+			behind, err := isAncestorOrEqual(weftRoot, originTip, "refs/heads/"+weftBranch)
+			if err != nil {
+				return weftLeftover{}, err
+			}
+			facts.OriginBehindLocal = &behind
+		case fabriccore.WeftFactLocalBehindOrigin:
+			ns, err := originNamespaceAt(weftRoot)
+			if err != nil {
+				return weftLeftover{}, err
+			}
+			originRef = ns.Branch(weftBranch)
+			if _, err := gitexec.Run([]string{"fetch", "--no-tags", "--refmap=", originRemoteName, originRef}, weftRoot); err != nil {
+				return weftLeftover{}, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
+			}
+			localTip, err := gitrepo.New(weftRoot).RefSHA("refs/heads/" + weftBranch)
+			if err != nil {
+				return weftLeftover{}, fmt.Errorf("resolve local weft branch %q: %w", weftBranch, err)
+			}
+			behind, err := isAncestorOrEqual(weftRoot, localTip, originTip)
+			if err != nil {
+				return weftLeftover{}, err
+			}
+			facts.LocalBehindOrigin = &behind
+		default:
+			// A divergence is only judged after the origin ref was resolved for the fetch.
+			if verdict.Diverged {
+				return weftLeftover{}, &ErrRemoteLeftover{Slug: slug, Branch: weftBranch, RemoteTip: originTip, kind: leftoverDivergedAdoptedWeft, originRef: originRef}
+			}
+			return weftLeftoverOf(verdict), nil
+		}
 	}
-	if behindOrEqual {
-		return weftLeftover{live: true}, nil
-	}
+}
 
-	ns, err := originNamespaceAt(weftRoot)
-	if err != nil {
-		return weftLeftover{}, err
+// weftLeftoverOf is the probe's answer for a final verdict that refuses nothing.
+func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
+	return weftLeftover{
+		live:          verdict.Live,
+		fastForwardTo: verdict.FastForwardTo,
+		tip:           verdict.Tip,
+		tag:           verdict.Tag,
+		originAbsent:  verdict.OriginAbsent,
 	}
-	if _, err := gitexec.Run([]string{"fetch", "--no-tags", "--refmap=", originRemoteName, ns.Branch(weftBranch)}, weftRoot); err != nil {
-		return weftLeftover{}, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
-	}
-	localTip, err := gitrepo.New(weftRoot).RefSHA("refs/heads/" + weftBranch)
-	if err != nil {
-		return weftLeftover{}, fmt.Errorf("resolve local weft branch %q: %w", weftBranch, err)
-	}
-	ahead, err := isAncestorOrEqual(weftRoot, localTip, originTip)
-	if err != nil {
-		return weftLeftover{}, err
-	}
-	if ahead {
-		return weftLeftover{live: true, fastForwardTo: originTip}, nil
-	}
-	return weftLeftover{}, &ErrRemoteLeftover{Slug: slug, Branch: weftBranch, RemoteTip: originTip, kind: leftoverDivergedAdoptedWeft, originRef: ns.Branch(weftBranch)}
 }
 
 // judgeWarpLeftover judges tip, the origin tip of warpBranch as the caller read it; "" means origin lacks the branch.
@@ -205,18 +224,18 @@ func probeLiveLocalWeft(weftRoot, slug, weftBranch, originTip string) (weftLefto
 // otherwise it refuses.
 // It touches no remote.
 func judgeWarpLeftover(l *lymcwd.Location, slug, warpBranch, tip string, live bool) (adoptTip string, onOrigin bool, err error) {
-	dir := l.WorktreePath()
-	if tip == "" {
-		return "", false, nil
+	ancestorOfHead := false
+	if tip != "" && !live {
+		ancestorOfHead, err = isAncestorOrEqual(l.WorktreePath(), tip, "HEAD")
+		if err != nil {
+			return "", true, err
+		}
 	}
-	if live {
-		return tip, true, nil
+	adoptTip, onOrigin, refused := fabriccore.JudgeWarpLeftover(tip, live, ancestorOfHead)
+	if refused {
+		return "", onOrigin, &ErrRemoteLeftover{Slug: slug, Branch: warpBranch, RemoteTip: tip, kind: leftoverDivergedWarp}
 	}
-	ok, err := isAncestorOrEqual(dir, tip, "HEAD")
-	if err != nil || ok {
-		return "", true, err
-	}
-	return "", true, &ErrRemoteLeftover{Slug: slug, Branch: warpBranch, RemoteTip: tip, kind: leftoverDivergedWarp}
+	return adoptTip, onOrigin, nil
 }
 
 // dropStaleOriginTracking drops the remote-tracking ref and upstream setting of the weft branch when weftAbsent;

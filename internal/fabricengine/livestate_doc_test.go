@@ -93,13 +93,9 @@
 //     So a gate refusal fails the cell even when its substring matches.
 //     The manifest diff also fails, because remove.go tears down the pair's junction links before the pre-flight.
 //   - (4) clean x Cleanup x "." -- cleanup must never delete the primary weft branch.
-//     Three checks guard it: the primaryWeft carve-out in cleanup.go, the liveWarpBranches liveness check
-//     one line above that carve-out, and the primaryWeftBranch check in resolveManagedBranch (destroy.go).
-//     The liveness check alone protects the primary in TestCleanup_PrimaryBranchSurvivesForceWhenNotCheckedOut.
-//     That fixture moves only the weft side off main-weft.
-//     Disabling any one check leaves the branch protected by the other two.
-//     With all three disabled, that test fails: Cleanup reports the primary weft branch "main-weft" as handled.
-//     The clean/Cleanup/"." cell covers the same protection.
+//     Three checks guard it: the sweep's primary carve-out, its live-pair check ahead of that carve-out,
+//     and the primaryWeftBranch check in resolveManagedBranch (destroy.go).
+//     The clean/Cleanup/"." cell covers this protection.
 //     It also covers Cleanup's ordinary orphan deletion, through the branch cleanupCase deliberately orphans.
 //     Its Build moves the prime pair off the hub's default branch.
 //     Its Effect asserts that the primary weft branch still exists afterward.

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -28,7 +29,7 @@ func TestRunTeardownChild_SettlesThePendingRecordOnceItEnds(t *testing.T) {
 	const slug = "pair"
 	taskTip := strings.Repeat("b", 40)
 	taskTag := fabriclayout.ArchiveTagName(slug, taskTip)
-	encode := func(t *testing.T, job remoteTeardownJob) string {
+	encode := func(t *testing.T, job fabriccore.TeardownJob) string {
 		t.Helper()
 		raw, err := json.Marshal(job)
 		if err != nil {
@@ -53,13 +54,13 @@ func TestRunTeardownChild_SettlesThePendingRecordOnceItEnds(t *testing.T) {
 			},
 		},
 		{name: "AJobThatRan", input: func(t *testing.T, worktree string) string {
-			return encode(t, remoteTeardownJob{Kind: remoteTeardownDiscard, Slug: slug, Worktree: worktree, WarpBranch: slug})
+			return encode(t, fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: slug, Worktree: worktree, WarpBranch: slug})
 		}},
 		{
 			name:              "AJobWhoseRemoteStepFailedKeepsTheRecordWithItsWayForward",
 			unreachableOrigin: true,
 			input: func(t *testing.T, worktree string) string {
-				return encode(t, remoteTeardownJob{Kind: remoteTeardownDiscard, Slug: slug, Worktree: worktree, WarpBranch: slug, TaskTip: taskTip})
+				return encode(t, fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: slug, Worktree: worktree, WarpBranch: slug, TaskTip: taskTip})
 			},
 			wantWayForward: func(worktree string) string {
 				return "push the archive tag with `git -C " + worktree + " push origin refs/tags/" + taskTag + ":refs/tags/" + taskTag +
@@ -79,7 +80,7 @@ func TestRunTeardownChild_SettlesThePendingRecordOnceItEnds(t *testing.T) {
 			if tt.unreachableOrigin {
 				gitkit.Git(t, worktree, "remote", "add", "origin", filepath.Join(hub, "no-such-origin"))
 			}
-			if err := writePendingTeardown(hub, remoteTeardownJob{Kind: remoteTeardownDiscard, Slug: slug}, time.Now()); err != nil {
+			if err := writePendingTeardown(hub, fabriccore.TeardownJob{Kind: fabriccore.TeardownKindDiscard, Slug: slug}, time.Now()); err != nil {
 				t.Fatalf("writePendingTeardown() error = %v; want nil", err)
 			}
 

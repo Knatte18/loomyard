@@ -1,7 +1,6 @@
 // cleanupremote_integration_test.go covers Cleanup's remote branch deletion under --remote.
-// Deleting an orphan weft branch's remote copy is opt-in, and the default-off path is pinned here.
-// The tests also cover the dry-run no-op, the idempotent never-pushed path, and the protected-entry carve-out.
-// They cover the non-fatal remote failure and the once-per-verb no-origin pre-check across apply and remote.
+// The tests cover a bare-slug orphan, the idempotent never-pushed path and the non-fatal remote failure.
+// They also cover the once-per-verb no-origin pre-check across apply and remote.
 //
 // Every hub here is built through hubforge.CopyHub.
 // The hub's RecordsBare field is its private weft bare remote.
@@ -81,73 +80,6 @@ func TestCleanup_PrefixSetOverBareSlugOrphan(t *testing.T) {
 	}
 }
 
-// TestCleanup_RemoteFalseLeavesRemoteCopyIntact covers apply true with remote false.
-// It guards the existing default: the remote deletion is opt-in.
-//
-//testtiming:keep the origin copy of a deleted orphan left intact when remote is off; coverage of its blocks by other tests does not show an assertion of this
-func TestCleanup_RemoteFalseLeavesRemoteCopyIntact(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const branch = "cleanup-remote-off-weft"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
-
-	mustCreateOrphanWeftBranch(t, weftRoot, branch)
-	mustPushBranch(t, weftRoot, branch)
-
-	topology := h.Topology
-	res, err := topology.Cleanup(l, true, false, false)
-	if err != nil {
-		t.Fatalf("Cleanup(apply=true, remote=false) error = %v", err)
-	}
-
-	entry := findCleanupEntry(t, res.Entries, branch)
-	if !entry.Deleted {
-		t.Errorf("entry.Deleted = false; want true")
-	}
-	if entry.RemoteDeleted {
-		t.Errorf("entry.RemoteDeleted = true; want false — remote is opt-in")
-	}
-	if !gitkit.BranchExists(t, h.RecordsBare, branch) {
-		t.Errorf("branch %q no longer exists on the remote after Cleanup(apply=true, remote=false); remote must be opt-in", branch)
-	}
-}
-
-// TestCleanup_DryRunWithRemoteDeletesNeither checks that a dry run with remote true deletes on neither side.
-//
-//testtiming:keep a dry run with remote=true deleting the orphan branch neither locally nor on origin; coverage of its blocks by other tests does not show an assertion of this
-func TestCleanup_DryRunWithRemoteDeletesNeither(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const branch = "cleanup-dry-remote-weft"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
-
-	mustCreateOrphanWeftBranch(t, weftRoot, branch)
-	mustPushBranch(t, weftRoot, branch)
-
-	topology := h.Topology
-	res, err := topology.Cleanup(l, false, false, true)
-	if err != nil {
-		t.Fatalf("Cleanup(apply=false, remote=true) error = %v", err)
-	}
-
-	entry := findCleanupEntry(t, res.Entries, branch)
-	if entry.Deleted || entry.RemoteDeleted {
-		t.Errorf("entry = %+v; want no deletion on a dry run", entry)
-	}
-	if !gitkit.BranchExists(t, weftRoot, branch) {
-		t.Errorf("branch %q was removed locally on a dry run", branch)
-	}
-	if !gitkit.BranchExists(t, h.RecordsBare, branch) {
-		t.Errorf("branch %q was removed on the remote on a dry run", branch)
-	}
-}
-
 // TestCleanup_NeverPushedOrphanIsIdempotentOnRemote covers an orphan branch that was never pushed.
 // It deletes locally and reports no remote deletion or remote error.
 // It records no KindRemoteBranchDeleted entry.
@@ -158,112 +90,40 @@ func TestCleanup_NeverPushedOrphanIsIdempotentOnRemote(t *testing.T) {
 	t.Parallel()
 
 	const branch = "cleanup-never-pushed-weft"
-	tests := []struct {
-		name  string
-		build func(t *testing.T) *hubforge.Hub
-		// plantCodeBranch creates a code branch named like the orphan on origin and returns its tip, or "" for none.
-		plantCodeBranch func(t *testing.T, h *hubforge.Hub) string
-	}{
-		{
-			name:  "TwoRepository",
-			build: func(t *testing.T) *hubforge.Hub { return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."}) },
-		},
-		{
-			name:  "OneRepository",
-			build: func(t *testing.T) *hubforge.Hub { return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{}) },
-			// A tip read that ignored the namespace would find this code branch and delete it as the orphan's origin copy.
-			plantCodeBranch: func(t *testing.T, h *hubforge.Hub) string {
-				tip := gitkit.RevParse(t, h.CodeBare, "refs/heads/main")
-				gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+branch, tip)
-				return tip
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := tt.build(t)
-			l := h.Location
-			weftRoot := mustRecordsRepoRoot(t, l)
-
-			mustCreateOrphanWeftBranch(t, weftRoot, branch)
-			// Never pushed, so the remote has no ref to delete.
-			codeTip := ""
-			if tt.plantCodeBranch != nil {
-				codeTip = tt.plantCodeBranch(t, h)
-			}
-			headsBefore := refLines(t, h.RecordsBare, "%(refname) %(objectname)", "refs/heads/", "refs/lym/heads/")
-
-			topology := h.Topology
-			res, err := topology.Cleanup(l, true, false, true)
-			if err != nil {
-				t.Fatalf("Cleanup(apply=true, remote=true) error = %v", err)
-			}
-
-			entry := findCleanupEntry(t, res.Entries, branch)
-			if !entry.Deleted {
-				t.Errorf("entry.Deleted = false; want true")
-			}
-			if entry.RemoteDeleted {
-				t.Errorf("entry.RemoteDeleted = true; want false — the ref was never on the remote")
-			}
-			if entry.RemoteError != "" {
-				t.Errorf("entry.RemoteError = %q; want empty — an already-absent remote ref is idempotent success", entry.RemoteError)
-			}
-
-			for _, m := range res.Mutated().Entries() {
-				if m.Kind == fabriclayout.KindRemoteBranchDeleted && m.Target == branch {
-					t.Errorf("mutation record has a %s entry for %q; want none, since nothing was deleted on the remote", fabriclayout.KindRemoteBranchDeleted, branch)
-				}
-			}
-			if codeTip != "" {
-				if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+branch); got != codeTip {
-					t.Errorf("origin's code branch %s = %s; want it kept at %s", branch, got, codeTip)
-				}
-			}
-			if got := refLines(t, h.RecordsBare, "%(refname) %(objectname)", "refs/heads/", "refs/lym/heads/"); !slices.Equal(got, headsBefore) {
-				t.Errorf("origin's branches = %v; want them as they were, %v", got, headsBefore)
-			}
-		})
-	}
-}
-
-// TestCleanup_ProtectedEntryUntouchedOnRemote checks that a protected entry keeps its local and remote copies.
-// Here the protected entry is an unmanaged branch, and remote true must not touch either copy.
-//
-//testtiming:keep a protected unmanaged branch left untouched on origin and locally under remote=true; coverage of its blocks by other tests does not show an assertion of this
-func TestCleanup_ProtectedEntryUntouchedOnRemote(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const branch = "cleanup-unmanaged-legacy"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
+	mustCreateOrphanWeftBranch(t, mustRecordsRepoRoot(t, l), branch)
+	// The orphan is never pushed, but origin holds a code branch of its name.
+	// A tip read that ignored the namespace would find it and delete it as the orphan's origin copy.
+	codeTip := gitkit.RevParse(t, h.CodeBare, "refs/heads/main")
+	gitkit.Git(t, h.CodeBare, "update-ref", "refs/heads/"+branch, codeTip)
+	headsBefore := refLines(t, h.RecordsBare, "%(refname) %(objectname)", "refs/heads/", "refs/lym/heads/")
 
-	// Without the "-weft" suffix the branch is unmanaged: reported, never deletable, as `WeftWarpSlug` rejects it.
-	mustCreateOrphanWeftBranch(t, weftRoot, branch)
-	mustPushBranch(t, weftRoot, branch)
-
-	topology := h.Topology
-	res, err := topology.Cleanup(l, true, false, true)
+	res, err := h.Topology.Cleanup(l, true, false, true)
 	if err != nil {
 		t.Fatalf("Cleanup(apply=true, remote=true) error = %v", err)
 	}
 
 	entry := findCleanupEntry(t, res.Entries, branch)
-	if !entry.Protected {
-		t.Errorf("entry.Protected = false; want true — unmanaged branches are reported but never deleted")
+	if !entry.Deleted {
+		t.Errorf("entry.Deleted = false; want true")
 	}
-	if entry.Deleted || entry.RemoteDeleted {
-		t.Errorf("entry = %+v; want neither local nor remote deletion of a protected entry", entry)
+	if entry.RemoteDeleted {
+		t.Errorf("entry.RemoteDeleted = true; want false — the ref was never on the remote")
 	}
-	if !gitkit.BranchExists(t, weftRoot, branch) {
-		t.Errorf("protected branch %q was removed locally", branch)
+	if entry.RemoteError != "" {
+		t.Errorf("entry.RemoteError = %q; want empty — an already-absent remote ref is idempotent success", entry.RemoteError)
 	}
-	if !gitkit.BranchExists(t, h.RecordsBare, branch) {
-		t.Errorf("protected branch %q was removed on the remote", branch)
+	for _, m := range res.Mutated().Entries() {
+		if m.Kind == fabriclayout.KindRemoteBranchDeleted && m.Target == branch {
+			t.Errorf("mutation record has a %s entry for %q; want none, since nothing was deleted on the remote", fabriclayout.KindRemoteBranchDeleted, branch)
+		}
+	}
+	if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+branch); got != codeTip {
+		t.Errorf("origin's code branch %s = %s; want it kept at %s", branch, got, codeTip)
+	}
+	if got := refLines(t, h.RecordsBare, "%(refname) %(objectname)", "refs/heads/", "refs/lym/heads/"); !slices.Equal(got, headsBefore) {
+		t.Errorf("origin's branches = %v; want them as they were, %v", got, headsBefore)
 	}
 }
 

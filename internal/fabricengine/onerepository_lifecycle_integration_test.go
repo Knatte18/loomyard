@@ -7,6 +7,7 @@
 package fabricengine_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -282,15 +283,16 @@ func TestOneRepositoryPair_RecordsLiveInTheNamespace(t *testing.T) {
 		tip := gitkit.RevParse(t, recordsRoot, branch)
 		gitkit.Git(t, recordsRoot, "branch", "-D", branch)
 
-		tag, reason, err := fabricengine.ArchiveWeftTipForTest(fabricengine.NewMutations(h.Location.HubPath), h.Location, slug, branch)
+		job, err := json.Marshal(map[string]any{"kind": "cleanup", "slug": slug, "worktree": h.Location.WorktreePath(), "weft_branch": branch})
 		if err != nil {
+			t.Fatalf("marshal the job: %v", err)
+		}
+		var signal strings.Builder
+		if err := fabricengine.RunTeardownChild(h.Location.HubPath, slug, false, time.Second, bytes.NewReader(job), &signal); err != nil {
 			t.Fatalf("archive of an origin-only branch: %v", err)
 		}
 		wantTag := fabriclayout.ArchiveTagName(slug, tip)
-		if tag != wantTag || reason != "" {
-			t.Fatalf("archive = (%q, %q); want (%q, empty reason)", tag, reason, wantTag)
-		}
-		if got := refLines(t, h.CodeBare, "%(objectname)", namespaceTagsPrefix+tag); !slices.Equal(got, []string{tip}) {
+		if got := refLines(t, h.CodeBare, "%(objectname)", namespaceTagsPrefix+wantTag); !slices.Equal(got, []string{tip}) {
 			t.Errorf("origin's archive tag = %v; want one at the branch's tip %s", got, tip)
 		}
 	})

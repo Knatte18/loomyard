@@ -1,0 +1,189 @@
+// prune.go holds the rules of pruning stale pairs.
+// They pick the candidates and judge which records worktrees may be removed.
+// They also report the hub directories fabric does not own.
+
+package fabriccore
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+)
+
+// FieldPrune is what a prune reads of the hub.
+const FieldPrune Field = "prune"
+
+// PruneFacts is what is read for pruning stale pairs.
+type PruneFacts struct {
+	Apply bool
+	Force bool
+	// HubPath is the hub directory.
+	HubPath string
+	// Worktrees are the code repository's worktrees, in listing order.
+	Worktrees []PruneWorktree
+	// HubDirs are the names of the directories directly in the hub, in listing order.
+	HubDirs []string
+	// Candidates holds what is read and done of each candidate, by slug.
+	Candidates map[string]PruneCandidate
+	// PairSlugs maps each hub directory name that may name a pair to the records worktree path of that pair.
+	PairSlugs map[string]string
+}
+
+// PruneWorktree is one listed code worktree.
+type PruneWorktree struct {
+	Path string
+	// Missing reports that the worktree's directory is not there.
+	Missing bool
+}
+
+// PruneCandidate is what is read and done of one stale or orphaned pair.
+type PruneCandidate struct {
+	RecordsPath string
+	// Exists reports that something is at the records worktree path.
+	Exists bool
+	// RecordsRoot is the records repository, and RootError why it could not be resolved.
+	RecordsRoot string
+	RootError   string
+	// Registered reports that the records repository registers the path as a linked worktree.
+	Registered bool
+	// Dirty reports uncommitted changes to tracked files; it is read only without force.
+	Dirty       bool
+	Removed     bool
+	RemoveError string
+}
+
+// pruneStale is one candidate as the listings show it.
+type pruneStale struct {
+	slug     string
+	codePath string
+	reason   string
+}
+
+// pruneStalePairs returns the candidates, each slug once.
+// The code worktrees whose directory is missing come first.
+// The records worktree directories with no code sibling follow.
+func pruneStalePairs(facts PruneFacts) []pruneStale {
+	var stale []pruneStale
+	seen := map[string]bool{}
+	for _, worktree := range facts.Worktrees {
+		slug := filepath.Base(worktree.Path)
+		seen[slug] = true
+		if worktree.Missing {
+			stale = append(stale, pruneStale{slug: slug, codePath: worktree.Path, reason: "warp worktree directory missing"})
+		}
+	}
+	for _, name := range facts.HubDirs {
+		slug, ok := fabriclayout.WeftWarpSlug(name)
+		if !ok || seen[slug] {
+			continue
+		}
+		stale = append(stale, pruneStale{slug: slug, codePath: filepath.Join(facts.HubPath, slug), reason: "weft worktree has no warp sibling"})
+	}
+	return stale
+}
+
+// PruneCandidateSlugs returns the slugs whose records worktree a prune reads, in the order its entries list them.
+func PruneCandidateSlugs(facts PruneFacts) []string {
+	var slugs []string
+	for _, stale := range pruneStalePairs(facts) {
+		slugs = append(slugs, stale.slug)
+	}
+	return slugs
+}
+
+// PruneEntries returns the entry of each stale pair, then one for each hub directory that blocks a pair slug.
+// A records worktree path that is there and is not a registered linked worktree is unowned, force included.
+// One with uncommitted tracked changes is protected unless force is set.
+// A directory named as a pair slug that no worktree registration covers is unowned.
+// The result is never nil.
+func PruneEntries(facts PruneFacts) []fabriclayout.PruneEntry {
+	entries := []fabriclayout.PruneEntry{}
+	for _, stale := range pruneStalePairs(facts) {
+		candidate := facts.Candidates[stale.slug]
+		entry := fabriclayout.PruneEntry{
+			CodeWorktree:    filepath.ToSlash(stale.codePath),
+			RecordsWorktree: filepath.ToSlash(candidate.RecordsPath),
+			Reason:          stale.reason,
+		}
+		judgePruneCandidate(&entry, candidate, facts.Force)
+		entries = append(entries, entry)
+	}
+
+	live := map[string]bool{}
+	for _, worktree := range facts.Worktrees {
+		if !worktree.Missing {
+			live[filepath.Base(worktree.Path)] = true
+		}
+	}
+	for _, name := range facts.HubDirs {
+		recordsPath, namesPair := facts.PairSlugs[name]
+		// No pair slug starts with a dot, and a hidden hub directory is tooling's, not a pair's.
+		if !namesPair || live[name] || strings.HasPrefix(name, ".") {
+			continue
+		}
+		path := filepath.Join(facts.HubPath, name)
+		entries = append(entries, fabriclayout.PruneEntry{
+			CodeWorktree:    filepath.ToSlash(path),
+			RecordsWorktree: filepath.ToSlash(recordsPath),
+			Reason:          "directory at a pair's task worktree path is not a worktree",
+			Unowned:         true,
+			Error: fmt.Sprintf(
+				"%q is not a worktree of this hub's repository, so fabric will not remove it, and it blocks a new pair of %q: save anything worth keeping from it, then delete it",
+				path, name),
+		})
+	}
+	return entries
+}
+
+// judgePruneCandidate fills the verdict on a candidate and what its removal did.
+// Ownership asks whether fabric may delete the path at all, so no flag lifts it.
+// The candidates are picked by directory name alone, and an operator's directory or clone can carry such a name.
+// Protection asks whether there is work to lose, so force lifts it, and its text replaces the ownership one.
+func judgePruneCandidate(entry *fabriclayout.PruneEntry, candidate PruneCandidate, force bool) {
+	switch {
+	case !candidate.Exists:
+	case candidate.RootError != "":
+		entry.Unowned = true
+		entry.Error = fmt.Sprintf("cannot resolve this hub's weft repo to confirm %q is one of its worktrees (%s); refusing to remove it",
+			candidate.RecordsPath, candidate.RootError)
+	case !candidate.Registered:
+		entry.Unowned = true
+		entry.Error = fmt.Sprintf(
+			"%q is not a linked worktree of this hub's weft repo at %s; its name merely ends in the weft suffix, so fabric will not remove it — delete it yourself if it really is debris",
+			candidate.RecordsPath, candidate.RecordsRoot)
+	}
+	if !force && candidate.Dirty {
+		entry.Protected = true
+		entry.Error = "weft worktree has uncommitted changes; commit them or re-run with --force to discard them"
+	}
+	entry.Removed = candidate.Removed
+	if candidate.RemoveError != "" {
+		entry.Error = candidate.RemoveError
+	}
+}
+
+// Prune is the rule of a prune.
+// Under apply it removes the records worktree of each stale pair that is neither protected nor unowned.
+// A pair with no records worktree is listed too, since its stale registrations are still to be cleared.
+func Prune(snapshot Snapshot) Answer {
+	if !slices.Contains(snapshot.Phases, PhasePreLock) {
+		return Answer{Phase: PhasePreLock, Read: []Field{FieldPrune}}
+	}
+	facts := snapshot.Prune
+	if !facts.Apply || len(snapshot.Outcomes) > 0 {
+		return Answer{}
+	}
+	var actions []Action
+	for _, slug := range PruneCandidateSlugs(facts) {
+		candidate := facts.Candidates[slug]
+		var entry fabriclayout.PruneEntry
+		judgePruneCandidate(&entry, candidate, facts.Force)
+		if !entry.Protected && !entry.Unowned {
+			actions = append(actions, Action{Kind: ActionWorktreeRemove, Store: StoreRecords, Path: candidate.RecordsPath})
+		}
+	}
+	return Answer{Actions: actions, Reread: []Field{FieldPrune}}
+}

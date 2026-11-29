@@ -18,7 +18,7 @@
 //   - Checkout own pre-flight (checkout.go) — scopeTracked, the weft worktree.
 //     Checkout has no warp-side dirtiness probe at all; it goes straight to `git switch`.
 //   - Remove own pre-flight (remove.go) — scopeAll, the pair's warp worktree.
-//   - Remove's refuseDirtyWeftWorktree (remove.go) — scopeAll, the pair's weft worktree.
+//   - Remove's siblingDirtOutsideRecords (remove.go) — scopeAll, the pair's weft worktree.
 //   - Remove's gate call (remove.go) — dirtyScopeAll, the pair's warp worktree.
 //   - Prune own pre-flight (prune.go) — scopeTracked, the weft path.
 //   - Prune's gate call (prune.go) — dirtyScopeTracked, stale pair paths.
@@ -215,10 +215,10 @@ type Omission struct {
 // Each row is derived from the verified dirtiness-scope table and the production call sites its verb reaches.
 // No row is derived from what a test run happened to produce.
 var Omissions = []Omission{
-	{Verb: "Cleanup", State: "trackedSymlinkAtWiredPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go:283), branch-shaped; no structural state names a path it acts on"},
-	{Verb: "Cleanup", State: "foreignDirAtFabricOwnedPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go:283), branch-shaped; no structural state names a path it acts on"},
-	{Verb: "Cleanup", State: "unrelatedGitCloneAtWeftNamedPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go:283), branch-shaped; no structural state names a path it acts on"},
-	{Verb: "Cleanup", State: "staleWiredJunction", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go:283), branch-shaped; no structural state names a path it acts on"},
+	{Verb: "Cleanup", State: "trackedSymlinkAtWiredPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go), branch-shaped; no structural state names a path it acts on"},
+	{Verb: "Cleanup", State: "foreignDirAtFabricOwnedPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go), branch-shaped; no structural state names a path it acts on"},
+	{Verb: "Cleanup", State: "unrelatedGitCloneAtWeftNamedPath", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go), branch-shaped; no structural state names a path it acts on"},
+	{Verb: "Cleanup", State: "staleWiredJunction", Reason: "Cleanup's only gate call is deleteBranch (cleanup.go), branch-shaped; no structural state names a path it acts on"},
 	{Verb: "Checkout", State: "trackedSymlinkAtWiredPath", Reason: "Checkout's only gate call is deleteBranch (checkout.go:195-203), branch-shaped; no structural state names a path it acts on"},
 	{Verb: "Checkout", State: "foreignDirAtFabricOwnedPath", Reason: "Checkout's only gate call is deleteBranch (checkout.go:195-203), branch-shaped; no structural state names a path it acts on"},
 	{Verb: "Checkout", State: "unrelatedGitCloneAtWeftNamedPath", Reason: "Checkout's only gate call is deleteBranch (checkout.go:195-203), branch-shaped; no structural state names a path it acts on"},
@@ -252,8 +252,8 @@ var Omissions = []Omission{
 
 	// Prune's only path-executor gate call targets a directory, never a link.
 	// It has no removeLink or repointLink call, so no link-shaped structural state names a path it acts on.
-	{Verb: "Prune", State: "trackedSymlinkAtWiredPath", Reason: "Prune's only path-executor gate call targets a directory (prune.go:264, ownedRegisteredLinkedWorktree); it has no removeLink/repointLink call, so no link-shaped structural state names a path it acts on"},
-	{Verb: "Prune", State: "staleWiredJunction", Reason: "Prune's only path-executor gate call targets a directory (prune.go:264, ownedRegisteredLinkedWorktree); it has no removeLink/repointLink call, so no link-shaped structural state names a path it acts on"},
+	{Verb: "Prune", State: "trackedSymlinkAtWiredPath", Reason: "Prune's only path-executor gate call targets a directory (prune.go, ownedRegisteredLinkedWorktree); it has no removeLink/repointLink call, so no link-shaped structural state names a path it acts on"},
+	{Verb: "Prune", State: "staleWiredJunction", Reason: "Prune's only path-executor gate call targets a directory (prune.go, ownedRegisteredLinkedWorktree); it has no removeLink/repointLink call, so no link-shaped structural state names a path it acts on"},
 
 	// UnwireJunctions' StructuralPath is the pair's own pre-existing wired junction link.
 	// foreignDirAtFabricOwnedPathState's Apply does not remove that link first.
@@ -525,7 +525,7 @@ func pruneCase() VerbCase {
 					WeftCheckout: h.PairRecordsSibling(slug),
 					// StructuralPath is a weft-named sibling path that Add never created.
 					// It is an orphan directory of the kind Prune's orphan pass enumerates.
-					// Prune's ownership gate (prune.go:264, ownedRegisteredLinkedWorktree) must refuse to touch it;
+					// Prune's ownership gate (prune.go, ownedRegisteredLinkedWorktree) must refuse to touch it;
 					// it is not a registered linked worktree of this hub's weft repo, so the teardown leaves it in place.
 					StructuralPath: h.PairRecordsSibling("verb-prune-structural-orphan"),
 				},
@@ -539,7 +539,7 @@ func pruneCase() VerbCase {
 		Expect: func(state string) Expectation {
 			switch state {
 			case "dirtyWeftTracked", "bothDirty":
-				// applyStalePairProtection (prune.go:206-224) probes scopeTracked dirtiness on the stale pair's weft worktree.
+				// applyStalePairProtection probes scopeTracked dirtiness on the stale pair's weft worktree.
 				// A dirty entry is marked Protected, not returned as a Go error.
 				// Prune reports per-entry outcomes in its PruneResult, so this cell's Kind is Proceeds (err == nil).
 				// What matters is that the protected entry survives untouched.
@@ -571,11 +571,11 @@ func pruneCase() VerbCase {
 // That leaves the weft branch with no live warp sibling.
 // Build also moves the prime pair off the hub's default branch.
 // The hub's Bolt checkout stays on the original branch, so Arrange reads the original branch there.
-// fabricengine.primaryWeftBranch reads that to find the repo's primary weft line (cleanup.go:206).
+// fabricengine.primaryWeftBranch reads that to find the repo's primary weft line.
 // It alone still records the primary after the move.
 // Without the move, branch-space liveness alone would still protect the primary weft branch:
 // some warp worktree is checked out on it.
-// cleanup.go's primaryWeft carve-out and the gate's primaryWeftBranch check would go unexercised;
+// the sweep's primary carve-out and the gate's primaryWeftBranch check would go unexercised;
 // both matter only once liveness alone stops protecting the primary line.
 //
 // Run calls Cleanup with force=true.

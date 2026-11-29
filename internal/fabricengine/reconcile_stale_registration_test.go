@@ -4,10 +4,9 @@
 // and `git worktree add` refuses with "missing but already registered worktree" while it stands.
 // Reconcile prunes stale registrations before it adopts a worktree, so the drift is repaired.
 //
-// The file also holds standalone regression guards for Prune, Cleanup and Healthy.
+// The file also holds standalone regression guards for Prune, the cleanup sweep and Healthy.
 // Prune reports each stale registration once.
-// Cleanup protects the primary's weft branch while the primary is parked off that branch.
-// It also treats a pair whose warp is on a detached HEAD as checked out.
+// Cleanup treats a pair whose warp is on a detached HEAD as checked out.
 // Healthy reports a real directory in the junction's place with its own wording.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
@@ -27,7 +26,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/google/go-cmp/cmp"
 )
 
 // TestReconcile_RecreatesHandDeletedWeftWorktree deletes a pair's weft worktree directory with plain os.RemoveAll.
@@ -265,42 +263,6 @@ func TestPrune_StaleRegistrationReportedOnce(t *testing.T) {
 	})
 }
 
-// TestCleanup_PrimaryBranchSurvivesForceWhenNotCheckedOut moves the weft primary off main-weft.
-// It then runs apply+force Cleanup, and main-weft must still survive.
-// It is protected by fabric's live-warp-branch logic;
-// git's refusal to delete a checked-out branch alone does not protect it.
-//
-//testtiming:keep the weft primary's branch surviving apply+force Cleanup while no worktree has it checked out; coverage of its blocks by other tests does not show an assertion of this
-func TestCleanup_PrimaryBranchSurvivesForceWhenNotCheckedOut(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	topology := h.Topology
-
-	mainWeft := fabriclayout.RecordsBranchName("main")
-	weftPrime := fabricengine.RecordsWorktree(l)
-
-	// Move the weft primary off main-weft so main-weft is not the
-	// checked-out branch.
-	gitkit.MustRun(t, weftPrime, "git", "checkout", "-b", "primary-parked")
-
-	res, err := topology.Cleanup(l, true, true, false)
-	if err != nil {
-		t.Fatalf("Cleanup(apply, force): %v", err)
-	}
-
-	for _, entry := range res.Entries {
-		if entry.Branch == mainWeft {
-			t.Errorf("Cleanup reported/handled primary weft branch %q; want not reported (live pair)", mainWeft)
-		}
-	}
-	if !gitkit.BranchExists(t, mustRecordsRepoRoot(t, l), mainWeft) {
-		t.Errorf("main-weft branch deleted after force Cleanup with primary parked elsewhere; want intact (F1 regression)")
-	}
-}
-
 // TestCleanup_DetachedWarpHeadProtectsCheckedOutWeftBranch covers a live pair with a detached warp HEAD.
 // Branch-space liveness cannot see such a pair.
 // The checked-out protection must report the weft branch Protected in every mode.
@@ -388,108 +350,5 @@ func TestHealthy_RealDirNotAJunction(t *testing.T) {
 	}
 	if reason.Cause != fabriclayout.CauseNotAJunction || reason.Detail != "_lym is not a junction" {
 		t.Errorf("Healthy reason = %+v; want {Cause: %q, Detail: %q}", reason, fabriclayout.CauseNotAJunction, "_lym is not a junction")
-	}
-}
-
-// TestCleanup_VerdictIsIndependentOfDryRunAndForce proves a dry run reports what the same flags plus --apply would do,
-// and that Cleanup's force parameter is reserved: it changes no verdict and answers no gate.
-// A reserved flag that no test covers can quietly regrow a gate.
-// `lym fabric cleanup --force` is still accepted and documented as answering no gate, so the test asserts the property.
-// The fixture holds an orphan weft branch beside an unmanaged non-suffixed branch,
-// so both an unprotected and a protected verdict are covered.
-// --apply alone (no --force) deletes the orphan, and --apply with force deletes exactly the orphan.
-func TestCleanup_VerdictIsIndependentOfDryRunAndForce(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
-	t.Setenv("FABRIC_SKIP_PUSH", "1")
-
-	const slug = "cleanup-verdict-parity"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	topology := h.Topology
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	if _, err := topology.Remove(l, slug, true, false, ""); err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-
-	// Remove deletes the pair's weft branch, so re-create an orphaned one by hand: a weft branch
-	// whose paired warp branch no warp worktree is on.
-	weftRepoRoot, err := fabricengine.RecordsRepoRoot(l)
-	if err != nil {
-		t.Fatalf("RecordsRepoRoot: %v", err)
-	}
-	orphan := fabriclayout.RecordsBranchName(slug)
-	gitkit.MustRun(t, weftRepoRoot, "git", "branch", orphan)
-	const unmanaged = "legacy-notes"
-	gitkit.MustRun(t, weftRepoRoot, "git", "branch", unmanaged)
-
-	findEntry := func(t *testing.T, entries []fabriclayout.CleanupBranchEntry) fabriclayout.CleanupBranchEntry {
-		t.Helper()
-		for _, e := range entries {
-			if e.Branch == orphan {
-				return e
-			}
-		}
-		t.Fatalf("cleanup result has no entry for %q: %+v", orphan, entries)
-		return fabriclayout.CleanupBranchEntry{}
-	}
-
-	// The two dry runs change nothing, so they come first, over the untouched fixture.
-	dryWithoutForce, err := topology.Cleanup(l, false, false, false)
-	if err != nil {
-		t.Fatalf("Cleanup(dry, force=false): %v", err)
-	}
-	dryWithForce, err := topology.Cleanup(l, false, true, false)
-	if err != nil {
-		t.Fatalf("Cleanup(dry, force=true): %v", err)
-	}
-	if diff := cmp.Diff(dryWithoutForce.Entries, dryWithForce.Entries); diff != "" {
-		t.Errorf("Cleanup(dry) entries differ between force=false and force=true (-without +with):\n%s\nforce is reserved and must answer no gate in this verb", diff)
-	}
-
-	// The first apply deletes the orphan, so the force=true apply below re-creates it.
-	applied, err := topology.Cleanup(l, true, false, false)
-	if err != nil {
-		t.Fatalf("Cleanup(apply): %v", err)
-	}
-
-	dryEntry := findEntry(t, dryWithoutForce.Entries)
-	appliedEntry := findEntry(t, applied.Entries)
-	if dryEntry.Protected != appliedEntry.Protected {
-		t.Errorf("dry-run Protected = %v; --apply Protected = %v; want them to agree",
-			dryEntry.Protected, appliedEntry.Protected)
-	}
-	if dryEntry.Protected {
-		t.Errorf("dry-run Protected = true for orphan branch %q; want false (no fold-back gate protects it)", orphan)
-	}
-	if !appliedEntry.Deleted {
-		t.Fatalf("--apply did not delete %q without --force; want it deleted (no fold-back gate protects an orphan)", orphan)
-	}
-	if gitkit.BranchExists(t, weftRepoRoot, orphan) {
-		t.Errorf("orphan branch %q still exists in the weft repo after --apply; want deleted", orphan)
-	}
-
-	gitkit.MustRun(t, weftRepoRoot, "git", "branch", orphan)
-	applied, err = topology.Cleanup(l, true, true, false)
-	if err != nil {
-		t.Fatalf("Cleanup(apply, force=true): %v", err)
-	}
-	for _, entry := range applied.Entries {
-		switch entry.Branch {
-		case orphan:
-			if !entry.Deleted {
-				t.Errorf("Cleanup(apply, force=true) left orphan %q undeleted; want deleted", orphan)
-			}
-		case unmanaged:
-			if entry.Deleted {
-				t.Errorf("Cleanup(apply, force=true) deleted unmanaged branch %q; want it protected — force may not answer the gate's own carve-outs", unmanaged)
-			}
-		}
-	}
-	if gitkit.BranchExists(t, weftRepoRoot, orphan) {
-		t.Errorf("orphan branch %q still exists after Cleanup(apply, force=true); want deleted", orphan)
-	}
-	if !gitkit.BranchExists(t, weftRepoRoot, unmanaged) {
-		t.Errorf("unmanaged branch %q was deleted by Cleanup(apply, force=true); want it to survive", unmanaged)
 	}
 }

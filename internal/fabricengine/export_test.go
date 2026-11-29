@@ -98,8 +98,8 @@ func ReadSnapshotForTest(hub string, stores map[fabriccore.Store]string, phase f
 
 // WritePendingTeardownForTest writes record as a pending teardown of hub; its way forward is not written.
 func WritePendingTeardownForTest(hub string, record fabriclayout.PendingTeardown) error {
-	job := remoteTeardownJob{
-		Kind: record.Kind, Slug: record.Slug, Worktree: record.Worktree,
+	job := fabriccore.TeardownJob{
+		Kind: fabriccore.TeardownKind(record.Kind), Slug: record.Slug, Worktree: record.Worktree,
 		WeftTip: record.WeftTip, TaskTip: record.TaskTip, Rerun: record.Rerun,
 	}
 	return writePendingTeardown(hub, job, record.HandedAt)
@@ -691,12 +691,95 @@ func ForgetOriginNamespaceForTest(dir string) {
 	namespaceAnswers.Delete(filepath.Clean(dir))
 }
 
-// ArchiveWeftTipForTest runs `archiveWeftTip` without a branch push or a sleep seam.
-// It returns the local tip's tag, the skipped reason and the error.
-// Tests in the external test package use it, since they cannot read the unexported fields of `weftArchive`.
-func ArchiveWeftTipForTest(rec *Mutations, l *lymcwd.Location, slug, weftBranch string) (tag, skippedReason string, err error) {
-	archive, skippedReason, err := archiveWeftTip(rec, l, slug, weftBranch, "", false, "", nil)
-	return archive.localTag, skippedReason, err
+// RemoteTeardownSnapshotForTest reads job's snapshot from l as the teardown child does and returns it.
+// Every action the rule lists succeeds without running, so nothing is changed.
+func RemoteTeardownSnapshotForTest(l *lymcwd.Location, job fabriccore.TeardownJob) (fabriccore.Snapshot, error) {
+	run := newTeardownRun(NewMutations(l.HubPath), l, job, nil)
+	return runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.read, nil, succeedingRunners(), nil)
+}
+
+// succeedingRunners returns a runner for every action kind a teardown rule lists, each succeeding without running,
+// so a snapshot read through them changes nothing.
+func succeedingRunners() map[fabriccore.ActionKind]actionRunner {
+	done := func(fabriccore.Action) error { return nil }
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionCommit: done, fabriccore.ActionPush: done, fabriccore.ActionTag: done, fabriccore.ActionTagPush: done,
+		fabriccore.ActionWorktreeRemove: done, fabriccore.ActionRefDelete: done, fabriccore.ActionSeamCall: done,
+	}
+}
+
+// RunRemoteTeardownForTest runs job's remote steps from l, with no lock taken and no notice or record written.
+// It returns the error that stopped them.
+func RunRemoteTeardownForTest(l *lymcwd.Location, job fabriccore.TeardownJob) error {
+	return runRemoteTeardown(NewMutations(l.HubPath), l, job, nil).err
+}
+
+// RemoveSnapshotForTest reads the snapshot of a removal of slug as the removal does, with no lock taken.
+// The snapshot's phases are those of the refusals followed by those of the removal.
+func RemoveSnapshotForTest(t *Topology, l *lymcwd.Location, slug string, force, remote bool) (fabriccore.Snapshot, error) {
+	run, err := t.refuseRemoval(l, slug, force, remote, false)
+	if err != nil {
+		return fabriccore.Snapshot{}, err
+	}
+	refused, err := run.refusals()
+	if err != nil {
+		return fabriccore.Snapshot{}, err
+	}
+	snapshot, err := runRule(fabriccore.Removal, fabriccore.Removal(fabriccore.Snapshot{}), run.read, nil, succeedingRunners(), nil)
+	snapshot.Phases = append(refused.Phases, snapshot.Phases...)
+	return snapshot, err
+}
+
+// CleanupSnapshotForTest reads a sweep of the orphan records branches as Cleanup does, with no lock taken.
+// The snapshot is that of the last orphan swept.
+func CleanupSnapshotForTest(t *Topology, l *lymcwd.Location, apply, remote bool) (snapshot fabriccore.Snapshot, err error) {
+	run, err := t.readCleanup(NewMutations(l.HubPath), l, apply, remote)
+	if err != nil {
+		return snapshot, err
+	}
+	for _, i := range run.candidates() {
+		if snapshot, err = run.sweep(i, succeedingRunners()); err != nil {
+			return snapshot, err
+		}
+	}
+	return snapshot, nil
+}
+
+// RemoteWarpSnapshotForTest reads a sweep of origin's task branches as CleanupRemoteWarp does, with no lock taken.
+// The snapshot is that of the last candidate swept.
+func RemoteWarpSnapshotForTest(t *Topology, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (snapshot fabriccore.Snapshot, err error) {
+	run, err := t.readRemoteWarp(NewMutations(l.HubPath), l, apply, openPRHeads)
+	if err != nil {
+		return snapshot, err
+	}
+	for _, branch := range run.candidates() {
+		if snapshot, err = run.sweep(branch, succeedingRunners()); err != nil {
+			return snapshot, err
+		}
+	}
+	return snapshot, nil
+}
+
+// PruneSnapshotForTest reads a prune as Prune does.
+func PruneSnapshotForTest(t *Topology, l *lymcwd.Location, apply, force bool) (fabriccore.Snapshot, error) {
+	worktrees, err := List(l.WorktreePath())
+	if err != nil {
+		return fabriccore.Snapshot{}, err
+	}
+	run, err := t.readPrune(NewMutations(l.HubPath), l, worktrees, apply, force)
+	if err != nil {
+		return fabriccore.Snapshot{}, err
+	}
+	return run.sweep(succeedingRunners())
+}
+
+// SetTeardownChildReadHookForTest sets the hook that runs just before a teardown job's snapshot is read.
+// It returns the function that restores the previous hook.
+// It changes process-global state, so the calling test must not be parallel.
+func SetTeardownChildReadHookForTest(hook func()) (restore func()) {
+	previous := teardownChildReadHook
+	teardownChildReadHook = hook
+	return func() { teardownChildReadHook = previous }
 }
 
 // SetArchiveTagPushHookForTest sets `archiveTagPushHook` to hook and restores nil in t.Cleanup.

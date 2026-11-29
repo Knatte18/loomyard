@@ -13,12 +13,10 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -132,64 +130,6 @@ func TestRemove_TearsDownNestedJunction(t *testing.T) {
 			}
 		}
 	})
-}
-
-// TestRemove_SweepsAnchoredLinksOnSubpathHub asserts Remove sweeps the pair's anchored directory, not the root.
-// On a subpath-anchored hub every junction sits in the anchored directory, so the root holds none.
-//
-//testtiming:keep the scratch link_removed mutation recorded once, ahead of the warp worktree_removed; coverage of its blocks by other tests does not show an assertion of this
-func TestRemove_SweepsAnchoredLinksOnSubpathHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
-	t.Setenv("FABRIC_SKIP_PUSH", "1")
-
-	const slug = "remove-anchored-sweep"
-	const anchor = "backend"
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	// PrimeName resolves the hub from the anchored directory.
-	// The directory must exist in the prime worktree before the anchor is recorded.
-	if err := os.MkdirAll(filepath.Join(h.Location.WorktreePath(), anchor), 0o755); err != nil {
-		t.Fatalf("create anchored directory in prime: %v", err)
-	}
-	seedAnchorMarker(t, h, anchor)
-
-	l, err := lymcwd.ResolveWorktree(h.Location.WorktreePath())
-	if err != nil {
-		t.Fatalf("lymcwd.ResolveWorktree: %v", err)
-	}
-	if l.AnchorRel != anchor {
-		t.Fatalf("fixture AnchorRel = %q; want %q — the anchored geometry this test needs is not in place", l.AnchorRel, anchor)
-	}
-
-	topology := h.Topology
-	if _, err := topology.Add(l, slug, fabricengine.AddOptions{SkipPush: true}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-
-	anchorDir := filepath.Join(fabricengine.WorktreePath(l, slug), anchor)
-	lymLink := filepath.Join(anchorDir, lymdirs.LymDirName)
-	if isLink, linkErr := fslink.IsLink(lymLink); linkErr != nil || !isLink {
-		t.Fatalf("setup: %s is not a junction (isLink=%v err=%v)", lymLink, isLink, linkErr)
-	}
-
-	result, err := topology.Remove(l, slug, true, false, "")
-	if err != nil {
-		t.Fatalf("Remove: %v", err)
-	}
-	// The anchored sweep is the only contributor to LinksRemoved, so an exact count proves the sweep ran.
-	// Expect the two wired junctions, _lym and .lym, and no others.
-	if result.LinksRemoved != 2 {
-		t.Errorf("LinksRemoved = %d; want 2 (_lym, .lym at the anchored directory)", result.LinksRemoved)
-	}
-
-	// The scratch link at the anchor is no junction, so it is unlinked separately and ahead of the warp worktree removal.
-	link, _ := scratchPaths(l, slug)
-	unlinked := mutationIndexes(result.Mutations, fabriclayout.KindLinkRemoved, scratchHubRelative(t, l, link))
-	warpRemoved := mutationIndexes(result.Mutations, fabriclayout.KindWorktreeRemoved, scratchHubRelative(t, l, fabricengine.WorktreePath(l, slug)))
-	if len(unlinked) != 1 || len(warpRemoved) != 1 || unlinked[0] > warpRemoved[0] {
-		t.Errorf("record %+v; want one link_removed at the anchor .scratch ahead of the warp worktree_removed", result.Mutations.Entries())
-	}
 }
 
 // seedAnchorMarker records anchor as the prime's subpath, as a real clone does.

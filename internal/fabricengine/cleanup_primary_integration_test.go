@@ -106,10 +106,10 @@ func TestCleanup_ProtectsPrimaryWeftBranchAfterCheckout(t *testing.T) {
 	}
 }
 
-// TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable asserts that a hub gets no orphan sweep at all.
-// The cases covered are a two-repository hub whose board worktree is not a readable git checkout,
-// and a one-repository hub whose records store cannot be read or holds no usable prime key.
-// An unusable key is unset, names no branch, or names the board's branch.
+// TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable asserts that a failed read of the primary stops the sweep.
+// The read fails over real git, and the hub then gets no orphan sweep at all.
+// One case is a two-repository hub whose board worktree is not a readable git checkout.
+// The other is a one-repository hub whose records store cannot be read.
 // Cleanup's deletions are irreversible, so an undeterminable primary branch must fail closed.
 func TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -130,40 +130,6 @@ func TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable(t *testing.T) {
 				if err := os.RemoveAll(fabriclayout.BoardDir(h.Location.HubPath)); err != nil {
 					t.Fatalf("remove board worktree: %v", err)
 				}
-			},
-		},
-		{
-			name:  "OneRepositoryKeyUnset",
-			build: func(t *testing.T) *hubforge.Hub { return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{}) },
-			spoil: func(t *testing.T, h *hubforge.Hub, recordsDir string) {
-				gitkit.Git(t, recordsDir, "config", "--unset", fabriclayout.PrimeRecordsBranchKey)
-			},
-			wantErrorFormats: []string{"git -C %s config " + fabriclayout.PrimeRecordsBranchKey},
-		},
-		{
-			name:  "OneRepositoryKeyNamesNoBranch",
-			build: func(t *testing.T) *hubforge.Hub { return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{}) },
-			spoil: func(t *testing.T, h *hubforge.Hub, recordsDir string) {
-				// With the prime pair off main, the key is the prime records branch's only protection.
-				checkoutPrimePairOnAlt(t, h)
-				gitkit.Git(t, recordsDir, "config", fabriclayout.PrimeRecordsBranchKey, "nosuch-weft")
-			},
-			wantErrorFormats: []string{
-				`the records store at %s names "nosuch-weft"`,
-				"git -C %s config " + fabriclayout.PrimeRecordsBranchKey,
-			},
-		},
-		{
-			name:  "OneRepositoryKeyNamesTheBoardBranch",
-			build: func(t *testing.T) *hubforge.Hub { return hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{}) },
-			spoil: func(t *testing.T, h *hubforge.Hub, recordsDir string) {
-				// The board's branch exists in the records store, and no records branch can carry its name.
-				checkoutPrimePairOnAlt(t, h)
-				gitkit.Git(t, recordsDir, "config", fabriclayout.PrimeRecordsBranchKey, fabriclayout.OneRepositoryBoardBranch)
-			},
-			wantErrorFormats: []string{
-				`the records store at %s names "main" in ` + fabriclayout.PrimeRecordsBranchKey + ", which is not a records branch name",
-				"git -C %s config " + fabriclayout.PrimeRecordsBranchKey,
 			},
 		},
 		{

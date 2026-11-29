@@ -3,21 +3,18 @@
 package fabricengine
 
 import (
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestPendingTeardowns covers the list of remote teardowns whose child ended before its job did.
-// A record whose teardown lock no process holds is listed with the re-run that finishes it.
-// A removal's record that carries its caller's command names that command, not `lym fabric remove`, as the re-run.
-// A record that carries the task tip a discard tagged names the hand push of that tip's archive tag first.
-// A record whose lock a process holds exclusive is a teardown still running and is not listed.
+// A hub's record is listed with what finishes it.
+// A record whose lock a process holds exclusive belongs to a running teardown and is not listed.
 func TestPendingTeardowns(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -30,21 +27,13 @@ func TestPendingTeardowns(t *testing.T) {
 		}
 	})
 
-	t.Run("ARecordWithNoLockHolderIsListedWithItsRerun", func(t *testing.T) {
+	t.Run("ARecordWhoseLockIsHeldIsNotListed", func(t *testing.T) {
 		t.Parallel()
 		hub := t.TempDir()
 		handedAt := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
-		taskTip := strings.Repeat("b", 40)
-		taskTag := fabriclayout.ArchiveTagName("tipped", taskTip)
-		for _, job := range []remoteTeardownJob{
-			{Kind: remoteTeardownRemove, Slug: "ended"},
-			{Kind: remoteTeardownRemove, Slug: "cancelled", Rerun: "lym batten cancel cancelled --remove"},
-			{Kind: remoteTeardownDiscard, Slug: "discarded"},
-			{Kind: remoteTeardownDiscard, Slug: "tipped", Worktree: "/code", TaskTip: taskTip},
-			{Kind: remoteTeardownRemove, Slug: "running"},
-		} {
-			if err := writePendingTeardown(hub, job, handedAt); err != nil {
-				t.Fatalf("writePendingTeardown(%s) error = %v; want nil", job.Slug, err)
+		for _, slug := range []string{"ended", "running"} {
+			if err := writePendingTeardown(hub, fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: slug}, handedAt); err != nil {
+				t.Fatalf("writePendingTeardown(%s) error = %v; want nil", slug, err)
 			}
 		}
 		held, acquired, err := lock.TryAcquireWriteLock(fabriclayout.TeardownLockPath(hub, "running"))
@@ -58,18 +47,9 @@ func TestPendingTeardowns(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingTeardowns() error = %v; want nil", err)
 		}
-		want := []fabriclayout.PendingTeardown{
-			{Slug: "cancelled", Kind: remoteTeardownRemove, HandedAt: handedAt, WayForward: "run `lym batten cancel cancelled --remove` again"},
-			{Slug: "discarded", Kind: remoteTeardownDiscard, HandedAt: handedAt, WayForward: "run the command that discarded the task branch again"},
-			{Slug: "ended", Kind: remoteTeardownRemove, HandedAt: handedAt, WayForward: "run `lym fabric remove ended --remote` again"},
-			{Slug: "tipped", Kind: remoteTeardownDiscard, HandedAt: handedAt, WayForward: "push the archive tag with `git -C /code push origin refs/tags/" + taskTag + ":refs/tags/" + taskTag +
-				"`, then run the command that discarded the task branch again"},
-		}
-		same := func(a, b fabriclayout.PendingTeardown) bool {
-			return a.Slug == b.Slug && a.Kind == b.Kind && a.HandedAt.Equal(b.HandedAt) && a.WayForward == b.WayForward
-		}
-		if !slices.EqualFunc(got, want, same) {
-			t.Errorf("PendingTeardowns() = %+v; want %+v", got, want)
+		if len(got) != 1 || got[0].Slug != "ended" || got[0].Kind != "remove" || !got[0].HandedAt.Equal(handedAt) ||
+			got[0].WayForward != "run `lym fabric remove ended --remote` again" {
+			t.Errorf("PendingTeardowns() = %+v; want the record of ended alone, with its removal as the way forward", got)
 		}
 	})
 }

@@ -6,13 +6,12 @@
 package fabricengine
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -127,20 +126,17 @@ func archiveOwnerTip(rec *Mutations, dir, slug, side string, commitUncommitted b
 	if err != nil {
 		return "", err
 	}
-	if originTip == tip {
-		return "", nil
-	}
-	if originTip != "" {
+	facts := fabriccore.OwnerTipFacts{Tip: tip, OriginTip: originTip}
+	if originTip != "" && originTip != tip {
 		if _, err := repo.FetchWithArgs(originRemoteName, originTip); err != nil {
 			return "", fmt.Errorf("fetch the tip %s of branch %q from %q: %w", originTip, branch, originRemoteName, err)
 		}
-		originHolds, err := isAncestorOrEqual(dir, tip, originTip)
-		if err != nil {
+		if facts.OriginContains, err = isAncestorOrEqual(dir, tip, originTip); err != nil {
 			return "", fmt.Errorf("compare the local and origin tips of branch %q: %w", branch, err)
 		}
-		if originHolds {
-			return "", nil
-		}
+	}
+	if !fabriccore.OwnerTipToArchive(facts) {
+		return "", nil
 	}
 	tag := fabriclayout.OwnerArchiveTagName(slug, tip)
 	if err := createTagAt(dir, tag, tip, side); err != nil {
@@ -245,9 +241,7 @@ func (t *Topology) ReadOwnerArchives(prime *lymcwd.Location, primeSlug string, k
 		}
 		archives = append(archives, found...)
 	}
-	slices.SortFunc(archives, func(a, b fabriclayout.OwnerArchive) int {
-		return cmp.Or(strings.Compare(a.Slug, b.Slug), strings.Compare(a.Side, b.Side), strings.Compare(a.Tag, b.Tag))
-	})
+	fabriccore.SortOwnerArchives(archives)
 	return archives, nil
 }
 
@@ -271,7 +265,7 @@ func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branch
 	}
 	var archives []fabriclayout.OwnerArchive
 	for tag, commit := range tags {
-		slug, named := ownerArchiveSlug(tag)
+		slug, named := fabriccore.OwnerArchiveSlug(tag)
 		if !named || !keep(slug) {
 			continue
 		}
@@ -294,14 +288,14 @@ func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branch
 		if _, err := repo.FetchWithArgs(fetch...); err != nil {
 			return nil, fmt.Errorf("fetch the tag %s from %q: %w", tag, originRemoteName, err)
 		}
+		contained := false
 		if branchTip != "" {
-			contained, err := isAncestorOrEqual(dir, commit, branchTip)
-			if err != nil {
+			if contained, err = isAncestorOrEqual(dir, commit, branchTip); err != nil {
 				return nil, fmt.Errorf("compare the tag %s with branch %q on %q: %w", tag, branch, originRemoteName, err)
 			}
-			if contained {
-				continue
-			}
+		}
+		if !fabriccore.OwnerArchiveListed(contained, branchTip != "") {
+			continue
 		}
 		if err := createTagAt(dir, tag, commit, side); err != nil {
 			return nil, err
@@ -309,17 +303,4 @@ func readSideOwnerArchives(side, dir string, keep func(slug string) bool, branch
 		archives = append(archives, fabriclayout.OwnerArchive{Slug: slug, Side: side, Tag: tag, Commit: commit, Branch: branch, Dir: dir})
 	}
 	return archives, nil
-}
-
-// ownerArchiveSlug returns the slug an owner archive tag name carries, reporting false for a name of another shape.
-func ownerArchiveSlug(tag string) (string, bool) {
-	rest, prefixed := strings.CutPrefix(tag, fabriclayout.OwnerArchiveTagPrefix)
-	if !prefixed {
-		return "", false
-	}
-	cut := strings.LastIndex(rest, "/")
-	if cut <= 0 {
-		return "", false
-	}
-	return rest[:cut], true
 }

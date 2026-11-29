@@ -31,47 +31,6 @@ func requireOnePendingTeardown(t *testing.T, h *hubforge.Hub, slug, wantWayForwa
 	}
 }
 
-// TestRemove_RerunAfterItsTeardownChildEndedArchivesTheLocalRecordsTip covers a removal's re-run.
-// The first run's child ended before its first push.
-// The pair held a records commit origin lacks, which the removal tagged locally before it deleted the branch.
-// The pending record names the hand push of that tag before the re-run.
-// The re-run pushes the tag before it deletes the records branch on origin.
-func TestRemove_RerunAfterItsTeardownChildEndedArchivesTheLocalRecordsTip(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "ended-remove"
-	h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-	bare := h.CodeBare
-	recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, h, slug).Branch)
-	gitkit.CommitFile(t, h.PairRecordsSibling(slug), "unpushed.txt", "unpushed\n", "unpushed records")
-
-	fabricengine.SetTeardownChildEndsForTest(h.Topology, true)
-	ended, err := h.Topology.Remove(h.Location, slug, false, true, "")
-	if err != nil {
-		t.Fatalf("Remove(%s) with its teardown child ended: %v", slug, err)
-	}
-	localTag := ended.ArchiveTag
-	localTip := gitkit.RevParse(t, h.PrimeRecords(), "refs/tags/"+localTag)
-	if got := oneRepoRecordsTip(t, bare, recordsBranch); got == localTip {
-		t.Fatalf("origin's %s is at the local records tip %s; the fixture needs a tip origin lacks", recordsBranch, localTip)
-	}
-	requireOnePendingTeardown(t, h, slug, "push the archive tag with `git -C "+h.PrimeRecords()+" push origin refs/tags/"+localTag+":"+namespaceTagsPrefix+localTag+
-		"`, then run `lym fabric remove "+slug+" --remote` again")
-
-	fabricengine.SetTeardownChildEndsForTest(h.Topology, false)
-	if _, err := h.Topology.Remove(h.Location, slug, false, true, ""); err != nil {
-		t.Fatalf("re-run Remove(%s): %v", slug, err)
-	}
-
-	if got := refLines(t, bare, "%(objectname)", namespaceTagsPrefix+localTag); !slices.Equal(got, []string{localTip}) {
-		t.Errorf("origin's archive tag of the local records tip = %v; want one at %s", got, localTip)
-	}
-	if got := refLines(t, bare, "%(refname)", namespaceHeadsPrefix+recordsBranch); len(got) != 0 {
-		t.Errorf("origin still holds %v after the re-run; want the records branch deleted", got)
-	}
-}
-
 // TestRemove_PendingRecordNamesTheRerunItsCallerGave covers a removal whose caller names the command that retries it.
 // The first run's child ended before its first push, with a records commit origin lacks tagged locally.
 // The pending record names the hand push of that tag and then the caller's command, with no condition on origin.

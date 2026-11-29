@@ -39,6 +39,31 @@
 // So are the rules of the records push lock.
 // They word its holder for a busy report and decide when the holder loop goes round again.
 //
+// So are the rules of a teardown's remote job.
+// They name its failed steps, word the notice of them and give what finishes a teardown that is still pending.
+// They also say when the pending record of a gone pair is dropped.
+// They also decide the job's remote steps.
+// Those steps push the archive tags first, push the branch before its tag and then run each delete on origin.
+//
+// So are the rules of removing a pair.
+// They refuse it, order its local steps, build its remote job and report what it did.
+//
+// So are the rules of the two sweeps.
+// One names the primary records branch, classes each listed records branch and orders the steps of an orphan.
+// The other gives the reason each branch on the code store's origin is kept and orders the steps of a candidate.
+//
+// So are the rules of pruning stale pairs.
+// They pick the candidates, say which records worktrees are unowned or protected and list the removals.
+//
+// So are the rules of the owner archive.
+// They say which local tips are archived, which tags on origin are listed and in what order.
+//
+// So are the rules of judging an origin branch under a new pair's slug.
+// They say whether it makes the pair live, can be replaced or is refused, and which answer to read next.
+//
+// So are the rules of the teardown lock.
+// They say when a detached push yields with nothing pushed and word the refusal for a held lock.
+//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.
