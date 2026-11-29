@@ -137,6 +137,8 @@ func requirePosted(posted bool, err error) error {
 }
 
 // runAutonomyStamps stamps a dobby's mails about a run with the run's beam.autonomy level, read as each mail is built.
+// The level is also read for each run the dobby lists,
+// so a run it posts no mail about still has a refused value told.
 // A run whose value is refused is stamped false, and the refusal goes to the dobby's orch through post once per episode,
 // so a mistyped level does not pass unseen.
 // The episode ends at the run's next read that succeeds.
@@ -147,25 +149,34 @@ type runAutonomyStamps struct {
 	mu       sync.Mutex
 	// told holds, for each run with an open episode, the refusal mail that episode has sent or is sending.
 	told map[string]*string
+	// failedPosts keeps one failure episode per run whose refusal does not post.
+	failedPosts logger.EpisodeSet
 }
 
 // stamp returns line stamped with the autonomy level of the run slug, telling the orch of a refused value first.
 func (s *runAutonomyStamps) stamp(slug, line string) string {
+	return orchcli.StampAutonomy(line, s.level(slug))
+}
+
+// level reads the autonomy level of the run slug, telling the orch of a refused value first.
+func (s *runAutonomyStamps) level(slug string) dobbyengine.AutonomyLevel {
 	level, refusal, read := hubgeom.AutonomyWithRefusal(s.worktree, slug)
 	s.tellRefusal(slug, refusal, read)
-	return orchcli.StampAutonomy(line, level)
+	return level
 }
 
 // tellRefusal posts the run slug's refusal unless the open episode already has.
 // A successful read ends the episode.
 // A failed read with no refusal leaves the episode as it is.
 // A post that fails leaves the episode untold, so the run's next refused read posts again.
+// A post that keeps failing warns once, until a post or a read of the run succeeds.
 // The post runs unlocked, so a slow one holds up no other mail.
 // A mail of the same run stamped while the post runs may go out ahead of it.
 func (s *runAutonomyStamps) tellRefusal(slug string, refusal error, read bool) {
 	s.mu.Lock()
 	if read {
 		delete(s.told, slug)
+		s.failedPosts.Recover(slug, "beamcli: "+autonomyName()+" reads again, so no refusal waits to be posted", "run", slug)
 	}
 	if refusal == nil || s.told[slug] != nil {
 		s.mu.Unlock()
@@ -183,10 +194,12 @@ func (s *runAutonomyStamps) tellRefusal(slug string, refusal error, read bool) {
 		// A successful read during the post may have ended this episode, and a later refusal opened another.
 		if s.told[slug] == &line {
 			delete(s.told, slug)
+			s.failedPosts.Fail(slug, "beamcli: a refused "+autonomyName()+" value was not posted to the orch", "run", slug, "error", err)
 		}
 		s.mu.Unlock()
-		logger.Warn("beamcli: a refused "+autonomyName()+" value was not posted to the orch", "run", slug, "error", err)
+		return
 	}
+	s.failedPosts.Recover(slug, "beamcli: a refused "+autonomyName()+" value posts to the orch again", "run", slug)
 }
 
 // registerDobby records this process as the dobby of geom in the run-process registry under runProcDir.
@@ -423,7 +436,11 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		EndSubject: func() error { return pairteardown.EndSubjectProcesses(prime, subjectOwner(geom), true) },
 		Runs: func() ([]dobbyengine.RunView, error) {
-			return battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
+			runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
+			for _, run := range runs {
+				autonomy.level(run.Slug)
+			}
+			return runs, err
 		},
 		ClearDoneRun: func(slug string) (bool, error) { return battencli.ClearDoneRun(prime, slug) },
 		SpawnPass: func(slug string, continuePass, noReopen bool) (<-chan dobbyengine.PassExit, error) {

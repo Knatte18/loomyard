@@ -215,6 +215,8 @@
 //
 // Its gate-hold notices, run notices and watch lines carry the run's beam.autonomy level, read as each is built.
 // A run whose value is refused is stamped false, and the dobby posts the refusal to its orch once per episode.
+// The dobby also reads the level of each run whenever it lists its runs,
+// so a run it sends no mail about still has its refusal posted.
 //
 // A path that is neither the prime nor a local pair whose origin record carries the beam mark is refused.
 // The refusal names `lym beam start` and comes before anything is registered or locked.
