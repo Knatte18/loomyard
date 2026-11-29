@@ -780,6 +780,12 @@
 // A display status stays on the detached sync.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //
+// A board from Board.Expecting states the revision of one entry its writes read.
+// Under the lock, after the load migrations and before the mutation, the write section checks it.
+// A refusal is a *StaleEntryError, and it saves, renders and syncs nothing.
+// It refuses an entry removed since, an entry at another revision, and an entry that exists where none was expected.
+// Only the named entry is checked: a write the board makes beside it, such as a released project member, is not.
+//
 // The detached sync path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
 // It runs under the board write and push locks, which sit in the board checkout's never-tracked lock directory.
 // The swap lock that fences readers of board.json sits there too,
