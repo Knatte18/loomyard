@@ -346,7 +346,7 @@
 // Every write also renders board-data.js and board.html beside the README.
 // board-data.js is a window.BOARD assignment of the JSON view projection of the board, and board.html is the viewer page.
 // Each entry in it carries a revision, the hex SHA-256 of the entry's stored record.
-// A write checks that revision before it saves.
+// A write made through Board.Expecting checks that revision before it saves; the CLI's verbs carry none.
 // A project file opens with its handle and title and the render time.
 // It then has a link up to its parent's file, which is README.md for the root and for a project under no other.
 // Its facts line and brief follow, then for a beam the word `beam`, and then the project's body when it has one.
