@@ -515,7 +515,8 @@ func checkWindowCommandFollowsALaunch(t *testing.T, h *hubforge.Hub, slug string
 }
 
 // assertBeamStartTask asserts the workspace file at wsPath holds one process task labelled beam start.
-// The task runs lym, bare since the test binary resolves no lym path, with the args beam start <beam> in cwd.
+// The task runs the lym path LymBinary resolves, which the package's TestMain sets to a stand-in,
+// with the args beam start <beam> in cwd.
 func assertBeamStartTask(t *testing.T, wsPath, beam, cwd string) {
 	t.Helper()
 	data, err := os.ReadFile(wsPath)
@@ -541,8 +542,12 @@ func assertBeamStartTask(t *testing.T, wsPath, beam, cwd string) {
 	if len(ws.Tasks.Tasks) != 1 {
 		t.Fatalf("workspace tasks = %+v; want one beam start task", ws.Tasks.Tasks)
 	}
+	lym, err := LymBinary()
+	if err != nil {
+		t.Fatalf("LymBinary: %v", err)
+	}
 	task := ws.Tasks.Tasks[0]
-	if task.Label != "beam start" || task.Type != "process" || task.Command != "lym" || !slices.Equal(task.Args, []string{"beam", "start", beam}) || task.Options.Cwd != cwd {
+	if task.Label != "beam start" || task.Type != "process" || task.Command != lym || !slices.Equal(task.Args, []string{"beam", "start", beam}) || task.Options.Cwd != cwd {
 		t.Errorf("beam start task = %+v; want a process task running lym beam start %s in %s", task, beam, cwd)
 	}
 }
