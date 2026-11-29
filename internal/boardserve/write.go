@@ -5,7 +5,6 @@
 package boardserve
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -85,10 +84,8 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the write's body could not be read: %v", err))
 		return
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	var request writeRequest
-	if err := decoder.Decode(&request); err != nil {
+	if err := json.Unmarshal(data, &request); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the write's body is not a write request: %v", err))
 		return
 	}
