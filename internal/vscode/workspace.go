@@ -80,10 +80,10 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 // An empty lymPath becomes "lym", so the task still runs from PATH.
 func WorkspaceTasks(lymPath, beam, cwd string) (name string, value json.RawMessage) {
 	if lymPath == "" {
-		lymPath = "lym"
+		lymPath = lymBinaryName
 	}
 	value, err := json.MarshalIndent(map[string]any{
-		"version": "2.0.0",
+		"version": tasksSchemaVersion,
 		"tasks": []map[string]any{{
 			"label":        beamStartTaskLabel,
 			"type":         "process",

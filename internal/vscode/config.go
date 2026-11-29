@@ -40,6 +40,14 @@ const (
 	markdownPreviewEditor = "vscode.markdown.preview.editor"
 )
 
+// The values every tasks writer of the package puts in its tasks.
+const (
+	// lymBinaryName runs lym from PATH when a task is given no resolved path.
+	lymBinaryName = "lym"
+	// tasksSchemaVersion is the version of VS Code's tasks schema.
+	tasksSchemaVersion = "2.0.0"
+)
+
 // Look is how a worktree's VS Code window shows itself.
 // It holds the window title.
 // The project colour takes the title bar, and the worktree's own colour takes the activity bar.
@@ -69,7 +77,7 @@ type Look struct {
 // Returns an error if I/O fails.
 func WriteConfig(worktreeDir, relpath string, look Look, renderMarkdown bool, lymPath string) error {
 	if lymPath == "" {
-		lymPath = "lym"
+		lymPath = lymBinaryName
 	}
 
 	vscodePath := filepath.Join(worktreeDir, relpath, ".vscode")
@@ -197,7 +205,7 @@ func focusedTerminalPresentation() map[string]any {
 // The "board open" terminal comes forward on every run without taking focus, so a refusal or failure is seen.
 func writeWorktreeTasks(tasksPath, lymPath string) error {
 	tasks := map[string]any{
-		"version": "2.0.0",
+		"version": tasksSchemaVersion,
 		"tasks": []map[string]any{
 			{
 				"label":        attachTaskLabel,
