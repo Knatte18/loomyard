@@ -21,7 +21,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/pattern"
 	"github.com/Knatte18/loomyard/internal/patternlint"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/tierlint"
 )
+
+func TestRunLints_TierRule(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	dir := t.TempDir()
+	gitkit.Git(t, dir, "init", "-q")
+	gitkit.Git(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	if err := os.WriteFile(filepath.Join(dir, "bare_test.go"), []byte("package p\n\nimport \"testing\"\n\nfunc TestBare(t *testing.T) {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runLints(dir, []string{gateslot.LintTiers})
+	want := []failedRun{{
+		label: "lint tiers", outcome: "1 finding", wayForward: tierlint.WayForward,
+		failures: []runFailure{{lines: []string{"bare_test.go: TestBare does not open with tiergate.Require(t, N) naming its tier"}}},
+	}}
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(failedRun{}, runFailure{})); diff != "" {
+		t.Errorf("runLints() mismatch (-want +got):\n%s", diff)
+	}
+}
 
 func TestTouchedFiles(t *testing.T) {
 	tiergate.Require(t, 1)

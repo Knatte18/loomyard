@@ -236,7 +236,7 @@ func FileTier(file *ast.File) int {
 	if tier >= 0 {
 		return tier
 	}
-	expr := buildConstraint(file)
+	expr := BuildConstraint(file)
 	if expr == nil {
 		return 0
 	}
@@ -308,8 +308,8 @@ func positiveTierTags(expr constraint.Expr) []int {
 	return nil
 }
 
-// buildConstraint returns the `//go:build` expression in the comments above the package clause, nil when there is none.
-func buildConstraint(file *ast.File) constraint.Expr {
+// BuildConstraint returns the `//go:build` expression in the comments above the package clause, nil when there is none.
+func BuildConstraint(file *ast.File) constraint.Expr {
 	for _, group := range file.Comments {
 		if group.End() > file.Package {
 			break

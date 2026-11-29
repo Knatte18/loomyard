@@ -872,7 +872,7 @@ func TestRenderPrompts(t *testing.T) {
 					"## The FRESH-READ rule\n\nNo code reaches you from Master",
 					"1. Read the card file.\n   It is your whole instruction for that card.",
 					"   Locate them with one `lym quarry resolve <glyph>...` call",
-					"`lym loom lint-pattern` and `lym quarry resolve` are always allowed",
+					"`lym loom lint-tiers` and `lym quarry resolve` are always allowed",
 					"does not make it `FAILED`, except a failure in the packages the last batch's `--main-packages` call adds.\n",
 				}}
 		}},

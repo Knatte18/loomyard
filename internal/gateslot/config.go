@@ -528,8 +528,8 @@ func decodeGates(entries map[string]yaml.Node) (map[string]GateKey, error) {
 			return nil, guidedError{fmt.Errorf("config key %q: scope %q; want card, diff, all or marked; fix it with \"lym config gate\" from the prime%s", path, key.Scope, roleClause)}
 		}
 		for _, lint := range key.Lints {
-			if lint != LintComments && lint != LintPattern {
-				return nil, guidedError{fmt.Errorf("config key %q: lint %q; want %s or %s; fix it with \"lym config gate\" from the prime%s", path, lint, LintComments, LintPattern, roleClause)}
+			if lint != LintComments && lint != LintPattern && lint != LintTiers {
+				return nil, guidedError{fmt.Errorf("config key %q: lint %q; want %s, %s or %s; fix it with \"lym config gate\" from the prime%s", path, lint, LintComments, LintPattern, LintTiers, roleClause)}
 			}
 		}
 		if key.Fixer != "" {

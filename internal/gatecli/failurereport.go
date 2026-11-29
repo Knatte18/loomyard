@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/patternlint"
+	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
 const (
@@ -40,6 +41,7 @@ const (
 var lintWayForward = map[string]string{
 	gateslot.LintComments: "break each wrapped comment at its sentence boundaries, one sentence per line, and split each over-long one into shorter sentences",
 	gateslot.LintPattern:  patternlint.WayForward,
+	gateslot.LintTiers:    tierlint.WayForward,
 }
 
 // bareGoFile matches a line that opens with a Go file's bare name and a line number.
@@ -125,6 +127,8 @@ func runLints(root string, names []string) []failedRun {
 			if found {
 				findings = []string{"PATTERN.md: " + finding.Message}
 			}
+		case gateslot.LintTiers:
+			findings, err = tierlint.Lint(root, "")
 		}
 		if run, ok := lintFailedRun(name, findings, err); ok {
 			failed = append(failed, run)

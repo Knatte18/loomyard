@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
 // tmuxTier is the lowest tier whose tests may start a tmux server.
@@ -113,7 +114,7 @@ func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 // A tier0 file fails on a banned spawn token or a long literal sleep unless the matching allowlist lists it;
 // a tier1 file fails on a tmuxkit spawn reference unless tmuxless lists it.
 func tierPurityFailures(rel, abs string, data []byte, file *ast.File, spawners, sleepers, tmuxless *scankit.Allowlist) []string {
-	if len(testFunctions(file)) == 0 {
+	if len(tierlint.TestFunctions(file)) == 0 {
 		return nil
 	}
 	var failures []string

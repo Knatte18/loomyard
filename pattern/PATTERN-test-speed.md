@@ -26,7 +26,9 @@ The hub declares its tiers in `gate.yaml`, numbered `tier0` through `tier3`, and
   so every tier compiles the same files;
   a platform term stays (`!windows`).
   A support file holds no test function, such as `TestMain` and helpers, and names no tier.
-  Enforced by `cmd/lym/tiertags_test.go`.
+  Enforced over the whole tree at landing by `cmd/lym/tiertags_test.go`,
+  and over each card's changed test files by the `tiers` lint step when the hub lists it on its `card` key.
+  Both call `internal/tierlint`'s one check of a file.
 - A `//lym:guard` test names its tier like any other test.
 - A test needing two substrates takes the higher tier.
 - `tier3` tests, and with them `internal/testkit/llmkit`, compile into every test binary of their package,
@@ -47,7 +49,7 @@ No site spells a tier list, a scope or a test command.
 
 | Key | Site | Template scope |
 |---|---|---|
-| `card` | each Webster or Weaver card, through `--card`, then the comment lint and the headroom lint | `card` |
+| `card` | each Webster or Weaver card, through `--card`, then the comment lint, the headroom lint and any lint the hub adds, such as the tier lint | `card` |
 | `batch` | each Webster or Weaver batch, each tier run failing on a tmux server socket its end-of-package check finds | `card` |
 | `webster-fix` | Webster-Burler-Fix's verify fixers, after the headroom and comment lints | `diff` |
 | `webster` | Webster's end gate, and Weaver's plan-level verify | `all` |
@@ -155,6 +157,10 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
   Each catches a break, runs once at landing over the whole tree, and leaves the task gates,
   where `cmd/lym`'s test binary would otherwise run it on nearly every change.
   Naming both landing keys lets Finalize carry Parent-Align's pass over an unchanged tree.
+- A landing guard whose rule holds file by file can also run as a gate key's lint step over the files a change touches.
+  The step runs in-process and builds no test binary, so the `card` key catches a card's own break before its commit;
+  the landing guard stays the backstop over the whole tree.
+  The tier guard does so through the `tiers` lint step.
 - A check that need not stop a task names `upkeep`:
   the dead-code guard of [PATTERN-test-only-code](PATTERN-test-only-code.md),
   and every test that builds a real .NET project, whatever its package and whether or not it is watched.

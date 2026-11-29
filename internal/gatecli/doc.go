@@ -450,7 +450,7 @@
 //
 // A `--gate` key's `lints` run in the key's order after every tier, vet and guard run of an uncancelled call.
 // Each runs over the worktree against HEAD, untracked files included:
-// `comments` through `commentlint.Lint` and `pattern` through `patternlint.Lint`.
+// `comments` through `commentlint.Lint`, `pattern` through `patternlint.Lint` and `tiers` through `tierlint.Lint`.
 // A step that finds something, or cannot run, is a failed run labelled `lint <name>`.
 // Its exit code is 1 when no earlier run failed, and its findings go into the failure report.
 // A call with manual flags runs none.

@@ -106,7 +106,7 @@ A scratch hub is a Go test fixture over local bare repositories (`hubforge`).
 `lym fabric` refuses its mutating verbs from your strand; the refusal is the rule's owner.
 When the work itself needs a refused verb, stop and report `status: NEEDS_PARENT` naming the verb, so your parent runs it (see "A step only your parent can take" below).
 
-The card gate steps, the batch gate steps, `lym gate card-verify`, `lym loom lint-comments`, `lym loom lint-pattern` and `lym quarry resolve` are always allowed from any strand, and none of them is a fabric reference.
+The card gate steps, the batch gate steps, `lym gate card-verify`, `lym loom lint-comments`, `lym loom lint-pattern`, `lym loom lint-tiers` and `lym quarry resolve` are always allowed from any strand, and none of them is a fabric reference.
 The sandbox ban covers mutating `lym fabric` verbs only.
 
 ## The batch gate — once, after the last card

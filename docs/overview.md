@@ -410,6 +410,7 @@ github.com/Knatte18/loomyard/
 ├── internal/shellguard/          the one neutral table of the guards lym installs against shell commands, rendered by each engine
 ├── internal/commentlint/        the comment line lint: fixed-column wraps and over-long lines in the `//` comment blocks a diff creates, over a told worktree and base
 ├── internal/patternlint/        the PATTERN headroom lint: growth of the overview past its headroom line, over a told worktree and base
+├── internal/tierlint/           the test tier lint: a test file whose functions do not each name one tier through `tiergate.Require`, over one file's source or the test files a told worktree changes against a told base
 ├── internal/impactset/          the impacted-set command a gate key's `diff` scope runs: the packages a diff reaches over the import graph, plus the `//lym:guard` tests, or a fallback reason to run the full verify
 ├── internal/testcover/          the per-test coverage engine of `cmd/testtiming -redundancy`: runs each test of a package alone under a coverage binary and judges contained and removable tests
 ├── internal/testreach/          the tests a diff adds or changes, found from the file contents of both sides; runs no git
@@ -1066,7 +1067,7 @@ User-facing modules each get one `lym <module>` namespace:
   its `Motif` block runs `motif-recipe.yaml`'s Discussion rows and its `Jacquard` block runs `jacquard-recipe.yaml`'s rows after them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
-  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|fmt|circling accept|continue|decision add|decision replace|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
+  The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.
   `lym loom raddle-propose` checks the raddle agent's proposal against the format checks.
   `lym loom raddle-approve` records the operator's approval of a proposal that passed.
   `internal/shedverbs` owns the generic `run`/`step`/`status`/`pause` verb bodies that `loomcli` arms;
@@ -1302,7 +1303,10 @@ User-facing modules each get one `lym <module>` namespace:
   it compares `PATTERN.md` at HEAD with the working tree's, or at `--base` with HEAD's.
   It fails when the overview grew past its headroom line, naming the bytes to cut.
   An overview that stays above the line or shrinks passes.
-  Both lints only read git and files.
+  `lint-tiers [--base <commit>]` runs `internal/tierlint` over the worktree:
+  it reports each `_test.go` file the working tree changes that breaks the test tier rule, untracked files included.
+  It compares the working tree with HEAD, or with `--base` when given.
+  The lints only read git and files.
   The same functions run as the lint steps that a `gate.yaml` gate key lists, such as the template's `card` key.
   They run inside that key's `lym gate test` call.
   `fmt <file>...` rewrites each named `.go` file inside the worktree to its `go/format` form in-process.
