@@ -768,6 +768,10 @@
 //
 // Board sequences all mutating operations with a file lock:
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
+// A Board returned by Board.Expecting also checks one entry's revision after the load and before the mutation.
+// The check reads the entry as loaded and migrated.
+// It refuses with a *StaleEntryError, and saves, renders and syncs nothing, in three cases:
+// the expected entry was removed, it changed, or an entry a create expects to be absent exists.
 // After each write but the three below, sync.go launches a detached background process.
 // That process commits and pushes the changes to the remote.
 // Such a write returns immediately without waiting for the sync.
