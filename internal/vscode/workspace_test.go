@@ -1,4 +1,4 @@
-// workspace_test.go covers BuildWorkspace's exact output shape and its settings splicing.
+// workspace_test.go covers BuildWorkspace's exact output shape, its settings and member splicing.
 // It also covers the workspace look WorkspaceSettings sets.
 
 package vscode
@@ -26,23 +26,36 @@ func TestBuildWorkspace(t *testing.T) {
 		name     string
 		folders  []WorkspaceFolder
 		settings []byte
+		members  map[string]json.RawMessage
 		want     string
 		valid    bool
+		refused  bool
 	}{
-		{"plain json", folders, []byte("{\n  \"a\": 1\n}\n"), head + "{\n  \"a\": 1\n}\n}\n", true},
-		{"jsonc verbatim", folders, []byte("{\n  // c\n  /* b */ \"a\": [1,],\n}"), head + "{\n  // c\n  /* b */ \"a\": [1,],\n}\n}\n", false},
-		{"bom stripped", folders, append([]byte{0xEF, 0xBB, 0xBF}, []byte("{\"a\":1}")...), head + "{\"a\":1}\n}\n", true},
-		{"nil", folders, nil, head + "{}\n}\n", true},
-		{"empty", folders, []byte{}, head + "{}\n}\n", true},
-		{"whitespace only", folders, []byte(" \n\t\r\n"), head + "{}\n}\n", true},
-		{"comments only", folders, []byte("// a\n/* b\n c */\n// d"), head + "{}\n}\n", true},
-		{"ends in line comment", folders, []byte("{\"a\":1} // tail"), head + "{\"a\":1} // tail\n}\n", false},
-		{"folder name and path escaped", escapedFolders, nil, escapedHead + "{}\n}\n", true},
+		{"plain json", folders, []byte("{\n  \"a\": 1\n}\n"), nil, head + "{\n  \"a\": 1\n}\n}\n", true, false},
+		{"jsonc verbatim", folders, []byte("{\n  // c\n  /* b */ \"a\": [1,],\n}"), nil, head + "{\n  // c\n  /* b */ \"a\": [1,],\n}\n}\n", false, false},
+		{"bom stripped", folders, append([]byte{0xEF, 0xBB, 0xBF}, []byte("{\"a\":1}")...), nil, head + "{\"a\":1}\n}\n", true, false},
+		{"nil", folders, nil, nil, head + "{}\n}\n", true, false},
+		{"empty", folders, []byte{}, nil, head + "{}\n}\n", true, false},
+		{"whitespace only", folders, []byte(" \n\t\r\n"), nil, head + "{}\n}\n", true, false},
+		{"comments only", folders, []byte("// a\n/* b\n c */\n// d"), nil, head + "{}\n}\n", true, false},
+		{"ends in line comment", folders, []byte("{\"a\":1} // tail"), nil, head + "{\"a\":1} // tail\n}\n", false, false},
+		{"folder name and path escaped", escapedFolders, nil, nil, escapedHead + "{}\n}\n", true, false},
+		{"members spliced after settings in name order", folders, nil,
+			map[string]json.RawMessage{"tasks": json.RawMessage("{\"version\": \"2.0.0\"}\n"), "a": json.RawMessage("[1]  ")},
+			head + "{}" + ",\n  \"a\": [1]" + ",\n  \"tasks\": {\"version\": \"2.0.0\"}" + "\n}\n", true, false},
+		{"member named folders refused", folders, nil, map[string]json.RawMessage{"folders": json.RawMessage("[]")}, "", false, true},
+		{"member named settings refused", folders, nil, map[string]json.RawMessage{"settings": json.RawMessage("{}")}, "", false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := BuildWorkspace(tt.folders, tt.settings)
+			got, err := BuildWorkspace(tt.folders, tt.settings, tt.members)
+			if tt.refused {
+				if err == nil {
+					t.Errorf("BuildWorkspace() error = nil; want a refusal")
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

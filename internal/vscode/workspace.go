@@ -8,6 +8,7 @@ package vscode
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -24,10 +25,18 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // BuildWorkspace returns the bytes of a .code-workspace file that lists folders in order.
 // It splices settings verbatim as the value of the "settings" key.
+// It then splices each member verbatim as a top-level key, in name order.
 // A leading BOM is stripped and trailing whitespace trimmed from settings first;
 // settings holding no JSON value (empty, whitespace, or only comments) become {}.
-// The only error is the folder encoding's.
-func BuildWorkspace(folders []WorkspaceFolder, settings []byte) ([]byte, error) {
+// Each member's value loses its trailing whitespace.
+// It refuses a member named "folders" or "settings", the keys it writes itself.
+// Its errors are that refusal and the JSON encoding of the folders and of the member names.
+func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[string]json.RawMessage) ([]byte, error) {
+	for _, key := range []string{"folders", "settings"} {
+		if _, ok := members[key]; ok {
+			return nil, fmt.Errorf("workspace member %q is a key the workspace builder writes itself", key)
+		}
+	}
 	if folders == nil {
 		folders = []WorkspaceFolder{}
 	}
@@ -42,12 +51,27 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte) ([]byte, error) 
 	if !holdsValue(value) {
 		value = []byte("{}")
 	}
+	names := make([]string, 0, len(members))
+	for name := range members {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 
 	var out bytes.Buffer
 	out.WriteString("{\n  \"folders\": ")
 	out.Write(bytes.TrimRight(enc.Bytes(), "\n"))
 	out.WriteString(",\n  \"settings\": ")
 	out.Write(value)
+	for _, name := range names {
+		key, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		out.WriteString(",\n  ")
+		out.Write(key)
+		out.WriteString(": ")
+		out.Write(bytes.TrimRight(members[name], " \t\r\n"))
+	}
 	out.WriteString("\n}\n")
 	return out.Bytes(), nil
 }

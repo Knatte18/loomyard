@@ -1,5 +1,6 @@
 // hubworkspace_integration_test.go drives RegenerateHubWorkspace against hubforge hubs.
-// It covers the folder list and order, the skip exits, the mutation record, the lock, and failures that write no file.
+// It covers the folder list and order, the skip exits, the mutation record and the lock.
+// It also covers the workspace-content members and failures that write no file.
 // It shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
@@ -159,7 +160,7 @@ func recordedFileWrite(rec *fabricengine.Mutations, hubPath, path string) bool {
 // TestRegenerateHubWorkspace covers the folder list, skip exits, mutation record, lock and failures.
 // The top level is not parallel.
 // The lock-ordering, folder-naming and log-capture cases touch process-global state:
-// a test hook, the pair folder namer and the logger output.
+// a test hook, the pair folder namer, the workspace-content hook and the logger output.
 // They run before the parallel cases are released, so no regeneration runs beside them.
 func TestRegenerateHubWorkspace(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -251,6 +252,80 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 
 		if got := logs.String(); !strings.Contains(got, "x") || !strings.Contains(got, "hub directory") {
 			t.Errorf("log = %q; want a warning naming the key x and the hub directory", got)
+		}
+	})
+
+	t.Run("CarriesNoWorkspaceMemberWithNoHookInstalled", func(t *testing.T) {
+		t.Parallel()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+
+		path, _ := regenerateHub(t, h)
+
+		for _, file := range []string{path, fabricengine.BeamWorkspacePath(h.Location, "b")} {
+			if _, ok := workspaceDocument(t, file)["tasks"]; ok {
+				t.Errorf("%s carries a tasks key with no hook installed", filepath.Base(file))
+			}
+		}
+	})
+
+	t.Run("RefusesABeamMemberNamedAsTheMarkOrAKeyTheBuilderWrites", func(t *testing.T) {
+		for _, name := range []string{"lym.generated", "folders", "settings"} {
+			t.Run(name, func(t *testing.T) {
+				h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+				hubforge.AddPairWith(t, h, "b", beamAddOptions)
+				path := fabricengine.HubWorkspacePath(h.Location)
+				beamPath := fabricengine.BeamWorkspacePath(h.Location, "b")
+				stale := []byte("stale\n")
+				for _, file := range []string{path, beamPath} {
+					if err := os.WriteFile(file, stale, 0o644); err != nil {
+						t.Fatalf("write stale %s: %v", filepath.Base(file), err)
+					}
+				}
+				t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+					if beam == "" {
+						return nil
+					}
+					return map[string]json.RawMessage{name: json.RawMessage("{}")}
+				}))
+
+				_, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
+
+				if err == nil {
+					t.Fatalf("RegenerateHubWorkspace = nil error; want a refusal of the member %q", name)
+				}
+				for _, file := range []string{path, beamPath} {
+					if got, err := os.ReadFile(file); err != nil || string(got) != string(stale) {
+						t.Errorf("%s changed by a refused regeneration: read err %v, got %q", filepath.Base(file), err, got)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("HandsTheHookEachFilesBeamAndAnchorAndSplicesItsMembers", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		type handed struct{ hub, beam, anchor string }
+		var got []handed
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(hubPath, beam, anchorPath string) map[string]json.RawMessage {
+			got = append(got, handed{hubPath, beam, anchorPath})
+			return map[string]json.RawMessage{"tasks": json.RawMessage(`{"version": "2.0.0"}`)}
+		}))
+
+		path, _ := regenerateHub(t, h)
+
+		want := []handed{
+			{h.Path, "", filepath.Join(h.PrimeWorktree(), h.Location.AnchorRel)},
+			{h.Path, "b", filepath.Join(h.PairCodeWorktree("b"), h.Location.AnchorRel)},
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("hook calls = %v; want %v", got, want)
+		}
+		for _, file := range []string{path, fabricengine.BeamWorkspacePath(h.Location, "b")} {
+			if tasks := string(workspaceDocument(t, file)["tasks"]); tasks != `{"version": "2.0.0"}` {
+				t.Errorf("%s tasks member = %s; want the hook's value", filepath.Base(file), tasks)
+			}
 		}
 	})
 
@@ -721,4 +796,18 @@ func workspaceSettings(t *testing.T, path string) map[string]any {
 		t.Fatalf("%s is not valid JSON: %v\n%s", path, err, data)
 	}
 	return ws.Settings
+}
+
+// workspaceDocument returns the top-level members of the workspace file at path, each as its raw JSON.
+func workspaceDocument(t *testing.T, path string) map[string]json.RawMessage {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("%s is not valid JSON: %v\n%s", path, err, data)
+	}
+	return doc
 }

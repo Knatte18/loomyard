@@ -1805,6 +1805,11 @@
 // It lists the folders only after taking the lock, so a pair created while the regeneration waits is listed.
 // It reads the folder names before taking the lock, so the namer's own locks never nest inside it.
 // The write goes through an `os.Root` at the hub, so a symlink planted at the file's path that escapes the hub is refused.
+// Fabric names no workspace key but its own mark.
+// The members of the installed `WorkspaceContent` hook pass on to `internal/vscode` unread.
+// Fabric first refuses a member named as the mark on a beam's file.
+// The hook is handed the hub path, the file's beam slug and that worktree's anchor path.
+// The slug is empty for the hub's own file.
 //
 // # The retired launchers container
 //
