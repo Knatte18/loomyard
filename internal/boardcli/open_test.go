@@ -12,6 +12,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -117,6 +118,19 @@ func (f *openFixture) requireRefused(err error, wants ...string) {
 		if !strings.Contains(err.Error(), want) {
 			f.t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+}
+
+func TestProductionOpenDepsCapsTheOpenerForAStrandAlone(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "x", AnchorRel: "."}
+
+	if got := productionOpenDeps(location, "ly:orch").OpenerCap; got <= 0 {
+		t.Errorf("OpenerCap with a strand name = %v; want a positive cap", got)
+	}
+	if got := productionOpenDeps(location, "").OpenerCap; got != 0 {
+		t.Errorf("OpenerCap with no strand name = %v; want 0", got)
 	}
 }
 
