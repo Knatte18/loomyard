@@ -1,6 +1,7 @@
 // cli.go exposes the cobra command tree for the board module.
 //
 // Command() returns the root "board" command over one store, board.json, whose entries carry a kind and labels.
+// It also builds open and serve, the board's page and the server behind it.
 // The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
 // Command itself builds the remaining verbs, such as promote, rename, raddle and sync.
 // The intake group (list, import, close) comes from intakeCommand in intake.go, over the hub repository the hubRepo closure opens from the resolved location.
@@ -20,21 +21,29 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
 
@@ -403,7 +412,7 @@ Example:
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
-		Short:       "rebuild the README and design docs from board.json",
+		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Rerender(); err != nil {
@@ -488,8 +497,125 @@ Example:
 		}),
 	}
 
+	// refuseViewerVerb refuses open and serve before either starts a process.
+	refuseViewerVerb := func(verb string) error {
+		if err := refuseRunAgent(verb, strandNameFromEnv()); err != nil {
+			return err
+		}
+		if location == nil {
+			return fmt.Errorf("lym board %s needs the hub's board config, which only a run from a worktree of the hub resolves: way forward: run it from a worktree of the hub, without --board-path", verb)
+		}
+		return nil
+	}
+
+	openCmd := &cobra.Command{
+		Use:         "open",
+		Short:       "open the board page in the browser, starting the hub's board server when none runs",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Open the hub's board as a page in the default browser. The page edits the board and shows its changes
+as they happen. It is served by "lym board serve" on the loopback address alone, which this verb starts
+in the prime worktree when the hub has none running.
+The token that admits the page is handed to the browser in a launcher file, never in the printed address.
+Takes no payload.
+
+Output:
+  {"ok":true,"address":"http://127.0.0.1:40000/","launcher":"<path>","started":true}
+
+Example:
+  lym board open`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			if err := refuseViewerVerb("open"); err != nil {
+				return outputError(out, err.Error())
+			}
+			deps := openDeps{
+				Paths: boardserve.Paths(fabricengine.HubScratchDir(location.HubPath)),
+				Prime: func() (string, error) {
+					prime, err := fabricengine.PrimeName(location)
+					if err != nil {
+						return "", err
+					}
+					primeLocation, err := lymcwd.NamedWorktree(location.HubPath, prime)
+					if err != nil {
+						return "", err
+					}
+					return primeLocation.AnchorPath(), nil
+				},
+				Spawn:       spawnServer,
+				Probe:       boardserve.Probe,
+				Running:     proc.IsRunning,
+				StartOpener: startOpener,
+				StartBound:  15 * time.Second,
+				Poll:        time.Second,
+			}
+			// An agent's call must end while its session is warm; the operator's waits for the opener.
+			if strand := strandNameFromEnv(); strand != "" {
+				deps.OpenerCap = shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), strand).Cap
+			}
+			result, err := runOpen(deps)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return output.Ok(out, map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started})
+		}),
+	}
+
+	serveCmd := &cobra.Command{
+		Use:         "serve",
+		Short:       "serve the hub's board page on the loopback address until idle",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `Serve the hub's board page on a loopback port, writing the board as the operator. "lym board open" starts it.
+A hub has one server: a second one exits 0 with "running": true. It exits by itself after half an hour
+with no request, or when the lym binary is replaced. Takes no payload.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return clihelp.WrapRun(func(out io.Writer, args []string) int {
+				if err := refuseViewerVerb("serve"); err != nil {
+					return outputError(out, err.Error())
+				}
+				// Every write of the page is the operator's, whatever session started the server.
+				serveConfig := config
+				serveConfig.StrandName = ""
+				hub := location.HubPath
+				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+				defer stop()
+				err := boardserve.Run(ctx, boardserve.Options{
+					Paths:     boardserve.Paths(fabricengine.HubScratchDir(hub)),
+					Board:     boardengine.New(serveConfig),
+					BoardPath: serveConfig.Path,
+					LockWait:  5 * time.Second,
+					IdleBound: 30 * time.Minute,
+					PollBound: 30 * time.Second,
+					Log:       cmd.ErrOrStderr(),
+					Register: func() error {
+						return runproc.Register(fabricengine.RunProcDir(hub), runproc.HubOwner, runproc.SelfRecord(runproc.RoleBoardServer))
+					},
+					Replaced: selfexec.New().Replaced,
+					Watch: func(dir, name string) (<-chan fswatch.Event, func(), error) {
+						watcher, err := fswatch.Watch(dir, name)
+						if err != nil {
+							return nil, nil, err
+						}
+						return watcher.Events(), func() { _ = watcher.Close() }, nil
+					},
+					Now:   time.Now,
+					After: time.After,
+				})
+				if errors.Is(err, boardserve.ErrRunning) {
+					return output.Ok(out, map[string]any{"running": true})
+				}
+				if err != nil {
+					return outputError(out, err.Error())
+				}
+				return outputSuccess(out)
+			})(cmd, args)
+		},
+	}
+
 	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
 	cmd.AddCommand(
+		openCmd,
+		serveCmd,
 		labelsCmd,
 		profilesCmd,
 		promoteCmd,

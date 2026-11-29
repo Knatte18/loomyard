@@ -7,6 +7,15 @@
 //   - `promote`, `raddle`, `rename`, `prune`, `find`, `labels`, `profiles` and `retire-legacy` are built in `Command`.
 //     The `rerender` and `sync` maintenance verbs are built there too.
 //   - `intake` (list, import, close) comes from `intakeCommand`.
+//   - `open` and `serve`, the board page and its server, are built in `Command`.
+//
+// `open` makes sure the hub's board server answers, and opens the launcher page in the default browser.
+// When no process holds the server's lock, it first starts a detached `serve` in the prime.
+// It prints the page's address, which carries no token, the launcher's path and whether it started the server.
+// `serve` is internal: it runs `boardserve.Run` over the hub's board, writing as the operator,
+// and a second server of a hub succeeds with `"running":true`.
+// Both refuse a run agent's session before anything else.
+// Both also refuse `--board-path`, since they need the hub the working directory resolves.
 //
 // `prune` and `retire-legacy` are read-only dry runs without `--apply`.
 // Each prints the fields an applied run prints, filled with what it would change, plus `"applied": false`;
