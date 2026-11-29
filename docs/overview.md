@@ -1,15 +1,23 @@
 # Overview: Loomyard
 
-Loomyard is a Go toolkit of one-shot CLI modules.
-Each invocation starts a process, runs one command, writes JSON to stdout, and exits — there is no daemon and no shared memory.
-State lives on disk per module and is coordinated with file locks, so concurrent `lym` processes on a machine cooperate through the filesystem.
-Its modules include **board**, a task tracker;
-**fabric**, the git-coordination module over the code and its records;
-and **reed**, the clean tmux overlay.
+Loomyard is a multi-agent orchestration system for software development.
+It takes a task from a written request to a reviewed change merged into the project.
+Its core is **`lym`**, one Go binary that decides what happens next, keeps the state, runs git and checks each agent's output files.
+Agents do the work that needs judgment, such as writing a plan or reviewing a diff.
+The [README](../README.md) introduces the workflow and its main commands.
 
-In the long term, Loomyard is intended to **replace mill/millhouse (Python)** entirely.
-We get there by building these modules as self-contained toolkits first;
-orchestration comes last.
+`lym` is a tree of CLI modules.
+They include **board**, the task list;
+**loom**, which drives one task's run through the steps of its recipe;
+**fabric**, the git-coordination module over the code and its records;
+and **reed**, the tmux overlay that hosts the agent sessions.
+A command runs in its own process, writes its result to stdout and exits.
+Work that outlives a command runs in background processes,
+such as **dobby**, which starts and drives runs, and the **creel** daemon, which delivers messages between sessions.
+State lives on disk, and file locks coordinate the `lym` processes of a machine.
+
+Loomyard grew out of [Millhouse](https://github.com/Knatte18/millhouse),
+a set of Claude Code skills and Python tools for running parallel sessions.
 See [Principles](#principles).
 
 [loomyard-overview.svg](loomyard-overview.svg) is a conceptual figure of how a board task becomes a landed commit.
@@ -38,15 +46,15 @@ The package-naming rule is in [PATTERN-cli-cobra](../pattern/PATTERN-cli-cobra.m
 ## Principles
 
 1. **Toolkit-first.**
-   Build small, composable primitives (board, fabric, reed) before any orchestrator that ties them together.
-   mill's Agent Dispatch orchestrates for now.
+   Orchestrators are built on small, composable primitives (board, fabric, reed),
+   as the [Execution stack](#execution-stack-orchestration-layers) layers them.
 2. **Self-contained modules, deep internal tests.**
    All of a module's domain logic and its test suite live in its own package.
    What modules share is a thin layer of infrastructure plumbing — see [shared-libs/README.md](shared-libs/README.md).
-3. **One-shot, daemonless, file-coordinated.**
-   A command does its work, writes JSON, exits.
-   Processes cooperate through files + locks, not a server.
-   The future reed daemon is the one exception, for crash recovery tmux can't self-detect.
+3. **One-shot commands, state on disk.**
+   A command does its work, writes its result and exits.
+   A background process exists for work that outlives a command, such as watching, waiting or delivering.
+   What must survive any process is kept in files, under file locks.
 4. **cwd-authoritative; cwd ≠ git-repo-path.**
    Config and state resolve from the current working directory, which need *not* equal the git-repo root.
 5. **Full control, incremental milestones.**

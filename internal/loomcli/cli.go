@@ -534,10 +534,18 @@ func Command() *cobra.Command {
 		Use:   "loom",
 		Short: "bootstrap and drive one task's phase machine for this worktree",
 		Long: `loom drives one task's phase machine over a per-worktree status.json, on
-the generic shed engine. The machine walks its producer rows: a two-row
-preflight, then Discussion, Plan and Webster, each followed by its own LLM
-review segment that loops until it approves or escalates, then Describe,
-Publish and Finalize, and last Friction-Reflect, before the run records done.
+the generic shed engine. The machine walks the producer rows of the recipe the
+run's seed records. The tapestry recipe's main steps are, in order:
+
+  Discussion and its review (skipped for an already discussed entry)
+  Preflight and Record-Seed
+  Plan and its review
+  Webster, which implements the plan
+  Parent-Align, which merges in the parent branch, then the code review
+  Describe, PR-Review, Finalize and Friction-Reflect
+
+A review runs rounds of reviewer, fixer and judge. When its round budget is
+spent, the run either goes on or halts, by what is still open.
 
 Reach for it to start a task in its worktree, watch and steer the run, and
 answer the gates that wait on the operator or the run's parent.

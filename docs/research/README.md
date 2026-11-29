@@ -99,6 +99,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 ## docs — the repository's own documentation
 
 - [readme-refresh-module-layers](readme-refresh-module-layers.md) — which statements in the top-level `README.md` had fallen behind the code, and what replaced them.
+- [overview-and-loom-help-stale](overview-and-loom-help-stale.md) — which statements in the opening of `docs/overview.md` and in `lym loom --help` had fallen behind the code, and what replaced them.
 
 ## drift — the Drift stages
 
