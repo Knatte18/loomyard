@@ -1,6 +1,6 @@
 // render.go turns the entry list into the board's output files.
 // Those are README.md, a project-<slug>.md for each project and the root, and a design-*.md for each entry with a body.
-// The view projection, board-data.js, is an output too.
+// The view projection, board-data.js, is an output too, and so is the viewer page, board.html.
 // Render is a pure function from the entries to a map of filename to content; the caller writes the files.
 // README.md is the overview of every top-level project, each in a collapsible section, with the root's own section last.
 // A project file holds its heading, its facts and brief, and its own entries.
@@ -118,7 +118,7 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
 // Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
-// The view projection of the same entries is returned under BoardDataFile.
+// The view projection of the same entries is returned under BoardDataFile, and the viewer page under BoardPageFile.
 func Render(tasks []Task, primeOwner string, out Outputs, now time.Time) (map[string]string, error) {
 	return renderFiles(tasks, tasks, primeOwner, out, now)
 }
@@ -135,6 +135,7 @@ func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now ti
 	result := map[string]string{
 		out.Readme:      board.renderReadme(),
 		rootProjectFile: board.renderProjectFile(rootProject),
+		BoardPageFile:   string(viewerPage),
 	}
 	for _, twl := range ordered {
 		if twl.Kind == KindProject {

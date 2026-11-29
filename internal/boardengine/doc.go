@@ -337,6 +337,7 @@
 // Board project handles start at 1, so `P0` names no board entry.
 // RootProjectBrief gives the root as one listing row, with the slug RootSubject.
 // Every write renders README.md, the overview of every project, and one board file per project.
+// It also renders the view projection board-data.js and the viewer page board.html.
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // A render rewrites each board file in place rather than by temp file and rename,
 // so an open VS Code markdown preview, which refreshes only on a file change event, shows the new content.
@@ -441,6 +442,7 @@
 // The projection places each entry in the section and project the README places it in.
 // Each entry carries a revision, the hex sha256 of the stored entry's JSON encoding.
 // It is taken before the copy that unflags an entry whose decision record file is missing.
+// The viewer page, board.html, is a fixed render output: every render writes the same embedded bytes.
 //
 // # Intake
 //
@@ -813,7 +815,7 @@
 // It is also the run ledger through which fabricengine reads the ended set and the owners.
 // The lym root pre-run registers it with `fabricengine.RegisterBoltReplayer`.
 // It claims these paths:
-// `board.json`, `README.md` and `board-data.js`;
+// `board.json`, `README.md`, `board-data.js` and `board.html`;
 // the `project-<slug>.md` files, of which `project-root.md` is the root project's and not a project's;
 // the `design-<slug>.md` and `decision-<slug>.md` files at the Bolt root;
 // the files directly in a raddle store directory, `raddle/<sketch>/<name>`.

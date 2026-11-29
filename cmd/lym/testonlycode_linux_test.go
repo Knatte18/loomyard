@@ -61,6 +61,7 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/boardengine.Board.View", Why: "read by internal/boardengine's view test until the board server is wired into lym"},
 	{Key: "internal/boardengine.BoardRevision", Why: "read by internal/boardengine's view test until the board server is wired into lym"},
 	{Key: "internal/boardengine.Board.Expecting", Why: "read by internal/boardengine's revision check test until the board server is wired into lym"},
+	{Key: "internal/boardengine.ViewerPage", Why: "read by internal/boardengine's viewer page test until the board server is wired into lym"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

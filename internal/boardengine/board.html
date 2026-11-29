@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --back: #ffffff;
+  --panel: #f5f6f8;
+  --text: #1d2127;
+  --muted: #646b75;
+  --line: #d8dce2;
+  --accent: #0b62c4;
+  --warn: #9a3b00;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --back: #16181c;
+    --panel: #1f2228;
+    --text: #e3e6ea;
+    --muted: #98a0ab;
+    --line: #343944;
+    --accent: #6cb0ff;
+    --warn: #ffae70;
+  }
+}
+body { margin: 0 auto; max-width: 60rem; padding: 1rem; background: var(--back); color: var(--text); font: 15px/1.45 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+h1 { margin: 0; font-size: 1.4rem; }
+h2 { font-size: 1.15rem; margin: 1.2rem 0 .3rem; }
+h3 { font-size: .95rem; margin: .8rem 0 .2rem; color: var(--muted); }
+input, select, textarea, button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: .2rem .45rem; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--back); }
+textarea { min-height: 8rem; }
+.muted { color: var(--muted); }
+.notice { color: var(--warn); font-weight: 600; }
+.group { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: .4rem; }
+#search { width: 100%; box-sizing: border-box; margin-top: .6rem; }
+.subproject { margin-left: 1.2rem; border-left: 2px solid var(--line); padding-left: .8rem; }
+.row { border-top: 1px solid var(--line); }
+.summary { display: flex; flex-wrap: wrap; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; padding: .3rem 0; }
+.handle { min-width: 3rem; color: var(--muted); }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem; font-size: .85rem; color: var(--muted); }
+.detail { padding: 0 0 .8rem 3.6rem; }
+.body pre, .fresh pre { background: var(--panel); padding: .5rem; overflow-x: auto; white-space: pre-wrap; }
+.beside { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.editor { flex: 1 1 22rem; display: flex; flex-direction: column; gap: .4rem; }
+.editor label { display: flex; flex-direction: column; font-size: .85rem; color: var(--muted); }
+.editor label.check { flex-direction: row; gap: .4rem; }
+.fresh { flex: 1 1 18rem; border: 1px solid var(--warn); border-radius: 4px; padding: .5rem; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Board</h1>
+  <div class="muted" id="header"></div>
+</header>
+<p class="notice" id="notice" hidden></p>
+<div id="app" hidden>
+  <input type="search" id="search" placeholder="Search handle, slug, title, brief and body">
+  <div id="filters"></div>
+  <details id="create" hidden><summary>New entry</summary></details>
+  <div id="orphans"></div>
+  <main id="board"></main>
+</div>
+<script src="board-data.js"></script>
+<script>
+"use strict";
+(function () {
+  const served = location.protocol !== "file:";
+  const tokenKey = "board-token";
+  const retryFirstDelay = 1000;
+  const retryMaxDelay = 8000;
+  const retryBound = 60000;
+  // The shortest time between two polls that brought nothing new.
+  const pollFloor = 1000;
+  // The project option that leaves an entry in a project the board does not list.
+  const keepProject = "*";
+
+  let view = null;
+  let token = "";
+  const filters = { kind: new Set(), types: new Set(), areas: new Set() };
+  const expanded = new Set();
+  const editors = new Map();
+  // The refusal of the last action on an entry, by slug.
+  const refusals = new Map();
+  let creator = null;
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(text, onClick) {
+    const node = element("button", "", text);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  function showNotice(text) {
+    byId("notice").textContent = text;
+    byId("notice").hidden = false;
+  }
+
+  // Markdown subset. The whole body is escaped before any rule applies.
+
+  function escapeHTML(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  // Returns the link target to keep, or null when the link renders as plain text.
+  function safeTarget(raw) {
+    const target = raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r\n]/g, "");
+    const scheme = /^([a-z][a-z0-9+.\-]*):/i.exec(target);
+    if (scheme) {
+      const name = scheme[1].toLowerCase();
+      return name === "http" || name === "https" ? target : null;
+    }
+    return /^[\/\\]{2}/.test(target) ? null : target;
+  }
+
+  function emphasis(text) {
+    return text
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^\w])__([^_]+)__(?!\w)/g, "$1<strong>$2</strong>")
+      .replace(/\*([^*\s][^*]*)\*/g, "<em>$1</em>")
+      .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>");
+  }
+
+  function inline(text) {
+    const held = [];
+    // A finished piece is set aside, so no later rule reaches inside it.
+    const hold = function (html) {
+      held.push(html);
+      return "\u0000" + (held.length - 1) + "\u0000";
+    };
+    let out = text.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, function (match, fence, code) {
+      return hold("<code>" + code + "</code>");
+    });
+    out = out.replace(/\[([^\[\]]*)\]\(((?:[^()]|\([^()]*\))*)\)/g, function (match, label, raw) {
+      const target = raw.indexOf("\u0000") < 0 ? safeTarget(raw) : null;
+      if (target === null) return match;
+      return hold('<a href="' + target + '" rel="noreferrer">' + emphasis(label) + "</a>");
+    });
+    out = emphasis(out);
+    const restore = function (piece) {
+      return piece.replace(/\u0000(\d+)\u0000/g, function (match, index) {
+        return restore(held[Number(index)]);
+      });
+    };
+    return restore(out);
+  }
+
+  function markdown(body) {
+    const lines = escapeHTML(body.replace(/\u0000/g, "")).split(/\r\n|\r|\n/);
+    const out = [];
+    let paragraph = [];
+    let list = null;
+    let items = [];
+    const flush = function () {
+      if (paragraph.length) out.push("<p>" + inline(paragraph.join("\n")) + "</p>");
+      if (list) {
+        out.push("<" + list + ">" + items.map(function (item) { return "<li>" + inline(item) + "</li>"; }).join("") + "</" + list + ">");
+      }
+      paragraph = [];
+      list = null;
+      items = [];
+    };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (fence) {
+        flush();
+        const code = [];
+        for (i++; i < lines.length; i++) {
+          const close = lines[i].trim();
+          if (close.indexOf(fence[1]) === 0 && close.split(fence[1][0]).join("") === "") break;
+          code.push(lines[i]);
+        }
+        out.push("<pre><code>" + code.join("\n") + "</code></pre>");
+        continue;
+      }
+      const heading = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line);
+      if (heading) {
+        flush();
+        const level = Math.min(heading[1].length + 2, 6);
+        out.push("<h" + level + ">" + inline(heading[2]) + "</h" + level + ">");
+        continue;
+      }
+      const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
+      const numbered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (bullet || numbered) {
+        const tag = bullet ? "ul" : "ol";
+        if (paragraph.length || (list && list !== tag)) flush();
+        list = tag;
+        items.push((bullet || numbered)[1]);
+        continue;
+      }
+      if (line.trim() === "") {
+        flush();
+        continue;
+      }
+      if (list && /^\s/.test(line)) {
+        items[items.length - 1] += "\n" + line.trim();
+        continue;
+      }
+      if (list) flush();
+      paragraph.push(line);
+    }
+    flush();
+    return out.join("");
+  }
+
+  // Facts and links.
+
+  function age(stamp) {
+    if (!stamp) return "";
+    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(stamp)) / 60000));
+    if (minutes < 60) return minutes + "m";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h";
+    if (minutes < 10080) return Math.floor(minutes / 1440) + "d";
+    return Math.floor(minutes / 10080) + "w";
+  }
+
+  function factsLine(entry) {
+    const facts = [entry.slug, entry.kind];
+    if (entry.owner) facts.push("owner " + entry.owner);
+    if (entry.recipe) facts.push("recipe " + entry.recipe);
+    if (entry.created) facts.push("age " + age(entry.created));
+    if (entry.revised) facts.push("revised " + age(entry.revised) + " ago");
+    if (entry.waits_on.length) facts.push("waits on " + entry.waits_on.join(", "));
+    return facts.join(" · ");
+  }
+
+  function fileLink(text, name) {
+    const link = element("a", "", text);
+    const encoded = encodeURIComponent(name);
+    link.setAttribute("href", served ? "/file/" + encoded + "?t=" + encodeURIComponent(token) : "./" + encoded);
+    return link;
+  }
+
+  // Writes.
+
+  function isRunStatus(status) {
+    const at = status.indexOf(" · ");
+    return at > 0 && at + 3 < status.length;
+  }
+
+  function actionsFor(entry) {
+    if (entry.kind === "note") return ["promote"];
+    const actions = [];
+    if (entry.status === "") actions.push("draft");
+    if (entry.status === "draft") actions.push("undraft");
+    if (entry.status !== "" && !isRunStatus(entry.status)) actions.push("release");
+    return actions;
+  }
+
+  function splitList(text) {
+    return text.split(",").map(function (item) { return item.trim(); }).filter(Boolean);
+  }
+
+  function projectSlug(handle) {
+    const index = view.projects.findIndex(function (project) { return project.handle === handle; });
+    if (index < 0) return keepProject;
+    // The root comes first, and an entry under it names no project.
+    return index === 0 ? "" : view.projects[index].slug;
+  }
+
+  function control(form, labelText, node) {
+    const label = element("label", "", labelText);
+    label.appendChild(node);
+    form.appendChild(label);
+    return node;
+  }
+
+  // An editor is one create or edit form, kept across renders so unsent text survives them.
+  // A null slug makes the create form.
+  function makeEditor(slug, kind) {
+    const creating = slug === null;
+    const editor = { slug: slug, kind: kind, revision: "", base: null, fresh: undefined, message: "", busy: false };
+    const form = element("form", "editor");
+    const inputs = {};
+    if (creating) {
+      inputs.slug = control(form, "slug", element("input"));
+      inputs.kind = control(form, "kind", element("select"));
+      ["task", "note"].forEach(function (name) { inputs.kind.add(new Option(name, name)); });
+    }
+    inputs.title = control(form, "title", element("input"));
+    inputs.labels = control(form, "labels, comma separated", element("input"));
+    inputs.brief = control(form, "brief", element("input"));
+    inputs.body = control(form, "body", element("textarea"));
+    inputs.project = control(form, "project", element("select"));
+    inputs.dependsOn = control(form, "depends_on, slugs, comma separated", element("input"));
+    if (!creating) {
+      const check = element("label", "check");
+      inputs.replaceDependencies = element("input");
+      inputs.replaceDependencies.type = "checkbox";
+      check.append(inputs.replaceDependencies, "replace the dependencies with this list");
+      form.appendChild(check);
+      inputs.dependsOn.parentNode.hidden = kind !== "task";
+      check.hidden = kind !== "task";
+    } else {
+      inputs.kind.addEventListener("change", function () {
+        inputs.dependsOn.parentNode.hidden = inputs.kind.value !== "task";
+      });
+    }
+    const submit = element("button", "", creating ? "Create" : "Save");
+    submit.type = "submit";
+    const message = element("div", "notice");
+    form.append(submit, message);
+
+    editor.node = element("div", "beside");
+    const fresh = element("div", "fresh");
+    editor.node.append(form, fresh);
+
+    editor.values = function () {
+      return {
+        title: inputs.title.value,
+        labels: inputs.labels.value,
+        brief: inputs.brief.value,
+        body: inputs.body.value,
+        project: inputs.project.value,
+        dependsOn: inputs.dependsOn.value,
+        replaceDependencies: !creating && inputs.replaceDependencies.checked
+      };
+    };
+
+    editor.dirty = function () {
+      return JSON.stringify(editor.values()) !== JSON.stringify(editor.base);
+    };
+
+    editor.offerProjects = function (current) {
+      const chosen = current === undefined ? inputs.project.value : current;
+      inputs.project.textContent = "";
+      view.projects.forEach(function (project) {
+        inputs.project.add(new Option(project.handle + " " + project.title, projectSlug(project.handle)));
+      });
+      if (chosen === keepProject) inputs.project.add(new Option("(unchanged)", keepProject));
+      inputs.project.value = chosen;
+    };
+
+    editor.fill = function (entry) {
+      inputs.title.value = entry ? entry.title : "";
+      inputs.labels.value = entry ? entry.types.concat(entry.areas).join(", ") : "";
+      inputs.brief.value = entry ? entry.brief : "";
+      inputs.body.value = entry ? entry.body : "";
+      inputs.dependsOn.value = "";
+      if (entry) inputs.replaceDependencies.checked = false;
+      if (creating) inputs.slug.value = "";
+      editor.offerProjects(entry ? projectSlug(entry.project) : "");
+      editor.revision = entry ? entry.revision : "";
+      editor.base = editor.values();
+    };
+
+    // A form with unsent text keeps it and the revision it holds, so a change made elsewhere refuses its save.
+    editor.sync = function (entry) {
+      if (editor.busy || editor.dirty()) {
+        editor.offerProjects();
+      } else {
+        editor.fill(entry);
+      }
+    };
+
+    editor.show = function () {
+      message.textContent = editor.message;
+      submit.disabled = editor.busy;
+      fresh.textContent = "";
+      fresh.hidden = !editor.fresh;
+      if (editor.fresh) showFresh(fresh, editor.fresh);
+    };
+
+    const fieldsToSend = function (values) {
+      const fields = {};
+      if (creating) {
+        fields.kind = inputs.kind.value;
+        fields.title = values.title;
+        if (values.labels) fields.labels = splitList(values.labels);
+        if (values.brief) fields.brief = values.brief;
+        if (values.body) fields.body = values.body;
+        if (values.project) fields.project = values.project;
+        if (fields.kind === "task" && values.dependsOn) fields.depends_on = splitList(values.dependsOn);
+        return fields;
+      }
+      ["title", "brief", "body", "project"].forEach(function (name) {
+        if (values[name] !== editor.base[name]) fields[name] = values[name];
+      });
+      if (values.labels !== editor.base.labels) fields.labels = splitList(values.labels);
+      if (values.replaceDependencies) fields.depends_on = splitList(values.dependsOn);
+      return fields;
+    };
+
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (editor.busy) return;
+      const sent = editor.values();
+      const request = { op: creating ? "create" : "edit", slug: creating ? inputs.slug.value.trim() : editor.slug };
+      if (!creating) request.revision = editor.revision;
+      request.fields = fieldsToSend(sent);
+      editor.busy = true;
+      editor.message = "";
+      editor.show();
+      const answer = await write(request);
+      editor.busy = false;
+      if (answer === null) {
+        editor.show();
+        return;
+      }
+      if (answer.ok) {
+        editor.fresh = undefined;
+        if (creating) {
+          editor.fill(null);
+        } else {
+          editor.revision = answer.entry.revision;
+          editor.base = sent;
+          if (JSON.stringify(editor.values()) === JSON.stringify(sent)) editor.fill(answer.entry);
+        }
+        putEntry(answer.entry);
+      } else {
+        editor.message = answer.error;
+        editor.fresh = answer.entry;
+        if (answer.entry) {
+          if (!creating) editor.revision = answer.entry.revision;
+          putEntry(answer.entry);
+        } else if (!creating && "entry" in answer) {
+          dropEntry(editor.slug);
+        }
+      }
+      render();
+    });
+
+    editor.fill(null);
+    editor.show();
+    return editor;
+  }
+
+  function showFresh(box, entry) {
+    box.appendChild(element("strong", "", "The board now holds"));
+    box.appendChild(element("div", "", entry.title));
+    box.appendChild(element("div", "muted", factsLine(entry)));
+    box.appendChild(element("div", "muted", "status " + (entry.status || "none") + " · project " + entry.project));
+    box.appendChild(element("div", "muted", "labels " + entry.types.concat(entry.areas).join(", ")));
+    box.appendChild(element("div", "", entry.brief));
+    box.appendChild(element("pre", "", entry.body));
+  }
+
+  function putEntry(entry) {
+    const index = view.entries.findIndex(function (held) { return held.slug === entry.slug; });
+    if (index < 0) {
+      view.entries.push(entry);
+    } else {
+      view.entries[index] = entry;
+    }
+  }
+
+  function dropEntry(slug) {
+    view.entries = view.entries.filter(function (entry) { return entry.slug !== slug; });
+  }
+
+  async function runAction(op, entry) {
+    refusals.delete(entry.slug);
+    const answer = await write({ op: op, slug: entry.slug, revision: entry.revision });
+    if (answer === null) return;
+    // A form with unsent text takes the revision of the entry the answer carries.
+    const editor = editors.get(entry.slug);
+    if (answer.entry) {
+      putEntry(answer.entry);
+      if (editor && editor.dirty()) {
+        editor.revision = answer.entry.revision;
+        if (!answer.ok) editor.fresh = answer.entry;
+      }
+    }
+    if (!answer.ok) {
+      refusals.set(entry.slug, answer.error);
+      if (!answer.entry && "entry" in answer) {
+        // The row goes with the entry, so its refusal is shown at the top of the page.
+        showNotice(answer.error);
+        dropEntry(entry.slug);
+      }
+    }
+    render();
+  }
+
+  // The server's API.
+
+  function sleep(milliseconds) {
+    return new Promise(function (resolve) { setTimeout(resolve, milliseconds); });
+  }
+
+  // Sends one request, retrying a failed one with backoff for a bounded time.
+  // Returns the answer, or null once it gave up.
+  async function send(path, options, accept) {
+    let delay = retryFirstDelay;
+    let failedSince = 0;
+    for (;;) {
+      try {
+        const headers = Object.assign({ Authorization: "Bearer " + token }, options.headers);
+        const response = await fetch(path, Object.assign({}, options, { headers: headers }));
+        const answer = await response.json();
+        if (accept(answer)) return answer;
+      } catch (error) {
+        // A request that never got an answer is retried like a refused one.
+      }
+      failedSince = failedSince || Date.now();
+      if (Date.now() - failedSince + delay > retryBound) {
+        showNotice("The board server does not answer: run `lym board open`.");
+        return null;
+      }
+      await sleep(delay);
+      delay = Math.min(delay * 2, retryMaxDelay);
+    }
+  }
+
+  function write(request) {
+    const options = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) };
+    return send("/api/write", options, function (answer) { return typeof answer.ok === "boolean"; });
+  }
+
+  async function follow() {
+    let revision = null;
+    for (;;) {
+      const started = Date.now();
+      const path = revision === null ? "/api/board" : "/api/board?after=" + encodeURIComponent(revision);
+      const answer = await send(path, {}, function (candidate) { return candidate.ok === true; });
+      if (answer === null) return;
+      const changed = !answer.unchanged && answer.revision !== revision;
+      revision = answer.revision;
+      if (!answer.unchanged) {
+        view = answer.board;
+        render();
+      }
+      if (!changed && Date.now() - started < pollFloor) await sleep(pollFloor);
+    }
+  }
+
+  // Rendering.
+
+  function matches(entry) {
+    if (filters.kind.size && !filters.kind.has(entry.kind)) return false;
+    const inGroup = function (group) {
+      return !filters[group].size || entry[group].some(function (label) { return filters[group].has(label); });
+    };
+    if (!inGroup("types") || !inGroup("areas")) return false;
+    const needle = byId("search").value.toLowerCase();
+    return !needle || [entry.handle, entry.slug, entry.title, entry.brief, entry.body].some(function (text) {
+      return text.toLowerCase().indexOf(needle) >= 0;
+    });
+  }
+
+  function renderFilters() {
+    const box = byId("filters");
+    box.textContent = "";
+    [["kind", "Kind", ["task", "note"]], ["types", "Type", view.types], ["areas", "Area", view.areas]].forEach(function (group) {
+      const chosen = filters[group[0]];
+      const line = element("div", "group");
+      line.appendChild(element("span", "muted", group[1]));
+      // A chosen label the board no longer configures stays on show, so it can be switched off.
+      const names = group[2].concat(Array.from(chosen).filter(function (name) { return group[2].indexOf(name) < 0; }));
+      names.forEach(function (name) {
+        const toggle = button(name, function () {
+          if (!chosen.delete(name)) chosen.add(name);
+          render();
+        });
+        toggle.setAttribute("aria-pressed", String(chosen.has(name)));
+        toggle.dataset.focus = group[0] + " " + name;
+        line.appendChild(toggle);
+      });
+      box.appendChild(line);
+    });
+  }
+
+  function renderRow(entry) {
+    const row = element("div", "row");
+    const summary = button("", function () {
+      if (!expanded.delete(entry.slug)) expanded.add(entry.slug);
+      render();
+    });
+    summary.className = "summary";
+    summary.dataset.focus = "row " + entry.slug;
+    summary.setAttribute("aria-expanded", String(expanded.has(entry.slug)));
+    summary.appendChild(element("span", "handle", entry.handle));
+    summary.appendChild(element("span", "", entry.title));
+    if (entry.status) summary.appendChild(element("span", "muted", entry.status));
+    entry.types.concat(entry.areas).forEach(function (label) {
+      summary.appendChild(element("span", "chip", label));
+    });
+    row.appendChild(summary);
+    if (!expanded.has(entry.slug)) return row;
+
+    const detail = element("div", "detail");
+    if (entry.brief) detail.appendChild(element("p", "", entry.brief));
+    detail.appendChild(element("div", "muted", factsLine(entry)));
+    const links = element("div", "group");
+    if (entry.design_file) links.appendChild(fileLink(entry.design_file, entry.design_file));
+    if (entry.decision_file) links.appendChild(fileLink(entry.decision_file, entry.decision_file));
+    detail.appendChild(links);
+    const body = element("div", "body");
+    body.innerHTML = markdown(entry.body);
+    detail.appendChild(body);
+    if (served) {
+      const actions = element("div", "group");
+      actionsFor(entry).forEach(function (op) {
+        const action = button(op, function () {
+          action.disabled = true;
+          runAction(op, entry);
+        });
+        actions.appendChild(action);
+      });
+      detail.appendChild(actions);
+      if (refusals.has(entry.slug)) detail.appendChild(element("div", "notice", refusals.get(entry.slug)));
+      let editor = editors.get(entry.slug);
+      // A promote changes which fields the form offers.
+      if (!editor || (editor.kind !== entry.kind && !editor.busy && !editor.dirty())) {
+        editor = makeEditor(entry.slug, entry.kind);
+        editor.fill(entry);
+        editors.set(entry.slug, editor);
+      }
+      detail.appendChild(editor.node);
+    }
+    row.appendChild(detail);
+    return row;
+  }
+
+  // Returns the group of one project and the number of entries it shows, its sub-projects' included.
+  function renderProject(project, entries, childrenOf) {
+    const section = element("section");
+    const title = element("h2");
+    section.appendChild(title);
+    if (project.brief) section.appendChild(element("div", "muted", project.brief));
+    const facts = element("div", "group");
+    project.labels.forEach(function (label) { facts.appendChild(element("span", "chip", label)); });
+    if (project.design_file) facts.appendChild(fileLink(project.design_file, project.design_file));
+    section.appendChild(facts);
+
+    let count = 0;
+    (childrenOf.get(project.handle) || []).forEach(function (child) {
+      const group = renderProject(child, entries, childrenOf);
+      if (!group.count) return;
+      count += group.count;
+      group.node.className = "subproject";
+      section.appendChild(group.node);
+    });
+
+    const own = entries.get(project.handle) || [];
+    // A write's answer can name a section the board did not list yet.
+    const names = view.sections.slice();
+    own.forEach(function (entry) {
+      if (names.indexOf(entry.section) < 0) names.push(entry.section);
+    });
+    names.forEach(function (name) {
+      const listed = own.filter(function (entry) { return entry.section === name; });
+      if (!listed.length) return;
+      section.appendChild(element("h3", "", name + " (" + listed.length + ")"));
+      listed.forEach(function (entry) { section.appendChild(renderRow(entry)); });
+    });
+    count += own.length;
+    title.textContent = project.handle + " " + project.title + " (" + count + ")";
+    return { node: section, count: count };
+  }
+
+  function renderBoard() {
+    const root = view.projects[0];
+    const listed = new Set(view.projects.map(function (project) { return project.handle; }));
+    const childrenOf = new Map();
+    // The root's projects stand beside it, ahead of its own group.
+    const top = [];
+    view.projects.slice(1).forEach(function (project) {
+      if (project.parent === root.handle || !listed.has(project.parent)) {
+        top.push(project);
+        return;
+      }
+      if (!childrenOf.has(project.parent)) childrenOf.set(project.parent, []);
+      childrenOf.get(project.parent).push(project);
+    });
+    const entries = new Map();
+    view.entries.filter(matches).forEach(function (entry) {
+      const handle = listed.has(entry.project) ? entry.project : root.handle;
+      if (!entries.has(handle)) entries.set(handle, []);
+      entries.get(handle).push(entry);
+    });
+    const board = byId("board");
+    board.textContent = "";
+    top.concat([root]).forEach(function (project) {
+      const group = renderProject(project, entries, childrenOf);
+      if (group.count) board.appendChild(group.node);
+    });
+  }
+
+  function renderEditors() {
+    const orphans = byId("orphans");
+    orphans.textContent = "";
+    editors.forEach(function (editor, slug) {
+      const entry = view.entries.find(function (held) { return held.slug === slug; });
+      if (entry) {
+        editor.sync(entry);
+        editor.show();
+        return;
+      }
+      if (!editor.busy && !editor.dirty() && !editor.message) {
+        editors.delete(slug);
+        return;
+      }
+      editor.offerProjects();
+      editor.show();
+      const box = element("section");
+      box.appendChild(element("h3", "", "Unsent edit of " + slug + ", which the board no longer holds"));
+      box.appendChild(editor.node);
+      box.appendChild(button("Discard", function () {
+        editors.delete(slug);
+        render();
+      }));
+      orphans.appendChild(box);
+    });
+    if (creator) {
+      creator.offerProjects();
+      creator.show();
+    }
+  }
+
+  function render() {
+    // Rebuilding the page moves the forms, so the focus and the caret are put back afterwards.
+    const focused = document.activeElement;
+    const focusKey = focused && focused.dataset ? focused.dataset.focus : undefined;
+    const caret = focused && typeof focused.selectionStart === "number" ? [focused.selectionStart, focused.selectionEnd] : null;
+
+    byId("header").textContent = "Rendered " + view.rendered + " · prime owner " + (view.prime_owner || "none recorded");
+    byId("app").hidden = false;
+    if (served && !creator) {
+      creator = makeEditor(null, "task");
+      byId("create").appendChild(creator.node);
+      byId("create").hidden = false;
+    }
+    renderFilters();
+    renderBoard();
+    renderEditors();
+
+    const target = focusKey ? document.querySelector('[data-focus="' + CSS.escape(focusKey) + '"]') : focused;
+    if (target && target !== document.activeElement && target.isConnected) {
+      target.focus({ preventScroll: true });
+      if (caret && target === focused) target.setSelectionRange(caret[0], caret[1]);
+    }
+  }
+
+  function readToken() {
+    const fragment = location.hash.slice(1);
+    if (fragment) {
+      sessionStorage.setItem(tokenKey, fragment);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    return sessionStorage.getItem(tokenKey) || "";
+  }
+
+  byId("search").addEventListener("input", function () {
+    if (view) render();
+  });
+
+  if (served) {
+    token = readToken();
+    follow();
+  } else if (window.BOARD === undefined) {
+    showNotice("No board data: run `lym board rerender`.");
+  } else {
+    view = window.BOARD;
+    render();
+  }
+})();
+</script>
+</body>
+</html>
