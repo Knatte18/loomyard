@@ -80,7 +80,10 @@ func writeState(paths StatePaths, current State) error {
 	if err := state.WriteJSON(paths.State, lock.TrackedFileLockPath(paths.State, stateSwapLockSuffix), current); err != nil {
 		return fmt.Errorf("write the board server's state: %w", err)
 	}
-	return hardenFile(paths.State)
+	if err := hardenFile(paths.State); err != nil {
+		return errors.Join(err, os.Remove(paths.State))
+	}
+	return nil
 }
 
 // Live reports whether a board server is starting or serving, which is whether its lock is held.
@@ -113,12 +116,14 @@ func WriteLauncher(paths StatePaths, port int, token string) (string, error) {
 		return "", fmt.Errorf("encode the launcher's address: %w", err)
 	}
 	page := "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Board</title>\n<script>location.replace(" + string(target) + ")</script>\n"
-	// The atomic write creates its file for the owner alone, so the token is at no time readable by others.
+	// The atomic write creates its file for the owner alone,
+	// so on a file system that honors permission bits the token is at no time readable by others.
+	// Windows restricts the file only once hardenFile returns.
 	if err := fsx.AtomicWriteBytes(paths.Launcher, []byte(page)); err != nil {
 		return "", fmt.Errorf("write the board launcher: %w", err)
 	}
 	if err := hardenFile(paths.Launcher); err != nil {
-		return "", err
+		return "", errors.Join(err, os.Remove(paths.Launcher))
 	}
 	return paths.Launcher, nil
 }
