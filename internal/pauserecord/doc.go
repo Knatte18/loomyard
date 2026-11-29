@@ -12,6 +12,11 @@
 //
 // `BoltHoldCaller` is the `Caller` of the slug entry a machine writes for one of its runs while a Bolt hold stands.
 // Such an entry names no resume, since the machine's dobby lifts it once the hold clears.
+// One whose `HoldReason` is set becomes a hold instead, which only a resume naming its slug lifts,
+// and its refusal and held line name that resume as the step after the adopt's hold clears.
+//
+// An entry whose `HoldReason` is set is a hold: the orch holds that one run until a resume naming its slug.
+// A resume with no slug leaves it standing, and its refusals and held lines name the reason and that resume.
 //
 // SleepWatch detects machine sleep, and AwakeSince measures time net of sleeps and pauses,
 // so every idle clock measures awake, unpaused time.

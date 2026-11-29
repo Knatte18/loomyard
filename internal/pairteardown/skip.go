@@ -227,7 +227,7 @@ func runLockRefusal(holder int, holderKnown bool, slug, lockPath, goos, retry st
 	if paused {
 		resume := fmt.Sprintf("`lym tender resume %s`", slug)
 		if hubEntry {
-			resume = "`lym tender resume` with no slug, which lifts every live entry of the hub, other pairs' pauses and a pause held for another machine included,"
+			resume = "`lym tender resume` with no slug, which lifts every live entry of the hub that is not a hold, other pairs' pauses and a pause held for another machine included,"
 		}
 		return fmt.Errorf("%w, and a parent lock record names the pair; resume the run with %s so the step finishes its merge, then run %s again;"+
 			" under a pause held for another machine the run is not resumed: run %s again once the holder ends, and never lift that pause",

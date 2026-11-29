@@ -63,8 +63,17 @@ type RunView struct {
 	WaitSince    time.Time
 	// Covered reports whether a pause entry covers the hub or the slug.
 	Covered bool
+	// PausedSince is the pause time of the oldest live entry covering the run, zero when none covers it.
+	PausedSince time.Time
+	// PauseHold reports whether a live entry covering the run carries a hold reason: the orch holds the run.
+	PauseHold bool
+	// HoldLiftedAt is when a hold covering the run was last lifted, zero when the pause record keeps none.
+	HoldLiftedAt time.Time
+	// StoppedAt is when batten recorded its newest history entry, zero for an empty history.
+	StoppedAt time.Time
 	// Held reports whether a live pause entry of the run's own scope is a bolt-hold entry.
-	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself.
+	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself when it has no hold reason.
+	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
 	// NoSlot reports whether the run takes no slot under beam.max_runs: a pawl run whose landing hold does not stand.
 	NoSlot bool
@@ -182,6 +191,7 @@ type flight struct {
 }
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
+// A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
 // A done run is driven no further.
@@ -216,17 +226,21 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		rs := current.Runs[run.Slug]
 		trigger := d.triggerFor(run)
 		kind := planPass(run, rs, trigger)
+		if kind == passNone {
+			kind = planLiftPass(run, rs, trigger)
+		}
 		if !trigger.InFlight && (!drivable(run) || run.CancelMarker || run.Verdict.Answer != runfsm.AnswerAct) {
 			// No pass answers the lift while the run cannot be given one, and a later pass must not inherit it.
 			delete(d.liftPending, run.Slug)
 		}
+		probe := passTrigger{ProbeTick: true}
 		switch {
 		case trigger.InFlight:
 			d.busy = true
 		case kind != passNone:
 			d.busy = true
 			d.spawn(run.Slug, kind, now)
-		case planPass(run, rs, passTrigger{ProbeTick: true}) != passNone:
+		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone:
 			d.busy = true
 		}
 	}
@@ -333,8 +347,10 @@ func oneLine(text string) string {
 }
 
 // recordOwed owes every listed run a full pass while the dobby owes all, and drops the records of runs no longer listed.
+// It also records each listed run's next pause episode.
 func (d *daemon) recordOwed(runs []RunView) error {
 	return UpdateState(d.geom.StatePath, func(s *State) error {
+		recordPauseEpisodes(s, runs)
 		listed := make(map[string]bool, len(runs))
 		for _, run := range runs {
 			listed[run.Slug] = true

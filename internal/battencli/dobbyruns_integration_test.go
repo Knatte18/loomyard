@@ -1,6 +1,6 @@
 // dobbyruns_integration_test.go pins what DobbyRuns reads of a run:
-// its history, reason, kept cancel, hand-over mark, owner, Bolt hold and network wait.
-// Each row runs one status and one board over its own hubforge hub.
+// its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold and network wait.
+// Each row runs one status, one board and one pause record over its own hubforge hub.
 
 package battencli
 
@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -47,6 +48,22 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		waiting        bool
 		waitDied       bool
 		waitProducer   string
+		pausedSince    string
+		pauseHold      bool
+		holdLiftedAt   string
+		stoppedAt      string
+	}
+	// timed is a running status whose newest history entry carries the given time keys.
+	timed := func(times string) string {
+		return `{"state":"running","current_producer":"Run-Shed","error":"waits on the child",` +
+			`"history":[{"producer":"Seed-Child","outcome":"done"},{"producer":"Run-Shed","outcome":"stuck","repeats":2,` + times + `}]}`
+	}
+	at := func(hour, minute int) time.Time { return time.Date(2026, 11, 15, hour, minute, 0, 0, time.UTC) }
+	stamp := func(moment time.Time) string {
+		if moment.IsZero() {
+			return ""
+		}
+		return moment.UTC().Format(time.RFC3339)
 	}
 	// told is the history and reason every status carries, with change applied.
 	told := func(change reading) reading {
@@ -65,8 +82,21 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		// pairStatus and pairWaitAt are the status and wait record of the child run in the pair, whose driver lock is held.
 		pairStatus string
 		pairWaitAt string
-		want       reading
+		// pauses, when set, is the pause record the listing reads.
+		pauses pauserecord.Record
+		want   reading
 	}{
+		{name: "CoveredByAHoldReadsThePauseTimeTheHoldTheLastLiftAndTheNewestFoldedCall",
+			status: timed(`"at":"2026-11-15T08:00:00Z","last_at":"2026-11-15T08:30:00Z"`),
+			pauses: pauserecord.Record{
+				Live:    []pauserecord.Entry{{Scope: "subject", PausedAt: at(9, 0), HoldReason: "waits on review"}},
+				Resumed: []pauserecord.Entry{{Scope: "subject", PausedAt: at(6, 0), ResumedAt: at(7, 0), HoldReason: "waited once"}},
+			},
+			want: told(reading{pausedSince: "2026-11-15T09:00:00Z", pauseHold: true, holdLiftedAt: "2026-11-15T07:00:00Z", stoppedAt: "2026-11-15T08:30:00Z"})},
+		{name: "NewestEntryWithNoFoldedCallReadsItsOwnTime", status: timed(`"at":"2026-11-15T08:00:00Z"`),
+			want: told(reading{stoppedAt: "2026-11-15T08:00:00Z"})},
+		{name: "NewestEntryWhoseTimeDoesNotParseReadsNone", status: timed(`"at":"yesterday"`),
+			want: told(reading{})},
 		{name: "PairWaitRecordUnderItsDriverReadsWaiting", status: running, pairWaitAt: "Finalize",
 			want: told(reading{waiting: true, waitProducer: "Finalize"})},
 		{name: "PairFailedOnTheNetworkWithNoRecordYetReadsWaiting", status: running,
@@ -136,7 +166,12 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 				holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
 			}
 
-			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), runpusher.StartIfAhead)
+			pausePath := filepath.Join(t.TempDir(), "pause.json")
+			if err := state.WriteJSON(pausePath, pausePath+".lock", tt.pauses); err != nil {
+				t.Fatalf("write the pause record: %v", err)
+			}
+
+			views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), pausePath, runpusher.StartIfAhead)
 
 			if err != nil {
 				t.Fatalf("DobbyRuns() error = %v; want nil", err)
@@ -146,7 +181,9 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 			}
 			got := reading{pairKept: views[0].PairKept, handOverMarked: views[0].HandOverMarked, ownedElsewhere: views[0].OwnedElsewhere, boltHeld: views[0].BoltHeld,
 				historyLen: views[0].HistoryLen, lastRepeats: views[0].LastRepeats, reason: views[0].Error,
-				waiting: views[0].Waiting, waitDied: views[0].WaitDied, waitProducer: views[0].WaitProducer}
+				waiting: views[0].Waiting, waitDied: views[0].WaitDied, waitProducer: views[0].WaitProducer,
+				pausedSince: stamp(views[0].PausedSince), pauseHold: views[0].PauseHold,
+				holdLiftedAt: stamp(views[0].HoldLiftedAt), stoppedAt: stamp(views[0].StoppedAt)}
 			if !views[0].KeptSince.IsZero() {
 				got.keptSince = views[0].KeptSince.UTC().Format(time.RFC3339)
 			}

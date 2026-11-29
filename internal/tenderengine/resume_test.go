@@ -474,6 +474,7 @@ func TestResume(t *testing.T) {
 
 			want := "tender: p1 is held by an adopt on machine oslo; way forward: wait for that adopt's hold to clear, " +
 				"and the worktree's dobby lifts its entry at its next tick (with no dobby running, run lym beam start); " +
+				"an entry carrying a hold reason becomes a hold instead, which \"lym tender resume p1\" lifts once the adopt's hold has cleared; " +
 				"if machine oslo has stopped, ask the operator"
 			if err == nil || err.Error() != want {
 				t.Errorf("err = %v; want %q", err, want)
@@ -524,6 +525,30 @@ func TestResume(t *testing.T) {
 
 			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p1"}) || !reflect.DeepEqual(report.Lines, []string{"a"}) || len(e.record().Live) != 0 {
 				t.Errorf("report %+v, err %v, live %+v; want p1 lifted with a given its line", report, err, e.record().Live)
+			}
+		}},
+		{"a resume with no slug lifts the other entries and leaves a hold entry live, and a resume naming its slug lifts it", func(t *testing.T) {
+			e := newEnv(t, newPair("p1"), newPair("p2"))
+			now := e.clock.Now()
+			e.seedLive(
+				pauserecord.Entry{Scope: "p1", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL", HoldReason: "waits on review"},
+				pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL"},
+			)
+
+			report, err := e.resume("")
+
+			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p2"}) {
+				t.Errorf("report %+v, err %v; want p2 resumed alone", report, err)
+			}
+			live := e.record().Live
+			if len(live) != 1 || live[0].Scope != "p1" || live[0].HoldReason != "waits on review" {
+				t.Fatalf("live entries = %+v; want the hold entry of p1 standing", live)
+			}
+
+			report, err = e.resume("p1")
+
+			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p1"}) || len(e.record().Live) != 0 {
+				t.Errorf("report %+v, err %v, live %+v; want p1 lifted and nothing live", report, err, e.record().Live)
 			}
 		}},
 		{"a failed hold reading refuses with nothing lifted and no intent cleared", func(t *testing.T) {

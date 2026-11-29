@@ -33,6 +33,12 @@
 // Any other failed push fails the verb.
 // `PausePair` and every hub-wide pause record no intent.
 //
+// # Hold
+//
+// `pause <slug> --hold <reason>` pauses the run as a hold: its entry carries the reason.
+// A hub-wide `resume` leaves a hold standing, and only `resume <slug>` lifts it.
+// `--hold` with no slug is refused.
+//
 // # Bolt hold
 //
 // While a hold stands, `lym tender resume <slug>` of a slug held only by a `bolt-hold` entry is refused,

@@ -142,6 +142,7 @@ runs, and reap ends the run processes no run owns any more.
 // pauseCmd returns the `tender pause` verb.
 func pauseCmd() *cobra.Command {
 	var grace int
+	var hold string
 	cmd := &cobra.Command{
 		Use:         "pause [<slug>]",
 		Short:       "pause the hub or one pair: hold agent and network work and interrupt running turns",
@@ -162,6 +163,10 @@ pause adds no entry and interrupts only the sessions in a running turn now. The
 orchestrator is interrupted by its own watcher at the grace end, not by pause.
 
 --grace sets the grace in seconds, 0 to 60.
+
+--hold <reason> makes a slug's pause a hold: the entry carries the reason, a
+resume with no slug leaves it standing, and the dobby never resumes the run when
+it lifts. A slug that already has an entry gets the reason on that entry.
 
 With a slug, the pause is also recorded as the run's pause intent in its batten
 record, which is committed and pushed with the run's other records. A run another
@@ -206,7 +211,7 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			request := tenderengine.PauseRequest{Slug: slug, Grace: time.Duration(grace) * time.Second}
+			request := tenderengine.PauseRequest{Slug: slug, Grace: time.Duration(grace) * time.Second, HoldReason: hold}
 			if slug != "" {
 				intents, err := hubRunIntents(location, slug)
 				if err != nil {
@@ -234,6 +239,7 @@ Example:
 		},
 	}
 	cmd.Flags().IntVar(&grace, "grace", defaultGraceSeconds, "seconds busy sessions and network operations get to finish before the Esc, 0 to 60")
+	cmd.Flags().StringVar(&hold, "hold", "", "hold the slug's run for this reason, until a resume names the slug")
 	return cmd
 }
 
@@ -243,8 +249,9 @@ func resumeCmd() *cobra.Command {
 		Use:         "resume [<slug>]",
 		Short:       "lift a pause and give each interrupted session one line to carry on",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `resume lifts the live pause entries. With no slug it lifts every entry; with a
-slug it lifts that pair's own entry. A slug covered only by a hub-wide pause is
+		Long: `resume lifts the live pause entries. With no slug it lifts every entry but
+the holds "lym tender pause <slug> --hold" set; with a slug it lifts that pair's
+own entry, a hold included. A slug covered only by a hub-wide pause is
 refused: run "lym tender resume" to lift the hub pause. Resuming nothing is a
 no-op.
 
@@ -254,7 +261,9 @@ machine.
 
 While an adopt's hold stands in the board, a slug held only by a bolt-hold entry
 is refused, naming the hold's machine, and a resume with no slug leaves every
-bolt-hold entry standing; the worktree's dobby lifts them once the hold clears.
+bolt-hold entry standing; the worktree's dobby lifts them once the hold clears,
+except that one carrying a hold reason becomes a hold that only
+"lym tender resume <slug>" lifts.
 
 Each session the pause interrupted gets one line to carry on, unless its strand
 is not live or its guarded send is refused, as for a running turn, a draft, a

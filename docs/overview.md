@@ -884,7 +884,7 @@ User-facing modules each get one `lym <module>` namespace:
   The run files nothing on the board: the operator picks which proposals become notes.
   Friction-Reflect stays as it is, a per-run step that files lym issues from the notes agents chose to write.
   ✅ Implemented. See the `internal/retrocli` package documentation.
-- **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
+- **tender** — the one ordered pause that makes the hub safe to suspend within seconds (`internal/tendercli` + `internal/tenderengine`; `lym tender pause [<slug>] [--grace <seconds>] [--hold <reason>]`, `lym tender resume [<slug>]`, `lym tender revive [<slug>]`, `lym tender status` and `lym tender reap`, from any worktree of the hub; `lym p` and `lym r` are shortcuts for the first two verbs).
   `lym tender pause` records an entry, waits a short grace for busy agent sessions and network operations to finish, interrupts every covered session still in a running turn with Esc and holds every path that would start agent or network work;
   a pair with no reed session is reported under `skipped` and the pause goes on;
   the orchestrator is interrupted by its own watcher at the grace end.

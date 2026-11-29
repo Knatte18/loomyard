@@ -121,6 +121,7 @@ type StaleProcess struct {
 // A slug with no entry of its own that a live hub entry covers is refused, naming `lym tender resume`;
 // resuming nothing succeeds.
 // A request's Verdict and Clear run before the lift, as ResumeRequest describes.
+// A resume with no slug leaves every entry that carries a hold reason standing; only a resume naming its slug lifts it.
 // While the board's adopt hold stands, a resume leaves every bolt-hold slug entry standing.
 // It refuses a slug whose own entry is a bolt-hold one, with nothing lifted or cleared.
 // It replaces each other slug entry it lifts with a bolt-hold entry, bar the hold's fix task.
@@ -160,6 +161,8 @@ func Resume(deps Deps, req ResumeRequest) (ResumeReport, error) {
 		for _, live := range record.Live {
 			switch {
 			case hold.Standing && live.Caller == pauserecord.BoltHoldCaller && live.Scope != pauserecord.ScopeHub:
+				kept = append(kept, live)
+			case req.Slug == "" && live.HoldReason != "":
 				kept = append(kept, live)
 			case req.Slug == "" || live.Scope == req.Slug:
 				targets = append(targets, live)

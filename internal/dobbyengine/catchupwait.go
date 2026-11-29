@@ -187,6 +187,8 @@ func (d *daemon) oweHandOverCatchUp(runs []RunView) {
 // The held list is the listed runs whose verdict reason is held:
 // a run whose push is owed reads another reason and gets no entry, so its push passes the gate.
 // A failed sync is logged once per episode and the tick goes on.
+// A bolt-hold entry that carries a hold reason is not lifted once the hold clears but becomes the dobby's own hold entry,
+// so the run stays held and its lift is never answered by a resume.
 func (d *daemon) syncBoltHold(ctx context.Context) {
 	if d.deps.SyncBoltHold == nil {
 		return

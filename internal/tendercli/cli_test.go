@@ -348,6 +348,14 @@ func TestPause_AnAlreadyPausedSlugAnswersAlreadyPausedAndKeepsItsEntry(t *testin
 	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].Caller != seeded.Caller || !live[0].PausedAt.Equal(seeded.PausedAt) {
 		t.Errorf("live entries = %+v; want the seeded entry unchanged", live)
 	}
+
+	held, code := verb(t, Command(), h.PrimeWorktree(), "pause", pairSlug, "--hold", "waits on review")
+	if !held.OK || code != 0 {
+		t.Fatalf("pause --hold: ok=%v code=%d error=%q", held.OK, code, held.Error)
+	}
+	if live, _ := liveEntries(t, h); len(live) != 1 || live[0].HoldReason != "waits on review" {
+		t.Errorf("live entries after pause --hold = %+v; want the entry carrying the hold reason", live)
+	}
 }
 
 func TestPausePair_PausesTheSlugOnceUnderTheDefaultCaller(t *testing.T) {

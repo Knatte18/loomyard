@@ -56,6 +56,10 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 2. A halted or paused batten run waits for you, since dobby does not resume it.
    The exception is a paused run whose work already reached its parent:
    dobby finishes it through Land and Worktree-Teardown once no `lym tender pause` entry covers it.
+   A second exception is a run that stopped while a `lym tender pause` entry covered it:
+   dobby resumes it once no entry covers it, unless a hold set with `lym tender pause <slug> --hold <reason>` covered it
+   or a pause intent still holds it paused, as one from `lym batten pause` does;
+   such a run waits for you.
    Once the cause is known, resume with the hand pass `lym batten run <slug>`.
    Do it only on the operator's word or after judging the stop under Investigating a stop.
    `role-autonomy.md` is the exception: under autonomy you resume on your own judgment.

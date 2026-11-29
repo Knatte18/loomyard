@@ -346,6 +346,27 @@ func TestCoverageOf(t *testing.T) {
 			t.Errorf("%s: Held = %v, HoldMachine = %q, want %v, %q", row.name, got.Held, got.HoldMachine, row.wantHeld, row.wantMachine)
 		}
 	}
+
+	resumedHold := func(scope string, minute int) Entry {
+		return Entry{Scope: scope, PausedAt: epoch, ResumedAt: epoch.Add(time.Duration(minute) * time.Minute), HoldReason: "waits on review"}
+	}
+	for _, row := range []struct {
+		name         string
+		record       Record
+		wantReason   string
+		wantLiftedAt time.Time
+	}{
+		{"a live slug entry carrying a hold reason", Record{Live: []Entry{{Scope: "a", PausedAt: epoch, HoldReason: "waits on review"}}}, "waits on review", time.Time{}},
+		{"a live slug entry with no hold reason", Record{Live: []Entry{{Scope: "a", PausedAt: epoch}}}, "", time.Time{}},
+		{"a hold entry of another slug's scope", Record{Live: []Entry{{Scope: "b", PausedAt: epoch, HoldReason: "waits on review"}}}, "", time.Time{}},
+		{"resumed hold entries read the latest resume", Record{Resumed: []Entry{resumedHold("a", 2), resumedHold("a", 1), resumedHold("b", 3)}}, "", epoch.Add(2 * time.Minute)},
+		{"a resumed entry with no hold reason", Record{Resumed: []Entry{{Scope: "a", PausedAt: epoch, ResumedAt: epoch.Add(time.Minute)}}}, "", time.Time{}},
+	} {
+		got := row.record.CoverageOf("a", now)
+		if got.HoldReason != row.wantReason || !got.HoldLiftedAt.Equal(row.wantLiftedAt) {
+			t.Errorf("%s: HoldReason = %q, HoldLiftedAt = %v, want %q, %v", row.name, got.HoldReason, got.HoldLiftedAt, row.wantReason, row.wantLiftedAt)
+		}
+	}
 }
 
 func TestReadCoverage(t *testing.T) {
@@ -432,6 +453,19 @@ func TestCoveredError(t *testing.T) {
 			"pause: an adopt on machine another machine holds this run since 2026-01-10T12:00:00Z; way forward: wait for that adopt's hold to clear, " +
 				"which lifts this entry at the next tick of the worktree's dobby (with no dobby running, `lym beam start` starts one), " +
 				"then retry; if machine another machine has stopped, ask the operator",
+		},
+		{
+			"slug entry carrying a hold reason names it and the slug's resume",
+			Entry{Scope: "a", PausedAt: pausedAt, Caller: "EXTERNAL", HoldReason: "waits on review"},
+			"a",
+			`pause: a hold of a has held this run since 2026-01-10T12:00:00Z: waits on review; way forward: run "lym tender resume a", then retry`,
+		},
+		{
+			"bolt-hold entry carrying a hold reason names the resume only after the adopt's hold clears",
+			Entry{Scope: "a", PausedAt: pausedAt, Caller: BoltHoldCaller, Machine: "m1", HoldReason: "waits on review"},
+			"a",
+			"pause: an adopt on machine m1 holds this run since 2026-01-10T12:00:00Z (held for: waits on review); way forward: wait for that adopt's hold to clear, " +
+				`then run "lym tender resume a", then retry; if machine m1 has stopped, ask the operator`,
 		},
 	}
 	for _, tt := range tests {

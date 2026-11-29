@@ -14,6 +14,8 @@
 //
 // A pause covers the whole hub for an empty slug and one pair for a slug.
 // A live entry of the same scope adds no entry.
+// A hold is a slug pause whose request carries a hold reason: the orch holds that run until a resume names its slug.
+// A hold over a slug with a live entry sets the reason on that entry.
 // An entry resumed during the grace ends the sequence with no Esc.
 // A request's `Owner`, `Record` and `Added` callbacks are documented on the request type;
 // an error from any of them ends the pause, and `Owner` refuses it with no entry written.
@@ -27,7 +29,7 @@
 //
 // # Resume
 //
-// An empty slug resumes every live entry; a slug resumes that pair's own entry.
+// An empty slug resumes every live entry but the holds; a slug resumes that pair's own entry, a hold included.
 // A resume lifts an entry and drives nothing beyond giving each session it interrupted `pauserecord.ResumeLine`.
 // A request's `Verdict` and `Clear` are asked first, and either one refusing leaves nothing lifted.
 // A slug that only a live hub entry covers is refused, naming `lym tender resume`.
@@ -48,6 +50,8 @@
 // While an adopt hold stands in the board, each machine holds its runs through `bolt-hold` slug entries.
 // `SyncBoltHold` settles one dobby's runs against the hold.
 // It writes and lifts only `bolt-hold` entries, so an operator's hub entry or slug entry stands.
+// A `bolt-hold` entry that carries a hold reason is not lifted once the hold clears:
+// it becomes a hold entry of the dobby's, so the run stays held.
 // While a hold stands, a resume leaves every `bolt-hold` entry standing
 // and refuses `lym tender resume <slug>` of a slug whose own entry is a `bolt-hold` one.
 // `Deps.BoltHold` reads the hold the local Bolt records, and a nil seam reads none.

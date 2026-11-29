@@ -234,16 +234,20 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 		coverage := record.CoverageOf(slug, now)
 		entry, onBoard := entryOf[slug]
 		view := dobbyengine.RunView{
-			Slug:        slug,
-			State:       string(run.status.State),
-			Producer:    run.status.CurrentProducer,
-			HistoryLen:  len(run.status.History),
-			LastRepeats: lastRepeats(run.status.History),
-			Error:       run.status.Error,
-			Covered:     coverage.Covered,
-			Held:        coverage.Held,
-			NoSlot:      runTakesNoSlot(entry),
-			EntryEnded:  entryEnded(entry, onBoard),
+			Slug:         slug,
+			State:        string(run.status.State),
+			Producer:     run.status.CurrentProducer,
+			HistoryLen:   len(run.status.History),
+			LastRepeats:  lastRepeats(run.status.History),
+			Error:        run.status.Error,
+			Covered:      coverage.Covered,
+			PausedSince:  coverage.Entry.PausedAt,
+			PauseHold:    coverage.HoldReason != "",
+			HoldLiftedAt: coverage.HoldLiftedAt,
+			StoppedAt:    newestEntryAt(run.status.History),
+			Held:         coverage.Held,
+			NoSlot:       runTakesNoSlot(entry),
+			EntryEnded:   entryEnded(entry, onBoard),
 		}
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
@@ -339,6 +343,24 @@ func lastRepeats(history []shedengine.HistoryEntry) int {
 		return 0
 	}
 	return history[len(history)-1].Repeats
+}
+
+// newestEntryAt returns when the newest history entry was recorded: its newest folded call, else its own time.
+// It is zero for an empty history and for a time that does not parse.
+func newestEntryAt(history []shedengine.HistoryEntry) time.Time {
+	if len(history) == 0 {
+		return time.Time{}
+	}
+	newest := history[len(history)-1]
+	at := newest.LastAt
+	if at == "" {
+		at = newest.At
+	}
+	parsed, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		return time.Time{}
+	}
+	return parsed
 }
 
 // keptSince returns when the cancel that kept a run's pair finished, read from the batten record's cancel intent.

@@ -101,6 +101,8 @@ type RunState struct {
 	Notice RunNoticeState `json:"notice,omitzero"`
 	// OperatorWait is the wait of the run's child on the operator, zero while it is in none.
 	OperatorWait OperatorWaitState `json:"operator_wait,omitzero"`
+	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
+	Pause *PauseEpisode `json:"pause,omitempty"`
 }
 
 // StartState is dobby's record of one task it tries to start.

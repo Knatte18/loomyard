@@ -49,7 +49,7 @@ const (
 // It returns the task filed or standing, its lines, and the refusal the hold write met, nil when none.
 // Green runs a subject's green end and returns its lines.
 // ClearHold removes this machine's hold, reporting whether one stood.
-// DropBoltHold lifts this machine's bolt-hold entries from the pause record.
+// DropBoltHold lifts this machine's bolt-hold entries from the pause record, turning one with a hold reason into a hold.
 // BeamUp brings the subject's worktree up; a nil BeamUp brings nothing up.
 // Notice posts a line about a subject to its nearest live orch, and LimitNotice posts it as the subject's dobby notice.
 type holdCheckDeps struct {
@@ -117,6 +117,7 @@ func (r *holdCheckRun) sayLimit(subject, line string) {
 // A take-hold during the checks then leaves the hold and the fix task alone.
 // It then removes each subject's fix task and clears the hold.
 // It brings each subject's worktree up and lifts the bolt-hold entries.
+// An entry with a hold reason is not lifted and stays as a hold.
 // With a subject failed it files the fix task of the first failing subject in the hold's order.
 // It keeps that subject's tries in the hold.
 // It brings each subject's worktree up so the task's dobby starts it.
@@ -221,7 +222,7 @@ func (r *holdCheckRun) endGreen(first string) holdCheckResult {
 
 	r.bringUp()
 	if err := r.deps.DropBoltHold(); err != nil {
-		r.say(first, fmt.Sprintf("the bolt-hold entries of the runs were not lifted (%v); the worktree's dobby lifts them at its next tick, or run lym beam start %s when none runs", err, first))
+		r.say(first, fmt.Sprintf("the bolt-hold entries of the runs were not lifted (%v); the worktree's dobby lifts them at its next tick, or run lym beam start %s when none runs; one carrying a hold reason stays as a hold", err, first))
 	}
 	r.result.State, r.result.Green = checkGreen, true
 	return r.result
@@ -401,7 +402,8 @@ func readOwnHold(boardDir, first string) (hold boardengine.Hold, own, found bool
 	return boardengine.Hold{}, false, false, nil
 }
 
-// dropBoltHoldEntries lifts every bolt-hold entry of the pause record at recordPath.
+// dropBoltHoldEntries lifts every bolt-hold entry of the pause record at recordPath that carries no hold reason.
+// One carrying a hold reason becomes a hold that stays live.
 // It reads the record again after the lift and lifts once more,
 // so an entry a dobby tick wrote from the hold it read before the clear does not outlive it.
 func dropBoltHoldEntries(prime *lymcwd.Location, recordPath string) error {
@@ -411,7 +413,8 @@ func dropBoltHoldEntries(prime *lymcwd.Location, recordPath string) error {
 	return dropBoltHoldEntriesOnce(prime, recordPath)
 }
 
-// dropBoltHoldEntriesOnce lifts the bolt-hold entries the record at recordPath holds now.
+// dropBoltHoldEntriesOnce settles the bolt-hold entries the record at recordPath holds now:
+// it lifts each, or turns one with a hold reason into a hold.
 // Only a bolt-hold entry of a slug scope is lifted, so an operator's entry stands.
 func dropBoltHoldEntriesOnce(prime *lymcwd.Location, recordPath string) error {
 	record, err := pauserecord.Read(recordPath)

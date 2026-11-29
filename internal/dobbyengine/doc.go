@@ -52,7 +52,17 @@
 //     It never reads the board for this, so a run whose task Land pruned is still driven through its teardown.
 //   - A run gets a pass only while batten's state is running and its Verdict is act.
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
-//     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass.
+//     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,
+//     bar the hand-back of a pause.
+//   - While a pause covers a run, the stop the run makes is its hand-back for that pause:
+//     a stop other than the one it stood at when the dobby first saw the pause,
+//     or that one when batten's newest history entry is no older than the pause, to the second.
+//     Once no pause covers the run, the dobby gives it a full pass while it still stands at that hand-back,
+//     at the lift, at a start and on each probe tick, until it moves on.
+//     The pass resumes it, and its child start passes `--no-wait`, so a driver that has not parked is retried later.
+//     The episode lives in RunState.Pause, so a restarted dobby answers a lift it did not see.
+//     A run held by an entry carrying a hold reason, the orch's hold, is never resumed this way.
+//     That includes a hold set and lifted between two ticks, which the pause record's resumed entry shows.
 //   - A done batten run is driven no further and takes no slot under `beam.max_runs`.
 //   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer.
 //     Every other pass is full.

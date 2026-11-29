@@ -91,6 +91,23 @@ func TestWaitUncovered(t *testing.T) {
 			wantLines:  1,
 			wantLine:   "lym: held by an adopt on machine m1 since 2026-01-10T12:00:00Z; it continues after that adopt's hold clears",
 		},
+		{
+			name: "a hold entry's line names its reason and only the slug's resume",
+			live: []Entry{{Scope: "a", PausedAt: epoch, HoldReason: "waits on review"}}, slug: "a",
+			onSleep:    func(t *testing.T, call int, path string) { resumeLive(t, path) },
+			wantDelays: []time.Duration{second},
+			wantLines:  1,
+			wantLine:   `lym: held by a hold of a since 2026-01-10T12:00:00Z: waits on review; it continues after "lym tender resume a"`,
+		},
+		{
+			name: "a bolt-hold entry carrying a hold reason reads as the adopt's hold, then the slug's resume",
+			live: []Entry{{Scope: "a", PausedAt: epoch, Caller: BoltHoldCaller, Machine: "m1", HoldReason: "waits on review"}}, slug: "a",
+			onSleep:    func(t *testing.T, call int, path string) { resumeLive(t, path) },
+			wantDelays: []time.Duration{second},
+			wantLines:  1,
+			wantLine: "lym: held by an adopt on machine m1 since 2026-01-10T12:00:00Z (held for: waits on review); " +
+				`it continues after that adopt's hold clears and then "lym tender resume a"`,
+		},
 		{name: "a slug entry does not hold another slug", live: []Entry{slugEntry}, slug: "b"},
 		{name: "an exempt caller passes a slug entry", live: []Entry{slugEntry}, slug: "a", exempt: true},
 		{
