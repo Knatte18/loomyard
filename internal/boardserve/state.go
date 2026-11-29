@@ -112,14 +112,14 @@ func PageAddress(port int) string {
 
 // serverURL returns the address of target on the server at port.
 func serverURL(port int, target string) string {
-	return "http://127.0.0.1:" + strconv.Itoa(port) + target
+	return "http://" + loopbackHost + ":" + strconv.Itoa(port) + target
 }
 
 // WriteLauncher writes the launcher page of the server at port into paths' state directory and returns its path.
 // The page replaces its location with the viewer page's address and the token in the fragment, which no request sends.
 // The file is readable by the owner alone.
 func WriteLauncher(paths StatePaths, port int, token string) (string, error) {
-	address, err := json.Marshal(PageAddress(port) + "#t=" + token)
+	address, err := json.Marshal(PageAddress(port) + "#" + tokenParam + "=" + token)
 	if err != nil {
 		return "", fmt.Errorf("encode the launcher's address: %w", err)
 	}

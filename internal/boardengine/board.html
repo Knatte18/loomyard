@@ -129,6 +129,9 @@ form.edit textarea { min-height: 4em; }
   var state = {
     view: null,
     boardRevision: '',
+    answered: false,
+    createFresh: null,
+    bases: emptyMap(),
     token: '',
     query: '',
     creating: false,
@@ -189,14 +192,20 @@ form.edit textarea { min-height: 4em; }
     });
   }
 
-  // adoptProjection replaces the shown projection and keeps the revision the page already holds for each entry.
+  // adoptProjection replaces the shown projection.
+  // An entry with an unsent edit keeps the revision the edit started from; every other takes the projection's.
   function adoptProjection(view) {
     state.view = view;
+    var revisions = emptyMap();
     view.entries.forEach(function (entry) {
-      if (!(entry.slug in state.revisions)) {
-        state.revisions[entry.slug] = entry.revision;
+      revisions[entry.slug] = entry.revision;
+    });
+    Object.keys(state.drafts).forEach(function (slug) {
+      if (slug in state.revisions) {
+        revisions[slug] = state.revisions[slug];
       }
     });
+    state.revisions = revisions;
   }
 
   function replaceEntry(entry) {
@@ -226,7 +235,8 @@ form.edit textarea { min-height: 4em; }
     var firstFailure = 0;
     function fetchNext() {
       var path = ROUTE_BOARD;
-      if (state.boardRevision) {
+      // The revision of a board with no entries file is empty, and the server holds an empty after too.
+      if (state.answered) {
         path += '?after=' + encodeURIComponent(state.boardRevision);
       }
       api('GET', path).then(function (answer) {
@@ -236,6 +246,7 @@ form.edit textarea { min-height: 4em; }
         failures = 0;
         clearNotice();
         state.boardRevision = answer.revision;
+        state.answered = true;
         if (!answer.unchanged) {
           adoptProjection(answer.board);
           renderAll();
@@ -260,8 +271,11 @@ form.edit textarea { min-height: 4em; }
   function sendWrite(request) {
     var key = request.op === 'create' ? CREATE_KEY : request.slug;
     state.messages[key] = '';
+    if (key === CREATE_KEY) {
+      state.createFresh = null;
+    }
     api('POST', ROUTE_WRITE, request).then(function (answer) {
-      applyWriteAnswer(key, request.slug, answer);
+      applyWriteAnswer(request.op, key, request.slug, answer);
       renderAll();
     }).catch(function (error) {
       state.messages[key] = 'The write did not complete: ' + error.message;
@@ -270,14 +284,19 @@ form.edit textarea { min-height: 4em; }
   }
 
   // applyWriteAnswer takes a write's answer: a success or a refusal, a stale one carrying the fresh entry or none.
-  function applyWriteAnswer(key, slug, answer) {
+  function applyWriteAnswer(op, key, slug, answer) {
     if (answer.ok) {
-      delete state.drafts[key];
+      // Only a create or an edit sends the form, so any other operation leaves an unsent edit in it.
+      if (op === 'create' || op === 'edit') {
+        delete state.drafts[key];
+      }
       delete state.fresh[slug];
       if (answer.entry) {
         replaceEntry(answer.entry);
       }
-      if (key === CREATE_KEY) {
+      state.messages[key] = answer.warning || '';
+      // A create's warning shows below the create form, which therefore stays open.
+      if (key === CREATE_KEY && !answer.warning) {
         state.creating = false;
       }
       return;
@@ -289,6 +308,13 @@ form.edit textarea { min-height: 4em; }
     if (answer.entry) {
       replaceEntry(answer.entry);
       state.fresh[slug] = answer.entry;
+      if (key === CREATE_KEY) {
+        state.createFresh = answer.entry;
+      }
+      return;
+    }
+    // A create refused with no entry names a slug that something the page does not list holds; nothing was removed.
+    if (key === CREATE_KEY) {
       return;
     }
     removeEntry(slug);
@@ -572,8 +598,9 @@ form.edit textarea { min-height: 4em; }
   }
 
   // entryForm builds the create or edit form; onSubmit is null when the entry can no longer be written.
-  function entryForm(key, values, isCreate, onSubmit) {
+  function entryForm(key, values, isCreate, onSubmit, kind) {
     var form = el('form', 'edit');
+    form.dataset.key = key;
     if (isCreate) {
       addField(form, 'Slug', input('slug', values.slug));
       addField(form, 'Kind', kindSelect(values.kind));
@@ -583,7 +610,18 @@ form.edit textarea { min-height: 4em; }
     addField(form, 'Brief', textarea('brief', values.brief));
     addField(form, 'Body', textarea('body', values.body));
     addField(form, 'Project', projectSelect(values.project));
-    addField(form, 'Depends on', input('depends_on', values.depends_on));
+    var dependsLabel = el('label', null, 'Depends on');
+    var depends = input('depends_on', values.depends_on);
+    form.appendChild(dependsLabel);
+    form.appendChild(depends);
+    // A note depends on nothing.
+    var showDepends = function () {
+      var isNote = (isCreate ? form.elements.namedItem('kind').value : kind) === 'note';
+      dependsLabel.hidden = isNote;
+      depends.hidden = isNote;
+    };
+    showDepends();
+    form.addEventListener('change', showDepends);
     var save = el('button', null, isCreate ? 'Create' : 'Save');
     save.type = 'submit';
     save.disabled = onSubmit === null;
@@ -603,13 +641,32 @@ form.edit textarea { min-height: 4em; }
     return form;
   }
 
-  function requestFields(values, kind) {
-    var fields = { title: values.title, labels: splitList(values.labels), brief: values.brief, body: values.body };
-    if (values.project !== KEEP_PROJECT) {
+  function lineEndings(text) {
+    return text.replace(/\r\n?/g, '\n');
+  }
+
+  function blankValues() {
+    return { title: '', labels: '', brief: '', body: '', project: '', depends_on: '' };
+  }
+
+  // requestFields returns the fields whose form value differs from base, the values the form was filled with,
+  // so a save rewrites only what the operator changed. A cleared list is sent as an empty one.
+  function requestFields(values, base, kind) {
+    var fields = {};
+    ['title', 'brief', 'body'].forEach(function (name) {
+      if (lineEndings(values[name]) !== lineEndings(base[name])) {
+        fields[name] = values[name];
+      }
+    });
+    var labels = splitList(values.labels);
+    if (labels.join(',') !== splitList(base.labels).join(',')) {
+      fields.labels = labels;
+    }
+    if (values.project !== KEEP_PROJECT && values.project !== base.project) {
       fields.project = values.project;
     }
     var dependsOn = splitList(values.depends_on);
-    if (kind === 'task' && dependsOn.length > 0) {
+    if (kind === 'task' && dependsOn.join(',') !== splitList(base.depends_on).join(',')) {
       fields.depends_on = dependsOn;
     }
     return fields;
@@ -632,20 +689,25 @@ form.edit textarea { min-height: 4em; }
       brief: entry.brief,
       body: entry.body,
       project: projectSlugFor(entry.project),
-      depends_on: ''
+      depends_on: entry.depends_on.join(', ')
     };
   }
 
   function editForm(entry) {
-    var values = state.drafts[entry.slug] || editDefaults(entry);
+    // The base follows the entry until an edit starts, and then stays what that edit started from.
+    if (!state.drafts[entry.slug]) {
+      state.bases[entry.slug] = editDefaults(entry);
+    }
+    var base = state.bases[entry.slug];
+    var values = state.drafts[entry.slug] || base;
     return entryForm(entry.slug, values, false, function (fields) {
       sendWrite({
         op: 'edit',
         slug: entry.slug,
         revision: state.revisions[entry.slug],
-        fields: requestFields(fields, entry.kind)
+        fields: requestFields(fields, base, entry.kind)
       });
-    });
+    }, entry.kind);
   }
 
   function factsLine(entry) {
@@ -770,6 +832,12 @@ form.edit textarea { min-height: 4em; }
     }
     var box = el('section', 'project');
     box.appendChild(el('h2', null, project.handle + ' ' + project.title + ' (' + own.length + ')'));
+    if (project.brief) {
+      box.appendChild(el('p', null, project.brief));
+    }
+    if (project.labels.length > 0) {
+      box.appendChild(el('p', 'meta', project.labels.join(', ')));
+    }
     if (project.design_file) {
       box.appendChild(fileLink('Design', project.design_file));
     }
@@ -855,15 +923,18 @@ form.edit textarea { min-height: 4em; }
     if (!state.creating) {
       return box;
     }
-    var values = state.drafts[CREATE_KEY] || { slug: '', kind: 'task', title: '', labels: '', brief: '', body: '', project: '', depends_on: '' };
+    var values = state.drafts[CREATE_KEY] || Object.assign({ slug: '', kind: 'task' }, blankValues());
     box.appendChild(el('h2', null, 'New entry'));
     box.appendChild(entryForm(CREATE_KEY, values, true, function (fields) {
-      var request = requestFields(fields, fields.kind);
+      var request = requestFields(fields, blankValues(), fields.kind);
       request.kind = fields.kind;
       sendWrite({ op: 'create', slug: fields.slug, fields: request });
     }));
     if (state.messages[CREATE_KEY]) {
       box.appendChild(el('p', 'error', state.messages[CREATE_KEY]));
+    }
+    if (state.createFresh) {
+      box.appendChild(freshBox(state.createFresh));
     }
     return box;
   }
@@ -871,7 +942,7 @@ form.edit textarea { min-height: 4em; }
   function orphanArea() {
     var box = el('div', 'orphans');
     Object.keys(state.orphans).forEach(function (slug) {
-      var values = state.drafts[slug] || { title: '', labels: '', brief: '', body: '', project: '', depends_on: '' };
+      var values = state.drafts[slug] || blankValues();
       box.appendChild(el('h2', null, 'Removed entry: ' + slug));
       box.appendChild(el('p', 'notice', 'Another write removed this entry, so it cannot be saved; your unsent edit stays here.'));
       box.appendChild(entryForm(slug, values, false, null));
@@ -890,10 +961,53 @@ form.edit textarea { min-height: 4em; }
     return box;
   }
 
+  // focusedControl names the focused search box or form control with its selection, or null.
+  function focusedControl() {
+    var active = document.activeElement;
+    if (!active || !appEl.contains(active)) {
+      return null;
+    }
+    var isSearch = active.type === 'search';
+    if (!isSearch && !(active.form && active.name)) {
+      return null;
+    }
+    return {
+      form: isSearch ? null : active.form.dataset.key,
+      name: active.name,
+      start: active.selectionStart,
+      end: active.selectionEnd
+    };
+  }
+
+  // restoreFocus gives the rebuilt control that held names its focus and selection back.
+  function restoreFocus(held) {
+    if (!held) {
+      return;
+    }
+    var control;
+    if (held.form === null) {
+      control = appEl.querySelector('input[type="search"]');
+    } else {
+      var form = Array.prototype.find.call(appEl.querySelectorAll('form'), function (candidate) {
+        return candidate.dataset.key === held.form;
+      });
+      control = form && form.elements.namedItem(held.name);
+    }
+    if (!control) {
+      return;
+    }
+    control.focus({ preventScroll: true });
+    // A select has no text selection.
+    if (typeof held.start === 'number') {
+      control.setSelectionRange(held.start, held.end);
+    }
+  }
+
   function renderAll() {
     if (!state.view) {
       return;
     }
+    var held = focusedControl();
     metaEl.textContent = 'Rendered ' + state.view.rendered + ' · prime owner ' + (state.view.prime_owner || 'none recorded');
     var children = [toolbar()];
     if (LIVE) {
@@ -903,6 +1017,7 @@ form.edit textarea { min-height: 4em; }
     children.push(orphanArea());
     appEl.replaceChildren.apply(appEl, children);
     renderGroups();
+    restoreFocus(held);
   }
 
   function start() {

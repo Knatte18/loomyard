@@ -30,6 +30,10 @@ const (
 	routeFile = "/file/"
 	// maxBodyBytes caps the body of a write.
 	maxBodyBytes = 1 << 20
+	// loopbackHost is the address the server listens on and every address of it names.
+	loopbackHost = "127.0.0.1"
+	// tokenParam names the token in the file route's query and in the page address's fragment.
+	tokenParam = "t"
 )
 
 // ServerConfig is the configuration of a board server.
@@ -177,7 +181,7 @@ func (s *Server) signal() {
 
 // host is the Host a request must name, the loopback address of the server's port.
 func (s *Server) host() string {
-	return "127.0.0.1:" + strconv.Itoa(s.port)
+	return loopbackHost + ":" + strconv.Itoa(s.port)
 }
 
 // origin is the only Origin a write may carry.
@@ -189,7 +193,7 @@ func (s *Server) origin() string {
 // The file route takes it in its t query parameter, and every /api request in its bearer authorization header.
 func (s *Server) authorized(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, routeFile) {
-		return s.tokenMatches(r.URL.Query().Get("t"))
+		return s.tokenMatches(r.URL.Query().Get(tokenParam))
 	}
 	bearer, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	return found && s.tokenMatches(bearer)
@@ -210,22 +214,27 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveBoard answers the projection.
-// With after equal to the current revision it holds the answer until a change, the bound, or a drain.
+// With an after parameter equal to the current revision it holds the answer until a change, the bound, or a drain;
+// the revision of an absent board.json is empty, and an empty after holds on it too.
 func (s *Server) serveBoard(w http.ResponseWriter, r *http.Request) {
 	if !requireMethod(w, r, http.MethodGet) {
 		return
 	}
-	after := r.URL.Query().Get("after")
-	if after != "" && after == s.currentRevision() && !s.waitForChange(r.Context(), after) {
+	query := r.URL.Query()
+	after := query.Get("after")
+	if query.Has("after") && after == s.currentRevision() && !s.waitForChange(r.Context(), after) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "unchanged": true, "revision": s.currentRevision()})
 		return
 	}
+	// Read before the view: a change in between leaves an older revision, which costs one extra poll,
+	// where a newer one would hide the change from the page.
+	revision := s.currentRevision()
 	view, err := s.board.View()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": s.currentRevision(), "board": view})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revision": revision, "board": view})
 }
 
 // waitForChange holds until the revision differs from after, the bound passes, the request ends or a drain begins.

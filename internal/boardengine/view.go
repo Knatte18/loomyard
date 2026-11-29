@@ -74,6 +74,8 @@ type ViewEntry struct {
 	Project string `json:"project"`
 	// Section is the name of the README section the entry sits in.
 	Section string `json:"section"`
+	// DependsOn holds the slug of every dependency, met or not.
+	DependsOn []string `json:"depends_on"`
 	// WaitsOn holds the handle of each unmet dependency, or its slug where the board holds no handle for it.
 	WaitsOn    []string  `json:"waits_on"`
 	Brief      string    `json:"brief"`
@@ -206,6 +208,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, stored Task) (ViewEntry, error) 
 		Status:       status,
 		Project:      b.projectHandle(t.Project),
 		Section:      b.entrySection(twl),
+		DependsOn:    append([]string{}, t.DependsOn...),
 		WaitsOn:      b.waitingOn(t),
 		Brief:        t.Brief,
 		Body:         t.Body,

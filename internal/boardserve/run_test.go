@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,77 @@ func TestRun(t *testing.T) {
 	t.Run("WaitingPollAnswersUnchangedOnExit", waitingPollAnswersUnchangedOnExit)
 	t.Run("FileWatchWakesWaitingPoll", fileWatchWakesWaitingPoll)
 	t.Run("TimerWakesWaitingPollWhenWatchFails", timerWakesWaitingPollWhenWatchFails)
+	t.Run("FileEventsKeepTheFloor", fileEventsKeepTheFloor)
+	t.Run("TimerBacksOffWhileTheBoardHolds", timerBacksOffWhileTheBoardHolds)
+}
+
+// fileEventsKeepTheFloor checks that an event arriving right after a read waits for the floor before the next read.
+// The watch observes a directory of its own, so only the test's events reach the server.
+func fileEventsKeepTheFloor(t *testing.T) {
+	t.Helper()
+	run := newTestRun(t)
+	eventDir := t.TempDir()
+	run.opts.Watch = func(_ string, names ...string) (*fswatch.Watcher, error) {
+		return fswatch.Watch(eventDir, names...)
+	}
+	sendEvent := func() {
+		staged := filepath.Join(t.TempDir(), "staged")
+		writeTestFile(t, staged, "event")
+		if err := os.Rename(staged, filepath.Join(eventDir, "board.json")); err != nil {
+			t.Fatalf("send a board event: %v", err)
+		}
+	}
+	startRun(t, run.opts)
+	state := awaitServing(t, run.opts.Paths)
+	revisionServed := func() string {
+		var answer projectionAnswer
+		got := awaitReply(t, sendAsync(state, http.MethodGet, routeBoard, nil))
+		if err := json.Unmarshal(got.body, &answer); err != nil {
+			t.Fatalf("decode the projection %q: %v", got.body, err)
+		}
+		return answer.Revision
+	}
+	before := revisionServed()
+
+	awaitArms(t, run.clock, 1)
+	run.clock.Advance(watchFloor)
+	sendEvent()
+	awaitArms(t, run.clock, 2)
+	mustUpsert(t, run.opts.Board, map[string]any{"slug": "zeta", "kind": boardengine.KindTask, "title": "Zeta", "labels": []string{"bug"}})
+	sendEvent()
+	awaitArms(t, run.clock, 3)
+
+	if got := revisionServed(); got != before {
+		t.Errorf("the second event was read before the floor passed")
+	}
+	if waits := run.clock.Waits(); waits[2] != watchFloor {
+		t.Errorf("the second event waits %s; want the floor %s", waits[2], watchFloor)
+	}
+	fireAndAwait(t, run.clock)
+	if got := revisionServed(); got == before {
+		t.Errorf("the second event was not read once the floor passed")
+	}
+}
+
+// timerBacksOffWhileTheBoardHolds checks the watch timer's waits:
+// they double from one second to eight while the board holds, and return to one second on a change.
+func timerBacksOffWhileTheBoardHolds(t *testing.T) {
+	t.Helper()
+	run := newTestRun(t)
+	startRun(t, run.opts)
+	awaitServing(t, run.opts.Paths)
+
+	awaitArms(t, run.clock, 1)
+	for range 4 {
+		fireAndAwait(t, run.clock)
+	}
+	mustUpsert(t, run.opts.Board, map[string]any{"slug": "zeta", "kind": boardengine.KindTask, "title": "Zeta", "labels": []string{"bug"}})
+	fireAndAwait(t, run.clock)
+
+	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second, time.Second}
+	if got := run.clock.Waits(); !slices.Equal(got, want) {
+		t.Errorf("timer waits = %v; want %v", got, want)
+	}
 }
 
 // liveReadsMissingDirectoryAsNoServer checks that Live reads a missing state directory as no server and creates nothing.
@@ -290,7 +362,7 @@ func waitingPollAnswersUnchangedOnExit(t *testing.T) {
 }
 
 // fileWatchWakesWaitingPoll checks that an event on board.json wakes a waiting poll with the new projection.
-// The timer does not fire before the poll answers.
+// The clock first moves past the floor, and no timer fires before the poll answers.
 func fileWatchWakesWaitingPoll(t *testing.T) {
 	t.Helper()
 	run := newTestRun(t)
@@ -305,6 +377,7 @@ func fileWatchWakesWaitingPoll(t *testing.T) {
 	before := run.clock.Reads()
 	polls := sendAsync(state, http.MethodGet, routeBoard+"?after="+revision, nil)
 	awaitRequest(t, run.clock, before)
+	run.clock.Advance(watchFloor)
 	mustUpsert(t, run.opts.Board, map[string]any{"slug": "zeta", "kind": boardengine.KindTask, "title": "Zeta", "labels": []string{"bug"}})
 
 	assertPollSawZeta(t, awaitReply(t, polls), revision)
@@ -365,12 +438,13 @@ func decodeUnchanged(t *testing.T, body []byte) bool {
 
 // fakeClock is the clock a test server runs on.
 // Its time moves only when a test advances it, and its timers fire only when a test fires them.
-// It counts its reads and its timer arms, so a test can wait until the server reached a point.
+// It counts its reads and records its timer arms, so a test can wait until the server reached a point.
 type fakeClock struct {
-	mu      sync.Mutex
-	now     time.Time
-	reads   int
-	arms    int
+	mu    sync.Mutex
+	now   time.Time
+	reads int
+	// waits is the duration of each armed timer, in order.
+	waits   []time.Duration
 	pending []chan time.Time
 	fired   bool
 }
@@ -399,7 +473,14 @@ func (c *fakeClock) Reads() int {
 func (c *fakeClock) Arms() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.arms
+	return len(c.waits)
+}
+
+// Waits returns the duration of each armed timer, in order.
+func (c *fakeClock) Waits() []time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.waits)
 }
 
 // Advance moves the fake time forward by d.
@@ -410,10 +491,10 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 // After arms a timer; it fires when a test fires one that is pending, or at once when a test fired before it was armed.
-func (c *fakeClock) After(time.Duration) <-chan time.Time {
+func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.arms++
+	c.waits = append(c.waits, d)
 	ch := make(chan time.Time, 1)
 	if c.fired {
 		c.fired = false
@@ -642,11 +723,17 @@ func fireAndAwait(t *testing.T, clock *fakeClock) {
 	t.Helper()
 	arms := clock.Arms()
 	clock.Fire()
+	awaitArms(t, clock, arms+1)
+}
+
+// awaitArms waits until the server's watch loop has armed at least arms timers.
+func awaitArms(t *testing.T, clock *fakeClock, arms int) {
+	t.Helper()
 	deadline := time.After(waitLimit)
-	for clock.Arms() <= arms {
+	for clock.Arms() < arms {
 		select {
 		case <-deadline:
-			t.Fatalf("the watch loop did not wake within %s", waitLimit)
+			t.Fatalf("the watch loop armed %d timers within %s; want %d", clock.Arms(), waitLimit, arms)
 		case <-time.After(time.Millisecond):
 		}
 	}

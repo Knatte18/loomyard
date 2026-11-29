@@ -233,6 +233,36 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		})
 	}
 
+	t.Run("GivesABeamWhoseAnchorCannotBeReadNoHookMember", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
+		// The hub file's hook call comes after the folders are listed and before the beam file is built,
+		// so the beam is listed and its anchor then fails to read.
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+			if beam != "" {
+				return map[string]json.RawMessage{"tasks": json.RawMessage("true")}
+			}
+			if err := os.RemoveAll(marker); err != nil {
+				t.Errorf("remove the anchor marker: %v", err)
+			}
+			if err := os.Mkdir(marker, 0o755); err != nil {
+				t.Errorf("make the anchor marker unreadable: %v", err)
+			}
+			return nil
+		}))
+		logs := logcapture.Capture(t)
+
+		regenerateHub(t, h)
+
+		if _, ok := workspaceKeys(t, fabricengine.BeamWorkspacePath(h.Location, "b"))["tasks"]; ok {
+			t.Errorf("the beam file carries the hook's member")
+		}
+		if got := logs.String(); !strings.Contains(got, "anchor could not be read") {
+			t.Errorf("log = %q; want the unreadable anchor's warning", got)
+		}
+	})
+
 	t.Run("ListsFolderAddedWhileWaitingForTheLock", func(t *testing.T) {
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		l := *h.Location

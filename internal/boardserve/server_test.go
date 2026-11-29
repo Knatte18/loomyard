@@ -63,6 +63,43 @@ func TestServer(t *testing.T) {
 	t.Run("EditSavesTheRevisionTheCreateAnswered", editSavesTheRevisionTheCreateAnswered)
 	t.Run("LongPollAnswersAsSpecified", longPollAnswersAsSpecified)
 	t.Run("ServesListedFilesOnly", servesListedFilesOnly)
+	t.Run("AcceptsAWriteFromItsOwnOrigin", acceptsAWriteFromItsOwnOrigin)
+	t.Run("EditClearsDependsOn", editClearsDependsOn)
+}
+
+// acceptsAWriteFromItsOwnOrigin checks that a write carrying the server's own Origin is saved.
+func acceptsAWriteFromItsOwnOrigin(t *testing.T) {
+	t.Helper()
+	board, boardPath := seededBoard(t)
+	server := newServer(t, board, boardPath, time.Second)
+	body, err := json.Marshal(writeRequest{Op: opDraft, Slug: "alpha", Revision: revisionOf(t, board, "alpha")})
+	if err != nil {
+		t.Fatalf("encode the write: %v", err)
+	}
+	request := newRequest(http.MethodPost, routeWrite, string(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "http://"+testHost)
+	if recorder := serve(server, request); recorder.Code != http.StatusOK {
+		t.Errorf("status = %d; want 200: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// editClearsDependsOn checks that an edit sending an empty depends_on list removes every dependency.
+func editClearsDependsOn(t *testing.T) {
+	t.Helper()
+	board, boardPath := seededBoard(t, func(t *testing.T, board *boardengine.Board) {
+		mustUpsert(t, board, map[string]any{"slug": "gamma", "depends_on": []string{"alpha"}})
+	})
+	server := newServer(t, board, boardPath, time.Second)
+	recorder := post(t, server, writeRequest{Op: opEdit, Slug: "gamma", Revision: revisionOf(t, board, "gamma"),
+		Fields: map[string]any{"depends_on": []string{}}})
+	answer := decodeAnswer(t, recorder)
+	if recorder.Code != http.StatusOK || answer.Entry == nil {
+		t.Fatalf("status = %d, error %q; want 200 with an entry", recorder.Code, answer.Error)
+	}
+	if len(answer.Entry.DependsOn) != 0 {
+		t.Errorf("depends_on = %v; want none", answer.Entry.DependsOn)
+	}
 }
 
 // checksRefuseFailedRequests checks that each request failing a transport check is refused and changes nothing.
@@ -94,6 +131,13 @@ func checksRefuseFailedRequests(t *testing.T) {
 		{"write above the body cap", http.MethodPost, routeWrite, tooLarge, func(r *http.Request) {
 			r.Header.Set("Content-Type", "application/json")
 		}, http.StatusRequestEntityTooLarge},
+		{"write with GET", http.MethodGet, routeWrite, "", nil, http.StatusMethodNotAllowed},
+		{"write that is not JSON", http.MethodPost, routeWrite, "not json", func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/json")
+		}, http.StatusBadRequest},
+		{"write with an unknown top-level key", http.MethodPost, routeWrite, `{"op":"draft","slug":"alpha","revison":"x"}`, func(r *http.Request) {
+			r.Header.Set("Content-Type", "application/json")
+		}, http.StatusBadRequest},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,6 +218,11 @@ func servesThePage(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatalf("the page holds no inline script or style to pin")
+	}
+	for _, directive := range []string{"default-src 'none';", "connect-src 'self';", "base-uri 'none';", "form-action 'none';", "frame-ancestors 'none'"} {
+		if !strings.Contains(policy, directive) {
+			t.Errorf("policy %q lacks %s", policy, directive)
+		}
 	}
 	for _, route := range []string{routeBoard, routeWrite, routeFile} {
 		if !strings.Contains(page, route) {
@@ -355,6 +404,17 @@ func refusesWritesAndChangesNothing(t *testing.T) {
 			wantStatus: http.StatusConflict, wantError: "was removed since the page read it"},
 		{name: "create of an existing slug", request: writeRequest{Op: opCreate, Slug: "alpha", Fields: map[string]any{"kind": boardengine.KindTask, "title": "Again"}},
 			wantStatus: http.StatusConflict, wantError: "already exists", wantEntry: true},
+		{name: "promote with an older revision", request: writeRequest{Op: opPromote, Slug: "beta", Revision: "0000"},
+			wantStatus: http.StatusConflict, wantError: "changed since the page read it", wantEntry: true},
+		{name: "edit carrying status", request: writeRequest{Op: opEdit, Slug: "alpha", Revision: testCurrent, Fields: map[string]any{"status": "done"}},
+			wantStatus: http.StatusUnprocessableEntity, wantError: "is not one edit takes"},
+		{name: "release carrying a field", request: writeRequest{Op: opRelease, Slug: "gamma", Revision: testCurrent, Fields: map[string]any{"title": "Late"}},
+			wantStatus: http.StatusUnprocessableEntity, wantError: "is not one release takes"},
+		{name: "create of a project", request: writeRequest{Op: opCreate, Slug: "delta", Fields: map[string]any{"kind": boardengine.KindProject, "title": "Delta", "labels": []string{"bug"}}},
+			wantStatus: http.StatusUnprocessableEntity, wantError: "lym board upsert"},
+		{name: "edit of a project", setups: []func(*testing.T, *boardengine.Board){addProject},
+			request: writeRequest{Op: opEdit, Slug: "lane", Revision: "0000", Fields: map[string]any{"title": "Late"}}, wantStatus: http.StatusUnprocessableEntity,
+			wantError: "is a project"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -433,6 +493,13 @@ func longPollAnswersAsSpecified(t *testing.T) {
 		t.Errorf("a poll past its bound answered %s; want unchanged", recorder.Body.String())
 	}
 
+	emptyPath := t.TempDir()
+	empty := newServer(t, newBoard(emptyPath), emptyPath, 20*time.Millisecond)
+	recorder = send(empty, http.MethodGet, routeBoard+"?after=", "")
+	if answer := decodeProjection(t, recorder); !answer.Unchanged {
+		t.Errorf("a poll over a board with no board.json answered %s; want it held to its bound", recorder.Body.String())
+	}
+
 	waiting := newServer(t, board, boardPath, 10*time.Second)
 	after := waiting.currentRevision()
 	answers := make(chan *httptest.ResponseRecorder, 1)
@@ -459,21 +526,28 @@ func longPollAnswersAsSpecified(t *testing.T) {
 	}
 }
 
-// servesListedFilesOnly checks that the file route serves a listed design file and answers not found for any other name.
+// servesListedFilesOnly checks that the file route serves each listed design and decision file,
+// and answers not found for any other name.
 func servesListedFilesOnly(t *testing.T) {
 	t.Helper()
-	board, boardPath := seededBoard(t)
+	board, boardPath := seededBoard(t, addProject, func(t *testing.T, board *boardengine.Board) {
+		if err := board.StoreDecisionRecord("alpha", []byte("Alpha record.\n")); err != nil {
+			t.Fatalf("StoreDecisionRecord: %v", err)
+		}
+	})
 	server := newServer(t, board, boardPath, time.Second)
-	want, err := os.ReadFile(filepath.Join(boardPath, "proposal-alpha.md"))
-	if err != nil {
-		t.Fatalf("read the design file: %v", err)
-	}
-	recorder := send(server, http.MethodGet, routeFile+"proposal-alpha.md?t="+testToken, "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("GET the listed design file status = %d; want 200", recorder.Code)
-	}
-	if !bytes.Equal(recorder.Body.Bytes(), want) {
-		t.Errorf("the file route served different bytes from the design file")
+	for _, listed := range []string{"proposal-alpha.md", "proposal-lane.md", boardengine.DecisionFileName("alpha")} {
+		want, err := os.ReadFile(filepath.Join(boardPath, listed))
+		if err != nil {
+			t.Fatalf("read %s: %v", listed, err)
+		}
+		recorder := send(server, http.MethodGet, routeFile+listed+"?t="+testToken, "")
+		if recorder.Code != http.StatusOK {
+			t.Errorf("GET %s status = %d; want 200", listed, recorder.Code)
+		}
+		if !bytes.Equal(recorder.Body.Bytes(), want) {
+			t.Errorf("the file route served different bytes for %s", listed)
+		}
 	}
 	for _, name := range []string{"nope.md", "a/b.md"} {
 		recorder := send(server, http.MethodGet, routeFile+name+"?t="+testToken, "")
@@ -500,6 +574,12 @@ func seededBoard(t *testing.T, setups ...func(*testing.T, *boardengine.Board)) (
 		setup(t, board)
 	}
 	return board, boardPath
+}
+
+// addProject is a setup that adds the project lane, which has a body and so a design file.
+func addProject(t *testing.T, board *boardengine.Board) {
+	t.Helper()
+	mustUpsert(t, board, map[string]any{"slug": "lane", "kind": boardengine.KindProject, "title": "Lane", "labels": []string{"bug"}, "body": "Lane design."})
 }
 
 // setStatus returns a setup that gives the task slug the status.

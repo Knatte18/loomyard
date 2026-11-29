@@ -23,11 +23,10 @@ import (
 )
 
 const (
-	// boardFileName is the board file whose revision the watch loop reads.
-	boardFileName = "board.json"
 	// listenAddress asks the OS for a free loopback port.
-	listenAddress = "127.0.0.1:0"
-	// watchFloor is the first wait of the watch loop, and the wait it returns to on a change.
+	listenAddress = loopbackHost + ":0"
+	// watchFloor is the first wait of the watch loop, the wait it returns to on a change,
+	// and the least time between two of its reads of the board.
 	watchFloor = time.Second
 	// watchCeiling is the longest wait of the watch loop while the board's revision holds.
 	watchCeiling = 8 * time.Second
@@ -145,7 +144,7 @@ func Run(ctx context.Context, opts Options) error {
 		return fail(err)
 	}
 	// The watch opens before the state is written, so a test that writes the board once the state answers sees its event.
-	watcher, err = opts.Watch(opts.BoardPath, boardFileName)
+	watcher, err = opts.Watch(opts.BoardPath, boardengine.BoardFileRel())
 	if err != nil {
 		_, _ = fmt.Fprintf(logSink, "board serve: no file watch, the timer alone reads the board: %v\n", err)
 	}
@@ -196,6 +195,7 @@ func withDefaults(opts Options) Options {
 // It wakes on a board.json event while the watch is open, and on a timer.
 // The timer starts at watchFloor and doubles to watchCeiling while the board's revision holds.
 // A change returns it to watchFloor.
+// An event that arrives less than watchFloor after the last read waits out the rest of it.
 // Each wake reads the revision and reports a change to srv, and then checks the binary and the idle bound.
 func watchBoard(ctx context.Context, srv *Server, opts Options, watcher *fswatch.Watcher, logSink io.Writer, started time.Time) string {
 	var events <-chan fswatch.Event
@@ -203,6 +203,8 @@ func watchBoard(ctx context.Context, srv *Server, opts Options, watcher *fswatch
 		events = watcher.Events()
 	}
 	delay := watchFloor
+	// The server read the revision as it started.
+	lastRead := started
 	for {
 		timer := opts.After(delay)
 		timedOut := false
@@ -213,9 +215,17 @@ func watchBoard(ctx context.Context, srv *Server, opts Options, watcher *fswatch
 			if !open {
 				events = nil
 			}
+			if rest := watchFloor - opts.Now().Sub(lastRead); rest > 0 {
+				select {
+				case <-ctx.Done():
+					return "the context ended"
+				case <-opts.After(rest):
+				}
+			}
 		case <-timer:
 			timedOut = true
 		}
+		lastRead = opts.Now()
 		changed, err := reviseBoard(srv, opts.BoardPath)
 		switch {
 		case err != nil:

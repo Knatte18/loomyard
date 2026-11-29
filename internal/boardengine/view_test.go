@@ -48,7 +48,7 @@ var readmeHeading = regexp.MustCompile(`^#{1,6} (.+) \(\d+\)$`)
 func viewFixture() []boardengine.Task {
 	task, note, project := boardengine.KindTask, boardengine.KindNote, boardengine.KindProject
 	return []boardengine.Task{
-		{ID: 1, Handle: "P1", Slug: "ship", Title: "Ship it", Kind: project, Brief: "Ships it.", Body: "Ship design."},
+		{ID: 1, Handle: "P1", Slug: "ship", Title: "Ship it", Kind: project, Labels: []string{"ui"}, Brief: "Ships it.", Body: "Ship design."},
 		{ID: 2, Handle: "P2", Slug: "inner", Title: "Inner", Kind: project, Project: "ship"},
 		{ID: 3, Handle: "P3", Slug: "old", Title: "Old", Kind: project, Status: stringPtr("done")},
 		{ID: 4, Handle: "P4", Slug: "orphan", Title: "Orphan", Kind: project, Project: "old", Brief: "Outlived its parent."},
@@ -137,6 +137,9 @@ func TestRenderBoardData(t *testing.T) {
 				t.Errorf("project %s = %q %q design %q; want %q %q design %q",
 					project.Slug, project.Title, project.Brief, project.DesignFile, f.Title, f.Brief, wantDesign)
 			}
+			if !slices.Equal(project.Labels, f.Labels) {
+				t.Errorf("project %s labels = %v; want %v", project.Slug, project.Labels, f.Labels)
+			}
 		}
 	})
 
@@ -172,6 +175,9 @@ func TestRenderBoardData(t *testing.T) {
 			}
 			if entry.Project != wantProject {
 				t.Errorf("%s: project %q; want %q", entry.Slug, entry.Project, wantProject)
+			}
+			if !slices.Equal(entry.DependsOn, f.DependsOn) {
+				t.Errorf("%s: depends_on %v; want %v", entry.Slug, entry.DependsOn, f.DependsOn)
 			}
 			if want := waitingHandles(f, fixture, handles); !slices.Equal(entry.WaitsOn, want) {
 				t.Errorf("%s: waits_on %v; want %v", entry.Slug, entry.WaitsOn, want)
@@ -232,6 +238,23 @@ func TestRenderBoardData(t *testing.T) {
 			if entry.Revision != want {
 				t.Errorf("%s: revision %s; want EntryRevision %s", entry.Slug, entry.Revision, want)
 			}
+		}
+	})
+
+	t.Run("SlugForADependencyWithNoHandleAndABeamsOwner", func(t *testing.T) {
+		rendered, err := boardengine.Render([]boardengine.Task{
+			{ID: 1, Handle: "P1", Slug: "lane", Title: "Lane", Kind: boardengine.KindProject, Beam: true, OwnerMachine: "tern"},
+			{ID: 2, Handle: "T1", Slug: "member", Title: "Member", Kind: boardengine.KindTask, Project: "lane", DependsOn: []string{"ghost"}},
+		}, "neve", viewOutputs, renderTime)
+		if err != nil {
+			t.Fatalf("Render: %v", err)
+		}
+		member := entryBySlug(t, decodeBoardData(t, rendered[boardengine.BoardDataFile]), "member")
+		if !slices.Equal(member.WaitsOn, []string{"ghost"}) {
+			t.Errorf("waits_on = %v; want [ghost]", member.WaitsOn)
+		}
+		if member.Owner != "tern" {
+			t.Errorf("owner = %q; want its beam's %q", member.Owner, "tern")
 		}
 	})
 
