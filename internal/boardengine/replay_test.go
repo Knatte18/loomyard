@@ -113,6 +113,10 @@ func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
 }
 
+func withReleased(released time.Time) func(*Task) {
+	return func(task *Task) { task.Released = released }
+}
+
 // boardJSON encodes tasks as a board.json, numbering the entries by position.
 func boardJSON(t *testing.T, tasks []Task) []byte {
 	t.Helper()
@@ -582,6 +586,35 @@ func TestFabricReplay(t *testing.T) {
 			check: func(t *testing.T, _ string, got map[string]Task) {
 				if got["a"].BeamColor != "#7d2d6b" {
 					t.Errorf("beam_color = %q; want the commit's #7d2d6b", got["a"].BeamColor)
+				}
+			},
+		},
+		{
+			name:        "AReleaseStampOnlyTheCommitChangedLandsOnOrigin",
+			base:        oneEntry,
+			origin:      oneEntry,
+			parent:      oneEntry,
+			commit:      []Task{replayEntry("a", withReleased(holdAt))},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if !got["a"].Released.Equal(holdAt) {
+					t.Errorf("released = %v; want the commit's %v", got["a"].Released, holdAt)
+				}
+			},
+		},
+		{
+			name:      "AReleaseStampChangedOnBothSidesKeepsOriginsAndReportsTheLocalOneLost",
+			base:      []Task{replayEntry("a", withReleased(holdAt))},
+			origin:    []Task{replayEntry("a", withReleased(holdAt.Add(time.Hour)))},
+			parent:    []Task{replayEntry("a", withReleased(holdAt))},
+			commit:    []Task{replayEntry("a", withReleased(holdAt.Add(2*time.Hour)))},
+			wantEmpty: true,
+			wantLost: []fabriclayout.ReplayFinding{{Entry: "a", Field: "released", Reason: "origin changed the field too",
+				Local: `"2026-11-16T12:00:00Z"`}},
+			wantEntries: map[string]string{"a": "a"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				if want := holdAt.Add(time.Hour); !got["a"].Released.Equal(want) {
+					t.Errorf("released = %v; want origin's %v", got["a"].Released, want)
 				}
 			},
 		},

@@ -54,6 +54,9 @@ type BriefTask struct {
 	Revised     time.Time `json:"revised,omitzero"`
 	Layer       string    `json:"layer"`
 	HasProposal bool      `json:"has_proposal"`
+	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
+	// zero, stored as no key, for every other entry.
+	Queue int `json:"queue,omitempty"`
 	// OwnerMachine is the effective owner, recorded or read through the parent; empty for a note or when unresolved.
 	OwnerMachine string `json:"owner_machine,omitempty"`
 	// ParentBeam is the slug of the beam the entry belongs to, RootSubject for the prime;
@@ -619,6 +622,7 @@ type MergeStatusUpdate struct {
 // "beam_color" is output only: a beam carries it in what is read back, the owner setter records it,
 // and an upsert naming it is refused as an unknown field.
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
+// "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "owner_machine", "project", "order", "beam", "front", onLandKey, "discussed"}
 }
@@ -885,6 +889,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 	owners := ownersOf(s.primeOwner, s.tasks)
 	parentOf := parentOfOrPrime(s.parentOf)
 	dependencies := NewDependencies(s.tasks)
+	queue := QueuePositions(s.tasks)
 	result := make([]BriefTask, 0, len(s.tasks))
 	for _, t := range ordered {
 		if !hasAllLabels(t, labels) {
@@ -925,6 +930,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Revised:      t.Revised,
 			Layer:        layerMap[t.Slug],
 			HasProposal:  t.Body != "",
+			Queue:        queue[t.Slug],
 			OwnerMachine: owner,
 			ParentBeam:   parentBeam,
 		}
@@ -1357,6 +1363,18 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		s.tasks[i].RecordBodySHA256 = removedEntry.RecordBodySHA256
 		upserted.Discussed = true
 		upserted.RecordBodySHA256 = removedEntry.RecordBodySHA256
+	}
+	// It keeps its place in the release queue too.
+	// A queued entry with no release stamp is placed by its creation date, which the merge may move.
+	// That date therefore becomes its stamp.
+	if upsertedAgain && slices.Contains(removeSlugs, slugStr) {
+		released := removedEntry.Released
+		if Queued(removedEntry) {
+			released = queueTime(removedEntry)
+		}
+		i, _ := s.index(upserted.Slug)
+		s.tasks[i].Released = released
+		upserted.Released = released
 	}
 	s.mergeOrders(removeSlugs, upserted.Slug)
 

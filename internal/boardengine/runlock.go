@@ -202,7 +202,8 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 	return removedDone
 }
 
-// scopeChanged reports whether any field but Status, Created and Revised differs between before and now.
+// scopeChanged reports whether any field but Status, Created, Revised and Released differs between before and now.
+// A release stamp places a task in its queue and is no scope, so a queue move revises nothing.
 // Slices compare element-wise with nil equal to empty;
 // before's DependsOn and Order are first stripped of the slugs in removedDone.
 // Project, Order and Beam are compared, so a held entry takes no membership or beam change.

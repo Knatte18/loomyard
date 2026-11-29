@@ -216,6 +216,7 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "discussed", Get: func(t Task) any { return t.Discussed }, Set: func(dst *Task, src Task) { dst.Discussed = src.Discussed }},
 		{Name: "record_body_sha256", Get: func(t Task) any { return t.RecordBodySHA256 }, Set: func(dst *Task, src Task) { dst.RecordBodySHA256 = src.RecordBodySHA256 }},
 		{Name: "beam_color", Get: func(t Task) any { return t.BeamColor }, Set: func(dst *Task, src Task) { dst.BeamColor = src.BeamColor }},
+		{Name: "released", Get: func(t Task) any { return t.Released }, Set: func(dst *Task, src Task) { dst.Released = src.Released }},
 	},
 }
 

@@ -230,6 +230,26 @@
 // A write may release the tasks it makes: the draft rule skips the slugs it is told.
 // The owner write and the replay of a local commit run no draft rule.
 //
+// # Release queue
+//
+// The released tasks of one parent, a beam or the prime, form its release queue, and its dobby starts them in that order.
+// A queued task is a task with an empty status (Queued).
+// A task a dependency, an owner or a hold keeps waiting therefore keeps its place.
+// It starts ahead of every later release once nothing holds it.
+// QueueOrder runs an open front task first, then the oldest release first, ties in store order.
+// A task's release stamp, `released` in board.json, is the time the queue reads, and its created date when it has none.
+// A task with neither runs after every dated one.
+// A merge that upserts a removed slug again keeps that entry's stamp, and so its place.
+// The write critical section stamps a task the write releases.
+// Such a task is one the write leaves with an empty status from draft, done or no task.
+// A task back at an empty status from a run status keeps its stamp.
+// MoveInQueue, behind `lym board queue`, rewrites stamps to move a task within its queue.
+// The task goes before or after another of that queue, or to an end;
+// it refuses every agent session but the orch's.
+// Only the operator, or the orch on the operator's word, orders the queue.
+// A stamp is no scope, so a move revises no entry, and a payload naming `released` is refused as an unknown field.
+// QueuePositions gives each queued task's place, which `lym board list`, the board files and the view show.
+//
 // # Run agents file notes, never tasks
 //
 // Only the operator decides what becomes a task, so a run's agent may file a follow-up as a note and never as a task.

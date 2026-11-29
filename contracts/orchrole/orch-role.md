@@ -39,6 +39,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 
 1. Once the operator approves a task, release it with `lym board set-status '{"slug":"<slug>","status":null}'`;
    a new task is `draft` until then.
+   Released tasks start in queue order; move one with `lym board queue` only on the operator's word.
    The dobby of the task's parent worktree starts the run, drives its batten passes, lands it and cleans up,
    so you never start, stop or clean up a batten run on your own.
    The run opens the operator's terminal window on its worktree, so never open one yourself.

@@ -27,6 +27,7 @@ Every entry carries a `kind`:
   `lym board list` and `lym board get` carry an entry's `parent_beam`:
   the slug of the nearest beam above it, `root` when the prime is its parent.
   `lym board list --text` shows the prime as the root project's `P0` row.
+  A released task also carries `queue`, its place in its parent's release queue.
 
 A new entry without `kind` lands as a note, so claimable work must pass `kind: "task"`.
 A note stays as written until the operator decides to build it;
@@ -170,6 +171,7 @@ lym board find --label bug retry
 `prime_owner` in its JSON, and the first line of its `--text` output.
 List every entry and fetch one in full.
 `--text` prints one line per entry, opening with its handle and showing its age and time since its last revision.
+A released task's line also shows `q<n>`, its place in its release queue.
 `--sort age` or `--sort revised` puts the longest-lying entries first:
 
 ```
@@ -188,6 +190,16 @@ lym board get '{"slug":"my-task"}' --record
 
 `--record` refuses an absent entry, an entry that is not discussed, and a discussed entry whose record file is missing.
 It also refuses `--body` beside it.
+
+A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first.
+Move a released task before or after another of the same queue, or to `first` or `last`:
+
+```
+lym board queue '{"slug":"my-task","to":"first"}'
+lym board queue '{"handle":"T7","before":"T4"}'
+```
+
+Only the operator, or the orch on the operator's word, moves a task.
 
 Remove every done entry:
 
@@ -250,7 +262,8 @@ A `body` renders as ordinary markdown with semantic line breaks.
 A single newline is a soft break, so structure a body with headings and lists rather than relying on line breaks for layout.
 Never name another task as a dependency in an entry's brief or body: put it in `depends_on` with `lym board set-deps`, on a note as on a task.
 The README computes each task's After column and its Ready or layer subsection from `depends_on`,
-and a note's After column from its own; `lym board list --text` ends a waiting entry's row with `after` and the slugs.
+and a note's After column from its own; `lym board list --text` shows `after` and the slugs on a waiting entry's row,
+followed by `q<n>` for a released task.
 It drops a finished entry from After, and `prune` strips it;
 a dependency written as prose goes stale once that entry lands.
 Whenever you set `depends_on`, check the other tasks waiting on the same entry for overlap, not only the running ones.

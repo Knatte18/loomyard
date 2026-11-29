@@ -132,6 +132,38 @@ func TestDobbyTasks_ReadsDependenciesAndParent(t *testing.T) {
 	}
 }
 
+func TestDobbyTasks_ComeInReleaseQueueOrder(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	boardDir := t.TempDir()
+	entries := strings.Join([]string{
+		`{"id":0,"slug":"newer","title":"N","kind":"task","labels":["bug"],"released":"2026-11-02T10:00:00Z"}`,
+		`{"id":1,"slug":"drafted","title":"D","kind":"task","labels":["bug"],"status":"draft"}`,
+		`{"id":2,"slug":"held","title":"H","kind":"task","labels":["bug"],"depends_on":["drafted"],"released":"2026-11-02T08:00:00Z"}`,
+		`{"id":3,"slug":"older","title":"O","kind":"task","labels":["bug"],"released":"2026-11-02T09:00:00Z"}`,
+	}, ",")
+	if err := os.WriteFile(filepath.Join(boardDir, "board.json"), []byte(`{"version":1,"entries":[`+entries+`]}`), 0o644); err != nil {
+		t.Fatalf("write board.json: %v", err)
+	}
+	prime := &lymcwd.Location{WorktreeName: "main"}
+	parents := NewDobbyParents(prime)
+	for _, slug := range []string{"newer", "held", "older"} {
+		parents.known[slug] = ""
+	}
+
+	views, err := DobbyTasks(prime, boardDir, parents)
+	if err != nil {
+		t.Fatalf("DobbyTasks() error = %v; want nil", err)
+	}
+	var order []string
+	for _, view := range views {
+		order = append(order, view.Slug)
+	}
+	if want := []string{"held", "older", "newer", "drafted"}; !slices.Equal(order, want) {
+		t.Errorf("DobbyTasks() order = %v; want %v, the held task keeping its place ahead of later releases", order, want)
+	}
+}
+
 func TestDobbyTasks_AnUnreadableParentFailsOnlyAReleasedTask(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

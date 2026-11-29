@@ -66,6 +66,8 @@
 //     A task starts only when its dependencies are done, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug and no pause covers the hub or the slug.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
+//   - Ready tasks start in the order Deps.Tasks gives, the board's release queue: oldest release first.
+//     A held task keeps its place, so once nothing holds it, it starts ahead of every task released after it.
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
 //     The hold only delays starts, never a pass of a run already started.
 //     `beam.task_headroom: 0`, a nil seam and a limit that does not read hold nothing.

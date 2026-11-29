@@ -452,6 +452,8 @@ func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, owners boa
 // A dependency is pending until its entry is done, whatever its kind.
 // A plain project is also pending until every landing member of it is done.
 // A dependency no longer on the board was pruned as done.
+// The views come in the board's release-queue order, which the dobby starts tasks in:
+// the released tasks first, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
 	tasks, err := boardengine.ReadTasks(boardDir)
 	if err != nil {
@@ -467,7 +469,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	}
 	dependencies := boardengine.NewDependencies(tasks)
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
-	for _, task := range tasks {
+	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)

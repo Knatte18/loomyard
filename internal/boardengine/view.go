@@ -77,8 +77,10 @@ type ViewEntry struct {
 	Section string `json:"section"`
 	// WaitsOn lists the handles of the entry's unmet dependencies, the slug for one the board holds no handle for.
 	WaitsOn []string `json:"waits_on"`
-	Brief   string   `json:"brief"`
-	Body    string   `json:"body"`
+	// Queue is a released task's 1-based place in its parent's release queue, 0 for every other entry.
+	Queue int    `json:"queue"`
+	Brief string `json:"brief"`
+	Body  string `json:"body"`
 	// Owner is the effective owner the README shows.
 	Owner string `json:"owner"`
 	// Recipe is a task's recipe with the default applied, empty for a note.
@@ -211,6 +213,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Project:    b.projectHandle(twl.Task),
 		Section:    b.sectionOf(twl),
 		WaitsOn:    []string{},
+		Queue:      b.queue[twl.Slug],
 		Brief:      twl.Brief,
 		Body:       twl.Body,
 		Owner:      b.ownerOf(twl.Slug),

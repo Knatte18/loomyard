@@ -38,6 +38,10 @@ type Task struct {
 	// zero, stored as no key, means unknown.
 	Created time.Time `json:"created,omitzero"`
 	Revised time.Time `json:"revised,omitzero"`
+	// Released is when a write last released the task, in whole UTC seconds, and orders its parent's release queue;
+	// zero, stored as no key, means the release predates the stamp, and the queue then reads Created.
+	// Only the write critical section and MoveInQueue set it.
+	Released time.Time `json:"released,omitzero"`
 
 	// RunSettings maps a module name to a mapping of that module's config keys, nested as in its YAML file;
 	// an empty value is stored as no field.

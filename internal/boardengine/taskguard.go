@@ -1,4 +1,5 @@
-// taskguard.go — the refusal of a board write that creates or promotes a task from a run's agent session.
+// taskguard.go — which sessions a board write is judged to come from.
+// It holds the refusal of a write that creates or promotes a task from a run's agent session.
 
 package boardengine
 
@@ -14,6 +15,15 @@ import (
 func IsRunAgentSession(strandName string) bool {
 	name, err := agentname.Parse(strandName)
 	return err == nil && name.Slug != "" && !agentname.MatchesRole(name.Role, agentname.RoleOrch)
+}
+
+// isOperatorOrOrchSession reports whether strandName is the operator, who has no strand name, or an orch thread.
+func isOperatorOrOrchSession(strandName string) bool {
+	if strandName == "" {
+		return true
+	}
+	name, err := agentname.Parse(strandName)
+	return err == nil && agentname.MatchesRole(name.Role, agentname.RoleOrch)
 }
 
 // checkTaskCreation refuses a net change that creates a task, for a run agent's strandName.

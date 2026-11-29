@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -217,6 +218,7 @@ const (
 	columnAt         = "At"
 	columnOwner      = "Owner"
 	columnAfter      = "After"
+	columnQueue      = "Queue"
 	columnAgeRevised = "Age" + cellBreak + "Revised"
 	columnLabels     = "Labels"
 )
@@ -360,10 +362,12 @@ type boardView struct {
 	ordered      []TaskWithLayer
 	bySlug       map[string]TaskWithLayer
 	dependencies Dependencies
-	primeOwner   string
-	ownerOf      func(slug string) string
-	out          Outputs
-	now          time.Time
+	// queue is each released task's place in its parent's release queue, by slug.
+	queue      map[string]int
+	primeOwner string
+	ownerOf    func(slug string) string
+	out        Outputs
+	now        time.Time
 	// modes are the beam modes the board files show, nil for none.
 	modes *BeamModes
 }
@@ -380,6 +384,7 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		ordered:      ordered,
 		bySlug:       bySlug,
 		dependencies: NewDependencies(entries),
+		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
 		ownerOf:      readmeOwners(ordered, primeOwner),
 		out:          out,
@@ -663,8 +668,8 @@ func (b boardView) entrySections(project Task, level int) []string {
 		}
 		return entries
 	}
-	waitTable := readmeTable{columns: []string{columnTask, columnRecipe, columnAfter}, cells: func(t Task) []string {
-		return []string{entryCell(t), recipeCell(t, b.out), b.afterCell(t)}
+	waitTable := readmeTable{columns: []string{columnTask, columnRecipe, columnAfter, columnQueue}, cells: func(t Task) []string {
+		return []string{entryCell(t), recipeCell(t, b.out), b.afterCell(t), b.queueCell(t)}
 	}}
 	section(runningHeading, byLayer(runningLayer), readmeTable{columns: []string{columnTask, columnRecipe, columnAt, columnOwner}, cells: func(t Task) []string {
 		return []string{entryCell(t), recipeCell(t, b.out), atCell(*t.Status), cellText(b.ownerOf(t.Slug))}
@@ -779,6 +784,14 @@ func (b boardView) afterCell(t Task) string {
 		}
 	}
 	return strings.Join(after, cellBreak)
+}
+
+// queueCell returns the Queue cell of t: its place in its parent's release queue, empty for a task that is not released.
+func (b boardView) queueCell(t Task) string {
+	if position, queued := b.queue[t.Slug]; queued {
+		return strconv.Itoa(position)
+	}
+	return ""
 }
 
 // primeOwnerText is a board file's statement of the prime owner: the machine in a code span, or none recorded.

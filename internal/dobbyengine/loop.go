@@ -130,6 +130,7 @@ type Deps struct {
 	// AdoptSubject returns the beam or `root` that `lym adopt` moves slug to; nil or an error names the slug.
 	AdoptSubject func(slug string) (string, error)
 	// Tasks reads the local board as TaskViews, each with its parent worktree (`hubgeom.ParentOf`) and effective owner.
+	// The views come in the board's release-queue order, oldest release first, which the dobby starts tasks in.
 	Tasks func() ([]TaskView, error)
 	// LoadConfig loads beam.yaml over the dobby's worktree layer stack.
 	LoadConfig func() (Config, error)

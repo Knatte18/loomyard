@@ -2,7 +2,7 @@
 //
 // Command() returns the root "board" command over one store, board.json, whose entries carry a kind and labels.
 // The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
-// Command itself builds the remaining verbs, such as promote, rename, raddle and sync.
+// Command itself builds the remaining verbs, such as promote, queue, rename, raddle and sync.
 // The intake group (list, import, close) comes from intakeCommand in intake.go, over the hub repository the hubRepo closure opens from the resolved location.
 // list and find take --text to print the compact listing from text.go instead of JSON.
 // Configuration resolution happens once in a PersistentPreRunE.
@@ -465,11 +465,59 @@ Example:
 		}),
 	}
 
+	queueCmd := &cobra.Command{
+		Use:         "queue {slug|id|handle, before|after|to}",
+		Short:       "move a released task to another place in the queue its worktree starts tasks in",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Move a released task, a task with no status, to another place in its parent's release queue.
+A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first.
+"lym board list" shows each released task's place as "queue", counted within its parent_beam.
+A task a dependency, an owner or a hold keeps waiting keeps its place, and starts ahead of later releases once nothing holds it.
+"before" or "after" names the task to stand next to, by slug, handle or id, from the same queue; "to" is "first" or "last".
+The move rewrites release stamps alone, so no entry's scope or dates change, and a move that changes nothing writes nothing.
+Refused for an entry that is not released, a front task, an anchor outside the task's queue,
+and every agent session but the orch's: only the operator, or the orch on the operator's word, orders the queue.
+
+Fields:
+  "slug"   string        — task slug (one of slug, id or handle)
+  "id"     integer       — numeric task ID (one of slug, id or handle)
+  "handle" string        — task handle, such as T4 (one of slug, id or handle)
+  "before" string|number — the task to stand before, by slug, handle or id (one of before, after or to)
+  "after"  string|number — the task to stand after, by slug, handle or id (one of before, after or to)
+  "to"     string        — "first" or "last" (one of before, after or to)
+
+Output:
+  {"ok":true,"queue":[{"position":1,"handle":"T4","slug":"my-task"}]}
+
+Examples:
+  lym board queue '{"slug":"my-task","to":"first"}'
+  lym board queue '{"handle":"T7","before":"T4"}'` + slugLimitNote(),
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			if len(args) == 0 {
+				return outputError(out, "json payload required")
+			}
+			selector, m, err := resolveLookup([]byte(args[0]), queuePayload)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			place, err := queuePlace(m)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			queue, err := b.MoveInQueue(selector, place)
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return output.Ok(out, map[string]any{"queue": queue})
+		}),
+	}
+
 	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
 	cmd.AddCommand(
 		labelsCmd,
 		profilesCmd,
 		promoteCmd,
+		queueCmd,
 		raddleCmd,
 		renameCmd,
 		pruneCmd,
@@ -516,6 +564,71 @@ var setDepsPayload = payloadKeys{required: []string{"depends_on"}, exclusive: []
 
 // promotePayload is the payload of promote.
 var promotePayload = payloadKeys{optional: []string{"depends_on"}, exclusive: [][]string{entrySelector}}
+
+// queuePlaceKeys lists the keys, exactly one of which says where a queue payload puts its task.
+var queuePlaceKeys = []string{"before", "after", "to"}
+
+// queuePayload is the payload of queue.
+var queuePayload = payloadKeys{exclusive: [][]string{entrySelector, queuePlaceKeys}}
+
+// The ends of a release queue that a queue payload's "to" names.
+const (
+	queueFirst = "first"
+	queueLast  = "last"
+)
+
+// queuePlace reads where the queue payload m puts its task.
+// "before" and "after" name the anchor by slug, handle or numeric id, and "to" names an end, first or last.
+// It refuses a payload with none or more than one of them.
+func queuePlace(m map[string]any) (boardengine.QueuePlace, error) {
+	given := 0
+	for _, key := range queuePlaceKeys {
+		if _, ok := m[key]; ok {
+			given++
+		}
+	}
+	if given != 1 {
+		return boardengine.QueuePlace{}, fmt.Errorf("exactly one of before, after or to is required")
+	}
+	if to, ok := m["to"]; ok {
+		switch to {
+		case queueFirst:
+			return boardengine.QueuePlace{}, nil
+		case queueLast:
+			return boardengine.QueuePlace{After: true}, nil
+		}
+		return boardengine.QueuePlace{}, fmt.Errorf("to must be %q or %q", queueFirst, queueLast)
+	}
+	key, after := "before", false
+	if _, ok := m["after"]; ok {
+		key, after = "after", true
+	}
+	anchor, err := anchorSelector(key, m[key])
+	if err != nil {
+		return boardengine.QueuePlace{}, err
+	}
+	return boardengine.QueuePlace{Anchor: anchor, After: after}, nil
+}
+
+// anchorSelector reads the value of the payload key key as an entry selector:
+// a handle such as T4, any other string as a slug, or an integral number as an id.
+func anchorSelector(key string, value any) (any, error) {
+	switch v := value.(type) {
+	case string:
+		if v == "" {
+			break
+		}
+		if _, _, ok := boardengine.ParseHandle(v); ok {
+			return boardengine.Handle(v), nil
+		}
+		return v, nil
+	case float64:
+		if v == math.Trunc(v) {
+			return v, nil
+		}
+	}
+	return nil, fmt.Errorf("%s must be a slug, a handle such as T4, or an integer id", key)
+}
 
 // dependsOnList reads a payload's depends_on value as a list of slugs; a null value reads as an empty list.
 func dependsOnList(value any) ([]string, error) {
@@ -905,7 +1018,10 @@ beside "prime_owner", the machine that owns the hub's prime ("" when none is rec
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
-"after <slugs>" naming the dependencies not yet met, [status]) instead of JSON; errors stay JSON.
+"after <slugs>" naming the dependencies not yet met, "q<n>" for a released task's place in its release queue, [status])
+instead of JSON; errors stay JSON.
+A released task's "queue" is its 1-based place in its parent's release queue, the order its parent starts tasks in;
+"lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included.
 Without --label, the --text listing shows the root project, the prime, as a P0 row with slug root
 before the first project, note or done entry, and last under --sort; the JSON "tasks" array holds no root row.

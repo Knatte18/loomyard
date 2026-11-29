@@ -82,7 +82,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It takes the write lock and loads the store.
 // A board made by Expecting then checks its entry's revision and refuses a stale one before anything is written.
 // It then calls fn to mutate the store, and it gives a new task the draft status except a promoted raddle task.
-// It stamps the entry dates and assigns the handles the mutation left missing or of another letter;
+// It stamps the release of each task the write releases and the entry dates.
+// It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed;
@@ -160,6 +161,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 		renamedFrom, renamedTo = r.From, r.Task.Slug
 	}
 	applyDraftRule(loaded, store.tasks, released)
+	stampReleases(loaded, store.tasks, now)
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	assignHandles(store.tasks, store.vocab)
 	// A returned entry was copied before the stamp, so it is read again to carry its dates and handle.

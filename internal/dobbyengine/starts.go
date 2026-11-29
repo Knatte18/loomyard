@@ -77,6 +77,8 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 }
 
 // startReady starts each ready task of the local board while fewer than beam.max_runs runs it drives are in flight.
+// It starts them in the order Deps.Tasks gives, the board's release queue,
+// so a held task keeps its place and starts ahead of later releases once nothing holds it.
 // Starting runs the task's first pass, a full pass that claims it as batten does.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.

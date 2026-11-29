@@ -122,6 +122,7 @@ func TestCLI(t *testing.T) {
 		{"BoardPathResolution", stepBoardPathResolution},
 		{"Promote", stepPromote},
 		{"Promote_Refusals", stepPromote_Refusals},
+		{"Queue", stepQueue},
 		{"Raddle", stepRaddle},
 		{"TaskSessionFilesNotesOnly", stepTaskSessionFilesNotesOnly},
 		{"Rename", stepRename},

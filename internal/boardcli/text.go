@@ -5,6 +5,7 @@ package boardcli
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,6 +24,7 @@ const sketchesHeading = "sketches:"
 // the labels follow, joined by commas.
 // An entry that waits on a dependency not yet met then shows "after" and those dependencies' slugs, joined by commas;
 // the column is left out when no entry waits.
+// A released task then shows "q" and its place in its release queue, a column left out when no entry is queued.
 // Each column is padded to its widest value, and a line ends with "[<status>]" when the entry's status is set.
 // The Sketches follow every other entry, in the order given, under a sketches: line.
 // The handle column is left out when no entry has a handle.
@@ -31,7 +33,7 @@ const sketchesHeading = "sketches:"
 // The ages are as of now, blank for an unknown date, and each age column is left out when no entry has that date.
 // Empty input renders as the empty string.
 func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
-	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, afterWidth int
+	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, afterWidth, queueWidth int
 	for _, t := range tasks {
 		handleWidth = max(handleWidth, utf8.RuneCountInString(t.Handle))
 		kindWidth = max(kindWidth, utf8.RuneCountInString(t.Kind))
@@ -42,6 +44,7 @@ func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
 		titleWidth = max(titleWidth, utf8.RuneCountInString(t.Title))
 		labelsWidth = max(labelsWidth, utf8.RuneCountInString(strings.Join(t.Labels, ",")))
 		afterWidth = max(afterWidth, utf8.RuneCountInString(afterText(t)))
+		queueWidth = max(queueWidth, len(queueText(t)))
 	}
 
 	var sb, sketches strings.Builder
@@ -65,6 +68,9 @@ func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
 			pad(strings.Join(t.Labels, ","), labelsWidth)
 		if afterWidth > 0 {
 			line += columnGap + pad(afterText(t), afterWidth)
+		}
+		if queueWidth > 0 {
+			line += columnGap + pad(queueText(t), queueWidth)
 		}
 		if t.Status != nil && *t.Status != "" {
 			line += columnGap + "[" + *t.Status + "]"
@@ -90,6 +96,14 @@ func afterText(t boardengine.BriefTask) string {
 		return ""
 	}
 	return "after " + strings.Join(t.Pending, ",")
+}
+
+// queueText returns the listing's queue cell of t: "q" and its place in its release queue, or "" when it is not queued.
+func queueText(t boardengine.BriefTask) string {
+	if t.Queue == 0 {
+		return ""
+	}
+	return "q" + strconv.Itoa(t.Queue)
 }
 
 // primeOwnerLine returns the line that opens the `list --text` listing, naming the machine that owns the hub's prime.

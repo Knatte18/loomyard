@@ -168,6 +168,61 @@ func stepTaskSessionFilesNotesOnly(t *testing.T, f *cliFixture) {
 	runJSON(t, 0, "upsert", `{"slug":"follow-up","title":"F","kind":"note","labels":["bug"]}`)
 }
 
+// stepQueue pins the queue verb's payload, its queue envelope and list's queue places.
+func stepQueue(t *testing.T, f *cliFixture) {
+	for _, slug := range []string{"first", "second", "third"} {
+		mustUpsert(t, `{"slug":"`+slug+`","title":"`+slug+`","kind":"task","labels":["bug"]}`)
+		runJSON(t, 0, "set-status", `{"slug":"`+slug+`","status":null}`)
+	}
+	queueSlugs := func(result map[string]any) []string {
+		var slugs []string
+		for _, slot := range result["queue"].([]any) {
+			slugs = append(slugs, slot.(map[string]any)["slug"].(string))
+		}
+		return slugs
+	}
+	// Releases that share a whole second keep store order, so the queue starts as first, second, third either way.
+	tests := []struct {
+		name    string
+		payload string
+		want    []string
+	}{
+		{"BeforeByHandle", `{"slug":"third","before":"T2"}`, []string{"first", "third", "second"}},
+		{"AfterBySlug", `{"handle":"T1","after":"second"}`, []string{"third", "second", "first"}},
+		{"ToFirst", `{"slug":"first","to":"first"}`, []string{"first", "third", "second"}},
+		{"ToLast", `{"slug":"first","to":"last"}`, []string{"third", "second", "first"}},
+		// The third upsert of this board has the numeric id 2.
+		{"BeforeByID", `{"slug":"first","before":2}`, []string{"first", "third", "second"}},
+	}
+	for _, tt := range tests {
+		if got := queueSlugs(runJSON(t, 0, "queue", tt.payload)); !slices.Equal(got, tt.want) {
+			t.Errorf("queue %s: queue = %v; want %v", tt.payload, got, tt.want)
+		}
+	}
+	places := map[string]float64{}
+	for _, task := range runJSON(t, 0, "list")["tasks"].([]any) {
+		entry := task.(map[string]any)
+		places[entry["slug"].(string)], _ = entry["queue"].(float64)
+	}
+	if want := map[string]float64{"first": 1, "third": 2, "second": 3}; !reflect.DeepEqual(places, want) {
+		t.Errorf("list queue places = %v; want %v", places, want)
+	}
+
+	for name, payload := range map[string]string{
+		"no place":        `{"slug":"first"}`,
+		"two places":      `{"slug":"first","to":"last","before":"second"}`,
+		"unknown end":     `{"slug":"first","to":"middle"}`,
+		"fractional id":   `{"slug":"first","after":1.5}`,
+		"unknown key":     `{"slug":"first","to":"last","title":"X"}`,
+		"absent entry":    `{"slug":"missing","to":"last"}`,
+		"bare slug alone": `first`,
+	} {
+		if result := runJSON(t, 1, "queue", payload); result["ok"] != false {
+			t.Errorf("queue %s (%s): result = %v; want a refusal", payload, name, result)
+		}
+	}
+}
+
 // stepRename pins the rename envelope, the rewritten depends_on and the payload refusals.
 func stepRename(t *testing.T, f *cliFixture) {
 	mustUpsert(t, `{"slug":"before","title":"Before","kind":"task","labels":["bug"]}`)

@@ -23,6 +23,7 @@
 // `upsert` takes `front`, `on_land` and `discussed` only as the entry's stored values, since only lym writes them.
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
 // `list` names the machine that owns the hub's prime as `prime_owner`.
+// `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.
 //
 // `upsert --body-file <path>` reads `body` from a file, or from stdin when the path is `-`;
 // it is refused beside a payload `body`, and refused when the file holds a CLI error envelope line.

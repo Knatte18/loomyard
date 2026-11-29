@@ -34,6 +34,7 @@ func TestPayloadUse_MatchesDeclaredKeys(t *testing.T) {
 		{name: "rename", path: []string{"rename"}, declared: renamePayload, wantMatch: true},
 		{name: "set-status", path: []string{"set-status"}, declared: setStatusPayload, wantMatch: true},
 		{name: "set-deps", path: []string{"set-deps"}, declared: setDepsPayload, wantMatch: true},
+		{name: "queue", path: []string{"queue"}, declared: queuePayload, wantMatch: true},
 		{name: "upsert", path: []string{"upsert"}, declared: upsertPayload, wantMatch: true},
 		{name: "upsert-batch", path: []string{"upsert-batch"}, declared: upsertBatchPayload, wantMatch: true},
 		{name: "merge", path: []string{"merge"}, declared: mergePayload, wantMatch: true},

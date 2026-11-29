@@ -516,6 +516,9 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     if (entry.waits_on.length > 0) {
       parts.push('waits on ' + entry.waits_on.join(', '));
     }
+    if (entry.queue) {
+      parts.push('queue place ' + entry.queue);
+    }
     return parts.join(' · ');
   }
 
