@@ -436,6 +436,16 @@
 // An entry with no handle or not on the board is named by its slug.
 // A pipe in a cell is escaped and a line break becomes a space, so an entry is always one row.
 //
+// Beside the markdown, every write renders board-data.js (BoardDataFile).
+// The file is one statement assigning the view projection, a BoardView in JSON, to window.BOARD.
+// The projection is built from what the README renders from.
+// It holds the root and every open project, each with its parent.
+// It holds every task and note with its section, project and unmet dependencies.
+// A script cannot be ended from inside it, since the encoding escapes <, > and &.
+// Each entry carries its revision, EntryRevision of the entry as board.json holds it, unknown keys and status included.
+// A discussed entry whose record file is missing names no record file, and its revision is still the stored entry's.
+// Board.View builds the same projection from the board as it stands, with the load migrations applied and nothing saved.
+//
 // # Intake
 //
 // The board is the one list, and intake reads the hub's own GitHub repository.
