@@ -1,4 +1,4 @@
-// prelaunch.go decides from the opening process's environment whether a window is placed, and opens it.
+// prelaunch.go decides from a desktop session's facts whether a window is placed, and opens it.
 
 package kwinplace
 
@@ -31,45 +31,48 @@ const (
 	kscreenProgram    = "kscreen-doctor"
 )
 
-// sessionProbe carries the facts of the session PreLaunch reads, so the checks are testable without it.
-type sessionProbe struct {
-	getenv   func(string) string
-	lookPath func(string) (string, error)
+// Session is the facts of a process's desktop session that decide whether a window opened from it is placed.
+type Session struct {
+	// Getenv returns the value of an environment variable of the session, "" when it is unset.
+	Getenv func(string) string
+	// LookPath returns the path of a program on the session's PATH, or why it is not there.
+	LookPath func(string) (string, error)
 }
 
-// PreLaunch returns nil when the calling process's session can place a window.
+// ThisSession returns the session of the calling process: its environment and its PATH.
+func ThisSession() Session {
+	return Session{Getenv: os.Getenv, LookPath: exec.LookPath}
+}
+
+// PreLaunch returns nil when the session can place a window.
 // Otherwise it returns an error naming the first check that failed.
 // konsole reports whether the window opens in Konsole.
-func PreLaunch(konsole bool) error {
-	return preLaunch(sessionProbe{getenv: os.Getenv, lookPath: exec.LookPath}, konsole)
-}
-
-func preLaunch(p sessionProbe, konsole bool) error {
-	if got := p.getenv(kdeVersionEnv); got != kdeVersion {
+func (s Session) PreLaunch(konsole bool) error {
+	if got := s.Getenv(kdeVersionEnv); got != kdeVersion {
 		return fmt.Errorf("%s is %q, not %q", kdeVersionEnv, got, kdeVersion)
 	}
-	if got := p.getenv(currentDesktopEnv); !slices.Contains(strings.Split(got, ":"), kdeDesktopName) {
+	if got := s.Getenv(currentDesktopEnv); !slices.Contains(strings.Split(got, ":"), kdeDesktopName) {
 		return fmt.Errorf("%s is %q and does not name %s", currentDesktopEnv, got, kdeDesktopName)
 	}
-	if got := p.getenv(sessionTypeEnv); got != waylandSessionType {
+	if got := s.Getenv(sessionTypeEnv); got != waylandSessionType {
 		return fmt.Errorf("%s is %q, not %q", sessionTypeEnv, got, waylandSessionType)
 	}
 	if !konsole {
 		return errors.New("the terminal launcher is not Konsole")
 	}
 	for _, program := range []string{qdbusProgram, journalctlProgram, kscreenProgram} {
-		if _, err := p.lookPath(program); err != nil {
+		if _, err := s.LookPath(program); err != nil {
 			return fmt.Errorf("%s is not on PATH: %w", program, err)
 		}
 	}
 	return nil
 }
 
-// OpenWindow opens a terminal window on dir through launcher.
-// It returns the window's process id and whether the window is to be placed.
+// OpenWindow opens a terminal window on dir through launcher, from the session.
+// It returns the window's process id and whether the window is to be placed, which the session's checks decide.
 // A window that is not placed opens as it would without placement, with pid 0, and the reason is logged once.
-func OpenWindow(launcher termwindow.Launcher, dir, title, lymPath string) (int, bool, error) {
-	skipped := PreLaunch(launcher.IsKonsole())
+func (s Session) OpenWindow(launcher termwindow.Launcher, dir, title, lymPath string) (int, bool, error) {
+	skipped := s.PreLaunch(launcher.IsKonsole())
 	if skipped != nil {
 		logger.Info("kwinplace: window placement skipped", "dir", dir, "reason", skipped)
 	}

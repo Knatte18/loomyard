@@ -42,7 +42,7 @@ func retileHubWindows(ctx context.Context, location *lymcwd.Location) (kwinplace
 		return kwinplace.RetileReport{}, errors.New("the working directory belongs to no hub; way forward: run it from a worktree of the hub whose windows are to be retiled")
 	}
 	// Every window a placement recorded is a Konsole window, so the session alone is checked.
-	if err := kwinplace.PreLaunch(true); err != nil {
+	if err := kwinplace.ThisSession().PreLaunch(true); err != nil {
 		return kwinplace.RetileReport{}, fmt.Errorf("this session cannot move windows: %w; way forward: run it from a terminal of the KDE Plasma 6 Wayland session the windows are on", err)
 	}
 	// The load's refusals of a desktop key name the command that sets it.

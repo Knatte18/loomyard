@@ -122,7 +122,7 @@ func productionDeps() deps {
 				return nil, err
 			}
 			return func(dir, title, lymPath string) (int, bool, error) {
-				return kwinplace.OpenWindow(launcher, dir, title, lymPath)
+				return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath)
 			}, nil
 		},
 		handPlacement: kwinplace.Spawn,

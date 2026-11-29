@@ -49,6 +49,7 @@ var allowedSpawners = []scankit.Entry{
 // Each entry gives a reason the file starts no server.
 var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 	{Key: "internal/gatecli/test_integration_test.go", Why: "reads a process's state through the kit's spawn-free ProcState probe; starts no server"},
+	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"},
 }
 
 // bannedTokens are the raw substrings a tier0 *_test.go file may not contain.

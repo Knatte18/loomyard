@@ -35,7 +35,7 @@ func openTerminalWindow(dir, title, lymPath string) (int, bool, error) {
 	if err != nil {
 		return 0, false, err
 	}
-	return kwinplace.OpenWindow(launcher, dir, title, lymPath)
+	return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath)
 }
 
 // errNoHub reports a window on a checkout that belongs to no hub, which no placement child is started for.

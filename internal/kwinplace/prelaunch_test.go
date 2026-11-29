@@ -41,24 +41,24 @@ func TestPreLaunch(t *testing.T) {
 
 			env := maps.Clone(passing)
 			maps.Copy(env, tt.env)
-			err := preLaunch(sessionProbe{
-				getenv: func(key string) string { return env[key] },
-				lookPath: func(program string) (string, error) {
+			err := Session{
+				Getenv: func(key string) string { return env[key] },
+				LookPath: func(program string) (string, error) {
 					if program == tt.missing {
 						return "", errors.New("not found")
 					}
 					return "/bin/" + program, nil
 				},
-			}, tt.konsole)
+			}.PreLaunch(tt.konsole)
 
 			if tt.want == "" {
 				if err != nil {
-					t.Errorf("preLaunch() = %v; want nil", err)
+					t.Errorf("PreLaunch() = %v; want nil", err)
 				}
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("preLaunch() = %v; want an error naming %s", err, tt.want)
+				t.Errorf("PreLaunch() = %v; want an error naming %s", err, tt.want)
 			}
 		})
 	}

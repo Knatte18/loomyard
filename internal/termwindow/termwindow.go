@@ -90,7 +90,12 @@ func resolve(p probe) (Launcher, error) {
 	if err != nil {
 		return Launcher{}, fmt.Errorf("%w: konsole is not on PATH: %v", ErrNoLauncher, err)
 	}
-	return Launcher{name: "konsole", program: program, arguments: konsoleArguments, separate: separateKonsoleArguments}, nil
+	return Konsole(program), nil
+}
+
+// Konsole returns the launcher that opens windows through the Konsole program at the path program.
+func Konsole(program string) Launcher {
+	return Launcher{name: "konsole", program: program, arguments: konsoleArguments, separate: separateKonsoleArguments}
 }
 
 // IsKonsole reports whether the launcher is Konsole, the one program that can run a window in a process of its own.

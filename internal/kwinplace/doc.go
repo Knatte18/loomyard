@@ -8,7 +8,7 @@
 // and the package reads them from the user journal of the plasma-kwin_wayland.service unit.
 //
 // A window is placed only when the environment of the process that opens it passes the pre-launch checks.
-// OpenWindow is the opener a caller uses, and it runs the checks first.
+// A caller opens a window through Session.OpenWindow over ThisSession, which runs the checks first.
 // A window that passes them opens in a process of its own; one that fails a check opens as it would without placement.
 //
 // Every script run holds a per-user script lock from before its load until its script has left KWin,

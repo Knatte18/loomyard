@@ -2130,6 +2130,7 @@ Seeded files carry production's hash stamp.
 through `reedengine.NewOver`.
 `internal/testkit/ghrec` replays recorded GitHub answers below `pullrequest.Client`,
 through the go-github client its replay hands `pullrequest.NewWithClient`.
+`internal/testkit/kdekit` answers `kwinplace`'s placement checks from a recorded KDE Plasma session.
 
 ## Sandbox Hub
 

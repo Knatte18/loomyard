@@ -47,7 +47,11 @@ const startPrimeName = "main"
 
 // hubFixture is one hub of a start fixture.
 type hubFixture struct {
-	shortname  string
+	shortname string
+	// path is the hub's directory, "" for <shortname>-LYMHUB under the fixture's root.
+	path string
+	// primeName is the prime worktree's name, "" for startPrimeName.
+	primeName  string
 	primeOwner string
 	// beamOwners maps each local beam's slug to the owner it effectively reads as.
 	beamOwners map[string]string
@@ -71,10 +75,18 @@ func (f hubFixture) owners() boardengine.Owners {
 	return boardengine.Owners{Prime: f.primeOwner, Entries: entries, Registry: startRegistry, Holds: f.holds}
 }
 
+// prime returns the name of the hub's prime worktree.
+func (f hubFixture) prime() string {
+	if f.primeName == "" {
+		return startPrimeName
+	}
+	return f.primeName
+}
+
 // startDeps returns the hub's start deps, its owners judged through the registry.
 func (f hubFixture) startDeps() dobbyengine.StartDeps {
 	return dobbyengine.StartDeps{
-		PrimeName: startPrimeName,
+		PrimeName: f.prime(),
 		PrimeOwner: func() (string, bool, error) {
 			return f.primeOwner, boardengine.OwnedElsewhere(f.primeOwner, startRegistry, startHereIdentity), nil
 		},
@@ -101,19 +113,10 @@ type startCalls struct {
 	beamStarts []string
 	workspaces []string
 	terminals  []terminalCall
-	handOffs   []handOff
-}
-
-// handOff is one window a start handed to the placement child.
-type handOff struct {
-	hubPath  string
-	worktree string
-	title    string
-	pid      int
-	prime    bool
 }
 
 // newStartDeps returns deps over fixtures under root, with a terminal launcher, and a freedesktop desktop in root.
+// Its terminal places no window, so it sets no hand-off to the placement child.
 func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *startCalls, desktoplauncher.Desktop) {
 	t.Helper()
 	desktop := desktoplauncher.Desktop{Dir: filepath.Join(root, "desktop"), Form: desktoplauncher.FormFreedesktop}
@@ -125,7 +128,10 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 	byBoard := map[string]hubFixture{}
 	live := []hubregistry.Entry{}
 	for _, f := range fixtures {
-		hub := filepath.Join(root, f.shortname+"-LYMHUB")
+		hub := f.path
+		if hub == "" {
+			hub = filepath.Join(root, f.shortname+"-LYMHUB")
+		}
 		byHub[hub], byBoard[fabriclayout.BoardDir(hub)] = f, f
 		if !f.gone {
 			live = append(live, hubregistry.Entry{HubPath: hub, Shortname: f.shortname})
@@ -145,7 +151,7 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 		readOwners: func(boardDir string) (boardengine.Owners, error) { return byBoard[boardDir].owners(), nil },
 		identity:   func() (machinename.Identity, error) { return startHereIdentity, nil },
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
-			prime, err := lymcwd.NamedWorktree(hub, startPrimeName)
+			prime, err := lymcwd.NamedWorktree(hub, byHub[hub].prime())
 			return prime, byHub[hub].startDeps(), err
 		},
 		lymBinary: func() (string, error) { return "/opt/lym", nil },
@@ -181,10 +187,6 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 				calls.terminals = append(calls.terminals, terminalCall{dir: dir, title: title})
 				return 0, false, nil
 			}, nil
-		},
-		handPlacement: func(_, hubPath, worktree, title string, pid int, prime bool) error {
-			calls.handOffs = append(calls.handOffs, handOff{hubPath: hubPath, worktree: worktree, title: title, pid: pid, prime: prime})
-			return nil
 		},
 		desktop: func() (desktoplauncher.Desktop, error) { return desktop, nil },
 	}
@@ -593,64 +595,6 @@ func TestStart_PrintsAttachCommandsWhereNoTerminalLauncherResolves(t *testing.T)
 	}
 	if len(calls.terminals) != 0 || len(result.Warnings) == 0 {
 		t.Errorf("terminals %+v, warnings %q; want no window and a warning naming why", calls.terminals, result.Warnings)
-	}
-}
-
-func TestStart_HandsEachPlacedWindowToThePlacementChild(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name    string
-		placing bool
-		handErr error
-	}{
-		{name: "EachPlacedWindowIsHandedOff", placing: true},
-		{name: "AFailedHandOffWarnsAndTheWorktreeStaysStarted", placing: true, handErr: errors.New("no child")},
-		{name: "AnUnplacedWindowIsNotHandedOff"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			d, calls, _ := newStartDeps(t, root, hubFixture{shortname: "ly", primeOwner: startHere, beamOwners: map[string]string{"pay": startHere}})
-			opened := 0
-			d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
-				return func(string, string, string) (int, bool, error) {
-					opened++
-					return 100 + opened, tt.placing, nil
-				}, nil
-			}
-			record := d.handPlacement
-			d.handPlacement = func(lymPath, hubPath, worktree, title string, pid int, prime bool) error {
-				return errors.Join(record(lymPath, hubPath, worktree, title, pid, prime), tt.handErr)
-			}
-
-			code, result, _ := runStartVerb(t, d)
-
-			wantOutcomes := map[string]string{"prime": startStarted, "pay": startStarted}
-			if got := outcomes(worktreesOf(result, "ly")); code != 0 || !maps.Equal(got, wantOutcomes) {
-				t.Errorf("start = exit %d, outcomes %v; want ok and %v", code, got, wantOutcomes)
-			}
-			var want []handOff
-			if tt.placing {
-				hub := filepath.Join(root, "ly-LYMHUB")
-				want = []handOff{
-					{hubPath: hub, worktree: startPrimeName, title: wantTerminal(t, root, "ly", startPrimeName).title, pid: 101, prime: true},
-					{hubPath: hub, worktree: "pay", title: wantTerminal(t, root, "ly", "pay").title, pid: 102},
-				}
-			}
-			if !slices.Equal(calls.handOffs, want) {
-				t.Errorf("hand-offs = %+v; want %+v", calls.handOffs, want)
-			}
-			wantWarnings := 0
-			if tt.handErr != nil {
-				wantWarnings = len(want)
-			}
-			if got := result.Hubs[0].Warnings; len(got) != wantWarnings {
-				t.Errorf("warnings = %q; want %d, one per failed hand-off", got, wantWarnings)
-			}
-		})
 	}
 }
 
