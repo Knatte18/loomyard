@@ -24,7 +24,7 @@ import (
 // provokedTransportError returns git's error for a listing of an origin that refuses the connection.
 func provokedTransportError(t *testing.T) error {
 	t.Helper()
-	_, err := gitexec.Run([]string{"ls-remote", "http://127.0.0.1:1/unreachable.git"}, t.TempDir())
+	_, err := gitexec.Run([]string{"-c", "protocol.http.allow=always", "ls-remote", "http://127.0.0.1:1/unreachable.git"}, t.TempDir())
 	if err == nil {
 		t.Fatal("ls-remote of an unreachable origin succeeded; want an error")
 	}

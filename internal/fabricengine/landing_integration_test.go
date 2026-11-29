@@ -56,6 +56,7 @@ func TestPushPrimeCodeTip(t *testing.T) {
 	next := landOn(t, h.PrimeWorktree(), "run-b")
 	originURL := gitkit.Git(t, h.PrimeWorktree(), "config", "--get", "remote.origin.url")
 	// git refuses this URL with `connection refused`, which reads as a transport failure.
+	gitkit.AllowHTTPTransport(t, h.PrimeWorktree())
 	gitkit.Git(t, h.PrimeWorktree(), "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 	if err := fabricengine.PushPrimeCodeTip(h.Location, next, opts); !fabricengine.IsPushOwed(err) {
 		t.Fatalf("PushPrimeCodeTip() over an unreachable origin = %v; want an owed push", err)

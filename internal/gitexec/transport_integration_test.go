@@ -24,6 +24,7 @@ func TestIsTransportFailure_RealGit(t *testing.T) {
 		{"config", "user.email", "t@example.com"},
 		{"config", "user.name", "t"},
 		{"commit", "--allow-empty", "-m", "c"},
+		{"config", "protocol.http.allow", "always"},
 		{"remote", "add", "origin", "http://127.0.0.1:1/unreachable.git"},
 	} {
 		if _, err := gitexec.Run(args, dir); err != nil {

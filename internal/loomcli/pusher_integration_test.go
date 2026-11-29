@@ -132,6 +132,7 @@ func TestPusherDeps_BoardPushCommitsTheBoardWrite(t *testing.T) {
 	}
 
 	// git refuses this URL with `connection refused`, which reads as a transport failure.
+	gitkit.AllowHTTPTransport(t, boardDir)
 	gitkit.Git(t, boardDir, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 	write("second.txt")
 	if err := deps.Push(); !fabricengine.IsPushOwed(err) {

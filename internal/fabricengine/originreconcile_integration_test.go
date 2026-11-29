@@ -327,6 +327,7 @@ func TestReconcileOrigin_Judge(t *testing.T) {
 		} {
 			hub := newOriginHub(t)
 			if row.breakURL != "" {
+				gitkit.AllowHTTPTransport(t, hub.PrimeRecords())
 				gitkit.Git(t, hub.PrimeRecords(), "remote", "set-url", "origin", row.breakURL)
 			}
 			lockPaths := remoteRefsLockPaths(t, hub)
@@ -381,6 +382,7 @@ func TestReconcileOrigin_Judge(t *testing.T) {
 	t.Run("A records origin that refuses the connection reports unreachable, and a retry restores it", func(t *testing.T) {
 		hub := newOriginHub(t)
 		realURL := gitkit.Git(t, hub.PrimeRecords(), "remote", "get-url", "origin")
+		gitkit.AllowHTTPTransport(t, hub.PrimeRecords())
 		refuse := func() { gitkit.Git(t, hub.PrimeRecords(), "remote", "set-url", "origin", "http://127.0.0.1:1/x") }
 		restore := func() { gitkit.Git(t, hub.PrimeRecords(), "remote", "set-url", "origin", realURL) }
 

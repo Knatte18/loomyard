@@ -60,15 +60,20 @@ func TestHermeticGitEnv_QuietAndPinned(t *testing.T) {
 	}
 }
 
-// TestHermeticGitEnv_RefusesHostedOriginsAndPrompts verifies two properties of the test binary's git environment.
-// The transport and prompt variables hold their hermetic values, and git refuses an https origin before it connects.
+// inheritedOverridesEnv marks the re-executed test binary that inherits transport overrides from its parent.
+const inheritedOverridesEnv = "GITKIT_INHERITED_OVERRIDES_HELPER"
+
+// TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts verifies the test binary's git transports and prompts.
+// The prompt variables hold their hermetic values, and no inherited GIT_ALLOW_PROTOCOL overrides the transport keys.
+// git refuses an https and a plain http origin before it connects.
+// In a repository AllowHTTPTransport widened, git reaches a refused loopback http port.
+// A test binary that inherits transport overrides clears them and keeps the other entries of a GIT_CONFIG_COUNT list.
 // The environment is checked first, so an environment that still allows a prompt fails before git reaches GitHub.
-func TestHermeticGitEnv_RefusesHostedOriginsAndPrompts(t *testing.T) {
+func TestHermeticGitEnv_AllowsOnlyTheFileTransportAndNoPrompts(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	for name, want := range map[string]string{
-		"GIT_ALLOW_PROTOCOL":  "file:ext:http",
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_ASKPASS":         "",
 		"SSH_ASKPASS":         "",
@@ -77,13 +82,67 @@ func TestHermeticGitEnv_RefusesHostedOriginsAndPrompts(t *testing.T) {
 			t.Fatalf("os.LookupEnv(%q) = %q, %v; want %q, true", name, got, set, want)
 		}
 	}
-
-	cmd := exec.Command("git", "ls-remote", "https://github.com/example/unreachable.git")
-	cmd.Dir = t.TempDir()
-	output, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "transport 'https' not allowed") {
-		t.Errorf("git ls-remote over https = %v, %q; want the transport refused", err, output)
+	if got, set := os.LookupEnv("GIT_ALLOW_PROTOCOL"); set {
+		t.Fatalf("os.LookupEnv(%q) = %q, true; want it unset", "GIT_ALLOW_PROTOCOL", got)
 	}
+	if os.Getenv(inheritedOverridesEnv) != "" {
+		output, err := exec.Command("git", "config", "--get", "gitkit.kept").CombinedOutput()
+		if err != nil || strings.TrimSpace(string(output)) != "yes" {
+			t.Errorf("git config --get gitkit.kept = %v, %q; want %q", err, output, "yes")
+		}
+	}
+
+	tests := []struct {
+		name    string
+		url     string
+		widened bool
+		// want is a phrase of git's lower-cased output.
+		want string
+	}{
+		{"HTTPSIsRefused", "https://github.com/example/unreachable.git", false, "transport 'https' not allowed"},
+		{"HTTPIsRefused", "http://127.0.0.1:1/x", false, "transport 'http' not allowed"},
+		{"WidenedHTTPReachesTheRefusedPort", "http://127.0.0.1:1/x", true, "failed to connect to 127.0.0.1 port 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tt.widened {
+				MustRun(t, dir, "git", "init")
+				AllowHTTPTransport(t, dir)
+			}
+
+			cmd := exec.Command("git", "ls-remote", tt.url)
+			cmd.Dir = dir
+			output, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(strings.ToLower(string(output)), tt.want) {
+				t.Errorf("git ls-remote %s = %v, %q; want a failure naming %q", tt.url, err, output, tt.want)
+			}
+		})
+	}
+
+	// The helper's -test.run filter selects HTTPIsRefused alone, so it never re-executes again.
+	parentName := t.Name()
+	t.Run("InheritedOverridesAreCleared", func(t *testing.T) {
+		t.Parallel()
+
+		cmd := exec.Command(os.Args[0], "-test.run=^"+parentName+"$/^HTTPIsRefused$", "-test.v")
+		cmd.Env = append(os.Environ(),
+			inheritedOverridesEnv+"=1",
+			"GIT_ALLOW_PROTOCOL=file:http",
+			"GIT_CONFIG_PARAMETERS='protocol.allow'='always'",
+			"GIT_CONFIG_COUNT=2",
+			"GIT_CONFIG_KEY_0=protocol.http.allow",
+			"GIT_CONFIG_VALUE_0=always",
+			"GIT_CONFIG_KEY_1=gitkit.kept",
+			"GIT_CONFIG_VALUE_1=yes",
+		)
+		output, err := cmd.CombinedOutput()
+		// A filter that matched no row would exit 0 too, so the row's own pass line is required.
+		if err != nil || !strings.Contains(string(output), "--- PASS: "+parentName+"/HTTPIsRefused") {
+			t.Errorf("helper = %v; want HTTPIsRefused to pass; output:\n%s", err, output)
+		}
+	})
 }
 
 // TestCopiedRepoScenario drives one CopyRepo fixture through the fixture and query helpers.

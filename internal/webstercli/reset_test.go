@@ -206,6 +206,7 @@ func TestResetCmd_RecordsTheRunTransitionAtTheNewTip(t *testing.T) {
 			gitkit.Git(t, records, "commit", "-q", "-m", "seed the run record")
 			fx.cli.pushRecords = pushPairRecords(loc, loc.WorktreeName, func(time.Duration) {})
 			if tt.unreachable {
+				gitkit.AllowHTTPTransport(t, records)
 				gitkit.Git(t, records, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 			}
 			if tt.syncFailsAfterCommit {

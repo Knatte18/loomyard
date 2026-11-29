@@ -487,6 +487,7 @@ func TestPushFailureClasses(t *testing.T) {
 	t.Run("APushToAnUnreachableOriginWritesATransportRecordAfterTheBackoff", func(t *testing.T) {
 		p := newPairFixture(t, "stuckpair")
 		gitkit.CommitFile(t, p.weftPath, "local.txt", "local\n", "local")
+		gitkit.AllowHTTPTransport(t, p.weftPath)
 		gitkit.Git(t, p.weftPath, "remote", "set-url", "origin", refusedOriginURL)
 		sleeps := 0
 

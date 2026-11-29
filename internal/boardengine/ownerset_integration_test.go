@@ -337,6 +337,7 @@ func TestSetOwners(t *testing.T) {
 		{
 			name: "UnreachableOriginAtPull",
 			setup: func(t *testing.T, f *ownerFixture) func() {
+				gitkit.AllowHTTPTransport(t, f.boardDir)
 				gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin)
 				return nil
 			},
@@ -346,6 +347,7 @@ func TestSetOwners(t *testing.T) {
 		{
 			name: "TransportFailureAtPush",
 			setup: func(t *testing.T, f *ownerFixture) func() {
+				gitkit.AllowHTTPTransport(t, f.boardDir)
 				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
 			},
 			machine:     "neve",

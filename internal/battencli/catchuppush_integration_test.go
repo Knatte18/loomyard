@@ -111,6 +111,7 @@ func TestPushOwedForCatchUp(t *testing.T) {
 		gitkit.CommitFile(t, records, "prime.txt", "prime\n", "prime transition")
 		head := gitkit.CommitFile(t, f.h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
 		url := gitkit.Git(t, records, "remote", "get-url", "origin")
+		gitkit.AllowHTTPTransport(t, records)
 		gitkit.Git(t, records, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 		// The pair's records worktree shares the prime's remote config, so origin returns once the prime is handed over.
 		f.onStart = func(target runpusher.Target) {

@@ -81,6 +81,7 @@ func TestRunOwnerVerdict(t *testing.T) {
 			}
 			if tt.unreachable {
 				for _, repo := range []string{h.PrimeWorktree(), h.PrimeRecords()} {
+					gitkit.AllowHTTPTransport(t, repo)
 					gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x.git")
 				}
 			}

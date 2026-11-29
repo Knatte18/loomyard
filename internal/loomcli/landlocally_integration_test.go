@@ -156,6 +156,7 @@ func TestLandingDeps_LocalLanding(t *testing.T) {
 		for i, repo := range repos {
 			urls[i] = strings.TrimSpace(gitkit.Git(t, repo, "config", "--get", "remote.origin.url"))
 			// A refused connection reads as unreachable, where a missing directory reads as a broken remote.
+			gitkit.AllowHTTPTransport(t, repo)
 			gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x.git")
 		}
 

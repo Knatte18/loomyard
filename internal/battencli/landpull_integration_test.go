@@ -71,6 +71,7 @@ func TestLandDeps_PullWithAnOwedLandingPush(t *testing.T) {
 				gitkit.Git(t, clone, "push", "-q")
 			}
 			if tt.unreachable {
+				gitkit.AllowHTTPTransport(t, prime)
 				gitkit.Git(t, prime, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 			}
 

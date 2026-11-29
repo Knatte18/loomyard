@@ -287,6 +287,7 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 		originURLs := make([]string, len(repos))
 		for i, repo := range repos {
 			originURLs[i] = gitkit.Git(t, repo, "remote", "get-url", "origin")
+			gitkit.AllowHTTPTransport(t, repo)
 			gitkit.Git(t, repo, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 		}
 		var sleeps int

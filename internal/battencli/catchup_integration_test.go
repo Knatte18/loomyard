@@ -95,6 +95,7 @@ func TestHubCatchUp(t *testing.T) {
 		branch := fabriclayout.RecordsBranchName(alpha.Branch)
 		gitkit.CommitFile(t, h.PairRecordsSibling("alpha"), "alpha.txt", "alpha\n", "alpha transition")
 		tipBefore := recordsTip(t, h, branch)
+		gitkit.AllowHTTPTransport(t, h.PairRecordsSibling("alpha"))
 		gitkit.Git(t, h.PairRecordsSibling("alpha"), "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 
 		report, err := catchUpOver(h, "alpha")

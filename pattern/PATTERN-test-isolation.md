@@ -7,9 +7,15 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - `TestMain` calls `gitkit.HermeticGitEnv()` before `m.Run()`, or the package is allowlisted (`internal/proc`).
 - A package is git-spawning when a test file references a gitkit spawn, by the same definition `PATTERN-test-speed` uses.
 - Enforced by `cmd/lym/hermeticenv_test.go`.
-- `HermeticGitEnv` also refuses the https and ssh transports and every credential prompt git or an askpass helper makes.
+- `HermeticGitEnv` also lets git use only the file transport,
+  and it refuses every credential prompt git or an askpass helper makes.
   It does so in every test binary whose `TestMain` calls it, which the first bullet requires of git-spawning packages:
-  a test that wires a real push to an https or ssh origin fails at once and sets none of those variables itself.
+  a test that wires a real push to a network origin fails at once and sets none of those variables itself.
+- A test widens the transports for its own git alone, never process-wide.
+  A repository whose origin is a refused loopback http port takes `protocol.http.allow`,
+  which `gitkit.AllowHTTPTransport` sets;
+  an `ext::` origin takes `protocol.ext.allow`.
+  Either key goes in that repository's config or on one command's `git -c`.
 
 ## tmux isolation
 

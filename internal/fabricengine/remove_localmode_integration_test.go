@@ -262,6 +262,7 @@ func TestRemoveLocal(t *testing.T) {
 		h := newLocalModePair(t, slug)
 		gitkit.MustRun(t, h.PrimeRecords(), "git", "worktree", "remove", "--force", h.PairRecordsSibling(slug))
 		gitkit.MustRun(t, h.PrimeRecords(), "git", "branch", "-D", fabriclayout.RecordsBranchName(slug))
+		gitkit.AllowHTTPTransport(t, h.PrimeRecords())
 		gitkit.MustRun(t, h.PrimeRecords(), "git", "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 
 		res, err := h.Topology.RemoveLocal(h.Location, slug, false)

@@ -1,11 +1,15 @@
 // hermetic.go implements Layer B of the two-layer hermetic git mechanism: a process-wide override.
 // Every git spawned by a test process ignores the operator's global and system git config.
-// It also refuses the https, ssh and git transports and stops git prompting for credentials.
+// It also lets git use only the file transport and stops git prompting for credentials.
 
 package gitkit
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/lymtemp"
@@ -17,8 +21,8 @@ var hermeticGitEnvOnce sync.Once
 
 // HermeticGitEnv makes every git process spawned by this test binary ignore the operator's global and system git config.
 // It replaces that config with a neutral one.
-// It also refuses the https and ssh transports and every credential prompt git or an askpass helper makes,
-// so a git that reaches for an https or ssh origin fails at once instead of hanging on a dialog.
+// It also lets git use only the file transport and refuses every credential prompt git or an askpass helper makes,
+// so a git that reaches for a network origin fails at once instead of connecting or hanging on a dialog.
 // Call it as the first line of TestMain, before m.Run().
 // The neutral config file lives in the process run directory of internal/lymtemp.
 // tmuxkit.Main removes that directory after the run.
@@ -41,7 +45,11 @@ func HermeticGitEnv() {
 			"\tauto = false\n" +
 			"[gc]\n" +
 			"\tauto = 0\n" +
-			"\tautoDetach = false\n"
+			"\tautoDetach = false\n" +
+			"[protocol]\n" +
+			"\tallow = never\n" +
+			"[protocol \"file\"]\n" +
+			"\tallow = always\n"
 
 		// Errors here are unrecoverable setup failures: panic rather than thread an error return through every TestMain.
 		f, err := lymtemp.CreateTemp("gitkit-gitconfig-*")
@@ -65,17 +73,23 @@ func HermeticGitEnv() {
 			panic(err)
 		}
 
-		// A test runs unattended, so git must neither use a hosted origin's https or ssh nor ask anyone for credentials.
-		// GIT_ALLOW_PROTOCOL refuses https and ssh, the transports of a hosted origin, before git connects,
-		// and it overrides every protocol.<name>.allow setting.
-		// It keeps the file transport.
-		// It also keeps ext, for tests that script an origin's answer.
-		// It keeps http, for tests that point origin at a refused loopback port.
+		// A test runs unattended, so git must reach no network origin and ask nobody for credentials.
+		// The neutral config's protocol keys let git use the file transport alone, refusing every other before it connects.
+		// A test widens them for its own git only.
+		// It sets protocol.<name>.allow in one repository's config, or passes it through `git -c` on one command.
+		// GIT_ALLOW_PROTOCOL is unset, since a value inherited from the operator overrides every protocol.<name>.allow key.
+		// An inherited GIT_CONFIG_PARAMETERS or GIT_CONFIG_COUNT list is command-scope config and outranks those keys.
+		// So the former is unset, and the latter loses its protocol entries and keeps the rest.
 		// GIT_TERMINAL_PROMPT=0 stops git prompting on the terminal.
 		// An empty GIT_ASKPASS stops git running any askpass helper, the one SSH_ASKPASS names included;
 		// an empty SSH_ASKPASS stops an ssh that an ext transport starts from opening a desktop dialog.
+		if err := errors.Join(os.Unsetenv("GIT_ALLOW_PROTOCOL"), os.Unsetenv("GIT_CONFIG_PARAMETERS")); err != nil {
+			panic(err)
+		}
+		if err := dropProtocolKeysFromConfigEnvList(); err != nil {
+			panic(err)
+		}
 		promptlessTransportEnv := [][2]string{
-			{"GIT_ALLOW_PROTOCOL", "file:ext:http"},
 			{"GIT_TERMINAL_PROMPT", "0"},
 			{"GIT_ASKPASS", ""},
 			{"SSH_ASKPASS", ""},
@@ -86,4 +100,36 @@ func HermeticGitEnv() {
 			}
 		}
 	})
+}
+
+// dropProtocolKeysFromConfigEnvList removes every protocol.* entry from the process's GIT_CONFIG_COUNT list.
+// It renumbers the entries it keeps, since git reads the list as an unbroken run of indexes.
+// An absent or non-numeric count is left as it is.
+func dropProtocolKeysFromConfigEnvList() error {
+	count, err := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	if err != nil {
+		return nil
+	}
+
+	var kept [][2]string
+	for i := range count {
+		keyName, valueName := fmt.Sprintf("GIT_CONFIG_KEY_%d", i), fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)
+		key, value := os.Getenv(keyName), os.Getenv(valueName)
+		if !strings.HasPrefix(strings.ToLower(key), "protocol.") {
+			kept = append(kept, [2]string{key, value})
+		}
+		if err := errors.Join(os.Unsetenv(keyName), os.Unsetenv(valueName)); err != nil {
+			return err
+		}
+	}
+
+	for i, entry := range kept {
+		if err := errors.Join(
+			os.Setenv(fmt.Sprintf("GIT_CONFIG_KEY_%d", i), entry[0]),
+			os.Setenv(fmt.Sprintf("GIT_CONFIG_VALUE_%d", i), entry[1]),
+		); err != nil {
+			return err
+		}
+	}
+	return os.Setenv("GIT_CONFIG_COUNT", strconv.Itoa(len(kept)))
 }

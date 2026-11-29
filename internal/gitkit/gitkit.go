@@ -69,6 +69,16 @@ func Git(tb testing.TB, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
+// AllowHTTPTransport lets every git command in the repository holding dir use the http transport.
+// The hermetic git environment otherwise refuses that transport.
+// A test calls it before it points an origin of that repository at a refused loopback http port.
+// git then reports the refused connection rather than the refused transport.
+// The key lands in the repository's shared config, so it reaches every worktree of that repository.
+func AllowHTTPTransport(tb testing.TB, dir string) {
+	tb.Helper()
+	Git(tb, dir, "config", "protocol.http.allow", "always")
+}
+
 // gitExit runs `git <args>` in dir and returns its stdout and exit code.
 // A non-zero exit is reported through the code, not err; err is set only when git could not be run.
 func gitExit(dir string, args ...string) (stdout string, code int, err error) {

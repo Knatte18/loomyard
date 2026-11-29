@@ -288,6 +288,7 @@ func TestWriteAdopt(t *testing.T) {
 	t.Run("UnreachableOriginIsErrOwnerOriginUnreachable", func(t *testing.T) {
 		t.Parallel()
 		f := newOwnerFixture(t, "neve")
+		gitkit.AllowHTTPTransport(t, f.boardDir)
 		gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin)
 
 		if _, err := WriteAdopt(f.boardDir, adopt(here, "beamer")); !errors.Is(err, ErrOwnerOriginUnreachable) {

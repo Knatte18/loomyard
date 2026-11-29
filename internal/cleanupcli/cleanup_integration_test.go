@@ -285,6 +285,7 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	restoreOrigin()
 
 	// A refused origin is unreachable: both modes warn and run the segments, and --apply removes every leftover.
+	gitkit.AllowHTTPTransport(t, recordsRepo)
 	restoreOrigin = setOrigin(t, recordsRepo, "http://127.0.0.1:1/x")
 	unreachableDry, code := run(h.PrimeWorktree())
 	if warning, _ := unreachableDry.Raw["warning"].(string); !unreachableDry.OK || code != 0 || !strings.Contains(warning, "unreachable") || len(requireList(t, unreachableDry, "segments")) == 0 {

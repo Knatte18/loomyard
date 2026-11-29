@@ -118,6 +118,7 @@ func TestAdd_RetriesOriginProbesThatFailInTransit(t *testing.T) {
 			urls := map[string]string{}
 			for _, store := range stores {
 				urls[store] = strings.TrimSpace(gitkit.Git(t, store, "config", "--get", "remote.origin.url"))
+				gitkit.AllowHTTPTransport(t, store)
 				gitkit.Git(t, store, "remote", "set-url", "origin", brokenURL)
 			}
 

@@ -87,6 +87,7 @@ func TestBoard_SetStatusPushed(t *testing.T) {
 		{
 			name: "UnreachablePushKeepsTheCommitLocal",
 			setup: func(t *testing.T, f *ownerFixture) {
+				gitkit.AllowHTTPTransport(t, f.boardDir)
 				gitkit.Git(t, f.boardDir, "remote", "set-url", "--push", "origin", unreachableOrigin)
 			},
 			wantErr:     ErrOwnerOriginUnreachable,

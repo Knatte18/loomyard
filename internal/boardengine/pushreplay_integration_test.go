@@ -306,6 +306,7 @@ func TestPush_BoardReplay(t *testing.T) {
 			h, p := newPair(t, "restorepair")
 			realURL := gitkit.Git(t, p.records, "remote", "get-url", "origin")
 			gitkit.CommitFile(t, p.records, "local.txt", "local\n", "local")
+			gitkit.AllowHTTPTransport(t, p.records)
 			gitkit.Git(t, p.records, "remote", "set-url", "origin", "http://127.0.0.1:1/x")
 			sleeps := 0
 			backoff := func(time.Duration) {

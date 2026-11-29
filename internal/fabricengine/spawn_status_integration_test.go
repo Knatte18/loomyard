@@ -117,6 +117,7 @@ func TestSpawnStatusPush(t *testing.T) {
 		bin := lymbin.Build(t)
 		records := h.PairRecordsSibling(pairSlug)
 		for _, worktree := range []string{records, h.PairCodeWorktree(pairSlug)} {
+			gitkit.AllowHTTPTransport(t, worktree)
 			gitkit.Git(t, worktree, "remote", "set-url", "origin", refusedOriginURL)
 		}
 

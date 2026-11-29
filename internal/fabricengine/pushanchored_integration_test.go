@@ -661,6 +661,7 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 	for _, tt := range owedRows {
 		t.Run("PrimeRecordsPushOwed_"+tt.name, func(t *testing.T) {
 			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			gitkit.AllowHTTPTransport(t, h.PrimeRecords())
 			installRecordsCommitHook(t, h, !tt.everyPush, tt.afterCommit)
 			gitkit.CommitFile(t, h.PrimeRecords(), "records-file.txt", "records change", "records change")
 			sleeps := 0
