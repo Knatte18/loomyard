@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -79,6 +80,54 @@ func TestParseVerifyFailures(t *testing.T) {
 			want: []VerifyFailure{
 				{ID: "pkg/a.TestA", Kind: FailureKindTest, Tail: ""},
 				{ID: "pkg/a", Kind: FailureKindPackage, Tail: "--- FAIL: TestA (0.00s)\npanic: boom [recovered]\n\tpanic: boom\n\ngoroutine 7 [running]:\nFAIL\tpkg/a\t0.01s"},
+			},
+		},
+		{
+			name: "a failure report names the subtest and its output when packages interleave",
+			output: "    a_test.go:5: boom\n    --- FAIL: TestA/sub (0.00s)\n" +
+				"ok  \tpkg/b\t0.1s\n" +
+				"--- FAIL: TestA (0.00s)\n" +
+				"ok  \tpkg/c\t0.1s\n" +
+				"FAIL\nFAIL\tpkg/a\t0.2s\n" +
+				gateslot.FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  pkg/a TestA/sub:\n    a_test.go:5: boom\n" +
+				gateslot.FailedRunsPrefix + "tier0 (exit 1)\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA/sub", Kind: FailureKindTest, Tail: "a_test.go:5: boom"},
+			},
+		},
+		{
+			name: "a cut report is completed from the output, without the parent of a subtest it names",
+			output: "--- FAIL: TestA (0.00s)\n--- FAIL: TestD (0.00s)\nFAIL\nFAIL\tpkg/a\t0.1s\n--- FAIL: TestB (0.00s)\nFAIL\nFAIL\tpkg/b\t0.1s\n" +
+				gateslot.FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  pkg/a TestA/sub:\n  pkg/c" + gateslot.ReportOutsideAnyTestSuffix + ":\n    c.go:3: undefined: x\n" +
+				gateslot.ReportCutPrefix + "3 more lines cut\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA/sub", Kind: FailureKindTest},
+				{ID: "pkg/c", Kind: FailureKindPackage, Tail: "c.go:3: undefined: x"},
+				{ID: "pkg/a.TestD", Kind: FailureKindTest},
+				{ID: "pkg/b.TestB", Kind: FailureKindTest},
+			},
+		},
+		{
+			name:   "one package's panic before an ok line is not another's",
+			output: "panic: x\nok  \tpkg/c\t0.1s\n--- FAIL: TestA (0.00s)\nFAIL\nFAIL\tpkg/a\t0.1s\nFAIL\tpkg/b\t0.1s\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA", Kind: FailureKindTest},
+				{ID: "pkg/b", Kind: FailureKindPackage, Tail: "FAIL\tpkg/b\t0.1s"},
+			},
+		},
+		{
+			name:   "one package's bare FAIL before an ok line does not summarize another",
+			output: "FAIL\nok  \tpkg/c\t0.1s\n--- FAIL: TestA (0.00s)\nexit status 1\nFAIL\tpkg/a\t0.1s\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA", Kind: FailureKindTest},
+				{ID: "pkg/a", Kind: FailureKindPackage, Tail: "--- FAIL: TestA (0.00s)\nexit status 1\nFAIL\tpkg/a\t0.1s"},
+			},
+		},
+		{
+			name:   "a crash split from its FAIL line by an ok line is a package identity",
+			output: "--- FAIL: TestA (0.00s)\npanic: boom\nok  \tpkg/b\t0.1s\nFAIL\tpkg/a\t0.1s\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a", Kind: FailureKindPackage, Tail: "FAIL\tpkg/a\t0.1s"},
 			},
 		},
 		{

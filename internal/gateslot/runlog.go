@@ -430,6 +430,87 @@ func NamedFailedTests(log string) []FailedTest {
 	return failed
 }
 
+// ReportedFailure is one failed Go test, or one package failed outside any test, that a failure report names.
+type ReportedFailure struct {
+	// Package is the import path of the failed package, or of the package holding the failed test.
+	Package string
+	// Test is the failed test's path, subtests included, and is empty for a package failed outside any test.
+	Test string
+	// Lines are the failure's own output lines as the report prints them, without their indent.
+	Lines []string
+}
+
+// ReportedFailures returns, in report order, the Go failures of the first failure report in log.
+// It reads only the failures named under a tier or guard run.
+// complete is false when the report was cut at its line cap, or one of its tier or guard runs names no such failure.
+// It says nothing of a package that has a failed test and also crashed, which a report does not name again.
+// A log with no report yields none and false.
+func ReportedFailures(log string) (failures []ReportedFailure, complete bool) {
+	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
+	start := slices.Index(lines, FailureReportHeader)
+	if start < 0 {
+		return nil, false
+	}
+	complete = true
+	underTier, named, inFailure := false, false, false
+	for _, line := range lines[start+1:] {
+		if line == "" || strings.HasPrefix(line, failureReportEnd) {
+			break
+		}
+		if strings.HasPrefix(line, ReportCutPrefix) {
+			complete = false
+			break
+		}
+		switch {
+		case strings.HasPrefix(line, "    "):
+			if inFailure {
+				last := &failures[len(failures)-1]
+				last.Lines = append(last.Lines, strings.TrimPrefix(line, "    "))
+			}
+		case strings.HasPrefix(line, "  "):
+			var failure ReportedFailure
+			failure, inFailure = reportedFailure(line)
+			inFailure = inFailure && underTier
+			if inFailure {
+				failures = append(failures, failure)
+				named = true
+			}
+		default:
+			if underTier && !named {
+				complete = false
+			}
+			_, underTier = reportRunTier(line)
+			named, inFailure = false, false
+		}
+	}
+	if underTier && !named {
+		complete = false
+	}
+	return failures, complete
+}
+
+// reportedFailure returns the Go failure a failure report's `  <failure>:` line names.
+// A test with no package, a test of another language and a cause line name none.
+func reportedFailure(line string) (ReportedFailure, bool) {
+	text, ok := reportFailureLine(line)
+	if !ok {
+		return ReportedFailure{}, false
+	}
+	if pkg, outside := strings.CutSuffix(text, ReportOutsideAnyTestSuffix); outside {
+		return ReportedFailure{Package: pkg}, true
+	}
+	fields := strings.Fields(text)
+	if len(fields) != 2 {
+		return ReportedFailure{}, false
+	}
+	for _, prefix := range []string{"Test", "Fuzz", "Example"} {
+		if strings.HasPrefix(fields[1], prefix) {
+			return ReportedFailure{Package: fields[0], Test: fields[1]}, true
+		}
+	}
+	return ReportedFailure{}, false
+}
+
 // reportRunTier returns the tier of a failure report's run header, such as `tier1 (exit 1), log <path>:`.
 // A guard run's header names its tier too; any other run, such as a build, vet or lint step, names none.
 func reportRunTier(line string) (int, bool) {

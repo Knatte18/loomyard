@@ -327,8 +327,8 @@ func logTail(log []byte) string {
 
 // failuresSection returns the failing tests and packages named in log, each as its identity and its own output.
 // The result is capped at verifyFailuresBytes and is "" when log names no failure.
-// A test's output is the output nested under its header when the parser finds any;
-// otherwise it is the output above the header, where `lym gate test` renders a test's output.
+// A test's output is what the parser attaches to it when it attaches any;
+// otherwise it is the output above the test's header in its package's block.
 func failuresSection(log []byte) string {
 	lines := strings.Split(strings.ReplaceAll(string(log), "\r\n", "\n"), "\n")
 	var b strings.Builder
