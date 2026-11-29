@@ -28,4 +28,18 @@
 // and a release of an entry a run holds is refused.
 // Holding the token lets a process write as the operator;
 // the token and the loopback address bound that to the user's own processes.
+//
+// # Lifecycle
+//
+// A hub has at most one server: Run holds the server lock for as long as it takes connections,
+// and a second Run returns ErrRunning without touching the first one's files.
+// The state directory holds the lock and the log, which opens with the holder's pid.
+// It also holds the state record with the server's pid, port and token.
+// The launcher page there carries the token to a browser.
+// The record and the launcher are readable by their owner alone.
+// A record outlives its server, so a caller reads the lock for liveness and probes the port the record names.
+// The server watches the board, so a change made by any writer wakes the waiting long polls.
+// It has no stop verb: it exits when its binary is replaced or when no request has reached it for the idle bound.
+// On the way out it first stops taking connections and releases the lock.
+// It then answers the waiting long polls and lets every request in flight finish.
 package boardserve

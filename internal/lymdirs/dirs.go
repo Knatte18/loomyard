@@ -27,6 +27,10 @@ const HibernateDirName = "hibernate"
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 
+// BoardServeDirName is the directory under the hub's board-level `.lym` that holds the board server's state.
+// It holds the state record with the server's token, the server lock, the launcher page and the server log.
+const BoardServeDirName = "board-serve"
+
 // SlackDirName is the directory under the hub's board-level `.lym` that holds the Slack setup file and channel map.
 // It also holds the inbox, outbound record, relay state, relay lock and relay log.
 const SlackDirName = "slack"
