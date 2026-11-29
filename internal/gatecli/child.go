@@ -1,5 +1,5 @@
-// child.go runs a tier's or the build's shell as a child tied to this process.
-// It ends what the shell leaves behind and names the signals that end the verb early.
+// child.go runs a tier's or the build's shell as a child tied to this process, and a `go` command at low CPU priority.
+// It ends what a shell leaves behind and names the signals that end the verb early.
 
 package gatecli
 
@@ -45,10 +45,11 @@ var terminatingSignalSet = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.
 // What is left of the child's process group is then killed, on Windows through the child's kill-on-close job.
 // So is every process that carries the child's marker, an environment entry cmd gets on top of its own.
 // That reaches a process of the tree that left the group, such as a test host in a session of its own.
+// Once the child runs, lowerGroupPriority lowers the CPU priority of its process group to niceness, 0 for the default.
 // A non-nil started is called with the child's pid once it is running, before the wait.
 // A memoryLimit above 0 caps the memory of the child's tree at that many bytes through `proc.RunMemoryCappedVia`.
 // capKilled reports that the kernel killed a process of the tree at the cap.
-func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, memoryLimit int64, started func(pid int)) (capKilled bool, err error) {
+func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled bool, err error) {
 	cmd.WaitDelay = pipeWaitDelay
 	env := cmd.Env
 	if env == nil {
@@ -77,6 +78,7 @@ func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, memoryLimit int64,
 			return nil, err
 		}
 		tied.Store(handle)
+		lowerGroupPriority(handle.Record().PGID, niceness)
 		if started != nil {
 			started(cmd.Process.Pid)
 		}
@@ -100,6 +102,17 @@ func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, memoryLimit int64,
 		return capKilled, nil
 	}
 	return capKilled, waitErr
+}
+
+// runAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.
+// cmd starts in a process group of its own, as proc.ConfigureGroupKill makes it, so the priority reaches all it starts.
+func runAtLowPriority(cmd *exec.Cmd) error {
+	startInLowPriorityClass(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	lowerGroupPriority(cmd.Process.Pid, 0)
+	return cmd.Wait()
 }
 
 // killLeftovers kills what a tied child's shell left in its process group,

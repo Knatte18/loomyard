@@ -570,6 +570,22 @@
 // Bound: a process that cleared its environment, or runs where no environment is readable by pid, escapes that kill;
 // on Windows the shell's kill-on-close job ends its tree instead.
 //
+// A tier's or the build's shell runs at a low CPU priority.
+// So do the `go build` of a prebuilt `lym` and the `go list` that expands a tier's package pattern.
+// On Unix the verb sets the nice value of each one's process group to 10 once it runs,
+// and every process it starts inherits it; a group already at a higher nice value keeps it.
+// On Windows each starts in the below-normal priority class.
+// The verb itself keeps its own priority.
+// Bound: on Linux the nice value orders these processes only against the others of their own cgroup.
+// For a run with no memory cap that cgroup also holds the session that started the verb.
+// A capped tier's command runs in a scope of its own where the host can cap one.
+// Sibling cgroups share the CPU by their `cpu.weight` whatever the nice values inside them.
+// A program in another cgroup, such as a desktop application, therefore gains no priority over the run.
+// Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
+// On Unix every shell command opens with `ulimit -c 0`, so no process such a shell starts writes a core dump.
+// This includes a child that a test ends with SIGABRT or SIGSEGV on purpose.
+// Bound: a process that leaves its process group before the verb lowers the priority keeps its own.
+//
 // # CPU watchdog
 //
 // While a tier's command runs, the verb samples its child tree through `proc.TreeSample`.

@@ -4,6 +4,7 @@
 package gatecli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -25,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -613,7 +615,7 @@ var buildTagsPattern = regexp.MustCompile(`-tags[= ]+"?([A-Za-z0-9_,!.-]+)"?`)
 
 // expandPackages returns the targets as sorted, unique, module-relative package arguments of the module at moduleDir.
 // A target with no `...` is only cleaned;
-// a pattern is listed with goBinary's `go list` under the build tags the tier's command names.
+// a pattern is listed with goBinary's `go list`, at a low CPU priority, under the build tags the tier's command names.
 func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gateslot.Tier, targets []string, env []string) ([]string, error) {
 	if !slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "...") }) {
 		packages := make([]string, len(targets))
@@ -632,13 +634,17 @@ func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gatesl
 	cmd := exec.CommandContext(ctx, goBinary, args...)
 	cmd.Dir = moduleDir
 	cmd.Env = slices.Concat(env, renderTierEnv(tier))
+	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
+		logger.Info("gate test: killed the process group of go list", "pid", pid, "error", groupErr)
+	})
+	var out bytes.Buffer
+	cmd.Stdout = &out
 	logger.Info("gate test: spawning go list", "dir", moduleDir, "targets", strings.Join(targets, " "))
-	out, err := cmd.Output()
-	if err != nil {
+	if err := runAtLowPriority(cmd); err != nil {
 		return nil, fmt.Errorf("go list %s in %s: %w", strings.Join(targets, " "), moduleDir, err)
 	}
 	var packages []string
-	for _, listed := range strings.Fields(string(out)) {
+	for _, listed := range strings.Fields(out.String()) {
 		relative, err := filepath.Rel(moduleDir, listed)
 		if err != nil {
 			return nil, fmt.Errorf("package directory %s outside %s: %w", listed, moduleDir, err)

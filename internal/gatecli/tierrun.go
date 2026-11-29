@@ -15,7 +15,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -32,7 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
-	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
 // tierResult is how one tier run ended.
@@ -576,7 +574,6 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		}
 	}
 
-	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
 	marker := runMarker(env)
 	capFor := request.processCapFor
 	if capFor == nil {
@@ -618,7 +615,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		commands = append(commands, command)
 		discoveredBefore := counter.Counts().discovered
 
-		cmd := exec.CommandContext(ctx, shellName, shellFlag, command)
+		cmd := newShellChild(ctx, command)
 		cmd.Dir = dir
 		cmd.Env = env
 		cmd.Stdout = counter
@@ -626,7 +623,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		logger.Info("gate test: spawning tier command", "tier", tierName(run.number), "dir", dir, "command", command)
 		watchCtx, stopWatching := context.WithCancel(ctx)
 		var watchdogDone sync.WaitGroup
-		capKilled, runErr := runTiedChild(cmd, request.pipeWaitDelay, run.tier.MemoryLimit(), func(pid int) {
+		capKilled, runErr := runTiedChild(cmd, request.pipeWaitDelay, request.niceness, run.tier.MemoryLimit(), func(pid int) {
 			if marker != "" && request.samplePeriod > 0 {
 				watchdogDone.Add(1)
 				go func() {

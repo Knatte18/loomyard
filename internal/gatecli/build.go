@@ -10,15 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
-	"runtime"
 	"slices"
 	"sort"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
 // scopeBuild labels the run record of the build step.
@@ -44,14 +41,13 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	defer cancel()
 
 	var logBuffer bytes.Buffer
-	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
-	cmd := exec.CommandContext(buildCtx, shellName, shellFlag, step.Command)
+	cmd := newShellChild(buildCtx, step.Command)
 	cmd.Dir = dir
 	cmd.Env = slices.Concat(env, renderBuildEnv(step))
 	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)
 	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)
-	_, runErr := runTiedChild(cmd, e.request.pipeWaitDelay, 0, nil)
+	_, runErr := runTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
 	exit := exitCodeOf(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
 	if cmd.Process == nil && e.ctx.Err() == nil {

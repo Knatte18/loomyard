@@ -157,6 +157,8 @@ type testRequest struct {
 	rerunDelay time.Duration
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 	pipeWaitDelay time.Duration
+	// niceness is the nice value of a tier's or the build's shell on Unix; 0 is the default.
+	niceness int
 	// stderr receives the verb's lines beside its output:
 	// the CPU watchdog's quit, the memory guard's kills, a tier's timeout or memory cap, and each tier's summary.
 	stderr io.Writer

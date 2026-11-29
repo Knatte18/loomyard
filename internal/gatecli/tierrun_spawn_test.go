@@ -1,8 +1,9 @@
 //go:build !windows
 
 // tierrun_spawn_test.go covers the tier runs that start a POSIX shell and a tool such as cp.
-// They cover a vstest tier's verdict on the results file the gate asks for, the env line of a tier run,
-// and the kill of a command's process that left its process group.
+// They cover a vstest tier's verdict on the results file the gate asks for.
+// They also cover the env line of a tier run and the kill of a command's process that left its process group.
+// Last, they cover the priority and core limit of a tier's and the build's shell.
 
 package gatecli
 
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -321,6 +323,86 @@ func TestRunTierKillsWhatLeftTheProcessGroup(t *testing.T) {
 				if time.Now().After(deadline) {
 					t.Fatalf("process %d, which left the command's process group, still runs after runTier() returned; want it killed with the run", pid)
 				}
+			}
+		})
+	}
+}
+
+// TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff pins how a tier's and the build's shell are started.
+// The nice value a row wants lies above this process's own, so an inherited value never satisfies it.
+// The row for the default is therefore skipped in a process already at that value or higher.
+// The command waits until its shell holds that value, which is set after the shell starts,
+// so a shell left at another value runs into its timeout.
+// The core limit is read off the shell's command line:
+// a process that already runs under a zero hard limit hands it on, which hides the limit's own effect.
+func TestTierAndBuildShellsRunAtLowPriorityWithCoreDumpsOff(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	out, err := exec.Command("ps", "-o", "nice=", "-p", strconv.Itoa(os.Getpid())).Output()
+	if err != nil {
+		t.Fatalf("read this process's nice value: %v", err)
+	}
+	own, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatalf("parse this process's nice value %q: %v", out, err)
+	}
+	const highestNiceness = 19
+	if own >= highestNiceness {
+		t.Skipf("this process already runs at nice %d, so no shell can be asked for a higher value", own)
+	}
+	// A request of 0 asks for the default, so a requested value stays above it.
+	requested := max(1, min(own+3, highestNiceness))
+	const defaultNiceness = 10
+	env := []string{"PATH=" + os.Getenv("PATH")}
+
+	tierShell := func(t *testing.T, dir, command string, request testRequest) {
+		run := tierRun{number: 1, tier: gateslot.Tier{Command: command, Counter: counterGoJSON, TimeoutMin: 1}, invocations: []invocation{{dir: dir}}}
+		result := runTier(context.Background(), io.Discard, run, env, request)
+		if result.refusal != "" || result.record.ExitCode != 0 {
+			t.Fatalf("runTier() = refusal %q, exit %d, log %q; want exit 0 and no refusal", result.refusal, result.record.ExitCode, result.log)
+		}
+	}
+	buildShell := func(t *testing.T, dir, command string, request testRequest) {
+		e := &execution{
+			ctx:       context.Background(),
+			out:       io.Discard,
+			request:   request,
+			cfg:       gateslot.Config{Build: gateslot.BuildStep{Command: command, Dir: dir, TimeoutMin: 1}},
+			runLogDir: t.TempDir(),
+		}
+		if result, ok := e.runBuild(tierRun{number: 0}, env); !ok {
+			t.Fatalf("runBuild() = refusal %q, buildFailed %v; want a passed build", result.refusal, result.buildFailed)
+		}
+	}
+	tests := []struct {
+		name string
+		// niceness is the request's value, and want the nice value the shell then holds.
+		niceness, want int
+		run            func(t *testing.T, dir, command string, request testRequest)
+	}{
+		{name: "ATiersShell", niceness: requested, want: requested, run: tierShell},
+		{name: "TheBuildsShell", niceness: requested, want: requested, run: buildShell},
+		{name: "ATiersShellByDefault", want: defaultNiceness, run: tierShell},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if own >= tt.want {
+				t.Skipf("this process already runs at nice %d, so an inherited value would satisfy %d", own, tt.want)
+			}
+			dir := t.TempDir()
+			argsFile, nicenessFile := filepath.Join(dir, "args"), filepath.Join(dir, "niceness")
+			command := fmt.Sprintf(`until [ $(ps -o nice= -p $$) -eq %d ]; do sleep 0.01; done; ps -o args= -p $$ > "%s"; sh -c 'ps -o nice= -p $$' > "%s"; true`, tt.want, argsFile, nicenessFile)
+			request := testRequest{root: dir, stderr: io.Discard, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, niceness: tt.niceness}
+
+			tt.run(t, dir, command, request)
+
+			if got := strings.Join(linesOf(t, argsFile), "\n"); !strings.Contains(got, " -c ulimit -c 0; until ") {
+				t.Errorf("the shell's command line = %q; want its command to open with \"ulimit -c 0; \"", got)
+			}
+			if got := strings.TrimSpace(strings.Join(linesOf(t, nicenessFile), "\n")); got != strconv.Itoa(tt.want) {
+				t.Errorf("the nice value of a child of the shell = %q; want %d", got, tt.want)
 			}
 		})
 	}

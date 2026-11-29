@@ -6,6 +6,7 @@
 package gatecli
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -88,7 +89,7 @@ func buildRoot(location *lymcwd.Location, dir string) string {
 }
 
 // prebuildLym builds `<root>/cmd/lym` with goBinary into a fresh directory in the process run directory.
-// The build runs under the run's `-p` cap and with `-trimpath`,
+// The build runs at a low CPU priority, under the run's `-p` cap and with `-trimpath`,
 // and it returns the binary path and a cleanup that removes what the run does not keep.
 // With storeDir non-empty, the binary is published into storeDir under a name derived from its content,
 // and that path is returned, so two runs on an unchanged tree export the same path and go test's cache keys stay stable.
@@ -117,14 +118,16 @@ func prebuildLym(ctx context.Context, goBinary, root string, parallel int, store
 	cmd.WaitDelay = pipeWait
 	cmd.Env = env
 	logger.Info("gate test: spawning go build of lym", "binary", goBinary, "args", strings.Join(cmd.Args[1:], " "))
-	out, buildErr := cmd.CombinedOutput()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	buildErr := runAtLowPriority(cmd)
 	if errors.Is(buildErr, exec.ErrWaitDelay) {
 		buildErr = nil
 	}
 	logger.Info("gate test: go build of lym ended", "error", buildErr)
 	if buildErr != nil {
 		cleanup()
-		return "", nil, fmt.Errorf("%s build -C %s ./cmd/lym: %w\n%s", goBinary, root, buildErr, out)
+		return "", nil, fmt.Errorf("%s build -C %s ./cmd/lym: %w\n%s", goBinary, root, buildErr, out.Bytes())
 	}
 	if storeDir == "" {
 		return bin, cleanup, nil
