@@ -694,6 +694,9 @@ User-facing modules each get one `lym <module>` namespace:
   and once per edit loop, one file edited back to content it held earlier `shuttle.edit_loop_edits` times within `shuttle.edit_loop_window_s`,
   and an interactive run is answered in its pane;
   a line typed into a run's pane goes through `lym creel post`, `lym creel inject` or `lym creel interrupt`, never a shuttle verb.
+  A run whose spec sets a deadline notice, which has a lead time, also notifies its parent when the run deadline is that lead away,
+  and types one line into its session asking it to commit and write down its state;
+  a deadline that then moves out by more than the lead is warned about again.
   Background work is read off the Stop payload's `background_tasks` first, with the transcript as the fallback when the payload carries no list;
   a turn end with outstanding work is waiting, not held, unless its only outstanding work is non-awaited shells, which a gated run holds at once with an output file missing, a gated run with every output file present counts done once they pass the shell wait bound after telling the agent to read them,
   and an ungated run holds once they pass the shell wait bound.

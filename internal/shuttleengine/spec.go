@@ -148,6 +148,8 @@ type Spec struct {
 	// The caller never meant to start a run with that deadline.
 	// Validation therefore refuses the value before any run starts.
 	Timeout time.Duration
+	// DeadlineNotice warns the session and the parent once the run deadline is near; its zero value is off.
+	DeadlineNotice DeadlineNotice
 	// KeepPane, when true, leaves the strand and its pane alive after a "done" outcome.
 	// Without it, the default removes the strand and cleans up the run directory.
 	KeepPane bool

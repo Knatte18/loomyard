@@ -6,10 +6,12 @@ import "github.com/Knatte18/loomyard/internal/configengine"
 
 // The darn.yaml key paths that messages cite.
 const (
-	writerKey    = "writer"
-	gateFixerKey = "gate_fixer"
-	reportDirKey = "report_dir"
-	treeScopeKey = "tree_scope"
+	writerKey                 = "writer"
+	writerTimeoutMinKey       = "writer_timeout_min"
+	writerTimeoutNoticeMinKey = "writer_timeout_notice_min"
+	gateFixerKey              = "gate_fixer"
+	reportDirKey              = "report_dir"
+	treeScopeKey              = "tree_scope"
 )
 
 // keyName returns the full name of the darn.yaml key at path.

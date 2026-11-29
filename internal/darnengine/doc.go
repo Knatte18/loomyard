@@ -23,6 +23,10 @@
 //
 // DarnTable composes the darn writer session as a one-seat seat table from a DarnInputs, the Config and a model registry.
 // The session is non-interactive and carries the change description as its one output file.
+// The warning comes `darn.writer_timeout_notice_min` minutes before `darn.writer_timeout_min` runs out.
+// The session is then told to hand its work over, and the run's parent gets one notice.
+// A pause or machine sleep that moves the deadline out by more than the lead has both warnings given again.
+// LoadConfig refuses a negative lead.
 // DarnTable refuses an empty required field by name and a writer model-spec the registry cannot resolve.
 //
 // The package is told every path it reads and imports no resolver.

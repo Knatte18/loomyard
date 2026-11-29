@@ -41,6 +41,8 @@
 // A required advisor that fails to start ends the step.
 // A seat whose strand took a different name than expected is stopped and reported as a start error.
 // The chair is told in one line when each advisor is up or did not start.
+// A table's DeadlineNotice warns the chair's session and the run's parent before the chair's deadline;
+// no advisor gets one.
 //
 // # The notice sender
 //

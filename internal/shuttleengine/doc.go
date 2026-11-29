@@ -76,6 +76,10 @@
 // An interactive run, a runner with no notifier and Spec.QuietHold hold the turn end silently.
 // Agent-written text in a notice is delimited, cut, and stripped of control characters.
 // A notice is never typed into a pane.
+// Spec.DeadlineNotice warns a run before its deadline stops it:
+// once the deadline is its Lead away, the parent gets one notice naming the limit's setting,
+// and the session gets one typed line asking it to commit and write down its state.
+// A deadline that then moves out by more than the Lead is warned about again once it is the Lead away.
 // A notice changes no outcome, and a notifier error is logged and never ends the run.
 // RunState.NotifiedOffset and the other persisted offsets keep a reattach from repeating a notice.
 // A turn end is not notified when the parent has nothing to answer:

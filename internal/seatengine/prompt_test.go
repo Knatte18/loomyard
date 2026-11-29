@@ -139,6 +139,7 @@ func TestSeatPrompts_ValuesPromptsAndSpecs(t *testing.T) {
 
 	table.Round = "r7"
 	table.Seats[1].ForkSubagents = true
+	table.DeadlineNotice = shuttleengine.DeadlineNotice{Lead: time.Minute, LimitKey: "step.timeout_min"}
 	chairSpec := seatSpec(table, table.Seats[0], chairPrompt, "claude")
 	if chairSpec.Prompt != chairPrompt || chairSpec.PromptEngine != "claude" || !slices.Equal(chairSpec.OutputFiles, []string{"/w/out.md"}) {
 		t.Errorf("chair spec prompt/prompt engine/outputs = %q / %q / %v, want the prompt, its engine and the chair's outputs", chairSpec.Prompt, chairSpec.PromptEngine, chairSpec.OutputFiles)
@@ -154,6 +155,9 @@ func TestSeatPrompts_ValuesPromptsAndSpecs(t *testing.T) {
 	}
 
 	advisorSpec := seatSpec(table, table.Seats[1], advisorPrompt, "claude")
+	if chairSpec.DeadlineNotice != table.DeadlineNotice || advisorSpec.DeadlineNotice != (shuttleengine.DeadlineNotice{}) {
+		t.Errorf("spec DeadlineNotice = chair %+v, advisor %+v; want the table's on the chair alone", chairSpec.DeadlineNotice, advisorSpec.DeadlineNotice)
+	}
 	if chairSpec.ForkSubagents || !advisorSpec.ForkSubagents || chairSpec.Round != "r7" || advisorSpec.Round != "r7" {
 		t.Errorf("spec ForkSubagents/Round = chair %v/%q, advisor %v/%q, want the seat's flag and the table's round", chairSpec.ForkSubagents, chairSpec.Round, advisorSpec.ForkSubagents, advisorSpec.Round)
 	}

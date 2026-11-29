@@ -450,6 +450,8 @@ type Run struct {
 	dialog dialogLatch
 	// editLoops is the edit-loop watch of one Wait, in memory.
 	editLoops editLoopWatch
+	// deadlineNotice is the deadline-notice watch of one Wait, in memory.
+	deadlineNotice deadlineWatch
 
 	// gate is the GateSpec this run was told; the zero value makes the run ungated.
 	gate GateSpec

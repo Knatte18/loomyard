@@ -83,6 +83,8 @@ type DarnInputs struct {
 // An empty required field of in is refused by name, and cfg.Writer is resolved against reg.
 // The lead is non-interactive, carries the change description as its one output file,
 // and the table runs for cfg.WriterTimeoutMin minutes.
+// The writer and the run's parent are warned cfg.WriterTimeoutNoticeMin minutes before that runs out.
+// The parent's notice names darn.writer_timeout_min.
 // The table's values are the stencil's markers,
 // and the seat engine renders the parent and edit directives from its geometry.
 // The table carries no gate; the producer entry sets it.
@@ -148,6 +150,10 @@ func DarnTable(in DarnInputs, cfg Config, reg modelspec.Registry) (seatengine.Ta
 		RolePrefix: darnRole,
 		Segment:    segmentcolor.Darn,
 		Timeout:    time.Duration(cfg.WriterTimeoutMin) * time.Minute,
+		DeadlineNotice: shuttleengine.DeadlineNotice{
+			Lead:     time.Duration(cfg.WriterTimeoutNoticeMin) * time.Minute,
+			LimitKey: keyName(writerTimeoutMinKey),
+		},
 		Values: map[string]string{
 			"slug":                       in.Slug,
 			"description_path":           in.DescriptionPath,

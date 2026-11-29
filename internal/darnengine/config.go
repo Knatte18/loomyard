@@ -39,6 +39,10 @@ type Config struct {
 	Writer string `yaml:"writer"`
 	// WriterTimeoutMin is the writer session's wall-clock budget in minutes.
 	WriterTimeoutMin int `yaml:"writer_timeout_min"`
+	// WriterTimeoutNoticeMin is the lead of the timeout warning, in minutes before that budget runs out.
+	// The warning goes to the writer's session and the run's parent.
+	// 0 turns the warning off, and a lead at or past the budget warns as the session starts.
+	WriterTimeoutNoticeMin int `yaml:"writer_timeout_notice_min"`
 	// VerifyAttempts caps the re-prompts of a verify gate, the writer's or a Code-Review fix round's, before the run halts.
 	VerifyAttempts int `yaml:"verify_attempts"`
 	// VerifyBudgetMin is how many minutes a verify gate may run from its first check before the run's parent gets a notice.
@@ -68,13 +72,14 @@ func ConfigOpenMaps() []string {
 // They are closed to the local layer, so a local file that still sets one is refused with the shed way forward.
 func ConfigSpec() configengine.Spec {
 	categories := map[string]configengine.Category{
-		"writer":             configengine.CategoryNone,
-		"writer_timeout_min": configengine.CategoryNone,
-		"verify_attempts":    configengine.CategoryNone,
-		"verify_budget_min":  configengine.CategoryNone,
-		"gate_fixer":         configengine.CategoryNone,
-		"report_dir":         configengine.CategoryNone,
-		"tree_scope":         configengine.CategoryGuard,
+		"writer":                    configengine.CategoryNone,
+		"writer_timeout_min":        configengine.CategoryNone,
+		"writer_timeout_notice_min": configengine.CategoryNone,
+		"verify_attempts":           configengine.CategoryNone,
+		"verify_budget_min":         configengine.CategoryNone,
+		"gate_fixer":                configengine.CategoryNone,
+		"report_dir":                configengine.CategoryNone,
+		"tree_scope":                configengine.CategoryGuard,
 	}
 	retired := map[string]configengine.Category{
 		"verify":            configengine.CategoryExecutable,
@@ -109,6 +114,7 @@ const shedOnlyKeyWayForward = "remove the key from the refused local file, profi
 
 // LoadConfig loads and unmarshals the darn module's configuration strictly through the hub-wide layer stack under dirs.
 // It validates the darn.writer key's model-spec grammar at load time and leaves darn.verify_attempts to its reader.
+// It refuses a negative darn.writer_timeout_notice_min.
 // It refuses a darn.report_dir that leaves the worktree or has a records directory in its path.
 // It returns a darn.report_dir it keeps in clean slash form.
 // It returns darn.tree_scope keyed by trimmed tree path.
@@ -131,6 +137,10 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 
 	if _, err := modelspec.Parse(cfg.Writer); err != nil {
 		return Config{}, fmt.Errorf("config key %q: %w", keyName(writerKey), err)
+	}
+
+	if cfg.WriterTimeoutNoticeMin < 0 {
+		return Config{}, fmt.Errorf("config key %q: %d minutes is negative; set a lead in minutes with \"lym config darn\", or 0 to turn the warning off", keyName(writerTimeoutNoticeMinKey), cfg.WriterTimeoutNoticeMin)
 	}
 
 	// An empty darn.gate_fixer turns the fixer off and must load cleanly.

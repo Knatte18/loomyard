@@ -34,7 +34,7 @@ func seedDarnConfig(t *testing.T, baseDir, contents string) {
 // templateConfig returns the Config the embedded template loads as, changed by mutate.
 func templateConfig(mutate func(*Config)) Config {
 	cfg := Config{
-		Writer: "opus[medium]", WriterTimeoutMin: 180, VerifyAttempts: 3, VerifyBudgetMin: 30, GateFixer: "sonnet[medium]",
+		Writer: "opus[medium]", WriterTimeoutMin: 180, WriterTimeoutNoticeMin: 15, VerifyAttempts: 3, VerifyBudgetMin: 30, GateFixer: "sonnet[medium]",
 		TreeScope: map[string]string{},
 	}
 	mutate(&cfg)
@@ -97,6 +97,21 @@ func TestLoadConfig(t *testing.T) {
 			name: "invalid writer spec", seed: true,
 			contents: strings.Replace(ConfigTemplate(), "writer: opus[medium]", "writer: \"opus[medium\"", 1),
 			wantErr:  []string{"writer"},
+		},
+		{
+			name: "a zero writer_timeout_notice_min loads the warning off", seed: true,
+			contents: strings.Replace(ConfigTemplate(), "writer_timeout_notice_min: 15", "writer_timeout_notice_min: 0", 1),
+			want:     templateConfig(func(c *Config) { c.WriterTimeoutNoticeMin = 0 }),
+		},
+		{
+			name: "a writer_timeout_notice_min past writer_timeout_min loads", seed: true,
+			contents: strings.Replace(ConfigTemplate(), "writer_timeout_notice_min: 15", "writer_timeout_notice_min: 200", 1),
+			want:     templateConfig(func(c *Config) { c.WriterTimeoutNoticeMin = 200 }),
+		},
+		{
+			name: "a negative writer_timeout_notice_min is refused", seed: true,
+			contents: strings.Replace(ConfigTemplate(), "writer_timeout_notice_min: 15", "writer_timeout_notice_min: -1", 1),
+			wantErr:  []string{`"darn.writer_timeout_notice_min"`, "-1 minutes", `"lym config darn"`},
 		},
 		{
 			name: "an empty gate_fixer loads the fixer off", seed: true,

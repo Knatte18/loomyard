@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -105,7 +106,7 @@ func TestDarnSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	cfg := Config{Writer: "opus[effort=high]", WriterTimeoutMin: 45}
+	cfg := Config{Writer: "opus[effort=high]", WriterTimeoutMin: 45, WriterTimeoutNoticeMin: 10}
 	tests := []struct {
 		name      string
 		configure func(in *DarnInputs)
@@ -229,6 +230,9 @@ func TestDarnSpec(t *testing.T) {
 			}
 			if table.Timeout != 45*time.Minute {
 				t.Errorf("table timeout = %s; want 45m0s", table.Timeout)
+			}
+			if want := (shuttleengine.DeadlineNotice{Lead: 10 * time.Minute, LimitKey: "darn.writer_timeout_min"}); table.DeadlineNotice != want {
+				t.Errorf("table deadline notice = %+v; want %+v", table.DeadlineNotice, want)
 			}
 			if table.Interactive || lead.ForkSubagents {
 				t.Errorf("table interactive %v and lead fork %v; want both false", table.Interactive, lead.ForkSubagents)

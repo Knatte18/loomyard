@@ -311,6 +311,8 @@ func (run *Run) Wait() (Result, error) {
 	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
 	// so a reattach never repeats a notice it already sent.
 	run.editLoops = editLoopWatch{cursor: run.state.EditLoopNotifiedOffset}
+	// Each Wait warns afresh, since each attach starts a fresh deadline.
+	run.deadlineNotice = deadlineWatch{}
 
 	run.turnSince = run.clock.Now()
 	for tick := 1; ; tick++ {
@@ -429,6 +431,7 @@ func (run *Run) Wait() (Result, error) {
 		run.settleDeferredHold()
 		run.watchDialog()
 		run.watchEditLoops()
+		run.watchDeadline()
 		run.logSessionState("", tick%livenessEvery == 0)
 
 		if tick%livenessEvery == 0 {
