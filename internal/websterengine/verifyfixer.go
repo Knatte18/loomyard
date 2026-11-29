@@ -24,6 +24,16 @@ import (
 // fixVerifyCommand is the verb that runs the cold fixer, the one the gate's way forward message names.
 const fixVerifyCommand = "lym webster fix-verify"
 
+// ErrFixerFork reports that a cold fixer the run's Master asked for could not be spawned.
+// A fresh start of the run's row can clear it; callers match it with errors.Is.
+var ErrFixerFork = errors.New("webster: the fixer could not be spawned")
+
+// fixerForkError carries a fixer spawn failure's own message while it satisfies errors.Is(err, ErrFixerFork).
+type fixerForkError struct{ err error }
+
+func (e fixerForkError) Error() string   { return e.err.Error() }
+func (e fixerForkError) Unwrap() []error { return []error{e.err, ErrFixerFork} }
+
 // verifyFixBodyStencil is the shared verify-gate fixer body both fixers' prompts carry.
 const verifyFixBodyStencil = "webster-body-verify-fix"
 
@@ -236,7 +246,7 @@ func FixVerifySpawnOrAttach(deps FixVerifyDeps, st *State, clk Clock) (*VerifyFi
 		Timeout:      time.Duration(deps.Config.RecoveryTimeoutMin) * time.Minute,
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("webster: spawn the cold verify-gate fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleRecovery)}.Wrap(err), fixVerifyCommand)
+		return nil, false, fixerForkError{err: fmt.Errorf("webster: spawn the cold verify-gate fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleRecovery)}.Wrap(err), fixVerifyCommand)}
 	}
 	return st.VerifyFixers[len(st.VerifyFixers)-1], spawned, nil
 }

@@ -39,8 +39,14 @@ type haltRun struct {
 	startRefusal string
 	level        stopclass.Level
 
-	envelope               []byte
-	after                  *shedengine.Status
+	envelope []byte
+	after    *shedengine.Status
+	// envelopes, when set, is the envelope each step ends in, in order, in place of envelope.
+	envelopes [][]byte
+	// afters, when set, is the status after each step, the last repeating, in place of after.
+	afters []shedengine.Status
+	// boardSync, when set, is wired as the board sync seam.
+	boardSync              func() error
 	arbiter                *ArbiterSeam
 	handOver               *HandOverSeam
 	completedWake          func(row string) (time.Time, bool, error)
@@ -120,9 +126,15 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 				t.Fatalf("Step called %d times; the run scripts %d", stepsTaken+1, run.steps)
 			}
 			stepsTaken++
+			if len(run.envelopes) > 0 {
+				return run.envelopes[stepsTaken-1], nil
+			}
 			return failure, nil
 		},
 		ReadStatus: func() (shedengine.Status, bool, error) {
+			if stepsTaken > 0 && len(run.afters) > 0 {
+				return run.afters[min(stepsTaken, len(run.afters))-1], true, nil
+			}
 			if stepsTaken > 0 {
 				return after, true, nil
 			}
@@ -173,6 +185,7 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 		HandOver:                      run.handOver,
 		CompletedWake:                 run.completedWake,
 		PreconditionHaltsLeaveNoEntry: run.preconditionHasNoEntry,
+		BoardSync:                     run.boardSync,
 	}
 	if run.unwiredHaltSeams {
 		deps.Autonomy, deps.RecordHalt = nil, nil
@@ -314,8 +327,6 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			status: haltStatus(shedengine.StatePaused), wantClass: stopclass.ClassPause, wantSettle: "orch"},
 		{name: "a landing halt", envelope: envelope(map[string]any{"ok": true, "state": "blocked"}, map[string]any{"state": "blocked", "history_length": 2, "hand_back": true}),
 			status: blocked, wantClass: stopclass.ClassLanding, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
-		{name: "an exhausted bounce budget", envelope: envelope(map[string]any{"ok": true, "state": "blocked", "reason": shedengine.ReasonBounceBudgetExhausted + " for Build"}, map[string]any{"state": "blocked", "history_length": 2}),
-			status: blocked, wantClass: stopclass.ClassBounceBudget, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "a hand-over to a newer build counts no halt", envelope: failedProducer, status: &haltFailedStatus, handOver: true, wantExit: ExitHandOver,
 			wantClass: stopclass.ClassStaleBuild, wantSettle: "orch"},
 		{name: "a hand-over of a network failure is a stale build too", status: &haltFailedStatus, handOver: true, wantExit: ExitHandOver,

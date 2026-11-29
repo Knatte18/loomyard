@@ -77,6 +77,7 @@ func TestBattenDriverDeps(t *testing.T) {
 		"CommitRecords":         deps.CommitRecords != nil,
 		"Arbiter":               deps.Arbiter != nil,
 		"Now":                   deps.Now != nil,
+		"BoardSync":             deps.BoardSync != nil,
 		"HandBack.Notify":       deps.HandBack.Notify != nil,
 		"HandBack.OrchRecorded": deps.HandBack.OrchRecorded != nil,
 		"HandBack.Park":         deps.HandBack.Park != nil,
@@ -86,6 +87,10 @@ func TestBattenDriverDeps(t *testing.T) {
 		if !isSet {
 			t.Errorf("driverDepsFor() leaves %s nil; the driver calls it", seam)
 		}
+	}
+
+	if leaves := battenLoopSpec(c.location, c.slug).LeavesToDriver; leaves == nil || !leaves(shedengine.TransientBoardClaim) {
+		t.Error("battenLoopSpec() leaves a refused board claim to the loop's re-step; want it left to the driver")
 	}
 
 	if pending, err := deps.Arbiter.EscalationPending(battenrecipe.NameRunShed); pending || err != nil {

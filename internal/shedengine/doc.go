@@ -114,6 +114,13 @@
 // A gate verdict (blocked, awaiting, paused) never carries it.
 // A mark added at a new site changes what an automated driver re-steps without a human deciding.
 //
+// # The Stuck cause
+//
+// A Stuck verdict may name why it stopped through OutputPointer.StuckCause, whose set is closed in producer.go.
+// The engine copies the cause onto the Stuck's history entry and never routes on it,
+// so a driver that reads the status can settle that cause by its own rule.
+// Two halts fold into one entry only when their causes match.
+//
 // # The ShedProducer contract
 //
 // Two obligations Shed cannot enforce mechanically.

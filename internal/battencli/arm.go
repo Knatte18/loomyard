@@ -490,6 +490,8 @@ func battenLoopSpec(location *lymcwd.Location, slug string) shedverbs.LoopSpec {
 		TraceFiles:    func(traceID string) ([]string, error) { return logger.TraceFilesFor(logger.TraceDir(), traceID) },
 		LoopTraceFile: logger.TraceFile,
 		Executable:    executable,
+		// Batten's own run is always Go-driven.
+		LeavesToDriver: shedengine.TransientClass.DriverBounded,
 		OnStart: func() {
 			if err := runproc.Register(fabriclayout.RunProcDir(location.HubPath), slug, runproc.SelfRecord(runproc.RoleLoop)); err != nil {
 				logger.Warn("battencli: could not register the loop process", "slug", slug, "error", err.Error())

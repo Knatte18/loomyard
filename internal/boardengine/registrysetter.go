@@ -189,5 +189,5 @@ func commitBoardWriteAndPush(boardDir, message string, write func() ([]string, e
 	if beforePush != nil {
 		beforePush()
 	}
-	return pushOwnerCommit(bolt, opts, rec, time.Sleep)
+	return pushOwnerCommit(bolt, opts, rec, time.Sleep, false)
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -377,6 +378,11 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
 			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
 			return err
+		},
+		// Worktree-Create's board claim is the one board push a batten row makes, and a refused one is synced before its re-step.
+		BoardSync: func() error {
+			skip := boardengine.ApplySkipEnv(boardengine.Config{})
+			return boardengine.Sync(fabriclayout.BoardDir(location.HubPath), skip.SkipGit, skip.SkipPush)
 		},
 	}, nil
 }

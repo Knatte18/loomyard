@@ -440,6 +440,9 @@ func TestBurlerFixProducer_Call_GateFailedAndChangedReviewArchiveTheWholeRound(t
 				if err != nil || outcome != shedengine.Stuck || ptr.Path != "" || ptr.BudgetExempt || ptr.Reason != wantReason || ptr.GateAttempts == nil || *ptr.GateAttempts != 3 {
 					t.Errorf("Call() = %q, %+v, %v; want a counted Stuck with an empty Path, reason %q and 3 attempts", outcome, ptr, err, wantReason)
 				}
+				if ptr.StuckCause != shedengine.StuckGateAttempts {
+					t.Errorf("Call() pointer StuckCause = %q; want %q", ptr.StuckCause, shedengine.StuckGateAttempts)
+				}
 				if tt.name == "a failed gate" {
 					wantSpans := []shedengine.GateSpan{{Gate: "verify", Kind: shedengine.GateSpanKindGate, Start: "2026-08-16T15:00:00Z", End: "2026-08-16T15:00:03Z"}}
 					if !reflect.DeepEqual(ptr.GateSpans, wantSpans) {

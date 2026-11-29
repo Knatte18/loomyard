@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // driveRepairCap is how many re-steps of one interrupted stop the driver makes before the tackler is asked.
@@ -198,6 +199,12 @@ type driveFacts struct {
 	ArbiterFirst bool
 	// NetworkCeiling is the longest wait before a re-step of a network failure.
 	NetworkCeiling time.Duration
+	// StuckCause is the cause the halt entry of a blocked stop names, empty for any other stop.
+	StuckCause shedengine.StuckCause
+	// LymSettles is true when the settlement table gives lym the stop's class at its row, the stop itself counted.
+	LymSettles bool
+	// BoardSync is true when the recipe wires the board sync the board-claim rows need.
+	BoardSync bool
 }
 
 // driveAction is what the loop does for a decision.
@@ -218,11 +225,13 @@ const (
 // Rule is the rule text the stop report quotes.
 // FrictionNote asks for a friction note on a paused stop that carries no reason, from the envelope or the status.
 // Wait is how long a re-step waits before it steps; zero steps at once.
+// SyncBoard asks for a board sync before the re-step.
 type driveDecision struct {
 	Action       driveAction
 	Rule         string
 	FrictionNote bool
 	Wait         time.Duration
+	SyncBoard    bool
 }
 
 // binaryEligible reports whether a newer on-disk build could change what happens at the stop:
@@ -267,6 +276,7 @@ func lastRestepAt(records []SettleRecord, key StopKey) (time.Time, bool) {
 // decideDrive returns the first row of the rule table that matches the stop, and a hand-back when none does.
 func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	state := stop.Key().State
+	lymClass := lymClassOf(stop, facts.StuckCause)
 	switch {
 	case stop.OK && state == string(shedengine.StateDone):
 		return driveDecision{Action: driveActionDone, Rule: "the run is done"}
@@ -278,8 +288,10 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "the run is paused: hold and hand back", FrictionNote: stop.Reason == ""}
 	case stop.HandBack && state == string(shedengine.StateBlocked):
 		return driveDecision{Action: driveActionHandBack, Rule: "a landing halt: only the orch's resume lifts it"}
+	case budgetExhausted(stop) && facts.LymSettles:
+		return driveDecision{Action: driveActionRestep, Rule: "a bounce-budget-exhausted halt within the settlement table's bound: resume it, which grants one more budget"}
 	case budgetExhausted(stop):
-		return driveDecision{Action: driveActionHandBack, Rule: "a bounce-budget-exhausted halt: only the parent's resume lifts it"}
+		return driveDecision{Action: driveActionHandBack, Rule: "a bounce-budget-exhausted halt past the settlement table's bound: hand back"}
 	case preconditionUnmet(stop):
 		return driveDecision{Action: driveActionHandBack, Rule: "a precondition-unmet halt: hand back, no tackler settles it"}
 	case state == string(shedengine.StateAwaiting) && facts.EscalationPending:
@@ -290,6 +302,18 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "an awaiting stop: planned hand-back"}
 	case binaryEligible(stop) && facts.BuildChanged && !facts.HandedOver:
 		return driveDecision{Action: driveActionHandOver, Rule: "the on-disk build changed since the last step: hand over to a fresh driver"}
+	case lymClass == stopclass.ClassBoardClaim && facts.BoardSync && facts.LymSettles:
+		return driveDecision{Action: driveActionRestep, SyncBoard: true, Rule: "a refused board claim within the settlement table's bound: sync the board, then re-step"}
+	case lymClass == stopclass.ClassBoardClaim && facts.BoardSync:
+		return driveDecision{Action: driveActionHandBack, Rule: "a refused board claim past the settlement table's bound: hand back"}
+	case lymClass == stopclass.ClassAgentFailure && facts.LymSettles:
+		return driveDecision{Action: driveActionRestep, Rule: "a failed agent launch, session, fixer spawn or strand within the settlement table's bound: start the row's producer afresh"}
+	case lymClass == stopclass.ClassAgentFailure:
+		return driveDecision{Action: driveActionHandBack, Rule: "a failed agent launch, session, fixer spawn or strand past the settlement table's bound: hand back"}
+	case lymClass == stopclass.ClassGateAttempts && facts.LymSettles:
+		return driveDecision{Action: driveActionRestep, Rule: "a Stuck after the row's gate attempts ran out, within the settlement table's bound: re-step the row in a fresh producer session"}
+	case lymClass == stopclass.ClassGateAttempts:
+		return driveDecision{Action: driveActionHandBack, Rule: "a Stuck after the row's gate attempts ran out, past the settlement table's bound: hand back"}
 	case facts.ResumeReturned:
 		return driveDecision{Action: driveActionArbiter, Rule: "a tackler resume returned to the same stop: the arbiter decides"}
 	case state == string(shedengine.StateBlocked) && facts.ArbiterFirst:
@@ -297,7 +321,7 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 	case networkFailure(stop):
 		return driveDecision{Action: driveActionRestep, Rule: "a network failure: wait for the remote, then re-step", Wait: networkWait(facts.RepairCount, facts.NetworkCeiling)}
 	case !stop.OK && stop.Transient != "":
-		return driveDecision{Action: driveActionTackler, Rule: "a transient error that outlived its re-step: the tackler decides"}
+		return driveDecision{Action: driveActionTackler, Rule: "a transient error no earlier rule settles: the tackler decides"}
 	case stop.Kind == shedverbs.KindInterrupted && stop.InterruptPolicy == shedverbs.InterruptPolicyReinvoke && facts.RepairCount < driveRepairCap:
 		return driveDecision{Action: driveActionRestep, Rule: "an interrupted step under the reinvoke policy: re-step"}
 	case stop.Kind == shedverbs.KindInterrupted && (stop.InterruptPolicy == shedverbs.InterruptPolicyHandback || stop.InterruptPolicy == ""):
@@ -321,10 +345,58 @@ func networkFailure(stop Stop) bool {
 	return false
 }
 
+// lymClassOf returns the settlement-table class of a stop the rule table settles itself, and "" for any other stop.
+// The rule table does so only within the settlement table's bound.
+// A blocked stop reads its class from cause, the Stuck cause its halt entry names, or from the bounce-budget prefix;
+// a failed stop reads it from its transient class.
+// An error at a run still blocked reads its transient class like a failed stop, since the halt entry is not what failed.
+// No class is read from a reason's or an error's own text.
+func lymClassOf(stop Stop, cause shedengine.StuckCause) stopclass.Class {
+	if budgetExhausted(stop) {
+		return stopclass.ClassBounceBudget
+	}
+	if stop.OK && stop.Key().State == string(shedengine.StateBlocked) {
+		if stop.HandBack || preconditionUnmet(stop) {
+			return ""
+		}
+		switch cause {
+		case shedengine.StuckGateAttempts:
+			return stopclass.ClassGateAttempts
+		case shedengine.StuckSessionTimeout:
+			return stopclass.ClassAgentFailure
+		}
+		return ""
+	}
+	if stop.OK {
+		return ""
+	}
+	switch shedengine.TransientClass(stop.Transient) {
+	case shedengine.TransientBoardClaim:
+		return stopclass.ClassBoardClaim
+	case shedengine.TransientAgentStart, shedengine.TransientStrandLost, shedengine.TransientFixerFork:
+		return stopclass.ClassAgentFailure
+	}
+	return ""
+}
+
+// haltCause returns the Stuck cause the halt entry of a blocked stop names, read from history at the stop's own entry.
+// It returns none for any other stop, and for a stop whose newest entry is no Stuck at its row.
+func haltCause(stop Stop, history []shedengine.HistoryEntry) shedengine.StuckCause {
+	index := stop.HistoryLength - 1
+	if stop.Key().State != string(shedengine.StateBlocked) || index < 0 || index >= len(history) {
+		return ""
+	}
+	entry := history[index]
+	if entry.Producer != stop.CurrentProducer || entry.Outcome != shedengine.Stuck {
+		return ""
+	}
+	return entry.StuckCause
+}
+
 // budgetExhausted reports whether stop is a blocked stop halted by an exhausted bounce budget.
 // The halt shows as a reason starting with shedengine.ReasonBounceBudgetExhausted.
 // For a stop built from a status, the error carries that prefix instead.
-// Only the parent's resume lifts such a halt, so the table hands it back and never resumes it.
+// A re-step of such a halt grants one more budget, as the parent's resume does.
 func budgetExhausted(stop Stop) bool {
 	if stop.Key().State != string(shedengine.StateBlocked) {
 		return false

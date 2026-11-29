@@ -133,6 +133,9 @@ type HistoryEntry struct {
 	// It is the enclosing block rows' names, outermost first, joined by "/", and it is empty outside every block.
 	// A status file written before the field existed decodes as empty.
 	Block string `json:"block,omitempty"`
+	// StuckCause is the cause a Stuck entry's producer named, empty on every other entry and on a Stuck that named none.
+	// A status file written before the field existed decodes as empty.
+	StuckCause StuckCause `json:"stuck_cause,omitempty"`
 	// HaltFacts are the facts the Go driver's hand-back of the halt this entry records wrote on it.
 	// They are empty on every other entry, and a fold into the entry clears them.
 	// A status file written before the fields existed decodes them as empty.

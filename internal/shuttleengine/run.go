@@ -1638,16 +1638,17 @@ type paneNotReadyError struct{ msg string }
 func (e paneNotReadyError) Error() string { return e.msg }
 func (e paneNotReadyError) Unwrap() error { return ErrPaneNotReady }
 
-// errStrandGone reports that a strand can take no keys.
+// ErrStrandGone reports that a strand can take no keys.
 // Reed does not track it, holds no pane id for it, or its pane is dead.
-var errStrandGone = errors.New("shuttle: the strand can take no keys")
+// A caller matches it with errors.Is to tell a lost strand from every other failure of a run.
+var ErrStrandGone = errors.New("shuttle: the strand can take no keys")
 
-// strandGoneError carries the liveness lookup's full message while it satisfies errors.Is(err, errStrandGone).
+// strandGoneError carries the liveness lookup's full message while it satisfies errors.Is(err, ErrStrandGone).
 // The message is kept exactly as operators and tests know it.
 type strandGoneError struct{ msg string }
 
 func (e strandGoneError) Error() string { return e.msg }
-func (e strandGoneError) Unwrap() error { return errStrandGone }
+func (e strandGoneError) Unwrap() error { return ErrStrandGone }
 
 // requireLiveStrand fails unless guid's strand is tracked by reed and bound
 // to a live pane. This guards against tmux send-keys exiting 0 on dead panes.
@@ -1658,7 +1659,7 @@ func requireLiveStrand(reed ReedOps, guid string) error {
 
 // liveStrand returns guid's strand as reed reports it.
 // It fails unless the strand is tracked and bound to a live pane;
-// an untracked strand, a cleared pane binding and a dead pane fail with an error wrapping errStrandGone.
+// an untracked strand, a cleared pane binding and a dead pane fail with an error wrapping ErrStrandGone.
 func liveStrand(reed ReedOps, guid string) (reedengine.StrandStatus, error) {
 	status, err := reed.Status()
 	if err != nil {

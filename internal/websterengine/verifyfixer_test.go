@@ -17,6 +17,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -240,6 +242,62 @@ func TestFixVerifySpawnOrAttach(t *testing.T) {
 			t.Errorf("FixVerifySpawnOrAttach() = %+v, %v, %v with records %d; want a fresh second record", rec, spawned, err, len(st.VerifyFixers))
 		}
 	})
+}
+
+// failingStarter is a Starter whose every start fails with err.
+type failingStarter struct{ err error }
+
+func (s failingStarter) Start(shuttleengine.Spec) (*shuttleengine.Run, error) { return nil, s.err }
+
+// TestFixerSpawnFailureIsAForkError pins that a cold fixer whose start fails reports a fork failure.
+// The error keeps the start's own error and message, and classes as a fixer-fork transient.
+func TestFixerSpawnFailureIsAForkError(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	startFailed := errors.New("no pane")
+	tests := []struct {
+		name       string
+		spawn      func(t *testing.T) error
+		wantPrefix string
+	}{
+		{
+			name: "the cold verify-gate fixer",
+			spawn: func(t *testing.T) error {
+				_, deps := newFixVerifyFixture(t, true)
+				deps.Starter = failingStarter{err: startFailed}
+				_, _, err := websterengine.FixVerifySpawnOrAttach(deps, &websterengine.State{}, &recoverFakeClock{now: time.Unix(0, 0)})
+				return err
+			},
+			wantPrefix: "webster: spawn the cold verify-gate fixer: ",
+		},
+		{
+			name: "the plan fixer",
+			spawn: func(t *testing.T) error {
+				_, deps := newFixPlanFixture(t, testConflictFindings)
+				deps.Starter = failingStarter{err: startFailed}
+				_, _, err := websterengine.FixPlanSpawnOrAttach(deps, &websterengine.State{}, &recoverFakeClock{now: time.Unix(0, 0)})
+				return err
+			},
+			wantPrefix: "webster: start the plan fixer: ",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.spawn(t)
+
+			if !errors.Is(err, websterengine.ErrFixerFork) || !errors.Is(err, startFailed) {
+				t.Fatalf("spawn error = %v; want it to match ErrFixerFork and the start's error", err)
+			}
+			if !strings.HasPrefix(err.Error(), tt.wantPrefix) {
+				t.Errorf("spawn error = %q; want it to start with %q", err, tt.wantPrefix)
+			}
+			if class := shedtransient.Class(err); class != shedengine.TransientFixerFork {
+				t.Errorf("Class() = %q; want %q", class, shedengine.TransientFixerFork)
+			}
+		})
+	}
 }
 
 // TestFixVerifyAwait pins the wait's classification and what each outcome stops, reads and removes.

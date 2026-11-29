@@ -182,6 +182,9 @@ type Deps struct {
 	// Such a halt comes from a restore that fails before any row runs.
 	// False takes the newest entry as such a halt's own.
 	PreconditionHaltsLeaveNoEntry bool
+	// BoardSync brings the board level with origin before the re-step of a refused board claim;
+	// nil removes the board-claim rows, and such a stop meets the later rows.
+	BoardSync func() error
 }
 
 // ArbiterSeam is the stronger agent a tackler escalation, or a stop only it may judge, goes to.
@@ -418,6 +421,14 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 
 		switch decision.Action {
 		case driveActionRestep:
+			if decision.SyncBoard {
+				if err := d.deps.BoardSync(); err != nil {
+					failed := driveDecision{Rule: "a refused board claim: the board sync failed, hand back"}
+					// The stop report quotes the rules applied, so this one takes the place of the re-step that never happened.
+					d.rules[len(d.rules)-1] = failed.Rule
+					return "", true, d.handBackStop(stop, failed, fmt.Errorf("syncing the board before the re-step: %w", err))
+				}
+			}
 			d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleRestep, decision.Rule, "")
 			return "", false, nil
 		case driveActionTackler, driveActionArbiter:
@@ -920,6 +931,22 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 			logger.Warn("sheddriver: drive: the completed-wake stamp is unreadable; the re-step count stands", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
 		} else if last, restepped := lastRestepAt(records, key); found && restepped && stamp.Sub(last) >= wakeRestartGap {
 			facts.RepairCount = 0
+		}
+	}
+	facts.BoardSync = d.deps.BoardSync != nil
+	// A blocked stop's cause is on its halt entry, and a bounded class counts the halts the history holds.
+	if key.State == string(shedengine.StateBlocked) || lymClassOf(stop, "") != "" {
+		status, found, err := d.deps.ReadStatus()
+		if err != nil {
+			return driveFacts{}, fmt.Errorf("reading the status for the stop's halt entry: %w", err)
+		}
+		var history []shedengine.HistoryEntry
+		if found {
+			history = status.History
+		}
+		facts.StuckCause = haltCause(stop, history)
+		if class := lymClassOf(stop, facts.StuckCause); class != "" {
+			facts.LymSettles = d.withinLymBound(stop, class, history, records)
 		}
 	}
 	_, _, applied, err := d.deps.OpenAttempts(key)

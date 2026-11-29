@@ -9,11 +9,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 	"github.com/google/go-github/v75/github"
 )
 
@@ -41,6 +43,10 @@ func TestClassAndMark(t *testing.T) {
 	plain := errors.New("boom")
 	refused := fmt.Errorf("read task patch: %w", &os.PathError{Op: "fork/exec", Path: "/usr/bin/git", Err: syscall.EAGAIN})
 	died := fmt.Errorf("seats: shuttle run outcome died: %w", shuttleengine.ErrAgentDied)
+	strandLost := fmt.Errorf("gate re-prompt: %w", shuttleengine.ErrStrandGone)
+	fixerFork := fmt.Errorf("webster: fix-verify: %w", websterengine.ErrFixerFork)
+	claimRefused := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrClaimPushRefused)
+	claimUnreachable := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrOwnerOriginUnreachable)
 
 	tests := []struct {
 		name string
@@ -50,6 +56,11 @@ func TestClassAndMark(t *testing.T) {
 		before func()
 	}{
 		{name: "not started wrapped twice", err: notStarted, want: shedengine.TransientAgentStart},
+		{name: "strand lost", err: strandLost, want: shedengine.TransientStrandLost},
+		{name: "fixer spawn failed", err: fixerFork, want: shedengine.TransientFixerFork},
+		{name: "fixer spawn the start seam marked", err: shedengine.MarkTransient(shedengine.TransientAgentStart, fixerFork), want: shedengine.TransientFixerFork},
+		{name: "board claim push refused", err: claimRefused, want: shedengine.TransientBoardClaim},
+		{name: "board claim with origin unreachable is no claim refusal", err: claimUnreachable},
 		{name: "git transport", err: transport, want: shedengine.TransientGitTransport},
 		{name: "rejected push", err: rejected},
 		{name: "github 503", err: ghError(http.StatusServiceUnavailable), want: shedengine.TransientGitHubAPI},

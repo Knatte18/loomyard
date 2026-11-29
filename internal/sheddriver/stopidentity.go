@@ -5,6 +5,7 @@ package sheddriver
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -17,6 +18,9 @@ import (
 // stopIDTimeLayout is the UTC time layout a stop identity opens with.
 const stopIDTimeLayout = "20060102T150405.000000000Z"
 
+// pendingStopID is the identity a stop counts under before the driver gives it one of its own.
+const pendingStopID = "pending"
+
 // StopRecordPaths names the stop record the driver keeps and the lock guarding it.
 type StopRecordPaths struct {
 	Path     string
@@ -26,6 +30,7 @@ type StopRecordPaths struct {
 // classOf returns the settlement table's class of stop, decided as decision says with facts.
 // It returns "" for a stop outside the table.
 // A stop handed over to a newer build is a stale build, whatever left it.
+// A stop of a class the rule table settles within the table's bound keeps that class, re-stepped or handed back.
 // Otherwise a network failure and a re-step of an interrupted step are waits outside the table,
 // and an awaiting stop that is no review escalation is a wait by design.
 func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Class {
@@ -33,6 +38,8 @@ func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Clas
 	switch {
 	case decision.Action == driveActionHandOver:
 		return stopclass.ClassStaleBuild
+	case lymClassOf(stop, facts.StuckCause) != "":
+		return lymClassOf(stop, facts.StuckCause)
 	case decision.Action == driveActionRestep, networkFailure(stop):
 		return ""
 	case stop.Kind == shedverbs.KindOwnership:
@@ -231,6 +238,21 @@ func (d *goDriver) recordHalt(stop Stop) shedengine.HaltFacts {
 		}
 	}
 	return current.Facts
+}
+
+// withinLymBound reports whether the settlement table gives lym stop, of class, at its row.
+// It reads the table for the run's level and the counts at the row over history and records.
+// The counts include the stop itself, under the identity the stop record holds open at its key, or a pending one.
+func (d *goDriver) withinLymBound(stop Stop, class stopclass.Class, history []shedengine.HistoryEntry, records []SettleRecord) bool {
+	d.loadStops()
+	key := stop.Key()
+	id := pendingStopID
+	if d.stops.Open && d.stops.Stop.StopKey == key {
+		id = d.stops.Stop.ID
+	}
+	current := SettleRecord{StopKey: key, StopID: id, Class: string(class), HistoryIndex: haltEntryIndex(stop, d.deps.PreconditionHaltsLeaveNoEntry)}
+	halts, lymSettles := CountAtRow(history, append(slices.Clone(records), current), key.CurrentProducer, class)
+	return stopclass.Settle(class, d.level(), halts, lymSettles).Verdict == stopclass.VerdictLym
 }
 
 // haltStamp renders facts as the stamps a hand-back's notice carries, each opening with "; ".

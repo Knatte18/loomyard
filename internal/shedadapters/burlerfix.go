@@ -388,7 +388,7 @@ func (p *BurlerFixProducer) errorExit(ctx context.Context, round int, token, ver
 // It serves a spawned, a resumed and a skipped fix alike.
 //
 // A failed fixer gate archives the review, fixer report and acceptance record.
-// It returns a counted Stuck with an empty Path, plus the gate's reason and attempts.
+// It returns a counted Stuck with an empty Path, plus the gate's reason and attempts and the gate-attempts cause.
 // The Bouncer's next round then reviews afresh; a gate exhaustion is a determinate verdict, so it consumes no retry.
 // Otherwise it merges the fix half's usage, and a twill fixer's lenses and fork count, into the round's usage record.
 // It then returns Stuck with the review as Path and BudgetExempt set.
@@ -400,7 +400,7 @@ func (p *BurlerFixProducer) fixedExit(ctx context.Context, round int, result bur
 			return "", shedengine.OutputPointer{}, cerr
 		}
 		logger.Warn("shedadapters: burler fix's gate did not pass", "producer", p.name, "engine", burlerFixEngineLabel, "round", round, "attempts", result.Gate.Attempts, "findingsPath", result.Gate.FindingsPath)
-		return shedengine.Stuck, shedengine.OutputPointer{GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), Reason: gateFailedReason(result.Gate, p.gateFindingsPath)}, nil
+		return shedengine.Stuck, shedengine.OutputPointer{GateAttempts: gateAttemptsPointer(result.Gate), GateSpans: gateSpansOf(result.Gate), Reason: gateFailedReason(result.Gate, p.gateFindingsPath), StuckCause: shedengine.StuckGateAttempts}, nil
 	}
 	if cerr := cancelErr(ctx, p.name, burlerFixEngineLabel); cerr != nil {
 		return "", shedengine.OutputPointer{}, cerr

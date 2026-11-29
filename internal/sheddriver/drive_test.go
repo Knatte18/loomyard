@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -287,9 +288,11 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReportHas: map[int][]string{1: {"paused with no recorded reason"}},
 		},
 		{
-			name: "a budget halt hands back with no tackler, arbiter or hand-over call", steps: []func(*testing.T) []byte{budgetHalt}, buildChanged: true, escalation: true,
-			wantCalls: []string{"step"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
-			wantReportHas: map[int][]string{1: {"only the parent's resume lifts it"}},
+			name:  "a budget halt past the table's bound hands back with no tackler, arbiter or hand-over call",
+			steps: []func(*testing.T) []byte{budgetHalt}, buildChanged: true, escalation: true,
+			settleSeed: []SettleRecord{{StopKey: blockedKey, StopID: "earlier-1", Class: string(stopclass.ClassBounceBudget), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
+			wantCalls:  []string{"step"}, wantActions: []string{shedrun.SettleRestep, shedrun.SettleHandBack}, wantReports: 1, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{1: {"past the settlement table's bound"}},
 		},
 		{
 			name:  "a tackler resume the consume refuses with a guard refusal on an unmoved run hands back quoting it",
@@ -488,9 +491,12 @@ func TestGoDriver_Settle(t *testing.T) {
 					map[string]any{"state": "blocked", "current_producer": "Build", "history_length": 3})
 			}},
 			judgesFirst: "Build", watched: true, orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
-			wantCalls:   []string{"step", "arbiter:", "step:1"},
-			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
-			wantReports: 2, wantParked: true, wantNotifies: 0, wantHandBack: true, wantExit: ExitHandBack,
+			// The row's one budget resume is already spent, so the budget halt is handed back by rule.
+			settleSeed:   []SettleRecord{{StopKey: StopKey{CurrentProducer: "Build", HistoryLength: 1, State: "blocked"}, StopID: "earlier-1", Class: string(stopclass.ClassBounceBudget), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
+			wantCalls:    []string{"step", "arbiter:", "step:1"},
+			wantActions:  []string{shedrun.SettleRestep, shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack},
+			wantSettlers: []string{shedrun.SettlerGoRule, shedrun.SettlerArbiter, shedrun.SettlerArbiter, shedrun.SettlerParent},
+			wantReports:  2, wantParked: true, wantNotifies: 0, wantHandBack: true, wantExit: ExitHandBack,
 		},
 		{
 			name:  "an arbiter hand-on after its own commits names them in the stop report's attempt line",

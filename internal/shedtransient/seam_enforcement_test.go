@@ -12,11 +12,13 @@ import (
 
 // shedtransientAllowedImports are the only non-stdlib import paths production code in this package may use.
 var shedtransientAllowedImports = []string{
+	"github.com/Knatte18/loomyard/internal/boardengine",
 	"github.com/Knatte18/loomyard/internal/gitexec",
 	"github.com/Knatte18/loomyard/internal/githubclient",
 	"github.com/Knatte18/loomyard/internal/proc",
 	"github.com/Knatte18/loomyard/internal/shedengine",
 	"github.com/Knatte18/loomyard/internal/shuttleengine",
+	"github.com/Knatte18/loomyard/internal/websterengine",
 }
 
 // TestImportAllowlistOnly verifies that every non-test .go file imports only stdlib or an entry in shedtransientAllowedImports.

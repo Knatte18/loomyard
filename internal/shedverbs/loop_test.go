@@ -1015,6 +1015,35 @@ func TestLoop_TransientRestepOnce(t *testing.T) {
 	}
 }
 
+// TestLoop_ClassLeftToTheDriverIsNotRestepped pins that the loop ends at the first failure of a class left to the driver.
+// Another transient class under the same spec keeps its one re-step.
+func TestLoop_ClassLeftToTheDriverIsNotRestepped(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name         string
+		class        shedengine.TransientClass
+		wantChildren int
+	}{
+		{name: "a refused board claim", class: shedengine.TransientBoardClaim, wantChildren: 1},
+		{name: "a class not left to the driver", class: shedengine.TransientGitTransport, wantChildren: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			failure := failing(KindProducer, string(tt.class), "failure")
+			fx := newLoopFixture(t, failure, failure)
+			fx.spec.Loop.LeavesToDriver = shedengine.TransientClass.DriverBounded
+
+			env, _ := fx.execute()
+
+			loop := loopOf(t, env)
+			assertLoopKeys(t, loop, tt.wantChildren > 1)
+			if loop["stop"] != string(LoopStopError) || len(fx.requests) != tt.wantChildren {
+				t.Errorf("loop stop/children = %v/%d; want %s/%d", loop["stop"], len(fx.requests), LoopStopError, tt.wantChildren)
+			}
+		})
+	}
+}
+
 func TestLoop_FailureStopLeavesStatusFailedUnlessBusy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("an error stop writes failed", func(t *testing.T) {

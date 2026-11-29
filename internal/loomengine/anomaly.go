@@ -33,8 +33,9 @@ const (
 	AnomalyBuildSkew AnomalyKind = "build-skew"
 	// AnomalyTransientStop marks a failed halt whose error carries a transient class:
 	// an infrastructure failure classed transient, which a re-step can clear, so no producer is at fault.
-	// A step loop re-steps it once.
-	// The Go driver re-steps only a git-transport or GitHub API stop with waits, for as long as it stays network-class.
+	// A step loop re-steps it once, except a board-claim, agent-start, strand-lost or fixer-fork failure of a Go-driven run.
+	// The Go driver settles those within its bound.
+	// It re-steps a git-transport or GitHub API stop with waits, for as long as it stays network-class.
 	// It sends every other class to the tackler;
 	// the prompt-driven driver repairs what outlasts the loop's re-step under its repair cap.
 	AnomalyTransientStop AnomalyKind = "transient-stop"

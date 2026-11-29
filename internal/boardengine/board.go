@@ -287,7 +287,7 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 	default:
 		return fmt.Errorf("board: the status write was refused, since the board could not be brought up to date: %s", result.SkipDetail)
 	}
-	return pushOwnerCommit(bolt, opts, rec, time.Sleep)
+	return pushOwnerCommit(bolt, opts, rec, time.Sleep, false)
 }
 
 // SetRunStatus sets status on the entry slug under the write lock.

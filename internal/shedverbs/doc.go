@@ -41,6 +41,7 @@
 // error and interrupted write the status file failed while it still reads running.
 // busy is another holder of the run lock, and it writes nothing.
 // A transient error gets one immediate re-step, reported as restep.
+// Spec.Loop.LeavesToDriver names the classes the run's driver settles itself, which get none.
 // An interrupted stop also covers an absent or unreadable status file at an iteration's top;
 // the status file is left as found, and the error ends with a way forward split by cause.
 // The loop never re-steps an interrupted step itself;

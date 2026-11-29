@@ -370,6 +370,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			GenerationStart: outcome == Stuck && output.GenerationStart,
 			Machine:         s.Machine,
 			Block:           def.Block,
+			StuckCause:      stuckCause(outcome, output),
 		})
 	}
 
@@ -759,8 +760,16 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	return append(next, entry)
 }
 
+// stuckCause returns the cause a Stuck verdict's pointer names, and none for every other outcome.
+func stuckCause(outcome Outcome, output OutputPointer) StuckCause {
+	if outcome != Stuck {
+		return ""
+	}
+	return output.StuckCause
+}
+
 // foldsInto reports whether entry folds into last.
-// Both must be budget-exempt Stucks with equal Producer, Output, RoutedTo and GateAttempts values.
+// Both must be budget-exempt Stucks with equal Producer, Output, RoutedTo, StuckCause and GateAttempts values.
 // Neither may be a reroute-cap halt.
 func foldsInto(last, entry HistoryEntry) bool {
 	if entry.Outcome != Stuck || !entry.BudgetExempt || last.Outcome != Stuck || !last.BudgetExempt {
@@ -769,7 +778,7 @@ func foldsInto(last, entry HistoryEntry) bool {
 	if entry.RerouteCapped || last.RerouteCapped {
 		return false
 	}
-	if last.Producer != entry.Producer || last.Output != entry.Output || last.RoutedTo != entry.RoutedTo {
+	if last.Producer != entry.Producer || last.Output != entry.Output || last.RoutedTo != entry.RoutedTo || last.StuckCause != entry.StuckCause {
 		return false
 	}
 	if (last.GateAttempts == nil) != (entry.GateAttempts == nil) {

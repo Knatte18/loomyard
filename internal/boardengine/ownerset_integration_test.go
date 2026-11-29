@@ -319,9 +319,13 @@ func TestSetOwners(t *testing.T) {
 	refusals := []struct {
 		name string
 		// setup runs after the fixture is built and before SetOwners, and may return a BeforePush.
-		setup      func(t *testing.T, f *ownerFixture) (beforePush func())
-		machine    string
-		wantIs     error
+		setup   func(t *testing.T, f *ownerFixture) (beforePush func())
+		machine string
+		// claim makes the write a claim.
+		claim  bool
+		wantIs error
+		// wantNotIs is an error the refusal must not match.
+		wantNotIs  error
 		wantSubstr string
 		// wantKept requires the owner commit to stay in the local board, ahead of origin.
 		wantKept bool
@@ -352,6 +356,19 @@ func TestSetOwners(t *testing.T) {
 			},
 			machine:     "neve",
 			wantIs:      ErrOwnerOriginUnreachable,
+			wantKept:    true,
+			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
+		},
+		{
+			name: "ClaimTransportFailureAtPush",
+			setup: func(t *testing.T, f *ownerFixture) func() {
+				gitkit.AllowHTTPTransport(t, f.boardDir)
+				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
+			},
+			machine:     "neve",
+			claim:       true,
+			wantIs:      ErrOwnerOriginUnreachable,
+			wantNotIs:   ErrClaimPushRefused,
 			wantKept:    true,
 			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
 		},
@@ -392,7 +409,13 @@ func TestSetOwners(t *testing.T) {
 			var delays []time.Duration
 			recordDelay := func(delay time.Duration) { delays = append(delays, delay) }
 			req := OwnerRequest{Machine: tt.machine, Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: failOnSleep(t), BackoffSleep: recordDelay}
+			if tt.claim {
+				req.Claim = RunStatus("running", "Worktree-Create")
+			}
 			got, err := SetOwners(f.boardDir, req)
+			if tt.wantNotIs != nil && errors.Is(err, tt.wantNotIs) {
+				t.Errorf("SetOwners() error = %v; want it not to match %v", err, tt.wantNotIs)
+			}
 			if !slices.Equal(delays, tt.wantBackoff) {
 				t.Errorf("SetOwners() backoff delays = %v; want %v", delays, tt.wantBackoff)
 			}
@@ -576,13 +599,36 @@ func TestSetOwners(t *testing.T) {
 		}
 	})
 
+	t.Run("Refusal_ClaimRejectedOverAMovedRef", func(t *testing.T) {
+		t.Parallel()
+		f := newOwnerFixture(t, "neve")
+
+		_, err := SetOwners(f.boardDir, OwnerRequest{
+			Machine: "neve", Slugs: []string{"beamer"}, Claim: RunStatus("running", "Worktree-Create"),
+			Sleep: failOnSleep(t), BackoffSleep: func(time.Duration) {},
+			// Both sides change one file, so the replay of the rejected push conflicts.
+			BeforePush: func() {
+				gitkit.CommitFile(t, f.boardDir, "notes/c.md", "mine\n", "local note")
+				gitkit.CommitFile(t, f.otherDir, "notes/c.md", "theirs\n", "other note")
+				gitkit.Git(t, f.otherDir, "push", "origin", "main")
+			},
+		})
+
+		if !errors.Is(err, ErrClaimPushRefused) {
+			t.Errorf("SetOwners() error = %v; want it to match %v", err, ErrClaimPushRefused)
+		}
+	})
+
 	deferrals := []struct {
 		name string
 		// releaseOnSleep releases the held board lock on the first wait, so the retried push lands.
 		releaseOnSleep bool
+		// claim makes the write a claim.
+		claim bool
 	}{
 		{name: "RetriedPushLands", releaseOnSleep: true},
-		{name: "PushStillAheadIsRefused", releaseOnSleep: false},
+		{name: "PushStillAheadIsRefused"},
+		{name: "ClaimPushStillAheadIsRefused", claim: true},
 	}
 	for _, tt := range deferrals {
 		t.Run("DeferredPush_"+tt.name, func(t *testing.T) {
@@ -628,6 +674,9 @@ func TestSetOwners(t *testing.T) {
 				},
 			}
 
+			if tt.claim {
+				req.Claim = RunStatus("running", "Worktree-Create")
+			}
 			got, err := SetOwners(f.boardDir, req)
 			if len(waits) != 1 || waits[0] != time.Second {
 				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
@@ -635,6 +684,9 @@ func TestSetOwners(t *testing.T) {
 			if !tt.releaseOnSleep {
 				if err == nil || !strings.Contains(err.Error(), "lym board sync") {
 					t.Fatalf("SetOwners() error = %v; want a refusal naming `lym board sync`", err)
+				}
+				if errors.Is(err, ErrClaimPushRefused) != tt.claim {
+					t.Errorf("SetOwners() error = %v matches %v: %v; want %v", err, ErrClaimPushRefused, !tt.claim, tt.claim)
 				}
 				return
 			}

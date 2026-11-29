@@ -169,7 +169,7 @@ func FixPlanSpawnOrAttach(deps FixPlanDeps, st *State, clk Clock) (*PlanFixerSta
 	}
 	run, err := deps.Starter.Start(spec)
 	if err != nil {
-		return nil, false, fmt.Errorf("webster: start the plan fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleMaster)}.Wrap(err), fixPlanCommand)
+		return nil, false, fixerForkError{err: fmt.Errorf("webster: start the plan fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleMaster)}.Wrap(err), fixPlanCommand)}
 	}
 	runState, runDir, err := shuttleengine.FindRun(deps.ShuttleCfg, deps.Geom.AnchorRoot, run.StrandGUID())
 	if err != nil {

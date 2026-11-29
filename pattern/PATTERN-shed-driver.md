@@ -18,6 +18,11 @@ A `git-transport` or `github-api` stop is re-stepped with no cap on the re-steps
 The waits start at 15 seconds and double up to `fabric.push_ceiling_s`,
 and the driver keeps a wait record while it waits.
 
+A refused board claim, a failed agent, an exhausted bounce budget and a Stuck after a row's gate attempts ran out
+are settled by the rule table itself within the bound `internal/stopclass`'s settlement table gives,
+and handed back past it.
+Each row matches its class by a named error kind, a Stuck cause or the bounce-budget prefix, never by other message text.
+
 ### Told geometry
 
 - `sheddriver` is a told-geometry engine:
@@ -33,7 +38,7 @@ and the driver keeps a wait record while it waits.
 The arming module fills `Deps` and `TacklerDeps`; the optional groups are the recipe-specific part.
 
 - `Arbiter`, `Verify`, `HandOver` and `Tamper` are optional groups on `Deps`.
-  `Watched`, `CommitRecords`, `WriteFrictionNote` and `Wait` are optional closures.
+  `Watched`, `CommitRecords`, `WriteFrictionNote`, `Wait` and `BoardSync` are optional closures.
 - `TacklerDeps.Snapshot` and `GotoRoutedFrom` shape the tackler's tamper comparison and the rows its resume may name.
 - A nil group or closure, `Wait` excepted, only removes rows or agents from the rule table.
   A nil `Wait` removes no row: the driver waits on the real clock before a re-step.

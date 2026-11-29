@@ -59,6 +59,15 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 		IdleTimeout:   idle,
 		Activity:      activity,
 		OnStart:       func() { registerRunProcess(loc, loc.WorktreeName, runproc.RoleLoop) },
+		// Only a Go-driven run has a rule table to settle these; a prompt-driven one keeps the loop's re-step.
+		LeavesToDriver: func(class shedengine.TransientClass) bool {
+			seed, found, err := shedrun.ReadSeed(loc, runID)
+			if err != nil {
+				logger.Warn("loom: the run's seed is unreadable, so the loop re-steps a transient failure itself", "run", runID, "error", err.Error())
+				return false
+			}
+			return found && seed.Driver == shedrun.DriverGo && class.DriverBounded()
+		},
 		Pause: func(now time.Time) (pauserecord.Coverage, error) {
 			geometry, err := hubgeom.PauseGeometry(loc)
 			if err != nil {

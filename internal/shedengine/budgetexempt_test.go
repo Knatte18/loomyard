@@ -5,6 +5,7 @@ package shedengine
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,6 +61,52 @@ func TestStep_GenerationStartSkipsBudgetComparison(t *testing.T) {
 	last := got.History[len(got.History)-1]
 	if !last.GenerationStart || last.BudgetCapped {
 		t.Errorf("last entry = %+v; want generation_start and no budget_capped", last)
+	}
+}
+
+// TestStep_StuckCauseOnItsEntry pins that a halting Stuck's cause is recorded on its history entry,
+// and that two halts at a row fold into one entry only when their causes match.
+func TestStep_StuckCauseOnItsEntry(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// causes are the causes of the row's Stuck verdicts, one step each.
+		causes      []StuckCause
+		wantEntries []StuckCause
+	}{
+		{name: "a halt records its cause", causes: []StuckCause{StuckGateAttempts}, wantEntries: []StuckCause{StuckGateAttempts}},
+		{name: "a halt naming no cause records none", causes: []StuckCause{""}, wantEntries: []StuckCause{""}},
+		{name: "halts of one cause fold", causes: []StuckCause{StuckSessionTimeout, StuckSessionTimeout}, wantEntries: []StuckCause{StuckSessionTimeout}},
+		{name: "halts of two causes stay apart", causes: []StuckCause{StuckGateAttempts, StuckSessionTimeout}, wantEntries: []StuckCause{StuckGateAttempts, StuckSessionTimeout}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			shed, statusPath, _, statusLockPath := newTestShed(t)
+			call := 0
+			shed.Producers = []ProducerDef{{
+				Name: "Gate",
+				Producer: &funcProducer{fn: func(ctx context.Context) (Outcome, OutputPointer, error) {
+					cause := tt.causes[call]
+					call++
+					return Stuck, OutputPointer{Reason: "the gate is still failing", StuckCause: cause}, nil
+				}},
+			}}
+			seedStatus(t, statusPath, statusLockPath, commonSeed("Gate"))
+			for range tt.causes {
+				if res, err := shed.Step(context.Background()); err != nil || res.State != StateBlocked {
+					t.Fatalf("Step = %+v, %v; want a blocked halt", res, err)
+				}
+			}
+			var got []StuckCause
+			for _, entry := range readStatus(t, statusPath, statusLockPath).History {
+				got = append(got, entry.StuckCause)
+			}
+			if !slices.Equal(got, tt.wantEntries) {
+				t.Errorf("history causes = %q; want %q", got, tt.wantEntries)
+			}
+		})
 	}
 }
 

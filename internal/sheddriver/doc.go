@@ -30,28 +30,45 @@
 //   - an ownership error, or an error with no kind: hand back;
 //   - a paused run: hold, and hand back;
 //   - a blocked stop the loop's envelope marks `hand_back`, or the told `Deps.HandsBack` check marks: hand back;
-//   - a blocked stop whose reason starts with the bounce-budget-exhausted or the precondition-unmet prefix: hand back;
+//   - a blocked stop whose reason starts with the bounce-budget-exhausted prefix:
+//     re-step within the settlement table's bound, which grants one more budget, and hand back past it;
+//   - a blocked stop whose reason starts with the precondition-unmet prefix: hand back;
 //   - an awaiting stop the arbiter would admit: the arbiter decides;
 //   - an awaiting stop with a parent notice: relay the notice and hand back;
 //   - any other awaiting stop: hand back;
 //   - a stop the on-disk build could change, after the last step ran another build:
 //     hand over to a fresh driver of the on-disk build, once per build;
+//   - a refused board claim, when `Deps.BoardSync` is wired:
+//     sync the board and re-step within the table's bound, and hand back past it;
+//   - an agent that never became ready, a lost strand, a failed fixer spawn or a timed-out session:
+//     start the row's producer afresh within the table's bound, and hand back past it;
+//   - a Stuck after the row's gate attempts ran out: re-step in a fresh producer session within the table's bound,
+//     and hand back past it;
 //   - a stop an applied tackler resume returned to: the arbiter decides;
 //   - a blocked stop the told `ArbiterSeam.JudgesFirst` marks: the arbiter decides, with no tackler call;
 //   - a git transport or GitHub API failure: wait for the remote, then re-step, with no cap on the re-steps;
-//   - any other transient error that outlived its re-step: the tackler decides;
+//   - any other transient error no earlier row settles: the tackler decides;
 //   - an interrupted step under the re-invoke policy, below the repair cap: re-step;
 //   - an interrupted step under the hand-back policy: hand back;
 //   - a producer, bootstrap or unseeded error, an interrupted step over the repair cap, or a blocked stop:
 //     the tackler decides;
 //   - anything else: hand back.
 //
-// Only `git-transport` and `github-api` stops are re-stepped with waits, for as long as they stay network-class;
-// every other class goes to the tackler.
+// Only `git-transport` and `github-api` stops are re-stepped with waits, for as long as they stay network-class.
+// The bounded rows settle their own classes, and every other class goes to the tackler.
 // The waits start at 15 s, double with each re-step of the stop and stop growing at `Deps.NetworkWaitCeiling`.
 // While the driver waits one out it keeps a `DriveWait` record at `Deps.WaitRecordPath`.
-// The landing-halt, budget-exhausted and precondition-unmet rows only hand back; they never resume a run.
+// The landing-halt and precondition-unmet rows only hand back; they never resume a run.
 // A recipe's told `GotoGuard` rejects a tackler verdict whose goto it refuses or cannot decide.
+//
+// The bounded rows read no class from other error text.
+// Their sources are the stop's transient class, its halt entry's Stuck cause and the bounce-budget prefix.
+// Their bound is the one `stopclass.Settle` gives for the class, the run's level and `CountAtRow`'s counts.
+// Those counts include the stop itself.
+// The step loop of a Go-driven run re-steps none of the bounded transient classes, so each re-step of one is counted.
+// A re-step within the bound sends the parent no notice.
+// Its settle record carries the class, which the next count at the row reads as one of lym's settles.
+// A stop past the bound is handed back with the table's verdict.
 //
 // The settle records at `shedrun.SettleRecords` hold one line per action taken at a stop.
 // The repair cap, the one hand-over per build and the open tackler attempt are counted from them,
@@ -81,7 +98,7 @@
 //
 // The step, status, run-lock, envelope, report, pause, hand-back, tackler, open-attempts and clock seams are required.
 // The rest are optional, and an unwired one only removes rows or agents from the table, `Wait` excepted:
-// `Arbiter`, `Arbiter.JudgesFirst`, `HandOver`, `Tamper`, `StartCheck`, `HandsBack` and `Watched`;
+// `Arbiter`, `Arbiter.JudgesFirst`, `HandOver`, `Tamper`, `StartCheck`, `HandsBack`, `Watched` and `BoardSync`;
 // also `CommitRecords` and `WriteFrictionNote`.
 // An unwired `Wait` removes no row: the driver then waits on the real clock before a re-step.
 // A stop a removed row would have caught meets the later rows unchanged.

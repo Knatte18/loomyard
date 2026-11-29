@@ -617,7 +617,7 @@ func (run *Run) handleGatedBoundary() (Result, bool, error) {
 		reprompt = render(run.gateFindingsPath)
 	}
 	serr := run.sendWithin(reprompt)
-	if errors.Is(serr, errStrandGone) {
+	if errors.Is(serr, ErrStrandGone) {
 		result, finished, rerr := run.relaunchForReprompt(reprompt)
 		switch {
 		case finished:

@@ -282,6 +282,8 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		tableTimeout, chairTimeout time.Duration
 		// wantEmptyPath says the Stuck pointer carries no path.
 		wantEmptyPath bool
+		// wantCause is the cause the Stuck pointer names.
+		wantCause shedengine.StuckCause
 		// wantErr is a substring of the error, and "" means no error.
 		wantErr        string
 		wantNotStarted bool
@@ -324,6 +326,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			},
 			wantReason:   "the gate said no",
 			keepFindings: true,
+			wantCause:    shedengine.StuckGateAttempts,
 		},
 		{
 			name:         "done with a failing non-terminal gate keeps its findings in the told file",
@@ -333,6 +336,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantReason:   "gate did not pass after 2 attempts; findings: {path}",
 			keepFindings: true,
 			wantFindings: "the gate's findings",
+			wantCause:    shedengine.StuckGateAttempts,
 		},
 		{
 			name:         "done with a passing gate keeps the findings file an earlier halt names",
@@ -358,6 +362,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantOutcome:   shedengine.Stuck,
 			wantEmptyPath: true,
 			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed 30m0s, limit 30m0s, last session state idle-stalled (cause interrupted); way forward: run lym loom resume, which starts the row over in a fresh session",
+			wantCause:     shedengine.StuckSessionTimeout,
 		},
 		{
 			name:          "a timeout with no times, no states and no limit reads unknown and none recorded",
@@ -365,6 +370,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantOutcome:   shedengine.Stuck,
 			wantEmptyPath: true,
 			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed unknown, limit unknown, last session state none recorded; way forward: run lym loom resume, which starts the row over in a fresh session",
+			wantCause:     shedengine.StuckSessionTimeout,
 		},
 		{
 			name:          "a timeout names the chair seat's own limit over the table's",
@@ -374,6 +380,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantOutcome:   shedengine.Stuck,
 			wantEmptyPath: true,
 			wantReason:    "multi (seats): the chair's session timed out and was stopped; elapsed 45m0s, limit 45m0s, last session state busy; way forward: run lym loom resume, which starts the row over in a fresh session",
+			wantCause:     shedengine.StuckSessionTimeout,
 		},
 		{name: "a timeout of a chair that never started", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout, NotStarted: true}, wantErr: "shuttle run outcome timeout", wantNotStarted: true},
 		{
@@ -442,7 +449,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Call() error = %v, want nil", err)
 			}
-			want := shedengine.OutputPointer{Path: output, GateAttempts: tt.wantAttempts, GateSpans: tt.wantSpans, Reason: tt.wantReason}
+			want := shedengine.OutputPointer{Path: output, GateAttempts: tt.wantAttempts, GateSpans: tt.wantSpans, Reason: tt.wantReason, StuckCause: tt.wantCause}
 			if tt.wantEmptyPath {
 				want.Path = ""
 			}
@@ -475,6 +482,8 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 		wantReason   string
 		wantAttempts *int
 		wantFindings string
+		// wantCause is the cause the Stuck pointer names.
+		wantCause shedengine.StuckCause
 		// wantErr is a substring of the error, and "" means a Stuck outcome.
 		wantErr        string
 		wantNotStarted bool
@@ -492,6 +501,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			}},
 			tableTimeout: 20 * time.Minute,
 			wantReason:   label + " timed out; elapsed 20m0s, limit 20m0s, last session state asking (cause question); " + wayForward,
+			wantCause:    shedengine.StuckSessionTimeout,
 		},
 		{
 			name:         "a timeout with no times or states and the seat's own limit",
@@ -499,6 +509,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			tableTimeout: 20 * time.Minute,
 			seatTimeout:  10 * time.Minute,
 			wantReason:   label + " timed out; elapsed unknown, limit 10m0s, last session state none recorded; " + wayForward,
+			wantCause:    shedengine.StuckSessionTimeout,
 		},
 		{
 			name:         "a failed gate keeps its findings in the seat's file",
@@ -506,6 +517,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			wantReason:   label + ": gate did not pass after 2 attempts; findings: {path}; " + wayForward,
 			wantAttempts: &two,
 			wantFindings: "the part's findings",
+			wantCause:    shedengine.StuckGateAttempts,
 		},
 		{name: "an accept error", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, AcceptErr: acceptErr}, wantReason: label + ": its part did not pass the part check: handle-dangling; " + wayForward},
 		{name: "a writer lost at resume with outputs missing", seat: seatengine.SeatResult{}, wantReason: label + ": its outputs were missing at resume; " + wayForward},
@@ -558,7 +570,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Call() error = %v, want nil", err)
 			}
-			want := shedengine.OutputPointer{Path: writerOutput, GateAttempts: tt.wantAttempts, Reason: strings.ReplaceAll(tt.wantReason, "{path}", findingsPath)}
+			want := shedengine.OutputPointer{Path: writerOutput, GateAttempts: tt.wantAttempts, Reason: strings.ReplaceAll(tt.wantReason, "{path}", findingsPath), StuckCause: tt.wantCause}
 			if outcome != shedengine.Stuck || !reflect.DeepEqual(pointer, want) {
 				t.Errorf("Call() = %q, %+v, want %q, %+v", outcome, pointer, shedengine.Stuck, want)
 			}
