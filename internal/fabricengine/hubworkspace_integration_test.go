@@ -249,6 +249,34 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		}
 	})
 
+	t.Run("WritesABeamFileWithNoExtraMemberWhenItsAnchorCannotBeRead", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+			// The hub file's members are asked for after the pairs are listed and before a beam's file is built,
+			// so the beam's anchor turns unreadable between the two: a directory stands where its marker is read.
+			if beam == "" {
+				if err := os.RemoveAll(marker); err != nil {
+					t.Errorf("remove the anchor marker: %v", err)
+				}
+				if err := os.Mkdir(marker, 0o755); err != nil {
+					t.Errorf("plant a directory at the anchor marker: %v", err)
+				}
+			}
+			return map[string]json.RawMessage{"extra": json.RawMessage(`"present"`)}
+		}))
+
+		path, _ := regenerateHub(t, h)
+
+		if got := workspaceMember(t, path, "extra"); got != "present" {
+			t.Errorf("hub file member extra = %v; want present", got)
+		}
+		if got := workspaceMember(t, fabricengine.BeamWorkspacePath(h.Location, "b"), "extra"); got != nil {
+			t.Errorf("beam file member extra = %v; want none", got)
+		}
+	})
+
 	t.Run("ListsFolderAddedWhileWaitingForTheLock", func(t *testing.T) {
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		l := *h.Location
