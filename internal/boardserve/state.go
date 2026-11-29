@@ -134,7 +134,8 @@ func WriteLauncher(paths StatePaths, port int, token string) (string, error) {
 	return paths.Launcher, nil
 }
 
-// Probe reports whether the server on port answers GET /api/board with the token, with a 200.
+// Probe reports whether the server on port answers GET /api/board with the token, past its token check.
+// That is a 200, or the 500 of a server whose board does not load, whose page shows the error.
 func Probe(port int, token string) bool {
 	request, err := http.NewRequest(http.MethodGet, serverURL(port, routeBoard), nil)
 	if err != nil {
@@ -147,5 +148,5 @@ func Probe(port int, token string) bool {
 		return false
 	}
 	defer response.Body.Close()
-	return response.StatusCode == http.StatusOK
+	return response.StatusCode == http.StatusOK || response.StatusCode == http.StatusInternalServerError
 }
