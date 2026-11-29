@@ -35,6 +35,7 @@
 // and the PATTERN checks that read `PATTERN.md` and the base overview from PlanContext.PatternBase.
 // contracts/specs/loom-plan-checks-spec.md defines each finding.
 // The zero PlanContext skips the checks whose context field it leaves unset.
+// PlanContext.Progress, when set, is told the name of each stage of the checks as it starts.
 // A worktree with no `PATTERN.md`, or a nil PatternBase, runs no PATTERN check and reads no base.
 //
 // A plan gate that passes on informational findings alone writes them to a file under the run's told scratch directory.

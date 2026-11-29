@@ -440,7 +440,8 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 		return err
 	}
 	c.env.RecordEngine = recordEngine
-	c.env.PlanIndex = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()))
+	c.progress = newStageReporter()
+	c.env.PlanIndex = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), hubgeom.GateSlots(location), gateslot.WaitDir(location.AnchorPath()), c.progress.report)
 	return nil
 }
 
@@ -732,7 +733,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	runner.SetSessionEnd(shedadapters.UsageRecorder(location, shuttleengines.RecordReaders(fabricengine.ConfigDirs(location))))
 
 	websterGeom := hubgeom.WebsterGeometry(location)
-	websterGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), websterGeom.GateSlots, websterGeom.GateWaitDir)
+	websterGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), websterGeom.GateSlots, websterGeom.GateWaitDir, nil)
 	websterGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 
 	// frictionDir is the single resolved value every told-friction consumer below reads.
@@ -877,7 +878,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	// A key the run's autonomy forces answers its forced value while autonomy reads true.
 	settingLookup := autonomySettingLookup(configreg.SettingLookup(fabricengine.ConfigDirs(location)), func() bool { return runAutonomy(location) })
 
-	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir)
+	weaverGeom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), weaverGeom.GateSlots, weaverGeom.GateWaitDir, nil)
 	weaverGeom.VerifyHold = verifytree.NewPauseHold(pauseGeom, nil)
 	weaverDeps := weaverengine.RunDeps{
 		Geom:   weaverGeom,

@@ -52,6 +52,7 @@
 //     a deleted or re-signed member that Go code still references with no admissible card's target covering that code.
 //     It reports none when plan.Part is set, because the verdict rests on cards outside the part.
 //     A failed or timed-out types load degrades the plan gate to the scan, never to an error.
+//     So does a gate slot not held within its bound.
 //   - delete-target-gone (informational): a Delete target of a pending card that is already absent.
 //   - handle-name-failed, handle-canonical-collision (both blocking): CanonicalizeHandles,
 //     a declaration that fails to parse, or two draft handles that canonicalize to the same glyph.

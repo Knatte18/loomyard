@@ -69,6 +69,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it wakes at most once a second and backs off to a minute while the child shows no change,
 - the status panes' loop in `internal/statuspane/pane.go`:
   it polls from one second and backs off to eight seconds while the text shows no change,
+- validate-plan's stage reporter in `internal/loomcli/validateprogress.go`:
+  after a three-second quiet period it names the running stage,
+  and it wakes every fifteen seconds while the run lasts and spawns nothing,
 - creel's delivery workers in `internal/creelengine/deliver.go`:
   they probe from one second and double to eight seconds after every wake that delivers nothing,
   and they return to one second on a new post, reply, forward, inject or release and on a wake that delivers,

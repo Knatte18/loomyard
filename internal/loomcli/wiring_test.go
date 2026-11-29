@@ -880,6 +880,10 @@ func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	if c.shedPaths.CommitStatus == nil {
 		t.Error("c.shedPaths.CommitStatus = nil; want a non-nil seam")
 	}
+	// validate-plan names its stages through this reporter, on the production quiet period and repeat interval.
+	if c.progress == nil || c.progress.quiet != progressQuiet || c.progress.repeat != progressRepeat {
+		t.Errorf("progress = %+v; want a reporter with quiet %s and repeat %s", c.progress, progressQuiet, progressRepeat)
+	}
 	// validate-plan --rework reads the plan committed at HEAD through this seam.
 	if c.env.Rework.ReadCommitted == nil {
 		t.Error("env.Rework.ReadCommitted = nil; want the committed-file seam validate-plan --rework reads")

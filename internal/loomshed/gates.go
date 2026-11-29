@@ -264,6 +264,7 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 // The findings of the plan context checks over pc follow.
 // They cover only the cards not recorded done, since a done card's rename already ran.
 func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
+	pc.Progress.Report(runRecordStage)
 	impl, st, err := weaverengine.Active(weaverengine.ActiveDeps{AnchorRoot: anchorPath})
 	if err != nil {
 		return nil, err
@@ -272,6 +273,7 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 	if err != nil {
 		return nil, err
 	}
+	pc.Progress.Report(doneCardStage)
 	edited, err := runplan.EditedDoneCards(plan, st)
 	if err != nil {
 		return nil, err
@@ -441,6 +443,7 @@ func LensReviewOnly(findings string) bool {
 // A plan that cannot be read as committed at HEAD is a returned error.
 // The findings of the plan context checks over pc, run over every card of the fresh generation, follow.
 func ValidateReworkPlan(plan *planparser.Plan, worktreeRoot string, index planindex.Index, readCommitted func(anchorRel string) ([]byte, bool, error), pc PlanContext) ([]planindex.Finding, error) {
+	pc.Progress.Report(reworkHeadStage)
 	told, err := NextReworkCardNumber(plan.Dir, readCommitted)
 	if err != nil {
 		return nil, fmt.Errorf("read the plan committed at HEAD: %w", err)

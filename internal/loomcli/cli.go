@@ -129,6 +129,9 @@ type loomCLI struct {
 	// parentCodeDirt is the seam through which the Finalize goto guard reads the parent pair's code checkout.
 	// It reports the tracked dirty paths and whether fabric holds a merge record; untagged tests substitute canned answers.
 	parentCodeDirt func() (checkout string, paths []string, mergeRecord bool, err error)
+	// progress names validate-plan's running stage on stderr once a run outlasts its quiet period.
+	// wireLightweight sets it; nil, as on a hand-populated receiver, keeps the verb silent.
+	progress *stageReporter
 	// spec is the shedverbs.Spec that the pre-run fills in place (arm.go).
 	// The shedverbs verbs read it at run time.
 	// It is non-nil after newLoomCLI, so Command() can hand the same pointer to shedverbs.Verbs before the pre-run has run.

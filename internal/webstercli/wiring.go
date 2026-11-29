@@ -158,7 +158,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	}
 
 	geom := hubgeom.WebsterGeometry(loc)
-	geom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), geom.GateSlots, geom.GateWaitDir)
+	geom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), geom.GateSlots, geom.GateWaitDir, nil)
 	gateTiers, err := gateTiersValue(geom.GateConfig)
 	if err != nil {
 		return err
@@ -288,7 +288,7 @@ func (c *websterCLI) wireStandalone(cwd, stencilsDir, planDir, targetDirFlag str
 	}
 
 	geom := standalonegeom.WebsterGeometry(res.Target, res.StateDir)
-	geom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), geom.GateSlots, geom.GateWaitDir)
+	geom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), geom.GateSlots, geom.GateWaitDir, nil)
 	reedGeom := standalonegeom.ReedGeometry(res.Target, res.StateDir, res.Hash8)
 	geom.StencilsDir = res.StencilsDir
 	geom.PlanDir = res.PlanDir

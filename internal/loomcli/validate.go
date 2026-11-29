@@ -201,6 +201,10 @@ a Parts-Plan-Write row.
 
 The five flags are mutually exclusive.
 
+A run that lasts past a few seconds names, on stderr, the check it is in,
+waiting for a gate slot or running go list included, and names it again while it
+lasts; stdout carries only the envelope.
+
 Example:
   lym loom validate-plan
   lym loom validate-plan --part <name>
@@ -216,6 +220,7 @@ Example:
 				return nil
 			}
 			out := cmd.OutOrStdout()
+			defer c.progress.start(cmd.ErrOrStderr(), out)()
 
 			if requireApproved && rework {
 				clihelp.SetExit(cmd.Context(), output.Err(out, "loom: validate-plan: --require-approved and --rework are mutually exclusive"))
@@ -259,6 +264,7 @@ Example:
 			planDir := planparser.PlanDir(c.env.AnchorPath)
 			var plan *planparser.Plan
 			var err error
+			c.progress.report(parsePlanStage)
 			if overlay {
 				var refusal string
 				plan, refusal, err = overlaidPlan(cmd.InOrStdin(), planDir)
@@ -328,6 +334,7 @@ Example:
 // An absent gate.yaml refuses no raw command, so the verbs stay usable in a repo without one.
 // Every error names validate-plan and the config to fix.
 func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
+	c.progress.report(planConfigStage)
 	language, err := languageconfig.Load(fabricengine.ConfigDirs(c.location))
 	if err != nil {
 		return loomshed.PlanContext{}, fmt.Errorf("loom: validate-plan: %w", err)
@@ -349,6 +356,7 @@ func (c *loomCLI) planContext() (loomshed.PlanContext, error) {
 		SeamTests:          loomshed.SeamTestReader(c.env.WorktreeRoot),
 		DecisionRecordPath: c.env.PatternRecordPath,
 		PatternBase:        loomshed.PatternBaseReader(c.env.WorktreeRoot, c.env.VerifyMergeBase),
+		Progress:           c.progress.report,
 	}, nil
 }
 

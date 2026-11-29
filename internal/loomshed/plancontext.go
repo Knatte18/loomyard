@@ -57,7 +57,19 @@ type PlanContext struct {
 	// its merge base with the parent, or at HEAD when no parent is recorded; nil bytes mean the file is absent there.
 	// Nil skips the PATTERN checks.
 	PatternBase func() ([]byte, error)
+	// Progress receives the name of each stage of the plan checks as it starts; nil drops them.
+	Progress planindex.Progress
 }
+
+// Stages the plan checks name to PlanContext.Progress.
+const (
+	runRecordStage  = "read the implementer's run record"
+	doneCardStage   = "done-card and overview-frame checks"
+	reworkHeadStage = "read the plan committed at HEAD"
+	patternStage    = "PATTERN checks against the decision record and the base PATTERN.md, read through git"
+	seamTestStage   = "seam-test check over the worktree's seam-marked tests"
+	docGoStage      = "doc.go check"
+)
 
 // planContextFindings returns the findings of the context checks over cards and plan, in the order they are appended.
 // The PATTERN findings of patternPlanFindings follow the mismatch findings; they read worktreeRoot's PATTERN.md.
@@ -81,6 +93,7 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		}
 	}
 
+	pc.Progress.Report(patternStage)
 	mismatches, err := patternChangeMismatches(plan, pc.DecisionRecordPath)
 	if err != nil {
 		return nil, err
@@ -94,6 +107,7 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 	findings = append(findings, verifyLineFindings(cards, pc.RefuseRaw)...)
 	findings = append(findings, testTierFindings(plan, cards, pc.TierTags)...)
 	if plan.GoToolchain() && pc.SeamTests != nil {
+		pc.Progress.Report(seamTestStage)
 		seams, err := pc.SeamTests()
 		if err != nil {
 			return nil, err
@@ -105,6 +119,7 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		findings = append(findings, seamFindings...)
 	}
 	if plan.GoToolchain() {
+		pc.Progress.Report(docGoStage)
 		docGoFound, err := docGoFindings(plan, cards, worktreeRoot, index)
 		if err != nil {
 			return nil, err
