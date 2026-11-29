@@ -43,7 +43,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/selfexec"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
 
@@ -548,10 +547,7 @@ Example:
 				StartBound:  15 * time.Second,
 				Poll:        time.Second,
 			}
-			// An agent's call must end while its session is warm; the operator's waits for the opener.
-			if strand := strandNameFromEnv(); strand != "" {
-				deps.OpenerCap = shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), strand).Cap
-			}
+			deps.OpenerCap = openerCap(fabricengine.ConfigDirs(location), strandNameFromEnv())
 			result, err := runOpen(deps)
 			if err != nil {
 				return outputError(out, err.Error())
@@ -585,7 +581,7 @@ with no request, or when the lym binary is replaced. Takes no payload.`,
 					BoardPath: serveConfig.Path,
 					LockWait:  5 * time.Second,
 					IdleBound: 30 * time.Minute,
-					PollBound: 30 * time.Second,
+					PollBound: 50 * time.Second,
 					Log:       cmd.ErrOrStderr(),
 					Register: func() error {
 						return runproc.Register(fabricengine.RunProcDir(hub), runproc.HubOwner, runproc.SelfRecord(runproc.RoleBoardServer))

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardserve"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -96,6 +97,27 @@ func (f *openFixture) replaceOnProbe() {
 	}
 }
 
+func TestOpenerCap(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name, strand string
+		want         time.Duration
+	}{
+		{"TheOperatorIsNotCapped", "", 0},
+		// A strand that does not parse takes the keep-warm fallback.
+		{"AnAgentTakesTheKeepWarmCap", "unparsed", 250 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := openerCap(configengine.Dirs{}, tt.strand); got != tt.want {
+				t.Errorf("openerCap(%q) = %v; want %v", tt.strand, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunOpen(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -114,6 +136,26 @@ func TestRunOpen(t *testing.T) {
 			spawn := f.deps.Spawn
 			f.deps.Spawn = func(primeAnchor, logPath string) error {
 				f.hold()
+				return spawn(primeAnchor, logPath)
+			}
+		}, true, 1},
+		{"AServerThatExitsBeforeItAnswers", func(f *openFixture) {
+			held, err := lock.AcquireWriteLock(f.deps.Paths.Lock)
+			if err != nil {
+				f.t.Fatalf("take the server lock: %v", err)
+			}
+			f.record(previousPort)
+			probe := f.deps.Probe
+			f.deps.Probe = func(server boardserve.State) error {
+				if server.Port == previousPort {
+					_ = held.Release()
+				}
+				return probe(server)
+			}
+			spawn := f.deps.Spawn
+			f.deps.Spawn = func(primeAnchor, logPath string) error {
+				f.hold()
+				f.record(answeringPort)
 				return spawn(primeAnchor, logPath)
 			}
 		}, true, 1},

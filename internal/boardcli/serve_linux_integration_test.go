@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -108,6 +110,23 @@ func TestBoardServeScenario(t *testing.T) {
 	}
 	if cwd != prime {
 		t.Errorf("the server runs in %s; want the prime %s", cwd, prime)
+	}
+
+	records, err := runproc.List(fabricengine.RunProcDir(hub.Path), runproc.HubOwner)
+	if err != nil {
+		t.Fatalf("runproc.List: %v", err)
+	}
+	if !slices.ContainsFunc(records, func(record runproc.Record) bool {
+		return record.Role == runproc.RoleBoardServer && record.PID == server.PID
+	}) {
+		t.Errorf("hub records = %+v; want the server %d registered as the board server", records, server.PID)
+	}
+	logged, err := os.ReadFile(paths.Log)
+	if err != nil {
+		t.Fatalf("read the server log: %v", err)
+	}
+	if first, _, _ := strings.Cut(string(logged), "\n"); first != "lym board serve pid "+strconv.Itoa(server.PID) {
+		t.Errorf("first log line = %q; want the server's pid line", first)
 	}
 
 	if second := run(hub.PairCodeWorktree("task"), "open"); second.Started {

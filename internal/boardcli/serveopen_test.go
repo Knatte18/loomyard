@@ -17,11 +17,14 @@ func TestServeOpenRefusals(t *testing.T) {
 
 	const noHub = "needs the hub's board config, which only a run from a worktree of the hub resolves: way forward: run it from a worktree of the hub, without --board-path"
 	const runAgent = "ly:some-task:webster"
+	const orch = "ly:some-task:orch"
 	tests := []struct {
 		name, strand, verb, want string
 	}{
 		{"OpenOutsideAHub", "", "open", "lym board open " + noHub},
 		{"ServeOutsideAHub", "", "serve", "lym board serve " + noHub},
+		// An orch is no run agent, so only the missing hub stops it.
+		{"OpenFromAnOrch", orch, "open", "lym board open " + noHub},
 		{"OpenFromARunAgent", runAgent, "open", "the run session " + runAgent + " cannot run lym board open: the board viewer and its server are the operator's tools"},
 		{"ServeFromARunAgent", runAgent, "serve", "the run session " + runAgent + " cannot run lym board serve: the board viewer and its server are the operator's tools"},
 	}

@@ -10,7 +10,8 @@
 //   - `open` and `serve`, the board page and its server, are built in `Command`.
 //
 // `open` makes sure the hub's board server answers, and opens the launcher page in the default browser.
-// When no process holds the server's lock, it first starts a detached `serve` in the prime.
+// When no process holds the server's lock, or its holder exits before answering,
+// it starts a detached `serve` in the prime, whose output goes to the server log.
 // It prints the page's address, which carries no token, the launcher's path and whether it started the server.
 // `serve` is internal: it runs `boardserve.Run` over the hub's board, writing as the operator,
 // and a second server of a hub succeeds with `"running":true`.

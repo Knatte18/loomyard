@@ -13,9 +13,11 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/boardserve"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // refuseRunAgent refuses the board viewer verb to a session of a run's agent.
@@ -33,7 +35,7 @@ type openDeps struct {
 	Paths boardserve.StatePaths
 	// Prime returns the anchored directory of the hub's prime, which a started server runs in.
 	Prime func() (string, error)
-	// Spawn starts a detached server in primeAnchor, its errors appended to the file at logPath.
+	// Spawn starts a detached server in primeAnchor, its output appended to the file at logPath.
 	Spawn func(primeAnchor, logPath string) error
 	Probe func(boardserve.State) error
 	// Running reports whether the process pid runs.
@@ -56,21 +58,36 @@ type openResult struct {
 	Started bool
 }
 
+// openerCap bounds how long a caller of strand waits for the opener's exit.
+// An agent's call must end while its session is warm; the operator's, with an empty strand, is not capped.
+func openerCap(dirs configengine.Dirs, strand string) time.Duration {
+	if strand == "" {
+		return 0
+	}
+	return shuttleengines.KeepWarm(dirs, strand).Cap
+}
+
 // runOpen makes sure the hub's board server answers and opens its page.
-// It starts a server only when none holds the lock.
+// It starts a server when none holds the lock, one that held it and exited before answering included.
 // The token reaches the browser through the launcher file alone, never a command line.
 func runOpen(deps openDeps) (openResult, error) {
 	live, err := boardserve.Live(deps.Paths)
 	if err != nil {
 		return openResult{}, err
 	}
-	if !live {
+	spawn := func() error {
 		primeAnchor, err := deps.Prime()
 		if err != nil {
-			return openResult{}, err
+			return err
 		}
 		if err := deps.Spawn(primeAnchor, deps.Paths.Log); err != nil {
-			return openResult{}, fmt.Errorf("start the board server: %w: way forward: check that lym runs from this shell and read the server log %s, then run lym board open again", err, deps.Paths.Log)
+			return fmt.Errorf("start the board server: %w: way forward: check that lym runs from this shell and read the server log %s, then run lym board open again", err, deps.Paths.Log)
+		}
+		return nil
+	}
+	if !live {
+		if err := spawn(); err != nil {
+			return openResult{}, err
 		}
 	}
 
@@ -78,11 +95,16 @@ func runOpen(deps openDeps) (openResult, error) {
 	bound := time.After(deps.StartBound)
 	for {
 		// A server this call started has not answered for itself until it holds the lock.
-		held := live
-		if !held {
-			if held, err = boardserve.Live(deps.Paths); err != nil {
+		held, err := boardserve.Live(deps.Paths)
+		if err != nil {
+			return openResult{}, err
+		}
+		// The server that held the lock has exited before it answered, so this call starts one.
+		if live && !held {
+			if err := spawn(); err != nil {
 				return openResult{}, err
 			}
+			live = false
 		}
 		if held {
 			recorded, found, err := boardserve.ReadState(deps.Paths)
@@ -93,7 +115,8 @@ func runOpen(deps openDeps) (openResult, error) {
 		}
 		select {
 		case <-bound:
-			return openResult{}, fmt.Errorf("the board server did not answer within %s; its log %s opens with its pid: way forward: end that process if it hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
+			return openResult{}, fmt.Errorf("the board server did not answer within %s; its log %s opens with the pid of the last server that took the lock: "+
+				"way forward: read the log for the server's error, end that process if it hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
 		case <-time.After(deps.Poll):
 		}
 	}
@@ -123,7 +146,8 @@ func runOpen(deps openDeps) (openResult, error) {
 	return openResult{Address: boardserve.PageAddress(server.Port), Launcher: launcher, Started: !live}, nil
 }
 
-// spawnServer starts a detached `lym board serve` in primeAnchor, with its stderr appended to the file at logPath.
+// spawnServer starts a detached `lym board serve` in primeAnchor, appending its output to the file at logPath.
+// Both streams go there, since the server reports a failure as an envelope on stdout.
 func spawnServer(primeAnchor, logPath string) error {
 	binary, err := selfexec.LymBinary()
 	if err != nil {
@@ -140,6 +164,7 @@ func spawnServer(primeAnchor, logPath string) error {
 
 	cmd := exec.Command(binary, "board", "serve")
 	cmd.Dir = primeAnchor
+	cmd.Stdout = log
 	cmd.Stderr = log
 	proc.Detach(cmd)
 	logger.Info("boardcli: starting the board server", "dir", primeAnchor, "log", logPath)
