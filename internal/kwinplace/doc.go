@@ -29,6 +29,9 @@
 // A full desktop is never a target, and only the target desktop's windows are rearranged.
 //
 // A placement records its window, waits for it to appear, and then waits for its parent window's place.
+// A parent with no entry in the places file is waited for only briefly.
+// A parent whose window was never placed never gets one.
+// A parent wait that gives up logs why, and the window is then counted from the current desktop.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
 // A process holding the placement lock takes the script lock inside it for each run, never the other way round.

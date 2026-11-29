@@ -22,9 +22,10 @@ const placementLockFileName = "kwinplace.lock"
 
 // The production bounds of a placement.
 const (
-	defaultWindowWait = 10 * time.Second
-	defaultParentWait = 180 * time.Second
-	defaultLockWait   = 120 * time.Second
+	defaultWindowWait       = 10 * time.Second
+	defaultParentWait       = 180 * time.Second
+	defaultParentAbsentWait = 10 * time.Second
+	defaultLockWait         = 120 * time.Second
 )
 
 // windowQueryPause is the least time between one query for a new window ending and the next starting.
@@ -74,7 +75,9 @@ type Flow struct {
 
 	windowWait time.Duration
 	parentWait time.Duration
-	lockWait   time.Duration
+	// parentAbsentWait bounds the wait for a parent while the places file holds no entry of it.
+	parentAbsentWait time.Duration
+	lockWait         time.Duration
 }
 
 // NewFlow returns the flow that places windows through runner and calls afterPlace once a window's placement has ended.
@@ -90,6 +93,7 @@ func NewFlow(runner *Runner, afterPlace func(ctx context.Context) error) Flow {
 		acquireLock:      lock.AcquireWriteLock,
 		windowWait:       defaultWindowWait,
 		parentWait:       defaultParentWait,
+		parentAbsentWait: defaultParentAbsentWait,
 		lockWait:         defaultLockWait,
 	}
 }
@@ -154,13 +158,21 @@ func (f Flow) placeWindow(ctx context.Context, run *flowRun) error {
 
 	needsAnchor := run.needsAnchor(snap, ReadPlaces(run.placesPath))
 	// One bound covers every wait for the parent, counted from the first.
+	// A wait that gives up moves the bound to its end, so the placement anchors without waiting again.
 	var parentDeadline time.Time
 	for {
 		if needsAnchor {
 			if parentDeadline.IsZero() {
 				parentDeadline = f.now().Add(f.parentWait)
 			}
-			f.awaitParent(ctx, run.placesPath, run.req.Parent, parentDeadline)
+			logger.Info("kwinplace: waiting for the parent window's place",
+				"worktree", run.req.Worktree, "parent", run.req.Parent,
+				"until", parentDeadline, "absent_wait", f.parentAbsentWait)
+			if err := f.awaitParent(ctx, run.placesPath, run.req.Parent, parentDeadline); err != nil && ctx.Err() == nil {
+				logger.Warn("kwinplace: gave up waiting for the parent window's place",
+					"worktree", run.req.Worktree, "parent", run.req.Parent, "reason", err)
+				parentDeadline = f.now()
+			}
 		}
 		held, err := f.takeLock(ctx, run)
 		if err != nil {

@@ -15,9 +15,58 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestFlow_PlaceLogsWhyItGaveUpOnTheParent is not parallel: it captures the process-wide logger.
+func TestFlow_PlaceLogsWhyItGaveUpOnTheParent(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	tests := []struct {
+		name string
+		// parent seeds the parent's entry, nil for none.
+		parent func(h *flowHarness)
+		want   string
+	}{
+		{"NoParentEntry", nil, `the places file holds no entry of \"t9\" at least 10s after the wait began`},
+		{"AnUnsettledParent", func(h *flowHarness) { h.reopen(parentName, 9) }, `the placement of the window of \"t9\" did not finish within 3m0s`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := logcapture.CaptureVerbose(t)
+			h := newFlowHarness(t)
+			if tt.parent != nil {
+				tt.parent(h)
+			}
+			if err := h.place(); err != nil {
+				t.Fatalf("Place() error = %v", err)
+			}
+			got := logs.String()
+			for _, line := range []string{"kwinplace: waiting for the parent window's place", "kwinplace: gave up waiting for the parent window's place", tt.want} {
+				if !strings.Contains(got, line) {
+					t.Errorf("logs = %q; want them to hold %q", got, line)
+				}
+			}
+		})
+	}
+
+	t.Run("ACancelLogsNoGiveUp", func(t *testing.T) {
+		logs := logcapture.CaptureVerbose(t)
+		h := newFlowHarness(t)
+		h.reopen(parentName, 9)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		h.onSleep = func(int) { cancel() }
+		if err := h.flow.Place(ctx, h.req); !errors.Is(err, context.Canceled) {
+			t.Fatalf("Place() error = %v; want context.Canceled", err)
+		}
+		if got, line := logs.String(), "kwinplace: gave up waiting for the parent window's place"; strings.Contains(got, line) {
+			t.Errorf("logs = %q; want them not to hold %q", got, line)
+		}
+	})
+}
 
 func TestMode(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -151,11 +200,12 @@ func newFlowHarness(t *testing.T) *flowHarness {
 				h.onSleep(len(h.sleeps))
 			}
 		},
-		lockPath:    filepath.Join(t.TempDir(), placementLockFileName),
-		acquireLock: lock.AcquireWriteLock,
-		windowWait:  defaultWindowWait,
-		parentWait:  defaultParentWait,
-		lockWait:    defaultLockWait,
+		lockPath:         filepath.Join(t.TempDir(), placementLockFileName),
+		acquireLock:      lock.AcquireWriteLock,
+		windowWait:       defaultWindowWait,
+		parentWait:       defaultParentWait,
+		parentAbsentWait: defaultParentAbsentWait,
+		lockWait:         defaultLockWait,
 	}
 	return h
 }
@@ -646,8 +696,25 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
-	run("NoParentEntryFallsBackToTheCurrentDesktop", func(t *testing.T, h *flowHarness) {
+	run("NoParentEntryFallsBackWithinTheAbsentBound", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantEnded(1)
+		h.wantTarget("d2")
+		if home := ReadPlaces(h.path)["t1"].Home; home != "" {
+			t.Errorf("home = %q; want none", home)
+		}
+		want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 3 * time.Second}
+		if !slices.Equal(h.sleeps, want) {
+			t.Errorf("sleeps = %v; want %v, ending at the 10s absent bound", h.sleeps, want)
+		}
+	})
+
+	run("AnUnsettledParentIsPolledWithBackoff", func(t *testing.T, h *flowHarness) {
 		h.current = "d2"
+		h.reopen(parentName, 9)
 		h.onSleep = func(n int) {
 			if n == 5 {
 				h.reopen("t4", 4)
@@ -657,12 +724,27 @@ func TestFlow_Place(t *testing.T) {
 			t.Fatalf("Place() error = %v", err)
 		}
 		h.wantTarget("d2")
-		if home := ReadPlaces(h.path)["t1"].Home; home != "" {
-			t.Errorf("home = %q; want none", home)
-		}
 		want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second, time.Second, 2 * time.Second}
 		if len(h.sleeps) < len(want) || !slices.Equal(h.sleeps[:len(want)], want) {
 			t.Errorf("sleeps = %v; want them to start %v", h.sleeps, want)
+		}
+	})
+
+	run("AParentRecordedLateIsWaitedForPastTheAbsentBound", func(t *testing.T, h *flowHarness) {
+		h.onSleep = func(n int) {
+			switch n {
+			case 1:
+				h.reopen(parentName, 9)
+			case 5:
+				h.parentOn("d3")
+			}
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantTarget("d3")
+		if elapsed := h.now.Sub(h.start); elapsed != 16*time.Second {
+			t.Errorf("waited %s; want 16s, until the parent settled", elapsed)
 		}
 	})
 
