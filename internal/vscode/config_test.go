@@ -36,10 +36,10 @@ func assertLook(t *testing.T, settings map[string]any) {
 }
 
 // TestWriteVSCodeConfigCreatesFilesWhenAbsent pins the full generated config:
-// the settings.json keys, and the one on-demand reed attach task with its command, args and presentation.
+// the settings.json keys, and the two on-demand tasks with their commands, args and presentations.
 // The config has no folder-open trigger.
 //
-//testtiming:keep pins the whole settings.json and the attach task's shape, which no covering test asserts
+//testtiming:keep pins the whole settings.json and the tasks' shapes, which no covering test asserts
 func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 	tiergate.Require(t, 0)
 	dir := t.TempDir()
@@ -69,35 +69,25 @@ func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 		t.Fatalf("files.watcherExclude[**/_lym/**] = %v; want true", excludeLym)
 	}
 
-	tasks := readTasksFile(t, dir).Tasks
-	if len(tasks) != 1 {
-		t.Fatalf("got %d tasks, want exactly 1: %v", len(tasks), tasks)
+	want := []map[string]any{
+		{
+			"label":        "reed attach",
+			"type":         "shell",
+			"command":      lymPath,
+			"args":         []any{"reed", "attach"},
+			"presentation": map[string]any{"reveal": "always", "panel": "new", "echo": true, "focus": true},
+		},
+		{
+			"label":        "board open",
+			"type":         "shell",
+			"command":      lymPath,
+			"args":         []any{"board", "open"},
+			"presentation": map[string]any{"reveal": "always", "panel": "shared", "echo": true, "focus": false},
+		},
 	}
-	task := tasks[0]
-	if task["label"] != "reed attach" {
-		t.Errorf("label = %v; want reed attach", task["label"])
-	}
-	if task["command"] != lymPath {
-		t.Errorf("command = %v; want %q", task["command"], lymPath)
-	}
-	args, _ := task["args"].([]any)
-	if len(args) != 2 || args[0] != "reed" || args[1] != "attach" {
-		t.Errorf("args = %v; want [reed attach]", task["args"])
-	}
-	for _, key := range []string{"runOptions", "dependsOn"} {
-		if _, ok := task[key]; ok {
-			t.Errorf("task carries %s = %v; want none, so opening the folder runs nothing", key, task[key])
-		}
-	}
-	presentation, ok := task["presentation"].(map[string]any)
-	if !ok {
-		t.Fatalf("task missing presentation")
-	}
-	wantPresentation := map[string]any{"reveal": "always", "panel": "new", "echo": true, "focus": true}
-	for key, want := range wantPresentation {
-		if presentation[key] != want {
-			t.Errorf("presentation.%s = %v; want %v", key, presentation[key], want)
-		}
+	// Equality of the whole task also rules out a runOptions or dependsOn key, so opening the folder runs nothing.
+	if got := readTasksFile(t, dir).Tasks; !reflect.DeepEqual(got, want) {
+		t.Errorf("tasks = %v; want %v", got, want)
 	}
 }
 
@@ -121,7 +111,7 @@ func readTasksFile(t *testing.T, dir string) tasksFile {
 	return tasks
 }
 
-// TestWriteConfigFallsBackToBareName pins that an empty lym path degrades to the bare binary name in the generated task.
+// TestWriteConfigFallsBackToBareName pins that an empty lym path degrades to the bare binary name in the generated tasks.
 func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -132,11 +122,13 @@ func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	}
 
 	tasks := readTasksFile(t, dir).Tasks
-	if len(tasks) != 1 {
-		t.Fatalf("got %d tasks, want exactly 1: %v", len(tasks), tasks)
+	if len(tasks) != 2 {
+		t.Fatalf("got %d tasks, want exactly 2: %v", len(tasks), tasks)
 	}
-	if tasks[0]["command"] != "lym" {
-		t.Errorf("command = %v; want lym", tasks[0]["command"])
+	for _, task := range tasks {
+		if task["command"] != "lym" {
+			t.Errorf("%v command = %v; want lym", task["label"], task["command"])
+		}
 	}
 }
 
@@ -190,8 +182,12 @@ func TestWriteConfigRewritesOwnSettingsKeysAndOverwritesTasks(t *testing.T) {
 	if tasks.Version != "2.0.0" {
 		t.Errorf("tasks.json was not overwritten: version = %v", tasks.Version)
 	}
-	if len(tasks.Tasks) != 1 || tasks.Tasks[0]["label"] != "reed attach" {
-		t.Errorf("tasks = %v; want the single reed attach task", tasks.Tasks)
+	if len(tasks.Tasks) != 2 || tasks.Tasks[0]["label"] != "reed attach" || tasks.Tasks[1]["label"] != "board open" {
+		t.Fatalf("tasks = %v; want the reed attach and board open tasks", tasks.Tasks)
+	}
+	presentation, _ := tasks.Tasks[1]["presentation"].(map[string]any)
+	if presentation["reveal"] != "always" || presentation["focus"] != false {
+		t.Errorf("board open presentation = %v; want reveal always and focus false", presentation)
 	}
 }
 
@@ -303,8 +299,8 @@ func TestWriteConfigLeavesUndecodableSettingsAlone(t *testing.T) {
 		if got, _ := os.ReadFile(settingsPath); string(got) != content {
 			t.Errorf("settings.json = %q; want %q untouched", got, content)
 		}
-		if tasks := readTasksFile(t, dir); len(tasks.Tasks) != 1 {
-			t.Errorf("tasks = %v; want the single reed attach task", tasks.Tasks)
+		if tasks := readTasksFile(t, dir); len(tasks.Tasks) != 2 {
+			t.Errorf("tasks = %v; want the reed attach and board open tasks", tasks.Tasks)
 		}
 	}
 }
