@@ -368,8 +368,11 @@ textarea { min-height: 6rem; }
     return new Promise(function (resolve) { setTimeout(resolve, milliseconds); });
   }
 
+  var LOST_WRITE = "The answer was lost, so the write may or may not have been saved: compare the entry as the page next shows it.";
+
   // request retries a failed request with backoff for a minute before it gives up.
-  function request(path, options) {
+  // With once set it never resends: a resent write could meet its own saved result.
+  function request(path, options, once) {
     var delay = 1000;
     var waited = 0;
     options.headers = Object.assign({ Authorization: "Bearer " + token }, options.headers);
@@ -379,6 +382,7 @@ textarea { min-height: 6rem; }
         if (response.status === 401 || response.status === 421 || response.status >= 500) throw new Error("request failed");
         return response.json();
       }).catch(function (error) {
+        if (once) throw error;
         if (waited >= 60000) {
           showNotice("The board server does not answer: run lym board open.");
           throw error;
@@ -411,7 +415,7 @@ textarea { min-height: 6rem; }
   }
 
   function write(payload) {
-    return request(API_WRITE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    return request(API_WRITE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, true);
   }
 
   // Writes.
@@ -535,7 +539,7 @@ textarea { min-height: 6rem; }
         save.disabled = false;
         if (answer.ok) {
           editForms.delete(entry.slug);
-          actionMessages.set(entry.slug, "Saved.");
+          actionMessages.set(entry.slug, answer.warning || "Saved.");
           replaceEntry(entry.slug, answer.entry);
           renderEntries();
           return;
@@ -551,7 +555,11 @@ textarea { min-height: 6rem; }
         }
         replaceEntry(entry.slug, answer.entry);
         renderEntries();
-      }, function () { save.disabled = false; });
+      }, function () {
+        save.disabled = false;
+        state.dirty = true;
+        message.textContent = LOST_WRITE;
+      });
     });
     editForms.set(entry.slug, state);
     return state;
@@ -572,16 +580,21 @@ textarea { min-height: 6rem; }
       button.addEventListener("click", function () {
         button.disabled = true;
         write({ op: op, slug: entry.slug, revision: entry.revision }).then(function (answer) {
-          actionMessages.set(entry.slug, answer.ok ? "" : answer.error);
+          actionMessages.set(entry.slug, answer.ok ? answer.warning || "" : answer.error);
           if (answer.ok || "entry" in answer) {
             var form = editForms.get(entry.slug);
-            if (form && answer.entry) form.revision = answer.entry.revision;
+            // A form behind the board keeps its revision, so its Save is refused as stale.
+            if (form && answer.ok && answer.entry && form.revision === entry.revision) form.revision = answer.entry.revision;
             if (form && !form.dirty) editForms.delete(entry.slug);
             replaceEntry(entry.slug, answer.entry);
           }
           button.disabled = false;
           renderEntries();
-        }, function () { button.disabled = false; });
+        }, function () {
+          button.disabled = false;
+          actionMessages.set(entry.slug, LOST_WRITE);
+          renderEntries();
+        });
       });
       bar.appendChild(button);
     });
@@ -625,7 +638,10 @@ textarea { min-height: 6rem; }
           replaceEntry(created, answer.entry);
         }
         renderEntries();
-      }, function () { save.disabled = false; });
+      }, function () {
+        save.disabled = false;
+        message.textContent = LOST_WRITE;
+      });
     });
     byId("create").appendChild(details);
     return {

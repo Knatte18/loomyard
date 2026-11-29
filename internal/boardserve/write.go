@@ -92,7 +92,7 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.applyWrite(request)
+	warning, err := s.applyWrite(request)
 	var stale *boardengine.StaleEntryError
 	if errors.As(err, &stale) {
 		respond(w, http.StatusConflict, map[string]any{"ok": false, "error": stale.Error(), "entry": stale.Fresh})
@@ -107,7 +107,11 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	respond(w, http.StatusOK, map[string]any{"ok": true, "entry": findEntry(view, request.Slug)})
+	answer := map[string]any{"ok": true, "entry": findEntry(view, request.Slug)}
+	if warning != "" {
+		answer["warning"] = warning
+	}
+	respond(w, http.StatusOK, answer)
 }
 
 // findEntry returns the task or note slug of view, or nil when it holds none.
@@ -120,36 +124,41 @@ func findEntry(view boardengine.BoardView, slug string) *boardengine.ViewEntry {
 }
 
 // applyWrite runs the one board write request names, checked against the entry revision it states.
-func (s *Server) applyWrite(request writeRequest) error {
+// It returns the warning the board gives a saved write that a stored decision record does not cover, else "".
+func (s *Server) applyWrite(request writeRequest) (string, error) {
 	op, slug := request.Op, request.Slug
 	allowed, known := opFields[op]
 	if !known {
-		return fmt.Errorf("unknown op %q: the ops are %s, %s, %s, %s, %s and %s", op, opCreate, opEdit, opRelease, opPromote, opDraft, opUndraft)
+		return "", fmt.Errorf("unknown op %q: the ops are %s, %s, %s, %s, %s and %s", op, opCreate, opEdit, opRelease, opPromote, opDraft, opUndraft)
 	}
 	for field := range request.Fields {
 		if !slices.Contains(allowed, field) {
 			if len(allowed) == 0 {
-				return fmt.Errorf("the page's %s takes no field, and the write carries %q", op, field)
+				return "", fmt.Errorf("the page's %s takes no field, and the write carries %q", op, field)
 			}
-			return fmt.Errorf("the page's %s takes no field %q: it takes %s", op, field, strings.Join(allowed, ", "))
+			return "", fmt.Errorf("the page's %s takes no field %q: it takes %s", op, field, strings.Join(allowed, ", "))
 		}
 	}
+	if kind, present := request.Fields["kind"]; present && kind != boardengine.KindTask && kind != boardengine.KindNote {
+		return "", fmt.Errorf("the page's %s makes a %s or a %s, and the write carries kind %q: way forward: pick one of the two",
+			op, boardengine.KindTask, boardengine.KindNote, kind)
+	}
 	if op != opCreate && request.Revision == "" {
-		return fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now", op, slug)
+		return "", fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now", op, slug)
 	}
 
 	board := s.config.Board.Expecting(slug, request.Revision)
 	if op == opCreate {
 		board = s.config.Board.Expecting(slug, "")
 	}
-	upsert := func() error {
+	upsert := func() (string, error) {
 		fields := maps.Clone(request.Fields)
 		if fields == nil {
 			fields = map[string]any{}
 		}
 		fields["slug"] = slug
-		_, err := board.UpsertTaskReporting(fields)
-		return err
+		result, err := board.UpsertTaskReporting(fields)
+		return result.RecordWarning, err
 	}
 	// An edit is judged by the write section alone.
 	if op == opEdit {
@@ -158,21 +167,21 @@ func (s *Server) applyWrite(request writeRequest) error {
 
 	view, err := s.config.Board.View()
 	if err != nil {
-		return err
+		return "", err
 	}
 	entry := findEntry(view, slug)
 	switch op {
 	case opCreate:
 		if entry != nil {
-			return &boardengine.StaleEntryError{Slug: slug, Fresh: entry}
+			return "", &boardengine.StaleEntryError{Slug: slug, Fresh: entry}
 		}
 		return upsert()
 	case opPromote:
 		if entry != nil && entry.Kind == boardengine.KindTask {
-			return fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", slug)
+			return "", fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", slug)
 		}
-		_, err := board.PromoteTo(slug, "", nil)
-		return err
+		result, err := board.PromoteTo(slug, "", nil)
+		return result.RecordWarning, err
 	}
 
 	// The rule of a release, draft or undraft reads the entry's kind and status,
@@ -180,20 +189,20 @@ func (s *Server) applyWrite(request writeRequest) error {
 	isProject := slices.ContainsFunc(view.Projects, func(project boardengine.ViewProject) bool { return project.Slug == slug })
 	switch {
 	case isProject:
-		return taskOnlyRefusal(slug, boardengine.KindProject, op)
+		return "", taskOnlyRefusal(slug, boardengine.KindProject, op)
 	case entry == nil:
-		return &boardengine.StaleEntryError{Slug: slug, Expected: request.Revision, Removed: true}
+		return "", &boardengine.StaleEntryError{Slug: slug, Expected: request.Revision, Removed: true}
 	case entry.Revision != request.Revision:
-		return &boardengine.StaleEntryError{Slug: slug, Expected: request.Revision, Fresh: entry}
+		return "", &boardengine.StaleEntryError{Slug: slug, Expected: request.Revision, Fresh: entry}
 	case entry.Kind != boardengine.KindTask:
-		return taskOnlyRefusal(slug, entry.Kind, op)
+		return "", taskOnlyRefusal(slug, entry.Kind, op)
 	}
 	status, err := statusAfter(op, slug, entry.Status)
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = board.SetStatusReleasingProject(slug, status)
-	return err
+	return "", err
 }
 
 // taskOnlyRefusal refuses an op that takes a task on an entry of another kind.
