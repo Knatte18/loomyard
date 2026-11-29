@@ -241,13 +241,19 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // Returns (PushResult{}, nil) immediately, with no lock taken, when opts.SkipGit or opts.SkipPush is true.
 // A failure to resolve whether l is the prime returns that error before the lock is taken and nothing is pushed.
 // A process that has not supplied the run-records paths is refused before anything else, with no record.
+// So is one that has not supplied the status codec, when push.Here is not zero.
 func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.PairPush) (res fabriclayout.PushResult, err error) {
 	lockWait := push.LockWait
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	// A rejected records push reads run records, so the seam is checked before any lock rather than mid-push.
-	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
+	// A rejected records push reads run records, so the seams are checked before any lock rather than mid-push.
+	// It reads a takeover entry only for non-zero machine names.
+	needed := []fabriccore.RequiredSeam{fabriccore.SeamRunRecordPaths}
+	if !push.Here.IsZero() {
+		needed = append(needed, fabriccore.SeamStatusCodec)
+	}
+	if err := refuseUnsuppliedSeams(needed...); err != nil {
 		return fabriclayout.PushResult{}, err
 	}
 	if opts.SkipGit || opts.SkipPush {

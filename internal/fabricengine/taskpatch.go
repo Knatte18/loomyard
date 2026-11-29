@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -34,7 +35,7 @@ func (f *Fabric) ReadTaskPatch(base string, skip []string) (fabriclayout.TaskPat
 	}
 	var counted []string
 	for _, path := range untracked {
-		if !skippedPath(path, skip) {
+		if !fabriccore.SkippedPath(path, skip) {
 			counted = append(counted, path)
 		}
 	}
@@ -95,20 +96,6 @@ func (f *Fabric) CommittedFileDiffs(base string) ([]fabriclayout.FileDiff, error
 	return diffs, nil
 }
 
-// skippedPath reports whether the untracked path is exempted by a skip entry.
-func skippedPath(path string, skip []string) bool {
-	for _, entry := range skip {
-		if strings.HasSuffix(entry, "/") {
-			if strings.HasPrefix(path, entry) {
-				return true
-			}
-		} else if path == entry {
-			return true
-		}
-	}
-	return false
-}
-
 // renderTaskDiff returns the tracked diff against base, followed by one new-file diff per untracked path.
 // context is git's context-lines flag, for example -U3.
 func (f *Fabric) renderTaskDiff(base string, untracked []string, context string) ([]byte, error) {
@@ -159,23 +146,21 @@ func (f *Fabric) MergeInOnly(since, parentTip string) (bool, error) {
 		return false, fmt.Errorf("fabricengine: merge-in-only history: %w", err)
 	}
 
+	facts := fabriccore.MergeInOnlyFacts{Since: since}
 	for _, commit := range commits {
-		if commit.SHA == since {
-			return true, nil
+		facts.Commits = append(facts.Commits, fabriccore.FirstParentCommit{SHA: commit.SHA, Parents: commit.Parents})
+	}
+	for {
+		decided, mergeInOnly, ask := fabriccore.JudgeMergeInOnly(facts)
+		if decided {
+			return mergeInOnly, nil
 		}
-		tip := commit.SHA
-		if len(commit.Parents) > 1 {
-			tip = commit.Parents[1]
-		}
-		fromParent, err := f.code.IsAncestor(tip, parentTip)
+		fromParent, err := f.code.IsAncestor(ask, parentTip)
 		if err != nil {
 			return false, fmt.Errorf("fabricengine: merge-in-only history: %w", err)
 		}
-		if !fromParent {
-			return false, nil
-		}
+		facts.FromParent = append(facts.FromParent, fromParent)
 	}
-	return false, nil
 }
 
 // RecordsHeadSHA returns the commit the weft checkout's HEAD stands at.

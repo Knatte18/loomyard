@@ -6,6 +6,7 @@ package fabricengine
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -39,5 +40,5 @@ func MergeStateActive(l *lymcwd.Location) (bool, error) {
 		return false, fmt.Errorf("fabricengine: check conflicted files: %w", err)
 	}
 
-	return mergeHeadPresent || len(conflicted) > 0, nil
+	return fabriccore.RecordsMidMerge(mergeHeadPresent, conflicted), nil
 }

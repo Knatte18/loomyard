@@ -6,8 +6,10 @@ package adoptcli_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,6 +47,7 @@ const (
 // Under go test that commit starts no pusher, so origin lacks it.
 // The second clone reads the run at the last transition origin holds.
 // Its resume re-runs that row.
+// Last, the record is emptied on origin, and the read of it fails naming its place.
 func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -135,6 +138,14 @@ func TestAdoptIntegration_SecondCloneTakesOver(t *testing.T) {
 	}
 	if secondState := runStateOf(t, second); secondState != firstState {
 		t.Errorf("the run reads %v on the second clone, want the %v it read on the first", secondState, firstState)
+	}
+
+	primeBranch := gitkit.CurrentBranch(t, second.PrimeRecords())
+	emptied := gitkit.CommitOnBare(t, first.RecordsBare, primeBranch, pairStatusRel, "", "test: empty the run record")
+	_, _, err = adoptcli.ReadOriginRun(second.Location, taskSlug)
+	want := fmt.Sprintf("parse %s at %s in %s", pairStatusRel, emptied, second.PrimeRecords())
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("origin run read of an emptied record error = %v; want one holding %q", err, want)
 	}
 }
 

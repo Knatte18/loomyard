@@ -1,5 +1,5 @@
 // export_test.go exposes test seams and helpers to this package's external tests.
-// They cover the add verb's pair-push seam, the open-PR lookup seam and the run-records paths adapter.
+// They cover the add verb's pair-push seam, the open-PR lookup seam and the required-seam adapters.
 // They also cover the hub pull runner, the parent lock take and the hibernate request reader.
 
 package fabriccli
@@ -10,11 +10,22 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
 // RunRecordPathsForTest returns the run-records paths the seam installer installs.
 var RunRecordPathsForTest = runRecordPaths
+
+// StatusCodecForTest returns the status codec the seam installer installs.
+func StatusCodecForTest() *fabricengine.StatusCodec {
+	return statusCodec()
+}
+
+// RunLocksForTest returns the run locks the seam installer installs.
+func RunLocksForTest() *fabricengine.RunLocks {
+	return runLocks()
+}
 
 // LiveUnsparedChildForTest exposes the anchor verb's scan of a dobby's children for a pass in flight.
 func LiveUnsparedChildForTest(runProcDir string, parents []int) (int, bool, error) {

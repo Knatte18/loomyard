@@ -1,135 +1,88 @@
 // mergelifecycle.go implements the merge lifecycle verbs MergeContinue, MergeAbort and MergeInProgress.
-// It also holds concludeMergeSides, the conclude phase that MergeIn and MergeContinue both run.
+// It also holds the run of every lifecycle verb's flow.
+// The reads of a conclude's adoption and the list of the paths still conflicted are here too.
 
 package fabricengine
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// concludeMergeSides lands the conclude-commit on the warp side of an in-progress merge.
-// The caller already holds the write lock.
-// The weft is not a merge participant, so no commit lands there.
-// The warp side is skipped when its recorded outcome is fast_forwarded or up_to_date, so no commit is fabricated on it.
-// It is skipped too when its committed SHA is already recorded, which keeps a resumed MergeContinue idempotent.
-// A crash or I/O failure between the warp side's `git commit` and the record re-save leaves the commit landed unrecorded.
-// A re-run `git commit` then fails on the clean tree.
-// The conclude check adopts such a commit into the record when git parentage shows it is this merge's conclude.
-// MergeContinue then finishes the states that MergeAbort must not destroy.
-// Every caller must have established that both recorded outcomes are non-empty first.
-// An empty outcome means the merge never started on that side.
-// Concluding it would commit one side of a merge whose other side does not exist.
-// MergeContinue enforces this before the call.
-// The effective message is the explicit msg, then the record's Message, then empty.
-// An empty message makes git use the message it prepared for the merge.
-// After the warp side lands, its SHA is saved to the record and KindMergeCommitted is recorded.
-// Its target is the checkout path and its detail is the SHA.
-// If the conclude fails, nothing is rolled back.
-// The record is kept, the git failure is logged, and *ErrMergeIncomplete is returned.
-func concludeMergeSides(f *Fabric, rec *Mutations, st *mergeState, msg string) error {
-	effectiveMsg := msg
-	if effectiveMsg == "" {
-		effectiveMsg = st.Message
+// runLifecycle runs the flow of a lifecycle verb, recording into rec.
+// It returns the snapshot the flow ended on and what the verb returns.
+// msg is the message a continue was told, and paths the ones a staging call names.
+// The outcome is zero when the flow itself failed, and holds the still-conflicted list beside a refusal.
+func (f *Fabric) runLifecycle(rec *Mutations, verb, msg string, paths []string) (fabriccore.Snapshot, fabriccore.MergeOutcome, error) {
+	rules := map[string]fabriccore.Rule{
+		fabriccore.MergeVerbContinue:      fabriccore.MergeContinueRule,
+		fabriccore.MergeVerbAbort:         fabriccore.MergeAbortRule,
+		fabriccore.MergeVerbStageResolved: fabriccore.MergeStageResolvedRule,
+		fabriccore.MergeVerbStageTracked:  fabriccore.MergeStageTrackedRule,
+	}
+	rule, known := rules[verb]
+	if !known {
+		return fabriccore.Snapshot{}, fabriccore.MergeOutcome{}, fmt.Errorf("fabricengine: %q is no merge lifecycle verb", verb)
+	}
+	run := &mergeRun{f: f, rec: rec}
+	run.facts = fabriccore.MergeFacts{Verb: verb, Message: msg, Paths: paths, Separator: os.PathSeparator}
+
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{Merge: run.facts}), run.read, run.lock, keepingLastError(&run.last, run.runners()), nil)
+	// A flow that read nothing leaves the snapshot without the verb its verdict is picked by.
+	snapshot.Merge = run.facts
+	if err != nil {
+		return snapshot, fabriccore.MergeOutcome{}, err
+	}
+	if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+		return snapshot, fabriccore.MergeOutcome{}, run.last
 	}
 
-	if st.WarpOutcome != mergeOutcomeFastForwarded && st.WarpOutcome != mergeOutcomeAlreadyUpToDate && st.WarpCommitted == "" {
-		sha, landed, err := sideConcludeAlreadyLanded(f.code, st.WarpStart, st.WarpSource, st.Squash)
-		if err != nil {
-			return err
-		}
-		if !landed {
-			if err := f.code.MergeConclude(effectiveMsg); err != nil {
-				logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
-				return &ErrMergeIncomplete{}
-			}
-			sha, err = f.code.CurrentSHA()
-			if err != nil {
-				logger.Warn("fabricengine: resolve warp HEAD after conclude failed", "error", err)
-				return &ErrMergeIncomplete{}
-			}
-		}
-		st.WarpCommitted = sha
-		if err := f.saveMergeState(st); err != nil {
-			return err
-		}
-		rec.Append(fabriclayout.KindMergeCommitted, f.warpPath, sha)
+	verdict := fabriccore.MergeVerdict(snapshot)
+	switch verdict.Stop {
+	case fabriccore.MergeStopForeign:
+		err = &ErrForeignMergeState{}
+	case fabriccore.MergeStopNoMerge:
+		err = &ErrNoMergeInProgress{}
+	case fabriccore.MergeStopGuard:
+		err = newMergeGuardError(verdict.Reasons)
+	case fabriccore.MergeStopNotConflicted:
+		err = fmt.Errorf("fabricengine: %s", fabriccore.NotConflictedText(verdict.Path))
 	}
-
-	return nil
+	return snapshot, verdict, err
 }
 
-// sideConcludeAlreadyLanded reports whether one side already carries this merge's conclude-commit
-// under a record that never learned about it, returning the landed SHA for adoption when it does.
-// The shape it detects is the crash between a side's `git commit` and the record re-save.
-// The caller has already established that the side's outcome is staged or conflicted with no recorded
-// conclude SHA, so a commit may have landed there with only the bookkeeping missing.
-//
-// Adoption claims success, so it must not act on an ambiguous signal.
-// Refusing on HEAD moving off the recorded pre-merge start is safe.
-// Over-refusing leaves a stuck merge the operator can inspect.
-// Claiming success on that signal is not safe.
-// Any commit landed on the checkout while the record was live satisfies it.
-// A claim on that signal could adopt an unrelated commit and report the merge as committed.
-//
-// The evidence is git's own parentage, which is exact rather than heuristic.
-// fabric starts a non-squash merge with `git merge --ff --no-commit <sourceSHA>`, so MERGE_HEAD holds
-// exactly that SHA, and the conclude-commit has exactly two parents: the pre-merge start first, the
-// merge source second.
-// All four of these must hold before a commit is adopted:
-//   - HEAD moved off the recorded pre-merge start,
-//   - no live MERGE_HEAD (the merge is finished, not still concludable),
-//   - the record is not a squash (see below),
-//   - HEAD is a merge commit with exactly two parents: the recorded start first, the recorded
-//     source SHA second.
-//
-// The parent test is exact on both position and count.
-// A commit with more parents, or with the source in another position, is not this merge's conclude.
-// That holds even when such a commit contains the source.
-// Fabric's own conclude (`git commit --no-edit` over a live MERGE_HEAD) produces exactly two parents in that order.
-// So does resetting to the start and merging the source, and the test rejects neither route.
-//
-// A squash conclude is never adopted.
-// `git merge --squash` writes no MERGE_HEAD.
-// Its conclude is an ordinary one-parent commit, with no evidence separating it from other commits.
-// Refusing leaves the re-run `git commit` to fail on the clean tree.
-// It returns *ErrMergeIncomplete with the record retained.
-//
-// The caller records an adoption as KindMergeCommitted, although this call ran no `git commit`.
-// The commit is this merge's own conclude.
-// Probe failures return raw rather than as *ErrMergeIncomplete, because nothing has been mutated yet.
-func sideConcludeAlreadyLanded(repo *gitrepo.Repo, start, sourceSHA string, squash bool) (sha string, landed bool, err error) {
-	head, err := repo.CurrentSHA()
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: resolve HEAD to classify conclude state: %w", err)
+// readConcludeAnswer reads from repo the one answer that a conclude check asked for, into facts.
+func readConcludeAnswer(repo *gitrepo.Repo, ask fabriccore.MergeAsk, facts *fabriccore.ConcludeSideFacts) error {
+	switch ask {
+	case fabriccore.MergeAskHead:
+		head, err := repo.CurrentSHA()
+		if err != nil {
+			return fmt.Errorf("fabricengine: resolve HEAD to classify conclude state: %w", err)
+		}
+		facts.Head = head
+	case fabriccore.MergeAskMergeHeadExists:
+		present, err := repo.MergeHeadPresent()
+		if err != nil {
+			return fmt.Errorf("fabricengine: check merge head to classify conclude state: %w", err)
+		}
+		facts.MergeHeadPresent = &present
+	case fabriccore.MergeAskHeadParents:
+		parents, err := repo.CommitParents(facts.Head)
+		if err != nil {
+			return fmt.Errorf("fabricengine: read commit parents to classify conclude state: %w", err)
+		}
+		facts.HeadParentsRead, facts.HeadParents = true, parents
+	default:
+		return fmt.Errorf("fabricengine: classify conclude state: unknown read %q", ask)
 	}
-	if head == start {
-		return "", false, nil
-	}
-	mergeHeadPresent, err := repo.MergeHeadPresent()
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: check merge head to classify conclude state: %w", err)
-	}
-	if mergeHeadPresent {
-		return "", false, nil
-	}
-	if squash {
-		return "", false, nil
-	}
-
-	parents, err := repo.CommitParents(head)
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: read commit parents to classify conclude state: %w", err)
-	}
-	if len(parents) != 2 || parents[0] != start || parents[1] != sourceSHA {
-		return "", false, nil
-	}
-	return head, true, nil
+	return nil
 }
 
 // unifiedRemainingConflicts maps the paths still unmerged on each side onto one worktree-relative list,
@@ -164,191 +117,52 @@ func (f *Fabric) unifiedRemainingConflicts(warpConflicts, weftConflicts []string
 	return unified
 }
 
-// mergeStateOrForeignErr picks the refusal for a lifecycle verb that finds no fabric merge record:
-// It returns *ErrForeignMergeState when git-level merge state exists that fabric did not start.
-// Otherwise it returns *ErrNoMergeInProgress.
-func (f *Fabric) mergeStateOrForeignErr() error {
-	foreign, err := f.foreignMergeStatePresent()
-	if err != nil {
-		return err
-	}
-	if foreign {
-		return &ErrForeignMergeState{}
-	}
-	return &ErrNoMergeInProgress{}
-}
-
-// mergeAttemptIncompleteReason reports mergeReasonAttemptIncomplete when st records an empty outcome
-// for either side.
-// A crash before or between the two MergeStart calls leaves that shape.
-// The shape occurs because merge.go persists each side's outcome only after that side's MergeStart returns.
-// An empty outcome means the attempt never reached that side, so there is nothing there to conclude.
-// MergeContinue must refuse the whole call before it lands anything.
-// MergeAbort is then the one correct recovery: it resets the warp side to its recorded pre-merge SHA.
-// Both sides are checked unconditionally, and the one aggregated reason names neither.
-func mergeAttemptIncompleteReason(st *mergeState) []string {
-	if st.WarpOutcome == "" || st.WeftOutcome == "" {
-		return []string{mergeReasonAttemptIncomplete}
-	}
-	return nil
-}
-
 // MergeContinue concludes an in-progress merge once every conflict has been resolved in the worktree.
 // With no record and no foreign git merge state it returns *ErrNoMergeInProgress.
 // With no record but foreign state present it returns *ErrForeignMergeState, leaving that state untouched.
-// Unmerged entries remaining on either side refuse with a *MergeGuardError carrying mergeReasonUnresolvedConflicts.
-// A record whose attempt never reached both sides refuses with mergeReasonAttemptIncomplete.
-// A side whose live git merge differs from the one the record describes refuses with mergeReasonRecordedMergeGone.
+// Unmerged entries remaining on either side refuse with a *MergeGuardError carrying the unresolved-conflicts reason,
+// and the result then lists the paths still conflicted.
+// A record whose attempt never reached both sides refuses with the attempt-incomplete reason.
+// A side whose live git merge differs from the one the record describes refuses with the recorded-merge-gone reason.
 // All three are aggregated into one error, so which precondition failed never discloses evaluation order.
 // The combined write lock is acquired before the record is read and the guards run,
 // so no concurrent lifecycle verb can retire or advance the record between the checks and the action.
-// It runs concludeMergeSides with msg as the message override.
+// It lands the conclude commit with msg as the message override.
 // It then records correspondence and deletes the merge-state record.
+// A conclude that fails returns *ErrMergeIncomplete and keeps the record.
 // It returns a MergeResult whose Committed and AlreadyUpToDate come from the record's own fields.
 // Committed is true when the pair carries this merge's conclude-commit.
 // It is false when both sides only fast-forwarded or never moved.
 // AlreadyUpToDate is true when the attempt had recorded both sides already carrying the resolved source.
-// AlreadyUpToDate is reachable here, not only defensively.
-// The up-to-date probe that merge verbs run before the lock is unlocked.
-// A call that loses that race records up_to_date on both sides.
-// A crash before its conclude leaves exactly that record for this call to resume.
-// So the field comes from the record, not a constant.
+// A call that lost the race for the same merge and then crashed leaves such a record for this one to resume.
 func (f *Fabric) MergeContinue(msg string) (res fabriclayout.MergeResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { finalizeMergeResult(&res, rec) }()
 
-	// The lock is taken before the record is read and before any guard runs.
-	// Guards evaluated ahead of the lock could read a state another lock holder changes before this call acts.
-	// A concurrent MergeContinue could conclude and delete the record in between.
-	// This call would then conclude from a stale record.
-	// It would answer committed:true, where a sequential run answers *ErrNoMergeInProgress.
-	// Everything below the acquisition sees a state no other fabric writer can be mutating.
-	lockDir, err := f.ensureWeftLockDir()
+	_, outcome, err := f.runLifecycle(rec, fabriccore.MergeVerbContinue, msg, nil)
 	if err != nil {
-		return fabriclayout.MergeResult{}, err
+		return fabriclayout.MergeResult{Conflicts: outcome.Conflicts}, err
 	}
-	fl, err := acquireWeftWriteLock(lockDir)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = fl.Release() }()
-
-	st, err := f.loadMergeState()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if st == nil {
-		return fabriclayout.MergeResult{}, f.mergeStateOrForeignErr()
-	}
-
-	warpConflicts, err := f.code.ConflictedFiles()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	weftConflicts, err := f.records.ConflictedFiles()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	var reasons []string
-	var stillConflicted []string
-	if len(warpConflicts) > 0 || len(weftConflicts) > 0 {
-		reasons = append(reasons, mergeReasonUnresolvedConflicts)
-		stillConflicted = f.unifiedRemainingConflicts(warpConflicts, weftConflicts)
-	}
-	reasons = append(reasons, mergeAttemptIncompleteReason(st)...)
-	recordedMergeGone, err := recordedMergeGoneReason(f, st)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, recordedMergeGone...)
-	if len(reasons) > 0 {
-		return fabriclayout.MergeResult{Conflicts: stillConflicted}, newMergeGuardError(reasons)
-	}
-
-	if err := concludeMergeSides(f, rec, st, msg); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	newWarpHEAD, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
-	}
-	newWeftHEAD, err := f.records.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
-	}
-	if err := f.RecordCorrespondence(newWarpHEAD, newWeftHEAD); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.deleteMergeState(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	return fabriclayout.MergeResult{
-		AlreadyUpToDate: st.bothSidesAlreadyUpToDate(),
-		Conflicts:       mergeNoConflicts,
-		Committed:       st.landedConcludeCommit(),
-	}, nil
+	return fabriclayout.MergeResult{AlreadyUpToDate: outcome.AlreadyUpToDate, Committed: outcome.Committed}, nil
 }
 
 // MergeAbort discards an in-progress merge, restoring the warp side alone to its pre-merge SHA.
 // The weft is not a merge participant, so this call leaves it alone.
 // With no record and no foreign git merge state it returns *ErrNoMergeInProgress.
 // With no record but foreign state present it returns *ErrForeignMergeState.
-// An attempt whose conclude may already have landed on the warp side refuses with a *MergeGuardError
-// carrying mergeReasonConcludeLanded (concludeLandedReason), before anything is reset.
-// Restoring from the recorded pre-merge SHA would discard a commit that landed.
-// In the merge-in-with-conflicts flow that commit carries the operator's own resolutions.
+// An attempt whose conclude may already have landed refuses with a *MergeGuardError
+// carrying the conclude-landed reason, before anything is reset.
 // MergeContinue recovers that shape, and it is idempotent across a resumed run.
 // The combined write lock is acquired before the record is read and that guard runs,
 // so the guard sees a conclude that lands while this call waits, rather than the reset destroying it.
-// It then resets the warp side via resetMergeSides.
-// That reset covers a side that fast-forwarded or never moved.
-// It deletes the merge-state record and returns MergeResult{} with Committed false.
+// The reset covers a side that fast-forwarded or never moved.
+// It then deletes the merge-state record and returns a MergeResult with Committed false.
 func (f *Fabric) MergeAbort() (res fabriclayout.MergeResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { finalizeMergeResult(&res, rec) }()
 
-	// The lock is taken before the record is read and before the conclude-landed guard runs.
-	// Taking the lock first lets the guard see a conclude that lands while this call waits.
-	// With the guard ahead of the lock, a concurrent MergeContinue could conclude and delete the record in between.
-	// This call would then force-reset the freshly landed conclude commits, the destruction the guard exists to prevent.
-	// deleteMergeState tolerates the record's absence, so nothing reports the loss.
-	// Everything below the acquisition sees a state no other fabric writer can be mutating.
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	fl, err := acquireWeftWriteLock(lockDir)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = fl.Release() }()
-
-	st, err := f.loadMergeState()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if st == nil {
-		return fabriclayout.MergeResult{}, f.mergeStateOrForeignErr()
-	}
-
-	reasons, err := concludeLandedReason(f, st)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if len(reasons) > 0 {
-		return fabriclayout.MergeResult{}, newMergeGuardError(reasons)
-	}
-
-	if err := f.resetMergeSides(rec, st.WarpStart); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.deleteMergeState(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	return fabriclayout.MergeResult{Conflicts: mergeNoConflicts}, nil
+	_, _, err = f.runLifecycle(rec, fabriccore.MergeVerbAbort, "", nil)
+	return fabriclayout.MergeResult{}, err
 }
 
 // MergeInProgress reports whether fabric has a merge in progress on this pair.

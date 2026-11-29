@@ -106,6 +106,7 @@
 // StatusLastMachine and StatusRecorded read a status record from its bytes.
 // They supply the status codec that fabric's required seam takes,
 // so the fabric reads that take the codec hold only the record's bytes.
+// The codec's takeover decoder takes its entry from the Takeover field of what ParseStatusTolerant returns.
 //
 // # The transient mark
 //

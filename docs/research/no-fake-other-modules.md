@@ -55,7 +55,6 @@ Each per-area file gives every stand-in found one verdict.
 | `creelfake` | `creelcli`'s delivery, hub directory and Slack bridge | `real`; its `Clock` stays |
 | `prkit` | `pullrequest.API` | `goes`: callers drive the real client over recorded GitHub answers |
 | `indexkit` | `planglyph` | `goes` |
-| `takeoverkit` | The takeover write | `goes`: tests call the production take-over |
 | `envkit` | Every seam of the recipe `Env` and landing deps | `real`; `NilSeams` stays |
 | `boardkit` | `WriteBoard` frames `board.json` itself | `WriteBoard` writes through `boardengine`; the rest stays |
 | `locationkit` | A resolved `lymcwd.Location` | `real`, see the open questions |

@@ -593,7 +593,7 @@ a merge that fast-forwarded both sides reports `committed: false` while still ha
 Then repeat one conflicted round with a filename outside ASCII (e.g. `ä-note.md`) conflicting on each side in turn:
 the `conflicts` array must carry the real path, byte for byte;
 it must never carry git's C-quoted rendering (`"\303\244..."`, quotes included).
-A non-ASCII conflict inside the fabric-managed tree must never abort as *conflicts outside the fabric-managed tree*.
+A non-ASCII conflict inside the fabric-managed tree must never abort the merge: it is listed in `conflicts`.
 
 **Verdict:** `OK` / `WARN` / `FAIL`
 

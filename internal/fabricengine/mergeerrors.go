@@ -1,5 +1,6 @@
 // mergeerrors.go declares the typed errors of the merge verbs.
-// It also declares the closed set of guard reasons that MergeGuardError carries.
+// The closed set of guard reasons that MergeGuardError carries lives in internal/fabriccore.
+// TestMergeReasons pins that set.
 // Every error message is a fixed string: none interpolates a branch name, a path or a git error.
 // A caller that needs the offending branch reads it from a typed error's field, such as ErrMergeInRequired.Source.
 // MergeGuardError.Checkout and MergeGuardError.DirtyPaths carry the dirty-guard detail in the same way.
@@ -7,29 +8,9 @@
 package fabricengine
 
 import (
-	"sort"
 	"strings"
-)
 
-// The closed set of guard-reason strings a *MergeGuardError may carry.
-// A member is an aggregatable precondition, one of several reasons a single *MergeGuardError may carry at once.
-// A terminal disposition with nothing to aggregate alongside it belongs in the typed errors below.
-// No member may name a side, carry a path or imply an order.
-// Adding a member means changing this list and pinnedMergeReasons in mergevocab_test.go.
-// TestMergeVocabulary_GuardReasonSetMatchesConstBlock enforces this.
-// It parses every production file in the package for mergeReason* constants.
-// It also enforces that this file is the set's only home.
-const (
-	mergeReasonAlreadyInProgress   = "merge already in progress"
-	mergeReasonUnresolvedConflicts = "unresolved conflicts remain"
-	mergeReasonWorktreeDirty       = "worktree dirty"
-	mergeReasonNotSynced           = "branch not synced to upstream"
-	mergeReasonSourceNotFound      = "source branch not found"
-	mergeReasonNotFabricManaged    = "source branch is not fabric-managed"
-	mergeReasonDetachedHead        = "checkout is not on a branch"
-	mergeReasonAttemptIncomplete   = "merge attempt did not reach both sides"
-	mergeReasonConcludeLanded      = "merge conclude already landed"
-	mergeReasonRecordedMergeGone   = "checkout no longer carries the recorded merge"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 )
 
 // MergeGuardError aggregates every failed merge precondition as a sorted, deduplicated list of
@@ -63,26 +44,24 @@ func (e *MergeGuardError) has(reason string) bool {
 }
 
 // WorktreeDirty reports whether e's aggregated reasons include the dirty-worktree guard reason.
-// Callers outside this package use it to recognize the condition, since the guard-reason constants are unexported.
-// Matching the reason text from outside would drift unnoticed,
-// so this method keeps the match in the package that owns the constant.
+// Callers use it to recognize the condition, since matching the reason text would drift unnoticed.
 func (e *MergeGuardError) WorktreeDirty() bool {
-	return e.has(mergeReasonWorktreeDirty)
+	return e.has(fabriccore.MergeReasonWorktreeDirty)
 }
 
 // AlreadyInProgress reports whether e's aggregated reasons include the merge-already-in-progress guard reason.
 func (e *MergeGuardError) AlreadyInProgress() bool {
-	return e.has(mergeReasonAlreadyInProgress)
+	return e.has(fabriccore.MergeReasonAlreadyInProgress)
 }
 
 // NotSynced reports whether e's aggregated reasons include the branch-not-synced-to-upstream guard reason.
 func (e *MergeGuardError) NotSynced() bool {
-	return e.has(mergeReasonNotSynced)
+	return e.has(fabriccore.MergeReasonNotSynced)
 }
 
 // DetachedHead reports whether e's aggregated reasons include the checkout-is-not-on-a-branch guard reason.
 func (e *MergeGuardError) DetachedHead() bool {
-	return e.has(mergeReasonDetachedHead)
+	return e.has(fabriccore.MergeReasonDetachedHead)
 }
 
 // withDirt sets Checkout and DirtyPaths on e when paths is not empty, and returns e.
@@ -97,17 +76,7 @@ func (e *MergeGuardError) withDirt(checkout string, paths []string) *MergeGuardE
 // newMergeGuardError builds a *MergeGuardError from reasons, sorting and deduplicating them first
 // so the reported list never reveals evaluation order or arity.
 func newMergeGuardError(reasons []string) *MergeGuardError {
-	seen := make(map[string]bool, len(reasons))
-	unique := make([]string, 0, len(reasons))
-	for _, r := range reasons {
-		if seen[r] {
-			continue
-		}
-		seen[r] = true
-		unique = append(unique, r)
-	}
-	sort.Strings(unique)
-	return &MergeGuardError{Reasons: unique}
+	return &MergeGuardError{Reasons: fabriccore.MergeGuardReasons(reasons)}
 }
 
 // ErrMergeInRequired reports a merge that produced conflicts and was aborted on both sides.
@@ -149,17 +118,6 @@ type ErrMergeIncomplete struct{}
 // Error implements the error interface with a fixed message.
 func (e *ErrMergeIncomplete) Error() string {
 	return `fabricengine: merge conclude did not finish; run "lym fabric merge --continue" again`
-}
-
-// ErrUnmergeableState reports a merge that produced conflicts outside the fabric-managed worktree tree.
-// That is a conflicted path that cannot map to the single visible worktree.
-// The merge is aborted on both sides, which restores the pair.
-type ErrUnmergeableState struct{}
-
-// Error implements the error interface with a fixed message.
-// The offending detail goes to the internal log only.
-func (e *ErrUnmergeableState) Error() string {
-	return "fabricengine: merge produced conflicts outside the fabric-managed tree; operator intervention required"
 }
 
 // ErrMergeInProgress reports that a fabric merge record exists on the pair.

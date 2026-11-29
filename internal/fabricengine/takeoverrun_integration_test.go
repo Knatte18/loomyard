@@ -1,25 +1,28 @@
 // takeoverrun_integration_test.go covers the takeover writer.
 // TakeOverRun moves a run's pair onto origin and pushes the takeover entry on the pair's records branch and the parent's.
-// OriginParentRunStatus reads a run's record at a parent's upstream tip.
+// The origin reads of a run's record and takeover entry find nothing where there is nothing.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
 
 import (
+	"encoding/json"
 	"errors"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,14 +38,23 @@ type takeoverFixture struct {
 	primeBranch string
 }
 
+// newTakeoverFixture builds the hub, then points the run-records paths and the run locks at a record of its own.
+// The seams that were installed before come back when the test ends.
 func newTakeoverFixture(t *testing.T) *takeoverFixture {
 	t.Helper()
 	p := newPairFixture(t, takeoverRunSlug)
-	_, statusRel, err := shedrun.TreeRunFileRels(takeoverRunSlug)
-	if err != nil {
-		t.Fatalf("TreeRunFileRels(%q): %v", takeoverRunSlug, err)
+	treeStatusRel := func(runID string) (string, error) {
+		return path.Join(lymdirs.LymDirName, "takeover-status", runID, "record.json"), nil
 	}
-	status := statusJSON("Implementer")
+	t.Cleanup(fabricengine.SetRunRecordPaths(&fabricengine.RunRecordPaths{TreeStatusRel: treeStatusRel}))
+	t.Cleanup(fabricengine.SetRunLocks(&fabricengine.RunLocks{StatusLock: func(l *lymcwd.Location, runID string) string {
+		return filepath.Join(l.HubPath, "takeover-status-"+l.WorktreeName+"-"+runID+".lock")
+	}}))
+	statusRel, err := treeStatusRel(takeoverRunSlug)
+	if err != nil {
+		t.Fatalf("TreeStatusRel(%q): %v", takeoverRunSlug, err)
+	}
+	status := `{"kept":"as is"}`
 	gitkit.CommitFile(t, p.weftPath, statusRel, status, "pair status")
 	gitkit.Git(t, p.weftPath, "push", "origin", p.weftBranch)
 	primeWeft, primeBranch := p.primeWeft()
@@ -55,19 +67,35 @@ func (f *takeoverFixture) request() fabricengine.TakeOverRequest {
 	return fabricengine.TakeOverRequest{Slug: takeoverRunSlug, Subject: "beam", Machine: "oslo", Pair: f.location, At: takeoverAt}
 }
 
-func (f *takeoverFixture) wantEntry() shedengine.Takeover {
-	return shedengine.Takeover{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
+func (f *takeoverFixture) wantEntry() fabriclayout.TakeoverEntry {
+	return fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
 }
 
-// originTakeover fetches the records worktree and reads the takeover entry at its upstream tip.
-func (f *takeoverFixture) originTakeover(t *testing.T, worktree string) (shedengine.Takeover, bool) {
+// takeoverRecord is the keys of a status record the takeover tests read.
+type takeoverRecord struct {
+	Kept     string                      `json:"kept"`
+	Takeover *fabriclayout.TakeoverEntry `json:"takeover"`
+}
+
+// originRecord fetches the records worktree and reads the status record at its upstream tip.
+func (f *takeoverFixture) originRecord(t *testing.T, worktree string) takeoverRecord {
 	t.Helper()
 	gitkit.Git(t, worktree, "fetch", "origin")
-	entry, found, err := fabricengine.ReadUpstreamTakeover(f.hub.Location, worktree, takeoverRunSlug)
-	if err != nil {
-		t.Fatalf("ReadUpstreamTakeover(%s) error = %v; want nil", worktree, err)
+	var record takeoverRecord
+	if err := json.Unmarshal([]byte(gitkit.Git(t, worktree, "show", "@{u}:"+f.statusRel)), &record); err != nil {
+		t.Fatalf("decode the status record on origin of %s: %v", worktree, err)
 	}
-	return entry, found
+	return record
+}
+
+// originTakeover reads the takeover entry of the status record at the upstream tip of the records worktree.
+func (f *takeoverFixture) originTakeover(t *testing.T, worktree string) (fabriclayout.TakeoverEntry, bool) {
+	t.Helper()
+	record := f.originRecord(t, worktree)
+	if record.Takeover == nil {
+		return fabriclayout.TakeoverEntry{}, false
+	}
+	return *record.Takeover, true
 }
 
 // requireNoEntryOnOrigin fails the test when origin's tip of either records branch carries a takeover entry.
@@ -81,24 +109,70 @@ func (f *takeoverFixture) requireNoEntryOnOrigin(t *testing.T, worktrees ...stri
 }
 
 // TestTakeOverRun drives the takeover over a pair and the prime.
-// Not parallel: the rows set takeoverBeforePushHook, a package variable.
+// Not parallel: newTakeoverFixture swaps the run-records paths and run locks through SetRunRecordPaths and SetRunLocks.
+// The rows also set the package variables takeoverBeforePushHook and archiveTagPushHook.
+// One row installs the process's pause gate through PassingPauseGateForTest.
 // No parallel test runs while a serial one does.
 func TestTakeOverRun(t *testing.T) {
 	tiergate.Require(t, 1)
 
 	t.Run("WritesTheEntryOnBothRecordsBranchesAndLands", func(t *testing.T) {
 		f := newTakeoverFixture(t)
-		writeHandOverMark(t, f.hub.Location.HubPath, takeoverRunSlug, fabriclayout.HandOverMark{Machine: "paris", At: "2026-11-16T10:00:00Z", Written: time.Now()})
+		earlier := fabriclayout.HandOverMark{Machine: "paris", At: "2026-11-16T10:00:00Z", Written: time.Now()}
+		if err := fabricengine.WriteHandOverMark(f.hub.Location.HubPath, takeoverRunSlug, earlier); err != nil {
+			t.Fatalf("WriteHandOverMark() error = %v", err)
+		}
+		originCommitFile(t, f.hub.CodeBare, f.warpBranch, "moved.txt", "moved\n")
+		primeCode := f.hub.Location.WorktreePath()
+		bases := []string{gitkit.RevParse(t, f.weftPath, "HEAD"), gitkit.RevParse(t, f.primeWeft, "HEAD")}
 
-		res, err := fabricengine.TakeOverRun(f.hub.Location, f.request())
+		snapshot, lands, res, err := fabricengine.TakeOverSnapshotForTest(f.hub.Location, f.request())
 		if err != nil {
 			t.Fatalf("TakeOverRun() error = %v; want nil", err)
 		}
 
+		if want := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
+			t.Errorf("phases = %v; want %v", snapshot.Phases, want)
+		}
+		if want := []string{f.warpPath, f.weftPath, primeCode, f.primeWeft}; !snapshot.TakeOver.Fetched || !slices.Equal(snapshot.TakeOver.Dirs, want) {
+			t.Errorf("fetched %v, dirs = %q; want %q fetched", snapshot.TakeOver.Fetched, snapshot.TakeOver.Dirs, want)
+		}
+		var archives []string
+		for _, outcome := range snapshot.Outcomes {
+			if outcome.Action.Kind == fabriccore.ActionOwnerArchive {
+				archives = append(archives, outcome.Action.Ref+" "+outcome.Action.Message+" "+outcome.Action.Path)
+			}
+		}
+		if want := []string{
+			takeoverRunSlug + " code " + f.warpPath, takeoverRunSlug + " records " + f.weftPath,
+			"root code " + primeCode, "root records " + f.primeWeft,
+		}; !slices.Equal(archives, want) {
+			t.Errorf("archives = %q; want %q", archives, want)
+		}
+		if len(lands) != 2 {
+			t.Fatalf("landings = %d; want 2", len(lands))
+		}
+		for i, weft := range []string{f.weftPath, f.primeWeft} {
+			land := lands[i].Land
+			if !slices.Equal(lands[i].Phases, []fabriccore.Phase{fabriccore.PhaseUnderLock}) || land.Weft != weft || land.Base != bases[i] ||
+				land.StatusRel != f.statusRel || land.StatusPath != filepath.Join(weft, filepath.FromSlash(f.statusRel)) || !land.HasRecord {
+				t.Errorf("landing %d: phases %v, facts %+v; want the branch %s read under the lock at %s", i, lands[i].Phases, land, weft, bases[i])
+			}
+		}
+
 		for name, worktree := range map[string]string{"pair": f.weftPath, "prime": f.primeWeft} {
-			entry, found := f.originTakeover(t, worktree)
-			if !found || entry != f.wantEntry() {
-				t.Errorf("origin's %s records branch entry = %+v, found %v; want %+v", name, entry, found, f.wantEntry())
+			record := f.originRecord(t, worktree)
+			if record.Takeover == nil || *record.Takeover != f.wantEntry() || record.Kept != "as is" {
+				t.Errorf("origin's %s status record = %+v; want the entry %+v beside the kept key", name, record, f.wantEntry())
+			}
+		}
+		for name, tip := range map[string][2]string{
+			"pair code":     {gitkit.RevParse(t, f.warpPath, "HEAD"), bareBranchTip(t, f.hub.CodeBare, f.warpBranch)},
+			"pair records":  {gitkit.RevParse(t, f.weftPath, "HEAD"), bareBranchTip(t, f.hub.RecordsBare, f.weftBranch)},
+			"prime records": {gitkit.RevParse(t, f.primeWeft, "HEAD"), bareBranchTip(t, f.hub.RecordsBare, f.primeBranch)},
+		} {
+			if tip[0] != tip[1] {
+				t.Errorf("%s HEAD = %s; want origin's tip %s", name, tip[0], tip[1])
 			}
 		}
 		if res.Retries != 0 {
@@ -190,32 +264,23 @@ func TestTakeOverRun(t *testing.T) {
 		}
 	})
 
-	t.Run("ALocalTipOriginLacksIsArchivedAndPushedBeforeTheReset", func(t *testing.T) {
+	t.Run("AnArchiveTagPushOriginRefusesReturnsTheArchiveFailureNamingThePair", func(t *testing.T) {
 		f := newTakeoverFixture(t)
-		codeTip := gitkit.CommitFile(t, f.warpPath, "local-code.txt", "code\n", "local code")
-		recordsTip := gitkit.CommitFile(t, f.weftPath, "notes/local.md", "records\n", "local records")
+		gitkit.CommitFile(t, f.warpPath, "local-code.txt", "code\n", "local code")
+		fabricengine.SetArchiveTagPushHookForTest(t, func(string) error { return errors.New("origin refuses the tag push") })
 
-		res, err := fabricengine.TakeOverRun(f.hub.Location, f.request())
-		if err != nil {
-			t.Fatalf("TakeOverRun() error = %v; want nil", err)
-		}
+		_, err := fabricengine.TakeOverRun(f.hub.Location, f.request())
 
-		for _, tip := range []struct{ tag, bare string }{
-			{fabriclayout.OwnerArchiveTagName(takeoverRunSlug, codeTip), f.hub.CodeBare},
-			{fabriclayout.OwnerArchiveTagName(takeoverRunSlug, recordsTip), f.hub.RecordsBare},
-		} {
-			if !strings.Contains(strings.Join(res.Tags, " "), tip.tag) || gitkit.Git(t, tip.bare, "tag", "--list", tip.tag) == "" {
-				t.Errorf("tag %s: Tags %v, on origin %q; want it returned and pushed", tip.tag, res.Tags, gitkit.Git(t, tip.bare, "tag", "--list", tip.tag))
-			}
+		want := "pair " + takeoverRunSlug + ": archive the code tip"
+		if !errors.Is(err, fabricengine.ErrArchiveFailed) || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "origin refuses the tag push") {
+			t.Fatalf("TakeOverRun() error = %v; want one wrapping ErrArchiveFailed, holding %q and the refusal", err, want)
 		}
-		if got, want := gitkit.RevParse(t, f.warpPath, "HEAD"), bareBranchTip(t, f.hub.CodeBare, f.warpBranch); got != want {
-			t.Errorf("code HEAD = %s; want origin's tip %s, the local commit moved off", got, want)
-		}
+		f.requireNoEntryOnOrigin(t, f.weftPath, f.primeWeft)
 	})
 
 	t.Run("ARebaseThatConflictsIsAbortedLeavesTheBranchAsItWasAndNamesTheRun", func(t *testing.T) {
 		f := newTakeoverFixture(t)
-		localCommit := gitkit.CommitFile(t, f.primeWeft, f.statusRel, statusJSON("Local"), "local status")
+		localCommit := gitkit.CommitFile(t, f.primeWeft, f.statusRel, `{"kept":"local"}`, "local status")
 		firstAttempts := 0
 		fabricengine.SetTakeoverBeforePushHookForTest(t, func(attempt int) {
 			if attempt != 1 {
@@ -223,7 +288,7 @@ func TestTakeOverRun(t *testing.T) {
 			}
 			firstAttempts++
 			if firstAttempts == 2 {
-				f.originCommit(f.primeBranch, f.statusRel, statusJSON("Old"), "old owner later transition")
+				f.originCommit(f.primeBranch, f.statusRel, `{"kept":"old"}`, "old owner later transition")
 			}
 		})
 
@@ -247,6 +312,8 @@ func TestTakeOverRun(t *testing.T) {
 	t.Run("AParentRecordsCommitOriginLacksIsArchivedAndKeptAcrossTheRetry", func(t *testing.T) {
 		f := newTakeoverFixture(t)
 		otherRun := gitkit.CommitFile(t, f.primeWeft, "notes/other-run.md", "other\n", "other run commit")
+		// The pair's own unpushed commit is moved off, where the parent's is kept.
+		gitkit.CommitFile(t, f.warpPath, "local-code.txt", "code\n", "local code")
 		firstAttempts := 0
 		fabricengine.SetTakeoverBeforePushHookForTest(t, func(attempt int) {
 			if attempt != 1 {
@@ -263,6 +330,9 @@ func TestTakeOverRun(t *testing.T) {
 			t.Fatalf("TakeOverRun() error = %v; want nil", err)
 		}
 
+		if got, want := gitkit.RevParse(t, f.warpPath, "HEAD"), bareBranchTip(t, f.hub.CodeBare, f.warpBranch); got != want {
+			t.Errorf("code HEAD = %s; want origin's tip %s, the local commit moved off", got, want)
+		}
 		tag := fabriclayout.OwnerArchiveTagName("root", otherRun)
 		if !strings.Contains(strings.Join(res.Tags, " "), tag) || gitkit.Git(t, f.hub.RecordsBare, "tag", "--list", tag) == "" {
 			t.Errorf("tag %s: Tags %v; want the other run's commit archived and pushed", tag, res.Tags)
@@ -314,44 +384,21 @@ func TestTakeOverRun(t *testing.T) {
 			}
 		}
 	})
-
-	t.Run("TheLocalBranchesEndAtOriginsTips", func(t *testing.T) {
-		f := newTakeoverFixture(t)
-		originCommitFile(t, f.hub.CodeBare, f.warpBranch, "moved.txt", "moved\n")
-
-		if _, err := fabricengine.TakeOverRun(f.hub.Location, f.request()); err != nil {
-			t.Fatalf("TakeOverRun() error = %v; want nil", err)
-		}
-
-		for name, tip := range map[string][2]string{
-			"pair code":     {gitkit.RevParse(t, f.warpPath, "HEAD"), bareBranchTip(t, f.hub.CodeBare, f.warpBranch)},
-			"pair records":  {gitkit.RevParse(t, f.weftPath, "HEAD"), bareBranchTip(t, f.hub.RecordsBare, f.weftBranch)},
-			"prime records": {gitkit.RevParse(t, f.primeWeft, "HEAD"), bareBranchTip(t, f.hub.RecordsBare, f.primeBranch)},
-		} {
-			if tip[0] != tip[1] {
-				t.Errorf("%s HEAD = %s; want origin's tip %s", name, tip[0], tip[1])
-			}
-		}
-	})
 }
 
-// TestOriginRunStatus covers OriginParentRunStatus over the prime's records branch.
+// TestOriginRunStatus covers the origin reads that find nothing: a record read and a takeover read.
 func TestOriginRunStatus(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	entry := shedengine.Takeover{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
-
-	t.Run("ReadsTheRunRecordAtTheParentsUpstreamTipWithItsTakeover", func(t *testing.T) {
+	t.Run("ARecordsWorktreeWithNoUpstreamReadsNoTakeover", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newFailureFixture(t)
-		_, branch := f.primeWeft()
-		plantTakeover(t, f, branch, takeoverRunSlug, entry)
+		p := newPairFixture(t, takeoverRunSlug)
 
-		status, found, err := fabricengine.OriginParentRunStatus(f.hub.Location, takeoverRunSlug, "")
+		got, found, err := fabricengine.ReadUpstreamTakeover(p.location, p.hub.PrimeRecords(), takeoverRunSlug)
 
-		if err != nil || !found || status.Takeover == nil || *status.Takeover != entry {
-			t.Errorf("OriginParentRunStatus() = %+v, found %v, %v; want the record with the takeover %+v", status, found, err, entry)
+		if err != nil || found {
+			t.Errorf("ReadUpstreamTakeover() = (%+v, %v, %v); want (zero, false, nil)", got, found, err)
 		}
 	})
 
@@ -359,7 +406,7 @@ func TestOriginRunStatus(t *testing.T) {
 		t.Parallel()
 		f, _ := newFailureFixture(t)
 
-		if _, found, err := fabricengine.OriginParentRunStatus(f.hub.Location, takeoverRunSlug, ""); err != nil || found {
+		if _, _, found, err := fabricengine.OriginParentRunStatus(f.hub.Location, takeoverRunSlug, ""); err != nil || found {
 			t.Errorf("OriginParentRunStatus() = found %v, %v; want not found and no error", found, err)
 		}
 	})
@@ -370,7 +417,7 @@ func TestOriginRunStatus(t *testing.T) {
 		_, branch := f.primeWeft()
 		f.originCommit(branch, "other.txt", "other\n", "another run's commit")
 
-		if _, found, err := fabricengine.OriginParentRunStatus(f.hub.Location, takeoverRunSlug, ""); err != nil || found {
+		if _, _, found, err := fabricengine.OriginParentRunStatus(f.hub.Location, takeoverRunSlug, ""); err != nil || found {
 			t.Errorf("OriginParentRunStatus() = found %v, %v; want not found and no error", found, err)
 		}
 	})

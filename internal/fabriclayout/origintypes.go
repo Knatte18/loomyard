@@ -359,6 +359,16 @@ type PendingTeardown struct {
 	WayForward string `json:"way_forward,omitempty"`
 }
 
+// TakeoverEntry is the entry in a run's status record that says another machine took the run over.
+type TakeoverEntry struct {
+	// Machine is the machine that owns the run after the takeover.
+	Machine string `json:"machine"`
+	// Subject is the adopt subject that moved the run.
+	Subject string `json:"subject"`
+	// At is the RFC 3339 time the takeover was recorded.
+	At string `json:"at"`
+}
+
 // HandOverMark records that this machine handed a run over to the machine of a takeover entry.
 type HandOverMark struct {
 	// Machine is the machine the takeover entry names.

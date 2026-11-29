@@ -304,11 +304,11 @@ func assertGuardDirt(t *testing.T, guardErr *fabricengine.MergeGuardError, wantC
 	}
 }
 
-// TestMergeIn_PairTurningDirtyWhileWaitingForLock_RefusesPreservingDirt pins the dirty half of
-// recheckMergePreconditionsUnderLock on MergeIn, on the overlapping shape: the mid-wait tracked
-// edit lands on a file the merge source also touches.
-// A MergeStart refusal on that overlap must not count as a genuine error.
-// Otherwise selfAbortMergeAttempt resets the operator's edit away under force: true.
+// TestMergeIn_PairTurningDirtyWhileWaitingForLock_RefusesPreservingDirt pins MergeIn's dirt recheck.
+// The merge rule makes that recheck under the lock.
+// The test uses the overlapping shape: the mid-wait tracked edit lands on a file the merge source also touches.
+// A merge start refused on that overlap must never be reached.
+// Otherwise the failed start's reset action resets the operator's edit away under force: true.
 // The re-check refuses with the same aggregated reason as a strictly sequential MergeIn over a dirty pair.
 // The edit survives.
 //

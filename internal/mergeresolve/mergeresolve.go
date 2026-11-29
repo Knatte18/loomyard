@@ -78,17 +78,12 @@ func (r *Resolver) Resolve(ctx context.Context, source, tip string) (Result, err
 
 // mergeInErrorResult classifies a MergeIn error into a stuck verdict with its own reason text.
 // It never calls MergeAbort: a foreign merge state is real state a human left behind and is never touched.
-// An unmergeable-state error has already aborted the whole attempt inside MergeIn,
-// so a second abort would report no merge in progress and obscure the diagnosis.
 // The guard errors behind every other case refuse before mutating anything, so there is nothing to unwind.
 func (r *Resolver) mergeInErrorResult(ctx context.Context, mergeErr error) (Result, error) {
 	var foreign *fabricengine.ErrForeignMergeState
-	var unmergeable *fabricengine.ErrUnmergeableState
 	switch {
 	case errors.As(mergeErr, &foreign):
 		return r.stuck(ctx, fmt.Sprintf("merge-in refused: foreign merge state left behind by a human: %s", mergeErr))
-	case errors.As(mergeErr, &unmergeable):
-		return r.stuck(ctx, fmt.Sprintf("merge-in aborted: conflicts landed outside the fabric-managed tree: %s", mergeErr))
 	default:
 		return r.stuck(ctx, fmt.Sprintf("merge-in failed: %s", mergeErr))
 	}

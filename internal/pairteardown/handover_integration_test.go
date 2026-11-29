@@ -33,7 +33,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
-	"github.com/Knatte18/loomyard/internal/testkit/takeoverkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -103,22 +102,10 @@ func (f *handOverFixture) plantRunRecord(t *testing.T, branch, slug string, stat
 	if err != nil {
 		t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
 	}
-	encoded, err := json.Marshal(status)
+	status.Takeover = takeover
+	content, err := json.Marshal(status)
 	if err != nil {
 		t.Fatalf("marshal the status: %v", err)
-	}
-	statusPath := filepath.Join(t.TempDir(), "status.json")
-	if err := os.WriteFile(statusPath, encoded, 0o644); err != nil {
-		t.Fatalf("write the status: %v", err)
-	}
-	if takeover != nil {
-		if err := takeoverkit.WriteTakeover(statusPath, *takeover); err != nil {
-			t.Fatalf("WriteTakeover: %v", err)
-		}
-	}
-	content, err := os.ReadFile(statusPath)
-	if err != nil {
-		t.Fatalf("read the status: %v", err)
 	}
 	other := filepath.Join(t.TempDir(), "other")
 	gitkit.Git(t, filepath.Dir(other), "clone", "--branch", branch, f.h.RecordsBare, other)
@@ -275,6 +262,25 @@ func TestHandOverOwnedElsewhere(t *testing.T) {
 		}
 		f.requireProcessEnded(t)
 		f.requireMark(t)
+	})
+
+	t.Run("AnEmptiedOriginRecordIsReportedWithItsPlace", func(t *testing.T) {
+		t.Parallel()
+		f := newHandOverFixtureWith(t, slug, false)
+		primeBranch := gitkit.CurrentBranch(t, f.h.PrimeRecords())
+		gitkit.Git(t, f.h.PrimeRecords(), "push", "--set-upstream", "origin", primeBranch)
+		_, statusRel, err := shedrun.TreeRunFileRels(slug)
+		if err != nil {
+			t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
+		}
+		tip := gitkit.CommitOnBare(t, f.h.RecordsBare, primeBranch, statusRel, "", "empty the batten record")
+
+		err = handOver(f, pairteardown.RunPush{})
+
+		want := fmt.Sprintf("read its batten record on origin: parse %s at %s in %s", statusRel, tip, f.h.PrimeRecords())
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("HandOverOwnedElsewhere() error = %v; want one holding %q", err, want)
+		}
 	})
 
 	t.Run("AFailedPushReturnsItsErrorAndWritesNoArchiveTagAndNoMark", func(t *testing.T) {

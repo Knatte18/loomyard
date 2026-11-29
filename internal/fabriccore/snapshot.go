@@ -106,6 +106,16 @@ type Snapshot struct {
 	Prune PruneFacts
 	// Settle is what is read for settling the pending teardown of a gone pair.
 	Settle SettleFacts
+	// TakeOver is what is read for taking a run over to this machine.
+	TakeOver TakeOverRunFacts
+	// Land is what is read for landing the takeover entry on one records branch.
+	Land TakeoverLandFacts
+	// HandOver is what is read for handing a run over to another machine.
+	HandOver HandOverFacts
+	// Discard is what is read for discarding one task branch.
+	Discard DiscardFacts
+	// Merge is what is read for one merge-in or merge.
+	Merge MergeFacts
 	// Backoff holds the delays between the attempts of a retried step, in order.
 	Backoff []time.Duration
 	// Outcomes are the outcomes of every action run so far.

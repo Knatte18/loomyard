@@ -1030,7 +1030,7 @@ func runHandOver(l *lymcwd.Location, slug string) func(owner, subject string) er
 			return err
 		}
 		if !found {
-			entry = shedengine.Takeover{Machine: owner, Subject: subject, At: time.Now().UTC().Format(time.RFC3339)}
+			entry = fabriclayout.TakeoverEntry{Machine: owner, Subject: subject, At: time.Now().UTC().Format(time.RFC3339)}
 		}
 		return pairteardown.HandOver(prime, slug, entry, pairteardown.RunPush{InsidePair: true, Parent: parent})
 	}

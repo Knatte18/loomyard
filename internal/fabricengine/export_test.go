@@ -582,8 +582,8 @@ const HookSentinelForTest = hookSentinel
 // The fallback calls `lymcwd.ResolveWorktree`, which spawns a process.
 var WarpLayoutForForTest = warpLayoutFor
 
-// MergeStateForTest mirrors the fields of the unexported `mergeState` record.
-// Tests round-trip this exported mirror, since the record type itself stays unexported.
+// MergeStateForTest mirrors the fields of `fabriccore.MergeRecord`.
+// Tests round-trip this mirror through the on-disk record.
 type MergeStateForTest struct {
 	Verb          string
 	Source        string
@@ -600,9 +600,9 @@ type MergeStateForTest struct {
 	StartedAt     time.Time
 }
 
-// toMergeState converts m into the unexported `mergeState` record, so the package can save it.
-func (m MergeStateForTest) toMergeState() *mergeState {
-	return &mergeState{
+// toMergeState converts m into the merge record, so the package can save it.
+func (m MergeStateForTest) toMergeState() *fabriccore.MergeRecord {
+	return &fabriccore.MergeRecord{
 		Verb:          m.Verb,
 		Source:        m.Source,
 		Squash:        m.Squash,
@@ -620,7 +620,7 @@ func (m MergeStateForTest) toMergeState() *mergeState {
 }
 
 // fromMergeState converts st into a MergeStateForTest, and reports whether st is non-nil.
-func fromMergeState(st *mergeState) (MergeStateForTest, bool) {
+func fromMergeState(st *fabriccore.MergeRecord) (MergeStateForTest, bool) {
 	if st == nil {
 		return MergeStateForTest{}, false
 	}
@@ -641,8 +641,8 @@ func fromMergeState(st *mergeState) (MergeStateForTest, bool) {
 	}, true
 }
 
-// SaveMergeStateForTest exposes `f.saveMergeState`, taking the exported MergeStateForTest mirror.
-// Callers need not name the unexported `mergeState` record.
+// SaveMergeStateForTest exposes `f.saveMergeState`, taking the MergeStateForTest mirror.
+// Callers need not build a `fabriccore.MergeRecord`.
 func SaveMergeStateForTest(f *Fabric, st MergeStateForTest) error {
 	return f.saveMergeState(st.toMergeState())
 }
@@ -677,12 +677,6 @@ func ForeignMergeStatePresentForTest(f *Fabric) (bool, error) {
 // It lets a test assert that the merge record lands at `<weft gitdir>/fabric-merge.json`.
 func MergeStatePathForTest(f *Fabric) (string, error) {
 	return f.mergeStatePath()
-}
-
-// ResetMergeSidesForTest exposes `f.resetMergeSides`.
-// It lets a test drive the gated warp-only merge-abort reset directly, without going through a merge verb.
-func ResetMergeSidesForTest(f *Fabric, rec *Mutations, warpSHA string) error {
-	return f.resetMergeSides(rec, warpSHA)
 }
 
 // ForgetOriginNamespaceForTest drops the cached origin layout of the store at dir, as a new process starts without it.
@@ -786,6 +780,37 @@ func SetTeardownChildReadHookForTest(hook func()) (restore func()) {
 	previous := teardownChildReadHook
 	teardownChildReadHook = hook
 	return func() { teardownChildReadHook = previous }
+}
+
+// MergeSnapshotForTest merges source as the verb does, MergeIn or Merge.
+// It returns the snapshot the flow ended on beside the result.
+func MergeSnapshotForTest(f *Fabric, verb, source string, opts fabriclayout.MergeOptions) (fabriccore.Snapshot, fabriclayout.MergeResult, error) {
+	return f.runMerge(verb, source, "", opts)
+}
+
+// MergeLifecycleSnapshotForTest runs the lifecycle verb as the verb does, with msg and paths as what it was told.
+// It returns the snapshot the flow ended on and the mutations the run recorded.
+func MergeLifecycleSnapshotForTest(f *Fabric, verb, msg string, paths []string) (fabriccore.Snapshot, fabriclayout.Mutations, error) {
+	rec := NewMutations(filepath.Dir(f.warpPath))
+	snapshot, _, err := f.runLifecycle(rec, verb, msg, paths)
+	return snapshot, rec.Snapshot(), err
+}
+
+// TakeOverSnapshotForTest takes the run over as TakeOverRun does.
+// It returns the snapshot the flow ended on and the snapshot of each landing beside the result.
+func TakeOverSnapshotForTest(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapshot, []fabriccore.Snapshot, fabriclayout.TakeOverResult, error) {
+	return runTakeOver(prime, req)
+}
+
+// DiscardSnapshotForTest discards the task branch as DiscardTaskBranch does and returns both halves' snapshots.
+// In a test binary the half on origin runs in process.
+func DiscardSnapshotForTest(t *Topology, l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
+	return t.discardTaskBranch(l, slug, rerun)
+}
+
+// HandOverSnapshotForTest hands the run over as HandOverTips does and returns the snapshot the flow ended on.
+func HandOverSnapshotForTest(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapshot, HandOverResult, error) {
+	return runHandOver(prime, req)
 }
 
 // SetArchiveTagPushHookForTest sets `archiveTagPushHook` to hook and restores nil in t.Cleanup.

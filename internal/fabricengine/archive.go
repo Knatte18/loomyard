@@ -39,37 +39,6 @@ func archiveTagPushDelays() []time.Duration {
 // The message names neither side of the pair, for callers outside the fabric vocabulary.
 var ErrArchiveFailed = errors.New("archiving the pair's records before teardown failed")
 
-// archiveTaskTip archives tip, a commit of the task branch of slug, under its archive tag in the repo at repoDir.
-// The tag is archive/<slug>/<first 12 hex of tip>, and it is pushed to the repo's origin.
-// A tag already at tip is reused, and a tag of that name elsewhere is refused.
-// A push the remote refuses retryably is retried on the archive push's delay schedule, sleeping through sleep.
-// A nil sleep sleeps for real.
-// Every returned error wraps ErrArchiveFailed.
-// KindTagPushed is recorded on rec only after the push observably succeeded.
-func archiveTaskTip(rec *Mutations, repoDir, slug, tip string, sleep func(time.Duration)) (string, error) {
-	tag, err := tagAndPushArchiveTip(rec, repoDir, slug, tip, "task", sleep)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrArchiveFailed, err)
-	}
-	return tag, nil
-}
-
-// tagAndPushArchiveTip tags tip under its archive name in the repo at repoDir and pushes that tag to origin.
-// The name is archive/<slug>/<first 12 hex of tip>, and a tag already at tip is reused.
-// side names the branch's side, weft or task, in the refusal for a tag of that name sitting elsewhere.
-// A push refused with a bare "(failed)", "cannot lock ref" or "missing necessary objects" is retried.
-// Retries wait on the archive push's delay schedule, sleeping through sleep.
-func tagAndPushArchiveTip(rec *Mutations, repoDir, slug, tip, side string, sleep func(time.Duration)) (string, error) {
-	tag, err := createArchiveTag(repoDir, slug, tip, side)
-	if err != nil {
-		return "", err
-	}
-	if err := pushArchiveTag(rec, repoDir, tag, sleep); err != nil {
-		return "", err
-	}
-	return tag, nil
-}
-
 // archiveTagNamespaceAt returns the origin namespace the archive tags of the repository at dir live under.
 // A store that reads the one-repository namespace keeps its tags there.
 // A code store whose hub's records store reads that namespace has a prefix of its own below the namespace root.

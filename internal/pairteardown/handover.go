@@ -227,7 +227,7 @@ func RefreshOwners(prime *lymcwd.Location, slug string) error {
 // It returns an error wrapping fabricengine.ErrHandedOver naming the new owner, so its caller stops.
 // A failed step returns that step's error instead, naming the run and the step.
 // The next rejected push then hands over again.
-func HandOver(prime *lymcwd.Location, slug string, entry shedengine.Takeover, push RunPush) error {
+func HandOver(prime *lymcwd.Location, slug string, entry fabriclayout.TakeoverEntry, push RunPush) error {
 	if err := EndSubjectProcesses(prime, slug, false); err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: end its processes: %w", slug, err)
 	}
@@ -236,7 +236,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry shedengine.Takeover, pu
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: read its local batten record: %w", slug, err)
 	}
-	origin, _, err := fabricengine.OriginBattenStatus(prime, slug)
+	origin, err := readOriginBattenStatus(prime, slug)
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q: read its batten record on origin: %w", slug, err)
 	}
@@ -305,7 +305,7 @@ func HandOver(prime *lymcwd.Location, slug string, entry shedengine.Takeover, pu
 // Notifier serves their failed-push notices and the hand-over notice.
 func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push RunPush) error {
 	seams := RunPush{BackoffSleep: push.BackoffSleep, Notifier: push.Notifier}
-	origin, _, err := fabricengine.OriginBattenStatus(prime, slug)
+	origin, err := readOriginBattenStatus(prime, slug)
 	if err != nil {
 		return fmt.Errorf("pairteardown: hand over the run %q to %q: read its batten record on origin: %w", slug, owner, err)
 	}
@@ -317,10 +317,24 @@ func HandOverOwnedElsewhere(prime *lymcwd.Location, slug, owner string, push Run
 			return fmt.Errorf("pairteardown: hand over the run %q to %q: push its owed commits: %w", slug, owner, err)
 		}
 	}
-	if err := HandOver(prime, slug, shedengine.Takeover{Machine: owner}, seams); err != nil && !errors.Is(err, fabricengine.ErrHandedOver) {
+	if err := HandOver(prime, slug, fabriclayout.TakeoverEntry{Machine: owner}, seams); err != nil && !errors.Is(err, fabricengine.ErrHandedOver) {
 		return err
 	}
 	return nil
+}
+
+// readOriginBattenStatus reads and decodes the batten run record of slug on origin.
+// A record origin does not hold reads as the zero status.
+func readOriginBattenStatus(prime *lymcwd.Location, slug string) (shedengine.Status, error) {
+	data, at, found, err := fabricengine.OriginBattenStatus(prime, slug)
+	if err != nil || !found {
+		return shedengine.Status{}, err
+	}
+	status, err := shedengine.ParseStatusTolerant(data)
+	if err != nil {
+		return shedengine.Status{}, fmt.Errorf("parse %s: %w", at, err)
+	}
+	return status, nil
 }
 
 // pushOwedRunCommits pushes the prime's records and then the pair of slug when it stands here, records side first.

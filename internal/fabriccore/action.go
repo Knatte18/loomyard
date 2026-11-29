@@ -16,6 +16,37 @@ const (
 	// ActionRefDelete deletes a ref: Store, Origin, Ref and Expect.
 	// A side's push deletes its own branch's tracking ref with Store alone.
 	ActionRefDelete ActionKind = "ref_delete"
+	// ActionOwnerArchive archives the local tip of the checkout at Path under an owner archive tag.
+	// It reads Path, Ref (the slug), Message (the side) and CommitUncommitted.
+	// CommitUncommitted also archives uncommitted files at a commit of them made off the tip.
+	ActionOwnerArchive ActionKind = "owner_archive"
+	// ActionDropLocal moves the local branches of a pair onto origin's tips: Ref, the slug.
+	ActionDropLocal ActionKind = "drop_local"
+	// ActionTakeoverLand writes and pushes the takeover entry on the records worktree at Path: Path.
+	ActionTakeoverLand ActionKind = "takeover_land"
+	// ActionTakeoverEntryCommit writes the takeover entry and commits it: Path, Paths and Message.
+	ActionTakeoverEntryCommit ActionKind = "takeover_entry_commit"
+	// ActionTakeoverPush pushes the takeover entry's commit: Path.
+	ActionTakeoverPush ActionKind = "takeover_push"
+	// ActionTakeoverReplay drops the entry commit and replays the other local commits onto origin's tip:
+	// Path, SHA (the tip the entry was committed onto) and Ref (origin's tip).
+	ActionTakeoverReplay ActionKind = "takeover_replay"
+	// ActionTakeoverEntryDrop moves the branch back to the tip it held before the entry commit: Path and SHA.
+	ActionTakeoverEntryDrop ActionKind = "takeover_entry_drop"
+	// ActionUpstreamFastForward moves the checkout at Path to its upstream tip, when it has one: Path.
+	ActionUpstreamFastForward ActionKind = "upstream_fast_forward"
+	// ActionHandOverMarkDrop removes this machine's hand-over mark: Ref, the slug.
+	ActionHandOverMarkDrop ActionKind = "hand_over_mark_drop"
+	// ActionOwnerTag tags a commit in the repository at Path and pushes the tag to origin:
+	// Path, Ref (the tag), SHA and Message (the side).
+	ActionOwnerTag ActionKind = "owner_tag"
+	// ActionParentReset resets the parent branch checked out at Path under an archive tag:
+	// Path, SHA (the upstream) and Ref (the tag).
+	ActionParentReset ActionKind = "parent_reset"
+	// ActionNoticePost posts a notice: Message (the line) and Ref (the topic).
+	ActionNoticePost ActionKind = "notice_post"
+	// ActionHandOverMarkWrite writes this machine's hand-over mark: Ref (the machine) and Message (the entry's time).
+	ActionHandOverMarkWrite ActionKind = "hand_over_mark_write"
 	// ActionTag tags a commit: Store, Origin, Ref and SHA.
 	ActionTag ActionKind = "tag"
 	// ActionPush pushes a refspec to origin: Store, Refspec and Expect.
@@ -38,6 +69,26 @@ const (
 	ActionWait ActionKind = "wait"
 	// ActionSeamCall calls the seam named Seam: Seam.
 	ActionSeamCall ActionKind = "seam_call"
+	// ActionMergeRecordWrite writes the merge record: Record and Ref.
+	// A Ref is the conclude commit that the record now holds, and writing it reports that commit.
+	ActionMergeRecordWrite ActionKind = "merge_record_write"
+	// ActionMergeRecordDelete removes the merge record and reads no field.
+	ActionMergeRecordDelete ActionKind = "merge_record_delete"
+	// ActionMergeStart starts the merge of the record's code source, squashing as the record says:
+	// Record and NoFastForward.
+	ActionMergeStart ActionKind = "merge_start"
+	// ActionMergeConclude commits the started merge on the code side: Message, empty for git's own.
+	ActionMergeConclude ActionKind = "merge_conclude"
+	// ActionMergeReset resets the code checkout to its commit before the merge: SHA.
+	ActionMergeReset ActionKind = "merge_reset"
+	// ActionFastForward fast-forwards the code checkout: SHA.
+	ActionFastForward ActionKind = "fast_forward"
+	// ActionCorrespondenceWrite records which two commits belong together: SHA, the code one, and RecordsSHA.
+	ActionCorrespondenceWrite ActionKind = "correspondence_write"
+	// ActionStageResolved stages resolved conflict paths in one side's checkout: Store and Paths.
+	ActionStageResolved ActionKind = "stage_resolved"
+	// ActionStageTracked stages every tracked change in the code checkout and reads no field.
+	ActionStageTracked ActionKind = "stage_tracked"
 )
 
 // Action is one step of an action list.
@@ -56,6 +107,29 @@ type Action struct {
 	Message string
 	Delay   time.Duration
 	Seam    string
+	// CommitUncommitted asks an archive to take a worktree's uncommitted files too.
+	CommitUncommitted bool
+	Record            *MergeRecord
+	// NoFastForward asks a merge start for a merge commit where a fast-forward would do.
+	NoFastForward bool
+	RecordsSHA    string
+}
+
+// lastFailed reports whether the action run last did not succeed.
+func lastFailed(snapshot Snapshot) bool {
+	n := len(snapshot.Outcomes)
+	return n > 0 && snapshot.Outcomes[n-1].Class != OutcomeDone
+}
+
+// countRun returns how many of the actions run so far match.
+func countRun(snapshot Snapshot, match func(Action) bool) int {
+	count := 0
+	for _, outcome := range snapshot.Outcomes {
+		if match(outcome.Action) {
+			count++
+		}
+	}
+	return count
 }
 
 // OutcomeClass is the class an action's result falls in, which a rule decides on.

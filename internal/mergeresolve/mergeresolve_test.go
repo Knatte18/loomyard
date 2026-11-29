@@ -316,7 +316,9 @@ type unrecognizedMergeError struct{}
 
 func (unrecognizedMergeError) Error() string { return "unrecognized merge failure" }
 
-// TestResolve_MergeInError_StuckWithReasonNoAbort asserts every error MergeIn returns -- a foreign merge state, an unmergeable state, and one its disposition table does not name -- ends stuck with the error surfaced, without aborting a merge the run does not own.
+// TestResolve_MergeInError_StuckWithReasonNoAbort asserts that an error from MergeIn ends stuck, with the error surfaced.
+// It covers a foreign merge state and an error the disposition table does not name.
+// Neither one aborts a merge the run does not own.
 func TestResolve_MergeInError_StuckWithReasonNoAbort(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -326,7 +328,6 @@ func TestResolve_MergeInError_StuckWithReasonNoAbort(t *testing.T) {
 		err  error
 	}{
 		{"foreign merge state", &fabricengine.ErrForeignMergeState{}},
-		{"unmergeable state", &fabricengine.ErrUnmergeableState{}},
 		{"unrecognized error hits the catch-all", unrecognizedMergeError{}},
 	}
 	for _, tt := range tests {

@@ -1,4 +1,5 @@
 // executor.go holds the loop that drives one verb's rule and the one mapping from an error to its outcome class.
+// It also holds the wrapper that keeps the error of a flow's last action.
 
 package fabricengine
 
@@ -21,6 +22,17 @@ type snapshotRead func(phase fabriccore.Phase, fields []fabriccore.Field, snapsh
 
 // actionRunner runs one action of the kind it is registered for.
 type actionRunner func(action fabriccore.Action) error
+
+// keepingLastError returns runners that also store in last the error of the action run last, nil for one that succeeded.
+func keepingLastError(last *error, runners map[fabriccore.ActionKind]actionRunner) map[fabriccore.ActionKind]actionRunner {
+	for kind, run := range runners {
+		runners[kind] = func(action fabriccore.Action) error {
+			*last = run(action)
+			return *last
+		}
+	}
+	return runners
+}
 
 // fieldReadError is the failure of one field's read in one store.
 type fieldReadError struct {

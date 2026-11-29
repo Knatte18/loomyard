@@ -2793,7 +2793,7 @@ func (f *Fabric) describeCommits(shas []string) string {
 // The weft is never reset here, because it was never a merge participant.
 // Its commits land independently of any merge, so a reset would discard pushed status history
 // and leave the local weft behind its origin, breaking the next push too.
-// mergeState.WeftStart stays recorded and filled, but it is not a reset target.
+// The merge record's WeftStart stays recorded and filled, but it is not a reset target.
 func (f *Fabric) resetMergeSides(rec *Mutations, warpSHA string) error {
 	warpReq := pathRequest{
 		what:      "reset warp checkout for merge abort",

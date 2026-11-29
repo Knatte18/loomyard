@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -27,6 +28,8 @@ type RunRecordPaths struct {
 type RunLocks struct {
 	// PrimeRunLock returns the path of the hub's prime run lock.
 	PrimeRunLock func(l *lymcwd.Location) string
+	// StatusLock returns the lock path of one run's status record in a records worktree.
+	StatusLock func(l *lymcwd.Location, runID string) string
 }
 
 // StatusCodec reads a run's status record from its bytes.
@@ -35,6 +38,9 @@ type StatusCodec struct {
 	LastMachine func(data []byte) (string, error)
 	// Recorded reports whether data is a run status record.
 	Recorded func(data []byte) (bool, error)
+	// Takeover returns the record's takeover entry.
+	// found is false when the record holds none, and bytes that do not parse return an error.
+	Takeover func(data []byte) (entry fabriclayout.TakeoverEntry, found bool, err error)
 }
 
 var (

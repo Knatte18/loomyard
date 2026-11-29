@@ -67,7 +67,15 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 			return readStatus(shedrun.StatusFile(prime, slug))
 		},
 		OriginRun: func(slug, parent string) (shedengine.Status, bool, error) {
-			return fabricengine.OriginParentRunStatus(prime, slug, parent)
+			data, at, found, err := fabricengine.OriginParentRunStatus(prime, slug, parent)
+			if err != nil || !found {
+				return shedengine.Status{}, false, err
+			}
+			status, err := shedengine.ParseStatusTolerant(data)
+			if err != nil {
+				return shedengine.Status{}, false, fmt.Errorf("parse %s: %w", at, err)
+			}
+			return status, true, nil
 		},
 		LocalPair: func(slug string) bool {
 			info, err := os.Stat(fabricengine.WorktreePath(prime, slug))

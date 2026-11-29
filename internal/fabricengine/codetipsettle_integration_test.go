@@ -142,7 +142,7 @@ func TestReturnToPreviousTransition(t *testing.T) {
 			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want true, nil", slug, returned, err)
 		}
 		gitkit.Git(t, p.weftPath, "push")
-		entry := shedengine.Takeover{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
+		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
 
 		res, err := fabricengine.HandOverTips(p.hub.Location, fabricengine.HandOverRequest{Slug: slug, Pair: p.location, Entry: entry})
 

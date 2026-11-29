@@ -304,12 +304,14 @@
 //
 // # Required seams
 //
-// Seams installed once per process supply the run-records paths, the prime run lock and the status codec.
+// Seams installed once per process supply the run-records paths, the run locks and the status codec.
+// The run locks are the prime run lock and a run's status lock, and the codec includes its takeover decoder.
 // Their setters are `SetRunRecordPaths`, `SetRunLocks` and `SetStatusCodec`.
 // Each setter returns a restore that puts back the value before it, and a nil argument unsets its seam.
 // A phase that names `fabriccore.FieldSeams` reads which of them are installed.
-// Some reads still use `internal/shedrun` or `internal/shedengine` directly.
-// They are the takeover read, the parent and batten status reads and a replay's Finalize check.
+// A push whose machine names are not zero also refuses up front a process lacking the status codec.
+// A rejected records push reads the takeover entry through that codec.
+// A replay's Finalize check still uses `internal/shedrun` or `internal/shedengine` directly.
 //
 // # The one-repo illusion at the public API boundary
 //
@@ -497,6 +499,8 @@
 // `MergeInAt(source, warpSHA)` merges a told commit instead of the freshness rule's pick.
 // The weft is never a merge participant: a merge carries code and the weft carries system files.
 // The one weft-reading refusal is foreign in-flight git state, an operator's plain git merge in the weft checkout.
+// The refusals and action lists of the three verbs are `fabriccore.MergeInRule` and `fabriccore.MergeRule`.
+// Those of `MergeContinue`, `MergeAbort`, `MergeStageResolved` and `MergeStageTracked` are the core's rules too.
 //
 // A merge in progress is tracked by a JSON record, `fabric-merge.json`, kept beside the correspondence index.
 // The record is never derived from git state:
@@ -518,8 +522,8 @@
 // It adopts a landed commit the record never learned about only on git's own evidence:
 // a two-parent commit of the recorded start and the recorded source.
 // A squash conclude is never adopted, since a one-parent commit carries no such evidence.
-// `MergeContinue` also refuses a checkout that no longer carries the recorded merge (`recordedMergeGoneReason`),
-// so it never concludes an unrelated merge as this one.
+// `MergeContinue` also refuses a checkout that no longer carries the recorded merge.
+// `fabriccore.JudgeRecordedMergeGone` judges this, so an unrelated merge is never concluded as this one.
 //
 // If the underlying git failure cannot be fixed by retrying, plain git in the two checkouts is the last resort.
 // It must produce the same commit fabric would have:
@@ -552,7 +556,7 @@
 // Only a squash with an empty result is a no-op.
 // `fabriclayout.MergeResult.Conflicts` holds conflicted paths as one flat, sorted, deduplicated, worktree-relative list.
 // When empty, it is never nil.
-// A path outside the single visible worktree self-aborts the attempt with `*ErrUnmergeableState`.
+// A merge verb lists code-side paths alone, which are always inside the single visible worktree.
 // A conflict under a wired junction name lives in the weft and can be staged only through `MergeStageResolved`.
 // The CLI form is `lym fabric merge-stage <path>...`, after which `MergeContinue` proceeds.
 // At the CLI a conflicted merge and a hard error both exit 1 with `"ok": false`;

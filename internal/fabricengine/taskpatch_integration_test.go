@@ -184,33 +184,15 @@ func TestFabric_ReadTaskPatch(t *testing.T) {
 			wantNot: []string{"ignored.txt"},
 		},
 		{
-			name: "SkippedUntrackedFileIsLeftOut",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				writeTaskPatchFile(t, fx.warpDir, "skipme.txt", "x\n")
-				writeTaskPatchFile(t, fx.warpDir, "kept.txt", "y\n")
-			},
-			skip:      []string{"skipme.txt"},
-			wantPaths: []string{"kept.txt"},
-			wantNot:   []string{"skipme.txt"},
-		},
-		{
-			name: "UntrackedFileUnderSkippedDirectoryIsLeftOut",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				writeTaskPatchFile(t, fx.warpDir, "gen/out.txt", "x\n")
-				writeTaskPatchFile(t, fx.warpDir, "genuine.txt", "y\n")
-			},
-			skip:      []string{"gen/"},
-			wantPaths: []string{"genuine.txt"},
-			wantNot:   []string{"gen/out.txt"},
-		},
-		{
 			name: "TrackedFileOfSkippedNameCounts",
 			mutate: func(t *testing.T, fx taskPatchFixture) {
 				gitkit.CommitFile(t, fx.warpDir, "keep.txt", "one\n", "add keep")
 				writeTaskPatchFile(t, fx.warpDir, "keep.txt", "two\n")
+				writeTaskPatchFile(t, fx.warpDir, "skipped.txt", "untracked\n")
 			},
-			skip:      []string{"keep.txt"},
+			skip:      []string{"keep.txt", "skipped.txt"},
 			wantPaths: []string{"keep.txt"},
+			wantNot:   []string{"skipped.txt"},
 		},
 	}
 	for _, tt := range tests {
@@ -435,87 +417,23 @@ func TestFabric_WorktreeTreeID(t *testing.T) {
 	})
 }
 
-// TestFabric_MergeInOnly covers the verdict for each way the task's first-parent history can stand against the parent.
+// TestFabric_MergeInOnly covers the verdict over a real history's log and ancestry reads:
+// true while the task branch has only merged its parent, and false once it has a commit of its own.
 func TestFabric_MergeInOnly(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	fx := newTaskPatchFixture(t)
+	parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
+	gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
+	gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
 
-	tests := []struct {
-		name string
-		// build moves the task branch and returns the since and parentTip arguments.
-		build func(t *testing.T, fx taskPatchFixture) (since, parentTip string)
-		want  bool
-	}{
-		{
-			name: "SinceIsHead",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				return fx.baseSHA, fx.baseSHA
-			},
-			want: true,
-		},
-		{
-			name: "AfterMergeOfTheParent",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
-				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
-				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
-				return fx.baseSHA, parentTip
-			},
-			want: true,
-		},
-		{
-			name: "AfterFastForwardToTheParent",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
-				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
-				gitkit.Git(t, fx.warpDir, "merge", "-q", "--ff-only", "main")
-				return fx.baseSHA, parentTip
-			},
-			want: true,
-		},
-		{
-			name: "AfterTaskCommit",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				gitkit.CommitFile(t, fx.warpDir, "task.txt", "t\n", "task change")
-				return fx.baseSHA, fx.baseSHA
-			},
-			want: false,
-		},
-		{
-			name: "AfterMergeOfASecondParentOutsideTheParent",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				gitkit.Git(t, fx.warpDir, "checkout", "-q", "-b", "other", fx.baseSHA)
-				gitkit.CommitFile(t, fx.warpDir, "other.txt", "o\n", "other change")
-				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
-				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge other", "other")
-				return fx.baseSHA, fx.baseSHA
-			},
-			want: false,
-		},
-		{
-			name: "SinceOffTheFirstParentHistory",
-			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
-				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
-				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
-				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
-				return parentTip, parentTip
-			},
-			want: false,
-		},
+	got, err := fx.fabric.MergeInOnly(fx.baseSHA, parentTip)
+
+	if err != nil || !got {
+		t.Errorf("MergeInOnly(%q, %q) = %v, %v; want true, nil", fx.baseSHA, parentTip, got, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newTaskPatchFixture(t)
-			since, parentTip := tt.build(t, fx)
-
-			got, err := fx.fabric.MergeInOnly(since, parentTip)
-			if err != nil {
-				t.Fatalf("MergeInOnly(%q, %q) error = %v", since, parentTip, err)
-			}
-			if got != tt.want {
-				t.Errorf("MergeInOnly(%q, %q) = %v; want %v", since, parentTip, got, tt.want)
-			}
-		})
+	gitkit.CommitFile(t, fx.warpDir, "task.txt", "t\n", "task change")
+	if got, err = fx.fabric.MergeInOnly(fx.baseSHA, parentTip); err != nil || got {
+		t.Errorf("MergeInOnly(%q, %q) after a task commit = %v, %v; want false, nil", fx.baseSHA, parentTip, got, err)
 	}
 }

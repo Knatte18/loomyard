@@ -64,6 +64,41 @@
 // So are the rules of the teardown lock.
 // They say when a detached push yields with nothing pushed and word the refusal for a held lock.
 //
+// So are the rules of a records push that meets a takeover entry.
+// They name the runs whose entries are read and judge each entry, one read at a time.
+//
+// So is the flow that takes a run over to this machine.
+// It refuses an unsupplied process.
+// It orders the archives, the move onto origin, the landings and the dropped mark.
+// It also lands the entry on one records branch, retrying a rejected push.
+//
+// So is the flow that hands a run over to another machine.
+// It settles the owed code tip and orders the archives and the parent's reset.
+// It words the notice and writes the mark last.
+//
+// So are the rules of replaying local records commits onto their upstream.
+// They say which commits are skipped and how each changed path is carried, and word a conflict stop.
+//
+// So are the rules of the task patch's skip list and of a history that only merges from the parent made.
+//
+// So is the flow that discards a task branch.
+// Its local half tags the tip before it deletes the branch, and builds the job of the half on origin.
+// That half pushes every tag it needs before it deletes the branch there.
+//
+// So are the rules of a merge.
+// They hold the closed guard reasons, the merge record and its outcomes.
+// They pick the source commit and class a side against its upstream.
+// They also make the conclude checks and map the conflicted paths.
+// A check over several git answers names the one read it needs next.
+//
+// So are the flows of a merge-in and of a merge.
+// They refuse, read before and under the write lock, and list the sync, the start and the conclude.
+// They undo a failed start, and a conflicted merge into a target.
+//
+// So are the flows that continue a merge, abort it and stage its resolutions.
+// They refuse under the write lock for a continue and an abort, and stage nothing before every path is placed.
+// They also give the answers of the mid-merge probes.
+//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -149,5 +150,114 @@ func TestInstallRequiredSeams(t *testing.T) {
 	tip, err := fabricengine.OriginCodeTip(h.Location, slug)
 	if err != nil || tip.Machine != "bergen" {
 		t.Errorf("OriginCodeTip(%q) machine = %q, %v; want %q, nil", slug, tip.Machine, err, "bergen")
+	}
+
+	if got, want := fabriccli.RunLocksForTest().StatusLock(pair, slug), shedrun.StatusLock(pair, slug); got != want {
+		t.Errorf("StatusLock(%q) = %q; want %q, the lock the status write took", slug, got, want)
+	}
+
+	commitStatus(statusPath, "taken over", shedengine.Status{
+		State:    shedengine.StatePaused,
+		Takeover: &shedengine.Takeover{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"},
+	})
+	takenOver, err := os.ReadFile(statusPath)
+	if err != nil {
+		t.Fatalf("ReadFile(%s): %v", statusPath, err)
+	}
+	wantEntry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
+	entry, found, err := fabricengine.ReadUpstreamTakeover(pair, records, slug)
+	if err != nil || !found || entry != wantEntry {
+		t.Errorf("ReadUpstreamTakeover(%q) = %+v, found %v, %v; want %+v, true, nil", slug, entry, found, err, wantEntry)
+	}
+
+	decode := fabriccli.StatusCodecForTest().Takeover
+	tests := []struct {
+		name      string
+		data      []byte
+		want      fabriclayout.TakeoverEntry
+		wantFound bool
+		wantErr   bool
+	}{
+		{name: "Takeover", data: takenOver, want: fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}, wantFound: true},
+		{name: "NoTakeover", data: written},
+		{name: "Unparseable", data: []byte("{not json"), wantErr: true},
+	}
+	for _, tt := range tests {
+		entry, found, err := decode(tt.data)
+		if entry != tt.want || found != tt.wantFound || (err != nil) != tt.wantErr {
+			t.Errorf("%s: Takeover() = %+v, %v, %v; want %+v, %v, error %v", tt.name, entry, found, err, tt.want, tt.wantFound, tt.wantErr)
+		}
+	}
+
+	// The records branch is left diverged from origin, so a call that got past its refusal would fetch, push or record.
+	branch := gitkit.CurrentBranch(t, records)
+	gitkit.CommitOnBare(t, h.RecordsBare, branch, "other.txt", "other\n", "another machine's commit")
+	gitkit.CommitFile(t, records, "diverged.txt", "diverged\n", "diverged")
+	refs := func() string {
+		return onOrigin() + " " + gitkit.RevParse(t, records, "HEAD") + " " + gitkit.RevParse(t, records, "refs/remotes/origin/"+branch)
+	}
+	here := fabriclayout.MachineNames{Current: "neve"}
+	takeOver := fabricengine.TakeOverRequest{Slug: slug, Subject: "beam", Machine: "oslo", Pair: pair, At: time.Now()}
+	refusals := []struct {
+		name  string
+		unset func() (restore func())
+		call  func() error
+		seam  fabriccore.RequiredSeam
+	}{
+		{
+			name:  "TakeOverRun() with no run locks",
+			unset: func() func() { return fabricengine.SetRunLocks(nil) },
+			call:  func() error { _, err := fabricengine.TakeOverRun(h.Location, takeOver); return err },
+			seam:  fabriccore.SeamRunLocks,
+		},
+		{
+			name:  "TakeOverRun() with no paths",
+			unset: func() func() { return fabricengine.SetRunRecordPaths(nil) },
+			call:  func() error { _, err := fabricengine.TakeOverRun(h.Location, takeOver); return err },
+			seam:  fabriccore.SeamRunRecordPaths,
+		},
+		{
+			name:  "ReadUpstreamTakeover() with no codec",
+			unset: func() func() { return fabricengine.SetStatusCodec(nil) },
+			call:  func() error { _, _, err := fabricengine.ReadUpstreamTakeover(pair, records, slug); return err },
+			seam:  fabriccore.SeamStatusCodec,
+		},
+		{
+			name:  "ReadUpstreamTakeover() with no paths",
+			unset: func() func() { return fabricengine.SetRunRecordPaths(nil) },
+			call:  func() error { _, _, err := fabricengine.ReadUpstreamTakeover(pair, records, slug); return err },
+			seam:  fabriccore.SeamRunRecordPaths,
+		},
+		{
+			name:  "PushPairAnchored() with machine names and no codec",
+			unset: func() func() { return fabricengine.SetStatusCodec(nil) },
+			call: func() error {
+				_, err := fabricengine.PushPairAnchored(pair, fabricengine.SyncOptions{}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, Here: here})
+				return err
+			},
+			seam: fabriccore.SeamStatusCodec,
+		},
+		{
+			name:  "CoalescePushRequest() with machine names and no codec",
+			unset: func() func() { return fabricengine.SetStatusCodec(nil) },
+			call: func() error {
+				_, err := fabricengine.CoalescePushRequest(fabriclayout.PushSpawn{WeftPath: records}, fabricengine.SyncOptions{}, here)
+				return err
+			},
+			seam: fabriccore.SeamStatusCodec,
+		},
+	}
+	wantRefs := refs()
+	for _, tt := range refusals {
+		restore := tt.unset()
+		err := tt.call()
+		restore()
+		wantRefusal(tt.name, err, tt.seam)
+		if got := refs(); got != wantRefs {
+			t.Errorf("%s left origin, HEAD and the tracking ref at %q; want %q", tt.name, got, wantRefs)
+		}
+		if failed, err := fabricengine.ListFailedPushes(h.Path); err != nil || len(failed) != 0 {
+			t.Errorf("%s left the failed-push records %+v, %v; want none", tt.name, failed, err)
+		}
 	}
 }

@@ -144,7 +144,7 @@ The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-
 | `removeRecorder`, `recordingRemover` | `originseams_test.go`, `removethrough_test.go` | Pair removal (`fabricengine`) | `real` | Wrap the real removal and record the request; tier1 |
 | `closeRecordingAPI` | `teardown_test.go` | Pull request client (`pullrequest`) | `real` | `pullrequest.Client` over the recorded GitHub stand-in |
 | `writeInflight` JSON, `board.json` text, raw and marshalled status, `WaitingMarker` JSON | `teardown_helper_test.go`, `originseams_integration_test.go`, `handover_integration_test.go`, `awaitrunlock_integration_test.go`, `teardown_test.go` | Step records (`shedverbs`), board, status (`shedengine`), pause marker (`pauserecord`) | `real` | Each owner's writer; garbled cases move to the owner |
-| `takeoverkit.WriteTakeover` | `handover_integration_test.go` | The takeover entry (`fabricengine` take-over writing `shedengine.Status`) | `real` | `fabricengine`'s take-over; see `testkit/takeoverkit` |
+| `shedengine.Takeover` literal in a marshalled status | `handover_integration_test.go` | The takeover entry (`fabricengine` take-over writing `shedengine.Status`) | `real` | `fabricengine`'s take-over |
 
 ## `beamcli`
 
@@ -185,12 +185,6 @@ The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 | --- | --- | --- | --- | --- |
 | `API`, `Answer` | `prkit.go` | `pullrequest.API` (`pullrequest`) | `goes` | Deleted; callers drive `pullrequest.Client` over a kit holding recorded GitHub answers |
-
-## `testkit/takeoverkit`
-
-| Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
-| --- | --- | --- | --- | --- |
-| `WriteTakeover` rewriting the status JSON | `takeoverkit.go` | The takeover write (`fabricengine`, format `shedengine`) | `goes` | Deleted; tests call the production take-over |
 
 ## `testkit/envkit`
 

@@ -6,6 +6,7 @@ package fabricengine
 import (
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -31,30 +32,19 @@ func MidMerge(l *lymcwd.Location) (fabriclayout.MidMergeState, error) {
 		return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: read git merge state: %w", err)
 	}
 
-	state := fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone, Conflicts: []string{}}
-	switch {
-	case record != nil:
-		state.Kind = fabriclayout.MidMergeParked
-		state.Verb = record.Verb
-		state.Source = record.Source
-		state.SourceSHA = record.WarpSource
-		state.StartSHA = record.WarpStart
-	case r.warpMergeHead || r.weftMergeHead || len(r.warpConflicted) > 0 || len(r.weftConflicted) > 0:
-		state.Kind = fabriclayout.MidMergeForeign
+	var unified []string
+	var unmappable bool
+	if len(r.CodeConflicted) > 0 || len(r.RecordsConflicted) > 0 {
+		anchorRel, wiredNames, err := resolveMergeGeometry(l)
+		if err != nil {
+			return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: resolve conflict-path geometry: %w", err)
+		}
+		unified, unmappable = unifyConflictPaths(r.CodeConflicted, r.RecordsConflicted, anchorRel, wiredNames)
 	}
-
-	if len(r.warpConflicted) == 0 && len(r.weftConflicted) == 0 {
-		return state, nil
+	state, ok := fabriccore.JudgeMidMerge(record, r, unified, unmappable)
+	if !ok {
+		return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: a conflicted path is unmappable onto the one-repo form (warp %v, weft %v)", r.CodeConflicted, r.RecordsConflicted)
 	}
-	anchorRel, wiredNames, err := resolveMergeGeometry(l)
-	if err != nil {
-		return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: resolve conflict-path geometry: %w", err)
-	}
-	unified, unmappable := unifyConflictPaths(r.warpConflicted, r.weftConflicted, anchorRel, wiredNames)
-	if unmappable {
-		return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: a conflicted path is unmappable onto the one-repo form (warp %v, weft %v)", r.warpConflicted, r.weftConflicted)
-	}
-	state.Conflicts = unified
 	return state, nil
 }
 

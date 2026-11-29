@@ -1,4 +1,4 @@
-// merge.go implements the merge verbs MergeIn, MergeInAt and Merge, and their MergeOptions and MergeResult.
+// merge.go implements the merge verbs MergeIn, MergeInAt and Merge: their reads, their lock and their actions.
 // Every verb merges the warp checkout alone; the weft is not a merge participant.
 // MergeIn merges a source branch into the current pair's own warp checkout;
 // it leaves any conflicts there for resolution.
@@ -10,12 +10,13 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -53,44 +54,6 @@ func finalizeMergeResult(res *fabriclayout.MergeResult, rec *Mutations) {
 	}
 }
 
-// recheckMergePreconditionsUnderLock re-verifies, once the write lock is held, three preconditions:
-// no fabric merge record, no foreign git-level merge state, and a clean pair.
-// MergeIn and Merge can only observe these racily before the lock.
-// The record check guards against another fabric process, which writes a record before it mutates.
-// The fabric boundary allows a human to run plain git in the warp checkout.
-// The foreign and dirty checks catch state a human changes in the warp checkout during the lock wait.
-// The pre-lock guard stage cannot see that change, since it runs before the fetches and the lock wait.
-// Foreign state is checked before dirtiness because a foreign conflicted index is also tracked-dirty,
-// and the foreign refusal names that state's actual remedy.
-// The re-checks cover the seconds-wide parts of the window before MergeStart.
-// The rest of that window stays open, since no re-check closes a race against an external actor.
-func (f *Fabric) recheckMergePreconditionsUnderLock() error {
-	recordNow, err := f.mergeRecordExists()
-	if err != nil {
-		return err
-	}
-	if recordNow {
-		return newMergeGuardError([]string{mergeReasonAlreadyInProgress})
-	}
-
-	foreign, err := f.foreignMergeStatePresent()
-	if err != nil {
-		return err
-	}
-	if foreign {
-		return &ErrForeignMergeState{}
-	}
-
-	dirtyReasons, dirtyPaths, err := pairDirtyReason(f)
-	if err != nil {
-		return err
-	}
-	if len(dirtyReasons) > 0 {
-		return newMergeGuardError(dirtyReasons).withDirt(f.warpPath, dirtyPaths)
-	}
-	return nil
-}
-
 // MergeIn merges source into f's current pair's warp checkout; the weft side is not a merge participant.
 // Conflicts are a result state, not an error.
 // A call that produces conflicts returns (MergeResult{Conflicts: […]}, nil) and leaves the pair mid-merge.
@@ -114,205 +77,8 @@ func (f *Fabric) MergeInAt(source, warpSHA string) (res fabriclayout.MergeResult
 // A set warpSHA replaces that pick after checking it resolves to a commit.
 // The records side and every other guard still resolve from source.
 func (f *Fabric) mergeIn(source, warpSHA string) (res fabriclayout.MergeResult, err error) {
-	rec := NewMutations(filepath.Dir(f.warpPath))
-	defer func() { finalizeMergeResult(&res, rec) }()
-
-	l, err := lymcwd.ResolveWorktree(f.warpPath)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve layout for %s: %w", f.warpPath, err)
-	}
-	anchorRel, wiredNames, err := resolveMergeGeometry(l)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve merge geometry for %s: %w", f.warpPath, err)
-	}
-
-	// Foreign-state refusal: git-level merge state that fabric did not itself start refuses the whole call.
-	// The call leaves that state untouched.
-	// The refusal applies only when no fabric record covers that state;
-	// a recorded merge takes the in-progress guard path below.
-	recordExists, err := f.mergeRecordExists()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if !recordExists {
-		foreign, err := f.foreignMergeStatePresent()
-		if err != nil {
-			return fabriclayout.MergeResult{}, err
-		}
-		if foreign {
-			return fabriclayout.MergeResult{}, &ErrForeignMergeState{}
-		}
-	}
-
-	// Aggregate every guard: each member is evaluated regardless of an earlier failure,
-	// so the reported reason set never discloses evaluation order.
-	var reasons []string
-	inProgressReasons, err := mergeInProgressReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, inProgressReasons...)
-
-	dirtyReasons, dirtyPaths, err := pairDirtyReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, dirtyReasons...)
-
-	detachedReasons, err := detachedHeadReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, detachedReasons...)
-
-	sources, sourceReasons, err := resolveMergeSources(f, source)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if warpSHA != "" {
-		sourceReasons = nil
-		if _, err := f.code.CommitTree(warpSHA); err != nil {
-			sourceReasons = []string{mergeReasonSourceNotFound}
-		} else {
-			sources.warpSHA = warpSHA
-		}
-	}
-	reasons = append(reasons, sourceReasons...)
-
-	if len(reasons) > 0 {
-		return fabriclayout.MergeResult{}, newMergeGuardError(reasons).withDirt(f.warpPath, dirtyPaths)
-	}
-
-	// Pre-lock already-up-to-date probe: no lock taken, no record written, empty mutation record.
-	// This is the degenerate no-op.
-	// The HEAD read here serves only this probe.
-	// The record's starts are re-read under the lock, where no concurrent writer can stale them.
-	warpStart, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-	warpUpToDate, err := f.code.IsAncestor(sources.warpSHA, warpStart)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: classify merge source: %w", err)
-	}
-	if warpUpToDate {
-		return fabriclayout.MergeResult{AlreadyUpToDate: true, Conflicts: mergeNoConflicts}, nil
-	}
-
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	fileLock, err := acquireWeftWriteLock(lockDir)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = fileLock.Release() }()
-
-	// Re-verify under the lock what the pre-lock guard could only observe racily
-	// (recheckMergePreconditionsUnderLock).
-	// A record another process wrote during the wait would be silently overwritten by saveMergeState below,
-	// so the other merge's content would conclude under this record's name.
-	// A plain-git merge or tracked edit a human makes during the wait would be adopted or force-reset by MergeStart.
-	if err := f.recheckMergePreconditionsUnderLock(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	// Re-read warpStart under the lock and discard the pre-lock read.
-	// A concurrent writer, most plausibly a Commit landing new tips, may hold the lock while this call waits.
-	// That makes the pre-lock SHA stale,
-	// and a stale start would make MergeAbort reset through that writer's landed commits.
-	// weftStart has no pre-lock read; the weft is not a merge participant, so this is its only read.
-	warpStart, err = f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-	weftStart, err := f.records.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-
-	// WeftOutcome is set in the literal, before the record's first write, not in a second write after it.
-	// Writing it twice would leave an empty-WeftOutcome record on disk for one extra file write,
-	// and an empty outcome is what mergeAttemptIncompleteReason refuses a MergeContinue resume on.
-	// A crash in that window would leave an unresumable record for a state this code never intends to occupy.
-	st := &mergeState{
-		Verb:        fabriclayout.MergeVerbMergeIn,
-		Source:      source,
-		Squash:      false,
-		Message:     "",
-		WarpStart:   warpStart,
-		WeftStart:   weftStart,
-		WarpSource:  sources.warpSHA,
-		WeftSource:  sources.weftSHA,
-		WeftOutcome: mergeOutcomeAlreadyUpToDate,
-		StartedAt:   time.Now(),
-	}
-	if err := f.saveMergeState(st); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	warpOutcome, err := f.code.MergeStart(sources.warpSHA, false)
-	if err != nil {
-		return fabriclayout.MergeResult{}, f.selfAbortMergeAttempt(rec, st, "warp", err)
-	}
-	st.WarpOutcome = mergeOutcomeString(warpOutcome)
-	if err := f.saveMergeState(st); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if warpOutcome != gitrepo.MergeAlreadyUpToDate {
-		rec.Append(fabriclayout.KindMergeStaged, f.warpPath, sources.warpSHA)
-	}
-
-	if warpOutcome == gitrepo.MergeConflicted {
-		var warpConflicts []string
-		warpConflicts, err = f.code.ConflictedFiles()
-		if err != nil {
-			return fabriclayout.MergeResult{}, err
-		}
-
-		unified, unmappable := unifyConflictPaths(warpConflicts, nil, anchorRel, wiredNames)
-		if unmappable {
-			logger.Warn("fabricengine: MergeIn produced unmappable conflict paths; self-aborting",
-				"warp_conflicts", warpConflicts)
-			if err := f.resetMergeSides(rec, st.WarpStart); err != nil {
-				return fabriclayout.MergeResult{}, err
-			}
-			if err := f.deleteMergeState(); err != nil {
-				return fabriclayout.MergeResult{}, err
-			}
-			return fabriclayout.MergeResult{}, &ErrUnmergeableState{}
-		}
-
-		return fabriclayout.MergeResult{Conflicts: unified}, nil
-	}
-
-	// With both sides clean, conclude the merge and record the pair's post-merge correspondence.
-	// Record it even when one side never moved, then clear the record.
-	if err := concludeMergeSides(f, rec, st, ""); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	newWarpHEAD, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	newWeftHEAD, err := f.records.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.RecordCorrespondence(newWarpHEAD, newWeftHEAD); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.deleteMergeState(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	return fabriclayout.MergeResult{
-		AlreadyUpToDate: st.bothSidesAlreadyUpToDate(),
-		Conflicts:       mergeNoConflicts,
-		Committed:       st.landedConcludeCommit(),
-	}, nil
+	_, res, err = f.runMerge(fabriclayout.MergeVerbMergeIn, source, warpSHA, fabriclayout.MergeOptions{})
+	return res, err
 }
 
 // Merge merges source into f's target pair's warp checkout.
@@ -331,296 +97,378 @@ func (f *Fabric) mergeIn(source, warpSHA string) (res fabriclayout.MergeResult, 
 // The sync runs inside the weft write lock, not ahead of it.
 // It mutates the warp checkout while no merge record exists yet, so only the lock serializes it.
 func (f *Fabric) Merge(source string, opts fabriclayout.MergeOptions) (res fabriclayout.MergeResult, err error) {
-	rec := NewMutations(filepath.Dir(f.warpPath))
-	defer func() { finalizeMergeResult(&res, rec) }()
+	_, res, err = f.runMerge(fabriclayout.MergeVerbMerge, source, "", opts)
+	return res, err
+}
 
-	// Foreign-state refusal: git-level merge state that fabric did not itself start refuses the whole call.
-	// The call leaves that state untouched.
-	// The refusal applies only when no fabric record covers that state;
-	// a recorded merge takes the in-progress guard path below.
-	recordExists, err := f.mergeRecordExists()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
+// mergeRun is one run of a merge or lifecycle flow: its facts, and what its actions leave for the reads after them.
+type mergeRun struct {
+	f     *Fabric
+	rec   *Mutations
+	facts fabriccore.MergeFacts
+	// attempt is the outcome of the merge start, and startErr the error it failed with.
+	attempt   string
+	startErr  error
+	concluded string
+	last      error
+}
+
+// runMerge runs the flow of verb and returns the snapshot it ended on, beside the verb's result.
+// toldSHA is the commit the code side merges instead of the source's own pick, empty for that pick.
+func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeOptions) (snapshot fabriccore.Snapshot, res fabriclayout.MergeResult, err error) {
+	run := &mergeRun{f: f, rec: NewMutations(filepath.Dir(f.warpPath))}
+	defer func() { finalizeMergeResult(&res, run.rec) }()
+	run.facts = fabriccore.MergeFacts{
+		Verb: verb, Source: source, ToldSHA: toldSHA,
+		Squash: opts.Squash, NoFastForward: opts.NoFastForward, Message: opts.Message,
+		Separator: os.PathSeparator,
 	}
-	if !recordExists {
-		foreign, err := f.foreignMergeStatePresent()
-		if err != nil {
-			return fabriclayout.MergeResult{}, err
+
+	rule := fabriccore.MergeRule
+	if verb == fabriclayout.MergeVerbMergeIn {
+		rule = fabriccore.MergeInRule
+	}
+	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), run.read, run.lock, keepingLastError(&run.last, run.runners()), nil)
+	if err == nil {
+		if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+			err = run.last
+		} else if run.startErr != nil {
+			// The error is the same whichever side failed; only the wrapped git cause varies.
+			err = fmt.Errorf("fabricengine: merge attempt failed: %w", run.startErr)
 		}
-		if foreign {
-			return fabriclayout.MergeResult{}, &ErrForeignMergeState{}
-		}
-	}
-
-	// Aggregate every guard: each member is evaluated regardless of an earlier failure,
-	// so the reported reason set never discloses evaluation order.
-	// The guard stage changes no worktree, index, branch tip or fabric record.
-	// The sync step, which does change them, runs only after every guard passes.
-	// The stage is not literally read-only:
-	// resolveMergeSources runs a best-effort Fetch() on both sides, which updates remote-tracking refs and FETCH_HEAD.
-	// Nothing a caller can observe as a change to the pair moves here.
-	var reasons []string
-	inProgressReasons, err := mergeInProgressReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, inProgressReasons...)
-
-	dirtyReasons, dirtyPaths, err := pairDirtyReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, dirtyReasons...)
-
-	detachedReasons, err := detachedHeadReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, detachedReasons...)
-
-	syncReasons, err := syncedToUpstreamReason(f)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, syncReasons...)
-
-	sources, sourceReasons, err := resolveMergeSources(f, source)
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	reasons = append(reasons, sourceReasons...)
-
-	if len(reasons) > 0 {
-		return fabriclayout.MergeResult{}, newMergeGuardError(reasons).withDirt(f.warpPath, dirtyPaths)
-	}
-
-	// The write lock is taken here, ahead of the sync step, because the sync step mutates both checkouts.
-	// That makes it the first step of this call that must be serialized against the sibling weft-mutating verbs.
-	// The merge record cannot serialize it, since it is written later.
-	// Until then mergeBlocksMutation reports false, so the sibling verbs do not refuse.
-	// A concurrent Commit holds this lock and writes that same worktree.
-	// Running `git merge --ff-only` in the weft checkout would then make two uncoordinated writers on one index.
-	// Only MergeIn can defer its acquisition, because MergeIn has no sync step and mutates nothing before the record.
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	fileLock, err := acquireWeftWriteLock(lockDir)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = fileLock.Release() }()
-
-	// Re-verify under the lock what the pre-lock guard could only observe racily (recheckMergePreconditionsUnderLock).
-	// The sync step below mutates both checkouts.
-	// A record that appeared during the wait would mean writing into a pair another merge is in flight on.
-	// Mid-wait foreign state or dirt would let `merge --ff-only` and MergeStart run on a checkout the guard never saw.
-	if err := f.recheckMergePreconditionsUnderLock(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	// Pre-merge sync step: a recorded mutation, not a guard, and the first thing that touches either checkout.
-	// Every guard above has already passed.
-	// The step can still refuse with `mergeReasonNotSynced`, because it is the first point in the call that has fetched.
-	// It can therefore see a divergence the pre-lock guard stage could not yet know about.
-	// The refusal is returned as-is, not wrapped.
-	// A caller matching *MergeGuardError then sees the same error shape a pre-lock refusal would give.
-	// A sync-step message would describe the step that detected the problem, not the precondition that failed.
-	if err := f.syncSideBeforeMerge(rec, f.code, f.warpPath, "warp"); err != nil {
-		return fabriclayout.MergeResult{}, wrapMergeSyncError(err)
-	}
-
-	// Already-up-to-date probe after the sync step.
-	// This early return writes no merge record.
-	// The sync's own advance is real upstream catch-up that the merge did not cause, so it stays recorded.
-	warpStart, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-	weftStart, err := f.records.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-	}
-	warpUpToDate, err := f.code.IsAncestor(sources.warpSHA, warpStart)
-	if err != nil {
-		return fabriclayout.MergeResult{}, fmt.Errorf("fabricengine: classify merge source: %w", err)
-	}
-	if warpUpToDate {
-		return fabriclayout.MergeResult{AlreadyUpToDate: true, Conflicts: mergeNoConflicts}, nil
-	}
-
-	// Pre-merge SHAs are captured after the sync step, so MergeAbort returns the pair to its synced state.
-	// That restore never undoes a legitimate upstream advance.
-	// WeftOutcome is set in the literal rather than by a second write.
-	// That avoids saving an intermediate record with an empty outcome.
-	st := &mergeState{
-		Verb:        fabriclayout.MergeVerbMerge,
-		Source:      source,
-		Squash:      opts.Squash,
-		Message:     opts.Message,
-		WarpStart:   warpStart,
-		WeftStart:   weftStart,
-		WarpSource:  sources.warpSHA,
-		WeftSource:  sources.weftSHA,
-		WeftOutcome: mergeOutcomeAlreadyUpToDate,
-		StartedAt:   time.Now(),
-	}
-	if err := f.saveMergeState(st); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	var warpOutcome gitrepo.MergeOutcome
-	if opts.NoFastForward && !opts.Squash {
-		warpOutcome, err = f.code.MergeStartNoFastForward(sources.warpSHA)
-	} else {
-		warpOutcome, err = f.code.MergeStart(sources.warpSHA, opts.Squash)
 	}
 	if err != nil {
-		return fabriclayout.MergeResult{}, f.selfAbortMergeAttempt(rec, st, "warp", err)
-	}
-	st.WarpOutcome = mergeOutcomeString(warpOutcome)
-	if err := f.saveMergeState(st); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if warpOutcome != gitrepo.MergeAlreadyUpToDate {
-		rec.Append(fabriclayout.KindMergeStaged, f.warpPath, sources.warpSHA)
+		return snapshot, fabriclayout.MergeResult{}, err
 	}
 
-	// Any conflict on the warp side self-aborts.
-	// The target pair is restored exactly, and no conflicted state is left behind.
-	// The conflicting side is not disclosed: the error carries a fixed message,
-	// and the source travels in its own field.
-	if warpOutcome == gitrepo.MergeConflicted {
-		if err := f.resetMergeSides(rec, st.WarpStart); err != nil {
-			return fabriclayout.MergeResult{}, err
-		}
-		if err := f.deleteMergeState(); err != nil {
-			return fabriclayout.MergeResult{}, err
-		}
-		return fabriclayout.MergeResult{}, &ErrMergeInRequired{Source: source}
+	verdict := fabriccore.MergeVerdict(snapshot)
+	switch verdict.Stop {
+	case fabriccore.MergeStopForeign:
+		return snapshot, fabriclayout.MergeResult{}, &ErrForeignMergeState{}
+	case fabriccore.MergeStopGuard:
+		return snapshot, fabriclayout.MergeResult{}, newMergeGuardError(verdict.Reasons).withDirt(f.warpPath, verdict.DirtyPaths)
+	case fabriccore.MergeStopMergeInRequired:
+		return snapshot, fabriclayout.MergeResult{}, &ErrMergeInRequired{Source: source}
 	}
-
-	// Both sides clean: conclude the merge, record the pair's post-merge correspondence, and clear the record.
-	// The correspondence is recorded even when one side never moved.
-	// Message precedence: opts.Message, already carried in st.Message, then git's own prepared MERGE_MSG or SQUASH_MSG.
-	if err := concludeMergeSides(f, rec, st, ""); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	newWarpHEAD, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	newWeftHEAD, err := f.records.CurrentSHA()
-	if err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.RecordCorrespondence(newWarpHEAD, newWeftHEAD); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-	if err := f.deleteMergeState(); err != nil {
-		return fabriclayout.MergeResult{}, err
-	}
-
-	return fabriclayout.MergeResult{
-		AlreadyUpToDate: st.bothSidesAlreadyUpToDate(),
-		Conflicts:       mergeNoConflicts,
-		Committed:       st.landedConcludeCommit(),
+	return snapshot, fabriclayout.MergeResult{
+		AlreadyUpToDate: verdict.AlreadyUpToDate,
+		Conflicts:       verdict.Conflicts,
+		Committed:       verdict.Committed,
 	}, nil
 }
 
-// syncSideBeforeMerge brings one side up to its upstream before a merge, and classifies it against that upstream.
-// A side with no upstream is a no-op.
-// A side with an upstream runs a best-effort Fetch, logging a failure via logger.Warn and never failing.
-// It re-resolves the upstream SHA and classifies the side as equal, behind, ahead, or diverged.
-// Behind advances via MergeFFOnly, never ResetHard.
-// MergeFFOnly fails loudly on a raced divergence rather than silently discarding history.
-// An observed advance is recorded as KindRepoAdvanced, with the checkout path as Target and the new SHA as Detail.
-// Equal and ahead are no-ops.
-//
-// Diverged refuses with mergeReasonNotSynced.
-// The pre-merge guard stage decides from remote-tracking state before anything fetches,
-// so it can read a checkout whose upstream has moved on as ahead, and pass it.
-// This function fetches before it classifies, so it sees a divergence the guard stage could not.
-// Collapsing ahead and diverged into one no-op would discard that information.
-// The refusal carries the same fixed, side-free reason whichever side produced it.
-func (f *Fabric) syncSideBeforeMerge(rec *Mutations, repo *gitrepo.Repo, dir, sideLabel string) error {
-	_, hasUpstream, err := upstreamSHAAt(dir)
+// lock takes the weft write lock for the phase under lock.
+func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
+	if phase != fabriccore.PhaseUnderLock {
+		return func() {}, nil
+	}
+	lockDir, err := m.f.ensureWeftLockDir()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !hasUpstream {
-		return nil
-	}
-
-	if err := repo.Fetch(); err != nil {
-		logger.Warn("fabricengine: best-effort fetch before merge sync failed", "side", sideLabel, "error", err)
-	}
-
-	upstreamSHA, hasUpstream, err := upstreamSHAAt(dir)
+	fileLock, err := acquireWeftWriteLock(lockDir)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
 	}
-	if !hasUpstream {
-		return nil
-	}
+	return func() { _ = fileLock.Release() }, nil
+}
 
-	head, err := repo.CurrentSHA()
-	if err != nil {
-		return fmt.Errorf("fabricengine: resolve HEAD in %s: %w", dir, err)
+// read fills the snapshot of a merge.
+// Under the lock every part is read again, so a read made before the wait never decides what is mutated.
+func (m *mergeRun) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	pair := &m.facts.Early
+	if phase == fabriccore.PhaseUnderLock {
+		pair = &m.facts.Locked
 	}
-	if head == upstreamSHA {
-		return nil
-	}
-
-	behind, err := repo.IsAncestor(head, upstreamSHA)
-	if err != nil {
-		return fmt.Errorf("fabricengine: classify sync state in %s: %w", dir, err)
-	}
-	if behind {
-		if err := repo.MergeFFOnly(upstreamSHA); err != nil {
+	for _, field := range fields {
+		if err := m.readField(field, pair); err != nil {
 			return err
 		}
-		rec.Append(fabriclayout.KindRepoAdvanced, dir, upstreamSHA)
-		return nil
 	}
+	snapshot.Merge = m.facts
+	return nil
+}
 
-	ahead, err := repo.IsAncestor(upstreamSHA, head)
+// readField reads one part of a merge, the pair's own state into pair.
+func (m *mergeRun) readField(field fabriccore.Field, pair *fabriccore.MergePairFacts) error {
+	f := m.f
+	switch field {
+	case fabriccore.FieldMergeGeometry:
+		l, err := lymcwd.ResolveWorktree(f.warpPath)
+		if err != nil {
+			return fmt.Errorf("fabricengine: resolve layout for %s: %w", f.warpPath, err)
+		}
+		anchorRel, wiredNames, err := resolveMergeGeometry(l)
+		if err != nil {
+			return fmt.Errorf("fabricengine: resolve merge geometry for %s: %w", f.warpPath, err)
+		}
+		m.facts.GeometryRead, m.facts.AnchorRel, m.facts.WiredNames = true, anchorRel, wiredNames
+	case fabriccore.FieldMergeRecord:
+		record, err := f.loadMergeState()
+		if err != nil {
+			return err
+		}
+		pair.RecordRead, pair.Record = true, record
+	case fabriccore.FieldMergeForeign:
+		probes, err := f.readForeignProbes()
+		if err != nil {
+			return err
+		}
+		pair.ForeignRead, pair.Foreign = true, probes
+	case fabriccore.FieldMergeDirty:
+		_, paths, err := pairDirtyReason(f)
+		if err != nil {
+			return err
+		}
+		pair.DirtyRead, pair.DirtyPaths = true, paths
+	case fabriccore.FieldMergeGuards:
+		return m.readGuards()
+	case fabriccore.FieldMergeUpToDate:
+		head := m.facts.CodeStart
+		if !m.facts.StartsRead {
+			var err error
+			if head, err = f.code.CurrentSHA(); err != nil {
+				return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
+			}
+		}
+		upToDate, err := f.code.IsAncestor(m.facts.CodeSource, head)
+		if err != nil {
+			return fmt.Errorf("fabricengine: classify merge source: %w", err)
+		}
+		m.facts.UpToDate = &upToDate
+	case fabriccore.FieldMergeSync:
+		if err := m.readSync(); err != nil {
+			return wrapMergeSyncError(err)
+		}
+	case fabriccore.FieldMergeStarts:
+		codeStart, err := f.code.CurrentSHA()
+		if err != nil {
+			return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
+		}
+		recordsStart, err := f.records.CurrentSHA()
+		if err != nil {
+			return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
+		}
+		m.facts.StartsRead, m.facts.CodeStart, m.facts.RecordsStart = true, codeStart, recordsStart
+		m.facts.StartedAt = time.Now()
+	case fabriccore.FieldMergeAttempt:
+		m.facts.Attempt = m.attempt
+	case fabriccore.FieldMergeConflicts:
+		conflicts, err := f.code.ConflictedFiles()
+		if err != nil {
+			return err
+		}
+		m.facts.ConflictsRead, m.facts.CodeConflicts = true, conflicts
+	case fabriccore.FieldMergeConclude:
+		m.facts.Concluded = m.concluded
+		side := &m.facts.Conclude
+		// A continue concludes the recorded merge; a merge, which holds no record at its recheck, its own attempt.
+		if record := m.facts.Locked.Record; record != nil {
+			*side = record.CodeSide(*side)
+		} else {
+			side.Start, side.Source, side.Squash = m.facts.CodeStart, m.facts.CodeSource, m.facts.Squash
+		}
+		if _, _, ask := fabriccore.JudgeConcludeAdoption(*side); ask != fabriccore.MergeAskNone {
+			return readConcludeAnswer(f.code, ask, side)
+		}
+	case fabriccore.FieldMergeHeads:
+		wrap := func(err error) error {
+			if m.facts.Verb == fabriccore.MergeVerbContinue {
+				return fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
+			}
+			return err
+		}
+		codeHead, err := f.code.CurrentSHA()
+		if err != nil {
+			return wrap(err)
+		}
+		recordsHead, err := f.records.CurrentSHA()
+		if err != nil {
+			return wrap(err)
+		}
+		m.facts.HeadsRead, m.facts.CodeHead, m.facts.RecordsHead = true, codeHead, recordsHead
+	case fabriccore.FieldMergeBothConflicts:
+		wrap := func(err error) error {
+			if m.facts.Verb == fabriccore.MergeVerbStageResolved {
+				return fmt.Errorf("fabricengine: read conflicted files: %w", err)
+			}
+			return err
+		}
+		code, err := f.code.ConflictedFiles()
+		if err != nil {
+			return wrap(err)
+		}
+		records, err := f.records.ConflictedFiles()
+		if err != nil {
+			return wrap(err)
+		}
+		m.facts.ConflictsRead, m.facts.CodeConflicts, m.facts.RecordsConflicts = true, code, records
+	case fabriccore.FieldMergeRemaining:
+		m.facts.RemainingRead = true
+		m.facts.Remaining = f.unifiedRemainingConflicts(m.facts.CodeConflicts, m.facts.RecordsConflicts)
+	case fabriccore.FieldMergeRecorded:
+		m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
+		_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
+		return readRecordedMergeAnswer(f.code, f.warpPath, ask, &m.facts.Recorded)
+	case fabriccore.FieldMergeLanded:
+		m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
+		_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
+		return readConcludeAnswer(f.code, ask, &m.facts.Conclude)
+	case fabriccore.FieldMergeRecordsLanded:
+		m.facts.RecordsConclude = m.facts.Locked.Record.RecordsSide(m.facts.RecordsConclude)
+		_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.RecordsConclude)
+		return readConcludeAnswer(f.records, ask, &m.facts.RecordsConclude)
+	default:
+		return fmt.Errorf("fabricengine: a merge reads no %q", field)
+	}
+	return nil
+}
+
+// readGuards reads the head's attachment first and the source commits last.
+// A merge into a target reads the pre-fetch sync state between the two.
+func (m *mergeRun) readGuards() error {
+	f := m.f
+	detached, err := detachedHeadReason(f)
 	if err != nil {
-		return fmt.Errorf("fabricengine: classify sync state in %s: %w", dir, err)
+		return err
 	}
-	if ahead {
+	if m.facts.Verb == fabriclayout.MergeVerbMerge {
+		notSynced, err := syncedToUpstreamReason(f)
+		if err != nil {
+			return err
+		}
+		m.facts.NotSynced = len(notSynced) > 0
+	}
+	sources, notFound, err := resolveMergeSources(f, m.facts.Source)
+	if err != nil {
+		return err
+	}
+	m.facts.GuardsRead, m.facts.Detached = true, len(detached) > 0
+	m.facts.SourceFound = len(notFound) == 0
+	m.facts.CodeSource, m.facts.RecordsSource = sources.warpSHA, sources.weftSHA
+	if told := m.facts.ToldSHA; told != "" {
+		if _, err := f.code.CommitTree(told); err == nil {
+			m.facts.ToldResolved, m.facts.CodeSource = true, told
+		}
+	}
+	return nil
+}
+
+// readSync classes the code checkout against its upstream after a best-effort fetch.
+// A checkout with no upstream is not fetched.
+// A fetch failure is logged and never fails the read.
+func (m *mergeRun) readSync() error {
+	f := m.f
+	_, hasUpstream, err := upstreamSHAAt(f.warpPath)
+	if err != nil {
+		return err
+	}
+	if !hasUpstream {
+		m.facts.SyncClass = fabriccore.SyncNoUpstream
 		return nil
 	}
 
-	return newMergeGuardError([]string{mergeReasonNotSynced})
+	if err := f.code.Fetch(); err != nil {
+		logger.Warn("fabricengine: best-effort fetch before merge sync failed", "side", "warp", "error", err)
+	}
+
+	upstream, hasUpstream, err := upstreamSHAAt(f.warpPath)
+	if err != nil {
+		return err
+	}
+	class, err := readSyncClass(f.code, f.warpPath, fabriccore.SyncFacts{Fetched: true, HasUpstream: hasUpstream, Upstream: upstream})
+	if err != nil {
+		return err
+	}
+	m.facts.SyncClass, m.facts.SyncUpstream = class, upstream
+	return nil
 }
 
-// wrapMergeSyncError shapes an error from the pre-merge sync step for Merge's return.
-// A *MergeGuardError passes through untouched, so the caller sees the ordinary aggregated-precondition shape.
-// Every other error is wrapped with the sync-step context that names where it happened.
+// runners returns the runners of the merge and lifecycle flows' actions.
+func (m *mergeRun) runners() map[fabriccore.ActionKind]actionRunner {
+	f := m.f
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionFastForward: func(action fabriccore.Action) error {
+			if err := f.code.MergeFFOnly(action.SHA); err != nil {
+				return wrapMergeSyncError(err)
+			}
+			m.rec.Append(fabriclayout.KindRepoAdvanced, f.warpPath, action.SHA)
+			return nil
+		},
+		fabriccore.ActionMergeRecordWrite: func(action fabriccore.Action) error {
+			if err := f.saveMergeState(action.Record); err != nil {
+				return err
+			}
+			if action.Ref != "" {
+				m.rec.Append(fabriclayout.KindMergeCommitted, f.warpPath, action.Ref)
+			}
+			return nil
+		},
+		fabriccore.ActionMergeStart: func(action fabriccore.Action) error {
+			source := action.Record.WarpSource
+			var outcome gitrepo.MergeOutcome
+			var err error
+			if action.NoFastForward {
+				outcome, err = f.code.MergeStartNoFastForward(source)
+			} else {
+				outcome, err = f.code.MergeStart(source, action.Record.Squash)
+			}
+			if err != nil {
+				logger.Warn("fabricengine: merge attempt failed mid-way; self-aborting", "side", "warp", "error", err)
+				m.startErr = err
+				return err
+			}
+			m.attempt = mergeOutcomeString(outcome)
+			if outcome != gitrepo.MergeAlreadyUpToDate {
+				m.rec.Append(fabriclayout.KindMergeStaged, f.warpPath, source)
+			}
+			return nil
+		},
+		// A failed conclude rolls nothing back: the record stays, and a continue finishes the merge.
+		fabriccore.ActionMergeConclude: func(action fabriccore.Action) error {
+			if err := f.code.MergeConclude(action.Message); err != nil {
+				logger.Warn("fabricengine: merge conclude failed", "side", "warp", "error", err)
+				return &ErrMergeIncomplete{}
+			}
+			sha, err := f.code.CurrentSHA()
+			if err != nil {
+				logger.Warn("fabricengine: resolve warp HEAD after conclude failed", "error", err)
+				return &ErrMergeIncomplete{}
+			}
+			m.concluded = sha
+			return nil
+		},
+		fabriccore.ActionMergeReset: func(action fabriccore.Action) error {
+			return f.resetMergeSides(m.rec, action.SHA)
+		},
+		fabriccore.ActionMergeRecordDelete: func(fabriccore.Action) error {
+			return f.deleteMergeState()
+		},
+		fabriccore.ActionCorrespondenceWrite: func(action fabriccore.Action) error {
+			return f.RecordCorrespondence(action.SHA, action.RecordsSHA)
+		},
+		fabriccore.ActionStageResolved: func(action fabriccore.Action) error {
+			repo, checkout := f.code, f.warpPath
+			if action.Store == fabriccore.StoreRecords {
+				repo, checkout = f.records, f.weftPath
+			}
+			if err := repo.StageResolved(action.Paths); err != nil {
+				return fmt.Errorf("fabricengine: stage resolved paths: %w", err)
+			}
+			m.rec.Append(fabriclayout.KindMergeResolvedStaged, checkout, "")
+			return nil
+		},
+		fabriccore.ActionStageTracked: func(fabriccore.Action) error {
+			if err := f.code.StageTrackedChanges(); err != nil {
+				return fmt.Errorf("fabricengine: stage tracked changes: %w", err)
+			}
+			m.rec.Append(fabriclayout.KindMergeTrackedStaged, f.warpPath, "")
+			return nil
+		},
+	}
+}
+
+// wrapMergeSyncError adds the sync-step context to an error from Merge's pre-merge sync step.
 func wrapMergeSyncError(err error) error {
-	var guardErr *MergeGuardError
-	if errors.As(err, &guardErr) {
-		return guardErr
-	}
 	return fmt.Errorf("fabricengine: sync checkout before merge: %w", err)
-}
-
-// selfAbortMergeAttempt resets both sides to their captured pre-merge SHAs and deletes the merge-state record.
-// It runs after a failed merge attempt and returns a side-free wrapped error.
-// The error has the same shape whichever side failed; only the wrapped git cause varies.
-// side and mergeErr are logged via logger.Warn only, and neither reaches the returned error's message.
-// If the reset itself fails, the record is kept: the pair is then in a state only MergeAbort can clear.
-// The reset error is returned instead.
-func (f *Fabric) selfAbortMergeAttempt(rec *Mutations, st *mergeState, side string, mergeErr error) error {
-	logger.Warn("fabricengine: merge attempt failed mid-way; self-aborting", "side", side, "error", mergeErr)
-
-	if err := f.resetMergeSides(rec, st.WarpStart); err != nil {
-		return err
-	}
-	if err := f.deleteMergeState(); err != nil {
-		return err
-	}
-	return fmt.Errorf("fabricengine: merge attempt failed: %w", mergeErr)
 }

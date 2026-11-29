@@ -60,8 +60,9 @@ type remoteOutcome struct {
 	// taskFailed marks it as a failed lookup, fetch or delete, not a refusal or a moved tip.
 	taskKept   string
 	taskFailed bool
-	// discard carries the archive tags and the origin delete of a discard.
-	discard fabriclayout.DiscardResult
+	// discard carries the archive tags and the origin delete of a discard, and discardSnapshot what its flow ended on.
+	discard         fabriclayout.DiscardResult
+	discardSnapshot fabriccore.Snapshot
 	// err is the failure that stopped the steps.
 	err error
 	// weftRootErr is the failure to find the records repository after the archive succeeded;
@@ -108,7 +109,7 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 	out.archiveSkipped, out.weftKeptOnOrigin = result.ArchiveSkipped, result.KeptOnOrigin
 	out.weft.RemoteDeleted, out.weft.RemoteKeptReason, out.weft.RemoteError = result.WeftRemoteDeleted, result.WeftRemoteKeptReason, result.WeftRemoteError
 	out.taskDeleted, out.taskKept, out.taskFailed = result.TaskDeleted, result.TaskKept, result.TaskFailed
-	out.discard = run.discard
+	out.discard, out.discardSnapshot = run.discard, run.discardSnapshot
 	switch {
 	case run.failed != nil:
 		out.err = run.failed
@@ -165,6 +166,8 @@ type teardownRun struct {
 	taskKept    string
 	taskFailed  bool
 	discard     fabriclayout.DiscardResult
+	// discardSnapshot is the snapshot a discard's flow on origin ended on.
+	discardSnapshot fabriccore.Snapshot
 	// failed is the error of the action that ended the job.
 	failed error
 	// readErr is the error of the field read that failed.
@@ -394,7 +397,7 @@ func (r *teardownRun) runners() map[fabriccore.ActionKind]actionRunner {
 		fabriccore.ActionRefDelete: keep(r.deleteOnOrigin),
 		fabriccore.ActionSeamCall: keep(func(fabriccore.Action) error {
 			var err error
-			r.discard, err = discardTaskBranchOnOrigin(r.rec, r.location, r.job, r.sleep)
+			r.discardSnapshot, r.discard, err = discardTaskBranchOnOrigin(r.rec, r.location, r.job, r.sleep)
 			return err
 		}),
 	}
@@ -721,37 +724,21 @@ func takeTeardownChildLock(hubPath, slug, lockPath string, try bool, wait time.D
 	return lock.AcquireWriteLockWithin(lockPath, wait)
 }
 
-// discardTaskBranchOnOrigin is the remote half of a discard.
-// It reads the task branch's origin tip and archives the tips the discard must keep;
-// it deletes the branch on origin, leased on that tip.
-// job.TaskTip, the local tip the discard tagged and deleted, is archived only when origin's tip does not contain it.
-func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (res fabriclayout.DiscardResult, err error) {
-	repoDir := l.WorktreePath()
-	originTip := ""
-	if _, urlErr := gitrepo.New(repoDir).RemoteURL(originRemoteName); urlErr == nil {
-		originTip, err = remoteHeadTip(repoDir, job.WarpBranch)
-		if err != nil {
-			return fabriclayout.DiscardResult{}, err
-		}
+// discardTaskBranchOnOrigin is the remote half of a discard, over job's facts, under the teardown lock the caller holds.
+// It returns the snapshot its flow ended on beside the result.
+// A failed archive reports no tag, and a failed delete on origin keeps the tags already pushed.
+func discardTaskBranchOnOrigin(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) (fabriccore.Snapshot, fabriclayout.DiscardResult, error) {
+	steps := &discardSteps{
+		location: l,
+		rec:      rec,
+		sleep:    sleep,
+		facts: fabriccore.DiscardFacts{
+			Slug: job.Slug, Rerun: job.Rerun, Worktree: job.Worktree, Branch: job.WarpBranch, LocalTip: job.TaskTip,
+		},
 	}
-	if originTip == "" && job.TaskTip == "" {
-		return fabriclayout.DiscardResult{}, nil
+	snapshot, verdict, err := steps.run(fabriccore.DiscardOriginRule)
+	if verdict.ArchiveFailed {
+		return snapshot, fabriclayout.DiscardResult{}, err
 	}
-	if originTip != "" {
-		if _, err := gitrepo.New(repoDir).FetchWithArgs(originRemoteName, "refs/heads/"+job.WarpBranch); err != nil {
-			return fabriclayout.DiscardResult{}, fmt.Errorf("fetch task branch %q from %q: %w", job.WarpBranch, originRemoteName, err)
-		}
-	}
-
-	localTag, originTag, err := archiveDiscardedTips(rec, repoDir, job.Slug, job.TaskTip, originTip, sleep)
-	if err != nil {
-		return fabriclayout.DiscardResult{}, err
-	}
-	for _, tag := range []string{localTag, originTag} {
-		if tag != "" && (len(res.ArchiveTags) == 0 || res.ArchiveTags[0] != tag) {
-			res.ArchiveTags = append(res.ArchiveTags, tag)
-		}
-	}
-	_, res.OriginDeleted, err = deleteArchivedTaskBranch(rec, repoDir, job.WarpBranch, "", originTag, originTip)
-	return res, err
+	return snapshot, fabriclayout.DiscardResult{ArchiveTags: verdict.ArchiveTags, OriginDeleted: verdict.OriginDeleted}, err
 }

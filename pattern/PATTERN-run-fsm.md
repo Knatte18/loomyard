@@ -62,7 +62,8 @@ The pair's pusher hands its run over.
 The prime's pusher hands over each batten run its unpushed commits name, archiving them and replaying the rest.
 A hand-over mark under the hub's `.lym` stops a second hand-over.
 
-Held by `TestRejectedRecordsPush_ReadsTheTakeover` and `TestHandOverTips` in `internal/fabricengine`,
+Held by `TestRejectedRecordsPush_ReadsTheTakeover` in `internal/shedengine`,
+by `TestHandOverTips` in `internal/fabricengine`,
 by `TestPushRun_HandsOverOnATakeover` in `internal/pairteardown`
 and by `TestAdoptIntegration_SecondCloneTakesOver`.
 

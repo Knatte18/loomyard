@@ -133,6 +133,7 @@ func CoalescePushRequest(req fabriclayout.PushSpawn, opts SyncOptions, here fabr
 // A records commit held back for the pair's run caps the records side at that commit's first parent.
 // A process that supplied no run-records paths is refused before the lock, with nothing recorded.
 // The refusal is there because a rejected records push reads a run's record.
+// With non-zero here, a process that supplied no status codec is refused the same way.
 // For the duration of the call it installs a gate deferral.
 // A pause triggers it at the gate before an acquire of the lock:
 // the flags of the owed sides go back, and the process exits.
@@ -145,7 +146,11 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 	rec := NewMutations(hubRoot)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
+	needed := []fabriccore.RequiredSeam{fabriccore.SeamRunRecordPaths}
+	if !here.IsZero() {
+		needed = append(needed, fabriccore.SeamStatusCodec)
+	}
+	if err := refuseUnsuppliedSeams(needed...); err != nil {
 		return fabriclayout.PushResult{}, err
 	}
 	if opts.SkipGit || opts.SkipPush {
