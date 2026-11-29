@@ -44,11 +44,11 @@ func viewStatus(status string) *string {
 func viewTasks() []boardengine.Task {
 	created := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	return []boardengine.Task{
-		{ID: 1, Handle: "P1", Slug: "alpha", Title: "Alpha", Kind: boardengine.KindProject, Labels: []string{"enhancement", "board"}},
+		{ID: 1, Handle: "P1", Slug: "alpha", Title: "Alpha", Brief: "Alpha brief", Kind: boardengine.KindProject, Labels: []string{"enhancement", "board"}},
 		{ID: 2, Handle: "P2", Slug: "alpha-sub", Title: "Alpha sub", Kind: boardengine.KindProject, Project: "alpha", Body: "Sub body.", Labels: []string{"board"}},
 		{ID: 3, Handle: "P3", Slug: "old", Title: "Old", Kind: boardengine.KindProject, Status: viewStatus(boardengine.StatusDone)},
 		{ID: 4, Handle: "P4", Slug: "old-sub", Title: "Old sub", Kind: boardengine.KindProject, Project: "old", Labels: []string{"board"}},
-		{ID: 5, Handle: "T1", Slug: "t-ready", Title: "Ready task", Kind: boardengine.KindTask, Project: "alpha", Labels: []string{"enhancement", "board"}, Created: created, Revised: created.AddDate(0, 0, 1)},
+		{ID: 5, Handle: "T1", Slug: "t-ready", Title: "Ready task", Brief: "Ready brief", Kind: boardengine.KindTask, Project: "alpha", Labels: []string{"enhancement", "board"}, Created: created, Revised: created.AddDate(0, 0, 1)},
 		{ID: 6, Handle: "T2", Slug: "t-running", Title: "Running task", Kind: boardengine.KindTask, Project: "alpha", Status: viewStatus(boardengine.RunStatus("running", "darn")), Labels: []string{"enhancement"}},
 		{ID: 7, Handle: "T3", Slug: "t-layer-a", Title: "Layer A task", Kind: boardengine.KindTask, Project: "alpha", DependsOn: []string{"t-ready"}, Labels: []string{"enhancement"}},
 		{ID: 8, Handle: "T4", Slug: "t-layer-b", Title: "Layer B task", Kind: boardengine.KindTask, Project: "alpha", DependsOn: []string{"t-layer-a"}, Labels: []string{"enhancement"}},
@@ -60,7 +60,7 @@ func viewTasks() []boardengine.Task {
 		{ID: 14, Handle: "T10", Slug: "t-orphan", Title: "Waits on a slug the board lacks", Kind: boardengine.KindTask, Project: "alpha", DependsOn: []string{"ghost"}, Labels: []string{"enhancement"}},
 		{ID: 15, Handle: "T11", Slug: "t-done", Title: "Finished task", Kind: boardengine.KindTask, Project: "alpha", Status: viewStatus(boardengine.StatusDone), Labels: []string{"enhancement"}},
 		{ID: 16, Handle: "T12", Slug: "t-root", Title: "Root task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
-		{ID: 17, Handle: "S1", Slug: "n-sketch", Title: "Sketch note", Kind: boardengine.KindNote, Project: "alpha", Labels: []string{"sketch", "board"}},
+		{ID: 17, Handle: "S1", Slug: "n-sketch", Title: "Sketch note", Brief: "Sketch brief", Kind: boardengine.KindNote, Project: "alpha", Labels: []string{"sketch", "board"}},
 		{ID: 18, Handle: "R1", Slug: "n-research", Title: "Research note", Kind: boardengine.KindNote, Project: "alpha", Labels: []string{"research"}},
 		{ID: 19, Handle: "X1", Slug: "n-other", Title: "Untyped note", Kind: boardengine.KindNote, Project: "alpha", Labels: []string{"board"}},
 	}
@@ -212,6 +212,23 @@ func TestRenderBoardData(t *testing.T) {
 					t.Errorf("%s lists type label %q among its areas", want.slug, area)
 				}
 			}
+		}
+
+		for _, want := range []struct{ slug, title, brief, kind string }{
+			{"t-ready", "Ready task", "Ready brief", "task"},
+			{"n-sketch", "Sketch note", "Sketch brief", "note"},
+		} {
+			entry := viewEntryBySlug(t, view, want.slug)
+			if entry.Title != want.title || entry.Brief != want.brief || entry.Kind != want.kind {
+				t.Errorf("%s title, brief, kind = %q, %q, %q; want %q, %q, %q",
+					want.slug, entry.Title, entry.Brief, entry.Kind, want.title, want.brief, want.kind)
+			}
+		}
+		// The root is the first project, so alpha is the second.
+		alpha := view.Projects[1]
+		if alpha.Title != "Alpha" || alpha.Brief != "Alpha brief" || !slices.Equal(alpha.Labels, []string{"enhancement", "board"}) {
+			t.Errorf("project alpha title, brief, labels = %q, %q, %v; want Alpha, Alpha brief, [enhancement board]",
+				alpha.Title, alpha.Brief, alpha.Labels)
 		}
 
 		ready := viewEntryBySlug(t, view, "t-ready")
