@@ -45,6 +45,33 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 	}
 }
 
+// TestLookup_BatcherRetiresActiveAndChecksEveryProfile pins a registration of the batcher module.
+// Dropping the reinterpretation leaves a hub whose batcher.yaml sets active refusing every load.
+// The load check builds every profile, so it refuses a broken one no implementer names.
+func TestLookup_BatcherRetiresActiveAndChecksEveryProfile(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	module, ok := Lookup("batcher")
+	if !ok {
+		t.Fatal("Lookup(batcher) found = false; want true")
+	}
+	if len(module.Reinterpretations) != 1 || module.Reinterpretations[0].ID != "batcher-active-retired" || module.Reinterpretations[0].Rewrite == nil {
+		t.Errorf("Lookup(batcher).Reinterpretations = %+v; want one %q with a Rewrite", module.Reinterpretations, "batcher-active-retired")
+	}
+
+	anchor := t.TempDir()
+	if err := os.MkdirAll(configengine.ConfigDir(anchor), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(configengine.ConfigFile(anchor, "batcher"), []byte("profiles:\n  mine:\n    batchifier: bogus\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	err := module.CheckLoad(configengine.Dirs{Anchor: anchor})
+	if !errors.Is(err, configengine.ErrInvalid) || !strings.Contains(err.Error(), "bogus") {
+		t.Errorf("CheckLoad() = %v; want ErrInvalid naming %q", err, "bogus")
+	}
+}
+
 // TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationAfterTheArrasOne pins the profiles reinterpretations.
 // The jacquard blocks' carry runs last, so it judges the defaults the arras drop left.
 // Dropping it gives a tuned profile's jacquard runs the template's values instead of the hub's tapestry ones.

@@ -256,6 +256,9 @@ func TestWire_StandaloneMode(t *testing.T) {
 	if c.gateTiers != "none" {
 		t.Errorf("c.gateTiers = %q; want none for a target with no gate.yaml", c.gateTiers)
 	}
+	if c.batcher == nil || c.batcher.Name() != "wide" {
+		t.Errorf("c.batcher = %v; want the %q batchifier webster.yaml names", c.batcher, "wide")
+	}
 	if c.geom.AnchorRoot != stateDir {
 		t.Errorf("geom.AnchorRoot = %q; want the derived state directory %q", c.geom.AnchorRoot, stateDir)
 	}

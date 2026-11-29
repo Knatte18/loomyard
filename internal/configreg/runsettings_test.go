@@ -72,6 +72,13 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantWayForwardOf: "plan_max_bounces",
 		},
 		{
+			name:        "a batcher active is retired and refused naming the implementer keys",
+			settings:    map[string]any{"batcher": map[string]any{"active": "wide"}},
+			wantRefusal: `key "batcher.active" is retired; way forward: name each implementer's profile in its own config instead, webster.batch_profile and weaver.batch_profile`,
+			wantModule:  "batcher",
+			wantInvalid: true,
+		},
+		{
 			name:        "a review hard cap of zero is refused by loom's CheckValues",
 			settings:    map[string]any{"loom": map[string]any{"review": map[string]any{"hard_max_bounces": float64(0)}}},
 			wantRefusal: configengine.KeyName("loom", "review.hard_max_bounces"),

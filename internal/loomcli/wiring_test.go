@@ -43,6 +43,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/weaverengine"
+	"github.com/Knatte18/loomyard/internal/websterengine"
 	"gopkg.in/yaml.v3"
 )
 
@@ -118,6 +120,95 @@ func TestWire_MissingHubLandingConfigNamesWayForward(t *testing.T) {
 	}
 	if !strings.HasSuffix(err.Error(), hubConfigWayForward) {
 		t.Errorf("wire() error = %q; want it to end with %q", err.Error(), hubConfigWayForward)
+	}
+}
+
+// TestWire_BatchProfileFaults pins where a bad batch profile choice is refused, and what the refusal names.
+// A fault in what wire resolves refuses wire, and any other fails the batcher check wire tells Preflight.
+func TestWire_BatchProfileFaults(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	websterNaming := func(profile string) string {
+		return strings.Replace(websterengine.ConfigTemplate(), "batch_profile: wide", "batch_profile: "+profile, 1)
+	}
+	tests := []struct {
+		name string
+		// configs holds the pair's config files by module, written before wire.
+		configs map[string]string
+		// afterWire holds the config files rewritten between wire and the Preflight check.
+		afterWire        map[string]string
+		wantWireErr      []string
+		wantPreflightErr string
+	}{
+		{
+			name:    "UnknownWebsterProfileRefusesWire",
+			configs: map[string]string{"webster": websterNaming("nope")},
+			wantWireErr: []string{
+				`webster.batch_profile "nope"`,
+				"; way forward: fix batcher.yaml, or webster.batch_profile where it names no profile, then re-run the verb",
+			},
+		},
+		{
+			name:        "RetiredActiveKeyRefusesWireWithItsOwnWayForward",
+			configs:     map[string]string{"batcher": "active: wide\n"},
+			wantWireErr: []string{"batcher.active", "which removes a key the template lacks, then re-run the verb"},
+		},
+		{
+			name:        "UnloadableWeaverConfigRefusesWire",
+			configs:     map[string]string{"weaver": "ladder: [\n"},
+			wantWireErr: []string{"; way forward: fix weaver.yaml with `lym config weaver`"},
+		},
+		{
+			name:             "UnknownWeaverProfileFailsPreflight",
+			configs:          map[string]string{"weaver": strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: identity", "batch_profile: nope", 1)},
+			wantPreflightErr: `weaver.batch_profile "nope"`,
+		},
+		{
+			name: "WebsterProfileRemovedAfterWireFailsPreflight",
+			configs: map[string]string{
+				"batcher": "profiles:\n  mine:\n    batchifier: identity\n",
+				"webster": websterNaming("mine"),
+			},
+			afterWire:        map[string]string{"batcher": "profiles: {}\n"},
+			wantPreflightErr: `webster.batch_profile "mine"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			loc := hubLocation(t, "pair", ".")
+			write := func(configs map[string]string) {
+				for module, content := range configs {
+					path := configengine.ConfigFile(loc.AnchorPath(), module)
+					if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+						t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+					}
+				}
+			}
+			write(tt.configs)
+
+			c := &loomCLI{runID: shedrun.SelfRunID}
+			err := c.wire(loc, loc.AnchorPath())
+			if len(tt.wantWireErr) > 0 {
+				if err == nil {
+					t.Fatal("wire() = nil; want a refusal")
+				}
+				for _, want := range tt.wantWireErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("wire() error = %q; want it to contain %q", err.Error(), want)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("wire() = %v; want nil", err)
+			}
+			write(tt.afterWire)
+			if err := c.env.PreflightBatcher(); err == nil || !strings.Contains(err.Error(), tt.wantPreflightErr) {
+				t.Errorf("c.env.PreflightBatcher() = %v; want an error containing %q", err, tt.wantPreflightErr)
+			}
+		})
 	}
 }
 
@@ -230,8 +321,8 @@ func TestWire_DefaultConfig(t *testing.T) {
 		if deps.Roles == nil {
 			t.Error("runDeps.Roles = nil; want the resolved role map")
 		}
-		if deps.Batcher == nil {
-			t.Error("runDeps.Batcher = nil; want the active batchifier")
+		if deps.Batcher == nil || deps.Batcher.Name() != "wide" {
+			t.Errorf("runDeps.Batcher = %v; want the %q batchifier webster.yaml names", deps.Batcher, "wide")
 		}
 		if deps.Geom.WebsterDir == "" {
 			t.Error("runDeps.Geom.WebsterDir = \"\"; want the told webster geometry")

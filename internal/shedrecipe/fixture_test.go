@@ -290,6 +290,7 @@ func newTestEnv(t *testing.T) Env {
 		Burler:             &shedfake.BurlerHalfRunner{},
 		Seats:              &shedfake.SeatRunner{},
 		Models: modelspec.Registry{
+			"haiku":  {Engine: "claude", Model: "claude-haiku-test"},
 			"opus":   {Engine: "claude", Model: "claude-opus-test"},
 			"sonnet": {Engine: "claude", Model: "claude-sonnet-test"},
 		},

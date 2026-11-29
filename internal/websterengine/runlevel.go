@@ -47,7 +47,7 @@ var masterAwaitedShellPrefixes = []string{"lym webster recover-batch", fixVerify
 var ErrRunBusy = errors.New("webster: run is already in progress")
 
 // ErrNilBatcher is returned by Run when RunDeps.Batcher was never populated.
-// webstercli populates it in PersistentPreRunE, which resolves batcher.Active.
+// webstercli populates it in PersistentPreRunE, which resolves the profile webster.batch_profile names.
 // A nil interface would panic inside Batch instead of surfacing a diagnosable error.
 var ErrNilBatcher = errors.New("webster: RunDeps.Batcher not populated")
 
@@ -113,7 +113,7 @@ type MasterStarter interface {
 // Geom is the told Geometry that every path is read from.
 // RefMatcher is the injected fabric-reference class matcher that CheckParent and CheckFork consult; it is never nil.
 // Config and Roles carry the loaded configuration and the pre-resolved role-to-model-spec map.
-// Batcher carries the active batchifier.
+// Batcher carries the batchifier of the profile webster.batch_profile names.
 type RunDeps struct {
 	Starter    MasterStarter
 	Stopper    StrandStopper
@@ -121,7 +121,7 @@ type RunDeps struct {
 	ShuttleCfg shuttleengine.Config
 	Roles      map[Role]shuttleengine.ModelChoice
 	Config     Config
-	// Batcher is the active batchifier, resolved by the CLI through batcher.Active.
+	// Batcher is the batchifier of the profile Config.BatchProfile names, resolved by the CLI through batcher.Named.
 	// webstercli's PersistentPreRunE populates it before Run is called.
 	// Run returns ErrNilBatcher when it is nil.
 	Batcher    batcher.Batcher
@@ -497,7 +497,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	}
 
 	// The state phase decides which partition the run uses:
-	// a new state forms one with the active batchifier and records it, and any other state reads its recorded one.
+	// a new state forms one with deps.Batcher and records it, and any other state reads its recorded one.
 	sizes := batcher.DiskSizes(deps.Geom.WorktreeRoot)
 	var batches []batcher.Batch
 	// rebaselineStep is the step the plan refusals name once an auto-rebaseline was accepted, and empty otherwise.

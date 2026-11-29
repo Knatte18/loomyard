@@ -18,7 +18,7 @@
 //
 // The wiring tells NewPreflightWithChecks optional checks, which run after the reconcile and before the check,
 // so a fault they find stops the run before any agent row.
-// A recipe that holds an Implementer row gets a batcher check, which loads `batcher.yaml`.
+// A recipe that holds an Implementer row gets a batcher check of both implementers' batch profiles in `batcher.yaml`.
 // A stale file in any layer stops the run, and a retired key names the way forward its layer file calls for.
 // A recipe whose writer row runs a seat table gets a stencils check, which refuses a stencil marker no value fills.
 // A recipe that holds a Drift-Baseline row gets a drift check, which refuses a command a Drift row would refuse.

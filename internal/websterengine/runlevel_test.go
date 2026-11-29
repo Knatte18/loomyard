@@ -1342,7 +1342,7 @@ func TestRun_EntryHousekeeping(t *testing.T) {
 						t.Errorf("live state.json still carries the stale fingerprint; want it reinitialized fresh")
 					}
 					if got := loadRunState(t, fx).Partition; len(got) != 1 || !slices.Equal(got[0].Cards, []string{"01-batch1"}) || got[0].Profile != "identity" {
-						t.Errorf("reinitialized State.Partition = %+v; want the active batchifier's partition recorded by the --fresh init", got)
+						t.Errorf("reinitialized State.Partition = %+v; want the told batchifier's partition recorded by the --fresh init", got)
 					}
 
 					if _, statErr := os.Stat(reportPath); !os.IsNotExist(statErr) {
@@ -1681,7 +1681,7 @@ func TestRun_MasterSpawn(t *testing.T) {
 			},
 		},
 		{
-			// The partition is formed once by the active batchifier and recorded before the spawn.
+			// The partition is formed once by the told batchifier and recorded before the spawn.
 			name:  "a first init under a grouping batcher records the partition with each batch's profile and estimate",
 			cards: 2,
 			prepare: func(t *testing.T, fx *runFixture) {

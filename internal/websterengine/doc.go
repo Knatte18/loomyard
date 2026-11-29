@@ -17,6 +17,7 @@
 // RenderForkPrompt and RenderRecoveryPrompt take no *planparser.Plan;
 // both render a card's content from its SourcePath pointer, per the fork-context-hygiene Shared Decision.
 // internal/batcher groups the plan's flat, unordered cards into execution batches.
+// The profile `webster.batch_profile` names decides the grouping.
 // internal/webstercli hands the resolved batcher to Run via RunDeps.Batcher.
 // BatchState is keyed by execution-batch number, not card number:
 // a grouping batchifier puts several cards in one batch.
@@ -100,7 +101,7 @@
 //
 // A foreign edit an operator means to keep is accepted with `lym webster rebaseline --card NN` (Rebaseline).
 // It keeps every batch up to the last begun one as recorded.
-// It regroups the cards after it with the active batchifier, and replaces State.Partition.
+// It regroups the cards after it with the profile webster.batch_profile names, and replaces State.Partition.
 // The operator names every changed card; a changed card file not named is refused.
 // A named card of a failed, dead or stuck batch has its CardHashes entry restamped.
 // A named card of a dead batch or of an in-flight one is also recorded in AmendedCards with Rendered false.

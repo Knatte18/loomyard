@@ -370,8 +370,8 @@ func newCommitStatusSeam(deps commitStatusDeps) func(producer, state string) err
 // validate-plan loads the hub-wide language.yaml itself for its rename-tool-missing check;
 // the full wiring does not load that file.
 //
-// It exists because the full wiring loads every module config, a model-spec registry and the active batchifier:
-// a fault in any of them, even one a spawned agent causes by rewriting a config, refuses status and pause outright.
+// It exists because the full wiring loads every module config, a model-spec registry and Webster's batchifier.
+// A fault in any of them, even one a spawned agent causes by rewriting a config, refuses status and pause outright.
 // pause is the documented graceful-stop mechanism;
 // losing it to an unrelated config problem inverts the cost.
 //
@@ -688,9 +688,13 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	activeBatcher, err := batcher.Active(fabricengine.ConfigDirs(location))
+	activeBatcher, err := batcher.Named(fabricengine.ConfigDirs(location), websterCfg.BatchProfile, websterengine.BatchProfileKeyName())
+	if errors.Is(err, batcher.ErrRetiredKey) {
+		// The retired-key error already ends in its own way forward.
+		return fmt.Errorf("%w, then re-run the verb", err)
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%w; way forward: fix batcher.yaml, or %s where it names no profile, then re-run the verb", err, websterengine.BatchProfileKeyName())
 	}
 	reviewSettings, err := loomengine.ResolveReview(loomCfg, registry)
 	if err != nil {
@@ -812,7 +816,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		return fmt.Errorf("loomcli: stat the origin record: %w", err)
 	}
 
-	// Preflight loads batcher.yaml for a recipe with an Implementer row, so a broken file fails the first row.
+	// Preflight resolves each implementer's batch profile for a recipe with an Implementer row.
+	// A Weaver choice naming no profile, or a batcher.yaml fault arising after wiring, therefore fails the first row.
 	// A darn or pawl run leaves it nil and skips the load.
 	var preflightBatcher func() error
 	holdsImplementer, err := loomrecipe.HasEngine(c.recipe, "Implementer")
@@ -821,8 +826,17 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	}
 	if holdsImplementer {
 		configDirs := fabricengine.ConfigDirs(location)
+		// weaver.yaml loads here, not in the check, so its fault is not reported as a batchifier one.
+		weaverCfg, err := weaverengine.LoadConfig(configDirs, "weaver")
+		if err != nil {
+			return fmt.Errorf("%w; way forward: fix weaver.yaml with `lym config weaver`", err)
+		}
+		websterProfile, weaverProfile := websterCfg.BatchProfile, weaverCfg.BatchProfile
 		preflightBatcher = func() error {
-			_, err := batcher.Active(configDirs)
+			if _, err := batcher.Named(configDirs, websterProfile, websterengine.BatchProfileKeyName()); err != nil {
+				return err
+			}
+			_, err := batcher.Named(configDirs, weaverProfile, weaverengine.BatchProfileKeyName())
 			return err
 		}
 	}

@@ -139,7 +139,7 @@ func (c *websterCLI) wireHub(loc *lymcwd.Location, stencilsDir, planDir, targetD
 	if err != nil {
 		return configLoadError("webster.yaml", err)
 	}
-	activeBatcher, err := batcher.Active(fabricengine.ConfigDirs(loc))
+	activeBatcher, err := batcher.Named(fabricengine.ConfigDirs(loc), websterCfg.BatchProfile, websterengine.BatchProfileKeyName())
 	if err != nil {
 		return configLoadError("batcher.yaml", err)
 	}
@@ -313,7 +313,7 @@ func (c *websterCLI) wireStandalone(cwd, stencilsDir, planDir, targetDirFlag str
 	if err != nil {
 		return configLoadError("webster.yaml", err)
 	}
-	activeBatcher, err := batcher.Active(configengine.Dirs{Anchor: res.StateDir})
+	activeBatcher, err := batcher.Named(configengine.Dirs{Anchor: res.StateDir}, websterCfg.BatchProfile, websterengine.BatchProfileKeyName())
 	if err != nil {
 		return configLoadError("batcher.yaml", err)
 	}
@@ -405,7 +405,12 @@ func configLoadError(file string, cause error) error {
 		// The retired-key cause already ends in its own way forward.
 		return configLoadRefusal{message: fmt.Sprintf("webster: %s did not load: %v, then re-run the verb", file, cause), invalid: true, cause: cause}
 	case errors.Is(cause, configengine.ErrInvalid):
-		return configLoadRefusal{message: fmt.Sprintf("webster: %s did not load: %v; way forward: fix %s under _lym/config, then re-run the verb", file, cause, file), invalid: true, cause: cause}
+		fix := file
+		// A batcher.yaml refusal may be the fault of the webster.yaml key that names the profile.
+		if file == "batcher.yaml" {
+			fix = "batcher.yaml, or " + websterengine.BatchProfileKeyName() + " where it names no profile,"
+		}
+		return configLoadRefusal{message: fmt.Sprintf("webster: %s did not load: %v; way forward: fix %s under _lym/config, then re-run the verb", file, cause, fix), invalid: true, cause: cause}
 	default:
 		return configLoadRefusal{message: fmt.Sprintf("webster: %s could not be read: %v; way forward: transient, re-run the verb", file, cause), cause: cause}
 	}

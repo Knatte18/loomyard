@@ -197,7 +197,7 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 
 // Rebaseline accepts the on-disk plan as the run's plan without discarding any batch record.
 // With a recorded partition, it keeps every batch up to the last begun one as recorded.
-// It re-batches the plan's cards after that batch with the active batchifier,
+// It re-batches the plan's cards after that batch with the batchifier of the profile webster.batch_profile names,
 // and it replaces State.Partition with the result once every check passes.
 // Cards added, removed or reordered after the last begun batch are accepted.
 // It refuses, wrapping ErrRebaselineCardSetChanged, when a begun batch's card set changed in the plan:

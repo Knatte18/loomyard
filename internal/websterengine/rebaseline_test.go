@@ -146,7 +146,7 @@ func rebaselineDeps(t *testing.T, planCards []planparser.Card, partition []webst
 // TestRebaseline_CardSet proves Rebaseline compares each batch's cards up to the last begun one with the edited plan's.
 // A removed, renumbered, reordered or inserted card at or before the last begun card refuses.
 // The refusal names the batch, the card and the fresh-restart steps, whether or not the record carries a StartSHA.
-// Cards after it are re-batched by the active batchifier.
+// Cards after it are re-batched by the told batchifier.
 // The begun batch keeps its recorded profile and estimate, and the new partition replaces the old only on accept.
 // A tail whose order breaks a dependency refuses with ErrBatchOrder.
 // A state without a partition regroups by identity and records none.
