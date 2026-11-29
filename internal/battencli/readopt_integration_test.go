@@ -196,6 +196,7 @@ func TestBattenIntegration_GoneTaskWorktree(t *testing.T) {
 
 	t.Run("ALandedPairIsRestoredFromItsArchiveTagAndReadopted", func(t *testing.T) {
 		t.Parallel()
+		boardkit.InstallReplay(t)
 
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		const slug = "landed-pair"
