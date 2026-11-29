@@ -19,6 +19,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -163,6 +164,23 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 	return seam
 }
 
+// arbiterNoteLabel is the type label of an arbiter's board note, which lists defects left open.
+// The board refuses a note that carries no type label.
+const arbiterNoteLabel = "bug"
+
+// boardNoteFiler returns the filer of an arbiter's board note on the board of the hub at hubPath, opened at each filing.
+// A note whose slug the board already holds is rewritten, so a driver that files one settle twice leaves one note.
+func boardNoteFiler(hubPath string) func(sheddriver.ArbiterNote) error {
+	return func(note sheddriver.ArbiterNote) error {
+		board, err := boardengine.OpenHub(hubPath)
+		if err != nil {
+			return err
+		}
+		_, err = board.UpsertTask(map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": []string{arbiterNoteLabel}, "body": note.Body})
+		return err
+	}
+}
+
 // handBackNotify returns the driver's hand-back notice seam for the run in the pair at location.
 // It posts each line to the nearest live orch, stamped with the run's autonomy.
 func handBackNotify(location *lymcwd.Location) func(_ sheddriver.Stop, line string) (bool, error) {
@@ -215,6 +233,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	gotoGuard := c.settledGuard()
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
+	arbiterSeam.FileNote = boardNoteFiler(location.HubPath)
 
 	tacklerDeps := sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {

@@ -187,8 +187,9 @@ func TestHoldReading(t *testing.T) {
 		{name: "blocked stop at Plan-Write", producer: "Plan-Write", state: shedengine.StateBlocked, want: eligible},
 		{name: "failed status is not eligible", producer: "Plan-Write", state: shedengine.StateFailed},
 		{
-			name: "awaiting at a budget escalation is not eligible", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
+			name: "awaiting at a budget escalation with no attempt", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,
 			setup: func(f *holdFixture, _ sheddriver.StopKey) { f.escalate("budget", "") },
+			want:  eligible,
 		},
 		{
 			name: "awaiting at a circling escalation with no attempt", producer: "Plan-Bouncer", state: shedengine.StateAwaiting,

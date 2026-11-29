@@ -90,6 +90,10 @@ type Env struct {
 	PreflightHarden func() error
 	// AnchorPath is the told anchor path, read by Webster, Bouncer and the gate resolver's "plan" gate.
 	AnchorPath string
+	// Unattended reports whether the run's autonomy level is unattended or cannot be read.
+	// Every Bouncer reads it at each settle.
+	// Nil reads false.
+	Unattended func() bool
 	// AmendmentPath is the told plan amendment record path, read by the Plan-Burler-Review row alone.
 	AmendmentPath string
 	// HaltConflictDir is the told conflict directory holding the plan executor's halt reason.

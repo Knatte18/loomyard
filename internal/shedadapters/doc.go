@@ -173,8 +173,13 @@
 // A recorded decision is acted on first, whatever the budget.
 // A pending accept settles its record and maps to Done after Approve and Commit.
 // A continue below the hard cap maps to Stuck, BudgetExempt when the cause is budget or the budget is reached.
-// With BouncerConfig.BlockingEscalates, a spent budget over an open BLOCKING ledger entry escalates with cause budget,
-// so no accept passes such a round without the parent.
+// BouncerConfig.BlockingEscalates set, or BouncerConfig.Unattended answering true, guards an open BLOCKING ledger entry.
+// A spent budget over such an entry escalates with cause budget, so no automatic accept passes the round.
+// The escalation record also marks an escalation raised over an input that could not be read, and a red live gate.
+// ReadEscalationFacts reads those marks.
+// It also reads the round's open BLOCKING entries and the BLOCKING findings its fixer deferred.
+// It reports too whether the segment's one continue past a spent budget is spent.
+// That continue is one with cause budget that no Bouncer recorded.
 // Before it does, a verifier pass checks the fix commits.
 // It covers the entries whose findings the round's fixer reported fixed.
 // It writes round-<N>-verification.md, and each entry it closes is resolved in the ledger.

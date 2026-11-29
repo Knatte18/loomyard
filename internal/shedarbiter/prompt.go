@@ -6,10 +6,12 @@
 package shedarbiter
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/editdirective"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
@@ -46,9 +48,13 @@ const editScopeMarker = "edit_scope"
 // Recipe is the description of the run's recipe, including the repair verbs the arbiter may run.
 // AmendmentTarget is the row a plan amendment routes to.
 // MayEdit lets the arbiter make one fix of its own and commit it in Worktree; false keeps it to a verdict.
+// Autonomy is the run's autonomy level, empty reading dobbyengine.AutonomyOff.
+// BudgetFacts is the rendered facts of a budget escalation, empty for any other stop.
 type PromptInput struct {
-	MayEdit bool
-	Recipe  string
+	MayEdit     bool
+	Autonomy    dobbyengine.AutonomyLevel
+	BudgetFacts string
+	Recipe      string
 	// ParentName is the run's parent orch, empty for a run with no parent.
 	ParentName         string
 	RunID              string
@@ -69,7 +75,9 @@ type PromptInput struct {
 // It renders the hand-back parent directive naming in.ParentName, since the verdict file is the arbiter's only channel.
 // It also renders the edit directive of engine.
 // Its edit rules are the one-shot fix fragment when in.MayEdit is set, and the no-fix fragment otherwise.
-// An empty recipe description, report, brief, case brief, decision record, support log or amendment target is filled as the literal "none".
+// Some inputs are filled as the literal "none" when empty.
+// They are the recipe description, report, brief and case brief.
+// They are also the decision record, support log, amendment target and budget facts.
 // It returns the read or fill error wrapped with the stencil's name.
 func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 	directive, err := parentdirective.HandBack(stencilsDir, in.ParentName)
@@ -101,6 +109,8 @@ func Prompt(stencilsDir, engine string, in PromptInput) (string, error) {
 		"support_log_path":         pathOrNone(in.SupportLogPath),
 		"verdict_path":             in.VerdictPath,
 		"amendment_target":         pathOrNone(in.AmendmentTarget),
+		"autonomy":                 string(cmp.Or(in.Autonomy, dobbyengine.AutonomyOff)),
+		"budget_facts":             pathOrNone(in.BudgetFacts),
 		parentdirective.MarkerName: directive,
 		editdirective.MarkerName:   editDirective,
 		editScopeMarker:            editScope,

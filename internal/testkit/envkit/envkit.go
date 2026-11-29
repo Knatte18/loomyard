@@ -594,6 +594,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 		SeedDiscussedRecord: func() (bool, error) { return false, nil },
 		SkipPlanReview:      func() (bool, error) { return false, nil },
 		CarryOver:           func(discussionparser.CarryOver) error { return nil },
+		Unattended:          func() bool { return false },
 		DocumentSubject: func([]string) (shedadapters.Subject, bool, error) {
 			return shedadapters.Subject{Kind: shedadapters.SubjectDocument, Hash: "document-hash"}, true, nil
 		},

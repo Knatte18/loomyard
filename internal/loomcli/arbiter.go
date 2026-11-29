@@ -5,8 +5,10 @@
 package loomcli
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,12 +29,13 @@ import (
 )
 
 // arbiterVerb runs `lym loom arbiter` over deps and prints its envelope to out, returning the exit code.
+// It files the deferred-findings note of a resume through fileNote before it prints the resume.
 // It spawns at most `Settings.MaxSpawns` agents per run.
 // The count comes from the attempt records on disk, so no restart resets it.
 // It moves no run itself.
 // A re-run for the stop an attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on its live arbiter.
-func arbiterVerb(out io.Writer, deps shedarbiter.Deps, in shedarbiter.Input) int {
+func arbiterVerb(out io.Writer, deps shedarbiter.Deps, in shedarbiter.Input, fileNote func(sheddriver.ArbiterNote) error) int {
 	call, err := shedarbiter.NewCall(deps, in)
 	if err != nil {
 		return output.Err(out, err.Error())
@@ -40,6 +43,17 @@ func arbiterVerb(out io.Writer, deps shedarbiter.Deps, in shedarbiter.Input) int
 	envelope, err := call.Settle()
 	if err != nil {
 		return output.Err(out, err.Error())
+	}
+	if envelope.Verdict == loomengine.ArbiterVerdictResume {
+		note, err := call.DeferredNote()
+		if err != nil {
+			return output.Err(out, fmt.Sprintf("loom: arbiter: read what the deferred-findings note holds: %v; %s", err, arbiterHandBackWayForward))
+		}
+		if note != nil {
+			if err := fileNote(*note); err != nil {
+				return output.Err(out, "loom: arbiter: "+strings.Join(note.FilingFailure(err), "\n"))
+			}
+		}
 	}
 	return output.Ok(out, arbiterEnvelopeFields(envelope))
 }
@@ -89,6 +103,9 @@ The arbiter may make one fix of its own, committed on the task branch; commits
 lists those commits. A resume after them needs a goto, so the run's own rows
 check the fix.
 
+A resume that accepts a round past its spent budget with BLOCKING findings open,
+at a row where the task's scope is closed, files them as a board note first.
+
 A re-run for a stop an arbiter already judged spawns nothing: it returns that
 verdict, or waits on the arbiter still running. Each refusal names its way
 forward, the hand-back to the run's parent.
@@ -106,7 +123,8 @@ Example:
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
 			}
-			clihelp.SetExit(cmd.Context(), arbiterVerb(out, deps, shedarbiter.Input{RunID: args[0], EnvelopePath: envelopePath, ReportPath: reportPath}))
+			in := shedarbiter.Input{RunID: args[0], EnvelopePath: envelopePath, ReportPath: reportPath}
+			clihelp.SetExit(cmd.Context(), arbiterVerb(out, deps, in, boardNoteFiler(c.location.HubPath)))
 			return nil
 		},
 	}
@@ -165,6 +183,16 @@ func (c *loomCLI) arbiterDepsFor() (shedarbiter.Deps, error) {
 				return false, err
 			}
 			return shedadapters.PendingCirclingDecision(runDir)
+		},
+		WithdrawCirclingDecision: func(producer string) error {
+			runDir, isBouncer, err := bouncerRunDir(producer)
+			if err != nil || !isBouncer {
+				return err
+			}
+			return shedadapters.WithdrawCirclingDecision(runDir, time.Now)
+		},
+		ScopeClosed: func(producer string) (bool, error) {
+			return scopeClosedAt(location, c.recipe, producer)
 		},
 		Prompt: shedarbiter.PromptInput{
 			Recipe:             arbiterRecipeDescription(c.recipe, weaverengine.ArbiterNote(implementer, location.AnchorPath())),

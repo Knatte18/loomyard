@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/creelcli"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -945,10 +946,16 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		PreflightDrift:   preflightDrift,
 		Cwd:              cwd,
 		AnchorPath:       anchorPath,
-		AmendmentPath:    loomengine.LoomAmendmentRecord(location),
-		HaltConflictDir:  runplan.ConflictDir(websterGeom.AnchorRoot),
-		ConfigDirs:       fabricengine.ConfigDirs(location),
-		WorktreeRoot:     location.WorktreePath(),
+		Unattended: func() bool {
+			// The unattended level bounds what a Bouncer accepts,
+			// so a level that does not read counts as unattended: the bound fails closed.
+			level, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
+			return !read || level == dobbyengine.AutonomyUnattended
+		},
+		AmendmentPath:   loomengine.LoomAmendmentRecord(location),
+		HaltConflictDir: runplan.ConflictDir(websterGeom.AnchorRoot),
+		ConfigDirs:      fabricengine.ConfigDirs(location),
+		WorktreeRoot:    location.WorktreePath(),
 		// RunScratchDir is the directory the step envelope reports as scratch_dir.
 		RunScratchDir: shedrun.ScratchDir(location, c.runID),
 		GateFindingsFile: func(row string) string {

@@ -7,10 +7,54 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestFixReviewOpenFindings pins which Finalize entries answer their open fix review findings.
+func TestFixReviewOpenFindings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// record is the attempt record on disk; empty leaves none.
+		record    string
+		want      []string
+		wantErr   bool
+		wantErrIs error
+	}{
+		{name: "a review-capped halt returns its findings", record: `{"entry":1,"halt":"` + fixerHaltReviewCapped + `","findings":["f1 loosens the assertion","f2 skips a test"]}`, want: []string{"f1 loosens the assertion", "f2 skips a test"}},
+		{name: "a halt on a spent cap is refused", record: `{"entry":1,"halt":"` + fixerHaltSpent + `","findings":["f1"]}`, wantErr: true, wantErrIs: ErrNoFixReviewHalt},
+		{name: "an absent record is refused", wantErr: true, wantErrIs: ErrNoFixReviewHalt},
+		{name: "an undecodable record is an error", record: "not json", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			recordsDir := t.TempDir()
+			if tt.record != "" {
+				path := FixerAttemptsPath(recordsDir, finalizeName)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(tt.record), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := FixReviewOpenFindings(recordsDir, 1)
+
+			if (err != nil) != tt.wantErr || (tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs)) {
+				t.Fatalf("FixReviewOpenFindings() error = %v; want an error %v (is %v)", err, tt.wantErr, tt.wantErrIs)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("FixReviewOpenFindings() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestAcceptFixReview(t *testing.T) {
 	tiergate.Require(t, 0)

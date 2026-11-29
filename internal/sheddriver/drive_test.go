@@ -143,6 +143,12 @@ func TestGoDriver_Settle(t *testing.T) {
 		dir := fmt.Sprintf("arbiter/%d", attempt)
 		return ArbiterOutcome{Resume: verdict == "resume", Verdict: verdict, Role: arbiterTestRole, Reason: "because", Question: "which way?", Attempt: attempt, AttemptDir: dir, VerdictPath: dir + "/verdict.yaml"}
 	}
+	budgetNote := ArbiterNote{Slug: "deferred-findings", Title: "Deferred findings at the review budget", Body: "Two BLOCKING findings stay open."}
+	withNote := func(outcome ArbiterOutcome) ArbiterOutcome {
+		note := budgetNote
+		outcome.Note = &note
+		return outcome
+	}
 	const arbiterCommit = "bbb1234 fix the gate"
 	committed := func(outcome ArbiterOutcome) ArbiterOutcome {
 		outcome.Commits = []string{arbiterCommit}
@@ -213,6 +219,9 @@ func TestGoDriver_Settle(t *testing.T) {
 		tacklerErr     error
 		arbiterReturns ArbiterOutcome
 		arbiterErr     error
+		// fileNoteErr is what FileNote answers with, and wantFiledNotes the notes it must have been handed, in order.
+		fileNoteErr    error
+		wantFiledNotes []ArbiterNote
 		consumeErr     error
 		// currentSnap and attemptSnap are the worktree snapshot now and the one the tackler attempt recorded at spawn.
 		currentSnap, attemptSnap WorktreeSnapshot
@@ -585,6 +594,30 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReports: 1, wantNotifies: 1, wantExit: ExitDone,
 		},
 		{
+			name:  "an arbiter resume carrying a note files that note once before the run goes on",
+			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true,
+			arbiterReturns: withNote(arbiterOutcome("resume", 1)),
+			wantCalls:      []string{"step", "arbiter:", "file-note:deferred-findings", "step:1", "commit-records"},
+			wantActions:    []string{shedrun.SettleSpawn, shedrun.SettleRestep}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerArbiter},
+			wantFiledNotes: []ArbiterNote{budgetNote},
+			wantReports:    1, wantExit: ExitDone,
+		},
+		{
+			name:  "an arbiter resume whose note cannot be filed hands back naming the note and does not resume the run",
+			steps: []func(*testing.T) []byte{awaiting("review is ready"), done}, escalation: true,
+			arbiterReturns: withNote(arbiterOutcome("resume", 1)), fileNoteErr: errors.New("board locked"),
+			wantCalls:   []string{"step", "arbiter:", "file-note:deferred-findings"},
+			wantActions: []string{shedrun.SettleSpawn, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerArbiter, shedrun.SettlerParent},
+			wantFiledNotes: []ArbiterNote{budgetNote},
+			wantReports:    2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{2: {
+				"the board note deferred-findings of the arbiter's settle could not be filed: board locked",
+				"file it with `lym board upsert`, kind note and one type label, then run `lym loom resume`",
+				"the note's title: Deferred findings at the review budget",
+				"Two BLOCKING findings stay open.",
+			}},
+		},
+		{
 			name:  "an arbiter resume at a blocked stop sends no outcome line",
 			steps: []func(*testing.T) []byte{blocked, done}, judgesFirst: "Build", orchRecorded: true, arbiterReturns: arbiterOutcome("resume", 1),
 			wantCalls:   []string{"step", "arbiter:", "step:1", "commit-records"},
@@ -797,6 +830,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			markerPath := filepath.Join(root, "scratch", "driver-parked")
 			var calls, order, lines []string
 			var notified int
+			var filedNotes []ArbiterNote
 			stepsTaken := 0
 			statusReads := 0
 			pauseAnswers := slices.Clone(tt.pauseCovered)
@@ -976,6 +1010,11 @@ func TestGoDriver_Settle(t *testing.T) {
 						calls = append(calls, "attempt-envelope")
 						return arbiterEnvelopePath, nil
 					},
+					FileNote: func(note ArbiterNote) error {
+						calls = append(calls, "file-note:"+note.Slug)
+						filedNotes = append(filedNotes, note)
+						return tt.fileNoteErr
+					},
 				},
 				HandOver: &HandOverSeam{
 					OnDiskBuild:  func() (buildvcs.Identity, error) { return buildvcs.Identity{Revision: "newbuild1234567"}, nil },
@@ -1099,6 +1138,9 @@ func TestGoDriver_Settle(t *testing.T) {
 				if last := records[len(records)-1]; last.Build != tt.wantBuild {
 					t.Errorf("last settle record build = %q; want %q", last.Build, tt.wantBuild)
 				}
+			}
+			if !slices.Equal(filedNotes, tt.wantFiledNotes) {
+				t.Errorf("board notes filed = %+v; want %+v", filedNotes, tt.wantFiledNotes)
 			}
 			if tt.wantRestepCommits != nil {
 				var got []string

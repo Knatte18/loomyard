@@ -37,6 +37,17 @@
 //
 // Prompt fills the arbiter stencil over one stop's paths and the description of the recipe whose run it judges,
 // so the stencil itself names no recipe.
+// It also names the run's autonomy level.
+// At a review escalation of cause `budget` it names the round's facts too.
+// With them it names which of accept and continue the budget rules leave open.
+//
+// # A budget escalation
+//
+// The budget rules may close the decision the arbiter recorded at a `budget` escalation.
+// A resume over such a decision is handed on with cause `precondition`.
+// Every hand-on withdraws such a decision, so no later resume applies it and the run's parent records its own.
+// An accepted `budget` round may leave BLOCKING findings open at a row where the task's scope is closed.
+// A resume over that round carries a board note listing them, which the driver files before the run goes on.
 //
 // # The resume
 //

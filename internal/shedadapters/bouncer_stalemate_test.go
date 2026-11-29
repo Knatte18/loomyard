@@ -226,7 +226,7 @@ func TestBouncer_Stalemate(t *testing.T) {
 		{
 			name: "RoundWithACirclingRecordIsNotAStalemate", stalemateRounds: 2, earlier: unchanged, lastTarget: "T0", tree: "T0",
 			run: func(t *testing.T, h *stalemateHarness) {
-				if err := writeEscalation(h.cfg.RunDir, 2, EscalationCircling, "brief\n", "notice"); err != nil {
+				if err := writeEscalation(h.cfg.RunDir, 2, EscalationCircling, "brief\n", "notice", escalationState{}); err != nil {
 					t.Fatalf("writeEscalation() = %v; want nil", err)
 				}
 				shedfake.RequireOutcome(t, h.b, shedengine.Stuck)

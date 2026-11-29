@@ -219,7 +219,7 @@ is a board note for a new task like any other late call.
 
 A review escalation without the arbiter agent's own hand-on is a fault.
 Handle it under Investigating a stop; never decide it as a design call.
-The cases are: cause `budget`; an arbiter refusal, which leaves no envelope;
+The cases are: an arbiter refusal, which leaves no envelope;
 a `hand-on` carrying a `cause` (`timeout`, `died`, `missing`, `unparseable`, `precondition`, `api-error`);
 a job exit without an envelope; a failed re-launch after a `resume` verdict;
 and the arbiter switched off or out of spawns.

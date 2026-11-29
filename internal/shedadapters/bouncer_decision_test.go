@@ -787,7 +787,7 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 				review:  decisionReviewContent(lowDecision),
 				tweak:   func(cfg *BouncerConfig) { cfg.Bounces = spentBounces },
 				prepare: func(t *testing.T, cfg *BouncerConfig) {
-					if err := writeEscalation(cfg.RunDir, 2, EscalationCircling, "brief\n", "notice"); err != nil {
+					if err := writeEscalation(cfg.RunDir, 2, EscalationCircling, "brief\n", "notice", escalationState{}); err != nil {
 						t.Fatalf("writeEscalation() = %v; want nil", err)
 					}
 				},

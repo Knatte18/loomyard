@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -203,6 +204,25 @@ func createCirclingDecision(runDir string, round int, d CirclingDecision, cause 
 		return fmt.Errorf("shedadapters: write circling decision %s: %w", path, err)
 	}
 	return nil
+}
+
+// WithdrawCirclingDecision archives the pending decision of the run directory's latest round, stamped by now.
+// The round's escalation record and parent notice stay, so the round awaits a decision again.
+// A run directory with no round, or a round with no decision, is left as it is.
+// A settled decision has already passed its round, and is refused.
+func WithdrawCirclingDecision(runDir string, now func() time.Time) error {
+	round, err := LatestRound(runDir)
+	if err != nil || round == 0 {
+		return err
+	}
+	_, _, settled, exists, err := readCirclingDecision(runDir, round)
+	if err != nil || !exists {
+		return err
+	}
+	if settled {
+		return fmt.Errorf("shedadapters: the circling decision of round %d is settled and cannot be withdrawn", round)
+	}
+	return archiveStaleOutputs([]string{circlingDecisionPath(runDir, round)}, now)
 }
 
 // PendingCirclingDecision reports whether the run directory's latest round carries an unsettled circling decision file.

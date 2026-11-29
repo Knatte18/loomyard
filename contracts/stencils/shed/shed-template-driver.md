@@ -127,6 +127,7 @@ Act on its envelope:
 - An error envelope from that re-launch carrying `arbiter_attempt`: take the hand-on path below, with the verdict path.
 - `verdict: hand-on` or the job's observed exit without an envelope: write the stop report with the arbiter's `reason`, `question` and `verdict_path` when present, then park and notify the parent exactly as before, the parent notice relayed verbatim at an `awaiting` stop.
 - A refusal from the arbiter command other than a wake re-run's, at an `awaiting` stop, is the planned hand-off: write the refusal into the stop report with no claim of failure, relay the `parent_notice` verbatim and park.
+  A refusal saying a board note could not be filed is also relayed to the parent whole, since its way forward is the parent's.
 - A refusal from the arbiter command other than a wake re-run's, at any other stop, takes that stop's existing handling under `## Stopping on a non-running state` or `## Error and interrupted stops`.
 
 On a wake that finds the session unparked with no loop job and no arbiter job running, re-run the arbiter command only when your own last action for the current stop was running it and its job ended without an envelope you hold, as after a compaction or a driver revive mid-arbiter; never on the wake of the loop job's own exit.

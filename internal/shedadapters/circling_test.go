@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -127,7 +128,7 @@ func TestRecordCirclingDecision_WritesPendingFile(t *testing.T) {
 // writeEscalationRecord writes round 1's escalation record with the given cause.
 func writeEscalationRecord(t *testing.T, dir string, cause EscalationCause) {
 	t.Helper()
-	if err := writeEscalation(dir, 1, cause, "brief\n", "notice"); err != nil {
+	if err := writeEscalation(dir, 1, cause, "brief\n", "notice", escalationState{}); err != nil {
 		t.Fatalf("writeEscalation error = %v; want nil", err)
 	}
 }
@@ -135,11 +136,51 @@ func writeEscalationRecord(t *testing.T, dir string, cause EscalationCause) {
 // recordCirclingDecisionOverEscalation escalates round with cause circling, then records d as the decision on it.
 func recordCirclingDecisionOverEscalation(t *testing.T, runDir string, round int, d CirclingDecision) {
 	t.Helper()
-	if err := writeEscalation(runDir, round, EscalationCircling, "brief\n", "notice"); err != nil {
+	if err := writeEscalation(runDir, round, EscalationCircling, "brief\n", "notice", escalationState{}); err != nil {
 		t.Fatalf("writeEscalation(round %d) = %v; want nil", round, err)
 	}
 	if _, _, err := RecordCirclingDecision(runDir, d); err != nil {
 		t.Fatalf("RecordCirclingDecision(%s) = %v; want nil", d, err)
+	}
+}
+
+// TestWithdrawCirclingDecision pins that withdrawing a pending decision leaves the round a pending escalation,
+// and that a settled decision is refused and stays.
+func TestWithdrawCirclingDecision(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name    string
+		settled bool
+		wantErr bool
+		// wantPendingEscalation is whether the round awaits a decision afterwards.
+		wantPendingEscalation bool
+	}{
+		{name: "a pending decision is moved aside", wantPendingEscalation: true},
+		{name: "a settled decision is refused", settled: true, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			layoutCirclingRun(t, dir, 1, "CONTINUE")
+			recordCirclingDecisionOverEscalation(t, dir, 1, CirclingAccept)
+			if tt.settled {
+				if err := settleCirclingAccept(dir, 1); err != nil {
+					t.Fatalf("settleCirclingAccept() = %v; want nil", err)
+				}
+			}
+
+			err := WithdrawCirclingDecision(dir, time.Now)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("WithdrawCirclingDecision() = %v; want an error %v", err, tt.wantErr)
+			}
+			round, _, pending, err := PendingEscalation(dir)
+			if err != nil || pending != tt.wantPendingEscalation {
+				t.Errorf("PendingEscalation() = round %d, pending %v, %v; want pending %v", round, pending, err, tt.wantPendingEscalation)
+			}
+		})
 	}
 }
 
@@ -181,7 +222,7 @@ func TestRecordInScopeContinue(t *testing.T) {
 				}
 			}
 			if tt.cause != "" {
-				if err := writeEscalation(dir, 1, tt.cause, "brief\n", "notice"); err != nil {
+				if err := writeEscalation(dir, 1, tt.cause, "brief\n", "notice", escalationState{}); err != nil {
 					t.Fatalf("writeEscalation() = %v; want nil", err)
 				}
 			}

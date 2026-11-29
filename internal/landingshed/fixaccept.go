@@ -56,6 +56,20 @@ func AcceptFixReview(recordsDir string, entry int, descriptionPath string, taskH
 	return WriteFixerAttempts(path, rec)
 }
 
+// FixReviewOpenFindings returns the findings Finalize's last fix review left open at history index entry.
+// The entry must have halted after its fix reviews ran out of rounds.
+// It returns ErrNoFixReviewHalt when the entry halted on any other cause.
+func FixReviewOpenFindings(recordsDir string, entry int) ([]string, error) {
+	rec, err := ReadFixerAttempts(FixerAttemptsPath(recordsDir, finalizeName), entry)
+	if err != nil {
+		return nil, err
+	}
+	if rec.Halt != fixerHaltReviewCapped {
+		return nil, ErrNoFixReviewHalt
+	}
+	return rec.Findings, nil
+}
+
 // fixAcceptSection renders the section that names the accepted fixer change and lists the findings left open on it.
 func fixAcceptSection(rec FixerAttempts) string {
 	var b strings.Builder

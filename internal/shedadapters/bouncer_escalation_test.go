@@ -109,6 +109,22 @@ func requireNoEscalation(t *testing.T, cfg *BouncerConfig) {
 	}
 }
 
+// requireEscalationState fails the test unless round 2's escalation record carries the wanted marks.
+// The marks are unreadable and live_red.
+func requireEscalationState(t *testing.T, cfg *BouncerConfig, want escalationState) {
+	t.Helper()
+	header, exists, err := readEscalationHeader(cfg.RunDir, 2)
+	if err != nil || !exists {
+		t.Fatalf("readEscalationHeader(round 2) exists = %v, err = %v; want a record", exists, err)
+	}
+	if header.Unreadable == nil || header.LiveRed == nil {
+		t.Fatalf("escalation record marks = (unreadable %v, live_red %v); want both keys present", header.Unreadable, header.LiveRed)
+	}
+	if *header.Unreadable != want.unreadable || *header.LiveRed != want.liveRed {
+		t.Errorf("escalation record marks = (unreadable %v, live_red %v); want (%v, %v)", *header.Unreadable, *header.LiveRed, want.unreadable, want.liveRed)
+	}
+}
+
 // belowBounces is a Bounces seam reporting a budget of three with one spent.
 func belowBounces() (int, int, bool, error) { return 1, 3, true, nil }
 
@@ -129,11 +145,13 @@ func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T
 		// parseableReport rewrites round 2's report as a review that parses.
 		parseableReport bool
 		wantCause       EscalationCause
+		// wantUnreadable expects the record marked unreadable: a budget escalation with no detail is raised over an unread input.
+		wantUnreadable bool
 	}{
-		{name: "a spent budget over a CONTINUE", verdict: "CONTINUE", bounces: spentBounces, wantCause: EscalationBudget},
-		{name: "a spent budget over a CIRCLING is budget", verdict: "CIRCLING", bounces: spentBounces, wantCause: EscalationBudget},
+		{name: "a spent budget over a CONTINUE", verdict: "CONTINUE", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
+		{name: "a spent budget over a CIRCLING is budget", verdict: "CIRCLING", bounces: spentBounces, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "a guarded CIRCLING below budget is circling", verdict: "CIRCLING", bounces: belowBounces, wantCause: EscalationCircling},
-		{name: "a spent budget at the hard cap offers only accept", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, wantCause: EscalationBudget},
+		{name: "a spent budget at the hard cap offers only accept", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "a design-wrong finding at the hard cap escalates hard-cap", verdict: "CONTINUE", bounces: spentBounces, hardCap: 2, parseableReport: true, wantCause: EscalationHardCap},
 	}
 	for _, tt := range tests {
@@ -155,6 +173,7 @@ func TestBouncer_Escalation_AwaitsWithTheRecordAndLeavesItUntouched(t *testing.T
 				t.Errorf("Reason = %q; want it to name the continue verb exactly when the round is below the hard cap", ptr.Reason)
 			}
 			notice := requireEscalation(t, cfg, tt.wantCause)
+			requireEscalationState(t, cfg, escalationState{unreadable: tt.wantUnreadable})
 			if notice == "" || ptr.ParentNotice != notice {
 				t.Errorf("ParentNotice = %q, notice file = %q; want them equal and non-empty", ptr.ParentNotice, notice)
 			}
@@ -251,7 +270,7 @@ func TestBouncer_Escalation_RecordedDecision(t *testing.T) {
 			seams := &circlingSeams{}
 			b, cfg, shuttle := escalationBouncer(t, tt.verdict, func(c *BouncerConfig) { seams.install(c); c.Bounces = tt.bounces; c.HardCap = tt.hardCap })
 			if tt.preRecord != "" {
-				if err := writeEscalation(cfg.RunDir, 2, tt.preRecord, "brief\n", "notice"); err != nil {
+				if err := writeEscalation(cfg.RunDir, 2, tt.preRecord, "brief\n", "notice", escalationState{}); err != nil {
 					t.Fatalf("writeEscalation(%q) = %v; want nil", tt.preRecord, err)
 				}
 			}
@@ -461,6 +480,10 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		wantCause EscalationCause
 		// liveRed is BouncerConfig.LiveRed; nil tells none.
 		liveRed func(round int) (bool, error)
+		// unattended is BouncerConfig.Unattended; nil is absent.
+		unattended func() bool
+		// wantUnreadable and wantLiveRed are the marks the escalation record of a wantCause row must carry.
+		wantUnreadable, wantLiveRed bool
 		// wantDetail and wantDetailAlso are text the escalation brief must carry.
 		wantDetail, wantDetailAlso string
 		// wantSettled expects a settled accept on disk whose automatic value is wantAutomaticValue.
@@ -482,6 +505,14 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		{name: "BlockingEscalates escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
+		{name: "Unattended answering true escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return true }, bounces: spentBounces,
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
+		{name: "Unattended answering true accepts a ledger with no open BLOCKING entry", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return true }, bounces: spentBounces,
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
+		{name: "Unattended answering false leaves an open BLOCKING entry to the auto-accept", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return false }, bounces: spentBounces,
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
 		{name: "BlockingEscalates escalates an open BLOCKING entry without auto-accept instead of running the rule", verdict: "CONTINUE", harvest: true, blockingEscalates: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
@@ -521,10 +552,10 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
 		{name: "a red live report at a spent budget escalates budget and never accepts", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			liveRed:     func(int) (bool, error) { return true, nil },
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "live report is red"},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "live report is red", wantLiveRed: true},
 		{name: "a live report that cannot be read escalates budget with its text", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			liveRed:     func(int) (bool, error) { return false, errors.New("report file vanished") },
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "report file vanished"},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "report file vanished", wantUnreadable: true},
 		{name: "a green live report accepts as before", verdict: "CONTINUE", harvest: true, autoAccept: true, bounces: spentBounces,
 			liveRed:     func(int) (bool, error) { return false, nil },
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
@@ -563,6 +594,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				cfg.HardCap = tt.hardCap
 			}
 			cfg.LiveRed = tt.liveRed
+			cfg.Unattended = tt.unattended
 			seams.install(&cfg)
 			carry.install(&cfg)
 			rounds := []bouncerJudgeFixture{
@@ -587,7 +619,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				}
 			}
 			if tt.escalated {
-				if err := writeEscalation(cfg.RunDir, 2, EscalationBudget, "brief\n", "notice"); err != nil {
+				if err := writeEscalation(cfg.RunDir, 2, EscalationBudget, "brief\n", "notice", escalationState{}); err != nil {
 					t.Fatalf("writeEscalation = %v; want nil", err)
 				}
 			}
@@ -626,6 +658,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			}
 			if tt.wantCause != "" {
 				requireEscalation(t, &cfg, tt.wantCause)
+				requireEscalationState(t, &cfg, escalationState{unreadable: tt.wantUnreadable, liveRed: tt.wantLiveRed})
 			}
 			if tt.wantDetail != "" {
 				if brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2)); err != nil || !strings.Contains(string(brief), tt.wantDetail) {
@@ -698,6 +731,7 @@ func TestBouncer_BlockingEscalatesAnUnreadableLedger(t *testing.T) {
 		t.Fatalf("settleUndecided() = %q, %v; want awaiting, nil", outcome, err)
 	}
 	requireEscalation(t, cfg, EscalationBudget)
+	requireEscalationState(t, cfg, escalationState{unreadable: true})
 	if brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2)); err != nil || !strings.Contains(string(brief), "could not be read") {
 		t.Errorf("escalation brief = %q, %v; want it to carry %q", brief, err, "could not be read")
 	}
@@ -727,10 +761,12 @@ type softCapRuleRow struct {
 	// liveRed is BouncerConfig.LiveRed; nil tells none.
 	liveRed func(round int) (bool, error)
 	// preRecord writes round 2's escalation record with this cause before the first Call.
-	preRecord   EscalationCause
-	wantOutcome shedengine.Outcome
-	wantCause   EscalationCause
-	wantExempt  bool
+	preRecord EscalationCause
+	// wantUnreadable and wantLiveRed are the marks an Awaiting row's escalation record must carry.
+	wantUnreadable, wantLiveRed bool
+	wantOutcome                 shedengine.Outcome
+	wantCause                   EscalationCause
+	wantExempt                  bool
 	// wantDecision is the rule's decision file for round 2: accept, continue, or empty for none.
 	wantDecision CirclingDecision
 	wantCarried  []string
@@ -768,7 +804,7 @@ func TestBouncer_SoftCapRule(t *testing.T) {
 			wantOutcome: shedengine.Stuck, wantExempt: true, wantDecision: CirclingContinue},
 		{name: "no design-wrong entry over a red live report escalates budget instead of accepting", ledger: []taggedEntry{mechanical},
 			liveRed:     func(int) (bool, error) { return true, nil },
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantLiveRed: true},
 		{name: "a design-wrong entry at the hard cap escalates hard-cap", hardCap: 2, ledger: []taggedEntry{design},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationHardCap},
 		{name: "no design-wrong entry at the hard cap accepts", hardCap: 2, ledger: []taggedEntry{mechanical},
@@ -780,11 +816,11 @@ func TestBouncer_SoftCapRule(t *testing.T) {
 		{name: "a new generation's count at the hard cap accepts without one", bounces: belowBounces, hardCap: 2, ledger: []taggedEntry{mechanical},
 			wantOutcome: shedengine.Done, wantDecision: CirclingAccept, wantCarried: []string{"mech"}},
 		{name: "an unparseable review escalates budget", ledger: []taggedEntry{design}, badReport: true,
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "an unreadable previous ledger escalates budget", prevDecision: true, prevLedger: []taggedEntry{design}, badPrevLedger: true, ledger: []taggedEntry{design},
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "an unreadable previous decision escalates budget", prevLedger: []taggedEntry{design}, badPrevDecision: true, ledger: []taggedEntry{design},
-			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantUnreadable: true},
 		{name: "below the window a CONTINUE stays a counted plain Stuck", bounces: belowBounces, ledger: []taggedEntry{design},
 			wantOutcome: shedengine.Stuck},
 	}
@@ -857,7 +893,7 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 		}
 	}
 	if row.preRecord != "" {
-		if err := writeEscalation(cfg.RunDir, 2, row.preRecord, "brief\n", "notice"); err != nil {
+		if err := writeEscalation(cfg.RunDir, 2, row.preRecord, "brief\n", "notice", escalationState{}); err != nil {
 			t.Fatalf("writeEscalation(%q) = %v; want nil", row.preRecord, err)
 		}
 	}
@@ -885,6 +921,7 @@ func runSoftCapRuleRow(t *testing.T, row softCapRuleRow, path softCapPath) {
 			t.Errorf("Reason = %q; want no continue verb at the hard cap", ptr.Reason)
 		}
 		requireEscalation(t, &cfg, row.wantCause)
+		requireEscalationState(t, &cfg, escalationState{unreadable: row.wantUnreadable, liveRed: row.wantLiveRed})
 	} else {
 		requireNoEscalation(t, &cfg)
 		if ptr.ParentNotice != "" {

@@ -10,8 +10,12 @@
 // and the batten CLI cannot import the loom CLI without linking tree-sitter into its test binary.
 //
 // An awaiting stop is eligible only with a pending review escalation.
-// The cause must be `hard-cap`, `circling`, `decision` or `stalemate`.
-// A `budget` escalation, an unknown cause and an unreadable record all go to the run's parent.
+// The cause must be `hard-cap`, `circling`, `decision`, `stalemate` or `budget`.
+// An unknown cause and an unreadable record go to the run's parent.
+// RuleBudget holds the arbiter's rules for a `budget` escalation.
+// It says whether the accept and the segment's one continue are open.
+// It decides from the run's autonomy level and the facts shedadapters reads off the escalated round.
+// The judged Stop carries that level, which the arbiter's prompt names.
 // A blocked stop that is a landing halt or a decision halt is refused too, since only the run's parent lifts it.
 // HandsBack is the one predicate of a blocked stop that goes to the run's parent.
 // A fixer's escalate halt is neither, so it is eligible as a blocked stop.

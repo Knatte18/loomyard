@@ -158,16 +158,21 @@ type BouncerConfig struct {
 	// It accepts only a CONTINUE or CIRCLING verdict this call's judge just wrote at the soft cap;
 	// it needs a round with no decision or escalation record, and an escalated round returns its record.
 	AutoAccept bool
-	// BlockingEscalates hands a round in the soft-cap window to the run's parent with cause budget.
+	// BlockingEscalates escalates a round in the soft-cap window with cause budget.
 	// It does so when the round's ledger holds an open BLOCKING entry or cannot be read.
 	// Neither the auto-accept nor the soft-cap rule's accept then passes the round:
-	// the parent accepts it or orders another round.
-	// A round that EscalateDecisions would escalate with cause decision is handed over the same way.
+	// a recorded decision on the escalation accepts it or orders another round.
+	// A round that EscalateDecisions would escalate with cause decision is escalated the same way.
 	// The exception is a round whose open BLOCKING entries are all of class decision, which the arbiter may rule on.
-	// Before handing the round over, a verifier pass on the judge's model checks the fix commits.
+	// Before escalating the round, a verifier pass on the judge's model checks the fix commits.
 	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
-	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open reach the parent.
+	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
 	BlockingEscalates bool
+	// Unattended reports, at each settle, whether the run's autonomy level is unattended or cannot be read.
+	// While it answers true the Bouncer settles as with BlockingEscalates set.
+	// Neither the auto-accept nor the soft-cap rule's accept then passes a round with an open BLOCKING ledger entry.
+	// Nil is the absent value and reads false.
+	Unattended func() bool
 	// EscalateDecisions makes a judged round escalate with cause decision, whatever the judge ruled.
 	// It does so when its accepted review holds a finding of class decision; false, the default, changes nothing.
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
@@ -298,8 +303,8 @@ type Bouncer struct {
 // The soft-cap rule's automatic continue is exempt as well.
 // With cfg.AutoAccept set, a spent budget turns a freshly judged CONTINUE or CIRCLING round into an automatic accept.
 // Such a round returns Done instead of running the soft-cap rule.
-// With cfg.BlockingEscalates set, a spent budget over an open BLOCKING ledger entry escalates to the parent instead,
-// unless a verifier pass confirms the round's fix closed it.
+// Either cfg.BlockingEscalates set or cfg.Unattended answering true changes that over an open BLOCKING ledger entry.
+// A spent budget then escalates with cause budget instead, unless a verifier pass confirms the round's fix closed it.
 // A judge that never recovers halts within MaxBounces counted Stucks.
 // A continue past the soft cap buys exactly one judged round.
 //
@@ -1450,13 +1455,13 @@ func (b *Bouncer) settleUndecided(round int, verdict bouncerVerdict, spawned boo
 	_, _, escalated, readErr := readEscalation(b.cfg.RunDir, round)
 
 	if windowOpen {
-		if detail := b.blockingEscalationDetail(round, ""); detail != "" {
-			return b.escalateWith(round, EscalationBudget, detail, ptr)
+		if detail, unreadable := b.blockingEscalationDetail(round, ""); detail != "" {
+			return b.escalateWith(round, EscalationBudget, detail, unreadable, ptr)
 		}
 	}
 	if softCapReached && b.cfg.AutoAccept && spawned && readErr == nil && !escalated {
-		if detail := b.liveRedDetail(round); detail != "" {
-			return b.escalateWith(round, EscalationBudget, detail, ptr)
+		if detail, state := b.liveRedDetail(round); detail != "" {
+			return b.escalateRecording(round, EscalationBudget, detail, func() escalationState { return state }, ptr)
 		}
 		if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
@@ -1514,8 +1519,8 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 	}
 	current := designWrongKeys(ledger)
 	if len(current) == 0 {
-		if detail := b.liveRedDetail(round); detail != "" {
-			return b.escalateWith(round, EscalationBudget, detail, ptr)
+		if detail, state := b.liveRedDetail(round); detail != "" {
+			return b.escalateRecording(round, EscalationBudget, detail, func() escalationState { return state }, ptr)
 		}
 		if err := recordAutoAccept(b.cfg.RunDir, round); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): record automatic accept: %w", b.cfg.Name, bouncerEngineLabel, err)
@@ -1556,34 +1561,41 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 	return shedengine.Stuck, ptr, nil
 }
 
-// blockingEscalationDetail returns the budget escalation detail of a round that BlockingEscalates hands to the parent.
+// blockingEscalationDetail returns the budget escalation detail of a round that BlockingEscalates escalates.
 // That is a round whose ledger cannot be read.
 // It is also a round whose ledger holds an open BLOCKING entry that the fix verification leaves open.
 // The detail names each such key.
 // The verification first closes each entry whose finding the fixer reported fixed and a verifier pass confirms.
 // An entry of class leftOut is not counted.
 // An empty leftOut counts every class, and an entry with no class always counts.
-// It returns "" when BlockingEscalates is off or no counted entry stays open.
-func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class) string {
-	if !b.cfg.BlockingEscalates {
-		return ""
+// It returns "" when neither BlockingEscalates nor Unattended applies, or no counted entry stays open.
+// unreadable reports that the detail is the ledger's read failure.
+func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class) (detail string, unreadable bool) {
+	if !b.blockingEscalates() {
+		return "", false
 	}
 	keys, err := b.openBlockingKeys(round, leftOut)
 	if err != nil {
-		return fmt.Sprintf("the round's ledger could not be read, so the spent budget cannot settle as an accept: %v", err)
+		return fmt.Sprintf("the round's ledger could not be read, so the spent budget cannot settle as an accept: %v", err), true
 	}
 	if len(keys) == 0 {
-		return ""
+		return "", false
 	}
 	keys, note := b.closeVerifiedBlocking(round, keys)
 	if len(keys) == 0 {
-		return ""
+		return "", false
 	}
-	detail := fmt.Sprintf("the spent budget leaves BLOCKING findings open (%s), which only the parent may accept: accept them, or continue for another round", strings.Join(keys, ", "))
+	detail = fmt.Sprintf("the spent budget leaves BLOCKING findings open (%s), which no automatic accept passes: accept them, or continue for another round", strings.Join(keys, ", "))
 	if note != "" {
 		detail += "; " + note
 	}
-	return detail
+	return detail, false
+}
+
+// blockingEscalates reports whether a spent budget over an open BLOCKING entry escalates:
+// BlockingEscalates is set, or the run is unattended.
+func (b *Bouncer) blockingEscalates() bool {
+	return b.cfg.BlockingEscalates || (b.cfg.Unattended != nil && b.cfg.Unattended())
 }
 
 // openBlockingKeys returns the keys of round's ledger entries that are open at severity BLOCKING, in ledger order.
@@ -1609,20 +1621,21 @@ func openBlockingKeysOf(ledger ledgerFile, leftOut burlerengine.Class) []string 
 	return keys
 }
 
-// liveRedDetail returns the escalation detail of a round whose live gate is red or whose live state cannot be read.
-// It returns "" when LiveRed is unset or answers false, the one case a spent budget may settle as an accept.
-func (b *Bouncer) liveRedDetail(round int) string {
+// liveRedDetail returns the escalation detail of a round whose live gate is red or whose live state cannot be read,
+// and the state that same read gives the round's escalation record.
+// The detail is "" when LiveRed is unset or answers false, the one case a spent budget may settle as an accept.
+func (b *Bouncer) liveRedDetail(round int) (string, escalationState) {
 	if b.cfg.LiveRed == nil {
-		return ""
+		return "", escalationState{}
 	}
 	red, err := b.cfg.LiveRed(round)
 	if err != nil {
-		return fmt.Sprintf("the round's live report could not be read, so the spent budget cannot settle as an accept: %v", err)
+		return fmt.Sprintf("the round's live report could not be read, so the spent budget cannot settle as an accept: %v", err), escalationState{unreadable: true}
 	}
 	if red {
-		return "the round's live report is red, so the spent budget cannot settle as an accept"
+		return "the round's live report is red, so the spent budget cannot settle as an accept", escalationState{liveRed: true}
 	}
-	return ""
+	return "", escalationState{}
 }
 
 // softCapWindowOpen reports whether round is in the soft-cap window:
@@ -1652,20 +1665,28 @@ func (b *Bouncer) budgetReached(round int) bool {
 }
 
 // escalate hands round to the run's parent with no cause detail and returns the outcome of that hand-off.
+// A budget escalation with no detail is raised only over an input that could not be read, so its record says so.
 func (b *Bouncer) escalate(round int, cause EscalationCause, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
-	return b.escalateWith(round, cause, "", ptr)
+	return b.escalateWith(round, cause, "", cause == EscalationBudget, ptr)
 }
 
-// escalateWith hands round to the run's parent and returns Awaiting with the ledger pointer and the parent notice.
+// escalateWith escalates round as escalateRecording does, reading the record's state when the record is written.
+// unreadable marks an escalation raised over an input that could not be read.
+func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, unreadable bool, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	return b.escalateRecording(round, cause, detail, func() escalationState { return b.escalationState(round, unreadable) }, ptr)
+}
+
+// escalateRecording hands round to the run's parent and returns Awaiting with the ledger pointer and the parent notice.
 // A round that already carries an escalation record rewrites nothing;
 // it returns the same Awaiting, built from the record's cause and notice.
 // Otherwise it renders the brief and the one-line notice, and writes the record through writeEscalation.
+// The record carries the marks state returns, which is called only for a new record.
 // The brief carries the detail in its cause_detail marker.
 // A new record with cause circling, budget or hard-cap first calls the OnHalt seam, so a campaign reaps as it halts.
 // A failing OnHalt warns and adds its way forward to the detail, and the escalation goes on.
 // A failed render warns and degrades to the plain Reason with no notice, while the record frontmatter is still written.
 // It calls ensureFocus(round + 1) so a continue resumes into a prepared round.
-func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
+func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail string, state func() escalationState, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	recordedCause, notice, exists, err := readEscalation(b.cfg.RunDir, round)
 	if err != nil {
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: fmt.Sprintf("shedadapters: bouncer escalation record for round %d is unreadable: %v; way forward: fix or delete the file the error names, then run `lym loom start`, which re-escalates the round", round, err)}, nil
@@ -1687,7 +1708,7 @@ func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, 
 		if rerr != nil {
 			logger.Warn("shedadapters: bouncer escalation render failed; escalating with the plain Reason", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", rerr)
 		}
-		if err := writeEscalation(b.cfg.RunDir, round, cause, brief, renderedNotice); err != nil {
+		if err := writeEscalation(b.cfg.RunDir, round, cause, brief, renderedNotice, state()); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, err)
 		}
 		notice = renderedNotice
@@ -1698,6 +1719,22 @@ func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, 
 
 	b.ensureFocus(round + 1)
 	return shedengine.Awaiting, shedengine.OutputPointer{Path: ptr.Path, Reason: b.escalationReason(round, cause, briefPath), ParentNotice: notice}, nil
+}
+
+// escalationState reads what a new escalation record of round carries:
+// unreadable, or a LiveRed seam that errs, marks it unreadable, and a seam that answers red marks the live gate red.
+func (b *Bouncer) escalationState(round int, unreadable bool) escalationState {
+	state := escalationState{unreadable: unreadable}
+	if b.cfg.LiveRed == nil {
+		return state
+	}
+	red, err := b.cfg.LiveRed(round)
+	if err != nil {
+		state.unreadable = true
+		return state
+	}
+	state.liveRed = red
+	return state
 }
 
 // renderEscalation renders round's escalation brief and parent notice stencils.

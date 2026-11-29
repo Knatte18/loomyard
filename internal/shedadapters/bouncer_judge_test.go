@@ -449,7 +449,7 @@ func TestBouncer_JudgeCall_RefusedJudgment(t *testing.T) {
 			name: "a replayed lossy round with an escalation record stands as recorded", round: 2, verdict: "CONTINUE", replay: true,
 			previous: evidenceLedgerContent(t, 1, alpha), ledger: evidenceLedgerContent(t, 2, beta),
 			record: func(t *testing.T, cfg BouncerConfig) {
-				if err := writeEscalation(cfg.RunDir, 2, EscalationCircling, "brief\n", "notice"); err != nil {
+				if err := writeEscalation(cfg.RunDir, 2, EscalationCircling, "brief\n", "notice", escalationState{}); err != nil {
 					t.Fatalf("writeEscalation = %v; want nil", err)
 				}
 			},

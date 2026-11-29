@@ -147,8 +147,8 @@ producers:
       # decision escalation is answered by ruling findings in scope or filing a note, never by a
       # decision-record entry, which "lym loom decision add" refuses here.
       scope_closed: true
-      # blocking_escalates sends a spent budget with an open BLOCKING finding to the run's parent,
-      # which accepts it or orders another round, instead of to the auto-accept; a finding the fixer
+      # blocking_escalates escalates a spent budget with an open BLOCKING finding, for the arbiter or the
+      # run's parent to settle, instead of passing it to the auto-accept; a finding the fixer
       # reported fixed is first checked against its fix commit, and closed when the check confirms it.
       blocking_escalates: true
 

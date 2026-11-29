@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -28,7 +29,8 @@ func seededStencils(t *testing.T) string {
 
 // TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
 // It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
-// The recipe description renders too, and absent inputs render as the literal none.
+// The recipe description renders too, and absent inputs and budget facts render as the literal none.
+// The autonomy level renders as given, and an empty one as false.
 // No marker stays unfilled, and the verdict example is one the verdict reader accepts.
 //
 //testtiming:keep pins every marker value, absent inputs reading none, the parent and edit directives, and the worktree and Arbiter-Attempt trailer filled into the fix fragment, which TestCall_Edits does not assert
@@ -52,6 +54,8 @@ func TestPrompt(t *testing.T) {
 		VerdictPath:        "/hub/wt/.lym/arbiter/attempt-1/verdict.yaml",
 		AmendmentTarget:    "Plan-Burler-Review",
 		MayEdit:            true,
+		Autonomy:           dobbyengine.AutonomyUnattended,
+		BudgetFacts:        "- Accept: closed.\n- Continue: open.",
 	}
 	batten := in
 	batten.Recipe = battenRecipe
@@ -75,7 +79,7 @@ func TestPrompt(t *testing.T) {
 			want: []string{
 				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
-				"Your run's parent is `" + in.ParentName + "`",
+				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `unattended`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
 			},
 			wantNot: []string{noFixHeading, "No parent is recorded"},
 		},
@@ -91,7 +95,7 @@ func TestPrompt(t *testing.T) {
 			want: []string{"## The run\n\nnone\n", "No parent is recorded for this run."},
 			absent: []string{
 				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "amendment target `none`",
-				"decision record `none`", "support log `none`",
+				"decision record `none`", "support log `none`", "autonomy level is `false`", "## Budget facts\n\nnone\n",
 			},
 		},
 		{

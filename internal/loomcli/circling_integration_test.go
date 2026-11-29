@@ -128,4 +128,39 @@ func TestCirclingCLI_PreRunResolvesTarget(t *testing.T) {
 		}
 		envelope.RequireErr(t, out, `loom: circling accept: unknown slug "nope"`)
 	})
+	t.Run("a level that does not read refuses an accept over an unread input", func(t *testing.T) {
+		pair, err := lymcwd.ResolveWorktree(hub.PairCodeWorktree(slug))
+		if err != nil {
+			t.Fatalf("resolve the pair: %v", err)
+		}
+		statusLock := shedrun.StatusLock(pair, shedrun.SelfRunID)
+		runDir := filepath.Join(loomengine.LoomReviewsDir(pair), "code")
+		beamConfig := configengine.ConfigFile(pair.AnchorPath(), "beam")
+		for _, dir := range []string{filepath.Dir(statusLock), runDir, filepath.Dir(beamConfig)} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
+			}
+		}
+		awaiting := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: loomshed.NameCodeBouncer}
+		if err := state.WriteJSON(shedrun.StatusFile(pair, shedrun.SelfRunID), statusLock, awaiting); err != nil {
+			t.Fatalf("seed the run status: %v", err)
+		}
+		// The round holds no ledger, so its facts name an unread input.
+		files := map[string]string{
+			beamConfig: "autonomy: maybe\n",
+			filepath.Join(runDir, "round-1-review.md"):     "review\n",
+			filepath.Join(runDir, "round-1-escalation.md"): "---\nround: 1\ncause: budget\nunreadable: false\nlive_red: false\n---\n",
+		}
+		for path, content := range files {
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
+			}
+		}
+
+		code, out := run(pair.WorktreePath(), "circling", "accept")
+
+		if code != 1 || !strings.Contains(out, "could not be read") || !strings.Contains(out, "beam.autonomy") {
+			t.Errorf("circling accept = %d, %s; want 1 and the unattended refusal naming the unread input", code, out)
+		}
+	})
 }

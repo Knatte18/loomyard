@@ -140,7 +140,7 @@ func (b *Bouncer) routeDecisions(ctx context.Context, round int, verdict bouncer
 // escalateUndecided escalates round with cause decision after writing its snapshot.
 // With BlockingEscalates set, a CONTINUE or CIRCLING round in the soft-cap window escalates with cause budget instead.
 // That applies when its ledger holds an open BLOCKING entry of a class other than decision, or cannot be read.
-// Only the parent may accept such a round, and the detail names the decision-class findings in findings.
+// No automatic accept passes such a round, and the detail names the decision-class findings in findings.
 // A CONVERGED verdict keeps cause decision, since the refusal check already shows the open entry.
 // A round that already carries the escalation record returns the same Awaiting.
 func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger ledgerFile, findings []burlerengine.Finding, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -148,13 +148,13 @@ func (b *Bouncer) escalateUndecided(round int, verdict bouncerVerdict, ledger le
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, err)
 	}
 	if verdict != verdictConverged && b.softCapWindowOpen(round) {
-		if detail := b.blockingEscalationDetail(round, burlerengine.ClassDecision); detail != "" {
+		if detail, unreadable := b.blockingEscalationDetail(round, burlerengine.ClassDecision); detail != "" {
 			ids := make([]string, len(findings))
 			for i, finding := range findings {
 				ids[i] = finding.ID
 			}
 			detail += fmt.Sprintf("; the review also holds decision findings (%s), which the parent rules on", strings.Join(ids, ", "))
-			return b.escalateWith(round, EscalationBudget, detail, ptr)
+			return b.escalateWith(round, EscalationBudget, detail, unreadable, ptr)
 		}
 	}
 	return b.escalateDecision(round, b.decisionRefusal(round, verdict, ledger, CirclingAccept), false, ptr)
@@ -184,7 +184,7 @@ func (b *Bouncer) settleDecisionContinue(ctx context.Context, round int, verdict
 // The exception is a CONTINUE or CIRCLING verdict whose ledger holds an open BLOCKING entry of another class.
 // Such an accept rules only on the decision findings and passes nothing else.
 // Outside the soft-cap window that round runs another round.
-// Inside it the accept is retired and the round escalates with cause budget, which only the parent accepts.
+// Inside it the accept is retired and the round escalates with cause budget, which no automatic accept passes.
 // A refused accept is re-judged while budget is left;
 // at the budget below the hard cap it is retired and the round escalates again.
 // At the budget at or past the hard cap the judge outputs and the round's fix verification are archived,
@@ -218,17 +218,17 @@ func (b *Bouncer) settleDecisionAccept(ctx context.Context, round int, verdict b
 // holdAcceptOverOpenEntries holds a recorded accept that the ledger's open BLOCKING entries of another class outrule.
 // keys names those entries.
 // Outside the soft-cap window the next round starts so the fixer fixes them.
-// Inside it the accept is retired and the round escalates with cause budget, so only the parent accepts.
+// Inside it the accept is retired and the round escalates with cause budget, so no automatic accept passes it.
 func (b *Bouncer) holdAcceptOverOpenEntries(round int, keys []string, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if !b.softCapWindowOpen(round) {
 		b.ensureFocus(round + 1)
 		return shedengine.Stuck, ptr, nil
 	}
-	detail := fmt.Sprintf("the recorded accept rules only on decision findings and leaves BLOCKING findings open (%s), which only the parent may accept: accept them, or continue for another round", strings.Join(keys, ", "))
+	detail := fmt.Sprintf("the recorded accept rules only on decision findings and leaves BLOCKING findings open (%s), which no automatic accept passes: accept them, or continue for another round", strings.Join(keys, ", "))
 	if err := b.retireContinue(round); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the accept decision of round %d held by open BLOCKING entries: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
 	}
-	return b.escalateWith(round, EscalationBudget, detail, ptr)
+	return b.escalateWith(round, EscalationBudget, detail, false, ptr)
 }
 
 // escalateDecision renders the decision detail of round and escalates it with cause decision.
@@ -239,7 +239,7 @@ func (b *Bouncer) escalateDecision(round int, refusal string, held bool, ptr she
 		logger.Warn("shedadapters: bouncer decision detail render failed; escalating without it", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", err)
 		detail = ""
 	}
-	return b.escalateWith(round, EscalationDecision, detail, ptr)
+	return b.escalateWith(round, EscalationDecision, detail, false, ptr)
 }
 
 // decisionRefusal returns why the parent's recorded decision does not pass round yet, or "" when it does.

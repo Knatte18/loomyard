@@ -10,6 +10,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
@@ -125,8 +126,49 @@ func TestEligibility_InterruptedPawlRows(t *testing.T) {
 	}
 }
 
+// TestCheckStop_CarriesAutonomy pins the level on the Stop CheckStop returns for an admitted budget escalation.
+// The level is the Autonomy reader's answer, or AutonomyOff when no reader is set.
+func TestCheckStop_CarriesAutonomy(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		autonomy func() dobbyengine.AutonomyLevel
+		want     dobbyengine.AutonomyLevel
+	}{
+		{name: "unattended", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyUnattended }, want: dobbyengine.AutonomyUnattended},
+		{name: "true", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyOn }, want: dobbyengine.AutonomyOn},
+		{name: "nil reader reads false", want: dobbyengine.AutonomyOff},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			readers := Readers{
+				PendingEscalation: func(string) (shedadapters.EscalationCause, string, bool, error) {
+					return shedadapters.EscalationBudget, "brief.md", true, nil
+				},
+				InterruptPolicy: func(string) string { return "" },
+				Autonomy:        tt.autonomy,
+			}
+			status := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Plan-Bouncer"}
+
+			stop, briefPath, err := CheckStop(status, "", "", readers)
+
+			if err != nil {
+				t.Fatalf("CheckStop() error = %v; want nil", err)
+			}
+			if briefPath != "brief.md" {
+				t.Errorf("CheckStop() briefPath = %q; want %q", briefPath, "brief.md")
+			}
+			if stop.Autonomy != tt.want {
+				t.Errorf("CheckStop() Stop.Autonomy = %q; want %q", stop.Autonomy, tt.want)
+			}
+		})
+	}
+}
+
 // TestEscalationEligible pins EscalationEligible over fake readers:
-// only a pending hard-cap, circling, decision or stalemate escalation is eligible.
+// only a pending hard-cap, circling, budget, decision or stalemate escalation is eligible.
 // Every refused row also runs Check over an awaiting status and wants the refusal to end with HandBackWayForward.
 func TestEscalationEligible(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -142,7 +184,7 @@ func TestEscalationEligible(t *testing.T) {
 	}{
 		{name: "pending hard-cap", cause: shedadapters.EscalationHardCap, pending: true, want: true},
 		{name: "pending circling", cause: shedadapters.EscalationCircling, pending: true, want: true},
-		{name: "pending budget", cause: shedadapters.EscalationBudget, pending: true},
+		{name: "pending budget", cause: shedadapters.EscalationBudget, pending: true, want: true},
 		{name: "pending decision", cause: shedadapters.EscalationDecision, pending: true, want: true},
 		{name: "pending stalemate", cause: shedadapters.EscalationStalemate, pending: true, want: true},
 		{name: "malformed record", err: fmt.Errorf("record: %w", shedadapters.ErrEscalationMalformed)},

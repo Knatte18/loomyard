@@ -120,14 +120,16 @@ When true, a judged round whose review holds a `decision`-class finding escalate
 The arbiter settles that escalation where the board entry and the decision record answer it,
 and the run's parent settles it otherwise.
 Where `blocking_escalates` is set, a CONTINUE or CIRCLING round in the soft-cap window whose ledger holds an open BLOCKING entry
-of another class escalates with cause `budget` to the parent alone instead.
+of another class escalates with cause `budget` instead,
+which the arbiter settles by its budget rules or hands on to the run's parent.
 A `BurlerFix` row's optional boolean `decisions_escalated` key (default false) says its segment's Bouncer does so:
 the fixer is given no `decision` finding and the row posts no parent notice of its own.
 The shipped recipes set both keys on their Discussion-Review, Code-Review, split and Harden-Review rows.
 A `Bouncer` row's optional boolean `blocking_escalates` key defaults to false.
 When true, a round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
-escalates with cause `budget` to the run's parent, which accepts it or orders another round;
+escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
 neither the auto-accept nor the soft-cap rule's accept passes such a round.
+A run whose `beam.autonomy` is `unattended`, or cannot be read, settles every `Bouncer` row as if the key were set.
 Before it escalates, a verifier pass on the judge's model checks the open BLOCKING entries
 whose findings the round's fixer reported fixed against the fix commits;
 each entry it confirms fixed is resolved in the ledger, and only the entries left open reach the parent.

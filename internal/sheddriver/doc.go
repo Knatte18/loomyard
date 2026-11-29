@@ -60,6 +60,8 @@
 // While the driver waits one out it keeps a `DriveWait` record at `Deps.WaitRecordPath`.
 // The landing-halt and precondition-unmet rows only hand back; they never resume a run.
 // A recipe's told `GotoGuard` rejects a tackler verdict whose goto it refuses or cannot decide.
+// An arbiter resume whose outcome carries a board note goes on only once `ArbiterSeam.FileNote` has filed it;
+// a failed filing hands back.
 //
 // The bounded rows read no class from other error text.
 // Their sources are the stop's transient class, its halt entry's Stuck cause and the bounce-budget prefix.

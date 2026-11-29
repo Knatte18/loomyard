@@ -243,6 +243,10 @@ func TestWire_DefaultConfig(t *testing.T) {
 		if want := loc.AnchorPath(); c.env.AnchorPath != want {
 			t.Errorf("c.env.AnchorPath = %q; want %q", c.env.AnchorPath, want)
 		}
+		// The fixture's hub is no git repository, so the level does not read and the bound fails closed.
+		if !c.env.Unattended() {
+			t.Error("c.env.Unattended() = false over a level that does not read; want true")
+		}
 		if want := loc.WorktreePath(); c.env.WorktreeRoot != want {
 			t.Errorf("c.env.WorktreeRoot = %q; want %q", c.env.WorktreeRoot, want)
 		}

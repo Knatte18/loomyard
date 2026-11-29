@@ -1,6 +1,6 @@
 <!-- This is the Bouncer's verify prompt: the short check of the BLOCKING findings a round's fixer reported fixed.
-     The Bouncer runs it only at a spent budget, on a row that sets blocking_escalates, before it hands open BLOCKING ledger entries to the run's parent.
-     Each entry the agent closes is marked resolved in the ledger; every other entry goes to the parent.
+     The Bouncer runs it only at a spent budget, on a row that sets blocking_escalates or in a run whose beam.autonomy is unattended or cannot be read, before it escalates open BLOCKING ledger entries.
+     Each entry the agent closes is marked resolved in the ledger; every other entry is escalated.
      It is filled via internal/stencil.Fill and handed to the shuttle as the agent's entire instruction set.
      Every marker below is a required top-level {{.X}} substitution, and there are no {{if}}/{{range}} conditionals anywhere in this file. -->
 
