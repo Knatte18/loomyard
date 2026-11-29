@@ -108,7 +108,8 @@ func newRunFixture(t *testing.T) *runFixture {
 	f.log = log
 	f.options = Options{
 		Paths: paths, Board: f.board, BoardPath: f.path,
-		LockWait: 10 * time.Millisecond, IdleBound: 30 * time.Minute, PollBound: time.Hour,
+		// A short wait can run out before the first try of a free lock on a loaded machine.
+		LockWait: deadline, IdleBound: 30 * time.Minute, PollBound: time.Hour,
 		Log:      log,
 		Register: func() error { f.registered.Add(1); return nil },
 		Replaced: f.replaced.Load,
@@ -276,6 +277,7 @@ func TestRun(t *testing.T) {
 		defer held.Release()
 		var written bytes.Buffer
 		f.options.Log = &written
+		f.options.LockWait = 10 * time.Millisecond
 
 		err = Run(context.Background(), f.options)
 
@@ -359,7 +361,6 @@ func TestRun(t *testing.T) {
 	t.Run("WaitsForTheLock", func(t *testing.T) {
 		t.Parallel()
 		f := newRunFixture(t)
-		f.options.LockWait = deadline
 		held, err := lock.AcquireWriteLock(f.options.Paths.Lock)
 		if err != nil {
 			t.Fatalf("take the lock: %v", err)
