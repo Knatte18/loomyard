@@ -100,7 +100,8 @@ Only these reach you:
   You put the report's removals and scope changes to the operator.
   A motif run's landing line says its entry is now a Sketch: follow it up under After landing.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:
-  a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
+  a line whose state is `landed` reports a landing and is no stop;
+  any other stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.
 - A line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for the operator's approval`.
   It is no stop: put it to the operator with the run's attach command.
@@ -360,8 +361,11 @@ The copy includes the timeout value, since only a fork inherits that prompt.
 
 ## After landing
 
-A task run lands with no orch turn,
-and a landing that succeeds sends nothing, bar one records-stop line when the prime's records side did not pull.
+A task run lands with no action from you.
+A landing that succeeds is reported by a `[run watch]` line at `landed` under `beam.run_watch: stops` or `rows`,
+or, with `beam.land_notice` on, by the landing notice in its place.
+That report asks for nothing.
+A records-stop line comes besides when the prime's records side did not pull.
 Batten's Land row pulls the prime, runs the hub's `landing.deploy` command and prunes the board.
 Worktree-Teardown then removes the pair.
 

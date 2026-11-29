@@ -40,6 +40,9 @@ const apiErrorReviveStreak = 3
 // childStateRunning is the child's state while its run has not halted, paused, failed or finished.
 const childStateRunning = "running"
 
+// childStateDone is the child's state once its run finished and the task moves on to land.
+const childStateDone = "done"
+
 // driverStartGrace is how long a running child may read with no live driver before the driver-dead notice goes.
 // It counts awake time from the since of the running episode.
 // A bootstrap writes the running status before its driver takes a lock,

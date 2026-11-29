@@ -277,9 +277,11 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 	return reading, true
 }
 
-// watchStop reports whether reading shows a run that stopped:
-// a derived state of paused, halted, cancelling, cancelled or landed, a batten or child state other than running,
-// or a driver that died while it waited.
+// watchStop reports whether reading shows a run that stopped.
+// A run has stopped when its derived state is paused, halted, cancelling, cancelled or landed.
+// It has also stopped when batten's state is not running, or when its child's state is neither running nor done.
+// A driver that died while it waited is a stop too.
+// A finished child is no stop, since its run goes on to land and the landed state tells the landing once.
 func watchStop(reading WatchReading) bool {
 	if reading.WaitDied {
 		return true
@@ -288,7 +290,8 @@ func watchStop(reading WatchReading) bool {
 	case runfsm.Paused, runfsm.Halted, runfsm.Cancelling, runfsm.Cancelled, runfsm.Landed:
 		return true
 	}
-	return reading.BattenState != runStateRunning || (reading.ChildRead && reading.ChildState != childStateRunning)
+	childStopped := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone
+	return reading.BattenState != runStateRunning || childStopped
 }
 
 // watchLine renders the watch line of the run slug:

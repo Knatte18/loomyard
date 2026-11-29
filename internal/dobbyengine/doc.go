@@ -190,7 +190,9 @@
 //   - The level kept is the one read ahead of the Land row:
 //     the task worktree that sets it is torn down before batten reads done, so a later read would answer a parent's.
 //   - A stop is a derived state of paused, halted, cancelling, cancelled or landed,
-//     or a batten or child state other than running.
+//     a batten state other than running, or a child state other than running or done.
+//     A finished child is no stop, so a normal landing tells only its landed line,
+//     while a failed Land or Worktree-Teardown row stops batten and tells its own.
 //     A stop is new when the derived state, batten's state, the child's state, whether the child is read
 //     or the episode changed.
 //     The episode is a history length plus its newest entry's folded repeats, so a repeated block at one row counts.

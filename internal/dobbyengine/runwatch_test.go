@@ -284,14 +284,35 @@ func TestRunWatch(t *testing.T) {
 			want: []string{"[run watch] task: running; batten running at Run-Shed; child none"},
 		},
 		{
-			name: "AChildDoneAndACancellingRunAreStops",
+			name: "AChildDoneIsNoStopAndACancellingRunIsOne",
 			act: func(_ *testing.T, w *watchFake) {
 				w.tick()
 				w.writeChild("done", "Land")
 				w.tick()
 				w.tick(func(r *RunView) { r.Run = runfsm.Cancelling })
 			},
-			want: []string{head + "done at Land", "[run watch] task: cancelling; batten running at Run-Shed; child done at Land"},
+			want: []string{"[run watch] task: cancelling; batten running at Run-Shed; child done at Land"},
+		},
+		{
+			name: "ANormalLandingPostsOnlyItsLandedLine",
+			act: func(_ *testing.T, w *watchFake) {
+				w.tick()
+				w.writeChild("done", "Finalize")
+				w.tick(landingView)
+				w.tick(landingView, func(r *RunView) { r.Producer = "Worktree-Teardown" })
+				w.tick(landedView)
+			},
+			want: []string{"[run watch] task: landed; batten done at Done; child done at Finalize"},
+		},
+		{
+			name: "APausedLandingPostsItsLine",
+			act: func(_ *testing.T, w *watchFake) {
+				w.writeChild("done", "Finalize")
+				w.tick(landingView)
+				// A pause intent leaves batten's state running, so only the derived state shows the pause.
+				w.tick(landingView, func(r *RunView) { r.Run = runfsm.Paused })
+			},
+			want: []string{"[run watch] task: paused; batten running at Land; child done at Finalize"},
 		},
 		{
 			name: "BattenBlockedAtLandOverADoneChildPostsItsLine",
@@ -318,7 +339,7 @@ func TestRunWatch(t *testing.T) {
 		{
 			name: "StopsTellsOnlyTheStops",
 			act:  watchRowMoves,
-			want: []string{head + "blocked at Webster", head + "done at Land"},
+			want: []string{head + "blocked at Webster"},
 		},
 		{
 			name: "RowsTellsEveryChange",
