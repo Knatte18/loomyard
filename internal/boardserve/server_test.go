@@ -311,6 +311,10 @@ func TestServer(t *testing.T) {
 				t.Errorf("%s: entry = %+v; want the current one", tt.name, got.Entry)
 			}
 		}
+		extra := f.serve(http.MethodPost, routeWrite, `{"op":"create","slug":"new","force":true}`, nil)
+		if got := decode(t, extra); extra.Code != http.StatusUnprocessableEntity || got.Error != `invalid write: unknown key "force"` {
+			t.Errorf("unknown key: %d %q; want it refused", extra.Code, got.Error)
+		}
 		if after := f.boardJSON(t); after != before {
 			t.Errorf("board.json changed:\n%s", after)
 		}

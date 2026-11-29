@@ -45,6 +45,26 @@ type writeRequest struct {
 	Fields   map[string]any `json:"fields"`
 }
 
+// writeKeys are the keys a write request may carry.
+var writeKeys = []string{"op", "slug", "revision", "fields"}
+
+// decodeWrite decodes the body of a write, and refuses a key a write does not carry.
+// The page's request is no stored record, so a key the server would ignore is a write it does not understand.
+func decodeWrite(body []byte) (writeRequest, error) {
+	var request writeRequest
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return request, err
+	}
+	for key := range keys {
+		if !slices.Contains(writeKeys, key) {
+			return request, fmt.Errorf("unknown key %q", key)
+		}
+	}
+	err := json.Unmarshal(body, &request)
+	return request, err
+}
+
 // serveWrite checks the transport of a write, applies it and answers the entry as the board then holds it.
 func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
@@ -66,10 +86,8 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var request writeRequest
-	decoder := json.NewDecoder(strings.NewReader(string(body)))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
+	request, err := decodeWrite(body)
+	if err != nil {
 		refuse(w, http.StatusUnprocessableEntity, fmt.Sprintf("invalid write: %v", err))
 		return
 	}
