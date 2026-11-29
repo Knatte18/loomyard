@@ -26,23 +26,47 @@ func TestBuildWorkspace(t *testing.T) {
 		name     string
 		folders  []WorkspaceFolder
 		settings []byte
+		members  map[string]json.RawMessage
 		want     string
 		valid    bool
+		wantErr  string
 	}{
-		{"plain json", folders, []byte("{\n  \"a\": 1\n}\n"), head + "{\n  \"a\": 1\n}\n}\n", true},
-		{"jsonc verbatim", folders, []byte("{\n  // c\n  /* b */ \"a\": [1,],\n}"), head + "{\n  // c\n  /* b */ \"a\": [1,],\n}\n}\n", false},
-		{"bom stripped", folders, append([]byte{0xEF, 0xBB, 0xBF}, []byte("{\"a\":1}")...), head + "{\"a\":1}\n}\n", true},
-		{"nil", folders, nil, head + "{}\n}\n", true},
-		{"empty", folders, []byte{}, head + "{}\n}\n", true},
-		{"whitespace only", folders, []byte(" \n\t\r\n"), head + "{}\n}\n", true},
-		{"comments only", folders, []byte("// a\n/* b\n c */\n// d"), head + "{}\n}\n", true},
-		{"ends in line comment", folders, []byte("{\"a\":1} // tail"), head + "{\"a\":1} // tail\n}\n", false},
-		{"folder name and path escaped", escapedFolders, nil, escapedHead + "{}\n}\n", true},
+		{name: "plain json", folders: folders, settings: []byte("{\n  \"a\": 1\n}\n"), want: head + "{\n  \"a\": 1\n}\n}\n", valid: true},
+		{name: "jsonc verbatim", folders: folders, settings: []byte("{\n  // c\n  /* b */ \"a\": [1,],\n}"), want: head + "{\n  // c\n  /* b */ \"a\": [1,],\n}\n}\n"},
+		{name: "bom stripped", folders: folders, settings: append([]byte{0xEF, 0xBB, 0xBF}, []byte("{\"a\":1}")...), want: head + "{\"a\":1}\n}\n", valid: true},
+		{name: "nil", folders: folders, want: head + "{}\n}\n", valid: true},
+		{name: "empty", folders: folders, settings: []byte{}, want: head + "{}\n}\n", valid: true},
+		{name: "whitespace only", folders: folders, settings: []byte(" \n\t\r\n"), want: head + "{}\n}\n", valid: true},
+		{name: "comments only", folders: folders, settings: []byte("// a\n/* b\n c */\n// d"), want: head + "{}\n}\n", valid: true},
+		{name: "ends in line comment", folders: folders, settings: []byte("{\"a\":1} // tail"), want: head + "{\"a\":1} // tail\n}\n"},
+		{name: "folder name and path escaped", folders: escapedFolders, want: escapedHead + "{}\n}\n", valid: true},
+		{
+			name:    "members follow settings in name order",
+			folders: folders,
+			members: map[string]json.RawMessage{"z": json.RawMessage("[1]\n"), "a": json.RawMessage(`{"b":2}`)},
+			want:    head + "{},\n  \"a\": {\"b\":2},\n  \"z\": [1]\n}\n",
+			valid:   true,
+		},
+		{
+			name:     "member after settings ending in a line comment",
+			folders:  folders,
+			settings: []byte("{\"a\":1} // tail"),
+			members:  map[string]json.RawMessage{"m": json.RawMessage("true")},
+			want:     head + "{\"a\":1} // tail\n,\n  \"m\": true\n}\n",
+		},
+		{name: "member named folders", folders: folders, members: map[string]json.RawMessage{"folders": json.RawMessage("[]")}, wantErr: `workspace member "folders" is a key the workspace builder writes itself`},
+		{name: "member named settings", folders: folders, members: map[string]json.RawMessage{"settings": json.RawMessage("{}")}, wantErr: `workspace member "settings" is a key the workspace builder writes itself`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := BuildWorkspace(tt.folders, tt.settings)
+			got, err := BuildWorkspace(tt.folders, tt.settings, tt.members)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("BuildWorkspace() error = %v; want %q", err, tt.wantErr)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2,6 +2,7 @@ package fabricengine
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -98,6 +99,35 @@ func pairFolderNames(hubPath string) map[string]string {
 	return (*namer)(hubPath)
 }
 
+// WorkspaceContent returns extra top-level members of a generated workspace file, as raw JSON keyed by name.
+// hubPath is the hub the file belongs to, and beam the slug of the beam whose file it is, empty for the hub's own file.
+// anchorPath is the anchor directory of that worktree: the beam's, or the prime's for the hub's file.
+type WorkspaceContent func(hubPath, beam, anchorPath string) map[string]json.RawMessage
+
+var installedWorkspaceContent atomic.Pointer[WorkspaceContent]
+
+// InstallWorkspaceContent stores content as the process's workspace-content hook.
+// It returns a function that reinstates the previous one.
+// With no hook installed a workspace file carries no extra member.
+func InstallWorkspaceContent(content WorkspaceContent) (restore func()) {
+	previous := installedWorkspaceContent.Swap(&content)
+	return func() { installedWorkspaceContent.Store(previous) }
+}
+
+// workspaceMembers returns the installed hook's members for one workspace file, and nil with no hook installed.
+// Only the names are read: a member under the mark of a generated beam file is an error.
+func workspaceMembers(hubPath, beam, anchorPath string) (map[string]json.RawMessage, error) {
+	content := installedWorkspaceContent.Load()
+	if content == nil {
+		return nil, nil
+	}
+	members := (*content)(hubPath, beam, anchorPath)
+	if _, marked := members[beamWorkspaceMark]; marked {
+		return nil, fmt.Errorf("the workspace-content hook returned a member named %q, the mark fabric owns on a beam's workspace file", beamWorkspaceMark)
+	}
+	return members, nil
+}
+
 // beamWorkspaceSettings returns the settings a beam's workspace file splices.
 // These are the beam's own .vscode/settings.json, which carries its window title and colours;
 // primeSettings stands in when the beam has none.
@@ -134,6 +164,7 @@ func regenerateAfterVerb(rec *Mutations, l *lymcwd.Location, verb string) {
 }
 
 // regenerateHubWorkspace rewrites the hub workspace file and the beam files.
+// Every file's bytes are built before any is written, so a file that cannot be built leaves all of them as they were.
 // lockWait bounds the wait for the hub workspace lock.
 // A hub without a board takes no lock and lists no Bolt folder.
 func regenerateHubWorkspace(rec *Mutations, l *lymcwd.Location, lockWait time.Duration) (string, error) {
@@ -175,20 +206,17 @@ func regenerateHubWorkspace(rec *Mutations, l *lymcwd.Location, lockWait time.Du
 	if err != nil {
 		return "", fmt.Errorf("set the hub workspace look: %w", err)
 	}
-	content, err := vscode.BuildWorkspace(layout.hub, hubSettings)
+	members, err := workspaceMembers(l.HubPath, "", primeLoc.AnchorPath())
 	if err != nil {
 		return "", fmt.Errorf("build workspace: %w", err)
 	}
-	path := HubWorkspacePath(l)
-	wrote, err := writeHubWorkspace(l, path, content)
+	content, err := vscode.BuildWorkspace(layout.hub, hubSettings, members)
 	if err != nil {
-		return "", fmt.Errorf("write workspace: %w", err)
-	}
-	if wrote {
-		rec.Append(KindFileWritten, path, "")
+		return "", fmt.Errorf("build workspace: %w", err)
 	}
 
 	kept := map[string]bool{}
+	var beamContents [][]byte
 	for _, beam := range layout.beams {
 		kept[beam.slug] = true
 		beamSettings, err := beamWorkspaceSettings(l, beam.slug, settings)
@@ -200,12 +228,31 @@ func regenerateHubWorkspace(rec *Mutations, l *lymcwd.Location, lockWait time.Du
 		if err != nil {
 			return "", fmt.Errorf("set the workspace look of beam %s: %w", beam.slug, err)
 		}
-		beamContent, err := vscode.BuildWorkspace(beam.folders, beamSettings)
+		var beamMembers map[string]json.RawMessage
+		beamLoc, err := lymcwd.NamedWorktree(l.HubPath, beam.slug)
+		if err != nil {
+			logger.Warn("fabricengine: a beam's anchor could not be read, so its workspace file carries no extra member", "beam", beam.slug, "error", err)
+		} else if beamMembers, err = workspaceMembers(l.HubPath, beam.slug, beamLoc.AnchorPath()); err != nil {
+			return "", fmt.Errorf("build workspace of beam %s: %w", beam.slug, err)
+		}
+		beamContent, err := vscode.BuildWorkspace(beam.folders, beamSettings, beamMembers)
 		if err != nil {
 			return "", fmt.Errorf("build workspace of beam %s: %w", beam.slug, err)
 		}
+		beamContents = append(beamContents, markBeamWorkspace(beamContent))
+	}
+
+	path := HubWorkspacePath(l)
+	wrote, err := writeHubWorkspace(l, path, content)
+	if err != nil {
+		return "", fmt.Errorf("write workspace: %w", err)
+	}
+	if wrote {
+		rec.Append(KindFileWritten, path, "")
+	}
+	for i, beam := range layout.beams {
 		beamPath := BeamWorkspacePath(l, beam.slug)
-		wrote, err := writeHubWorkspace(l, beamPath, markBeamWorkspace(beamContent))
+		wrote, err := writeHubWorkspace(l, beamPath, beamContents[i])
 		if err != nil {
 			return "", fmt.Errorf("write workspace of beam %s: %w", beam.slug, err)
 		}

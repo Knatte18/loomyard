@@ -1806,6 +1806,14 @@
 // It reads the folder names before taking the lock, so the namer's own locks never nest inside it.
 // The write goes through an `os.Root` at the hub, so a symlink planted at the file's path that escapes the hub is refused.
 //
+// A file may carry further top-level members, from the process's installed `WorkspaceContent` hook.
+// The hook is a general seam.
+// Fabric hands it the hub path, the beam's slug and that worktree's anchor path.
+// Fabric passes the members it returns on to the workspace builder unread.
+// Fabric names no workspace key but its own mark, and refuses a member under that name.
+// Every file is built before any is written, so a refused member leaves all of them as they were.
+// A beam whose anchor cannot be read logs a Warn, and its file carries no extra member.
+//
 // # The retired launchers container
 //
 // Fabric once wrote launcher scripts under `<hub>/_launchers/<anchor>/`.

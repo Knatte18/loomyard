@@ -158,11 +158,102 @@ func recordedFileWrite(rec *fabricengine.Mutations, hubPath, path string) bool {
 
 // TestRegenerateHubWorkspace covers the folder list, skip exits, mutation record, lock and failures.
 // The top level is not parallel.
-// The lock-ordering, folder-naming and log-capture cases touch process-global state:
-// a test hook, the pair folder namer and the logger output.
+// The lock-ordering, folder-naming, workspace-content and log-capture cases touch process-global state:
+// a test hook, the pair folder namer, the workspace-content hook and the logger output.
 // They run before the parallel cases are released, so no regeneration runs beside them.
 func TestRegenerateHubWorkspace(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Run("CarriesNoExtraMemberWithoutAContentHook", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+
+		path, _ := regenerateHub(t, h)
+
+		for _, file := range []string{path, fabricengine.BeamWorkspacePath(h.Location, "b")} {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			var ws map[string]any
+			if err := json.Unmarshal(data, &ws); err != nil {
+				t.Fatalf("%s is not valid JSON: %v\n%s", file, err, data)
+			}
+			if got, ok := ws["tasks"]; ok {
+				t.Errorf("%s tasks = %v; want no tasks key", filepath.Base(file), got)
+			}
+		}
+	})
+
+	t.Run("HandsTheContentHookEachFilesBeamAndAnchor", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		type call struct{ hubPath, beam, anchorPath string }
+		var calls []call
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(hubPath, beam, anchorPath string) map[string]json.RawMessage {
+			calls = append(calls, call{hubPath, beam, anchorPath})
+			return map[string]json.RawMessage{"extra": json.RawMessage(`"of ` + beam + `"`)}
+		}))
+
+		path, _ := regenerateHub(t, h)
+
+		want := []call{
+			{h.Path, "", filepath.Join(h.PrimeWorktree(), "backend")},
+			{h.Path, "b", filepath.Join(h.PairCodeWorktree("b"), "backend")},
+		}
+		if !slices.Equal(calls, want) {
+			t.Errorf("hook calls = %v; want %v", calls, want)
+		}
+		for file, wantMember := range map[string]string{path: "of ", fabricengine.BeamWorkspacePath(h.Location, "b"): "of b"} {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			var ws map[string]any
+			if err := json.Unmarshal(data, &ws); err != nil {
+				t.Fatalf("%s is not valid JSON: %v\n%s", file, err, data)
+			}
+			if got := ws["extra"]; got != wantMember {
+				t.Errorf("%s extra = %v; want %q", filepath.Base(file), got, wantMember)
+			}
+		}
+	})
+
+	for _, member := range []string{"lym.generated", "folders", "settings"} {
+		t.Run("WritesNoFileWhenABeamsContentMemberIsNamed_"+member, func(t *testing.T) {
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			hubforge.AddPairWith(t, h, "b", beamAddOptions)
+			files := []string{fabricengine.HubWorkspacePath(h.Location), fabricengine.BeamWorkspacePath(h.Location, "b")}
+			regenerateHub(t, h)
+			var before [][]byte
+			for _, file := range files {
+				data, err := os.ReadFile(file)
+				if err != nil {
+					t.Fatalf("read %s: %v", file, err)
+				}
+				before = append(before, data)
+			}
+			// The changed settings give both files new bytes to write.
+			writeSettingsAt(t, h.PrimeWorktree(), `{"editor.tabSize": 2}`)
+			t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+				if beam == "" {
+					return nil
+				}
+				return map[string]json.RawMessage{member: json.RawMessage("true")}
+			}))
+
+			_, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
+
+			if err == nil || !strings.Contains(err.Error(), `"`+member+`"`) {
+				t.Fatalf("error = %v; want one naming the member %q", err, member)
+			}
+			for i, file := range files {
+				if got, err := os.ReadFile(file); err != nil || !slices.Equal(got, before[i]) {
+					t.Errorf("%s changed by a failed regeneration: err %v, got %q, want %q", filepath.Base(file), err, got, before[i])
+				}
+			}
+		})
+	}
+
 	t.Run("NamesHubFileFoldersByTheInstalledNamer", func(t *testing.T) {
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		hubforge.AddPairWith(t, h, "b", beamAddOptions)
