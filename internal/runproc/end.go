@@ -84,8 +84,9 @@ func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 // A caller whose dobby hands the subject over itself leaves endDobby unset, so the hand-over runs to its end.
 // A teardown child is left alone in every pass.
 // Only an operator's deliberate end may stop the remote steps of a teardown.
-// The subject's pass also leaves alone the processes that serve the whole hub:
+// The subject's pass also leaves alone these processes that serve the whole hub:
 // the board syncs, the detached pushes and the Slack relay.
+// It does end the board server.
 // It goes on past a failed end and returns every process it ended, with the failures joined;
 // errors.As still finds a *SurvivorsError among them.
 func EndSubject(dir, subject string, runs []string, callerPID int, endDobby bool) ([]Ended, error) {
@@ -96,7 +97,9 @@ var (
 	// runPassSpared lists the roles the pass over a subject's run leaves alone.
 	runPassSpared = []string{RoleTeardown}
 	// subjectPassSpared lists the roles the pass over the subject's own records leaves alone:
-	// the dobby, which the last pass ends or leaves to its own hand-over, and the roles that serve the whole hub.
+	// the dobby, which the last pass ends or leaves to its own hand-over, teardown children,
+	// and the hub-wide board syncs, detached pushes, Slack relay and an older lym's adopt worker.
+	// The board server serves the whole hub too and is left out on purpose, so a takeover ends it.
 	subjectPassSpared = []string{RoleDobby, RoleTeardown, RoleAdopt, RoleSync, RolePush, RoleSlackRelay}
 )
 

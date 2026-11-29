@@ -7,7 +7,7 @@
 // The role is one of the `Role` constants.
 // The hub's own processes register under `HubOwner`.
 // Their roles are `RoleSync`, `RoleSlackRelay` and `RoleBoardServer`.
-// `RoleAdopt` is a third, which only an older lym's detached adopt worker registered under.
+// `RoleAdopt` is a fourth, which only an older lym's detached adopt worker registered under.
 // The prime's orch provider process also registers there, as `RoleOrch`.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
@@ -61,6 +61,7 @@
 // It leaves every teardown child alone.
 // In the subject's own pass it also leaves alone what serves the whole hub:
 // the board syncs, the detached pushes and the Slack relay.
+// It does end the board server.
 // EndProcess runs the same sequence on one unregistered pid, for the orphans `lym tender reap` ends.
 //
 // On Windows no start time can be read and no group can be signalled.
