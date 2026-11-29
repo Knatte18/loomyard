@@ -1,9 +1,12 @@
-// decisionids.go implements CheckDecisionIDs, the decision record's decision-id and acceptance-coverage check.
+// decisionids.go implements CheckDecisionIDs, the decision record's decision-id and acceptance-coverage check,
+// and the readers of the decisions' ids and texts.
 
 package discussionparser
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -107,6 +110,64 @@ func DecisionIDs(record []byte) []string {
 		}
 	})
 	return ids
+}
+
+// DecisionTexts returns the decisions of the `## Decisions` section of the record at recordPath, keyed by id `D<n>`.
+// Callers render the texts a card cites into an agent's prompt.
+// Each text is the decision's `### D<n> — <title>` heading and its body verbatim.
+// The body runs to its last non-blank line before the next H3 heading or the section's end.
+// An added-decision entry and a malformed heading are no decision, and each ends the decision before it.
+// A heading inside a fenced block starts and ends nothing, and a repeated id keeps its first text.
+// An empty recordPath, a missing record and a record without a `## Decisions` section return nil and no error;
+// a read error is returned.
+func DecisionTexts(recordPath string) (map[string]string, error) {
+	if recordPath == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(recordPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	lines := strings.Split(string(data), "\n")
+	fenced := fencedLines(lines)
+	first, end := sectionBounds(lines, fenced, decisionsHeading)
+	if first < 0 {
+		return nil, nil
+	}
+
+	texts := map[string]string{}
+	open, openID := -1, ""
+	closeBefore := func(stop int) {
+		if open < 0 {
+			return
+		}
+		last := stop - 1
+		for last > open && strings.TrimSpace(lines[last]) == "" {
+			last--
+		}
+		if _, seen := texts[openID]; !seen {
+			texts[openID] = strings.Join(lines[open:last+1], "\n")
+		}
+		open = -1
+	}
+	for i := first; i < end; i++ {
+		heading := strings.TrimRight(lines[i], " \t\r")
+		if fenced[i] || !strings.HasPrefix(heading, "### ") {
+			continue
+		}
+		closeBefore(i)
+		if isAddedDecisionHeading(heading) {
+			continue
+		}
+		if id, ok := parseDecisionHeading(heading); ok {
+			open, openID = i, id
+		}
+	}
+	closeBefore(end)
+	return texts, nil
 }
 
 // walkDecisionHeadings calls visit for each unfenced H3 in [first, end) that is not an added-decision entry heading.

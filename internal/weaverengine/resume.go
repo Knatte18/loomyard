@@ -23,6 +23,9 @@ import (
 // reentryWayForward is the way forward of a plan whose card set no longer matches the partition a stopped run recorded.
 const reentryWayForward = "put the plan's card set back as the recorded partition holds it, or run lym weaver reset to start the run over from the plan it started with"
 
+// begunBatchWayForward is the way forward of a plan that no longer allows a begun batch to run as it was begun.
+const begunBatchWayForward = "put the plan's card set and the begun cards' refs back as the batch was begun with them, or run lym weaver reset to start the run over from the plan it started with"
+
 // resumeLabel names a resume in a stop reason.
 const resumeLabel = "the resume of the run's strands"
 
@@ -156,7 +159,7 @@ func resumeAttempt(deps RunDeps, st *State, plan *planparser.Plan, attempt *Atte
 	_, slug := runplan.BatchIdentity(batch)
 	label := fmt.Sprintf("%02d-%s", attempt.Batch, slug)
 
-	gateSpec, err := batchGateSpec(geom, batch.Cards, runplan.IsLastBatch(batches, batch), deps.Gate)
+	gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate)
 	if err != nil {
 		return "", err
 	}
@@ -396,7 +399,7 @@ func reenter(deps RunDeps, st *State, plan *planparser.Plan) (reentry, error) {
 		return reentry{}, err
 	}
 	if len(reasons) == 0 && len(deps.Gate) == 0 {
-		passed, err := stoppedBatchGatesPass(deps, batch, runplan.IsLastBatch(batches, batch))
+		passed, err := stoppedBatchGatePasses(deps, batch)
 		if err != nil {
 			return reentry{}, err
 		}
@@ -467,24 +470,18 @@ func checkStoppedBatch(deps RunDeps, st *State, plan *planparser.Plan, batch *ru
 	return deviations, nil, nil
 }
 
-// stoppedBatchGatesPass runs at HEAD the calls batchGateCalls returns for batch, each through the verify seam.
-// It reports whether every one passed, and stops at the first that does not.
-func stoppedBatchGatesPass(deps RunDeps, batch batcher.Batch, last bool) (bool, error) {
-	calls, err := batchGateCalls(deps.Geom, batch.Cards, last)
+// stoppedBatchGatePasses runs at HEAD the call batchGateCall returns for batch, through the verify seam.
+// It reports whether the call passed.
+func stoppedBatchGatePasses(deps RunDeps, batch batcher.Batch) (bool, error) {
+	call, err := batchGateCall(deps.Geom, batch.Cards)
 	if err != nil {
 		return false, err
 	}
-	verify := deps.verify()
-	for _, call := range calls {
-		res, err := verify(verifytree.Site{Label: reentrySite, Attempt: 1, Hold: deps.Geom.VerifyHold}, call)
-		if err != nil {
-			return false, fmt.Errorf("weaver: re-entry gate %q: %w", call, err)
-		}
-		if res.Status != verifytree.StatusPassed && res.Status != verifytree.StatusSkipped {
-			return false, nil
-		}
+	res, err := deps.verify()(verifytree.Site{Label: reentrySite, Attempt: 1, Hold: deps.Geom.VerifyHold}, call)
+	if err != nil {
+		return false, fmt.Errorf("weaver: re-entry gate %q: %w", call, err)
 	}
-	return true, nil
+	return res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped, nil
 }
 
 // recordDoneWithoutSpawn takes a stopped batch's record terminal done without an attempt.

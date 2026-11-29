@@ -1,8 +1,10 @@
 // report.go defines the batch report contract: the minimal YAML a batch's attempt writes as its final action.
 // It also holds the strict parser that reads a report back.
-// A report holds the attempt's status, its head SHA, its glyph renames, any step it needs its parent to take,
-// and an optional journal of what the batch did.
-// ParseReport fails only on shape violations of Status, HeadSHA, Need and Renames.
+// A report holds the attempt's status, its head SHA and its glyph renames.
+// It also holds any step it needs its parent to take.
+// It may hold a journal of what the batch did and a list of the files and spans its cards needed.
+// ParseReport fails only on shape violations of Status, HeadSHA, Need and Renames,
+// and it drops an incomplete Reads entry.
 
 package runplan
 
@@ -10,6 +12,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -38,6 +41,19 @@ type Report struct {
 	// Journal is the attempt's own account of what the batch did, for the run's journal.
 	// It is optional: an implementer that keeps no journal leaves it empty.
 	Journal string `yaml:"journal,omitempty"`
+	// Reads lists the files and spans the attempt found its cards needed, so a later batch reads them directly.
+	// It is optional, as Journal is.
+	Reads []ReportRead `yaml:"reads,omitempty"`
+}
+
+// ReportRead is one file, or one span of it, that a batch found its cards needed.
+type ReportRead struct {
+	// Path is the file, worktree-relative.
+	Path string `yaml:"path" json:"path"`
+	// Lines is the span, such as `120-180`; empty means the whole file.
+	Lines string `yaml:"lines,omitempty" json:"lines,omitempty"`
+	// Holds is one line on what the span holds.
+	Holds string `yaml:"holds" json:"holds"`
 }
 
 // ReportRename is one glyph rename a batch reports.
@@ -58,6 +74,8 @@ func ReportFileName(number int, slug string) string {
 // need must be non-empty exactly when status is ReportStatusNeedsParent.
 // Each renames entry must name two different, non-empty glyphs.
 // Each violation is returned as its own distinct wrapped error.
+// A reads entry without a non-empty path and holds is dropped from the result.
+// The list is only advice, so such an entry does not fail the report.
 func ParseReport(path string) (*Report, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -74,6 +92,9 @@ func ParseReport(path string) (*Report, error) {
 	if err := validateReportFields(path, r); err != nil {
 		return nil, err
 	}
+	r.Reads = slices.DeleteFunc(r.Reads, func(read ReportRead) bool {
+		return strings.TrimSpace(read.Path) == "" || strings.TrimSpace(read.Holds) == ""
+	})
 
 	return &r, nil
 }

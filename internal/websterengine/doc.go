@@ -24,7 +24,8 @@
 //
 // # Batch order and the recorded partition
 //
-// A batchifier returns its batches in plan card order, and webster runs them in that order and never reorders them.
+// A batchifier returns its batches so no card runs before a card it depends on.
+// Webster runs them in that order and never reorders them.
 // CheckBatchOrder only asserts it, refusing with ErrBatchOrder when a dependency edge runs to an earlier batch.
 // The first init of a run records the partition in State.Partition;
 // every other verb reads it through ExecutionBatches, so a changed estimate never regroups cards mid-run.

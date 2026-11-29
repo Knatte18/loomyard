@@ -108,17 +108,18 @@ func TestRun(t *testing.T) {
 		if got, want := spanKinds(result), []shuttleengine.GateSpanKind{shuttleengine.GateSpanGate}; !slices.Equal(got, want) {
 			t.Errorf("verify spans = %v; want %v, one for the verify's one run", got, want)
 		}
-		if got, want := fx.runner.gateNames(0), []string{"card 1-one", "card 2-two", "batch", "drift"}; !slices.Equal(got, want) {
-			t.Errorf("first batch's gates = %v; want %v", got, want)
+		for i := range 2 {
+			if got, want := fx.runner.gateNames(i), []string{"batch", "drift"}; !slices.Equal(got, want) {
+				t.Errorf("batch %d's gates = %v; want %v", i+1, got, want)
+			}
 		}
-		if got, want := fx.runner.gateNames(1), []string{"card 3-three", "batch", "drift"}; !slices.Equal(got, want) {
-			t.Errorf("second batch's gates = %v; want %v", got, want)
+		if !strings.Contains(fx.runner.specs[0].Prompt, "`lym gate test --gate card --card 1-one --card 2-two`") {
+			t.Errorf("the first batch's prompt lacks its gate call over its cards' own packages")
 		}
-		if strings.Contains(fx.runner.specs[0].Prompt, "--card 2-two --main-packages") {
-			t.Errorf("the first batch's prompt names the main packages; only the last batch's gate runs them")
-		}
-		if !strings.Contains(fx.runner.specs[1].Prompt, "--card 3-three --main-packages") {
-			t.Errorf("the last batch's prompt lacks its gate call with the main packages")
+		for i, spec := range fx.runner.specs {
+			if strings.Contains(spec.Prompt, "--main-packages") {
+				t.Errorf("batch %d's prompt names the main packages; only the plan-level verify runs them", i+1)
+			}
 		}
 
 		wantCommits := []string{"weaver: batch 01-one", "weaver: batch 03-three", "weaver: run record"}
@@ -262,7 +263,7 @@ func TestRun(t *testing.T) {
 
 	t.Run("GateConfigWithoutAKeyRefusesNamingTheWayForward", func(t *testing.T) {
 		t.Parallel()
-		for _, key := range []string{"card", "batch"} {
+		for _, key := range []string{"card"} {
 			fx := newRunFixture(t, 1, "one")
 			fx.deps.Geom.GateConfig = func() (gateslot.Config, error) {
 				cfg := testGateConfig()
@@ -286,8 +287,20 @@ func TestRun(t *testing.T) {
 		cause string
 		// journaled reports whether the first attempt's report parsed, so its journal entry is appended.
 		journaled bool
+		// journalReads is the reads list the journal holds, empty when the report lists none.
+		journalReads string
 	}{
-		{name: "FailedReport", first: attemptScript{report: runplan.Report{Status: runplan.ReportStatusFailed, Journal: "tried"}}, cause: "reported status FAILED", journaled: true},
+		{
+			name: "FailedReport",
+			first: attemptScript{report: runplan.Report{
+				Status:  runplan.ReportStatusFailed,
+				Journal: "tried",
+				Reads:   []runplan.ReportRead{{Path: "internal/a/a.go", Lines: "1-9", Holds: "the entry point"}},
+			}},
+			cause:        "reported status FAILED",
+			journaled:    true,
+			journalReads: "Reads:\n- `internal/a/a.go` lines 1-9: the entry point",
+		},
 		{name: "FailingGate", first: attemptScript{failGate: "batch", report: runplan.Report{Journal: "tried"}}, cause: "batch gate still failed", journaled: true},
 		{name: "UncleanTree", first: attemptScript{dirty: []string{"x.go"}, report: runplan.Report{Journal: "tried"}}, cause: "uncommitted paths", journaled: true},
 		{name: "TimeoutWithNoReport", first: attemptScript{noReport: true}, cause: "timed out"},
@@ -369,6 +382,9 @@ func TestRun(t *testing.T) {
 			journal, _ := os.ReadFile(weaverengine.JournalPath(fx.deps.Geom.RunDir))
 			if got := strings.Contains(string(journal), "## Batch 01-one, attempt 1"); got != tt.journaled {
 				t.Errorf("journal holds attempt 1's entry = %v; want %v", got, tt.journaled)
+			}
+			if !strings.Contains(string(journal), tt.journalReads) {
+				t.Errorf("journal = %q; want it to hold the reads list %q", journal, tt.journalReads)
 			}
 			wantCommits := []string{"weaver: batch 01-one", "weaver: batch 01-one", "weaver: run record"}
 			if got := fx.commitMessages(); !slices.Equal(got, wantCommits) {
@@ -634,7 +650,7 @@ func TestRun(t *testing.T) {
 		}
 	})
 
-	t.Run("OnlyTheRunsLastBatchIsBuiltAsLastAndTheFirstBatchRefusesARemovedLaterTarget", func(t *testing.T) {
+	t.Run("TheFirstBatchRefusesARemovedLaterTarget", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one", "two")
 		fx.index.removedOnlyWithLaterCards = true
@@ -648,15 +664,7 @@ func TestRun(t *testing.T) {
 			t.Errorf("first attempt = batch %d %q %q; want batch 1 refused for the removed later target", first.Batch, first.Outcome, first.Cause)
 		}
 		if got := len(fx.runner.specs); got != 3 {
-			t.Fatalf("strands started = %d; want the first batch's two attempts and the last batch's one", got)
-		}
-		for i := range 2 {
-			if strings.Contains(fx.runner.specs[i].Prompt, "--card 1-one --main-packages") {
-				t.Errorf("attempt %d of the first batch is built as the last batch", i+1)
-			}
-		}
-		if !strings.Contains(fx.runner.specs[2].Prompt, "--card 2-two --main-packages") {
-			t.Errorf("the last batch's prompt lacks its gate call with the main packages")
+			t.Errorf("strands started = %d; want the first batch's two attempts and the last batch's one", got)
 		}
 	})
 

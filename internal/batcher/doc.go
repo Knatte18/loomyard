@@ -6,7 +6,7 @@
 // No LLM decides it either: grouping is pure orchestrator-side logic over the parsed Card list.
 //
 // batcher.yaml holds named profiles under profiles:.
-// Each profile is a batchifier kind (identity or cost) with that kind's parameters.
+// Each profile is a batchifier kind (identity, cost or dag) with that kind's parameters.
 // Which profile batches a run is the implementer's own config, not this module's:
 // each implementer names one under the ChoiceKey key of its own file, webster.batch_profile and weaver.batch_profile.
 // profiles: is a per-name map, keyed by names the operator chooses.
@@ -16,7 +16,7 @@
 // Named resolves the profile an implementer names at config-load time and builds it through the registry;
 // LoadProfiles builds every profile, so a config check refuses a profile no implementer names yet.
 // A load error names batcher.yaml and the offending profile or key.
-// A cost profile's budget must be present and positive;
+// A cost or dag profile's budget must be present and positive;
 // max_cards must be at least 2;
 // and every weights coefficient must be present, non-negative and known.
 // The retired keys are the top-level active, a profile's alone_above, and master_base and startup_context in weights:.
@@ -34,7 +34,8 @@
 // A hub's base file loses its active key through RetireActive, which the hub-wide reconcile applies once.
 // An empty profile name and identity both resolve to the identity batchifier, one card per batch.
 // The template's wide profile is the cost batchifier at the budget a webster fork holds;
-// its cautious profile is the same cost batchifier at a tighter budget, kept for a repo that chooses it.
+// its cautious profile is the same cost batchifier at a tighter budget, kept for a repo that chooses it;
+// its dag profile is the dag batchifier, for an implementer whose every batch is a cold session.
 //
 // The identity batcher (identity.go), one card per batch, is a production library entry.
 //
@@ -81,6 +82,24 @@
 // so the k-th batch of the result is at position before + k, and a segment's peak depends on the batch it forms.
 // Each batch carries the profile name and its PeakContext at its own position as its estimate.
 // The estimate's Breakdown records that position.
+//
+// The dag batchifier (dag.go) is built by NewDAG from the same CostParams.
+// It lets a batch hold cards that are not adjacent in the plan when no edge of the card dependency graph is broken.
+// It groups cards that touch the same files or packages, a file a card only uses included.
+// An edge runs from an earlier card to a later one in any of these cases:
+// the later card uses a ref the earlier one targets;
+// the earlier card uses a ref the later one targets;
+// both target one ref;
+// or the later card deletes or renames anything.
+// Two equal refs are shared.
+// So are two members when one's chain holds the other's.
+// So is a member with a file or package ref that covers it.
+// planparser.DependencyEdge decides each shared ref.
+// The cover and re-sign rules below also make an edge, and they keep the two cards in separate batches.
+// No card lands in an earlier batch than a card it depends on, and plan order holds inside a batch.
+// A batch of two or more cards keeps to MaxCards and Budget, priced at its own position,
+// and a card over Budget runs alone.
+// Its profile's start coefficients are not measured, since each batch is a cold session that inherits no context.
 //
 // A card that renames or deletes what an earlier, distinct card targets starts a new batch (boundary.go),
 // so a batch's done-check and card gates read a tree that still holds each card's targets.

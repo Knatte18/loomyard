@@ -30,8 +30,9 @@ A run whose two implementers both hold begun batches is refused, and the refusal
 
 How the cards are grouped into units of work is the implementer's own call, configured by the implementer's own config:
 each names a `batcher.yaml` profile under its `batch_profile` key, `webster.batch_profile` and `weaver.batch_profile`.
-Webster's template names the `wide` cost profile, and weaver's names `identity`, one card per batch,
-which weaver forms from the cards that remain.
+Webster's template names the `wide` cost profile, and weaver's names `dag`,
+which groups cards that touch the same code, out of plan order where no card dependency forbids it,
+and which weaver forms from the cards that remain outside a begun batch.
 The plan writer writes a flat plan and never groups its cards.
 
 ## Out

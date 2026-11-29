@@ -139,6 +139,19 @@ func TestNamed(t *testing.T) {
 			wantName: "cautious",
 		},
 		{
+			name:     "templateDagProfileResolvesByName",
+			profile:  "dag",
+			wantName: "dag",
+		},
+		{
+			name: "dagProfileMissingBudgetErrors",
+			seed: func(t *testing.T, baseDir string) {
+				seedConfig(t, baseDir, "batcher", "profiles:\n  mine:\n    batchifier: dag\n    max_cards: 6\n")
+			},
+			profile:     "mine",
+			wantErrWith: []string{"batcher.yaml", "mine", "budget", "is missing"},
+		},
+		{
 			name: "noSuchProfileNamesTheChooser",
 			seed: func(t *testing.T, baseDir string) {
 				seedConfig(t, baseDir, "batcher", "profiles:\n  mine:\n    batchifier: identity\n")
@@ -375,12 +388,12 @@ func TestLoadProfiles(t *testing.T) {
 	}{
 		{
 			name:      "templateBuildsItsProfiles",
-			wantBuilt: map[string]string{"cautious": "cautious", "identity": "identity", "wide": "wide"},
+			wantBuilt: map[string]string{"cautious": "cautious", "dag": "dag", "identity": "identity", "wide": "wide"},
 		},
 		{
 			name:      "operatorProfileJoinsTheTemplates",
 			config:    "profiles:\n  mine:\n    batchifier: identity\n",
-			wantBuilt: map[string]string{"cautious": "cautious", "identity": "identity", "mine": "identity", "wide": "wide"},
+			wantBuilt: map[string]string{"cautious": "cautious", "dag": "dag", "identity": "identity", "mine": "identity", "wide": "wide"},
 		},
 		{
 			name:        "profileNoImplementerNamesStillRefuses",

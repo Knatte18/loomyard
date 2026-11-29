@@ -31,3 +31,18 @@ profiles:   # named batchifier settings; each implementer names the one it batch
       context_per_line: 12
       package_context: 2000
       write_per_card_line: 12
+  dag:   # the dag batchifier: cards grouped by dependency order and shared code, for an implementer whose every batch is a cold session
+    batchifier: dag
+    max_cards: 6
+    budget: 200000
+    weights:   # the wide profile's in-session coefficients; the start coefficients are not measured
+      orientation: 25000   # start context of a cold session; not measured
+      batch_growth: 0   # a cold session inherits nothing, so its start does not grow with position; not measured
+      fork_messages: 4
+      message_context: 300
+      target_messages: 6
+      test_file_messages: 0.5
+      uses_messages: 2
+      context_per_line: 12
+      package_context: 2000
+      write_per_card_line: 12

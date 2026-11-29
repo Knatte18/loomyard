@@ -92,54 +92,37 @@ func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 	}
 }
 
-// batchGateCalls returns the gate calls of one batch attempt, in the order the attempt must pass them.
-// There is one `card` call per card in card order, then one `batch` call over every card of the batch.
-// The last batch's `batch` call also runs the module's main packages.
-// A gate config without the `card` or `batch` key refuses with the config's way forward.
-func batchGateCalls(geom Geometry, cards []planparser.Card, last bool) ([]string, error) {
+// batchGateName names the one must-pass gate entry a batch attempt carries of its own.
+const batchGateName = "batch"
+
+// batchGateCall returns the gate call of one batch attempt: one `card` call over every card of the batch.
+// It runs the cards' own packages alone.
+// The plan-level verify after the last batch runs the dependent packages, the guard tests and the main packages once.
+// A gate config without the `card` key refuses with the config's way forward.
+func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
 	if geom.GateConfig == nil {
-		return nil, errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
+		return "", errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
 	}
 	cfg, err := geom.GateConfig()
 	if err != nil {
-		return nil, fmt.Errorf("weaver: read the gate config for the batch gates: %w", err)
+		return "", fmt.Errorf("weaver: read the gate config for the batch gate: %w", err)
 	}
-	calls := make([]string, 0, len(cards)+1)
 	ids := make([]string, 0, len(cards))
 	for _, card := range cards {
-		call, err := cfg.GateCall(gateslot.CardGateKey, card.ID())
-		if err != nil {
-			return nil, err
-		}
-		calls = append(calls, call)
 		ids = append(ids, card.ID())
 	}
-	batchCall, err := cfg.GateCall(gateslot.BatchGateKey, ids...)
-	if err != nil {
-		return nil, err
-	}
-	if last {
-		batchCall += " --" + gateslot.MainPackagesFlag
-	}
-	return append(calls, batchCall), nil
+	return cfg.GateCall(gateslot.CardGateKey, ids...)
 }
 
 // batchGateSpec returns the must-pass gates of one batch attempt's strand, so the agent fixes its own gate failures.
-// There is one entry per call batchGateCalls returns, in its order, then rowGates unchanged.
-// Each entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
-func batchGateSpec(geom Geometry, cards []planparser.Card, last bool, rowGates shuttleengine.GateSpec) (shuttleengine.GateSpec, error) {
-	calls, err := batchGateCalls(geom, cards, last)
+// The batch's gate call comes first, then rowGates unchanged.
+// The batch's entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
+func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec) (shuttleengine.GateSpec, error) {
+	call, err := batchGateCall(geom, cards)
 	if err != nil {
 		return nil, err
 	}
-	spec := make(shuttleengine.GateSpec, 0, len(calls)+len(rowGates))
-	for i, call := range calls {
-		name := gateslot.BatchGateKey
-		if i < len(cards) {
-			name = gateslot.CardGateKey + " " + cards[i].ID()
-		}
-		spec = append(spec, shuttleengine.GateEntry{Name: name, Gate: batchGateClosure(geom, name, call), Attempts: batchGateAttempts})
-	}
+	spec := shuttleengine.GateSpec{{Name: batchGateName, Gate: batchGateClosure(geom, batchGateName, call), Attempts: batchGateAttempts}}
 	return append(spec, rowGates...), nil
 }
 

@@ -36,11 +36,11 @@ func TestLoadConfig(t *testing.T) {
 	t.Parallel()
 
 	templateDefaults := weaverengine.Config{
-		Ladder:            []string{"haiku[medium]", "sonnet[medium]", "opus[high]"},
+		Ladder:            []string{"sonnet[medium]", "opus[medium]"},
 		AttemptTimeoutMin: 90,
 		FixerTimeoutMin:   60,
 		VerifyGate:        "webster",
-		BatchProfile:      "identity",
+		BatchProfile:      "dag",
 	}
 	tests := []struct {
 		name       string
@@ -52,7 +52,7 @@ func TestLoadConfig(t *testing.T) {
 		{
 			name: "an absent key loads the template default",
 			body: "fixer_timeout_min: 30\n",
-			want: weaverengine.Config{Ladder: templateDefaults.Ladder, AttemptTimeoutMin: 90, FixerTimeoutMin: 30, VerifyGate: "webster", BatchProfile: "identity"},
+			want: weaverengine.Config{Ladder: templateDefaults.Ladder, AttemptTimeoutMin: 90, FixerTimeoutMin: 30, VerifyGate: "webster", BatchProfile: "dag"},
 		},
 		{name: "an unparseable ladder spec names the key", body: "ladder:\n  - \"opus \"\n", wantErrKey: "ladder"},
 		{name: "a zero attempt_timeout_min names the key", body: "attempt_timeout_min: 0\n", wantErrKey: "attempt_timeout_min"},
@@ -115,9 +115,8 @@ func TestResolveLadder(t *testing.T) {
 			t.Fatalf("ResolveLadder() error = %v; want nil", err)
 		}
 		want := []shuttleengine.ModelChoice{
-			{Engine: "claude", Model: "haiku", Effort: "medium"},
 			{Engine: "claude", Model: "sonnet", Effort: "medium"},
-			{Engine: "claude", Model: "opus", Effort: "high"},
+			{Engine: "claude", Model: "opus", Effort: "medium"},
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("ResolveLadder() = %+v; want %+v", got, want)

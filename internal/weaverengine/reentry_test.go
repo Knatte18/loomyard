@@ -70,8 +70,8 @@ func TestRun_Reentry(t *testing.T) {
 		if st.BatchEnds[1] == "" || st.BatchEnds[1] == head {
 			t.Errorf("batch 1 end = %q, head = %q; want the end commit of the repaired batch", st.BatchEnds[1], head)
 		}
-		if got := len(fx.verify.calls); got != 3 {
-			t.Errorf("verify calls = %d; want the batch's card and batch gate and the plan-level verify", got)
+		if got := len(fx.verify.calls); got != 2 {
+			t.Errorf("verify calls = %d; want the batch's gate and the plan-level verify", got)
 		}
 	})
 
@@ -196,6 +196,33 @@ func TestRun_Reentry(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("StoppedBatchKeepsItsCardsWhenAPlanEditWouldRegroupThem", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 2, "one", "two", "three")
+		stopFirstBatch(t, fx)
+		card, err := os.OpenFile(filepath.Join(fx.deps.Geom.PlanDir, "03-three.md"), os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := card.WriteString("\n**Uses:**\n- `internal/x/one.go`\n"); err != nil {
+			t.Fatal(err)
+		}
+		_ = card.Close()
+		// The fixture's batcher reads no card text, so its new size stands for the regrouping the edit causes.
+		fx.deps.Batcher = chunkBatcher{size: 1}
+		fx.git.dirty = []string{"x.go"}
+		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true}, attemptScript{commit: true})
+
+		requireDone(t, mustRun(t, fx), 2)
+
+		if got, want := fx.loadState().Batches[1].Cards, []string{"01-one", "02-two"}; !slices.Equal(got, want) {
+			t.Errorf("re-entered batch cards = %v; want the recorded %v", got, want)
+		}
+		if got := len(fx.runner.specs); got != 5 {
+			t.Errorf("strands started = %d; want the stopped batch's four and card three's one", got)
+		}
+	})
 
 	t.Run("LostLastRungAttemptsThenReentryRetriesOnceOnTheLastRung", func(t *testing.T) {
 		t.Parallel()

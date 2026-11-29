@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -262,6 +261,8 @@ func newRunGUID() (string, error) {
 
 // beginBatch begins the next batch under the state-mutation lease.
 // It re-reads the plan and partitions the cards no batch has recorded done.
+// A begun batch with no terminal record stays the first batch with the cards it was begun over.
+// It is refused when it names a card the plan no longer holds, or a card of it now depends on an unbuilt one outside it.
 // It records the partition and re-resolves the plan for the first fresh batch.
 // It records the batch's card set, card hashes and start commit once, and the records head on the run's first begin.
 // It leaves the stop record alone, which a re-entry's Reentered marking reads, then saves.
@@ -290,7 +291,15 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		return nil, batcher.Batch{}, false, err
 	}
 
-	done, fresh, err := runplan.PendingPartition(plan, &st.State, deps.Batcher, batcher.DiskSizes(geom.WorktreeRoot))
+	// A begun batch is never regrouped: the plan's text and the files' sizes may have changed since it began.
+	var done []runplan.PartitionBatch
+	var fresh []batcher.Batch
+	sizes := batcher.DiskSizes(geom.WorktreeRoot)
+	if _, open := openBatch(st); open != nil {
+		done, fresh, err = runplan.PendingPartitionKeepingBegun(plan, &st.State, open.Cards, deps.Batcher, sizes, begunBatchWayForward)
+	} else {
+		done, fresh, err = runplan.PendingPartition(plan, &st.State, deps.Batcher, sizes)
+	}
 	if err != nil {
 		return nil, batcher.Batch{}, false, err
 	}
@@ -298,10 +307,6 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		return plan, batcher.Batch{}, true, nil
 	}
 	number, _ := runplan.BatchIdentity(fresh[0])
-	if existing := st.Batches[number]; existing != nil && !existing.Terminal && !slices.Equal(existing.Cards, runplan.BatchCardIDs(fresh[0])) {
-		return nil, batcher.Batch{}, false, fmt.Errorf("weaver: batch %02d was begun over cards %s, but the plan's remaining cards now begin it with %s; way forward: %s",
-			number, strings.Join(existing.Cards, ", "), strings.Join(runplan.BatchCardIDs(fresh[0]), ", "), reentryWayForward)
-	}
 	runplan.RecordBeginPartition(&st.State, done, fresh)
 
 	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
@@ -395,11 +400,6 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 	if record == nil {
 		return batchEnd{}, fmt.Errorf("weaver: batch %s has no record", label)
 	}
-	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
-	if err != nil {
-		return batchEnd{}, err
-	}
-	last := runplan.IsLastBatch(batches, batch)
 	gate, err := geom.GateConfig()
 	if err != nil {
 		return batchEnd{}, fmt.Errorf("weaver: read the gate config: %w", err)
@@ -456,10 +456,10 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			PromptsDir:         geom.PromptsDir,
 			Label:              label,
 			Attempt:            attemptNumber,
+			Plan:               plan,
 			Cards:              batch.Cards,
 			PlanDirDisplay:     planDirDisplay(geom),
 			Gate:               gate,
-			LastBatch:          last,
 			RepoRoot:           geom.WorktreeRoot,
 			DecisionRecordPath: geom.DecisionRecordPath,
 			JournalPath:        JournalPath(geom.RunDir),
@@ -474,7 +474,7 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if err != nil {
 			return batchEnd{}, err
 		}
-		gateSpec, err := batchGateSpec(geom, batch.Cards, last, deps.Gate)
+		gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate)
 		if err != nil {
 			return batchEnd{}, err
 		}

@@ -26,6 +26,38 @@ func FixerReplyPath(reportsDir string, fixer int) string {
 	return filepath.Join(reportsDir, fmt.Sprintf("fix-%d.md", fixer))
 }
 
+// journalReadsLabel opens the list of files and spans a journal entry carries.
+const journalReadsLabel = "Reads:"
+
+// JournalEntry returns the journal text of one attempt's report, which opens with the report's journal.
+// When the report lists reads, a `Reads:` list follows, with one bullet per file or span and what it holds.
+// A later batch reads a listed span directly instead of searching for it and reading whole files again.
+func JournalEntry(report runplan.Report) string {
+	text := strings.TrimRight(report.Journal, "\n")
+	if len(report.Reads) == 0 {
+		return text
+	}
+	var lines []string
+	if text != "" {
+		lines = append(lines, text, "")
+	}
+	lines = append(lines, journalReadsLabel)
+	for _, read := range report.Reads {
+		span := "`" + oneLine(read.Path) + "`"
+		if read.Lines != "" {
+			span += " lines " + oneLine(read.Lines)
+		}
+		lines = append(lines, fmt.Sprintf("- %s: %s", span, oneLine(read.Holds)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// oneLine joins the words of value with single spaces,
+// so a multi-line value cannot write a line of its own into the journal, such as a batch heading.
+func oneLine(value string) string {
+	return strings.Join(strings.Fields(value), " ")
+}
+
 // JournalHeading returns the journal heading of one attempt of batch, `## Batch <NN-slug>, attempt <n>`.
 func JournalHeading(batch string, attempt int) string {
 	return fmt.Sprintf("## Batch %s, attempt %d", batch, attempt)

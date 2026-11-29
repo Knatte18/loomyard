@@ -161,7 +161,7 @@ func TestWire_BatchProfileFaults(t *testing.T) {
 		},
 		{
 			name:             "UnknownWeaverProfileFailsPreflight",
-			configs:          map[string]string{"weaver": strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: identity", "batch_profile: nope", 1)},
+			configs:          map[string]string{"weaver": strings.Replace(weaverengine.ConfigTemplate(), "batch_profile: dag", "batch_profile: nope", 1)},
 			wantPreflightErr: `weaver.batch_profile "nope"`,
 		},
 		{

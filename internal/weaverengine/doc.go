@@ -9,7 +9,12 @@
 // `weaver.verify_gate` is the gate key of the plan-level verify its Done rests on.
 // The local override layer cannot change `weaver.verify_gate`, since a narrower key would hollow that guard.
 // `weaver.batch_profile` names the batcher.yaml profile that groups the cards into batches;
-// the template names identity, one card per batch, and its ladder starts on Haiku, which a one-card session suits.
+// the template names dag, which groups cards that touch the same code within a context budget per batch,
+// and its ladder climbs from Sonnet to Opus.
+// A batch may hold cards that are not adjacent in the plan;
+// batch numbers, each its first card's, still ascend, but they skip the cards an earlier batch holds.
+// A begun batch keeps the cards it was begun over until it is recorded, and only the cards outside it are grouped again.
+// A plan edit that makes one of its cards depend on an unbuilt card outside it is refused.
 //
 // Weaver's durable run directory is `_lym/weaver/`.
 // It holds the state file, the per-attempt reports, `journal.md`, `summary.md` and `outcome.yaml`.
@@ -18,9 +23,20 @@
 // An attempt's report path is fixed before its strand spawns, so a crash leaves the strand's identity on disk.
 // Every attempt and every verify fixer has its own output file, so a probe finds a strand's run by that file alone.
 // The journal appends one entry per attempt, and a heading already in it makes a second append a no-op.
+// An entry carries the report's journal and the files and spans the report lists under reads,
+// so a later batch reads those spans directly.
 //
-// One batch attempt is one cold strand started through StrandRunner, with a gate entry per card and one for the batch.
-// Each entry runs its `lym gate test` call through `verifytree.Verify`, so the agent fixes its own gate failures.
+// An attempt's prompt carries the slice of the plan and the run's records its cards need, rendered by Go.
+// For each card it holds the card's text and Card Index entry.
+// It holds the run journal and the plan's Shared Decisions and Rename mechanic.
+// It holds the Card Index entries of the cards whose targets its cards use.
+// It also holds the decisions its cards cite by id, and every added-after-Discussion entry.
+// It names the whole decision record only for a conflict, so the strand reads no whole plan or record file.
+//
+// One batch attempt is one cold strand started through StrandRunner, with one gate entry of its own:
+// a `card` gate call over every card of the batch, which runs the cards' own packages alone.
+// The packages that depend on them, the guard tests and the main packages run once, in the plan-level verify.
+// The entry runs its `lym gate test` call through `verifytree.Verify`, so the agent fixes its own gate failures.
 // A waited attempt is judged into one verdict.
 // An OK report with every gate passed is recordable.
 // A FAILED report, a gate that still fails, a timeout and a missing or unparseable report are failures.
