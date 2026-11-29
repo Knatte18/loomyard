@@ -193,6 +193,7 @@ func TestWeaverProducer_Call(t *testing.T) {
 	t.Run("GuardRefusalIsStuckAndSpawnsNothing", func(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
+		writeBatcherConfig(t, anchorPath, `active: "identity"`+"\n")
 		plantWebsterBegun(t, anchorPath)
 
 		fake := &fakeWeaverRun{}
@@ -210,6 +211,7 @@ func TestWeaverProducer_Call(t *testing.T) {
 	t.Run("ProceedingRunReachesRunnerWithTheResolvedBatcher", func(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
+		writeBatcherConfig(t, anchorPath, `active: "identity"`+"\n")
 
 		fake := &fakeWeaverRun{}
 		active := weaverengine.ActiveDeps{AnchorRoot: anchorPath}
@@ -226,18 +228,14 @@ func TestWeaverProducer_Call(t *testing.T) {
 	t.Run("BrokenBatcherConfigIsStuckAndSpawnsNothing", func(t *testing.T) {
 		t.Parallel()
 		anchorPath := t.TempDir()
+		writeBatcherConfig(t, anchorPath, `active: "no-such-batcher"`+"\n")
 
 		fake := &fakeWeaverRun{}
 		active := weaverengine.ActiveDeps{AnchorRoot: anchorPath}
-		deps := weaverengine.RunDeps{Config: weaverengine.Config{BatchProfile: "no-such-batcher"}}
-		p := NewWeaverProducer("Weaver", configengine.Dirs{Anchor: anchorPath}, fake.run, deps, active)
+		p := NewWeaverProducer("Weaver", configengine.Dirs{Anchor: anchorPath}, fake.run, weaverengine.RunDeps{}, active)
 		pointer := shedfake.RequireOutcome(t, p, shedengine.Stuck)
 		if !strings.HasPrefix(pointer.Reason, batchifierReasonPrefix) {
 			t.Errorf("Call() Reason = %q; want the batchifier prefix", pointer.Reason)
-		}
-		const wayForward = "way forward: fix weaver.batch_profile or the batcher.yaml profile it names, then re-step"
-		if !strings.Contains(pointer.Reason, wayForward) {
-			t.Errorf("Call() Reason = %q; want it to contain %q", pointer.Reason, wayForward)
 		}
 		if len(fake.receivedDeps) != 0 {
 			t.Errorf("fake runner was called %d time(s); want 0", len(fake.receivedDeps))

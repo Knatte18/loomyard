@@ -14,7 +14,7 @@
 // validate surfaces that emptiness through the findings set rather than a distinct check,
 // since a zero-card plan already fails planparser's index-file-consistency checks.
 // With --batches the ok envelope also carries "profile" and "batches":
-// the fresh partition the profile webster.batch_profile names forms for the plan.
+// the fresh partition the active batchifier forms for the plan.
 // Each batch lists its card numbers and estimated peak context.
 // It is computed without state, so it shows what a fresh run would form even while a run holds its recorded partition.
 package webstercli
@@ -163,10 +163,9 @@ The checked cards follow the run's progress, reported under "scope":
 "whole-plan" before any batch is begun, approval gate included, and "pending"
 once one is, leaving out the cards of begun batches.
 
---batches adds "profile", the name of the batchifier of the profile
-webster.batch_profile names, and "batches", the partition it forms for the
-plan, one {"cards": [card numbers], "estimate": peak context} per batch in run
-order, formed fresh as a new run would.
+--batches adds "profile", the active batchifier's name, and "batches", the
+partition it forms for the plan, one {"cards": [card numbers], "estimate":
+peak context} per batch in run order, formed fresh as a new run would.
 
 Examples:
   lym webster validate
@@ -285,6 +284,6 @@ Examples:
 		},
 	}
 
-	cmd.Flags().BoolVar(&showBatches, "batches", false, "also print the batchifier of the profile webster.batch_profile names and the partition it forms for the plan")
+	cmd.Flags().BoolVar(&showBatches, "batches", false, "also print the active batchifier's profile and the partition it forms for the plan")
 	return cmd
 }

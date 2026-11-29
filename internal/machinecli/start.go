@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -143,7 +142,7 @@ type startSession struct {
 	d       deps
 	lymPath string
 	// openTerminal opens a terminal window attached to a worktree's reed session; nil when no launcher resolves.
-	openTerminal func(dir, title, lymPath string) (int, bool, error)
+	openTerminal func(dir, title, lymPath string) error
 	// desktop holds the launchers; nil when this machine has none.
 	desktop *desktoplauncher.Desktop
 }
@@ -223,7 +222,7 @@ func runStart(out io.Writer, d deps, shortname string) int {
 // A pull that fails or skips is a warning, and the local board's owners are read.
 func (s startSession) startHub(entry hubregistry.Entry) startHub {
 	hub := startHub{Shortname: entry.Shortname, Hub: entry.HubPath, Worktrees: []startWorktree{}}
-	boardDir := fabriclayout.BoardDir(entry.HubPath)
+	boardDir := fabricengine.BoardDir(entry.HubPath)
 	if skip, detail, err := s.d.pull(boardDir); err != nil {
 		hub.Warnings = append(hub.Warnings, fmt.Sprintf("the board did not pull, so the local board's owners are read: %v", err))
 	} else if skip != "" {
@@ -341,7 +340,6 @@ func (s startSession) runBeamStarts(hub *startHub, prime *lymcwd.Location, plan 
 // A hub that started nothing opens nothing.
 // A worktree whose window does not open carries its attach command instead.
 // So does every one when no terminal launcher resolves.
-// A window that is to be placed is handed to the placement child; a failed hand-off is a warning.
 func (s startSession) openWindows(hub *startHub, prime *lymcwd.Location) {
 	if !slices.ContainsFunc(hub.Worktrees, func(w startWorktree) bool { return w.Outcome == startStarted }) {
 		return
@@ -368,14 +366,8 @@ func (s startSession) openWindows(hub *startHub, prime *lymcwd.Location) {
 		}
 		dir := location.AnchorPath()
 		if s.openTerminal != nil {
-			title := boardengine.ConsoleWindowTitle(prime.HubPath, prime.WorktreeName, name)
-			pid, placing, err := s.openTerminal(dir, title, s.lymPath)
+			err := s.openTerminal(dir, boardengine.ConsoleWindowTitle(prime.HubPath, prime.WorktreeName, name), s.lymPath)
 			if err == nil {
-				if placing {
-					if err := s.d.handPlacement(s.lymPath, prime.HubPath, name, title, pid, name == prime.WorktreeName); err != nil {
-						hub.Warnings = append(hub.Warnings, fmt.Sprintf("the terminal window of %s was not handed to be placed: %v", worktree.Worktree, err))
-					}
-				}
 				continue
 			}
 			hub.Warnings = append(hub.Warnings, fmt.Sprintf("the terminal window of %s did not open: %v", worktree.Worktree, err))

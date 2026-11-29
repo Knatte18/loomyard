@@ -38,7 +38,7 @@ const runLockName = "run.lock"
 // the recovery verb, the verify gate's cold fixer verb and the plan-conflict rung's plan fixer verb.
 // A prefix keeps its verb out of the background-shell wait marker, and it keeps the verb holding a gated turn end.
 // A turn waiting only on non-awaited shells is held when an output file is missing,
-// and it is not counted done inside shuttle.background_shell_wait_min.
+// and it is not counted done inside background_shell_wait_min.
 var masterAwaitedShellPrefixes = []string{"lym webster recover-batch", fixVerifyCommand, fixPlanCommand}
 
 // ErrRunBusy is returned by Run when another invocation already holds scratchDir's run.lock.
@@ -47,7 +47,7 @@ var masterAwaitedShellPrefixes = []string{"lym webster recover-batch", fixVerify
 var ErrRunBusy = errors.New("webster: run is already in progress")
 
 // ErrNilBatcher is returned by Run when RunDeps.Batcher was never populated.
-// webstercli populates it in PersistentPreRunE, which resolves the profile webster.batch_profile names.
+// webstercli populates it in PersistentPreRunE, which resolves batcher.Active.
 // A nil interface would panic inside Batch instead of surfacing a diagnosable error.
 var ErrNilBatcher = errors.New("webster: RunDeps.Batcher not populated")
 
@@ -113,7 +113,7 @@ type MasterStarter interface {
 // Geom is the told Geometry that every path is read from.
 // RefMatcher is the injected fabric-reference class matcher that CheckParent and CheckFork consult; it is never nil.
 // Config and Roles carry the loaded configuration and the pre-resolved role-to-model-spec map.
-// Batcher carries the batchifier of the profile webster.batch_profile names.
+// Batcher carries the active batchifier.
 type RunDeps struct {
 	Starter    MasterStarter
 	Stopper    StrandStopper
@@ -121,7 +121,7 @@ type RunDeps struct {
 	ShuttleCfg shuttleengine.Config
 	Roles      map[Role]shuttleengine.ModelChoice
 	Config     Config
-	// Batcher is the batchifier of the profile Config.BatchProfile names, resolved by the CLI through batcher.Named.
+	// Batcher is the active batchifier, resolved by the CLI through batcher.Active.
 	// webstercli's PersistentPreRunE populates it before Run is called.
 	// Run returns ErrNilBatcher when it is nil.
 	Batcher    batcher.Batcher
@@ -497,7 +497,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	}
 
 	// The state phase decides which partition the run uses:
-	// a new state forms one with deps.Batcher and records it, and any other state reads its recorded one.
+	// a new state forms one with the active batchifier and records it, and any other state reads its recorded one.
 	sizes := batcher.DiskSizes(deps.Geom.WorktreeRoot)
 	var batches []batcher.Batch
 	// rebaselineStep is the step the plan refusals name once an auto-rebaseline was accepted, and empty otherwise.
@@ -719,7 +719,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	}
 
 	// The fixer fork's prompt is rendered and written by Go up front:
-	// Master may write nothing but its two contract files and the friction notes the run's Master prompts named.
+	// Merriam may write nothing but its two contract files.
 	verifyFixNotePath := friction.NotePath(deps.FrictionDir, "webster-verify-fix")
 	choice, ok := deps.Roles[RoleMaster]
 	if !ok {
@@ -750,11 +750,6 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		return RunResult{}, fmt.Errorf("%w %s", err, deps.reentryStep())
 	}
 	masterNotePath := friction.NotePath(deps.FrictionDir, "webster-master")
-	// Read before the spawn, so nothing Master writes can be in it.
-	masterRecordsBase, err := recordsBaseline(deps.Geom)
-	if err != nil {
-		return RunResult{}, fmt.Errorf("webster: read the records side's HEAD: %w; way forward: transient, %s", err, deps.reentryStep())
-	}
 	prompt, err := RenderMasterPrompt(batches, st, outcomePath, summaryPath, verifyFixPromptPath, deps.Geom.PlanDir, deps.Config.SelfFixCap, deps.Geom.PaneCwd, deps.Geom.WorktreeRoot, deps.Geom.StencilsDir, engine, patternChanges, parentDecisions, masterNotePath, deps.Geom.ParentName)
 	if err != nil {
 		return RunResult{}, err
@@ -773,7 +768,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 		ForkSubagents: true,
 		// The Master stencil ends its turn after each backgrounded call and wakes on its completion.
 		Requires: []shuttleengine.Requirement{shuttleengine.RequirementBackgroundWake},
-		// The wait marker omits recover-batch, fix-verify and fix-plan; webster.recovery_timeout_min bounds each.
+		// The wait marker omits recover-batch, fix-verify and fix-plan; recovery_timeout_min bounds each.
 		AwaitedShellPrefixes: slices.Clone(masterAwaitedShellPrefixes),
 		Role:                 MerriamStrandRole,
 		Segment:              segmentcolor.Webster,
@@ -782,7 +777,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	}
 
 	// The state-mutation lease acquired above is held across this call.
-	// It spans the provider's startup window, bounded by shuttle.startup_timeout_s.
+	// It spans the provider's startup window, bounded by startup_timeout_s.
 	// At run entry no batch forks exist yet, so the hold stalls nothing in practice.
 	verifyGate, gateNotes := NewVerifyGate(deps.Geom, deps.Config.VerifyGateAttempts, batches, deps.ParentBranch, deps.FrictionDir, verifyFixPromptPath)
 	gate := make(shuttleengine.GateSpec, 0, len(deps.Gate)+1)
@@ -807,10 +802,6 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	// that pane would be invisible to every future reclaim.
 	// Two saves, not one, keep the reclaimable record ahead of the fallible resolve.
 	st.MasterStrand = handle.StrandGUID()
-	if masterNotePath != "" && !slices.Contains(st.MasterNotePaths, masterNotePath) {
-		st.MasterNotePaths = append(st.MasterNotePaths, masterNotePath)
-	}
-	st.MasterRecordsBase = masterRecordsBase
 	if err := SaveState(deps.Geom.WebsterDir, deps.Geom.ScratchDir, st); err != nil {
 		return RunResult{}, err
 	}
@@ -1090,7 +1081,7 @@ func runExitAuditCrossCheck(deps RunDeps, outcomePath, summaryPath string, resul
 		return nil, "", err
 	}
 	var candidates []AuditViolation
-	candidates = append(candidates, CheckParent(*result.ForkAudit, outcomePath, summaryPath, st.MasterNotePaths, deps.Geom.PaneCwd, deps.RefMatcher)...)
+	candidates = append(candidates, CheckParent(*result.ForkAudit, outcomePath, summaryPath, deps.Geom.PaneCwd, deps.RefMatcher)...)
 	for _, f := range result.ForkAudit.Forks {
 		candidates = append(candidates, CheckFork(f, outcomePath, summaryPath, deps.Geom.PaneCwd, planDirs, websterDirs, forkOwnReport(st, deps.Geom, f.TranscriptPath), deps.RefMatcher)...)
 	}
@@ -1211,9 +1202,6 @@ func deadEndBatchError(geom Geometry, st *State, batches []batcher.Batch, reentr
 		if why == "" {
 			continue
 		}
-		if bs.Digest != nil && bs.Digest.LastMessage != "" {
-			why += fmt.Sprintf(" (its last message: %s)", bs.Digest.LastMessage)
-		}
 		return fmt.Errorf("%w: batch %02d-%s %s, so a Master would only end the run stuck on it; %s; or %s",
 			ErrBatchDeadEnd, number, slug, why, wayForwardSteps(resetVerb(ResetToBatchStart, number), reentry), freshRestartSteps(reentry))
 	}
@@ -1266,17 +1254,13 @@ func pendingFindingsText(engines AuditEngines, st *State, geom Geometry, items [
 // pendingPathsWayForward returns the ordered steps that clear pending findings naming paths.
 // It also returns each path's note for the findings clause.
 // A finding with no path clears only through the reset route.
-// So does a finding with a path that nothing the run recorded can check.
-// A cleared contract file is exempt from that.
-// So is a path on the run's records side while st.MasterRecordsBase names a commit its repository holds.
+// So does a finding with a path that nothing the run recorded can check, unless the path is a cleared contract file.
 // The steps are then the reset to start, then reentry;
 // accept-audit refuses every finding while any one of them cannot be checked.
 // Otherwise the steps are the restores, then accept-audit, then reentry.
 // The restores are: git checkout of the differing tracked paths to the last batch head;
 // restore-plan for plan paths that differ;
-// a restore to st.MasterRecordsBase for a records-side path changed since that commit;
 // rm for a contract path that a fork, recovery or verify-fixer session wrote last.
-// A changed records-side path that exists under geom.FrictionDir takes no restore: the note is kept as written.
 // The error is a link-resolution or git probe failure.
 func pendingPathsWayForward(geom Geometry, st *State, writes RunWrites, paths []string, pathless bool, reentry string) (steps []string, notes map[string]string, err error) {
 	notes = map[string]string{}
@@ -1296,32 +1280,6 @@ func pendingPathsWayForward(geom Geometry, st *State, writes RunWrites, paths []
 	if err != nil {
 		return nil, nil, err
 	}
-	var tracked, recordsChanged []string
-	for _, p := range rest {
-		onRecords, clean, err := recordsSideStatus(geom, st.MasterRecordsBase, p)
-		if err != nil {
-			return nil, nil, err
-		}
-		if !onRecords {
-			tracked = append(tracked, p)
-			continue
-		}
-		if clean {
-			notes[p] = noteClearedRecords
-			continue
-		}
-		keep, err := isKeptFrictionNote(geom, p)
-		if err != nil {
-			return nil, nil, err
-		}
-		if keep {
-			notes[p] = noteKeptFriction
-			continue
-		}
-		notes[p] = noteChangedRecords
-		recordsChanged = append(recordsChanged, p)
-	}
-	rest = tracked
 	unchecked := pathless
 	for _, p := range slices.Concat(plan, rest) {
 		reason, uncheckable, err := uncheckableReason(geom, st, p)
@@ -1357,9 +1315,6 @@ func pendingPathsWayForward(geom Geometry, st *State, writes RunWrites, paths []
 	}
 	if len(plan) > 0 {
 		steps = append(steps, stepRestorePlan)
-	}
-	if len(recordsChanged) > 0 {
-		steps = append(steps, recordsRestoreStep(st.MasterRecordsBase, recordsChanged))
 	}
 	if len(unclearedPaths) > 0 {
 		steps = append(steps, "rm "+strings.Join(unclearedPaths, " "))

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -32,8 +32,7 @@ func reportCmd() *cobra.Command {
 		Short:       "total this machine's tier runs per slug and gate key",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug and gate key.
-A row holds the tier runs, the carried tiers, the partly carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
-A partly carried tier ran only what no earlier pass covered; it counts in partly_carried and not in tier_runs.
+A row holds the tier runs, the carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
@@ -88,7 +87,7 @@ func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.T
 // Inside a hub it is the gate directory of the Bolt checkout; outside every hub it is the worktree's own.
 func runLogDirOf(location *lymcwd.Location, inHub bool) string {
 	if inHub {
-		return gateslot.RunLogDir(gateslot.Dir(fabriclayout.BoltDir(location.HubPath)))
+		return gateslot.RunLogDir(gateslot.Dir(fabricengine.BoltDir(location.HubPath)))
 	}
 	return gateslot.RunLogDir(gateslot.WaitDir(location.WorktreePath()))
 }
@@ -98,10 +97,8 @@ type reportGroup struct {
 	slug, label string
 	runs        int
 	carried     int
-	// partlyCarried counts the runs of what was left of a tier an earlier pass covered in part.
-	partlyCarried int
-	waitSeconds   float64
-	wallSeconds   float64
+	waitSeconds float64
+	wallSeconds float64
 	// buildRuns and buildSeconds total the build step's records apart from the tier runs.
 	buildRuns    int
 	buildSeconds float64
@@ -129,11 +126,8 @@ func recordLabel(record gateslot.RunRecord) string {
 
 // runReport prints an ok envelope holding one row per slug and gate key of records, in slug then key order.
 // A non-empty slug keeps that slug's records only, and a record started before since is dropped when since is set.
-// A row carries the tier runs, the carried tiers and the partly carried tiers.
-// A partly carried tier is a run that names earlier passes it reuses.
-// It counts apart from the tier runs.
-// A row also carries the summed slot wait and wall time in seconds.
-// It carries the build step's runs and seconds and the records of cancelled calls too, each counted apart;
+// A row carries the tier runs, the carried tiers, the summed slot wait and wall time in seconds,
+// and the build step's runs and seconds and the records of cancelled calls, each counted apart;
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
 func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time) int {
 	var groups []*reportGroup
@@ -150,7 +144,9 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		group := groups[index]
 		if record.Abandoned {
 			group.abandonedRuns++
-			group.abandonedWaitSeconds += record.SlotWaitSeconds()
+			if !record.WaitStart.IsZero() {
+				group.abandonedWaitSeconds += record.Start.Sub(record.WaitStart).Seconds()
+			}
 			group.abandonedWallSeconds += record.WallSec
 			continue
 		}
@@ -159,15 +155,14 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			group.buildSeconds += record.WallSec
 			continue
 		}
-		switch {
-		case record.Carried:
+		if record.Carried {
 			group.carried++
-		case len(record.ReusedFrom) > 0:
-			group.partlyCarried++
-		default:
+		} else {
 			group.runs++
 		}
-		group.waitSeconds += record.SlotWaitSeconds()
+		if !record.WaitStart.IsZero() {
+			group.waitSeconds += record.Start.Sub(record.WaitStart).Seconds()
+		}
 		group.wallSeconds += record.WallSec
 		for _, launch := range record.Launches {
 			group.hasLaunches = true
@@ -186,7 +181,7 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 	for i, group := range groups {
 		row := map[string]any{
 			"slug": group.slug, "gate_key": group.label,
-			"tier_runs": group.runs, "carried": group.carried, "partly_carried": group.partlyCarried,
+			"tier_runs": group.runs, "carried": group.carried,
 			"wait_seconds": group.waitSeconds, "wall_seconds": group.wallSeconds,
 			"build_runs": group.buildRuns, "build_seconds": group.buildSeconds,
 			"abandoned_runs": group.abandonedRuns, "abandoned_wait_seconds": group.abandonedWaitSeconds, "abandoned_wall_seconds": group.abandonedWallSeconds,

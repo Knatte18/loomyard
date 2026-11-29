@@ -89,9 +89,9 @@ func (baseBatcher) Batch(_ *planparser.Plan, cards []planparser.Card, _ batcher.
 }
 
 // TestExecutionBatches asserts the batches each state shape resolves to.
-// With no state, the told batchifier's grouping applies.
+// With no state, the active batchifier's grouping applies.
 // A recorded partition keeps its profile and estimate, even after the size source changed.
-// A state with no partition gets the identity batchifier, whatever batchifier is told.
+// A state with no partition gets the identity batchifier, whatever batchifier is active.
 func TestExecutionBatches(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -115,7 +115,7 @@ func TestExecutionBatches(t *testing.T) {
 		wantStats [][2]any
 	}{
 		{
-			name:      "no state returns the told batchifier's grouping",
+			name:      "no state returns the active batchifier's grouping",
 			sizes:     linesSizes(10),
 			want:      []string{"01-a+02-b+03-c"},
 			wantStats: [][2]any{{"size", 7.0}},
@@ -134,7 +134,7 @@ func TestExecutionBatches(t *testing.T) {
 			wantStats: [][2]any{{"size", 7.0}},
 		},
 		{
-			name:      "a state without a partition batches with identity while a grouping batchifier is told",
+			name:      "a state without a partition batches with identity while a grouping batchifier is active",
 			state:     &websterengine.State{},
 			sizes:     linesSizes(10),
 			want:      []string{"01-a", "02-b", "03-c"},
