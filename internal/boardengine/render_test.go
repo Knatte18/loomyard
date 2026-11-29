@@ -138,8 +138,10 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		if _, err := os.Stat(ghost); !os.IsNotExist(err) {
 			t.Errorf("orphan prop-ghost.md should have been removed")
 		}
-		if _, err := os.Stat(filepath.Join(dir, boardengine.BoardDataFile)); err != nil {
-			t.Errorf("%s not written: %v", boardengine.BoardDataFile, err)
+		for _, name := range []string{boardengine.BoardDataFile, boardengine.BoardPageFile} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				t.Errorf("%s not written: %v", name, err)
+			}
 		}
 		manifest, err := os.ReadFile(filepath.Join(dir, ".board-rendered.json"))
 		if err != nil {
@@ -149,8 +151,10 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		if err := json.Unmarshal(manifest, &listed); err != nil {
 			t.Fatalf("decode render manifest: %v", err)
 		}
-		if !slices.Contains(listed, boardengine.BoardDataFile) {
-			t.Errorf("render manifest %v does not list %s", listed, boardengine.BoardDataFile)
+		for _, name := range []string{boardengine.BoardDataFile, boardengine.BoardPageFile} {
+			if !slices.Contains(listed, name) {
+				t.Errorf("render manifest %v does not list %s", listed, name)
+			}
 		}
 	})
 

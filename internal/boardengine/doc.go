@@ -343,8 +343,8 @@
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // So a file's handles have gaps, and layers, After cells and owners read the whole board.
 // README.md opens with the UTC date and time it was rendered, so its ages read as of that moment, and the prime owner.
-// Every write also renders board-data.js beside the README.
-// It is a window.BOARD assignment of the JSON view projection of the board.
+// Every write also renders board-data.js and board.html beside the README.
+// board-data.js is a window.BOARD assignment of the JSON view projection of the board, and board.html is the viewer page.
 // Each entry in it carries a revision, the hex SHA-256 of the entry's stored record.
 // A write checks that revision before it saves.
 // A project file opens with its handle and title and the render time.
@@ -813,6 +813,7 @@
 // The lym root pre-run registers it with `fabricengine.RegisterBoltReplayer`.
 // It claims these paths:
 // `board.json` and `README.md`;
+// `board-data.js` and `board.html`;
 // the `project-<slug>.md` files, of which `project-root.md` is the root project's and not a project's;
 // the `design-<slug>.md` and `decision-<slug>.md` files at the Bolt root;
 // the files directly in a raddle store directory, `raddle/<sketch>/<name>`.

@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1d1f21;
+  --muted: #6b7280;
+  --line: #d4d7dd;
+  --accent: #2563eb;
+  --warn-bg: #fff4e5;
+  --warn-fg: #7a3e00;
+  --chip-bg: #eef1f5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --fg: #e6e8eb;
+    --muted: #9aa3ad;
+    --line: #2f343b;
+    --accent: #7aa7ff;
+    --warn-bg: #3a2a12;
+    --warn-fg: #ffd19a;
+    --chip-bg: #22262c;
+  }
+}
+body {
+  margin: 0;
+  font: 14px/1.5 system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+header, main {
+  padding: 12px 16px;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+h1 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+h2 {
+  font-size: 16px;
+  margin: 18px 0 6px;
+}
+h3 {
+  font-size: 14px;
+  margin: 12px 0 4px;
+  color: var(--muted);
+}
+.facts, .count {
+  color: var(--muted);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 6px 0;
+}
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+button {
+  cursor: pointer;
+}
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+textarea {
+  min-height: 4em;
+}
+.wide {
+  width: 100%;
+  box-sizing: border-box;
+}
+.chip {
+  display: inline-block;
+  background: var(--chip-bg);
+  border-radius: 3px;
+  padding: 0 5px;
+  margin-right: 3px;
+  font-size: 12px;
+}
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.entry {
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
+}
+.entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 2px 0;
+  text-align: left;
+}
+.entry-head:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.handle {
+  color: var(--muted);
+  min-width: 3em;
+  font-variant-numeric: tabular-nums;
+}
+.panel {
+  padding: 6px 0 6px 3em;
+}
+.body {
+  border-left: 2px solid var(--line);
+  padding-left: 10px;
+}
+.body pre {
+  background: var(--chip-bg);
+  padding: 6px;
+  overflow-x: auto;
+}
+.body code {
+  background: var(--chip-bg);
+}
+.form {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+}
+.field {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.notice {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  padding: 6px 8px;
+  border-radius: 4px;
+  margin: 8px 0;
+}
+.error {
+  color: var(--warn-fg);
+}
+a {
+  color: var(--accent);
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Board</h1>
+<p id="meta" class="facts"></p>
+<p id="status" class="error"></p>
+</header>
+<main>
+<div id="filters" class="bar"></div>
+<p><input id="search" type="search" class="wide" placeholder="Search handle, slug, title, brief or body"></p>
+<div id="create"></div>
+<div id="orphans"></div>
+<div id="board"></div>
+</main>
+<script src="board-data.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var BOARD_PATH = "/api/board";
+  var WRITE_PATH = "/api/write";
+  var FILE_PATH = "/file/";
+  var TOKEN_PARAM = "t";
+  var TOKEN_KEY = "lym.board.token";
+  var RETRY_FIRST_MS = 1000;
+  var RETRY_LAST_MS = 8000;
+  var RETRY_BOUND_MS = 60000;
+  var KINDS = ["task", "note"];
+  var RUN_SEPARATOR = " · ";
+  var CREATE_KEY = "create";
+  var OPEN_LINE = "The board server does not answer. Run lym board open to start it.";
+  var REBUILD_LINE = "The board data is missing or did not parse. Run lym board rerender.";
+  var BULLET = /^\s*[-*+]\s+(.*)$/;
+  var ORDERED = /^\s*\d+[.)]\s+(.*)$/;
+  var HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
+  var FENCE = /^\s{0,3}(`{3,}|~{3,})(.*)$/;
+  var CLOSE_FENCE = /^\s{0,3}(`{3,}|~{3,})\s*$/;
+  var BLANK = /^\s*$/;
+  var HEADING_OFFSET = 3;
+  var MAX_HEADING_TAG = 6;
+
+  var httpMode = location.protocol === "http:";
+
+  var state = {
+    board: null,
+    revision: "",
+    token: "",
+    filters: { kind: [], type: [], area: [] },
+    search: "",
+    expanded: {},
+    createOpen: false,
+    drafts: {},
+    messages: {},
+    orphans: {}
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text) {
+      node.textContent = text;
+    }
+    return node;
+  }
+
+  function button(label, attributes) {
+    var node = el("button", null, label);
+    node.type = "button";
+    Object.keys(attributes).forEach(function (name) {
+      node.setAttribute(name, attributes[name]);
+    });
+    return node;
+  }
+
+  function sleep(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  // fetchJSON resolves with the answer body, which always carries an ok key.
+  // A network failure or a body that is not an answer is retried with backoff for a bounded minute.
+  function fetchJSON(path, init) {
+    var started = Date.now();
+    var wait = RETRY_FIRST_MS;
+    function attempt() {
+      return fetch(path, init)
+        .then(function (response) {
+          return response.json().then(function (body) {
+            if (body === null || typeof body !== "object" || !("ok" in body)) {
+              throw new Error("unexpected answer");
+            }
+            return body;
+          });
+        })
+        .catch(function (error) {
+          if (Date.now() - started >= RETRY_BOUND_MS) {
+            throw error;
+          }
+          var delay = wait;
+          wait = Math.min(wait * 2, RETRY_LAST_MS);
+          return sleep(delay).then(attempt);
+        });
+    }
+    return attempt();
+  }
+
+  function authHeaders(withJSON) {
+    var headers = { Authorization: "Bearer " + state.token };
+    if (withJSON) {
+      headers["Content-Type"] = "application/json";
+    }
+    return headers;
+  }
+
+  function showStatus(text) {
+    document.getElementById("status").textContent = text;
+  }
+
+  function showOffline() {
+    showStatus(OPEN_LINE);
+  }
+
+  function readToken() {
+    var fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
+    var token = fragment.get(TOKEN_PARAM);
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      history.replaceState(null, "", location.pathname + location.search);
+      return token;
+    }
+    return sessionStorage.getItem(TOKEN_KEY) || "";
+  }
+
+  function poll() {
+    var path = BOARD_PATH;
+    if (state.revision) {
+      path += "?after=" + encodeURIComponent(state.revision);
+    }
+    fetchJSON(path, { headers: authHeaders(false), cache: "no-store" })
+      .then(function (answer) {
+        if (!answer.ok) {
+          showStatus(answer.error || OPEN_LINE);
+          return;
+        }
+        state.revision = answer.revision || state.revision;
+        if (answer.board) {
+          applyBoard(answer.board);
+        }
+        showStatus("");
+        poll();
+      })
+      .catch(showOffline);
+  }
+
+  function applyBoard(board) {
+    state.board = board;
+    renderFilters();
+    renderAll();
+  }
+
+  function entryIndex(slug) {
+    return state.board.entries.findIndex(function (entry) {
+      return entry.slug === slug;
+    });
+  }
+
+  // knownEntry returns the entry on the board, or the one a refusal removed and its unsent edit is kept under.
+  function knownEntry(slug) {
+    var index = entryIndex(slug);
+    if (index >= 0) {
+      return state.board.entries[index];
+    }
+    return state.orphans[slug] || null;
+  }
+
+  function upsertEntry(entry) {
+    var index = entryIndex(entry.slug);
+    if (index >= 0) {
+      state.board.entries[index] = entry;
+    } else {
+      state.board.entries.push(entry);
+    }
+    delete state.orphans[entry.slug];
+  }
+
+  function dropEntry(slug) {
+    var index = entryIndex(slug);
+    if (index < 0) {
+      return;
+    }
+    state.orphans[slug] = state.board.entries[index];
+    state.board.entries.splice(index, 1);
+  }
+
+  function splitList(text) {
+    return String(text)
+      .split(",")
+      .map(function (item) {
+        return item.trim();
+      })
+      .filter(function (item) {
+        return item !== "";
+      });
+  }
+
+  function draftValue(key, field, fallback) {
+    var draft = state.drafts[key];
+    if (draft && draft[field] !== undefined) {
+      return draft[field];
+    }
+    return fallback;
+  }
+
+  function setMessage(key, text, isError, fresh) {
+    state.messages[key] = { text: text, error: isError, fresh: fresh || null };
+    renderAll();
+  }
+
+  // send posts one write. A revision is sent only when given, so a create carries none.
+  function send(key, op, slug, revision, fields, draftKey) {
+    var body = { op: op, slug: slug, fields: fields };
+    if (revision !== undefined) {
+      body.revision = revision;
+    }
+    fetchJSON(WRITE_PATH, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) })
+      .then(function (answer) {
+        onAnswer(key, slug, draftKey, answer);
+      })
+      .catch(showOffline);
+  }
+
+  function onAnswer(key, slug, draftKey, answer) {
+    showStatus("");
+    if (answer.ok) {
+      if (answer.entry) {
+        upsertEntry(answer.entry);
+      }
+      if (draftKey) {
+        delete state.drafts[draftKey];
+      }
+      if (key === CREATE_KEY) {
+        state.createOpen = false;
+      }
+      state.messages[key] = { text: "Saved.", error: false, fresh: null };
+    } else {
+      var message = { text: answer.error || "The write was refused.", error: true, fresh: null };
+      if (answer.entry !== undefined) {
+        if (answer.entry) {
+          upsertEntry(answer.entry);
+          message.fresh = answer.entry;
+        } else {
+          dropEntry(slug);
+        }
+      }
+      state.messages[key] = message;
+    }
+    renderAll();
+  }
+
+  function sendAction(slug, op) {
+    var entry = knownEntry(slug);
+    if (!entry) {
+      setMessage("entry:" + slug, "The entry is no longer on the board.", true, null);
+      return;
+    }
+    send("entry:" + slug, op, slug, entry.revision, {}, null);
+  }
+
+  function saveEdit(slug) {
+    var entry = knownEntry(slug);
+    if (!entry) {
+      setMessage("entry:" + slug, "The entry is no longer on the board.", true, null);
+      return;
+    }
+    var key = "edit:" + slug;
+    var fields = {
+      title: draftValue(key, "title", entry.title),
+      labels: splitList(draftValue(key, "labels", entry.types.concat(entry.areas).join(", "))),
+      brief: draftValue(key, "brief", entry.brief),
+      body: draftValue(key, "body", entry.body)
+    };
+    var projectSlug = projectSlugOf(entry.project);
+    var draft = state.drafts[key] || {};
+    if (projectSlug !== null || draft.project !== undefined) {
+      fields.project = draftValue(key, "project", projectSlug);
+    }
+    if (entry.kind === "task" && draft.depends_on !== undefined) {
+      fields.depends_on = splitList(draft.depends_on);
+    }
+    send("entry:" + slug, "edit", slug, entry.revision, fields, key);
+  }
+
+  function submitCreate() {
+    var key = CREATE_KEY;
+    var kind = draftValue(key, "kind", "task");
+    var fields = {
+      kind: kind,
+      title: draftValue(key, "title", ""),
+      labels: splitList(draftValue(key, "labels", "")),
+      brief: draftValue(key, "brief", ""),
+      body: draftValue(key, "body", ""),
+      project: draftValue(key, "project", "")
+    };
+    if (kind === "task") {
+      fields.depends_on = splitList(draftValue(key, "depends_on", ""));
+    }
+    send(key, "create", String(draftValue(key, "slug", "")).trim(), undefined, fields, key);
+  }
+
+  function dismissMessage(key) {
+    delete state.messages[key];
+    if (key.indexOf("entry:") === 0) {
+      var slug = key.slice("entry:".length);
+      if (state.orphans[slug]) {
+        delete state.orphans[slug];
+        delete state.drafts["edit:" + slug];
+      }
+    }
+    renderAll();
+  }
+
+  function runAction(op, slug) {
+    if (op === "toggle-create") {
+      state.createOpen = !state.createOpen;
+      renderCreate();
+      return;
+    }
+    if (op === "create") {
+      submitCreate();
+      return;
+    }
+    if (op === "save") {
+      saveEdit(slug);
+      return;
+    }
+    sendAction(slug, op);
+  }
+
+  function toggleFilter(group, value) {
+    var active = state.filters[group];
+    var index = active.indexOf(value);
+    if (index >= 0) {
+      active.splice(index, 1);
+    } else {
+      active.push(value);
+    }
+    renderFilters();
+    renderBoard();
+  }
+
+  function haystack(entry) {
+    return [entry.handle, entry.slug, entry.title, entry.brief, entry.body].join("\n").toLowerCase();
+  }
+
+  // groupPasses is true when the group is empty or one of its active values is among the entry's values.
+  function groupPasses(active, values) {
+    if (active.length === 0) {
+      return true;
+    }
+    return values.some(function (value) {
+      return active.indexOf(value) >= 0;
+    });
+  }
+
+  function passes(entry) {
+    var query = state.search.trim().toLowerCase();
+    if (query !== "" && haystack(entry).indexOf(query) < 0) {
+      return false;
+    }
+    return (
+      groupPasses(state.filters.kind, [entry.kind]) &&
+      groupPasses(state.filters.type, entry.types) &&
+      groupPasses(state.filters.area, entry.areas)
+    );
+  }
+
+  function rootHandle() {
+    return state.board.projects[0].handle;
+  }
+
+  function projectChoices() {
+    return state.board.projects.map(function (project) {
+      return {
+        value: project.handle === rootHandle() ? "" : project.slug,
+        label: project.handle + " " + project.title
+      };
+    });
+  }
+
+  // projectSlugOf returns the slug a write names for a project handle, "" for the root, or null when the board lists no such project.
+  function projectSlugOf(handle) {
+    if (handle === rootHandle()) {
+      return "";
+    }
+    var found = state.board.projects.find(function (project) {
+      return project.handle === handle;
+    });
+    return found ? found.slug : null;
+  }
+
+  // buildTree nests the open projects as the README does and files each passing entry under its project.
+  function buildTree(entries) {
+    var nodes = {};
+    state.board.projects.forEach(function (project) {
+      nodes[project.handle] = { project: project, children: [], entries: [] };
+    });
+    var top = nodes[rootHandle()];
+    state.board.projects.slice(1).forEach(function (project) {
+      var parent = nodes[project.parent] || top;
+      parent.children.push(nodes[project.handle]);
+    });
+    entries.forEach(function (entry) {
+      if (!passes(entry)) {
+        return;
+      }
+      var owner = nodes[entry.project] || top;
+      owner.entries.push(entry);
+    });
+    return top;
+  }
+
+  function countOf(node) {
+    return node.children.reduce(function (total, child) {
+      return total + countOf(child);
+    }, node.entries.length);
+  }
+
+  // groupBySection orders the entries by the board's section list, leaving out an empty section.
+  function groupBySection(entries) {
+    var order = state.board.sections.slice();
+    entries.forEach(function (entry) {
+      if (order.indexOf(entry.section) < 0) {
+        order.push(entry.section);
+      }
+    });
+    return order
+      .map(function (name) {
+        return {
+          name: name,
+          entries: entries.filter(function (entry) {
+            return entry.section === name;
+          })
+        };
+      })
+      .filter(function (group) {
+        return group.entries.length > 0;
+      });
+  }
+
+  // ageText is the compact age of a timestamp against the browser's clock, or "" when the stamp does not parse.
+  function ageText(stamp) {
+    var then = Date.parse(stamp);
+    if (isNaN(then)) {
+      return "";
+    }
+    var hours = Math.max(0, Math.floor((Date.now() - then) / 3600000));
+    if (hours < 24) {
+      return hours + "h";
+    }
+    var days = Math.floor(hours / 24);
+    if (days < 14) {
+      return days + "d";
+    }
+    return Math.floor(days / 7) + "w";
+  }
+
+  function factsText(entry) {
+    var parts = [entry.slug, entry.kind, "owner " + (entry.owner || "none")];
+    if (entry.recipe) {
+      parts.push("recipe " + entry.recipe);
+    }
+    var created = entry.created ? ageText(entry.created) : "";
+    if (created) {
+      parts.push("created " + created + " ago");
+    }
+    var revised = entry.revised ? ageText(entry.revised) : "";
+    if (revised) {
+      parts.push("revised " + revised + " ago");
+    }
+    return parts.join(RUN_SEPARATOR);
+  }
+
+  // fileHref is the address of a design or decision file: the file route over http, a relative path at file://.
+  function fileHref(name) {
+    if (httpMode) {
+      return FILE_PATH + encodeURIComponent(name) + "?" + TOKEN_PARAM + "=" + encodeURIComponent(state.token);
+    }
+    return "./" + encodeURIComponent(name);
+  }
+
+  function fileLink(name, text) {
+    var link = el("a", null, text);
+    link.setAttribute("href", fileHref(name));
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    return link;
+  }
+
+  function fileParagraph(name, label) {
+    var paragraph = el("p", "facts", label + ": ");
+    paragraph.appendChild(fileLink(name, name));
+    return paragraph;
+  }
+
+  function chips(labels) {
+    var row = el("p", "facts");
+    labels.forEach(function (label) {
+      row.appendChild(el("span", "chip", label));
+    });
+    return row;
+  }
+
+  function closesFence(line, marker) {
+    var close = CLOSE_FENCE.exec(line);
+    return close !== null && close[1].charAt(0) === marker.charAt(0) && close[1].length >= marker.length;
+  }
+
+  function isBlockStart(line) {
+    return FENCE.test(line) || HEADING.test(line) || BULLET.test(line) || ORDERED.test(line);
+  }
+
+  // safeTarget returns a link target the page keeps, or "" for one it renders as plain text.
+  function safeTarget(raw) {
+    var target = raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\n\r]/g, "");
+    if (target === "") {
+      return "";
+    }
+    var scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(target);
+    if (scheme) {
+      var name = scheme[1].toLowerCase();
+      return name === "http" || name === "https" ? target : "";
+    }
+    if (/^[\/\\]{2}/.test(target)) {
+      return "";
+    }
+    return target;
+  }
+
+  function linkNode(label, target) {
+    if (target === "") {
+      return document.createTextNode(label);
+    }
+    var link = el("a");
+    link.setAttribute("href", target);
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    appendInline(link, label);
+    return link;
+  }
+
+  // inlineToken returns the node a Markdown span starting at index makes, and where it ends, or null when none starts there.
+  // Text reaches the page only as text nodes, so nothing in a body is read as markup.
+  function inlineToken(text, index) {
+    var ch = text.charAt(index);
+    if (ch === "`") {
+      var closeCode = text.indexOf("`", index + 1);
+      if (closeCode > index) {
+        return { node: el("code", null, text.slice(index + 1, closeCode)), end: closeCode + 1 };
+      }
+      return null;
+    }
+    if (ch === "[") {
+      var closeLabel = text.indexOf("](", index + 1);
+      var closeTarget = closeLabel < 0 ? -1 : text.indexOf(")", closeLabel + 2);
+      if (closeLabel < 0 || closeTarget < 0) {
+        return null;
+      }
+      var label = text.slice(index + 1, closeLabel);
+      var target = safeTarget(text.slice(closeLabel + 2, closeTarget));
+      return { node: linkNode(label, target), end: closeTarget + 1 };
+    }
+    if (ch === "*" || ch === "_") {
+      var doubled = text.substr(index, 2) === ch + ch;
+      if (ch === "_" && !doubled) {
+        return null;
+      }
+      var delim = doubled ? ch + ch : ch;
+      var closeEmphasis = text.indexOf(delim, index + delim.length);
+      if (closeEmphasis <= index + delim.length) {
+        return null;
+      }
+      var emphasis = el(doubled ? "strong" : "em");
+      appendInline(emphasis, text.slice(index + delim.length, closeEmphasis));
+      return { node: emphasis, end: closeEmphasis + delim.length };
+    }
+    return null;
+  }
+
+  function appendInline(parent, text) {
+    var pending = "";
+    var index = 0;
+    while (index < text.length) {
+      var token = inlineToken(text, index);
+      if (token) {
+        if (pending !== "") {
+          parent.appendChild(document.createTextNode(pending));
+          pending = "";
+        }
+        parent.appendChild(token.node);
+        index = token.end;
+      } else {
+        pending += text.charAt(index);
+        index += 1;
+      }
+    }
+    if (pending !== "") {
+      parent.appendChild(document.createTextNode(pending));
+    }
+  }
+
+  function headingNode(level, text) {
+    var node = el("h" + Math.min(level + HEADING_OFFSET, MAX_HEADING_TAG));
+    appendInline(node, text);
+    return node;
+  }
+
+  // bodyNode renders the Markdown subset a body holds: headings, paragraphs, lists, fenced code and inline spans.
+  function bodyNode(text) {
+    var wrap = el("div", "body");
+    var lines = text.replace(/\r\n?/g, "\n").split("\n");
+    var index = 0;
+    while (index < lines.length) {
+      var line = lines[index];
+      var fence = FENCE.exec(line);
+      if (fence) {
+        var marker = fence[1];
+        var code = [];
+        index += 1;
+        while (index < lines.length && !closesFence(lines[index], marker)) {
+          code.push(lines[index]);
+          index += 1;
+        }
+        index += 1;
+        var pre = el("pre");
+        pre.appendChild(el("code", null, code.join("\n")));
+        wrap.appendChild(pre);
+        continue;
+      }
+      if (BLANK.test(line)) {
+        index += 1;
+        continue;
+      }
+      var heading = HEADING.exec(line);
+      if (heading) {
+        wrap.appendChild(headingNode(heading[1].length, heading[2]));
+        index += 1;
+        continue;
+      }
+      var list = ORDERED.test(line) ? ORDERED : BULLET.test(line) ? BULLET : null;
+      if (list) {
+        var items = el(list === ORDERED ? "ol" : "ul");
+        while (index < lines.length && list.test(lines[index])) {
+          var item = el("li");
+          appendInline(item, list.exec(lines[index])[1]);
+          items.appendChild(item);
+          index += 1;
+        }
+        wrap.appendChild(items);
+        continue;
+      }
+      var paragraph = [];
+      while (index < lines.length && !BLANK.test(lines[index]) && !isBlockStart(lines[index])) {
+        paragraph.push(lines[index].trim());
+        index += 1;
+      }
+      var p = el("p");
+      appendInline(p, paragraph.join(" "));
+      wrap.appendChild(p);
+    }
+    return wrap;
+  }
+
+  function fieldRow(label, control) {
+    var row = el("label", "field");
+    row.appendChild(el("span", null, label));
+    row.appendChild(control);
+    return row;
+  }
+
+  function bindControl(control, key, field, value) {
+    control.setAttribute("data-draft", key);
+    control.setAttribute("data-field", field);
+    control.value = draftValue(key, field, value);
+    return control;
+  }
+
+  function textControl(key, field, value) {
+    var input = el("input", "wide");
+    input.type = "text";
+    return bindControl(input, key, field, value);
+  }
+
+  function areaControl(key, field, value) {
+    return bindControl(el("textarea", "wide"), key, field, value);
+  }
+
+  function selectControl(key, field, choices, value) {
+    var select = el("select", "wide");
+    choices.forEach(function (choice) {
+      var option = el("option", null, choice.label);
+      option.value = choice.value;
+      select.appendChild(option);
+    });
+    return bindControl(select, key, field, value);
+  }
+
+  function editForm(entry) {
+    var key = "edit:" + entry.slug;
+    var form = el("div", "form");
+    form.appendChild(fieldRow("Title", textControl(key, "title", entry.title)));
+    form.appendChild(fieldRow("Labels, comma separated", textControl(key, "labels", entry.types.concat(entry.areas).join(", "))));
+    form.appendChild(fieldRow("Brief", textControl(key, "brief", entry.brief)));
+    form.appendChild(fieldRow("Body", areaControl(key, "body", entry.body)));
+    var projectSlug = projectSlugOf(entry.project);
+    if (projectSlug !== null) {
+      form.appendChild(fieldRow("Project", selectControl(key, "project", projectChoices(), projectSlug)));
+    }
+    if (entry.kind === "task") {
+      form.appendChild(fieldRow("Depends on, comma-separated slugs (sent only once edited)", textControl(key, "depends_on", "")));
+    }
+    form.appendChild(button("Save", { "data-action": "save", "data-slug": entry.slug }));
+    return form;
+  }
+
+  function createForm() {
+    var key = CREATE_KEY;
+    var kind = draftValue(key, "kind", "task");
+    var form = el("div", "form");
+    form.appendChild(fieldRow("Slug", textControl(key, "slug", "")));
+    form.appendChild(
+      fieldRow(
+        "Kind",
+        selectControl(
+          key,
+          "kind",
+          [
+            { value: "task", label: "Task" },
+            { value: "note", label: "Note" }
+          ],
+          "task"
+        )
+      )
+    );
+    form.appendChild(fieldRow("Title", textControl(key, "title", "")));
+    form.appendChild(fieldRow("Labels, comma separated", textControl(key, "labels", "")));
+    form.appendChild(fieldRow("Brief", textControl(key, "brief", "")));
+    form.appendChild(fieldRow("Body", areaControl(key, "body", "")));
+    form.appendChild(fieldRow("Project", selectControl(key, "project", projectChoices(), "")));
+    if (kind === "task") {
+      form.appendChild(fieldRow("Depends on, comma-separated slugs", textControl(key, "depends_on", "")));
+    }
+    form.appendChild(button("Create", { "data-action": "create" }));
+    return form;
+  }
+
+  // actionsFor lists the release, promote, draft and undraft actions an entry's kind and status allow.
+  function actionsFor(entry) {
+    var actions = [];
+    if (entry.kind === "note") {
+      actions.push({ op: "promote", label: "Promote" });
+    }
+    if (entry.kind === "task") {
+      if (entry.status === "") {
+        actions.push({ op: "draft", label: "Draft" });
+      }
+      if (entry.status === "draft") {
+        actions.push({ op: "undraft", label: "Undraft" });
+      }
+      if (entry.status !== "" && entry.status.indexOf(RUN_SEPARATOR) < 0) {
+        actions.push({ op: "release", label: "Release" });
+      }
+    }
+    return actions;
+  }
+
+  function actionRow(entry) {
+    var row = el("div", "actions");
+    actionsFor(entry).forEach(function (action) {
+      row.appendChild(button(action.label, { "data-action": action.op, "data-slug": entry.slug }));
+    });
+    return row;
+  }
+
+  // messageNode shows the last answer kept under key, with the fresh entry of a stale refusal beside the unsent edit.
+  function messageNode(key) {
+    var message = state.messages[key];
+    if (!message) {
+      return null;
+    }
+    var box = el("div", message.error ? "notice" : "facts");
+    box.appendChild(el("p", message.error ? "error" : null, message.text));
+    if (message.fresh) {
+      var fresh = message.fresh;
+      box.appendChild(el("p", "facts", "Entry on the board now:"));
+      box.appendChild(el("p", null, fresh.handle + " " + fresh.title + (fresh.status ? RUN_SEPARATOR + fresh.status : "")));
+      if (fresh.brief) {
+        box.appendChild(el("p", null, fresh.brief));
+      }
+      if (fresh.body) {
+        box.appendChild(bodyNode(fresh.body));
+      }
+    }
+    box.appendChild(button("Dismiss", { "data-dismiss": key }));
+    return box;
+  }
+
+  function entryPanel(entry) {
+    var panel = el("div", "panel");
+    if (entry.brief) {
+      panel.appendChild(el("p", null, entry.brief));
+    }
+    panel.appendChild(el("p", "facts", factsText(entry)));
+    if (entry.design_file) {
+      panel.appendChild(fileParagraph(entry.design_file, "Design"));
+    }
+    if (entry.decision_file) {
+      panel.appendChild(fileParagraph(entry.decision_file, "Decision record"));
+    }
+    if (entry.body) {
+      panel.appendChild(bodyNode(entry.body));
+    }
+    if (httpMode) {
+      panel.appendChild(actionRow(entry));
+      var message = messageNode("entry:" + entry.slug);
+      if (message) {
+        panel.appendChild(message);
+      }
+      panel.appendChild(editForm(entry));
+    }
+    return panel;
+  }
+
+  function entryRow(entry) {
+    var item = el("li", "entry");
+    var expanded = state.expanded[entry.slug] === true;
+    var head = el("button", "entry-head");
+    head.type = "button";
+    head.setAttribute("data-slug", entry.slug);
+    head.setAttribute("aria-expanded", String(expanded));
+    head.appendChild(el("span", "handle", entry.handle));
+    head.appendChild(el("span", "title", entry.title));
+    if (entry.status) {
+      head.appendChild(el("span", "chip", entry.status));
+    }
+    entry.types.concat(entry.areas).forEach(function (label) {
+      head.appendChild(el("span", "chip", label));
+    });
+    item.appendChild(head);
+    if (expanded) {
+      item.appendChild(entryPanel(entry));
+    }
+    return item;
+  }
+
+  function entryList(entries) {
+    var list = el("ul", "entries");
+    entries.forEach(function (entry) {
+      list.appendChild(entryRow(entry));
+    });
+    return list;
+  }
+
+  function renderNode(node) {
+    var count = countOf(node);
+    if (count === 0) {
+      return null;
+    }
+    var section = el("section", "project");
+    var heading = el("h2", null, node.project.handle + " " + node.project.title);
+    heading.appendChild(el("span", "count", " (" + count + ")"));
+    section.appendChild(heading);
+    if (node.project.brief) {
+      section.appendChild(el("p", null, node.project.brief));
+    }
+    if (node.project.labels.length > 0) {
+      section.appendChild(chips(node.project.labels));
+    }
+    if (node.project.design_file) {
+      section.appendChild(fileParagraph(node.project.design_file, "Design"));
+    }
+    node.children.forEach(function (child) {
+      var childNode = renderNode(child);
+      if (childNode) {
+        section.appendChild(childNode);
+      }
+    });
+    groupBySection(node.entries).forEach(function (group) {
+      var groupHeading = el("h3", null, group.name);
+      groupHeading.appendChild(el("span", "count", " (" + group.entries.length + ")"));
+      section.appendChild(groupHeading);
+      section.appendChild(entryList(group.entries));
+    });
+    return section;
+  }
+
+  function addFilterGroup(bar, group, title, values) {
+    if (values.length === 0) {
+      return;
+    }
+    bar.appendChild(el("span", "facts", title));
+    values.forEach(function (value) {
+      var active = state.filters[group].indexOf(value) >= 0;
+      bar.appendChild(
+        button(value, { "data-group": group, "data-value": value, "aria-pressed": String(active) })
+      );
+    });
+  }
+
+  function renderFilters() {
+    var bar = document.getElementById("filters");
+    bar.textContent = "";
+    addFilterGroup(bar, "kind", "Kind", KINDS);
+    addFilterGroup(bar, "type", "Type", state.board.types);
+    addFilterGroup(bar, "area", "Area", state.board.areas);
+  }
+
+  function renderHeader() {
+    document.getElementById("meta").textContent =
+      "Rendered " + state.board.rendered + " · Prime owner " + (state.board.prime_owner || "none recorded");
+  }
+
+  function renderCreate() {
+    var holder = document.getElementById("create");
+    holder.textContent = "";
+    if (!httpMode || !state.board) {
+      return;
+    }
+    holder.appendChild(button(state.createOpen ? "Hide new entry" : "New entry", { "data-action": "toggle-create" }));
+    if (state.createOpen) {
+      holder.appendChild(createForm());
+      var message = messageNode(CREATE_KEY);
+      if (message) {
+        holder.appendChild(message);
+      }
+    }
+  }
+
+  // renderOrphans keeps the unsent edit of an entry a refusal removed from the board.
+  function renderOrphans() {
+    var holder = document.getElementById("orphans");
+    holder.textContent = "";
+    Object.keys(state.orphans).forEach(function (slug) {
+      var entry = state.orphans[slug];
+      var box = el("div", "notice");
+      box.appendChild(el("p", null, entry.handle + " " + entry.slug + " is no longer on the board. Its unsent edit is kept below."));
+      var message = messageNode("entry:" + slug);
+      if (message) {
+        box.appendChild(message);
+      }
+      box.appendChild(editForm(entry));
+      holder.appendChild(box);
+    });
+  }
+
+  function renderBoard() {
+    var holder = document.getElementById("board");
+    holder.textContent = "";
+    if (!state.board) {
+      return;
+    }
+    var node = renderNode(buildTree(state.board.entries));
+    if (node) {
+      holder.appendChild(node);
+    } else {
+      holder.appendChild(el("p", "facts", "No entry matches the filters."));
+    }
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderCreate();
+    renderOrphans();
+    renderBoard();
+  }
+
+  function onClick(event) {
+    var target = event.target;
+    var filter = target.closest("button[data-group]");
+    if (filter) {
+      toggleFilter(filter.getAttribute("data-group"), filter.getAttribute("data-value"));
+      return;
+    }
+    var head = target.closest(".entry-head");
+    if (head) {
+      var slug = head.getAttribute("data-slug");
+      state.expanded[slug] = !state.expanded[slug];
+      renderBoard();
+      return;
+    }
+    var action = target.closest("button[data-action]");
+    if (action) {
+      runAction(action.getAttribute("data-action"), action.getAttribute("data-slug"));
+      return;
+    }
+    var dismiss = target.closest("button[data-dismiss]");
+    if (dismiss) {
+      dismissMessage(dismiss.getAttribute("data-dismiss"));
+    }
+  }
+
+  function onInput(event) {
+    var target = event.target;
+    if (target.id === "search") {
+      state.search = target.value;
+      renderBoard();
+      return;
+    }
+    var key = target.getAttribute("data-draft");
+    if (!key) {
+      return;
+    }
+    var field = target.getAttribute("data-field");
+    if (!state.drafts[key]) {
+      state.drafts[key] = {};
+    }
+    state.drafts[key][field] = target.value;
+    if (field === "kind") {
+      renderCreate();
+    }
+  }
+
+  // start picks the mode by the page's protocol before it reads window.BOARD:
+  // at file:// the page shows the data the file holds and writes nothing; over http it reads and writes through the server.
+  function start() {
+    document.addEventListener("click", onClick);
+    document.addEventListener("input", onInput);
+    if (!httpMode) {
+      if (!window.BOARD) {
+        showStatus(REBUILD_LINE);
+        return;
+      }
+      applyBoard(window.BOARD);
+      return;
+    }
+    state.token = readToken();
+    if (!state.token) {
+      showOffline();
+      return;
+    }
+    poll();
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>
