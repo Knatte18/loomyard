@@ -42,7 +42,7 @@ func TestBuildWorkspace(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := BuildWorkspace(tt.folders, tt.settings)
+			got, err := BuildWorkspace(tt.folders, tt.settings, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -51,6 +51,31 @@ func TestBuildWorkspace(t *testing.T) {
 			}
 			if tt.valid && !json.Valid(got) {
 				t.Errorf("output is not valid JSON:\n%s", got)
+			}
+		})
+	}
+
+	t.Run("MembersSplicedAfterSettingsInNameOrder", func(t *testing.T) {
+		t.Parallel()
+		members := map[string]json.RawMessage{
+			"tasks": json.RawMessage("[{\"label\": \"x\"}]\n"),
+			"alpha": json.RawMessage("1 \n"),
+		}
+		got, err := BuildWorkspace(folders, []byte(`{"a": 1}`), members)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := head + `{"a": 1}` + ",\n  \"alpha\": 1" + ",\n  \"tasks\": [{\"label\": \"x\"}]" + "\n}\n"
+		if string(got) != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	})
+	for _, name := range []string{"folders", "settings"} {
+		t.Run("RefusesMemberNamed_"+name, func(t *testing.T) {
+			t.Parallel()
+			members := map[string]json.RawMessage{name: json.RawMessage("1")}
+			if _, err := BuildWorkspace(folders, nil, members); err == nil {
+				t.Errorf("BuildWorkspace with a member named %q: no error; want one", name)
 			}
 		})
 	}

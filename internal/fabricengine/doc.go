@@ -1801,6 +1801,8 @@
 // Each file splices its settings with the workspace look `vscode.WorkspaceSettings` sets.
 // The title is `[<shortname>] <name> workspace` through `internal/consoletitle`, named after the repository or the beam,
 // so a workspace window is told apart from the worktree whose settings it carries.
+// Each file also takes the extra top-level members of the installed `WorkspaceContent` hook, a general seam.
+// Fabric reads only their names, refuses a member named as its `lym.generated` mark, and passes the values on unread.
 // A regeneration runs under `HubWorkspaceLockPath(hub)`, a leaf lock under the hub scratch directory.
 // It lists the folders only after taking the lock, so a pair created while the regeneration waits is listed.
 // It reads the folder names before taking the lock, so the namer's own locks never nest inside it.

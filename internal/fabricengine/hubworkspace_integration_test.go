@@ -184,6 +184,55 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		requireFolderNames(t, fabricengine.BeamWorkspacePath(h.Location, "b"), "b", prime, "Bolt", "m")
 	})
 
+	t.Run("HandsTheHookTheHubAndEachBeamAnchor", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		type call struct{ hubPath, beam, anchorPath string }
+		var calls []call
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(hubPath, beam, anchorPath string) map[string]json.RawMessage {
+			calls = append(calls, call{hubPath, beam, anchorPath})
+			return nil
+		}))
+
+		regenerateHub(t, h)
+
+		want := []call{
+			{h.Path, "", filepath.Join(h.PrimeWorktree(), "backend")},
+			{h.Path, "b", filepath.Join(h.PairCodeWorktree("b"), "backend")},
+		}
+		if !slices.Equal(calls, want) {
+			t.Errorf("hook calls = %v; want %v", calls, want)
+		}
+	})
+
+	for _, member := range []string{"lym.generated", "folders", "settings"} {
+		t.Run("RefusesHookMember_"+member+"_AndWritesNoFile", func(t *testing.T) {
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			hubforge.AddPairWith(t, h, "b", beamAddOptions)
+			addRawWorktree(t, h, "new")
+			hubPath := fabricengine.HubWorkspacePath(h.Location)
+			beamPath := fabricengine.BeamWorkspacePath(h.Location, "b")
+			before := map[string][]byte{hubPath: readWorkspaceBytes(t, hubPath), beamPath: readWorkspaceBytes(t, beamPath)}
+			t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+				if beam != "b" {
+					return nil
+				}
+				return map[string]json.RawMessage{member: json.RawMessage("true")}
+			}))
+
+			_, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
+
+			if err == nil {
+				t.Fatalf("RegenerateHubWorkspace with a hook member %q: no error; want one", member)
+			}
+			for file, want := range before {
+				if got := readWorkspaceBytes(t, file); !slices.Equal(got, want) {
+					t.Errorf("%s changed by a refused regeneration:\n%s\nwant\n%s", filepath.Base(file), got, want)
+				}
+			}
+		})
+	}
+
 	t.Run("ListsFolderAddedWhileWaitingForTheLock", func(t *testing.T) {
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		l := *h.Location
@@ -358,6 +407,20 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 			}
 			if _, marked := ws["lym.generated"]; marked != want {
 				t.Errorf("%s carries the generated mark = %v; want %v", filepath.Base(file), marked, want)
+			}
+		}
+	})
+
+	t.Run("AddsNoHookMemberWithNoHookInstalled", func(t *testing.T) {
+		t.Parallel()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+
+		path, _ := regenerateHub(t, h)
+
+		for _, file := range []string{path, fabricengine.BeamWorkspacePath(h.Location, "b")} {
+			if _, ok := workspaceKeys(t, file)["tasks"]; ok {
+				t.Errorf("%s carries a tasks key with no hook installed", filepath.Base(file))
 			}
 		}
 	})
@@ -705,6 +768,26 @@ func writeSettingsAt(t *testing.T, dir, content string) {
 	if err := os.WriteFile(filepath.Join(dir, ".vscode", "settings.json"), []byte(content), 0o644); err != nil {
 		t.Fatalf("write settings: %v", err)
 	}
+}
+
+// workspaceKeys returns the top-level keys of the workspace file at path.
+func workspaceKeys(t *testing.T, path string) map[string]json.RawMessage {
+	t.Helper()
+	var ws map[string]json.RawMessage
+	if err := json.Unmarshal(readWorkspaceBytes(t, path), &ws); err != nil {
+		t.Fatalf("%s is not valid JSON: %v", path, err)
+	}
+	return ws
+}
+
+// readWorkspaceBytes returns the bytes of the file at path.
+func readWorkspaceBytes(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return data
 }
 
 // workspaceSettings returns the settings the workspace file at path carries.
