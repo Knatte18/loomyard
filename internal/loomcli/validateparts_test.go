@@ -92,7 +92,7 @@ func partsFixture(t *testing.T, anchorPath, partsText, partsMax string) *loomCLI
 	}
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:          planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:         anchorPath,
 		WorktreeRoot:       plankit.Repo(t, map[string]string{"internal/x/x.go": "package x\n", "internal/y/y.go": "package y\n"}),
 		DecisionRecordPath: recordPath,

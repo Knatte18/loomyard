@@ -61,7 +61,7 @@ func seedHubGateConfig(t *testing.T, hubPath string) {
 // hubGeometryWithIndex returns the hub geometry of layout with the real code index the CLI layer wires.
 func hubGeometryWithIndex(layout *lymcwd.Location) websterengine.Geometry {
 	geom := hubgeom.WebsterGeometry(layout)
-	geom.Index = planglyph.NewIndex(fabricengine.NewReferenceRule())
+	geom.Index = planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
 	return geom
 }
 

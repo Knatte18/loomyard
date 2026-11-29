@@ -161,7 +161,7 @@ func TestSmokeGate_RepromptsThroughARealPaneAndFixesTheArtifact(t *testing.T) {
 		SupportLogPath: supportLogPath,
 		RelevantPath:   filepath.Join(filepath.Dir(supportLogPath), "relevant.md"),
 		WorktreeRoot:   filepath.Dir(supportLogPath),
-		Index:          planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		Index:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		History:        func() ([][]byte, error) { return nil, nil },
 		Citations:      true,
 	})

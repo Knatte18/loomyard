@@ -21,7 +21,7 @@
 //
 // The finding types and ErrQuarryUnavailable are declared in internal/planindex, which links no tree-sitter;
 // this package aliases them, so errors.Is matches under either name.
-// NewIndex returns the real planindex.Index.
+// NewSlottedIndex returns the real planindex.Index.
 // A package that calls the code index receives it from the CLI layer instead of importing planglyph.
 //
 // The list below is the canonical list of every resolve-backed Finding.Check ID this package can raise.

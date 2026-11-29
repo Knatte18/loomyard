@@ -115,7 +115,7 @@ func TestAmendsPlanDuringWebster_KeepsDoneBatches(t *testing.T) {
 		t.Errorf("LoadState() after the goto = %+v; want %+v", after, recorded)
 	}
 
-	result, err := loomshed.NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), loomshed.PlanContext{})()
+	result, err := loomshed.NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), loomshed.PlanContext{})()
 	if err != nil {
 		t.Fatalf("plan gate error = %v; want nil", err)
 	}

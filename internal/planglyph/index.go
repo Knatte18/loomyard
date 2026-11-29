@@ -17,14 +17,11 @@ var (
 	_ planindex.Delta = batchDelta{}
 )
 
-// NewIndex returns the real code index, each method forwarding to the gate of the same name in this package.
-// matcher is the fabric-reference rule the index's format and rework validations run as planparser's card-fabric-reference check; dispatch validation does not run it.
-// Its type load is unslotted.
-func NewIndex(matcher planparser.FabricReferenceMatcher) planindex.Index {
-	return index{matcher: matcher, loader: defaultTypesLoader}
-}
-
-// NewSlottedIndex is NewIndex whose caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
+// NewSlottedIndex returns the real code index, each method forwarding to the gate of the same name in this package.
+// matcher is the fabric-reference rule behind planparser's card-fabric-reference check.
+// The index's format and rework validations run that check;
+// dispatch validation does not run it.
+// The index's caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
 // The wait is bounded.
 // A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does.
 // A nil slots loads without a slot.

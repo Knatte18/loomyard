@@ -201,7 +201,7 @@ func planFixtureInvalidFormat(t *testing.T, anchorPath, worktreeRoot string) *lo
 	}
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -241,7 +241,7 @@ func verifyPlanFixture(t *testing.T, anchorPath, worktreeRoot, language, verifyB
 	})
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -273,7 +273,7 @@ func glyphRepoPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget, 
 	})
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -300,7 +300,7 @@ func symbolRenamePlanFixture(t *testing.T, anchorPath, worktreeRoot string) *loo
 	})
 
 	return &loomCLI{env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -360,7 +360,7 @@ func testTierPlanFixture(t *testing.T, anchorPath, worktreeRoot string) *loomCLI
 	})
 
 	return &loomCLI{env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -499,7 +499,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 			// This case asserts them explicitly, rather than through the pv == cv comparison every other fixture uses.
 			name: "NoPlanDirectory",
 			build: func(t *testing.T, anchorPath, worktreeRoot string) *loomCLI {
-				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{AnchorPath: anchorPath, WorktreeRoot: worktreeRoot, PlanIndex: planglyph.NewIndex(fabricengine.NewReferenceRule())}}
+				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{AnchorPath: anchorPath, WorktreeRoot: worktreeRoot, PlanIndex: planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)}}
 			},
 			wantGate: verdictStuck,
 			wantCLI:  verdictError,
@@ -551,7 +551,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 					}},
 				})
 				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-					PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+					PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 					AnchorPath:   anchorPath,
 					WorktreeRoot: worktreeRoot,
 				}}
@@ -692,7 +692,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 			if tc.seamTests {
 				planContext.SeamTests = loomshed.SeamTestReader(c.env.WorktreeRoot)
 			}
-			gate := newGate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.RunScratchDir, planglyph.NewIndex(fabricengine.NewReferenceRule()), planContext)
+			gate := newGate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.RunScratchDir, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), planContext)
 			result, err := gate()
 			pv := producerVerdict(result, err)
 
@@ -880,7 +880,7 @@ func reworkParityFixture(t *testing.T, anchorPath, worktreeRoot string, cardNumb
 		}
 	}
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 		Rework: loomshed.PRReworkDeps{ReadCommitted: func(rel string) ([]byte, bool, error) {
@@ -914,7 +914,7 @@ func seamTestPlanFixture(t *testing.T, anchorPath, worktreeRoot string) *loomCLI
 	})
 
 	return &loomCLI{env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}

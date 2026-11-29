@@ -55,7 +55,7 @@ func TestIndex_AppendsPlanChecks(t *testing.T) {
 
 	offending := declaring("plan:internal/x#hostBranch", "func hostBranch()")
 	plain := declaring("plan:internal/x#plainName", "func plainName()")
-	idx := NewIndex(noFabricReference{})
+	idx := index{matcher: noFabricReference{}, loader: defaultTypesLoader}
 
 	tests := []struct {
 		name string
@@ -248,7 +248,7 @@ func TestResolveGlyphs(t *testing.T) {
 		"p/g1.go":        "package p\n\nfunc G() {}\n",
 		"p/g2.go":        "package p\n\nfunc G() {}\n",
 	})
-	idx := NewIndex(noFabricReference{})
+	idx := index{matcher: noFabricReference{}, loader: defaultTypesLoader}
 
 	glyphs := []string{"p#T", "p#F", "p#G", "p#Missing", "nosuch#X", "p#bad#x"}
 	answers, err := idx.ResolveGlyphs(root, glyphs)

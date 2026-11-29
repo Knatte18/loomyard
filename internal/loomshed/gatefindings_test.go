@@ -51,7 +51,7 @@ func TestDiscussionGate_FailureSurfacesItsFindings(t *testing.T) {
 		SupportLogPath: supportLog,
 		RelevantPath:   filepath.Join(dir, "relevant.md"),
 		WorktreeRoot:   dir,
-		Index:          planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		Index:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		History:        func() ([][]byte, error) { return nil, nil },
 		Citations:      true,
 	})
@@ -104,7 +104,7 @@ func TestPlanGate_FailureSurfacesItsFindings(t *testing.T) {
 	}
 
 	buf := logcapture.Capture(t)
-	gate := NewPlanGate(anchorPath, anchorPath, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
+	gate := NewPlanGate(anchorPath, anchorPath, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
 
 	result, err := gate()
 	if err != nil {

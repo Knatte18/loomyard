@@ -88,7 +88,7 @@ func TestValidateLoomDiscussion_Citations(t *testing.T) {
 	t.Parallel()
 
 	repo := newCitationRepo(t, citationFixtureFiles)
-	index := planglyph.NewIndex(fabricengine.NewReferenceRule())
+	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
 
 	const (
 		pathWayForward   = "way forward: correct the path, or mark one the task creates or removes with ` (new)` or ` (removed)` right after the closing backtick"

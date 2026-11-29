@@ -20,11 +20,12 @@ func (failingTypesLoader) load(string, []string) ([]*packages.Package, error) {
 	return nil, errors.New("type load disabled in the untagged tier")
 }
 
-// TestMain sets up the hermetic git environment, then runs the tests under tmuxkit.Main.
-// It replaces defaultTypesLoader, which is process-global, before any test runs,
+// defaultTypesLoader is the types loader this package's tests run the plan gates with,
 // so an untagged test never spawns go list.
+var defaultTypesLoader typesLoader = failingTypesLoader{}
+
+// TestMain sets up the hermetic git environment, then runs the tests under tmuxkit.Main.
 func TestMain(m *testing.M) {
 	gitkit.HermeticGitEnv()
-	defaultTypesLoader = failingTypesLoader{}
 	os.Exit(tmuxkit.Main(m))
 }

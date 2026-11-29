@@ -313,7 +313,7 @@ func planFixture(t *testing.T, anchorPath, worktreeRoot string, approved bool) *
 	})
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -339,7 +339,7 @@ func glyphPlanFixture(t *testing.T, anchorPath, worktreeRoot, createTarget strin
 	})
 
 	return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-		PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+		PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 		AnchorPath:   anchorPath,
 		WorktreeRoot: worktreeRoot,
 	}}
@@ -526,7 +526,7 @@ func TestValidatePlanCmd(t *testing.T) {
 			name: "ParseFault_NoPlanDirectory",
 			build: func(anchorPath, worktreeRoot string) *loomCLI {
 				return &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-					PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+					PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 					AnchorPath:   anchorPath,
 					WorktreeRoot: worktreeRoot,
 				}}
@@ -639,7 +639,7 @@ func TestValidatePlanCmd(t *testing.T) {
 			}},
 		})
 		c := &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-			PlanIndex:    planglyph.NewIndex(fabricengine.NewReferenceRule()),
+			PlanIndex:    planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
 			AnchorPath:   anchorPath,
 			WorktreeRoot: t.TempDir(),
 		}}
