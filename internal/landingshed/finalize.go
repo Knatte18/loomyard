@@ -1,7 +1,6 @@
 // finalize.go implements the Finalize producer.
-// With no parent lock held it merges the parent's tip into the task worktree.
-// Under the parent lock it merges again, gates the merged tree and lands:
-// it merges the task branch into the parent pair's own worktree and records the landing for the parent's pusher.
+// Under the parent lock it merges the parent branch into the task worktree and judges the merge.
+// Then it merges the task branch into the parent pair's own worktree and pushes the parent branch.
 // It reports only what the shedengine.ShedProducer seam can carry:
 // a verdict, an output pointer whose Reason the engine persists, and an error.
 //
@@ -20,23 +19,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
-	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedtransient"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -49,23 +41,23 @@ const finalizeName = "Finalize"
 // production opens the pair only through `deps.OpenParentFabric`.
 type parentMerger interface {
 	// Merge merges source into the parent pair's own worktree.
-	Merge(source string, opts fabriclayout.MergeOptions) (fabriclayout.MergeResult, error)
+	Merge(source string, opts fabricengine.MergeOptions) (fabricengine.MergeResult, error)
+	// PushBranch pushes the parent pair's own branch to its upstream.
+	PushBranch(opts fabricengine.SyncOptions) (fabricengine.PushResult, error)
 	// HeadSHA reads the parent pair's own current head commit.
 	HeadSHA() (string, error)
 	// MidMerge reads the merge the parent pair has parked, if any.
-	MidMerge() (fabriclayout.MidMergeState, error)
+	MidMerge() (fabricengine.MidMergeState, error)
 	// FastForwardPair moves the parent pair to its upstream as a fast-forward only.
-	FastForwardPair(opts fabricengine.SyncOptions) (fabriclayout.FastForwardResult, error)
+	FastForwardPair(opts fabricengine.SyncOptions) (fabricengine.FastForwardResult, error)
 	// CodeDirtyPaths reads the parent pair's code checkout and its tracked uncommitted paths.
 	CodeDirtyPaths() (checkout string, paths []string, err error)
-	// MoveCodeTo fast-forwards the parent pair's code branch from base to tip, and reports whether it did.
-	MoveCodeTo(base, tip string) (bool, error)
 }
 
 var _ parentMerger = (*fabricengine.Fabric)(nil)
 
-// Finalize is the ShedProducer that merges the parent branch into the task worktree and gates it.
-// It then lands the task branch on the parent pair's own worktree under the parent lock.
+// Finalize is the ShedProducer that merges the parent branch into the task worktree under the parent lock.
+// It then merges the task branch into the parent pair's own worktree.
 type Finalize struct {
 	deps     Deps
 	resolver resolver
@@ -86,25 +78,12 @@ type Finalize struct {
 	// lockFreed reports that the current locked pass freed the parent lock for an agent session.
 	// Call then runs the pass again.
 	lockFreed bool
-	// lockHeld reports that this process holds the parent lock in a lock store, so freeLock has a lock to free.
-	lockHeld bool
-	// mergedForConflict reports that the current call already freed the lock to merge for its conflict outcome.
-	mergedForConflict bool
 	// parentHeadMerged is the parent pair's head read right before the parent branch was last merged into the task worktree.
 	// It is the base of the landed diff.
 	// It is empty when this process read none, as in a Finalize resumed past the merge.
 	parentHeadMerged string
 	// flaky holds each gate failure of this process that passed when run once more on the same head.
 	flaky []flakyPass
-	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
-	// It is nil until that read.
-	configBeforeMerge *configRead
-}
-
-// configRead is what one read of the task's per-worktree config changes answered.
-type configRead struct {
-	changes fabriclayout.ConfigChanges
-	err     error
 }
 
 // flakyHeading opens the landing texts' section listing the gate failures a rerun on the same head did not repeat.
@@ -171,11 +150,9 @@ func assembleFinalize(deps Deps, resolver resolver, gate verifyGate) *Finalize {
 // landingTexts composes from summary and credit the GitHub merge's title and body and the landing commit's message.
 // The body and the message carry the flaky section after summary's body.
 // The section lists each gate failure of this process that passed when run once more on the same head.
-// The message ends in the trailer that names the run, so the landing is found on the parent branch.
 func (fz *Finalize) landingTexts(summary summaryparser.Summary, credit string) (title, body, message string) {
 	summary.Body = withSection(summary.Body, fz.flakySection())
-	message = fmt.Sprintf("%s\n\n%s: %s", strings.TrimRight(summary.LandingMessage(credit), "\n"), fabriclayout.LandingTrailerKey, fz.deps.Slug)
-	return summary.Title, bodyWithCredit(summary.Body, credit), message
+	return summary.Title, bodyWithCredit(summary.Body, credit), summary.LandingMessage(credit)
 }
 
 // flakySection renders the section that lists, each once, the gate failures a rerun on the same head did not repeat.
@@ -202,48 +179,25 @@ func (fz *Finalize) flakySection() string {
 
 // Call runs one Finalize iteration.
 //
-// Before it takes the parent lock, Finalize merges the parent's tip into the task worktree.
-// The merge runs with no lock and the gate only under it.
-// Under the lock Finalize merges the parent again and gates the merged tree there.
-// That second merge finds a parent that did not move up to date.
-// A parent already holding the task's work runs no lock-free merge.
-// What lands is a tree that passed the gate on top of the parent it lands on.
-//
-// With a landing queue, Finalize writes the run's entry between the lock-free merge and the lock.
-// A landing that needs GitHub writes no entry.
-// Under the lock it finishes the records an earlier move left, prunes dead entries and acts on its own entry.
-// A run whose work the parent holds merges nothing and records its own landing commit.
-// A run whose outcome is a conflict merges with the lock freed first.
-// Any other run leads a batch of the queued runs or lands alone.
-// A run whose attempt record holds a fixer change leads no batch and joins none.
-// Before a fixer or fix review, an entry with no outcome gets the failed one, so no leader takes the run meanwhile.
-// A merge under the lock that would need a conflict session frees the lock and merges unlocked first.
-// A Done removes the entry.
-//
-// A task worktree left detached with uncommitted paths or no detach marker is Stuck before anything moves.
-//
-// Finalize takes the parent lock before anything that moves the parent, and releases it on every way out.
+// Finalize takes the parent lock before anything that reads or moves the parent, and releases it on every way out.
 // A paused lock wait or an unreadable lock record is a halting Stuck.
 // A landing that reaches Done, a Stuck and an error all free the lock.
-// Finalize runs the owner checks before its lock-free merge, and again under that lock.
+// Under that lock, Finalize runs the owner checks.
 // A run whose origin has ended or stopped is Stuck.
-// A run or parent that another machine owns and a failed owner read halt.
-// An unreachable origin is a transient error, so the driver waits it out and the landing goes on once origin answers.
-// A parent already holding the task's work skips the owner checks, and an unreachable origin then proceeds.
+// A run or parent that another machine owns, an unreachable origin and a failed owner read halt.
+// A parent already holding the task's work skips the owner checks and the unreachable halt,
+// and an unreachable origin then proceeds.
 // Finalize then opens the parent pair and syncs it.
 // A pair that is missing, dirty or mid-merge is Stuck with a way forward before any merge.
 // A parent that cannot be fast-forwarded to its upstream is Stuck the same way.
 // Finalize then merges the parent branch into the task worktree through its resolver.
-// The resolver resolves a conflict with the conflict session.
-// A directory the merge-in deleted can keep files that only the deleted ignore rules ignored;
-// Finalize removes those before it checks the tree clean.
+// The resolver resolves a conflict with the conflict session under the lock.
 // Finalize gates the merged tree whether the merge conflicted or was large.
 // The `landing` gate judges the merged tree, and a failing gate runs the merge fixer in finalize mode.
 // A fixer change over the caps is settled in place by the fix review and the fixer.
 // Finalize never sends the run back to an earlier row.
 // The lock is freed before the fixer or a fix review starts.
-// Once their change is let through, Finalize runs its passes again, the lock-free merge first.
-// It then takes the lock again at the front of the queue,
+// Once their change is let through, Finalize takes the lock again at the front of the queue,
 // and it runs every step under the lock again, from the pull-request step on.
 // A Finalize resumed with such a change already let through starts at the front too.
 // After a merge-in-required error from the parent-side merge, Finalize re-runs the merge and its gate once.
@@ -252,46 +206,37 @@ func (fz *Finalize) flakySection() string {
 // Immediately before each landing attempt, Finalize re-reads the parent lock record,
 // so a lock that something released lands nothing and is a halting Stuck.
 // The re-read and the landing are not atomic: a release between them is caught only by the parent push's rejection.
-// Every local landing leaves one commit on the parent that carries the run's landing trailer.
 // The landing commit carries the change description.
-// A failure of the run's own gate that passed when run once more on the same head is then listed as flaky.
+// A gate failure that passed when run once more on the same head is then listed as flaky.
 // Both the landing commit and the GitHub merge's body list it.
 // After a blank line it carries the credit block, when the config yields one.
-//
-// A landing that needs GitHub never merges there while the parent branch still owes the push of an earlier landing.
-// An owed push is a transient error, so the driver waits it out, and a refused one halts naming its way forward.
-// A landing whose need shows without asking GitHub is checked before the lock,
-// and every landing that merges on GitHub is checked again under it.
-// A local landing is never checked: it lands on top of the owed one.
 //
 // Right after the lock, Finalize follows the pull-request resolver, which asks GitHub's rules for the parent branch.
 // A no closes a recorded open pull request, drops the record and lands locally.
 // A rules read that fails for a reason other than a transient or token one halts when a pull request is recorded.
 // Such a failed read closes nothing.
 // A yes needs the recorded pull request and halts without one.
-// A yes halts on a recorded pull request closed without the operator's ending, unless the landing takes it at once.
-// That landing reopens a closed pull request only after the owner checks, just before the merge.
+// A yes halts on a recorded pull request closed without the operator's ending, unless the parent takes it at once.
+// That parent reopens a closed pull request only after the owner checks, just before the merge.
 // A closed pull request whose record carries the operator's ending is reopened and merged on GitHub like an open one,
 // and a merged one lands through the already-landed path.
 // An open pull request is merged on GitHub just before the parent-side merge.
 // The merge takes the pushed task head as its expected head.
 // Then the parent pair is fast-forwarded to that merge,
 // so the parent-side merge finds the parent holding the task's work.
-// A landing whose beam.pull_request is trail needs no record:
+// A parent whose beam.yaml pull_request is merge needs no record:
 // Finalize opens the pull request itself at that point and squash-merges it with no review.
 // A no marked TrueMerge never squashes the parent-side merge,
 // so the parent's history keeps the task branch's merge commits.
-//
-// Finalize pushes nothing itself.
-// It records the landing on the parent branch, whose pusher pushes it and marks the board task done, and returns Done.
-// With pushes off it commits the run's records, marks the board task done itself and records no landing.
+// A parent push the remote refuses as a protected branch is Stuck and names that setting.
+// This does not apply when the landing already went through it.
 //
 // Finalize is idempotent over an already-landed parent.
 // Such a parent already contains the task's changes:
 // an operator squash-merged the task on the remote, or an earlier Finalize landed and failed later.
 // The empty squash is classified as already-up-to-date, so `Fabric.Merge` commits nothing and returns no error.
 // Finalize then proceeds as for a fresh landing:
-// the landing is recorded again with the parent's head, and the verdict is Done.
+// the board task is marked done, the push is a no-op, and the verdict is Done.
 func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	if err := entryErr(ctx, finalizeName); err != nil {
 		return "", shedengine.OutputPointer{}, err
@@ -312,18 +257,6 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		return "", shedengine.OutputPointer{}, fmt.Errorf("landingshed: %s: %w", finalizeName, err)
 	}
 
-	// Step 1a1: a detached task worktree stops the call before anything moves.
-	if end := fz.detachedStop(ctx); end != nil {
-		return end.result()
-	}
-
-	// Step 1a2: reap the sandbox a hardener run left, before the lock and the merge, so the worktree's teardown meets none.
-	if fz.deps.Reap != nil {
-		if err := fz.deps.Reap(); err != nil {
-			return halt(ctx, finalizeName, fmt.Sprintf("the sandbox reap failed: %v; way forward: run `lym harden sandbox clear` in the task worktree, then `lym loom resume`", err)).result()
-		}
-	}
-
 	// Step 1b: commit the product's own status file,
 	// so the pair carries no tracked modification when the merge guard below runs.
 	// This must happen inside Call rather than once at bootstrap: Shed rewrites that file on every transition.
@@ -339,136 +272,17 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		}
 	}
 
-	fz.configBeforeMerge = nil
-	fz.mergedForConflict = false
-
-	// Step 1b1 runs with no lock held, and steps 1b2 to 7 under the parent lock.
-	// Both run again each time a fixer or fix review ran with the lock freed.
+	// Steps 1b2 to 7 run under the parent lock once, and again each time a fixer or fix review ran with the lock freed.
 	// Each later pass queues at the front, and so does a run resumed after its fixer.
 	front, err := fz.returningFromFixer()
 	if err != nil {
 		return "", shedengine.OutputPointer{}, err
 	}
 	for ; ; front = true {
-		if end := fz.mergeUnlocked(ctx, front); end != nil {
-			return end.result()
-		}
-		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
-			return end.result()
-		}
 		if end := fz.landUnderLock(ctx, front, *summary, credit); end != nil {
 			return end.result()
 		}
 	}
-}
-
-// detachedStop halts a Finalize whose task worktree is on a detached HEAD, naming the way forward.
-// It returns nil for a worktree on a branch, and moves nothing either way.
-// A clean detached worktree with a detach marker is restored before any row runs.
-// Reaching one here is therefore a wiring error.
-func (fz *Finalize) detachedStop(ctx context.Context) *ending {
-	if fz.deps.DetachState == nil {
-		return nil
-	}
-	detach, err := fz.deps.DetachState()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the task worktree is detached: %w", finalizeName, err))
-	}
-	switch {
-	case !detach.Detached:
-		return nil
-	case len(detach.Dirty) > 0:
-		return halt(ctx, finalizeName, fmt.Sprintf("the task worktree is detached with uncommitted paths: %s; way forward: clean them in the task worktree, then `lym loom resume`", dirtyPathList(detach.Dirty)))
-	case !detach.Marker:
-		return halt(ctx, finalizeName, fmt.Sprintf("the task worktree is detached at %s with no detach marker; way forward: check the task branch out in the task worktree, then `lym loom resume`", detach.Commit))
-	}
-	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: the task worktree is detached at %s with a detach marker, which Shed.Restore restores before any row runs", finalizeName, detach.Commit))
-}
-
-// mergeUnlocked is step 1b1: with no lock held, it merges the parent's tip into the task worktree.
-// It runs the owner checks first, so a run this machine may not land ends before anything is merged into its worktree.
-// A parent ahead of its upstream by owed landing tips alone is merged at its local tip, the head a landing lands on.
-// A landing known to need GitHub cannot land until origin holds the owed tips.
-// Such a landing is the exception and merges the upstream tip.
-// A failed read of whether it needs GitHub merges the upstream tip too.
-// A need that only GitHub's repository rules set is not known there, since reading them is a GitHub call.
-// A parent already holding the task's work is not merged.
-// A run whose queue entry is landed, on a commit the parent holds and at the current task head, is not merged either.
-// A failed read of whether it holds the work halts as an owner check.
-// When front is set, a lock taken to read the local parent tip is waited for at the front of the queue.
-// It returns nil when the caller goes on to the parent lock, and how the call ends otherwise.
-func (fz *Finalize) mergeUnlocked(ctx context.Context, front bool) *ending {
-	// A landed run's work is not merged back into its branch while the task head is unchanged.
-	landedOnParent := func() (bool, error) {
-		if fz.deps.Queue == nil {
-			return false, nil
-		}
-		entry, found, err := fz.deps.Queue.Read(fz.deps.Slug)
-		if err != nil || !found || entry.Outcome != landingqueue.OutcomeLanded {
-			return false, err
-		}
-		head, err := fz.deps.TaskHead()
-		if err != nil || head != entry.TaskHead {
-			return false, err
-		}
-		return fz.deps.IsAncestor(entry.Commit, "refs/heads/"+fz.deps.ParentBranch)
-	}
-	landed, err := landedOnParent()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
-	}
-	if landed {
-		return nil
-	}
-
-	held, err := fz.parentHoldsWork()
-	if err != nil {
-		return halt(ctx, finalizeName, ownerHoldsReadReason(err))
-	}
-	if held {
-		return nil
-	}
-	// The pre-push check leaves a run at this row alone,
-	// so the owners are judged before any commit the merge or a fixer makes.
-	if end := fz.ownerChecks(ctx, held); end != nil {
-		return end
-	}
-	fz.readConfigBeforeMerge()
-	needsGitHub, readErr := fz.needsGitHubOnDisk()
-	// The decision under the lock ends the call on a failed read, so the read's error only keeps the owed tips out here.
-	takeOwedLocal := readErr == nil && !needsGitHub
-	tip, lockReason, err := parentMergeTip(ctx, fz.deps, fz.guard, finalizeName, front, takeOwedLocal)
-	if err != nil {
-		// This is the call's first fetch of the parent, so an unreachable origin is waited out from here.
-		if shedtransient.Class(err) == shedengine.TransientGitTransport {
-			err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
-		}
-		return fail(ctx, finalizeName, err)
-	}
-	if lockReason != "" {
-		return halt(ctx, finalizeName, lockReason)
-	}
-	// The tip read under the lock finishes an earlier move's records, which can mark this run landed.
-	if landed, err = landedOnParent(); err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read whether the run already landed: %w", finalizeName, err))
-	}
-	if landed {
-		return nil
-	}
-	if end := fz.mergeParent(ctx, tip); end != nil {
-		return end
-	}
-	// The merge under the lock rewrites the merge record,
-	// so parent commits this merge brought onto a fixer's let-through change are taken out of that change now.
-	// A record that does not decode is left for the gate, which halts naming it.
-	rec, reason, err := fz.readAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName))
-	if err == nil && reason == "" {
-		_, err = fz.rebaseAfterParentMerge(rec)
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, err)
-	}
-	return nil
 }
 
 // returningFromFixer reports whether the row's attempt record shows a fixer's change already let through.
@@ -484,28 +298,13 @@ func (fz *Finalize) returningFromFixer() (bool, error) {
 
 // landUnderLock runs one pass of the steps from the parent lock to the landing.
 // It takes the lock, at the front of the queue when front is set, and releases it on every way out.
-// A landing that merges on GitHub ends before that merge while the parent branch owes a push.
-// One known to need GitHub before the lock ends without taking it.
-// A run whose queue entry has no outcome leads a batch of the queued runs when one holds more than itself.
-// It lands alone otherwise, as does a landing that has anything to do with a pull request.
 // summary and credit compose the GitHub merge's title and message and the landing commit's message once the gate passed.
-// It returns nil when the pass freed the lock for a fixer or fix review whose change was let through.
-// On nil the caller runs the passes again.
-// Otherwise it returns how the call ends.
+// It returns nil when the pass freed the lock for a fixer or fix review whose change was let through,
+// so the caller runs the pass again; otherwise it returns how the call ends.
 func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summaryparser.Summary, credit string) *ending {
 	fz.lockFreed = false
 
-	// A landing already known to need GitHub waits for the parent's push without holding the lock.
-	if fz.deps.ParentPushState != nil {
-		// A failed read answers false here, since the decision under the lock makes the same read and ends the call on it.
-		if needsGitHub, _ := fz.needsGitHubOnDisk(); needsGitHub {
-			if end := fz.parentPushBlocks(ctx); end != nil {
-				return end
-			}
-		}
-	}
-
-	// Step 1b2: take the parent lock before anything moves the parent.
+	// Step 1b2: take the parent lock first, before anything reads or moves the parent.
 	// The lock is released on every way out of this pass.
 	// A lock a dead Finalize left is taken over by the acquire:
 	// the lock store grants a record whose owner process no longer lives.
@@ -516,55 +315,13 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	if lockReason != "" {
 		return halt(ctx, finalizeName, lockReason)
 	}
-	fz.lockHeld = fz.guard.lock.Store != nil
-	defer func() {
-		fz.lockHeld = false
-		fz.guard.release(finalizeName)
-	}()
-
-	// Step 1b2a: finish the records of a move whose mover did not, and then drop the entries of dead runs.
-	// The order matters, since the backstop gives an outcome to the entries a dead mover had landed.
-	if fz.deps.Queue != nil {
-		if _, err := fz.deps.Queue.Backstop(fz.deps.Backstop); err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: finish an earlier landing's records: %w", finalizeName, err))
-		}
-		if _, err := fz.deps.Queue.Prune(); err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: prune the landing queue: %w", finalizeName, err))
-		}
-	}
+	defer fz.guard.release(finalizeName)
 
 	// Step 1b2b: under the lock, decide how the landing relates to the run's pull request.
 	// The decision follows the resolver that `PR-Review` follows.
 	landing, end := fz.pullRequestLanding(ctx)
 	if end != nil {
 		return end
-	}
-	// A landing another run recorded while this one waited for the lock is seen here.
-	if landing.merge {
-		if end := fz.parentPushBlocks(ctx); end != nil {
-			return end
-		}
-	}
-
-	// Step 1b2c: a landing that does not go through GitHub acts on the run's queue entry.
-	action := queueOff
-	if !landing.merge {
-		if action, end = fz.actOnOutcome(ctx); end != nil {
-			return end
-		}
-		switch {
-		case action == queueHeld:
-			end := fz.landHeld(ctx, fz.configChangeNotice())
-			if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
-				fz.dropBeamRecord()
-			}
-			return end
-		case action == queueMergeFirst && !fz.mergedForConflict && fz.lockHeld:
-			// The conflict session never runs under the lock, so the caller merges unlocked and queues again.
-			fz.mergedForConflict = true
-			fz.freeLock()
-			return nil
-		}
 	}
 
 	// Whether the parent already holds the task's work is read for the owner checks.
@@ -601,64 +358,15 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		return end
 	}
 
-	// Step 1c: compose the notice about the task's per-worktree config changes after the parent pair's sync,
-	// so it holds the parent's current values, and before any merge under the lock.
-	// It is queued only at Done.
+	// Step 1c: read the task's per-worktree config changes before any parent-side mutation,
+	// so the diff is taken against the parent as the task forked from it;
+	// the notice it yields is queued only at Done.
 	notice := fz.configChangeNotice()
-
-	// Step 1d: a run with no outcome leads a batch of the queued runs.
-	// A run with a fixer change leads none, since only its own gate pass judges that change.
-	leads := action == queueLead && fz.deps.MemberDeps != nil && fz.lockHeld && !landing.atOnce && !landing.dropBeamRecord
-	if leads {
-		changed, err := fz.holdsFixerChange()
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		leads = !changed
-	}
-	if leads {
-		// The sync may have brought the run's own work onto the parent.
-		if held, err = fz.parentHoldsWork(); err != nil {
-			return halt(ctx, finalizeName, ownerHoldsReadReason(err))
-		}
-		if held {
-			return fz.landHeld(ctx, notice)
-		}
-		needsSession, err := fz.mergeNeedsSession()
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		if needsSession {
-			fz.freeLock()
-			return nil
-		}
-		members, err := fz.takeBatch(ctx)
-		if err != nil {
-			return fail(ctx, finalizeName, err)
-		}
-		if len(members) > 1 {
-			if settled, end := fz.leadBatch(ctx, parentHandle, members, notice); settled {
-				return end
-			}
-		}
-	}
 
 	// Steps 2 to 6 run once, and once more after a merge-in-required error from the parent-side merge:
 	// the second pass merges the parent again under the same lock,
 	// so a code-side commit that arrived between the check and the parent-side merge is merged, gated and landed.
 	for retried := false; ; retried = true {
-		// A queued run's merge that would stop on a conflict is made unlocked, since its session holds up no other run.
-		if action != queueOff && fz.lockHeld {
-			needsSession, err := fz.mergeNeedsSession()
-			if err != nil {
-				return fail(ctx, finalizeName, err)
-			}
-			if needsSession {
-				fz.freeLock()
-				return nil
-			}
-		}
-
 		// Steps 2 and 3: merge the parent branch into the task worktree and judge the merge, then gate the merged tree.
 		if end := fz.mergeAndGate(ctx, parentHandle); end != nil {
 			return end
@@ -695,17 +403,13 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		// A parent that takes its pull request at once always squashes on GitHub,
 		// so the parent-side merge squashes too, whatever landing.yaml says.
 		// A true merge never squashes, since a squash would drop the merged commit from the parent's history.
-		// A merge that does not squash never fast-forwards, so it leaves a commit that carries the landing message.
-		mergeOpts := fabriclayout.MergeOptions{Squash: (fz.deps.Config.Squash || landing.atOnce) && !landing.trueMerge, NoFastForward: true, Message: landingMessage}
+		mergeOpts := fabricengine.MergeOptions{Squash: (fz.deps.Config.Squash || landing.atOnce) && !landing.trueMerge, Message: landingMessage}
 		_, mergeErr := parentHandle.Merge(fz.deps.TaskBranch, mergeOpts)
 		if mergeErr == nil {
-			// The landing has happened on the local parent, and its push is handed to the parent's pusher.
-			// A beam's spent pull request record is dropped once that hand-off answers Done.
-			// The parent's head right after the merge goes to both landing records.
-			// On a pass whose merge commits, it is the run's own landing commit.
-			landed, headErr := parentHandle.HeadSHA()
-			fz.recordLanding(landed, fz.parentHeadMerged, headErr)
-			end := fz.pushParent(ctx, landed, headErr, notice)
+			// The landing has happened: the parent is pushed,
+			// and a beam's spent pull request record is dropped once the push answers Done.
+			fz.recordLanding(parentHandle)
+			end := fz.pushParent(ctx, parentHandle, notice, landing.atOnce || landing.trueMerge)
 			if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
 				fz.dropBeamRecord()
 			}
@@ -727,77 +431,6 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 	}
 }
 
-// parentPushBlocks ends a landing that merges on GitHub while the parent branch's push is not done.
-// GitHub therefore never merges into a base that lacks an earlier landing.
-// An owed push ends it with a git-transport transient error.
-// A refused push ends it with a blocked halt naming the refusal's way forward.
-// It returns nil with neither, and with no seam wired.
-func (fz *Finalize) parentPushBlocks(ctx context.Context) *ending {
-	if fz.deps.ParentPushState == nil {
-		return nil
-	}
-	state, err := fz.deps.ParentPushState()
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the push state of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
-	}
-	switch {
-	case state.Refused:
-		return halt(ctx, finalizeName, fmt.Sprintf("%sthe push of parent branch %q is refused, so GitHub would merge into a base that lacks its landings; way forward: %s; then, once that cleared the refusal, run `lym loom resume` in the task worktree", LandingStopPrefix, fz.deps.ParentBranch, state.WayForward))
-	case state.Owed:
-		return fail(ctx, finalizeName, shedengine.MarkTransient(shedengine.TransientGitTransport,
-			fmt.Errorf("landingshed: %s: parent branch %q still owes the push of a landing, so GitHub would merge into a stale base; the landing's re-step goes on once origin holds it", finalizeName, fz.deps.ParentBranch)))
-	}
-	return nil
-}
-
-// needsGitHubOnDisk reports whether the landing needs GitHub, as read with no parent lock and no GitHub call.
-// A recorded pull request needs it, and so does a trail mode.
-// A review mode needs it when its origin and task branch let a pull request open.
-// A failed read is returned as the error, with false.
-func (fz *Finalize) needsGitHubOnDisk() (bool, error) {
-	pr := fz.deps.PullRequest
-	if pr.Mode == nil {
-		return false, nil
-	}
-	_, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
-	if err != nil {
-		return false, err
-	}
-	if found {
-		return true, nil
-	}
-	beam := NotABeam
-	if pr.BeamRecord != nil {
-		_, recorded, err := pr.BeamRecord()
-		if err != nil {
-			return false, err
-		}
-		if recorded {
-			return true, nil
-		}
-		beam = BeamWithoutPullRequest
-	}
-	mode, err := pr.Mode()
-	if err != nil {
-		return false, err
-	}
-	switch mode {
-	case beamsetting.PullRequestTrail:
-		return true, nil
-	case beamsetting.PullRequestReview:
-		origin, err := pr.Origin()
-		if err != nil {
-			return false, err
-		}
-		hasCommits, err := pr.TaskHasCommits()
-		if err != nil {
-			return false, err
-		}
-		return ResolvePullRequest(mode, beam, false, origin, hasCommits).Open, nil
-	}
-	return false, nil
-}
-
 // parentHoldsWork reports whether the parent branch already holds the task's work; with no seam wired it does not.
 func (fz *Finalize) parentHoldsWork() (bool, error) {
 	if fz.deps.ParentHoldsTaskWork == nil {
@@ -813,14 +446,14 @@ func ownerHoldsReadReason(err error) string {
 
 // freeLock frees the parent lock before an agent session that works on the task worktree alone.
 // This lets other runs land on the parent meanwhile.
-// The run then runs its passes again and takes the lock again at the front of the queue.
-// A Finalize that holds no lock, as with no lock store, frees nothing; it goes on in the same pass.
+// The run takes the lock again at the front of the queue and runs its locked pass again, merging the parent anew.
+// A Finalize with no lock store frees nothing and goes on in the same pass.
 func (fz *Finalize) freeLock() {
-	if !fz.lockHeld {
+	if fz.lockFreed || fz.guard.lock.Store == nil {
 		return
 	}
 	fz.guard.release(finalizeName)
-	fz.lockHeld, fz.lockFreed = false, true
+	fz.lockFreed = true
 	logger.Info("landingshed: freed the parent lock for an agent session; the run takes it again after", "producer", finalizeName, "branch", fz.deps.ParentBranch)
 }
 
@@ -829,9 +462,7 @@ func (fz *Finalize) freeLock() {
 // A pair mid-merge or holding tracked dirt in its code checkout is Stuck.
 // That holds whether the parent is behind, equal, without an upstream, or under the push skip.
 // Under the push skip, syncParent then neither fetches nor fast-forwards.
-// A parent ahead of its upstream by landing tips whose push is owed reads as level, so the landing adds its own on top.
-// Any other parent branch ahead of or diverged from its upstream is Stuck, since Finalize never rewrites the parent.
-// A fetch that fails on transport is a transient error.
+// Otherwise a parent branch ahead of or diverged from its upstream is Stuck, since Finalize never rewrites the parent.
 // A parent behind its upstream is fast-forwarded in its own pair.
 // The fast-forward moves it to the upstream tip and touches no local commit.
 // An upstream that is no longer a fast-forward of the pair is Stuck.
@@ -847,7 +478,7 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("landingshed: %s: read the merge state of the parent pair of %q: %w", finalizeName, branch, err)
 	}
-	if state.Kind != fabriclayout.MidMergeNone {
+	if state.Kind != fabricengine.MidMergeNone {
 		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
 	}
 	checkout, dirty, err := parent.CodeDirtyPaths()
@@ -863,29 +494,16 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 
 	tips, err := fz.deps.ReadParentTips(true)
 	if err != nil {
-		err = fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, branch, err)
-		if shedtransient.Class(err) == shedengine.TransientGitTransport {
-			err = shedengine.MarkTransient(shedengine.TransientGitTransport, err)
-		}
-		return "", err
+		return "", fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, branch, err)
 	}
 	switch tips.Relation {
-	case fabriclayout.ParentNoUpstream, fabriclayout.ParentEqual:
+	case fabricengine.ParentNoUpstream, fabricengine.ParentEqual:
 		return "", nil
-	case fabriclayout.ParentAhead:
-		if fz.deps.ParentAheadByOwed != nil {
-			owed, err := fz.deps.ParentAheadByOwed()
-			if err != nil {
-				return "", fmt.Errorf("landingshed: %s: read whether parent branch %q is ahead by owed landings alone: %w", finalizeName, branch, err)
-			}
-			if owed {
-				return "", nil
-			}
-		}
+	case fabricengine.ParentAhead:
 		return fmt.Sprintf("the local parent branch %q is ahead of its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
-	case fabriclayout.ParentDiverged:
+	case fabricengine.ParentDiverged:
 		return fmt.Sprintf("the local parent branch %q has diverged from its upstream; way forward: push or reconcile %q in its own pair, %s", branch, branch, resume), nil
-	case fabriclayout.ParentBehind:
+	case fabricengine.ParentBehind:
 	default:
 		return "", fmt.Errorf("landingshed: %s: unknown relation %q of parent branch %q to its upstream", finalizeName, tips.Relation, branch)
 	}
@@ -897,11 +515,11 @@ func (fz *Finalize) syncParent(parent parentMerger, held bool) (string, error) {
 	switch result.Refusal {
 	case "":
 		return "", nil
-	case fabriclayout.FastForwardDirty:
+	case fabricengine.FastForwardDirty:
 		return fmt.Sprintf("the parent pair of %q has uncommitted changes; way forward: commit or stash them in the parent pair, %s", branch, resume), nil
-	case fabriclayout.FastForwardMergeInProgress:
+	case fabricengine.FastForwardMergeInProgress:
 		return fmt.Sprintf("a merge is in progress in the parent pair of %q; way forward: finish or abort that merge in the parent pair, %s", branch, resume), nil
-	case fabriclayout.FastForwardNotFastForward:
+	case fabricengine.FastForwardNotFastForward:
 		return fmt.Sprintf("the upstream of %q is no longer a fast-forward of the parent pair; way forward: reconcile %q with its upstream in its own pair, %s", branch, branch, resume), nil
 	default:
 		return "", fmt.Errorf("landingshed: %s: unknown fast-forward refusal %q for parent branch %q", finalizeName, result.Refusal, branch)
@@ -959,10 +577,10 @@ func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabri
 		switch {
 		case err != nil:
 			logger.Warn("landingshed: read the parent pair's parked merge failed", "producer", finalizeName, "cause", err)
-			wayForward = fz.parkedMergeWayForward(checkout)
-		case state.Kind == fabriclayout.MidMergeParked:
+			wayForward = fz.parkedMergeWayForward(checkout, false)
+		case state.Kind == fabricengine.MidMergeParked || state.Kind == fabricengine.MidMergeRecordsUnsettled:
 			reason += fmt.Sprintf("; the parked fabric merge is a %s of %s in the parent pair", state.Verb, state.Source)
-			wayForward = fz.parkedMergeWayForward(checkout)
+			wayForward = fz.parkedMergeWayForward(checkout, state.Kind == fabricengine.MidMergeRecordsUnsettled)
 		}
 		return reason + "; way forward: " + wayForward
 	case guardErr.DetachedHead():
@@ -980,30 +598,22 @@ func (fz *Finalize) dirtyParentReason(parentHandle parentMerger, guardErr *fabri
 // "--abort" hard-resets the parent's code checkout,
 // and a plain git commit or stash there would take the staged merge with it,
 // so the operator saves a copy of their own change outside the checkout first.
-func (fz *Finalize) parkedMergeWayForward(checkout string) string {
-	return fmt.Sprintf(`the party that started that merge, or the orch or the operator when that party is gone, concludes it with "lym fabric merge --continue" or discards it with "lym fabric merge --abort" in the parent pair, then %s; "--abort" hard-resets the parent's code checkout to the merge's start, so the operator first saves a copy of any change of their own in %s outside it, since a plain git commit or stash there would take the staged merge with it; a session lym refuses the verb from reports status: FAILED and the orch runs it`,
-		gotoResumeWayForward, checkout)
-}
-
-// readConfigBeforeMerge reads the task's per-worktree config changes, once per call.
-// A merge of the parent moves the base the changes are measured from, so the read precedes the call's first one.
-func (fz *Finalize) readConfigBeforeMerge() {
-	if fz.configBeforeMerge != nil || fz.deps.ConfigChanges == nil {
-		return
+// A merge stopped before its records step cannot be continued.
+// So with recordsUnsettled the way forward names the abort alone.
+func (fz *Finalize) parkedMergeWayForward(checkout string, recordsUnsettled bool) string {
+	options := `concludes it with "lym fabric merge --continue" or discards it with "lym fabric merge --abort"`
+	if recordsUnsettled {
+		options = `discards it with "lym fabric merge --abort"`
 	}
-	changes, err := fz.deps.ConfigChanges()
-	fz.configBeforeMerge = &configRead{changes: changes, err: err}
+	return fmt.Sprintf(`the party that started that merge, or the orch or the operator when that party is gone, %s in the parent pair, then %s; "--abort" hard-resets the parent's code checkout to the merge's start, so the operator first saves a copy of any change of their own in %s outside it, since a plain git commit or stash there would take the staged merge with it; a session lym refuses the verb from reports status: FAILED and the orch runs it`,
+		options, gotoResumeWayForward, checkout)
 }
 
 // configChangeNotice composes the one-line notice about the task's per-worktree config changes, key by key.
 // It returns "" when there is nothing to report or no seam is wired.
-// The changes and their base are those read before the call's first merge of the parent.
-// The parent values are read again here, and a file that no longer differs from the parent is not named.
 // Per changed file and its module it names each key whose tip value differs from both the fork point and the parent.
 // Each named key comes with its base, tip and parent values;
 // a file that changes no key, such as a comments-only edit, and a key the parent already holds are not named.
-// beam.autonomy is never named either:
-// it is the worktree's own per-task setting, so a child's value is never meant for its parent.
 // Finalize never carries those files to the parent,
 // so the notice tells the orchestrator to re-apply each change meant for the parent.
 // A read or parse failure is logged and reported in the notice instead of stopping the landing.
@@ -1011,12 +621,7 @@ func (fz *Finalize) configChangeNotice() string {
 	if fz.deps.ConfigChanges == nil {
 		return ""
 	}
-	fz.readConfigBeforeMerge()
-	changes, err := fz.configBeforeMerge.changes, fz.configBeforeMerge.err
-	var current fabriclayout.ConfigChanges
-	if err == nil {
-		current, err = fz.deps.ConfigChanges()
-	}
+	changes, err := fz.deps.ConfigChanges()
 	if err != nil {
 		logger.Warn("landingshed: read config changes failed", "producer", finalizeName, "cause", err)
 		line := fmt.Sprintf("loom: the config changes of task branch %q could not be read: %v; diff its config files against the parent branch %q by hand",
@@ -1026,12 +631,7 @@ func (fz *Finalize) configChangeNotice() string {
 
 	var keyed, unread []string
 	for _, file := range changes.Files {
-		now, differs := current.Contents[file]
-		if !differs {
-			continue
-		}
 		contents := changes.Contents[file]
-		contents.Parent = now.Parent
 		module := strings.TrimSuffix(path.Base(file), path.Ext(file))
 		keys, err := configengine.ChangedKeys(contents.Base, contents.Tip, contents.Parent)
 		if err != nil {
@@ -1041,9 +641,6 @@ func (fz *Finalize) configChangeNotice() string {
 		}
 		var named []string
 		for _, key := range keys {
-			if module == beamsetting.Module && key.Key == beamsetting.AutonomyKey {
-				continue
-			}
 			named = append(named, fmt.Sprintf("%s.%s: base %s, tip %s, parent %s", module, key.Key, key.Base, key.Tip, key.Parent))
 		}
 		if len(named) > 0 {
@@ -1066,7 +663,7 @@ func (fz *Finalize) configChangeNotice() string {
 	return strings.Join(strings.Fields("loom: "+strings.Join(parts, "; also, ")), " ")
 }
 
-// markTaskDone writes the task's board entry done for a landing with pushes off, which no later push follows.
+// markTaskDone writes the task's board entry done, once the parent branch and the run's records are on origin.
 // A failed write is returned, so the driver re-steps the landing and the write is made again.
 func (fz *Finalize) markTaskDone() error {
 	if fz.deps.MarkTaskDone == nil {
@@ -1078,47 +675,85 @@ func (fz *Finalize) markTaskDone() error {
 	return nil
 }
 
-// pushRecords commits the run's status file and pushes nothing.
+// archiveHeldParentMerge archives the local parent merge when origin's parent branch already holds the task's work.
+// It reports whether it did.
+// Any other state, an unreadable one included, reports false, which leaves the rejected parent push Stuck.
+func (fz *Finalize) archiveHeldParentMerge() bool {
+	if fz.deps.ArchiveParentMerge == nil || fz.deps.OriginParentHoldsWork == nil {
+		return false
+	}
+	held, err := fz.deps.OriginParentHoldsWork()
+	if err != nil {
+		logger.Warn("landingshed: read whether origin's parent holds the task's work failed", "producer", finalizeName, "cause", err)
+		return false
+	}
+	if !held {
+		return false
+	}
+	if err := fz.deps.ArchiveParentMerge(); err != nil {
+		logger.Warn("landingshed: archive the local parent merge failed", "producer", finalizeName, "cause", err)
+		return false
+	}
+	return true
+}
+
+// pushRecords commits the run's status file and pushes the run's records.
 // It returns nil when the landing may go on.
-func (fz *Finalize) pushRecords() *ending {
+// A push that finds another machine's takeover of the run halts the landing,
+// and an owed push is returned as a transient failure the driver re-steps.
+// Under Deps.PushSkipped the status file is committed and nothing is pushed.
+func (fz *Finalize) pushRecords(ctx context.Context) *ending {
 	if fz.deps.CommitStatus != nil {
 		if err := fz.deps.CommitStatus(); err != nil {
 			return &ending{err: fmt.Errorf("landingshed: %s: commit status file: %w", finalizeName, err)}
 		}
 	}
-	return nil
+	if fz.deps.PushSkipped || fz.deps.PushRecords == nil {
+		return nil
+	}
+	err := fz.deps.PushRecords()
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fabricengine.ErrHandedOver):
+		return fz.handedOverHalt(ctx, err)
+	case fabricengine.IsPushOwed(err):
+		return &ending{err: shedengine.MarkTransient(shedengine.TransientGitTransport,
+			fmt.Errorf("landingshed: %s: push the run's records: %w", finalizeName, err))}
+	}
+	return &ending{err: fmt.Errorf("landingshed: %s: push the run's records: %w", finalizeName, err)}
 }
 
-// recordLanding hands commit, the landing commit on the parent, to `Deps.RecordLanding`.
-// base is the commit the landed diff is read from, empty when none is known.
-// With the commit goes whether the landed diff is empty.
+// recordLanding hands the parent pair's head, the commit the landing put on the parent branch, to `Deps.RecordLanding`.
+// With it goes whether the landed diff is empty.
 // It then hands the landed diff's size to `Deps.RecordLandedSize`.
-// A non-nil headErr is the failed read of that commit.
-// It is logged and records nothing; a failed record is logged too, and neither changes the verdict.
-func (fz *Finalize) recordLanding(commit, base string, headErr error) {
+// A failed head read or record is logged and never changes the verdict.
+func (fz *Finalize) recordLanding(parentHandle parentMerger) {
 	if fz.deps.RecordLanding == nil && fz.deps.RecordLandedSize == nil {
 		return
 	}
-	if headErr != nil {
-		logger.Warn("landingshed: read the landing commit failed", "producer", finalizeName, "cause", headErr)
+	commit, err := parentHandle.HeadSHA()
+	if err != nil {
+		logger.Warn("landingshed: read the landing commit failed", "producer", finalizeName, "cause", err)
 		return
 	}
 	if fz.deps.RecordLanding != nil {
-		if err := fz.deps.RecordLanding(commit, fz.landedDiffEmpty(base, commit)); err != nil {
+		if err := fz.deps.RecordLanding(commit, fz.landedDiffEmpty(commit)); err != nil {
 			logger.Warn("landingshed: record the landing commit failed", "producer", finalizeName, "cause", err)
 		}
 	}
-	fz.recordLandedSize(base, commit)
+	fz.recordLandedSize(commit)
 }
 
-// landedDiffEmpty reports whether the landing changed no code path against base.
+// landedDiffEmpty reports whether the landing changed no code path against the parent head merged into the task worktree.
+// A records path never counts, so the parent pair's own records commit does not hide an empty landing.
 // Such a landing put none of the run's work on the parent branch, which is logged at Warn.
-// It reports false when base is empty or the path read fails, which is logged too.
-func (fz *Finalize) landedDiffEmpty(base, landing string) bool {
-	if base == "" || fz.deps.ChangedPaths == nil {
+// It reports false when no such head is held or the path read fails, which is logged too.
+func (fz *Finalize) landedDiffEmpty(landing string) bool {
+	if fz.parentHeadMerged == "" || fz.deps.ChangedCodePaths == nil {
 		return false
 	}
-	paths, err := fz.deps.ChangedPaths(base, landing)
+	paths, err := fz.deps.ChangedCodePaths(fz.parentHeadMerged, landing)
 	if err != nil {
 		logger.Warn("landingshed: read the landed diff's paths failed, so the landing is recorded as not empty", "producer", finalizeName, "cause", err)
 		return false
@@ -1130,18 +765,18 @@ func (fz *Finalize) landedDiffEmpty(base, landing string) bool {
 	return true
 }
 
-// recordLandedSize hands `Deps.RecordLandedSize` base, where the landed diff starts, and the landing commit.
-// With no base it records nothing, which is logged at Info;
+// recordLandedSize hands `Deps.RecordLandedSize` the parent head merged into the task worktree and the landing commit.
+// A Finalize that holds no such head records nothing, which is logged at Info;
 // a failed record is logged at Warn and never changes the verdict.
-func (fz *Finalize) recordLandedSize(base, landing string) {
+func (fz *Finalize) recordLandedSize(landing string) {
 	if fz.deps.RecordLandedSize == nil {
 		return
 	}
-	if base == "" {
-		logger.Info("landingshed: no base of the landed diff is known, so the landed size is not recorded", "producer", finalizeName)
+	if fz.parentHeadMerged == "" {
+		logger.Info("landingshed: no merged parent head was read in this process, so the landed size is not recorded", "producer", finalizeName)
 		return
 	}
-	if err := fz.deps.RecordLandedSize(base, landing); err != nil {
+	if err := fz.deps.RecordLandedSize(fz.parentHeadMerged, landing); err != nil {
 		logger.Warn("landingshed: record the landed size failed", "producer", finalizeName, "cause", err)
 	}
 }
@@ -1158,48 +793,75 @@ func (fz *Finalize) keepParentHead(parentHandle parentMerger) {
 	fz.parentHeadMerged = head
 }
 
-// pushParent hands the push of the parent branch the merge just landed on to that parent's pusher, and reports Done,
-// so no failed push fails a landing.
-// It first reads whether another machine owns the run now, and one that does takes the run over and halts.
-// It records landed as the landing's tip through `Deps.LandLocally`.
-// landed is the parent's head right after the parent-side merge.
-// On a pass whose merge commits, that head is the run's own landing commit.
-// A non-nil headErr is the failed read of landed, which fails the call only when that seam is reached.
-// It writes no board `done`, since that write is made once origin holds the landing.
-// With a nil `Deps.LandLocally` it records no landing and commits the run's records.
-// Under `Deps.PushSkipped` it records no landing, commits the run's records and writes the board `done` itself.
-// The hand-off is the same whether the landing went through a pull request merged on GitHub or not.
-// On its Done return only, the run's queue entry is removed and a non-empty notice is queued through `Deps.Notify`;
-// a failure of either is a logged warning that never changes the verdict.
-func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error, notice string) *ending {
+// pushParent publishes the parent branch the merge just landed on to its upstream,
+// so a landing reaches the remote rather than only this hub's parent worktree, and reports Done.
+// Once the parent branch is pushed, the run's transition is committed and pushed, and then the board `done` is written.
+// Before each of the three it reads whether another machine owns the run now.
+// An owner there hands the run over and halts.
+// A push rejected while origin's parent branch already holds the task's work goes through `Deps.ArchiveParentMerge`.
+// That archives the local merge, records the landing commit again from the reset branch, and the landing goes on.
+// A transient push failure (one with a non-empty transient class) is returned as an error, so the driver re-steps once;
+// the re-step's parent-side Merge reports AlreadyUpToDate and goes straight to the push.
+// Any other failed push is Stuck: the merge has already landed locally,
+// so a human pushes (or reconciles a diverged remote) by hand,
+// and a failure recorded as a failed push carries the way forward of its class in the reason instead.
+// When origin's parent already holds the task's work, the reason also carries the repair of an adopter-first landing.
+// `Deps.PushSkipped` suppresses the push.
+//
+// A push the remote refuses as a protected branch gets a way forward of its own.
+// That way forward takes the place of any class's way forward and the repair note.
+// `parentMerges` is true when setting a parent to take its pull request at once would change nothing.
+// That is so because the landing went through such a parent or is a true merge.
+// The way forward then leaves out the advice to set that mode.
+// On its Done return only, a non-empty notice is queued through `Deps.Notify`;
+// a failure there is a logged warning that never changes the verdict.
+// The push is the parent branch's own, whether the landing went through a pull request merged on GitHub or not.
+func (fz *Finalize) pushParent(ctx context.Context, parentHandle parentMerger, notice string, parentMerges bool) *ending {
 	if end := fz.handedOverStop(ctx); end != nil {
 		return end
 	}
-	if fz.deps.PushSkipped || fz.deps.LandLocally == nil {
-		if end := fz.pushRecords(); end != nil {
-			return end
+	if _, err := parentHandle.PushBranch(fabricengine.SyncOptions{SkipPush: fz.deps.PushSkipped}); err != nil {
+		if terr := transientFailure(ctx, finalizeName, "push parent branch", err); terr != nil {
+			return &ending{err: terr}
 		}
-		if fz.deps.PushSkipped {
-			if err := fz.markTaskDone(); err != nil {
-				return &ending{err: err}
+		if fabricengine.ProtectedBranchRefusal(err) {
+			cause := err
+			var failed *fabricengine.PushFailedError
+			if errors.As(err, &failed) {
+				cause = failed.Err
 			}
+			reason := fmt.Sprintf("parent branch %q was merged locally but the remote refused its push as a protected branch: %v; %s",
+				fz.deps.ParentBranch, cause, protectedParentWayForward(fz.deps.TaskBranch, fz.deps.ParentBranch, parentMerges))
+			return stuck(ctx, finalizeName, reason, "error", err)
 		}
-	} else {
-		if headErr != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the head of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, headErr))
+		if !fz.archiveHeldParentMerge() {
+			reason := fmt.Sprintf("parent branch %q was merged locally but its push failed: %v", fz.deps.ParentBranch, err)
+			// A classified failure's text already ends in the way forward of its class, and a plain push is what a hold-back refuses.
+			var failed *fabricengine.PushFailedError
+			if !errors.As(err, &failed) {
+				reason += "; push it by hand"
+			}
+			reason += fz.adopterFirstRepair(parentHandle)
+			return stuck(ctx, finalizeName, reason, "error", err)
 		}
-		if err := fz.deps.LandLocally(landed); err != nil {
-			return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: record the landing on parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
-		}
+		// The archive reset the branch past the merge that recordLanding stored, so the landing commit is read again.
+		fz.recordLanding(parentHandle)
+	}
+	if end := fz.handedOverStop(ctx); end != nil {
+		return end
+	}
+	if end := fz.pushRecords(ctx); end != nil {
+		return end
+	}
+	if end := fz.handedOverStop(ctx); end != nil {
+		return end
+	}
+	if err := fz.markTaskDone(); err != nil {
+		return &ending{err: err}
 	}
 	// The landing is done, so a failed removal of the attempt record changes no verdict.
 	if err := RemoveFixerAttempts(FixerAttemptsPath(fz.deps.RecordsDir, finalizeName)); err != nil {
 		logger.Warn("landingshed: remove the fixer attempt record failed", "producer", finalizeName, "cause", err)
-	}
-	if fz.deps.Queue != nil {
-		if err := fz.deps.Queue.Remove(fz.deps.Slug); err != nil {
-			logger.Warn("landingshed: remove the landing queue entry failed", "producer", finalizeName, "cause", err)
-		}
 	}
 	if notice != "" && fz.deps.Notify != nil {
 		if err := fz.deps.Notify(notice); err != nil {
@@ -1207,6 +869,19 @@ func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error
 		}
 	}
 	return done()
+}
+
+// protectedParentWayForward is the way forward of a parent push refused as a protected branch.
+// It applies to a task landing on its parent.
+// It names beam.yaml's `pull_request=merge` at the parent's worktree or the hub's default layer.
+// It leaves that setting out when `parentMerges` is true, since it would change nothing.
+// It also names the hand landing of the work the local parent alone holds.
+func protectedParentWayForward(task, parent string, parentMerges bool) string {
+	handLanding := fmt.Sprintf(`this run's work is on the local parent only, so merge task branch %q into %q through a pull request on GitHub by hand, then run "git fetch origin" and "git reset --keep origin/%s" in the parent's worktree, then "lym loom resume" in the task worktree, which finds the work on the parent and ends the landing`, task, parent, parent)
+	if parentMerges {
+		return "way forward: " + handLanding
+	}
+	return `way forward: mark the parent to land through a pull request lym squash-merges on GitHub at once, with "lym config beam --set pull_request=merge" in the parent's worktree, or for every branch of the hub with "lym config beam --layer default --set pull_request=merge" from the prime; ` + handLanding
 }
 
 // recheckLock re-reads the parent lock record immediately before a landing attempt.
@@ -1229,10 +904,8 @@ func (fz *Finalize) recheckLock(ctx context.Context) *ending {
 // Every pass is committed and verified before the parent-side merge.
 // That covers the first pass and the retry after the parent moved again.
 // A halt, a gate failure or a dirty tree ends the call before the parent-side merge, the board update and the push.
-// Right before the merge it keeps the parent pair's head, the base of the landed diff.
 func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger) *ending {
-	fz.keepParentHead(parentHandle)
-	if end := fz.mergeParent(ctx, ""); end != nil {
+	if end := fz.mergeParent(ctx, parentHandle); end != nil {
 		return end
 	}
 	return fz.gateAndFix(ctx)
@@ -1244,9 +917,9 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // A passing gate removes the landing failure record and a failing one writes it.
 // The fixer and the fix review run with the parent lock freed.
 //
-// A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
+// A failing gate spawns the fixer while the entry has attempts left under finalize_fix_attempts in landing.yaml.
 // The attempts are read from the attempt record under the row's entry.
-// A gate whose result is a runner crash or a memory pressure stop judged no code;
+// A gate whose every failed run crashed its test runner judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.
@@ -1287,11 +960,11 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 
-	gateReason, unjudged, err := fz.gate.check(ctx, finalizeName, fz.deps.ParentBranch)
+	gateReason, crashed, err := fz.gate.check(ctx, finalizeName, fz.deps.ParentBranch)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	if unjudged {
+	if crashed {
 		return halt(ctx, finalizeName, gateReason)
 	}
 	passed := gateReason == ""
@@ -1339,7 +1012,11 @@ func (fz *Finalize) rebaseAfterParentMerge(rec FixerAttempts) (FixerAttempts, er
 
 // readAttempts reads the fixer attempt record at path for the row's current entry, entry 0 with no row-entry read.
 // A record that does not decode comes back as a halting reason naming the file and how to remove it.
+// A record found only under the scratch directory is moved to the records directory first.
 func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
+	if err := moveScratchAttempts(fz.deps.ScratchDir, fz.deps.RecordsDir, finalizeName); err != nil {
+		return FixerAttempts{}, "", err
+	}
 	entry := 0
 	if fz.deps.RowEntry != nil {
 		var err error
@@ -1357,9 +1034,6 @@ func (fz *Finalize) readAttempts(path string) (FixerAttempts, string, error) {
 // A fixed end clears the pending findings and is judged against the caps;
 // a spent end ends as a spent cap, and every other end halts with its reason.
 func (fz *Finalize) runFixer(ctx context.Context, rec FixerAttempts) *ending {
-	if end := fz.keepOutOfBatches(ctx); end != nil {
-		return end
-	}
 	fz.freeLock()
 	mergeRecord, _, err := ReadMergeRecord(fz.deps.MergeRecordPath)
 	if err != nil {
@@ -1408,7 +1082,7 @@ func (fz *Finalize) failedGateLog(gateReason string) string {
 // A change within the caps goes on the same way.
 // So does a change a fix review approved at this HEAD, and one the operator accepted at this HEAD.
 // A change over the caps goes to the fix review, which reads only the fixer's commits,
-// and each review spends one of landing.finalize_fix_review_rounds:
+// and each review spends one of landing.yaml's finalize_fix_review_rounds:
 // an approval lets the landing go on, and the attempt record keeps the HEAD it approved,
 // so a later pass at that HEAD lands without a second review;
 // a rejection hands its findings to the fixer, on a fresh turn cap, and the fixer's fixed change is judged again;
@@ -1447,9 +1121,6 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 		rec.AcceptedHead, rec.ReviewRounds, rec.Findings = "", 0, nil
 	}
 
-	if end := fz.keepOutOfBatches(ctx); end != nil {
-		return end
-	}
 	fz.freeLock()
 	for {
 		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Baseline, head, capReason)
@@ -1466,7 +1137,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 			if err := WriteFixerAttempts(attemptsPath, rec); err != nil {
 				return fail(ctx, finalizeName, err)
 			}
-			return halt(ctx, finalizeName, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.session, rec.Baseline, head))
+			return halt(ctx, finalizeName, fmt.Sprintf("%sthe fix review session of %s changed the task branch: %s; session log: %s; way forward: restore the task branch to the fixer's commits %s..%s with a clean tree, then `lym loom resume`", LandingStopPrefix, finalizeName, review.cause, review.sessionLog, rec.Baseline, head))
 		}
 		if rec.ReviewRounds >= fz.deps.Config.FinalizeFixReviewRounds {
 			return fz.haltReviewCapped(ctx, rec, head, capReason, review)
@@ -1515,13 +1186,10 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, log string)
 	return halt(ctx, finalizeName, fmt.Sprintf("%sthe fixer spent every attempt of %s and the landing gate still fails; log: %s; fixer commits: %s; way forward: fix the failure on the task branch, then `lym loom resume`", LandingStopPrefix, finalizeName, log, commits))
 }
 
-// mergeParent merges the parent branch into the task worktree, and judges the merge.
-// A non-empty tip is the parent commit merged in place of the local parent branch's tip.
+// mergeParent merges the parent branch into the task worktree under the parent lock, and judges the merge.
 // It clears a parked merge-in, checks the tree clean and merges.
-// The merge goes through the resolver, which resolves a conflict with the conflict session.
-// The task head is kept in the base file before the merge,
-// and the ignored leftovers measured from it are removed before each clean check,
-// so a pass stopped after the merge leaves the next one its base.
+// The merge goes through the resolver, which resolves a conflict with the conflict session under the lock.
+// Right before the merge it keeps the parent pair's head, the base of the landed diff.
 //
 // The merge is large when a change the parent made touches a file the task changed.
 // The parent's changes are those since the merged tip the merge record names.
@@ -1531,12 +1199,9 @@ func (fz *Finalize) endSpent(ctx context.Context, rec FixerAttempts, log string)
 // The merge record is written with the new merged tip, the aligned tip as it was, and the overlap.
 // A large merge goes on to the gate like any other merge.
 // It returns nil when the merge settled and the step goes on to the gate.
-func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
+func (fz *Finalize) mergeParent(ctx context.Context, parentHandle parentMerger) *ending {
 	reason, err := fz.premerge.clear(finalizeName, fz.deps.ParentBranch)
 	if end := gateEnding(ctx, finalizeName, reason, err); end != nil {
-		return end
-	}
-	if end := fz.removeLeftovers(ctx); end != nil {
 		return end
 	}
 	reason, err = fz.gate.clean(finalizeName, "before the merge-in")
@@ -1548,25 +1213,20 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	if err != nil {
 		return &ending{err: err}
 	}
-	if err := fz.keepMergeInBase(before.taskHead); err != nil {
-		return &ending{err: err}
-	}
-	merge, err := fz.resolver.Resolve(ctx, fz.deps.ParentBranch, tip)
+	fz.keepParentHead(parentHandle)
+	merge, err := fz.resolver.Resolve(ctx, fz.deps.ParentBranch, "")
 	if err != nil {
 		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: merge-in against parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err))
 	}
 	if merge.Outcome == mergeresolve.OutcomeStuck {
 		return stuck(ctx, finalizeName, merge.Reason)
 	}
-	if end := fz.removeLeftovers(ctx); end != nil {
-		return end
-	}
 	reason, err = fz.gate.clean(finalizeName, "after the merge-in")
 	if end := gateEnding(ctx, finalizeName, reason, err); end != nil {
 		return end
 	}
 
-	newTip, overlap, err := fz.judgeParentMerge(before, merge.AlreadyUpToDate, tip)
+	newTip, overlap, err := fz.judgeParentMerge(before, merge.AlreadyUpToDate)
 	if err != nil {
 		return &ending{err: err}
 	}
@@ -1595,67 +1255,17 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	return nil
 }
 
-// keepMergeInBase writes head, the task head before a merge-in, to the base file.
-// A file that already stands is kept, since an earlier pass wrote it before the merge this one resumes.
-func (fz *Finalize) keepMergeInBase(head string) error {
-	if fz.deps.MergeInBasePath == "" || fz.deps.RemoveLeftovers == nil {
-		return nil
-	}
-	_, err := os.Stat(fz.deps.MergeInBasePath)
-	switch {
-	case err == nil:
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("landingshed: %s: read the merge-in base file: %w", finalizeName, err)
-	}
-	if err := writeBytesAtomic(fz.deps.MergeInBasePath, "merge-in-base", []byte(head+"\n")); err != nil {
-		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
-	}
-	return nil
-}
-
-// removeLeftovers removes the ignored files left in the directories deleted since the task head the base file holds.
-// It then removes the base file.
-// It does nothing while no base file stands.
-// It returns nil when the caller goes on to its clean check.
-func (fz *Finalize) removeLeftovers(ctx context.Context) *ending {
-	if fz.deps.MergeInBasePath == "" || fz.deps.RemoveLeftovers == nil {
-		return nil
-	}
-	base, err := os.ReadFile(fz.deps.MergeInBasePath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: read the merge-in base file: %w", finalizeName, err))
-	}
-	removed, err := fz.deps.RemoveLeftovers(strings.TrimSpace(string(base)))
-	for _, file := range removed {
-		logger.Info("landingshed: removed an ignored leftover of a directory the merge-in deleted", "producer", finalizeName, "path", file)
-	}
-	if err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: remove the leftovers of the merge-in: %w", finalizeName, err))
-	}
-	if err := os.Remove(fz.deps.MergeInBasePath); err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: remove the merge-in base file: %w", finalizeName, err))
-	}
-	return nil
-}
-
-// judgeParentMerge takes the parent tip merged: tip when it is set, and the local parent branch's tip otherwise.
+// judgeParentMerge reads the parent's tip after the merge.
 // It reports the overlap between the paths the parent changed and the paths the task changed.
 // The parent's changes are measured from the earlier merge record's merged tip, or the task's merge base without one.
 // An up-to-date merge, a parent already holding the task's work, and an unchanged parent tip all report no overlap.
 // A missing path read or merge-base read also reports no overlap.
-func (fz *Finalize) judgeParentMerge(before mergeBefore, upToDate bool, tip string) (string, Overlap, error) {
-	newTip := tip
-	if newTip == "" {
-		tips, err := fz.deps.ReadParentTips(false)
-		if err != nil {
-			return "", Overlap{}, fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err)
-		}
-		newTip = tips.Local
+func (fz *Finalize) judgeParentMerge(before mergeBefore, upToDate bool) (string, Overlap, error) {
+	tips, err := fz.deps.ReadParentTips(false)
+	if err != nil {
+		return "", Overlap{}, fmt.Errorf("landingshed: %s: read the tips of parent branch %q: %w", finalizeName, fz.deps.ParentBranch, err)
 	}
+	newTip := tips.Local
 	parentFrom := before.earlier.MergedTip
 	if parentFrom == "" {
 		parentFrom = before.taskBase

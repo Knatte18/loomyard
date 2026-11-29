@@ -54,24 +54,31 @@ const (
 // anything else means MergeStaged.
 // A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
 func (r *Repo) MergeStart(ref string, squash bool) (MergeOutcome, error) {
-	if squash {
-		return r.mergeWithoutCommit(ref, "--squash")
-	}
-	return r.mergeWithoutCommit(ref, "--ff", "--no-commit")
+	return r.mergeStart(ref, squash, false)
 }
 
-// MergeStartNoFastForward merges ref into the repo without committing and never fast-forwards,
-// so a ref that descends from HEAD still stages a merge to conclude with a message of the caller's.
-// It runs `git merge --no-ff --no-commit <ref>` and classifies the resulting state as MergeStart does.
+// MergeStartNoFastForward merges ref into the repo without committing, and classifies the resulting state.
+// With squash false it runs `git merge --no-ff --no-commit <ref>`.
+// A ref that is a fast-forward of HEAD then still stages a merge for the caller to conclude, with MERGE_HEAD live.
+// The `--no-ff` is pinned on the command line, so the caller's `merge.ff` setting cannot change the outcome.
+// With squash true it runs `git merge --squash <ref>`, which never fast-forwards.
+// A conflicted merge returns MergeConflicted with a nil error, read from the unmerged index entries.
+// A live MERGE_HEAD, or any staged change, means MergeStaged.
+// A merge that stages nothing and writes no MERGE_HEAD means MergeAlreadyUpToDate.
 // A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
-func (r *Repo) MergeStartNoFastForward(ref string) (MergeOutcome, error) {
-	return r.mergeWithoutCommit(ref, "--no-ff", "--no-commit")
+func (r *Repo) MergeStartNoFastForward(ref string, squash bool) (MergeOutcome, error) {
+	return r.mergeStart(ref, squash, true)
 }
 
-// mergeWithoutCommit runs `git merge <flags> <ref>`, flags being ones that commit nothing, and classifies the state.
-func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, error) {
+// mergeStart merges ref without committing and classifies the resulting state.
+// noFastForward selects `--no-ff` over `--ff` for the non-squash form.
+func (r *Repo) mergeStart(ref string, squash, noFastForward bool) (MergeOutcome, error) {
 	if strings.HasPrefix(ref, "-") {
 		return MergeStaged, ErrInvalidSHA
+	}
+	fastForwardFlag := "--ff"
+	if noFastForward {
+		fastForwardFlag = "--no-ff"
 	}
 
 	headBefore, err := r.CurrentSHA()
@@ -79,8 +86,12 @@ func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, er
 		return MergeStaged, err
 	}
 
-	args := append(append([]string{"merge"}, flags...), ref)
-	_, mergeErr := r.runChecked(args...)
+	var mergeErr error
+	if squash {
+		_, mergeErr = r.runChecked("merge", "--squash", ref)
+	} else {
+		_, mergeErr = r.runChecked("merge", fastForwardFlag, "--no-commit", ref)
+	}
 
 	if mergeErr != nil {
 		var gitErr *gitexec.GitError
@@ -357,27 +368,4 @@ func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err erro
 	default:
 		return "", false, fmt.Errorf("gitrepo: merge-tree %s %s in %s: %w", ours, theirs, r.path, err)
 	}
-}
-
-// WriteCommitTree writes a commit holding tree and returns the new commit's SHA.
-// The commit takes parents, in order, as its parents and message as its message.
-// It moves no ref and touches neither the index nor the working tree.
-// tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
-func (r *Repo) WriteCommitTree(tree string, parents []string, message string) (string, error) {
-	if !validSHA(tree) {
-		return "", ErrInvalidSHA
-	}
-	args := []string{"commit-tree", tree}
-	for _, parent := range parents {
-		if !validSHA(parent) {
-			return "", ErrInvalidSHA
-		}
-		args = append(args, "-p", parent)
-	}
-
-	stdout, err := r.runChecked(append(args, "-m", message)...)
-	if err != nil {
-		return "", fmt.Errorf("gitrepo: commit-tree %s in %s: %w", tree, r.path, err)
-	}
-	return strings.TrimSpace(stdout), nil
 }

@@ -7,7 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/contracts/recipes"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -20,30 +21,30 @@ func TestShippedRecipes_LanguageSkillsOnCodeRounds(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		recipe   string
+		data     []byte
 		wantRows []string
 	}{
 		{
 			name:     "loom",
-			recipe:   shedrun.RecipeTapestry,
+			data:     recipes.TapestryRecipe,
 			wantRows: []string{"Code-Burler-Fix", "Code-Burler-Review"},
 		},
 		{
 			name:     "darn",
-			recipe:   shedrun.RecipeDarn,
+			data:     recipes.DarnRecipe,
 			wantRows: []string{"Code-Burler-Fix", "Code-Burler-Review"},
 		},
 		{
-			name:   "pawl",
-			recipe: shedrun.RecipePawl,
+			name: "pawl",
+			data: recipes.PawlRecipe,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			recipe, err := parseEmbeddedRecipe(tt.recipe)
+			recipe, err := shedbuild.Parse(tt.data)
 			if err != nil {
-				t.Fatalf("parseEmbeddedRecipe(%s) error = %v; want nil", tt.recipe, err)
+				t.Fatalf("Parse() error = %v; want nil", err)
 			}
 
 			var gotRows []string

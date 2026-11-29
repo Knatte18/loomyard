@@ -4,7 +4,6 @@ package hubgeom
 
 import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -21,7 +20,6 @@ import (
 // PaneCwd is l.AnchorPath(), the directory webster's sessions run in.
 // The two differ when the hub's anchor sits in a subdirectory of the worktree.
 // ParentName is the parent's name; when the parent cannot be resolved, a warning is logged and it stays empty.
-// FrictionDir is loom's friction directory, set whether or not friction notes are on.
 // DecisionRecordPath is the location's decision record, where the task's declared PATTERN changes are read from.
 // GateConfig loads the hub's gate config over the hub's config dirs at each call.
 func WebsterGeometry(l *lymcwd.Location) websterengine.Geometry {
@@ -34,11 +32,10 @@ func WebsterGeometry(l *lymcwd.Location) websterengine.Geometry {
 		ReportsDir:         websterengine.ReportsDir(anchorPath),
 		ScratchDir:         websterengine.ScratchDir(anchorPath),
 		PromptsDir:         websterengine.PromptsDir(anchorPath),
-		StencilsDir:        fabriclayout.StencilsDir(l.HubPath),
-		SpecsDir:           fabriclayout.SpecsDir(l.HubPath),
+		StencilsDir:        fabricengine.StencilsDir(l.HubPath),
+		SpecsDir:           fabricengine.SpecsDir(l.HubPath),
 		PlanDir:            planparser.PlanDir(anchorPath),
 		VerifyDir:          verifytree.Dir(anchorPath),
-		FrictionDir:        loomengine.LoomFrictionDir(l),
 		GateSlots:          GateSlots(l),
 		GateWaitDir:        gateslot.WaitDir(anchorPath),
 		GateConfig:         func() (gateslot.Config, error) { return gateslot.LoadConfig(fabricengine.ConfigDirs(l)) },

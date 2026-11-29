@@ -17,9 +17,7 @@ const arbiterAbsentPath = "none"
 // The verbs end every recipe description, so the arbiter stencil's `{{.recipe}}` marker carries them.
 const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named above:" +
 	" at a review escalation exactly one of `lym loom circling accept <slug>` or `lym loom circling continue <slug>`;" +
-	" `lym loom decision add <slug> --by arbiter --title … --decision … --rationale … [--amends-plan]` to record a design call," +
-	" refused once the task's scope closed at its first Code-Review round;" +
-	" there `lym loom circling continue <slug> --in-scope <finding-id>` rules a decision finding the record already asks for in scope." +
+	" `lym loom decision add <slug> --by arbiter --title … --decision … --rationale … [--amends-plan]` to record a design call." +
 	" A decision that adds, changes or removes a PATTERN entry, or `withdraws` a declared change, also passes `--pattern-entry`, `--pattern-action` and, for `adds` or `changes`, `--pattern-text`, as `lym loom decision add --help` says."
 
 // arbiterRecipeDescription returns the description of recipe that the arbiter stencil's `{{.recipe}}` marker carries:
@@ -32,8 +30,7 @@ const arbiterRepairVerbs = "Its repair verbs, run with `<slug>` the task named a
 // A recipe with a `RaddleFile` row alone is described as a run that splits a Sketch's stored decision record.
 // The record's parts become board entries the operator approves, and the run lands no code.
 // The `RaddleFile` cases are checked before the no-Finalize case, which they would otherwise match.
-// A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name;
-// one with no `DiscussionWrite` row is driven from its stored decision record instead.
+// A recipe with a `PlanWrite` row is described as a task driven from discussion to landing, labelled with its name.
 // Its description carries implementerNote before the repair verbs.
 // The note is the sentence naming the active implementer's run files.
 // Any other recipe ignores implementerNote.
@@ -48,11 +45,7 @@ func arbiterRecipeDescription(recipe, implementerNote string) string {
 	}
 	if recipeHasEngine(recipe, planWriteEngine) {
 		label := recipeLabel(recipe)
-		origin := "discussion"
-		if !recipeHasEngine(recipe, discussionWriteEngine) {
-			origin = "its stored decision record"
-		}
-		return "This is " + indefiniteArticle(label) + " " + label + " run, a task driven from " + origin + " to landing. " + implementerNote + " " + arbiterRepairVerbs
+		return "This is " + indefiniteArticle(label) + " " + label + " run, a task driven from discussion to landing. " + implementerNote + " " + arbiterRepairVerbs
 	}
 	if recipeHasEngine(recipe, raddleFileEngine) && recipeHasEngine(recipe, discussionWriteEngine) {
 		label := recipeLabel(recipe)

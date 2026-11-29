@@ -5,9 +5,7 @@ package desktophook
 import (
 	_ "embed"
 	"fmt"
-	"slices"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"gopkg.in/yaml.v3"
 )
@@ -23,13 +21,6 @@ func ConfigTemplate() string {
 // configModule is the config module name desktop.yaml is loaded under.
 const configModule = "desktop"
 
-// The placement keys of desktop.yaml, which a refused value names.
-const (
-	windowPlacementKey = "window_placement"
-	minTileWidthKey    = "tiling.min_tile_width"
-	minTileHeightKey   = "tiling.min_tile_height"
-)
-
 // Config represents the resolved desktop.yaml configuration.
 type Config struct {
 	// WindowCommand is the shell command run after lym opens a window; empty runs nothing.
@@ -40,16 +31,6 @@ type Config struct {
 	// Buttons is the machine's additional status-bar buttons, a mapping of the groups task, beam and prime.
 	// The node is decoded and validated only where the status bar renders it.
 	Buttons yaml.Node `yaml:"buttons"`
-
-	// WindowPlacement is the machine's default mode for the desktop a new terminal window lands on: off, same or next.
-	WindowPlacement string `yaml:"window_placement"`
-	// Tiling is the smallest tile of a desktop's grid, in logical pixels.
-	Tiling struct {
-		// MinTileWidth is the narrowest a tile may be.
-		MinTileWidth int `yaml:"min_tile_width"`
-		// MinTileHeight is the lowest a tile may be.
-		MinTileHeight int `yaml:"min_tile_height"`
-	} `yaml:"tiling"`
 }
 
 // ConfigSpec returns the desktop module's layered-load spec.
@@ -64,10 +45,6 @@ func ConfigSpec() configengine.Spec {
 			"window_command": configengine.CategoryMachine,
 			"window_wait_ms": configengine.CategoryMachine,
 			"buttons":        configengine.CategoryMachine,
-
-			windowPlacementKey: configengine.CategoryMachine,
-			minTileWidthKey:    configengine.CategoryMachine,
-			minTileHeightKey:   configengine.CategoryMachine,
 		},
 	}
 }
@@ -75,9 +52,7 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig loads and unmarshals the desktop module's configuration through the hub-wide layer stack under dirs.
 // A hub whose base file is absent resolves the template under the machine and local layers present.
 // Opening a window therefore never fails on a hub not yet reconciled.
-// It refuses a negative desktop.window_wait_ms, naming the key.
-// It also refuses a desktop.window_placement other than off, same or next, and a tile size below 1.
-// Each of those two refusals names the key and the command that sets it.
+// It refuses a negative window_wait_ms, naming the key.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -89,21 +64,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal desktop config: %w", err))
 	}
 	if cfg.WindowWaitMs < 0 {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %d; want an integer of at least 0", configengine.KeyName(configModule, "window_wait_ms"), cfg.WindowWaitMs))
-	}
-	if modes := beamsetting.WindowPlacementModes(); !slices.Contains(modes, cfg.WindowPlacement) {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %q; must be one of %s; way forward: run `lym config desktop --layer machine --set %s=<value>` from the prime", configengine.KeyName(configModule, windowPlacementKey), cfg.WindowPlacement, modes, windowPlacementKey))
-	}
-	for _, tile := range []struct {
-		key  string
-		size int
-	}{
-		{minTileWidthKey, cfg.Tiling.MinTileWidth},
-		{minTileHeightKey, cfg.Tiling.MinTileHeight},
-	} {
-		if tile.size < 1 {
-			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %d; want an integer of at least 1; way forward: run `lym config desktop --layer machine --set %s=<value>` from the prime", configengine.KeyName(configModule, tile.key), tile.size, tile.key))
-		}
+		return Config{}, configengine.MarkInvalid(fmt.Errorf("desktop config key %q holds %d; want an integer of at least 0", "window_wait_ms", cfg.WindowWaitMs))
 	}
 	return cfg, nil
 }

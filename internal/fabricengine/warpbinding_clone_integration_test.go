@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -31,7 +30,7 @@ import (
 // Callers supply only the URL, not the record's on-disk shape.
 func seedWeftBinding(t *testing.T, dir, bareRemote, warpURL string) {
 	t.Helper()
-	commitFileOnBranch(t, dir, bareRemote, "main", fabriclayout.WarpBindingFileName, warpURL+"\n")
+	commitFileOnBranch(t, dir, bareRemote, "main", fabricengine.WarpBindingFileName, warpURL+"\n")
 }
 
 // noProbeResidueInParent asserts that cloneParent holds no hub for the derived names and no probe leftovers.
@@ -40,7 +39,7 @@ func noProbeResidueInParent(t *testing.T, cloneParent string, derivedNames ...st
 	t.Helper()
 
 	for _, name := range derivedNames {
-		hubPath := fabriclayout.HubPath(cloneParent, name)
+		hubPath := fabricengine.HubPath(cloneParent, name)
 		if _, err := os.Stat(hubPath); err == nil {
 			t.Errorf("hub directory %s exists; want no hub created", hubPath)
 		}
@@ -70,7 +69,7 @@ func TestCloneHub_UnboundWeftNamesTwoArgForm(t *testing.T) {
 	weftBare := makeBareRemote(t, fixtures, "unbound-weft")
 
 	cloneParent := t.TempDir()
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+	_, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 		WeftURL: filepath.ToSlash(weftBare),
 	})
 	if err == nil {
@@ -103,7 +102,7 @@ func TestCloneHub_UnreachableWeftIsHardError(t *testing.T) {
 
 	t.Run("OneArgument", func(t *testing.T) {
 		cloneParent := t.TempDir()
-		_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+		_, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 			WeftURL: nonExistentWeft,
 		})
 		if err == nil {
@@ -133,7 +132,7 @@ func TestCloneHub_UnreachableWeftIsHardError(t *testing.T) {
 		nonExistentWeft := filepath.ToSlash(filepath.Join(fixtures, "does-not-exist.git"))
 
 		cloneParent := t.TempDir()
-		_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+		_, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 			WeftURL: nonExistentWeft,
 			WarpURL: filepath.ToSlash(warpBare),
 		})
@@ -168,7 +167,7 @@ func TestCloneHub_OldOrderInvocationIsRefused(t *testing.T) {
 	beforeRefs := gitOutput(t, ordinarySourceBare, "for-each-ref", "--format=%(refname)")
 
 	cloneParent := t.TempDir()
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+	_, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 		WeftURL:   filepath.ToSlash(ordinarySourceBare),
 		WarpURL:   filepath.ToSlash(warpBare),
 		Shortname: "tst",
@@ -202,7 +201,6 @@ func TestCloneHub_OldOrderInvocationIsRefused(t *testing.T) {
 // The refusals are: a warp URL that disagrees with the recorded binding; the old-order bootstrap guard;
 // a --subpath that disagrees with the recorded anchor; or a --subpath absent from the warp.
 // A sentinel file written into the hub proves it survives, since a removed hub takes the file with it.
-// Each reset passes DiscardWork, so it gets past the work a bare CloneHub leaves to the refusal under test.
 func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -230,7 +228,7 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		seedWeftBinding(t, recordedFixtures, weftBare, recordedURL)
 
 		cloneParent := t.TempDir()
-		first, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+		first, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 			WeftURL: filepath.ToSlash(weftBare),
 			WarpURL: recordedURL,
 		})
@@ -240,11 +238,10 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		t.Cleanup(func() { _ = os.RemoveAll(first.HubPath) })
 		sentinel := plantSentinel(t, first.HubPath)
 
-		_, err = fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-			WeftURL:     filepath.ToSlash(weftBare),
-			WarpURL:     filepath.ToSlash(suppliedWarpBare),
-			Reset:       true,
-			DiscardWork: true,
+		_, err = fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
+			WeftURL: filepath.ToSlash(weftBare),
+			WarpURL: filepath.ToSlash(suppliedWarpBare),
+			Reset:   true,
 		})
 		if !errors.Is(err, fabricengine.ErrWarpBindingMismatch) {
 			t.Errorf("CloneHub(Reset) error = %v; want errors.Is ErrWarpBindingMismatch", err)
@@ -261,7 +258,7 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		ordinarySourceBare := makeBareRemote(t, fixtures, "reset-refusal-source")
 		warpBare := makeBareRemote(t, fixtures, "reset-refusal-guard-warp")
 
-		opts := fabriclayout.CloneOptions{
+		opts := fabricengine.CloneOptions{
 			WeftURL:        filepath.ToSlash(ordinarySourceBare),
 			WarpURL:        filepath.ToSlash(warpBare),
 			ForceBootstrap: true,
@@ -277,7 +274,6 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 
 		opts.ForceBootstrap = false
 		opts.Reset = true
-		opts.DiscardWork = true
 		_, err = fabricengine.CloneHub(cloneParent, opts)
 		if err == nil || !strings.Contains(err.Error(), "refusing to bootstrap") {
 			t.Errorf("CloneHub(Reset) error = %v; want it to contain %q", err, "refusing to bootstrap")
@@ -295,7 +291,7 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		weftBare := makeBareRemote(t, fixtures, "reset-refusal-anchor-weft")
 		commitFileOnBranch(t, fixtures, weftBare, "main", lymcwd.AnchorFileName, ".\n")
 
-		opts := fabriclayout.CloneOptions{
+		opts := fabricengine.CloneOptions{
 			WeftURL:   filepath.ToSlash(weftBare),
 			WarpURL:   filepath.ToSlash(warpBare),
 			Shortname: "tst",
@@ -310,7 +306,6 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 
 		opts.Subpath = "elsewhere"
 		opts.Reset = true
-		opts.DiscardWork = true
 		_, err = fabricengine.CloneHub(cloneParent, opts)
 		if err == nil || !strings.Contains(err.Error(), "does not match the recorded anchor") {
 			t.Errorf("CloneHub(Reset) error = %v; want it to contain %q", err, "does not match the recorded anchor")
@@ -328,7 +323,7 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		warpBare := makeBareRemote(t, fixtures, "reset-refusal-subpath-warp")
 		weftBare := makeBareRemote(t, fixtures, "reset-refusal-subpath-weft")
 
-		opts := fabriclayout.CloneOptions{
+		opts := fabricengine.CloneOptions{
 			WeftURL:        filepath.ToSlash(weftBare),
 			WarpURL:        filepath.ToSlash(warpBare),
 			ForceBootstrap: true,
@@ -344,7 +339,6 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 
 		opts.Subpath = "backedn"
 		opts.Reset = true
-		opts.DiscardWork = true
 		_, err = fabricengine.CloneHub(cloneParent, opts)
 		if err == nil || !strings.Contains(err.Error(), "does not exist as a directory") {
 			t.Errorf("CloneHub(Reset) error = %v; want it to contain %q", err, "does not exist as a directory")
@@ -379,6 +373,10 @@ func TestCloneHub_ResetSubpathCheckReadsRecordedAnchor(t *testing.T) {
 			seedWeftBranchFromMain(t, fixtures, weftBare, "main-weft")
 			commitFileOnBranch(t, fixtures, weftBare, "main-weft", lymcwd.AnchorFileName, "backend\n")
 		}, "elsewhere", "backend"},
+		{"MainWeftWithoutMarkerFallsBackToDefaultBranch", func(t *testing.T, fixtures, weftBare string) {
+			seedWeftBranchFromMain(t, fixtures, weftBare, "main-weft")
+			commitFileOnBranch(t, fixtures, weftBare, "main", lymcwd.AnchorFileName, "backend\n")
+		}, "elsewhere", "backend"},
 		{"MarkerOnNonWarpDefaultBranchIsNotAdopted", func(t *testing.T, fixtures, weftBare string) {
 			seedWeftBranchFromMain(t, fixtures, weftBare, "main-weft")
 			seedWeftBranchFromMain(t, fixtures, weftBare, "trunk")
@@ -395,7 +393,7 @@ func TestCloneHub_ResetSubpathCheckReadsRecordedAnchor(t *testing.T) {
 			weftBare := makeBareRemote(t, fixtures, "reset-anchor-source-weft")
 			tt.seed(t, fixtures, weftBare)
 
-			opts := fabriclayout.CloneOptions{
+			opts := fabricengine.CloneOptions{
 				WeftURL:   filepath.ToSlash(weftBare),
 				WarpURL:   filepath.ToSlash(warpBare),
 				Shortname: "tst",
@@ -413,7 +411,6 @@ func TestCloneHub_ResetSubpathCheckReadsRecordedAnchor(t *testing.T) {
 
 			opts.Subpath = tt.subpath
 			opts.Reset = true
-			opts.DiscardWork = true
 			res, err := fabricengine.CloneHub(cloneParent, opts)
 			if tt.wantRecordedAnchor == "" {
 				if err != nil {
@@ -453,7 +450,7 @@ func TestCloneHub_HubExistsCheckPrecedesProbeInTwoArgForm(t *testing.T) {
 	warpURL := filepath.ToSlash(warpBare)
 
 	cloneParent := t.TempDir()
-	firstRes, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+	firstRes, err := fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 		WeftURL:        filepath.ToSlash(weftBare),
 		WarpURL:        warpURL,
 		ForceBootstrap: true,
@@ -464,7 +461,7 @@ func TestCloneHub_HubExistsCheckPrecedesProbeInTwoArgForm(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(firstRes.HubPath) })
 
-	_, err = fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+	_, err = fabricengine.CloneHub(cloneParent, fabricengine.CloneOptions{
 		WeftURL: filepath.ToSlash(weftBare),
 		WarpURL: warpURL,
 	})
@@ -473,41 +470,6 @@ func TestCloneHub_HubExistsCheckPrecedesProbeInTwoArgForm(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "hub already exists") {
 		t.Errorf("CloneHub() error = %q; want it to contain %q", err.Error(), "hub already exists")
-	}
-	// The hub stands whole, so replacing it could lose work: the way forward moves it aside and names no --reset.
-	moved := firstRes.HubPath + ".old"
-	wantMove := "`mv " + firstRes.HubPath + " " + moved + " && git -C " + filepath.Join(moved, "precedes-warp-weft") +
-		" worktree repair " + filepath.Join(moved, fabriclayout.BoltDirName) + "`"
-	if strings.Contains(err.Error(), "--reset") || !strings.Contains(err.Error(), wantMove) {
-		t.Errorf("CloneHub() error = %q; want it to name %s and no --reset", err.Error(), wantMove)
-	}
-
-	// Without a committed anchor marker the hub is one a stopped clone left, holding no work.
-	records := filepath.Join(firstRes.HubPath, "precedes-warp-weft")
-	gitkit.Git(t, records, "rm", "-q", lymcwd.AnchorFileName)
-	gitkit.Git(t, records, "commit", "-q", "-m", "drop the anchor marker")
-	_, err = fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-		WeftURL: filepath.ToSlash(weftBare),
-		WarpURL: warpURL,
-	})
-	// The clone left its records commits unpushed and its board files uncommitted,
-	// so the way forward names that work and the clone that discards it.
-	discardClone := " --reset --" + fabricengine.DiscardWorkFlag + "`"
-	if err == nil || !strings.Contains(err.Error(), "holds work origin lacks: ") || !strings.Contains(err.Error(), discardClone) {
-		t.Errorf("CloneHub() over an unfinished hub holding work error = %v; want its work named with the clone that discards it", err)
-	}
-
-	// Once origin holds that work, the unfinished hub holds none, and the way forward is the plain --reset clone.
-	board := filepath.Join(firstRes.HubPath, fabriclayout.BoltDirName)
-	gitkit.Git(t, board, "add", "-A")
-	gitkit.Git(t, board, "commit", "-q", "-m", "commit the clone's board files")
-	gitkit.Git(t, records, "push", "-q", "origin", "--all")
-	_, err = fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-		WeftURL: filepath.ToSlash(weftBare),
-		WarpURL: warpURL,
-	})
-	if err == nil || !strings.Contains(err.Error(), "way forward: replace it with `lym fabric clone ") || !strings.HasSuffix(err.Error(), " --reset`") {
-		t.Errorf("CloneHub() over an unfinished hub error = %v; want the --reset clone named", err)
 	}
 
 	entries, err := os.ReadDir(cloneParent)

@@ -1,6 +1,5 @@
 // partition.go resolves the batches every webster verb runs.
-// It covers the partition the profile webster.batch_profile names forms once per run,
-// and the copy of it that state.json records.
+// It covers the partition the active batchifier forms once per run, and the copy of it that state.json records.
 // It also covers the fallback for a run that started before partitions were recorded.
 
 package websterengine
@@ -42,10 +41,10 @@ func batchCards(plan *planparser.Plan, cards []planparser.Card, active batcher.B
 
 // ExecutionBatches returns the batches every webster verb runs, in execution order.
 // It asserts the order with CheckBatchOrder. The source of the batches depends on the state:
-//   - with no state, active's grouping of the whole plan, the partition validate and first init compute;
+//   - with no state, the active batchifier's grouping of the whole plan, the partition validate and first init compute;
 //   - with a recorded partition, its batches mapped onto the current plan's cards by id;
 //     each keeping its recorded profile and estimate, so a changed size source or start base never regroups the run;
-//   - with a state that records no partition, the identity batchifier over the whole plan, whatever active is;
+//   - with a state that records no partition, the identity batchifier over the whole plan, whatever profile is active;
 //     so a run started before partitions were recorded runs on as it started.
 func ExecutionBatches(plan *planparser.Plan, st *State, active batcher.Batcher, sizes batcher.SizeSource, base batcher.StartBase) ([]batcher.Batch, error) {
 	switch {

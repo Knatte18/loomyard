@@ -8,15 +8,12 @@
 package fabricengine_test
 
 import (
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -70,26 +67,14 @@ func TestCoalescePushBothAt_AdvancesBothSidesAndLeavesNoWarpRootLock(t *testing.
 	weftFixture := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	weftSHA := gitkit.CommitFile(t, weftFixture.PrimeRecords(), "weft-file.txt", "weft change", "weft change")
 
-	res, err := fabricengine.CoalescePushBothAt(warpPath, weftFixture.PrimeRecords(), fabricengine.SyncOptions{})
-	if err != nil {
+	if _, err := fabricengine.CoalescePushBothAt(warpPath, weftFixture.PrimeRecords(), fabricengine.SyncOptions{}); err != nil {
 		t.Fatalf("fabricengine.CoalescePushBothAt() error = %v; want nil", err)
-	}
-
-	printed, err := json.Marshal(res.Mutations)
-	if err != nil {
-		t.Fatalf("marshal the mutations: %v", err)
-	}
-	wantPrinted := fmt.Sprintf(`[{"kind":"branch_pushed","target":%q,"detail":"side=records repo=%s remote=origin"},`+
-		`{"kind":"branch_pushed","target":"main","detail":"side=code repo=%s remote=origin"}]`,
-		fabriclayout.RecordsBranchName("main"), filepath.ToSlash(weftFixture.PrimeRecords()), filepath.ToSlash(warpPath))
-	if string(printed) != wantPrinted {
-		t.Errorf("mutations = %s; want %s", printed, wantPrinted)
 	}
 
 	if got := fabricengine.BareBranchSHAForTest(t, warpBare, "main"); got != warpSHA {
 		t.Errorf("warp bare main = %q; want it advanced to local HEAD %q", got, warpSHA)
 	}
-	if got := fabricengine.BareBranchSHAForTest(t, weftFixture.RecordsBare, fabriclayout.RecordsBranchName("main")); got != weftSHA {
+	if got := fabricengine.BareBranchSHAForTest(t, weftFixture.RecordsBare, fabricengine.RecordsBranchName("main")); got != weftSHA {
 		t.Errorf("weft bare main = %q; want it advanced to local HEAD %q", got, weftSHA)
 	}
 
@@ -143,7 +128,7 @@ func TestCoalescePushBothAt_DivergedWarpRemote_ReturnsNilWithoutSpinning(t *test
 		t.Fatalf("fabricengine.CoalescePushBothAt() error = %v; want nil (a rejected push is not a genuine failure)", callErr)
 	}
 	records, err := fabricengine.ListFailedPushes(weftFixture.Location.HubPath)
-	if err != nil || len(records) != 1 || records[0].Repo != "code" || records[0].Branch != "main" || records[0].Class != fabriclayout.PushFailureNotFastForward {
+	if err != nil || len(records) != 1 || records[0].Repo != "code" || records[0].Branch != "main" || records[0].Class != fabricengine.PushFailureNotFastForward {
 		t.Errorf("ListFailedPushes() = %+v, %v; want the one not-fast-forward code record of branch main", records, err)
 	}
 
