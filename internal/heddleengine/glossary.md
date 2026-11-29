@@ -27,7 +27,9 @@ A term settled that this list lacks is added here, in lym's repository at `inter
 - **orch**: the operator's delegate session, which talks with the operator, writes the board and parents runs.
 - **parent**: the session a run's agents ask and report to, the orch or a run above them.
 - **autonomy**: a worktree's or a task's mode in which the orch settles every halt of the runs it covers and reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval. Never: autopilot, full auto.
-- **severe halt**: a halt in one of autonomy's closed classes, which the orch relays to the operator. Never: critical halt, blocker.
+- **unattended autonomy**: autonomy's stricter level, `beam.autonomy: unattended`, in which the orch never asks the operator and only a severe halt reaches them, on Slack. Never: overnight mode, full auto, autopilot.
+- **severe halt**: a halt in one of autonomy's closed classes, which the settlement table or the orch classifies and which reaches the operator. Never: critical halt, blocker.
+- **settlement table**: the one table in lym that decides, per stop class and autonomy level, whether lym, the orch or the operator settles a stop. Never: rule book, policy.
 - **strand**: one agent's pane, holding one session. Never: tab, window.
 - **beam**: a long-lived branch that groups board work; its tasks fork from it and land back into it.
 - **pair**: a task's code worktree together with its records worktree.

@@ -9,6 +9,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 
 ## autonomy — runs without an operator
 
+- [orch-unattended-rules](orch-unattended-rules.md) — which unattended rules the orch role holds, and which wait for severe-halt and stall posts that are not built.
 - [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md) — which stops runs hit over two weeks, who settled them, a proposed settlement table, and the notices that fired for correct waits.
 
 ## board — what the rendered board shows

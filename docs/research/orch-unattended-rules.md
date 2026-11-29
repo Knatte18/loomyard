@@ -1,0 +1,32 @@
+# Unattended autonomy in the orch role: what is written and what waits
+
+Date: 2026-11-29. Read at commit `51f7afe85`.
+
+## Written
+
+- `contracts/orchrole/role-autonomy.md` holds the rules for `beam.autonomy: unattended`:
+  the narrowed severe classes, the hold in place of a cancel or of an accept over an open BLOCKING finding or a red gate,
+  and the narrower reading in place of a question to the operator.
+- The orch relays every severe halt itself, one whose notice reads `settle: operator` included, keyed by the notice's `halt:` value.
+- `contracts/orchrole/orch-role.md` points to those rules where its own would ask the operator or accept a round.
+- `internal/heddleengine/glossary.md` names unattended autonomy, the severe halt and the settlement table.
+
+## Not built
+
+Searches of `internal/` and `contracts/` found none of these:
+
+- a post to the hub's Slack program for a halt classed `settle: operator`, and a mention of the operator on such a post;
+- a chase of a stall the orch leaves unsettled, its severe post, and the `beam.halt_chase_min` key;
+- reminders of an open severe post;
+- a warning when a task resolves `true` or `unattended` while the orch's slack button is off or no operator is configured.
+
+So a severe halt reaches the operator only through the orch's relay:
+a slow or stopped orch leaves it unreported, and no timer bounds how long a halt waits.
+
+## Rules to change when they are built
+
+Once lym posts severe halts and stalls itself, the role needs these:
+
+- the orch relays only the severe halts it classifies itself, and never one whose notice reads `settle: operator`;
+- while the orch's slack button is off, it relays such a halt, and each severe stall post, in its pane;
+- under `unattended` it leaves a halt with no settling action open to the stall post.
