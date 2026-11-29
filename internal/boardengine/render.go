@@ -150,7 +150,7 @@ func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now ti
 		return nil, err
 	}
 	result[BoardDataFile] = script
-	result[BoardPageFile] = viewerPage
+	result[BoardPageFile] = ViewerPage()
 	return result, nil
 }
 
