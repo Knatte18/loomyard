@@ -96,6 +96,10 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [creel-audit-2026-10-16](creel/audit/creel-audit-2026-10-16/report.md) — the first re-test.
 - [creel-audit-2026-10-17](creel/audit/creel-audit-2026-10-17/report.md) — the second re-test.
 
+## docs — the repository's own documentation
+
+- [readme-refresh-module-layers](readme-refresh-module-layers.md) — which statements in the top-level `README.md` had fallen behind the code, and what replaced them.
+
 ## drift — the Drift stages
 
 - [drift-whole-review-2026-11-04.md](drift/drift-whole-review-2026-11-04.md) — Drift as a whole: a map, a fault analysis and a reworked design.

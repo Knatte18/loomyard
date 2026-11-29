@@ -132,5 +132,5 @@
   <text x="830" y="392" text-anchor="end" class="lb">no: on to the next step</text>
 
   <path class="ln" d="M870,466 L870,540"/>
-  <text x="860" y="562" text-anchor="end" class="lb">budget of rounds spent: the run halts and the orch asks you</text>
+  <text x="860" y="562" text-anchor="end" class="lb">budget of rounds spent: go on, or halt for the orch to decide</text>
 </svg>
