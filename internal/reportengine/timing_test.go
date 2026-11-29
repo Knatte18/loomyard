@@ -1376,6 +1376,7 @@ func TestComputeTiming(t *testing.T) {
 				}
 				batten = append(batten, entryAt(battenrecipe.NameLand, secondsAfter(run, 8600)))
 				stopRun(w, "settlers", loom, batten, []shedrun.SettleRecord{
+					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleOpened),
 					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
 					settleRecord(loomshed.NameWebster, 4, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
 					settleRecord(loomshed.NamePartsPlanWrite, 10, "blocked", shedrun.SettlerGoRule, shedrun.SettleMoved),
@@ -1470,6 +1471,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child running → blocked", secondsAfter(run, 650)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 700)),
 				}, []shedrun.SettleRecord{
+					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleOpened),
 					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
 				}, nil, mergeFiles(
 					blockedNote("loom-halt.md", loomshed.NamePlanWrite),
@@ -1527,6 +1529,7 @@ func TestComputeTiming(t *testing.T) {
 					halted,
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 400)),
 				}, nil, []shedrun.SettleRecord{
+					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerGoRule, shedrun.SettleOpened),
 					settleRecord(battenrecipe.NameLand, 3, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
 				}, blockedNote("loom-halt.md", loomshed.NamePlanWrite))
 				convergence, err := Compute(w.sources(), Options{Since: at(0)})

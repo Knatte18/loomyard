@@ -57,6 +57,26 @@
 // The repair cap, the one hand-over per build and the open tackler attempt are counted from them,
 // so a restarted driver keeps every cap.
 //
+// # Stops and halts
+//
+// The driver gives each stop it steps an identity, kept in the stop record at `Deps.StopRecord`.
+// It closes the record's open stop before each step and opens a new identity when the step ends in a stop.
+// A restarted driver that finds the record's stop open at the run's stop key takes that identity over;
+// at a halted run with no open stop at its key it opens a new one before its first step,
+// so a driver that died before writing the record still counts the stop;
+// an unreadable record opens none there.
+// Every settle record of a stop carries its identity, its settlement-table class and the history index of its halt entry.
+// A precondition-unmet halt has no halt entry when `Deps.PreconditionHaltsLeaveNoEntry` says so.
+// A stop handed over to a newer build takes the stale-build class, which counts as no halt.
+//
+// `CountAtRow` computes the halt count at a row and lym's settles of a class there, over the run's whole history.
+// A hand-back reads the verdict from `stopclass.Settle` for the stop's class, the run's level and those counts.
+// It records the class, the verdict, the count and the halt key on the stop record.
+// When the stop left a history entry, it records the same four on that entry through `Deps.RecordHalt`.
+// Its notices carry them as `class:`, `settle:`, `halts_at_row:` and `halt:` stamps.
+// A verdict of lym is handed back as `orch`, since lym did not settle the stop.
+// A stop outside the table, such as a wait by design, records and stamps none.
+//
 // # Seams a recipe fills
 //
 // The step, status, run-lock, envelope, report, pause, hand-back, tackler, open-attempts and clock seams are required.

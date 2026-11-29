@@ -90,7 +90,8 @@ type commitStatusDeps struct {
 }
 
 // statusCommitPathspec returns the fabric-sibling pathspec one status commit stages.
-// The status file is always included, and the settle records join when their file exists.
+// The status file is always included.
+// The settle records and the driver's stop record each join when their file exists.
 // The reviews directory, the durable directory and the usage directory each join when they hold a file.
 // The driver records join per directory (drive reports, arbiter, tackler) when each holds a file.
 // The pull request record joins when its file exists.
@@ -119,6 +120,9 @@ func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
 	paths = append(paths, shedrun.DriverRecordsRel(location, runID)...)
 	if _, err := os.Stat(shedrun.SettleRecords(location, runID)); err == nil {
 		paths = append(paths, shedrun.SettleRecordsRel(location, runID))
+	}
+	if _, err := os.Stat(shedrun.StopRecordFile(location, runID)); err == nil {
+		paths = append(paths, shedrun.StopRecordRel(location, runID))
 	}
 	if shedrun.HoldsFile(shedrun.UsageDir(location)) {
 		paths = append(paths, shedrun.UsageDirRel())

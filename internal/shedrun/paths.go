@@ -50,6 +50,12 @@ const driveWaitFileName = "drive-wait.json"
 // settleRecordsFileName is the filename of the Go driver's settle records, whose path SettleRecords returns.
 const settleRecordsFileName = "go-settle.jsonl"
 
+// stopRecordFileName is the filename of the Go driver's stop record, whose path StopRecordFile returns.
+const stopRecordFileName = "go-stop.json"
+
+// stopRecordLockSuffix ends the name of the lock guarding the run's stop record.
+const stopRecordLockSuffix = ".lock"
+
 // mergeInBaseFileName is the filename of the merge-in base file, whose path MergeInBaseFile returns.
 const mergeInBaseFileName = "merge-in-base"
 
@@ -340,6 +346,24 @@ func StatusRel(l *lymcwd.Location, runID string) string {
 // It exists so a caller building a fabric commit pathspec never has to name a segment shedrun owns.
 func SettleRecordsRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), settleRecordsFileName)
+}
+
+// StopRecordFile returns the path to the Go driver's durable stop record, stopRecordFileName under RunDir(l, runID).
+// It sits beside the settle records, and a status commit stages it through StopRecordRel.
+func StopRecordFile(l *lymcwd.Location, runID string) string {
+	return filepath.Join(RunDir(l, runID), stopRecordFileName)
+}
+
+// StopRecordLock returns the path to the advisory lock guarding StopRecordFile(l, runID).
+// lock.TrackedFileLockPath places it in the never-tracked lock directory, outside the tracked run directory.
+func StopRecordLock(l *lymcwd.Location, runID string) string {
+	return lock.TrackedFileLockPath(StopRecordFile(l, runID), stopRecordLockSuffix)
+}
+
+// StopRecordRel returns the worktree-anchor-relative form of StopRecordFile's path.
+// It exists so a caller building a fabric commit pathspec never has to name a segment shedrun owns.
+func StopRecordRel(l *lymcwd.Location, runID string) string {
+	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), stopRecordFileName)
 }
 
 // noticeEpisodeFileName is the file in a run's durable directory holding the keys of the notices dobby sent for it.

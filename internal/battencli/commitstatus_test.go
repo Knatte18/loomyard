@@ -250,7 +250,7 @@ func TestStatusPushSpawns_TellTheirLocationAndGateSlug(t *testing.T) {
 }
 
 // TestBattenRunCommitPaths asserts a commit of the run's records stages each of these once it exists:
-// the run's seed; dobby's run notice marker; the settle records; the child-recipe record;
+// the run's seed; dobby's run notice marker; the settle records; the stop record; the child-recipe record;
 // and each driver directory holding a file alongside its status.
 // The status alone is committed while none of them exists.
 // A run directory is durable, fabric-synced state:
@@ -295,6 +295,14 @@ func TestBattenRunCommitPaths(t *testing.T) {
 	got = battenRunCommitPaths(loc, runID)
 	if want = append(want, shedrun.SettleRecordsRel(loc, runID)); !reflect.DeepEqual(got, want) {
 		t.Errorf("battenRunCommitPaths with settle records on disk = %v; want %v", got, want)
+	}
+
+	if err := os.WriteFile(shedrun.StopRecordFile(loc, runID), []byte("{}\n"), 0o644); err != nil {
+		t.Fatalf("write the stop record: %v", err)
+	}
+	got = battenRunCommitPaths(loc, runID)
+	if want = append(want, shedrun.StopRecordRel(loc, runID)); !reflect.DeepEqual(got, want) {
+		t.Errorf("battenRunCommitPaths with the stop record on disk = %v; want %v", got, want)
 	}
 
 	if err := shedrun.WriteChildRecipe(loc, runID, shedrun.RecipeMotif); err != nil {

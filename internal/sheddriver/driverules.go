@@ -76,6 +76,10 @@ type Stop struct {
 	Restep bool
 	// HandBack is true on a blocked stop that is a landing halt only the orch's resume lifts, as the loop's envelope marks it or the driver's told check answers for a status.
 	HandBack bool
+	// HaltStamp and HaltKey are the stamps and the halt key a hand-back recorded for the stop, for a recipe's notify seam.
+	// Both are empty before the hand-back and for a stop outside the settlement table.
+	HaltStamp string
+	HaltKey   string
 }
 
 // parseDriveStop decodes the envelope shedverbs.RunUntilStop prints.
@@ -178,6 +182,8 @@ type driveFacts struct {
 	// EscalationPending is true when the arbiter would admit the awaiting stop:
 	// its eligibility, not whether an escalation is pending.
 	EscalationPending bool
+	// BudgetEscalation is true when the awaiting stop is a review escalation of cause budget.
+	BudgetEscalation bool
 	// Watched is true when a live batten watches the run.
 	Watched bool
 	// BuildChanged is true when the on-disk build differs from the last step's.

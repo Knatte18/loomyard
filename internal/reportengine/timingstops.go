@@ -6,6 +6,7 @@ package reportengine
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
@@ -56,6 +57,7 @@ type TimingStop struct {
 // readSettles reads the run's two settle-record files through shedrun.ParseSettleRecords:
 // the tapestry run's at tag, and batten's at the commit holding the run's batten record.
 // An absent file holds no record, and a line that does not decode is a finding naming the file and the line.
+// A record that opens a stop's identity settles nothing, so it is left out.
 func (row *RunRow) readSettles(records Reader, tag gitrepo.TagRef) ([]Finding, error) {
 	rels, err := shedrun.TreeRunRels(row.Slug)
 	if err != nil {
@@ -75,7 +77,7 @@ func (row *RunRow) readSettles(records Reader, tag gitrepo.TagRef) ([]Finding, e
 		for _, skip := range skipped {
 			findings = append(findings, Finding{Tag: tag.Name, File: rels.SettleRecords, Error: label + skip.Error()})
 		}
-		return parsed, nil
+		return slices.DeleteFunc(parsed, func(record shedrun.SettleRecord) bool { return record.Action == shedrun.SettleOpened }), nil
 	}
 
 	if row.childSettles, err = read(tag.Commit, ""); err != nil {

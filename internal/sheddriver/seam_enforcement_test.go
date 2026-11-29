@@ -36,6 +36,8 @@ var sheddriverAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/state",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
+	// stopclass holds the settlement table a hand-back's verdict reads.
+	"github.com/Knatte18/loomyard/internal/stopclass",
 	// yaml.v3 decodes the verdict and the config documents.
 	"gopkg.in/yaml.v3",
 }

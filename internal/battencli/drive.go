@@ -44,6 +44,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // battenTacklerRecipe is the one-line description of a batten run the tackler's prompt names under its run heading.
@@ -235,6 +236,7 @@ func (c *battenCLI) driverGoto(ctx context.Context, target string) error {
 // its own reason names the goto that clears it.
 // A stop at Land or Worktree-Teardown sends the row-stop notice with the stop's reason and the report at reportPath,
 // and any other stop sends line.
+// Both lines carry the stop's halt stamp, and a stop with a halt key of its own is noticed under that key.
 func battenHandBackNotice(deps battenshed.RowNoticeDeps, slug, scratchDir string, stop sheddriver.Stop, line, reportPath string) bool {
 	if stop.Key().State == string(shedengine.StatePaused) {
 		return false
@@ -244,9 +246,9 @@ func battenHandBackNotice(deps battenshed.RowNoticeDeps, slug, scratchDir string
 		if strings.HasPrefix(stop.Reason, battenshed.PauseHonouredPrefix) {
 			return false
 		}
-		return battenshed.RowStopNotice(context.Background(), deps, slug, scratchDir, stop.CurrentProducer, stop.Reason, reportPath, stop.HistoryLength)
+		return battenshed.RowStopNotice(context.Background(), deps, slug, scratchDir, stop.CurrentProducer, stop.Reason, reportPath, stop.HistoryLength, stop.HaltKey, stop.HaltStamp)
 	}
-	return battenshed.HandBackNotice(context.Background(), deps, slug, scratchDir, stop.CurrentProducer, stop.HistoryLength, line)
+	return battenshed.HandBackNotice(context.Background(), deps, slug, scratchDir, stop.CurrentProducer, stop.HistoryLength, stop.HaltKey, line)
 }
 
 // driverDepsFor fills the shed driver's seams for batten's run in the prime.
@@ -366,8 +368,16 @@ func (c *battenCLI) driverDepsFor() (sheddriver.Deps, error) {
 		CommitRecords: func() error {
 			return commitRunRecords(c.runRecordsDeps(), slug)
 		},
-		Arbiter: c.arbiterSeam(runID),
-		Now:     time.Now,
+		Arbiter:    c.arbiterSeam(runID),
+		Now:        time.Now,
+		StopRecord: sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, slug), LockPath: shedrun.StopRecordLock(location, slug)},
+		Autonomy: func() stopclass.Level {
+			return stopclass.Level(hubgeom.Autonomy(location, slug))
+		},
+		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
+			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
+			return err
+		},
 	}, nil
 }
 

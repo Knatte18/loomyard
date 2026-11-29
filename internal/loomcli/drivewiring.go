@@ -1,6 +1,6 @@
 // drivewiring.go wires the Go driver's seams to the real run:
 // the loop's step and goto, the status and lock reads, the records, reports and pause reads;
-// the hand-back, the agents, the worktree reads and the hand-over.
+// the hand-back, the stop record and halt facts, the agents, the worktree reads and the hand-over.
 // It also holds loom's hidden `drive` verb and the detached spawn of a driver.
 
 package loomcli
@@ -36,12 +36,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // driveRefusal is the refusal of a second Go driver for a run one already drives.
@@ -150,6 +152,13 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 	})
 	seam.JudgesFirst = func(producer, reason string) bool {
 		return producer == loomshed.NameWebster || landingshed.EscalateHalt(producer, reason)
+	}
+	seam.BudgetEscalation = func(producer string) (bool, error) {
+		if arbiterDeps.Stop.PendingEscalation == nil {
+			return false, nil
+		}
+		cause, _, pending, err := arbiterDeps.Stop.PendingEscalation(producer)
+		return pending && cause == shedadapters.EscalationBudget, err
 	}
 	return seam
 }
@@ -333,6 +342,16 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		},
 		StartCheck: c.finalizeGuard(),
 		HandsBack:  arbiterstop.HandsBack,
+		// The shed loom drives restores the task branch before any row, and a failed restore halts with the history unchanged.
+		PreconditionHaltsLeaveNoEntry: true,
+		StopRecord:                    sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, c.runID), LockPath: shedrun.StopRecordLock(location, c.runID)},
+		Autonomy: func() stopclass.Level {
+			return stopclass.Level(hubgeom.Autonomy(location, location.WorktreeName))
+		},
+		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
+			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
+			return err
+		},
 	}
 	// A beam run's Beam-Await stamps each wake it completes;
 	// the stamp restarts the repair count of an interrupted stop at the row.

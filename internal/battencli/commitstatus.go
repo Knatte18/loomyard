@@ -94,7 +94,8 @@ var spawnStatusPush = fabricengine.SpawnStatusPush
 
 // battenRunCommitPaths returns the anchor-relative paths a commit of the run's records stages.
 // It always stages the run's status file.
-// It stages the seed, dobby's notice marker, settle records, child-recipe record and filing mark when each is on disk.
+// It stages the seed, dobby's notice marker, settle records, stop record, child-recipe record and filing mark.
+// Each of those is staged when it is on disk.
 // It stages the driver's drive-reports, tackler and arbiter directories whenever each holds a file.
 //
 // The status and the seed belong on the pair, since a run directory is durable, fabric-synced state.
@@ -116,6 +117,9 @@ func battenRunCommitPaths(location *lymcwd.Location, runID string) []string {
 	}
 	if _, err := os.Stat(shedrun.SettleRecords(location, runID)); err == nil {
 		paths = append(paths, shedrun.SettleRecordsRel(location, runID))
+	}
+	if _, err := os.Stat(shedrun.StopRecordFile(location, runID)); err == nil {
+		paths = append(paths, shedrun.StopRecordRel(location, runID))
 	}
 	if _, err := os.Stat(shedrun.ChildRecipeFile(location, runID)); err == nil {
 		paths = append(paths, shedrun.ChildRecipeRel(location, runID))

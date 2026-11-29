@@ -739,6 +739,7 @@ func segmentEnders(producers []ProducerDef, def ProducerDef) []string {
 // Otherwise entry is appended unchanged.
 // A fold keeps the last element's At and StartedAt and increments its Repeats.
 // It sets LastAt to entry.At and appends entry's GateSpans to the last element's own.
+// It clears the last element's HaltFacts, since the folded call is a new halt.
 // The last element's Repeats, LastAt and spans never take part in the match.
 // It never writes through history's backing array or its entries' span arrays.
 func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
@@ -747,6 +748,7 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	if n := len(next); n > 0 && foldsInto(next[n-1], entry) {
 		next[n-1].Repeats++
 		next[n-1].LastAt = entry.At
+		next[n-1].HaltFacts = HaltFacts{}
 		if len(entry.GateSpans) != 0 {
 			spans := make([]GateSpan, 0, len(next[n-1].GateSpans)+len(entry.GateSpans))
 			spans = append(spans, next[n-1].GateSpans...)

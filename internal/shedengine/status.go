@@ -133,6 +133,23 @@ type HistoryEntry struct {
 	// It is the enclosing block rows' names, outermost first, joined by "/", and it is empty outside every block.
 	// A status file written before the field existed decodes as empty.
 	Block string `json:"block,omitempty"`
+	// HaltFacts are the facts the Go driver's hand-back of the halt this entry records wrote on it.
+	// They are empty on every other entry, and a fold into the entry clears them.
+	// A status file written before the fields existed decodes them as empty.
+	HaltFacts
+}
+
+// HaltFacts are what a hand-back records about a halt beside the autonomy level.
+// The JSON keys are the stamps a hand-back's notice carries.
+type HaltFacts struct {
+	// Class is the settlement table's class of the halt.
+	Class string `json:"class,omitempty"`
+	// Settle is the verdict of who settles the halt: orch or operator.
+	Settle string `json:"settle,omitempty"`
+	// HaltsAtRow is the halt count at the halt's row, the halt itself among them.
+	HaltsAtRow int `json:"halts_at_row,omitempty"`
+	// Halt is the halt's key, distinct for every stop, which readers treat as an opaque string.
+	Halt string `json:"halt,omitempty"`
 }
 
 // CancelFinish records how a cancel ended.
@@ -177,6 +194,7 @@ type Takeover struct {
 //
 // Field ownership follows who writes each field.
 // CurrentProducer, State, PauseReason, Error, Activity, and History are Shed-owned and rewritten on every persist.
+// The one exception is a history entry's HaltFacts, which RecordHaltFacts writes for the Go driver's hand-back.
 // PauseRequested is shared write-to-clear.
 // An outside actor sets it true; Shed writes it false, exactly once, in the persist that records StatePaused.
 // PauseBefore and PauseAfter are set from outside.

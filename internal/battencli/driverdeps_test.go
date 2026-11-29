@@ -318,6 +318,12 @@ func TestBattenHandBackNotice(t *testing.T) {
 			wantLine: "Worktree-Teardown failed: session shutdown failed: boom; report /reports/stop.md; way forward: fix the cause, then run \"lym batten run a-slug\"",
 		},
 		{
+			name:     "ALandStopsRowStopLineEndsWithTheHaltStamp",
+			stop:     sheddriver.Stop{State: "blocked", CurrentProducer: battenrecipe.NameLand, HistoryLength: 3, Reason: "boom", HaltKey: "Land/s-1", HaltStamp: "; class: landing; settle: orch; halts_at_row: 1; halt: Land/s-1"},
+			wantSent: true,
+			wantLine: "way forward: fix the cause, then run \"lym batten run a-slug\"; class: landing; settle: orch; halts_at_row: 1; halt: Land/s-1",
+		},
+		{
 			name: "APauseHonouredLandStopPostsNothing",
 			stop: sheddriver.Stop{State: "blocked", CurrentProducer: battenrecipe.NameLand, HistoryLength: 3, Reason: battenshed.PauseHonouredPrefix + ": a pause was requested"},
 		},

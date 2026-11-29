@@ -23,7 +23,8 @@ const rowNoticeFileSuffix = "-row-notice"
 // rowNoticeRetrySpacing is the pause between two delivery attempts of one row notice.
 const rowNoticeRetrySpacing = 30 * time.Second
 
-// rowNoticeHandBackPrefix leads the marker line that records the history length of the last stop handed back.
+// rowNoticeHandBackPrefix leads the marker line that records the last stop handed back:
+// its halt key, or its history length when it has none.
 const rowNoticeHandBackPrefix = "handback "
 
 // runMarkerSuffixes lists the file-name suffixes of every marker that must last exactly one batten run.
@@ -129,25 +130,30 @@ func (n rowNotifier) setMarkerLine(prefix, line string) {
 
 // RowStopNotice sends the notice of a stop at the row producer after Run-Shed, and reports whether it was posted.
 // The stop was handed back with the report at reportPath, and historyLen is the history length of its stop key.
-// The line names the row, the reason cut to one line, the report and the way forward.
-// A stop is noticed once: a second notice for the same historyLen sends nothing.
-func RowStopNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer, reason, reportPath string, historyLen int) bool {
-	line := fmt.Sprintf("%s %s: %s failed: %s; report %s; way forward: fix the cause, then run \"lym batten run %s\"",
-		noticePrefix, slug, producer, oneLine(reason, noticeErrorMax), reportPath, slug)
-	return HandBackNotice(ctx, deps, slug, scratchDir, producer, historyLen, line)
+// The line names the row, the reason cut to one line, the report and the way forward, and ends with haltStamp.
+// A stop is noticed once, told apart by haltKey, or by historyLen when haltKey is empty.
+// A second notice for the same stop sends nothing.
+func RowStopNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer, reason, reportPath string, historyLen int, haltKey, haltStamp string) bool {
+	line := fmt.Sprintf("%s %s: %s failed: %s; report %s; way forward: fix the cause, then run \"lym batten run %s\"%s",
+		noticePrefix, slug, producer, oneLine(reason, noticeErrorMax), reportPath, slug, haltStamp)
+	return HandBackNotice(ctx, deps, slug, scratchDir, producer, historyLen, haltKey, line)
 }
 
-// HandBackNotice sends line for the stop at the batten row producer whose stop key's history length is historyLen.
-// It reports whether the line was posted.
-// It sends nothing for a stop already handed back: the marker records `handback <historyLen>`.
-// The line is retried on failure, and a posted line records `handback <historyLen>` in the marker.
+// HandBackNotice sends line for a stop at the batten row producer, and reports whether the line was posted.
+// The stop is told apart by haltKey, or by historyLen, its stop key's history length, when haltKey is empty.
+// It sends nothing for a stop already handed back, as the marker records it.
+// The line is retried on failure, and a posted line records the stop in the marker.
 // A nil deps.Notify or a cancelled context sends nothing.
-func HandBackNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer string, historyLen int, line string) bool {
+func HandBackNotice(ctx context.Context, deps RowNoticeDeps, slug, scratchDir, producer string, historyLen int, haltKey, line string) bool {
 	if deps.Notify == nil || ctx.Err() != nil {
 		return false
 	}
 	notifier := newRowNotifier(producer, slug, scratchDir, deps)
-	handBackMarker := rowNoticeHandBackPrefix + strconv.Itoa(historyLen)
+	stopName := haltKey
+	if stopName == "" {
+		stopName = strconv.Itoa(historyLen)
+	}
+	handBackMarker := rowNoticeHandBackPrefix + stopName
 	if slices.Contains(notifier.readMarker(), handBackMarker) {
 		return false
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // DriveWait records that a driver is waiting out a network failure.
@@ -167,6 +168,20 @@ type Deps struct {
 	// CompletedWake reads the stamp of the row's last completed wake, and whether one is recorded; nil reads none.
 	// A stamp at least wakeRestartGap after a key's last re-step restarts its repair count, so a long wait gets re-stepped.
 	CompletedWake func(row string) (at time.Time, found bool, err error)
+	// StopRecord is where the driver keeps the stop record that gives each stop its identity.
+	// An empty Path keeps the record in memory.
+	// A restarted driver then neither takes an identity over nor opens one at the stop it finds.
+	// A record that cannot be read opens none at the found stop either.
+	StopRecord StopRecordPaths
+	// Autonomy reads the run's beam.autonomy level at a hand-back; nil reads the level "false".
+	Autonomy func() stopclass.Level
+	// RecordHalt writes a hand-back's halt facts on the halt entry at index of the run's status, an entry at row;
+	// nil writes them on the stop record alone.
+	RecordHalt func(index int, row string, facts shedengine.HaltFacts) error
+	// PreconditionHaltsLeaveNoEntry is true when the run's precondition-unmet halts append no history entry.
+	// Such a halt comes from a restore that fails before any row runs.
+	// False takes the newest entry as such a halt's own.
+	PreconditionHaltsLeaveNoEntry bool
 }
 
 // ArbiterSeam is the stronger agent a tackler escalation, or a stop only it may judge, goes to.
@@ -179,6 +194,9 @@ type ArbiterSeam struct {
 	AttemptEnvelope func(attemptDir string) (envelopePath string, err error)
 	// JudgesFirst reports whether a blocked stop goes to the arbiter before the tackler judges it; nil marks no stop.
 	JudgesFirst func(producer, reason string) bool
+	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.
+	// The stop's class names such an escalation; nil marks none.
+	BudgetEscalation func(producer string) (bool, error)
 }
 
 // ArbiterOutcome is what the driver reads off the arbiter's verdict envelope.
@@ -232,17 +250,24 @@ type TamperSeam struct {
 // judgedKey is the key of the stop it was asked about.
 // A stop other than that one is not a judged stop, whatever judged says.
 // waitSince is when the standing wait record's first wait started, zero while the driver keeps none.
+// stops is the stop record, read once when stopsRead turns true, and stopsUnreadable is set when that read failed.
+// tracked is whether this driver classified the stop at trackedKey since its last step.
 // exit is how the run ended.
 type goDriver struct {
-	deps           Deps
-	rules          []string
-	attempts       []driveAttemptNote
-	pendingAttempt string
-	pendingNotice  *arbiterSettledNotice
-	judged         bool
-	judgedKey      StopKey
-	waitSince      time.Time
-	exit           Exit
+	deps            Deps
+	rules           []string
+	attempts        []driveAttemptNote
+	pendingAttempt  string
+	pendingNotice   *arbiterSettledNotice
+	judged          bool
+	judgedKey       StopKey
+	waitSince       time.Time
+	stops           shedrun.StopRecord
+	stopsRead       bool
+	stopsUnreadable bool
+	tracked         bool
+	trackedKey      StopKey
+	exit            Exit
 }
 
 // arbiterSettledNotice is what the parent hears once the arbiter's resume is consumed:
@@ -271,6 +296,7 @@ func (d *goDriver) run(ctx context.Context) error {
 	if err != nil {
 		return d.handBackFailure(fmt.Errorf("reading the status before the first step: %w", err))
 	}
+	d.openFoundStop(status, statusFound)
 	stop, resumed, err := d.resumeOpenAttempt(ctx, status, statusFound)
 	if err != nil {
 		return d.handBackFailure(err)
@@ -286,6 +312,7 @@ func (d *goDriver) run(ctx context.Context) error {
 			return err
 		}
 		if !resumed {
+			d.closeStop()
 			raw, err := d.deps.Step(ctx, attempt)
 			if err != nil {
 				return d.handBackFailure(fmt.Errorf("the step failed to run: %w", err))
@@ -348,6 +375,9 @@ func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, e
 		}
 		decision := decideDrive(stop, facts)
 		d.rules = append(d.rules, decision.Rule)
+		if decision.Action != driveActionDone && decision.Action != driveActionBusyExit {
+			d.trackStop(stop, classOf(stop, decision, facts))
+		}
 		if decision.Wait == 0 {
 			d.endWait()
 		}
@@ -442,12 +472,16 @@ func (d *goDriver) handOver(ctx context.Context, stop Stop) error {
 	}
 	onDisk, err := seam.OnDiskBuild()
 	if err != nil {
+		// The run is not handed over, so the stop loses the hand-over's class and counts as a halt.
+		d.trackStop(stop, classOf(stop, driveDecision{}, driveFacts{}))
 		return d.handBackAs(stop, driveHandBack{Rules: []string{"reading the on-disk build: " + err.Error()}}, "the on-disk build could not be read")
 	}
 
 	build := onDisk.Label()
+	d.ensureTracked(stop)
 	record := SettleRecord{StopKey: stop.Key(), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleHandOver, Outcome: "handed over to a fresh driver", At: d.deps.Now(), Build: build}
-	if err := AppendSettleRecord(d.deps.SettlePath, record); err != nil {
+	if err := AppendSettleRecord(d.deps.SettlePath, d.stamped(record)); err != nil {
+		d.trackStop(stop, classOf(stop, driveDecision{}, driveFacts{}))
 		return d.handBackAs(stop, driveHandBack{Rules: []string{"recording the hand-over: " + err.Error()}}, "the hand-over could not be recorded")
 	}
 	if err := d.handBack(stop, driveHandBack{Rules: []string{"handing the run over to a fresh driver of the on-disk build " + build}}); err != nil {
@@ -858,6 +892,13 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 		}
 		facts.EscalationPending = pending
 	}
+	if key.State == string(shedengine.StateAwaiting) && d.deps.Arbiter != nil && d.deps.Arbiter.BudgetEscalation != nil {
+		budget, err := d.deps.Arbiter.BudgetEscalation(key.CurrentProducer)
+		if err != nil {
+			logger.Warn("sheddriver: drive: the escalation's cause is unreadable; reading it as no budget escalation", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
+		}
+		facts.BudgetEscalation = budget && err == nil
+	}
 	if key.State == string(shedengine.StateBlocked) && d.deps.Arbiter != nil && d.deps.Arbiter.JudgesFirst != nil {
 		// A status-built stop carries the halt text in Error.
 		reason := stop.Reason
@@ -985,9 +1026,10 @@ func (d *goDriver) settle(stop Stop, settler, action, outcome, target string) {
 	d.appendSettle(SettleRecord{StopKey: stop.Key(), Settler: settler, Action: action, Outcome: outcome, At: d.deps.Now(), Target: target})
 }
 
-// appendSettle appends record to the run's settle records; a failed append is logged and never stops the driver.
+// appendSettle appends record to the run's settle records, carrying the identity of the open stop it names.
+// A failed append is logged and never stops the driver.
 func (d *goDriver) appendSettle(record SettleRecord) {
-	if err := AppendSettleRecord(d.deps.SettlePath, record); err != nil {
+	if err := AppendSettleRecord(d.deps.SettlePath, d.stamped(record)); err != nil {
 		logger.Warn("sheddriver: drive: appending a settle record failed", "run", d.deps.RunID, "action", record.Action, "error", err)
 	}
 }
@@ -1097,6 +1139,7 @@ func (d *goDriver) wait(ctx context.Context, delay time.Duration) error {
 // handBackAs records the hand-back in the settle records, with outcome as its reason.
 // Then the stop report is written, the run parked and the parent notified.
 func (d *goDriver) handBackAs(stop Stop, h driveHandBack, outcome string) error {
+	d.ensureTracked(stop)
 	d.settle(stop, shedrun.SettlerParent, shedrun.SettleHandBack, outcome, "")
 	return d.handBack(stop, h)
 }
@@ -1114,10 +1157,15 @@ func (d *goDriver) handBackFailure(cause error) error {
 }
 
 // handBack builds the stop report for stop and h.
-// It then writes the report, parks the run and sends the parent's notices.
+// It records the stop's halt facts, then writes the report, parks the run and sends the parent's notices.
+// The notices carry the facts.
 // The report quotes the rules applied and the agents' attempts at the stop so far, then h's own.
 func (d *goDriver) handBack(stop Stop, h driveHandBack) error {
 	d.exit = ExitHandBack
+	if facts := d.recordHalt(stop); facts.Class != "" {
+		h.Stamp = haltStamp(facts)
+		stop.HaltStamp, stop.HaltKey = h.Stamp, facts.Halt
+	}
 	reportPath := d.deps.NewReportPath()
 	park := d.deps.HandBack
 	park.ReportPath = reportPath

@@ -33,6 +33,7 @@ type driveAttemptNote struct {
 // Question is the parent question, and Relay the parent notice to relay verbatim.
 // DoneFrictionFailed is set when a done run reported friction: failed, which notifies without parking.
 // Judged is set when the tackler or the arbiter was asked to judge the stop, whatever it answered.
+// Stamp is the halt facts' stamps every notice of the hand-back ends with, empty for a stop outside the settlement table.
 type driveHandBack struct {
 	RunID              string
 	ReportPath         string
@@ -43,6 +44,7 @@ type driveHandBack struct {
 	Relay              string
 	DoneFrictionFailed bool
 	Judged             bool
+	Stamp              string
 }
 
 // driveNotices returns the messages a hand-back sends its parent, each ending in driveNoticeTail.
@@ -52,6 +54,7 @@ type driveHandBack struct {
 // Batten still sends its own state-changed notice once the run parks, so the parent hears both at such a stop.
 // Unwatched, the same are sent, plus that run-id line at every other hand-back;
 // a done stop sends nothing else.
+// Every notice ends with h.Stamp.
 func driveNotices(h driveHandBack, watched bool) []string {
 	var notices []string
 	if h.Relay != "" {
@@ -67,6 +70,9 @@ func driveNotices(h driveHandBack, watched bool) []string {
 	judgedBlocked := h.Judged && h.Stop.Key().State == string(shedengine.StateBlocked)
 	if (!watched || judgedBlocked) && len(notices) == 0 && !done {
 		notices = append(notices, fmt.Sprintf("Run %s stopped; stop report %s. %s", h.RunID, h.ReportPath, driveNoticeTail))
+	}
+	for i := range notices {
+		notices[i] += h.Stamp
 	}
 	return notices
 }

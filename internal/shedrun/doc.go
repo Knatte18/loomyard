@@ -18,7 +18,8 @@
 // A run's parent is resolved at use from the pair's origin record alone; see internal/agentname's package doc.
 //
 // The package also declares the paths and record formats of a run's durable and ephemeral files.
-// These cover the loop's files, the arbiter, the Go driver and its tackler and the settle records.
+// These cover the loop's files, the arbiter, the Go driver and its tackler, the settle records and the stop record.
+// The stop record gives each stop the driver steps an identity, which every settle record of that stop carries.
 // They also cover the batten-watched marker, the stencil pins, the wake and row-notice records and the usage directory.
 // Each has its own doc comment.
 // Every record is written through internal/state and read tolerantly, so an unknown key is kept and never refused.

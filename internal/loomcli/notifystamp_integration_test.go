@@ -170,6 +170,7 @@ func TestHaltNoticeSeams_CarryTheRunsAutonomy(t *testing.T) {
 }
 
 // TestGoDriverDeps_CarryTheConfiguredNetworkWait pins the Go driver's network wait ceiling and wait record path.
+// It also pins that loom's precondition halts are told to leave no history entry.
 func TestGoDriverDeps_CarryTheConfiguredNetworkWait(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -193,6 +194,9 @@ func TestGoDriverDeps_CarryTheConfiguredNetworkWait(t *testing.T) {
 	}
 	if want := shedrun.DriveWaitRecord(pair, shedrun.SelfRunID); deps.NetworkWaitCeiling != 77*time.Second || deps.WaitRecordPath != want {
 		t.Errorf("ceiling = %s, wait record = %q; want 1m17s and %q", deps.NetworkWaitCeiling, deps.WaitRecordPath, want)
+	}
+	if !deps.PreconditionHaltsLeaveNoEntry {
+		t.Error("PreconditionHaltsLeaveNoEntry = false; want true, since loom's shed restores before any row")
 	}
 }
 

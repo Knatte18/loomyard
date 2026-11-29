@@ -245,7 +245,9 @@ func TestStatusCommitPathspec(t *testing.T) {
 		wantArbiter bool
 		wantTackler bool
 		wantSettle  bool
-		wantUsage   bool
+		// wantStop is whether the driver's stop record joins the pathspec.
+		wantStop  bool
+		wantUsage bool
 		// wantPullRequest is whether the pull request record joins the pathspec.
 		wantPullRequest bool
 	}{
@@ -277,6 +279,15 @@ func TestStatusCommitPathspec(t *testing.T) {
 				writeFile(t, shedrun.SettleRecords(loc, shedrun.SelfRunID), "{}\n")
 			},
 			wantSettle: true,
+		},
+		{
+			name: "settle records and the stop record",
+			setup: func(t *testing.T, loc *lymcwd.Location) {
+				writeFile(t, shedrun.SettleRecords(loc, shedrun.SelfRunID), "{}\n")
+				writeFile(t, shedrun.StopRecordFile(loc, shedrun.SelfRunID), "{}\n")
+			},
+			wantSettle: true,
+			wantStop:   true,
 		},
 		{
 			name: "arbiter directory holding only an empty attempt directory",
@@ -411,6 +422,9 @@ func TestStatusCommitPathspec(t *testing.T) {
 			}
 			if tt.wantSettle {
 				want = append(want, shedrun.SettleRecordsRel(location, shedrun.SelfRunID))
+			}
+			if tt.wantStop {
+				want = append(want, shedrun.StopRecordRel(location, shedrun.SelfRunID))
 			}
 			if tt.wantUsage {
 				want = append(want, shedrun.UsageDirRel())
