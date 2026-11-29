@@ -171,7 +171,8 @@ type Deps struct {
 	// StopRecord is where the driver keeps the stop record that gives each stop its identity.
 	// An empty Path keeps the record in memory.
 	// A restarted driver then neither takes an identity over nor opens one at the stop it finds.
-	// A record that cannot be read opens none at the found stop either.
+	// A record that cannot be read gives the found stop the identity the settle records last name at its key,
+	// and a new one when none names it.
 	StopRecord StopRecordPaths
 	// Autonomy reads the run's beam.autonomy level at a hand-back; nil reads the level "false".
 	Autonomy func() stopclass.Level
@@ -315,7 +316,12 @@ func (d *goDriver) run(ctx context.Context) error {
 			return err
 		}
 		if !resumed {
-			d.closeStop()
+			// A step handed an arbiter attempt keeps the open stop until its envelope is read.
+			// The stop then closes unless the envelope refuses the attempt:
+			// a step that refuses it leaves the run at the stop the arbiter judged, under that stop's identity.
+			if attempt == "" {
+				d.closeStop()
+			}
 			raw, err := d.deps.Step(ctx, attempt)
 			if err != nil {
 				return d.handBackFailure(fmt.Errorf("the step failed to run: %w", err))
@@ -326,6 +332,9 @@ func (d *goDriver) run(ctx context.Context) error {
 			}
 			attemptHeld := attempt != "" && stop.Kind != shedverbs.KindBusy
 			attemptRefused := attemptHeld && arbiterAttemptRefused(raw)
+			if attempt != "" && !attemptRefused {
+				d.closeStop()
+			}
 			if attemptHeld && !attemptRefused {
 				d.noticeArbiterSettled()
 			}
@@ -343,8 +352,7 @@ func (d *goDriver) run(ctx context.Context) error {
 			}
 			stop.EnvelopePath = path
 			if attemptRefused {
-				d.rules = append(d.rules, "the step refused the arbiter's attempt")
-				return d.handBackAs(stop, driveHandBack{}, "the step refused the arbiter attempt")
+				return d.handBackRefusedAttempt(stop)
 			}
 		}
 		if attempt == "" {
@@ -368,12 +376,32 @@ func arbiterAttemptRefused(envelope []byte) bool {
 	return json.Unmarshal(envelope, &decoded) == nil && decoded.ArbiterAttempt != ""
 }
 
+// handBackRefusedAttempt hands the run back after a step refused the arbiter attempt it was handed.
+// The refusal's envelope names no stop, and a refused attempt leaves the run where it was,
+// so the hand-back is at the stop the status shows.
+// While the status still shows the stop the arbiter judged, the hand-back keeps that stop's identity and class.
+// The stop report quotes the refusal's error.
+// An unreadable or absent status hands back at the key of the stop the arbiter judged.
+func (d *goDriver) handBackRefusedAttempt(refusal Stop) error {
+	d.rules = append(d.rules, "the step refused the arbiter's attempt: "+refusal.Error)
+	stop := refusal
+	stop.CurrentProducer, stop.HistoryLength, stop.LoopState = d.judgedKey.CurrentProducer, d.judgedKey.HistoryLength, d.judgedKey.State
+	if status, found, err := d.deps.ReadStatus(); err != nil {
+		logger.Warn("sheddriver: drive: the status is unreadable; handing the refused attempt back at the judged stop", "run", d.deps.RunID, "error", err)
+	} else if found {
+		stop = stopFromStatus(status, d.deps.HandsBack)
+		stop.EnvelopePath = refusal.EnvelopePath
+	}
+	return d.handBackAs(stop, driveHandBack{}, "the step refused the arbiter attempt")
+}
+
 // settleStop decides stop and carries the decision out.
 // It returns the arbiter attempt the next step consumes, and exit true when the driver is finished.
 func (d *goDriver) settleStop(ctx context.Context, stop Stop) (attempt string, exit bool, err error) {
 	for {
 		facts, err := d.facts(stop)
 		if err != nil {
+			d.trackUnreadableFacts(stop)
 			return "", true, d.handBackStop(stop, driveDecision{Rule: "the driver could not read the facts of the stop"}, err)
 		}
 		decision := decideDrive(stop, facts)

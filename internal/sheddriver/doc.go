@@ -78,10 +78,17 @@
 //
 // The driver gives each stop it steps an identity, kept in the stop record at `Deps.StopRecord`.
 // It closes the record's open stop before each step and opens a new identity when the step ends in a stop.
+// A step handed an arbiter attempt keeps the open stop until its envelope is read.
+// The stop then closes unless the envelope refuses the attempt.
+// A refused attempt is handed back at the stop the status shows.
+// It keeps the judged stop's identity and class while the status still shows that stop.
+// With the status unreadable or absent it is handed back at the judged stop.
 // A restarted driver that finds the record's stop open at the run's stop key takes that identity over;
 // at a halted run with no open stop at its key it opens a new one before its first step,
-// so a driver that died before writing the record still counts the stop;
-// an unreadable record opens none there.
+// so a driver that died before writing the record still counts the stop.
+// When the record is unreadable, the found stop takes the identity the newest settle record at its key carries,
+// and a new one only when no settle record names it.
+// With the settle records unreadable too, the driver opens none before its first step.
 // Every settle record of a stop carries its identity, its settlement-table class and the history index of its halt entry.
 // A precondition-unmet halt has no halt entry when `Deps.PreconditionHaltsLeaveNoEntry` says so.
 // A stop handed over to a newer build takes the stale-build class, which counts as no halt.
@@ -93,6 +100,8 @@
 // Its notices carry them as `class:`, `settle:`, `halts_at_row:` and `halt:` stamps.
 // A verdict of lym is handed back as `orch`, since lym did not settle the stop.
 // A stop outside the table, such as a wait by design, records and stamps none.
+// A stop handed back because its facts could not be read takes the unnamed class when it reads no class without them,
+// so its hand-back is stamped and counts as a halt at its row.
 //
 // # Seams a recipe fills
 //

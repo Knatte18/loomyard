@@ -55,6 +55,14 @@ type haltRun struct {
 	stopPaths              *StopRecordPaths
 	recordHaltErr          error
 	unwiredHaltSeams       bool
+	// stepErrs, when set, fails each step whose entry is not nil, in order, in place of its envelope.
+	stepErrs []error
+	// statusErrAfterStep, when set, fails every status read once the last scripted step has run.
+	statusErrAfterStep error
+	// onStartCheck, when set, runs as the start check refuses.
+	onStartCheck func()
+	// unreadableSettle skips reading the settle records back, which leaves the outcome without them.
+	unreadableSettle bool
 	// wantExit is how the driver must end; empty is a hand-back.
 	wantExit Exit
 }
@@ -126,12 +134,18 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 				t.Fatalf("Step called %d times; the run scripts %d", stepsTaken+1, run.steps)
 			}
 			stepsTaken++
+			if len(run.stepErrs) > 0 && run.stepErrs[stepsTaken-1] != nil {
+				return nil, run.stepErrs[stepsTaken-1]
+			}
 			if len(run.envelopes) > 0 {
 				return run.envelopes[stepsTaken-1], nil
 			}
 			return failure, nil
 		},
 		ReadStatus: func() (shedengine.Status, bool, error) {
+			if run.statusErrAfterStep != nil && stepsTaken > 0 && stepsTaken == run.steps {
+				return shedengine.Status{}, false, run.statusErrAfterStep
+			}
 			if stepsTaken > 0 && len(run.afters) > 0 {
 				return run.afters[min(stepsTaken, len(run.afters))-1], true, nil
 			}
@@ -191,7 +205,12 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 		deps.Autonomy, deps.RecordHalt = nil, nil
 	}
 	if run.startRefusal != "" {
-		deps.StartCheck = func(string) (string, error) { return run.startRefusal, nil }
+		deps.StartCheck = func(string) (string, error) {
+			if run.onStartCheck != nil {
+				run.onStartCheck()
+			}
+			return run.startRefusal, nil
+		}
 	}
 	if exit, err := Run(context.Background(), deps); err != nil || exit != wantExit {
 		t.Fatalf("Run() = (%q, %v); want %q", exit, err, wantExit)
@@ -205,6 +224,9 @@ func driveHaltRun(t *testing.T, root string, run haltRun) haltOutcome {
 			t.Fatalf("read the stop record = (found %t, %v); want it written", found, err)
 		}
 		outcome.record = record
+	}
+	if run.unreadableSettle {
+		return outcome
 	}
 	var err error
 	outcome.settle, err = ReadSettleRecords(settlePath)
@@ -320,6 +342,9 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an awaiting stop that is no escalation is a wait by design", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, false, nil), wantIndex: historyIndex(1)},
 		{name: "an unreadable escalation cause reads as no budget escalation", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, true, errors.New("unreadable")), wantIndex: historyIndex(1)},
+		{name: "an awaiting stop whose facts cannot be read is unnamed and counts", envelope: awaitingEnvelope, status: awaiting,
+			arbiter:   &ArbiterSeam{EscalationPending: func(string) (bool, error) { return false, errors.New("eligibility unreadable") }},
+			wantClass: stopclass.ClassUnnamed, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an ownership error", level: stopclass.LevelOn,
 			envelope: envelope(map[string]any{"ok": false, "kind": "ownership", "error": "owned elsewhere"}, map[string]any{"state": "failed", "history_length": 1}),
 			status:   &haltFailedStatus, wantClass: stopclass.ClassOwnerHalt, wantSettle: "operator", wantHalts: 1},
@@ -404,6 +429,70 @@ func TestGoDriver_RestartKeepsARecordedEscalationClass(t *testing.T) {
 	checkHandBackStamp(t, outcome)
 }
 
+// TestGoDriver_FailedArbiterAttemptKeepsTheEscalation pins the hand-back when the arbiter's attempt is refused.
+// It also pins the hand-back when the step handed the attempt fails to run.
+// The run stays at the review escalation the arbiter resumed, so the hand-back keeps that stop's identity and class.
+// It records the facts on the stop record and the Awaiting entry, stamps its notice, and the entry counts once.
+// With the status unreadable the hand-back counts without the history.
+func TestGoDriver_FailedArbiterAttemptKeepsTheEscalation(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	awaiting := haltStatus(shedengine.StateAwaiting, shedengine.Awaiting)
+	escalation := driveEnvelopeJSON(t, map[string]any{"ok": true, "state": "awaiting"}, map[string]any{"state": "awaiting", "current_producer": "Build", "history_length": 2})
+	refusal := driveEnvelopeJSON(t, map[string]any{"ok": false, "kind": "bootstrap", "error": "the attempt is not this run's", "arbiter_attempt": "1"}, nil)
+	arbiter := &ArbiterSeam{
+		EscalationPending: func(string) (bool, error) { return true, nil },
+		Judge: func(string, string, string) (ArbiterOutcome, error) {
+			return ArbiterOutcome{Resume: true, Verdict: "resume", Role: arbiterTestRole, Attempt: 1, AttemptDir: "arbiter/1", VerdictPath: "arbiter/1/verdict.yaml"}, nil
+		},
+	}
+
+	tests := []struct {
+		name      string
+		stepErrs  []error
+		statusErr error
+		wantHalts int
+	}{
+		{name: "a refused attempt", wantHalts: 1},
+		{name: "a refused attempt with the status unreadable", statusErr: errors.New("status unreadable")},
+		{name: "a step that fails to run", stepErrs: []error{nil, errors.New("the step died")}, wantHalts: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			outcome := driveHaltRun(t, t.TempDir(), haltRun{
+				steps: 2, level: stopclass.LevelOff, envelopes: [][]byte{escalation, refusal}, after: awaiting, arbiter: arbiter,
+				stepErrs: tt.stepErrs, statusErrAfterStep: tt.statusErr,
+			})
+
+			id := outcome.record.Stop.ID
+			var actions []string
+			for _, record := range outcome.settle {
+				actions = append(actions, record.Action)
+			}
+			if want := []string{shedrun.SettleSpawn, shedrun.SettleRestep, shedrun.SettleHandBack}; !slices.Equal(actions, want) {
+				t.Errorf("settle actions = %q; want %q", actions, want)
+			}
+			last := outcome.settle[len(outcome.settle)-1]
+			wantKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "awaiting"}
+			if last.StopKey != wantKey || last.StopID != id || last.Class != string(stopclass.ClassReviewEscalation) || !reflect.DeepEqual(last.HistoryIndex, historyIndex(1)) {
+				t.Errorf("hand-back settle record = %+v; want stop key %+v, stop %q, class review-escalation and history index 1", last, wantKey, id)
+			}
+			wantFacts := shedengine.HaltFacts{Class: string(stopclass.ClassReviewEscalation), Settle: "orch", HaltsAtRow: tt.wantHalts, Halt: "Build/" + id}
+			if outcome.record.Stop.Facts != wantFacts {
+				t.Errorf("facts on the stop record = %+v; want %+v", outcome.record.Stop.Facts, wantFacts)
+			}
+			if want := []haltRecording{{index: 1, row: "Build", facts: wantFacts}}; !slices.Equal(outcome.recordings, want) {
+				t.Errorf("RecordHalt calls = %+v; want %+v", outcome.recordings, want)
+			}
+			if halts, _ := CountAtRow(awaiting.History, outcome.settle, "Build", stopclass.ClassReviewEscalation); halts != 1 {
+				t.Errorf("halts at the row = %d; want 1", halts)
+			}
+			checkHandBackStamp(t, outcome)
+		})
+	}
+}
+
 // TestGoDriver_PreconditionHalt pins where a precondition-unmet halt records its facts.
 // A halt that leaves no entry counts once through its identity and leaves the earlier verdict's entry alone.
 // Otherwise the newest entry is the halt's own.
@@ -445,6 +534,9 @@ func TestGoDriver_BrokenHaltStores(t *testing.T) {
 	t.Parallel()
 	thirdHalt := haltStatus(shedengine.StateBlocked, shedengine.Stuck)
 	thirdHalt.History[1].Repeats = 2
+	entryless := haltStatus(shedengine.StateBlocked, shedengine.Awaiting)
+	entryless.Error = shedengine.ReasonPreconditionUnmet + ": the checkout is dirty"
+	entrylessKey := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "blocked"}
 
 	tests := []struct {
 		name string
@@ -452,13 +544,42 @@ func TestGoDriver_BrokenHaltStores(t *testing.T) {
 		// corruptRecord seeds a stop record that does not decode; blockRecord puts a file where its directory would be.
 		corruptRecord bool
 		blockRecord   bool
-		wantStamp     string
-		wantActions   []string
+		// blockSettle puts a directory where the settle records would be.
+		// The corrupt record must then still stand when the start check runs, and no settle action is read back.
+		blockSettle bool
+		// settle seeds the settle records an earlier driver left.
+		settle      []SettleRecord
+		wantStamp   string
+		wantActions []string
 	}{
 		{
-			name: "an unreadable record opens no identity at the stop it finds", corruptRecord: true,
+			name: "an unreadable record no settle record names opens an identity at the stop it finds", corruptRecord: true,
 			run:       haltRun{steps: 1, initial: &haltFailedStatus},
-			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/", wantActions: []string{shedrun.SettleHandBack},
+			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 2; halt: Build/", wantActions: []string{shedrun.SettleOpened, shedrun.SettleHandBack},
+		},
+		{
+			name: "an unreadable record gives the found stop the identity its settle records name", corruptRecord: true,
+			run: haltRun{initial: entryless, startRefusal: "refused", preconditionHasNoEntry: true},
+			settle: []SettleRecord{
+				{StopKey: entrylessKey, StopID: "earlier-1", Class: string(stopclass.ClassUnnamed), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch},
+			},
+			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/earlier-1", wantActions: []string{shedrun.SettleHandBack, shedrun.SettleHandBack},
+		},
+		{
+			name: "the newest settle record that names a stop gives the identity", corruptRecord: true,
+			run: haltRun{initial: entryless, startRefusal: "refused", preconditionHasNoEntry: true},
+			settle: []SettleRecord{
+				{StopKey: entrylessKey, StopID: "earlier-0", Class: string(stopclass.ClassUnnamed), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch},
+				{StopKey: entrylessKey, StopID: "earlier-1", Class: string(stopclass.ClassUnnamed), Settler: shedrun.SettlerParent, Action: shedrun.SettleHandBack, At: driveTestEpoch},
+				{StopKey: entrylessKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep, At: driveTestEpoch},
+			},
+			wantStamp:   "; class: unnamed; settle: orch; halts_at_row: 2; halt: Build/earlier-1",
+			wantActions: []string{shedrun.SettleHandBack, shedrun.SettleHandBack, shedrun.SettleRestep, shedrun.SettleHandBack},
+		},
+		{
+			name: "an unreadable record and unreadable settle records open no identity before the hand-back", corruptRecord: true, blockSettle: true,
+			run:       haltRun{initial: &haltBlockedStatus, startRefusal: "refused", unreadableSettle: true},
+			wantStamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/",
 		},
 		{
 			name: "a record that cannot be read or written", blockRecord: true,
@@ -498,6 +619,17 @@ func TestGoDriver_BrokenHaltStores(t *testing.T) {
 				}
 				run.stopPaths = &StopRecordPaths{Path: filepath.Join(blocker, "go-stop.json"), LockPath: filepath.Join(blocker, "go-stop.json.lock")}
 			}
+			if tt.blockSettle {
+				if err := os.MkdirAll(filepath.Join(root, "run", "go-settle.jsonl"), 0o755); err != nil {
+					t.Fatalf("seed the unreadable settle records: %v", err)
+				}
+				run.onStartCheck = func() {
+					if data, err := os.ReadFile(haltStopPaths(root).Path); err != nil || string(data) != "not json" {
+						t.Errorf("stop record at the start check = (%q, %v); want it still corrupt", data, err)
+					}
+				}
+			}
+			seedHaltRecords(t, root, nil, tt.settle)
 
 			outcome := driveHaltRun(t, root, run)
 

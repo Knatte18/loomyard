@@ -89,7 +89,7 @@ func (d *goDriver) loadStops() {
 	}
 	record, _, err := state.ReadJSON[shedrun.StopRecord](paths.Path, paths.LockPath)
 	if err != nil {
-		logger.Warn("sheddriver: drive: the stop record is unreadable; starting a fresh one", "run", d.deps.RunID, "error", err)
+		logger.Warn("sheddriver: drive: the stop record is unreadable; reading it as empty", "run", d.deps.RunID, "error", err)
 		d.stopsUnreadable = true
 		return
 	}
@@ -156,8 +156,12 @@ func (d *goDriver) ensureTracked(stop Stop) {
 // Such a stop is one an earlier driver persisted and died before recording,
 // so the settle record of the opening counts it all the same.
 // A stop the record holds open keeps its identity, and a running, done or cancelled run opens none.
-// A driver with no stop record path, or an unreadable record, opens none either.
-// Without the record it cannot tell an unrecorded stop from a recorded one.
+// A driver with no stop record path opens none either.
+// When the record is unreadable, the stop takes the identity the newest settle record at its key carries,
+// so a stop an earlier driver already counted is not counted again under a second identity;
+// it opens one only when no settle record names the stop.
+// With the settle records unreadable too it opens none before the first step,
+// and the stop then takes a new identity when the driver tracks it or hands it back.
 func (d *goDriver) openFoundStop(status shedengine.Status, found bool) {
 	if !found || d.deps.StopRecord.Path == "" {
 		return
@@ -167,15 +171,54 @@ func (d *goDriver) openFoundStop(status shedengine.Status, found bool) {
 		return
 	}
 	d.loadStops()
-	if d.stopsUnreadable || (d.stops.Open && d.stops.Stop.StopKey == StopKeyOf(status)) {
+	key := StopKeyOf(status)
+	if d.stops.Open && d.stops.Stop.StopKey == key {
 		return
+	}
+	if d.stopsUnreadable {
+		recorded, named, err := d.settledStopAt(key)
+		if err != nil {
+			logger.Warn("sheddriver: drive: the stop record and the settle records are unreadable; opening no identity at the stop found", "run", d.deps.RunID, "error", err)
+			return
+		}
+		if named {
+			d.stops.Stop, d.stops.Open = recorded, true
+			d.saveStops()
+			return
+		}
 	}
 	stop := stopFromStatus(status, d.deps.HandsBack)
 	d.trackStop(stop, classOf(stop, driveDecision{}, driveFacts{}))
 	d.settle(stop, shedrun.SettlerGoRule, shedrun.SettleOpened, "a stop an earlier driver left unrecorded", "")
 }
 
-// closeStop closes the record's open stop before the driver steps the run, so the step's stop opens a new identity.
+// settledStopAt returns the stop the newest settle record at key names by its identity, and whether one names a stop.
+// The stop carries that record's identity, class and halt entry.
+func (d *goDriver) settledStopAt(key StopKey) (shedrun.RecordedStop, bool, error) {
+	records, err := ReadSettleRecords(d.deps.SettlePath)
+	if err != nil {
+		return shedrun.RecordedStop{}, false, err
+	}
+	for _, record := range slices.Backward(records) {
+		if record.StopKey == key && record.StopID != "" {
+			return shedrun.RecordedStop{ID: record.StopID, StopKey: key, HistoryIndex: record.HistoryIndex, Class: record.Class}, true, nil
+		}
+	}
+	return shedrun.RecordedStop{}, false, nil
+}
+
+// trackUnreadableFacts gives stop, whose facts could not be read, its identity before it is handed back.
+// The class a stop reads without its facts holds, as does an escalation class a restarted driver takes over.
+// A stop that reads no class without them, such as an awaiting stop, takes the unnamed class,
+// so its hand-back is stamped and counts as a halt at its row.
+func (d *goDriver) trackUnreadableFacts(stop Stop) {
+	d.ensureTracked(stop)
+	if d.stops.Open && d.stops.Stop.StopKey == stop.Key() && d.stops.Stop.Class == "" {
+		d.trackStop(stop, stopclass.ClassUnnamed)
+	}
+}
+
+// closeStop closes the record's open stop, so the next stop the driver tracks opens a new identity.
 func (d *goDriver) closeStop() {
 	d.loadStops()
 	d.tracked = false

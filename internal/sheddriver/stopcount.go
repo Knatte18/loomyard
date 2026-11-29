@@ -13,7 +13,8 @@ import (
 // Each stop at the row counts once, through what it left:
 //
 //   - a halt entry, a Stuck at the row with no routed_to, counts one plus its repeats;
-//   - an Awaiting entry at the row counts once when a hand-back of a review escalation names it;
+//   - an Awaiting entry at the row counts once when a hand-back of a class a halt counts names it,
+//     a handed-on review escalation among them;
 //   - a stop that left no history entry counts once through its stop identity, when its class is one a halt counts.
 //
 // A settle record adds no stop of its own, so a retry, a resume or a fresh start counts through the stop it settled.
@@ -29,7 +30,7 @@ func CountAtRow(history []shedengine.HistoryEntry, records []SettleRecord, row s
 		switch {
 		case entry.Outcome == shedengine.Stuck && entry.RoutedTo == "":
 			haltsAtRow += 1 + entry.Repeats
-		case entry.Outcome == shedengine.Awaiting && escalationHandedOn(records, row, index):
+		case entry.Outcome == shedengine.Awaiting && haltHandedBack(records, row, index):
 			haltsAtRow++
 		}
 	}
@@ -48,14 +49,13 @@ func CountAtRow(history []shedengine.HistoryEntry, records []SettleRecord, row s
 	return haltsAtRow + len(entryless), lymSettles
 }
 
-// escalationHandedOn reports whether a hand-back of a review escalation at row names the history entry at index.
-func escalationHandedOn(records []SettleRecord, row string, index int) bool {
+// haltHandedBack reports whether a hand-back at row names the history entry at index under a class a halt counts.
+func haltHandedBack(records []SettleRecord, row string, index int) bool {
 	for _, record := range records {
 		if record.StopKey.CurrentProducer != row || record.Action != shedrun.SettleHandBack || record.HistoryIndex == nil || *record.HistoryIndex != index {
 			continue
 		}
-		switch stopclass.Class(record.Class) {
-		case stopclass.ClassReviewEscalation, stopclass.ClassBudgetEscalation:
+		if countsAsHalt(stopclass.Class(record.Class)) {
 			return true
 		}
 	}

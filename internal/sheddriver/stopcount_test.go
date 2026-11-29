@@ -116,6 +116,12 @@ func TestCountAtRow(t *testing.T) {
 			wantHalts: 1,
 		},
 		{
+			name:      "an awaiting stop handed back under any class a halt counts counts its Awaiting entry once",
+			history:   []shedengine.HistoryEntry{plan, awaiting},
+			records:   []SettleRecord{record(awaitingKey, "s-1", stopclass.ClassUnnamed, historyIndex(1), shedrun.SettlerParent, shedrun.SettleHandBack)},
+			wantHalts: 1,
+		},
+		{
 			name:    "a wait by design handed back counts nothing",
 			history: []shedengine.HistoryEntry{plan, awaiting},
 			records: []SettleRecord{record(awaitingKey, "s-1", "", historyIndex(1), shedrun.SettlerParent, shedrun.SettleHandBack)},
