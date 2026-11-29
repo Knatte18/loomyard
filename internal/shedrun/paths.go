@@ -109,12 +109,18 @@ func ParseBattenWatched(data []byte) (pid int, scratchDir, producer string, err 
 	return pid, scratchDir, producer, nil
 }
 
-// StartNotParkedKind is the envelope "kind" of the `lym loom start` refusal.
+// StartNotParkedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
 // It fires for a live driver whose run has halted at a hand-back but whose park marker is not written yet.
 // That refusal is retryable.
 // The driver is still writing its stop report and committing its records, and parks within seconds.
+// Both verbs wait for the park before they refuse, unless they are called with NoWaitFlag.
 // It is exported so battencli recognises the refusal by this one declared value rather than by its message text.
 const StartNotParkedKind = "driver_not_parked"
+
+// NoWaitFlag is the flag of `lym loom start` and `lym loom resume` that skips the wait for the driver to park.
+// With it, both verbs refuse with StartNotParkedKind at once.
+// A caller that retries the refusal itself, on a probe of its own, passes it so its tick never blocks on the wait.
+const NoWaitFlag = "no-wait"
 
 // StartDriverBusyKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
 // It is for a parked driver whose pane would not take the resume line:

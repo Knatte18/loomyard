@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -53,6 +54,8 @@ type resumeEnvelope struct {
 	StencilsChanged []string `json:"stencils_changed"`
 	// StatusPane is the warning of a status-pane restore that failed.
 	StatusPane string `json:"status_pane"`
+	// Waiting is the wait record of a Go driver that waits out a network failure.
+	Waiting *sheddriver.DriveWait `json:"waiting"`
 }
 
 // newResumeVerbReceiver builds a receiver for the resume verb over the shared temp-directory fixture.
@@ -102,12 +105,15 @@ func layoutResumeBouncerRun(t *testing.T, c *loomCLI, decision string) {
 	}
 }
 
-// invokeResume runs the verb and returns its decoded envelope and exit code.
+// invokeResume runs the verb with flags and returns its decoded envelope and exit code.
 // It reports a failure as an error, so a goroutine can call it.
-func invokeResume(c *loomCLI) (resumeEnvelope, int, error) {
+func invokeResume(c *loomCLI, flags ...string) (resumeEnvelope, int, error) {
 	ctx, exit := clihelp.NewExitContext(context.Background())
 	var out bytes.Buffer
 	cmd := c.resumeCmd()
+	if err := cmd.ParseFlags(flags); err != nil {
+		return resumeEnvelope{}, 0, err
+	}
 	cmd.SetContext(ctx)
 	cmd.SetOut(&out)
 	if err := cmd.RunE(cmd, nil); err != nil {
@@ -120,10 +126,10 @@ func invokeResume(c *loomCLI) (resumeEnvelope, int, error) {
 	return env, exit.Code(), nil
 }
 
-// runResume runs the verb and returns its decoded envelope and exit code.
-func runResume(t *testing.T, c *loomCLI) (resumeEnvelope, int) {
+// runResume runs the verb with flags and returns its decoded envelope and exit code.
+func runResume(t *testing.T, c *loomCLI, flags ...string) (resumeEnvelope, int) {
 	t.Helper()
-	env, code, err := invokeResume(c)
+	env, code, err := invokeResume(c, flags...)
 	if err != nil {
 		t.Fatalf("resume: %v", err)
 	}

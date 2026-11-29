@@ -190,7 +190,7 @@ func TestRunDriverSpawnAndWait_MidMerge_SpawnRefusals(t *testing.T) {
 
 			var out bytes.Buffer
 			bl := acquireTestBootstrapLock(t, lockPath)
-			ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, tc.driver, bl, noopLockHeld)
+			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, tc.driver, bl, noopLockHeld, nil)
 
 			if ok {
 				t.Fatalf("runDriverSpawnAndWait() = true; want a refusal")
@@ -232,7 +232,7 @@ func TestRunDriverSpawnAndWait_MidMerge_LiveWorkingDriverNotProbed(t *testing.T)
 		c.midMerge = fake.probe
 
 		bl := acquireTestBootstrapLock(t, lockPath)
-		ok, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bl, noopLockHeld)
+		ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bl, noopLockHeld, nil)
 
 		if !ok {
 			t.Fatal("runDriverSpawnAndWait() = false; want true")
@@ -251,7 +251,7 @@ func TestRunDriverSpawnAndWait_MidMerge_LiveWorkingDriverNotProbed(t *testing.T)
 
 		var out bytes.Buffer
 		bl := acquireTestBootstrapLock(t, lockPath)
-		ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld)
+		ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld, nil)
 
 		if ok {
 			t.Fatal("runDriverSpawnAndWait() = true; want a refusal")
@@ -305,7 +305,7 @@ func TestRunDriverSpawnAndWait_MidMerge_ProbeErrorRefuses(t *testing.T) {
 
 			var out bytes.Buffer
 			bl := acquireTestBootstrapLock(t, lockPath)
-			ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld)
+			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bl, noopLockHeld, nil)
 
 			if ok {
 				t.Fatal("runDriverSpawnAndWait() = true; want a refusal")
@@ -358,7 +358,7 @@ func TestRunDriverSpawnAndWait_MidMerge_CleanPairProceeds(t *testing.T) {
 			}
 
 			bl := acquireTestBootstrapLock(t, lockPath)
-			c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bl, noopLockHeld)
+			c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bl, noopLockHeld, nil)
 
 			if fake.calls != 1 {
 				t.Errorf("probe calls = %d; want 1", fake.calls)

@@ -1,6 +1,7 @@
 // ownercheck.go judges who owns a run and whether the act rule lets it act.
 // It runs before `lym loom start` or `lym loom resume` drives the run.
 // It refuses a run that another machine owns, and a run the act rule waits on.
+// It also holds the one check both verbs make before they drive a run, which refuses a paused run too.
 
 package loomcli
 
@@ -97,6 +98,19 @@ func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machine
 		return ownerVerdict{}, err
 	}
 	return ownerVerdict{Owner: owner, AdoptSubject: subject, Elsewhere: boardengine.OwnedElsewhere(owner, owners.Registry, here)}, nil
+}
+
+// refuseRestart writes the refusal envelope when verb may not put the run back to work:
+// a pause covers it, another machine owns it, or the act rule does not let it act.
+// verb is the command the refusal names for the retry.
+// It returns true when it wrote a refusal, and false when the run may go on.
+func (c *loomCLI) refuseRestart(ctx context.Context, out io.Writer, verb string) bool {
+	again := `run "` + verb + `" again`
+	if err := c.refuseCovered(again); err != nil {
+		clihelp.SetExit(ctx, output.Err(out, err.Error()))
+		return true
+	}
+	return c.refuseOwnedElsewhere(ctx, out, again) || c.refuseByAct(ctx, out, `"`+verb+`"`)
 }
 
 // refuseOwnedElsewhere writes the refusal envelope when another machine owns the run or its owner cannot be judged.

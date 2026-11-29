@@ -159,6 +159,8 @@ type InnerRunDeps struct {
 	// a bootstrap killed after its driver came up but before it returned is spawned again.
 	//
 	// A bootstrap refused because the child's live driver has not parked yet returns an error wrapping ErrChildNotParked.
+	// Spawn asks for that refusal at once rather than waiting out the park.
+	// The check retries it on a later probe, and a check that waited would hold every other row of the tick.
 	// A bootstrap refused because the parked driver's pane is busy returns an error wrapping ErrChildDriverBusy.
 	Spawn func(ctx context.Context) error
 	// ResolveStatus resolves the absolute status-file path and its companion lock path for the task worktree.

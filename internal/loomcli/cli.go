@@ -207,6 +207,9 @@ type loomCLI struct {
 	// pusherStart is the pusher start startPusher runs.
 	// Nil selects runpusher.Start.
 	pusherStart func(runpusher.Target) (bool, error)
+	// parkWait bounds how long start and resume wait for a driver over a halted run to park.
+	// Its zero value, which only a hand-populated receiver has, waits not at all.
+	parkWait parkWaitSeams
 }
 
 // newLoomCLI is the only place production code may build a *loomCLI.
@@ -229,6 +232,7 @@ func newLoomCLI() *loomCLI {
 		_, err := orchcli.NotifyParent(c.location, loomProgram, line)
 		return err
 	}
+	c.parkWait = parkWaitSeams{cap: c.parkWaitCap, now: time.Now, sleep: sleepContext}
 	c.spawnGoDriverFrom = func(executable string) (int, error) { return spawnDetachedDrive(c.location, executable) }
 	c.spawnGoDriver = func() (int, error) {
 		executable, err := selfexec.LymBinary()

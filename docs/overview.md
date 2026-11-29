@@ -1173,9 +1173,13 @@ User-facing modules each get one `lym <module>` namespace:
   It returns once the line's delivery is verified.
   It refuses after a bounded wait when the pane is not ready, since the driver may have resumed on its own.
   A live driver over a run halted at a hand-back with no park marker yet is still writing its stop report,
+  a driver holding the run lock over such a run is finishing its post-run work,
   and a Go driver holding its driver lock is still settling the stop,
-  so `start` refuses with the retryable kind `driver_not_parked`;
-  batten's Inner-Run retries it, at most once per `notice_probe_s`, without recording the approval as acted on.
+  so `start` and `resume` wait for the park or the lock's release, up to the caller's keep-warm cap, and then act;
+  past the cap, or at once with `--no-wait`, they refuse with the retryable kind `driver_not_parked`.
+  A Go driver waiting out a network failure is answered at once, naming the wait.
+  Batten starts its child with `--no-wait`, and its Inner-Run retries the refusal,
+  at most once per `notice_probe_s`, without recording the approval as acted on.
   `start` refuses with the non-retryable kind `merge_in_progress` over a pair with an unfinished merge.
   The refusal applies when `start` would spawn or resume a driver.
   It lists the conflicted paths under `conflicts` and names the remedy.

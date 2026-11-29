@@ -63,6 +63,7 @@ var unboundedWaitFiles = []string{
 	"internal/slackengine/bridgepoll.go",
 	"internal/slackengine/holder.go",
 	"internal/kwinplace/parentwait.go",
+	"internal/loomcli/parkwait.go",
 }
 
 // oneShotMarker opens the comment that lets a sub-second literal through on its own line, followed by the reason.

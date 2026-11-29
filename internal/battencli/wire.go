@@ -504,6 +504,13 @@ const maxChildOutputInError = 2000
 // battenProgram is the program name batten signs its notices to the orch with.
 const battenProgram = "BATTEN"
 
+// childStartArgs returns the arguments of the child's bootstrap call.
+// It carries the no-wait flag, so a driver that has not parked is refused at once,
+// and the inner run retries that refusal on a later probe instead of blocking its tick on the wait.
+func childStartArgs() []string {
+	return []string{"loom", "start", "--" + shedrun.NoWaitFlag}
+}
+
 // childSpawnError folds a failed child bootstrap's own output into runErr,
 // so the returned error carries the child's diagnosis rather than only its exit status.
 // It returns nil for a nil runErr and runErr unchanged when the child said nothing.
@@ -1540,7 +1547,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				// the WriteSeed seam below admits no other child recipe, so the two stay consistent by construction.
 				// Dir is the task worktree's AnchorPath(), never its bare worktree root.
 				// The resolver gates a child's working directory to the anchor, and a bare root fails on any subpath-anchored hub.
-				cmd := exec.Command(exe, "loom", "start")
+				cmd := exec.Command(exe, childStartArgs()...)
 				cmd.Dir = taskLocation.AnchorPath()
 				// Captured rather than discarded: the child's own envelope is the only
 				// diagnosis this seam can offer for a failed bootstrap.

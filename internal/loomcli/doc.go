@@ -99,14 +99,22 @@
 // A run at Parent-Align or Finalize is the exception, since it redoes its own parent merge-in.
 // A live loom driver parked at a hand-back is resumed by typing one line into its pane.
 // A pane holding a draft or an active operator is refused with the retryable kind `driver_busy`.
-// A halted run whose driver has not yet written its park marker is refused with `driver_not_parked`;
-// a live driver over a running run is left working.
+// A halted run whose driver has not yet written its park marker is waited for, and acted on once the driver parks;
+// the wait wakes at most once a second and backs off while the driver stays unparked.
+// A halted run whose run lock or Go driver lock is still held is waited for the same way, until the lock is released.
+// Each further attempt first repeats the pause, owner and act checks.
+// The wait ends at the caller's keep-warm cap.
+// Past the cap, or at once under `--no-wait`, the run is refused with `driver_not_parked`.
+// Each attempt gives up the bootstrap lock before it pauses, so a Go driver's own step is never held off.
+// A Go driver that holds its driver lock and waits out a network failure is answered at once, naming the wait.
+// A live driver over a running run is left working.
 // A loom driver strand reed marked retiring is never adopted: start removes it and spawns a fresh driver.
 //
 // start returns once the driver's readiness signal confirms it is up.
 // For the Go driver the signal is the driver lock being taken, which the driver holds for life.
 // For a loom driver it is the provider TUI coming up within `shuttle.startup_timeout_s`.
 // A readiness refusal removes the driver strand, so the next start spawns a fresh one.
+// The success envelope carries the run's driver, slug, run id and status file.
 //
 // # Resume
 //
@@ -117,7 +125,8 @@
 //   - awaiting at a Bouncer row: handled as a halted run when a circling decision is recorded, otherwise refused.
 //   - awaiting at any other row: refused, naming the verb the run's waiting note names.
 //   - running: a no-op success when the driver is live or a lock is held, otherwise handled as halted.
-//   - halted with a lock held or an unparked live driver: refused with `driver_not_parked`.
+//   - halted with a lock held or an unparked live driver: waited for as start waits, then refused with `driver_not_parked`.
+//   - halted with the Go driver waiting out a network failure: answered at once, naming the wait, with nothing changed.
 //   - halted with a live parked driver: resumed, or refused with `merge_in_progress` or `driver_busy`.
 //   - halted with no live driver and a Go-driver seed: a Go driver is spawned and the envelope names its pid.
 //   - halted with no live driver otherwise: refused, naming `lym batten run <slug>` or `lym loom start`.
@@ -126,9 +135,13 @@
 // As start does, a resume brings reed up and keeps, replaces or adds the status strand.
 // It does so before it spawns or wakes a driver, so a run resumed after a reboot gets its status pane back.
 // A failed restore never fails the resume: the envelope's `status_pane` names it and `lym loom start`.
+// Resume spawns no LLM driver and adds no other strand.
+// It moves a viewer only when the restore replaces the status strand whose window they are viewing.
+// Waking a parked driver removes the park marker, and the envelope names the stop-report path.
 // A start or resume that spawns or wakes a driver compares the run's stencil pins with the installed stencils.
 // One notice to the run's parent orch names each changed or missing stencil,
 // and the envelope lists them under `stencils_changed`.
+// `lym stencil diff` compares each with its shipped default and its board copy.
 // A failed compare never fails the verb.
 // `lym loom circling continue` refuses at or past the perch's hard cap, naming `circling accept` or raising the cap.
 // Its `--in-scope <finding-id>` rules a decision-class finding of a decision escalation in scope,

@@ -542,6 +542,18 @@ func TestChildSeedFor_CarriesRecipeDriverAndParams(t *testing.T) {
 	}
 }
 
+// TestChildStartArgs_DoNotWaitForThePark pins the child bootstrap's arguments:
+// without the no-wait flag a tick would block on the child's park wait.
+func TestChildStartArgs_DoNotWaitForThePark(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	want := []string{"loom", "start", "--no-wait"}
+	if got := childStartArgs(); !slices.Equal(got, want) {
+		t.Errorf("childStartArgs() = %q; want %q", got, want)
+	}
+}
+
 // TestChildSpawnError asserts a child bootstrap's exit status is turned into a diagnosis.
 // A non-zero exit carries the child's own output, and a silent child passes the run error through.
 // A nil run error stays nil, and over-long output is truncated with an explicit marker.

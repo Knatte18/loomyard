@@ -104,7 +104,7 @@ func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 // TestNewLoomCLI_SetsInjectedSeams pins the fields newLoomCLI sets:
 // Command does not expose the receiver it builds, and its other tests do not assert these fields.
 //
-//testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
+//testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch, parkWait and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
 func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := newLoomCLI()
@@ -117,6 +117,11 @@ func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	}
 	if c.recordedParentBranch == nil {
 		t.Error("newLoomCLI().recordedParentBranch = nil; want the origin-record reader")
+	}
+	// An unset seam turns every production park wait into an immediate refusal.
+	if c.parkWait.cap == nil || c.parkWait.now == nil || c.parkWait.sleep == nil {
+		t.Errorf("newLoomCLI().parkWait has an unset seam: cap %t, now %t, sleep %t; want all set",
+			c.parkWait.cap != nil, c.parkWait.now != nil, c.parkWait.sleep != nil)
 	}
 	if c.suppressWatchdogSpawn != testing.Testing() {
 		t.Errorf("newLoomCLI().suppressWatchdogSpawn = %v; want %v (testing.Testing())", c.suppressWatchdogSpawn, testing.Testing())
