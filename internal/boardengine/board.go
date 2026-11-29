@@ -113,8 +113,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	}
 
 	// Migrated before fn mutates, so a write that releases a task to an empty status is not re-drafted by the migration.
-	migrateDraftStatus(store)
-	migrateDiscussedStatus(store)
+	migrateLoaded(store)
 	loaded := cloneTasks(store.Tasks())
 	// Read before fn mutates, so the slug rule judges the raddle store as it stood before the write.
 	raddleStore, raddleStoreErr := ReadRaddleStore(b.boardPath)
@@ -198,6 +197,13 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	}
 
 	return result, recordErr
+}
+
+// migrateLoaded runs the load migrations on a store read from board.json: the draft status, then the discussed status.
+// The write section and Board.View both run it, so each reads a board an older binary left unmigrated the same way.
+func migrateLoaded(store *Store) {
+	migrateDraftStatus(store)
+	migrateDiscussedStatus(store)
 }
 
 // UpsertTask creates or updates the task identified by fields["slug"] under the write lock;
@@ -401,6 +407,18 @@ func (b *Board) loadStore() (*Store, error) {
 		return nil, err
 	}
 	return store, nil
+}
+
+// View returns the board's view projection, the content of board-data.js, over the board as its load migrates it.
+// It saves nothing: board.json keeps its bytes, and the next write migrates and saves the same entries.
+func (b *Board) View() (BoardView, error) {
+	store, err := b.loadStore()
+	if err != nil {
+		return BoardView{}, err
+	}
+	migrateLoaded(store)
+	tasks := store.Tasks()
+	return buildView(tasks, withMissingRecordsUndiscussed(b.boardPath, tasks), store.primeOwner, b.out, b.now())
 }
 
 // GetTask returns the task identified by idOrSlug and reports whether one was found.

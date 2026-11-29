@@ -45,6 +45,9 @@ var testSupportPackages = []scankit.Entry{
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
 var testOnlyCodeAllowed = []scankit.Entry{
+	{Key: "internal/boardengine.BoardRevision", Why: "the board revision of board.json, which view_test.go's tests call until a production caller serves it"},
+	{Key: "internal/boardengine.Board.View", Why: "the board view projection, which view_test.go's tests call until a production caller serves it"},
+	{Key: "internal/boardengine.buildView", Why: "the projection Board.View builds, which view_test.go's tests reach until a production caller serves it"},
 	{Key: "internal/loomrecipe.RecipeEngines", Why: "oracle of internal/shedrecipe's coverage guard test"},
 	{Key: "internal/shedrecipe.Names", Why: "oracle of internal/shedbuild's engine test and internal/shedrecipe's coverage guard test"},
 	{Key: "internal/driftengine.UpdateScope", Why: "writes the scope record driftengine alone writes, for internal/driftcli's and internal/loomcli's tests"},

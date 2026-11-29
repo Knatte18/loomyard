@@ -343,6 +343,10 @@
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // So a file's handles have gaps, and layers, After cells and owners read the whole board.
 // README.md opens with the UTC date and time it was rendered, so its ages read as of that moment, and the prime owner.
+// Every write also renders board-data.js beside the README.
+// It is a window.BOARD assignment of the JSON view projection of the board.
+// Each entry in it carries a revision, the hex SHA-256 of the entry's stored record.
+// A write checks that revision before it saves.
 // A project file opens with its handle and title and the render time.
 // It then has a link up to its parent's file, which is README.md for the root and for a project under no other.
 // Its facts line and brief follow, then for a beam the word `beam`, and then the project's body when it has one.

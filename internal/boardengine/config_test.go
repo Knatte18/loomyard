@@ -342,7 +342,8 @@ func TestVocabulary(t *testing.T) {
 	}
 }
 
-// TestOutputs asserts Outputs carries the readme name, the design prefix and the type names in the map's file order.
+// TestOutputs asserts Outputs carries the readme name and the design prefix.
+// It also asserts the type names keep the map's file order and the area labels keep board.yaml order.
 //
 //testtiming:keep pins the readme name, design prefix and type order that Outputs carries, which its covering test does not assert
 func TestOutputs(t *testing.T) {
@@ -360,13 +361,14 @@ func TestOutputs(t *testing.T) {
 				Readme:       "Home.md",
 				DesignPrefix: "proposal-",
 				Types:        []boardengine.Label{{Name: "bug"}, {Name: "enhancement"}},
+				Labels:       []boardengine.Label{{Name: "board"}},
 			},
-			want: boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-", Types: []string{"bug", "enhancement"}},
+			want: boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-", Types: []string{"bug", "enhancement"}, Labels: []string{"board"}},
 		},
 		{
 			name: "types follow file order",
 			cfg:  boardengine.Config{Types: []boardengine.Label{{Name: "idea"}, {Name: "bug"}, {Name: "enhancement"}}},
-			want: boardengine.Outputs{Types: []string{"idea", "bug", "enhancement"}},
+			want: boardengine.Outputs{Types: []string{"idea", "bug", "enhancement"}, Labels: []string{}},
 		},
 	}
 	for _, tt := range tests {
