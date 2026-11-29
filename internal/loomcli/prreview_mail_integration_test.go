@@ -2,6 +2,7 @@
 // The row's wired mail seam posts to a real creel daemon, which runs in process over the hub's own delivery.
 // The wired seams that read config, git and the run's records read a real task pair.
 // The session runs over real reed on a recorded tmux, and the gate runs a failing command in that pair.
+// The pull request client is real, and a ghrec recording answers for GitHub below it.
 
 package loomcli
 
@@ -32,7 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/envkit"
-	"github.com/Knatte18/loomyard/internal/testkit/prkit"
+	"github.com/Knatte18/loomyard/internal/testkit/ghrec"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -41,6 +42,18 @@ import (
 
 // reviewWakes is how many wakes a PR-Review mail row's wait runs before its context is cancelled.
 const reviewWakes = 3
+
+// prMailRecording is the ghrec recording that answers for GitHub under the PR-Review mail rows.
+const prMailRecording = "pull-request-edit"
+
+// prMailGatedHead is the head the mail rows' record names as gated, and the head GitHub holds for the pull request.
+const prMailGatedHead = "h1"
+
+// The title and body of the mail rows' change description, which the row sets on the pull request.
+const (
+	prMailTitle = "Change title"
+	prMailBody  = "Change body"
+)
 
 // refusedMail is the mail of the pr-review gate refusing the task head, whose failed run wrote log.
 func refusedMail(head, log string) string {
@@ -170,7 +183,7 @@ func TestPRReviewGateFailureMail(t *testing.T) {
 				t.Errorf("mails posted to %s mismatch (-want +got):\n%s", tt.strand, diff)
 			}
 			wantRecord := pullrequest.Record{
-				Number: 7, URL: "https://github.com/acme/widgets/pull/7", Base: "fixture-parent", Head: "task-branch", GatedHead: "h1",
+				Number: 7, URL: "https://github.com/acme/widgets/pull/7", Base: "fixture-parent", Head: "task-branch", GatedHead: prMailGatedHead,
 				StrandGUID: tmuxrec.GUIDPrefix + "1", StrandName: tt.strand, SessionID: tmuxrec.SessionID, MailedHead: wantMailedHead,
 			}
 			rec, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
@@ -187,7 +200,9 @@ func TestPRReviewGateFailureMail(t *testing.T) {
 // prReviewMailDeps returns the deps of a PR-Review row that gates in pair's worktree.
 // The row mails, and reads config, git and the run's records, through the seams and record paths of wired.
 // The gate runs a command that fails; the second result counts its runs, and the third the pushes of the task branch.
-// The pull request is open on GitHub, and its record names a live session on strand that has not gated the task head.
+// GitHub answers from a recording: the pull request is open at the gated head with earlier text.
+// It holds the change description's text once the row sets it.
+// Its record names a live session on strand that has not gated the task head.
 func prReviewMailDeps(t *testing.T, pair *lymcwd.Location, wired landingshed.Deps, strand string) (landingshed.Deps, *int, *int) {
 	t.Helper()
 	deps := envkit.LandingDeps(t, t.TempDir())
@@ -205,7 +220,7 @@ func prReviewMailDeps(t *testing.T, pair *lymcwd.Location, wired landingshed.Dep
 	if err := os.MkdirAll(filepath.Dir(deps.DescriptionPath), 0o755); err != nil {
 		t.Fatalf("create the description's directory: %v", err)
 	}
-	if err := os.WriteFile(deps.DescriptionPath, []byte("# Change title\n\nChange body\n"), 0o644); err != nil {
+	if err := os.WriteFile(deps.DescriptionPath, []byte("# "+prMailTitle+"\n\n"+prMailBody+"\n"), 0o644); err != nil {
 		t.Fatalf("write the change description: %v", err)
 	}
 
@@ -225,9 +240,23 @@ func prReviewMailDeps(t *testing.T, pair *lymcwd.Location, wired landingshed.Dep
 		pushes++
 		return push()
 	}
-	api := &prkit.API{}
-	api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateOpen}})
-	pr.API = func(string) (pullrequest.API, error) { return api, nil }
+	recording, err := ghrec.Embedded(prMailRecording)
+	if err != nil {
+		t.Fatalf("ghrec.Embedded(%q) error = %v", prMailRecording, err)
+	}
+	githubReplay := ghrec.NewReplay(prMailRecording, recording, ghrec.Bindings{
+		"{owner}": "acme", "{repo}": "widgets", "{number}": "7", "{base}": deps.ParentBranch, "{head}": prMailGatedHead,
+		"{pr-title}": "Earlier pull request title", "{pr-body}": "Earlier pull request body",
+		"{title}": prMailTitle, "{body}": prMailBody,
+	})
+	t.Cleanup(func() {
+		if unanswered := githubReplay.Unanswered(); len(unanswered) > 0 {
+			t.Errorf("recording %s holds no answer to %q", prMailRecording, unanswered)
+		}
+	})
+	pr.API = func(string) (pullrequest.API, error) {
+		return pullrequest.NewWithClient(githubReplay.Client(), "acme", "widgets"), nil
+	}
 
 	session, replay := tmuxrec.PlaySession(t, "session-start-stop")
 	t.Cleanup(func() {
@@ -248,7 +277,7 @@ func prReviewMailDeps(t *testing.T, pair *lymcwd.Location, wired landingshed.Dep
 		t.Fatalf("seed the session: StartSession() error = %v", err)
 	}
 	rec := pullrequest.Record{
-		Number: 7, URL: "https://github.com/acme/widgets/pull/7", Base: deps.ParentBranch, Head: deps.TaskBranch, GatedHead: "h1",
+		Number: 7, URL: "https://github.com/acme/widgets/pull/7", Base: deps.ParentBranch, Head: deps.TaskBranch, GatedHead: prMailGatedHead,
 		StrandGUID: started.StrandGUID, StrandName: strand, SessionID: started.SessionID,
 	}
 	if err := pullrequest.WriteRecord(pr.RecordPath, pr.RecordLockPath, rec); err != nil {

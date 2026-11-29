@@ -184,7 +184,7 @@ The rule and its terms are in [PATTERN-test-stand-ins](../../../pattern/PATTERN-
 
 | Stand-in | Test files | Simulates (owner) | Verdict | What replaces it |
 | --- | --- | --- | --- | --- |
-| `API`, `Answer` | `prkit.go` | `pullrequest.API` (`pullrequest`) | `goes` | Deleted; callers drive `pullrequest.Client` over a kit holding recorded GitHub answers |
+| `API`, `Answer` | `prkit.go` | `pullrequest.API` (`pullrequest`) | `goes` | Deleted; callers drive `pullrequest.Client` over a kit holding recorded GitHub answers. Done for `internal/loomcli/prreview_mail_integration_test.go`: its client runs over `ghrec`'s `pull-request-edit` recording |
 
 ## `testkit/envkit`
 

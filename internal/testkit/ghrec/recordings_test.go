@@ -322,3 +322,169 @@ func TestRecorderAndReplay_BindTheTestsOwnValues(t *testing.T) {
 		t.Errorf("Readings() mismatch (-want +got):\n%s", diff)
 	}
 }
+
+func TestRecorder_DropsA401OnlyWhenTheSameRequestFollows(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// paths are the paths requested in order, and statuses what the real transport answers each with.
+		paths    []string
+		statuses []int
+		want     []ghrec.Exchange
+	}{
+		{
+			name: "ARetried401IsDropped", paths: []string{"/x/a", "/x/a"}, statuses: []int{http.StatusUnauthorized, http.StatusOK},
+			want: []ghrec.Exchange{{Method: http.MethodGet, Path: "/x/a", Status: http.StatusOK}},
+		},
+		{
+			name: "A401AnotherRequestFollowsIsKept", paths: []string{"/x/a", "/x/b"}, statuses: []int{http.StatusUnauthorized, http.StatusOK},
+			want: []ghrec.Exchange{
+				{Method: http.MethodGet, Path: "/x/a", Status: http.StatusUnauthorized},
+				{Method: http.MethodGet, Path: "/x/b", Status: http.StatusOK},
+			},
+		},
+		{
+			name: "A401NothingFollowsIsKept", paths: []string{"/x/a"}, statuses: []int{http.StatusUnauthorized},
+			want: []ghrec.Exchange{{Method: http.MethodGet, Path: "/x/a", Status: http.StatusUnauthorized}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			answered := 0
+			recorder := ghrec.NewRecorder(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				status := tt.statuses[answered]
+				answered++
+				return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+			}))
+			for _, p := range tt.paths {
+				if _, _, _, err := send(t, &http.Client{Transport: recorder}, http.MethodGet, "https://api.github.com"+p, ""); err != nil {
+					t.Fatalf("send GET %s through the recorder: %v", p, err)
+				}
+			}
+			rec := recorder.Recording("record command", time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), nil, nil)
+			if diff := cmp.Diff(tt.want, rec.Exchanges); diff != "" {
+				t.Errorf("recorded exchanges mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// failingBody is an answer body whose every read fails with err.
+type failingBody struct{ err error }
+
+func (b failingBody) Read([]byte) (int, error) { return 0, b.err }
+
+func (b failingBody) Close() error { return nil }
+
+func TestReplay_FailsABodyReadWithTheTextTheClientReadWhenRecorded(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// cause is the failure's own text, which the client wraps with the request's method and URL.
+	const cause = "unexpected EOF in the recorded answer"
+	recorder := ghrec.NewRecorder(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := failingBody{err: errors.New(cause)}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: body, Request: req}, nil
+	}))
+	const recordedTarget = "https://api.github.com/repos/recorded-org/recorded-tools/pulls/7"
+	_, _, _, err := send(t, &http.Client{Transport: recorder}, http.MethodGet, recordedTarget, "")
+	if want := `Get "` + recordedTarget + `": ` + cause; err == nil || err.Error() != want {
+		t.Fatalf("send through the recorder error = %v; want %s", err, want)
+	}
+	rec := recorder.Recording("record command", time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
+		ghrec.Bindings{"{owner}": "recorded-org", "{repo}": "recorded-tools", "{number}": "7"},
+		[]ghrec.Reading{ghrec.NewReading("read", nil, err)})
+	wantExchanges := []ghrec.Exchange{{Method: http.MethodGet, Path: "/repos/{owner}/{repo}/pulls/{number}", Err: cause}}
+	if diff := cmp.Diff(wantExchanges, rec.Exchanges); diff != "" {
+		t.Errorf("recorded exchanges mismatch (-want +got):\n%s", diff)
+	}
+
+	replay := ghrec.NewReplay("failed-body-read", rec, ghrec.Bindings{"{owner}": "test-org", "{repo}": "test-tools", "{number}": "12"})
+	const replayedTarget = "http://ghrec.invalid/repos/test-org/test-tools/pulls/12"
+	want := `Get "` + replayedTarget + `": ` + cause
+	_, _, _, err = send(t, &http.Client{Transport: replay}, http.MethodGet, replayedTarget, "")
+	if err == nil || err.Error() != want {
+		t.Errorf("replayed failure error = %v; want %s", err, want)
+	}
+	if got := replay.Readings()[0].Err; got != want {
+		t.Errorf("replayed reading's error = %s; want %s", got, want)
+	}
+}
+
+// TestRecorderAndReplay_KeepTheHeadersGoGithubReads records a redirected request and replays it through go-github.
+// The replay follows the kept Location to the moved answer.
+// go-github reads that answer's rate-limit, Retry-After and OTP headers.
+func TestRecorderAndReplay_KeepTheHeadersGoGithubReads(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const movedPath = "/repos/recorded-org/recorded-tools/pulls/7"
+	recorder := ghrec.NewRecorder(roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		header := http.Header{
+			"X-Ratelimit-Limit": {"5000"}, "X-Ratelimit-Remaining": {"4999"}, "X-Ratelimit-Used": {"1"},
+			"X-Ratelimit-Reset": {"1795955410"}, "X-Ratelimit-Resource": {"core"}, "X-Dropped": {"1"},
+		}
+		if req.URL.Path == movedPath {
+			header.Set("Location", "https://api.github.com/repositories/42/pulls/7")
+			return &http.Response{StatusCode: http.StatusMovedPermanently, Header: header, Body: io.NopCloser(strings.NewReader("")), Request: req}, nil
+		}
+		header.Set("Content-Type", "application/json")
+		header.Set("Retry-After", "30")
+		header.Set("X-Github-Otp", "required; app")
+		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(`{"n":1}`)), Request: req}, nil
+	}))
+	status, _, body, err := send(t, &http.Client{Transport: recorder}, http.MethodGet, "https://api.github.com"+movedPath, "")
+	if err != nil || status != http.StatusOK || body != `{"n":1}` {
+		t.Fatalf("send through the recorder = %d %s, error %v; want 200 with the moved answer", status, body, err)
+	}
+	rec := recorder.Recording("record command", time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC),
+		ghrec.Bindings{"{owner}": "recorded-org", "{repo}": "recorded-tools", "{number}": "7"}, nil)
+
+	wantExchanges := []ghrec.Exchange{
+		{Method: http.MethodGet, Path: "/repos/{owner}/{repo}/pulls/{number}", Status: http.StatusMovedPermanently,
+			Header: map[string]string{
+				"Location":          "{api}repositories/42/pulls/{number}",
+				"X-Ratelimit-Limit": "5000", "X-Ratelimit-Remaining": "4999", "X-Ratelimit-Used": "1",
+				"X-Ratelimit-Reset": "1795955410", "X-Ratelimit-Resource": "core",
+			}},
+		{Method: http.MethodGet, Path: "/repositories/42/pulls/{number}", Status: http.StatusOK, Response: `{"n":1}`,
+			Header: map[string]string{
+				"Content-Type": "application/json", "Retry-After": "30", "X-Github-Otp": "required; app",
+				"X-Ratelimit-Limit": "5000", "X-Ratelimit-Remaining": "4999", "X-Ratelimit-Used": "1",
+				"X-Ratelimit-Reset": "1795955410", "X-Ratelimit-Resource": "core",
+			}},
+	}
+	if diff := cmp.Diff(wantExchanges, rec.Exchanges); diff != "" {
+		t.Errorf("recorded exchanges mismatch (-want +got):\n%s", diff)
+	}
+
+	replay := ghrec.NewReplay("headers", rec, ghrec.Bindings{"{owner}": "test-org", "{repo}": "test-tools", "{number}": "12"})
+	client := replay.Client()
+	req, err := client.NewRequest(http.MethodGet, "repos/test-org/test-tools/pulls/12", nil)
+	if err != nil {
+		t.Fatalf("NewRequest() error = %v", err)
+	}
+	var got map[string]int
+	resp, err := client.Do(t.Context(), req, &got)
+	if err != nil {
+		t.Fatalf("Do() error = %v", err)
+	}
+	if target := resp.Request.URL.String(); target != "http://ghrec.invalid/repositories/42/pulls/12" {
+		t.Errorf("the replayed redirect led to %s; want http://ghrec.invalid/repositories/42/pulls/12", target)
+	}
+	if diff := cmp.Diff(map[string]int{"n": 1}, got); diff != "" {
+		t.Errorf("decoded answer mismatch (-want +got):\n%s", diff)
+	}
+	if rate := resp.Rate; rate.Limit != 5000 || rate.Remaining != 4999 || rate.Used != 1 || rate.Resource != "core" || rate.Reset.Unix() != 1795955410 {
+		t.Errorf("Rate = %+v; want limit 5000, remaining 4999, used 1, resource core and reset 1795955410", rate)
+	}
+	if retry := resp.Header.Get("Retry-After"); retry != "30" {
+		t.Errorf("replayed Retry-After = %q; want %q", retry, "30")
+	}
+	if otp := resp.Header.Get("X-GitHub-OTP"); otp != "required; app" {
+		t.Errorf("replayed X-GitHub-OTP = %q; want %q", otp, "required; app")
+	}
+	if unanswered := replay.Unanswered(); len(unanswered) > 0 {
+		t.Errorf("recording headers holds no answer to %q", unanswered)
+	}
+}
