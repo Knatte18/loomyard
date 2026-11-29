@@ -1041,6 +1041,7 @@ func TestFabricReplay_Ledger(t *testing.T) {
 			{"ProjectFileInSubdirectory", "dir/project-x.md", false},
 			{"NotMarkdown", "project-x.json", false},
 			{"EntryStore", "board.json", true},
+			{"ViewProjection", "board-data.js", true},
 			{"DesignFile", "design-a.md", true},
 			{"RecordFile", "decision-x.md", true},
 			{"RecordFileInSubdirectory", "sub/decision-x.md", false},

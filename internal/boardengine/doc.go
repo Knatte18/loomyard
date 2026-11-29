@@ -809,7 +809,7 @@
 // It is also the run ledger through which fabricengine reads the ended set and the owners.
 // The lym root pre-run registers it with `fabricengine.RegisterBoltReplayer`.
 // It claims these paths:
-// `board.json` and `README.md`;
+// `board.json`, `README.md` and `board-data.js`;
 // the `project-<slug>.md` files, of which `project-root.md` is the root project's and not a project's;
 // the `design-<slug>.md` and `decision-<slug>.md` files at the Bolt root;
 // the files directly in a raddle store directory, `raddle/<sketch>/<name>`.
