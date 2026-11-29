@@ -602,6 +602,8 @@ User-facing modules each get one `lym <module>` namespace:
   Each has the workspace look:
   `window.title` names the hub shortname, then the repository or beam followed by `workspace`,
   and the activity bar takes the workspace's blue-grey, which no worktree takes.
+  Each workspace file also carries one `beam start` task, run by `alt+shift+0`:
+  `lym beam start root` in the hub's file, `lym beam start <beam>` in a beam's.
   `lym ide seed` writes the same config and, for the prime, the hub workspace file, and launches nothing;
   with no slug it seeds the worktree it runs in, the prime included.
   It keeps `.vscode/` out of git through the repository's shared `info/exclude` at the anchor subpath, not `.gitignore`.

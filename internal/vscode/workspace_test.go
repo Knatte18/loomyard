@@ -170,6 +170,49 @@ func TestWorkspaceSettings(t *testing.T) {
 	}
 }
 
+// TestWorkspaceTasks pins the workspace member that holds the beam start task.
+func TestWorkspaceTasks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		lymPath     string
+		beam        string
+		cwd         string
+		wantCommand string
+	}{
+		{"NamedBeam", "/opt/lym/bin/lym", "feature", "/hub/feature/anchor", "/opt/lym/bin/lym"},
+		{"EmptyLymPathBecomesLym", "", "root", "/hub/prime/anchor", "lym"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			name, value := WorkspaceTasks(tt.lymPath, tt.beam, tt.cwd)
+			if name != "tasks" {
+				t.Errorf("member name = %q; want tasks", name)
+			}
+			var got struct {
+				Version string           `json:"version"`
+				Tasks   []map[string]any `json:"tasks"`
+			}
+			if err := json.Unmarshal(value, &got); err != nil {
+				t.Fatalf("member is not JSON: %v\n%s", err, value)
+			}
+			want := []map[string]any{{
+				"label":        "beam start",
+				"type":         "process",
+				"command":      tt.wantCommand,
+				"args":         []any{"beam", "start", tt.beam},
+				"options":      map[string]any{"cwd": tt.cwd},
+				"presentation": map[string]any{"reveal": "always", "panel": "new", "echo": true, "focus": true},
+			}}
+			if got.Version != "2.0.0" || !reflect.DeepEqual(got.Tasks, want) {
+				t.Errorf("tasks = %v (version %q); want %v at version 2.0.0", got.Tasks, got.Version, want)
+			}
+		})
+	}
+}
+
 func TestRelativeSettingKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {

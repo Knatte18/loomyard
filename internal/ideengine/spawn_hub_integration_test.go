@@ -125,13 +125,14 @@ func resetPrimeEditorState(t *testing.T, h *hubforge.Hub) {
 	}
 }
 
-// checkPrimeWritesHubWorkspace asserts the hub workspace file's location, folders and launch argument.
+// checkPrimeWritesHubWorkspace asserts the hub workspace file's location, folders, beam start task and launch argument.
 // It sits at the hub's anchor and lists the prime's branch, Bolt and every task pair the scenario added so far.
 // It has no _portals folder.
 // The launch opens beside the workspace, in order, the existing files the hub's ide.yaml lists for the prime.
 // {beam} resolves to the prime's name, and an absent file is skipped.
 func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	prime := primeOf(t, h)
 	launched, opened := recordLaunches(t)
@@ -152,6 +153,7 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	if files := (*opened)[0]; !slices.Equal(files, wantFiles) {
 		t.Errorf("CodeLauncher files = %v; want %v", files, wantFiles)
 	}
+	assertBeamStartTask(t, wsPath, "root", primeAnchor)
 	if runs := windowCommandRuns(t, markerPath); runs != 1 {
 		t.Errorf("window command runs after a prime Spawn = %d; want 1, since the command runs in the hub directory beside the workspace file", runs)
 	}
@@ -311,6 +313,7 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 // checkBeamOpensBeamWorkspace asserts that a beam seed regenerates the beam's workspace file with its workspace title,
 // and that it launches nothing.
 // A beam spawn regenerates that file, launches it with the beam as its first folder, and runs the window command once.
+// Its one beam start task runs `lym beam start <beam>` in the beam's anchor.
 // The spawn opens beside it, in order, the existing files the hub's ide.yaml lists for a beam.
 // {beam} resolves to the beam's slug, and an absent file and a directory are skipped.
 // The workspace's settings open a markdown file rendered.
@@ -318,6 +321,7 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 // in that list, {beam} resolves to the beam's slug.
 func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	resetPrimeEditorState(t, h)
+	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
 	l := h.Location
 	launched, opened := recordLaunches(t)
 	hubforge.AddPair(t, h, slug)
@@ -374,6 +378,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	if len(ws.Folders) == 0 || ws.Folders[0].Name != slug {
 		t.Errorf("beam workspace folders = %+v, want %q first", ws.Folders, slug)
 	}
+	assertBeamStartTask(t, beamPath, slug, beamAnchor)
 
 	child := slug + "-task"
 	hubforge.AddPairWith(t, h, child, fabricengine.AddOptions{Parent: slug})
@@ -506,6 +511,39 @@ func checkWindowCommandFollowsALaunch(t *testing.T, h *hubforge.Hub, slug string
 	}
 	if want := []string{localFile}; len(*localOpened) != 1 || !slices.Equal((*localOpened)[0], want) {
 		t.Errorf("OpenTask files with a local override = %v; want [%v]", *localOpened, want)
+	}
+}
+
+// assertBeamStartTask asserts the workspace file at wsPath holds one process task labelled beam start.
+// The task runs lym, bare since the test binary resolves no lym path, with the args beam start <beam> in cwd.
+func assertBeamStartTask(t *testing.T, wsPath, beam, cwd string) {
+	t.Helper()
+	data, err := os.ReadFile(wsPath)
+	if err != nil {
+		t.Fatalf("read workspace file: %v", err)
+	}
+	var ws struct {
+		Tasks struct {
+			Tasks []struct {
+				Label   string   `json:"label"`
+				Type    string   `json:"type"`
+				Command string   `json:"command"`
+				Args    []string `json:"args"`
+				Options struct {
+					Cwd string `json:"cwd"`
+				} `json:"options"`
+			} `json:"tasks"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(data, &ws); err != nil {
+		t.Fatalf("workspace file is not valid JSON: %v\n%s", err, data)
+	}
+	if len(ws.Tasks.Tasks) != 1 {
+		t.Fatalf("workspace tasks = %+v; want one beam start task", ws.Tasks.Tasks)
+	}
+	task := ws.Tasks.Tasks[0]
+	if task.Label != "beam start" || task.Type != "process" || task.Command != "lym" || !slices.Equal(task.Args, []string{"beam", "start", beam}) || task.Options.Cwd != cwd {
+		t.Errorf("beam start task = %+v; want a process task running lym beam start %s in %s", task, beam, cwd)
 	}
 }
 

@@ -75,6 +75,38 @@ func BuildWorkspace(folders []WorkspaceFolder, settings []byte, members map[stri
 	return out.Bytes(), nil
 }
 
+// WorkspaceTasks returns the workspace member that holds the beam start task, as its name and value.
+// A workspace file admits only shell and process tasks, so the task is a process task:
+// it runs lymPath with the args "beam start <beam>" in the working directory cwd,
+// and its presentation reveals and focuses the panel as reed attach's does.
+// An empty lymPath becomes "lym", as WriteConfig does.
+func WorkspaceTasks(lymPath, beam, cwd string) (name string, value json.RawMessage) {
+	if lymPath == "" {
+		lymPath = "lym"
+	}
+	tasks := map[string]any{
+		"version": "2.0.0",
+		"tasks": []map[string]any{
+			{
+				"label":   beamStartTaskLabel,
+				"type":    "process",
+				"command": lymPath,
+				"args":    []string{"beam", "start", beam},
+				"options": map[string]any{"cwd": cwd},
+				"presentation": map[string]any{
+					"reveal": "always",
+					"panel":  "new",
+					"echo":   true,
+					"focus":  true,
+				},
+			},
+		},
+	}
+	// Marshalling a tree of strings and booleans cannot fail.
+	value, _ = json.Marshal(tasks)
+	return "tasks", value
+}
+
 // WorkspaceSettings returns settings with the keys lym owns set to the look of a workspace window titled title,
 // so a workspace window is told apart from the worktree windows whose settings it splices.
 // The title bar keeps the project colour that settings hold, or the prime's green when they hold none.
