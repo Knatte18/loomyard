@@ -71,6 +71,10 @@ const HandOverDirName = "hand-over"
 // The record keeps when each orphan was first noticed, so a dobby restart neither resets nor skips its grace.
 const OrphanDirName = "orphan"
 
+// BoardServeDirName is the directory under the hub's board-level `.lym` for the board server.
+// It holds the server's state file, lock, launcher and log.
+const BoardServeDirName = "board-serve"
+
 // TestCoverDirName is the directory under a `.lym` that holds per-package coverage maps.
 // Under the hub's board-level `.lym` it holds the maps every worktree of the hub on the machine shares;
 // under a worktree's `.lym` it holds the maps that worktree builds for itself.

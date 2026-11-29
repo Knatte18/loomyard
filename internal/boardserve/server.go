@@ -97,7 +97,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		return nil, fmt.Errorf("read the board revision: %w", err)
 	}
 	page := boardengine.ViewerPage()
-	host := "127.0.0.1:" + strconv.Itoa(cfg.Port)
+	host := loopbackHost + ":" + strconv.Itoa(cfg.Port)
 	return &Server{
 		board:     cfg.Board,
 		boardPath: cfg.BoardPath,
