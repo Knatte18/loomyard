@@ -140,7 +140,7 @@ func awaitServer(deps openDeps) (boardserve.State, error) {
 			}
 		}
 		if !time.Now().Before(deadline) {
-			return boardserve.State{}, fmt.Errorf("the board server did not answer within %s; its log %s opens with its pid: way forward: end that process if it hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
+			return boardserve.State{}, fmt.Errorf("the board server did not answer within %s: way forward: read its log %s for the server's error, end the pid the log opens with only if that process still runs and hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
 		}
 		time.Sleep(deps.Poll)
 	}
@@ -165,7 +165,7 @@ func runOpener(deps openDeps, launcher string) error {
 	}
 }
 
-// spawnServer starts a detached board server in dir with its stderr appended to logPath.
+// spawnServer starts a detached board server in dir with its stdout and stderr appended to logPath.
 func spawnServer(dir, logPath string) error {
 	exe, err := selfexec.LymBinary()
 	if err != nil {
@@ -181,6 +181,7 @@ func spawnServer(dir, logPath string) error {
 	defer logFile.Close()
 	cmd := exec.Command(exe, "board", "serve")
 	cmd.Dir = dir
+	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	proc.Detach(cmd)
 	logger.Info("boardcli: spawning the detached board server", "exe", exe, "dir", dir, "log", logPath)

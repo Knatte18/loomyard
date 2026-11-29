@@ -471,8 +471,6 @@ the lym binary is replaced. Run it from a worktree of the hub. A run agent's ses
 					return output.Ok(out, map[string]any{"running": true})
 				}
 				if err != nil {
-					// A server started by open has only its stderr, the server log, to be read.
-					fmt.Fprintf(cmd.ErrOrStderr(), "lym board serve: %v\n", err)
 					return outputError(out, err.Error())
 				}
 				return outputSuccess(out)
