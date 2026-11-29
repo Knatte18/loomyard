@@ -41,13 +41,13 @@ const greenWholeCommitsKept = 20
 // A longer remainder runs whole instead, since a shell refuses an overlong command line.
 const greenCommandBudget = 6000
 
-// greenEntry is one tier pass the green record holds.
-// It records the tier's fingerprint, the tree and commit it passed on, and the module directory and args it ran with.
+// greenEntry is one tier pass the green record holds, run on its tree or carried to it over inert history.
+// It records the tier's fingerprint, the tree and commit it stands for, and the module directory and args it ran with.
 // Whole or the package list says which targets passed.
 type greenEntry struct {
 	// Fingerprint identifies the tier's declaration that passed.
 	Fingerprint string `json:"fingerprint"`
-	// Tree and Commit are HEAD's tree and commit when the tier passed.
+	// Tree and Commit are HEAD's tree and commit when the entry was written.
 	Tree   string `json:"tree"`
 	Commit string `json:"commit"`
 	// ModuleDir is the run directory relative to the worktree root, "." for the root.
@@ -65,8 +65,11 @@ type greenEntry struct {
 	// so a call that reuses the entry names them.
 	// "" stands for a run that named no log, and an entry with no Runs names none.
 	// An entry carried over inert history keeps the runs of the ancestor's entry.
-	Runs    []string  `json:"runs,omitempty"`
-	Written time.Time `json:"written"`
+	Runs []string `json:"runs,omitempty"`
+	// RanOnTree means a run on Tree passed the entry's targets; an entry an inert carry writes leaves it unset.
+	// A call that needs a pass of its own tree counts only the entries that set it.
+	RanOnTree bool      `json:"ran_on_tree,omitempty"`
+	Written   time.Time `json:"written"`
 }
 
 // reusedRuns returns the logs a call that reuses e names, "" alone when e names none.
@@ -152,7 +155,8 @@ func readGreen(path string) greenRecord {
 
 // recordGreen adds entry, stamped now, to the green record at path under the record's lock.
 // A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages and runs;
-// a write drops the entries of other trees, except the whole entries with empty args of the newest commits.
+// a package entry run on the tree is kept beside a same-key whole entry that no run on the tree passed.
+// A write drops the entries of other trees, except the whole entries with empty args of the newest commits.
 // Each fingerprint keeps at most greenWholeCommitsKept of those commits.
 // A malformed file is replaced by a record holding entry alone.
 func recordGreen(path string, entry greenEntry, now time.Time) error {
@@ -180,6 +184,9 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 	for _, held := range r.Entries {
 		switch {
 		case !sameKey(held):
+			entries = append(entries, held)
+		case held.Whole && !held.RanOnTree && entry.RanOnTree && !entry.Whole:
+			// A call that needs a pass of this tree skips the held entry, so the packages run here are kept too.
 			entries = append(entries, held)
 		case held.Whole && !entry.Whole:
 			// A whole entry already covers every package the new one names.
@@ -218,9 +225,13 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 // An entry with empty args matches a request with empty args, the guard step's own -run filter and the watch skip;
 // an entry with any other args matches only exactly.
 // An entry matches only when the request's held tests, heldTests, include every test the entry held back.
-func (r greenRecord) covered(fingerprint, tree, moduleDir string, args, heldTests []string) (whole *greenEntry, parts []greenEntry) {
+// With exactTree, only an entry that a run on tree passed counts.
+func (r greenRecord) covered(fingerprint, tree, moduleDir string, args, heldTests []string, exactTree bool) (whole *greenEntry, parts []greenEntry) {
 	for i, held := range r.Entries {
 		if held.Fingerprint != fingerprint || held.Tree != tree || held.ModuleDir != moduleDir || !argsMatch(held.Args, args) || !heldWithin(held.Held, heldTests) {
+			continue
+		}
+		if exactTree && !held.RanOnTree {
 			continue
 		}
 		if held.Whole {
@@ -307,6 +318,11 @@ type greenRun struct {
 	// noReuse is set for a call whose gate key sets `gate.gates.<key>.reuse` to false:
 	// it carries nothing, yet still records its passes.
 	noReuse bool
+	// exactTreeOnly is set for a call of Finalize's gate key, which stands only on passes run on its own tree.
+	// Such a call takes no carry over inert-only history.
+	// It reuses only entries that a run on the tree passed.
+	// It takes no green ancestor as its diff base.
+	exactTreeOnly bool
 }
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
@@ -326,6 +342,7 @@ func (g *greenRun) reuses(run tierRun) bool {
 // A failed read is logged.
 // gate is the call's gate key, empty for a call with manual flags.
 // A key that sets `gate.gates.<key>.reuse` to false carries nothing.
+// Finalize's gate key carries only a pass of the exact tree.
 func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string) *greenRun {
 	dirty, err := verifytree.DirtyPaths(root)
 	if err != nil {
@@ -343,7 +360,10 @@ func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string)
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
 	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
-	return &greenRun{path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == "go", goBinary: goBinary, cfg: cfg, noReuse: noReuse}
+	return &greenRun{
+		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == "go", goBinary: goBinary, cfg: cfg,
+		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
+	}
 }
 
 // headIdentity returns HEAD's tree and commit in root.
@@ -393,6 +413,7 @@ type inertCarry struct {
 
 // subtract returns run with what the record holds green for the current tree taken out.
 // A whole entry drops its module's invocation.
+// A call of Finalize's gate key counts only the entries a run on the current tree passed.
 // Under the go scoper, a package entry drops the packages it names from the invocation's targets.
 // A command whose targets render to more than greenCommandBudget bytes keeps the whole invocation.
 // A command whose packages cannot be listed also keeps the whole invocation.
@@ -410,7 +431,7 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 	hasTargets := gateslot.HoldsTargets(run.tier.Command)
 	for _, inv := range run.invocations {
 		key := moduleKey(g.root, inv.dir)
-		whole, parts := g.record.covered(fingerprint, g.tree, key, run.greenArgs(), run.held)
+		whole, parts := g.record.covered(fingerprint, g.tree, key, run.greenArgs(), run.held, g.exactTreeOnly)
 		if whole != nil {
 			plan.reusedFrom = append(plan.reusedFrom, whole.reusedRuns()...)
 			continue
@@ -459,8 +480,10 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 // Only a whole invocation of a tier's own run qualifies:
 // not the guard or vet step, not a run with args, not a partial invocation.
 // A hub with no gate.inert_paths carries nothing this way.
+// A call of Finalize's gate key carries nothing this way either.
+// The gate that lands a change stands only on a pass of its own tree.
 func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
-	if len(g.cfg.InertPaths) == 0 || len(run.greenArgs()) > 0 || run.guardStep || run.vetStep || inv.partial {
+	if g.exactTreeOnly || len(g.cfg.InertPaths) == 0 || len(run.greenArgs()) > 0 || run.guardStep || run.vetStep || inv.partial {
 		return greenEntry{}, false
 	}
 	if gateslot.HoldsTargets(run.tier.Command) && (key != moduleKey(g.root, run.tier.Dir) || !slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets))) {
@@ -479,6 +502,7 @@ func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invoca
 
 // recordInertCarried writes a whole entry for the current tree for each module plan carried over an inert-only diff.
 // A later gate then carries each one directly, naming the ancestor's runs.
+// No entry is marked as run on the current tree, since no run passed on it.
 // A failed write is logged and decides nothing.
 func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time) {
 	fingerprint := g.fingerprint(run.tier)
@@ -542,7 +566,7 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 	fingerprint := g.fingerprint(run.tier)
 	for _, inv := range ran {
 		key := moduleKey(g.root, inv.dir)
-		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}}
+		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}, RanOnTree: true}
 		switch {
 		case inv.partial:
 			continue

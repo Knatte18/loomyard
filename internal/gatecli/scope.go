@@ -157,6 +157,7 @@ func skippedInside(cfg gateslot.Config, numbers []int, inside map[string][]impac
 // A computed tier's base is the newest ancestor of HEAD that green holds whole-green for the tier.
 // Failing that, it is the merge base of HEAD with the parent branch the pair's fabric origin record names.
 // A tier with neither runs whole.
+// A call of Finalize's gate key takes no green-ancestor base.
 // green is nil for a dirty worktree, which takes the merge base.
 // A --card is read from the plan first, under either scoper.
 // An unknown id, or a worktree with no plan, is refused before any slot.
@@ -525,6 +526,7 @@ type baseGroup struct {
 // Only an entry that held back no test the request runs counts for this.
 // With no such ancestor, the base is the merge base with the parent branch.
 // A dirty worktree holds no green record, so every tier takes the merge base.
+// A call of Finalize's gate key takes no green-ancestor base, which is a pass of another tree.
 func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest, form string, green *greenRun) (groups []baseGroup, wholeTiers []int) {
 	numbers := keptTiers(cfg, request)
 
@@ -563,7 +565,7 @@ func diffBaseGroups(cfg gateslot.Config, location *lymcwd.Location, root string,
 	for _, number := range numbers {
 		var base string
 		ok := false
-		if tier, err := cfg.Tier(number); err == nil && green != nil {
+		if tier, err := cfg.Tier(number); err == nil && green != nil && !green.exactTreeOnly {
 			var entry greenEntry
 			entry, ok = green.record.newestWholeAncestor(green.fingerprint(tier), moduleKey(root, tier.Dir), request.held, isAncestor)
 			base = entry.Commit

@@ -137,6 +137,10 @@ const CardGateKey = "card"
 // BatchGateKey is the name of the gate.yaml key that runs an implementer batch's gate over the batch's cards.
 const BatchGateKey = "batch"
 
+// FinalizeGateKey is the name of the gate.yaml key that runs Finalize's gate after its merge-in,
+// and the landing queue's gate over a batch's chain commit, unless the Finalize row names another key.
+const FinalizeGateKey = "finalize"
+
 // Scope values a gate key may hold.
 const (
 	scopeCard = "card"
@@ -167,7 +171,7 @@ const (
 )
 
 // goReadGates are the gate keys the Go verify sites read, in the order TiersValue lists them.
-var goReadGates = []string{CardGateKey, BatchGateKey, "webster", "parent-align", "finalize", "adopt", "webster-fix", "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
+var goReadGates = []string{CardGateKey, BatchGateKey, "webster", "parent-align", FinalizeGateKey, "adopt", "webster-fix", "darn-write", "code-burler-fix", "harden-burler-fix", "harden-live", "pr-review"}
 
 var (
 	tierKeyPattern   = regexp.MustCompile(`^tier(0|[1-9][0-9]*)$`)

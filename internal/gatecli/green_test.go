@@ -121,7 +121,7 @@ func TestGreenRecord(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				whole, parts := record.covered(tt.fingerprint, tt.tree, tt.moduleDir, tt.args, tt.held)
+				whole, parts := record.covered(tt.fingerprint, tt.tree, tt.moduleDir, tt.args, tt.held, false)
 				packages := packagesOf(parts)
 				if (whole != nil) != tt.wantWhole || !slices.Equal(packages, tt.wantPackages) {
 					t.Errorf("covered(%q, %q, %q, %q, %q) = %+v, %q; want whole %v, %q", tt.fingerprint, tt.tree, tt.moduleDir, tt.args, tt.held, whole, packages, tt.wantWhole, tt.wantPackages)
@@ -263,6 +263,21 @@ func TestGreenRecord(t *testing.T) {
 			if len(entries) != 1 || entries[0].Whole != step.want.Whole || !slices.Equal(entries[0].Packages, step.want.Packages) || !slices.Equal(entries[0].Runs, step.want.Runs) {
 				t.Fatalf("entries after %+v = %+v; want one entry %+v", step, entries, step.want)
 			}
+		}
+	})
+
+	t.Run("an exact-tree lookup skips an entry no run on the tree passed, and packages run there are kept beside it", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+		carried := greenEntry{Fingerprint: "f", Tree: "t", Commit: "c", ModuleDir: ".", Whole: true}
+		ran := greenEntry{Fingerprint: "f", Tree: "t", Commit: "c", ModuleDir: ".", Packages: []string{"./b"}, RanOnTree: true}
+		record := greenRecord{}.with(carried, now).with(ran, now)
+		whole, parts := record.covered("f", "t", ".", nil, nil, true)
+		if packages := packagesOf(parts); whole != nil || !slices.Equal(packages, []string{"./b"}) {
+			t.Errorf("covered(exact tree) = %+v, %q; want no whole entry and ./b", whole, packages)
+		}
+		if whole, _ := record.covered("f", "t", ".", nil, nil, false); whole == nil {
+			t.Errorf("covered() over %+v = no whole entry; want the carried one", record.Entries)
 		}
 	})
 

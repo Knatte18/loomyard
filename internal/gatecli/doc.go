@@ -141,6 +141,7 @@
 // A narrowed green never becomes a base.
 // A tier with neither base, such as the prime on `main`, runs whole.
 // A dirty worktree reads no record, so it takes the merge base.
+// A `--gate` call of `gateslot.FinalizeGateKey` takes the merge base too, never a green ancestor.
 // `--base` names one base for every tier.
 // `--card`, repeatable, reads the plan and takes the packages of the named cards.
 // An id is a card's number or its `N-slug`; an unknown id and a worktree with no plan are refused.
@@ -204,6 +205,11 @@
 // This holds when the newest whole entry of an ancestor has an inert-only diff to the working tree;
 // the entry is taken under the tier's fingerprint and module, and a whole entry is written for the current tree.
 // The carry runs only on a clean tree, and the inert list is part of the fingerprint.
+// A `--gate` call of `gateslot.FinalizeGateKey` takes no such carry and reuses a pass only on the exact tree,
+// so the gate that lands a change, or a landing batch's chain commit, never stands on a pass of another tree.
+// The record marks an entry a run on its tree passed as `ran_on_tree`, and such a call reuses only those,
+// so it skips the entry a carry writes for the current tree.
+// Bound: a Finalize row whose `gate_key` names another key takes the carry of that key.
 // Bound: a test that reads an inert file is skipped when only that file changes, so list only files no test reads.
 //
 // # Build step

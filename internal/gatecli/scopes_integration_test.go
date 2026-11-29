@@ -1171,11 +1171,11 @@ func TestGateTest_Scopes(t *testing.T) {
 			}
 		}
 
-		f.wantArgs(t, f.real(t, "--gate", "finalize"), []string{"./...", "-skip", "^(TestHeld)$"})
+		f.wantArgs(t, f.real(t, "--gate", "parent-align"), []string{"./...", "-skip", "^(TestHeld)$"})
 		wantHeld(held)
 
 		carried := f.commitChange(t, "docs/note.md", "an inert commit over held tests\n")
-		f.wantCarried(t, f.real(t, "--gate", "finalize"))
+		f.wantCarried(t, f.real(t, "--gate", "parent-align"))
 		wantHeld(carried)
 	})
 
@@ -1314,6 +1314,32 @@ func TestGateTest_Scopes(t *testing.T) {
 		if !slices.ContainsFunc(readGreen(f.greenPath).Entries, func(entry greenEntry) bool { return entry.Whole && slices.Equal(entry.Runs, want) }) {
 			t.Errorf("green record = %+v; want a whole entry naming the runs %q", readGreen(f.greenPath).Entries, want)
 		}
+	})
+
+	t.Run("a finalize run reruns over inert-only history and carries only a pass of its own tree", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		f.writeInert(t, "go", nil)
+		// A code change since the merge base keeps the finalize scope whole, so only the green record can skip the tier.
+		f.commitChange(t, "other/other.go", "package other\n\nvar Seen = 5\n")
+		f.wantArgs(t, f.real(t, "--all"), []string{"./..."})
+		f.commitChange(t, "docs/note.md", "an inert commit before the landing gate\n")
+		// Another key's carry writes an entry for this tree, on which no run passed.
+		f.wantCarried(t, f.real(t, "--gate", "parent-align"))
+		f.wantArgs(t, f.real(t, "--gate", "finalize"), []string{"./..."})
+		f.wantCarried(t, f.real(t, "--gate", "finalize"))
+	})
+
+	t.Run("a finalize key of scope diff diffs from the parent merge base, not from a whole-green ancestor", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		f.writeInert(t, "go", func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0}, "scope": "diff"}}
+		})
+		f.commitChange(t, "other/other.go", "package other\n\nvar Seen = 6\n")
+		f.wantArgs(t, f.real(t, "--all"), []string{"./..."})
+		f.commitChange(t, "docs/note.md", "an inert commit before a narrowed landing gate\n")
+		f.wantArgs(t, f.real(t, "--gate", "finalize"), []string{"./other"}, guardInvocation)
 	})
 
 	t.Run("an --all run runs after a committed non-inert change although a whole ancestor is green", func(t *testing.T) {
