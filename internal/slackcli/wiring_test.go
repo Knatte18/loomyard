@@ -9,9 +9,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -57,34 +55,6 @@ func TestReceiverPaused(t *testing.T) {
 				t.Errorf("receiverPaused(%q) = (%v, %v); want (%v, nil)", tt.receiver, got, err, tt.want)
 			}
 		})
-	}
-}
-
-// TestWireProduction_OrchAutonomousReadsUnattendedAsOn pins that the seam asks whether the orch's autonomy is on.
-func TestWireProduction_OrchAutonomousReadsUnattendedAsOn(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	prime, err := lymcwd.ResolveWorktree(hub.PrimeWorktree())
-	if err != nil {
-		t.Fatalf("ResolveWorktree(%q) = %v", hub.PrimeWorktree(), err)
-	}
-	path := configengine.ConfigFile(prime.AnchorPath(), "beam")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("MkdirAll = %v", err)
-	}
-	if err := os.WriteFile(path, []byte("autonomy: unattended\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v", path, err)
-	}
-
-	c := &slackCLI{}
-	if err := wireProduction(c, prime); err != nil {
-		t.Fatalf("wireProduction() = %v", err)
-	}
-
-	if !c.orchAutonomous() {
-		t.Error("orchAutonomous() = false under beam.autonomy unattended; want true")
 	}
 }
 
@@ -140,10 +110,10 @@ func TestOrchProject(t *testing.T) {
 		t.Fatalf("UpsertTask() = %v", err)
 	}
 	unreadableHub := t.TempDir()
-	if err := os.MkdirAll(fabriclayout.BoardDir(unreadableHub), 0o700); err != nil {
+	if err := os.MkdirAll(fabricengine.BoardDir(unreadableHub), 0o700); err != nil {
 		t.Fatalf("MkdirAll = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(fabriclayout.BoardDir(unreadableHub), "board.json"), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(fabricengine.BoardDir(unreadableHub), "board.json"), []byte("{"), 0o600); err != nil {
 		t.Fatalf("WriteFile = %v", err)
 	}
 

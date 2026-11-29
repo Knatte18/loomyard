@@ -13,10 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -25,6 +21,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
+
+// PushFailureRewound means origin rewound the branch past commits this machine holds, so the push is held back instead of restoring them.
+const PushFailureRewound PushFailureClass = "rewound"
 
 // protectedBranchMarkers are the lower-case texts of GitHub's push rejection for a protected branch.
 // Such a branch takes changes only through a pull request,
@@ -51,7 +50,7 @@ var errPushHeldBack = errors.New("fabricengine: push held back")
 // PushFailedError is the error of a push that failed and was recorded as a failed push.
 // Record holds the failed-push record, its class included, and Err the push's own error.
 type PushFailedError struct {
-	Record fabriclayout.FailedPush
+	Record FailedPush
 	Err    error
 }
 
@@ -94,19 +93,8 @@ type pushJob struct {
 	repo    *gitrepo.Repo
 	branch  string
 	prime   bool
-	// unmade is the commit on origin's branch that this machine did not make, which kept the branch from being reset.
-	// unmadeAt is origin's tip at that read. Both are empty when no reset was refused.
-	unmade   string
-	unmadeAt string
-	// actionErrs holds the error of each action run, in the order of the outcomes that are no wait.
-	actionErrs []error
-	// pushes and retries count the pushes and the rejection retries run so far, for the log of a wait.
-	pushes  int
-	retries int
-	// originErr is the error of the last lookup on origin that failed in transit.
-	originErr error
-	// boardErr is the failed read an unseeded board's refusal names.
-	boardErr error
+	// deferredCommits are the local commits a deferred retry left standing because they change code paths.
+	deferredCommits []string
 }
 
 // pushClassified pushes the side at path rebase-free and classifies a failure.
@@ -117,9 +105,6 @@ type pushJob struct {
 // and an entry origin has ended writes no record.
 // A task branch origin rewound is not pushed either, since a plain push would restore the commits the rewind dropped.
 // A gone branch whose entry is not ended and an unreachable origin are retried by one backoff before they are recorded.
-//
-// A push that fails in transit is pushed again once per delay of the push backoff before it is recorded.
-// With opts.SingleAttempt neither the push nor the lookup of the branch is retried over a transport failure.
 //
 // A rejection is retried before it is recorded, over the push backoff.
 // Retries continue while each fails with a bare rejection or an unnamed error such as a failed fetch,
@@ -134,281 +119,128 @@ type pushJob struct {
 // otherwise it records as other.
 // Every other failure is recorded and returned as a *PushFailedError holding the push's own error;
 // under the "other" class when it matches none.
-// A code or records side whose origin layout cannot be read is recorded under the other class before origin is read.
-// The layout's error names the config that restores it.
 // A push that lands removes the record of its side and branch.
-//
-// The code side of a worktree whose detach marker stands is not pushed.
-// It returns a *PushFailedError of class deferred that names the marker, so the push reads as owed.
 func pushClassified(rec *Mutations, hubPath, side, path string, opts SyncOptions, retryRecords func() (deferred bool, err error)) error {
 	job := &pushJob{rec: rec, hubPath: hubPath, side: side, path: path, opts: opts, repo: gitrepo.New(path)}
-	if side == fabriclayout.RepoCode {
-		l, marked, stands, err := markedWorktree(path)
-		if err != nil {
+	branch, err := job.repo.CurrentBranch()
+	if err != nil {
+		return job.push()
+	}
+	job.branch = branch
+	if side == failedPushSideCode {
+		job.prime = job.isPrimeWorktree()
+	}
+
+	if side != failedPushSideBolt {
+		proceed, err := job.checkOrigin()
+		if !proceed {
 			return err
 		}
-		if stands {
-			job.branch = marked
-			cause := fmt.Errorf("the code branch %s is not pushed while the detach marker %s stands; to end the detach by hand, %s",
-				marked, DetachMarkerPath(l), detachWayForward(l))
-			return job.fail(fabriclayout.PushFailureDeferred, cause, nil, nil, "")
-		}
-	}
-	snapshot, err := job.run(retryRecords)
-	if err != nil {
-		var refusal *fabriccore.Refusal
-		if errors.As(err, &refusal) && job.boardErr != nil {
-			return &refusalOverRead{refusal: refusal, read: job.boardErr}
-		}
-		return err
 	}
 
-	switch verdict := fabriccore.JudgePush(snapshot); verdict.Kind {
-	case fabriccore.PushVerdictDone:
-		return nil
-	case fabriccore.PushVerdictReturn:
-		if verdict.Outcome >= 0 {
-			return job.errOf(snapshot, verdict.Outcome)
-		}
-		return verdict.Err
-	case fabriccore.PushVerdictLanded:
-		return job.landed(snapshot.Push.Unpushed, snapshot.Push.UnpushedErr)
-	case fabriccore.PushVerdictCleared:
+	hadUnpushed, hadUnpushedErr := job.repo.HasUnpushed()
+	if side == failedPushSideBolt && hadUnpushedErr == nil && !hadUnpushed {
 		return job.clear()
-	case fabriccore.PushVerdictDeferred:
-		return job.deferral()
-	default:
-		return job.classifyFailure(snapshot, verdict)
 	}
-}
-
-// refusalOverRead is a refusal that names a failed read, which errors.Is and errors.As still reach.
-type refusalOverRead struct {
-	refusal *fabriccore.Refusal
-	read    error
-}
-
-// Error returns the refusal's text.
-func (e *refusalOverRead) Error() string { return e.refusal.Error() }
-
-// Unwrap returns the refusal and the failed read.
-func (e *refusalOverRead) Unwrap() []error { return []error{e.refusal, e.read} }
-
-// run drives the push's rule and returns the snapshot it read.
-// retryRecords retries a rejected push; a nil one retries the code side's way.
-func (j *pushJob) run(retryRecords func() (deferred bool, err error)) (fabriccore.Snapshot, error) {
-	retry := retryRecords
-	if retry == nil {
-		retry = j.repushOverOriginContained
+	pushErr := job.push()
+	if pushErr == nil {
+		return job.landed(hadUnpushed, hadUnpushedErr)
 	}
-	return runRule(fabriccore.PushSide, fabriccore.PushSide(fabriccore.Snapshot{}), j.read, nil, j.runners(retry), j.sleep)
-}
-
-// sleep waits one delay of the push backoff through the job's BackoffSleep.
-func (j *pushJob) sleep(delay time.Duration) {
-	// A wait before the first push is one for origin, and is not logged.
-	switch {
-	case j.retries > 0:
-		logger.Warn("fabricengine: rejected push retried", "side", j.side, "branch", j.branch, "attempt", j.retries, "error", j.actionErrs[len(j.actionErrs)-1])
-	case j.pushes > 0:
-		logger.Warn("fabricengine: push failed in transit, retrying", "side", j.side, "branch", j.branch, "attempt", j.pushes, "error", j.actionErrs[len(j.actionErrs)-1])
-	}
-	if j.opts.BackoffSleep != nil {
-		j.opts.BackoffSleep(delay)
-		return
-	}
-	time.Sleep(delay)
-}
-
-// runners returns the runners of the actions the push's rule lists; retry runs the retry of a rejection.
-func (j *pushJob) runners(retry func() (deferred bool, err error)) map[fabriccore.ActionKind]actionRunner {
-	keep := func(err error) error {
-		j.actionErrs = append(j.actionErrs, err)
-		return err
-	}
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionPush: func(fabriccore.Action) error {
-			j.pushes++
-			return keep(j.push())
-		},
-		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
-			j.retries++
-			deferred, err := retry()
-			if deferred {
-				err = errRetryDeferred
-			}
-			return keep(err)
-		},
-		fabriccore.ActionRefDelete: func(fabriccore.Action) error {
-			return keep(j.dropTrackingRefOfEndedBranch())
-		},
-	}
-}
-
-// errOf returns the error of the action whose outcome is at index in snapshot.
-func (j *pushJob) errOf(snapshot fabriccore.Snapshot, index int) error {
-	ran := 0
-	for _, outcome := range snapshot.Outcomes[:index] {
-		if outcome.Action.Kind != fabriccore.ActionWait {
-			ran++
+	if errors.Is(pushErr, gitrepo.ErrPushRejected) {
+		retry := retryRecords
+		if retry == nil {
+			retry = job.repushOverOriginContained
+		}
+		deferred, retryErr := job.settleRejection(pushErr, retry)
+		switch {
+		case deferred:
+			return job.deferral()
+		case retryErr == nil:
+			return job.landed(hadUnpushed, hadUnpushedErr)
+		}
+		pushErr = retryErr
+		var heldPush *PushFailedError
+		if isTakeoverStop(pushErr) || errors.As(pushErr, &heldPush) {
+			return pushErr
 		}
 	}
-	return j.actionErrs[ran]
+	if failed, classified := job.classifyFailure(pushErr); classified {
+		return failed
+	}
+	return job.fail(PushFailureOther, pushErr, nil, nil, "")
 }
 
-// read fills what the push's rule asks for.
-func (j *pushJob) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldPushSide:
-			switch {
-			case !snapshot.Push.Read:
-				j.readSide(snapshot)
-			case phase == fabriccore.PhaseOrigin:
-				if err := j.checkOrigin(snapshot); err != nil {
-					return err
-				}
-			default:
-				snapshot.Push.Unpushed, snapshot.Push.UnpushedErr = j.repo.HasUnpushed()
-				snapshot.Push.UnpushedRead = true
-			}
-		case fabriccore.FieldPushJudgment:
-			snapshot.Push.Judgment = j.failRejection()
-		}
-	}
-	return nil
-}
-
-// readSide reads the push's single-attempt option, branch and repository.
-// A branch that cannot be read ends the reading, since the push then goes out unchecked.
-func (j *pushJob) readSide(snapshot *fabriccore.Snapshot) {
-	snapshot.Backoff = gitrepo.PushBackoffDelays()
-	facts := fabriccore.PushSideFacts{
-		Read:          true,
-		Side:          j.side,
-		SingleAttempt: j.opts.SingleAttempt,
-	}
-	defer func() { snapshot.Push = facts }()
-
-	branch, err := j.repo.CurrentBranch()
-	if err != nil {
-		return
-	}
-	j.branch, facts.Branch = branch, branch
-	if j.side == fabriclayout.RepoCode {
-		j.prime = j.isPrimeWorktree()
-		facts.Prime = j.prime
-	}
-	if j.side == fabriclayout.RepoBolt {
-		facts.Board, facts.NamespaceErr = j.refuseUnseededBoard()
-		return
-	}
-	if _, facts.NamespaceErr = originNamespaceAt(j.path); facts.NamespaceErr != nil {
-		return
-	}
-	_, err = j.repo.UpstreamSHA()
-	switch {
-	case err == nil:
-		facts.Upstream = fabriccore.PushUpstreamTracked
-	case errors.Is(err, gitrepo.ErrNoUpstream):
-		facts.Upstream = fabriccore.PushUpstreamNone
-	case errors.Is(err, gitrepo.ErrRefNotFound):
-		facts.Upstream = fabriccore.PushUpstreamPruned
-	default:
-		facts.UpstreamErr = err
-	}
-}
-
-// push runs the side's rebase-free push, under the namespace of the repository it pushes from.
-// A job with a ceiling sends no commit past it.
+// push runs the side's rebase-free push.
 func (j *pushJob) push() error {
-	ns, err := originNamespaceAt(j.path)
-	if err != nil {
-		return err
-	}
-	if j.opts.ceiling != "" {
-		// The empty remote makes it the default push, which gives a branch with no upstream its upstream.
-		return j.repo.PushCommit("", j.opts.ceiling, j.branch, ns)
-	}
-	return j.repo.PushRebaseFree(ns)
-}
-
-// refuseUnseededBoard reads what the refusal of an unseeded board rests on:
-// a board with no upstream in a one-repository records store.
-// A seeded board takes its upstream at the seed push, and a joined board adopts origin's board branch.
-// A clone killed mid-seed can leave origin holding the whole seed, so origin's board is read too.
-// It is fetched first, so the comparison holds even for a commit another clone pushed after the seed.
-// The reading stops at the first fact that decides the refusal.
-// nsErr is a failed read of the records store's layout.
-func (j *pushJob) refuseUnseededBoard() (board fabriccore.PushBoardFacts, nsErr error) {
-	ns, err := originNamespaceAt(j.path)
-	if err != nil {
-		return board, err
-	}
-	if ns == (gitrepo.RefNamespace{}) {
-		return board, nil
-	}
-	if _, upstreamErr := j.repo.UpstreamSHA(); !errors.Is(upstreamErr, gitrepo.ErrNoUpstream) {
-		return board, nil
-	}
-	board = fabriccore.PushBoardFacts{Unseeded: true, Path: j.path, HubPath: j.hubPath, Remote: originRemoteName, DiscardWorkFlag: DiscardWorkFlag}
-	board.OriginTip, board.OriginFound, board.OriginReadErr = originBranchHead(j.path, j.branch)
-	if board.OriginReadErr != nil {
-		j.boardErr = board.OriginReadErr
-		return board, nil
-	}
-	if !board.OriginFound {
-		return board, nil
-	}
-	if board.FetchErr = j.repo.Fetch(); board.FetchErr != nil {
-		j.boardErr = board.FetchErr
-		return board, nil
-	}
-	board.LocalTip, err = j.repo.CurrentSHA()
-	switch {
-	case errors.Is(err, gitrepo.ErrNoCommits):
-		board.NoCommits = true
-		return board, nil
-	case err != nil:
-		board.CompareErr, j.boardErr = err, err
-		return board, nil
-	}
-	board.Shared, board.CompareErr = sharesHistory(j.path, board.OriginTip, board.LocalTip)
-	if board.CompareErr != nil {
-		j.boardErr = board.CompareErr
-		return board, nil
-	}
-	if !board.Shared {
-		return board, nil
-	}
-	recordsBranch, err := gitexec.Run([]string{"config", "--get", fabriclayout.PrimeRecordsBranchKey}, j.path)
-	if err != nil {
-		board.RecordsBranchErr, j.boardErr = err, err
-		return board, nil
-	}
-	for _, branch := range []string{j.branch, strings.TrimSpace(recordsBranch)} {
-		board.Upstreams = append(board.Upstreams, fabriccore.PushUpstreamSetting{Branch: branch, MergeRef: ns.Branch(branch)})
-	}
-	return board, nil
-}
-
-// sharesHistory reports whether the commits a and b have a common ancestor in the repository at dir.
-// Both commits must exist in that repository.
-func sharesHistory(dir, a, b string) (bool, error) {
-	_, err := gitexec.Run([]string{"merge-base", a, b}, dir)
-	var gitErr *gitexec.GitError
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
-		return false, nil
-	default:
-		return false, err
-	}
+	return j.repo.PushRebaseFree()
 }
 
 // errOriginAhead is returned by a code-side retry that found origin holding commits the local branch lacks, a divergence no retry settles.
 var errOriginAhead = errors.New("fabricengine: origin holds commits the local branch lacks")
+
+// settleRejection retries a rejected push before it is reported.
+// It runs retry until the push lands, defers, or fails for a reason no retry clears.
+// Two pushes of one branch can race, and the loser's rejection names a divergence the winner's landing already removed.
+// A fetch its retry made while the winner held the tracking ref can name one too.
+// A retry runs again only while it fails with a bare rejection or an error no class names, such as a failed fetch.
+// Each retry waits one delay of the push backoff, slept through the job's BackoffSleep,
+// and the retries are bounded by the backoff's length.
+// It returns the deferral or nil of a retry that deferred or landed, and otherwise the error to classify:
+// rejected when a code-side retry finds origin ahead, the retry's own error when a class names it,
+// and an unnamed error joined to rejected so the record still reads as a rejection and names the retry's error.
+func (j *pushJob) settleRejection(rejected error, retry func() (deferred bool, err error)) (deferred bool, err error) {
+	delays := gitrepo.PushBackoffDelays()
+	sleep := j.opts.BackoffSleep
+	if sleep == nil {
+		sleep = time.Sleep
+	}
+	for attempt := 0; ; attempt++ {
+		deferred, retryErr := retry()
+		if deferred {
+			var codeStop *localCodeCommitsStop
+			if errors.As(retryErr, &codeStop) {
+				j.deferredCommits = codeStop.commits
+			}
+			return true, nil
+		}
+		if retryErr == nil {
+			return false, nil
+		}
+		if errors.Is(retryErr, errOriginAhead) {
+			return false, rejected
+		}
+		named, retryable := rejectionRetryKind(retryErr)
+		if !named {
+			retryErr = errors.Join(rejected, retryErr)
+		}
+		if !retryable || attempt == len(delays) {
+			return false, retryErr
+		}
+		logger.Warn("fabricengine: rejected push retried", "side", j.side, "branch", j.branch, "attempt", attempt+1, "error", retryErr)
+		sleep(delays[attempt])
+	}
+}
+
+// rejectionRetryKind sorts the failure of a retried rejected push.
+// named reports whether a failure class names err.
+// retryable reports whether another attempt may still land the push: true for a bare rejection and for an error no class names, such as a failed fetch.
+func rejectionRetryKind(err error) (named, retryable bool) {
+	var anchorStop *AnchorStopError
+	var refusal *destructiveRefusal
+	var heldPush *PushFailedError
+	switch {
+	case errors.As(err, &anchorStop), errors.Is(err, gitrepo.ErrPushAuthRefused), isTakeoverStop(err), ProtectedBranchRefusal(err), errors.As(err, &heldPush):
+		return true, false
+	case errors.Is(err, gitrepo.ErrPushRejected):
+		return true, true
+	case errors.Is(err, ErrReplayConflict), errors.As(err, &refusal):
+		return true, false
+	case errors.Is(err, gitrepo.ErrPushRetriesExhausted), gitexec.IsTransportFailure(err):
+		return true, false
+	default:
+		return false, true
+	}
+}
 
 // repushOverOriginContained is the code side's retry of a rejected push.
 // It fetches and pushes again while origin's tip is contained in the local tip;
@@ -416,7 +248,6 @@ var errOriginAhead = errors.New("fabricengine: origin holds commits the local br
 // It returns errOriginAhead, without pushing, when origin holds commits the local branch lacks.
 // A task pair's code side sent with SyncOptions.AfterRecords first resets a tip no transition of the run names.
 // It pushes again when it did.
-// A push with a ceiling resets nothing, since the named tip may lie past the ceiling.
 // It never rebases or merges, and forces only that reset.
 func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
 	if err := j.repo.Fetch(); err != nil {
@@ -427,7 +258,7 @@ func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
 		return false, err
 	}
 	if unpulled {
-		if j.side != fabriclayout.RepoCode || j.prime || !j.opts.AfterRecords || j.opts.ceiling != "" {
+		if j.side != failedPushSideCode || j.prime || !j.opts.AfterRecords {
 			return false, errOriginAhead
 		}
 		reset, err := j.resetUnnamedTip()
@@ -441,14 +272,13 @@ func (j *pushJob) repushOverOriginContained() (deferred bool, err error) {
 			return false, err
 		}
 	}
-	return false, j.push()
+	return false, j.repo.PushRebaseFree()
 }
 
 // resetUnnamedTip resets origin's code branch to the code tip the run's last transition on origin names.
 // It does so when origin's tip is neither that tip nor an ancestor of it, which drops every commit past the named tip.
 // The reset is leased at the origin tip read, and it fetches the records branch first to read the named tip.
-// It reports false and changes nothing in five cases.
-// A commit past the named tip is one this machine did not make, which the job then names for its refusal.
+// It reports false and changes nothing in four cases.
 // The run has no transition on origin.
 // This repository lacks the named tip.
 // Origin's tip is the named tip or behind it.
@@ -479,14 +309,6 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 	if err != nil || originLags {
 		return false, err
 	}
-	unmade, err := unmadeOriginCommit(j.path, named, originTip, j.branch)
-	if err != nil {
-		return false, err
-	}
-	if unmade != "" {
-		j.unmade, j.unmadeAt = unmade, originTip
-		return false, nil
-	}
 	err = updateRemoteBranch(j.rec, remoteBranchUpdateRequest{
 		pathReq: pathRequest{
 			what:      "reset the code branch of the run's pair on origin to the tip its last transition names",
@@ -510,33 +332,6 @@ func (j *pushJob) resetUnnamedTip() (reset bool, err error) {
 	return true, nil
 }
 
-// unmadeOriginCommit returns the newest commit originTip holds past named that this machine did not make, or "".
-// A commit counts as made here when a local branch, or an entry of the reflog of the local branch, reaches it.
-// Remote-tracking refs do not count, since a fetch fills them with origin's commits.
-// The answer relies on git keeping reflog entries until its reflog expiry.
-func unmadeOriginCommit(path, named, originTip, branch string) (string, error) {
-	listing, err := gitexec.Run([]string{"reflog", "show", "--format=%H", "refs/heads/" + branch}, path)
-	if err != nil {
-		return "", fmt.Errorf("read the reflog of %s in %s: %w", branch, path, err)
-	}
-	entries := strings.Fields(listing)
-	slices.Sort(entries)
-	// The revisions go on stdin, since a long-lived branch's reflog exceeds the Windows command-line limit.
-	revisions := []string{originTip, "^" + named}
-	for _, entry := range slices.Compact(entries) {
-		revisions = append(revisions, "^"+entry)
-	}
-	out, err := gitexec.RunStdin([]string{"rev-list", "--stdin", "--not", "--branches"}, path, strings.Join(revisions, "\n")+"\n")
-	if err != nil {
-		return "", fmt.Errorf("list the commits of %s past %s that this machine did not make in %s: %w", originTip, named, path, err)
-	}
-	commits := strings.Fields(out)
-	if len(commits) == 0 {
-		return "", nil
-	}
-	return commits[0], nil
-}
-
 // isPrimeWorktree reports whether the worktree at the job's path is the hub's prime.
 // A worktree whose prime cannot be resolved counts as the prime, since the task-branch checks only hold a push back.
 func (j *pushJob) isPrimeWorktree() bool {
@@ -555,12 +350,7 @@ func (j *pushJob) isPrimeWorktree() bool {
 
 // landed records a push that landed and removes the record of its side and branch.
 func (j *pushJob) landed(hadUnpushed bool, hadUnpushedErr error) error {
-	switch {
-	case j.side == fabriclayout.RepoBolt:
-	case j.opts.ceiling != "":
-		// A capped push runs only while origin lacks its ceiling, and leaves the branch ahead of origin.
-		appendBranchPushed(j.rec, j.repo, j.side, j.path)
-	default:
+	if j.side != failedPushSideBolt {
 		recordPushIfAdvanced(j.rec, j.repo, j.side, j.path, hadUnpushed, hadUnpushedErr)
 	}
 	return j.clear()
@@ -574,21 +364,20 @@ func (j *pushJob) clear() error {
 	return nil
 }
 
-// record builds the failed-push record of the job's side and branch, writes it and returns it.
-// It writes nothing for an owed class when the job's options set OwedUnrecorded.
-func (j *pushJob) record(class fabriclayout.PushFailureClass, cause error, paths, commits []string, originHead string) fabriclayout.FailedPush {
-	f := fabriclayout.FailedPush{
+// record writes a failed-push record of the job's side and branch and returns it.
+func (j *pushJob) record(class PushFailureClass, cause error, paths, commits []string, originHead string) FailedPush {
+	f := FailedPush{
 		Repo:       j.side,
 		RepoPath:   j.path,
 		Branch:     j.branch,
-		Prime:      j.side == fabriclayout.RepoCode && j.prime,
+		Prime:      j.side == failedPushSideCode && j.prime,
 		Class:      class,
 		Error:      cause.Error(),
 		Paths:      paths,
 		Commits:    commits,
 		OriginHead: originHead,
 	}
-	if j.side == fabriclayout.RepoRecords {
+	if j.side == failedPushSideRecords {
 		f.CodeWorktree = pairedCodeWorktree(j.hubPath, j.path)
 	}
 	if j.opts.RunSlug != "" {
@@ -598,43 +387,14 @@ func (j *pushJob) record(class fabriclayout.PushFailureClass, cause error, paths
 	if errors.As(cause, &anchorStop) {
 		f.WayForward = anchorStop.WayForward
 	}
-	// A refused reset keeps its own record, which names the commit this machine did not make.
-	if len(j.opts.landings) > 0 && j.unmade == "" {
-		switch {
-		case class == fabriclayout.PushFailureNotFastForward:
-			f.Commits = j.opts.landings
-			f.WayForward = fmt.Sprintf("origin lacks the landing commits %s; %s",
-				strings.Join(j.opts.landings, " "), codeDivergedWayForward(j.path, j.branch, j.prime))
-		case class == fabriclayout.PushFailureOther && ProtectedBranchRefusal(cause):
-			f.WayForward = protectedParentWayForward(j.path, j.branch)
-		}
-	}
-	if j.opts.OwedUnrecorded && isOwedClass(class) {
-		return f
-	}
 	if err := recordPushFailure(j.hubPath, f, time.Now(), j.opts.notifier()); err != nil {
 		logger.Warn("fabricengine: failed-push record not written", "side", j.side, "branch", j.branch, "error", err)
 	}
 	return f
 }
 
-// protectedParentWayForward is the way forward of a landing push that origin refused as protected.
-// branch is the parent branch, and worktree is the path of its worktree.
-// A plain push is refused every time, so the landed work goes through a pull request by hand;
-// the setting it names only spares later landings.
-func protectedParentWayForward(worktree, branch string) string {
-	return fmt.Sprintf("origin protects %s, so a push of it is refused every time; "+
-		"merge each landed task branch into %s through a pull request by hand on GitHub, "+
-		"then run `git fetch origin` and `git reset --keep origin/%s` in %s; "+
-		"so that later landings go through a pull request lym squash-merges at once, set %s to trail, "+
-		"with `lym config beam --set pull_request=trail` in the parent's worktree, "+
-		"`lym config beam --layer default --set pull_request=trail` from the prime, or the task's run_settings",
-		branch, branch, branch, worktree, configengine.KeyName(beamsetting.Module, beamsetting.PullRequestKey))
-}
-
 // fail records a failed push and returns it as a *PushFailedError.
-// A failure of an owed class is not recorded, and posts no notice, when the job's options set OwedUnrecorded.
-func (j *pushJob) fail(class fabriclayout.PushFailureClass, cause error, paths, commits []string, originHead string) error {
+func (j *pushJob) fail(class PushFailureClass, cause error, paths, commits []string, originHead string) error {
 	return &PushFailedError{Record: j.record(class, cause, paths, commits, originHead), Err: cause}
 }
 
@@ -642,16 +402,16 @@ func (j *pushJob) fail(class fabriclayout.PushFailureClass, cause error, paths, 
 // The branch's next push retries it.
 // A records side whose worktree holds uncommitted tracked changes records them as the cause.
 // Origin's commits cannot be replayed onto the worktree until those changes are committed or discarded.
-// It returns nil, or with the job's OwedUnrecorded set the deferred class's unrecorded *PushFailedError.
+// A deferral caused by local commits that change code paths records those commits, which the notice names.
 func (j *pushJob) deferral() error {
 	cause := errors.New("the push was deferred to the branch's next push")
-	if j.side == fabriclayout.RepoRecords && j.hasUncommittedChanges() {
+	switch {
+	case len(j.deferredCommits) > 0:
+		cause = &localCodeCommitsStop{commits: j.deferredCommits}
+	case j.side == failedPushSideRecords && j.hasUncommittedChanges():
 		cause = fmt.Errorf("origin's commits cannot be replayed onto %s until its uncommitted changes are committed or discarded", j.path)
 	}
-	record := j.record(fabriclayout.PushFailureDeferred, cause, nil, nil, "")
-	if j.opts.OwedUnrecorded {
-		return &PushFailedError{Record: record, Err: cause}
-	}
+	j.record(PushFailureDeferred, cause, nil, j.deferredCommits, "")
 	return nil
 }
 
@@ -662,85 +422,75 @@ func (j *pushJob) hasUncommittedChanges() bool {
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
-// classifyFailure records the failed push verdict names and returns it as a *PushFailedError.
-// The record's error is built from the error the verdict rests on.
-func (j *pushJob) classifyFailure(snapshot fabriccore.Snapshot, verdict fabriccore.PushVerdict) error {
-	var cause error
-	var paths []string
-	commits := verdict.Commits
+// classifyFailure records the failure of a push that was run and returns it as a *PushFailedError.
+// An *AnchorStopError is recorded under its own class ahead of the rejection classes, with the way forward it names.
+// That keeps the record from pointing at a merge that would carry the other marker in by hand.
+// A refusal as a protected branch is recorded as PushFailureProtected ahead of the auth and rejection classes.
+// That holds only for the push of a one-repository hub's prime branch; any other branch keeps the class its error gets.
+// An error that matches no named class is returned unchanged and unrecorded, with classified false.
+func (j *pushJob) classifyFailure(err error) (failed error, classified bool) {
+	var conflict *replayConflict
+	var refusal *destructiveRefusal
+	var anchorStop *AnchorStopError
 	switch {
-	case verdict.Outcome >= 0:
-		cause = j.errOf(snapshot, verdict.Outcome)
-		if verdict.Rejection >= 0 {
-			cause = errors.Join(j.errOf(snapshot, verdict.Rejection), cause)
+	case errors.As(err, &anchorStop):
+		return j.fail(PushFailureAnchorChange, err, nil, nil, ""), true
+	case ProtectedBranchRefusal(err) && isOneRepositoryPrimeAt(j.path):
+		return j.fail(PushFailureProtected, err, nil, nil, ""), true
+	case errors.Is(err, gitrepo.ErrPushAuthRefused):
+		return j.fail(PushFailureAuth, err, nil, nil, ""), true
+	case errors.Is(err, gitrepo.ErrPushRejected):
+		return j.failRejection(err), true
+	case errors.Is(err, ErrReplayConflict), errors.As(err, &refusal):
+		var paths []string
+		if errors.As(err, &conflict) {
+			paths = conflict.paths
 		}
-		switch snapshot.Outcomes[verdict.Outcome].Class {
-		case fabriccore.OutcomeReplayConflict, fabriccore.OutcomeDestructiveRefusal:
-			var conflict *replayConflict
-			if errors.As(cause, &conflict) {
-				paths = conflict.paths
-			}
-			cause = fmt.Errorf("%w: %w", gitrepo.ErrPushRejected, cause)
-		}
-		switch {
-		case verdict.Err != nil:
-			cause = errors.Join(cause, verdict.Err)
-		case verdict.NothingLacking:
-			cause = fmt.Errorf("%w; a fetch found origin holding nothing this branch lacks", cause)
-		}
-	case verdict.Class == fabriclayout.PushFailureGone:
-		cause = fmt.Errorf("%w: %s", ErrBranchGone, j.branch)
-	case verdict.Class == fabriclayout.PushFailureRewound:
-		cause = fmt.Errorf("%w: origin rewound %s to %s, dropping %s", errPushHeldBack, j.branch, verdict.OriginHead, joinOrNone(commits))
-	case verdict.Class == fabriclayout.PushFailureTransport:
-		cause = j.originErr
+		return j.fail(PushFailureNotFastForward, fmt.Errorf("%w: %w", gitrepo.ErrPushRejected, err), paths, j.unpushedCommits(), ""), true
+	case errors.Is(err, gitrepo.ErrPushRetriesExhausted), gitexec.IsTransportFailure(err):
+		return j.fail(PushFailureTransport, err, nil, nil, ""), true
 	default:
-		cause = verdict.Err
+		return err, false
 	}
-	if verdict.LocalCommits {
-		commits = j.unpushedCommits()
-	}
-	return j.fail(verdict.Class, cause, paths, commits, verdict.OriginHead)
 }
 
-// failRejection reads what a rejection the retries did not settle is judged by: what a fresh fetch shows origin holding.
+// failRejection records a rejection the retry did not settle, classed by what a fresh fetch shows origin holding.
+// Only origin holding commits the branch lacks is a divergence, recorded as not_fast_forward with the local commits.
+// Origin holding nothing the branch lacks is recorded as other.
+// That is the case after a push that overlapped another, or under a declining hook.
+// Its notice then names a retry and no merge.
 // Origin's tip is the branch's upstream, or origin's branch of the same name for a branch never given one.
 // A failed fetch, or a tip that cannot be read because origin has no such branch, leaves origin unknown.
-// A reset refused over a commit this machine did not make already names what origin holds, and fetches nothing.
-func (j *pushJob) failRejection() fabriccore.PushJudgmentFacts {
-	judgment := fabriccore.PushJudgmentFacts{Read: true, Unmade: j.unmade, UnmadeAt: j.unmadeAt}
-	if j.unmade != "" {
-		return judgment
-	}
-	if judgment.Err = j.repo.Fetch(); judgment.Err != nil {
-		return judgment
+// The failure is recorded as other with that error joined.
+func (j *pushJob) failRejection(rejected error) error {
+	if err := j.repo.Fetch(); err != nil {
+		return j.fail(PushFailureOther, errors.Join(rejected, err), nil, nil, "")
 	}
 	originTip, err := j.repo.UpstreamSHA()
 	if errors.Is(err, gitrepo.ErrNoUpstream) {
 		originTip, err = j.repo.ResolveSHA("refs/remotes/" + originRemoteName + "/" + j.branch)
 	}
 	if err != nil {
-		judgment.Err = err
-		return judgment
+		return j.fail(PushFailureOther, errors.Join(rejected, err), nil, nil, "")
 	}
 	head, err := j.repo.CurrentSHA()
 	if err != nil {
-		judgment.Err = err
-		return judgment
+		return j.fail(PushFailureOther, errors.Join(rejected, err), nil, nil, "")
 	}
 	originOnly, err := j.repo.CommitsNotIn(originTip, head)
-	judgment.Err = err
-	judgment.OriginHoldsMore = len(originOnly) > 0
-	return judgment
+	switch {
+	case err != nil:
+		return j.fail(PushFailureOther, errors.Join(rejected, err), nil, nil, "")
+	case len(originOnly) > 0:
+		return j.fail(PushFailureNotFastForward, rejected, nil, j.unpushedCommits(), "")
+	default:
+		return j.fail(PushFailureOther, fmt.Errorf("%w; a fetch found origin holding nothing this branch lacks", rejected), nil, nil, "")
+	}
 }
 
-// unpushedCommits returns the local commits origin's tip, as last fetched, lacks, newest first.
-// Origin's tip is the branch's upstream, or origin's branch of the same name for a branch never given one.
+// unpushedCommits returns the local commits the upstream, as last fetched, lacks, newest first.
 func (j *pushJob) unpushedCommits() []string {
 	upstream, err := j.repo.UpstreamSHA()
-	if errors.Is(err, gitrepo.ErrNoUpstream) {
-		upstream, err = j.repo.ResolveSHA("refs/remotes/" + originRemoteName + "/" + j.branch)
-	}
 	if err != nil {
 		return nil
 	}
@@ -756,9 +506,13 @@ func (j *pushJob) unpushedCommits() []string {
 }
 
 // pairedCodeWorktree returns the code worktree paired with the records worktree at weftPath.
+// In a one-repository hub the records worktree is the code worktree, so it returns weftPath itself.
 // It returns "" when weftPath is no weft sibling.
 func pairedCodeWorktree(hubPath, weftPath string) string {
-	slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
+	if oneRepositoryAt(weftPath) {
+		return weftPath
+	}
+	slug, ok := WeftWarpSlug(filepath.Base(weftPath))
 	if !ok {
 		return ""
 	}
@@ -777,58 +531,78 @@ type originView struct {
 	unchecked bool
 }
 
-// checkOrigin looks the job's branch up on origin and fills snapshot's view of it.
-// A gone branch's entry is judged ended or not, and a task branch origin still holds is checked for a rewind.
-// That check reads the history of the tracking ref, so a pruned ref skips it.
-// A lookup that fails for no reason of reaching origin says nothing of the branch, so the view reads unchecked.
-// A lookup or judgment that fails in transit leaves the view unread and returns a *fieldReadError.
-func (j *pushJob) checkOrigin(snapshot *fabriccore.Snapshot) error {
-	snapshot.Push.Origin = fabriccore.PushOriginView{}
-	view, err := j.observeOrigin()
-	if err != nil && !gitexec.IsTransportFailure(err) {
-		logger.Warn("fabricengine: origin's branch not looked up, the push goes on unchecked", "path", j.path, "branch", j.branch, "error", err)
-		view, err = originView{unchecked: true}, nil
-	}
-	if err == nil && view.gone {
-		view.ended, err = goneEntryEnded(j.hubPath, j.branch)
-		if err != nil && !gitexec.IsTransportFailure(err) {
-			snapshot.Push.Origin = fabriccore.PushOriginView{Read: true, Gone: true, JudgeErr: err}
-			return nil
+// checkOrigin judges the job's branch against origin before it is pushed, for a branch with an upstream.
+// proceed is false when the push is not to run.
+// err then holds the *PushFailedError of a push held back and recorded, or the error of a judgment that failed.
+// It is nil for a branch whose entry origin has ended.
+// A branch without an upstream was never pushed and has nothing to compare with.
+func (j *pushJob) checkOrigin() (proceed bool, err error) {
+	if _, upstreamErr := j.repo.UpstreamSHA(); upstreamErr != nil {
+		if errors.Is(upstreamErr, gitrepo.ErrNoUpstream) {
+			return true, nil
 		}
-	}
-	if err != nil {
-		j.originErr = err
-		return &fieldReadError{Field: fabriccore.FieldPushSide, Store: fabriccore.Store(j.side), Err: err}
+		return false, upstreamErr
 	}
 
-	found := fabriccore.PushOriginView{Read: true, Head: view.head, Gone: view.gone, Ended: view.ended, Unchecked: view.unchecked}
-	if j.side == fabriclayout.RepoCode && !j.prime && snapshot.Push.Upstream != fabriccore.PushUpstreamPruned && !view.gone && !view.unchecked {
-		found.Rewound, found.Dropped, err = j.holdBackRewound(view.head)
-		if err != nil {
-			return err
-		}
+	view, err := j.awaitOrigin()
+	switch {
+	case err != nil && gitexec.IsTransportFailure(err):
+		return false, j.fail(PushFailureTransport, err, nil, nil, "")
+	case err != nil:
+		return false, err
+	case view.unchecked:
+		return true, nil
+	case view.ended:
+		return false, nil
+	case view.gone:
+		return false, j.fail(PushFailureGone, fmt.Errorf("%w: %s", ErrBranchGone, j.branch), nil, nil, "")
 	}
-	snapshot.Push.Origin = found
-	return nil
+
+	if j.side == failedPushSideCode && !j.prime {
+		return j.holdBackRewound(view.head)
+	}
+	return true, nil
 }
 
-// dropTrackingRefOfEndedBranch deletes the local tracking ref of the job's branch, which origin no longer has.
-// The branch keeps its upstream setting.
-func (j *pushJob) dropTrackingRefOfEndedBranch() error {
-	ns, err := originNamespaceAt(j.path)
-	if err != nil {
-		return err
+// awaitOrigin looks the branch up on origin.
+// It retries a gone branch whose entry is not ended, and an unreachable origin, once per backoff delay.
+// Each retry re-runs the lookup, the fetch of origin's Bolt branch and the judgment.
+// The error is a transport failure still standing after the last backoff delay.
+// Otherwise it is a failed judgment of a gone branch's entry.
+// A lookup that fails for no reason of reaching origin says nothing of the branch,
+// so it returns an unchecked view and the push itself is left to judge.
+func (j *pushJob) awaitOrigin() (originView, error) {
+	delays := gitrepo.PushBackoffDelays()
+	sleep := j.opts.BackoffSleep
+	if sleep == nil {
+		sleep = time.Sleep
 	}
-	if err := j.repo.DeleteRemoteTrackingRef(originRemoteName, j.branch, ns); err != nil {
-		return fmt.Errorf("fabricengine: delete the tracking ref of the branch %s, whose entry origin ended: %w", j.branch, err)
+	for attempt := 0; ; attempt++ {
+		view, err := j.observeOrigin()
+		if err != nil && !gitexec.IsTransportFailure(err) {
+			logger.Warn("fabricengine: origin's branch not looked up, the push goes on unchecked", "path", j.path, "branch", j.branch, "error", err)
+			return originView{unchecked: true}, nil
+		}
+		if err == nil && view.gone {
+			view.ended, err = goneEntryEnded(j.hubPath, j.branch)
+			if err != nil && !gitexec.IsTransportFailure(err) {
+				return originView{}, err
+			}
+		}
+		if err == nil && (!view.gone || view.ended) {
+			return view, nil
+		}
+		if attempt == len(delays) {
+			return view, err
+		}
+		sleep(delays[attempt])
 	}
-	return nil
 }
 
 // observeOrigin asks origin for the job's branch.
 // A code side keeps origin's head, which the rewind check reads.
 func (j *pushJob) observeOrigin() (originView, error) {
-	if j.side == fabriclayout.RepoCode {
+	if j.side == failedPushSideCode {
 		head, found, err := originBranchHead(j.path, j.branch)
 		return originView{head: head, gone: !found}, err
 	}
@@ -836,40 +610,40 @@ func (j *pushJob) observeOrigin() (originView, error) {
 	return originView{gone: gone}, err
 }
 
-// holdBackRewound reports whether origin rewound a task branch to originHead, and the commits the rewind dropped.
-// A branch whose origin head is a commit this machine lacks is not rewound.
-func (j *pushJob) holdBackRewound(originHead string) (rewound bool, dropped []string, err error) {
+// holdBackRewound holds a task branch's push back when origin rewound it to originHead, and writes the rewound record.
+// It proceeds when the branch is not rewound, including when origin's head is a commit this machine lacks.
+func (j *pushJob) holdBackRewound(originHead string) (proceed bool, err error) {
 	if _, resolveErr := j.repo.ResolveSHA(originHead + "^{commit}"); resolveErr != nil {
-		return false, nil, nil
+		return true, nil
 	}
 	localTip, err := j.repo.CurrentSHA()
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	trackingRef, err := gitexec.Run([]string{"rev-parse", "--symbolic-full-name", "@{u}"}, j.path)
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	earlier, err := trackingReflog(j.path, strings.TrimSpace(trackingRef))
 	if err != nil {
-		return false, nil, err
+		return false, err
 	}
 	kind, dropped, err := classifyRewrite(j.repo, localTip, originHead, earlier)
-	if err != nil || kind != rewriteRewound {
-		return false, nil, err
+	if err != nil {
+		return false, err
 	}
-	return true, dropped, nil
+	if kind != rewriteRewound {
+		return true, nil
+	}
+	cause := fmt.Errorf("%w: origin rewound %s to %s, dropping %s", errPushHeldBack, j.branch, originHead, joinOrNone(dropped))
+	return false, j.fail(PushFailureRewound, cause, nil, dropped, originHead)
 }
 
 // originBranchHead returns the commit origin holds for branch, and whether origin has the branch.
 // It asks with one ls-remote run in path.
 func originBranchHead(path, branch string) (head string, found bool, err error) {
-	ns, err := originNamespaceAt(path)
-	if err != nil {
-		return "", false, err
-	}
-	ref := ns.Branch(branch)
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ref}, path)
+	ref := "refs/heads/" + branch
+	out, err := gitexec.Run([]string{"ls-remote", "--heads", originRemoteName, ref}, path)
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: ls-remote of %s in %s: %w", branch, path, err)
 	}
@@ -897,7 +671,7 @@ func branchGoneOnOrigin(path string) (gone bool, err error) {
 // The run's slug is the branch's last path segment, without the records suffix.
 // A hub with no Bolt checkout, or one with no upstream, ends no run.
 func goneEntryEnded(hubPath, branch string) (bool, error) {
-	boardDir := fabriclayout.BoltDir(hubPath)
+	boardDir := BoltDir(hubPath)
 	if _, err := os.Stat(boardDir); err != nil {
 		return false, nil
 	}
@@ -944,21 +718,19 @@ func goneEntryEnded(hubPath, branch string) (bool, error) {
 // It fetches the weft branch and then reads origin's record of the run runSlug through takeoverStop:
 // a run taken over by a machine here does not hold returns an error before anything is replayed or changed.
 // The error is a *TakeoverError, or wraps ErrHandedOver.
-// A zero here skips that read, and so does an empty runSlug for a pair's records worktree.
-// On the prime's records worktree the read covers every batten run a local commit origin lacks names, and runSlug too.
-// It returns a *TakeoversError holding each pending takeover, with nothing replayed or pushed.
-// A failed read returns an error wrapping ErrTakeoverPassOwed.
-// The replay sets aside the commits of a run this machine already handed over, as it does an ended run's.
+// A zero here or an empty runSlug skips that read.
 // It then fetches origin's Bolt branch, and try-acquires the weft write lock, while the caller holds the push lock.
 // A held write lock and an uncommitted change on a path the replay touches report a deferral, with nothing changed.
+// So do local commits of a one-repository worktree that change code paths:
+// the deferral then returns the *localCodeCommitsStop naming them beside deferred true.
 // A replay that stops returns ErrReplayConflict with the conflicting paths,
 // and a second rejection returns gitrepo.ErrPushRejected.
 // A weft whose own anchor marker is empty returns an *AnchorStopError before anything is replayed or changed.
 // So does a weft whose upstream carries commits and another anchor marker.
 // So does a weft that carries a move record while its upstream has commits it lacks.
-// A non-empty ceiling pushes only up to it and replays nothing, since a replay would rewrite the held commit.
-// An origin holding commits the branch lacks then returns errOriginAhead.
-func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here fabriclayout.MachineNames, ceiling string) (deferred bool, err error) {
+// Before it pushes again, a one-repository prime passes the operator-commit guard.
+// The guard's *PushFailedError is returned as it is and ends the retries.
+func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here MachineNames) (deferred bool, err error) {
 	if stop := emptyMarkerStop(weftPath); stop != nil {
 		return false, stop
 	}
@@ -966,40 +738,14 @@ func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here fabri
 	if err := repo.Fetch(); err != nil {
 		return false, fmt.Errorf("fabricengine: fetch the weft branch in %s: %w", weftPath, err)
 	}
-	var handedOver []string
-	if !here.IsZero() {
+	if !here.isZero() && runSlug != "" {
 		warpLocation, err := warpLocationOfRecords(weftPath)
 		if err != nil {
 			return false, err
 		}
-		prime, err := IsPrimeWorktree(warpLocation)
-		if err != nil {
+		if err := takeoverStop(warpLocation, weftPath, runSlug, here); err != nil {
 			return false, err
 		}
-		switch {
-		case prime:
-			if handedOver, err = primePushTakeovers(warpLocation, weftPath, runSlug, here); err != nil {
-				return false, err
-			}
-		case runSlug != "":
-			if err := takeoverStop(warpLocation, weftPath, runSlug, here); err != nil {
-				return false, err
-			}
-		}
-	}
-	if ceiling != "" {
-		behind, err := repo.HasUnpulled()
-		if err != nil {
-			return false, err
-		}
-		if behind {
-			return false, errOriginAhead
-		}
-		job := &pushJob{path: weftPath, repo: repo, opts: SyncOptions{ceiling: ceiling}}
-		if job.branch, err = repo.CurrentBranch(); err != nil {
-			return false, err
-		}
-		return false, job.push()
 	}
 	if err := fetchBoltBranch(hubPath); err != nil {
 		return false, err
@@ -1027,7 +773,7 @@ func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here fabri
 		if err != nil {
 			return false, err
 		}
-		slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
+		slug, ok := pairSlugOfRecords(weftPath)
 		if !ok {
 			return false, fmt.Errorf("fabricengine: %s is no weft sibling worktree", weftPath)
 		}
@@ -1065,32 +811,29 @@ func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here fabri
 		if err != nil {
 			return false, err
 		}
-		if len(handedOver) > 0 && ended == nil {
-			ended = EndedSet{}
-		}
-		for _, slug := range handedOver {
-			ended[slug] = EndedHandedOver
-		}
 		outcome, err := replayWeft(rec, l, weftPath, upstream, ended)
 		if errors.Is(err, ErrReplayDirty) {
 			return true, nil
+		}
+		var codeStop *localCodeCommitsStop
+		if errors.As(err, &codeStop) {
+			return true, codeStop
 		}
 		if err != nil {
 			return false, err
 		}
 		logWeftReplay(weftPath, outcome)
 	}
-	ns, err := originNamespaceAt(weftPath)
-	if err != nil {
+	if err := holdPrimePushForOperator(hubPath, weftPath, time.Now()); err != nil {
 		return false, err
 	}
-	return false, repo.PushRebaseFree(ns)
+	return false, repo.PushRebaseFree()
 }
 
 // fetchBoltBranch fetches origin's Bolt branch into the hub's board checkout.
 // It does nothing for a hub with no board or a board with no upstream.
 func fetchBoltBranch(hubPath string) error {
-	boardDir := fabriclayout.BoltDir(hubPath)
+	boardDir := BoltDir(hubPath)
 	if _, err := os.Stat(boardDir); err != nil {
 		return nil
 	}
@@ -1111,7 +854,7 @@ func fetchBoltBranch(hubPath string) error {
 // A held write lock and an uncommitted change on a path the replay touches report a deferral, with nothing changed.
 // A replay that stops returns ErrReplayConflict, and a second rejection returns gitrepo.ErrPushRejected.
 func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
-	writeLockPath, err := BoltLockPath(boardDir, fabriclayout.BoardWriteLockFile)
+	writeLockPath, err := BoltLockPath(boardDir, BoardWriteLockFile)
 	if err != nil {
 		return false, err
 	}
@@ -1165,9 +908,5 @@ func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
 		return false, err
 	}
 	bolt.logReplay(outcome)
-	ns, err := originNamespaceAt(boardDir)
-	if err != nil {
-		return false, err
-	}
-	return false, repo.PushRebaseFree(ns)
+	return false, repo.PushRebaseFree()
 }

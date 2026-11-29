@@ -7,7 +7,7 @@ import "github.com/Knatte18/loomyard/internal/planparser"
 // identityBatcher puts each card in a Batch of its own.
 type identityBatcher struct{}
 
-// Identity returns the identity batchifier, whatever profile an implementer names.
+// Identity returns the identity batchifier, whatever profile is active.
 func Identity() Batcher {
 	return identityBatcher{}
 }
