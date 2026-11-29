@@ -21,11 +21,11 @@ import (
 
 const (
 	// serveLockWait is how long a server waits for a held lock, so an open's read of the lock never finds it held.
-	serveLockWait = 3 * time.Second
+	serveLockWait = 5 * time.Second
 	// serveIdleBound is how long a server serves without an /api request before it exits.
 	serveIdleBound = 30 * time.Minute
 	// servePollBound is how long a GET /api/board holds an unchanged board before it answers unchanged.
-	servePollBound = 30 * time.Second
+	servePollBound = 50 * time.Second
 )
 
 // serveVerb runs `lym board serve` for the hub at location, over the board config cfg.
