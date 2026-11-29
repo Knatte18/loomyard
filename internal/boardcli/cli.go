@@ -403,7 +403,7 @@ Example:
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
-		Short:       "rebuild the README and design docs from board.json",
+		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Rerender(); err != nil {
@@ -488,6 +488,36 @@ Example:
 		}),
 	}
 
+	openCmd := &cobra.Command{
+		Use:         "open",
+		Short:       "open the hub's board page in the default browser, starting its server when none runs",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Open the hub's board page in the default browser. The page is served by the hub's board server:
+this verb starts it when none runs and reuses it when one does. The server exits once it sits idle or its binary is replaced.
+Takes no payload. Run it from a worktree of the hub, without --board-path.
+
+Output:
+  {"ok":true,"address":"http://127.0.0.1:<port>/","launcher":"<path>","started":true}
+
+Example:
+  lym board open`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			return openVerb(out, location)
+		}),
+	}
+	serveCmd := &cobra.Command{
+		Use:         "serve",
+		Short:       "serve the hub's board page, its data and its writes on loopback until idle",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `Serve the hub's board on 127.0.0.1 until no /api request arrives within the idle bound or the binary is replaced.
+One server runs per hub; a second one exits with success. "lym board open" starts it.
+Takes no payload. Run it from a worktree of the hub, without --board-path.`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			return serveVerb(out, location, config)
+		}),
+	}
 	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
 	cmd.AddCommand(
 		labelsCmd,
@@ -501,6 +531,8 @@ Example:
 		rerenderCmd,
 		syncCmd,
 		intakeCommand(board, hubRepo),
+		openCmd,
+		serveCmd,
 	)
 
 	return cmd

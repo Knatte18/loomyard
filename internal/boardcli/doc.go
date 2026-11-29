@@ -7,6 +7,8 @@
 //   - `promote`, `raddle`, `rename`, `prune`, `find`, `labels`, `profiles` and `retire-legacy` are built in `Command`.
 //     The `rerender` and `sync` maintenance verbs are built there too.
 //   - `intake` (list, import, close) comes from `intakeCommand`.
+//   - `open` and `serve` run the board page's server: `open.go` and `serve.go` hold their runs.
+//     Each refuses a run agent's session and a run without the hub's config, and neither takes a payload.
 //
 // `prune` and `retire-legacy` are read-only dry runs without `--apply`.
 // Each prints the fields an applied run prints, filled with what it would change, plus `"applied": false`;
