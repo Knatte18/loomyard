@@ -13,8 +13,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestKeybindingsBlock pins the block's entries:
-// the Alt-arrow sendSequence keys in the terminal, and ctrl+alt+a running the reed attach task.
+// TestKeybindingsBlock pins the block's entries.
+// They include the Alt-arrow sendSequence keys in the terminal.
+// They also include ctrl+alt+a, alt+shift+0 and alt+shift+9, which run the reed attach, beam start and board open tasks.
 func TestKeybindingsBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -26,6 +27,8 @@ func TestKeybindingsBlock(t *testing.T) {
 		`  { "key": "alt+right", "command": "workbench.action.terminal.sendSequence", "args": { "text": "\u001b[1;3C" }, "when": "terminalFocus" },`,
 		`  { "key": "alt+left", "command": "workbench.action.terminal.sendSequence", "args": { "text": "\u001b[1;3D" }, "when": "terminalFocus" },`,
 		`  { "key": "ctrl+alt+a", "command": "workbench.action.tasks.runTask", "args": "reed attach" },`,
+		`  { "key": "alt+shift+0", "command": "workbench.action.tasks.runTask", "args": "beam start" },`,
+		`  { "key": "alt+shift+9", "command": "workbench.action.tasks.runTask", "args": "board open" },`,
 		`// lym:end`,
 	}, "\r\n")
 	if got := keybindingsBlock("\r\n"); got != want {
@@ -163,6 +166,11 @@ func TestSeedKeybindings(t *testing.T) {
 			t.Fatalf("second run = %+v; want unchanged", got)
 		}
 		assertNoLeftovers(t, dir, "keybindings.json")
+		for _, key := range []string{"alt+shift+0", "alt+shift+9"} {
+			if n := strings.Count(read(t, path), `"key": "`+key+`"`); n != 1 {
+				t.Errorf("%s entries after a second run = %d; want 1", key, n)
+			}
+		}
 	})
 
 	t.Run("an existing file is rewritten with its permission bits kept", func(t *testing.T) {

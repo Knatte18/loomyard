@@ -35,8 +35,9 @@ func assertLook(t *testing.T, settings map[string]any) {
 	}
 }
 
-// TestWriteVSCodeConfigCreatesFilesWhenAbsent pins the full generated config:
-// the settings.json keys, and the one on-demand reed attach task with its command, args and presentation.
+// TestWriteVSCodeConfigCreatesFilesWhenAbsent pins the full generated config.
+// It checks the settings.json keys.
+// It checks the command, args and presentation of the on-demand reed attach and board open tasks.
 // The config has no folder-open trigger.
 //
 //testtiming:keep pins the whole settings.json and the attach task's shape, which no covering test asserts
@@ -70,8 +71,8 @@ func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 	}
 
 	tasks := readTasksFile(t, dir).Tasks
-	if len(tasks) != 1 {
-		t.Fatalf("got %d tasks, want exactly 1: %v", len(tasks), tasks)
+	if len(tasks) != 2 {
+		t.Fatalf("got %d tasks, want 2: %v", len(tasks), tasks)
 	}
 	task := tasks[0]
 	if task["label"] != "reed attach" {
@@ -97,6 +98,28 @@ func TestWriteVSCodeConfigCreatesFilesWhenAbsent(t *testing.T) {
 	for key, want := range wantPresentation {
 		if presentation[key] != want {
 			t.Errorf("presentation.%s = %v; want %v", key, presentation[key], want)
+		}
+	}
+
+	boardOpen := tasks[1]
+	if boardOpen["label"] != "board open" {
+		t.Errorf("label = %v; want board open", boardOpen["label"])
+	}
+	if boardOpen["command"] != lymPath {
+		t.Errorf("board open command = %v; want %q", boardOpen["command"], lymPath)
+	}
+	boardOpenArgs, _ := boardOpen["args"].([]any)
+	if len(boardOpenArgs) != 2 || boardOpenArgs[0] != "board" || boardOpenArgs[1] != "open" {
+		t.Errorf("board open args = %v; want [board open]", boardOpen["args"])
+	}
+	if _, ok := boardOpen["runOptions"]; ok {
+		t.Errorf("board open carries runOptions; want none, so opening the folder runs nothing")
+	}
+	boardOpenPresentation, _ := boardOpen["presentation"].(map[string]any)
+	wantBoardOpenPresentation := map[string]any{"reveal": "always", "panel": "shared", "echo": true, "focus": false}
+	for key, want := range wantBoardOpenPresentation {
+		if boardOpenPresentation[key] != want {
+			t.Errorf("board open presentation.%s = %v; want %v", key, boardOpenPresentation[key], want)
 		}
 	}
 }
@@ -132,11 +155,13 @@ func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	}
 
 	tasks := readTasksFile(t, dir).Tasks
-	if len(tasks) != 1 {
-		t.Fatalf("got %d tasks, want exactly 1: %v", len(tasks), tasks)
+	if len(tasks) != 2 {
+		t.Fatalf("got %d tasks, want 2: %v", len(tasks), tasks)
 	}
-	if tasks[0]["command"] != "lym" {
-		t.Errorf("command = %v; want lym", tasks[0]["command"])
+	for _, task := range tasks {
+		if task["command"] != "lym" {
+			t.Errorf("%v command = %v; want lym", task["label"], task["command"])
+		}
 	}
 }
 
@@ -190,8 +215,8 @@ func TestWriteConfigRewritesOwnSettingsKeysAndOverwritesTasks(t *testing.T) {
 	if tasks.Version != "2.0.0" {
 		t.Errorf("tasks.json was not overwritten: version = %v", tasks.Version)
 	}
-	if len(tasks.Tasks) != 1 || tasks.Tasks[0]["label"] != "reed attach" {
-		t.Errorf("tasks = %v; want the single reed attach task", tasks.Tasks)
+	if len(tasks.Tasks) != 2 || tasks.Tasks[0]["label"] != "reed attach" || tasks.Tasks[1]["label"] != "board open" {
+		t.Errorf("tasks = %v; want the reed attach and board open tasks", tasks.Tasks)
 	}
 }
 
@@ -303,8 +328,8 @@ func TestWriteConfigLeavesUndecodableSettingsAlone(t *testing.T) {
 		if got, _ := os.ReadFile(settingsPath); string(got) != content {
 			t.Errorf("settings.json = %q; want %q untouched", got, content)
 		}
-		if tasks := readTasksFile(t, dir); len(tasks.Tasks) != 1 {
-			t.Errorf("tasks = %v; want the single reed attach task", tasks.Tasks)
+		if tasks := readTasksFile(t, dir); len(tasks.Tasks) != 2 {
+			t.Errorf("tasks = %v; want the reed attach and board open tasks", tasks.Tasks)
 		}
 	}
 }

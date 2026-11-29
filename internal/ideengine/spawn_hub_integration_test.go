@@ -143,6 +143,7 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	if _, err := Spawn(l, prime); err != nil {
 		t.Fatalf("Spawn: %v", err)
 	}
+	assertWorktreeTasks(t, primeAnchor)
 
 	wsPath := fabricengine.HubWorkspacePath(l)
 	if len(*launched) != 1 || (*launched)[0] != wsPath {
@@ -270,7 +271,7 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 	if err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	assertAttachTaskOnly(t, filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel))
+	assertWorktreeTasks(t, filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel))
 	if keybindings.Outcome != vscode.KeybindingsCreated {
 		t.Errorf("Seed keybindings outcome = %+v; want %q", keybindings, vscode.KeybindingsCreated)
 	}
@@ -332,6 +333,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	if _, err := Seed(l, slug); err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
+	assertWorktreeTasks(t, beamAnchor)
 	if len(*launched) != 0 {
 		t.Errorf("CodeLauncher calls after Seed = %v, want none", *launched)
 	}
