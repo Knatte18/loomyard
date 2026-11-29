@@ -66,6 +66,27 @@ type noWrite struct{ result any }
 // the write unwraps it, and the promotion keeps the note's dates.
 type promoted struct{ task Task }
 
+// migrateLoaded applies the load migrations to a loaded store.
+// It first applies the draft mark of a board never marked, then the Sketch conversion of a task left discussed.
+// It changes the store in memory only.
+func migrateLoaded(store *Store) {
+	migrateDraftStatus(store)
+	migrateDiscussedStatus(store)
+}
+
+// View returns the board's view projection as of now.
+// It loads and migrates the entries as a write does, so each revision matches what a write would compare it with,
+// and it persists nothing.
+func (b *Board) View() (BoardView, error) {
+	store, err := b.loadStore()
+	if err != nil {
+		return BoardView{}, err
+	}
+	migrateLoaded(store)
+	tasks := store.Tasks()
+	return buildView(tasks, withMissingRecordsUndiscussed(b.boardPath, tasks), store.primeOwner, b.out, b.now())
+}
+
 // boardCriticalSection runs the locked write scaffolding shared by every mutating Board method.
 // It takes the write lock and loads the store.
 // It migrates a board that has not been marked draft and every task left discussed.
@@ -113,8 +134,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	}
 
 	// Migrated before fn mutates, so a write that releases a task to an empty status is not re-drafted by the migration.
-	migrateDraftStatus(store)
-	migrateDiscussedStatus(store)
+	migrateLoaded(store)
 	loaded := cloneTasks(store.Tasks())
 	// Read before fn mutates, so the slug rule judges the raddle store as it stood before the write.
 	raddleStore, raddleStoreErr := ReadRaddleStore(b.boardPath)

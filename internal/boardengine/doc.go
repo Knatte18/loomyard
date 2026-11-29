@@ -436,6 +436,12 @@
 // An entry with no handle or not on the board is named by its slug.
 // A pipe in a cell is escaped and a line break becomes a space, so an entry is always one row.
 //
+// A render also writes board-data.js, the view projection of the same board for an interactive viewer.
+// It is the script `window.BOARD = <BoardView as JSON>;`.
+// The projection places each entry in the section and project the README places it in.
+// Each entry carries a revision, the hex sha256 of the stored entry's JSON encoding.
+// It is taken before the copy that unflags an entry whose decision record file is missing.
+//
 // # Intake
 //
 // The board is the one list, and intake reads the hub's own GitHub repository.
