@@ -80,6 +80,7 @@ textarea { min-height: 8rem; }
   const pollFloor = 1000;
   // The project option that leaves an entry in a project the board does not list.
   const keepProject = "*";
+  const noServerLine = "The board server does not answer: run `lym board open`.";
 
   let view = null;
   let token = "";
@@ -311,6 +312,10 @@ textarea { min-height: 8rem; }
       form.appendChild(check);
       inputs.dependsOn.parentNode.hidden = kind !== "task";
       check.hidden = kind !== "task";
+      // A typed list is meant to be sent; clearing every dependency takes a tick by hand.
+      inputs.dependsOn.addEventListener("input", function () {
+        inputs.replaceDependencies.checked = inputs.dependsOn.value.trim() !== "";
+      });
     } else {
       inputs.kind.addEventListener("change", function () {
         inputs.dependsOn.parentNode.hidden = inputs.kind.value !== "task";
@@ -347,7 +352,9 @@ textarea { min-height: 8rem; }
       view.projects.forEach(function (project) {
         inputs.project.add(new Option(project.handle + " " + project.title, projectSlug(project.handle)));
       });
-      if (chosen === keepProject) inputs.project.add(new Option("(unchanged)", keepProject));
+      // A choice the board no longer lists stays on offer, or the empty select would read as the root.
+      const offered = Array.from(inputs.project.options).some(function (option) { return option.value === chosen; });
+      if (!offered) inputs.project.add(new Option(chosen === keepProject ? "(unchanged)" : chosen, chosen));
       inputs.project.value = chosen;
     };
 
@@ -419,14 +426,22 @@ textarea { min-height: 8rem; }
       }
       if (answer.ok) {
         editor.fresh = undefined;
+        if (answer.warning) showNotice(answer.warning);
         if (creating) {
           editor.fill(null);
         } else {
-          editor.revision = answer.entry.revision;
           editor.base = sent;
-          if (JSON.stringify(editor.values()) === JSON.stringify(sent)) editor.fill(answer.entry);
+          // The answer carries no entry when it was removed after the save.
+          if (answer.entry) {
+            editor.revision = answer.entry.revision;
+            if (JSON.stringify(editor.values()) === JSON.stringify(sent)) editor.fill(answer.entry);
+          }
         }
-        putEntry(answer.entry);
+        if (answer.entry) {
+          putEntry(answer.entry);
+        } else {
+          dropEntry(request.slug);
+        }
       } else {
         editor.message = answer.error;
         editor.fresh = answer.entry;
@@ -472,14 +487,22 @@ textarea { min-height: 8rem; }
     refusals.delete(entry.slug);
     const answer = await write({ op: op, slug: entry.slug, revision: entry.revision });
     if (answer === null) return;
-    // A form with unsent text takes the revision of the entry the answer carries.
+    if (answer.ok && answer.warning) showNotice(answer.warning);
     const editor = editors.get(entry.slug);
     if (answer.entry) {
       putEntry(answer.entry);
       if (editor && editor.dirty()) {
-        editor.revision = answer.entry.revision;
-        if (!answer.ok) editor.fresh = answer.entry;
+        if (!answer.ok) {
+          // The refusal shows the fresh entry, so the form takes its revision.
+          editor.revision = answer.entry.revision;
+          editor.fresh = answer.entry;
+        } else if (editor.revision === entry.revision) {
+          // A form already behind keeps its revision, so its save is refused rather than overwriting.
+          editor.revision = answer.entry.revision;
+        }
       }
+    } else if (answer.ok) {
+      dropEntry(entry.slug);
     }
     if (!answer.ok) {
       refusals.set(entry.slug, answer.error);
@@ -508,13 +531,16 @@ textarea { min-height: 8rem; }
         const headers = Object.assign({ Authorization: "Bearer " + token }, options.headers);
         const response = await fetch(path, Object.assign({}, options, { headers: headers }));
         const answer = await response.json();
-        if (accept(answer)) return answer;
+        if (accept(answer)) {
+          if (byId("notice").textContent === noServerLine) byId("notice").hidden = true;
+          return answer;
+        }
       } catch (error) {
         // A request that never got an answer is retried like a refused one.
       }
       failedSince = failedSince || Date.now();
       if (Date.now() - failedSince + delay > retryBound) {
-        showNotice("The board server does not answer: run `lym board open`.");
+        showNotice(noServerLine);
         return null;
       }
       await sleep(delay);

@@ -222,7 +222,8 @@ func (s *Server) awaitRevisionOtherThan(ctx context.Context, after string) (stri
 }
 
 // serveWrite checks a write request's transport, decodes it and applies it.
-// It answers the written entry, a stale refusal with the entry as it is now, or the refusal's message.
+// It answers the written entry with any warning of the write,
+// a stale refusal with the entry as it is now, or the refusal's message.
 func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 	if mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mediaType != "application/json" {
 		refuse(w, http.StatusUnsupportedMediaType, "a write is sent as application/json")
@@ -248,7 +249,7 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = s.applyWrite(request)
+	warning, err := s.applyWrite(request)
 	var stale *boardengine.StaleEntryError
 	switch {
 	case errors.As(err, &stale):
@@ -261,10 +262,14 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 
 	view, err := s.config.Board.View()
 	if err != nil {
-		refuse(w, http.StatusInternalServerError, err.Error())
+		refuse(w, http.StatusInternalServerError, "the write was saved, but the board could not be read back: "+err.Error()+": way forward: reload the page")
 		return
 	}
-	answer(w, http.StatusOK, map[string]any{"ok": true, "entry": entryOf(view, request.Slug)})
+	saved := map[string]any{"ok": true, "entry": entryOf(view, request.Slug)}
+	if warning != "" {
+		saved["warning"] = warning
+	}
+	answer(w, http.StatusOK, saved)
 }
 
 // serveFile answers the board file name as plain text, only when the current view lists it.

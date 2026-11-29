@@ -133,6 +133,7 @@ type reply struct {
 	Revision  string                 `json:"revision"`
 	Board     boardengine.BoardView  `json:"board"`
 	Entry     *boardengine.ViewEntry `json:"entry"`
+	Warning   string                 `json:"warning"`
 	// hasEntry tells a stale refusal, which carries the entry key even when it is null, from any other.
 	hasEntry bool
 }
@@ -394,6 +395,10 @@ func TestServer(t *testing.T) {
 		if err := f.board.RemoveTask("free"); err != nil {
 			t.Fatalf("RemoveTask: %v", err)
 		}
+		oldNote := f.revision(t, "idea")
+		if _, err := f.board.UpsertTaskReporting(map[string]any{"slug": "idea", "title": "Elsewhere"}); err != nil {
+			t.Fatalf("UpsertTaskReporting: %v", err)
+		}
 		const changed = `entry "waiting" changed since the page read it, so nothing was written: way forward: compare the fresh entry and send the edit again`
 		tests := []struct {
 			name      string
@@ -403,6 +408,12 @@ func TestServer(t *testing.T) {
 		}{
 			{name: "Edit", request: writeRequest{Op: opEdit, Slug: "waiting", Revision: old, Fields: map[string]any{"title": "Sent"}}, want: changed, wantFresh: true},
 			{name: "Release", request: writeRequest{Op: opRelease, Slug: "waiting", Revision: old}, want: changed, wantFresh: true},
+			{
+				name:      "Promote",
+				request:   writeRequest{Op: opPromote, Slug: "idea", Revision: oldNote},
+				want:      `entry "idea" changed since the page read it, so nothing was written: way forward: compare the fresh entry and send the edit again`,
+				wantFresh: true,
+			},
 			{
 				name:    "ReleaseOfARemovedEntry",
 				request: writeRequest{Op: opRelease, Slug: "free", Revision: removed},
@@ -435,16 +446,36 @@ func TestServer(t *testing.T) {
 		}
 	})
 
+	t.Run("RecordWarning", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, time.Minute)
+		if err := f.board.StoreDecisionRecord("free", []byte("record\n")); err != nil {
+			t.Fatalf("StoreDecisionRecord: %v", err)
+		}
+		status, got := f.write(t, writeRequest{Op: opEdit, Slug: "free", Revision: f.revision(t, "free"), Fields: map[string]any{"body": "A later body."}})
+		if status != http.StatusOK || !strings.Contains(got.Warning, `entry "free" has a stored decision record`) {
+			t.Errorf("body edit = %d, warning %q; want 200 with the record warning", status, got.Warning)
+		}
+	})
+
 	t.Run("File", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, time.Minute)
-		design, err := os.ReadFile(filepath.Join(f.dir, "design-draft.md"))
-		if err != nil {
-			t.Fatalf("read the design file: %v", err)
+		if err := f.board.StoreDecisionRecord("free", []byte("record\n")); err != nil {
+			t.Fatalf("StoreDecisionRecord: %v", err)
 		}
-		w := f.serve(t, newRequest(http.MethodGet, routeFile+"design-draft.md?t="+testToken, ""))
-		if w.Code != http.StatusOK || w.Body.String() != string(design) || w.Result().Header.Get("Content-Type") != "text/plain; charset=utf-8" {
-			t.Errorf("GET of a listed file = %d %q %q; want its content as plain text", w.Code, w.Result().Header.Get("Content-Type"), w.Body)
+		if _, err := f.board.UpsertTaskReporting(map[string]any{"slug": "group", "body": "The project."}); err != nil {
+			t.Fatalf("UpsertTaskReporting: %v", err)
+		}
+		for _, name := range []string{"design-draft.md", "design-group.md", "decision-free.md"} {
+			content, err := os.ReadFile(filepath.Join(f.dir, name))
+			if err != nil {
+				t.Fatalf("read %s: %v", name, err)
+			}
+			w := f.serve(t, newRequest(http.MethodGet, routeFile+name+"?t="+testToken, ""))
+			if w.Code != http.StatusOK || w.Body.String() != string(content) || w.Result().Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+				t.Errorf("GET of %q = %d %q %q; want its content as plain text", name, w.Code, w.Result().Header.Get("Content-Type"), w.Body)
+			}
 		}
 		for _, name := range []string{"README.md", "a/b.md"} {
 			if w := f.serve(t, newRequest(http.MethodGet, routeFile+name+"?t="+testToken, "")); w.Code != http.StatusNotFound {
@@ -457,12 +488,15 @@ func TestServer(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name string
-			// wake acts once the request waits; nil leaves the bound to pass.
+			// after is the revision the request sends; empty sends the current one.
+			after string
+			// wake acts once the request waits; nil does nothing.
 			wake          func(t *testing.T, f fixture)
 			wantUnchanged bool
 			wantWaited    time.Duration
 		}{
 			{name: "BoundPasses", wantUnchanged: true, wantWaited: time.Minute},
+			{name: "AlreadyStale", after: "stale"},
 			{name: "BoardChanges", wake: func(t *testing.T, f fixture) {
 				if _, err := f.board.UpsertTaskReporting(map[string]any{"slug": "free", "title": "Elsewhere"}); err != nil {
 					t.Errorf("UpsertTaskReporting: %v", err)
@@ -485,10 +519,14 @@ func TestServer(t *testing.T) {
 					if err != nil {
 						t.Fatalf("BoardRevision: %v", err)
 					}
+					after := before
+					if tt.after != "" {
+						after = tt.after
+					}
 					start := time.Now()
 					done := make(chan *httptest.ResponseRecorder)
 					go func() {
-						done <- f.serve(t, newRequest(http.MethodGet, routeBoard+"?after="+before, ""))
+						done <- f.serve(t, newRequest(http.MethodGet, routeBoard+"?after="+after, ""))
 					}()
 					synctest.Wait()
 					if tt.wake != nil {
@@ -498,12 +536,16 @@ func TestServer(t *testing.T) {
 					if waited := time.Since(start); waited != tt.wantWaited {
 						t.Errorf("waited %v; want %v", waited, tt.wantWaited)
 					}
-					if !got.OK || got.Unchanged != tt.wantUnchanged || (got.Revision == before) != tt.wantUnchanged {
+					if !got.OK || got.Unchanged != tt.wantUnchanged || (got.Revision == after) != tt.wantUnchanged {
 						t.Fatalf("answer = ok %t, unchanged %t, revision %q; want unchanged %t", got.OK, got.Unchanged, got.Revision, tt.wantUnchanged)
 					}
 					if !tt.wantUnchanged {
-						if entry := entryOf(got.Board, "free"); entry == nil || entry.Title != "Elsewhere" {
-							t.Errorf("entry free = %+v; want the new title", entry)
+						wantTitle := "free"
+						if tt.wake != nil {
+							wantTitle = "Elsewhere"
+						}
+						if entry := entryOf(got.Board, "free"); entry == nil || entry.Title != wantTitle {
+							t.Errorf("entry free = %+v; want the title %q", entry, wantTitle)
 						}
 					}
 				})

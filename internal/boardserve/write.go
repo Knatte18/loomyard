@@ -63,11 +63,12 @@ func decodeWriteRequest(body []byte) (writeRequest, error) {
 }
 
 // applyWrite makes the one board write the request's op names, expecting the entry at the request's revision.
+// It returns the warning of a saved write that left a stored decision record behind the body, empty for none.
 // A stale request returns a *boardengine.StaleEntryError, and every refused request leaves the board as it was.
-func (s *Server) applyWrite(request writeRequest) error {
+func (s *Server) applyWrite(request writeRequest) (string, error) {
 	allowed, known := opFields[request.Op]
 	if !known {
-		return fmt.Errorf("unknown op %q: way forward: send one of %s, %s, %s, %s, %s or %s",
+		return "", fmt.Errorf("unknown op %q: way forward: send one of %s, %s, %s, %s, %s or %s",
 			request.Op, opCreate, opEdit, opRelease, opPromote, opDraft, opUndraft)
 	}
 	for _, field := range slices.Sorted(maps.Keys(request.Fields)) {
@@ -78,10 +79,10 @@ func (s *Server) applyWrite(request writeRequest) error {
 		if len(allowed) > 0 {
 			list = "the fields " + strings.Join(allowed, ", ")
 		}
-		return fmt.Errorf("%s takes no field %q: way forward: send %s", request.Op, field, list)
+		return "", fmt.Errorf("%s takes no field %q: way forward: send %s", request.Op, field, list)
 	}
 	if request.Op != opCreate && request.Revision == "" {
-		return fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now",
+		return "", fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now",
 			request.Op, request.Slug)
 	}
 
@@ -94,33 +95,33 @@ func (s *Server) applyWrite(request writeRequest) error {
 	switch request.Op {
 	case opCreate:
 		if fields["kind"] == boardengine.KindProject {
-			return fmt.Errorf("the page creates a task or a note, not a project: way forward: create a project with lym board upsert")
+			return "", fmt.Errorf("the page creates a task or a note, not a project: way forward: create a project with lym board upsert")
 		}
 		// No revision expects no entry of the slug.
-		_, err := s.config.Board.Expecting(request.Slug, "").UpsertTaskReporting(fields)
-		return err
+		result, err := s.config.Board.Expecting(request.Slug, "").UpsertTaskReporting(fields)
+		return result.RecordWarning, err
 	case opEdit:
-		_, err := s.config.Board.Expecting(request.Slug, request.Revision).UpsertTaskReporting(fields)
-		return err
+		result, err := s.config.Board.Expecting(request.Slug, request.Revision).UpsertTaskReporting(fields)
+		return result.RecordWarning, err
 	case opPromote:
 		return s.promote(request)
 	default:
-		return s.changeTaskStatus(request)
+		return "", s.changeTaskStatus(request)
 	}
 }
 
-// promote makes the note the request names a task.
+// promote makes the note the request names a task, and returns the write's warning.
 // An entry that is a task already is refused, since the board would answer it with success and no write.
-func (s *Server) promote(request writeRequest) error {
+func (s *Server) promote(request writeRequest) (string, error) {
 	view, err := s.config.Board.View()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if entry := entryOf(view, request.Slug); entry != nil && entry.Kind == boardengine.KindTask {
-		return fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
+		return "", fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
 	}
-	_, err = s.config.Board.Expecting(request.Slug, request.Revision).PromoteTo(request.Slug, "", nil)
-	return err
+	result, err := s.config.Board.Expecting(request.Slug, request.Revision).PromoteTo(request.Slug, "", nil)
+	return result.RecordWarning, err
 }
 
 // changeTaskStatus applies a release, draft or undraft, whose rules read the entry's kind and status.

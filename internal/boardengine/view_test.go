@@ -105,7 +105,7 @@ func viewFixture() []boardengine.Task {
 		{ID: 2, Handle: "P2", Slug: "beta", Title: "Beta", Kind: project, Project: "alpha"},
 		{ID: 3, Handle: "P3", Slug: "gone", Title: "Gone", Kind: project, Status: stringPtr("done")},
 		{ID: 4, Handle: "P4", Slug: "left", Title: "Left", Kind: project, Project: "gone"},
-		{ID: 5, Handle: "T1", Slug: "base", Title: "Base", Kind: task, Project: "alpha", Labels: []string{"bug", "ui"}, Body: "</script><b>bold</b>", Created: renderTime.AddDate(0, 0, -9), Revised: renderTime.AddDate(0, 0, -2)},
+		{ID: 5, Handle: "T1", Slug: "base", Title: "Base", Kind: task, Project: "alpha", Labels: []string{"bug", "ui"}, Body: "</script><b>bold</b>", Brief: "The base.", Created: renderTime.AddDate(0, 0, -9), Revised: renderTime.AddDate(0, 0, -2)},
 		{ID: 6, Handle: "T2", Slug: "next", Title: "Next", Kind: task, Project: "alpha", DependsOn: []string{"base"}},
 		{ID: 7, Handle: "T3", Slug: "last", Title: "Last", Kind: task, Project: "beta", DependsOn: []string{"next", "ghost"}},
 		{ID: 8, Handle: "T4", Slug: "unreleased", Title: "Unreleased", Kind: task, Status: stringPtr(boardengine.StatusDraft)},
@@ -181,7 +181,18 @@ func TestRenderBoardData(t *testing.T) {
 			t.Errorf("prime_owner, rendered = %q, %q; want neve, 2026-10-12T09:30:00Z", view.PrimeOwner, view.Rendered)
 		}
 
+		alpha := view.Projects[1]
+		if alpha.Title != "Alpha" || alpha.Brief != "The first." || !slices.Equal(alpha.Labels, []string{"enhancement"}) {
+			t.Errorf("alpha title, brief, labels = %q, %q, %v; want Alpha, The first., [enhancement]", alpha.Title, alpha.Brief, alpha.Labels)
+		}
+		if got := viewEntry(t, view, "sketched").DecisionFile; got != "decision-sketched.md" {
+			t.Errorf("decision_file of sketched = %q; want decision-sketched.md", got)
+		}
+
 		base := viewEntry(t, view, "base")
+		if base.Brief != "The base." || base.Body != "</script><b>bold</b>" {
+			t.Errorf("base brief, body = %q, %q; want the stored text", base.Brief, base.Body)
+		}
 		if base.DesignFile != "design-base.md" || base.Recipe != "darn" || base.Owner != "neve" {
 			t.Errorf("base design_file, recipe, owner = %q, %q, %q; want design-base.md, darn, neve", base.DesignFile, base.Recipe, base.Owner)
 		}
