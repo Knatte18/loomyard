@@ -18,7 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// viewTasks is a board of nested and done projects, tasks in several layers, notes of two types and a done entry.
+// viewTasks is a board of nested and done projects, tasks in several layers, one waiting on a slug the board lacks,
+// notes of two types and of none, and a done entry.
 func viewTasks() []boardengine.Task {
 	task, note, project := boardengine.KindTask, boardengine.KindNote, boardengine.KindProject
 	done := boardengine.StatusDone
@@ -39,6 +40,8 @@ func viewTasks() []boardengine.Task {
 		{ID: 12, Handle: "T8", Slug: "shipped", Title: "Shipped", Kind: task, Labels: []string{"enhancement"}, Status: &done},
 		{ID: 13, Handle: "B1", Slug: "flaw", Title: "Flaw", Kind: note, Labels: []string{"bug"}, Project: "app"},
 		{ID: 14, Handle: "E1", Slug: "wish", Title: "Wish", Kind: note, Labels: []string{"enhancement"}, Discussed: true},
+		{ID: 15, Handle: "T9", Slug: "orphan", Title: "Orphan", Kind: task, Labels: []string{"enhancement"}, DependsOn: []string{"gone"}},
+		{ID: 16, Handle: "N1", Slug: "misc", Title: "Misc", Kind: note},
 	}
 }
 
@@ -181,7 +184,12 @@ func TestRenderBoardData(t *testing.T) {
 			if entry.Section != row.section || slugOfProject[entry.Project] != row.project {
 				t.Errorf("entry %s: section %q, project %q; README places it in %q of %q", entry.Slug, entry.Section, slugOfProject[entry.Project], row.section, row.project)
 			}
-			if row.hasAfter && !slices.Equal(entry.WaitsOn, row.waitsOn) {
+			wantAfter := entry.WaitsOn
+			if entry.Slug == "orphan" {
+				// The README sets a slug the board does not hold as code.
+				wantAfter = []string{"`gone`"}
+			}
+			if row.hasAfter && !slices.Equal(wantAfter, row.waitsOn) {
 				t.Errorf("entry %s waits_on = %v; README After = %v", entry.Slug, entry.WaitsOn, row.waitsOn)
 			}
 		}
@@ -189,7 +197,7 @@ func TestRenderBoardData(t *testing.T) {
 			t.Errorf("compared %d entries; want %d", placed, len(view.Entries)-1)
 		}
 
-		wantSections := []string{"Running", "Ready", "Layer A", "Layer B", "Independent", "Draft", "Bugs", "Enhancements", "Done"}
+		wantSections := []string{"Running", "Ready", "Layer A", "Layer B", "Independent", "Draft", "Bugs", "Enhancements", "Other", "Done"}
 		if !slices.Equal(view.Sections, wantSections) {
 			t.Errorf("sections = %v; want %v", view.Sections, wantSections)
 		}
@@ -232,6 +240,12 @@ func TestRenderBoardData(t *testing.T) {
 			if entry.Revision != want {
 				t.Errorf("revision of %s = %q; want %q", entry.Slug, entry.Revision, want)
 			}
+		}
+		if got := bySlug["misc"].Section; got != "Other" {
+			t.Errorf("section of the untyped note = %q; want Other", got)
+		}
+		if got := bySlug["orphan"].WaitsOn; !slices.Equal(got, []string{"gone"}) {
+			t.Errorf("waits_on of orphan = %v; want [gone]", got)
 		}
 		hostile := bySlug["hostile"]
 		if hostile.DesignFile != "design-hostile.md" || bySlug["base"].DesignFile != "" {

@@ -218,6 +218,38 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		}
 	})
 
+	t.Run("GivesABeamWithAnUnreadableAnchorNoExtraMember", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
+		// The hub file's call comes after the pairs are listed and before the beam's anchor is read,
+		// so an anchor spoiled here leaves the beam listed.
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+			if beam == "" {
+				if err := os.WriteFile(marker, []byte("../outside\n"), 0o644); err != nil {
+					t.Errorf("spoil the beam's anchor: %v", err)
+				}
+			}
+			return map[string]json.RawMessage{"extra": json.RawMessage("true")}
+		}))
+
+		path, _ := regenerateHub(t, h)
+
+		for file, want := range map[string]bool{path: true, fabricengine.BeamWorkspacePath(h.Location, "b"): false} {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatalf("read %s: %v", file, err)
+			}
+			var ws map[string]any
+			if err := json.Unmarshal(data, &ws); err != nil {
+				t.Fatalf("%s is not valid JSON: %v\n%s", file, err, data)
+			}
+			if _, got := ws["extra"]; got != want {
+				t.Errorf("%s carries the extra member = %v; want %v", filepath.Base(file), got, want)
+			}
+		}
+	})
+
 	for _, member := range []string{"lym.generated", "folders", "settings"} {
 		t.Run("WritesNoFileWhenABeamsContentMemberIsNamed_"+member, func(t *testing.T) {
 			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
