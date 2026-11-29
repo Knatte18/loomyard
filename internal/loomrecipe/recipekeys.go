@@ -1,5 +1,5 @@
 // recipekeys.go holds the accessors that answer questions about a recipe, selected by name.
-// They cover its contract, engines, Code-Review perch gate, record engine, stored-record need and verify source.
+// They cover its contract, engines, Code-Review perch gate, record engine, verify source and retired rows.
 // Consumers read a recipe's rows and keys through them instead of comparing the recipe name.
 
 package loomrecipe
@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
@@ -18,6 +19,19 @@ import (
 
 // loomContract is the value of a recipe's top-level contract key that declares it a loom recipe.
 const loomContract = "loom"
+
+// retiredRows holds each recipe's retired-row map, keyed by recipe name.
+// A recipe absent from it has no retired rows.
+var retiredRows = map[string]map[string]string{
+	shedrun.RecipeTapestry: {
+		"Merge-In":           loomshed.NameParentAlign,
+		"Loom-Preflight":     loomshed.NamePreflight,
+		"Tapestry-Preflight": loomshed.NamePreflight,
+	},
+	shedrun.RecipeDarn: {
+		"Darn": loomshed.NameDarnWrite,
+	},
+}
 
 // IsLoom reports whether the named recipe declares `contract: loom`.
 // An empty name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
@@ -152,54 +166,20 @@ func RowsHoldSplitPerch(rows []shedbuild.Row) bool {
 }
 
 // RecordEngine returns the engine of the named recipe's row that writes the decision record.
-// It is the seed row's engine, shedrecipe.LoomSeedEngine, for a recipe whose only record source is a seed row.
-// It is empty when the recipe has neither.
+// It is empty when the recipe has no such row.
 // An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
 func RecordEngine(recipe string) (string, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
 		return "", err
 	}
-	engine := ""
 	for _, row := range parsed.Producers {
 		if slices.Contains(shedrecipe.LoomRecordEngines, row.Engine) {
 			return row.Engine, nil
 		}
-		if row.Engine == shedrecipe.LoomSeedEngine {
-			engine = row.Engine
-		}
 	}
 
-	return engine, nil
-}
-
-// NeedsStoredRecord reports whether the named recipe builds only from a stored decision record:
-// its expanded rows hold a seed row and no record row, so no row of the run writes a record of its own.
-// A start of such a recipe on an entry that holds no stored record has nothing to build from.
-// An empty recipe name reads as the tapestry recipe, and a name that selects no embedded recipe is refused.
-func NeedsStoredRecord(recipe string) (bool, error) {
-	parsed, err := parseEmbeddedRecipe(recipe)
-	if err != nil {
-		return false, err
-	}
-	seed := false
-	for _, row := range parsed.Producers {
-		if slices.Contains(shedrecipe.LoomRecordEngines, row.Engine) {
-			return false, nil
-		}
-		if row.Engine == shedrecipe.LoomSeedEngine {
-			seed = true
-		}
-	}
-
-	return seed, nil
-}
-
-// NoStoredRecordRefusal words the opening of the refusal of a start that lacks a stored decision record.
-// The recipe needs that record and the entry slug holds none.
-// Each start site appends its own way forward.
-func NoStoredRecordRefusal(slug string) string {
-	return fmt.Sprintf("%s runs the %s recipe, which builds from a stored decision record, and it holds none", slug, shedrun.RecipeJacquard)
+	return "", nil
 }
 
 // VerifySource returns the named recipe's top-level verify_source, empty when it sets none.
@@ -211,4 +191,14 @@ func VerifySource(recipe string) (string, error) {
 	}
 
 	return parsed.VerifySource, nil
+}
+
+// RetiredRows maps each row name that an earlier recipe left in a run's status file onto the row that replaced it.
+// It is nil for a recipe with none, and an empty name reads as the tapestry recipe.
+func RetiredRows(recipe string) map[string]string {
+	if recipe == "" {
+		recipe = shedrun.RecipeTapestry
+	}
+
+	return retiredRows[recipe]
 }

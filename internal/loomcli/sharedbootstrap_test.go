@@ -15,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
@@ -84,26 +84,6 @@ func TestSeedAndCommitBootstrap_SecondCallDoesNotDivergeOnErrSeedExists(t *testi
 	}
 }
 
-// TestNoStoredRecordStartRefusal pins the first start's refusal of an entry with no stored record, filled in.
-// Both of its ways forward must run as typed: the batten pair's cancel and re-run, and any other pair's re-seed.
-func TestNoStoredRecordStartRefusal(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := noStoredRecordStartRefusal("t1", "/hub/t1/_lym/shed/self/seed.json", "go", "main").Error()
-
-	want := `loom: t1 runs the jacquard recipe, which builds from a stored decision record, and it holds none; ` +
-		`way forward: run the task as tapestry, which discusses it first. ` +
-		`For a pair batten made, from the hub's prime worktree: "lym batten cancel t1 --remove", ` +
-		`"lym board upsert '{"slug":"t1","recipe":"tapestry"}'", "lym board set-status '{"slug":"t1","status":null}'", ` +
-		`then "lym batten run t1". ` +
-		`For any other pair, from its task worktree: "rm '/hub/t1/_lym/shed/self/seed.json'", ` +
-		`"lym shed seed self --recipe tapestry --driver go --param parent=main", then "lym loom start"`
-	if got != want {
-		t.Errorf("noStoredRecordStartRefusal() = %q; want %q", got, want)
-	}
-}
-
 // TestLoomSeedFor_WriteSeedIsIdempotent asserts that loomSeedFor's shape carries RecipeTapestry and the given driver.
 // It also asserts that writing that shape a second time leaves the seed unchanged.
 // The same parent, driver, location and run-id are used both times.
@@ -139,7 +119,7 @@ func TestLoomSeedFor_WriteSeedIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestResolveSeedDriver covers resolveSeedDriver: an unseeded worktree takes the resolved shed.driver_kind,
+// TestResolveSeedDriver covers resolveSeedDriver: an unseeded worktree takes the resolved driver_kind,
 // and a recorded seed's driver wins over it.
 func TestResolveSeedDriver(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -212,7 +192,7 @@ func TestBootstrapCommitPaths(t *testing.T) {
 	base := []string{
 		shedrun.StatusRel(shapeLoc, shedrun.SelfRunID),
 		shedrun.SeedRel(shapeLoc, shedrun.SelfRunID),
-		fabriclayout.OriginRecordRel(),
+		fabricengine.OriginRecordRel(),
 	}
 	friction := loomengine.LoomFrictionDirRel()
 	pins := shedrun.StencilPinsRel(shapeLoc, shedrun.SelfRunID)

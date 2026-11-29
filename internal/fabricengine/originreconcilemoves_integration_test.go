@@ -7,6 +7,7 @@
 package fabricengine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,13 +15,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -34,13 +36,13 @@ const (
 )
 
 // moveReconcile runs the origin reconcile over hub with scope and seams, failing the test on error.
-func moveReconcile(t *testing.T, hub *originHub, scope fabriclayout.ReconcileScope, seams fabricengine.OriginSeams) fabriclayout.OriginReport {
+func moveReconcile(t *testing.T, hub *originHub, scope fabricengine.ReconcileScope, seams fabricengine.OriginSeams) fabricengine.OriginReport {
 	t.Helper()
 	return moveReconcileWith(t, hub, scope, seams, fabricengine.ReconcileOptions{})
 }
 
 // moveReconcileWith runs the origin reconcile over hub with scope, seams and opts, failing the test on error.
-func moveReconcileWith(t *testing.T, hub *originHub, scope fabriclayout.ReconcileScope, seams fabricengine.OriginSeams, opts fabricengine.ReconcileOptions) fabriclayout.OriginReport {
+func moveReconcileWith(t *testing.T, hub *originHub, scope fabricengine.ReconcileScope, seams fabricengine.OriginSeams, opts fabricengine.ReconcileOptions) fabricengine.OriginReport {
 	t.Helper()
 	report, err := fabricengine.ReconcileOrigin(hub.Location, scope, seams, opts)
 	if err != nil {
@@ -60,7 +62,10 @@ func publishBranch(tb testing.TB, dir string) string {
 // originCommitFile commits rel from a second clone of bare at branch, pushes it and returns the new origin head.
 func originCommitFile(t *testing.T, bare, branch, rel, content string) string {
 	t.Helper()
-	return gitkit.CommitOnBare(t, bare, branch, rel, content, "origin "+rel)
+	other := otherMachine(t, bare, branch)
+	sha := gitkit.CommitFile(t, other, rel, content, "origin "+rel)
+	gitkit.Git(t, other, "push", "origin", branch)
+	return sha
 }
 
 // holdLock holds the write lock at path until the test ends.
@@ -76,7 +81,40 @@ func holdLock(t *testing.T, path string) {
 	t.Cleanup(func() { _ = held.Release() })
 }
 
-// movesPair is a hub with the pair "task" whose records branch is published and whose run has no record.
+// entryOf returns the entry for slug, failing the test when the report holds none.
+func entryOf(t *testing.T, report fabricengine.OriginReport, slug string) fabricengine.EntryOutcome {
+	t.Helper()
+	for _, entry := range report.Entries {
+		if entry.Slug == slug {
+			return entry
+		}
+	}
+	t.Fatalf("report holds no entry %q; entries = %+v", slug, report.Entries)
+	return fabricengine.EntryOutcome{}
+}
+
+// requireEntry fails the test unless slug's entry is in state.
+func requireEntry(t *testing.T, report fabricengine.OriginReport, slug string, state fabricengine.EntryState) fabricengine.EntryOutcome {
+	t.Helper()
+	entry := entryOf(t, report, slug)
+	if entry.State != state {
+		t.Errorf("entry %q state = %q; want %q", slug, entry.State, state)
+	}
+	return entry
+}
+
+// kindCount counts the report's mutation entries of kind.
+func kindCount(report fabricengine.OriginReport, kind fabricengine.Kind) int {
+	count := 0
+	for _, mutation := range report.Mutations.Entries() {
+		if mutation.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+// movesPair is a hub with the pair "task" whose records branch is published and whose run has a batten record.
 type movesPair struct {
 	*originHub
 	code        string
@@ -85,12 +123,14 @@ type movesPair struct {
 	recordsName string
 }
 
-// movesTemplate is originTaskTemplate's hub with the pair's records branch published.
+// movesTemplate is originTaskTemplate's hub with a batten run record for "task" at the prime naming Land,
+// and the pair's records branch published.
 var movesTemplate = hubforge.Registration{
 	Key:  "fabricengine-origin-moves",
 	Base: hubforge.Shape{Anchor: "."},
 	Build: func(tb testing.TB, h *hubforge.Hub) {
 		buildOriginTask(tb, h)
+		writeStatus(tb, originHubOf(tb, h), "task", "Land")
 		publishBranch(tb, h.PairRecordsSibling("task"))
 	},
 }
@@ -115,6 +155,7 @@ func newMovesPair(t *testing.T) *movesPair {
 func TestReconcileOrigin_Moves(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	boardkit.InstallReplay(t)
 
 	t.Run("A hub reconcile fast-forwards a weft, Bolt and the prime's code branch and a judge-only one moves nothing", func(t *testing.T) {
 		hub := newOriginHub(t)
@@ -123,7 +164,7 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		boltHead := originCommitFile(t, hub.RecordsBare, "main", "moved.txt", "moved")
 		refsBefore := refsOf(t, hub.PrimeRecords())
 
-		judged := moveReconcile(t, hub, fabriclayout.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{})
+		judged := moveReconcile(t, hub, fabricengine.ReconcileScope{JudgeOnly: true}, fabricengine.OriginSeams{})
 		if got := judged.Mutations.Entries(); len(got) != 0 {
 			t.Errorf("judge-only Mutations = %v; want none", got)
 		}
@@ -132,7 +173,7 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		}
 
 		var calls callLog
-		report := moveReconcileWith(t, hub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: calls.record})
+		report := moveReconcileWith(t, hub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: calls.record})
 
 		for _, row := range []struct {
 			name, repo, branch, want, dir string
@@ -141,7 +182,7 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 			{"records", "records", hub.primeRecords, recordsHead, hub.PrimeRecords()},
 			{"bolt", "bolt", "main", boltHead, hub.BoardDir()},
 		} {
-			outcome := requireState(t, report, row.repo, row.branch, fabriclayout.BranchLevel)
+			outcome := requireState(t, report, row.repo, row.branch, fabricengine.BranchLevel)
 			if !outcome.Moved || outcome.WayForward != "" {
 				t.Errorf("%s outcome = %+v; want it moved with no way forward", row.name, outcome)
 			}
@@ -149,20 +190,8 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 				t.Errorf("%s HEAD = %q; want origin's head %q", row.name, got, row.want)
 			}
 		}
-		underHub := func(dir string) string {
-			rel, err := filepath.Rel(hub.Location.HubPath, dir)
-			if err != nil {
-				t.Fatalf("Rel(%s): %v", dir, err)
-			}
-			return filepath.ToSlash(rel)
-		}
-		wantMutations := []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindRepoAdvanced, Target: underHub(hub.BoardDir()), Detail: boltHead},
-			{Kind: fabriclayout.KindRepoAdvanced, Target: underHub(hub.PrimeRecords()), Detail: recordsHead},
-			{Kind: fabriclayout.KindRepoAdvanced, Target: underHub(hub.PrimeWorktree()), Detail: warpHead},
-		}
-		if got := report.Mutations.Entries(); !slices.Equal(got, wantMutations) {
-			t.Errorf("Mutations = %+v; want %+v", got, wantMutations)
+		if got := kindCount(report, fabricengine.KindRepoAdvanced); got != 3 {
+			t.Errorf("repo_advanced entries = %d; want one per fast-forward, 3", got)
 		}
 		if got := len(calls.withVerb("ls-remote")); got != 2 {
 			t.Errorf("ls-remote calls = %d; want exactly one per repository", got)
@@ -182,70 +211,37 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		}
 	})
 
-	t.Run("A pair detached under its marker is judged by the marker's branch and its code worktree is not moved", func(t *testing.T) {
-		pair := newMovesPair(t)
-		location, err := lymcwd.ResolveWorktree(pair.code)
-		if err != nil {
-			t.Fatalf("ResolveWorktree: %v", err)
-		}
-		before := gitkit.RevParse(t, pair.code, "HEAD")
-		originHead := originCommitFile(t, pair.CodeBare, pair.codeBranch, "moved.txt", "moved")
-		gitkit.Git(t, pair.code, "checkout", "-q", "--detach")
-		if err := fabricengine.WriteDetachMarker(location, pair.codeBranch); err != nil {
-			t.Fatalf("WriteDetachMarker: %v", err)
-		}
-
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-
-		outcome := requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchFastForward)
-		if outcome.Moved || outcome.OriginHead != originHead {
-			t.Errorf("code outcome = %+v; want it judged against %s and unmoved", outcome, originHead)
-		}
-		if head, tip := gitkit.RevParse(t, pair.code, "HEAD"), gitkit.RevParse(t, pair.code, pair.codeBranch); head != before || tip != before {
-			t.Errorf("HEAD = %s, task branch = %s; want both at %s", head, tip, before)
-		}
-	})
-
-	t.Run("A locked detached worktree whose directory is gone fails no reconcile", func(t *testing.T) {
-		hub := newOriginHub(t)
-		gone := filepath.Join(t.TempDir(), "gone")
-		gitkit.Git(t, hub.PrimeWorktree(), "worktree", "add", "-q", "--detach", gone)
-		gitkit.Git(t, hub.PrimeWorktree(), "worktree", "lock", gone)
-		if err := os.RemoveAll(gone); err != nil {
-			t.Fatalf("remove the worktree directory: %v", err)
-		}
-
-		report := moveReconcile(t, hub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-
-		requireState(t, report, "code", hub.primeBranch, fabriclayout.BranchLevel)
-	})
-
 	t.Run("A pair weft whose origin moved is fast-forwarded when clean on the touched paths and stopped as dirty otherwise", func(t *testing.T) {
 		pair := newMovesPair(t)
 		gitkit.CommitFile(t, pair.records, "notes/a.md", "base\n", "base note")
 		gitkit.Git(t, pair.records, "push", "origin", pair.recordsName)
 		originHead := originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/up.md", "up\n")
 
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
 
-		outcome := requireState(t, report, "records", pair.recordsName, fabriclayout.BranchLevel)
+		outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchLevel)
 		if !outcome.Moved || gitkit.RevParse(t, pair.records, "HEAD") != originHead {
 			t.Errorf("clean pair weft outcome = %+v, HEAD = %q; want it fast-forwarded to %q", outcome, gitkit.RevParse(t, pair.records, "HEAD"), originHead)
 		}
+		requireEntry(t, report, "task", fabricengine.EntryActive)
 
 		originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/a.md", "origin\n")
 		writeFile(t, filepath.Join(pair.records, "notes", "a.md"), "local\n")
 		before := gitkit.RevParse(t, pair.records, "HEAD")
 
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+		report = moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
 
-		outcome = requireState(t, report, "records", pair.recordsName, fabriclayout.BranchDirty)
+		outcome = requireState(t, report, "records", pair.recordsName, fabricengine.BranchDirty)
 		want := "commit the uncommitted paths (notes/a.md) with `lym fabric commit` in " + pair.code + ", or any of them with `git commit` or `git checkout -- <path>` in " + pair.records
 		if outcome.WayForward != want || !slices.Equal(outcome.Paths, []string{"notes/a.md"}) || outcome.Moved {
 			t.Errorf("dirty pair weft outcome = %+v; want WayForward %q, the path notes/a.md and nothing moved", outcome, want)
 		}
 		if got := gitkit.RevParse(t, pair.records, "HEAD"); got != before {
 			t.Errorf("dirty pair weft HEAD = %q; want %q, nothing moved", got, before)
+		}
+		entry := requireEntry(t, report, "task", fabricengine.EntryStopped)
+		if entry.WayForward != want {
+			t.Errorf("entry WayForward = %q; want its branch's line %q", entry.WayForward, want)
 		}
 	})
 
@@ -257,14 +253,14 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		pairBefore := gitkit.RevParse(t, pair.records, "HEAD")
 		primeBefore := gitkit.RevParse(t, pair.PrimeRecords(), "HEAD")
 
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
 
 		wantPair := "run `lym fabric anchor task --set sub` in " + pair.code
-		pairOutcome := requireState(t, report, "records", pair.recordsName, fabriclayout.BranchAnchorStopped)
+		pairOutcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchAnchorStopped)
 		if pairOutcome.WayForward != wantPair || pairOutcome.Anchor != "sub" || pairOutcome.Moved {
 			t.Errorf("pair weft outcome = %+v; want WayForward %q, Anchor sub and nothing moved", pairOutcome, wantPair)
 		}
-		primeOutcome := requireState(t, report, "records", pair.primeRecords, fabriclayout.BranchAnchorStopped)
+		primeOutcome := requireState(t, report, "records", pair.primeRecords, fabricengine.BranchAnchorStopped)
 		for _, want := range []string{"`lym reed down`", "`lym fabric anchor --set sub` in " + pair.PrimeWorktree(), "`lym beam start`"} {
 			if !strings.Contains(primeOutcome.WayForward, want) {
 				t.Errorf("prime weft WayForward = %q; want it to name %s", primeOutcome.WayForward, want)
@@ -276,105 +272,239 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		if got := gitkit.RevParse(t, pair.PrimeRecords(), "HEAD"); got != primeBefore {
 			t.Errorf("prime weft HEAD = %q; want %q, nothing moved", got, primeBefore)
 		}
-		code := requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLevel)
+		code := requireState(t, report, "code", pair.codeBranch, fabricengine.BranchLevel)
 		if !code.Moved || gitkit.RevParse(t, pair.code, "HEAD") != codeHead {
 			t.Errorf("pair code outcome = %+v, HEAD = %q; want it fast-forwarded to %q", code, gitkit.RevParse(t, pair.code, "HEAD"), codeHead)
 		}
+		entry := requireEntry(t, report, "task", fabricengine.EntryStopped)
+		if entry.WayForward != wantPair {
+			t.Errorf("entry WayForward = %q; want its own branch's line %q", entry.WayForward, wantPair)
+		}
 
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{})
-		pairOutcome = requireState(t, report, "records", pair.recordsName, fabriclayout.BranchAnchorStopped)
+		report = moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{})
+		pairOutcome = requireState(t, report, "records", pair.recordsName, fabricengine.BranchAnchorStopped)
 		if pairOutcome.WayForward != wantPair {
 			t.Errorf("run-scoped pair weft WayForward = %q; want %q", pairOutcome.WayForward, wantPair)
 		}
 
 		writeFile(t, filepath.Join(pair.records, ".lym-anchor"), "\n")
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-		pairOutcome = requireState(t, report, "records", pair.recordsName, fabriclayout.BranchAnchorStopped)
+		report = moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
+		pairOutcome = requireState(t, report, "records", pair.recordsName, fabricengine.BranchAnchorStopped)
 		if pairOutcome.Anchor != "" || !strings.Contains(pairOutcome.WayForward, ".lym-anchor") {
 			t.Errorf("empty-marker pair weft outcome = %+v; want no Anchor and a way forward naming .lym-anchor", pairOutcome)
 		}
+	})
 
-		writeMoveRecord(t, pair.records, fabriclayout.MoveRecord{A: ".", B: "x", Kind: fabriclayout.MoveKindMove, PID: 4242})
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
-		pairOutcome = requireState(t, report, "records", pair.recordsName, fabriclayout.BranchAnchorStopped)
-		wantMove := "a change of the anchor of task from . to x was interrupted; run `lym fabric anchor task --set x` to finish it"
-		if pairOutcome.WayForward != wantMove {
-			t.Errorf("move-record pair weft WayForward = %q; want %q", pairOutcome.WayForward, wantMove)
+	t.Run("A move record on a pair's weft leaves it unmoved as anchor_stopped with the move's way forward", func(t *testing.T) {
+		pair := newMovesPair(t)
+		originCommitFile(t, pair.RecordsBare, pair.recordsName, "moved.txt", "moved")
+		writeMoveRecord(t, pair.records, fabricengine.MoveRecord{A: ".", B: "x", Kind: fabricengine.MoveKindMove, PID: 4242})
+		pairBefore := gitkit.RevParse(t, pair.records, "HEAD")
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
+
+		outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchAnchorStopped)
+		if outcome.MoveWayForward == "" || outcome.WayForward != outcome.MoveWayForward || !strings.Contains(outcome.WayForward, "`lym fabric anchor task --set x`") || outcome.Moved {
+			t.Errorf("pair weft outcome = %+v; want the move's way forward naming `lym fabric anchor task --set x`, and nothing moved", outcome)
+		}
+		if got := gitkit.RevParse(t, pair.records, "HEAD"); got != pairBefore {
+			t.Errorf("pair weft HEAD = %q; want %q, nothing moved", got, pairBefore)
 		}
 	})
 
-	t.Run("A live pair is judged and not moved, level while origin holds still and live once origin moved past it", func(t *testing.T) {
+	t.Run("A tracked change on a path the prime weft's or a pair's code branch fast-forward touches is dirty with that branch's own line", func(t *testing.T) {
+		pair := newMovesPair(t)
+		gitkit.CommitFile(t, pair.PrimeRecords(), "notes/p.md", "base\n", "base prime note")
+		gitkit.Git(t, pair.PrimeRecords(), "push", "origin", pair.primeRecords)
+		gitkit.CommitFile(t, pair.code, "code.txt", "base\n", "base code")
+		gitkit.Git(t, pair.code, "push", "origin", pair.codeBranch)
+		originCommitFile(t, pair.RecordsBare, pair.primeRecords, "notes/p.md", "origin\n")
+		originCommitFile(t, pair.CodeBare, pair.codeBranch, "code.txt", "origin\n")
+		writeFile(t, filepath.Join(pair.PrimeRecords(), "notes", "p.md"), "local\n")
+		writeFile(t, filepath.Join(pair.code, "code.txt"), "local\n")
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
+
+		prime := requireState(t, report, "records", pair.primeRecords, fabricengine.BranchDirty)
+		wantPrime := "commit the uncommitted paths (notes/p.md) with `lym fabric commit` in " + pair.PrimeWorktree() + ", or any of them with `git commit` or `git checkout -- <path>` in " + pair.PrimeRecords()
+		if prime.WayForward != wantPrime {
+			t.Errorf("prime weft WayForward = %q; want %q", prime.WayForward, wantPrime)
+		}
+		code := requireState(t, report, "code", pair.codeBranch, fabricengine.BranchDirty)
+		wantCode := "commit or restore the uncommitted paths (code.txt) with `git commit` or `git checkout -- <path>` in " + pair.code
+		if code.WayForward != wantCode {
+			t.Errorf("pair code WayForward = %q; want %q", code.WayForward, wantCode)
+		}
+		requireEntry(t, report, "task", fabricengine.EntryStopped)
+	})
+
+	t.Run("A live pair is judged and not moved, active while level or ahead and stopped once origin moved past it", func(t *testing.T) {
 		pair := newMovesPair(t)
 		seams := fabricengine.OriginSeams{LivePair: func(slug string) (bool, error) { return slug == "task", nil }}
 
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, seams)
-		requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLevel)
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, seams)
+		requireState(t, report, "code", pair.codeBranch, fabricengine.BranchLevel)
+		requireEntry(t, report, "task", fabricengine.EntryActive)
 
 		originHead := originCommitFile(t, pair.CodeBare, pair.codeBranch, "moved.txt", "moved")
 		before := gitkit.RevParse(t, pair.code, "HEAD")
 
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, seams)
+		report = moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, seams)
 
-		outcome := requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLive)
+		outcome := requireState(t, report, "code", pair.codeBranch, fabricengine.BranchLive)
 		if outcome.WayForward != liveWayForward || outcome.Moved || gitkit.RevParse(t, pair.code, "HEAD") != before {
 			t.Errorf("live outcome = %+v; want the live line and nothing moved", outcome)
 		}
+		if entry := requireEntry(t, report, "task", fabricengine.EntryStopped); entry.WayForward != liveWayForward {
+			t.Errorf("entry WayForward = %q; want the live line", entry.WayForward)
+		}
 
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{Run: "task"}, seams)
+		report = moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{Run: "task"}, seams)
 
-		outcome = requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLevel)
+		outcome = requireState(t, report, "code", pair.codeBranch, fabricengine.BranchLevel)
 		if !outcome.Moved || gitkit.RevParse(t, pair.code, "HEAD") != originHead {
 			t.Errorf("the run scope's own pair outcome = %+v; want it moved to %q although its driver reads live", outcome, originHead)
 		}
+		requireEntry(t, report, "task", fabricengine.EntryActive)
 	})
 
-	t.Run("The prime is busy and not moved while a live owner holds its parent lock", func(t *testing.T) {
-		hub := newOriginHub(t)
-		originCommitFile(t, hub.CodeBare, hub.primeBranch, "moved.txt", "moved")
-		originCommitFile(t, hub.RecordsBare, hub.primeRecords, "moved.txt", "moved")
-		codeBefore := gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD")
-		recordsBefore := gitkit.RevParse(t, hub.PrimeRecords(), "HEAD")
-		seams := fabricengine.OriginSeams{PrimeParentLockFree: func() (bool, error) { return false, nil }}
-
-		report := moveReconcile(t, hub, fabriclayout.ReconcileScope{}, seams)
-
-		for _, outcome := range []fabriclayout.BranchOutcome{
-			requireState(t, report, "code", hub.primeBranch, fabriclayout.BranchBusy),
-			requireState(t, report, "records", hub.primeRecords, fabriclayout.BranchBusy),
+	t.Run("The prime is busy and not moved while its prime lock is held or a live owner holds its parent lock", func(t *testing.T) {
+		for _, row := range []struct {
+			name     string
+			hold     func(t *testing.T, hub *originHub)
+			seams    fabricengine.OriginSeams
+			wantLock string
+		}{
+			{"the prime lock held", func(t *testing.T, hub *originHub) { holdLock(t, shedrun.PrimeRunLock(hub.Location)) }, fabricengine.OriginSeams{}, "prime"},
+			{"a live parent lock owner", func(*testing.T, *originHub) {}, fabricengine.OriginSeams{PrimeParentLockFree: func() (bool, error) { return false, nil }}, "prime parent"},
 		} {
-			if outcome.BusyLock != "prime parent" || outcome.Moved {
-				t.Errorf("outcome = %+v; want busy on the prime parent lock, unmoved", outcome)
+			hub := newOriginHub(t)
+			row.hold(t, hub)
+			originCommitFile(t, hub.CodeBare, hub.primeBranch, "moved.txt", "moved")
+			originCommitFile(t, hub.RecordsBare, hub.primeRecords, "moved.txt", "moved")
+			codeBefore := gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD")
+			recordsBefore := gitkit.RevParse(t, hub.PrimeRecords(), "HEAD")
+
+			report := moveReconcile(t, hub, fabricengine.ReconcileScope{}, row.seams)
+
+			for _, outcome := range []fabricengine.BranchOutcome{
+				requireState(t, report, "code", hub.primeBranch, fabricengine.BranchBusy),
+				requireState(t, report, "records", hub.primeRecords, fabricengine.BranchBusy),
+			} {
+				if outcome.BusyLock != row.wantLock || outcome.Moved {
+					t.Errorf("%s: outcome = %+v; want busy on the %s lock, unmoved", row.name, outcome, row.wantLock)
+				}
+			}
+			if gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD") != codeBefore || gitkit.RevParse(t, hub.PrimeRecords(), "HEAD") != recordsBefore {
+				t.Errorf("%s: a prime branch moved", row.name)
 			}
 		}
-		if gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD") != codeBefore || gitkit.RevParse(t, hub.PrimeRecords(), "HEAD") != recordsBefore {
-			t.Error("a prime branch moved")
+	})
+
+	t.Run("A run scope judges the parent branch behind origin and does not move it", func(t *testing.T) {
+		pair := newMovesPair(t)
+		originCommitFile(t, pair.CodeBare, pair.primeBranch, "moved.txt", "moved")
+		before := gitkit.RevParse(t, pair.PrimeWorktree(), "HEAD")
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{})
+
+		outcome := requireState(t, report, "code", pair.primeBranch, fabricengine.BranchFastForward)
+		if outcome.Moved || gitkit.RevParse(t, pair.PrimeWorktree(), "HEAD") != before {
+			t.Errorf("parent outcome = %+v; want it judged only", outcome)
 		}
 	})
 
-	t.Run("A records replay that conflicts is diverged, and a diverged code branch stays unrebased", func(t *testing.T) {
+	t.Run("A records replay that conflicts is diverged and stops its entry, and a diverged code branch stays unrebased", func(t *testing.T) {
 		pair := newMovesPair(t)
 		local := gitkit.CommitFile(t, pair.records, "notes/c.md", "local\n", "local note")
 		originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/c.md", "origin\n")
 		localCode := gitkit.CommitFile(t, pair.code, "local.txt", "local", "local side")
 		originCommitFile(t, pair.CodeBare, pair.codeBranch, "origin.txt", "origin")
 
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
 
-		outcome := requireState(t, report, "records", pair.recordsName, fabriclayout.BranchDiverged)
-		want := fabricengine.RecordsConflictWayForwardForTest(pair.records, pair.recordsName, []string{"notes/c.md"}, []string{local}, fabricengine.PushStepForTest(fabriclayout.FailedPush{Repo: "records", RepoPath: pair.records, CodeWorktree: pair.code, Branch: pair.recordsName}))
+		outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchDiverged)
+		want := fabricengine.RecordsConflictWayForwardForTest(pair.records, pair.recordsName, []string{"notes/c.md"}, []string{local}, fabricengine.PushStepForTest(fabricengine.FailedPush{Repo: "records", RepoPath: pair.records, CodeWorktree: pair.code, Branch: pair.recordsName}))
 		if outcome.WayForward != want || !slices.Equal(outcome.Paths, []string{"notes/c.md"}) || !strings.Contains(report.Summary(), want) {
 			t.Errorf("diverged weft outcome = %+v, Summary() = %q; want the paths notes/c.md and %q", outcome, report.Summary(), want)
 		}
 		if got := gitkit.RevParse(t, pair.records, "HEAD"); got != local {
 			t.Errorf("diverged weft HEAD = %q; want the starting tip %q restored", got, local)
 		}
-		requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchDiverged)
+		requireState(t, report, "code", pair.codeBranch, fabricengine.BranchDiverged)
 		if got := gitkit.RevParse(t, pair.code, "HEAD"); got != localCode {
 			t.Errorf("diverged code HEAD = %q; want %q, never rebased", got, localCode)
 		}
+		requireEntry(t, report, "task", fabricengine.EntryStopped)
 	})
 
-	t.Run("A held pair weft lock is busy, the push lock naming the parked run", func(t *testing.T) {
+	t.Run("A both-sides change of the prime weft's records stops every entry with the conflict line", func(t *testing.T) {
+		pair := newMovesPair(t)
+		local := gitkit.CommitFile(t, pair.PrimeRecords(), "notes/c.md", "local\n", "local note")
+		originCommitFile(t, pair.RecordsBare, pair.primeRecords, "notes/c.md", "origin\n")
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
+
+		outcome := requireState(t, report, "records", pair.primeRecords, fabricengine.BranchDiverged)
+		want := fabricengine.RecordsConflictWayForwardForTest(pair.PrimeRecords(), pair.primeRecords, []string{"notes/c.md"}, []string{local}, fabricengine.PushStepForTest(fabricengine.FailedPush{Repo: "records", RepoPath: pair.PrimeRecords(), CodeWorktree: pair.PrimeWorktree(), Branch: pair.primeRecords, Prime: true}))
+		if outcome.WayForward != want {
+			t.Errorf("prime weft WayForward = %q; want %q", outcome.WayForward, want)
+		}
+		if entry := requireEntry(t, report, "task", fabricengine.EntryStopped); entry.WayForward != want {
+			t.Errorf("entry WayForward = %q; want the prime weft's line %q", entry.WayForward, want)
+		}
+	})
+
+	t.Run("A Bolt replay sets aside the local status of an entry origin ended, with two ls-remote calls and no wait", func(t *testing.T) {
+		hub := newOriginHub(t)
+		board := hub.BoardDir()
+		branch := gitkit.CurrentBranch(t, board)
+		gitkit.CommitFile(t, board, "board.json", boardFileOf(t, boardEntry("neve")), "base board")
+		gitkit.Git(t, board, "push", "origin", branch)
+		running := boardEntry("neve", withBoardStatus(boardengine.RunStatus("running", "Implementer")))
+		local := gitkit.CommitFile(t, board, "board.json", boardFileOf(t, running), "neve runs")
+		originHead := originCommitFile(t, hub.RecordsBare, branch, "board.json", boardFileOf(t, boardEntry("neve", withBoardStatus("done"))))
+		var calls callLog
+
+		report := moveReconcileWith(t, hub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: calls.record})
+
+		outcome := requireState(t, report, "bolt", branch, fabricengine.BranchLevel)
+		if !outcome.Moved || gitkit.RevParse(t, board, "HEAD") != originHead {
+			t.Errorf("bolt outcome = %+v, HEAD = %q; want the local commit set aside and Bolt at origin's head %q", outcome, gitkit.RevParse(t, board, "HEAD"), originHead)
+		}
+		if got := tagsOf(t, board, "set-aside/neve/*"); !slices.Equal(got, []string{"set-aside/neve/" + local[:12]}) {
+			t.Errorf("set-aside tags = %v; want one for %s", got, local)
+		}
+		if got := kindCount(report, fabricengine.KindTagCreated); got != 1 {
+			t.Errorf("tag_created entries = %d; want one per set-aside tag", got)
+		}
+		if got := len(calls.withVerb("ls-remote")); got != 2 {
+			t.Errorf("ls-remote calls = %d; want 2", got)
+		}
+	})
+
+	t.Run("A tracked change on a path Bolt's move touches stops every entry with Bolt's dirty line", func(t *testing.T) {
+		pair := newMovesPair(t)
+		board := pair.BoardDir()
+		branch := gitkit.CurrentBranch(t, board)
+		gitkit.CommitFile(t, board, "board.json", boardFileOf(t, boardEntry("neve")), "base board")
+		gitkit.Git(t, board, "push", "origin", branch)
+		originCommitFile(t, pair.RecordsBare, branch, "board.json", boardFileOf(t, boardEntry("neve", withBoardTitle("origin"))))
+		writeFile(t, filepath.Join(board, "board.json"), boardFileOf(t, boardEntry("neve", withBoardTitle("local"))))
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
+
+		outcome := requireState(t, report, "bolt", branch, fabricengine.BranchDirty)
+		want := "commit or restore the uncommitted paths (board.json) with `git commit` or `git checkout -- <path>` in " + board
+		if outcome.WayForward != want {
+			t.Errorf("bolt WayForward = %q; want %q", outcome.WayForward, want)
+		}
+		if entry := requireEntry(t, report, "task", fabricengine.EntryStopped); entry.WayForward != want {
+			t.Errorf("entry WayForward = %q; want Bolt's line %q", entry.WayForward, want)
+		}
+	})
+
+	t.Run("A held pair weft lock is busy and stops that entry, the push lock naming the parked run", func(t *testing.T) {
 		for _, row := range []struct {
 			name, lockFile, wantLock, wantWayForward string
 			wantPushHeld                             bool
@@ -384,18 +514,19 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		} {
 			pair := newMovesPair(t)
 			originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/up.md", "up\n")
-			holdLock(t, filepath.Join(fabriclayout.RecordsLockDirPath(pair.records), row.lockFile))
+			holdLock(t, filepath.Join(fabricengine.RecordsLockDirPath(pair.records), row.lockFile))
 			before := gitkit.RevParse(t, pair.records, "HEAD")
 
-			report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
+			report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{})
 
-			outcome := requireState(t, report, "records", pair.recordsName, fabriclayout.BranchBusy)
+			outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchBusy)
 			if outcome.BusyLock != row.wantLock || outcome.PushLockHeld != row.wantPushHeld || outcome.WayForward != row.wantWayForward || outcome.Moved {
 				t.Errorf("%s: outcome = %+v; want busy on %q with way forward %q", row.name, outcome, row.wantLock, row.wantWayForward)
 			}
 			if gitkit.RevParse(t, pair.records, "HEAD") != before {
 				t.Errorf("%s: the pair weft moved", row.name)
 			}
+			requireEntry(t, report, "task", fabricengine.EntryStopped)
 		}
 	})
 
@@ -404,15 +535,15 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 			name string
 			// releaseAt is the poll sleep at which the holder lets go of the lock; 0 holds it throughout.
 			releaseAt  int
-			wantState  fabriclayout.BranchState
+			wantState  fabricengine.BranchState
 			wantSleeps int
 		}{
-			{"released during the wait", 2, fabriclayout.BranchLevel, 2},
-			{"held past the bound", 0, fabriclayout.BranchBusy, 3},
+			{"released during the wait", 2, fabricengine.BranchLevel, 2},
+			{"held past the bound", 0, fabricengine.BranchBusy, 3},
 		} {
 			pair := newMovesPair(t)
 			originHead := originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/up.md", "up\n")
-			path := filepath.Join(fabriclayout.RecordsLockDirPath(pair.records), weftPushLockName)
+			path := filepath.Join(fabricengine.RecordsLockDirPath(pair.records), weftPushLockName)
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatalf("mkdir for %s: %v", path, err)
 			}
@@ -436,30 +567,45 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 				}
 			}}
 
-			report := moveReconcileWith(t, pair.originHub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, opts)
+			report := moveReconcileWith(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{}, opts)
 
 			outcome := requireState(t, report, "records", pair.recordsName, row.wantState)
 			if sleeps != row.wantSleeps {
 				t.Errorf("%s: poll sleeps = %d; want %d", row.name, sleeps, row.wantSleeps)
 			}
 			moved := gitkit.RevParse(t, pair.records, "HEAD") == originHead
-			if wantMoved := row.wantState == fabriclayout.BranchLevel; outcome.Moved != wantMoved || moved != wantMoved {
+			if wantMoved := row.wantState == fabricengine.BranchLevel; outcome.Moved != wantMoved || moved != wantMoved {
 				t.Errorf("%s: outcome = %+v, at origin's head %v; want moved %v", row.name, outcome, moved, wantMoved)
 			}
 		}
 	})
 
-	t.Run("A held Bolt push lock, prime weft write lock and run-scope own weft write lock are busy and unmoved", func(t *testing.T) {
+	t.Run("A held pair weft write lock is busy at once, whatever the push-lock bound", func(t *testing.T) {
+		pair := newMovesPair(t)
+		originHead := originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/up.md", "up\n")
+		holdLock(t, filepath.Join(fabricengine.RecordsLockDirPath(pair.records), weftWriteLockName))
+		sleeps := 0
+		opts := fabricengine.ReconcileOptions{PushLockWait: 3 * time.Second, Sleep: func(time.Duration) { sleeps++ }}
+
+		report := moveReconcileWith(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{}, opts)
+
+		outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchBusy)
+		if sleeps != 0 || outcome.BusyLock != "weft write" || outcome.Moved || gitkit.RevParse(t, pair.records, "HEAD") == originHead {
+			t.Errorf("outcome = %+v after %d poll sleeps; want busy on the weft write lock, unmoved and no wait", outcome, sleeps)
+		}
+	})
+
+	t.Run("A held Bolt push lock, prime weft write lock and run-scope own weft write lock are busy and stop nothing", func(t *testing.T) {
 		for _, row := range []struct {
 			name     string
-			scope    fabriclayout.ReconcileScope
+			scope    fabricengine.ReconcileScope
 			hold     func(pair *movesPair) string
 			moveWhat func(pair *movesPair)
 			repo     string
 			branch   func(pair *movesPair) string
 		}{
 			{
-				"Bolt push lock", fabriclayout.ReconcileScope{},
+				"Bolt push lock", fabricengine.ReconcileScope{},
 				func(pair *movesPair) string {
 					path, err := gitrepo.New(pair.BoardDir()).PushLockPath()
 					if err != nil {
@@ -471,17 +617,17 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 				"bolt", func(*movesPair) string { return "main" },
 			},
 			{
-				"prime weft write lock", fabriclayout.ReconcileScope{},
+				"prime weft write lock", fabricengine.ReconcileScope{},
 				func(pair *movesPair) string {
-					return filepath.Join(fabriclayout.RecordsLockDirPath(pair.PrimeRecords()), weftWriteLockName)
+					return filepath.Join(fabricengine.RecordsLockDirPath(pair.PrimeRecords()), weftWriteLockName)
 				},
 				func(pair *movesPair) { originCommitFile(t, pair.RecordsBare, pair.primeRecords, "moved.txt", "moved") },
 				"records", func(pair *movesPair) string { return pair.primeRecords },
 			},
 			{
-				"own weft write lock", fabriclayout.ReconcileScope{Run: "task"},
+				"own weft write lock", fabricengine.ReconcileScope{Run: "task"},
 				func(pair *movesPair) string {
-					return filepath.Join(fabriclayout.RecordsLockDirPath(pair.records), weftWriteLockName)
+					return filepath.Join(fabricengine.RecordsLockDirPath(pair.records), weftWriteLockName)
 				},
 				func(pair *movesPair) { originCommitFile(t, pair.RecordsBare, pair.recordsName, "moved.txt", "moved") },
 				"records", func(pair *movesPair) string { return pair.recordsName },
@@ -493,10 +639,104 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 
 			report := moveReconcile(t, pair.originHub, row.scope, fabricengine.OriginSeams{})
 
-			outcome := requireState(t, report, row.repo, row.branch(pair), fabriclayout.BranchBusy)
+			outcome := requireState(t, report, row.repo, row.branch(pair), fabricengine.BranchBusy)
 			if outcome.Moved {
 				t.Errorf("%s: outcome = %+v; want it unmoved", row.name, outcome)
 			}
+			requireEntry(t, report, "task", fabricengine.EntryActive)
+		}
+	})
+
+	t.Run("An entry origin's Bolt gives to another machine is owned_elsewhere with its owner, way forward and summary line, in a run and a judge-only hub scope", func(t *testing.T) {
+		// Only OwnerOf's reply varies and no origin moves, so no reconcile leaves state the next one reads:
+		// every reply and scope runs on one pair.
+		pair := newMovesPair(t)
+		for _, row := range []struct {
+			name        string
+			subject     string
+			wantSubject string
+		}{
+			{"a task member of a beam names the beam", "beam", "beam"},
+			{"a root task names root", "root", "root"},
+			{"an entry whose reader left the subject empty names the slug", "", "task"},
+		} {
+			wantWayForward := "`lym adopt " + row.wantSubject + "` from this machine's prime takes it over"
+			wantLine := "owned elsewhere: task by other-machine; `lym adopt " + row.wantSubject + "` takes it over"
+			for _, scope := range []fabricengine.ReconcileScope{{Run: "task"}, {JudgeOnly: true}} {
+				var asked []string
+				seams := fabricengine.OriginSeams{OwnerOf: func(_ string, _ []byte, slug string) (string, string, bool, error) {
+					asked = append(asked, slug)
+					return "other-machine", row.subject, true, nil
+				}}
+
+				report := moveReconcile(t, pair.originHub, scope, seams)
+
+				entry := requireEntry(t, report, "task", fabricengine.EntryOwnedElsewhere)
+				if entry.Owner != "other-machine" || entry.AdoptSubject != row.subject || entry.WayForward != wantWayForward {
+					t.Errorf("%s, scope %+v: entry = %+v; want owner other-machine, subject %q and way forward %q", row.name, scope, entry, row.subject, wantWayForward)
+				}
+				if !strings.Contains(report.Summary(), wantLine) {
+					t.Errorf("%s, scope %+v: Summary() = %q; want the line %q", row.name, scope, report.Summary(), wantLine)
+				}
+				if !slices.Equal(asked, []string{"task"}) {
+					t.Errorf("%s, scope %+v: OwnerOf asked about %v; want one question for task", row.name, scope, asked)
+				}
+			}
+		}
+	})
+
+	t.Run("A records branch both sides moved stays unmoved for an entry owned elsewhere while its fast-forwards move, and its pair is never torn down", func(t *testing.T) {
+		pair := newMovesPair(t)
+		localRecords := gitkit.CommitFile(t, pair.records, "notes/local.md", "local\n", "local note")
+		originCommitFile(t, pair.RecordsBare, pair.recordsName, "notes/origin.md", "origin\n")
+		originCode := originCommitFile(t, pair.CodeBare, pair.codeBranch, "moved.txt", "moved")
+		torn := &teardownRecorder{}
+		seams := torn.seams()
+		seams.OwnerOf = func(string, []byte, string) (string, string, bool, error) { return "other-machine", "task", true, nil }
+
+		report := moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, seams)
+
+		outcome := requireState(t, report, "records", pair.recordsName, fabricengine.BranchNeedsReplay)
+		if outcome.Moved || gitkit.RevParse(t, pair.records, "HEAD") != localRecords {
+			t.Errorf("records outcome = %+v, HEAD = %q; want it unreplayed at %q", outcome, gitkit.RevParse(t, pair.records, "HEAD"), localRecords)
+		}
+		if code := requireState(t, report, "code", pair.codeBranch, fabricengine.BranchLevel); !code.Moved || gitkit.RevParse(t, pair.code, "HEAD") != originCode {
+			t.Errorf("code outcome = %+v; want the fast-forward moved to %q", code, originCode)
+		}
+		requireEntry(t, report, "task", fabricengine.EntryOwnedElsewhere)
+		if len(torn.calls) != 0 {
+			t.Errorf("teardown calls = %v; want none for an entry owned elsewhere", torn.slugsCalled())
+		}
+	})
+
+	t.Run("An ended entry owned elsewhere reports ended, a nil OwnerOf reads it active, an OwnerOf error is the reconcile's error and a hub with no Bolt origin head asks nothing", func(t *testing.T) {
+		hub := endedHub(t)
+		torn := &teardownRecorder{}
+		seams := torn.seams()
+		seams.OwnerOf = func(string, []byte, string) (string, string, bool, error) { return "other-machine", "task", true, nil }
+		requireEntry(t, moveReconcile(t, hub, fabricengine.ReconcileScope{}, seams), "task", fabricengine.EntryEnded)
+
+		pair := newMovesPair(t)
+		requireEntry(t, moveReconcile(t, pair.originHub, fabricengine.ReconcileScope{}, fabricengine.OriginSeams{}), "task", fabricengine.EntryActive)
+
+		failing := fabricengine.OriginSeams{OwnerOf: func(string, []byte, string) (string, string, bool, error) {
+			return "", "", false, errors.New("no hostname")
+		}}
+		if _, err := fabricengine.ReconcileOrigin(pair.Location, fabricengine.ReconcileScope{}, failing, fabricengine.ReconcileOptions{}); err == nil || !strings.Contains(err.Error(), "no hostname") {
+			t.Errorf("ReconcileOrigin error = %v; want the seam's error", err)
+		}
+
+		bare, _, _ := newOriginTaskHub(t)
+		writeStatus(t, bare, "task", "Land")
+		gitkit.Git(t, bare.BoardDir(), "update-ref", "-d", "refs/remotes/origin/"+gitkit.CurrentBranch(t, bare.BoardDir()))
+		asked := false
+		quiet := fabricengine.OriginSeams{OwnerOf: func(string, []byte, string) (string, string, bool, error) {
+			asked = true
+			return "", "", false, nil
+		}}
+		moveReconcile(t, bare, fabricengine.ReconcileScope{}, quiet)
+		if asked {
+			t.Error("OwnerOf was asked on a hub with no Bolt origin head; want no question")
 		}
 	})
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
 
 var installReplayOnce sync.Once
@@ -38,7 +37,7 @@ func InstallReplay(tb testing.TB) {
 func HubWithBoardConfig(t *testing.T) string {
 	t.Helper()
 	hub := t.TempDir()
-	configFile := configengine.ConfigFile(fabriclayout.BoltDir(hub), "board")
+	configFile := configengine.ConfigFile(fabricengine.BoltDir(hub), "board")
 	if err := os.MkdirAll(filepath.Dir(configFile), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(configFile), err)
 	}
@@ -46,11 +45,6 @@ func HubWithBoardConfig(t *testing.T) string {
 		t.Fatalf("WriteFile(%q) = %v; want nil", configFile, err)
 	}
 	return hub
-}
-
-// BoardFile returns the content of a board file holding entries, each one entry's JSON object.
-func BoardFile(entries ...string) string {
-	return `{"version":1,"entries":[` + strings.Join(entries, ",") + `]}`
 }
 
 // WriteBoard writes the board file under boardDir holding entries, each one entry's JSON object.
@@ -62,7 +56,8 @@ func WriteBoard(t *testing.T, boardDir string, entries ...string) {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", boardDir, err)
 	}
 	path := filepath.Join(boardDir, boardengine.BoardFileRel())
-	if err := os.WriteFile(path, []byte(BoardFile(entries...)), 0o644); err != nil {
+	content := `{"version":1,"entries":[` + strings.Join(entries, ",") + `]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 	}
 }
