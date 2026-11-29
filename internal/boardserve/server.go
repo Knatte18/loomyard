@@ -78,10 +78,13 @@ type Server struct {
 	page      string
 	policy    string
 
-	// mu guards the fields below, which the requests, BoardChanged and beginDrain share.
+	// refreshing serializes refreshRevision, so a revision read earlier never replaces one read later.
+	refreshing sync.Mutex
+
+	// mu guards the fields below, which the requests, refreshRevision and beginDrain share.
 	mu       sync.Mutex
 	revision string
-	// changed is closed and replaced by each BoardChanged, so every waiting long poll wakes.
+	// changed is closed and replaced at each change of revision, so every waiting long poll wakes.
 	changed chan struct{}
 	// drain is closed by beginDrain, which wakes every waiting long poll at once.
 	drain    chan struct{}
@@ -148,13 +151,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// BoardChanged stores revision as the board's revision and wakes every waiting long poll.
-func (s *Server) BoardChanged(revision string) {
+// refreshRevision reads the board's revision from board.json, stores it and returns it.
+// A revision other than the stored one wakes every waiting long poll.
+func (s *Server) refreshRevision() (string, error) {
+	s.refreshing.Lock()
+	defer s.refreshing.Unlock()
+	revision, err := boardengine.BoardRevision(s.boardPath)
+	if err != nil {
+		return "", fmt.Errorf("the board revision could not be read: %w", err)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.revision = revision
-	close(s.changed)
-	s.changed = make(chan struct{})
+	if revision != s.revision {
+		s.revision = revision
+		close(s.changed)
+		s.changed = make(chan struct{})
+	}
+	return revision, nil
+}
+
+// storedRevision returns the board revision the server last stored.
+func (s *Server) storedRevision() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.revision
 }
 
 // beginDrain makes every waiting long poll answer "unchanged" at once.

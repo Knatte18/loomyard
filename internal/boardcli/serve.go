@@ -44,13 +44,10 @@ func serveVerb(ctx context.Context, out io.Writer, location *lymcwd.Location, co
 	if err := os.MkdirAll(paths.Dir, 0o755); err != nil {
 		return outputError(out, fmt.Sprintf("create the board server's state directory: %v", err))
 	}
-	// Every page write is the operator's, so the server's board carries no strand name.
-	serverConfig := config
-	serverConfig.StrandName = ""
 	replaced := selfexec.New()
 	err := boardserve.Run(ctx, boardserve.Options{
 		Paths:     paths,
-		Board:     boardengine.New(serverConfig),
+		Board:     boardengine.New(serverBoardConfig(config)),
 		BoardPath: config.Path,
 		LockWait:  serverLockWait,
 		IdleBound: serverIdleBound,
@@ -71,6 +68,13 @@ func serveVerb(ctx context.Context, out io.Writer, location *lymcwd.Location, co
 		return outputError(out, err.Error())
 	}
 	return outputSuccess(out)
+}
+
+// serverBoardConfig returns the config of the board the server writes through.
+// Every page write is the operator's, so it carries no strand name.
+func serverBoardConfig(config boardengine.Config) boardengine.Config {
+	config.StrandName = ""
+	return config
 }
 
 // watchBoardDir opens the file events of the named files in dir for the board server's watch loop.

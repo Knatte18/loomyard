@@ -27,9 +27,6 @@ const (
 	opUndraft = "undraft"
 )
 
-// draftStatus is the status a draft task carries.
-const draftStatus = "draft"
-
 // writeOps lists every operation, in the order a refusal of an unknown one names them.
 var writeOps = []string{opCreate, opEdit, opRelease, opPromote, opDraft, opUndraft}
 
@@ -105,26 +102,22 @@ func decodeWrite(body []byte) (writeRequest, error) {
 }
 
 // applyWrite runs the write request and returns the status and the envelope the server answers with.
-// A success answers the entry's fresh projection; a stale revision answers 409 with the fresh entry, or null;
+// A success answers the entry's fresh projection, with a warning key when the write returned one;
+// a stale revision answers 409 with the fresh entry, or null;
 // any other refusal answers 422 with its message.
 func (s *Server) applyWrite(request writeRequest) (int, map[string]any) {
-	if err := s.runWrite(request); err != nil {
+	warning, err := s.runWrite(request)
+	if err != nil {
 		var stale *boardengine.StaleEntryError
 		if errors.As(err, &stale) {
 			return http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "entry": stale.Fresh}
 		}
-		var viewStale *staleEntry
-		if errors.As(err, &viewStale) {
-			return http.StatusConflict, map[string]any{"ok": false, "error": err.Error(), "entry": viewStale.fresh}
-		}
 		return http.StatusUnprocessableEntity, map[string]any{"ok": false, "error": err.Error()}
 	}
-	revision, err := boardengine.BoardRevision(s.boardPath)
-	if err != nil {
+	if _, err := s.refreshRevision(); err != nil {
 		return http.StatusInternalServerError, map[string]any{"ok": false,
-			"error": fmt.Sprintf("the write was saved, but the board revision could not be read: %v", err)}
+			"error": fmt.Sprintf("the write was saved, but %v", err)}
 	}
-	s.BoardChanged(revision)
 	entry, found, err := s.viewEntry(request.Slug)
 	if err != nil {
 		return http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()}
@@ -133,20 +126,28 @@ func (s *Server) applyWrite(request writeRequest) (int, map[string]any) {
 	if found {
 		fresh = &entry
 	}
-	return http.StatusOK, map[string]any{"ok": true, "entry": fresh}
+	answer := map[string]any{"ok": true, "entry": fresh}
+	if warning != "" {
+		answer["warning"] = warning
+	}
+	return http.StatusOK, answer
 }
 
 // runWrite checks the request's operation and fields, then runs its one boardengine write.
-func (s *Server) runWrite(request writeRequest) error {
+// It returns the write's warning about the entry's decision record, which is "" for most writes.
+func (s *Server) runWrite(request writeRequest) (string, error) {
 	if !slices.Contains(writeOps, request.Op) {
-		return fmt.Errorf("unknown op %q: way forward: send one of %s", request.Op, strings.Join(writeOps, ", "))
+		return "", fmt.Errorf("unknown op %q: way forward: send one of %s", request.Op, strings.Join(writeOps, ", "))
 	}
 	if request.Op != opCreate && request.Revision == "" {
-		return fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now",
+		return "", fmt.Errorf("%s of entry %q carries no revision, so nothing was written: way forward: reload the board and act on what it holds now",
 			request.Op, request.Slug)
 	}
 	if err := checkFields(request); err != nil {
-		return err
+		return "", err
+	}
+	if err := s.refuseProject(request); err != nil {
+		return "", err
 	}
 	switch request.Op {
 	case opCreate:
@@ -156,13 +157,33 @@ func (s *Server) runWrite(request writeRequest) error {
 	case opPromote:
 		return s.promote(request)
 	case opRelease:
-		return s.statusWrite(request, releaseRule, nil)
+		return "", s.statusWrite(request, releaseRule, nil)
 	case opDraft:
-		draft := draftStatus
-		return s.statusWrite(request, draftRule, &draft)
+		draft := boardengine.StatusDraft
+		return "", s.statusWrite(request, draftRule, &draft)
 	default:
-		return s.statusWrite(request, undraftRule, nil)
+		return "", s.statusWrite(request, undraftRule, nil)
 	}
+}
+
+// refuseProject refuses a create of any kind other than a task or a note, and an edit of a project.
+func (s *Server) refuseProject(request writeRequest) error {
+	switch request.Op {
+	case opCreate:
+		kind, given := request.Fields["kind"]
+		if given && kind != boardengine.KindTask && kind != boardengine.KindNote {
+			return fmt.Errorf("the page creates a task or a note, not kind %v, so nothing was written: way forward: create a project with lym board upsert", kind)
+		}
+	case opEdit:
+		task, found, err := s.board.GetTask(request.Slug)
+		if err != nil {
+			return fmt.Errorf("read entry %q: %w", request.Slug, err)
+		}
+		if found && task.Kind == boardengine.KindProject {
+			return fmt.Errorf("entry %q is a project, and the page edits tasks and notes: way forward: edit it with lym board upsert", request.Slug)
+		}
+	}
+	return nil
 }
 
 // checkFields refuses a request that sets a field its operation does not take, naming the fields it may set.
@@ -188,47 +209,29 @@ func checkFields(request writeRequest) error {
 
 // upsert runs a create or an edit: the request's fields, with its slug, through UpsertTaskReporting.
 // expected is the revision the write section checks, and "" expects no entry of the slug.
-func (s *Server) upsert(request writeRequest, expected string) error {
+// It returns the write's warning about the entry's decision record.
+func (s *Server) upsert(request writeRequest, expected string) (string, error) {
 	fields := maps.Clone(request.Fields)
 	if fields == nil {
 		fields = map[string]any{}
 	}
 	fields["slug"] = request.Slug
-	_, err := s.board.Expecting(request.Slug, expected).UpsertTaskReporting(fields)
-	return err
+	result, err := s.board.Expecting(request.Slug, expected).UpsertTaskReporting(fields)
+	return result.RecordWarning, err
 }
 
-// promote runs a promote.
+// promote runs a promote and returns its warning about the entry's decision record.
 // A task is refused by its kind in the current view; the write section then checks the revision and promotes.
-func (s *Server) promote(request writeRequest) error {
+func (s *Server) promote(request writeRequest) (string, error) {
 	entry, found, err := s.viewEntry(request.Slug)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if found && entry.Kind == boardengine.KindTask {
-		return fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
+		return "", fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
 	}
-	_, err = s.board.Expecting(request.Slug, request.Revision).PromoteTo(request.Slug, "", nil)
-	return err
-}
-
-// Stale refusals the view judges for a status write, worded as boardengine's own stale refusal is.
-// This package cannot construct boardengine's refusal, so it repeats the wording.
-const (
-	staleRemovedFormat = `entry "%s" was removed since the page read it, so nothing was written: way forward: reload the board and act on what it holds now`
-	staleChangedFormat = `entry "%s" changed since the page read it, so nothing was written: way forward: compare the fresh entry and send the edit again`
-)
-
-// staleEntry refuses a status write whose entry the view holds at another revision, or does not hold.
-// fresh is the entry as the view holds it, and nil when the view holds none.
-type staleEntry struct {
-	fresh   *boardengine.ViewEntry
-	message string
-}
-
-// Error returns the refusal's message, which ends in its way forward.
-func (e *staleEntry) Error() string {
-	return e.message
+	result, err := s.board.Expecting(request.Slug, request.Revision).PromoteTo(request.Slug, "", nil)
+	return result.RecordWarning, err
 }
 
 // statusWrite runs a release, a draft or an undraft.
@@ -242,10 +245,10 @@ func (s *Server) statusWrite(request writeRequest, rule func(boardengine.ViewEnt
 		return err
 	}
 	if !found {
-		return &staleEntry{message: fmt.Sprintf(staleRemovedFormat, request.Slug)}
+		return boardengine.NewStaleEntryError(request.Slug, nil)
 	}
 	if entry.Revision != request.Revision {
-		return &staleEntry{fresh: &entry, message: fmt.Sprintf(staleChangedFormat, request.Slug)}
+		return boardengine.NewStaleEntryError(request.Slug, &entry)
 	}
 	if err := rule(entry); err != nil {
 		return err
@@ -288,7 +291,7 @@ func undraftRule(entry boardengine.ViewEntry) error {
 		return fmt.Errorf("entry %q has no status, so it is released already and nothing was written", entry.Slug)
 	case boardengine.IsRunStatus(&entry.Status):
 		return fmt.Errorf("entry %q is held by a run (status %q): way forward: clear it with lym board set-status", entry.Slug, entry.Status)
-	case entry.Status != draftStatus:
+	case entry.Status != boardengine.StatusDraft:
 		return fmt.Errorf("undraft takes a draft task; entry %q has status %q: way forward: release it with the page's release",
 			entry.Slug, entry.Status)
 	}

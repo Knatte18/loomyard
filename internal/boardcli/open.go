@@ -45,7 +45,7 @@ type openDeps struct {
 	Paths boardserve.StatePaths
 	// Prime returns the anchored directory of the hub's prime worktree, where a new server starts.
 	Prime func() (string, error)
-	// Spawn starts a server in primeAnchor, with its stderr appended to logPath.
+	// Spawn starts a server in primeAnchor, with its stdout and stderr appended to logPath.
 	Spawn func(primeAnchor, logPath string) error
 	// Probe reports whether the server on port answers with token.
 	Probe func(port int, token string) bool
@@ -104,9 +104,10 @@ func runOpen(deps openDeps) (openResult, error) {
 
 // awaitServer reads the state file on each try, every deps.Poll.
 // It stops at a state whose pid runs and whose server answers a probe with the state's token.
-// It gives up once deps.StartBound is spent, and the boolean reports whether a state answered.
+// It gives up once deps.StartBound has passed, probes included, and the boolean reports whether a state answered.
 func awaitServer(deps openDeps) (boardserve.State, bool, error) {
-	for waited := time.Duration(0); ; waited += deps.Poll {
+	deadline := time.Now().Add(deps.StartBound)
+	for {
 		state, found, err := boardserve.ReadState(deps.Paths)
 		if err != nil {
 			return boardserve.State{}, false, err
@@ -114,7 +115,7 @@ func awaitServer(deps openDeps) (boardserve.State, bool, error) {
 		if found && deps.Running(state.PID) && deps.Probe(state.Port, state.Token) {
 			return state, true, nil
 		}
-		if waited >= deps.StartBound {
+		if !time.Now().Before(deadline) {
 			return boardserve.State{}, false, nil
 		}
 		time.Sleep(deps.Poll)
@@ -138,7 +139,7 @@ func waitOpener(exited <-chan error, bound time.Duration) error {
 
 // serverSilent is the refusal for a server that did not answer within the start bound.
 func serverSilent(deps openDeps) error {
-	return fmt.Errorf("the board server did not answer within %s; its log %s opens with its pid: way forward: end that process if it hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
+	return fmt.Errorf("the board server did not answer within %s: way forward: read its log %s for the server's error first, end the process named there only if it still runs and hangs, then run lym board open again", deps.StartBound, deps.Paths.Log)
 }
 
 // openerFailure names the opener that failed and the launcher the operator can open by hand.
@@ -212,7 +213,8 @@ func openerCap(location *lymcwd.Location, strand string) time.Duration {
 	return shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), strand).Cap
 }
 
-// spawnServer starts `lym board serve` in primeAnchor, with its stderr appended to logPath.
+// spawnServer starts `lym board serve` in primeAnchor, with its stdout and stderr appended to logPath.
+// A server that fails to start prints its reason to stdout.
 // The server is detached and reaped in the background.
 func spawnServer(primeAnchor, logPath string) error {
 	binary, err := selfexec.LymBinary()
@@ -226,6 +228,7 @@ func spawnServer(primeAnchor, logPath string) error {
 	defer logFile.Close()
 	cmd := exec.Command(binary, "board", "serve")
 	cmd.Dir = primeAnchor
+	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	proc.Detach(cmd)
 	logger.Info("boardcli: spawn the board server", "binary", binary, "dir", primeAnchor)

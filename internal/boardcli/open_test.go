@@ -1,11 +1,13 @@
-// open_test.go tests runOpen, the decision `lym board open` makes.
-// It runs over fake seams and real lock and state files in a temp directory.
+// open_test.go tests runOpen, the decision `lym board open` makes, and the wiring of the two viewer verbs.
+// runOpen runs over fake seams and real lock and state files in a temp directory.
 // No row spawns a process or starts an opener, so the tests run in tier0.
 
 package boardcli
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,11 +15,75 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestViewerVerbWiring checks what the viewer verbs derive from the caller's strand name.
+func TestViewerVerbWiring(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("OnlyAStrandNameCapsTheWaitForTheOpener", func(t *testing.T) {
+		t.Parallel()
+		location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "prime", AnchorRel: "."}
+		if got := openerCap(location, ""); got != 0 {
+			t.Errorf("openerCap with no strand name = %s; want none", got)
+		}
+		// A name that does not parse takes the keep-warm fallback cap, whatever the config holds.
+		if got := openerCap(location, "unparsed"); got != shuttleengine.DefaultAwaitCap {
+			t.Errorf("openerCap with a strand name = %s; want the keep-warm cap %s", got, shuttleengine.DefaultAwaitCap)
+		}
+	})
+
+	t.Run("OrchAndOperatorAreNotRefused", func(t *testing.T) {
+		t.Parallel()
+		for _, strand := range []string{"", "ly:some-task:orch"} {
+			if err := refuseRunAgent("open", strand); err != nil {
+				t.Errorf("refuseRunAgent(%q) = %v; want nil", strand, err)
+			}
+		}
+	})
+
+	t.Run("ServerStartedUnderAStrandNameCreatesATask", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		config := boardengine.Config{
+			Path:         dir,
+			Readme:       "Home.md",
+			DesignPrefix: "proposal-",
+			Types:        []boardengine.Label{{Name: "bug"}},
+			SkipGit:      true,
+			StrandName:   "ly:some-task:webster",
+		}
+		server, err := boardserve.NewServer(boardserve.ServerConfig{
+			Board:     boardengine.New(serverBoardConfig(config)),
+			BoardPath: dir,
+			Token:     "token",
+			Port:      4321,
+			PollBound: time.Second,
+			Now:       time.Now,
+		})
+		if err != nil {
+			t.Fatalf("NewServer: %v", err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/write",
+			strings.NewReader(`{"op":"create","slug":"gamma","fields":{"title":"Gamma","labels":["bug"]}}`))
+		request.Host = "127.0.0.1:4321"
+		request.Header.Set("Authorization", "Bearer token")
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+		server.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusOK {
+			t.Errorf("create through the write API = %d; want 200: %s", recorder.Code, recorder.Body.String())
+		}
+	})
+}
 
 // openFixture is a state directory with fake seams around runOpen.
 // spawns records the prime anchors Spawn was asked to start a server in.
@@ -135,6 +201,8 @@ func TestRunOpen(t *testing.T) {
 	t.Run("NewServerWrittenMidWaitIsTheAnswer", func(t *testing.T) {
 		t.Parallel()
 		f := newOpenFixture(t)
+		// The answer takes a second probe, so the bound must not expire on a slow machine before it.
+		f.deps.StartBound = time.Minute
 		holdServerLock(t, f.paths)
 		writeServerState(t, f.paths, boardserve.State{PID: 1, Port: 1111, Token: "old"})
 		newServer := boardserve.State{PID: 2, Port: 2222, Token: "new"}

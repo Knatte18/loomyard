@@ -73,12 +73,11 @@ func TestServer(t *testing.T) {
 	t.Run("RefusalsChangeNothing", refusalsChangeNothing)
 	t.Run("PageServesTheEmbeddedPage", pageServesTheEmbeddedPage)
 	t.Run("BoardMatchesView", boardMatchesView)
-	t.Run("APIRequestRecordsItsTime", apiRequestRecordsItsTime)
 	t.Run("OpsMatchTheCLIVerbs", opsMatchTheCLIVerbs)
+	t.Run("SameOriginWriteIsAccepted", sameOriginWriteIsAccepted)
 	t.Run("RefusedWritesChangeNothing", refusedWritesChangeNothing)
 	t.Run("CreateOfExistingSlugIsConflict", createOfExistingSlugIsConflict)
-	t.Run("EditWithOlderRevisionIsConflict", editWithOlderRevisionIsConflict)
-	t.Run("ReleaseWithOlderRevisionIsConflict", releaseWithOlderRevisionIsConflict)
+	t.Run("OlderRevisionIsConflict", olderRevisionIsConflict)
 	t.Run("ReleaseOfRemovedEntryIsConflictWithNullEntry", releaseOfRemovedEntryIsConflictWithNullEntry)
 	t.Run("AnsweredRevisionIsAccepted", answeredRevisionIsAccepted)
 	t.Run("UnchangedAtBound", unchangedAtBound)
@@ -136,7 +135,8 @@ func refusalsChangeNothing(t *testing.T) {
 }
 
 // pageServesTheEmbeddedPage checks GET / needs no token and returns the embedded page.
-// The policy's hashes name the page's inline elements, and the page holds each API and file route path.
+// The policy denies by default, connects only to itself and hashes the page's inline elements,
+// and the page holds each API and file route path.
 func pageServesTheEmbeddedPage(t *testing.T) {
 	t.Parallel()
 	board, dir := newBoard(t)
@@ -153,6 +153,11 @@ func pageServesTheEmbeddedPage(t *testing.T) {
 	policy := recorder.Header().Get("Content-Security-Policy")
 	if strings.Contains(policy, "unsafe-inline") {
 		t.Errorf("policy %q allows unsafe-inline", policy)
+	}
+	for name, want := range map[string]string{"default-src": "'none'", "connect-src": "'self'"} {
+		if got := policyDirective(policy, name); got != want {
+			t.Errorf("%s = %q; want %q", name, got, want)
+		}
 	}
 	if got, want := policyDirective(policy, "script-src"), sourceList(page, testInlineScript); got != want {
 		t.Errorf("script-src = %q; want %q", got, want)
@@ -193,17 +198,6 @@ func boardMatchesView(t *testing.T) {
 	}
 	if string(body.Board) != string(want) {
 		t.Errorf("board = %s; want the projection Board.View builds: %s", body.Board, want)
-	}
-}
-
-// apiRequestRecordsItsTime checks an API request records its arrival through the server's clock.
-func apiRequestRecordsItsTime(t *testing.T) {
-	t.Parallel()
-	board, dir := newBoard(t)
-	server := newServer(t, board, dir, time.Second)
-	serve(server, "", http.MethodGet, "/api/board", "", bearer())
-	if got := server.lastAPIRequest(); !got.Equal(testClock()) {
-		t.Errorf("lastAPIRequest = %v; want %v", got, testClock())
 	}
 }
 
@@ -256,7 +250,7 @@ func opsMatchTheCLIVerbs(t *testing.T) {
 			slug:    "alpha",
 			prepare: releaseAlpha,
 			cli: func(board *boardengine.Board) error {
-				draft := draftStatus
+				draft := boardengine.StatusDraft
 				_, err := board.SetStatusReleasingProject("alpha", &draft)
 				return err
 			},
@@ -300,6 +294,18 @@ func opsMatchTheCLIVerbs(t *testing.T) {
 	}
 }
 
+// sameOriginWriteIsAccepted checks a write that names the server's own origin is saved.
+func sameOriginWriteIsAccepted(t *testing.T) {
+	t.Parallel()
+	board, dir := newBoard(t)
+	server := newServer(t, board, dir, time.Second)
+	body := writeBody(t, opEdit, "alpha", map[string]any{"title": "Edited"}, currentRevision(t, board, "alpha"))
+	recorder := serve(server, "", http.MethodPost, "/api/write", body, withHeader(jsonWrite(), "Origin", "http://127.0.0.1:4321"))
+	if recorder.Code != http.StatusOK {
+		t.Errorf("status = %d; want 200: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
 // refusedWritesChangeNothing checks each refused write answers its status with its words and writes nothing.
 func refusedWritesChangeNothing(t *testing.T) {
 	t.Parallel()
@@ -327,6 +333,10 @@ func refusedWritesChangeNothing(t *testing.T) {
 			status: http.StatusUnprocessableEntity, phrase: "is not one of the create fields"},
 		{name: "UnknownRequestKey", body: `{"op":"edit","slug":"alpha","revision":"x","extra":1}`,
 			status: http.StatusBadRequest, phrase: "unknown key"},
+		{name: "CreateOfProject", op: opCreate, slug: "delta", fields: map[string]any{"kind": "project", "title": "Delta"},
+			status: http.StatusUnprocessableEntity, phrase: "creates a task or a note"},
+		{name: "EditOfProject", prepare: addProject, body: `{"op":"edit","slug":"gamma","revision":"x","fields":{"title":"Renamed"}}`,
+			status: http.StatusUnprocessableEntity, phrase: "is a project"},
 	}
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
@@ -372,44 +382,38 @@ func createOfExistingSlugIsConflict(t *testing.T) {
 	}
 }
 
-// editWithOlderRevisionIsConflict checks an edit at a replaced revision answers 409 with the fresh entry.
-func editWithOlderRevisionIsConflict(t *testing.T) {
+// olderRevisionIsConflict checks a write at a replaced revision answers 409 with the fresh entry and writes nothing.
+func olderRevisionIsConflict(t *testing.T) {
 	t.Parallel()
-	board, dir := newBoard(t)
-	server := newServer(t, board, dir, time.Second)
-	older := currentRevision(t, board, "alpha")
-	if _, err := board.UpsertTaskReporting(map[string]any{"slug": "alpha", "title": "Second"}); err != nil {
-		t.Fatalf("edit alpha: %v", err)
+	rows := []struct {
+		name   string
+		op     string
+		slug   string
+		fields map[string]any
+	}{
+		{"Edit", opEdit, "alpha", map[string]any{"title": "Stale"}},
+		{"Release", opRelease, "alpha", nil},
+		{"Promote", opPromote, "beta", nil},
 	}
-	before := boardJSON(t, dir)
-	recorder := serve(server, "", http.MethodPost, "/api/write",
-		writeBody(t, opEdit, "alpha", map[string]any{"title": "Stale"}, older), jsonWrite())
-	answered := checkRefusal(t, recorder, http.StatusConflict, "changed since the page read it")
-	if fresh := currentRevision(t, board, "alpha"); answered.Entry == nil || answered.Entry.Revision != fresh {
-		t.Errorf("entry = %+v; want the fresh alpha at revision %s", answered.Entry, fresh)
-	}
-	if got := boardJSON(t, dir); got != before {
-		t.Errorf("board.json changed under a stale edit")
-	}
-}
-
-// releaseWithOlderRevisionIsConflict checks a release at an older revision answers 409 with the fresh entry.
-func releaseWithOlderRevisionIsConflict(t *testing.T) {
-	t.Parallel()
-	board, dir := newBoard(t)
-	server := newServer(t, board, dir, time.Second)
-	older := currentRevision(t, board, "alpha")
-	if _, err := board.UpsertTaskReporting(map[string]any{"slug": "alpha", "title": "Second"}); err != nil {
-		t.Fatalf("edit alpha: %v", err)
-	}
-	before := boardJSON(t, dir)
-	recorder := serve(server, "", http.MethodPost, "/api/write", writeBody(t, opRelease, "alpha", nil, older), jsonWrite())
-	answered := checkRefusal(t, recorder, http.StatusConflict, "changed since the page read it")
-	if fresh := currentRevision(t, board, "alpha"); answered.Entry == nil || answered.Entry.Revision != fresh {
-		t.Errorf("entry = %+v; want the fresh alpha at revision %s", answered.Entry, fresh)
-	}
-	if got := boardJSON(t, dir); got != before {
-		t.Errorf("board.json changed under a stale release")
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			board, dir := newBoard(t)
+			server := newServer(t, board, dir, time.Second)
+			older := currentRevision(t, board, row.slug)
+			if _, err := board.UpsertTaskReporting(map[string]any{"slug": row.slug, "title": "Second"}); err != nil {
+				t.Fatalf("edit %s: %v", row.slug, err)
+			}
+			before := boardJSON(t, dir)
+			recorder := serve(server, "", http.MethodPost, "/api/write", writeBody(t, row.op, row.slug, row.fields, older), jsonWrite())
+			answered := checkRefusal(t, recorder, http.StatusConflict, "changed since the page read it")
+			if fresh := currentRevision(t, board, row.slug); answered.Entry == nil || answered.Entry.Revision != fresh {
+				t.Errorf("entry = %+v; want the fresh %s at revision %s", answered.Entry, row.slug, fresh)
+			}
+			if got := boardJSON(t, dir); got != before {
+				t.Errorf("board.json changed under a stale %s", row.op)
+			}
+		})
 	}
 }
 
@@ -483,7 +487,9 @@ func changeWakesWaiter(t *testing.T) {
 		t.Fatalf("create gamma: %v", err)
 	}
 	after := boardRevision(t, dir)
-	server.BoardChanged(after)
+	if _, err := server.refreshRevision(); err != nil {
+		t.Fatalf("refreshRevision: %v", err)
+	}
 	recorder := <-answered
 	var body struct {
 		Unchanged bool                  `json:"unchanged"`
@@ -520,33 +526,50 @@ func drainAnswersAtOnce(t *testing.T) {
 	}
 }
 
-// fileRoute checks GET /file/<name> serves a listed design file and answers 404 for any other name.
+// fileRoute checks GET /file/<name> serves each listed design and decision file and answers 404 for any other name.
 func fileRoute(t *testing.T) {
 	t.Parallel()
 	board, dir := newBoard(t)
+	addProject(t, board)
+	if err := board.StoreDecisionRecord("alpha", []byte("Alpha record.\n")); err != nil {
+		t.Fatalf("StoreDecisionRecord: %v", err)
+	}
 	server := newServer(t, board, dir, time.Second)
 	view, err := board.View()
 	if err != nil {
 		t.Fatalf("View: %v", err)
 	}
-	name := designFileOf(view, "alpha")
-	if name == "" {
-		t.Fatalf("the board lists no design file for alpha")
+	listed := map[string]string{"entry design": designFileOf(view, "alpha")}
+	for _, entry := range view.Entries {
+		if entry.Slug == "alpha" {
+			listed["decision"] = entry.DecisionFile
+		}
 	}
-	recorder := serve(server, "", http.MethodGet, "/file/"+name+"?t="+testToken, "", nil)
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("GET /file/%s status = %d; want 200", name, recorder.Code)
+	for _, project := range view.Projects {
+		if project.Slug == "gamma" {
+			listed["project design"] = project.DesignFile
+		}
 	}
-	assertHeaders(t, recorder)
-	want, err := os.ReadFile(filepath.Join(dir, name))
-	if err != nil {
-		t.Fatalf("read %s: %v", name, err)
-	}
-	if recorder.Body.String() != string(want) {
-		t.Errorf("GET /file/%s body differs from the file on disk", name)
-	}
-	if got := recorder.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
-		t.Errorf("Content-Type = %q; want text/plain; charset=utf-8", got)
+	for _, kind := range []string{"entry design", "decision", "project design"} {
+		name := listed[kind]
+		if name == "" {
+			t.Fatalf("the board lists no %s file", kind)
+		}
+		recorder := serve(server, "", http.MethodGet, "/file/"+name+"?t="+testToken, "", nil)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("GET /file/%s status = %d; want 200", name, recorder.Code)
+		}
+		assertHeaders(t, recorder)
+		want, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		if recorder.Body.String() != string(want) {
+			t.Errorf("GET /file/%s body differs from the file on disk", name)
+		}
+		if got := recorder.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+			t.Errorf("Content-Type = %q; want text/plain; charset=utf-8", got)
+		}
 	}
 	for _, target := range []string{"/file/unlisted.md?t=" + testToken, "/file/a/b.md?t=" + testToken} {
 		refused := serve(server, "", http.MethodGet, target, "", nil)
@@ -731,6 +754,15 @@ func designFileOf(view boardengine.BoardView, slug string) string {
 		}
 	}
 	return ""
+}
+
+// addProject adds the project gamma, which has a body.
+func addProject(t *testing.T, board *boardengine.Board) {
+	t.Helper()
+	fields := map[string]any{"slug": "gamma", "kind": "project", "title": "Gamma", "labels": []string{"bug"}, "body": "Gamma body."}
+	if _, err := board.UpsertTaskReporting(fields); err != nil {
+		t.Fatalf("add the project gamma: %v", err)
+	}
 }
 
 // releaseAlpha releases the task alpha, so it carries no status.

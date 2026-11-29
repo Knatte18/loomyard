@@ -269,9 +269,18 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		}
 	})
 
-	t.Run("RefusesABeamMemberNamedAsTheMarkOrAKeyTheBuilderWrites", func(t *testing.T) {
-		for _, name := range []string{"lym.generated", "folders", "settings"} {
-			t.Run(name, func(t *testing.T) {
+	t.Run("RefusesAMemberNamedAsTheMarkOrAKeyTheBuilderWrites", func(t *testing.T) {
+		rows := []struct {
+			name, member string
+			onHubFile    bool
+		}{
+			{"BeamFileMark", "lym.generated", false},
+			{"BeamFileFolders", "folders", false},
+			{"BeamFileSettings", "settings", false},
+			{"HubFileMark", "lym.generated", true},
+		}
+		for _, row := range rows {
+			t.Run(row.name, func(t *testing.T) {
 				h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 				hubforge.AddPairWith(t, h, "b", beamAddOptions)
 				path := fabricengine.HubWorkspacePath(h.Location)
@@ -283,16 +292,16 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 					}
 				}
 				t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
-					if beam == "" {
+					if (beam == "") != row.onHubFile {
 						return nil
 					}
-					return map[string]json.RawMessage{name: json.RawMessage("{}")}
+					return map[string]json.RawMessage{row.member: json.RawMessage("{}")}
 				}))
 
 				_, err := fabricengine.RegenerateHubWorkspace(fabricengine.NewMutations(h.Path), h.Location)
 
 				if err == nil {
-					t.Fatalf("RegenerateHubWorkspace = nil error; want a refusal of the member %q", name)
+					t.Fatalf("RegenerateHubWorkspace = nil error; want a refusal of the member %q", row.member)
 				}
 				for _, file := range []string{path, beamPath} {
 					if got, err := os.ReadFile(file); err != nil || string(got) != string(stale) {
@@ -326,6 +335,35 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 			if tasks := string(workspaceDocument(t, file)["tasks"]); tasks != `{"version": "2.0.0"}` {
 				t.Errorf("%s tasks member = %s; want the hook's value", filepath.Base(file), tasks)
 			}
+		}
+	})
+
+	t.Run("WritesABeamFileWithNoMemberWhenItsAnchorCannotBeRead", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPairWith(t, h, "b", beamAddOptions)
+		beamPath := fabricengine.BeamWorkspacePath(h.Location, "b")
+		if err := os.Remove(beamPath); err != nil {
+			t.Fatalf("remove the beam file: %v", err)
+		}
+		marker := filepath.Join(h.PairRecordsSibling("b"), lymcwd.AnchorFileName)
+		// The hook runs for the hub's file after the pairs are listed and before any beam file is built,
+		// which is where the beam's anchor can turn unreadable.
+		t.Cleanup(fabricengine.InstallWorkspaceContent(func(_, beam, _ string) map[string]json.RawMessage {
+			if beam == "" {
+				if err := os.RemoveAll(marker); err != nil {
+					t.Errorf("remove the anchor marker: %v", err)
+				}
+				if err := os.Mkdir(marker, 0o755); err != nil {
+					t.Errorf("make the anchor marker unreadable: %v", err)
+				}
+			}
+			return map[string]json.RawMessage{"tasks": json.RawMessage(`{"version": "2.0.0"}`)}
+		}))
+
+		regenerateHub(t, h)
+
+		if _, ok := workspaceDocument(t, beamPath)["tasks"]; ok {
+			t.Errorf("%s carries a tasks key with the beam's anchor unreadable", filepath.Base(beamPath))
 		}
 	})
 

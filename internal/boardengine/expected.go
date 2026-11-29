@@ -35,6 +35,16 @@ func (e *StaleEntryError) Error() string {
 	return e.message
 }
 
+// NewStaleEntryError returns the refusal of a write on the entry slug whose expected revision no longer holds.
+// fresh is the entry as the board now holds it, and a nil fresh means the entry was removed.
+func NewStaleEntryError(slug string, fresh *ViewEntry) *StaleEntryError {
+	format := staleChangedFormat
+	if fresh == nil {
+		format = staleRemovedFormat
+	}
+	return &StaleEntryError{Fresh: fresh, message: fmt.Sprintf(format, slug)}
+}
+
 // Expecting returns a copy of b whose writes check that the entry slug holds revision under the write lock.
 // An empty revision expects no entry of slug, so the write creates it.
 // The receiver is unchanged, so every verb of b writes as it did without a revision.
@@ -57,7 +67,7 @@ func (b *Board) checkExpected(loaded []Task, primeOwner string) error {
 	case index < 0 && revision == "":
 		return nil
 	case index < 0:
-		return &StaleEntryError{message: fmt.Sprintf(staleRemovedFormat, slug)}
+		return NewStaleEntryError(slug, nil)
 	case revision == "":
 		return b.staleEntry(loaded, primeOwner, slug, staleExistsFormat)
 	case EntryRevision(loaded[index]) == revision:

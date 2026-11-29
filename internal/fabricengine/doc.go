@@ -1807,7 +1807,7 @@
 // The write goes through an `os.Root` at the hub, so a symlink planted at the file's path that escapes the hub is refused.
 // Fabric names no workspace key but its own mark.
 // The members of the installed `WorkspaceContent` hook pass on to `internal/vscode` unread.
-// Fabric first refuses a member named as the mark on a beam's file.
+// Fabric first refuses a member named as the mark, on the hub's file and on a beam's.
 // The hook is handed the hub path, the file's beam slug and that worktree's anchor path.
 // The slug is empty for the hub's own file.
 //

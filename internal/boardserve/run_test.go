@@ -54,6 +54,36 @@ func TestRun(t *testing.T) {
 	t.Run("WaitingPollAnswersUnchangedAtExit", waitingPollAnswersUnchangedAtExit)
 	t.Run("ChangeWakesWaitingPollThroughWatch", changeWakesWaitingPollThroughWatch)
 	t.Run("ChangeWakesWaitingPollThroughTimer", changeWakesWaitingPollThroughTimer)
+	t.Run("WatchWaitDoublesToItsCeilingAndAChangeResetsIt", watchWaitDoublesAndResets)
+}
+
+// watchWaitDoublesAndResets checks the watch loop's timer waits over an unchanged board, then after a change.
+func watchWaitDoublesAndResets(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := f.start(t)
+	timer := f.awaitTimer(t, r)
+	if got := f.clock.lastWait(); got != time.Second {
+		t.Fatalf("first wait = %s; want 1s", got)
+	}
+	for _, want := range []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 8 * time.Second} {
+		timer <- testClock()
+		timer = f.awaitTimer(t, r)
+		if got := f.clock.lastWait(); got != want {
+			t.Fatalf("wait over an unchanged board = %s; want %s", got, want)
+		}
+	}
+	f.changeBoard(t)
+	timer <- testClock()
+	f.awaitTimer(t, r)
+	if got := f.clock.lastWait(); got != time.Second {
+		t.Errorf("wait after a change = %s; want 1s", got)
+	}
+
+	r.cancel()
+	if err := expectExit(t, r); err != nil {
+		t.Fatalf("Run = %v; want nil", err)
+	}
 }
 
 // liveIsFalseWithoutStateDirectory checks a missing state directory reads as no server.
@@ -319,7 +349,7 @@ func waitingPollAnswersUnchangedAtExit(t *testing.T) {
 }
 
 // changeWakesWaitingPollThroughWatch checks an event on board.json wakes a waiting poll with the new projection.
-// The injected timer never fires.
+// An event inside the floor reads nothing until the floor timer fires, and the loop's regular timer never fires.
 func changeWakesWaitingPollThroughWatch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -332,7 +362,21 @@ func changeWakesWaitingPollThroughWatch(t *testing.T) {
 	answered := f.startRequest(t, http.MethodGet, routeBoard+"?after="+before, "", nil)
 
 	f.changeBoard(t)
-	f.events <- fswatch.Event{Name: boardFileName, Op: "write"}
+	f.events <- fswatch.Event{Name: boardengine.BoardFileRel(), Op: "write"}
+	floor := f.awaitTimer(t, r)
+	if got := f.clock.lastWait(); got != time.Second {
+		t.Errorf("floor wait = %s; want 1s with no time passed since the last wake", got)
+	}
+	// A wake calls Replaced before it reads the board.
+	if got := f.checks.Load(); got != 0 {
+		t.Errorf("the loop woke %d times before the floor timer fired; want none", got)
+	}
+	select {
+	case got := <-answered:
+		t.Fatalf("the poll answered %d before the floor timer fired", got.status)
+	default:
+	}
+	floor <- testClock()
 	checkChangedPoll(t, awaitReply(t, answered), before)
 
 	r.cancel()
@@ -374,6 +418,8 @@ type runFixture struct {
 	log        *os.File
 	watchFails bool
 	replaced   atomic.Bool
+	// checks counts the calls of Replaced.
+	checks     atomic.Int32
 	registered int
 }
 
@@ -414,10 +460,13 @@ func (f *runFixture) options() Options {
 			f.registered++
 			return nil
 		},
-		Replaced: f.replaced.Load,
-		Watch:    f.watch,
-		Now:      f.clock.Now,
-		After:    f.clock.After,
+		Replaced: func() bool {
+			f.checks.Add(1)
+			return f.replaced.Load()
+		},
+		Watch: f.watch,
+		Now:   f.clock.Now,
+		After: f.clock.After,
 	}
 }
 
@@ -500,6 +549,7 @@ type fakeClock struct {
 	mu    sync.Mutex
 	now   time.Time
 	reads int
+	wait  time.Duration
 	armed chan chan time.Time
 }
 
@@ -517,10 +567,20 @@ func (c *fakeClock) Now() time.Time {
 }
 
 // After returns a timer the test fires, and hands it to the test through armed.
-func (c *fakeClock) After(time.Duration) <-chan time.Time {
+func (c *fakeClock) After(wait time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	c.wait = wait
+	c.mu.Unlock()
 	timer := make(chan time.Time, 1)
 	c.armed <- timer
 	return timer
+}
+
+// lastWait returns the duration of the timer armed last.
+func (c *fakeClock) lastWait() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.wait
 }
 
 // set sets the time Now returns.

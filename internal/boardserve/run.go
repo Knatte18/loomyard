@@ -24,10 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 )
 
-// boardFileName names the file the watch loop reads for changes, in the board directory.
-const boardFileName = "board.json"
-
-// watchFloor is the watch loop's shortest wait, which a change returns the loop to.
+// watchFloor is the shortest time between two wakes of the watch loop, and the wait a change returns the loop to.
 const watchFloor = time.Second
 
 // watchCeiling is the longest wait the watch loop backs off to while the board holds still.
@@ -150,25 +147,24 @@ func newToken() (string, error) {
 
 // watchBoard is the server's one watch loop.
 // It wakes on an event on board.json or on its timer, and each wake reads the board's revision:
-// a change is passed to the server, which wakes the waiting polls, and the wait returns to watchFloor.
+// a change wakes the server's waiting polls, and the wait returns to watchFloor.
 // While the board holds still the wait doubles, up to watchCeiling.
+// An event less than watchFloor after the last wake is held until that much time has passed.
 // It returns why the server ends.
 // The reason is "stopped" when ctx ends and "replaced" when the binary was replaced.
 // It is "idle" when no API request has come for opts.IdleBound.
 // The bound counts from started when no request has come at all.
 func watchBoard(ctx context.Context, opts Options, server *Server, started time.Time) string {
 	var events <-chan fswatch.Event
-	if source, err := opts.Watch(opts.BoardPath, boardFileName); err != nil {
-		logf(opts.Log, "board server: watch %s: %v; reading it on the timer alone", boardFileName, err)
+	if source, err := opts.Watch(opts.BoardPath, boardengine.BoardFileRel()); err != nil {
+		logf(opts.Log, "board server: watch %s: %v; reading it on the timer alone", boardengine.BoardFileRel(), err)
 	} else {
 		defer source.Close()
 		events = source.Events()
 	}
-	known, err := boardengine.BoardRevision(opts.BoardPath)
-	if err != nil {
-		logf(opts.Log, "board server: read the board revision: %v", err)
-	}
+	known := server.storedRevision()
 	wait := watchFloor
+	lastWake := started
 	for {
 		timer := opts.After(wait)
 		select {
@@ -178,21 +174,28 @@ func watchBoard(ctx context.Context, opts Options, server *Server, started time.
 			if !live {
 				events = nil
 			}
+			if rest := watchFloor - opts.Now().Sub(lastWake); rest > 0 {
+				select {
+				case <-ctx.Done():
+					return "stopped"
+				case <-opts.After(rest):
+				}
+			}
 		case <-timer:
 		}
+		lastWake = opts.Now()
 		if opts.Replaced() {
 			return "replaced"
 		}
-		if opts.Now().Sub(lastActive(server, started)) >= opts.IdleBound {
+		if lastWake.Sub(lastActive(server, started)) >= opts.IdleBound {
 			return "idle"
 		}
-		revision, err := boardengine.BoardRevision(opts.BoardPath)
+		revision, err := server.refreshRevision()
 		switch {
 		case err != nil:
-			logf(opts.Log, "board server: read the board revision: %v", err)
+			logf(opts.Log, "board server: %v", err)
 		case revision != known:
 			known = revision
-			server.BoardChanged(revision)
 			wait = watchFloor
 			continue
 		}

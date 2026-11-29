@@ -198,6 +198,8 @@ a {
   var CREATE_KEY = "create";
   var OPEN_LINE = "The board server does not answer. Run lym board open to start it.";
   var REBUILD_LINE = "The board data is missing or did not parse. Run lym board rerender.";
+  var UNKNOWN_WRITE_LINE =
+    "The board server's answer did not arrive, so the write may or may not be saved. Check the entry before sending it again.";
   var BULLET = /^\s*[-*+]\s+(.*)$/;
   var ORDERED = /^\s*\d+[.)]\s+(.*)$/;
   var HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
@@ -212,6 +214,7 @@ a {
   var state = {
     board: null,
     revision: "",
+    emptyWait: RETRY_FIRST_MS,
     token: "",
     filters: { kind: [], type: [], area: [] },
     search: "",
@@ -248,20 +251,35 @@ a {
     });
   }
 
-  // fetchJSON resolves with the answer body, which always carries an ok key.
-  // A network failure or a body that is not an answer is retried with backoff for a bounded minute.
+  // fetchJSON sends one request and resolves with the answer body, which always carries an ok key.
+  // It rejects on a network failure or a body that is not an answer.
   function fetchJSON(path, init) {
+    return fetch(path, init).then(function (response) {
+      return response.json().then(function (body) {
+        if (body === null || typeof body !== "object" || !("ok" in body)) {
+          throw new Error("unexpected answer");
+        }
+        return body;
+      });
+    });
+  }
+
+  // fetchBoard resolves with a board answer whose ok is true.
+  // A network failure, a body that is not an answer and a refusal are retried with backoff for a bounded minute.
+  // A refusal's message shows while it is retried, and the rejection carries it.
+  function fetchBoard(path) {
     var started = Date.now();
     var wait = RETRY_FIRST_MS;
     function attempt() {
-      return fetch(path, init)
-        .then(function (response) {
-          return response.json().then(function (body) {
-            if (body === null || typeof body !== "object" || !("ok" in body)) {
-              throw new Error("unexpected answer");
-            }
-            return body;
-          });
+      return fetchJSON(path, { headers: authHeaders(false), cache: "no-store" })
+        .then(function (answer) {
+          if (!answer.ok) {
+            var refused = new Error("refused");
+            refused.refusal = answer.error || "";
+            showStatus(refused.refusal);
+            throw refused;
+          }
+          return answer;
         })
         .catch(function (error) {
           if (Date.now() - started >= RETRY_BOUND_MS) {
@@ -307,20 +325,25 @@ a {
     if (state.revision) {
       path += "?after=" + encodeURIComponent(state.revision);
     }
-    fetchJSON(path, { headers: authHeaders(false), cache: "no-store" })
+    fetchBoard(path)
       .then(function (answer) {
-        if (!answer.ok) {
-          showStatus(answer.error || OPEN_LINE);
-          return;
-        }
-        state.revision = answer.revision || state.revision;
+        state.revision = answer.revision;
         if (answer.board) {
           applyBoard(answer.board);
         }
         showStatus("");
-        poll();
+        if (state.revision) {
+          state.emptyWait = RETRY_FIRST_MS;
+          poll();
+          return;
+        }
+        // With no revision the server cannot hold the next request, so the page waits instead.
+        setTimeout(poll, state.emptyWait);
+        state.emptyWait = Math.min(state.emptyWait * 2, RETRY_LAST_MS);
       })
-      .catch(showOffline);
+      .catch(function (error) {
+        showStatus(error.refusal ? error.refusal + " " + OPEN_LINE : OPEN_LINE);
+      });
   }
 
   function applyBoard(board) {
@@ -393,14 +416,19 @@ a {
     if (revision !== undefined) {
       body.revision = revision;
     }
-    fetchJSON(WRITE_PATH, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) })
-      .then(function (answer) {
-        onAnswer(key, slug, draftKey, answer);
-      })
-      .catch(showOffline);
+    // A write is sent once: a second send of a saved write would be refused as stale or as already existing.
+    fetchJSON(WRITE_PATH, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) }).then(
+      function (answer) {
+        onAnswer(key, slug, draftKey, revision, answer);
+      },
+      function () {
+        setMessage(key, UNKNOWN_WRITE_LINE, true, null);
+      }
+    );
   }
 
-  function onAnswer(key, slug, draftKey, answer) {
+  function onAnswer(key, slug, draftKey, sentRevision, answer) {
+    var kept = state.drafts["edit:" + slug];
     showStatus("");
     if (answer.ok) {
       if (answer.entry) {
@@ -408,17 +436,24 @@ a {
       }
       if (draftKey) {
         delete state.drafts[draftKey];
+      } else if (kept && answer.entry && kept.revision === sentRevision) {
+        // The action alone moved the entry on from the revision the unsent edit was started on.
+        kept.revision = answer.entry.revision;
       }
       if (key === CREATE_KEY) {
         state.createOpen = false;
       }
-      state.messages[key] = { text: "Saved.", error: false, fresh: null };
+      state.messages[key] = { text: "Saved.", error: false, fresh: null, warning: answer.warning || "" };
     } else {
       var message = { text: answer.error || "The write was refused.", error: true, fresh: null };
       if (answer.entry !== undefined) {
         if (answer.entry) {
           upsertEntry(answer.entry);
           message.fresh = answer.entry;
+          // The refusal shows the fresh entry beside the edit, so a second send is made against it.
+          if (kept && key !== CREATE_KEY) {
+            kept.revision = answer.entry.revision;
+          }
         } else {
           dropEntry(slug);
         }
@@ -446,19 +481,24 @@ a {
     var key = "edit:" + slug;
     var fields = {
       title: draftValue(key, "title", entry.title),
-      labels: splitList(draftValue(key, "labels", entry.types.concat(entry.areas).join(", "))),
       brief: draftValue(key, "brief", entry.brief),
       body: draftValue(key, "body", entry.body)
     };
     var projectSlug = projectSlugOf(entry.project);
     var draft = state.drafts[key] || {};
+    // Unedited labels are left out, so a save never reorders the stored ones.
+    if (draft.labels !== undefined) {
+      fields.labels = splitList(draft.labels);
+    }
     if (projectSlug !== null || draft.project !== undefined) {
       fields.project = draftValue(key, "project", projectSlug);
     }
     if (entry.kind === "task" && draft.depends_on !== undefined) {
       fields.depends_on = splitList(draft.depends_on);
     }
-    send("entry:" + slug, "edit", slug, entry.revision, fields, key);
+    // An edit goes out at the revision it was started on, whatever the board has refreshed to since.
+    var revision = draft.revision !== undefined ? draft.revision : entry.revision;
+    send("entry:" + slug, "edit", slug, revision, fields, key);
   }
 
   function submitCreate() {
@@ -960,6 +1000,9 @@ a {
     }
     var box = el("div", message.error ? "notice" : "facts");
     box.appendChild(el("p", message.error ? "error" : null, message.text));
+    if (message.warning) {
+      box.appendChild(el("p", "error", message.warning));
+    }
     if (message.fresh) {
       var fresh = message.fresh;
       box.appendChild(el("p", "facts", "Entry on the board now:"));
@@ -1099,10 +1142,10 @@ a {
     holder.appendChild(button(state.createOpen ? "Hide new entry" : "New entry", { "data-action": "toggle-create" }));
     if (state.createOpen) {
       holder.appendChild(createForm());
-      var message = messageNode(CREATE_KEY);
-      if (message) {
-        holder.appendChild(message);
-      }
+    }
+    var message = messageNode(CREATE_KEY);
+    if (message) {
+      holder.appendChild(message);
     }
   }
 
@@ -1137,11 +1180,38 @@ a {
     }
   }
 
+  // keepingFocus runs rebuild, then returns the focus and the caret to the draft control that held them.
+  function keepingFocus(rebuild) {
+    var active = document.activeElement;
+    var key = active && active.getAttribute("data-draft");
+    if (!key) {
+      rebuild();
+      return;
+    }
+    var field = active.getAttribute("data-field");
+    var start = active.selectionStart;
+    var end = active.selectionEnd;
+    rebuild();
+    var control = Array.prototype.find.call(document.querySelectorAll("[data-draft]"), function (candidate) {
+      return candidate.getAttribute("data-draft") === key && candidate.getAttribute("data-field") === field;
+    });
+    if (!control) {
+      return;
+    }
+    control.focus({ preventScroll: true });
+    // A select has no caret.
+    if (typeof start === "number") {
+      control.setSelectionRange(start, end);
+    }
+  }
+
   function renderAll() {
-    renderHeader();
-    renderCreate();
-    renderOrphans();
-    renderBoard();
+    keepingFocus(function () {
+      renderHeader();
+      renderCreate();
+      renderOrphans();
+      renderBoard();
+    });
   }
 
   function onClick(event) {
@@ -1183,10 +1253,13 @@ a {
     var field = target.getAttribute("data-field");
     if (!state.drafts[key]) {
       state.drafts[key] = {};
+      if (key.indexOf("edit:") === 0) {
+        state.drafts[key].revision = knownEntry(key.slice("edit:".length)).revision;
+      }
     }
     state.drafts[key][field] = target.value;
     if (field === "kind") {
-      renderCreate();
+      keepingFocus(renderCreate);
     }
   }
 

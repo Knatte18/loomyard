@@ -116,14 +116,14 @@ func InstallWorkspaceContent(hook WorkspaceContent) (restore func()) {
 }
 
 // workspaceMembers returns the installed hook's members for one workspace file, and nil with no hook installed.
-// A beam's file refuses a member named beamWorkspaceMark, the mark fabric owns on it.
+// It refuses a member named beamWorkspaceMark, the mark fabric owns on a beam's file.
 func workspaceMembers(hubPath, beam, anchorPath string) (map[string]json.RawMessage, error) {
 	hook := installedWorkspaceContent.Load()
 	if hook == nil {
 		return nil, nil
 	}
 	members := (*hook)(hubPath, beam, anchorPath)
-	if _, marked := members[beamWorkspaceMark]; marked && beam != "" {
+	if _, marked := members[beamWorkspaceMark]; marked {
 		return nil, fmt.Errorf("the workspace-content hook returned a member named %q, the mark fabric owns on a beam's workspace file", beamWorkspaceMark)
 	}
 	return members, nil
