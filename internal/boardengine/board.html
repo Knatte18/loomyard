@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+:root { color-scheme: light dark; --text: #1d2125; --muted: #66707a; --back: #ffffff; --panel: #f3f5f7; --line: #d8dde2; --accent: #0b62c4; --warn: #9a4d00; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #e3e6e9; --muted: #98a2ac; --back: #16191c; --panel: #20252a; --line: #343b42; --accent: #6cb0ff; --warn: #ffb066; }
+}
+body { margin: 0 auto; max-width: 60rem; padding: 1rem; font: 15px/1.45 system-ui, sans-serif; color: var(--text); background: var(--back); }
+a { color: var(--accent); }
+h1 { margin: 0; font-size: 1.4rem; }
+h3 { margin: 0.8rem 0 0.3rem; font-size: 0.95rem; color: var(--muted); }
+.meta, .facts, .status, .labels { color: var(--muted); font-size: 0.85rem; }
+.notice { color: var(--warn); white-space: pre-wrap; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0; }
+button, input, select, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0.2rem 0.5rem; }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+input[type="search"] { width: 100%; box-sizing: border-box; margin-top: 0.6rem; }
+summary { cursor: pointer; }
+.project { margin-top: 0.8rem; }
+.project .project { margin-left: 1rem; }
+.project > summary { font-weight: 600; }
+.entry { border-top: 1px solid var(--line); padding: 0.25rem 0; }
+.entry > summary span { margin-right: 0.5rem; }
+.handle { display: inline-block; min-width: 2.5rem; font-family: ui-monospace, monospace; }
+.detail { margin: 0.3rem 0 0.6rem 2.5rem; }
+.body pre, .fresh pre { background: var(--panel); padding: 0.5rem; overflow-x: auto; white-space: pre-wrap; }
+form { display: grid; gap: 0.35rem; margin: 0.5rem 0; }
+form label { display: grid; gap: 0.15rem; font-size: 0.85rem; color: var(--muted); }
+textarea { min-height: 6rem; }
+.beside { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.beside > * { flex: 1 1 18rem; }
+.fresh { border: 1px solid var(--warn); border-radius: 4px; padding: 0.5rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Board</h1>
+  <div class="meta" id="meta"></div>
+</header>
+<p class="notice" id="notice" hidden></p>
+<input type="search" id="search" placeholder="Search handle, slug, title, brief and body">
+<div id="filters"></div>
+<div id="create"></div>
+<main id="board"></main>
+<div id="unsent"></div>
+<script src="board-data.js"></script>
+<script>
+"use strict";
+(function () {
+  var API_BOARD = "/api/board";
+  var API_WRITE = "/api/write";
+  var FILE_ROUTE = "/file/";
+  var ROOT = "P0";
+  var TOKEN_KEY = "board-token";
+  var overHTTP = location.protocol === "http:";
+
+  var board = null;
+  var token = "";
+  var selected = { kind: new Set(), types: new Set(), areas: new Set() };
+  var searchText = "";
+  var openEntries = new Set();
+  var closedProjects = new Set();
+  // Edit forms by slug, kept across renders so an unsent edit survives a refresh.
+  var editForms = new Map();
+  // The last answer to an action on each entry, by slug.
+  var actionMessages = new Map();
+  var createForm = null;
+
+  function byId(id) { return document.getElementById(id); }
+
+  function element(tag, text, className) {
+    var node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function showNotice(text) {
+    var notice = byId("notice");
+    notice.textContent = text;
+    notice.hidden = !text;
+  }
+
+  // Markdown subset. The whole body is escaped before any markup is added.
+
+  function escapeHTML(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function unescapeHTML(text) {
+    return text.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
+  }
+
+  function safeTarget(escaped) {
+    var target = unescapeHTML(escaped).replace(/^[\u0000- ]+|[\u0000- ]+$/g, "").replace(/[\t\r\n]/g, "");
+    var scheme = /^([a-z][a-z0-9+.\-]*):/i.exec(target);
+    if (scheme) {
+      var name = scheme[1].toLowerCase();
+      return name === "http" || name === "https" ? target : null;
+    }
+    return /^[\/\\]{2}/.test(target) ? null : target;
+  }
+
+  function emphasis(text) {
+    return text
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+      .replace(/(^|[^\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>");
+  }
+
+  // inline renders one block's escaped text. Code spans and links are set aside so emphasis never rewrites them.
+  function inline(text) {
+    var held = [];
+    function hold(markup) {
+      held.push(markup);
+      return "\u0000" + (held.length - 1) + "\u0000";
+    }
+    text = text.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, function (_, fence, code) {
+      return hold("<code>" + code + "</code>");
+    });
+    text = text.replace(/\[([^\]]*)\]\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g, function (whole, label, target) {
+      var href = safeTarget(target);
+      if (href === null) return whole;
+      return hold("<a target=\"_blank\" rel=\"noopener noreferrer\" href=\"" + escapeHTML(href) + "\">" + emphasis(label) + "</a>");
+    });
+    text = emphasis(text);
+    // A link label may itself hold a held code span, so restore until none is left.
+    while (/\u0000\d+\u0000/.test(text)) {
+      text = text.replace(/\u0000(\d+)\u0000/g, function (_, index) { return held[Number(index)]; });
+    }
+    return text;
+  }
+
+  function markdown(source) {
+    var lines = escapeHTML(source.replace(/\u0000/g, "")).split(/\r?\n/);
+    var out = [];
+    var paragraph = [];
+    var list = null;
+    var fence = null;
+    var code = [];
+    function endParagraph() {
+      if (paragraph.length) out.push("<p>" + inline(paragraph.join("\n")) + "</p>");
+      paragraph = [];
+    }
+    function endList() {
+      if (list) out.push("<" + list.tag + ">" + list.items.map(function (item) { return "<li>" + inline(item) + "</li>"; }).join("") + "</" + list.tag + ">");
+      list = null;
+    }
+    function endBlock() { endParagraph(); endList(); }
+    function endCode() {
+      out.push("<pre><code>" + code.join("\n") + "</code></pre>");
+      code = [];
+      fence = null;
+    }
+    lines.forEach(function (line) {
+      var match;
+      if (fence) {
+        if (line.trim().indexOf(fence) === 0) endCode();
+        else code.push(line);
+        return;
+      }
+      if ((match = /^ {0,3}(```|~~~)/.exec(line))) {
+        endBlock();
+        fence = match[1];
+      } else if ((match = /^ {0,3}(#{1,6})\s+(.*)$/.exec(line))) {
+        endBlock();
+        var level = Math.min(match[1].length + 2, 6);
+        out.push("<h" + level + ">" + inline(match[2]) + "</h" + level + ">");
+      } else if ((match = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line))) {
+        endParagraph();
+        var tag = /\d/.test(match[1]) ? "ol" : "ul";
+        if (list && list.tag !== tag) endList();
+        if (!list) list = { tag: tag, items: [] };
+        list.items.push(match[2]);
+      } else if (!line.trim()) {
+        endBlock();
+      } else if (list) {
+        list.items[list.items.length - 1] += "\n" + line.trim();
+      } else {
+        paragraph.push(line);
+      }
+    });
+    if (fence) endCode();
+    endBlock();
+    return out.join("");
+  }
+
+  // Viewer.
+
+  function age(stamp) {
+    var minutes = Math.max(0, Math.floor((Date.now() - Date.parse(stamp)) / 60000));
+    if (minutes < 60) return minutes + "m";
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h";
+    var days = Math.floor(minutes / 1440);
+    if (days < 14) return days + "d";
+    if (days < 60) return Math.floor(days / 7) + "w";
+    if (days < 365) return Math.floor(days / 30) + "mo";
+    return Math.floor(days / 365) + "y";
+  }
+
+  function matches(entry) {
+    if (selected.kind.size && !selected.kind.has(entry.kind)) return false;
+    if (selected.types.size && !entry.types.some(function (label) { return selected.types.has(label); })) return false;
+    if (selected.areas.size && !entry.areas.some(function (label) { return selected.areas.has(label); })) return false;
+    if (!searchText) return true;
+    return [entry.handle, entry.slug, entry.title, entry.brief, entry.body].join("\n").toLowerCase().indexOf(searchText) >= 0;
+  }
+
+  function filterGroup(name, values) {
+    var group = element("div", null, "filters");
+    values.forEach(function (value) {
+      var button = element("button", value);
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(selected[name].has(value)));
+      button.addEventListener("click", function () {
+        if (!selected[name].delete(value)) selected[name].add(value);
+        button.setAttribute("aria-pressed", String(selected[name].has(value)));
+        renderEntries();
+      });
+      group.appendChild(button);
+    });
+    return group;
+  }
+
+  function fileLink(label, name) {
+    var link = element("a", label);
+    link.href = overHTTP ? FILE_ROUTE + encodeURIComponent(name) + "?t=" + encodeURIComponent(token) : "./" + encodeURIComponent(name);
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
+  }
+
+  function factsLine(entry) {
+    var facts = [entry.slug, entry.kind];
+    if (entry.owner) facts.push("owner " + entry.owner);
+    if (entry.recipe) facts.push("recipe " + entry.recipe);
+    if (entry.created) facts.push("age " + age(entry.created));
+    if (entry.revised) facts.push("revised " + age(entry.revised) + " ago");
+    if (entry.waits_on.length) facts.push("after " + entry.waits_on.join(", "));
+    var line = element("div", facts.join(" · "), "facts");
+    if (entry.design_file) line.append(" · ", fileLink("design", entry.design_file));
+    if (entry.decision_file) line.append(" · ", fileLink("decision", entry.decision_file));
+    return line;
+  }
+
+  function entryRow(entry) {
+    var row = element("details", null, "entry");
+    row.open = openEntries.has(entry.slug);
+    var summary = element("summary");
+    summary.append(element("span", entry.handle, "handle"), element("span", entry.title));
+    if (entry.status) summary.append(element("span", entry.status, "status"));
+    summary.append(element("span", entry.types.concat(entry.areas).join(", "), "labels"));
+    row.appendChild(summary);
+
+    var detail = element("div", null, "detail");
+    row.appendChild(detail);
+    function fill() {
+      detail.replaceChildren();
+      if (entry.brief) detail.appendChild(element("p", entry.brief));
+      detail.appendChild(factsLine(entry));
+      var body = element("div", null, "body");
+      body.innerHTML = markdown(entry.body);
+      detail.appendChild(body);
+      if (overHTTP) {
+        detail.appendChild(actionsFor(entry));
+        detail.appendChild(editFormFor(entry).node);
+      }
+    }
+    if (row.open) fill();
+    row.addEventListener("toggle", function () {
+      if (row.open) {
+        openEntries.add(entry.slug);
+        if (!detail.firstChild) fill();
+      } else {
+        openEntries.delete(entry.slug);
+      }
+    });
+    return row;
+  }
+
+  // projectGroup renders one project with the projects under it, or null when the filters leave it empty.
+  function projectGroup(project, entriesByProject, nested) {
+    var group = element("details", null, "project");
+    var count = 0;
+    var children = [];
+    if (nested) {
+      board.projects.forEach(function (child) {
+        if (child.parent !== project.handle) return;
+        var sub = projectGroup(child, entriesByProject, true);
+        if (!sub) return;
+        count += sub.count;
+        children.push(sub.node);
+      });
+    }
+    var own = entriesByProject.get(project.handle) || [];
+    count += own.length;
+    if (!count) return null;
+
+    var summary = element("summary", project.handle + " " + project.title + " (" + count + ")");
+    group.appendChild(summary);
+    group.open = !closedProjects.has(project.handle);
+    group.addEventListener("toggle", function () {
+      if (group.open) closedProjects.delete(project.handle);
+      else closedProjects.add(project.handle);
+    });
+    if (project.brief) group.appendChild(element("div", project.brief, "meta"));
+    if (project.design_file) group.appendChild(fileLink("design", project.design_file));
+    children.forEach(function (child) { group.appendChild(child); });
+
+    var sections = board.sections.slice();
+    own.forEach(function (entry) { if (sections.indexOf(entry.section) < 0) sections.push(entry.section); });
+    sections.forEach(function (section) {
+      var rows = own.filter(function (entry) { return entry.section === section; });
+      if (!rows.length) return;
+      group.appendChild(element("h3", section + " (" + rows.length + ")"));
+      rows.forEach(function (entry) { group.appendChild(entryRow(entry)); });
+    });
+    return { node: group, count: count };
+  }
+
+  function renderEntries() {
+    if (!board) return;
+    var focused = document.activeElement;
+    var listed = new Set(board.projects.map(function (project) { return project.handle; }));
+    var entriesByProject = new Map();
+    board.entries.filter(matches).forEach(function (entry) {
+      var handle = listed.has(entry.project) ? entry.project : ROOT;
+      if (!entriesByProject.has(handle)) entriesByProject.set(handle, []);
+      entriesByProject.get(handle).push(entry);
+    });
+
+    var groups = [];
+    board.projects.forEach(function (project) {
+      if (project.parent === ROOT) groups.push(projectGroup(project, entriesByProject, true));
+    });
+    board.projects.forEach(function (project) {
+      if (project.handle === ROOT) groups.push(projectGroup(project, entriesByProject, false));
+    });
+    byId("board").replaceChildren.apply(byId("board"), groups.filter(Boolean).map(function (group) { return group.node; }));
+    renderUnsent();
+    if (focused && focused.isConnected && focused !== document.activeElement) focused.focus();
+  }
+
+  // renderUnsent keeps the edits of entries the board no longer holds, so their text is not lost.
+  function renderUnsent() {
+    var held = new Set(board.entries.map(function (entry) { return entry.slug; }));
+    var nodes = [];
+    editForms.forEach(function (form, slug) {
+      if (!held.has(slug) && form.dirty) nodes.push(element("h3", "Unsent edit of removed entry " + slug), form.node);
+    });
+    byId("unsent").replaceChildren.apply(byId("unsent"), nodes);
+  }
+
+  function render() {
+    byId("meta").textContent = "Rendered " + board.rendered + " · prime owner " + (board.prime_owner || "none recorded");
+    byId("filters").replaceChildren(filterGroup("kind", ["task", "note"]), filterGroup("types", board.types), filterGroup("areas", board.areas));
+    if (createForm) createForm.refresh();
+    renderEntries();
+  }
+
+  // Requests.
+
+  function sleep(milliseconds) {
+    return new Promise(function (resolve) { setTimeout(resolve, milliseconds); });
+  }
+
+  // request retries a failed request with backoff for a minute before it gives up.
+  function request(path, options) {
+    var delay = 1000;
+    var waited = 0;
+    options.headers = Object.assign({ Authorization: "Bearer " + token }, options.headers);
+    options.cache = "no-store";
+    function attempt() {
+      return fetch(path, options).then(function (response) {
+        if (response.status === 401 || response.status === 421 || response.status >= 500) throw new Error("request failed");
+        return response.json();
+      }).catch(function (error) {
+        if (waited >= 60000) {
+          showNotice("The board server does not answer: run lym board open.");
+          throw error;
+        }
+        var pause = delay;
+        waited += pause;
+        delay = Math.min(delay * 2, 8000);
+        return sleep(pause).then(attempt);
+      });
+    }
+    return attempt().then(function (answer) {
+      showNotice("");
+      return answer;
+    });
+  }
+
+  function poll(revision) {
+    var path = revision === null ? API_BOARD : API_BOARD + "?after=" + encodeURIComponent(revision);
+    request(path, {}).then(function (answer) {
+      if (!answer.ok) {
+        showNotice(answer.error);
+        return;
+      }
+      if (!answer.unchanged) {
+        board = answer.board;
+        render();
+      }
+      poll(answer.revision);
+    }, function () {});
+  }
+
+  function write(payload) {
+    return request(API_WRITE, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+  }
+
+  // Writes.
+
+  function replaceEntry(slug, entry) {
+    var index = board.entries.findIndex(function (candidate) { return candidate.slug === slug; });
+    if (!entry) {
+      if (index >= 0) board.entries.splice(index, 1);
+    } else if (index >= 0) {
+      board.entries[index] = entry;
+    } else {
+      board.entries.push(entry);
+    }
+  }
+
+  function freshPanel(entry) {
+    var panel = element("div", null, "fresh");
+    panel.appendChild(element("strong", "The board now holds"));
+    [["title", entry.title], ["status", entry.status], ["labels", entry.types.concat(entry.areas).join(", ")], ["project", entry.project], ["brief", entry.brief]].forEach(function (field) {
+      panel.appendChild(element("div", field[0] + ": " + field[1]));
+    });
+    panel.appendChild(element("pre", entry.body));
+    return panel;
+  }
+
+  function splitList(text) {
+    return text.split(",").map(function (item) { return item.trim(); }).filter(Boolean);
+  }
+
+  function field(form, label, control) {
+    var wrapper = element("label", label);
+    wrapper.appendChild(control);
+    form.appendChild(wrapper);
+    return control;
+  }
+
+  function input(value, tag) {
+    var control = element(tag || "input");
+    control.value = value;
+    return control;
+  }
+
+  function choice(values, value) {
+    var control = element("select");
+    setOptions(control, values.map(function (item) { return [item, item]; }), value);
+    return control;
+  }
+
+  function setOptions(select, options, value) {
+    select.replaceChildren.apply(select, options.map(function (option) {
+      var node = element("option", option[1]);
+      node.value = option[0];
+      return node;
+    }));
+    select.value = value;
+  }
+
+  function projectOptions() {
+    return [["", "none"]].concat(board.projects.filter(function (project) { return project.handle !== ROOT; })
+      .map(function (project) { return [project.slug, project.handle + " " + project.title]; }));
+  }
+
+  function projectSlug(handle) {
+    if (handle === ROOT) return "";
+    var project = board.projects.find(function (candidate) { return candidate.handle === handle; });
+    return project ? project.slug : handle;
+  }
+
+  // entryFields adds the fields a create and an edit share, and returns a reader of their values.
+  function entryFields(form, entry) {
+    var title = field(form, "Title", input(entry.title));
+    var labels = field(form, "Labels, comma-separated", input(entry.types.concat(entry.areas).join(", ")));
+    var brief = field(form, "Brief", input(entry.brief));
+    var body = field(form, "Body", input(entry.body, "textarea"));
+    var project = field(form, "Project", element("select"));
+    var current = projectSlug(entry.project);
+    var options = projectOptions();
+    if (!options.some(function (option) { return option[0] === current; })) options.push([current, current]);
+    setOptions(project, options, current);
+    return {
+      project: project,
+      read: function () {
+        return { title: title.value, labels: splitList(labels.value), brief: brief.value, body: body.value, project: project.value };
+      }
+    };
+  }
+
+  function editFormFor(entry) {
+    var kept = editForms.get(entry.slug);
+    if (kept && (kept.dirty || kept.revision === entry.revision)) return kept;
+
+    var form = element("form");
+    var message = element("div", "", "notice");
+    var fresh = element("div");
+    var node = element("div", null, "beside");
+    node.append(form, fresh);
+    var state = { node: node, revision: entry.revision, dirty: false };
+    var shared = entryFields(form, entry);
+    var filled = shared.read();
+    var depends = null;
+    var clearDepends = null;
+    if (entry.kind === "task") {
+      depends = field(form, "depends_on, comma-separated slugs (replaces the list; empty keeps it)", input(""));
+      clearDepends = field(form, "Remove every dependency", element("input"));
+      clearDepends.type = "checkbox";
+    }
+    var save = element("button", "Save");
+    form.append(save, message);
+    form.addEventListener("input", function () { state.dirty = true; });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var values = shared.read();
+      var changed = {};
+      Object.keys(values).forEach(function (key) {
+        if (JSON.stringify(values[key]) !== JSON.stringify(filled[key])) changed[key] = values[key];
+      });
+      if (clearDepends && clearDepends.checked) changed.depends_on = [];
+      else if (depends && depends.value.trim()) changed.depends_on = splitList(depends.value);
+      save.disabled = true;
+      write({ op: "edit", slug: entry.slug, revision: state.revision, fields: changed }).then(function (answer) {
+        save.disabled = false;
+        if (answer.ok) {
+          editForms.delete(entry.slug);
+          actionMessages.set(entry.slug, "Saved.");
+          replaceEntry(entry.slug, answer.entry);
+          renderEntries();
+          return;
+        }
+        message.textContent = answer.error;
+        if (!("entry" in answer)) return;
+        state.dirty = true;
+        if (answer.entry) {
+          state.revision = answer.entry.revision;
+          fresh.replaceChildren(freshPanel(answer.entry));
+        } else {
+          fresh.replaceChildren();
+        }
+        replaceEntry(entry.slug, answer.entry);
+        renderEntries();
+      }, function () { save.disabled = false; });
+    });
+    editForms.set(entry.slug, state);
+    return state;
+  }
+
+  function actionsFor(entry) {
+    var actions = [];
+    var run = /^.+ · .+$/.test(entry.status);
+    if (entry.kind === "task" && entry.status && !run) actions.push("release");
+    if (entry.kind === "note") actions.push("promote");
+    if (entry.kind === "task" && !entry.status) actions.push("draft");
+    if (entry.kind === "task" && entry.status === "draft") actions.push("undraft");
+
+    var bar = element("div", null, "filters");
+    actions.forEach(function (op) {
+      var button = element("button", op);
+      button.type = "button";
+      button.addEventListener("click", function () {
+        button.disabled = true;
+        write({ op: op, slug: entry.slug, revision: entry.revision }).then(function (answer) {
+          actionMessages.set(entry.slug, answer.ok ? "" : answer.error);
+          if (answer.ok || "entry" in answer) {
+            var form = editForms.get(entry.slug);
+            if (form && answer.entry) form.revision = answer.entry.revision;
+            if (form && !form.dirty) editForms.delete(entry.slug);
+            replaceEntry(entry.slug, answer.entry);
+          }
+          button.disabled = false;
+          renderEntries();
+        }, function () { button.disabled = false; });
+      });
+      bar.appendChild(button);
+    });
+    bar.appendChild(element("span", actionMessages.get(entry.slug) || "", "notice"));
+    return bar;
+  }
+
+  function buildCreateForm() {
+    var details = element("details");
+    details.appendChild(element("summary", "New entry"));
+    var form = element("form");
+    var message = element("div", "", "notice");
+    var fresh = element("div");
+    var node = element("div", null, "beside");
+    node.append(form, fresh);
+    details.appendChild(node);
+
+    var slug = field(form, "Slug", input(""));
+    var kind = field(form, "Kind", choice(["note", "task"], "note"));
+    var shared = entryFields(form, { title: "", types: [], areas: [], brief: "", body: "", project: ROOT });
+    var depends = field(form, "depends_on, comma-separated slugs (task only)", input(""));
+    var save = element("button", "Create");
+    form.append(save, message);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var fields = shared.read();
+      fields.kind = kind.value;
+      if (!fields.project) delete fields.project;
+      if (kind.value === "task" && depends.value.trim()) fields.depends_on = splitList(depends.value);
+      var created = slug.value.trim();
+      save.disabled = true;
+      write({ op: "create", slug: created, fields: fields }).then(function (answer) {
+        save.disabled = false;
+        message.textContent = answer.ok ? "Created." : answer.error;
+        fresh.replaceChildren();
+        if (answer.ok) {
+          form.reset();
+          replaceEntry(created, answer.entry);
+        } else if (answer.entry) {
+          fresh.appendChild(freshPanel(answer.entry));
+          replaceEntry(created, answer.entry);
+        }
+        renderEntries();
+      }, function () { save.disabled = false; });
+    });
+    byId("create").appendChild(details);
+    return {
+      refresh: function () { setOptions(shared.project, projectOptions(), shared.project.value); }
+    };
+  }
+
+  function start() {
+    byId("search").addEventListener("input", function (event) {
+      searchText = event.target.value.toLowerCase();
+      renderEntries();
+    });
+    if (!overHTTP) {
+      if (window.BOARD === undefined) {
+        showNotice("No board data beside this page: run lym board rerender.");
+        return;
+      }
+      board = window.BOARD;
+      render();
+      return;
+    }
+    var fragment = location.hash.slice(1);
+    if (fragment) {
+      sessionStorage.setItem(TOKEN_KEY, fragment);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    token = sessionStorage.getItem(TOKEN_KEY) || "";
+    if (!token) {
+      showNotice("This tab holds no access to the board server: run lym board open.");
+      return;
+    }
+    request(API_BOARD, {}).then(function (answer) {
+      if (!answer.ok) {
+        showNotice(answer.error);
+        return;
+      }
+      board = answer.board;
+      createForm = buildCreateForm();
+      render();
+      poll(answer.revision);
+    }, function () {});
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>
