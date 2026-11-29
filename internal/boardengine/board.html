@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa;
+  --fg: #1d1d1b;
+  --muted: #6b6b66;
+  --line: #d9d9d4;
+  --accent: #2b5d8a;
+  --warn: #9a4a00;
+  --chip: #ececE7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #181816;
+    --fg: #e8e8e3;
+    --muted: #9a9a94;
+    --line: #3a3a36;
+    --accent: #7fb0e0;
+    --warn: #f0a050;
+    --chip: #2a2a27;
+  }
+}
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  padding: 16px 20px 48px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.5 system-ui, sans-serif;
+}
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 18px 0 6px; }
+h3 { font-size: 14px; margin: 12px 0 4px; color: var(--muted); }
+.meta { color: var(--muted); margin: 0 0 12px; }
+.notice { border: 1px solid var(--warn); color: var(--warn); padding: 6px 10px; margin: 0 0 12px; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 12px; }
+.toggles { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.toggles > span { color: var(--muted); margin-right: 2px; }
+.chip, button {
+  font: inherit;
+  color: var(--fg);
+  background: var(--chip);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1px 9px;
+  cursor: pointer;
+}
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+input[type="search"], input, select, textarea {
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  padding: 2px 4px;
+}
+.project { border-left: 2px solid var(--line); padding-left: 12px; margin: 10px 0 14px; }
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 3px 0;
+  cursor: pointer;
+  border-bottom: 1px solid var(--line);
+}
+.row .handle { color: var(--muted); min-width: 3em; font-variant-numeric: tabular-nums; }
+.row .title { flex: 1; }
+.row .status { font-size: 12px; color: var(--accent); }
+.row .labels { font-size: 12px; color: var(--muted); }
+.detail { padding: 6px 0 12px 3em; }
+.detail a { margin-right: 12px; }
+.facts { color: var(--muted); margin: 0 0 6px; }
+.body h4, .body h5, .body h6 { margin: 8px 0 4px; }
+.body pre { background: var(--chip); padding: 6px 8px; overflow-x: auto; }
+code { background: var(--chip); padding: 0 3px; border-radius: 3px; }
+form.edit {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  margin-top: 8px;
+  max-width: 760px;
+}
+form.edit label { color: var(--muted); padding-top: 3px; }
+form.edit textarea { min-height: 4em; }
+.actions { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.error { color: var(--warn); }
+.fresh { border: 1px dashed var(--warn); padding: 6px 8px; margin: 8px 0; max-width: 760px; }
+.orphans { margin-top: 18px; }
+</style>
+<script src="board-data.js"></script>
+</head>
+<body>
+<header>
+<h1>Board</h1>
+<p class="meta" id="meta"></p>
+</header>
+<div id="notice" class="notice" hidden></div>
+<div id="app"></div>
+<script>
+(function () {
+  'use strict';
+
+  var ROUTE_BOARD = '/api/board';
+  var ROUTE_WRITE = '/api/write';
+  var ROUTE_FILE = '/file/';
+  var ROOT_HANDLE = 'P0';
+  var TOKEN_KEY = 'lym-board-token';
+  var TOKEN_PARAM = 't';
+  var CREATE_KEY = 'create';
+  var KEEP_PROJECT = 'keep';
+  var RUN_SEPARATOR = ' · ';
+  var RETRY_FIRST_MS = 1000;
+  var RETRY_CAP_MS = 8000;
+  var RETRY_WINDOW_MS = 60000;
+  var DAY_MS = 86400000;
+  var LIVE = location.protocol === 'http:';
+
+  function emptyMap() {
+    return Object.create(null);
+  }
+
+  var state = {
+    view: null,
+    boardRevision: '',
+    token: '',
+    query: '',
+    creating: false,
+    filters: { kind: emptyMap(), types: emptyMap(), areas: emptyMap() },
+    expanded: emptyMap(),
+    revisions: emptyMap(),
+    drafts: emptyMap(),
+    fresh: emptyMap(),
+    messages: emptyMap(),
+    orphans: emptyMap()
+  };
+
+  var appEl = document.getElementById('app');
+  var metaEl = document.getElementById('meta');
+  var noticeEl = document.getElementById('notice');
+  var groupsEl = el('div', 'groups');
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    if (text !== undefined && text !== null) {
+      node.textContent = text;
+    }
+    return node;
+  }
+
+  function showNotice(text) {
+    noticeEl.textContent = text;
+    noticeEl.hidden = false;
+  }
+
+  function clearNotice() {
+    noticeEl.textContent = '';
+    noticeEl.hidden = true;
+  }
+
+  // takeToken reads the token from the URL fragment, keeps it for the tab and drops the fragment.
+  function takeToken() {
+    var token = new URLSearchParams(location.hash.replace(/^#/, '')).get(TOKEN_PARAM);
+    if (token) {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      history.replaceState(null, '', location.pathname + location.search);
+      return token;
+    }
+    return sessionStorage.getItem(TOKEN_KEY) || '';
+  }
+
+  function api(method, path, body) {
+    var init = { method: method, cache: 'no-store', headers: { Authorization: 'Bearer ' + state.token } };
+    if (body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(body);
+    }
+    return fetch(path, init).then(function (response) {
+      return response.json();
+    });
+  }
+
+  // adoptProjection replaces the shown projection and keeps the revision the page already holds for each entry.
+  function adoptProjection(view) {
+    state.view = view;
+    view.entries.forEach(function (entry) {
+      if (!(entry.slug in state.revisions)) {
+        state.revisions[entry.slug] = entry.revision;
+      }
+    });
+  }
+
+  function replaceEntry(entry) {
+    var index = -1;
+    state.view.entries.forEach(function (candidate, position) {
+      if (candidate.slug === entry.slug) {
+        index = position;
+      }
+    });
+    if (index >= 0) {
+      state.view.entries[index] = entry;
+    } else {
+      state.view.entries.push(entry);
+    }
+    state.revisions[entry.slug] = entry.revision;
+  }
+
+  function removeEntry(slug) {
+    state.view.entries = state.view.entries.filter(function (entry) {
+      return entry.slug !== slug;
+    });
+    delete state.revisions[slug];
+  }
+
+  function pollBoard() {
+    var failures = 0;
+    var firstFailure = 0;
+    function fetchNext() {
+      var path = ROUTE_BOARD;
+      if (state.boardRevision) {
+        path += '?after=' + encodeURIComponent(state.boardRevision);
+      }
+      api('GET', path).then(function (answer) {
+        if (!answer.ok) {
+          throw new Error(answer.error || 'the board server refused the read');
+        }
+        failures = 0;
+        clearNotice();
+        state.boardRevision = answer.revision;
+        if (!answer.unchanged) {
+          adoptProjection(answer.board);
+          renderAll();
+        }
+        fetchNext();
+      }).catch(function () {
+        var now = Date.now();
+        if (failures === 0) {
+          firstFailure = now;
+        }
+        failures += 1;
+        if (now - firstFailure >= RETRY_WINDOW_MS) {
+          showNotice('The board server is not answering: run lym board open.');
+          return;
+        }
+        setTimeout(fetchNext, Math.min(RETRY_FIRST_MS * Math.pow(2, failures - 1), RETRY_CAP_MS));
+      });
+    }
+    fetchNext();
+  }
+
+  function sendWrite(request) {
+    var key = request.op === 'create' ? CREATE_KEY : request.slug;
+    state.messages[key] = '';
+    api('POST', ROUTE_WRITE, request).then(function (answer) {
+      applyWriteAnswer(key, request.slug, answer);
+      renderAll();
+    }).catch(function (error) {
+      state.messages[key] = 'The write did not complete: ' + error.message;
+      renderAll();
+    });
+  }
+
+  // applyWriteAnswer takes a write's answer: a success or a refusal, a stale one carrying the fresh entry or none.
+  function applyWriteAnswer(key, slug, answer) {
+    if (answer.ok) {
+      delete state.drafts[key];
+      delete state.fresh[slug];
+      if (answer.entry) {
+        replaceEntry(answer.entry);
+      }
+      if (key === CREATE_KEY) {
+        state.creating = false;
+      }
+      return;
+    }
+    state.messages[key] = answer.error || 'The write was refused.';
+    if (!('entry' in answer)) {
+      return;
+    }
+    if (answer.entry) {
+      replaceEntry(answer.entry);
+      state.fresh[slug] = answer.entry;
+      return;
+    }
+    removeEntry(slug);
+    state.orphans[slug] = true;
+  }
+
+  function ageText(stamp) {
+    if (!stamp) {
+      return '';
+    }
+    var then = Date.parse(stamp);
+    if (isNaN(then)) {
+      return '';
+    }
+    var days = Math.floor((Date.now() - then) / DAY_MS);
+    if (days < 1) {
+      return 'under a day';
+    }
+    if (days < 7) {
+      return days + 'd';
+    }
+    if (days < 60) {
+      return Math.floor(days / 7) + 'w';
+    }
+    if (days < 730) {
+      return Math.floor(days / 30) + 'mo';
+    }
+    return Math.floor(days / 365) + 'y';
+  }
+
+  function factsText(entry) {
+    var parts = [entry.slug, entry.kind, entry.owner ? 'owner ' + entry.owner : 'no owner'];
+    if (entry.recipe) {
+      parts.push('recipe ' + entry.recipe);
+    }
+    var created = ageText(entry.created);
+    if (created) {
+      parts.push('created ' + created + ' ago');
+    }
+    var revised = ageText(entry.revised);
+    if (revised) {
+      parts.push('revised ' + revised + ' ago');
+    }
+    return parts.join(' · ');
+  }
+
+  function fileHref(name) {
+    if (!LIVE) {
+      return './' + name;
+    }
+    return ROUTE_FILE + encodeURIComponent(name) + '?' + TOKEN_PARAM + '=' + encodeURIComponent(state.token);
+  }
+
+  function fileLink(text, name) {
+    var link = el('a', null, text);
+    link.setAttribute('href', fileHref(name));
+    return link;
+  }
+
+  // safeTarget returns a link target the page keeps, or null for one it renders as plain text.
+  function safeTarget(raw) {
+    var target = raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\r\n]/g, '');
+    if (target === '') {
+      return null;
+    }
+    var scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(target);
+    if (scheme) {
+      var name = scheme[1].toLowerCase();
+      return name === 'http' || name === 'https' ? target : null;
+    }
+    if (/^[\\/]{2}/.test(target)) {
+      return null;
+    }
+    return target;
+  }
+
+  function linkNode(text, target) {
+    var href = safeTarget(target);
+    if (href === null) {
+      return document.createTextNode(text);
+    }
+    var link = el('a', null, text);
+    link.setAttribute('href', href);
+    link.setAttribute('rel', 'noopener noreferrer');
+    return link;
+  }
+
+  // inline renders the inline subset of a body into parent: code spans, links, bold and italic.
+  function inline(text, parent) {
+    var pattern = /`([^`]+)`|\[([^\]]+)\]\(([^)]*)\)|\*\*([^*]+)\*\*|\*([^*\s][^*]*)\*/g;
+    var last = 0;
+    var match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (match.index > last) {
+        parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+      }
+      if (match[1] !== undefined) {
+        parent.appendChild(el('code', null, match[1]));
+      } else if (match[2] !== undefined) {
+        parent.appendChild(linkNode(match[2], match[3]));
+      } else if (match[4] !== undefined) {
+        parent.appendChild(el('strong', null, match[4]));
+      } else {
+        parent.appendChild(el('em', null, match[5]));
+      }
+      last = pattern.lastIndex;
+    }
+    if (last < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+  }
+
+  // renderBody builds a body's markdown subset as DOM nodes; every character of it reaches the page as text.
+  function renderBody(text) {
+    var fence = /^\s*```/;
+    var heading = /^(#{1,6})\s+(.*)$/;
+    var bullet = /^\s*[-*]\s+(.*)$/;
+    var numbered = /^\s*\d+\.\s+(.*)$/;
+    var root = el('div', 'body');
+    var lines = text.replace(/\r\n?/g, '\n').split('\n');
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+      if (fence.test(line)) {
+        var code = [];
+        i += 1;
+        while (i < lines.length && !fence.test(lines[i])) {
+          code.push(lines[i]);
+          i += 1;
+        }
+        i += 1;
+        var pre = el('pre');
+        pre.appendChild(el('code', null, code.join('\n')));
+        root.appendChild(pre);
+      } else if (heading.test(line)) {
+        var match = heading.exec(line);
+        var title = el('h' + Math.min(6, match[1].length + 2));
+        inline(match[2], title);
+        root.appendChild(title);
+        i += 1;
+      } else if (bullet.test(line) || numbered.test(line)) {
+        var ordered = numbered.test(line);
+        var itemPattern = ordered ? numbered : bullet;
+        var list = el(ordered ? 'ol' : 'ul');
+        while (i < lines.length && itemPattern.test(lines[i])) {
+          var item = el('li');
+          inline(itemPattern.exec(lines[i])[1], item);
+          list.appendChild(item);
+          i += 1;
+        }
+        root.appendChild(list);
+      } else if (line.trim() === '') {
+        i += 1;
+      } else {
+        var lead = [];
+        while (i < lines.length && lines[i].trim() !== '' && !fence.test(lines[i]) && !heading.test(lines[i]) &&
+          !bullet.test(lines[i]) && !numbered.test(lines[i])) {
+          lead.push(lines[i]);
+          i += 1;
+        }
+        var paragraph = el('p');
+        inline(lead.join(' '), paragraph);
+        root.appendChild(paragraph);
+      }
+    }
+    return root;
+  }
+
+  function freshBox(fresh) {
+    var box = el('div', 'fresh');
+    box.appendChild(el('p', null, 'Current entry, as the board holds it now:'));
+    box.appendChild(el('p', null, fresh.handle + ' ' + fresh.title + (fresh.status ? RUN_SEPARATOR + fresh.status : '')));
+    if (fresh.brief) {
+      box.appendChild(el('p', null, fresh.brief));
+    }
+    if (fresh.body) {
+      box.appendChild(renderBody(fresh.body));
+    }
+    return box;
+  }
+
+  function isRunStatus(status) {
+    return status.indexOf(RUN_SEPARATOR) >= 0;
+  }
+
+  function actionsRow(entry) {
+    var row = el('div', 'actions');
+    var ops = [];
+    if (entry.kind === 'task' && entry.status !== '' && !isRunStatus(entry.status)) {
+      ops.push(['release', 'Release']);
+    }
+    if (entry.kind === 'note') {
+      ops.push(['promote', 'Promote']);
+    }
+    if (entry.kind === 'task' && entry.status === '') {
+      ops.push(['draft', 'Draft']);
+    }
+    if (entry.kind === 'task' && entry.status === 'draft') {
+      ops.push(['undraft', 'Undraft']);
+    }
+    ops.forEach(function (op) {
+      var button = el('button', null, op[1]);
+      button.type = 'button';
+      button.addEventListener('click', function () {
+        sendWrite({ op: op[0], slug: entry.slug, revision: state.revisions[entry.slug], fields: {} });
+      });
+      row.appendChild(button);
+    });
+    return row;
+  }
+
+  function splitList(text) {
+    return text.split(',').map(function (part) {
+      return part.trim();
+    }).filter(function (part) {
+      return part !== '';
+    });
+  }
+
+  function readFields(form) {
+    var values = {};
+    Array.prototype.forEach.call(form.elements, function (control) {
+      if (control.name) {
+        values[control.name] = control.value;
+      }
+    });
+    return values;
+  }
+
+  function input(name, value) {
+    var control = el('input');
+    control.type = 'text';
+    control.name = name;
+    control.value = value || '';
+    return control;
+  }
+
+  function textarea(name, value) {
+    var control = el('textarea');
+    control.name = name;
+    control.value = value || '';
+    return control;
+  }
+
+  function kindSelect(value) {
+    var select = el('select');
+    select.name = 'kind';
+    ['task', 'note'].forEach(function (kind) {
+      var option = el('option', null, kind);
+      option.value = kind;
+      select.appendChild(option);
+    });
+    select.value = value;
+    return select;
+  }
+
+  function projectSelect(current) {
+    var select = el('select');
+    select.name = 'project';
+    var options = [['', 'No project (root)']];
+    state.view.projects.forEach(function (project) {
+      if (project.handle !== ROOT_HANDLE) {
+        options.push([project.slug, project.handle + ' ' + project.title]);
+      }
+    });
+    if (current === KEEP_PROJECT) {
+      options.push([KEEP_PROJECT, 'Keep current project']);
+    }
+    options.forEach(function (pair) {
+      var option = el('option', null, pair[1]);
+      option.value = pair[0];
+      select.appendChild(option);
+    });
+    select.value = current;
+    return select;
+  }
+
+  function addField(form, label, control) {
+    form.appendChild(el('label', null, label));
+    form.appendChild(control);
+  }
+
+  // entryForm builds the create or edit form; onSubmit is null when the entry can no longer be written.
+  function entryForm(key, values, isCreate, onSubmit) {
+    var form = el('form', 'edit');
+    if (isCreate) {
+      addField(form, 'Slug', input('slug', values.slug));
+      addField(form, 'Kind', kindSelect(values.kind));
+    }
+    addField(form, 'Title', input('title', values.title));
+    addField(form, 'Labels', input('labels', values.labels));
+    addField(form, 'Brief', textarea('brief', values.brief));
+    addField(form, 'Body', textarea('body', values.body));
+    addField(form, 'Project', projectSelect(values.project));
+    addField(form, 'Depends on', input('depends_on', values.depends_on));
+    var save = el('button', null, isCreate ? 'Create' : 'Save');
+    save.type = 'submit';
+    save.disabled = onSubmit === null;
+    form.appendChild(el('span'));
+    form.appendChild(save);
+    var keep = function () {
+      state.drafts[key] = readFields(form);
+    };
+    form.addEventListener('input', keep);
+    form.addEventListener('change', keep);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (onSubmit !== null) {
+        onSubmit(readFields(form));
+      }
+    });
+    return form;
+  }
+
+  function requestFields(values, kind) {
+    var fields = { title: values.title, labels: splitList(values.labels), brief: values.brief, body: values.body };
+    if (values.project !== KEEP_PROJECT) {
+      fields.project = values.project;
+    }
+    var dependsOn = splitList(values.depends_on);
+    if (kind === 'task' && dependsOn.length > 0) {
+      fields.depends_on = dependsOn;
+    }
+    return fields;
+  }
+
+  function projectSlugFor(handle) {
+    if (!handle || handle === ROOT_HANDLE) {
+      return '';
+    }
+    var match = state.view.projects.find(function (project) {
+      return project.handle === handle;
+    });
+    return match ? match.slug : KEEP_PROJECT;
+  }
+
+  function editDefaults(entry) {
+    return {
+      title: entry.title,
+      labels: entry.types.concat(entry.areas).join(', '),
+      brief: entry.brief,
+      body: entry.body,
+      project: projectSlugFor(entry.project),
+      depends_on: ''
+    };
+  }
+
+  function editForm(entry) {
+    var values = state.drafts[entry.slug] || editDefaults(entry);
+    return entryForm(entry.slug, values, false, function (fields) {
+      sendWrite({
+        op: 'edit',
+        slug: entry.slug,
+        revision: state.revisions[entry.slug],
+        fields: requestFields(fields, entry.kind)
+      });
+    });
+  }
+
+  function factsLine(entry) {
+    return el('p', 'facts', factsText(entry));
+  }
+
+  function detail(entry) {
+    var box = el('div', 'detail');
+    if (entry.brief) {
+      box.appendChild(el('p', null, entry.brief));
+    }
+    box.appendChild(factsLine(entry));
+    if (entry.design_file) {
+      box.appendChild(fileLink('Design', entry.design_file));
+    }
+    if (entry.decision_file) {
+      box.appendChild(fileLink('Decision record', entry.decision_file));
+    }
+    if (entry.body) {
+      box.appendChild(renderBody(entry.body));
+    }
+    if (state.fresh[entry.slug]) {
+      box.appendChild(freshBox(state.fresh[entry.slug]));
+    }
+    if (state.messages[entry.slug]) {
+      box.appendChild(el('p', 'error', state.messages[entry.slug]));
+    }
+    if (LIVE) {
+      box.appendChild(actionsRow(entry));
+      box.appendChild(editForm(entry));
+    }
+    return box;
+  }
+
+  function entryRow(entry) {
+    var wrap = el('div');
+    var row = el('div', 'row');
+    row.appendChild(el('span', 'handle', entry.handle));
+    row.appendChild(el('span', 'title', entry.title));
+    if (entry.status) {
+      row.appendChild(el('span', 'status', entry.status));
+    }
+    var labels = entry.types.concat(entry.areas).join(', ');
+    if (labels) {
+      row.appendChild(el('span', 'labels', labels));
+    }
+    row.addEventListener('click', function () {
+      state.expanded[entry.slug] = !state.expanded[entry.slug];
+      renderGroups();
+    });
+    wrap.appendChild(row);
+    if (state.expanded[entry.slug]) {
+      wrap.appendChild(detail(entry));
+    }
+    return wrap;
+  }
+
+  function matchesGroup(selected, values) {
+    var chosen = Object.keys(selected).filter(function (key) {
+      return selected[key];
+    });
+    if (chosen.length === 0) {
+      return true;
+    }
+    return values.some(function (value) {
+      return selected[value] === true;
+    });
+  }
+
+  function passes(entry) {
+    if (!matchesGroup(state.filters.kind, [entry.kind])) {
+      return false;
+    }
+    if (!matchesGroup(state.filters.types, entry.types)) {
+      return false;
+    }
+    if (!matchesGroup(state.filters.areas, entry.areas)) {
+      return false;
+    }
+    if (state.query === '') {
+      return true;
+    }
+    var needle = state.query.toLowerCase();
+    var haystack = [entry.handle, entry.slug, entry.title, entry.brief, entry.body].join('\n').toLowerCase();
+    return haystack.indexOf(needle) >= 0;
+  }
+
+  function projectTree(view) {
+    var children = emptyMap();
+    var known = emptyMap();
+    view.projects.forEach(function (project) {
+      known[project.handle] = true;
+    });
+    view.projects.forEach(function (project) {
+      if (project.parent) {
+        children[project.parent] = (children[project.parent] || []).concat([project]);
+      }
+    });
+    return { children: children, known: known };
+  }
+
+  // ownedBy reports whether entry sits directly under project; an entry naming no listed project sits under the root.
+  function ownedBy(entry, project, tree) {
+    if (entry.project === project.handle) {
+      return true;
+    }
+    return project.handle === ROOT_HANDLE && !tree.known[entry.project];
+  }
+
+  // buildProject returns the group of project, or null when no entry under it passes the filters.
+  function buildProject(project, tree) {
+    var own = state.view.entries.filter(function (entry) {
+      return ownedBy(entry, project, tree) && passes(entry);
+    });
+    var subgroups = (tree.children[project.handle] || []).map(function (child) {
+      return buildProject(child, tree);
+    }).filter(function (group) {
+      return group !== null;
+    });
+    if (own.length === 0 && subgroups.length === 0) {
+      return null;
+    }
+    var box = el('section', 'project');
+    box.appendChild(el('h2', null, project.handle + ' ' + project.title + ' (' + own.length + ')'));
+    if (project.design_file) {
+      box.appendChild(fileLink('Design', project.design_file));
+    }
+    subgroups.forEach(function (group) {
+      box.appendChild(group);
+    });
+    state.view.sections.forEach(function (name) {
+      var inSection = own.filter(function (entry) {
+        return entry.section === name;
+      });
+      if (inSection.length === 0) {
+        return;
+      }
+      var section = el('div', 'section');
+      section.appendChild(el('h3', null, name + ' (' + inSection.length + ')'));
+      inSection.forEach(function (entry) {
+        section.appendChild(entryRow(entry));
+      });
+      box.appendChild(section);
+    });
+    return box;
+  }
+
+  function renderGroups() {
+    var tree = projectTree(state.view);
+    var root = buildProject(state.view.projects[0], tree);
+    if (root === null) {
+      groupsEl.replaceChildren(el('p', 'meta', 'No entry matches the filters.'));
+      return;
+    }
+    groupsEl.replaceChildren(root);
+  }
+
+  function toggleGroup(label, group, options) {
+    var wrap = el('div', 'toggles');
+    wrap.appendChild(el('span', null, label));
+    options.forEach(function (value) {
+      var chip = el('button', 'chip', value);
+      chip.type = 'button';
+      chip.setAttribute('aria-pressed', state.filters[group][value] === true ? 'true' : 'false');
+      chip.addEventListener('click', function () {
+        state.filters[group][value] = state.filters[group][value] !== true;
+        renderAll();
+      });
+      wrap.appendChild(chip);
+    });
+    return wrap;
+  }
+
+  function toolbar() {
+    var bar = el('div', 'toolbar');
+    bar.appendChild(toggleGroup('Kind', 'kind', ['task', 'note']));
+    if (state.view.types.length > 0) {
+      bar.appendChild(toggleGroup('Type', 'types', state.view.types));
+    }
+    if (state.view.areas.length > 0) {
+      bar.appendChild(toggleGroup('Area', 'areas', state.view.areas));
+    }
+    var search = el('input');
+    search.type = 'search';
+    search.placeholder = 'Search';
+    search.setAttribute('aria-label', 'Search');
+    search.value = state.query;
+    search.addEventListener('input', function () {
+      state.query = search.value;
+      renderGroups();
+    });
+    bar.appendChild(search);
+    if (LIVE) {
+      var toggle = el('button', null, state.creating ? 'Close new entry' : 'New entry');
+      toggle.type = 'button';
+      toggle.addEventListener('click', function () {
+        state.creating = !state.creating;
+        renderAll();
+      });
+      bar.appendChild(toggle);
+    }
+    return bar;
+  }
+
+  function createArea() {
+    var box = el('div');
+    if (!state.creating) {
+      return box;
+    }
+    var values = state.drafts[CREATE_KEY] || { slug: '', kind: 'task', title: '', labels: '', brief: '', body: '', project: '', depends_on: '' };
+    box.appendChild(el('h2', null, 'New entry'));
+    box.appendChild(entryForm(CREATE_KEY, values, true, function (fields) {
+      var request = requestFields(fields, fields.kind);
+      request.kind = fields.kind;
+      sendWrite({ op: 'create', slug: fields.slug, fields: request });
+    }));
+    if (state.messages[CREATE_KEY]) {
+      box.appendChild(el('p', 'error', state.messages[CREATE_KEY]));
+    }
+    return box;
+  }
+
+  function orphanArea() {
+    var box = el('div', 'orphans');
+    Object.keys(state.orphans).forEach(function (slug) {
+      var values = state.drafts[slug] || { title: '', labels: '', brief: '', body: '', project: '', depends_on: '' };
+      box.appendChild(el('h2', null, 'Removed entry: ' + slug));
+      box.appendChild(el('p', 'notice', 'Another write removed this entry, so it cannot be saved; your unsent edit stays here.'));
+      box.appendChild(entryForm(slug, values, false, null));
+      if (state.messages[slug]) {
+        box.appendChild(el('p', 'error', state.messages[slug]));
+      }
+      var dismiss = el('button', null, 'Dismiss');
+      dismiss.type = 'button';
+      dismiss.addEventListener('click', function () {
+        delete state.orphans[slug];
+        delete state.drafts[slug];
+        renderAll();
+      });
+      box.appendChild(dismiss);
+    });
+    return box;
+  }
+
+  function renderAll() {
+    if (!state.view) {
+      return;
+    }
+    metaEl.textContent = 'Rendered ' + state.view.rendered + ' · prime owner ' + (state.view.prime_owner || 'none recorded');
+    var children = [toolbar()];
+    if (LIVE) {
+      children.push(createArea());
+    }
+    children.push(groupsEl);
+    children.push(orphanArea());
+    appEl.replaceChildren.apply(appEl, children);
+    renderGroups();
+  }
+
+  function start() {
+    if (LIVE) {
+      metaEl.textContent = 'Loading the board…';
+      state.token = takeToken();
+      if (state.token === '') {
+        showNotice('This page needs the board server: run lym board open.');
+        return;
+      }
+      pollBoard();
+      return;
+    }
+    if (window.BOARD === undefined) {
+      showNotice('board-data.js is missing or did not parse: run lym board rerender.');
+      return;
+    }
+    state.view = window.BOARD;
+    renderAll();
+  }
+
+  start();
+})();
+</script>
+</body>
+</html>

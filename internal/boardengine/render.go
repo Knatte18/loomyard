@@ -1,6 +1,6 @@
 // render.go turns the entry list into the board's output files.
 // Those are README.md, a project-<slug>.md for each project and the root, and a design-*.md for each entry with a body.
-// Each render also writes board-data.js, the view projection that view.go builds.
+// Each render also writes board-data.js, the view projection that view.go builds, and board.html, the viewer page.
 // Render is a pure function from the entries to a map of filename to content; the caller writes the files.
 // README.md is the overview of every top-level project, each in a collapsible section, with the root's own section last.
 // A project file holds its heading, its facts and brief, and its own entries.
@@ -154,6 +154,7 @@ func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now ti
 		return nil, err
 	}
 	result[BoardDataFile] = script
+	result[BoardPageFile] = viewerPage
 	return result, nil
 }
 

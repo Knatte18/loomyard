@@ -28,7 +28,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
-// File names a replay recognises at the Bolt root: the rendered overview and the per-entry design and decision files.
+// File names a replay recognises at the Bolt root: the rendered overview, board-data.js and board.html,
+// and the per-entry design and decision files.
 // Per-project overviews use projectFilePrefix, and the entry store is boardFile.
 const (
 	overviewFile       = "README.md"
@@ -45,11 +46,11 @@ type FabricReplay struct{}
 // Name returns the replayer's registry name.
 func (FabricReplay) Name() string { return "board" }
 
-// Claims reports whether path, a Bolt-root-relative slash path, is a file of the board:
-// the entry store, the view projection, a rendered overview file, a design file, a decision record
-// or a file of a raddle store directory.
+// Claims reports whether path, a Bolt-root-relative slash path, is a file of the board.
+// The board's files are the entry store, the view projection, the viewer page and the rendered overview files.
+// They also include the design files, the decision records and the files of a raddle store directory.
 func (FabricReplay) Claims(path string) bool {
-	if path == boardFile || path == BoardDataFile || isBoardOverview(path) {
+	if path == boardFile || path == BoardDataFile || path == BoardPageFile || isBoardOverview(path) {
 		return true
 	}
 	if _, design := boardDesignSlug(path); design {

@@ -1034,6 +1034,9 @@ func TestFabricReplay_Ledger(t *testing.T) {
 			want bool
 		}{
 			{"Readme", "README.md", true},
+			{"BoardDataFile", "board-data.js", true},
+			{"BoardPageFile", "board.html", true},
+			{"BoardPageInSubdirectory", "sub/board.html", false},
 			{"ProjectFile", "project-x.md", true},
 			{"ProjectFileWithDashedSlug", "project-a-b.md", true},
 			{"EmptySlug", "project-.md", false},

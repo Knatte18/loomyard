@@ -138,6 +138,9 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		if _, err := os.Stat(ghost); !os.IsNotExist(err) {
 			t.Errorf("orphan prop-ghost.md should have been removed")
 		}
+		if _, err := os.Stat(filepath.Join(dir, boardengine.BoardPageFile)); err != nil {
+			t.Errorf("board.html not written: %v", err)
+		}
 		if _, err := os.Stat(filepath.Join(dir, boardengine.BoardDataFile)); err != nil {
 			t.Errorf("board-data.js not written: %v", err)
 		}
@@ -151,6 +154,9 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		}
 		if !slices.Contains(names, boardengine.BoardDataFile) {
 			t.Errorf("manifest %v does not list board-data.js", names)
+		}
+		if !slices.Contains(names, boardengine.BoardPageFile) {
+			t.Errorf("manifest %v does not list board.html", names)
 		}
 	})
 
