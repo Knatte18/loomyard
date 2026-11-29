@@ -97,7 +97,13 @@ func Run(ctx context.Context, opts Options) error {
 	if err := os.Truncate(opts.Paths.Log, 0); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("boardserve: empty the server log: %w", err)
 	}
-	if _, err := fmt.Fprintf(opts.Log, "lym board serve pid %d\n", os.Getpid()); err != nil {
+	// The pid goes into the log file itself, so a server run by hand on a terminal records it there too.
+	logFile, err := os.OpenFile(opts.Paths.Log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("boardserve: open the server log: %w", err)
+	}
+	_, err = fmt.Fprintf(logFile, "lym board serve pid %d\n", os.Getpid())
+	if err := errors.Join(err, logFile.Close()); err != nil {
 		return fmt.Errorf("boardserve: write the server log: %w", err)
 	}
 	if err := os.Remove(opts.Paths.State); err != nil && !errors.Is(err, fs.ErrNotExist) {
