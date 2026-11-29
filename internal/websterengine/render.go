@@ -548,6 +548,11 @@ func RenderBatchIndex(batches []batcher.Batch) string {
 // each one is looked up in st's persisted BatchState entries by its own identity.
 // Returns "none" when no batch has reached terminal state or waits on its parent.
 // A waiting batch's line names its need and the verb that resumes it.
+// A terminal batch with a recorded digest lists three things on indented lines below its status line.
+// They are its scope guard deviations, pattern departures and renames.
+// A failed batch lists none of them, since its digest records no such lists.
+// Each reads `none` when the digest lists none,
+// so a resumed Master writes the run summary from them without re-running the batch.
 // st may be nil (as-yet-uninitialized run).
 // Only the numbers of the walked batches are looked up, and each is positive,
 // so a record under a non-positive number in st.Batches never surfaces here.
@@ -572,16 +577,41 @@ func RenderProgress(batches []batcher.Batch, st *State) string {
 		if !ok || bs == nil || !bs.Terminal {
 			continue
 		}
-		line := fmt.Sprintf("%02d-%s: %s", number, slug, bs.Status)
-		if bs.Digest != nil && len(bs.Digest.Departures) > 0 {
-			line += fmt.Sprintf(" (pattern departures: %s)", strings.Join(bs.Digest.Departures, "; "))
+		lines = append(lines, fmt.Sprintf("%02d-%s: %s", number, slug, bs.Status))
+		if bs.Digest != nil && bs.Status != DigestStatusFailed {
+			lines = append(lines, progressDigestLines(bs.Digest)...)
 		}
-		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
 		return "none"
 	}
 	return strings.Join(lines, "\n")
+}
+
+// progressDigestLines renders three of d's lists as one indented line each.
+// The lists are the scope guard deviations, pattern departures and renames.
+// An empty list reads `none`.
+// A rename's fields are free report text, so each is collapsed onto one line:
+// a line break in one would leave the indented block and could read as another batch's status line.
+func progressDigestLines(d *Digest) []string {
+	oneLine := func(text string) string { return strings.Join(strings.Fields(text), " ") }
+	renames := make([]string, len(d.Renames))
+	for i, rename := range d.Renames {
+		renames[i] = fmt.Sprintf("%s -> %s (%s)", oneLine(rename.Old), oneLine(rename.New), oneLine(rename.Reason))
+	}
+	return []string{
+		"  scope guard deviations: " + joinedOrNone(d.Deviations, ", "),
+		"  pattern departures: " + joinedOrNone(d.Departures, "; "),
+		"  renames: " + joinedOrNone(renames, "; "),
+	}
+}
+
+// joinedOrNone joins items with separator, or returns `none` when items is empty.
+func joinedOrNone(items []string, separator string) string {
+	if len(items) == 0 {
+		return "none"
+	}
+	return strings.Join(items, separator)
 }
 
 // RenderRemaining renders {{.remaining}}: the batches with no terminal record yet, in execution
