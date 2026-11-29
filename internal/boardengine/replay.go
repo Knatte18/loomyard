@@ -46,9 +46,10 @@ type FabricReplay struct{}
 func (FabricReplay) Name() string { return "board" }
 
 // Claims reports whether path, a Bolt-root-relative slash path, is a file of the board:
-// the entry store, a rendered overview file, a design file, a decision record or a file of a raddle store directory.
+// the entry store, the view projection, a rendered overview file, a design file, a decision record
+// or a file of a raddle store directory.
 func (FabricReplay) Claims(path string) bool {
-	if path == boardFile || isBoardOverview(path) {
+	if path == boardFile || path == BoardDataFile || isBoardOverview(path) {
 		return true
 	}
 	if _, design := boardDesignSlug(path); design {
