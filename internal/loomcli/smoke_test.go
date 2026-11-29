@@ -233,7 +233,7 @@ func lockFree(t *testing.T, path string) bool {
 // so an assertion about the row it was on races.
 //
 // The poll interval is short relative to that window.
-// The fixture's shuttle.startup_timeout_s is 2.
+// The fixture's shuttle.startup_timeout_s is 2 unless a test raises it.
 // Discussion-Write is the current producer for roughly two seconds before its providerless launch is classified.
 // A 25ms poll cannot miss that window.
 func waitForCurrentProducer(t *testing.T, loc *lymcwd.Location, want string, timeout time.Duration) {
@@ -249,7 +249,7 @@ func waitForCurrentProducer(t *testing.T, loc *lymcwd.Location, want string, tim
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("status file never recorded current_producer %q while running within %s (last seen %q); the driver never reached the row this test kills it on", want, timeout, last)
+			t.Fatalf("status file never recorded current_producer %q while running within %s (last seen %q)", want, timeout, last)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}

@@ -1,6 +1,7 @@
 // smoke_helpers_test.go holds the fixtures and subprocess helpers shared by the integration-tier and tmux-tier smoke files:
-// a real wired hub with one pair, the runner of the built cmd/lym binary, the run seeds, and the bad-reed-config fixture.
-// It spawns git and runs lym, so it carries the disjunction of its two users' tags.
+// a real wired hub with one pair, the runner of the built cmd/lym binary, the run seeds, the bad-reed-config fixture,
+// and a run planted Stuck at Record-Seed.
+// It spawns git and runs lym, and holds no test function, so it names no tier.
 
 package loomcli
 
@@ -24,9 +25,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -214,6 +217,53 @@ func seedLLMDriver(t *testing.T, loc *lymcwd.Location) {
 	}
 	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
 		t.Fatalf("WriteSeed(llm driver): %v", err)
+	}
+}
+
+// lymVerbTimeout bounds each lym verb runLymVerb runs as a subprocess.
+const lymVerbTimeout = 60 * time.Second
+
+// runLymVerb runs the built lym at exe in worktree with args, failing the test only when the process cannot be run.
+func runLymVerb(t *testing.T, exe, worktree string, args ...string) (string, int) {
+	t.Helper()
+	out, code, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, lymVerbTimeout, args...)
+	if err != nil {
+		t.Fatalf("lym %s: %v; output: %s", strings.Join(args, " "), err, out)
+	}
+	return out, code
+}
+
+// seedGoRun writes loc's self-run seed for recipe and the go driver, with the parent branch the origin record holds.
+// It returns that parent branch.
+func seedGoRun(t *testing.T, loc *lymcwd.Location, recipe string) string {
+	t.Helper()
+	recorded, found, err := fabricengine.ReadOrigin(loc)
+	if err != nil || !found {
+		t.Fatalf("ReadOrigin before seeding the %s run: found=%v err=%v", recipe, found, err)
+	}
+	seed := shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo, Params: map[string]string{loomshed.SeedParentParam: recorded.ParentBranch}}
+	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
+		t.Fatalf("WriteSeed(%s): %v", recipe, err)
+	}
+	return recorded.ParentBranch
+}
+
+// plantStuckAtRecordSeed seeds loc's status file for slug and leaves it blocked at Record-Seed.
+// The row leaves a run so when its record is missing and its entry holds no stored record.
+func plantStuckAtRecordSeed(t *testing.T, loc *lymcwd.Location, slug, parent string) {
+	t.Helper()
+	statusPath, lockPath := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
+	if err := loomshed.Seed(statusPath, lockPath, slug, parent); err != nil {
+		t.Fatalf("loomshed.Seed: %v", err)
+	}
+	err := state.UpdateJSON(statusPath, lockPath, func(st shedengine.Status, _ bool) (shedengine.Status, error) {
+		st.State = shedengine.StateBlocked
+		st.CurrentProducer = loomshed.NameRecordSeed
+		st.Error = "the decision record is missing and the board entry holds no stored decision record, so there is no record to seed"
+		return st, nil
+	})
+	if err != nil {
+		t.Fatalf("leave the run blocked at Record-Seed: %v", err)
 	}
 }
 

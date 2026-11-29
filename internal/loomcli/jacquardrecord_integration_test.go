@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -32,24 +31,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// jacquardVerbTimeout bounds each lym verb these tests run as a subprocess.
-const jacquardVerbTimeout = 60 * time.Second
-
-// seedGoRun writes loc's self-run seed for recipe and the go driver, with the parent branch the origin record holds.
-// It returns that parent branch.
-func seedGoRun(t *testing.T, loc *lymcwd.Location, recipe string) string {
-	t.Helper()
-	recorded, found, err := fabricengine.ReadOrigin(loc)
-	if err != nil || !found {
-		t.Fatalf("ReadOrigin before seeding the %s run: found=%v err=%v", recipe, found, err)
-	}
-	seed := shedrun.Seed{Recipe: recipe, Driver: shedrun.DriverGo, Params: map[string]string{loomshed.SeedParentParam: recorded.ParentBranch}}
-	if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, seed); err != nil {
-		t.Fatalf("WriteSeed(%s): %v", recipe, err)
-	}
-	return recorded.ParentBranch
-}
 
 // upsertBoardEntry writes a released task entry for slug on loc's hub board.
 // A non-nil record is stored as the entry's decision record, which flags it discussed.
@@ -88,25 +69,6 @@ func writeRunStatus(t *testing.T, loc *lymcwd.Location, status shedengine.Status
 	}
 }
 
-// plantStuckAtRecordSeed seeds loc's status file for slug and leaves it blocked at Record-Seed.
-// The row leaves a run so when its record is missing and its entry holds no stored record.
-func plantStuckAtRecordSeed(t *testing.T, loc *lymcwd.Location, slug, parent string) {
-	t.Helper()
-	statusPath, lockPath := shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID)
-	if err := loomshed.Seed(statusPath, lockPath, slug, parent); err != nil {
-		t.Fatalf("loomshed.Seed: %v", err)
-	}
-	err := state.UpdateJSON(statusPath, lockPath, func(st shedengine.Status, _ bool) (shedengine.Status, error) {
-		st.State = shedengine.StateBlocked
-		st.CurrentProducer = loomshed.NameRecordSeed
-		st.Error = "the decision record is missing and the board entry holds no stored decision record, so there is no record to seed"
-		return st, nil
-	})
-	if err != nil {
-		t.Fatalf("leave the run blocked at Record-Seed: %v", err)
-	}
-}
-
 // readRunStatus reads loc's self-run status file, failing the test when it is absent.
 func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 	t.Helper()
@@ -115,16 +77,6 @@ func readRunStatus(t *testing.T, loc *lymcwd.Location) shedengine.Status {
 		t.Fatalf("read the run status: found=%v err=%v", found, err)
 	}
 	return status
-}
-
-// runLymVerb runs the built lym at exe in worktree with args, failing the test only when the process cannot be run.
-func runLymVerb(t *testing.T, exe, worktree string, args ...string) (string, int) {
-	t.Helper()
-	out, code, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, jacquardVerbTimeout, args...)
-	if err != nil {
-		t.Fatalf("lym %s: %v; output: %s", strings.Join(args, " "), err, out)
-	}
-	return out, code
 }
 
 // TestLoomStart_JudgesAStoredRecordOnAFirstStartOnly pins the first start's check of a jacquard run's stored record.
