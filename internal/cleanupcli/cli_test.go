@@ -60,7 +60,7 @@ func TestPrimeSegments(t *testing.T) {
 	hub := t.TempDir()
 	location := locationkit.Location(hub, "prime", "")
 	beam := locationkit.Location(hub, "b", "")
-	segments := segmentsOver(location, func(*lymcwd.Location) ([]*lymcwd.Location, error) {
+	segments := segmentsOver(t.Context(), location, func(*lymcwd.Location) ([]*lymcwd.Location, error) {
 		return []*lymcwd.Location{location, beam}, nil
 	})
 
@@ -68,7 +68,7 @@ func TestPrimeSegments(t *testing.T) {
 	for _, s := range segments {
 		names = append(names, s.name)
 	}
-	if want := []string{"batten", "board", "orch", "scratch", "logs", "temp"}; !slices.Equal(names, want) {
+	if want := []string{"batten", "board", "orch", "scratch", "logs", "buildcache", "temp"}; !slices.Equal(names, want) {
 		t.Fatalf("segment names = %v, want %v", names, want)
 	}
 

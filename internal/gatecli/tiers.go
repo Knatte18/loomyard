@@ -193,7 +193,7 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		return nil, fmt.Errorf("gate test: no command of %s holds {targets} or {test_targets}, so the targets %s reach no tier this call runs; way forward: drop the targets to run %s whole, or name with --tier a tier whose command takes targets, then re-run the same command; to add {targets} to a tier's command, run \"lym config gate\" from the prime%s", names, strings.Join(request.targets, " "), names, roleClause)
 	}
 
-	if sc.form == scopeCard && cfg.Scoper == "go" {
+	if sc.form == scopeCard && cfg.Scoper == gateslot.ScoperGo {
 		for _, number := range sc.tagTiers {
 			if slices.Contains(numbers, number) || slices.ContainsFunc(kept, func(listed int) bool { return slices.Contains(tiers[listed].Covers, number) }) {
 				continue
@@ -210,10 +210,10 @@ func planTierRuns(cfg gateslot.Config, request testRequest, sc scope) ([]tierRun
 		printRunWholeNotices(request, wholeTiers)
 		return withOtherTiers(cfg, runs), nil
 	}
-	if cfg.Scoper == "dotnet" {
-		return nil, errors.New("gate test: --guards needs the go scoper to find the guard tests, but " + keyName(scoperKey) + " is \"dotnet\"; way forward: drop --guards, then re-run the same command")
+	if cfg.Scoper == gateslot.ScoperDotnet {
+		return nil, errors.New("gate test: --guards needs the go scoper to find the guard tests, but " + keyName(scoperKey) + " is \"" + gateslot.ScoperDotnet + "\"; way forward: drop --guards, then re-run the same command")
 	}
-	if cfg.Scoper != "go" {
+	if cfg.Scoper != gateslot.ScoperGo {
 		return nil, configRefusal("--guards needs the go scoper to find the guard tests, but %s is %q; drop --guards, or set it to go", keyName(scoperKey), cfg.Scoper)
 	}
 

@@ -119,7 +119,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 
 	// The guard groups come from the scan's tiers, so the scan runs before the plan.
-	if (request.guards || sc.guardStep) && cfg.Scoper == "go" && sc.guards == nil {
+	if (request.guards || sc.guardStep) && cfg.Scoper == gateslot.ScoperGo && sc.guards == nil {
 		if sc.guardDir, err = guardScanDir(cfg, request, sc); err != nil {
 			return output.Err(out, err.Error())
 		}
@@ -246,7 +246,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if code == 0 && sc.form == scopeCard {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
-	if cfg.Scoper == "dotnet" {
+	if cfg.Scoper == gateslot.ScoperDotnet {
 		for _, line := range unrunProjectLines(cfg, plan, sc) {
 			printLine(request.stderr, line)
 		}

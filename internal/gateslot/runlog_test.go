@@ -8,10 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -119,32 +122,22 @@ func TestWriteRunRecord(t *testing.T) {
 		}
 	})
 
-	t.Run("PrunesOnlyFilesOlderThanFourteenDays", func(t *testing.T) {
+	t.Run("PrunesRecordsPastTwoWeeksAndLogsPastThreeDays", func(t *testing.T) {
 		t.Parallel()
 
 		dir := RunLogDir(t.TempDir())
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		day := 24 * time.Hour
 		files := map[string]time.Duration{
-			"old.json": 15 * 24 * time.Hour, "old.log": 15 * 24 * time.Hour,
-			"recent.json": 13 * 24 * time.Hour, "recent.log": 13 * 24 * time.Hour,
+			"old.json": 15 * day, "recent.json": 13 * day,
+			"old.log": 4 * day, "recent.log": 2 * day,
 		}
-		for name, age := range files {
-			path := filepath.Join(dir, name)
-			if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
-				t.Fatal(err)
-			}
-		}
+		seedRunLog(t, dir, now, files, 1)
 		if _, err := WriteRunRecord(dir, RunRecord{Tier: 0}, nil, now); err != nil {
 			t.Fatalf("WriteRunRecord() error = %v", err)
 		}
-		for name, age := range files {
+		for name := range files {
 			_, err := os.Stat(filepath.Join(dir, name))
-			wantGone := age > 14*24*time.Hour
+			wantGone := strings.HasPrefix(name, "old.")
 			if gone := os.IsNotExist(err); gone != wantGone {
 				t.Errorf("%s removed = %v; want %v", name, gone, wantGone)
 			}
@@ -155,6 +148,91 @@ func TestWriteRunRecord(t *testing.T) {
 		t.Parallel()
 
 		testFailedTier(t)
+	})
+}
+
+// seedRunLog writes each named file in dir with size bytes, last modified its age before now.
+func seedRunLog(t *testing.T, dir string, now time.Time, files map[string]time.Duration, size int) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, age := range files {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(strings.Repeat("x", size)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestSweepRunLog pins that a sweep keeps the newest logs within the size cap.
+// A dry run lists what an apply removes and removes nothing.
+// An apply lists no file it failed to remove.
+func TestSweepRunLog(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	// The cap holds exactly the two newest 10-byte logs.
+	bounds := runLogBounds{recordMaxAge: 10 * time.Hour, outputMaxAge: 5 * time.Hour, outputMaxBytes: 20}
+	files := map[string]time.Duration{
+		"newest.log": time.Hour, "middle.log": 2 * time.Hour, "oldest.log": 3 * time.Hour,
+		"aged.log": 6 * time.Hour, "aged.json": 11 * time.Hour, "young.json": 9 * time.Hour,
+		"notes.txt": 20 * time.Hour,
+	}
+	wantRemoved := []string{"aged.json", "aged.log", "oldest.log"}
+
+	for _, apply := range []bool{false, true} {
+		dir := t.TempDir()
+		seedRunLog(t, dir, now, files, 10)
+		removed, err := sweepRunLog(dir, bounds, now, apply)
+		var names []string
+		for _, path := range removed {
+			names = append(names, filepath.Base(path))
+		}
+		if err != nil || !reflect.DeepEqual(names, wantRemoved) {
+			t.Errorf("sweepRunLog(apply %v) = %v, %v; want %v, nil", apply, names, err, wantRemoved)
+		}
+		for name := range files {
+			_, statErr := os.Stat(filepath.Join(dir, name))
+			wantGone := apply && slices.Contains(wantRemoved, name)
+			if gone := os.IsNotExist(statErr); gone != wantGone {
+				t.Errorf("apply %v: %s removed = %v; want %v", apply, name, gone, wantGone)
+			}
+		}
+	}
+
+	if removed, err := SweepRunLog(filepath.Join(t.TempDir(), "absent"), now, true); err != nil || len(removed) != 0 {
+		t.Errorf("SweepRunLog(absent dir) = %v, %v; want nothing and no error", removed, err)
+	}
+
+	notADir := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(notADir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := SweepRunLog(notADir, now, true); err == nil || len(removed) != 0 {
+		t.Errorf("SweepRunLog(a file) = %v, %v; want nothing and the listing error", removed, err)
+	}
+
+	t.Run("AnApplyLeavesOutAFileItCouldNotRemove", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("a read-only directory does not block writes on Windows or for root")
+		}
+
+		readOnly := t.TempDir()
+		seedRunLog(t, readOnly, now, map[string]time.Duration{"aged.log": 6 * time.Hour}, 10)
+		permkit.Chmod(t, readOnly, 0o555)
+		kept := filepath.Join(readOnly, "aged.log")
+		if removed, err := sweepRunLog(readOnly, bounds, now, true); err == nil || slices.Contains(removed, kept) {
+			t.Errorf("sweepRunLog(read-only dir) = %v, %v; want an error and the file left out", removed, err)
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("the log of the read-only directory is gone: %v", err)
+		}
 	})
 }
 

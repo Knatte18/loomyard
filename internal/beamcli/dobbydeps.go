@@ -577,7 +577,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 				return "", fmt.Errorf("load the gate config: %w", err)
 			}
 			// Only the go scoper finds the marked tests, so under any other the call would always be refused.
-			if cfg.Scoper != "go" {
+			if cfg.Scoper != gateslot.ScoperGo {
 				return "", nil
 			}
 			return cfg.AgentGateCall(gateslot.UpkeepGateKey)

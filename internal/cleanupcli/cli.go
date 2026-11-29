@@ -35,13 +35,15 @@ reconcile error, refuses --apply with the report and runs no segment; a stop on 
 pair is only reported, and an unreachable origin is a warning.
 
 Segments, in order, each calling its owner's own cleanup in-process:
-  batten   done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
-           push_spawned says its records push was started, not that origin took it
-  board    done board entries (lym board prune)
-  orch     every handoff but the last one the orchestrator cycled from
-  scratch  old children of the prime's .scratch/ that no open board entry cites
-  logs     trace files past the retention bounds, in the prime and the board
-  temp     temp directories left by dead lym processes
+  batten      done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
+              push_spawned says its records push was started, not that origin took it
+  board       done board entries (lym board prune)
+  orch        every handoff but the last one the orchestrator cycled from
+  scratch     old children of the prime's .scratch/ that no open board entry cites
+  logs        trace files past the retention bounds, in the prime and the board, and
+              gate run records and logs past theirs
+  buildcache  build cache entries unused for a day, listed as counts and bytes
+  temp        temp directories left by dead lym processes
 
 Every segment runs even when an earlier one fails; the failing ones are named in
 the error. Nothing is removed that the segment's own verb would refuse to remove.
@@ -103,7 +105,7 @@ Example:
 				fields["reconcile_error"] = reconcileErr.Error()
 			}
 
-			results, allSucceeded := runSegments(primeSegments(location), apply)
+			results, allSucceeded := runSegments(primeSegments(ctx, location), apply)
 			fields["segments"] = results
 			if allSucceeded {
 				clihelp.SetExit(ctx, output.Ok(out, fields))

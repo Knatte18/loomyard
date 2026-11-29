@@ -21,7 +21,13 @@ import (
 
 const (
 	runLogDirName = "runs"
-	runLogMaxAge  = 14 * 24 * time.Hour
+
+	// runRecordMaxAge is how long a run record is kept; reports over the run log read the records alone.
+	runRecordMaxAge = 14 * 24 * time.Hour
+	// runOutputMaxAge is how long a run's full output is kept, which is read only to diagnose a recent run.
+	runOutputMaxAge = 3 * 24 * time.Hour
+	// runOutputMaxBytes caps the total size of the kept outputs, since a busy day's outputs add up to GBs.
+	runOutputMaxBytes = 4 << 30
 
 	tierTimeoutPrefix = "lym gate test: tier timeout: "
 	tierTimeoutMid    = " exceeded timeout_min "
@@ -163,8 +169,9 @@ func RunLogDir(gateDir string) string {
 // WriteRunRecord writes record in dir and returns the path of the record file.
 // The file is named `<stamp>-tier<N>-<pid>.json`, or `<stamp>-build-<pid>.json` for a build record.
 // The run's full output goes beside it as the same stem with `.log`.
-// Both files are written atomically, the log first, so a record always has its log.
-// It first removes every `.json` and `.log` file in dir last modified more than `runLogMaxAge` before now.
+// Both files are written atomically, the log first, so a record has its log when written.
+// It first applies the run log's retention at now, as SweepRunLog does with apply set,
+// so a log may go before its record.
 // A failed removal is logged and never returned.
 func WriteRunRecord(dir string, record RunRecord, output []byte, now time.Time) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -223,27 +230,92 @@ func ReadRunRecords(dir string) ([]RunRecord, error) {
 }
 
 func pruneRunLog(dir string, now time.Time) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			logger.Warn("list gate run log for pruning", "dir", dir, "error", err.Error())
-		}
-		return
+	if _, err := SweepRunLog(dir, now, true); err != nil {
+		logger.Warn("prune gate run log", "dir", dir, "error", err.Error())
 	}
-	cutoff := now.Add(-runLogMaxAge)
+}
+
+// runLogBounds holds the limits that decide which files of a run log a sweep removes.
+type runLogBounds struct {
+	recordMaxAge   time.Duration
+	outputMaxAge   time.Duration
+	outputMaxBytes int64
+}
+
+// SweepRunLog returns, sorted, the run records and logs in dir that fall outside the run log's retention at now.
+// A dry run lists what an apply would remove;
+// with apply true it removes them and returns the paths that are gone.
+// A `.json` record goes once it is two weeks old.
+// A `.log` output goes once it is three days old, or once the newer outputs' sizes add up past a cap of 4 GiB.
+// No other file is touched, and an absent dir holds nothing to remove.
+// A failed removal is returned once every other path has been tried.
+func SweepRunLog(dir string, now time.Time, apply bool) ([]string, error) {
+	return sweepRunLog(dir, runLogBounds{recordMaxAge: runRecordMaxAge, outputMaxAge: runOutputMaxAge, outputMaxBytes: runOutputMaxBytes}, now, apply)
+}
+
+func sweepRunLog(dir string, bounds runLogBounds, now time.Time, apply bool) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list gate run log: %w", err)
+	}
+	type output struct {
+		path    string
+		modTime time.Time
+		size    int64
+	}
+	var doomed []string
+	var outputs []output
 	for _, entry := range entries {
 		ext := filepath.Ext(entry.Name())
 		if entry.IsDir() || (ext != ".json" && ext != ".log") {
 			continue
 		}
 		info, err := entry.Info()
-		if err != nil || !info.ModTime().Before(cutoff) {
+		if err != nil {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, entry.Name())); err != nil && !errors.Is(err, os.ErrNotExist) {
-			logger.Warn("prune gate run log", "file", entry.Name(), "error", err.Error())
+		path := filepath.Join(dir, entry.Name())
+		switch {
+		case ext == ".json":
+			if info.ModTime().Before(now.Add(-bounds.recordMaxAge)) {
+				doomed = append(doomed, path)
+			}
+		case info.ModTime().Before(now.Add(-bounds.outputMaxAge)):
+			doomed = append(doomed, path)
+		default:
+			outputs = append(outputs, output{path: path, modTime: info.ModTime(), size: info.Size()})
 		}
 	}
+	slices.SortFunc(outputs, func(a, b output) int {
+		if order := b.modTime.Compare(a.modTime); order != 0 {
+			return order
+		}
+		return strings.Compare(b.path, a.path)
+	})
+	var kept int64
+	for _, o := range outputs {
+		kept += o.size
+		if kept > bounds.outputMaxBytes {
+			doomed = append(doomed, o.path)
+		}
+	}
+	slices.Sort(doomed)
+	if !apply {
+		return doomed, nil
+	}
+	var removed []string
+	var failures []error
+	for _, path := range doomed {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
+			continue
+		}
+		removed = append(removed, path)
+	}
+	return removed, errors.Join(failures...)
 }
 
 // TierTimeoutLine renders the line the gate prints to stderr and into the log when tier outlives timeout.

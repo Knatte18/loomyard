@@ -207,7 +207,7 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	)
 	if len(request.cards) > 0 {
 		form = scopeCard
-		if cfg.Scoper == "dotnet" {
+		if cfg.Scoper == gateslot.ScoperDotnet {
 			plan, cards, err := readCards(location, request.cards)
 			if err != nil {
 				return scope{}, err
@@ -220,13 +220,13 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			}
 		}
 	}
-	if cfg.Scoper == "dotnet" {
+	if cfg.Scoper == gateslot.ScoperDotnet {
 		return dotnetScope(ctx, cfg, location, root, request, form, cardSeeds, green)
 	}
-	if cfg.Scoper == "none" && form != scopeCard && len(cfg.InertPaths) > 0 {
+	if cfg.Scoper == gateslot.ScoperNone && form != scopeCard && len(cfg.InertPaths) > 0 {
 		return noneScope(ctx, cfg, location, root, request, form, green), nil
 	}
-	if cfg.Scoper != "go" {
+	if cfg.Scoper != gateslot.ScoperGo {
 		return scope{form: form, whole: true}, nil
 	}
 

@@ -129,6 +129,10 @@
 // WriteRunRecord writes one RunRecord per tier run, and the build step's record has its `build` field set.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.
+// Each write first sweeps the directory, and SweepRunLog runs the same sweep for a cleanup's dry run or apply.
+// A record is kept two weeks, the window reports over it read.
+// A run's full output, which dominates the directory's size, is kept three days and within a total size cap,
+// so a log may go before its record.
 //
 // # Wait records
 //

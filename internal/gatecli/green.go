@@ -363,7 +363,7 @@ func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string)
 	recordPath := filepath.Join(gateDir, greenFileName)
 	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
 	return &greenRun{
-		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == "go", goBinary: goBinary, cfg: cfg,
+		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == gateslot.ScoperGo, goBinary: goBinary, cfg: cfg,
 		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
 	}
 }

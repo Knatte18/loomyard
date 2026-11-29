@@ -56,6 +56,16 @@ type Config struct {
 	InertPaths []string `yaml:"inert_paths"`
 }
 
+// The scoper names the gate.scoper key takes.
+const (
+	// ScoperGo maps a scope to Go packages.
+	ScoperGo = "go"
+	// ScoperNone maps no scope to targets, for a repository with no language of its own to scope by.
+	ScoperNone = "none"
+	// ScoperDotnet maps a scope to .NET projects.
+	ScoperDotnet = "dotnet"
+)
+
 // RedFirstMode is how `lym gate red-first` runs the changed tests of a scoper on the diff's base.
 type RedFirstMode int
 
@@ -70,7 +80,8 @@ const (
 )
 
 // scoperRedFirstMode says, per scoper, how the red-first check runs its changed tests.
-var scoperRedFirstMode = map[string]RedFirstMode{"go": RedFirstOverlay, "none": RedFirstUnsupported, "dotnet": RedFirstCheckout}
+// Its keys are the values gate.scoper accepts.
+var scoperRedFirstMode = map[string]RedFirstMode{ScoperGo: RedFirstOverlay, ScoperNone: RedFirstUnsupported, ScoperDotnet: RedFirstCheckout}
 
 // RedFirstMode returns how the red-first check runs the config's scoper's changed tests on the diff's base.
 func (c Config) RedFirstMode() RedFirstMode {
@@ -335,8 +346,8 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if file.Scoper != "go" && file.Scoper != "none" && file.Scoper != "dotnet" {
-		return Config{}, fmt.Errorf("config key %q: %q; want go, none or dotnet", keyName("scoper"), file.Scoper)
+	if _, known := scoperRedFirstMode[file.Scoper]; !known {
+		return Config{}, fmt.Errorf("config key %q: %q; want %s, %s or %s", keyName("scoper"), file.Scoper, ScoperGo, ScoperNone, ScoperDotnet)
 	}
 	build, err := decodeBuild(file.Build)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hibernateengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -136,10 +137,16 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	writeAged(t, loggerconfig.ConfigPath(anchor), "trace_retention_count: 100\ntrace_retention_days: 1\n", 0)
 	traceFile := filepath.Join(logger.LogsDirAt(anchor), "trace-20260101T000000Z-0123456789abcdef-2147483.log")
 	writeAged(t, traceFile, "trace", 3*24*time.Hour)
+	// logs: a gate run log past its age bound, beside a younger one.
+	gateRunLog := gateslot.RunLogDir(gateslot.Dir(fabriclayout.BoltDir(h.Path)))
+	oldGateLog := filepath.Join(gateRunLog, "20260101T000000Z-tier0-2147483.log")
+	writeAged(t, oldGateLog, "output", 4*24*time.Hour)
+	youngGateLog := filepath.Join(gateRunLog, "20260101T000001Z-tier0-2147483.log")
+	writeAged(t, youngGateLog, "output", time.Hour)
 
 	assertLeftoversRemain := func(t *testing.T, step string) {
 		t.Helper()
-		for _, path := range []string{runDir, oldHandoff, keptHandoff, scratchChild, traceFile} {
+		for _, path := range []string{runDir, oldHandoff, keptHandoff, scratchChild, traceFile, oldGateLog, youngGateLog} {
 			if !exists(path) {
 				t.Errorf("%s: %s was removed", step, path)
 			}
@@ -194,11 +201,16 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 		names = append(names, segment["name"].(string))
 		listed[segment["name"].(string)] = segment["listed"].(map[string]any)
 	}
-	if want := []string{"batten", "board", "orch", "scratch", "logs", "temp"}; !slices.Equal(names, want) {
+	if want := []string{"batten", "board", "orch", "scratch", "logs", "buildcache", "temp"}; !slices.Equal(names, want) {
 		t.Errorf("dry run segments = %v, want %v", names, want)
 	}
-	if removed := listed["logs"]["removed"].([]any); len(removed) != 1 || removed[0] != traceFile {
-		t.Errorf("dry run logs segment lists %v, want the seeded trace group %s", removed, traceFile)
+	if removed, want := listed["logs"]["removed"].([]any), []any{traceFile, oldGateLog}; !slices.Equal(removed, want) {
+		t.Errorf("dry run logs segment lists %v, want the seeded trace group and the old gate run log %v", removed, want)
+	}
+	cache := listed["buildcache"]
+	// An unskipped report carries no skipped key at all, so the assertion reads it as a string.
+	if skipped, _ := cache["skipped"].(string); cache["scoper"] != "none" || skipped == "" || cache["removed_files"] != float64(0) {
+		t.Errorf("dry run buildcache segment lists %v, want the none scoper skipped", cache)
 	}
 	assertLeftoversRemain(t, "dry run")
 	requireEmptyRecord(t, "dry run", dry, false)
@@ -298,7 +310,10 @@ func TestCleanupVerb_RefusesOutsideThePrimeThenListsAndThenRemovesEverySeededLef
 	}
 	restoreOrigin()
 	requireList(t, applied, "failed_pushes")
-	for _, path := range []string{runDir, oldHandoff, scratchChild, traceFile} {
+	if !exists(youngGateLog) {
+		t.Errorf("--apply removed the young gate run log %s", youngGateLog)
+	}
+	for _, path := range []string{runDir, oldHandoff, scratchChild, traceFile, oldGateLog} {
 		if exists(path) {
 			t.Errorf("--apply left %s", path)
 		}
