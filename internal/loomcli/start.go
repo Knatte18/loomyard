@@ -423,6 +423,10 @@ func (c *loomCLI) runDriverSpawnAndWait(ctx context.Context, out io.Writer, driv
 					clihelp.SetExit(ctx, output.ErrFields(out, driverBusyMessage(err, retryStart), map[string]any{"kind": shedrun.StartDriverBusyKind}))
 					return false, false, false
 				}
+				if errors.Is(err, shuttleengine.ErrPaused) {
+					clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
+					return false, false, false
+				}
 				clihelp.SetExit(ctx, output.Err(out, err.Error()))
 				return false, false, false
 			}
@@ -609,7 +613,8 @@ out a network failure drives the run: start answers at once, naming the wait,
 and leaves it waiting.
 It refuses with the kind "owned_elsewhere" over a run another machine owns,
 naming the owner and "lym adopt".
-While a pause covers this task it refuses and names "lym tender resume".
+While a pause covers this task it refuses with the kind "paused" and names
+"lym tender resume".
 A run the act rule waits on, such as a cancelling or cancelled one, is refused with its way forward.
 A first start of a recipe that builds only from a stored decision record refuses an entry that holds none,
 and names how to run the task as tapestry.

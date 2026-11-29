@@ -22,11 +22,18 @@ func liftRun(h *passHarness) {
 	h.fake.runs[0].Covered, h.fake.runs[0].PausedSince, h.fake.runs[0].PauseHold = false, time.Time{}, false
 }
 
-// failRun leaves the harness's one run failed at Land, with a history entry recorded now.
+// failRun leaves the harness's one run failed at Land on a pause refusal, with a history entry recorded now.
 func failRun(h *passHarness) {
+	haltRun(h, runStateFailed)
+	h.fake.runs[0].PauseRefusal = true
+}
+
+// haltRun leaves the harness's one run stopped in state at Land with no pause refusal, a history entry recorded now.
+// Its verdict acts, so only the hand-back rule can leave it stopped.
+func haltRun(h *passHarness, state string) {
 	run := &h.fake.runs[0]
-	run.State, run.Run, run.Producer, run.HistoryLen, run.StoppedAt = "failed", runfsm.Halted, "Land", 4, h.clock.now()
-	run.Verdict = actVerdict
+	run.State, run.Run, run.Producer, run.HistoryLen, run.StoppedAt = state, runfsm.Halted, "Land", 4, h.clock.now()
+	run.Verdict, run.PauseRefusal = actVerdict, false
 }
 
 // shedPauseRun leaves the harness's one run paused by its shed at Land, with a history entry recorded now.
@@ -57,6 +64,14 @@ func TestDrivePasses_PauseLiftResumesTheHandBack(t *testing.T) {
 			coverRun(h)
 			h.tick(false)
 			failRun(h)
+			h.tick(false)
+		}},
+		{"BlockedOnAPauseRefusalWhileCovered", func(h *passHarness) {
+			h.tick(true)
+			coverRun(h)
+			h.tick(false)
+			haltRun(h, runStateBlocked)
+			h.fake.runs[0].PauseRefusal = true
 			h.tick(false)
 		}},
 		{"ShedPausedWhileCovered", func(h *passHarness) {
@@ -163,6 +178,47 @@ func TestDrivePasses_PauseLiftLeavesAlone(t *testing.T) {
 			func(h *passHarness) { failRun(h) },
 			coverRun,
 			liftRun,
+		}},
+		{"AFailureThePauseDidNotCause", []func(h *passHarness){
+			coverRun,
+			func(h *passHarness) { haltRun(h, runStateFailed) },
+			liftRun,
+		}},
+		{"ABlockThePauseDidNotCause", []func(h *passHarness){
+			coverRun,
+			func(h *passHarness) { haltRun(h, runStateBlocked) },
+			liftRun,
+		}},
+		{"AFailureThePauseDidNotCauseBeforeTheDobbySawThePause", []func(h *passHarness){
+			func(h *passHarness) { coverRun(h); haltRun(h, runStateFailed) },
+			liftRun,
+		}},
+		{"AnAwaitingHandOffWhileCovered", []func(h *passHarness){
+			coverRun,
+			func(h *passHarness) { haltRun(h, runStateAwaiting) },
+			liftRun,
+		}},
+		{"ACancelledRunWhileCovered", []func(h *passHarness){
+			coverRun,
+			func(h *passHarness) { haltRun(h, "cancelled") },
+			liftRun,
+		}},
+		// A state record can hold a hand-back the rule refuses, written before the rule held.
+		{"AStoredHandBackThePauseDoesNotHandBack", []func(h *passHarness){
+			coverRun,
+			func(h *passHarness) { haltRun(h, runStateAwaiting) },
+			func(h *passHarness) {
+				err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+					rs := s.Runs["task"]
+					rs.Pause.HandBack = stopOf(h.fake.runs[0])
+					s.Runs["task"] = rs
+					return nil
+				})
+				if err != nil {
+					h.t.Fatalf("UpdateState() = %v; want nil", err)
+				}
+				liftRun(h)
+			},
 		}},
 		{"ARunAnotherPauseStillCovers", []func(h *passHarness){
 			coverRun,
@@ -276,7 +332,7 @@ func TestNextPauseEpisode_KeepsAnUnresumedHandBackAcrossANewPause(t *testing.T) 
 	handBack := &RunStop{State: "failed", Producer: "Land", HistoryLen: 4}
 	lifted := &PauseEpisode{HandBack: handBack, Lifted: true}
 	run := RunView{
-		Slug: "task", State: "failed", Producer: "Land", HistoryLen: 4, Covered: true,
+		Slug: "task", State: "failed", Producer: "Land", HistoryLen: 4, PauseRefusal: true, Covered: true,
 		PausedSince: pausedAt.Add(time.Hour), StoppedAt: pausedAt,
 	}
 
@@ -285,7 +341,7 @@ func TestNextPauseEpisode_KeepsAnUnresumedHandBackAcrossANewPause(t *testing.T) 
 	if got == nil || got.Lifted || !sameStop(got.HandBack, handBack) || !sameStop(got.Before, handBack) {
 		t.Errorf("nextPauseEpisode() = %+v; want a covered episode keeping the hand-back %+v", got, handBack)
 	}
-	if after := nextPauseEpisode(got, RunView{Slug: "task", State: "failed", Producer: "Land", HistoryLen: 4}); after == nil || !after.Lifted {
+	if after := nextPauseEpisode(got, RunView{Slug: "task", State: "failed", Producer: "Land", HistoryLen: 4, PauseRefusal: true}); after == nil || !after.Lifted {
 		t.Errorf("nextPauseEpisode() after the second lift = %+v; want a lifted episode owing the resume", after)
 	}
 }

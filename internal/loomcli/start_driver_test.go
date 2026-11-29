@@ -909,36 +909,49 @@ func TestRunDriverSpawnAndWait_ResumeNeverReadyRefusesAndKeepsMarker(t *testing.
 	assertBootstrapLockReleased(t, lockPath)
 }
 
-func TestRunDriverSpawnAndWait_ResumeOnABusyPaneRefusesAsDriverBusyAndKeepsMarker(t *testing.T) {
+func TestRunDriverSpawnAndWait_ARefusedResumeLineCarriesItsKindAndKeepsMarker(t *testing.T) {
 	tiergate.Require(t, 0)
-	starter := &fakeDriverStarter{}
-	sender := &fakeDriverSender{repeatErr: fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy)}
-	c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
+	tests := []struct {
+		name     string
+		sendErr  error
+		wantKind string
+		wantIn   []string
+	}{
+		{"BusyPane", fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy), shedrun.StartDriverBusyKind, []string{"draft", `"lym loom start" again`}},
+		{"PaneAPauseHolds", &shuttleengine.PausedError{Slug: "pair", Err: shuttleengine.ErrPaused}, shedrun.StartPausedKind, []string{"lym tender resume", `"lym loom start" again`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			starter := &fakeDriverStarter{}
+			sender := &fakeDriverSender{repeatErr: tt.sendErr}
+			c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
 
-	var out bytes.Buffer
-	bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-	ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+			var out bytes.Buffer
+			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
+			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
 
-	if ok {
-		t.Error("runDriverSpawnAndWait() = true; want a refusal")
+			if ok {
+				t.Error("runDriverSpawnAndWait() = true; want a refusal")
+			}
+			var env struct {
+				Kind  string `json:"kind"`
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+				t.Fatalf("envelope %q: %v", out.String(), err)
+			}
+			if env.Kind != tt.wantKind {
+				t.Errorf("kind = %q; want %q", env.Kind, tt.wantKind)
+			}
+			for _, want := range tt.wantIn {
+				if !strings.Contains(env.Error, want) {
+					t.Errorf("error %q lacks %q", env.Error, want)
+				}
+			}
+			if !markerExists(marker) {
+				t.Error("park marker was removed despite the refusal")
+			}
+			assertBootstrapLockReleased(t, lockPath)
+		})
 	}
-	var env struct {
-		Kind  string `json:"kind"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-		t.Fatalf("envelope %q: %v", out.String(), err)
-	}
-	if env.Kind != shedrun.StartDriverBusyKind {
-		t.Errorf("kind = %q; want %q", env.Kind, shedrun.StartDriverBusyKind)
-	}
-	for _, want := range []string{"draft", `"lym loom start" again`} {
-		if !strings.Contains(env.Error, want) {
-			t.Errorf("error %q lacks %q", env.Error, want)
-		}
-	}
-	if !markerExists(marker) {
-		t.Error("park marker was removed despite the busy refusal")
-	}
-	assertBootstrapLockReleased(t, lockPath)
 }

@@ -1199,6 +1199,8 @@ User-facing modules each get one `lym <module>` namespace:
   A parked fabric `merge-in` of the run's own parent branch does not stop a run at Parent-Align or Finalize.
   That row aborts and redoes the merge.
   `lym loom resume` makes the same exception.
+  `start` and `resume` refuse a run a live pause covers with the retryable kind `paused`,
+  which batten records as a stop the pause caused.
   `lym loom resume` wakes a halted run's live, parked driver through the same branch.
   A run awaiting at a review segment's Bouncer row with a pending circling decision takes that branch too:
   its driver's step re-calls the Bouncer, which acts on the decision.

@@ -103,11 +103,12 @@ func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machine
 // refuseRestart writes the refusal envelope when verb may not put the run back to work:
 // a pause covers it, another machine owns it, or the act rule does not let it act.
 // verb is the command the refusal names for the retry.
+// A pause's refusal carries the kind shedrun.StartPausedKind.
 // It returns true when it wrote a refusal, and false when the run may go on.
 func (c *loomCLI) refuseRestart(ctx context.Context, out io.Writer, verb string) bool {
 	again := `run "` + verb + `" again`
 	if err := c.refuseCovered(again); err != nil {
-		clihelp.SetExit(ctx, output.Err(out, err.Error()))
+		clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
 		return true
 	}
 	return c.refuseOwnedElsewhere(ctx, out, again) || c.refuseByAct(ctx, out, `"`+verb+`"`)

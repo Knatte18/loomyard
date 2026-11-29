@@ -562,6 +562,7 @@ func TestChildStartArgs_DoNotWaitForThePark(t *testing.T) {
 // Only the start refusal of kind shedrun.StartNotParkedKind reaches InnerRun as battenshed.ErrChildNotParked.
 // Only one of kind shedrun.StartDriverBusyKind reaches it as battenshed.ErrChildDriverBusy;
 // wherever it sits in the output.
+// Only one of kind shedrun.StartPausedKind carries the refusal mark shedengine.RefusalPause.
 func TestChildSpawnError(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -581,8 +582,16 @@ func TestChildSpawnError(t *testing.T) {
 		wantBusy      bool
 		wantRunBusy   bool
 		wantOwner     string
+		wantRefusal   shedengine.RefusalKind
 		wantSubstr    []string
 	}{
+		{
+			name:        "paused_refusal_is_marked_as_a_pause_refusal",
+			runErr:      runErr,
+			childOutput: `{"error":"pause: a hub-wide pause has held this run","kind":"` + shedrun.StartPausedKind + `","ok":false}`,
+			wantRefusal: shedengine.RefusalPause,
+			wantSubstr:  []string{"exit status 1", "hub-wide pause"},
+		},
 		{
 			name:        "owned_elsewhere_refusal_wraps_the_owner_error_naming_the_owner",
 			runErr:      runErr,
@@ -703,6 +712,9 @@ func TestChildSpawnError(t *testing.T) {
 			var owned *battenshed.ChildOwnedElsewhereError
 			if gotOwned := errors.As(got, &owned); gotOwned != (tt.wantOwner != "") || (gotOwned && owned.Owner != tt.wantOwner) {
 				t.Errorf("childSpawnError(...) = %v; errors.As(ChildOwnedElsewhereError) = %v with owner %v, want owner %q", got, gotOwned, owned, tt.wantOwner)
+			}
+			if refusal := shedengine.RefusalOf(got); refusal != tt.wantRefusal {
+				t.Errorf("childSpawnError(...) = %v; RefusalOf = %q, want %q", got, refusal, tt.wantRefusal)
 			}
 			for _, want := range tt.wantSubstr {
 				if !strings.Contains(got.Error(), want) {

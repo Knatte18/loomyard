@@ -57,6 +57,9 @@
 //   - While a pause covers a run, the stop the run makes is its hand-back for that pause:
 //     a stop other than the one it stood at when the dobby first saw the pause,
 //     or that one when batten's newest history entry is no older than the pause, to the second.
+//     Only a stop the pause caused is a hand-back: a paused stop,
+//     or a failed or blocked one batten marked as a pause refusal (shedengine.RefusalPause).
+//     An awaiting hand-off, and a failure or block the pause did not cause, stay stopped after the lift.
 //     Once no pause covers the run, the dobby gives it a full pass while it still stands at that hand-back,
 //     at the lift, at a start and on each probe tick, until it moves on.
 //     The pass resumes it, and its child start passes `--no-wait`, so a driver that has not parked is retried later.

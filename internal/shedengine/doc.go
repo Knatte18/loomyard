@@ -115,6 +115,13 @@
 // A gate verdict (blocked, awaiting, paused) never carries it.
 // A mark added at a new site changes what an automated driver re-steps without a human deciding.
 //
+// # The refusal mark
+//
+// The refusal mark is declared only in refusal.go, and its kind set is closed there.
+// A producer boundary sets it on an error it raises as a refusal under an outside condition, such as a covering pause.
+// The failed write records its kind in the status's refusal field, and every other write clears it,
+// so a reader of the status tells the cause by that declared kind, never by the error text.
+//
 // # The Stuck cause
 //
 // A Stuck verdict may name why it stopped through OutputPointer.StuckCause, whose set is closed in producer.go.

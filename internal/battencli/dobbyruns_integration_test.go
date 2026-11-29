@@ -52,6 +52,7 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		pauseHold      bool
 		holdLiftedAt   string
 		stoppedAt      string
+		pauseRefusal   bool
 	}
 	// timed is a running status whose newest history entry carries the given time keys.
 	timed := func(times string) string {
@@ -107,6 +108,10 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 		{name: "BattenWaitRecordWithNoDriverReadsDied", status: running, waitAt: "Land",
 			want: told(reading{waitDied: true, waitProducer: "Land"})},
 		{name: "RunningRunWithNoneOfThemReadsNone", status: running, want: told(reading{})},
+		{name: "FailedOnAPauseRefusalReadsOne", status: `{"state":"failed","current_producer":"Run-Shed",` + history + `,"refusal":"pause"}`,
+			want: told(reading{pauseRefusal: true})},
+		{name: "FailedWithNoRefusalReadsNone", status: `{"state":"failed","current_producer":"Run-Shed",` + history + `}`,
+			want: told(reading{})},
 		{name: "CancelledWithKeepAndFinishReadsKeptSinceTheFinish", status: keptCancel,
 			want: told(reading{pairKept: true, keptSince: "2026-11-15T09:30:00Z"})},
 		{name: "HandedOverRunOwnedByAnotherRegisteredMachineReadsMarkedAndElsewhere", status: running, members: ownedByRegisteredMachine, markMade: true,
@@ -183,7 +188,7 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 				historyLen: views[0].HistoryLen, lastRepeats: views[0].LastRepeats, reason: views[0].Error,
 				waiting: views[0].Waiting, waitDied: views[0].WaitDied, waitProducer: views[0].WaitProducer,
 				pausedSince: stamp(views[0].PausedSince), pauseHold: views[0].PauseHold,
-				holdLiftedAt: stamp(views[0].HoldLiftedAt), stoppedAt: stamp(views[0].StoppedAt)}
+				holdLiftedAt: stamp(views[0].HoldLiftedAt), stoppedAt: stamp(views[0].StoppedAt), pauseRefusal: views[0].PauseRefusal}
 			if !views[0].KeptSince.IsZero() {
 				got.keptSince = views[0].KeptSince.UTC().Format(time.RFC3339)
 			}

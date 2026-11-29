@@ -96,6 +96,8 @@
 //
 // Start and resume refuse, before anything else, a run whose status file another machine owns:
 // the kind is `owned_elsewhere` and the message names `lym adopt <subject>`.
+// A run a live pause covers is refused with the retryable kind `paused`, and the message names `lym tender resume`.
+// So is a resume line that a pause keeps out of a parked driver's pane.
 // Before spawning or resuming a driver they refuse an unfinished merge with `merge_in_progress`.
 // A run at Parent-Align or Finalize is the exception, since it redoes its own parent merge-in.
 // A live loom driver parked at a hand-back is resumed by typing one line into its pane.
@@ -128,7 +130,7 @@
 //   - running: a no-op success when the driver is live or a lock is held, otherwise handled as halted.
 //   - halted with a lock held or an unparked live driver: waited for as start waits, then refused with `driver_not_parked`.
 //   - halted with the Go driver waiting out a network failure: answered at once, naming the wait, with nothing changed.
-//   - halted with a live parked driver: resumed, or refused with `merge_in_progress` or `driver_busy`.
+//   - halted with a live parked driver: resumed, or refused with `merge_in_progress`, `driver_busy` or `paused`.
 //   - halted with no live driver and a Go-driver seed: a Go driver is spawned and the envelope names its pid.
 //   - halted with no live driver otherwise: refused, naming `lym batten run <slug>` or `lym loom start`.
 //

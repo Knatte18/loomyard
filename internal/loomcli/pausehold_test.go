@@ -54,7 +54,7 @@ func coverRunBy(t *testing.T, c *loomCLI, scope, caller string) string {
 }
 
 // TestStartCmd_RefusesWhileAPauseCoversTheRun drives startCmd over a receiver whose hub holds a live pause entry:
-// the refusal names `lym tender resume` and nothing is seeded.
+// the refusal names `lym tender resume`, carries the paused kind, and nothing is seeded.
 // Once the entry is lifted, the same call does not refuse on the pause.
 func TestStartCmd_RefusesWhileAPauseCoversTheRun(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -63,6 +63,7 @@ func TestStartCmd_RefusesWhileAPauseCoversTheRun(t *testing.T) {
 	c, _ := newTestSpawnAndWaitReceiver(t, &fakeDriverStarter{}, &fakeDriverPaneProbeFull{strandsFn: noStrands})
 	recordPath := coverRun(t, c)
 
+	var kind string
 	start := func() string {
 		ctx, _ := clihelp.NewExitContext(context.Background())
 		var out bytes.Buffer
@@ -74,12 +75,16 @@ func TestStartCmd_RefusesWhileAPauseCoversTheRun(t *testing.T) {
 		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
 			t.Fatalf("decode envelope %q: %v", out.String(), err)
 		}
+		kind = env.Kind
 		return env.Error + env.Message
 	}
 
 	refusal := start()
 	if !strings.Contains(refusal, "lym tender resume") {
 		t.Errorf("start under a pause answered %q; want it to name %q", refusal, "lym tender resume")
+	}
+	if kind != shedrun.StartPausedKind {
+		t.Errorf("start under a pause refused with kind %q; want %q", kind, shedrun.StartPausedKind)
 	}
 	if _, found, err := shedrun.ReadSeed(c.location, seedSlug(c.location.WorktreeName)); err != nil || found {
 		t.Errorf("ReadSeed after the refusal = (found=%v, err=%v); want (false, nil), nothing seeded", found, err)

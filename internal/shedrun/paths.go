@@ -142,6 +142,12 @@ const StartDriverBusyKind = "driver_busy"
 // Batten's InnerRun row never counts it as a failed spawn.
 const StartOwnedElsewhereKind = "owned_elsewhere"
 
+// StartPausedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
+// It is for a run a live pause covers.
+// That refusal is retryable once the pause lifts.
+// It is exported so batten's InnerRun row marks the refusal by this one declared value, not by its message text.
+const StartPausedKind = "paused"
+
 // ResumeReportFileName is the filename of the resume-report file, whose path ResumeReport returns.
 // The file holds the park marker's content on its first line.
 // On its second line it holds the stop-report path the resume branch picked for that park.

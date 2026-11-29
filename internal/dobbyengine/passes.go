@@ -21,6 +21,11 @@ const (
 	runStatePaused = "paused"
 	// runStateDone is the batten status state of a run that finished, which dobby drives no further.
 	runStateDone = "done"
+	// runStateAwaiting is the batten status state of a run that handed off and waits on an answer.
+	runStateAwaiting = "awaiting"
+	// runStateFailed and runStateBlocked are the batten status states of a run a failure or a block halted.
+	runStateFailed  = "failed"
+	runStateBlocked = "blocked"
 	// producerRunShed is the batten producer that waits on the child run, the only row a continue pass may re-enter.
 	producerRunShed = "Run-Shed"
 	// failingPassNoticeAfter is the count of consecutive failures with one text that posts the notice.
@@ -71,6 +76,8 @@ type RunView struct {
 	HoldLiftedAt time.Time
 	// StoppedAt is when batten recorded its newest history entry, zero for an empty history.
 	StoppedAt time.Time
+	// PauseRefusal reports whether batten marked its status as a pause refusal: a stop a covering pause caused.
+	PauseRefusal bool
 	// Held reports whether a live pause entry of the run's own scope is a bolt-hold entry.
 	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself when it has no hold reason.
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.

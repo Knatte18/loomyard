@@ -217,6 +217,9 @@ type Status struct {
 	// Transient is the TransientClass of the failure that put the run in StateFailed, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	Transient string `json:"transient,omitempty"`
+	// Refusal is the RefusalKind of the refusal that put the run in StateFailed, empty on every other write.
+	// A status file written before the field existed decodes as empty.
+	Refusal string `json:"refusal,omitempty"`
 	// ParentNotice is the one-line notice an awaiting producer handed for the run's parent, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	ParentNotice string `json:"parent_notice,omitempty"`

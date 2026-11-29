@@ -521,6 +521,8 @@ func childStartArgs() []string {
 // An output carrying a held-run-lock refusal (kind shedengine.ShedBusyKind) also wraps battenshed.ErrChildRunBusy.
 // The owned-elsewhere refusal (kind shedrun.StartOwnedElsewhereKind) also wraps a *battenshed.ChildOwnedElsewhereError.
 // The error names the owner the refusal carries, so the caller pauses rather than failing the spawn.
+// The pause refusal (kind shedrun.StartPausedKind) is marked shedengine.RefusalPause,
+// so the failed status it leaves reads as a stop the covering pause caused.
 //
 // The cut at maxChildOutputInError lands on a rune boundary only by chance.
 // strings.ToValidUTF8 drops the partial rune the cut leaves dangling, so the error text never holds invalid UTF-8.
@@ -545,6 +547,8 @@ func childSpawnError(runErr error, childOutput string) error {
 		return fmt.Errorf("%w: %w: %s", battenshed.ErrChildRunBusy, runErr, trimmed)
 	case shedrun.StartOwnedElsewhereKind:
 		return fmt.Errorf("%w: %w: %s", &battenshed.ChildOwnedElsewhereError{Owner: childRefusalOwner(childOutput)}, runErr, trimmed)
+	case shedrun.StartPausedKind:
+		return shedengine.MarkRefusal(shedengine.RefusalPause, fmt.Errorf("%w: %s", runErr, trimmed))
 	}
 	return fmt.Errorf("%w: %s", runErr, trimmed)
 }

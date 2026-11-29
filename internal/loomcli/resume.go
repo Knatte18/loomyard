@@ -190,6 +190,10 @@ func (c *loomCLI) resumeFromRunState(ctx context.Context, out io.Writer, bootstr
 			refuse(resumeRefusal{message: driverBusyMessage(err, retryResume), kind: shedrun.StartDriverBusyKind})
 			return
 		}
+		if errors.Is(err, shuttleengine.ErrPaused) {
+			refuse(resumeRefusal{message: err.Error(), kind: shedrun.StartPausedKind})
+			return
+		}
 		refuse(resumeRefusal{message: err.Error()})
 		return
 	}
@@ -315,7 +319,8 @@ decision, the verb the run's waiting note names at any other awaiting row,
 and a retry for the kind "driver_not_parked". An unfinished merge in the
 worktree is refused with the kind "merge_in_progress", and a run another
 machine owns with the kind "owned_elsewhere".
-While a pause covers this task it refuses and names "lym tender resume".
+While a pause covers this task it refuses with the kind "paused" and names
+"lym tender resume".
 A run the act rule waits on, such as a cancelling or cancelled one, is refused with its way forward.
 
 Example:

@@ -317,7 +317,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// It is conditional: on the ordinary running-to-running path it never fires,
 	// so the loop's one-persist-per-iteration shape holds for every step after the first.
 	if st.State != StateRunning || !started {
-		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", false); err != nil {
+		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false); err != nil {
 			return StepResult{}, err
 		}
 	}
@@ -400,11 +400,12 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// The producer error is why the step halted, and the persist error is a second, independent fault.
 		// Replacing one with the other would hide the failure that stopped the step, the only one an operator can act on.
 		// A classified failure is wrapped with the transient mark, persisted with its class, and returned marked.
+		// A refusal the producer marked is persisted with its kind.
 		if s.Transient != nil {
 			callErr = MarkTransient(s.Transient(callErr), callErr)
 		}
 		nextHistory := appendHistory("")
-		if persistErr := s.persistTransient(st.CurrentProducer, StateFailed, callErr.Error(), nextHistory, false, false, "", TransientOf(callErr), "", ""); persistErr != nil {
+		if persistErr := s.persistFailed(st.CurrentProducer, callErr.Error(), nextHistory, TransientOf(callErr), RefusalOf(callErr)); persistErr != nil {
 			return StepResult{}, errors.Join(callErr, persistErr)
 		}
 		return StepResult{}, callErr
@@ -915,7 +916,13 @@ func recordedVerdict(cur, next []HistoryEntry) bool {
 // pauseReason is recorded as pause_reason when nextState is StatePaused.
 // It keeps the entered row, so a resume or a halt re-calls the row without evaluating its entry gate.
 func (s *Shed) persistTransient(nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, parentNotice, pauseReason string) error {
-	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, parentNotice, pauseReason, false)
+	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, "", parentNotice, pauseReason, false)
+}
+
+// persistFailed writes the failed status of a producer error, recording its transient class and refusal kind.
+// It keeps the entered row, so a resume re-calls the row without evaluating its entry gate.
+func (s *Shed) persistFailed(currentProducer, errorText string, nextHistory []HistoryEntry, transient TransientClass, refusal RefusalKind) error {
+	return s.persistMarked(false, currentProducer, StateFailed, errorText, nextHistory, false, false, "", transient, refusal, "", "", false)
 }
 
 // persistRouted writes a routed running outcome or a skip, with an empty error, transient class and parent notice.
@@ -923,7 +930,7 @@ func (s *Shed) persistTransient(nextCurrentProducer string, nextState State, nex
 // a route back into it evaluates its gate again.
 // It records ResumedBy as the pending caller label, since a skip can be the first write of a resumed run.
 func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHistory []HistoryEntry, clearConditions bool, routedTo, pauseReason string) error {
-	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", pauseReason, true)
+	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", "", pauseReason, true)
 }
 
 // persistMarked writes the status file for one transition of the run.
@@ -931,11 +938,12 @@ func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHi
 // It does so only over a blocked, failed or awaiting status with no label pending.
 // The first label of a resumed run therefore stands, and a resume from paused records nothing.
 // A write recording StatePaused sets pause_reason to pauseReason, and every other write clears it.
+// Every write sets the refusal kind to refusal, so a later write never carries a stale one.
 // Consuming pause_requested also clears pause_requested_by.
 // Clearing the conditions clears both condition labels.
 // A write that appends a skipped entry keeps a pending label for the next verdict's entry instead of the skipped one.
 // clearEntered clears the entered row in the same write.
-func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, parentNotice, pauseReason string, clearEntered bool) error {
+func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, refusal RefusalKind, parentNotice, pauseReason string, clearEntered bool) error {
 	err := state.UpdateJSON(s.StatusPath, s.StatusLockPath, func(cur Status, found bool) (Status, error) {
 		if !found {
 			return Status{}, fmt.Errorf("shedengine: status file %q vanished mid-run; Shed refuses to create one", s.StatusPath)
@@ -954,6 +962,7 @@ func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextSt
 		cur.State = nextState
 		cur.Error = nextError
 		cur.Transient = string(transient)
+		cur.Refusal = string(refusal)
 		cur.ParentNotice = parentNotice
 		cur.PauseReason = ""
 		if nextState == StatePaused {

@@ -154,7 +154,7 @@ func TestResumeVerb_WaitsForThePark(t *testing.T) {
 		{name: "a pause the context cuts short ends the wait", directory: liveDriver, sleepErr: context.Canceled,
 			wantKind: shedrun.StartNotParkedKind, wantIn: []string{"has not parked yet"}, wantPauses: []time.Duration{time.Second}},
 		{name: "a pause set during the wait refuses before the wake", directory: liveDriver, atFirstPause: "cover",
-			wantIn: []string{"lym tender resume"}, wantPauses: []time.Duration{time.Second}},
+			wantKind: shedrun.StartPausedKind, wantIn: []string{"lym tender resume"}, wantPauses: []time.Duration{time.Second}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -337,7 +337,7 @@ func TestSpawnOrAwaitPark(t *testing.T) {
 		{name: "a run lock held over a running run is left alone", running: true, runLock: true,
 			wantProceeded: true},
 		{name: "a pause set during the wait refuses before the resume", liveStrand: true, atFirstPause: "cover",
-			wantIn: []string{"lym tender resume"}, wantPauses: []time.Duration{time.Second}},
+			wantKind: shedrun.StartPausedKind, wantIn: []string{"lym tender resume"}, wantPauses: []time.Duration{time.Second}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

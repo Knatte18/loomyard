@@ -245,6 +245,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 			PauseHold:    coverage.HoldReason != "",
 			HoldLiftedAt: coverage.HoldLiftedAt,
 			StoppedAt:    newestEntryAt(run.status.History),
+			PauseRefusal: shedengine.RefusalKind(run.status.Refusal) == shedengine.RefusalPause,
 			Held:         coverage.Held,
 			NoSlot:       runTakesNoSlot(entry),
 			EntryEnded:   entryEnded(entry, onBoard),
