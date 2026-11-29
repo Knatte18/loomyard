@@ -169,7 +169,7 @@ func ConfigSpec() configengine.Spec {
 		PerNameMaps: ConfigPerNameMaps(),
 		HubWide:     true,
 		Categories: map[string]configengine.Category{
-			"slots":                 configengine.CategoryMachine,
+			SlotsKey:                configengine.CategoryMachine,
 			"tier_parallel":         configengine.CategoryMachine,
 			"busy_quit_sec":         configengine.CategoryCrossPair,
 			"memory_quit_mb":        configengine.CategoryCrossPair,
@@ -190,6 +190,9 @@ func ConfigSpec() configengine.Spec {
 		},
 	}
 }
+
+// SlotsKey is the gate.yaml key of how many gate runs the hub executes at once.
+const SlotsKey = "slots"
 
 // ConfigFiles returns the gate config files a load under dirs stacks:
 // the hub file, followed by the machine file when that layer applies and the file is present.
@@ -324,7 +327,7 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		return Config{}, fmt.Errorf("unmarshal gate config: %w", err)
 	}
 	if file.Slots < 1 {
-		return Config{}, fmt.Errorf("config key %q: %d; want at least 1", keyName("slots"), file.Slots)
+		return Config{}, fmt.Errorf("config key %q: %d; want at least 1", keyName(SlotsKey), file.Slots)
 	}
 	if file.BusyQuitSec < 0 {
 		return Config{}, fmt.Errorf("config key %q: %d; want at least 0", keyName(busyQuitSecKey), file.BusyQuitSec)

@@ -41,6 +41,9 @@ type configDirs struct {
 	// hubWriteGuard, when set, is called before a hub-wide write and returns a refusal message, or "" to allow it.
 	// A print or a per-worktree write never calls it, so those spawn no git.
 	hubWriteGuard func() (string, error)
+
+	// afterWrite, when set, is called with the module's name after the menu's editor save of that module succeeds.
+	afterWrite func(module string)
 }
 
 // hubWriteRefusal returns a refusal message when a hub-wide write from l must not go through, and "" when it may.
@@ -175,6 +178,7 @@ func newHubCommit(boardDir string) hubCommitFunc {
 // A write that fails part-way is undone, restoring every config file of the board dir.
 // A write that succeeded but was not committed, or was committed but not pushed, is reported as an error.
 // The error names the files left for the next board sync.
+// A successful apply that rewrote a file of a module holding a setting the board shows re-renders the board.
 func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard func() (string, error)) int {
 	board := fabricengine.ConfigDirs(l).Board
 	if board == "" {
@@ -242,6 +246,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 			return output.Err(out, fmt.Sprintf("reconciled %s in %s and committed them in %s but did not push: %v; the next board push carries them", strings.Join(written, ", "), board, fabriclayout.BoltDirName, pushErr))
 		}
 	}
+	refreshBoardAfterReconcile(l, results)
 	return output.Ok(out, reconcileEnvelope(true, results))
 }
 

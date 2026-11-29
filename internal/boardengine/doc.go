@@ -154,16 +154,19 @@
 // RenderToDisk reads the beam modes through the BeamModeReader its Outputs carry.
 // Config.Outputs takes that reader from InstallBeamModeReader;
 // the lym root installs it, and a test binary installs none.
-// With modes, the README's header states the hub-wide default of autonomy and of the pull-request setting.
-// The section and file header of the root and of each open beam carry a mode line.
-// It always shows autonomy and the pull-request setting.
-// A beam's line then names its parent branch and links its recorded pull request.
+// With modes, the README's header carries a Settings section naming the machine the settings were read on.
+// Its table has a row for each open beam and for the root.
+// A row shows autonomy, the pull-request setting, the window mode in force and max runs.
+// A line under it names the gate slots, the default recipe and each recipe's default run profile.
+// A value that did not read costs its own cell.
+// An open beam the reader leaves out reads as not read on this machine, and a beam whose worktree is elsewhere is one.
+// An open beam's section in any board file carries a mode line naming its parent branch.
+// The line also links the beam's recorded pull request.
 // The link is the one the landing record names, so GitHub may already have closed or merged that pull request.
+// The file header of the root and of each open beam carries that mode line led by the project's own settings.
 // A setting is bold when the project sets it itself.
-// Otherwise it is italic with the place it inherits from, the hub-wide default included.
-// A beam the reader leaves out of its answer carries a mode line saying its settings were not read.
-// A beam whose worktree is not on this machine is one such beam.
-// A failed read renders the board with no mode line and logs a warning.
+// Otherwise it is italic with the place it inherits from: a project, the hub-wide default or this machine's config.
+// A failed read renders the board with no Settings section and no mode line, and logs a warning.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.
 // Each entry in it carries a revision, the SHA-256 of its stored encoding, which Board.View and the render both take.
 // BoardRevision is the SHA-256 of board.json, and "" while the file is absent.
@@ -248,7 +251,12 @@
 // it refuses every agent session but the orch's.
 // Only the operator, or the orch on the operator's word, orders the queue.
 // A stamp is no scope, so a move revises no entry, and a payload naming `released` is refused as an unknown field.
-// QueuePositions gives each queued task's place, which `lym board list`, the board files and the view show.
+// QueuePositions gives each queued task's place, which `lym board list` and the view show.
+// The board files' Queue cell numbers queued tasks in start order within each parent.
+// It leaves out a task a pending dependency holds, where a dependency the board no longer holds is met.
+// The After cell still lists such a dependency by its slug.
+// It also leaves out a task its parent's open front task holds, which one that is running or itself held does.
+// A task left out shows `after` and the handles that hold it, and its release place stays out of sight.
 //
 // # Run agents file notes, never tasks
 //

@@ -65,6 +65,14 @@
 // A write is refused only when the load after it fails with a different error than the load before it.
 // A refused hub-wide editor save keeps the staging copy, and its refusal names the copy's path.
 //
+// A write that succeeds through `--set`, `--unset`, the editor or `lym config menu`, on any layer, re-renders the board.
+// It does so only when the write may change a value the board's settings show, as `hubgeom.BoardSettingKeys` names them.
+// An editor save counts as a write of every key of its module.
+// A failed render only warns: the config write stands, and the next board write shows the value.
+// A successful `lym config reconcile` apply re-renders the board too, with or without `--layer default`.
+// It renders once, and only when it rewrote a file of a module that holds such a setting.
+// A hand edit of a config file, or one pulled from another machine, re-renders nothing.
+//
 // `lym config reconcile` drops or fills keys across every module against its template.
 // It is a dry run unless applied.
 // A key the template lacks, a retired key included, is pruned only by this verb or removed by `--unset`.

@@ -1,27 +1,32 @@
-// beammodes.go holds the beam modes the board files show:
-// the types a reader answers in, the process-wide reader the lym root installs, and the mode lines a render writes.
+// beammodes.go holds the settings the board files show:
+// the types a reader answers in, the process-wide reader the lym root installs,
+// and the README's Settings section and the mode lines a render writes.
 
 package boardengine
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// BeamModes is how the root and each open beam run their members, as their runs resolve it on this machine.
+// BeamModes is how the root and each open beam run their members, as their runs resolve it on this machine,
+// and the settings the hub holds once for every beam.
 type BeamModes struct {
-	// HubWide holds the hub's default of each per-task setting, which applies where no worktree sets one.
-	// Its landing facts stay empty.
-	HubWide BeamMode
+	// Machine names the machine the settings were read on, empty when its name did not read.
+	Machine string
 	// Root holds the root's settings, read from the prime's worktree up; its landing facts stay empty.
 	Root BeamMode
 	// Beams holds each beam's settings and landing facts by slug.
-	// A beam whose read failed, or whose worktree is not on this machine, is absent.
-	// The mode line of an open absent beam says its settings were not read.
+	// A beam whose worktree is not on this machine, or could not be looked up, is absent.
+	// The board files say the settings of an open absent beam were not read.
 	Beams map[string]BeamMode
+	// Hub holds the settings the hub holds once for every beam.
+	Hub HubSettings
 }
 
 // BeamMode is how one beam, or the root, runs its members.
@@ -30,21 +35,50 @@ type BeamMode struct {
 	Autonomy SettingValue
 	// PullRequest is beam.pull_request as it resolves for the members.
 	PullRequest SettingValue
-	// ParentBranch is the branch the beam lands on, empty when its origin record is not on this machine.
+	// WindowPlacement is the window mode in force for the members' terminal windows: off, same or next.
+	// Where beam.window_placement resolves to "", it is this machine's desktop.window_placement, set by MachineSubject.
+	WindowPlacement SettingValue
+	// MaxRuns is beam.max_runs, the most runs the worktree drives at once, as the worktree's own config resolves it.
+	MaxRuns SettingValue
+	// ParentBranch is the branch the beam lands on.
+	// It is empty when the beam's origin record is not on this machine or did not read.
 	ParentBranch string
 	// PullRequestNumber and PullRequestURL name the beam's own recorded pull request.
-	// The number is 0 when none is recorded.
+	// The number is 0 when none is recorded or the record did not read.
 	PullRequestNumber int
 	PullRequestURL    string
 }
 
-// SettingValue is one resolved per-task setting and the place whose own files set it.
+// settings returns the mode's settings in the order the board files show them, the order of settingLabels.
+func (m BeamMode) settings() []SettingValue {
+	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns}
+}
+
+// HubSettings are the settings the hub holds once for every beam, as read on this machine.
+type HubSettings struct {
+	// GateSlots is gate.slots, how many gate runs the hub executes at once, this machine's override included.
+	GateSlots SettingValue
+	// DefaultProfiles maps each recipe to the run profile a task of it takes when it names none.
+	DefaultProfiles map[string]string
+	// DefaultProfilesUnread reports that the run profiles did not read.
+	DefaultProfilesUnread bool
+}
+
+// SettingValue is one resolved setting and the place whose own files set it.
 type SettingValue struct {
 	Value string
-	// SetBy is the slug of the worktree whose own files set Value, and RootSubject stands for the prime.
+	// SetBy is the slug of the worktree whose own files set Value.
+	// RootSubject stands for the prime.
+	// MachineSubject stands for this machine's own config.
 	// It is empty when no worktree sets it, so the hub-wide default decides.
 	SetBy string
+	// Unread reports that the value did not read, so the board files say so in its place.
+	Unread bool
 }
+
+// MachineSubject is the SetBy of a value this machine's own config decides.
+// Its parentheses are no slug's characters, so it never names a worktree.
+const MachineSubject = "(machine)"
 
 // BeamModeReader reads the BeamModes of the root and of the beams named, for the hub whose board directory is boardDir.
 type BeamModeReader func(boardDir string, beams []string) (BeamModes, error)
@@ -53,7 +87,7 @@ type BeamModeReader func(boardDir string, beams []string) (BeamModes, error)
 var installedBeamModeReader atomic.Pointer[BeamModeReader]
 
 // InstallBeamModeReader makes reader the one every board render of this process reads the beam modes through.
-// With none installed, a render shows no mode line.
+// With none installed, a render shows no Settings section and no mode line.
 func InstallBeamModeReader(reader BeamModeReader) {
 	installedBeamModeReader.Store(&reader)
 }
@@ -67,7 +101,8 @@ func installedReader() BeamModeReader {
 }
 
 // readBeamModes reads the modes of the root and of the open beams among tasks through out's reader.
-// It returns nil when out has no reader or the read fails, which it logs, so the render shows no mode line.
+// It returns nil when out has no reader or the read fails, which it logs,
+// so the render shows no Settings section and no mode line.
 func readBeamModes(boardPath string, tasks []Task, out Outputs) *BeamModes {
 	if out.BeamModes == nil {
 		return nil
@@ -86,60 +121,158 @@ func readBeamModes(boardPath string, tasks []Task, out Outputs) *BeamModes {
 	return &modes
 }
 
-// The labels of a mode line's parts.
+// The labels of the settings and the landing facts the board files show.
 const (
-	autonomyLabel     = "Autonomy"
-	pullRequestLabel  = "PR setting"
-	parentBranchLabel = "Parent branch"
-	beamPRLabel       = "Beam PR"
+	autonomyLabel        = "Autonomy"
+	pullRequestLabel     = "PR setting"
+	windowLabel          = "Window"
+	maxRunsLabel         = "Max runs"
+	parentBranchLabel    = "Parent branch"
+	beamPRLabel          = "Beam PR"
+	gateSlotsLabel       = "Gate slots"
+	defaultRecipeLabel   = "Default recipe"
+	defaultProfilesLabel = "Default profiles"
 )
 
-// hubWideSourceText names the hub-wide default as the place an inherited value comes from.
-const hubWideSourceText = "hub-wide"
+// settingLabels label a BeamMode's settings, in the order its settings method returns them.
+var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel}
 
-// unreadModesText is the mode line of an open beam whose settings the render could not read.
-// A beam whose worktree is on another machine is one such beam.
-const unreadModesText = autonomyLabel + " and " + pullRequestLabel + " not read on this machine"
+// settingsHeading is the heading of the README's Settings section.
+const settingsHeading = "Settings"
 
-// modeHeader is the README's statement of the hub-wide defaults and the blank line after it.
-// It is empty when the render has no modes.
-func (b boardView) modeHeader() []string {
+// columnBeam heads the Settings table's column naming the root or the beam a row holds.
+const columnBeam = "Beam"
+
+// The texts that name where an inherited value comes from.
+const (
+	// hubWideSourceText names the hub-wide default.
+	hubWideSourceText = "hub-wide"
+	// machineSourceText names this machine's own config.
+	machineSourceText = "machine"
+)
+
+// The texts the board files show in place of a setting that did not read.
+const (
+	// unreadText stands in a cell or after a label whose value did not read.
+	unreadText = "not read"
+	// unreadBeamText stands in each Settings cell of an open beam whose settings were not read.
+	// A beam whose worktree is on another machine is one such beam.
+	unreadBeamText = "not read on this machine"
+	// unreadModesText is the mode line of an open beam's board file when its settings were not read.
+	unreadModesText = "Settings not read on this machine"
+	// unnamedMachineText names the machine the settings were read on when its name did not read.
+	unnamedMachineText = "a machine whose name did not read"
+	// noProfilesText follows the default profiles label when the hub names none.
+	noProfilesText = "none"
+)
+
+// settingsSection is the README's Settings section and the blank line after it, empty when the render has no modes.
+// It names the machine the settings were read on, since a machine's own layers decide some of them.
+// Its table holds a row for each open beam and for the root, in the order their README sections stand.
+// The line under it holds the settings the hub holds once.
+func (b boardView) settingsSection() []string {
 	if b.modes == nil {
 		return nil
 	}
-	hubWide := b.modes.HubWide
-	return []string{
-		fmt.Sprintf("Hub-wide default: %s %s · %s %s.",
-			strings.ToLower(autonomyLabel), codeSpan(hubWide.Autonomy.Value), pullRequestLabel, codeSpan(hubWide.PullRequest.Value)),
-		"",
+	lines := []string{heading(readmeSectionLevel, settingsHeading), "", "As read on " + b.machineText() + ".", ""}
+	header := append([]string{columnBeam}, settingLabels...)
+	lines = append(lines, tableRow(header), tableRow(slices.Repeat([]string{"---"}, len(header))))
+	for _, project := range append(b.openBeams(rootProject), rootProject) {
+		lines = append(lines, tableRow(append([]string{cellText(project.Handle)}, b.settingCells(project)...)))
 	}
+	return append(lines, "", b.hubSettingsLine(), "")
 }
 
-// modeLines are project's mode line and the blank line after it.
-// The root and every open beam have one, which always shows autonomy and the PR setting;
-// an open beam the modes do not hold gets a line saying its settings were not read.
-// They are empty for any other project and for a render with no modes.
-func (b boardView) modeLines(project Task) []string {
-	if b.modes == nil {
+// machineText names the machine the settings were read on: its name in a code span, or a statement that it did not read.
+func (b boardView) machineText() string {
+	if b.modes.Machine == "" {
+		return unnamedMachineText
+	}
+	return codeSpan(b.modes.Machine)
+}
+
+// openBeams returns the open beams under project, depth first in the order the README's sections stand.
+func (b boardView) openBeams(project Task) []Task {
+	var beams []Task
+	for _, child := range b.childProjects(project) {
+		if child.Beam {
+			beams = append(beams, child.Task)
+		}
+		beams = append(beams, b.openBeams(child.Task)...)
+	}
+	return beams
+}
+
+// beamMode returns the settings of project, the root or a beam, and the slug its own values are set by.
+// found is false for a beam the modes do not hold.
+func (b boardView) beamMode(project Task) (mode BeamMode, own string, found bool) {
+	if project.Slug == "" {
+		return b.modes.Root, RootSubject, true
+	}
+	mode, found = b.modes.Beams[project.Slug]
+	return mode, project.Slug, found
+}
+
+// settingCells are the Settings table's cells of project, the root or an open beam, one per setting label.
+func (b boardView) settingCells(project Task) []string {
+	mode, own, found := b.beamMode(project)
+	if !found {
+		return slices.Repeat([]string{unreadBeamText}, len(settingLabels))
+	}
+	var cells []string
+	for _, setting := range mode.settings() {
+		cells = append(cells, b.settingText(setting, own))
+	}
+	return cells
+}
+
+// hubSettingsLine is the line naming the settings the hub holds once.
+// These are the gate slots, the default recipe and each recipe's default run profile, by recipe name.
+func (b boardView) hubSettingsLine() string {
+	hub := b.modes.Hub
+	slots := unreadText
+	if !hub.GateSlots.Unread {
+		slots = codeSpan(hub.GateSlots.Value)
+	}
+	profiles := unreadText
+	if !hub.DefaultProfilesUnread {
+		var named []string
+		for _, recipe := range slices.Sorted(maps.Keys(hub.DefaultProfiles)) {
+			named = append(named, cellText(recipe)+" "+codeSpan(hub.DefaultProfiles[recipe]))
+		}
+		profiles = noProfilesText
+		if len(named) > 0 {
+			profiles = strings.Join(named, ", ")
+		}
+	}
+	return strings.Join([]string{
+		gateSlotsLabel + " " + slots,
+		defaultRecipeLabel + " " + codeSpan(b.out.DefaultRecipe),
+		defaultProfilesLabel + ": " + profiles,
+	}, " · ")
+}
+
+// modeLines are project's mode line and the blank line after it, for the root or an open beam.
+// The line names a beam's parent branch and links its recorded pull request.
+// With withSettings, as a board file's header carries it, the line leads with the project's settings.
+// A board file's header of an open beam the modes do not hold says its settings were not read.
+// They are empty for any other project, for a line with nothing to show and for a render with no modes.
+func (b boardView) modeLines(project Task, withSettings bool) []string {
+	if b.modes == nil || (project.Slug != "" && !project.Beam) {
 		return nil
 	}
-	mode, own := b.modes.Root, RootSubject
-	if project.Slug != "" {
-		if !project.Beam {
+	mode, own, found := b.beamMode(project)
+	if !found {
+		if isDone(project) || !withSettings {
 			return nil
 		}
-		beamMode, found := b.modes.Beams[project.Slug]
-		if !found {
-			if isDone(project) {
-				return nil
-			}
-			return []string{unreadModesText, ""}
-		}
-		mode, own = beamMode, project.Slug
+		return []string{unreadModesText, ""}
 	}
-	parts := []string{
-		autonomyLabel + " " + b.settingText(mode.Autonomy, own),
-		pullRequestLabel + " " + b.settingText(mode.PullRequest, own),
+	var parts []string
+	if withSettings {
+		for i, setting := range mode.settings() {
+			parts = append(parts, settingLabels[i]+" "+b.settingText(setting, own))
+		}
 	}
 	if mode.ParentBranch != "" {
 		parts = append(parts, parentBranchLabel+" "+codeSpan(mode.ParentBranch))
@@ -147,12 +280,19 @@ func (b boardView) modeLines(project Task) []string {
 	if mode.PullRequestNumber > 0 {
 		parts = append(parts, fmt.Sprintf("%s [#%d](%s)", beamPRLabel, mode.PullRequestNumber, mode.PullRequestURL))
 	}
+	if len(parts) == 0 {
+		return nil
+	}
 	return []string{strings.Join(parts, " · "), ""}
 }
 
-// settingText is setting's value as a mode line shows it:
+// settingText is setting's value as a cell or mode line shows it:
 // bold when own set it, else italic with the place it is inherited from in brackets.
+// A value that did not read says so.
 func (b boardView) settingText(setting SettingValue, own string) string {
+	if setting.Unread {
+		return unreadText
+	}
 	if setting.SetBy == own {
 		return "**" + cellText(setting.Value) + "**"
 	}
@@ -160,7 +300,8 @@ func (b boardView) settingText(setting SettingValue, own string) string {
 }
 
 // sourceText names the place setBy as an inherited value's source.
-// That is a project's handle, the root's P0, or the slug of a worktree with no handle on the board.
+// That is a project's handle, the root's P0 or this machine's config.
+// A worktree with no handle on the board is named by its slug.
 // An empty setBy names the hub-wide default.
 func (b boardView) sourceText(setBy string) string {
 	switch setBy {
@@ -168,6 +309,8 @@ func (b boardView) sourceText(setBy string) string {
 		return hubWideSourceText
 	case RootSubject:
 		return rootProject.Handle
+	case MachineSubject:
+		return machineSourceText
 	}
 	if entry, found := b.bySlug[setBy]; found && entry.Handle != "" {
 		return cellText(entry.Handle)

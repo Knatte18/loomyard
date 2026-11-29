@@ -363,7 +363,14 @@ type boardView struct {
 	bySlug       map[string]TaskWithLayer
 	dependencies Dependencies
 	// queue is each released task's place in its parent's release queue, by slug.
-	queue      map[string]int
+	queue map[string]int
+	// startPlaces is, by slug, a released task's place in start order.
+	// The order counts its parent's released tasks that neither a dependency nor an open front task holds.
+	// A task either one holds has no place.
+	startPlaces map[string]int
+	// startHolds is, by slug, what holds a released task with no place:
+	// its pending dependencies, or else its parent's open front task.
+	startHolds map[string][]string
 	primeOwner string
 	ownerOf    func(slug string) string
 	out        Outputs
@@ -380,7 +387,7 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		bySlug[twl.Slug] = twl
 		entries = append(entries, twl.Task)
 	}
-	return boardView{
+	board := boardView{
 		ordered:      ordered,
 		bySlug:       bySlug,
 		dependencies: NewDependencies(entries),
@@ -390,6 +397,45 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		out:          out,
 		now:          now,
 	}
+	board.startPlaces, board.startHolds = board.startOrder(entries)
+	return board
+}
+
+// startOrder judges each released task of entries as its parent's next start would.
+// places holds, by slug, the 1-based start place of each task nothing here holds.
+// The places run in release-queue order and are counted within each parent, the beam ParentBeam names or the prime.
+// holds names, by slug, what holds each other released task:
+// its pending dependencies, or else the open front task of its parent.
+// An open front task, released or running, holds its parent's other tasks while it has no place itself.
+func (b boardView) startOrder(entries []Task) (places map[string]int, holds map[string][]string) {
+	ordered := QueueOrder(entries)
+	// fronts is, by the project a front task is filed in, the first open one in queue order.
+	fronts := map[string]string{}
+	for _, t := range ordered {
+		open := t.Kind == KindTask && t.Front && (IsEmptyStatus(t.Status) || IsRunStatus(t.Status))
+		if _, found := fronts[t.Project]; open && !found {
+			fronts[t.Project] = t.Slug
+		}
+	}
+	places, holds = map[string]int{}, map[string][]string{}
+	counted := map[string]int{}
+	for _, t := range ordered {
+		if !Queued(t) {
+			break
+		}
+		if pending := b.dependencies.Pending(t); len(pending) > 0 {
+			holds[t.Slug] = pending
+			continue
+		}
+		parent := ParentBeam(entries, t.Slug)
+		if front, open := fronts[parent]; open && front != t.Slug && places[front] == 0 {
+			holds[t.Slug] = []string{front}
+			continue
+		}
+		counted[parent]++
+		places[t.Slug] = counted[parent]
+	}
+	return places, holds
 }
 
 // upLink is a markdown link to the board file that project's file links up to.
@@ -426,7 +472,7 @@ func (b boardView) renderedLine() string {
 func (b boardView) fileHeader(project Task) []string {
 	title := "# " + cellText(project.Handle+" "+project.Title) + beamSuffix(project)
 	lines := []string{title, "", b.renderedLine(), "Under: " + b.upLink(project) + ".", "", b.projectFacts(project), ""}
-	lines = append(lines, b.modeLines(project)...)
+	lines = append(lines, b.modeLines(project, true)...)
 	if project.Brief != "" {
 		lines = append(lines, project.Brief, "")
 	}
@@ -533,11 +579,12 @@ func (b boardView) projectFacts(project Task) string {
 }
 
 // renderReadme builds README.md, the overview of every project.
-// Its header names the render time, the prime owner and, with beam modes, the hub-wide defaults; then comes the intro.
+// Its header names the render time and the prime owner, and the Settings section follows it when the render has modes;
+// then comes the intro.
 // Each open project directly under the root gets a section, and the root's own section comes last.
 func (b boardView) renderReadme() string {
 	lines := []string{"# " + rootTitle, "", b.renderedLine(), "Prime owner: " + primeOwnerText(b.primeOwner) + ".", ""}
-	lines = append(lines, b.modeHeader()...)
+	lines = append(lines, b.settingsSection()...)
 	lines = append(lines, boardIntro...)
 	for _, child := range b.childProjects(rootProject) {
 		lines = append(lines, b.projectSection(child.Task, readmeSectionLevel)...)
@@ -581,7 +628,7 @@ func (b boardView) openMembers(project Task) int {
 // its facts line, its mode line for the root or a beam, its brief when it has one, and its body.
 func (b boardView) projectSectionContent(project Task, level int) []string {
 	lines := []string{b.projectFacts(project), ""}
-	lines = append(lines, b.modeLines(project)...)
+	lines = append(lines, b.modeLines(project, false)...)
 	if project.Brief != "" {
 		lines = append(lines, project.Brief, "")
 	}
@@ -771,25 +818,38 @@ func (b boardView) unmetDependencies(t Task) []string {
 	return unmet
 }
 
-// afterCell returns the After cell of t.
-// The cell holds the handles of its dependencies that are not met, one per line in depends_on order.
-// A dependency the board holds no handle for is shown by its slug.
-func (b boardView) afterCell(t Task) string {
-	var after []string
-	for _, dep := range b.unmetDependencies(t) {
-		if entry, found := b.bySlug[dep]; found && entry.Handle != "" {
-			after = append(after, cellText(entry.Handle))
+// handlesOf returns the handles of the entries slugs names, in their order, as a cell shows them.
+// An entry the board holds no handle for is shown by its slug.
+func (b boardView) handlesOf(slugs []string) []string {
+	var handles []string
+	for _, slug := range slugs {
+		if entry, found := b.bySlug[slug]; found && entry.Handle != "" {
+			handles = append(handles, cellText(entry.Handle))
 		} else {
-			after = append(after, codeSpan(dep))
+			handles = append(handles, codeSpan(slug))
 		}
 	}
-	return strings.Join(after, cellBreak)
+	return handles
 }
 
-// queueCell returns the Queue cell of t: its place in its parent's release queue, empty for a task that is not released.
+// afterCell returns the After cell of t: the handles of its dependencies that are not met, one per line.
+func (b boardView) afterCell(t Task) string {
+	return strings.Join(b.handlesOf(b.unmetDependencies(t)), cellBreak)
+}
+
+// queueAfterPrefix opens the Queue cell of a held released task, ahead of the handles of what holds it.
+const queueAfterPrefix = "after "
+
+// queueCell returns the Queue cell of t.
+// A released task with a start place shows it.
+// A held one shows what holds it instead, since its release place would read as if it starts next.
+// The cell is empty for a task that is not released.
 func (b boardView) queueCell(t Task) string {
-	if position, queued := b.queue[t.Slug]; queued {
-		return strconv.Itoa(position)
+	if place, startable := b.startPlaces[t.Slug]; startable {
+		return strconv.Itoa(place)
+	}
+	if holds, held := b.startHolds[t.Slug]; held {
+		return queueAfterPrefix + strings.Join(b.handlesOf(holds), ", ")
 	}
 	return ""
 }

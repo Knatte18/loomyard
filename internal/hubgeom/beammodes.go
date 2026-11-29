@@ -1,5 +1,5 @@
-// beammodes.go reads the beam modes the board files show.
-// They are the per-task settings of the root and each beam, with the place that set each.
+// beammodes.go reads the settings the board files show.
+// They are the settings of the root and each beam, with the place that set each, and the settings the hub holds once.
 // Each beam also has its parent branch and pull request.
 
 package hubgeom
@@ -10,15 +10,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/desktophook"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
+	"github.com/Knatte18/loomyard/internal/runprofile"
 )
 
 // autonomyTexts are the autonomy values the board files show, by beam.autonomy level.
@@ -31,30 +36,45 @@ var autonomyTexts = map[dobbyengine.AutonomyLevel]string{
 // errBeamWorktreeAbsent marks a beam whose worktree is not on this machine, which a hub that spans machines expects.
 var errBeamWorktreeAbsent = errors.New("the beam's worktree is not on this machine")
 
-// BeamModes reads how the root and each beam named run their members, for the hub whose board directory is boardDir.
-// Each setting is read as the runs read it, through TaskSettingChain and the per-task lookup from the beam's worktree up.
-// A beam whose worktree is absent on this machine is left out, and a beam whose read fails is left out with a warning.
-// A prime that does not resolve, or a failed read of the root's or the hub-wide settings, is an error.
+// BoardSettingKeys returns the config keys whose values the board's settings show, by module.
+// Each names a top-level key of its module's file, so a write to it or below it changes what the board shows.
+func BoardSettingKeys() map[string][]string {
+	return map[string][]string{
+		dobbyengine.ConfigSpec().Name: {
+			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
+		},
+		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
+		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey},
+		boardengine.ConfigSpec().Name: {boardengine.DefaultRecipeKey},
+		runprofile.ModuleName:         {runprofile.DefaultsEntry},
+	}
+}
+
+// BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
+// It also reads the settings the hub holds once and the name of this machine.
+// Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
+// beam.max_runs is read through the worktree's own config stack, and the hub's settings through the prime's.
+// A beam is left out only when its worktree is absent on this machine or, with a warning, cannot be looked up.
+// A setting that does not read is marked unread with a warning, so it costs only its own cell.
+// The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml:
+// a value that load refuses marks it unread too.
+// A parent branch or pull request whose record does not read stays empty, with a warning.
+// A prime that does not resolve is an error.
 func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 	prime, err := primeOfBoard(boardDir)
 	if err != nil {
 		return boardengine.BeamModes{}, err
 	}
-	hubWide, err := readBeamSettings(dobbyengine.TaskSettingChain{Board: fabriclayout.BoltDir(prime.HubPath)})
-	if err != nil {
-		return boardengine.BeamModes{}, fmt.Errorf("hubgeom: read the hub-wide beam settings: %w", err)
+	primeDirs := fabricengine.ConfigDirs(prime)
+	desktop := readDesktopPlacement(primeDirs)
+	modes := boardengine.BeamModes{
+		Machine: readMachineName(),
+		Root:    readRootMode(prime, desktop),
+		Beams:   make(map[string]boardengine.BeamMode, len(beams)),
+		Hub:     readHubSettings(primeDirs),
 	}
-	rootChain, err := TaskSettingChain(prime, "")
-	if err != nil {
-		return boardengine.BeamModes{}, err
-	}
-	root, err := readBeamSettings(rootChain)
-	if err != nil {
-		return boardengine.BeamModes{}, fmt.Errorf("hubgeom: read the root's beam settings: %w", err)
-	}
-	modes := boardengine.BeamModes{HubWide: hubWide, Root: root, Beams: make(map[string]boardengine.BeamMode, len(beams))}
 	for _, slug := range beams {
-		mode, err := readBeamMode(prime, slug)
+		mode, err := readBeamMode(prime, slug, desktop)
 		if errors.Is(err, errBeamWorktreeAbsent) {
 			logger.Info("hubgeom: leaving a beam out of the board files' modes", "beam", slug, "reason", err)
 			continue
@@ -89,68 +109,90 @@ func primeOfBoard(boardDir string) (*lymcwd.Location, error) {
 	return prime, nil
 }
 
+// readRootMode reads the root's settings from the prime's worktree up.
+func readRootMode(prime *lymcwd.Location, desktop boardengine.SettingValue) boardengine.BeamMode {
+	mode := readTaskSettings(prime, "", desktop)
+	mode.MaxRuns = readMaxRuns(prime, boardengine.RootSubject)
+	return mode
+}
+
+// readTaskSettings reads the per-task settings from the worktree of the beam slug up, the prime's for an empty slug.
+// A chain that does not build marks each of them unread with a warning.
+func readTaskSettings(prime *lymcwd.Location, slug string, desktop boardengine.SettingValue) boardengine.BeamMode {
+	chain, err := TaskSettingChain(prime, slug)
+	if err != nil {
+		logger.Warn("hubgeom: the beam settings did not read, the board files show them as not read", "beam", slug, "error", err)
+		unread := boardengine.SettingValue{Unread: true}
+		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread}
+	}
+	return readBeamSettings(chain, desktop)
+}
+
 // readBeamMode reads the beam slug's settings from its worktree up.
 // It also reads the parent branch its origin record names and the pull request its landing record names.
+// A read that fails costs only the values it feeds, with a warning.
 // A beam whose worktree is not on this machine is errBeamWorktreeAbsent.
 // The settings such a beam's runs read are not here to read.
-func readBeamMode(prime *lymcwd.Location, slug string) (boardengine.BeamMode, error) {
+// The one other error is a worktree that cannot be looked up.
+func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.SettingValue) (boardengine.BeamMode, error) {
 	if _, err := os.Stat(fabricengine.WorktreePath(prime, slug)); errors.Is(err, fs.ErrNotExist) {
 		return boardengine.BeamMode{}, errBeamWorktreeAbsent
 	} else if err != nil {
 		return boardengine.BeamMode{}, fmt.Errorf("hubgeom: stat the worktree of the beam %q: %w", slug, err)
 	}
-	chain, err := TaskSettingChain(prime, slug)
-	if err != nil {
-		return boardengine.BeamMode{}, err
-	}
-	mode, err := readBeamSettings(chain)
-	if err != nil {
-		return boardengine.BeamMode{}, err
-	}
+	mode := readTaskSettings(prime, slug, desktop)
 	origin, found, err := fabricengine.ReadOriginFor(prime, slug)
 	if err != nil {
-		return boardengine.BeamMode{}, fmt.Errorf("hubgeom: read the origin record of the beam %q: %w", slug, err)
-	}
-	if found {
+		logger.Warn("hubgeom: the beam's origin record did not read, the board files show no parent branch", "beam", slug, "error", err)
+	} else if found {
 		mode.ParentBranch = origin.ParentBranch
 	}
 	beam, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {
-		return boardengine.BeamMode{}, fmt.Errorf("hubgeom: resolve the worktree of the beam %q: %w", slug, err)
+		logger.Warn("hubgeom: the beam's worktree did not resolve, the board files show what it holds as not read", "beam", slug, "error", err)
+		mode.MaxRuns = boardengine.SettingValue{Unread: true}
+		return mode, nil
 	}
+	mode.MaxRuns = readMaxRuns(beam, slug)
 	record, found, err := pawlengine.ReadLanding(loomengine.BeamLandingPath(beam), loomengine.BeamLandingLockPath(beam), slug)
 	if err != nil {
-		return boardengine.BeamMode{}, fmt.Errorf("hubgeom: read the landing record of the beam %q: %w", slug, err)
-	}
-	if found && record.PullRequest != nil {
+		logger.Warn("hubgeom: the beam's landing record did not read, the board files show no pull request", "beam", slug, "error", err)
+	} else if found && record.PullRequest != nil {
 		mode.PullRequestNumber = record.PullRequest.Number
 		mode.PullRequestURL = record.PullRequest.URL
 	}
 	return mode, nil
 }
 
-// readBeamSettings reads beam.autonomy and beam.pull_request over chain, each with the worktree whose own files set it.
+// readBeamSettings reads beam.autonomy, beam.pull_request and beam.window_placement over chain.
+// Each value carries the worktree whose own files set it.
 // Autonomy reads as off, on or unattended.
-func readBeamSettings(chain dobbyengine.TaskSettingChain) (boardengine.BeamMode, error) {
-	autonomy, err := readBeamSetting(chain, dobbyengine.AutonomyKey)
-	if err != nil {
-		return boardengine.BeamMode{}, err
+// A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
+func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
+	autonomy := readBeamSetting(chain, dobbyengine.AutonomyKey)
+	if !autonomy.Unread {
+		autonomy.Value = autonomyTexts[dobbyengine.AutonomyLevel(autonomy.Value)]
 	}
-	autonomy.Value = autonomyTexts[dobbyengine.AutonomyLevel(autonomy.Value)]
-	pullRequest, err := readBeamSetting(chain, dobbyengine.PullRequestKey)
-	if err != nil {
-		return boardengine.BeamMode{}, err
+	window := readBeamSetting(chain, dobbyengine.WindowPlacementKey)
+	if !window.Unread && window.Value == "" {
+		window = desktop
 	}
-	return boardengine.BeamMode{Autonomy: autonomy, PullRequest: pullRequest}, nil
+	return boardengine.BeamMode{
+		Autonomy:        autonomy,
+		PullRequest:     readBeamSetting(chain, dobbyengine.PullRequestKey),
+		WindowPlacement: window,
+	}
 }
 
 // readBeamSetting reads the per-task key over chain.
 // The value's SetBy is the slug of the worktree that set it, and the root's subject stands for the prime.
 // SetBy is empty when the hub-wide default decides.
-func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) (boardengine.SettingValue, error) {
+// A failed read is marked unread with a warning.
+func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine.SettingValue {
 	value, anchor, err := dobbyengine.LookupWithSource(chain, key)
 	if err != nil {
-		return boardengine.SettingValue{}, err
+		logger.Warn("hubgeom: a beam setting did not read, the board files show it as not read", "key", configengine.KeyName(dobbyengine.ConfigSpec().Name, key), "error", err)
+		return boardengine.SettingValue{Unread: true}
 	}
 	setting := boardengine.SettingValue{Value: value}
 	if anchor != dobbyengine.HubWideSource {
@@ -159,5 +201,67 @@ func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) (boardengin
 			setting.SetBy = boardengine.RootSubject
 		}
 	}
-	return setting, nil
+	return setting
+}
+
+// readMaxRuns reads beam.max_runs through the config stack of worktree, whose board subject is own.
+// SetBy is own when the worktree's own files set the key, and empty when the hub-wide default or the template decides.
+// A failed read is marked unread with a warning.
+func readMaxRuns(worktree *lymcwd.Location, own string) boardengine.SettingValue {
+	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(worktree))
+	if err != nil {
+		logger.Warn("hubgeom: "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.MaxRunsKey)+" did not read, the board files show it as not read", "worktree", own, "error", err)
+		return boardengine.SettingValue{Unread: true}
+	}
+	setting := boardengine.SettingValue{Value: strconv.Itoa(cfg.MaxRuns)}
+	ownDirs := configengine.Dirs{Anchor: worktree.AnchorPath()}
+	_, _, set, err := configengine.TopLevelValue(ownDirs, dobbyengine.ConfigSpec(), dobbyengine.MaxRunsKey)
+	if err != nil {
+		logger.Warn("hubgeom: the source of "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.MaxRunsKey)+" did not read, the board files show it as not read", "worktree", own, "error", err)
+		return boardengine.SettingValue{Unread: true}
+	}
+	if set {
+		setting.SetBy = own
+	}
+	return setting
+}
+
+// readDesktopPlacement reads this machine's desktop.window_placement through the prime's stack dirs.
+// It is set by MachineSubject, and a failed read is marked unread with a warning.
+func readDesktopPlacement(dirs configengine.Dirs) boardengine.SettingValue {
+	cfg, err := desktophook.LoadConfig(dirs)
+	if err != nil {
+		logger.Warn("hubgeom: "+configengine.KeyName(desktophook.ConfigSpec().Name, desktophook.WindowPlacementKey)+" did not read, the board files show it as not read", "error", err)
+		return boardengine.SettingValue{Unread: true}
+	}
+	return boardengine.SettingValue{Value: cfg.WindowPlacement, SetBy: boardengine.MachineSubject}
+}
+
+// readHubSettings reads the gate slots and the default run profiles through the prime's stack dirs.
+// Each that does not read is marked unread with a warning.
+func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
+	var hub boardengine.HubSettings
+	if cfg, err := gateslot.LoadConfig(dirs); err != nil {
+		logger.Warn("hubgeom: "+configengine.KeyName(gateslot.ConfigSpec().Name, gateslot.SlotsKey)+" did not read, the board files show it as not read", "error", err)
+		hub.GateSlots.Unread = true
+	} else {
+		hub.GateSlots.Value = strconv.Itoa(cfg.Slots)
+	}
+	if profiles, err := runprofile.Load(dirs); err != nil {
+		logger.Warn("hubgeom: the default run profiles did not read, the board files show them as not read", "error", err)
+		hub.DefaultProfilesUnread = true
+	} else {
+		hub.DefaultProfiles = profiles.Defaults
+	}
+	return hub
+}
+
+// readMachineName returns this machine's name, or "" with a warning when it does not read.
+func readMachineName() string {
+	name, err := machinename.Name()
+	if err != nil {
+		logger.Warn("hubgeom: this machine's name did not read, the board files name no machine", "error", err)
+		return ""
+	}
+	return name
 }

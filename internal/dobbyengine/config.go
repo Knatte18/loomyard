@@ -93,6 +93,9 @@ const (
 // WindowPlacementKey is the per-task key deciding which desktop a task's terminal window is placed on.
 const WindowPlacementKey = beamsetting.WindowPlacementKey
 
+// MaxRunsKey is the worktree-wide key capping how many runs dobby drives at once.
+const MaxRunsKey = "max_runs"
+
 // Config is the resolved beam.yaml's worktree-wide keys.
 // The per-task keys are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
 // LookupPullRequest, LookupLandNotice, LookupAutonomy, LookupRunWatch and LookupWindowPlacement each read one of them.
@@ -125,7 +128,7 @@ func ConfigSpec() configengine.Spec {
 		Name:     beamsetting.Module,
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
-			"max_runs":               configengine.CategoryNone,
+			MaxRunsKey:               configengine.CategoryNone,
 			"board_tidy_every":       configengine.CategoryNone,
 			"board_tidy_timeout_min": configengine.CategoryNone,
 			"task_headroom":          configengine.CategoryNone,
@@ -167,7 +170,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		name  string
 		value int
 	}{
-		{"max_runs", cfg.MaxRuns},
+		{MaxRunsKey, cfg.MaxRuns},
 		{"board_tidy_every", cfg.BoardTidyEvery},
 		{"board_tidy_timeout_min", cfg.BoardTidyTimeoutMin},
 		{"task_headroom", cfg.TaskHeadroom},

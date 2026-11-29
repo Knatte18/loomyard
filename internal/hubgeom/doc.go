@@ -64,12 +64,21 @@
 // AutonomyWithRefusal also hands back a refused value's refusal, for a caller that tells the orch of it.
 // It reports whether the read succeeded too.
 //
-// BeamModes is the board's beam mode reader.
-// It reads beam.autonomy and beam.pull_request for the root and each beam the way their runs read them.
-// The read goes through TaskSettingChain and the per-task lookup, and each value carries the worktree that set it.
+// BeamModes is the board's settings reader.
+// It reads beam.autonomy, beam.pull_request and beam.window_placement for the root and each beam.
+// It reads them the way their runs do.
+// That read goes through TaskSettingChain and the per-task lookup, and each value carries the worktree that set it.
+// A window placement of "" reads as this machine's desktop.window_placement.
+// beam.max_runs is read through each worktree's own config stack.
 // It adds a beam's parent branch from its origin record and its pull request from its landing record.
-// A beam whose worktree is not on this machine is left out,
+// It reads the hub's gate.slots and default run profiles once, through the prime's stack, and this machine's name.
+// A setting that does not read is marked unread, so it costs only its own cell.
+// The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml as its runs do:
+// a value that load refuses marks it unread too.
+// A parent branch or pull request whose record does not read stays empty.
+// A beam is left out only when its worktree is not on this machine or cannot be looked up,
 // so the board files never show its parent's values as its own runs' values.
+// BoardSettingKeys names the config keys those settings come from.
 // It finds the prime from the board directory alone:
 // the Bolt checkout is a worktree of the records repository, whose main worktree is the prime's records sibling.
 //

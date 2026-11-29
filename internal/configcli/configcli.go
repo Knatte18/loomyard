@@ -13,18 +13,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
 	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/shellguard"
@@ -561,6 +565,7 @@ func runResolved(ctx context.Context, out io.Writer, module string) int {
 // It would reconcile the hub's files as a worktree's.
 // It emits a JSON envelope.
 // When apply is false (dry-run) no files are written.
+// An apply that rewrote a file of a module holding a setting the board shows re-renders the board.
 // Returns exit code 0 on success, 1 on any error.
 func runReconcile(ctx context.Context, out io.Writer, apply bool, layer string) int {
 	cwd, err := lymcwd.CwdFrom(ctx)
@@ -591,7 +596,20 @@ func runReconcile(ctx context.Context, out io.Writer, apply bool, layer string) 
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("reconcile: %v", err))
 	}
+	refreshBoardAfterReconcile(l, results)
 	return output.Ok(out, reconcileEnvelope(apply, results))
+}
+
+// refreshBoardAfterReconcile re-renders the board of l's hub after a reconcile.
+// It renders once, and only when the reconcile rewrote a file of a module holding a setting the board shows.
+// A dry run rewrites none.
+func refreshBoardAfterReconcile(l *lymcwd.Location, results []configsync.Result) {
+	shown := slices.IndexFunc(results, func(result configsync.Result) bool {
+		return result.Applied && touchesBoardSetting(result.Module, nil)
+	})
+	if shown >= 0 {
+		refreshBoardAfterWrite(l, results[shown].Module, nil)
+	}
 }
 
 // reconcileEnvelope builds the reconcile verb's success fields: the aggregate applied flag and one object per result.
@@ -759,13 +777,66 @@ new path is already set.`,
 // When printOnly is true the command is read-only: it prints on-disk YAML without opening an editor or running sync.
 // setFlags carries the raw "key=value" strings collected from repeated --set flags.
 // unsetFlags carries the keys collected from repeated --unset flags.
+// A write that succeeds then re-renders the board when it may change a value the board's settings show.
 func runConfig(ctx context.Context, in io.Reader, out io.Writer, args []string, printOnly bool, setFlags, unsetFlags []string, layer string) int {
 	l, realSync, realCommit, err := resolveReal(ctx)
 	if err != nil {
 		return output.Err(out, err.Error())
 	}
 
-	return dispatch(l, out, args, configengine.DefaultEditor, realSync, realCommit, printOnly, setFlags, unsetFlags, layer, realHubWriteGuard(l), stdinIsTerminal(in))
+	code := dispatch(l, out, args, configengine.DefaultEditor, realSync, realCommit, printOnly, setFlags, unsetFlags, layer, realHubWriteGuard(l), stdinIsTerminal(in))
+	if code == 0 && !printOnly && len(args) > 0 {
+		refreshBoardAfterWrite(l, args[0], writtenKeys(setFlags, unsetFlags))
+	}
+	return code
+}
+
+// writtenKeys returns the keys a --set or --unset write names, and nil for an editor save, which may change any key.
+func writtenKeys(setFlags, unsetFlags []string) []string {
+	if len(setFlags) == 0 && len(unsetFlags) == 0 {
+		return nil
+	}
+	keys := slices.Clone(unsetFlags)
+	for _, entry := range setFlags {
+		key, _, _ := strings.Cut(entry, "=")
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// refreshBoardAfterWrite re-renders the board of l's hub after a config write of module.
+// It renders only when the write may change a value the board's settings show.
+// Nil keys stand for a write of any key.
+// The board files would otherwise show the old value until the next board write.
+// A failed render only warns, and the config write stands.
+func refreshBoardAfterWrite(l *lymcwd.Location, module string, keys []string) {
+	if dirsOf(l).board == "" || !touchesBoardSetting(module, keys) {
+		return
+	}
+	board, err := boardengine.OpenHub(l.HubPath)
+	if err == nil {
+		err = board.Rerender()
+	}
+	if err != nil {
+		logger.Warn("configcli: the board did not re-render after the config write, so it shows the old value until the next board write",
+			"module", module, "error", err)
+	}
+}
+
+// touchesBoardSetting reports whether a write of keys in module may change a value the board's settings show.
+// A key at or below a shown top-level key touches it, and nil keys touch every key of a module that holds one.
+func touchesBoardSetting(module string, keys []string) bool {
+	shown := hubgeom.BoardSettingKeys()[module]
+	if len(shown) == 0 {
+		return false
+	}
+	if keys == nil {
+		return true
+	}
+	return slices.ContainsFunc(keys, func(key string) bool {
+		top, _, _ := strings.Cut(key, ".")
+		return slices.Contains(shown, top)
+	})
 }
 
 // realHubWriteGuard returns the guard over l and the calling session's strand name from the environment.
@@ -786,6 +857,7 @@ func runMenu(ctx context.Context, in io.Reader, out io.Writer) int {
 	}
 	dirs := dirsOf(l)
 	dirs.hubWriteGuard = realHubWriteGuard(l)
+	dirs.afterWrite = func(module string) { refreshBoardAfterWrite(l, module, nil) }
 	return menu(dirs, in, out, configengine.DefaultEditor, realSync, realCommit, stdinIsTerminal(in))
 }
 

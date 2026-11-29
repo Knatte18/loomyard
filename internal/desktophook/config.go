@@ -25,7 +25,8 @@ const configModule = "desktop"
 
 // The placement keys of desktop.yaml, which a refused value names.
 const (
-	windowPlacementKey = "window_placement"
+	// WindowPlacementKey is the key of the machine's default mode for the desktop a new terminal window lands on.
+	WindowPlacementKey = "window_placement"
 	minTileWidthKey    = "tiling.min_tile_width"
 	minTileHeightKey   = "tiling.min_tile_height"
 )
@@ -65,7 +66,7 @@ func ConfigSpec() configengine.Spec {
 			"window_wait_ms": configengine.CategoryMachine,
 			"buttons":        configengine.CategoryMachine,
 
-			windowPlacementKey: configengine.CategoryMachine,
+			WindowPlacementKey: configengine.CategoryMachine,
 			minTileWidthKey:    configengine.CategoryMachine,
 			minTileHeightKey:   configengine.CategoryMachine,
 		},
@@ -92,7 +93,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %d; want an integer of at least 0", configengine.KeyName(configModule, "window_wait_ms"), cfg.WindowWaitMs))
 	}
 	if modes := beamsetting.WindowPlacementModes(); !slices.Contains(modes, cfg.WindowPlacement) {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %q; must be one of %s; way forward: run `lym config desktop --layer machine --set %s=<value>` from the prime", configengine.KeyName(configModule, windowPlacementKey), cfg.WindowPlacement, modes, windowPlacementKey))
+		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q holds %q; must be one of %s; way forward: run `lym config desktop --layer machine --set %s=<value>` from the prime", configengine.KeyName(configModule, WindowPlacementKey), cfg.WindowPlacement, modes, WindowPlacementKey))
 	}
 	for _, tile := range []struct {
 		key  string

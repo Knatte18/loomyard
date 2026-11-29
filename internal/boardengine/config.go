@@ -140,6 +140,9 @@ func (v Vocabulary) Known(label string) bool {
 	return v.IsType(label) || slices.Contains(v.Labels, label)
 }
 
+// DefaultRecipeKey is the board.yaml key naming the recipe a task with no recipe field runs.
+const DefaultRecipeKey = "default_recipe"
+
 // ConfigSpec returns the board's layered-load spec.
 // Every key names the board's vocabulary or files, so none may be set in the local layer.
 func ConfigSpec() configengine.Spec {
@@ -151,7 +154,7 @@ func ConfigSpec() configengine.Spec {
 		Categories: map[string]configengine.Category{
 			"readme":         configengine.CategoryCrossPair,
 			"design_prefix":  configengine.CategoryCrossPair,
-			"default_recipe": configengine.CategoryCrossPair,
+			DefaultRecipeKey: configengine.CategoryCrossPair,
 			"types":          configengine.CategoryCrossPair,
 			"labels":         configengine.CategoryCrossPair,
 		},
