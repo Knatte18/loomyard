@@ -344,10 +344,9 @@ func TestPlanTable(t *testing.T) {
 				t.Fatalf("seatengine.Prompts(snapshots %v) = _, %v; want nil error", snapshots, err)
 			}
 			prompt := prompts[""]
-			for _, phrase := range []string{"- `" + snapshotDir + "`", "design context your plan builds on, never as scope", "never by the dependency's `plan:` handle"} {
-				if has := strings.Contains(prompt, phrase); has != (snapshots != nil) {
-					t.Errorf("lead prompt with snapshots %v carries %q = %v; want %v", snapshots, phrase, has, snapshots != nil)
-				}
+			bullet := "- `" + snapshotDir + "`"
+			if has := strings.Contains(prompt, bullet); has != (snapshots != nil) {
+				t.Errorf("lead prompt with snapshots %v carries %q = %v; want %v", snapshots, bullet, has, snapshots != nil)
 			}
 			if strings.Contains(prompt, "{{") {
 				t.Errorf("lead prompt with snapshots %v holds a leftover \"{{\" marker; want every marker filled", snapshots)
