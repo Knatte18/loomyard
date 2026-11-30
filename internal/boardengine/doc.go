@@ -777,6 +777,13 @@
 // A display status stays on the detached sync.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //
+// A Board returned by Expecting carries one entry's expected revision.
+// Its write compares that revision under the lock, after the load migrations and before the mutation.
+// A mismatch refuses the write with a *StaleEntryError, and nothing is saved, rendered or synced.
+// The refusals are three.
+// A write that expects a revision is refused when the entry changed or was removed.
+// A write that expects no entry of the slug is refused when the entry already exists.
+//
 // The detached sync path talks to git through fabricengine.Bolt, never hand-rolled gitexec calls.
 // It runs under the board write and push locks, which sit in the board checkout's never-tracked lock directory.
 // The swap lock that fences readers of board.json sits there too,
