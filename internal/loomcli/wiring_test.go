@@ -644,12 +644,8 @@ func TestWire_DefaultConfig(t *testing.T) {
 	})
 }
 
-// TestWire_DiscussionTableEvaluatesToExpectedShape evaluates c.env.DiscussionTable().
-// It runs for both loom.discussion.interactive values.
-// It asserts the table's settings and the lead's seat.
-// It asserts that the lead prompt names the parent and carries no unrendered marker.
-// It then asserts the table's seats and fork authorization.
-// It does so under the loom.discussion.advisors and loom.discussion.lenses keys.
+// TestWire_PlanTableNamesTheAheadSnapshots asserts the wired Plan-Write table's lead prompt names the snapshot directory
+// of a run whose plan-ahead record stands unmerged.
 func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -691,6 +687,12 @@ func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
 	}
 }
 
+// TestWire_DiscussionTableEvaluatesToExpectedShape evaluates c.env.DiscussionTable().
+// It runs for both loom.discussion.interactive values.
+// It asserts the table's settings and the lead's seat.
+// It asserts that the lead prompt names the parent and carries no unrendered marker.
+// It then asserts the table's seats and fork authorization.
+// It does so under the loom.discussion.advisors and loom.discussion.lenses keys.
 func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
