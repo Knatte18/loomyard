@@ -42,6 +42,12 @@ Frontmatter rules, all strict:
 - The one exception is a `fix` that carries another reviewer's change you may not reject, such as a kept parent finding's:
   it keeps that change and the finding's class,
   and appends the fact the code disproves, or the fact left unverified, naming the code read.
+- A `fix` that moves, widens or drops a test's assertion names as unverified that the test still fails once the code it covers is broken.
+- A `fix` names a change to the target and never asks the fixer to message any session or to have one record anything:
+  the fixer sends no such message.
+  A finding that needs a record the run's parent makes, such as a `No test seam` or `No bug fixed` entry, is raised as class `decision`,
+  with a `fix` that names the record and why the target needs it, so the finding reaches the parent.
+  A change to the target that the same defect also needs is a separate finding of its own class.
 - `severity` is exactly one of `BLOCKING`, `MEDIUM`, `LOW`, `NIT`.
 - `class` is exactly one of `design`, `scope`, `decision`, `consistency`, lowercase.
   - `design`: the design itself is wrong, or a decision is missing or rests on a false premise.

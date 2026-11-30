@@ -1,5 +1,5 @@
 <!-- This is the fixer's instruction:
-     fix every finding, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
+     fix every finding, red-check each test the fix adds or changes, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
      the write surface and git discipline for the fix, the fixer-report,
      and the never-push and never-touch-`_lym` rule.
      It is an embedded default in contracts/stencils/stencils.go,
@@ -51,6 +51,26 @@ or a capability you do not have);
 even then you must say so explicitly, with the specific reason, in the fixer-report's deferred section.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
 A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
+A `fix` key that asks you to message a session, or to have one record anything, gets that part dropped, since you send no such message;
+weigh the rest of its change as above, where it may still be disputed or deferred.
+A finding whose remaining change you make is `fixed-differently`, with a `reason` naming the dropped part;
+one with no change left to make is `deferred`, unless you dispute it.
+
+## Red-check rule — a test you add or change fails while the code it covers is broken
+
+A passing gate cannot tell a test that asserts nothing from a sound one.
+After you add a test, or add, change or move a test's assertions, show that the test still fails without the code it covers:
+
+1. Break that code in the working tree, such as by removing the line the assertion covers.
+2. Run that one test through `lym gate test --tier <its tier>` with its package and, after `--`, a filter that selects it,
+   and check that the gate's report shows the test ran and failed.
+3. Restore the code before the change is committed,
+   and check that only your intended changes remain, with `git diff` where your fix-scope rules let you run git.
+
+A test that still passes with its code broken covers nothing:
+change its assertions until it fails, then check again.
+Name each test you checked, and how it failed, in the fixer-report's list of changes.
+When the round has no gate to run the test, name the test there as not red-checked, with the refusal.
 
 ## Change description rule
 
