@@ -1,5 +1,5 @@
 // originreads.go reads a run's state from origin's branches as the last fetch left them, with no network call.
-// It covers the parent branch, a run's child status record and a task branch.
+// It covers the parent branch, a run's child status record, a file of a run's records and a task branch.
 
 package fabricengine
 
@@ -54,6 +54,47 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 		}
 		status, _, found, err = originStatusBytesAtTip(prime, recordsRoot, tip, slug)
 		return status, found, err
+	}
+	return nil, false, nil
+}
+
+// OriginRunRecordsFile reads the anchor-relative file rel from the tree of slug's records branch's remote-tracking ref.
+// It serves a machine that holds no pair for the run.
+// data is the file's bytes, which the caller decodes.
+// found is false when the ref or the file is absent.
+// The file is read under the anchor the branch records.
+func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
+	cfg, err := LoadConfig(ConfigDirs(prime))
+	if err != nil {
+		return nil, false, err
+	}
+	recordsRoot, err := RecordsRepoRoot(prime)
+	if err != nil {
+		return nil, false, fmt.Errorf("resolve the records repository: %w", err)
+	}
+	repo := gitrepo.New(recordsRoot)
+	for _, name := range pairBranchNames(cfg, slug) {
+		tip, err := repo.RefSHA(originRefPrefix + fabriclayout.RecordsBranchName(name))
+		if errors.Is(err, gitrepo.ErrRefNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		names, err := RepoWiredNames(prime)
+		if err != nil {
+			return nil, false, fmt.Errorf("load the fabric config: %w", err)
+		}
+		anchor, err := treeAnchor(recordsRoot, tip, names, prime.AnchorRel)
+		if err != nil {
+			return nil, false, err
+		}
+		filePath := path.Join(filepath.ToSlash(anchor), filepath.ToSlash(rel))
+		data, err = showFile(recordsRoot, tip, filePath)
+		if err != nil {
+			return nil, false, fmt.Errorf("read %s at %s in %s: %w", filePath, tip, recordsRoot, err)
+		}
+		return data, data != nil, nil
 	}
 	return nil, false, nil
 }

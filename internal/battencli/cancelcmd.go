@@ -205,6 +205,17 @@ func hubCancelDeps(location *lymcwd.Location, slug string) (cancelDeps, error) {
 		},
 		ExemptGate:          func() (func(), error) { return pauserecord.SetGateExemptAll(), nil },
 		TaskWorktreePresent: func() (bool, error) { return taskWorktreePresent(location, slug) },
+		ClearParkMark: func() error {
+			present, err := taskWorktreePresent(location, slug)
+			if err != nil || !present {
+				return err
+			}
+			task, err := lymcwd.NamedWorktree(location.HubPath, slug)
+			if err != nil {
+				return err
+			}
+			return pairteardown.ClearParkMark(task, false, "batten: a cancel cleared the park mark of "+slug)
+		},
 		Reconcile: func() (fabriclayout.OriginReport, error) {
 			return reconcileRun(location, slug, true, fabricengine.ReconcileOptions{})
 		},
@@ -494,9 +505,9 @@ func childParentHolds(location *lymcwd.Location, slug string) func() (bool, erro
 }
 
 // cancelAside is what a cancel sets aside before the act rule decides.
-// A cancel resolves a cancel under way, a pause, a hold, a shed pause and an owed push itself.
-// So a paused, held or offline run is still cancelled.
-var cancelAside = runfsm.Aside{Cancel: true, Pause: true, Hold: true, ShedPause: true, PushOwed: true}
+// A cancel resolves a cancel under way, a pause, a hold, a shed pause, an owed push and a park itself.
+// So a paused, held, offline or parked run is still cancelled.
+var cancelAside = runfsm.Aside{Cancel: true, Pause: true, Hold: true, ShedPause: true, PushOwed: true, Park: true}
 
 // cancelVerdict returns the act rule's verdict for a cancel over the run's records and inputs.
 // Only a landed run, and a run another machine owns, are refused.

@@ -4,6 +4,7 @@
 // `lym fabric remove` calls Teardown.Run.
 // Batten's Worktree-Teardown row calls its phases, Teardown.EndSession and Teardown.RemovePair.
 // Every route shares one sequence and cannot drift.
+// The package also reads the inputs a run's state is derived from, and reads and clears a run's park mark.
 //
 // The sequence lives in its own package because reedengine imports fabricengine:
 // fabric cannot end a session itself without an import cycle.
@@ -119,6 +120,11 @@
 // It reads the pair's child record from the task worktree when the pair stands here;
 // otherwise it reads origin's fetched records.
 // It never reads a cache a fresh machine lacks.
+// It reads a running child's park mark from its plan-ahead record:
+// at the committed HEAD of the pair's records checkout when the pair stands here.
+// Otherwise it reads the record at origin's records branch tip.
+// A record that does not decode reads as holding no mark, with a warning, so a cancel can still end the run.
+// Every other reader then sees that run unparked too.
 // ReadRunPulled is ReadRun behind a pull of the hub's Bolt, so a hold another machine wrote is read.
 // An unreachable origin reads the local Bolt; any other failed pull is an error and reads nothing.
 //

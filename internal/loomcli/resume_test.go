@@ -363,7 +363,7 @@ func TestResumeVerb(t *testing.T) {
 				coverRun(t, c)
 			}
 			if tt.verdict != nil || tt.verdictErr != nil {
-				c.runVerdict = func(*lymcwd.Location, string) (runfsm.Verdict, error) {
+				c.runVerdict = func(*lymcwd.Location, string, runfsm.Aside) (runfsm.Verdict, error) {
 					if tt.verdict == nil {
 						return runfsm.Verdict{}, tt.verdictErr
 					}

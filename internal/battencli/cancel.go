@@ -113,6 +113,9 @@ type cancelDeps struct {
 	// ClearClaim clears a run-form status of the slug's board entry.
 	// It reports whether it cleared one, and whether an entry was found.
 	ClearClaim func() (cleared, found bool, err error)
+	// ClearParkMark clears the park mark of the task worktree's plan-ahead record and commits the clear.
+	// A task worktree that is gone has none to clear; a nil ClearParkMark clears nothing.
+	ClearParkMark func() error
 	// LiftPauses lifts the slug's own live slug-scope pause entries and returns their scopes.
 	LiftPauses func() ([]string, error)
 	// PushRecords pushes the records side and waits for the result.
@@ -576,6 +579,13 @@ func heldBeamCancelRefusal(slug, rerun string, remove bool, blockers BeamLandBlo
 // The cancel's lock and the pause gate stay with the caller.
 // Its errors name rerun as the step to run again.
 func clearRunPhase(slug string, remove bool, rerun string, report *cancelReport, deps cancelDeps) error {
+	// A cancelled run reads cancelled whatever its park mark says, so a failed clear only warns.
+	if deps.ClearParkMark != nil {
+		if err := deps.ClearParkMark(); err != nil {
+			logger.Warn("battencli: could not clear the run's park mark", "slug", slug, "cause", err)
+			report.Warnings = append(report.Warnings, fmt.Sprintf("the park mark could not be cleared: %v", err))
+		}
+	}
 	pushRecords := false
 	removeRecords := func() error {
 		committed, err := deps.RemoveRecords()

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -151,11 +152,10 @@ func writeOwnedElsewhere(ctx context.Context, out io.Writer, slug, owner, subjec
 	clihelp.SetExit(ctx, output.ErrFields(out, message, map[string]any{"kind": shedrun.StartOwnedElsewhereKind, "owner": owner}))
 }
 
-// hubRunVerdict judges whether the run of slug may act, over the hub of l.
+// hubRunVerdict judges whether the run of slug may act, over the hub of l, with what aside names set aside.
 // The verdict is judged over the run's tracked records and this machine's inputs.
-// A shed pause is set aside, since the verbs asking resume the child's own shed pause.
 // The hub's Bolt is pulled first, so a hold another machine wrote is read.
-func hubRunVerdict(l *lymcwd.Location, slug string) (runfsm.Verdict, error) {
+func hubRunVerdict(l *lymcwd.Location, slug string, aside runfsm.Aside) (runfsm.Verdict, error) {
 	prime, err := primeOfHub(l)
 	if err != nil {
 		return runfsm.Verdict{}, err
@@ -164,8 +164,34 @@ func hubRunVerdict(l *lymcwd.Location, slug string) (runfsm.Verdict, error) {
 	if err != nil {
 		return runfsm.Verdict{}, err
 	}
-	_, verdict := runfsm.Judge(records, inputs, runfsm.Aside{ShedPause: true})
+	_, verdict := runfsm.Judge(records, inputs, aside)
 	return verdict, nil
+}
+
+// restartAside is what start and resume set aside before the act rule decides.
+// Both resume the child's own shed pause.
+// The dobby's resume pass of a parked run, a start under --resume-parked, sets the park aside too.
+func (c *loomCLI) restartAside() runfsm.Aside {
+	return runfsm.Aside{ShedPause: true, Park: c.resumeParked}
+}
+
+// refuseUndrivenResume refuses a start under --resume-parked when the parent's dobby does not drive the run.
+// It writes the refusal envelope.
+// The flag is the dobby's own.
+// It returns true when it wrote a refusal, and false when the run may go on.
+func (c *loomCLI) refuseUndrivenResume(ctx context.Context, out io.Writer) bool {
+	slug := seedSlug(c.location.WorktreeName)
+	var reason string
+	if prime, err := primeOfHub(c.location); err != nil {
+		reason = fmt.Sprintf("the hub's prime does not resolve: %v", err)
+	} else {
+		reason = battencli.UndrivenReason(prime, slug)
+	}
+	if reason == "" {
+		return false
+	}
+	clihelp.SetExit(ctx, output.Err(out, battencli.ResumeParkedRefusal("loom", slug, reason).Error()))
+	return true
 }
 
 // refuseByAct writes the refusal envelope when the act rule does not let this run act or its state cannot be read.
@@ -184,7 +210,7 @@ func (c *loomCLI) refuseByAct(ctx context.Context, out io.Writer, retry string) 
 		return false
 	}
 	slug := seedSlug(c.location.WorktreeName)
-	verdict, err := c.runVerdict(c.location, slug)
+	verdict, err := c.runVerdict(c.location, slug, c.restartAside())
 	if errors.Is(err, state.ErrDecode) {
 		// A record that does not decode is diagnosed by the spawned driver's own read of the status file.
 		// The seed step defers it the same way.

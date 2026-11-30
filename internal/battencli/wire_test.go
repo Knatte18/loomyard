@@ -41,11 +41,12 @@ import (
 // The teardown's push and level seams are checked here because the exhaustive seam test skips them as nil-legal.
 // Each seam is checked separately: eager evaluation is the failure laziness exists to avoid,
 // and a check on one seam alone would let the others regress silently.
+// It also asserts wire passes the receiver's --resume-parked state on to the Run-Shed row.
 func TestWire_BuildsLazilyForANonexistentTaskWorktree(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	c := &battenCLI{}
+	c := &battenCLI{resumeParked: true}
 	location := &lymcwd.Location{
 		RepoName:     "example",
 		HubPath:      t.TempDir(),
@@ -55,6 +56,10 @@ func TestWire_BuildsLazilyForANonexistentTaskWorktree(t *testing.T) {
 
 	if err := c.wire(location, "a-slug-with-no-worktree-anywhere"); err != nil {
 		t.Fatalf("wire() error = %v; want nil", err)
+	}
+
+	if !c.env.InnerRun.ResumeParked {
+		t.Error("InnerRun.ResumeParked = false after wire(); want the receiver's --resume-parked passed on")
 	}
 
 	tests := []struct {
@@ -542,15 +547,27 @@ func TestChildSeedFor_CarriesRecipeDriverAndParams(t *testing.T) {
 	}
 }
 
-// TestChildStartArgs_DoNotWaitForThePark pins the child bootstrap's arguments:
-// without the no-wait flag a tick would block on the child's park wait.
-func TestChildStartArgs_DoNotWaitForThePark(t *testing.T) {
+// TestChildStartArgs pins the child bootstrap's arguments:
+// without the no-wait flag a tick would block on the child's park wait,
+// and the dobby's resume pass of a parked run passes its flag on to the child's start.
+func TestChildStartArgs(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-
-	want := []string{"loom", "start", "--no-wait"}
-	if got := childStartArgs(); !slices.Equal(got, want) {
-		t.Errorf("childStartArgs() = %q; want %q", got, want)
+	tests := []struct {
+		name         string
+		resumeParked bool
+		want         []string
+	}{
+		{"DoNotWaitForThePark", false, []string{"loom", "start", "--no-wait"}},
+		{"ResumeParkedPassesItsFlagOn", true, []string{"loom", "start", "--no-wait", "--resume-parked"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := childStartArgs(tt.resumeParked); !slices.Equal(got, tt.want) {
+				t.Errorf("childStartArgs(%v) = %q; want %q", tt.resumeParked, got, tt.want)
+			}
+		})
 	}
 }
 

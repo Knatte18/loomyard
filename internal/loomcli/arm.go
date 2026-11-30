@@ -503,6 +503,7 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		spec.Hooks.AfterInterrupt = c.loomAfterInterrupt
 		spec.Hooks.ConsumeAttempt = c.loomConsumeAttempt
 		spec.GotoGuard = c.gotoGuardEndingFixers(c.settledGuard())
+		spec.GotoAdmitRunning = c.parkedGotoAdmission()
 		spec.GotoAdmitted = c.gotoAdmitted()
 	}
 	if recipeIsLoom(c.recipe) {

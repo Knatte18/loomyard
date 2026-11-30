@@ -3,13 +3,16 @@
 // It covers the park mark in the records checkout and the board's pending dependencies and plan-ahead mark.
 // It covers the parent merge with its merge record, and the branch point a drift capture is admitted on.
 // It also drives the goto guard that refuses Ahead-Check once the code branch holds a commit of its own.
+// It drives the goto of a parked run and the start of a --resume-parked pass, driven by the dobby or not.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
 
 package loomcli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,7 +21,9 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -26,15 +31,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -475,5 +483,413 @@ func TestAheadCheckGotoGuard_RefusesOnceTheCodeBranchHoldsItsOwnCommit(t *testin
 	}
 	if refusal, err := guard(loomshed.NamePlanWrite); refusal != "" || err != nil {
 		t.Errorf("guard(Plan-Write) = %q, %v; want admitted", refusal, err)
+	}
+}
+
+// parkAtAheadAwait parks the run at Ahead-Await on a wait verdict, so its park mark is committed.
+func (a *awaitHub) parkAtAheadAwait() {
+	a.t.Helper()
+	a.seedRecord(loomshed.AheadVerdictWait)
+	if outcome, _ := a.call(a.row(loomshed.NameAheadAwait, loomshed.DependencyAwaitBeforePlan)); outcome != shedengine.Yield {
+		a.t.Fatalf("Call() = %v; want Yield", outcome)
+	}
+}
+
+// commitParkedRecord writes the plan-ahead record parked at row, holding mergedTip, and commits it.
+func (a *awaitHub) commitParkedRecord(row, mergedTip string) {
+	a.t.Helper()
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(a.location), loomengine.PlanAheadRecordLockPath(a.location), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictWait, Parked: row, MergedTip: mergedTip}, nil
+	})
+	if err != nil {
+		a.t.Fatalf("write the parked plan-ahead record: %v", err)
+	}
+	rel := loomengine.PlanAheadRecordRel()
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), a.location, []string{rel}, "test: park the run", fabricengine.EnvSyncOptions()); err != nil {
+		a.t.Fatalf("commit the parked plan-ahead record: %v", err)
+	}
+}
+
+// holdLock takes the lock at lockPath until the test ends.
+func (a *awaitHub) holdLock(lockPath string) {
+	a.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		a.t.Fatalf("make the lock's directory: %v", err)
+	}
+	held, free, err := lock.TryAcquireWriteLock(lockPath)
+	if err != nil || !free {
+		a.t.Fatalf("TryAcquireWriteLock() = %v, %v; want the lock taken", free, err)
+	}
+	a.t.Cleanup(func() { _ = held.Release() })
+}
+
+// prime resolves the hub's prime worktree.
+func (a *awaitHub) prime() *lymcwd.Location {
+	a.t.Helper()
+	prime, err := primeOfHub(a.location)
+	if err != nil {
+		a.t.Fatalf("primeOfHub() error = %v", err)
+	}
+	return prime
+}
+
+// driverLockPath is the run's driver lock.
+func (a *awaitHub) driverLockPath() string {
+	return shedrun.DriverLock(a.location, shedrun.SelfRunID)
+}
+
+// battenRunLockPath is batten's run lock of the run, in the prime.
+func (a *awaitHub) battenRunLockPath() string {
+	return shedrun.RunLock(a.prime(), seedSlug(a.location.WorktreeName))
+}
+
+// heldLocks reports whether the run's driver lock and batten's run lock are held.
+func (a *awaitHub) heldLocks() (driver, batten bool) {
+	a.t.Helper()
+	driver, err := lockHeldAt(a.driverLockPath())
+	if err != nil {
+		a.t.Fatalf("probe the driver lock: %v", err)
+	}
+	batten, err = lockHeldAt(a.battenRunLockPath())
+	if err != nil {
+		a.t.Fatalf("probe batten's run lock: %v", err)
+	}
+	return driver, batten
+}
+
+// committedRecord reads the plan-ahead record at the committed HEAD of the records checkout, zero when it holds none.
+func (a *awaitHub) committedRecord() loomshed.PlanAheadRecord {
+	a.t.Helper()
+	data, found, err := fabricengine.CommittedAnchoredFile(a.location, loomengine.PlanAheadRecordRel())
+	if err != nil {
+		a.t.Fatalf("CommittedAnchoredFile() error = %v", err)
+	}
+	if !found {
+		return loomshed.PlanAheadRecord{}
+	}
+	record, err := loomshed.ParsePlanAhead(data)
+	if err != nil {
+		a.t.Fatalf("ParsePlanAhead() error = %v", err)
+	}
+	return record
+}
+
+// TestParkedGoto_OverRealHub drives `lym loom goto` over the spec the loom receiver arms, against a run parked on a hub.
+// A running run whose committed plan-ahead record holds a park mark, with its driver lock free, is moved and left paused.
+// The move clears the park mark and commits the clear.
+// It does so for a clear left uncommitted and for a run whose working record is gone.
+// The driver lock and batten's run lock are both held until the move is done, and free after it.
+// A goto to Plan-Write also settles a record holding a merged tip, with or without a mark.
+// It commits a settle left uncommitted.
+// A running run with no park mark, and a parked one whose driver lock or batten run lock is held, are refused as running.
+// A clear that fails fails the goto with the move already written, naming the same goto as the way forward.
+func TestParkedGoto_OverRealHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// row is the row the run's status stands at.
+		row string
+		// from is the state the run's status holds, running when empty.
+		from   shedengine.State
+		target string
+		// arrange leaves the run in the state under test.
+		arrange func(a *awaitHub)
+		// wantErr lists substrings of the goto's error, empty for a goto that succeeds.
+		wantErr     []string
+		wantState   shedengine.State
+		wantParked  string
+		wantMerged  bool
+		wantSettled bool
+		// wantKept is text the committed record's bytes must still hold, unchecked when empty.
+		wantKept string
+		// wantDriverHeld and wantBattenHeld are the locks the case itself still holds after the goto.
+		wantDriverHeld bool
+		wantBattenHeld bool
+	}{
+		{
+			name:      "a parked run moves to its own row and is unparked",
+			row:       loomshed.NameAheadAwait,
+			target:    loomshed.NameAheadAwait,
+			arrange:   func(a *awaitHub) { a.parkAtAheadAwait() },
+			wantState: shedengine.StatePaused,
+		},
+		{
+			name:        "a goto to Plan-Write settles a merged record that is not settled",
+			row:         loomshed.NameDependencyAwait,
+			target:      loomshed.NamePlanWrite,
+			arrange:     func(a *awaitHub) { a.commitParkedRecord(loomshed.NameDependencyAwait, "merged-tip") },
+			wantState:   shedengine.StatePaused,
+			wantMerged:  true,
+			wantSettled: true,
+		},
+		{
+			name:        "a goto to Plan-Write of a halted run settles a merged record with no park mark",
+			row:         loomshed.NameDependencyAwait,
+			from:        shedengine.StatePaused,
+			target:      loomshed.NamePlanWrite,
+			arrange:     func(a *awaitHub) { a.commitParkedRecord("", "merged-tip") },
+			wantState:   shedengine.StatePaused,
+			wantMerged:  true,
+			wantSettled: true,
+		},
+		{
+			name:   "a settle left uncommitted is committed",
+			row:    loomshed.NameDependencyAwait,
+			from:   shedengine.StatePaused,
+			target: loomshed.NamePlanWrite,
+			arrange: func(a *awaitHub) {
+				a.commitParkedRecord("", "merged-tip")
+				err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(a.location), loomengine.PlanAheadRecordLockPath(a.location),
+					func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+						record.Merged, record.Settled = true, true
+						return record, nil
+					})
+				if err != nil {
+					a.t.Fatalf("settle the working record: %v", err)
+				}
+			},
+			wantState:   shedengine.StatePaused,
+			wantMerged:  true,
+			wantSettled: true,
+		},
+		{
+			name:   "a clear left uncommitted is committed",
+			row:    loomshed.NameAheadAwait,
+			target: loomshed.NameAheadAwait,
+			arrange: func(a *awaitHub) {
+				a.parkAtAheadAwait()
+				err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(a.location), loomengine.PlanAheadRecordLockPath(a.location),
+					func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+						record.Parked = ""
+						return record, nil
+					})
+				if err != nil {
+					a.t.Fatalf("clear the working park mark: %v", err)
+				}
+			},
+			wantState: shedengine.StatePaused,
+		},
+		{
+			name:   "a parked run whose working record is gone is unparked",
+			row:    loomshed.NameAheadAwait,
+			target: loomshed.NameAheadAwait,
+			arrange: func(a *awaitHub) {
+				path := loomengine.PlanAheadRecordPath(a.location)
+				content := `{"verdict": "wait", "parked": "` + loomshed.NameAheadAwait + `", "undeclared_key": true}`
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					a.t.Fatalf("make the record's directory: %v", err)
+				}
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					a.t.Fatalf("write the parked plan-ahead record: %v", err)
+				}
+				if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), a.location, []string{loomengine.PlanAheadRecordRel()}, "test: park the run", fabricengine.EnvSyncOptions()); err != nil {
+					a.t.Fatalf("commit the parked plan-ahead record: %v", err)
+				}
+				if err := os.Remove(path); err != nil {
+					a.t.Fatalf("remove the working plan-ahead record: %v", err)
+				}
+			},
+			wantState: shedengine.StatePaused,
+			wantKept:  "undeclared_key",
+		},
+		{
+			name:      "a running run with no park mark is refused as running",
+			row:       loomshed.NameAheadAwait,
+			target:    loomshed.NameAheadAwait,
+			arrange:   func(a *awaitHub) {},
+			wantErr:   []string{"this run is running"},
+			wantState: shedengine.StateRunning,
+		},
+		{
+			name:   "a parked run whose driver lock is held is refused as running",
+			row:    loomshed.NameAheadAwait,
+			target: loomshed.NameAheadAwait,
+			arrange: func(a *awaitHub) {
+				a.parkAtAheadAwait()
+				a.holdLock(a.driverLockPath())
+			},
+			wantErr:        []string{"this run is running"},
+			wantState:      shedengine.StateRunning,
+			wantParked:     loomshed.NameAheadAwait,
+			wantDriverHeld: true,
+		},
+		{
+			name:   "a parked run whose batten run lock is held is refused as running",
+			row:    loomshed.NameAheadAwait,
+			target: loomshed.NameAheadAwait,
+			arrange: func(a *awaitHub) {
+				a.parkAtAheadAwait()
+				a.holdLock(a.battenRunLockPath())
+			},
+			wantErr:        []string{"this run is running"},
+			wantState:      shedengine.StateRunning,
+			wantParked:     loomshed.NameAheadAwait,
+			wantBattenHeld: true,
+		},
+		{
+			name:   "a clear that fails fails the goto with the move written",
+			row:    loomshed.NameAheadAwait,
+			target: loomshed.NameAheadAwait,
+			arrange: func(a *awaitHub) {
+				a.parkAtAheadAwait()
+				if err := os.WriteFile(loomengine.PlanAheadRecordPath(a.location), []byte("{"), 0o644); err != nil {
+					a.t.Fatalf("corrupt the working plan-ahead record: %v", err)
+				}
+			},
+			wantErr:    []string{"its park mark could not be cleared", `way forward: run "lym loom goto --to ` + loomshed.NameAheadAwait + `" again`},
+			wantState:  shedengine.StatePaused,
+			wantParked: loomshed.NameAheadAwait,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := newAwaitHub(t)
+			c := &loomCLI{
+				location: a.location,
+				runID:    shedrun.SelfRunID,
+				recipe:   shedrun.RecipeJacquard,
+				shedPaths: shedbuild.ShedPaths{
+					StatusPath:     shedrun.StatusFile(a.location, shedrun.SelfRunID),
+					StatusLockPath: shedrun.StatusLock(a.location, shedrun.SelfRunID),
+					LockPath:       shedrun.RunLock(a.location, shedrun.SelfRunID),
+				},
+				parentCodeDirt: func() (string, []string, bool, error) { return "", nil, false, nil },
+				endFixers:      func() error { return nil },
+				retireRuns:     func() (int, error) { return 0, nil },
+			}
+			if err := c.loadRouting(); err != nil {
+				t.Fatalf("loadRouting() error = %v", err)
+			}
+			from := tt.from
+			if from == "" {
+				from = shedengine.StateRunning
+			}
+			status := shedengine.Status{CurrentProducer: tt.row, State: from}
+			if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, status); err != nil {
+				t.Fatalf("write the run's status file: %v", err)
+			}
+			tt.arrange(a)
+			spec := c.specFor("goto")
+			admitted := spec.GotoAdmitted
+			spec.GotoAdmitted = func(target string) error {
+				// Only the admission of a running run takes the two locks.
+				wantHeld := from == shedengine.StateRunning
+				if driver, batten := a.heldLocks(); driver != wantHeld || batten != wantHeld {
+					t.Errorf("locks held after the move = driver %v, batten %v; want both %v", driver, batten, wantHeld)
+				}
+				return admitted(target)
+			}
+
+			_, err := shedverbs.RunGoto(context.Background(), &spec, tt.target, "")
+
+			if len(tt.wantErr) == 0 && err != nil {
+				t.Fatalf("RunGoto() error = %v; want none", err)
+			}
+			if driver, batten := a.heldLocks(); driver != tt.wantDriverHeld || batten != tt.wantBattenHeld {
+				t.Errorf("locks held after the goto = driver %v, batten %v; want %v, %v", driver, batten, tt.wantDriverHeld, tt.wantBattenHeld)
+			}
+			for _, want := range tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("RunGoto() error = %v; want it to carry %q", err, want)
+				}
+			}
+			moved, _, readErr := state.ReadJSON[shedengine.Status](c.shedPaths.StatusPath, c.shedPaths.StatusLockPath)
+			if readErr != nil || moved.State != tt.wantState || moved.CurrentProducer != tt.target {
+				t.Errorf("status = %q at %q, %v; want %q at %q", moved.State, moved.CurrentProducer, readErr, tt.wantState, tt.target)
+			}
+			committed := a.committedRecord()
+			if committed.Parked != tt.wantParked || committed.Merged != tt.wantMerged || committed.Settled != tt.wantSettled {
+				t.Errorf("committed record = %+v; want parked %q, merged %v and settled %v", committed, tt.wantParked, tt.wantMerged, tt.wantSettled)
+			}
+			if tt.wantKept != "" {
+				data, _, err := fabricengine.CommittedAnchoredFile(a.location, loomengine.PlanAheadRecordRel())
+				if err != nil || !strings.Contains(string(data), tt.wantKept) {
+					t.Errorf("committed record = %s, %v; want it to keep %q", data, err, tt.wantKept)
+				}
+			}
+		})
+	}
+}
+
+// TestStart_ResumeParkedSetsTheParkAsideOnlyForADrivenRun drives `lym loom start --resume-parked`.
+// The flag is the dobby's own.
+// A run the dobby does not drive is refused naming the flag and the parked run's way forward,
+// and the receiver does not set the park aside.
+// A run the dobby drives sets the park aside; another machine owns it here, so the start ends at the next refusal.
+func TestStart_ResumeParkedSetsTheParkAsideOnlyForADrivenRun(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		driven           bool
+		wantErr          []string
+		wantResumeParked bool
+	}{
+		{
+			name:    "a run the dobby does not drive is refused",
+			wantErr: []string{"--resume-parked is the dobby's own flag", "way forward: wait for the owner machine's dobby to resume it"},
+		},
+		{
+			name:             "a run the dobby drives sets the park aside",
+			driven:           true,
+			wantErr:          []string{`owned by machine "elsewhere"`},
+			wantResumeParked: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := newAwaitHub(t)
+			if tt.driven {
+				prime := a.prime()
+				geometry, err := hubgeom.DobbyGeometry(prime, prime.WorktreeName)
+				if err != nil {
+					t.Fatalf("hubgeom.DobbyGeometry() error = %v", err)
+				}
+				if err := dobbyengine.UpdateState(geometry.StatePath, func(dobby *dobbyengine.State) error {
+					dobby.Runs = map[string]dobbyengine.RunState{seedSlug(a.location.WorktreeName): {}}
+					return nil
+				}); err != nil {
+					t.Fatalf("dobbyengine.UpdateState() error = %v", err)
+				}
+			}
+			c := &loomCLI{
+				location:  a.location,
+				runID:     shedrun.SelfRunID,
+				shedPaths: shedbuild.ShedPaths{StatusPath: shedrun.StatusFile(a.location, shedrun.SelfRunID)},
+				ownerOf: func(*lymcwd.Location, string) (ownerVerdict, error) {
+					return ownerVerdict{Owner: "elsewhere", Elsewhere: true}, nil
+				},
+			}
+			ctx, _ := clihelp.NewExitContext(context.Background())
+			var out bytes.Buffer
+			cmd := c.startCmd()
+			cmd.SetContext(ctx)
+			cmd.SetOut(&out)
+			if err := cmd.Flags().Set(shedrun.ResumeParkedFlag, "true"); err != nil {
+				t.Fatalf("set --%s: %v", shedrun.ResumeParkedFlag, err)
+			}
+
+			_ = cmd.RunE(cmd, nil)
+
+			var envelope struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+				t.Fatalf("decode envelope %q: %v", out.String(), err)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(envelope.Error, want) {
+					t.Errorf("refusal error = %q; want it to carry %q", envelope.Error, want)
+				}
+			}
+			if c.resumeParked != tt.wantResumeParked {
+				t.Errorf("resumeParked = %v; want %v", c.resumeParked, tt.wantResumeParked)
+			}
+		})
 	}
 }

@@ -1,21 +1,30 @@
-// gotoresume.go sets aside the interrupted shuttle runs a goto restarts, so the rows it moves onto start fresh sessions.
+// gotoresume.go holds what a written goto does after the move:
+// it sets aside the interrupted shuttle runs the goto restarts, so the rows it moves onto start fresh sessions,
+// and it clears the park mark of a parked run the goto moved.
 
 package loomcli
 
-import "github.com/Knatte18/loomyard/internal/logger"
+import (
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomshed"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
+)
 
 // gotoAdmitted returns the hook a written goto calls with its target.
 // It sets aside every interrupted shuttle run of the worktree:
 // a goto restarts the work on purpose,
 // and a start that resumed such a run's session would carry on the work the goto discards.
+// It then clears the park mark, as clearParkMarkAfterGoto does, and returns that step's error.
 // A receiver with no location returns nil.
 func (c *loomCLI) gotoAdmitted() func(target string) error {
 	if c.location == nil {
 		return nil
 	}
-	return func(string) error {
+	return func(target string) error {
 		c.retireInterruptedRuns()
-		return nil
+		return c.clearParkMarkAfterGoto(target)
 	}
 }
 
@@ -40,4 +49,21 @@ func (c *loomCLI) retireInterruptedRuns() {
 	if retired > 0 {
 		logger.Info("loom: a goto set aside the interrupted shuttle runs, so the rows it restarts start fresh sessions", "runs", retired)
 	}
+}
+
+// clearParkMarkAfterGoto clears the plan-ahead record's park mark and commits the clear.
+// It runs once a goto to target is written.
+// It keys on the mark the record holds, never on the row the goto left.
+// On a goto to Plan-Write, a record holding a merged tip that is not settled is also marked merged and settled.
+// The new plan is written against the merged tree.
+// A clear that fails fails the goto with the move already written.
+// The run is left paused with its mark, so it would read parked once resumed.
+// Its way forward is the same goto, which finds the run paused, moves it and clears the mark.
+func (c *loomCLI) clearParkMarkAfterGoto(target string) error {
+	message := "loom: a goto to " + target + " cleared the park mark"
+	if err := pairteardown.ClearParkMark(c.location, target == loomshed.NamePlanWrite, message); err != nil {
+		return fmt.Errorf("loom: the goto moved the run to %s, but its park mark could not be cleared: %w; "+
+			"way forward: run \"lym loom goto --to %s\" again, which moves the paused run and clears the mark", target, err, target)
+	}
+	return nil
 }

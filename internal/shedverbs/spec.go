@@ -229,6 +229,10 @@ type Spec struct {
 	// GotoGuard is the recipe's told check of a goto target, passed to every goto the verbs run.
 	// Nil admits every target, as a recipe that tells none always did.
 	GotoGuard shedengine.GotoGuard
+	// GotoAdmitRunning is the recipe's told admission of a running run a goto may move, passed to every goto the verbs run.
+	// A non-nil release it returns is called once the goto is done.
+	// Nil admits no running run, as a recipe that tells none always did.
+	GotoAdmitRunning func() (admit bool, release func(), err error)
 	// GotoAdmitted is the recipe's told hook called with the target once a goto is written.
 	// It is passed to every goto the verbs run.
 	// Nil calls nothing.

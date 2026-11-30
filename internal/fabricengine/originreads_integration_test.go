@@ -71,6 +71,31 @@ func TestOriginRunReads(t *testing.T) {
 		}
 	})
 
+	t.Run("RunRecordsFileIsReadFromTheRecordsBranchWithNoPairOnThisMachine", func(t *testing.T) {
+		t.Parallel()
+		const slug = "or-file"
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPair(t, h, slug)
+		weft := h.PairRecordsSibling(slug)
+		const rel = "_lym/shed/" + slug + "/parked"
+		gitkit.CommitFile(t, weft, rel, "Ahead-Await\n", "park mark")
+		gitkit.MustRun(t, weft, "git", "push", "origin", gitkit.CurrentBranch(t, weft))
+		if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
+			t.Fatalf("Remove(%q): %v", slug, err)
+		}
+
+		data, found, err := fabricengine.OriginRunRecordsFile(h.Location, slug, rel)
+		if err != nil || !found || string(data) != "Ahead-Await\n" {
+			t.Errorf("OriginRunRecordsFile(%q, %q) = %q, found %v, %v; want %q, true, nil", slug, rel, data, found, err, "Ahead-Await\n")
+		}
+		if _, found, err := fabricengine.OriginRunRecordsFile(h.Location, slug, "_lym/shed/"+slug+"/absent"); err != nil || found {
+			t.Errorf("OriginRunRecordsFile(absent path) = found %v, %v; want false, nil", found, err)
+		}
+		if _, found, err := fabricengine.OriginRunRecordsFile(h.Location, "or-never-pushed", rel); err != nil || found {
+			t.Errorf("OriginRunRecordsFile(never pushed) = found %v, %v; want false, nil", found, err)
+		}
+	})
+
 	t.Run("FetchedTaskBranchReadsTheTrackingRefWithNoNetworkCall", func(t *testing.T) {
 		t.Parallel()
 		const slug = "or-branch"

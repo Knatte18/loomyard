@@ -146,6 +146,11 @@ type ChildArbiterStop struct {
 // They spawn the inner shed run, read its persisted status, and provide the sleep seam.
 // A test replaces the sleep seam to keep the spawn hold's poll interval out of real time.
 type InnerRunDeps struct {
+	// ResumeParked marks the dobby's resume pass of a parked run.
+	// The row's first Call in the process then resets the respawn count.
+	// A driverless running child is therefore spawned whatever the count says:
+	// a park writes no status file, so a run resumed after several parks would otherwise get no spawn.
+	ResumeParked bool
 	// Spawn starts the inner shed run and blocks until the bootstrap process it launched exits.
 	// That exit is not the run's own completion: the bootstrap returns once the child's driver is up,
 	// and the caller checks the campaign itself once per pass.

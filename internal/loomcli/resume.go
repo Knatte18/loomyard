@@ -239,36 +239,37 @@ func (c *loomCLI) awaitingResumability(row string) (resumeRefusal, bool) {
 }
 
 // runLockHeld reports whether a driver holds the run's lock, probing it without keeping it.
-// The lock's directory is created first, since the lock opens with O_CREATE but never creates a parent.
 func (c *loomCLI) runLockHeld() (bool, error) {
-	if err := os.MkdirAll(filepath.Dir(c.shedPaths.LockPath), 0o755); err != nil {
-		return false, err
-	}
-	probe, free, err := lock.TryAcquireWriteLock(c.shedPaths.LockPath)
-	if err != nil {
-		return false, err
-	}
-	if free {
-		_ = probe.Release()
-	}
-	return !free, nil
+	return lockHeldAt(c.shedPaths.LockPath)
 }
 
 // driverLockHeld reports whether a Go driver holds the run's driver lock, probing it without keeping it.
-// The lock's directory is created first, since the lock opens with O_CREATE but never creates a parent.
 func (c *loomCLI) driverLockHeld() (bool, error) {
-	lockPath := shedrun.DriverLock(c.location, c.runID)
+	return lockHeldAt(shedrun.DriverLock(c.location, c.runID))
+}
+
+// lockHeldAt reports whether another holder has the lock at lockPath, probing it without keeping it.
+func lockHeldAt(lockPath string) (bool, error) {
+	release, err := tryHoldLockAt(lockPath)
+	if err != nil || release == nil {
+		return err == nil, err
+	}
+	release()
+	return false, nil
+}
+
+// tryHoldLockAt takes the lock at lockPath when no other holder has it, and returns the release of the taken lock.
+// release is nil when another holder has the lock, and on an error.
+// The lock's directory is created first, since the lock opens with O_CREATE but never creates a parent.
+func tryHoldLockAt(lockPath string) (release func(), err error) {
 	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
-		return false, err
+		return nil, err
 	}
-	probe, free, err := lock.TryAcquireWriteLock(lockPath)
-	if err != nil {
-		return false, err
+	held, free, err := lock.TryAcquireWriteLock(lockPath)
+	if err != nil || !free {
+		return nil, err
 	}
-	if free {
-		_ = probe.Release()
-	}
-	return !free, nil
+	return func() { _ = held.Release() }, nil
 }
 
 // noLiveDriverMessage is the refusal for a run with no driver to wake.

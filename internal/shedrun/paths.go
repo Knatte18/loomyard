@@ -128,6 +128,11 @@ const StartNotParkedKind = "driver_not_parked"
 // A caller that retries the refusal itself, on a probe of its own, passes it so its tick never blocks on the wait.
 const NoWaitFlag = "no-wait"
 
+// ResumeParkedFlag is the hidden flag that marks the dobby's resume pass of a parked run.
+// `lym batten run` and `lym loom start` take it.
+// It sets the park aside in the act check, and each verb refuses it for a run the parent's dobby does not drive.
+const ResumeParkedFlag = "resume-parked"
+
 // StartDriverBusyKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
 // It is for a parked driver whose pane would not take the resume line:
 // shuttle held the send on a draft, an active operator or another busy reading.

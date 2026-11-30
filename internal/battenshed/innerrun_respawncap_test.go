@@ -19,7 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// respawnHarness drives passes of a running child with no driver at work, one producer per pass.
+// respawnHarness drives passes of a running child with no driver at work.
 type respawnHarness struct {
 	t          *testing.T
 	clock      *fakeClock
@@ -55,14 +55,25 @@ func newRespawnHarness(t *testing.T) *respawnHarness {
 	return h
 }
 
-// pass runs one pass as a new process; the spawn marker names a foreign pid, so the child reads as not spawned here.
+// pass runs one pass as a new process.
 func (h *respawnHarness) pass() {
+	h.t.Helper()
+	h.passOf(h.producer())
+}
+
+// producer builds the row over the harness's deps as they stand, as a new process does.
+func (h *respawnHarness) producer() shedengine.ShedProducer {
+	return NewInnerRun("innerrun", "myslug", h.deps, time.Second, h.scratchDir, testGrace)
+}
+
+// passOf runs one pass of producer; the spawn marker names a foreign pid, so the child reads as not spawned here.
+func (h *respawnHarness) passOf(producer shedengine.ShedProducer) {
 	h.t.Helper()
 	if err := os.WriteFile(SpawnConfirmedFile(h.scratchDir, "innerrun"), []byte(strconv.Itoa(os.Getpid()+1)+"\n"), 0o644); err != nil {
 		h.t.Fatal(err)
 	}
 	h.clock.advance(2 * time.Second)
-	outcome, _, err := NewInnerRun("innerrun", "myslug", h.deps, time.Second, h.scratchDir, testGrace).Call(context.Background())
+	outcome, _, err := producer.Call(context.Background())
 	if err != nil || outcome != shedengine.Yield {
 		h.t.Fatalf("pass = %q, %v; want a Yield", outcome, err)
 	}
@@ -103,9 +114,40 @@ func writeProgress(t *testing.T, path string, at time.Time) {
 // It asserts a rewrite of the status file starts the count again.
 // It asserts a rewrite of the progress record between passes starts the count again, with the status file never written.
 // It asserts a rewrite of the progress record while the spawn runs does the same.
+// It asserts a resumed parked run's first pass spawns a child already at the cap.
+// The later passes of that process stop at the cap again.
+// A pass without the flag spawns nothing there.
 func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	t.Run("AResumeParkedPassSpawnsAChildAlreadyAtTheCap", func(t *testing.T) {
+		t.Parallel()
+		h := newRespawnHarness(t)
+		for pass := 0; pass < respawnCap; pass++ {
+			h.pass()
+		}
+		h.pass()
+		if *h.spawns != respawnCap {
+			t.Fatalf("spawns = %d; want the cap of %d with no spawn after it", *h.spawns, respawnCap)
+		}
+
+		h.deps.ResumeParked = true
+		resumed := h.producer()
+		h.passOf(resumed)
+
+		if *h.spawns != respawnCap+1 {
+			t.Errorf("spawns = %d; want %d: one spawn on the resume pass", *h.spawns, respawnCap+1)
+		}
+
+		for pass := 0; pass < respawnCap; pass++ {
+			h.passOf(resumed)
+		}
+
+		if *h.spawns != 2*respawnCap {
+			t.Errorf("spawns = %d; want %d: the count restarts once in the process and stops at the cap again", *h.spawns, 2*respawnCap)
+		}
+	})
+
 	t.Run("TheCapStopsTheRespawnAndIsReadFromTheMemoryRecord", func(t *testing.T) {
 		t.Parallel()
 		h := newRespawnHarness(t)

@@ -7,6 +7,8 @@
 // Verdict.Refusal words the wait or hand-over with its way forward.
 // Judge runs both over one set of inputs, with the states a verb sets aside cleared first.
 // The owed push and the code-tip wait are inputs the reader fills from tracked records and failed-push records.
+// A run whose committed plan-ahead record holds a park mark reads Parked while its shed state stays running.
+// Only a verb that resolves the park itself sets it aside.
 //
 // The board's "<state> · <row>" text is a display of the state: TransitionState maps one status transition to it.
 package runfsm

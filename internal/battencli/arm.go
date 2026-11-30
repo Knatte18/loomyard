@@ -339,7 +339,7 @@ func (c *battenCLI) armAt(location *lymcwd.Location, runID string, explicit bool
 		c.guard = hubStartGuard(location, runID)
 	}
 	if c.runVerdict == nil {
-		c.runVerdict = hubRunVerdict(location, runID)
+		c.runVerdict = hubRunVerdict(location, runID, c.actAside())
 	}
 	if verb == "run" && c.readopt.Add == nil {
 		c.readopt = hubReadoptSeams(location, c.reconcileOptions)
@@ -602,21 +602,9 @@ func (c *battenCLI) refuseContinuePass() error {
 		}
 	}
 
-	parent, err := parentWorktree(c.location, c.slug)
-	if err != nil {
-		return refuse(fmt.Sprintf("its parent worktree does not resolve: %v", err))
-	}
-	geometry, err := hubgeom.DobbyGeometry(c.location, parent)
-	if err != nil {
-		return refuse(fmt.Sprintf("its parent's dobby geometry does not resolve: %v", err))
-	}
-	dobbyState, _, err := dobbyengine.ReadState(geometry.StatePath)
-	if err != nil {
-		return refuse(fmt.Sprintf("its parent's dobby state does not read: %v", err))
-	}
-	run, driven := dobbyState.Runs[c.slug]
-	if !driven {
-		return refuse("its parent's dobby does not name it as a run it drives")
+	run, reason := dobbyRunOf(c.location, c.slug)
+	if reason != "" {
+		return refuse(reason)
 	}
 	if run.FullPassOwed {
 		return refuse("its parent's dobby owes it a full pass")
@@ -624,14 +612,65 @@ func (c *battenCLI) refuseContinuePass() error {
 	return nil
 }
 
-// runAside is what batten's own verbs set aside before the act rule decides.
+// dobbyRunOf returns slug's entry in the dobby state record of its parent worktree.
+// The record is read through that worktree's geometry.
+// reason says why the parent's dobby does not drive the run, and is empty when the record names it.
+// A record that is absent, or does not name the run, reads as a run that dobby does not drive.
+func dobbyRunOf(prime *lymcwd.Location, slug string) (run dobbyengine.RunState, reason string) {
+	parent, err := parentWorktree(prime, slug)
+	if err != nil {
+		return dobbyengine.RunState{}, fmt.Sprintf("its parent worktree does not resolve: %v", err)
+	}
+	geometry, err := hubgeom.DobbyGeometry(prime, parent)
+	if err != nil {
+		return dobbyengine.RunState{}, fmt.Sprintf("its parent's dobby geometry does not resolve: %v", err)
+	}
+	dobbyState, _, err := dobbyengine.ReadState(geometry.StatePath)
+	if err != nil {
+		return dobbyengine.RunState{}, fmt.Sprintf("its parent's dobby state does not read: %v", err)
+	}
+	run, driven := dobbyState.Runs[slug]
+	if !driven {
+		return dobbyengine.RunState{}, "its parent's dobby does not name it as a run it drives"
+	}
+	return run, ""
+}
+
+// UndrivenReason says why the dobby of slug's parent worktree does not drive slug's run, over the hub of prime.
+// It returns "" when that dobby's state record names the run as one it drives.
+func UndrivenReason(prime *lymcwd.Location, slug string) string {
+	_, reason := dobbyRunOf(prime, slug)
+	return reason
+}
+
+// ResumeParkedRefusal is the refusal of a --resume-parked pass of slug's run.
+// reason says why the parent's dobby does not drive that run.
+// The flag is the dobby's own; the way forward is the parked run's own.
+// prefix leads the text, naming the refusing module.
+func ResumeParkedRefusal(prefix, slug, reason string) error {
+	return fmt.Errorf("%s: --%s is the dobby's own flag for a parked run it resumes, and %q is not such a run: %s; way forward: %s",
+		prefix, shedrun.ResumeParkedFlag, slug, reason, runfsm.ParkedWayForward(slug))
+}
+
+// refuseResumeParked refuses a --resume-parked pass unless the parent's dobby drives the run.
+func (c *battenCLI) refuseResumeParked() error {
+	if reason := UndrivenReason(c.location, c.slug); reason != "" {
+		return ResumeParkedRefusal("battencli", c.slug, reason)
+	}
+	return nil
+}
+
+// actAside is what batten's own verbs set aside before the act rule decides.
 // They resume a shed pause themselves, so a shed state of paused never makes them wait.
-var runAside = runfsm.Aside{ShedPause: true}
+// A --resume-parked pass, the dobby's resume of a parked run, sets the park aside too.
+func (c *battenCLI) actAside() runfsm.Aside {
+	return runfsm.Aside{ShedPause: true, Park: c.resumeParked}
+}
 
 // hubRunVerdict returns a reader of the act rule's verdict for slug's run over the hub of the prime location.
-// The verdict is judged over the run's tracked records and this machine's inputs, with runAside set aside.
+// The verdict is judged over the run's tracked records and this machine's inputs, with aside set aside.
 // A code-tip wait fetches the run's records and code refs from origin and is judged again.
-func hubRunVerdict(location *lymcwd.Location, slug string) func() (runfsm.Verdict, error) {
+func hubRunVerdict(location *lymcwd.Location, slug string, aside runfsm.Aside) func() (runfsm.Verdict, error) {
 	read := func() (runfsm.Records, runfsm.Inputs, error) { return pairteardown.ReadRun(location, slug) }
 	fetch := func() error {
 		if err := fetchRunForCatchUp(location, slug); err != nil {
@@ -642,21 +681,21 @@ func hubRunVerdict(location *lymcwd.Location, slug string) func() (runfsm.Verdic
 		}
 		return nil
 	}
-	return func() (runfsm.Verdict, error) { return judgeAfterCodeTipFetch(read, fetch) }
+	return func() (runfsm.Verdict, error) { return judgeAfterCodeTipFetch(read, fetch, aside) }
 }
 
-// judgeAfterCodeTipFetch judges the run read returns, with runAside set aside.
+// judgeAfterCodeTipFetch judges the run read returns, with aside set aside.
 // A code-tip wait is read from the refs the last fetch left, which can keep a records branch origin has deleted,
 // so it calls fetch and judges a fresh read; the fetch prunes such a branch's ref.
 // A failed fetch keeps the first verdict, whose refusal names the way forward.
 // It returns the error of a failed read.
-func judgeAfterCodeTipFetch(read func() (runfsm.Records, runfsm.Inputs, error), fetch func() error) (runfsm.Verdict, error) {
+func judgeAfterCodeTipFetch(read func() (runfsm.Records, runfsm.Inputs, error), fetch func() error, aside runfsm.Aside) (runfsm.Verdict, error) {
 	judge := func() (runfsm.Verdict, error) {
 		records, inputs, err := read()
 		if err != nil {
 			return runfsm.Verdict{}, err
 		}
-		_, verdict := runfsm.Judge(records, inputs, runAside)
+		_, verdict := runfsm.Judge(records, inputs, aside)
 		return verdict, nil
 	}
 	verdict, err := judge()
@@ -747,6 +786,7 @@ func (c *battenCLI) pausedExtras() map[string]any {
 // and a run it lets through skips the catch-up, the act rule, the owner pre-flight and the reopening:
 // the run is one dobby already drives, and the pass is not a resume.
 // Any other pass runs the catch-up of its own run before the act rule answers.
+// Under --resume-parked, refuseResumeParked runs before the catch-up, and the act rule sets the park aside.
 //
 // This seed-when-absent behaviour is batten's alone and must stay out of the generic body:
 // loom refuses in exactly the situation batten seeds here, because only "lym loom start" may seed loom's status file.
@@ -756,6 +796,11 @@ func (c *battenCLI) battenPreRun(ctx context.Context) error {
 			return err
 		}
 	} else {
+		if c.resumeParked {
+			if err := c.refuseResumeParked(); err != nil {
+				return err
+			}
+		}
 		if err := c.catchUpRun(); err != nil {
 			return err
 		}

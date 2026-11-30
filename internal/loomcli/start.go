@@ -582,6 +582,7 @@ func (c *loomCLI) startParkWaiter(cmd *cobra.Command) *parkWaiter {
 // startCmd builds the `start` subcommand: the session bootstrap.
 func (c *loomCLI) startCmd() *cobra.Command {
 	var parentFlag string
+	var resumeParked bool
 
 	cmd := &cobra.Command{
 		Use:         "start",
@@ -630,6 +631,12 @@ Example:
 			ctx := cmd.Context()
 			out := cmd.OutOrStdout()
 
+			if resumeParked {
+				if c.refuseUndrivenResume(ctx, out) {
+					return nil
+				}
+				c.resumeParked = true
+			}
 			if c.refuseRestart(ctx, out, retryStart) {
 				return nil
 			}
@@ -724,6 +731,8 @@ Example:
 
 	cmd.Flags().StringVar(&parentFlag, "parent", "", "write the pair's provenance record once for a worktree created before that record existed; refused when it disagrees with an already-recorded value")
 	cmd.Flags().Bool(shedrun.NoWaitFlag, false, `refuse at once with the kind "driver_not_parked" instead of waiting for the driver to park`)
+	cmd.Flags().BoolVar(&resumeParked, shedrun.ResumeParkedFlag, false, "start the dobby's resume pass of a parked run, setting the park aside; refused for a run the parent's dobby does not drive")
+	_ = cmd.Flags().MarkHidden(shedrun.ResumeParkedFlag)
 
 	return cmd
 }

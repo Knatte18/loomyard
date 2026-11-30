@@ -178,6 +178,8 @@ type innerRunProducer struct {
 	// the status file's after the spawn returned, and the progress record's before the spawn started.
 	respawns          int
 	respawnStatusTime time.Time
+	// parkResumeSpent is whether a ResumeParked pass has reset the respawn count in this process already.
+	parkResumeSpent bool
 }
 
 // respawnCap is how many times a running child with no driver at work is respawned before the producer leaves it to the operator.
@@ -352,6 +354,8 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // That holds for a write made while the spawn runs too.
 // The count lives in the memory record.
 // After that nothing is spawned until either is written or the child's state changes.
+// The dobby's resume pass of a parked run, deps.ResumeParked, resets the count once in the process.
+// That pass therefore spawns whatever the count said.
 // The dobby's driver-dead notice names the cap.
 // A halted or done child is never re-spawned, marker or not.
 // The outer run watches the child's own run and never restarts it.
@@ -435,6 +439,9 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		return "", shedengine.OutputPointer{}, err
 	}
 	defer p.saveMemory()
+	if p.deps.ResumeParked && !p.parkResumeSpent {
+		p.respawns, p.parkResumeSpent = 0, true
+	}
 
 	statusPath, statusLockPath, err := p.deps.ResolveStatus()
 	if err != nil {

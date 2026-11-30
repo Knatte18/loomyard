@@ -74,6 +74,7 @@ const (
 	ReasonHeld           Reason = "held"
 	ReasonPauseCovers    Reason = "pause_covers"
 	ReasonPaused         Reason = "paused"
+	ReasonParked         Reason = "parked"
 	ReasonCancelling     Reason = "cancelling"
 	ReasonTerminal       Reason = "terminal"
 )
@@ -99,6 +100,8 @@ type Verdict struct {
 	CancelRemove  bool
 	// PausedByIntent is true when a pause intent holds the paused run; Judge fills it.
 	PausedByIntent bool
+	// ParkedAt is the row a parked run waits at, for the parked refusal; Judge fills it.
+	ParkedAt string
 	// HoldMachine is copied from the inputs for the held refusal.
 	HoldMachine string
 }
@@ -108,7 +111,7 @@ type Verdict struct {
 // Another machine's run is handed over.
 // A missing code tip waits.
 // A landing run past its parent-side merge acts unless a pause covers it.
-// Then a hold, a covering pause, and the paused, cancelling and terminal states wait, and everything else acts.
+// Then a hold, a covering pause, and the paused, parked, cancelling and terminal states wait, and everything else acts.
 func Act(in Inputs) Verdict {
 	verdict := Verdict{
 		Answer: AnswerWait, State: in.State, Owner: in.Owner, AdoptSubject: in.AdoptSubject,
@@ -130,6 +133,8 @@ func Act(in Inputs) Verdict {
 		verdict.Reason = ReasonPauseCovers
 	case in.State == Paused:
 		verdict.Reason = ReasonPaused
+	case in.State == Parked:
+		verdict.Reason = ReasonParked
 	case in.State == Cancelling:
 		verdict.Reason = ReasonCancelling
 	case in.State == Landed || in.State == Cancelled:
@@ -180,6 +185,9 @@ func (v Verdict) Refusal(slug, retry string) error {
 		} else {
 			wayForward = fmt.Sprintf("run `lym batten run %s` from the prime to resume the run, or `lym loom resume` in the task worktree to resume the inner run", slug)
 		}
+	case ReasonParked:
+		reason = fmt.Sprintf("the run is parked at %s until its dependencies land", v.ParkedAt)
+		wayForward = ParkedWayForward(slug)
 	case ReasonCancelling:
 		finish := fmt.Sprintf("`lym batten cancel %s`", slug)
 		if v.CancelRemove {
@@ -193,6 +201,15 @@ func (v Verdict) Refusal(slug, retry string) error {
 		return nil
 	}
 	return fmt.Errorf("run %q cannot act: %s; way forward: %s", slug, reason, wayForward)
+}
+
+// ParkedWayForward words the way forward of a parked run of slug.
+// The owner machine's dobby resumes the run once its dependencies land;
+// a goto moves it at once and clears its park mark, and a cancel ends it.
+func ParkedWayForward(slug string) string {
+	return fmt.Sprintf("wait for the owner machine's dobby to resume it once its dependencies land, "+
+		"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, "+
+		"or run `lym batten cancel %s` to cancel it", slug)
 }
 
 // codeTipRefusal words the reason and the way forward of a code-tip wait.
@@ -250,6 +267,8 @@ type Aside struct {
 	ShedPause bool
 	// PushOwed drops the owed push: Inputs.PushOwed, its error, its worktree and its way forward.
 	PushOwed bool
+	// Park reads a parked run as not parked.
+	Park bool
 }
 
 // Judge derives the run's state from r and decides over it, with what aside names cleared first.
@@ -276,6 +295,9 @@ func Judge(r Records, in Inputs, aside Aside) (Reading, Verdict) {
 		in.PushOwedWorktree = ""
 		in.PushOwedWayForward = ""
 	}
+	if aside.Park {
+		r.ParkedAt = ""
+	}
 	reading := Derive(r)
 	in.State = reading.State
 	verdict := Act(in)
@@ -284,5 +306,6 @@ func Judge(r Records, in Inputs, aside Aside) (Reading, Verdict) {
 		verdict.CancelRemove = r.Batten.Cancel.Remove
 	}
 	verdict.PausedByIntent = reading.State == Paused && r.BattenFound && r.Batten.PauseIntent != nil
+	verdict.ParkedAt = r.ParkedAt
 	return reading, verdict
 }

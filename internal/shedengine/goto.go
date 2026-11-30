@@ -58,13 +58,20 @@ type GotoRequest struct {
 	// Guard is the recipe's check of a target, run after the engine's own checks and before anything is written.
 	// A nil Guard admits every target.
 	Guard GotoGuard
+	// AdmitRunning is the recipe's admission of a running run, asked under the run lock before the running refusal.
+	// It reports whether the run, though running, is one a goto may move; a run it does not admit is refused as running.
+	// A non-nil release lets go of what the admission holds so the run stays movable.
+	// It is called once Goto is done, after a written move and Admitted, or after a refusal.
+	// A non-nil error means it could not decide, which refuses too.
+	// A nil AdmitRunning admits no running run.
+	AdmitRunning func() (admit bool, release func(), err error)
 	// Admitted is called with Target once the move is written, still under the run lock.
 	// An error it returns comes back as the call's error with the move already written.
 	// A nil Admitted calls nothing.
 	Admitted func(target string) error
 }
 
-// Goto moves a halted run onto the Target row and leaves it paused.
+// Goto moves a halted run, or a running run the recipe's AdmitRunning admits, onto the Target row and leaves it paused.
 // It writes paused and never running, since a running run with the lock free would read as a crashed driver.
 // The next step resumes through the ordinary resume write.
 // The appended history entry carries the OutcomeGoto outcome, which leaves every row's spent bounce budget as it was.
@@ -115,7 +122,20 @@ func Goto(req GotoRequest) (Status, error) {
 	}
 
 	if st.State == StateRunning {
-		return Status{}, fmt.Errorf("shedengine: goto moves only a halted run, and this run is running; way forward: %q then %s leaves the run paused at its next producer boundary, then re-run goto", pauseCommandFor(req.PauseWayForward, req.RunID, st.CurrentProducer), runVerb("step", req.RunID))
+		admitted := false
+		if req.AdmitRunning != nil {
+			var release func()
+			admitted, release, err = req.AdmitRunning()
+			if release != nil {
+				defer release()
+			}
+			if err != nil {
+				return Status{}, fmt.Errorf("shedengine: whether goto may move this running run could not be checked: %w; way forward: re-run goto as %s", err, gotoCommand(req.RunID, req.Target))
+			}
+		}
+		if !admitted {
+			return Status{}, fmt.Errorf("shedengine: goto moves only a halted run, and this run is running; way forward: %q then %s leaves the run paused at its next producer boundary, then re-run goto", pauseCommandFor(req.PauseWayForward, req.RunID, st.CurrentProducer), runVerb("step", req.RunID))
+		}
 	}
 	if err := CheckGotoTarget(req.Producers, st, req.Target, req.RunID); err != nil {
 		return Status{}, err

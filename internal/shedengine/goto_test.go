@@ -555,6 +555,67 @@ func TestGoto_RunningRunRefusedUntilPaused(t *testing.T) {
 	if _, err := Goto(gotoRequest(shed, "Webster")); err != nil {
 		t.Errorf("Goto --to Webster once paused = %v; want nil", err)
 	}
+
+	admitTests := []struct {
+		name         string
+		admit        bool
+		admitErr     error
+		wantErr      []string
+		wantAdmitted int
+	}{
+		{name: "an admitted running run is moved and left paused", admit: true, wantAdmitted: 1},
+		{name: "a running run the admission declines keeps the running refusal", wantErr: []string{"goto moves only a halted run, and this run is running", "lym shed pause --after Describe"}},
+		{name: "an admission that cannot decide refuses", admitErr: errors.New("lock probe failed"), wantErr: []string{"whether goto may move this running run could not be checked", "lock probe failed", "way forward: re-run goto as"}},
+	}
+	for _, tt := range admitTests {
+		t.Run("AdmitRunning_"+tt.name, func(t *testing.T) {
+			shed := tailShed(t, "Describe", StateRunning, nil)
+			before := readStatus(t, shed.StatusPath, shed.StatusLockPath)
+			admitted, released := 0, 0
+			req := gotoRequest(shed, "Webster")
+			req.AdmitRunning = func() (bool, func(), error) {
+				return tt.admit, func() { released++ }, tt.admitErr
+			}
+			req.Admitted = func(target string) error {
+				admitted++
+				if released != 0 {
+					t.Error("release ran before Admitted; want what the admission holds kept until the move is done")
+				}
+				if target != "Webster" {
+					t.Errorf("Admitted target = %q; want Webster", target)
+				}
+				return nil
+			}
+			got, err := Goto(req)
+			if admitted != tt.wantAdmitted {
+				t.Errorf("Admitted called %d times; want %d", admitted, tt.wantAdmitted)
+			}
+			if released != 1 {
+				t.Errorf("release ran %d times; want 1, whether the goto moved the run or refused", released)
+			}
+			after := readStatus(t, shed.StatusPath, shed.StatusLockPath)
+			if tt.wantErr != nil {
+				if err == nil {
+					t.Fatal("Goto(...) = nil error; want a refusal")
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("error %q does not contain %q", err, want)
+					}
+				}
+				if !reflect.DeepEqual(before, after) {
+					t.Errorf("status file changed on a refusal: %+v -> %+v", before, after)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Goto(...) = _, %v; want nil error", err)
+			}
+			if got.CurrentProducer != "Webster" || after.CurrentProducer != "Webster" || after.State != StatePaused {
+				t.Errorf("CurrentProducer, persisted State = %q, %q; want Webster, paused", got.CurrentProducer, after.State)
+			}
+		})
+	}
 }
 
 // TestGoto_BlockedRunAdmitsOnlyEarlierRows pins which rows a blocked run's goto refuses and admits, relative to the row it is blocked at: forward rows are refused, the row itself, an earlier row and an offshoot's partner are admitted.

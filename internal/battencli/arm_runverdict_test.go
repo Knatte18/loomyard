@@ -76,7 +76,7 @@ func TestJudgeAfterCodeTipFetch(t *testing.T) {
 			}
 			fetch := func() error { fetches++; return tt.fetchErr }
 
-			verdict, err := judgeAfterCodeTipFetch(read, fetch)
+			verdict, err := judgeAfterCodeTipFetch(read, fetch, runfsm.Aside{ShedPause: true})
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("judgeAfterCodeTipFetch() error = %v; want %v", err, tt.wantErr)

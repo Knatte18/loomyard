@@ -1,6 +1,7 @@
 // startguard_integration_test.go drives armAt and "lym batten run" over a hubforge hub.
 // It pins that the pre-run guard refuses before any write.
 // A refused start leaves no seed, no status file, no board pull or claim, and no window.
+// It also pins that the armed act rule sets a park aside only under --resume-parked.
 
 package battencli
 
@@ -18,9 +19,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -186,6 +192,52 @@ func TestArmAt_JacquardEntryWithNoStoredRecordRefusesBeforeAnyWrite(t *testing.T
 	assertNoRunWritten(t, h.Location, slug)
 	if _, err := os.Stat(h.PairCodeWorktree(slug)); !os.IsNotExist(err) {
 		t.Errorf("task worktree after the refused run: stat err %v; want none made", err)
+	}
+}
+
+// TestArmAt_ActRuleSetsAParkAsideOnlyUnderResumeParked arms a receiver over a run parked on a hub.
+// The armed verdict waits on the park, and under --resume-parked it does not.
+func TestArmAt_ActRuleSetsAParkAsideOnlyUnderResumeParked(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "parked-task"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, slug)
+	task, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(slug))
+	if err != nil {
+		t.Fatalf("lymcwd.ResolveWorktree() error = %v", err)
+	}
+	status := shedengine.Status{CurrentProducer: loomshed.NameAheadAwait, State: shedengine.StateRunning}
+	if err := state.WriteJSON(shedrun.StatusFile(task, shedrun.SelfRunID), shedrun.StatusLock(task, shedrun.SelfRunID), status); err != nil {
+		t.Fatalf("write the child's status file: %v", err)
+	}
+	err = loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(task), loomengine.PlanAheadRecordLockPath(task), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+		return loomshed.PlanAheadRecord{Parked: loomshed.NameAheadAwait}, nil
+	})
+	if err != nil {
+		t.Fatalf("write the parked plan-ahead record: %v", err)
+	}
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), task, []string{loomengine.PlanAheadRecordRel()}, "test: park the run", fabricengine.EnvSyncOptions()); err != nil {
+		t.Fatalf("commit the parked plan-ahead record: %v", err)
+	}
+
+	for _, resumeParked := range []bool{false, true} {
+		c := &battenCLI{resumeParked: resumeParked}
+		// Only the verdict reader armAt builds is under test, and armAt builds it before any refusal of the verb.
+		_, _ = c.armAt(h.Location, slug, true, "status")
+		if c.runVerdict == nil {
+			t.Fatal("armAt() left no verdict reader")
+		}
+
+		verdict, err := c.runVerdict()
+
+		if err != nil {
+			t.Fatalf("runVerdict() with resumeParked = %v: error = %v", resumeParked, err)
+		}
+		if waitsParked := verdict.Reason == runfsm.ReasonParked; waitsParked == resumeParked {
+			t.Errorf("runVerdict() with resumeParked = %v is %q, %q; want a wait on the park only without the flag", resumeParked, verdict.Answer, verdict.Reason)
+		}
 	}
 }
 

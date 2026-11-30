@@ -56,6 +56,11 @@ func TestDerive(t *testing.T) {
 		{"LandingOverRunning", runfsm.Records{BattenFound: true, BattenStarted: true, ChildLanding: true}, runfsm.Landing, false},
 		{"RunningOverStarting", runfsm.Records{BattenFound: true, BattenStarted: true}, runfsm.Running, false},
 		{"QueuedOverNoRun", runfsm.Records{Released: true}, runfsm.Queued, false},
+		{"ParkedOverRunning", runfsm.Records{BattenFound: true, BattenStarted: true, ChildFound: true, Child: child(shedengine.StateRunning), ParkedAt: "Ahead-Await"}, runfsm.Parked, false},
+		{"ParkedOverLanding", runfsm.Records{BattenFound: true, BattenStarted: true, ChildLanding: true, ParkedAt: "Ahead-Await"}, runfsm.Parked, false},
+		{"ParkedOverHalted", runfsm.Records{BattenFound: true, ChildFound: true, Child: child(shedengine.StateBlocked), ParkedAt: "Ahead-Await"}, runfsm.Parked, false},
+		{"PausedOverParked", runfsm.Records{BattenFound: true, BattenStarted: true, Batten: battenWith(shedengine.StateRunning, nil, pauseIntent), ParkedAt: "Ahead-Await"}, runfsm.Paused, false},
+		{"CancellingOverParked", runfsm.Records{BattenFound: true, BattenStarted: true, Batten: battenWith(shedengine.StateRunning, unfinished, nil), ParkedAt: "Ahead-Await"}, runfsm.Cancelling, false},
 
 		{"CancelledRecordWithTaskBranchGoneReadsQueued", runfsm.Records{Released: true, BattenFound: true, Batten: battenWith(shedengine.StateCancelled, finishedRemove, nil)}, runfsm.Queued, false},
 		{"CancelledRecordWithTaskBranchOnOriginReadsCancelled", runfsm.Records{Released: true, BattenFound: true, TaskBranchOnOrigin: true, Batten: battenWith(shedengine.StateCancelled, finishedKeep, nil)}, runfsm.Cancelled, true},

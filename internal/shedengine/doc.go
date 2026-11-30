@@ -34,8 +34,8 @@
 // No producer returns that outcome.
 // The entry leaves the run paused, so the next Run reads as an ordinary resume,
 // and it sets no episode boundary.
-// Goto refuses a running run.
-// It does so because the run lock is free between a step-driven driver's steps;
+// Goto refuses a running run unless the recipe's GotoRequest.AdmitRunning admits it, asked under the run lock.
+// It refuses because the run lock is free between a step-driven driver's steps;
 // and nothing else tells a live driver from a crashed one.
 // A target is admitted when it sits at or before the reference row in the producer list;
 // an awaiting run admits only rows strictly before it, since moving onto or past a hand-off would bypass it.
@@ -44,6 +44,8 @@
 // a nil guard admits every target.
 // GotoRequest.Admitted and RelaunchRequest.Admitted are the recipe's optional hook.
 // It is called with the target once a move is written, still under the run lock.
+// GotoRequest.AdmitRunning is the recipe's optional admission of a running run.
+// What it holds to keep that run movable is released once Goto is done.
 //
 // Relaunch is the status write a driver's re-launch performs.
 // Under the run lock it refuses a missing file, a done run and a running run.

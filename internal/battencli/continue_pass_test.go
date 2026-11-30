@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -158,6 +159,110 @@ func TestBattenPreRun_ContinuePass(t *testing.T) {
 			}
 			if reconciles != 0 || len(commands) != 0 || catchUps != 0 || pusherStarts != 0 {
 				t.Errorf("a refused continue pass ran the reconcile %d times, the catch-up %d times, commands %q and the pusher start %d times; want none", reconciles, catchUps, commands, pusherStarts)
+			}
+		})
+	}
+}
+
+// TestBattenPreRun_ResumeParked runs the pre-run under --resume-parked.
+// It runs over a hand-populated receiver and a temp dobby state.
+// A run the parent's dobby state names reads an empty UndrivenReason and passes.
+// A run it does not name, or has no state record for, reads the undriven reason,
+// and the pre-run refuses with the parked refusal before any catch-up.
+func TestBattenPreRun_ResumeParked(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const slug = "some-slug"
+	const wantRefusal = `battencli: --resume-parked is the dobby's own flag for a parked run it resumes, and "some-slug" is not such a run: ` +
+		`its parent's dobby does not name it as a run it drives; ` +
+		"way forward: wait for the owner machine's dobby to resume it once its dependencies land, " +
+		"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, " +
+		"or run `lym batten cancel some-slug` to cancel it"
+	tests := []struct {
+		name       string
+		dobbyRuns  map[string]dobbyengine.RunState
+		wantReason string
+	}{
+		{name: "a run the state names passes", dobbyRuns: map[string]dobbyengine.RunState{slug: {}}},
+		{name: "a run the state does not name refuses", dobbyRuns: map[string]dobbyengine.RunState{"other-slug": {}}, wantReason: "its parent's dobby does not name it as a run it drives"},
+		{name: "a run with no state record refuses", wantReason: "its parent's dobby does not name it as a run it drives"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := newFakeReceiver(t, nil)
+			if err := os.MkdirAll(filepath.Join(c.location.WorktreePath(), ".git"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c.resumeParked = true
+			c.clientAttached = func() (bool, error) { return true, nil }
+			catchUps := 0
+			c.catchUp = func() (dobbyengine.CatchUpReport, error) {
+				catchUps++
+				return dobbyengine.CatchUpReport{}, nil
+			}
+			if tt.dobbyRuns != nil {
+				geometry, err := hubgeom.DobbyGeometry(c.location, c.location.WorktreeName)
+				if err != nil {
+					t.Fatalf("hubgeom.DobbyGeometry: %v", err)
+				}
+				if err := dobbyengine.UpdateState(geometry.StatePath, func(state *dobbyengine.State) error {
+					state.Runs = tt.dobbyRuns
+					return nil
+				}); err != nil {
+					t.Fatalf("dobbyengine.UpdateState: %v", err)
+				}
+			}
+			writeStatus(t, c, shedengine.Status{
+				CurrentProducer: battenrecipe.NameRunShed,
+				State:           shedengine.StateRunning,
+				History:         []shedengine.HistoryEntry{{Producer: battenrecipe.NameOpenWindow, Outcome: shedengine.Done}},
+			})
+
+			if got := UndrivenReason(c.location, slug); got != tt.wantReason {
+				t.Errorf("UndrivenReason(%q) = %q; want %q", slug, got, tt.wantReason)
+			}
+			err := c.battenPreRun(context.Background())
+
+			if tt.wantReason == "" {
+				if err != nil {
+					t.Fatalf("battenPreRun() = %v; want nil", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != wantRefusal {
+				t.Errorf("battenPreRun() = %v; want %q", err, wantRefusal)
+			}
+			if catchUps != 0 {
+				t.Errorf("a refused --resume-parked pass ran the catch-up %d times; want none", catchUps)
+			}
+		})
+	}
+}
+
+// TestBattenCLI_ActAsideSetsThePauseAsideAndParkOnlyUnderResumeParked pins what batten's own verbs set aside.
+func TestBattenCLI_ActAsideSetsThePauseAsideAndParkOnlyUnderResumeParked(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		resumeParked bool
+		want         runfsm.Aside
+	}{
+		{name: "without the flag the park stands", want: runfsm.Aside{ShedPause: true, Park: false}},
+		{name: "with the flag the park is set aside", resumeParked: true, want: runfsm.Aside{ShedPause: true, Park: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			c := &battenCLI{resumeParked: tt.resumeParked}
+
+			if got := c.actAside(); got != tt.want {
+				t.Errorf("actAside() with resumeParked = %v is %+v; want %+v", tt.resumeParked, got, tt.want)
 			}
 		})
 	}

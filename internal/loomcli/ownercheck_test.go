@@ -33,13 +33,18 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
+	_, parkedVerdict := runfsm.Judge(runfsm.Records{BattenFound: true, BattenStarted: true, ParkedAt: "Ahead-Await"}, runfsm.Inputs{}, runfsm.Aside{})
 	tests := []struct {
 		name         string
 		statusExists bool
 		verdict      ownerVerdict
 		verdictErr   error
 		// act is the act rule's answer a fake runVerdict gives, and nil leaves the seam unset.
-		act       *runfsm.Verdict
+		act *runfsm.Verdict
+		// resumeParked is the receiver's --resume-parked state.
+		resumeParked bool
+		// wantAside is the aside the fake runVerdict must be given, and nil checks none.
+		wantAside *runfsm.Aside
 		wantCalls int
 		// wantKind is the refusal's kind, empty when the verb must go on past the owner check.
 		wantKind string
@@ -90,6 +95,33 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 			wantMessage:  []string{"a cancel started on machine there has not finished", "lym batten cancel pair"},
 		},
 		{
+			name:         "PlainReceiverSetsOnlyTheShedPauseAside",
+			statusExists: true,
+			act:          &runfsm.Verdict{Answer: runfsm.AnswerAct},
+			wantAside:    &runfsm.Aside{ShedPause: true, Park: false},
+			wantCalls:    1,
+		},
+		{
+			name:         "ResumeParkedReceiverSetsTheParkAsideToo",
+			statusExists: true,
+			act:          &runfsm.Verdict{Answer: runfsm.AnswerAct},
+			resumeParked: true,
+			wantAside:    &runfsm.Aside{ShedPause: true, Park: true},
+			wantCalls:    1,
+		},
+		{
+			name:         "ParkedRunRefusesWithTheParkedWayForward",
+			statusExists: true,
+			act:          &parkedVerdict,
+			wantCalls:    1,
+			wantMessage: []string{
+				`run "pair" cannot act: the run is parked at Ahead-Await until its dependencies land`,
+				"way forward: wait for the owner machine's dobby to resume it once its dependencies land",
+				"`lym loom goto --to <row>`",
+				"`lym batten cancel pair`",
+			},
+		},
+		{
 			name: "AbsentStatusFileNeverCallsTheSeam",
 		},
 	}
@@ -108,8 +140,13 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 					calls++
 					return tt.verdict, tt.verdictErr
 				}
+				c.resumeParked = tt.resumeParked
+				var gotAside runfsm.Aside
 				if tt.act != nil {
-					c.runVerdict = func(*lymcwd.Location, string) (runfsm.Verdict, error) { return *tt.act, nil }
+					c.runVerdict = func(_ *lymcwd.Location, _ string, aside runfsm.Aside) (runfsm.Verdict, error) {
+						gotAside = aside
+						return *tt.act, nil
+					}
 				}
 				if tt.statusExists {
 					if err := state.WriteJSON(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{State: shedengine.StateDone}); err != nil {
@@ -126,6 +163,9 @@ func TestStartAndResume_RefuseARunOwnedElsewhere(t *testing.T) {
 
 				if calls != tt.wantCalls {
 					t.Errorf("%s called ownerOf %d times; want %d", verb, calls, tt.wantCalls)
+				}
+				if tt.wantAside != nil && gotAside != *tt.wantAside {
+					t.Errorf("%s gave runVerdict the aside %+v; want %+v", verb, gotAside, *tt.wantAside)
 				}
 				var envelope struct {
 					Error string `json:"error"`

@@ -17,6 +17,9 @@ const (
 	Cancelling State = "cancelling"
 	// Paused is a run held by a pause intent or a shed pause.
 	Paused State = "paused"
+	// Parked is a run whose committed plan-ahead record holds a park mark: it waits at its row for its dependencies to land.
+	// Its shed state stays running, so it never reads as running.
+	Parked State = "parked"
 	// Halted is a run whose inner run is blocked, failed or awaiting its parent.
 	Halted State = "halted"
 	// Landing is a run at or past its landing row.
@@ -52,6 +55,8 @@ type Records struct {
 	ChildFound bool
 	// ChildLanding is true when the child is at Finalize or past it, or batten is at Land or later.
 	ChildLanding bool
+	// ParkedAt is the park mark of the run's committed plan-ahead record: the row it parked at, empty when it is not parked.
+	ParkedAt string
 }
 
 // Reading is the result of deriving a run's state.
@@ -84,6 +89,7 @@ var order = []struct {
 		batten := r.BattenFound && (r.Batten.PauseIntent != nil || r.Batten.State == shedengine.StatePaused)
 		return batten || (r.ChildFound && r.Child.State == shedengine.StatePaused)
 	}},
+	{Parked, func(r Records) bool { return r.ParkedAt != "" }},
 	{Halted, func(r Records) bool {
 		if !r.ChildFound {
 			return false

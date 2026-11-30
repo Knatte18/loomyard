@@ -1,7 +1,8 @@
 // aheadwiring.go builds the deps of the plan-ahead rows for a worktree: Ahead-Check, Ahead-Await and Dependency-Await.
 // The deps read the run's dependencies from the board and a dependency's snapshot through fabric.
 // They also write the board's plan-ahead mark and commit the plan-ahead record.
-// It also holds the goto guard that refuses Ahead-Check once the task's code branch holds a commit of its own.
+// It also holds the goto guard that refuses Ahead-Check once the task's code branch holds a commit of its own,
+// and the goto admission of a parked run.
 
 package loomcli
 
@@ -18,8 +19,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // aheadCheckDeps returns the Ahead-Check row's deps for the worktree at l.
@@ -121,6 +124,41 @@ func aheadCheckGotoGuard(holdsOwnCommit func() (bool, error)) shedengine.GotoGua
 		return fmt.Sprintf("the task's code branch holds a commit of its own, and %s decides on a branch with none; "+
 			"way forward: \"lym loom goto --to %s\", or to a later row, then \"lym loom resume\" in the task worktree",
 			loomshed.NameAheadCheck, loomshed.NamePlanWrite), nil
+	}
+}
+
+// parkedGotoAdmission returns the goto admission of a running run, which admits a parked one.
+// A run is parked when the plan-ahead record at its records checkout's committed HEAD holds a park mark.
+// It is admitted only when its driver lock and batten's run lock in the prime are both free,
+// and the admission holds both until the returned release runs,
+// so no resume pass or driver starts while the goto moves the run.
+// A receiver with no location returns nil, which admits no running run.
+func (c *loomCLI) parkedGotoAdmission() func() (bool, func(), error) {
+	if c.location == nil {
+		return nil
+	}
+	return func() (bool, func(), error) {
+		mark, err := pairteardown.CommittedParkMark(c.location)
+		if err != nil || mark == "" {
+			return false, nil, err
+		}
+		prime, err := primeOfHub(c.location)
+		if err != nil {
+			return false, nil, err
+		}
+		releaseDriver, err := tryHoldLockAt(shedrun.DriverLock(c.location, c.runID))
+		if err != nil || releaseDriver == nil {
+			return false, nil, err
+		}
+		releaseBatten, err := tryHoldLockAt(shedrun.RunLock(prime, seedSlug(c.location.WorktreeName)))
+		if err != nil || releaseBatten == nil {
+			releaseDriver()
+			return false, nil, err
+		}
+		return true, func() {
+			releaseBatten()
+			releaseDriver()
+		}, nil
 	}
 }
 

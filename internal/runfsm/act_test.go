@@ -53,6 +53,10 @@ func TestAct(t *testing.T) {
 		cancelKeep   = "run \"slug\" cannot act: a cancel started on machine neve has not finished; way forward: run `lym batten cancel slug` on machine neve to finish it"
 		cancelRemove = "run \"slug\" cannot act: a cancel started on machine neve has not finished; way forward: run `lym batten cancel slug --remove` on machine neve to finish it"
 		cancelled    = "run \"slug\" cannot act: the run was cancelled; way forward: run `lym batten cancel slug --remove`, which removes its record and pair, before a fresh run"
+		parked       = "run \"slug\" cannot act: the run is parked at Ahead-Await until its dependencies land; " +
+			"way forward: wait for the owner machine's dobby to resume it once its dependencies land, " +
+			"or run `lym loom goto --to <row>` in the task worktree to move it, then `lym loom resume`, " +
+			"or run `lym batten cancel slug` to cancel it"
 	)
 
 	t.Run("Act", func(t *testing.T) {
@@ -83,6 +87,7 @@ func TestAct(t *testing.T) {
 			{"UnheldLandingBeforeTheMergeActs", runfsm.Inputs{State: runfsm.Landing}, runfsm.AnswerAct, "", ""},
 			{"CoveringPauseWaits", runfsm.Inputs{State: runfsm.Running, PauseCovers: true}, runfsm.AnswerWait, runfsm.ReasonPauseCovers, pauseCover},
 			{"PausedWaits", runfsm.Inputs{State: runfsm.Paused}, runfsm.AnswerWait, runfsm.ReasonPaused, pausedShed},
+			{"CoveringPauseWaitsBeforeThePark", runfsm.Inputs{State: runfsm.Parked, PauseCovers: true}, runfsm.AnswerWait, runfsm.ReasonPauseCovers, pauseCover},
 			{"CancellingWaits", runfsm.Inputs{State: runfsm.Cancelling}, runfsm.AnswerWait, runfsm.ReasonCancelling, "run \"slug\" cannot act: a cancel started on machine  has not finished; way forward: run `lym batten cancel slug` on machine  to finish it"},
 			{"CancelledWaits", runfsm.Inputs{State: runfsm.Cancelled}, runfsm.AnswerWait, runfsm.ReasonTerminal, cancelled},
 			{"RunningActs", runfsm.Inputs{State: runfsm.Running}, runfsm.AnswerAct, "", ""},
@@ -132,6 +137,8 @@ func TestAct(t *testing.T) {
 		finishedCancel := withBatten(shedengine.Status{State: shedengine.StateRunning, Cancel: &shedengine.CancelIntent{Machine: "neve", Finish: &shedengine.CancelFinish{EndedAt: "2026-11-15T09:05:00Z"}}})
 		pausedByIntent := withBatten(shedengine.Status{State: shedengine.StateRunning, PauseIntent: &shedengine.PauseIntent{By: "orch"}})
 		pausedByShed := withBatten(shedengine.Status{State: shedengine.StatePaused})
+		parkedRun := runfsm.Records{BattenFound: true, BattenStarted: true, Batten: shedengine.Status{State: shedengine.StateRunning},
+			ChildFound: true, Child: shedengine.Status{State: shedengine.StateRunning}, ParkedAt: "Ahead-Await"}
 		tests := []struct {
 			name       string
 			records    runfsm.Records
@@ -155,6 +162,9 @@ func TestAct(t *testing.T) {
 			{"UnfinishedCancelAsideKeepsAFinishedCancel", finishedCancel, runfsm.Inputs{}, runfsm.Aside{UnfinishedCancel: true}, runfsm.Cancelled, runfsm.AnswerWait, cancelled},
 			{"HoldAsideDropsTheHold", running, runfsm.Inputs{Held: true}, runfsm.Aside{Hold: true}, runfsm.Running, runfsm.AnswerAct, ""},
 			{"PushOwedAsideDropsTheOwedPush", running, runfsm.Inputs{PushOwed: true, PushOwedError: "refused", PushOwedWorktree: "/wt/slug"}, runfsm.Aside{PushOwed: true}, runfsm.Running, runfsm.AnswerAct, ""},
+			{"ParkedWaitsNamingItsRowAndWayForward", parkedRun, runfsm.Inputs{}, runfsm.Aside{}, runfsm.Parked, runfsm.AnswerWait, parked},
+			{"ShedPauseAsideKeepsThePark", parkedRun, runfsm.Inputs{}, runfsm.Aside{ShedPause: true}, runfsm.Parked, runfsm.AnswerWait, parked},
+			{"ParkAsideReadsItAsNotParked", parkedRun, runfsm.Inputs{}, runfsm.Aside{Park: true}, runfsm.Running, runfsm.AnswerAct, ""},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

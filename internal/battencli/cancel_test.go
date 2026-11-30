@@ -74,6 +74,10 @@ type cancelFake struct {
 	pushOwed        bool
 	pushErr         error
 
+	// clearParkMarkErr fails the park mark clear; parkMarkClears counts its calls.
+	clearParkMarkErr error
+	parkMarkClears   int
+
 	// verdict answers the act rule; commitResult is whether the record commit made a commit.
 	// intentErr, commitErr and finishErr fail the intent write, the record commit and the finish.
 	// intentRemove and finishRemove record the remove flag each was written with.
@@ -240,6 +244,11 @@ func (f *cancelFake) deps() cancelDeps {
 		ClearClaim:    func() (bool, bool, error) { f.call("ClearClaim"); return f.claimCleared, f.boardFound, f.claimErr },
 		LiftPauses:    func() ([]string, error) { f.call("LiftPauses"); return f.lifted, nil },
 		PushRecords:   func() (bool, error) { f.call("PushRecords"); return f.pushOwed, f.pushErr },
+		ClearParkMark: func() error {
+			f.call("ClearParkMark")
+			f.parkMarkClears++
+			return f.clearParkMarkErr
+		},
 		Notify: func(line string) error {
 			f.call("Notify")
 			f.notices = append(f.notices, line)
@@ -1092,6 +1101,39 @@ func TestCancelRun(t *testing.T) {
 			marker:    "none",
 		},
 		{
+			name:      "KeepCancelClearsTheParkMarkOnceBeforeFinishing",
+			wantCalls: []string{"ClearParkMark", "FinishCancel"},
+			marker:    "removed",
+			check: func(t *testing.T, _ cancelReport, f *cancelFake) {
+				if f.parkMarkClears != 1 {
+					t.Errorf("park mark clears = %d; want 1", f.parkMarkClears)
+				}
+			},
+		},
+		{
+			name:      "RemoveCancelClearsTheParkMarkOnceBeforeRemoving",
+			remove:    true,
+			wantCalls: []string{"ClearParkMark", "RemoveRecords"},
+			noCalls:   []string{"FinishCancel"},
+			marker:    "removed",
+			check: func(t *testing.T, _ cancelReport, f *cancelFake) {
+				if f.parkMarkClears != 1 {
+					t.Errorf("park mark clears = %d; want 1", f.parkMarkClears)
+				}
+			},
+		},
+		{
+			name:      "FailingParkMarkClearWarnsAndTheCancelSucceeds",
+			setup:     func(f *cancelFake) { f.clearParkMarkErr = errors.New("commit refused") },
+			wantCalls: []string{"ClearParkMark", "FinishCancel", "ClearClaim"},
+			marker:    "removed",
+			check: func(t *testing.T, r cancelReport, _ *cancelFake) {
+				if !slices.Equal(r.Warnings, []string{"the park mark could not be cleared: commit refused"}) || !r.RecordKept || !r.ClaimCleared {
+					t.Errorf("report = %+v; want the cancel done with one warning naming the clear failure", r)
+				}
+			},
+		},
+		{
 			name: "FailingStopBeamWarnsAndTheCancelSucceeds",
 			setup: func(f *cancelFake) {
 				f.beamProject = true
@@ -1218,7 +1260,8 @@ func TestCancelRun(t *testing.T) {
 }
 
 // TestCancelVerdict pins which runs the act rule refuses a cancel: only a landed run and one another machine owns.
-// A cancel resolves a shed pause, a pause intent, a covering pause, a cancel under way, a hold and an owed push itself.
+// A cancel resolves a shed pause, a pause intent, a covering pause and a cancel under way itself.
+// It resolves a hold, an owed push and a park too.
 func TestCancelVerdict(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -1248,6 +1291,14 @@ func TestCancelVerdict(t *testing.T) {
 			wantAnswer: runfsm.AnswerAct,
 		},
 		{name: "HeldRunWithAnOwedPushActs", records: started(running), inputs: runfsm.Inputs{Held: true, PushOwed: true}, wantAnswer: runfsm.AnswerAct},
+		{
+			name: "ParkedRunActs",
+			records: runfsm.Records{
+				BattenFound: true, BattenStarted: true, ChildFound: true,
+				Child: shedengine.Status{State: shedengine.StateRunning}, ParkedAt: "Ahead-Await",
+			},
+			wantAnswer: runfsm.AnswerAct,
+		},
 		{name: "LandedSlugWaitsAsTerminal", records: runfsm.Records{BoardDone: true}, wantAnswer: runfsm.AnswerWait, wantReason: runfsm.ReasonTerminal},
 		{name: "OwnedElsewhereIsHandedOver", records: started(running), inputs: runfsm.Inputs{OwnedElsewhere: true}, wantAnswer: runfsm.AnswerHandOver, wantReason: runfsm.ReasonOwnedElsewhere},
 		{name: "MissingCodeTipWaits", records: started(running), inputs: runfsm.Inputs{CodeTipMissing: true}, wantAnswer: runfsm.AnswerWait, wantReason: runfsm.ReasonCodeTip},

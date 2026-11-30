@@ -36,6 +36,10 @@ type runFakes struct {
 	childHere, childOrigin           shedengine.Status
 	childHereFound, childOriginFound bool
 
+	// parkedHere and parkedOnOrigin are the park marks each seam reads, parkedHereErr the failure of the pair-here read.
+	parkedHere, parkedOnOrigin string
+	parkedHereErr              error
+
 	owners      boardengine.Owners
 	identity    machinename.Identity
 	parents     map[string]string
@@ -79,12 +83,14 @@ func (f *runFakes) reader() runReader {
 			f.calls = append(f.calls, "child-origin")
 			return f.childOrigin, f.childOriginFound, nil
 		},
-		owners:      func() (boardengine.Owners, error) { return f.owners, nil },
-		identity:    func() (machinename.Identity, error) { return f.identity, nil },
-		parentOf:    func(slug string) (string, error) { return f.parents[slug], nil },
-		pauseCovers: func(string) (bool, error) { return f.pauseCovers, nil },
-		owedPush:    func(string) ([]fabriclayout.FailedPush, error) { return f.owedPush, f.owedPushErr },
-		codeTip:     func(string) (fabriclayout.CodeTipReading, error) { return f.codeTip, f.codeTipErr },
+		parkedHere:     func(string) (string, error) { return f.parkedHere, f.parkedHereErr },
+		parkedOnOrigin: func(string) (string, error) { return f.parkedOnOrigin, nil },
+		owners:         func() (boardengine.Owners, error) { return f.owners, nil },
+		identity:       func() (machinename.Identity, error) { return f.identity, nil },
+		parentOf:       func(slug string) (string, error) { return f.parents[slug], nil },
+		pauseCovers:    func(string) (bool, error) { return f.pauseCovers, nil },
+		owedPush:       func(string) ([]fabriclayout.FailedPush, error) { return f.owedPush, f.owedPushErr },
+		codeTip:        func(string) (fabriclayout.CodeTipReading, error) { return f.codeTip, f.codeTipErr },
 		localHoldsTip: func(string, string) (bool, error) {
 			f.calls = append(f.calls, "local-tip")
 			return f.localHoldsTip, f.localHoldsTipErr
@@ -114,6 +120,7 @@ func TestReadRun(t *testing.T) {
 	t.Parallel()
 
 	empty, done := "", boardengine.StatusDone
+	_, undecodable := loomshed.ParsePlanAhead([]byte("{"))
 	// beamOwnedBy holds the run's entry as a beam recorded under owner, over a registry that knows the machine oslo.
 	beamOwnedBy := func(owner string) boardengine.Owners {
 		return boardengine.Owners{
@@ -128,6 +135,8 @@ func TestReadRun(t *testing.T) {
 		want      runfsm.Records
 		wantIn    runfsm.Inputs
 		wantCalls []string
+		// wantParked is true when the records must derive as runfsm.Parked.
+		wantParked bool
 	}{
 		{
 			name:      "ReleasedEntryWithNoRecordsReadsTheChildFromOrigin",
@@ -158,6 +167,55 @@ func TestReadRun(t *testing.T) {
 			want: runfsm.Records{
 				Batten: statusAt(shedengine.StateRunning, runShedRow), BattenFound: true, BattenStarted: true,
 				Child: statusAt(shedengine.StateRunning, "Code-Burler"), ChildFound: true,
+			},
+			wantCalls: []string{"child-here"},
+		},
+		{
+			name: "RunningChildWithThePairHereReadsTheParkMarkFromThePair",
+			fakes: runFakes{
+				batten: statusAt(shedengine.StateRunning, runShedRow), battenFound: true,
+				pairHere: true, childHere: statusAt(shedengine.StateRunning, "Code-Burler"), childHereFound: true,
+				parkedHere: "Ahead-Await",
+			},
+			want: runfsm.Records{
+				Batten: statusAt(shedengine.StateRunning, runShedRow), BattenFound: true, BattenStarted: true,
+				Child: statusAt(shedengine.StateRunning, "Code-Burler"), ChildFound: true, ParkedAt: "Ahead-Await",
+			},
+			wantCalls: []string{"child-here"},
+		},
+		{
+			name: "RunningChildWithThePairOnAnotherMachineReadsTheParkMarkFromOriginAndDerivesParked",
+			fakes: runFakes{
+				batten: statusAt(shedengine.StateRunning, runShedRow), battenFound: true,
+				childOrigin: statusAt(shedengine.StateRunning, "Code-Burler"), childOriginFound: true,
+				parkedOnOrigin: "Ahead-Await",
+			},
+			want: runfsm.Records{
+				Batten: statusAt(shedengine.StateRunning, runShedRow), BattenFound: true, BattenStarted: true,
+				Child: statusAt(shedengine.StateRunning, "Code-Burler"), ChildFound: true, ParkedAt: "Ahead-Await",
+			},
+			wantCalls:  []string{"child-origin"},
+			wantParked: true,
+		},
+		{
+			name: "AParkMarkRecordThatDoesNotDecodeReadsNoParkMark",
+			fakes: runFakes{
+				pairHere: true, childHere: statusAt(shedengine.StateRunning, "Code-Burler"), childHereFound: true,
+				parkedHereErr: undecodable,
+			},
+			want:      runfsm.Records{Child: statusAt(shedengine.StateRunning, "Code-Burler"), ChildFound: true},
+			wantCalls: []string{"child-here"},
+		},
+		{
+			name: "ABlockedChildReadsNoParkMark",
+			fakes: runFakes{
+				batten: statusAt(shedengine.StateRunning, runShedRow), battenFound: true,
+				pairHere: true, childHere: statusAt(shedengine.StateBlocked, "Code-Burler"), childHereFound: true,
+				parkedHere: "Ahead-Await", parkedOnOrigin: "Ahead-Await",
+			},
+			want: runfsm.Records{
+				Batten: statusAt(shedengine.StateRunning, runShedRow), BattenFound: true, BattenStarted: true,
+				Child: statusAt(shedengine.StateBlocked, "Code-Burler"), ChildFound: true,
 			},
 			wantCalls: []string{"child-here"},
 		},
@@ -386,6 +444,14 @@ func TestReadRun(t *testing.T) {
 			wantErr: "read the board entry of slug: boom",
 		},
 		{
+			name: "AParkMarkReadErrorNamesTheReadAndTheSlug",
+			fakes: runFakes{
+				pairHere: true, childHere: statusAt(shedengine.StateRunning, "Code-Burler"), childHereFound: true,
+				parkedHereErr: errors.New("boom"),
+			},
+			wantErr: "read the park mark of slug: boom",
+		},
+		{
 			name:    "AnOwedPushReadErrorNamesTheReadAndTheSlug",
 			fakes:   runFakes{owedPushErr: errors.New("boom")},
 			wantErr: "read the owed push of slug: boom",
@@ -425,6 +491,11 @@ func TestReadRun(t *testing.T) {
 			}
 			if !slices.Equal(fakes.calls, tt.wantCalls) {
 				t.Errorf("read(slug) called %v; want %v", fakes.calls, tt.wantCalls)
+			}
+			if tt.wantParked {
+				if state := runfsm.Derive(got).State; state != runfsm.Parked {
+					t.Errorf("Derive(records).State = %v; want %v", state, runfsm.Parked)
+				}
 			}
 		})
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -22,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // runReader holds one function per substrate a run's FSM inputs are read from, so a test drives every branch with fakes.
@@ -38,6 +40,10 @@ type runReader struct {
 	childHere func(slug string) (shedengine.Status, bool, error)
 	// childOnOrigin reads the child run record from origin's records branch.
 	childOnOrigin func(slug string) (shedengine.Status, bool, error)
+	// parkedHere reads the park mark at the committed HEAD of the task worktree's records checkout, empty when none.
+	parkedHere func(slug string) (string, error)
+	// parkedOnOrigin reads the park mark from origin's records branch, empty when none.
+	parkedOnOrigin func(slug string) (string, error)
 	// owners reads the owners and the machine registry the local Bolt records.
 	owners func() (boardengine.Owners, error)
 	// identity reads this machine's identity, which the registry compares a recorded owner against.
@@ -66,7 +72,9 @@ type runReader struct {
 // ReadRun reads the tracked records of the run of slug, over the hub of prime.
 // It reads the machine-local inputs of the act rule too.
 // The inputs carry no State, which runfsm.Judge fills from the records.
-// Every read error is returned naming the read and the slug.
+// A park mark whose record does not decode is read as none, with a warning,
+// so the run reads unparked to every caller.
+// Every other read error is returned naming the read and the slug.
 func ReadRun(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.Inputs, error) {
 	return hubRunReader(prime).read(slug)
 }
@@ -140,7 +148,15 @@ func hubRunReader(prime *lymcwd.Location) runReader {
 			}
 			return status, true, nil
 		},
-		owners: func() (boardengine.Owners, error) { return boardengine.ReadOwners(boardDir) },
+		parkedHere: func(slug string) (string, error) {
+			task, err := taskLocation(slug)
+			if err != nil {
+				return "", err
+			}
+			return CommittedParkMark(task)
+		},
+		parkedOnOrigin: func(slug string) (string, error) { return originParkMark(prime, slug) },
+		owners:         func() (boardengine.Owners, error) { return boardengine.ReadOwners(boardDir) },
 		identity: func() (machinename.Identity, error) {
 			identity, err := machinename.ReadIdentity()
 			if err != nil {
@@ -240,6 +256,23 @@ func (r runReader) read(slug string) (runfsm.Records, runfsm.Inputs, error) {
 	}
 	records.ChildLanding = battenAtLanding ||
 		(records.ChildFound && (records.Child.CurrentProducer == loomshed.NameFinalize || records.Child.State == shedengine.StateDone))
+
+	// A park leaves the child running, so only a running child's park mark is read.
+	if records.ChildFound && records.Child.State == shedengine.StateRunning {
+		parked := r.parkedOnOrigin
+		if pairHere {
+			parked = r.parkedHere
+		}
+		records.ParkedAt, err = parked(slug)
+		// A cancel is what ends a run whose record is broken, and it reads the run first.
+		if errors.Is(err, state.ErrDecode) {
+			logger.Warn("pairteardown: the plan-ahead record does not decode, so the run is read with no park mark", "slug", slug, "error", err)
+			err = nil
+		}
+		if err != nil {
+			return fail("the park mark", err)
+		}
+	}
 
 	if err := r.readOwner(slug, &inputs); err != nil {
 		return fail("the owner", err)

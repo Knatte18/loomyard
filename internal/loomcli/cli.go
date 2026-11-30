@@ -194,9 +194,12 @@ type loomCLI struct {
 	spawnGoDriverFrom func(executable string) (int, error)
 	// ownerOf judges who owns the run of slug, and a nil ownerOf reads the run as owned here without calling anything.
 	ownerOf func(l *lymcwd.Location, slug string) (ownerVerdict, error)
-	// runVerdict judges whether the act rule lets the run of slug act, with a shed pause set aside.
+	// runVerdict judges whether the act rule lets the run of slug act, with what aside names set aside.
 	// A nil runVerdict checks nothing.
-	runVerdict func(l *lymcwd.Location, slug string) (runfsm.Verdict, error)
+	runVerdict func(l *lymcwd.Location, slug string, aside runfsm.Aside) (runfsm.Verdict, error)
+	// resumeParked is set by start's hidden --resume-parked flag.
+	// It marks the dobby's resume pass of a parked run, which sets the park aside.
+	resumeParked bool
 	// notifyParent posts one line to the run's parent orch, signed as lym's loom program.
 	// A test substitutes a recorder.
 	notifyParent func(line string) error
@@ -514,7 +517,9 @@ It records a "goto" history entry and itself as the run's pause reason.
 It is refused onto a review or fix row of a review segment whose verdict has settled.
 A bounce-budget-exhausted halt is lifted only by "lym loom resume", never by goto.
 It refuses while a driver holds the run lock and on a done run, and
-never re-opens a finished run. goto moves a halted run only back, to a row at or before its current row (strictly before when the run is awaiting), and refuses a running run.
+never re-opens a finished run. goto moves a run only back, to a row at or before its current row (strictly before when the run is awaiting).
+It refuses a running run, except one parked on a pending dependency while no driver and no batten pass is at work on it:
+that run is moved, left paused and unparked.
 
 An optional run-id positional addresses a run other than this worktree's
 own default ("self"); goto refuses when no seed already exists at that

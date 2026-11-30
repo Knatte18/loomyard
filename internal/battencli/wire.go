@@ -507,8 +507,13 @@ const battenProgram = "BATTEN"
 // childStartArgs returns the arguments of the child's bootstrap call.
 // It carries the no-wait flag, so a driver that has not parked is refused at once,
 // and the inner run retries that refusal on a later probe instead of blocking its tick on the wait.
-func childStartArgs() []string {
-	return []string{"loom", "start", "--" + shedrun.NoWaitFlag}
+// The dobby's resume pass of a parked run passes the resume-parked flag on, so the child's start sets the park aside too.
+func childStartArgs(resumeParked bool) []string {
+	args := []string{"loom", "start", "--" + shedrun.NoWaitFlag}
+	if resumeParked {
+		args = append(args, "--"+shedrun.ResumeParkedFlag)
+	}
+	return args
 }
 
 // childSpawnError folds a failed child bootstrap's own output into runErr,
@@ -1285,6 +1290,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 		},
 		Land: landDeps(location, slug, locateTask),
 		InnerRun: battenshed.InnerRunDeps{
+			ResumeParked: c.resumeParked,
 			// Notify posts the notice as creel mail to the nearest live orch above the run, and reports whether it was posted.
 			Notify: func(ctx context.Context, line string) (bool, error) {
 				return notifyRunParent(location, slug, line)
@@ -1565,7 +1571,7 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				// the WriteSeed seam below admits no other child recipe, so the two stay consistent by construction.
 				// Dir is the task worktree's AnchorPath(), never its bare worktree root.
 				// The resolver gates a child's working directory to the anchor, and a bare root fails on any subpath-anchored hub.
-				cmd := exec.Command(exe, childStartArgs()...)
+				cmd := exec.Command(exe, childStartArgs(c.resumeParked)...)
 				cmd.Dir = taskLocation.AnchorPath()
 				// Captured rather than discarded: the child's own envelope is the only
 				// diagnosis this seam can offer for a failed bootstrap.

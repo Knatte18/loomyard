@@ -40,6 +40,11 @@ func TestBattenRun_RefusesWhileAPauseCoversTheSlug(t *testing.T) {
 		verdict := runfsm.Act(in)
 		return &verdict
 	}
+	_, parkedVerdict := runfsm.Judge(
+		runfsm.Records{BattenFound: true, BattenStarted: true, ParkedAt: "Ahead-Await"},
+		runfsm.Inputs{},
+		runfsm.Aside{ShedPause: true},
+	)
 	tests := []struct {
 		name string
 		// scope is the scope of the pause entry the prime's record holds; empty writes none.
@@ -77,6 +82,16 @@ func TestBattenRun_RefusesWhileAPauseCoversTheSlug(t *testing.T) {
 			wantExit:       1,
 			wantOutput:     []string{"has already completed", "lym batten cleanup --apply"},
 			wantStatusFile: true,
+		},
+		{
+			name:     "a parked verdict refuses with the parked way forward",
+			verdict:  &parkedVerdict,
+			wantExit: 1,
+			wantOutput: []string{
+				"the run is parked at Ahead-Await until its dependencies land",
+				"wait for the owner machine's dobby to resume it once its dependencies land",
+				"then `lym loom resume`, or run `lym batten cancel some-slug` to cancel it",
+			},
 		},
 		{
 			name:       "a failed read refuses naming the re-run",

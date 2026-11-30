@@ -14,6 +14,9 @@ it reads the tracked records and the machine-local facts the act rule decides ov
 A verb that acts on a run, or a view that draws its state, takes the verdict from `runfsm.Judge`.
 Whether a run's work is past the merge is read from the local parent branch while origin's parent lacks the work,
 since the landing's push may still be owed.
+A run parked on a pending dependency keeps its shed state running, so it reads `Parked` from its park mark,
+which `ReadRun` reads at the committed HEAD of the pair's records checkout, or at origin's records branch tip when no pair stands here.
+Only a verb that resolves the park itself sets it aside: a goto, a cancel and the dobby's resume pass.
 
 Held by `TestAct` and `TestDerive` in `internal/runfsm` and by `TestReadRun` in `internal/pairteardown`.
 

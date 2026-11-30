@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // The phases a DependencyAwait row runs in, which decide what it acts on.
@@ -23,10 +24,11 @@ const (
 
 // ParsePlanAhead parses the bytes of a plan-ahead record, as a commit stores it.
 // A key the type does not declare is accepted.
+// Bytes that do not decode return an error wrapping state.ErrDecode.
 func ParsePlanAhead(data []byte) (PlanAheadRecord, error) {
 	var record PlanAheadRecord
 	if err := json.Unmarshal(data, &record); err != nil {
-		return PlanAheadRecord{}, fmt.Errorf("loomshed: decode the plan-ahead record: %w", err)
+		return PlanAheadRecord{}, fmt.Errorf("loomshed: decode the plan-ahead record: %w: %w", state.ErrDecode, err)
 	}
 	return record, nil
 }
