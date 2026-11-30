@@ -30,6 +30,7 @@ import (
 
 // File names a replay recognises at the Bolt root: the rendered overview and the per-entry design and decision files.
 // Per-project overviews use projectFilePrefix, and the entry store is boardFile.
+// The rendered viewer files, board-data.js and board.html, are BoardDataFile and BoardPageFile.
 const (
 	overviewFile       = "README.md"
 	designFilePrefix   = "design-"
@@ -45,10 +46,11 @@ type FabricReplay struct{}
 // Name returns the replayer's registry name.
 func (FabricReplay) Name() string { return "board" }
 
-// Claims reports whether path, a Bolt-root-relative slash path, is a file of the board:
-// the entry store, a rendered overview file, a design file, a decision record or a file of a raddle store directory.
+// Claims reports whether path, a Bolt-root-relative slash path, is a file of the board.
+// The board's files include the entry store, the rendered overview and viewer files, and the design files.
+// Decision records and the files of a raddle store directory are the board's too.
 func (FabricReplay) Claims(path string) bool {
-	if path == boardFile || isBoardOverview(path) {
+	if path == boardFile || path == BoardDataFile || path == BoardPageFile || isBoardOverview(path) {
 		return true
 	}
 	if _, design := boardDesignSlug(path); design {
