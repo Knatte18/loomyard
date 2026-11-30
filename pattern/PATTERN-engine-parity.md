@@ -57,7 +57,14 @@ since `Prepare` refuses no unmet requirement.
 `lym shuttle manifest` prints both engines' manifests for a seat.
 It exits non-zero for a missing compared item, and otherwise only when it cannot build the report.
 It names an engine's unmet requirements, which never fail it.
-Bound: it calls `Prepare` directly, so it keeps no lasting copy of a record.
+Bounds:
+
+- It starts no session and runs no plugin hook or sandbox probe.
+- It writes nothing outside its temporary directory but the Codex home a Codex `Prepare` readies.
+- It calls `Prepare` directly, so it keeps no lasting copy of a record.
+- Plugin contexts are listed unrun, and only a run's record says whether one was delivered.
+- The developer-instructions size check leaves out plugin contexts,
+  so a seat it passes can still be refused at a real launch.
 
 ## Enforcement
 
