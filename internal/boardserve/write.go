@@ -3,7 +3,6 @@
 package boardserve
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +39,9 @@ var opFields = map[string][]string{
 	opUndraft: nil,
 }
 
+// requestKeys are the keys a write request's body may hold.
+var requestKeys = []string{"op", "slug", "revision", "fields"}
+
 // noEntryRevision is a revision no entry has, so a board expecting it refuses every write.
 const noEntryRevision = "-"
 
@@ -72,10 +74,8 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusBadRequest, "unreadable write request: "+err.Error())
 		return
 	}
-	var request writeRequest
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil {
+	request, err := decodeWriteRequest(body)
+	if err != nil {
 		refuse(w, http.StatusBadRequest, "unreadable write request: "+err.Error())
 		return
 	}
@@ -90,6 +90,23 @@ func (s *Server) serveWrite(w http.ResponseWriter, r *http.Request) {
 	default:
 		answer(w, http.StatusOK, map[string]any{"ok": true, "entry": entry})
 	}
+}
+
+// decodeWriteRequest parses body as a write request and refuses a key the request does not take,
+// so a misspelled key never writes with its value dropped.
+func decodeWriteRequest(body []byte) (writeRequest, error) {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return writeRequest{}, err
+	}
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		if !slices.Contains(requestKeys, key) {
+			return writeRequest{}, fmt.Errorf("unknown key %q: the keys are: %s", key, strings.Join(requestKeys, ", "))
+		}
+	}
+	var request writeRequest
+	err := json.Unmarshal(body, &request)
+	return request, err
 }
 
 // applyWrite runs request's operation as one board write.
