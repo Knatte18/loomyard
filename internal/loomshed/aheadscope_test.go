@@ -144,7 +144,8 @@ func TestValidatePlan_AheadSkipDropsScope(t *testing.T) {
 	}
 }
 
-// TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates.
+// TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates,
+// which the run's plan edits or renames.
 // The snapshot plan names the member by its `plan:` handle.
 func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -157,11 +158,16 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 		name         string
 		merged       bool
 		declared     bool
+		rename       bool
 		wantNotFound bool
+		// wantUnderivable is whether the Rename pair's new declaration cannot be derived or named.
+		wantUnderivable bool
 	}{
 		{name: "an unmerged record admits the member the tree lacks"},
 		{name: "a merged record checks the tree that lacks the member", merged: true, wantNotFound: true},
 		{name: "a merged record passes the member the tree declares", merged: true, declared: true},
+		{name: "an unmerged record admits a rename of the member the tree lacks", rename: true},
+		{name: "a merged record refuses a rename of the member the tree lacks", merged: true, rename: true, wantNotFound: true, wantUnderivable: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -172,7 +178,11 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 			}
 			worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": source})
 			snapshotDir := seedAheadRun(t, anchorPath, true, tt.merged)
-			plankit.Write(t, planparser.PlanDir(anchorPath), onePlan("Edit", "sub#Gadget"))
+			current := onePlan("Edit", "sub#Gadget")
+			if tt.rename {
+				current = onePlan("Rename", "`sub#Gadget` -> `plan:sub#Gizmo`")
+			}
+			plankit.Write(t, planparser.PlanDir(anchorPath), current)
 			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), onePlan("Create", "plan:sub#Gadget` -> `func Gadget()"))
 
 			findings, err := validateAheadPlan(t, anchorPath, worktreeRoot, PlanContext{})
@@ -182,6 +192,12 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 			notFound := slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == "glyph-not-found" })
 			if notFound != tt.wantNotFound {
 				t.Errorf("ValidatePlan() reports glyph-not-found = %v; want %v (findings %+v)", notFound, tt.wantNotFound, findings)
+			}
+			underivable := slices.ContainsFunc(findings, func(f planindex.Finding) bool {
+				return f.Check == "rename-old-unresolved" || f.Check == "handle-name-failed"
+			})
+			if underivable != tt.wantUnderivable {
+				t.Errorf("ValidatePlan() reports an underivable rename = %v; want %v (findings %+v)", underivable, tt.wantUnderivable, findings)
 			}
 		})
 	}

@@ -87,6 +87,8 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 // the declaration is then derived as a method on the symbol's owner, "func (Owner) Spec".
 // A C# symbol takes none of those paths: its head is derived by renameCSharpHead and the declaration is the head under the old symbol's unit and owner chain.
 // It reports ok false, with a rename-old-unresolved Finding, when Old did not resolve found, when Old resolved found but carries no symbol declaration (a self glyph's answer — a file or unit, not a symbol), when the new-side handle carries no member name, or when Old's own signature carries no occurrence of the identifier it is supposed to declare.
+// One Old side that did not resolve found still derives a declaration:
+// a Go symbol the tree lacks and plan.Ahead gives a declaration head, whose head is renamed under the old glyph's unit.
 //
 // The r.Status != quarry.StatusFound check below is Found-only by design, not an oversight left
 // over from before the vocabulary was widened: StatusMultipart is deliberately excluded alongside
@@ -101,6 +103,20 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 		if resolved && r.Status == quarry.StatusAmbiguous {
 			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
 				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
+			}
+		}
+		// What a dependency's plan creates is not in the tree yet, so its declaration head stands in for the signature.
+		if resolved && r.Status == quarry.StatusNotFound && plan.Ahead.Creates(oldRef) {
+			head, declared := plan.Ahead.DeclarationOf(oldRef)
+			g, err := planparser.ParseRef(plan, oldRef)
+			if declared && err == nil && g.Lang == glyph.Go {
+				identifier, named := planparser.HandleIdentifier(newHandle)
+				if decl, renamed := renameSignature(head, g.Name, identifier); named && renamed {
+					return declSource{handle: newHandle, decl: quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Decl: decl}}, Finding{}, true
+				}
+			} else {
+				detail = fmt.Sprintf("Rename pair's old side %q is created by a dependency's snapshot plan, which gives nothing to derive the new declaration from; "+
+					"a C# member, or a symbol that plan only renames to, is renamed only after the dependency merges, so drop the pair", oldRef)
 			}
 		}
 		return declSource{}, Finding{

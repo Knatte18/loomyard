@@ -16,6 +16,9 @@ type AheadScope struct {
 	Refs []string
 	// Paths are the worktree-relative paths the plans create: each created file, and the unit of each created Go member.
 	Paths []string
+	// Declarations maps the glyph of each created `plan:` handle to the declaration head its plan gives it.
+	// A Rename pair's New side carries no head.
+	Declarations map[string]string
 }
 
 // AheadCreates returns the scope of what plans create, each ref read in its own plan's alphabet.
@@ -23,6 +26,7 @@ type AheadScope struct {
 func AheadCreates(plans []*Plan) *AheadScope {
 	refs := make(map[string]bool)
 	paths := make(map[string]bool)
+	declarations := make(map[string]string)
 	for _, plan := range plans {
 		add := func(raw string) {
 			if body, ok := HandleBody(raw); ok {
@@ -41,6 +45,11 @@ func AheadCreates(plans []*Plan) *AheadScope {
 			}
 		}
 		for _, c := range plan.Cards {
+			for _, d := range c.Declarations {
+				if body, ok := HandleBody(d.Handle); ok {
+					declarations[body] = d.Decl
+				}
+			}
 			for _, g := range c.TargetGroups {
 				switch g.Type {
 				case CardTypeCreate:
@@ -55,7 +64,16 @@ func AheadCreates(plans []*Plan) *AheadScope {
 			}
 		}
 	}
-	return &AheadScope{Refs: slices.Sorted(maps.Keys(refs)), Paths: slices.Sorted(maps.Keys(paths))}
+	return &AheadScope{Refs: slices.Sorted(maps.Keys(refs)), Paths: slices.Sorted(maps.Keys(paths)), Declarations: declarations}
+}
+
+// DeclarationOf returns the declaration head the scope's plans give the glyph ref, and false when none gives one.
+func (s *AheadScope) DeclarationOf(ref string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	head, ok := s.Declarations[ref]
+	return head, ok
 }
 
 // CreatesPath reports whether the scope creates the worktree-relative path p.

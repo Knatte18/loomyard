@@ -15,3 +15,6 @@ and no card carries work a snapshot plan holds.
 A snapshot plan creates symbols and files the tree does not hold yet, and the plan gate reads each of them as present.
 Name such a symbol by its plain glyph or path, never by the dependency's `plan:` handle:
 write `<unit>#<Member>` for the dependency's `plan:<unit>#<Member>`.
+You may rename a Go symbol that a snapshot plan creates under a `Create` target.
+Never rename a C# member a snapshot plan creates, or a symbol it only names as a `Rename`'s new side:
+the plan gate refuses that pair until the dependency merges.
