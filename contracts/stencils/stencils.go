@@ -58,10 +58,11 @@ var DarnTemplateWrite []byte
 var DarnFragmentMakeChange []byte
 
 // DarnFragmentMakeChangeGated is the darn writer prompt's Step 4 list when the verify gate has a cold fixer.
-// The writer and its subagents run no gate in it, except the writer's single measuring run of one test class.
-// That run's call fills its measure_call marker, rendered from the hub's gate config.
-// The writer asks its parent before diagnosing a task's reported failure, for the single run of the test it names.
-// It also asks before the measurement calls of an entry whose deliverable is gate measurements.
+// The writer and its subagents run no gate in it, bar two single runs of the writer's own.
+// One is of the test a task's reported failure names, before the writer diagnoses it; the other measures one test class.
+// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
+// The measuring run's call fills its measure_call marker, rendered from the hub's gate config.
+// The writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 //
 //go:embed darn/darn-fragment-make-change-gated.md
 var DarnFragmentMakeChangeGated []byte

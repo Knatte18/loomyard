@@ -303,7 +303,7 @@ func TestWire_DarnRecipe(t *testing.T) {
 		t.Parallel()
 
 		const (
-			gatedNoGateStep = "3. Run no `lym gate test` yourself."
+			gatedNoGateStep = "3. Run no `lym gate test` yourself"
 			ungatedTestStep = "3. Test with `lym gate test` after the last edit of each commit"
 		)
 		tests := []struct {

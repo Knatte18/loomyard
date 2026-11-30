@@ -1,18 +1,24 @@
 <!-- This is the darn writer's Step 4 list for a run whose verify gate has a cold fixer:
-     the writer and its subagents run no gate, except the writer's single measuring run of one test class,
-     and the writer acts only on what the fixer leaves.
-     The writer asks its parent for the single run of the test a task's reported failure names, before it diagnoses it,
-     and for the measurement calls of an entry whose deliverable is gate measurements, before it runs any.
+     the writer and its subagents run no gate, except the writer's single run of the test a task's reported failure names
+     and its single measuring run of one test class, and the writer acts only on what the fixer leaves.
+     No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
+     The writer asks its parent for the measurement calls of an entry whose deliverable is gate measurements, before it runs any.
      internal/darnengine's DarnTable reads it for the writer's engine,
      fills the {{.subagent_model}} marker its Claude engine block declares from loom.subagent_model,
      fills the {{.measure_call}} marker with the measuring call the hub's gate config can run,
      then fills the result whole into darn-template-write's make_change marker. -->
 
-1. When the task starts from a reported test failure, ask your parent before you diagnose it or make any edit:
-   send `lym creel post --parent --expect-reply "<text>"`, then end your turn to wait.
-   The text names the test exactly and the tier it belongs to,
-   and asks the parent to run that test once on your base through `lym gate test`.
-   When the parent reports that the run's report shows the named test ran and passed,
+1. When the task starts from a reported test failure, run that test once on your base yourself,
+   before you diagnose it or make any edit:
+   run `lym gate test --tier <its tier> <its package> -- <the args by which its tier's runner selects that one test>`
+   in the foreground, in this session.
+   When the named test is a `tier3` test, run nothing yet, since running `tier3` is the operator's call:
+   ask your parent for the operator's leave to run it with `lym creel post --parent --expect-reply "<text>"`,
+   naming the test exactly and its tier, and end your turn to wait.
+   When the answer gives leave, make the run; when it reports a run's result, read it as your own run's.
+   With no such result or leave, with no parent, or when the post is refused and no strand answers,
+   diagnose the failure without the run.
+   When the run's report shows the named test ran and passed,
    the failure no longer reproduces on your base: the entry is one that landed work overtook, and Step 3 settles it.
    When the report does not show the named test ran, because it was skipped for another tier or matched no test,
    diagnose the failure as usual.
@@ -22,8 +28,8 @@
 2. {{template "engine-darn-subagents"}}
    A fresh subagent sees none of this session, so each prompt names the files the subagent owns and the edits to make, and tells the subagent to run no `lym gate test`.
    Keep in this session the work that needs the overview: the design, a change that spans packages, the commits and the change description.
-3. Run no `lym gate test` yourself.
-   There are two exceptions.
+3. Run no `lym gate test` yourself beyond the run item 1 names.
+   There are two more exceptions.
    One is a value the change needs that only a test run shows, such as a golden test's output.
    The other is a fact the change needs about how an external tool such as tmux behaves:
    learn it from a test you write in the repository, in the tier the hub runs that tool's tests in.
@@ -34,6 +40,8 @@
    A test that call does not reach, one of a tier the key does not run or one a `//lym:only` marker holds for another key,
    runs through `lym gate test --tier <its tier> <its package> -- <the args by which its tier's runner selects that one test>`,
    with no `--gate`, which holds no test back.
+   A `tier3` test is not yours to run unasked here either: first ask your parent for the operator's leave, as item 1 does,
+   and without leave make the change without the run.
    Never learn how a tool behaves from processes you start in the shell, and never start a background or detached process from it:
    such a process outlives your command and runs outside every memory cap lym sets.
    Never run a raw test command for it: a raw run can exit 0 with no output when no test ran, and only the gate's report says so.

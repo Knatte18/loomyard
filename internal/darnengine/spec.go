@@ -71,8 +71,9 @@ type DarnInputs struct {
 	// A writer on Codex runs them on its own model.
 	SubagentModel string
 	// GateFixed reports that a cold fixer clears the writer's verify gate,
-	// so the writer and its subagents run no gate, except the writer's single measuring run of one test class,
-	// and the writer asks its parent for a reported failure's single run.
+	// so the writer and its subagents run no gate.
+	// The exceptions are the writer's one run of a reported failure's test and its one measuring run of a test class.
+	// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
 	GateFixed bool
 	// MeasureCall is the gate call the writer runs to measure one test class, in a form the hub's gate config can run.
 	// Only the Step 4 list of a writer whose verify gate has a cold fixer names it, so only a GateFixed writer needs it.
@@ -89,10 +90,11 @@ type DarnInputs struct {
 // and the seat engine renders the parent and edit directives from its geometry.
 // The table carries no gate; the producer entry sets it.
 // With in.GateFixed, the prompt's Step 4 has the writer and its subagents run no gate.
-// The exceptions are the writer's single measuring run of one test class.
-// It serves a value only a test run shows, or a fact about how an external tool behaves.
-// They act only on what the verify gate's fixer leaves.
-// The writer asks its parent for the single run of the test a task's reported failure names.
+// The writer still makes two single runs of its own.
+// One is of the test a task's reported failure names, before the writer diagnoses it.
+// The other measures one test class, for a value only a test run shows or a fact about how an external tool behaves.
+// No `tier3` test is the writer's to run unasked: it asks its parent for the operator's leave first.
+// The writer and its subagents act only on what the verify gate's fixer leaves.
 // Otherwise the step has them run the gate after each commit.
 // Either way the writer asks its parent before the measurement calls of an entry whose deliverable is gate measurements.
 // With cfg.ReportDir set, a passage after the step has the writer commit the task's report under that directory.

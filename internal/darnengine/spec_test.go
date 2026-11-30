@@ -80,7 +80,7 @@ func leadPrompt(t *testing.T, in DarnInputs, parentName string, table seatengine
 const (
 	ungatedTestStep     = "3. Test with `lym gate test` after the last edit of each commit"
 	ungatedSubagentGate = "the gate rule from your system prompt with the timeout it names, for the subagent to run on its own package"
-	gatedNoGateStep     = "3. Run no `lym gate test` yourself."
+	gatedNoGateStep     = "3. Run no `lym gate test` yourself"
 )
 
 // The Step 4 lines of the rule for an entry whose deliverable is gate measurements, which both gate rules carry.
