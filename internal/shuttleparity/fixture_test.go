@@ -51,6 +51,9 @@ func writeFiles(t *testing.T, files map[string]string) {
 }
 
 // newParityFixture writes the fixture and installs its passage reader.
+// The anchor is a folder of the worktree, whose own CLAUDE.md Codex reads itself.
+// The root's CLAUDE.md sits beside an AGENTS.md, so only a pointer delivers it to Codex.
+// The hub's gate config refuses one raw command, so both engines install the guard of the refuse list.
 // It sets CLAUDE_CONFIG_DIR and HOME and the process passage reader, so a test that calls it does not run in parallel.
 func newParityFixture(t *testing.T) *parityFixture {
 	t.Helper()
@@ -58,8 +61,8 @@ func newParityFixture(t *testing.T) *parityFixture {
 	if err != nil {
 		t.Fatalf("resolve temp dir: %v", err)
 	}
-	location := &lymcwd.Location{HubPath: filepath.Join(base, "hub"), WorktreeName: "worktree", AnchorRel: "."}
-	anchor := location.AnchorPath()
+	location := &lymcwd.Location{HubPath: filepath.Join(base, "hub"), WorktreeName: "worktree", AnchorRel: "sub"}
+	root, anchor := location.WorktreePath(), location.AnchorPath()
 	board := filepath.Join(location.HubPath, "bolt")
 	dirs := configengine.Dirs{Anchor: anchor, Board: board}
 	lymHome, operatorHome := filepath.Join(base, "lym-home"), filepath.Join(base, "operator-home")
@@ -72,19 +75,23 @@ func newParityFixture(t *testing.T) *parityFixture {
 
 	instructionFile := heddleengine.Marker + "\n" + fileEntryText + "\n"
 	files := map[string]string{
-		filepath.Join(anchor, ".git", "HEAD"):                    "ref: refs/heads/stand-in\n",
-		filepath.Join(anchor, ".git", "objects", ".placeholder"): "",
-		filepath.Join(anchor, ".git", "refs", ".placeholder"):    "",
-		filepath.Join(anchor, "CLAUDE.local.md"):                 instructionFile,
-		filepath.Join(anchor, "AGENTS.override.md"):              instructionFile,
-		filepath.Join(operatorHome, "auth.json"):                 "{}",
-		filepath.Join(operatorHome, "sessions", ".placeholder"):  "",
-		filepath.Join(fx.claudeDir, "CLAUDE.md"):                 "the global rules of the operator",
-		filepath.Join(hookPluginDir, "hooks", "hooks.json"):      `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"the-plugin-hook"}]}]}}`,
-		configengine.ConfigFile(anchor, "codex"):                 "sandbox_mode: auto\nwritable_roots: []\nskill_roots: [" + fx.skillRoot + "]\n",
-		configengine.LocalFile(anchor, "codex"):                  "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
-		configengine.ConfigFile(anchor, "claude"):                "session_scope:\n  enabled: false\n",
-		configengine.ConfigFile(board, "language"):               "skills: [lang:coding]\n",
+		filepath.Join(root, ".git", "HEAD"):                     "ref: refs/heads/stand-in\n",
+		filepath.Join(root, ".git", "objects", ".placeholder"):  "",
+		filepath.Join(root, ".git", "refs", ".placeholder"):     "",
+		filepath.Join(root, "AGENTS.md"):                        "the agent rules of the repository",
+		filepath.Join(root, "CLAUDE.md"):                        "the root rules of the repository",
+		filepath.Join(anchor, "CLAUDE.md"):                      "the folder rules of the repository",
+		configengine.ConfigFile(board, "gate"):                  configengine.SparseBaseHeader + "refuse_raw: [go test]\n",
+		filepath.Join(anchor, "CLAUDE.local.md"):                instructionFile,
+		filepath.Join(anchor, "AGENTS.override.md"):             instructionFile,
+		filepath.Join(operatorHome, "auth.json"):                "{}",
+		filepath.Join(operatorHome, "sessions", ".placeholder"): "",
+		filepath.Join(fx.claudeDir, "CLAUDE.md"):                "the global rules of the operator",
+		filepath.Join(hookPluginDir, "hooks", "hooks.json"):     `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"the-plugin-hook"}]}]}}`,
+		configengine.ConfigFile(anchor, "codex"):                "sandbox_mode: auto\nwritable_roots: []\nskill_roots: [" + fx.skillRoot + "]\n",
+		configengine.LocalFile(anchor, "codex"):                 "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
+		configengine.ConfigFile(anchor, "claude"):               "session_scope:\n  enabled: false\n",
+		configengine.ConfigFile(board, "language"):              "skills: [lang:coding]\n",
 	}
 	for _, module := range []string{"darn", "drift", "landing", "loom", "tapestry"} {
 		files[configengine.ConfigFile(board, module)] = configengine.SparseBaseHeader
@@ -140,9 +147,6 @@ func (fx *parityFixture) writePlugins(t *testing.T) {
 	}
 	writeFiles(t, map[string]string{filepath.Join(fx.claudeDir, "plugins", "installed_plugins.json"): string(data)})
 }
-
-// missingItemWayForward says how a missing compared item is mended.
-const missingItemWayForward = "give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine"
 
 // addSpecSkills adds every skill the launches of specs load, a config role's own skills included.
 func (fx *parityFixture) addSpecSkills(t *testing.T, specs []map[string]shuttleengine.Spec) {

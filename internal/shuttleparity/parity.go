@@ -20,6 +20,9 @@ const (
 	ComparedEngine = "codex"
 )
 
+// MissingItemWayForward says how a compared item the compared engine's manifest lacks is mended.
+const MissingItemWayForward = "give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine"
+
 // UnrunHooks is a plugin hook runner that runs nothing, so a launch lists each hook as left out and not run.
 // It returns shuttleengine.ErrHookUnrun unwrapped, since the error's text becomes the left-out item's reason.
 func UnrunHooks(shuttleengine.HookRun) ([]byte, error) {

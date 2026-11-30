@@ -366,7 +366,7 @@ func TestProducers_CodexManifestHoldsClaudes(t *testing.T) {
 			}
 			for _, item := range Compare(engines, manifests) {
 				t.Errorf("producer %s: the %s manifest lacks %s %q; way forward: %s",
-					entry.Function, ComparedEngine, item.Channel, item.Key, missingItemWayForward)
+					entry.Function, ComparedEngine, item.Channel, item.Key, MissingItemWayForward)
 			}
 		})
 	}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -21,6 +22,15 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// reportEngines builds the engines a manifest report prepares its launches on, over cfg and dirs.
+// Their launches run no plugin hook and no sandbox probe.
+func reportEngines(cfg shuttleengine.Config, dirs configengine.Dirs) (shuttleengine.EngineSet, error) {
+	return shuttleengines.NewWithSeams(cfg, dirs, shuttleengines.LaunchSeams{
+		RunHook:      shuttleparity.UnrunHooks,
+		SandboxProbe: shuttleparity.ConfiguredSandbox,
+	})
+}
+
 // currentWorktreeReport returns the function that reports a seat's launch manifests in the worktree at layout.
 // It takes the seats' names from geom and the shuttle config from cfg.
 // Its engines run no plugin hook and no sandbox probe.
@@ -31,10 +41,7 @@ func currentWorktreeReport(layout *lymcwd.Location, geom reedengine.Geometry, cf
 		if err != nil {
 			return shuttleparity.ManifestReport{}, fmt.Errorf("load the model registry: %w", err)
 		}
-		engines, err := shuttleengines.NewWithSeams(cfg, dirs, shuttleengines.LaunchSeams{
-			RunHook:      shuttleparity.UnrunHooks,
-			SandboxProbe: shuttleparity.ConfiguredSandbox,
-		})
+		engines, err := reportEngines(cfg, dirs)
 		if err != nil {
 			return shuttleparity.ManifestReport{}, err
 		}
@@ -110,9 +117,8 @@ Example:
 			}
 
 			if len(missing) > 0 {
-				message := fmt.Sprintf("the %s manifest of seat %q lacks %s; way forward: give the Codex engine a delivery for each missing item "+
-					"in internal/shuttleengine/codexengine, and run no Codex bench of this seat until the verb passes",
-					shuttleparity.ComparedEngine, report.Seat, strings.Join(missing, ", "))
+				message := fmt.Sprintf("the %s manifest of seat %q lacks %s; way forward: %s, and run no Codex bench of this seat until the verb passes",
+					shuttleparity.ComparedEngine, report.Seat, strings.Join(missing, ", "), shuttleparity.MissingItemWayForward)
 				clihelp.SetExit(cmd.Context(), output.ErrFields(out, message, fields))
 				return nil
 			}
