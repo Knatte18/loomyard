@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -34,7 +35,8 @@ func pushFromSecondClone(t *testing.T, fixturesDir, bareDir, name string) string
 	return sha
 }
 
-// TestReadParentTips covers every relation, and that an upstream push is seen only when the read fetches.
+// TestReadParentTips covers the engine reads behind a branch's relation to its upstream,
+// and that an upstream push is seen only when the read fetches.
 func TestReadParentTips(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -51,16 +53,9 @@ func TestReadParentTips(t *testing.T) {
 		fetch        bool
 		setup        func(t *testing.T, e env) (wantLocal, wantUpstream string)
 		wantRelation fabriclayout.ParentRelation
+		// seam reads through the flow's snapshot and asserts what it read.
+		seam bool
 	}{
-		{
-			name:   "equal",
-			branch: "main",
-			setup: func(t *testing.T, e env) (string, string) {
-				head := fabricengine.CurrentSHAForTest(t, e.warpPath)
-				return head, head
-			},
-			wantRelation: fabriclayout.ParentEqual,
-		},
 		{
 			name:   "an upstream push is unseen without a fetch",
 			branch: "main",
@@ -82,19 +77,10 @@ func TestReadParentTips(t *testing.T) {
 			wantRelation: fabriclayout.ParentBehind,
 		},
 		{
-			name:   "ahead after a local commit",
-			branch: "main",
-			fetch:  true,
-			setup: func(t *testing.T, e env) (string, string) {
-				upstream := fabricengine.CurrentSHAForTest(t, e.warpPath)
-				return gitkit.CommitFile(t, e.warpPath, "local.txt", "local", "local"), upstream
-			},
-			wantRelation: fabriclayout.ParentAhead,
-		},
-		{
 			name:   "diverged after a commit on each side",
 			branch: "main",
 			fetch:  true,
+			seam:   true,
 			setup: func(t *testing.T, e env) (string, string) {
 				upstream := pushFromSecondClone(t, e.fixturesDir, e.bareDir, "other")
 				return gitkit.CommitFile(t, e.warpPath, "local.txt", "local", "local"), upstream
@@ -119,6 +105,28 @@ func TestReadParentTips(t *testing.T) {
 			fixturesDir := t.TempDir()
 			f, warpPath, bareDir, _, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
 			wantLocal, wantUpstream := tc.setup(t, env{f: f, warpPath: warpPath, fixturesDir: fixturesDir, bareDir: bareDir})
+
+			if tc.seam {
+				snapshot, err := fabricengine.ReadParentTipsSnapshotForTest(f, tc.fetch)
+				if err != nil {
+					t.Fatalf("ReadParentTips() error = %v", err)
+				}
+				wantPhases := []fabriccore.Phase{fabriccore.PhaseOrigin, fabriccore.PhasePreLock}
+				if !slices.Equal(snapshot.Phases, wantPhases) {
+					t.Errorf("phases read = %v; want %v", snapshot.Phases, wantPhases)
+				}
+				wantFacts := fabriccore.ParentTipFacts{
+					Fetch: true, TipsRead: true, Local: wantLocal, Upstream: wantUpstream, HasUpstream: true,
+					BehindRead: true, AheadRead: true,
+				}
+				if snapshot.ParentTips != wantFacts {
+					t.Errorf("facts read = %+v; want %+v", snapshot.ParentTips, wantFacts)
+				}
+				if got := fabriccore.ParentTipsVerdict(snapshot); got != tc.wantRelation {
+					t.Errorf("ParentTipsVerdict() = %q; want %q", got, tc.wantRelation)
+				}
+				return
+			}
 
 			got, err := f.ReadParentTips(tc.branch, tc.fetch)
 			if err != nil {
@@ -514,6 +522,7 @@ func TestHoldsWork(t *testing.T) {
 // TestFastForwardPair_MovesBehindPairToUpstream asserts that the code side lands on the upstream tip.
 // The weft is advanced and recorded when its upstream also moved.
 // A weft whose upstream carries another anchor marker stays where it is, while the code side still moves.
+// The first row also asserts the phases and facts the flow read and its whole mutation record.
 func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -525,10 +534,12 @@ func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 		wantWeftMoves            bool
 		// moveRecord places a move record on the weft before the fast-forward.
 		moveRecord bool
+		// seam moves through the flow's snapshot and asserts what it read.
+		seam bool
 	}{
-		{"WeftWhoseUpstreamAlsoMovedIsAdvanced", "from-clone-b.txt", "b", true, false},
-		{"WeftWhoseUpstreamCarriesAnotherMarkerStaysPut", lymcwd.AnchorFileName, "sub\n", false, false},
-		{"WeftWithAMoveRecordStaysPut", "from-clone-b.txt", "b", false, true},
+		{"WeftWhoseUpstreamAlsoMovedIsAdvanced", "from-clone-b.txt", "b", true, false, true},
+		{"WeftWhoseUpstreamCarriesAnotherMarkerStaysPut", lymcwd.AnchorFileName, "sub\n", false, false, false},
+		{"WeftWithAMoveRecordStaysPut", "from-clone-b.txt", "b", false, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -540,19 +551,39 @@ func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 
 			weftBranch := fabriclayout.RecordsBranchName("main")
 			gitkit.MustRun(t, weftFixture.PrimeRecords(), "git", "push", "-u", "origin", weftBranch)
-			cloneB := filepath.Join(fixturesDir, "weft-cloneB")
-			gitkit.MustRun(t, fixturesDir, "git", "clone", "-q", "-b", weftBranch, weftFixture.RecordsBare, cloneB)
-			gitkit.Git(t, cloneB, "config", "user.email", "test@test.com")
-			gitkit.Git(t, cloneB, "config", "user.name", "Test")
-			weftTip := gitkit.CommitFile(t, cloneB, tt.originRel, tt.originContent, "b")
-			gitkit.MustRun(t, cloneB, "git", "push", "-q")
+			weftTip := gitkit.CommitOnBare(t, weftFixture.RecordsBare, weftBranch, tt.originRel, tt.originContent, "b")
 
 			upstream := pushFromSecondClone(t, fixturesDir, bareDir, "other")
 			if tt.moveRecord {
 				writeMoveRecord(t, weftFixture.PrimeRecords(), fabriclayout.MoveRecord{A: ".", B: "x", Kind: fabriclayout.MoveKindMove, PID: 4242})
 			}
 
-			res, err := f.FastForwardPair(fabricengine.SyncOptions{})
+			warpWas := fabricengine.CurrentSHAForTest(t, warpPath)
+			var res fabriclayout.FastForwardResult
+			var err error
+			if tt.seam {
+				var snapshot fabriccore.Snapshot
+				snapshot, res, err = fabricengine.FastForwardPairSnapshotForTest(f, fabricengine.SyncOptions{})
+				wantPhases := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseOrigin}
+				if !slices.Equal(snapshot.Phases, wantPhases) {
+					t.Errorf("phases read = %v; want %v", snapshot.Phases, wantPhases)
+				}
+				facts := snapshot.FastForward
+				if facts.Upstream != upstream || facts.Head != warpWas || facts.Dirty || !facts.FastForward {
+					t.Errorf("facts read = %+v; want upstream %s, head %s, a clean worktree and a fast-forward", facts, upstream, warpWas)
+				}
+				warpTarget := hubRelForTest(t, f, warpPath)
+				wantEntries := []fabriclayout.Mutation{
+					{Kind: fabriclayout.KindRepoAdvanced, Target: hubRelForTest(t, f, weftFixture.PrimeRecords()), Detail: weftTip},
+					{Kind: fabriclayout.KindWorktreeReset, Target: warpTarget, Detail: upstream},
+					{Kind: fabriclayout.KindRepoAdvanced, Target: warpTarget, Detail: upstream},
+				}
+				if got := res.Mutations.Entries(); !slices.Equal(got, wantEntries) {
+					t.Errorf("mutation entries = %+v; want %+v", got, wantEntries)
+				}
+			} else {
+				res, err = f.FastForwardPair(fabricengine.SyncOptions{})
+			}
 			if err != nil {
 				t.Fatalf("FastForwardPair() error = %v", err)
 			}

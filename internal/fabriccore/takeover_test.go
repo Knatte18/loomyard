@@ -89,6 +89,26 @@ func checkFlow(t *testing.T, rule fabriccore.Rule, rows []flowRow) {
 	}
 }
 
+// flowVerdictRow is one made-up snapshot and the verdict a flow gives on it.
+type flowVerdictRow[V any] struct {
+	name     string
+	snapshot fabriccore.Snapshot
+	want     V
+}
+
+// checkVerdicts runs each row's snapshot through verdict, in a subtest named prefix followed by the row's name.
+func checkVerdicts[V any](t *testing.T, prefix string, verdict func(fabriccore.Snapshot) V, rows []flowVerdictRow[V]) {
+	t.Helper()
+	for _, tt := range rows {
+		t.Run(prefix+tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := verdict(tt.snapshot); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("verdict = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 // read is the answer that asks phase to read field.
 func read(phase fabriccore.Phase, field fabriccore.Field) fabriccore.Answer {
 	return fabriccore.Answer{Phase: phase, Read: []fabriccore.Field{field}}

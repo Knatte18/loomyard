@@ -98,11 +98,41 @@ func TestPullHub_MovesEverySideOriginMovedThenReportsUpToDate(t *testing.T) {
 		hubPullBeam:       filepath.Join(h.PairCodeWorktree(hubPullBeam), "beam-moved.txt"),
 		hubPullSecondBeam: filepath.Join(h.PairCodeWorktree(hubPullSecondBeam), "beam-moved.txt"),
 	})
-	res, err := fabricengine.PullHub(h.Location, fabricengine.SyncOptions{}, lockPair)
+	snapshot, res, err := fabricengine.PullHubSnapshotForTest(h.Location, fabricengine.SyncOptions{}, lockPair)
 	if err != nil {
 		t.Fatalf("PullHub() error = %v", err)
 	}
+	var beams, pulls []string
+	for _, beam := range snapshot.HubPull.Beams {
+		beams = append(beams, beam.Name)
+	}
+	for _, outcome := range snapshot.Outcomes {
+		pulls = append(pulls, string(outcome.Action.Kind)+" "+filepath.Base(outcome.Action.Path))
+	}
 	board := filepath.Base(h.BoardDir())
+	if want := []string{hubPullBeam, hubPullSecondBeam}; !slices.Equal(beams, want) {
+		t.Errorf("beams read = %v; want %v", beams, want)
+	}
+	wantPulls := []string{"board_pull " + board, "pair_pull " + prime, "pair_pull " + hubPullBeam, "pair_pull " + hubPullSecondBeam}
+	if !slices.Equal(pulls, wantPulls) {
+		t.Errorf("pulls run = %v; want %v", pulls, wantPulls)
+	}
+	head := func(dir string) string { return gitkit.RevParse(t, dir, "HEAD") }
+	primeHead := head(h.PrimeWorktree())
+	beamHead := head(h.PairCodeWorktree(hubPullBeam))
+	secondHead := head(h.PairCodeWorktree(hubPullSecondBeam))
+	wantMutations := []fabriclayout.Mutation{
+		{Kind: fabriclayout.KindRepoAdvanced, Target: fabriclayout.BoltDirName, Detail: head(h.BoardDir())},
+		{Kind: fabriclayout.KindWorktreeReset, Target: prime, Detail: primeHead},
+		{Kind: fabriclayout.KindRepoAdvanced, Target: prime, Detail: primeHead},
+		{Kind: fabriclayout.KindWorktreeReset, Target: hubPullBeam, Detail: beamHead},
+		{Kind: fabriclayout.KindRepoAdvanced, Target: hubPullBeam, Detail: beamHead},
+		{Kind: fabriclayout.KindWorktreeReset, Target: hubPullSecondBeam, Detail: secondHead},
+		{Kind: fabriclayout.KindRepoAdvanced, Target: hubPullSecondBeam, Detail: secondHead},
+	}
+	if got := res.Mutations.Entries(); !slices.Equal(got, wantMutations) {
+		t.Errorf("PullHub() mutations = %+v; want %+v", got, wantMutations)
+	}
 	want := []string{"board " + board + " moved", "prime " + prime + " moved", "beam " + hubPullBeam + " moved", "beam " + hubPullSecondBeam + " moved"}
 	if got := sideOutcomes(res.Sides); !slices.Equal(got, want) {
 		t.Errorf("PullHub() sides = %v; want %v", got, want)
@@ -188,29 +218,6 @@ func TestPullHub_StoppedSideLeavesTheOthersPulled(t *testing.T) {
 func firstTrackedFile(t *testing.T, dir string) string {
 	t.Helper()
 	return strings.Split(strings.TrimSpace(gitkit.Git(t, dir, "ls-files")), "\n")[0]
-}
-
-func TestPullHub_HonorsSkipGitWithEverySideUpToDate(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPairWith(t, h, hubPullBeam, fabricengine.AddOptions{Beam: true})
-	second := hubforge.CloneSecond(t, h)
-	moveOrigin(t, second.PrimeWorktree(), "prime-code-moved.txt")
-
-	lockPair, _ := recordingPairLock(t, nil)
-	res, err := fabricengine.PullHub(h.Location, fabricengine.SyncOptions{SkipGit: true}, lockPair)
-	if err != nil {
-		t.Fatalf("PullHub() error = %v", err)
-	}
-	prime := h.Location.WorktreeName
-	want := []string{"board " + filepath.Base(h.BoardDir()) + " up_to_date", "prime " + prime + " up_to_date", "beam " + hubPullBeam + " up_to_date"}
-	if got := sideOutcomes(res.Sides); !slices.Equal(got, want) {
-		t.Errorf("PullHub() sides = %v; want %v", got, want)
-	}
-	if _, err := os.Stat(filepath.Join(h.PrimeWorktree(), "prime-code-moved.txt")); err == nil {
-		t.Errorf("the prime pulled with git skipped; want it left where it was")
-	}
 }
 
 func TestPullHub_UnreadableBeamRecordStopsOnlyThatBeam(t *testing.T) {

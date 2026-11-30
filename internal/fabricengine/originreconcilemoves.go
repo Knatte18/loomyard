@@ -604,7 +604,7 @@ func readOriginEnded(l *lymcwd.Location, targets []originTarget, outcomes []fabr
 	if err != nil {
 		return nil, err
 	}
-	return withoutFinalizeEntered(l, ended), nil
+	return withoutFinalizeEntered(l, ended)
 }
 
 // addLocalCreatedStamps adds to created the stamp the local run ledger holds for each of slugs that has none yet.

@@ -1,8 +1,6 @@
 // warpbinding_reconcile_integration_test.go covers the warp-URL binding comparison of Topology.Reconcile:
-// the present, diverged and skipped outcomes of reconcileWarpBinding in reconcile.go.
-// The check runs exactly once per Reconcile call, however many pairs the hub has.
-// A divergent or transport-only-differing record is reported but never overwritten.
-// A missing record is reported and never written.
+// the reads of the origin remote and the record, and the verdict over them.
+// A divergent record is reported but never overwritten.
 // Unwire leaves a recorded binding untouched.
 //
 // Every test needs a hub built through CloneHub.
@@ -25,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -94,21 +91,6 @@ func newClonedHubFixture(t *testing.T) clonedHubFixture {
 	}
 }
 
-// unbindHub removes the recorded warp-binding file from boardDir's worktree and commits that deletion through a Bolt.
-// That produces an unbound hub, explicitly rather than by assumption.
-// The commit runs on boardDir itself, which leaves the board clean for the test.
-func unbindHub(t *testing.T, boardDir string) {
-	t.Helper()
-
-	path := filepath.Join(boardDir, fabriclayout.WarpBindingFileName)
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("remove warp binding record at %s: %v", path, err)
-	}
-	if _, _, err := fabricengine.NewBolt(boardDir).Commit("test fixture: unbind hub", fabricengine.SyncOptions{}); err != nil {
-		t.Fatalf("commit unbind at %s: %v", boardDir, err)
-	}
-}
-
 // writeAndCommitBinding overwrites boardDir's recorded warp-binding file with url and commits the change through a Bolt.
 // Tests use it to author a record that differs from the warp origin in a chosen way:
 // normalized-equal, divergent, or transport-identity-equal.
@@ -121,36 +103,6 @@ func writeAndCommitBinding(t *testing.T, boardDir, url string) {
 	}
 	if _, _, err := fabricengine.NewBolt(boardDir).Commit("test fixture: rewrite warp binding", fabricengine.SyncOptions{}); err != nil {
 		t.Fatalf("commit rewritten binding at %s: %v", boardDir, err)
-	}
-}
-
-// TestReconcile_UnboundHubIsReportedNotBackfilled asserts that an unbound wired hub gains no record on Reconcile:
-// the outcome is "skipped" with a detail naming the missing record, the board root holds no binding file,
-// and no pair result carries a binding detail, because the binding is a repo-wide fact.
-func TestReconcile_UnboundHubIsReportedNotBackfilled(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixture := newClonedHubFixture(t)
-	unbindHub(t, fixture.Result.BoardDir)
-
-	result, err := fixture.Topology.Reconcile(fixture.Layout)
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if result.WarpBinding != fabriclayout.WarpBindingOutcomeSkipped || result.WarpBindingDetail == "" {
-		t.Fatalf("WarpBinding = %q (detail %q); want %q with a detail", result.WarpBinding, result.WarpBindingDetail, fabriclayout.WarpBindingOutcomeSkipped)
-	}
-
-	bindingPath := filepath.Join(fixture.Result.BoardDir, fabriclayout.WarpBindingFileName)
-	if _, statErr := os.Stat(bindingPath); statErr == nil {
-		t.Errorf("binding file %s was written; want Reconcile to write nothing", bindingPath)
-	}
-
-	for _, pair := range result.Pairs {
-		if strings.Contains(strings.ToLower(pair.Detail), "warp binding") {
-			t.Errorf("pair %+v carries a warp-binding detail; want the binding reported only repo-wide", pair)
-		}
 	}
 }
 
@@ -184,28 +136,6 @@ func TestReconcile_DivergentRecordIsLeftUntouched(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(data)); got != divergent {
 		t.Errorf("binding content = %q; want unchanged %q", got, divergent)
-	}
-}
-
-// TestReconcile_NoWarpOriginIsSkipped asserts that without a warp origin remote the outcome is "skipped":
-// the detail is empty, and Reconcile still returns a nil error.
-func TestReconcile_NoWarpOriginIsSkipped(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixture := newClonedHubFixture(t)
-
-	gitkit.MustRun(t, fixture.Layout.WorktreePath(), "git", "remote", "remove", "origin")
-
-	result, err := fixture.Topology.Reconcile(fixture.Layout)
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if result.WarpBinding != fabriclayout.WarpBindingOutcomeSkipped {
-		t.Errorf("WarpBinding = %q; want %q", result.WarpBinding, fabriclayout.WarpBindingOutcomeSkipped)
-	}
-	if result.WarpBindingDetail != "" {
-		t.Errorf("WarpBindingDetail = %q; want empty", result.WarpBindingDetail)
 	}
 }
 

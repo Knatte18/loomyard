@@ -5,14 +5,12 @@
 package fabricengine
 
 import (
-	"encoding/json"
 	"fmt"
 	"path"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // UpstreamAnchor returns the anchor the tree of the pair's weft's fetched upstream tip records.
@@ -40,6 +38,9 @@ func UpstreamAnchor(pair *lymcwd.Location, names []string) (anchor string, found
 // A weft with no fetched upstream is read at HEAD.
 // names are the wired names the tip's anchor is derived from.
 func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bool, err error) {
+	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
+		return false, err
+	}
 	weftPath := RecordsWorktreePath(pair, pair.WorktreeName)
 	tip := "HEAD"
 	if upstream, hasUpstream, err := upstreamSHAAt(weftPath); err != nil {
@@ -52,7 +53,7 @@ func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bo
 		return false, err
 	}
 
-	_, statusRel, err := shedrun.TreeRunFileRels(pair.WorktreeName)
+	statusRel, err := installedRunRecordPaths.Load().TreeStatusRel(pair.WorktreeName)
 	if err != nil {
 		return false, err
 	}
@@ -64,9 +65,9 @@ func UpstreamRunUnfinished(pair *lymcwd.Location, names []string) (unfinished bo
 	if data == nil {
 		return false, nil
 	}
-	var status shedengine.Status
-	if err := json.Unmarshal(data, &status); err != nil {
+	unfinished, err = installedStatusCodec.Load().Unfinished(data)
+	if err != nil {
 		return false, fmt.Errorf("parse %s at %s in %s: %w", statusPath, tip, weftPath, err)
 	}
-	return status.State != shedengine.StateDone, nil
+	return unfinished, nil
 }

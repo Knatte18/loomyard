@@ -67,6 +67,9 @@ func installRunRecordPaths(t *testing.T, root string) {
 		Reserved:      func(string) bool { return false },
 		StatusFile:    func(_ *lymcwd.Location, runID string) string { return filepath.Join(root, runID, "status.json") },
 		TreeStatusRel: func(runID string) (string, error) { return path.Join(runID, "status.json"), nil },
+		RunsRootRel:   func() string { return "runs" },
+		RunDirRel:     func(_ *lymcwd.Location, runID string) string { return path.Join("runs", runID) },
+		SelfRunID:     "self",
 	})
 	t.Cleanup(restore)
 }

@@ -16,14 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -155,24 +153,6 @@ func refsAddedSince(before, after []string) []string {
 		}
 	}
 	return added
-}
-
-// oneRepoBoardSlugs returns the slugs of the board entries the board file at ref of bare holds.
-func oneRepoBoardSlugs(t *testing.T, bare, ref string) []string {
-	t.Helper()
-
-	var file struct {
-		Entries []boardengine.Task `json:"entries"`
-	}
-	if err := json.Unmarshal([]byte(gitkit.Git(t, bare, "show", ref+":"+boardengine.BoardFileRel())), &file); err != nil {
-		t.Fatalf("decode the board file at %s: %v", ref, err)
-	}
-	var slugs []string
-	for _, entry := range file.Entries {
-		slugs = append(slugs, entry.Slug)
-	}
-	slices.Sort(slugs)
-	return slugs
 }
 
 // TestOneRepositoryPair_RecordsLiveInTheNamespace asserts where a pair's refs land on origin.
@@ -405,7 +385,7 @@ func TestOneRepositoryOrigin_ReconcileAndCleanupSeeTheNamespace(t *testing.T) {
 
 // TestOneRepositorySecondMachine_AdoptPullAndReplay drives a second machine's side of the one-repository lifecycle.
 // Each row runs over a first hub and its CloneSecond.
-// The rows reach adoption, pull, the board and records replays, the hand-over, and the live local branch probe.
+// The rows reach adoption, pull, the records replay, the hand-over, and the live local branch probe.
 // They also reach the checkout's fetch, the records push and the owner archives.
 func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -414,7 +394,6 @@ func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 	// pairOnBoth adds the pair slug on a first hub, pushes it, and adopts it on a second machine.
 	pairOnBoth := func(t *testing.T, slug string) (first, second *hubforge.Hub, recordsBranch string) {
 		t.Helper()
-		boardkit.InstallReplay(t)
 		first = hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		recordsBranch = fabriclayout.RecordsBranchName(hubforge.AddPair(t, first, slug).Branch)
 		second = hubforge.CloneSecond(t, first)
@@ -475,34 +454,6 @@ func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 		}
 	})
 
-	t.Run("RejectedBoardPushReplaysOntoOrigin", func(t *testing.T) {
-		t.Parallel()
-
-		boardkit.InstallReplay(t)
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		second := hubforge.CloneSecond(t, first)
-		for slug, hub := range map[string]*hubforge.Hub{"first-entry": first, "second-entry": second} {
-			board := filepath.Join(hub.BoardDir(), boardengine.BoardFileRel())
-			if err := os.WriteFile(board, []byte(boardFileOf(t, boardEntry(slug))), 0o644); err != nil {
-				t.Fatalf("write the board of %s: %v", slug, err)
-			}
-			if _, _, err := fabricengine.NewBolt(hub.BoardDir()).Commit("board entry "+slug, fabricengine.SyncOptions{}); err != nil {
-				t.Fatalf("commit the board of %s: %v", slug, err)
-			}
-		}
-
-		if err := fabricengine.NewBolt(first.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
-			t.Fatalf("first board push: %v", err)
-		}
-		if err := fabricengine.NewBolt(second.BoardDir()).Push(fabricengine.SyncOptions{}); err != nil {
-			t.Fatalf("second board push, which origin rejects and the replay lands: %v", err)
-		}
-
-		if got, want := oneRepoBoardSlugs(t, first.CodeBare, namespaceBoardRef), []string{"first-entry", "second-entry"}; !slices.Equal(got, want) {
-			t.Errorf("origin's board entries = %v; want both machines' %v", got, want)
-		}
-	})
-
 	t.Run("RejectedRecordsPushReplaysOntoOrigin", func(t *testing.T) {
 		t.Parallel()
 
@@ -529,16 +480,15 @@ func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 		t.Parallel()
 
 		const slug = "ns-takeover"
-		boardkit.InstallReplay(t)
 		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, first, slug).Branch)
-		_, statusRel, err := shedrun.TreeRunFileRels(slug)
+		statusRel, err := fabricengine.TreeStatusRelForTest(slug)
 		if err != nil {
-			t.Fatalf("TreeRunFileRels(%s): %v", slug, err)
+			t.Fatalf("TreeStatusRelForTest(%s): %v", slug, err)
 		}
-		gitkit.CommitFile(t, first.PairRecordsSibling(slug), statusRel, statusJSON("Implementer"), "pair status")
+		gitkit.CommitFile(t, first.PairRecordsSibling(slug), statusRel, `{"kept":"as is"}`, "pair status")
 		oneRepoPushRecords(t, first, slug)
-		gitkit.CommitFile(t, first.PrimeRecords(), statusRel, statusJSON("Implementer"), "prime status")
+		gitkit.CommitFile(t, first.PrimeRecords(), statusRel, `{"kept":"as is"}`, "prime status")
 		if _, err := hubforge.OpenFabric(t, first).PushWeft(fabricengine.SyncOptions{}); err != nil {
 			t.Fatalf("push the prime's records: %v", err)
 		}

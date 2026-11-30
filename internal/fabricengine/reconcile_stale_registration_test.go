@@ -16,10 +16,12 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -31,6 +33,7 @@ import (
 // TestReconcile_RecreatesHandDeletedWeftWorktree deletes a pair's weft worktree directory with plain os.RemoveAll.
 // The stale registration stays behind.
 // It asserts one Reconcile run recreates the worktree from the surviving branch with no per-pair error.
+// It also asserts what the sweep read of the pair, the order of its repairs and the mutations it recorded.
 func TestReconcile_RecreatesHandDeletedWeftWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -49,9 +52,36 @@ func TestReconcile_RecreatesHandDeletedWeftWorktree(t *testing.T) {
 		t.Fatalf("hand-delete weft worktree: %v", err)
 	}
 
-	result, err := topology.Reconcile(l)
+	snapshot, result, err := fabricengine.ReconcileSnapshotForTest(topology, l)
 	if err != nil {
 		t.Fatalf("Reconcile: %v", err)
+	}
+
+	if want := []fabriccore.Phase{fabriccore.PhasePreLock}; !slices.Equal(snapshot.Phases, want) {
+		t.Errorf("phases = %v; want %v", snapshot.Phases, want)
+	}
+	i := slices.IndexFunc(snapshot.Sweep.Pairs, func(p fabriccore.ReconcilePairFacts) bool { return p.Slug == slug })
+	if i < 0 {
+		t.Fatalf("sweep read no pair for slug %q: %+v", slug, snapshot.Sweep.Pairs)
+	}
+	facts := snapshot.Sweep.Pairs[i]
+	if facts.RecordsExists || facts.Branch != slug || !facts.BranchExists || !facts.JunctionsRead || facts.Healthy {
+		t.Errorf("pair facts = %+v; want no records worktree, branch %q found and an unhealthy junction set", facts, slug)
+	}
+	var repairs []fabriccore.ActionKind
+	for _, outcome := range snapshot.Outcomes[facts.FirstOutcome:] {
+		switch outcome.Action.Kind {
+		case fabriccore.ActionWeftBranchResolve, fabriccore.ActionWorktreeAdd, fabriccore.ActionJunctionWire:
+			repairs = append(repairs, outcome.Action.Kind)
+		}
+	}
+	wantRepairs := []fabriccore.ActionKind{fabriccore.ActionWeftBranchResolve, fabriccore.ActionWorktreeAdd, fabriccore.ActionJunctionWire}
+	if !slices.Equal(repairs, wantRepairs) {
+		t.Errorf("repairs = %v; want %v", repairs, wantRepairs)
+	}
+	wantMutations := []string{"dir_created stale-reg-recreate-weft/.lym/scratch"}
+	if got := mutationLines(result.Mutations); !slices.Equal(got, wantMutations) {
+		t.Errorf("mutations = %q; want %q", got, wantMutations)
 	}
 
 	// Result paths are emitted forward-slashed, so normalize the expectation the same way.

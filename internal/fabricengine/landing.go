@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -198,7 +199,7 @@ func landingRunDone(hubPath, slug string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return ended[slug] == endedDone, nil
+	return ended[slug] == fabriccore.EndedDone, nil
 }
 
 // AheadByOnly reports whether the branch at l is ahead of its tracking ref by commits among tips alone.

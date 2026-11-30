@@ -369,6 +369,16 @@ type TakeoverEntry struct {
 	At string `json:"at"`
 }
 
+// RunStatusRows is what a replay's Finalize check reads of a run's status record.
+type RunStatusRows struct {
+	// CurrentProducer is the producer the run is at.
+	CurrentProducer string
+	// State is the run's recorded state.
+	State string
+	// HistoryProducers is the producer of each history entry, in order.
+	HistoryProducers []string
+}
+
 // HandOverMark records that this machine handed a run over to the machine of a takeover entry.
 type HandOverMark struct {
 	// Machine is the machine the takeover entry names.

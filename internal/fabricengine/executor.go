@@ -181,14 +181,18 @@ func runRule(
 var errRetryDeferred = errors.New("fabricengine: the retry deferred the push")
 
 // outcomeClassOf returns the class of the error an action or a read ended in; nil is done.
+// A rule's refusal ranks ahead of every other class.
 // A takeover stop and a protected-branch refusal rank ahead of the rejection an error of theirs may wrap,
 // and an exhausted push ranks ahead of the transport failure its last attempt may hold.
 func outcomeClassOf(err error) fabriccore.OutcomeClass {
 	var anchorStop *AnchorStopError
 	var destructive *destructiveRefusal
+	var refusal *fabriccore.Refusal
 	switch {
 	case err == nil:
 		return fabriccore.OutcomeDone
+	case errors.As(err, &refusal):
+		return fabriccore.OutcomeRefused
 	case errors.As(err, &anchorStop):
 		return fabriccore.OutcomeAnchorStop
 	case errors.Is(err, gitrepo.ErrPushAuthRefused):
@@ -203,6 +207,8 @@ func outcomeClassOf(err error) fabriccore.OutcomeClass {
 		return fabriccore.OutcomeRejected
 	case errors.Is(err, ErrReplayConflict):
 		return fabriccore.OutcomeReplayConflict
+	case errors.Is(err, ErrReplayDirty):
+		return fabriccore.OutcomeReplayDirty
 	case errors.As(err, &destructive):
 		return fabriccore.OutcomeDestructiveRefusal
 	case errors.Is(err, gitrepo.ErrPushRetriesExhausted):

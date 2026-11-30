@@ -17,6 +17,8 @@ import (
 const (
 	// OutcomeTakeover is a step stopped because another machine takes the run over.
 	OutcomeTakeover OutcomeClass = "takeover"
+	// OutcomeRefused is a step a rule refused, such as one over an unsupplied seam, which running again cannot change.
+	OutcomeRefused OutcomeClass = "refused"
 	// OutcomeProtected is a push the remote rejected because the branch is protected.
 	OutcomeProtected OutcomeClass = "protected"
 	// OutcomeProtectedUnrejected is a protected-branch refusal of a ref change that is no rejection of a push.
@@ -447,7 +449,7 @@ func judgeRetry(snapshot Snapshot, progress pushProgress) (Answer, PushVerdict) 
 		return finish(ending(PushVerdictLanded))
 	case OutcomeDeferred:
 		return finish(ending(PushVerdictDeferred))
-	case OutcomeTakeover:
+	case OutcomeTakeover, OutcomeRefused:
 		return returnOutcome(snapshot.Outcomes, last)
 	case OutcomeOriginAhead:
 		return judgeRejection(snapshot, rejection, -1)

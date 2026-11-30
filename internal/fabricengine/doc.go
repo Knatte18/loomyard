@@ -158,6 +158,9 @@
 // The machine also depends on the fabric config, which a kept reading follows only once a ref moves.
 // A status pane or a dobby that asks on every tick then reads only refs for a run that has not moved.
 //
+// A package above fabric reads git through the path-taking reads.
+// Those are `CommitExistsAt`, `IsAncestorAt`, `PathRevisions` and `FileAtRevision`.
+//
 // **Push classification.** Every push per side goes through `pushClassified`.
 // A branch origin no longer has is not pushed, so a parked push never recreates a branch landed or deleted elsewhere.
 // A task branch origin rewound is not pushed either, because a plain push would restore the dropped commits.
@@ -318,13 +321,18 @@
 // # Required seams
 //
 // Seams installed once per process supply the run-records paths, the run locks and the status codec.
-// The run locks are the prime run lock and a run's status lock, and the codec includes its takeover decoder.
+// The run-records paths include the runs root and a run's directory, both relative to an anchor,
+// and the run ID of a pair's own run.
+// The run locks are the prime run lock and a run's status lock.
+// The codec includes its takeover decoder, its unfinished verdict, its Finalize rows and its rewind of a status record.
 // Their setters are `SetRunRecordPaths`, `SetRunLocks` and `SetStatusCodec`.
 // Each setter returns a restore that puts back the value before it, and a nil argument unsets its seam.
 // A phase that names `fabriccore.FieldSeams` reads which of them are installed.
 // A push whose machine names are not zero also refuses up front a process lacking the status codec.
 // A rejected records push reads the takeover entry through that codec.
-// A replay's Finalize check still uses `internal/shedrun` or `internal/shedengine` directly.
+// A pull and a pair push refuse up front a process lacking the run-records paths.
+// A replay's Finalize check reads a run's status through the status codec's rows.
+// A replay that needs that check refuses a process lacking the codec or the paths before it moves anything.
 //
 // # The one-repo illusion at the public API boundary
 //
@@ -708,6 +716,7 @@
 //
 // The engine's one rule of its own is `outcomeClassOf`, which maps an error to the class a rule decides on.
 // A success is done.
+// A rule's refusal is refused, ahead of every class below.
 // A named failure is anchor stop, auth refused, takeover, protected, protected unrejected or rejected.
 // It can also be replay conflict, destructive refusal, retries exhausted, transport failure or origin ahead.
 // A retry left to the next push is deferred, and any other error is failed.

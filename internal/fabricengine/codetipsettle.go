@@ -12,13 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
-	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // ErrFetchFailedLocally marks a fetch that failed while origin answered, so its cause lies in the local repository.
@@ -117,93 +115,142 @@ func unreadableTips(dir string) ([]string, error) {
 // It pushes nothing.
 // A records store whose origin layout cannot be read is an error naming the refspecs to restore, with nothing fetched.
 func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bool, err error) {
-	recordsDir := RecordsWorktree(pair)
-	if _, err := originNamespaceAt(recordsDir); err != nil {
+	run := &codeTipSettleSteps{
+		pair:       pair,
+		recordsDir: RecordsWorktree(pair),
+		facts:      fabriccore.CodeTipSettleFacts{Slug: slug},
+	}
+	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), run.read, nil,
+		keepingLastError(&run.last, run.runners()), nil)
+	if err != nil {
 		return false, err
 	}
-	repo := gitrepo.New(recordsDir)
+	if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+		return false, run.last
+	}
+	returned, stop := fabriccore.CodeTipSettleVerdict(snapshot)
+	if stop != "" {
+		return false, errors.New(stop)
+	}
+	return returned, nil
+}
+
+// codeTipSettleSteps is one run of the flow that returns a run to its previous transition.
+type codeTipSettleSteps struct {
+	pair       *lymcwd.Location
+	recordsDir string
+	facts      fabriccore.CodeTipSettleFacts
+	last       error
+}
+
+// read fills the snapshot.
+func (s *codeTipSettleSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	for _, field := range fields {
+		switch field {
+		case fabriccore.FieldSeams:
+			snapshot.Seams = suppliedSeams()
+		case fabriccore.FieldCodeTipTransitions:
+			if err := s.readTransitions(); err != nil {
+				return err
+			}
+		case fabriccore.FieldCodeTipStatus:
+			if err := s.readStatus(); err != nil {
+				return err
+			}
+		}
+	}
+	snapshot.CodeTipSettle = s.facts
+	return nil
+}
+
+// readTransitions fetches the records branch and reads the run's two newest transitions on its upstream.
+func (s *codeTipSettleSteps) readTransitions() error {
+	slug := s.facts.Slug
+	if _, err := originNamespaceAt(s.recordsDir); err != nil {
+		return err
+	}
+	repo := gitrepo.New(s.recordsDir)
 	if err := repo.Fetch(); err != nil {
-		return false, fmt.Errorf("fetch the records branch of %q: %w", slug, err)
+		return fmt.Errorf("fetch the records branch of %q: %w", slug, err)
 	}
-	upstream, hasUpstream, err := upstreamSHAAt(recordsDir)
+	upstream, hasUpstream, err := upstreamSHAAt(s.recordsDir)
 	if err != nil || !hasUpstream {
-		return false, err
+		return err
 	}
 	commits, err := repo.Log(upstream, gitrepo.LogQuery{FirstParent: true})
 	if err != nil {
-		return false, fmt.Errorf("read the records history of %q at %s: %w", slug, upstream, err)
+		return fmt.Errorf("read the records history of %q at %s: %w", slug, upstream, err)
 	}
-	var transitions []gitrepo.LogCommit
+	s.facts.HasUpstream = true
 	for _, commit := range commits {
 		if trailerValue(commit.Message, fabriclayout.TransitionTrailerKey) != slug {
 			continue
 		}
-		transitions = append(transitions, commit)
-		if len(transitions) == 2 {
+		s.facts.Transitions = append(s.facts.Transitions, fabriccore.CodeTipTransition{
+			SHA:     commit.SHA,
+			WarpSHA: trailerValue(commit.Message, fabriclayout.WarpSHATrailerKey),
+		})
+		if len(s.facts.Transitions) == 2 {
 			break
 		}
 	}
-	if len(transitions) < 2 {
-		return false, nil
-	}
-	previous := transitions[1]
-	previousTip := trailerValue(previous.Message, fabriclayout.WarpSHATrailerKey)
-	if previousTip == "" {
-		return false, fmt.Errorf("the previous transition %s of %q names no code tip", previous.SHA, slug)
-	}
-
-	status, found, err := statusAtCommit(pair, recordsDir, previous.SHA, slug)
-	if err != nil {
-		return false, err
-	}
-	if !found {
-		return false, fmt.Errorf("the previous transition %s of %q holds no status record", previous.SHA, slug)
-	}
-	statusPath := shedrun.StatusFile(pair, slug)
-	if err := state.WriteJSON(statusPath, shedrun.StatusLock(pair, slug), status); err != nil {
-		return false, fmt.Errorf("write the status of %q as the previous transition left it: %w", slug, err)
-	}
-	statusRel, err := filepath.Rel(pair.AnchorPath(), statusPath)
-	if err != nil {
-		return false, fmt.Errorf("place the status path of %q under its anchor: %w", slug, err)
-	}
-
-	message := appendTrailerLine(appendWarpSHATrailer(slug+": return to the previous transition", previousTip), fabriclayout.TransitionTrailerKey, slug)
-	_, committed, err := CommitAnchoredPaths(NewMutations(pair.HubPath), pair, []string{statusRel}, message, SyncOptions{})
-	if err != nil {
-		return false, fmt.Errorf("commit the return of %q to its previous transition: %w", slug, err)
-	}
-	if !committed {
-		return false, fmt.Errorf("the status of %q already equals the previous transition's, so the return committed nothing", slug)
-	}
-	return true, nil
+	return nil
 }
 
-// statusAtCommit reads the run record of slug at the records commit sha of the repository at recordsDir.
-// found is false when the commit holds none.
-func statusAtCommit(pair *lymcwd.Location, recordsDir, sha, slug string) (status shedengine.Status, found bool, err error) {
-	names, err := RepoWiredNames(pair)
+// readStatus reads the run's status record at the previous transition, and where the pair keeps it.
+func (s *codeTipSettleSteps) readStatus() error {
+	slug, sha := s.facts.Slug, s.facts.Transitions[1].SHA
+	names, err := RepoWiredNames(s.pair)
 	if err != nil {
-		return shedengine.Status{}, false, fmt.Errorf("load the fabric config: %w", err)
+		return fmt.Errorf("load the fabric config: %w", err)
 	}
-	anchor, err := treeAnchor(recordsDir, sha, names, pair.AnchorRel)
+	anchor, err := treeAnchor(s.recordsDir, sha, names, s.pair.AnchorRel)
 	if err != nil {
-		return shedengine.Status{}, false, err
+		return err
 	}
-	_, statusRel, err := shedrun.TreeRunFileRels(slug)
+	paths := installedRunRecordPaths.Load()
+	treeRel, err := paths.TreeStatusRel(slug)
 	if err != nil {
-		return shedengine.Status{}, false, err
+		return err
 	}
-	data, err := showFile(recordsDir, sha, path.Join(filepath.ToSlash(anchor), statusRel))
+	data, err := showFile(s.recordsDir, sha, path.Join(filepath.ToSlash(anchor), treeRel))
 	if err != nil {
-		return shedengine.Status{}, false, fmt.Errorf("read the status of %q at %s: %w", slug, sha, err)
+		return fmt.Errorf("read the status of %q at %s: %w", slug, sha, err)
 	}
-	if data == nil {
-		return shedengine.Status{}, false, nil
-	}
-	status, err = shedengine.ParseStatusTolerant(data)
+	statusRel, err := filepath.Rel(s.pair.AnchorPath(), paths.StatusFile(s.pair, slug))
 	if err != nil {
-		return shedengine.Status{}, false, fmt.Errorf("parse the status of %q at %s: %w", slug, sha, err)
+		return fmt.Errorf("place the status path of %q under its anchor: %w", slug, err)
 	}
-	return status, true, nil
+	s.facts.StatusRead, s.facts.StatusFound = true, data != nil
+	s.facts.Status, s.facts.StatusRel = data, statusRel
+	return nil
+}
+
+// runners returns the runners of the flow's actions.
+func (s *codeTipSettleSteps) runners() map[fabriccore.ActionKind]actionRunner {
+	slug := s.facts.Slug
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
+			parseErr, writeErr := installedStatusCodec.Load().Rewind(s.facts.Status,
+				installedRunRecordPaths.Load().StatusFile(s.pair, slug), installedRunLocks.Load().StatusLock(s.pair, slug))
+			if parseErr != nil {
+				return fmt.Errorf("parse the status of %q at %s: %w", slug, s.facts.Transitions[1].SHA, parseErr)
+			}
+			if writeErr != nil {
+				return fmt.Errorf("write the status of %q as the previous transition left it: %w", slug, writeErr)
+			}
+			return nil
+		},
+		fabriccore.ActionCommit: func(action fabriccore.Action) error {
+			message := appendTrailerLine(appendWarpSHATrailer(slug+": return to the previous transition", action.SHA), fabriclayout.TransitionTrailerKey, slug)
+			_, committed, err := CommitAnchoredPaths(NewMutations(s.pair.HubPath), s.pair, action.Paths, message, SyncOptions{})
+			if err != nil {
+				return fmt.Errorf("commit the return of %q to its previous transition: %w", slug, err)
+			}
+			if !committed {
+				return fmt.Errorf("the status of %q already equals the previous transition's, so the return committed nothing", slug)
+			}
+			return nil
+		},
+	}
 }

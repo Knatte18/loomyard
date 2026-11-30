@@ -31,6 +31,29 @@ func PushClassifiedSnapshotForTest(hubPath, side, path string, opts SyncOptions)
 	return job.run(nil)
 }
 
+// FastForwardPairSnapshotForTest runs a fast-forward of f and returns the snapshot it ended on beside its result.
+func FastForwardPairSnapshotForTest(f *Fabric, opts SyncOptions) (fabriccore.Snapshot, fabriclayout.FastForwardResult, error) {
+	return f.runFastForward(opts)
+}
+
+// ReadParentTipsSnapshotForTest reads the tips of f's checked-out code branch and returns the snapshot the read ended on.
+func ReadParentTipsSnapshotForTest(f *Fabric, fetch bool) (fabriccore.Snapshot, error) {
+	branch, err := f.code.CurrentBranch()
+	if err != nil {
+		return fabriccore.Snapshot{}, err
+	}
+	return f.runParentTips(branch, fetch)
+}
+
+// ReconcileSnapshotForTest runs the reconcile sweep as Reconcile does, with no workspace regeneration.
+// It returns the snapshot the flow ended on beside the result.
+func ReconcileSnapshotForTest(t *Topology, l *lymcwd.Location) (fabriccore.Snapshot, fabriclayout.ReconcileResult, error) {
+	rec := NewMutations(l.HubPath)
+	snapshot, result, err := t.runReconcile(rec, l)
+	result.Mutations = rec.Snapshot()
+	return snapshot, result, err
+}
+
 // SetGCAutoThresholdForTest sets the loose-object estimate above which t's removal gc packs a store.
 // It sets the threshold on the one Topology, so parallel tests inject per instance.
 func SetGCAutoThresholdForTest(t *Topology, threshold int) {
@@ -1040,6 +1063,57 @@ func ReplayBoltForTest(l *lymcwd.Location, boardDir string, ended map[string]str
 		return ReplayOutcome{}, err
 	}
 	return replayBolt(NewMutations(l.HubPath), l, boardDir, upstream, EndedSet(ended))
+}
+
+// ReplaySnapshotForTest replays dir against upstream as the verbs do, into a throwaway recorder.
+// It returns the snapshot the flow ended on beside what it did.
+func ReplaySnapshotForTest(l *lymcwd.Location, dir, upstream string, ended EndedSet, store fabriccore.Store) (fabriccore.Snapshot, ReplayOutcome, error) {
+	return runReplay(NewMutations(l.HubPath), l, dir, upstream, ended, store)
+}
+
+// PullSnapshotForTest pulls as Pull does and returns the snapshot the flow ended on beside the result.
+func PullSnapshotForTest(f *Fabric, opts SyncOptions) (fabriccore.Snapshot, fabriclayout.PullResult, error) {
+	rec := NewMutations(filepath.Dir(f.warpPath))
+	snapshot, result, err := f.runPull(rec, opts)
+	result.Mutations = rec.Snapshot()
+	return snapshot, result, err
+}
+
+// BoltPullSnapshotForTest pulls as Pull does and returns the snapshot the flow ended on beside the result.
+func BoltPullSnapshotForTest(b *Bolt, opts SyncOptions, rec *Mutations) (fabriccore.Snapshot, fabriclayout.BoltSkip, string, error) {
+	if opts.SkipGit {
+		return fabriccore.Snapshot{}, "", "", nil
+	}
+	leaveGate := pauserecord.Admit(pushLockGateOp)
+	defer leaveGate()
+	fetchErr, err := b.fetchForPull()
+	if err != nil {
+		return fabriccore.Snapshot{}, "", "", err
+	}
+	snapshot, writeLock, skip, detail, err := b.runPull(rec, fetchErr)
+	if err == nil {
+		_ = writeLock.Release()
+	}
+	return snapshot, skip, detail, err
+}
+
+// PullHubSnapshotForTest pulls the hub as PullHub does and returns the snapshot the flow ended on beside the result.
+func PullHubSnapshotForTest(prime *lymcwd.Location, opts SyncOptions, lockPair PairLock) (fabriccore.Snapshot, fabriclayout.HubPullResult, error) {
+	rec := NewMutations(prime.HubPath)
+	snapshot, sides, err := runPullHub(rec, prime, opts, lockPair)
+	result := fabriclayout.HubPullResult{Sides: sides}
+	result.Mutations = rec.Snapshot()
+	return snapshot, result, err
+}
+
+// RunDirForTest returns slug's record directory relative to the records repository, as the replay reads it.
+func RunDirForTest(l *lymcwd.Location, slug string) string {
+	return runDirInRecords(l, slug)
+}
+
+// TreeStatusRelForTest returns the path of a run's status record in a records tree, as the installed seam names it.
+func TreeStatusRelForTest(runID string) (string, error) {
+	return installedRunRecordPaths.Load().TreeStatusRel(runID)
 }
 
 // WithoutBoltReplayersForTest empties the registry of Bolt replayers.

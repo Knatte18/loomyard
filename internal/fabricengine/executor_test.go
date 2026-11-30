@@ -335,6 +335,7 @@ func TestOutcomeClassOf(t *testing.T) {
 		{"Transport", provokedTransportError(t), fabriccore.OutcomeTransportFailure},
 		{"Rejected", rejected, fabriccore.OutcomeRejected},
 		{"AuthRefused", authRefused, fabriccore.OutcomeAuthRefused},
+		{"RefusalAheadOfTakeover", errors.Join(&fabriccore.Refusal{Reason: "unsupplied"}, ErrHandedOver), fabriccore.OutcomeRefused},
 		{"AnchorStop", &AnchorStopError{Reason: "anchors differ"}, fabriccore.OutcomeAnchorStop},
 		{"DestructiveRefusal", &destructiveRefusal{Check: CheckDirtiness}, fabriccore.OutcomeDestructiveRefusal},
 		{"TakeoverAheadOfRejected", errors.Join(gitrepo.ErrPushRejected, ErrHandedOver), fabriccore.OutcomeTakeover},

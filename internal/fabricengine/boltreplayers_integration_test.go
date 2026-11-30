@@ -1,6 +1,6 @@
 // boltreplayers_integration_test.go proves the registry of Bolt replayers.
 // It covers what a replay, the ended-set read and the owner read do with no replayer or run ledger registered.
-// It also covers how a replayer other than the board's is set aside.
+// It also covers how a replayer other than the run ledger's is set aside.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -8,17 +8,17 @@ package fabricengine_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -42,19 +42,26 @@ func (fakeReplayer) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 	return fabriclayout.ReplayResult{Lost: []fabriclayout.ReplayFinding{{Entry: "x", Reason: "origin changed it too"}}}, nil
 }
 
-// emptyEntryLedger is the board's replayer and run ledger, whose Apply reports one loss that names no entry.
-type emptyEntryLedger struct {
-	boardengine.FabricReplay
+// fakeRunLedger is a run ledger and replayer that claims `notes/ledger.json` and names no run for any commit.
+type fakeRunLedger struct{}
+
+func (fakeRunLedger) Name() string { return "fake-ledger" }
+
+func (fakeRunLedger) Claims(path string) bool { return path == "notes/ledger.json" }
+
+func (fakeRunLedger) Apply(fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
+	return fabriclayout.ReplayResult{Empty: true}, nil
 }
 
-func (emptyEntryLedger) Apply(fabriclayout.ReplayRequest) (fabriclayout.ReplayResult, error) {
-	return fabriclayout.ReplayResult{Empty: true, Lost: []fabriclayout.ReplayFinding{{Reason: "origin changed it too"}}}, nil
-}
+func (fakeRunLedger) File() string { return "notes/ledger.json" }
+
+func (fakeRunLedger) Runs([]byte) ([]fabriclayout.LedgerRun, error) { return nil, nil }
+
+func (fakeRunLedger) CommitRuns(_, _ []byte, _ []string) ([]string, error) { return nil, nil }
 
 func TestBoltReplayers(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Not parallel: it empties and fills the process-wide registry of Bolt replayers.
-	boardkit.InstallReplay(t)
 
 	// divergedBolt commits rel on the Bolt checkout and moves origin past it.
 	// It returns the fixture, the checkout and the local commit.
@@ -116,12 +123,34 @@ func TestBoltReplayers(t *testing.T) {
 
 	t.Run("A replayer beside the board's that reports a loss has its kept change committed and the original tagged under its name", func(t *testing.T) {
 		f, board, local := divergedBolt(t, "notes/fake.json", "{\"kept\":true}\n")
+		defer fabricengine.WithoutBoltReplayersForTest()()
+		defer fabricengine.RegisterBoltReplayer(fakeRunLedger{})()
 		defer fabricengine.RegisterBoltReplayer(fakeReplayer{})()
+		upstream := gitkit.RevParse(t, board, "@{u}")
 
-		outcome, err := fabricengine.ReplayBoltForTest(f.hub.Location, board, nil)
+		snapshot, outcome, err := fabricengine.ReplaySnapshotForTest(f.hub.Location, board, upstream, nil, fabriccore.StoreBolt)
 		if err != nil {
-			t.Fatalf("ReplayBoltForTest: %v", err)
+			t.Fatalf("ReplaySnapshotForTest: %v", err)
 		}
+		if want := []fabriccore.Phase{fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
+			t.Errorf("phases read = %v, want %v", snapshot.Phases, want)
+		}
+		wantClaimants := map[string]string{"notes/fake.json": "fake"}
+		if commits := snapshot.Replay.Commits; len(commits) != 1 || !maps.Equal(commits[0].Claimants, wantClaimants) {
+			t.Errorf("commits read = %+v, want one claimed as %v", commits, wantClaimants)
+		}
+		if !snapshot.Replay.BaselineRead || snapshot.Replay.AfterPicks != upstream || len(snapshot.Replay.Baseline) != 0 {
+			t.Errorf("baseline = %q %v, read %v; want the upstream %s with no changed file", snapshot.Replay.AfterPicks, snapshot.Replay.Baseline, snapshot.Replay.BaselineRead, upstream)
+		}
+		var ran []fabriccore.ActionKind
+		for _, o := range snapshot.Outcomes {
+			ran = append(ran, o.Action.Kind)
+		}
+		wantRan := []fabriccore.ActionKind{fabriccore.ActionReplayPick, fabriccore.ActionByEntryApply, fabriccore.ActionSetAsideTag, fabriccore.ActionByEntryCommit}
+		if !slices.Equal(ran, wantRan) {
+			t.Errorf("actions run = %v, want %v", ran, wantRan)
+		}
+
 		wantTag := "set-aside/replayer/fake/" + local[:12]
 		if !slices.Equal(outcome.Replayed, []string{local}) || len(outcome.SetAside) != 1 || outcome.SetAside[0].Tag != wantTag || len(outcome.Lost) != 1 {
 			t.Errorf("outcome = %+v, want %s replayed, one loss and the original tagged %s", outcome, local, wantTag)
@@ -133,19 +162,5 @@ func TestBoltReplayers(t *testing.T) {
 			t.Errorf("notes/fake.json = %q, %v; want the replayer's kept bytes", data, err)
 		}
 		requireClean(t, board)
-	})
-
-	t.Run("A ledger loss that names no entry tags the original under the ledger's replayer name", func(t *testing.T) {
-		f, board, local := divergedBolt(t, "board.json", boardFileOf(t, boardEntry("a")))
-		defer fabricengine.RegisterBoltReplayer(emptyEntryLedger{})()
-
-		outcome, err := fabricengine.ReplayBoltForTest(f.hub.Location, board, nil)
-		if err != nil {
-			t.Fatalf("ReplayBoltForTest: %v", err)
-		}
-		wantTag := "set-aside/replayer/board/" + local[:12]
-		if len(outcome.SetAside) != 1 || outcome.SetAside[0].Commit != local || outcome.SetAside[0].Tag != wantTag {
-			t.Errorf("set aside = %+v, want %s under %s", outcome.SetAside, local, wantTag)
-		}
 	})
 }

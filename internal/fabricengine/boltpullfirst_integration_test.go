@@ -15,13 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -48,12 +48,7 @@ func newBoltFixture(t *testing.T) *boltFixture {
 // moveUpstream commits rel on the records upstream from a second clone and returns the new upstream tip.
 func (f *boltFixture) moveUpstream(rel, content string) string {
 	f.t.Helper()
-
-	other := filepath.Join(f.t.TempDir(), "other")
-	gitkit.Git(f.t, filepath.Dir(other), "clone", "--branch", f.branch, f.hub.RecordsBare, other)
-	sha := gitkit.CommitFile(f.t, other, rel, content, "upstream: "+rel)
-	gitkit.Git(f.t, other, "push", "origin", f.branch)
-	return sha
+	return gitkit.CommitOnBare(f.t, f.hub.RecordsBare, f.branch, rel, content, "upstream: "+rel)
 }
 
 // seedCommitLocal commits rel on the board under a labelled seed subject.
@@ -162,7 +157,6 @@ func TestBolt_PullHeldByAPauseWithoutTheBoardWriteLock(t *testing.T) {
 // Serial: it installs the process's network gate.
 func TestBolt_PushRecordedRetryHeldByAPauseWithoutTheBoardLocks(t *testing.T) {
 	tiergate.Require(t, 1)
-	boardkit.InstallReplay(t)
 	f := newBoltFixture(t)
 	gitkit.CommitFile(t, f.board, "notes/a.md", "a\n", "board change")
 	upstream := f.moveUpstream("notes/up.md", "up\n")
@@ -203,7 +197,6 @@ func TestBolt_PushRecordedRetryHeldByAPauseWithoutTheBoardLocks(t *testing.T) {
 func TestBolt_PushRecordedRetryHoldsTheBoardWriteLockForTheReplayAlone(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 	f := newBoltFixture(t)
 	gitkit.CommitFile(t, f.board, "notes/a.md", "a\n", "board change")
 	upstream := f.moveUpstream("notes/up.md", "up\n")
@@ -267,6 +260,40 @@ func TestBolt_PushRecordedRetryHoldsTheBoardWriteLockForTheReplayAlone(t *testin
 	}
 }
 
+// TestBoltPull_ReplaysAMovedBoardAsOneFlow covers the flow of a pull that replays:
+// the phases it reads, the commits each side lacks, the replay it runs and what it records.
+func TestBoltPull_ReplaysAMovedBoardAsOneFlow(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	f := newBoltFixture(t)
+	local := gitkit.CommitFile(t, f.board, "notes/local.md", "local\n", "local work")
+	upstream := f.moveUpstream("notes/up.md", "up\n")
+	rec := fabricengine.NewMutations(f.hub.Path)
+
+	snapshot, skip, detail, err := fabricengine.BoltPullSnapshotForTest(f.bolt, fabricengine.SyncOptions{}, rec)
+	if skip != "" || detail != "" || err != nil {
+		t.Fatalf("Pull() = (%q, %q, %v); want (\"\", \"\", nil)", skip, detail, err)
+	}
+
+	wantPhases := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseOrigin, fabriccore.PhaseUnderLock}
+	if !slices.Equal(snapshot.Phases, wantPhases) {
+		t.Errorf("phases = %v; want %v", snapshot.Phases, wantPhases)
+	}
+	if got := snapshot.BoltPull; !slices.Equal(got.Ahead, []string{local}) || !slices.Equal(got.Behind, []string{upstream}) {
+		t.Errorf("ahead = %v, behind = %v; want [%s] and [%s]", got.Ahead, got.Behind, local, upstream)
+	}
+	if got := snapshot.Outcomes; len(got) != 1 || got[0].Action.Kind != fabriccore.ActionRecordsReplay || got[0].Class != fabriccore.OutcomeDone {
+		t.Errorf("outcomes = %+v; want one done replay", got)
+	}
+	if got := gitkit.RevParse(t, f.board, "HEAD~1"); got != upstream {
+		t.Errorf("HEAD~1 = %s; want the local commit replayed onto %s", got, upstream)
+	}
+	want := []fabriclayout.Mutation{{Kind: fabriclayout.KindRepoAdvanced, Target: fabriclayout.BoltDirName, Detail: f.head()}}
+	if got := rec.Snapshot().Entries(); !slices.Equal(got, want) {
+		t.Errorf("mutations = %+v; want %+v", got, want)
+	}
+}
+
 // entriesOfKind returns the entries of rec's snapshot of the given kind, in order.
 func entriesOfKind(rec *fabricengine.Mutations, kind fabriclayout.Kind) []fabriclayout.Mutation {
 	var entries []fabriclayout.Mutation
@@ -281,145 +308,73 @@ func entriesOfKind(rec *fabricengine.Mutations, kind fabriclayout.Kind) []fabric
 func TestBolt_PullThenCommitWritten(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	stencilPath := fabriclayout.StencilsSubtreeRel() + "/loom/s.md"
 
 	t.Run("a board only behind fast-forwards, then lands each write as its own commit", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name string
-			// writes names each write: write n puts notes/n.md under the message "write n".
-			writes []string
-			check  func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations)
-		}{
-			{
-				name:   "one write records the advance, the file and the commit",
-				writes: []string{"a"},
-				check: func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations) {
-					want := []fabriclayout.Kind{fabriclayout.KindRepoAdvanced, fabriclayout.KindFileWritten, fabriclayout.KindCommitCreated}
-					if got := kindsOf(rec); !slices.Equal(got, want) {
-						t.Errorf("record kinds = %v, want %v", got, want)
-					}
-					if got := res.Mutations.Len(); got != len(want) {
-						t.Errorf("result record holds %d entries, want %d", got, len(want))
-					}
-				},
-			},
-			{
-				name:   "two writes land as two commits behind one pull",
-				writes: []string{"a", "b"},
-				check: func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations) {
-					if got := gitkit.Git(t, f.board, "log", "--format=%s", "-2"); strings.TrimSpace(got) != "write b\nwrite a" {
-						t.Errorf("commit subjects = %q, want write b over write a", got)
-					}
-				},
-			},
+		f := newBoltFixture(t)
+		upstream := f.moveUpstream("notes/up.md", "up\n")
+		var runs int
+		writes := []fabricengine.BoltWrite{
+			f.writeOf("notes/a.md", "a\n", "write a", &runs),
+			f.writeOf("notes/b.md", "b\n", "write b", &runs),
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newBoltFixture(t)
-				upstream := f.moveUpstream("notes/up.md", "up\n")
-				var runs int
-				var writes []fabricengine.BoltWrite
-				for _, name := range tt.writes {
-					writes = append(writes, f.writeOf("notes/"+name+".md", name+"\n", "write "+name, &runs))
-				}
-				rec := fabricengine.NewMutations(f.hub.Path)
+		rec := fabricengine.NewMutations(f.hub.Path)
 
-				res, err := f.bolt.PullThenCommitWritten(writes, rec)
-				if err != nil {
-					t.Fatalf("PullThenCommitWritten: %v", err)
-				}
-				if res.Skipped != "" || !res.Committed || len(res.SHAs) != len(tt.writes) || runs != len(tt.writes) {
-					t.Fatalf("result = %+v after %d write runs, want %d landed commits and no skip", res, runs, len(tt.writes))
-				}
-				if last := res.SHAs[len(res.SHAs)-1]; last != f.head() {
-					t.Errorf("last landed commit = %s, want it at head %s", last, f.head())
-				}
-				if !gitkit.IsAncestor(t, f.board, upstream, "HEAD") {
-					t.Errorf("upstream %s is not under the board's HEAD", upstream)
-				}
-				tt.check(t, f, res, rec)
-			})
+		res, err := f.bolt.PullThenCommitWritten(writes, rec)
+		if err != nil {
+			t.Fatalf("PullThenCommitWritten: %v", err)
+		}
+		if res.Skipped != "" || !res.Committed || len(res.SHAs) != 2 || runs != 2 {
+			t.Fatalf("result = %+v after %d write runs, want two landed commits and no skip", res, runs)
+		}
+		if res.SHAs[1] != f.head() {
+			t.Errorf("last landed commit = %s, want it at head %s", res.SHAs[1], f.head())
+		}
+		if !gitkit.IsAncestor(t, f.board, upstream, "HEAD") {
+			t.Errorf("upstream %s is not under the board's HEAD", upstream)
+		}
+		if got := gitkit.Git(t, f.board, "log", "--format=%s", "-2"); strings.TrimSpace(got) != "write b\nwrite a" {
+			t.Errorf("commit subjects = %q, want write b over write a", got)
+		}
+		want := []fabriclayout.Kind{
+			fabriclayout.KindRepoAdvanced,
+			fabriclayout.KindFileWritten, fabriclayout.KindCommitCreated,
+			fabriclayout.KindFileWritten, fabriclayout.KindCommitCreated,
+		}
+		if got := kindsOf(rec); !slices.Equal(got, want) {
+			t.Errorf("record kinds = %v, want %v", got, want)
+		}
+		if got := res.Mutations.Len(); got != len(want) {
+			t.Errorf("result record holds %d entries, want %d", got, len(want))
 		}
 	})
 
-	t.Run("seed commits ahead of a moved upstream are dropped and the write runs on the pulled copy", func(t *testing.T) {
+	t.Run("a seed commit ahead of a moved upstream is dropped, recorded and rewritten by the write", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name string
-			// arrange commits what the row adds on the board over the old seed commit.
-			arrange func(f *boltFixture)
-			// write is the row's one write.
-			write func(f *boltFixture, runs *int) fabricengine.BoltWrite
-			check func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations, oldSeed, upstream string)
-		}{
-			{
-				name:    "a rewritten seed path lands as the one commit past upstream and the drop is recorded",
-				arrange: func(*boltFixture) {},
-				write: func(f *boltFixture, runs *int) fabricengine.BoltWrite {
-					return f.writeOf(stencilPath, "new\n", fabriclayout.SeedCommitMessage("stencils", boltTestLabel), runs)
-				},
-				check: func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations, oldSeed, upstream string) {
-					if len(res.SHAs) != 1 {
-						t.Errorf("result = %+v, want one landed commit", res)
-					}
-					if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
-						t.Errorf("board is %d commits past upstream, want only the rewritten seed commit", got)
-					}
-					var dropped []string
-					for _, m := range rec.Snapshot().Entries() {
-						if m.Kind == fabriclayout.KindCommitsDropped {
-							dropped = append(dropped, m.Detail)
-						}
-					}
-					if !slices.Equal(dropped, []string{oldSeed}) {
-						t.Errorf("commits_dropped details = %v, want [%s]", dropped, oldSeed)
-					}
-				},
-			},
-			{
-				name: "a labelled seed message touching a path outside the subtrees is kept and replayed",
-				arrange: func(f *boltFixture) {
-					gitkit.CommitFile(f.t, f.board, "notes/x.md", "x\n", fabriclayout.SeedCommitMessage("stencils", boltTestLabel))
-				},
-				write: func(f *boltFixture, runs *int) fabricengine.BoltWrite {
-					return f.writeOf("notes/a.md", "a\n", "write a", runs)
-				},
-				check: func(t *testing.T, f *boltFixture, res fabriclayout.BoltWriteResult, rec *fabricengine.Mutations, oldSeed, upstream string) {
-					if got := gitkit.Git(t, f.board, "log", "--format=%s", upstream+"..HEAD"); !strings.Contains(got, fabriclayout.SeedCommitMessage("stencils", boltTestLabel)) {
-						t.Errorf("commits past upstream = %q, want the out-of-subtree commit replayed under its message", got)
-					}
-					if got, _ := os.ReadFile(filepath.Join(f.board, "notes", "x.md")); string(got) != "x\n" {
-						t.Errorf("notes/x.md = %q, want the replayed commit's content", got)
-					}
-				},
-			},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newBoltFixture(t)
-				oldSeed := f.seedCommitLocal(stencilPath, "old\n")
-				tt.arrange(f)
-				upstream := f.moveUpstream("notes/up.md", "up\n")
-				var runs int
-				rec := fabricengine.NewMutations(f.hub.Path)
+		f := newBoltFixture(t)
+		oldSeed := f.seedCommitLocal(stencilPath, "old\n")
+		upstream := f.moveUpstream("notes/up.md", "up\n")
+		var runs int
+		rec := fabricengine.NewMutations(f.hub.Path)
+		write := f.writeOf(stencilPath, "new\n", fabriclayout.SeedCommitMessage("stencils", boltTestLabel), &runs)
 
-				res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{tt.write(f, &runs)}, rec)
-				if err != nil {
-					t.Fatalf("PullThenCommitWritten: %v", err)
-				}
-				if res.Skipped != "" || runs != 1 {
-					t.Fatalf("result = %+v after %d write runs, want the seed commit dropped, one write run and no skip", res, runs)
-				}
-				if gitkit.IsAncestor(t, f.board, oldSeed, "HEAD") {
-					t.Errorf("the old seed commit %s survived the drop", oldSeed)
-				}
-				tt.check(t, f, res, rec, oldSeed, upstream)
-			})
+		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, rec)
+		if err != nil {
+			t.Fatalf("PullThenCommitWritten: %v", err)
+		}
+		if res.Skipped != "" || runs != 1 || len(res.SHAs) != 1 {
+			t.Fatalf("result = %+v after %d write runs, want one write run, one landed commit and no skip", res, runs)
+		}
+		if gitkit.IsAncestor(t, f.board, oldSeed, "HEAD") {
+			t.Errorf("the old seed commit %s survived the drop", oldSeed)
+		}
+		if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 1 {
+			t.Errorf("board is %d commits past upstream, want only the rewritten seed commit", got)
+		}
+		if dropped := entriesOfKind(rec, fabriclayout.KindCommitsDropped); len(dropped) != 1 || dropped[0].Detail != oldSeed {
+			t.Errorf("commits_dropped entries = %+v, want one with detail %s", dropped, oldSeed)
 		}
 	})
 
@@ -437,32 +392,19 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		if res.Skipped != "" || runs != 1 || len(res.SHAs) != 1 {
 			t.Fatalf("skipped %q after %d write runs with %d landed commits, want one write and no skip", res.Skipped, runs, len(res.SHAs))
 		}
+		wantMutations := []fabriclayout.Mutation{
+			{Kind: fabriclayout.KindRepoAdvanced, Target: fabriclayout.BoltDirName, Detail: gitkit.RevParse(t, f.board, "HEAD~1")},
+			{Kind: fabriclayout.KindFileWritten, Target: fabriclayout.BoltDirName + "/notes/a.md"},
+			{Kind: fabriclayout.KindCommitCreated, Target: fabriclayout.BoltDirName, Detail: f.head()},
+		}
+		if got := res.Mutations.Entries(); !slices.Equal(got, wantMutations) {
+			t.Errorf("result mutations = %+v; want %+v", got, wantMutations)
+		}
 		if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 2 {
 			t.Errorf("board is %d commits past upstream, want the replayed commit and the write", got)
 		}
 		if got, _ := os.ReadFile(filepath.Join(f.board, "notes", "local.md")); string(got) != "local\n" {
 			t.Errorf("notes/local.md = %q, want the replayed commit's content", got)
-		}
-	})
-
-	t.Run("a board commit of an unrelated entry over a moved upstream replays and the write runs", func(t *testing.T) {
-		t.Parallel()
-		f := newBoltFixture(t)
-		gitkit.CommitFile(t, f.board, "board.json", boardFileOf(t, boardEntry("a", withBoardTitle("A")), boardEntry("b", withBoardTitle("B"))), "base board")
-		gitkit.Git(t, f.board, "push", "origin", f.branch)
-		gitkit.CommitFile(t, f.board, "board.json", boardFileOf(t, boardEntry("a", withBoardTitle("A2")), boardEntry("b", withBoardTitle("B"))), "retitle a")
-		f.moveUpstream("board.json", boardFileOf(t, boardEntry("a", withBoardTitle("A")), boardEntry("b", withBoardTitle("B2"))))
-		var runs int
-
-		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
-		if err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
-		}
-		if res.Skipped != "" || runs != 1 {
-			t.Fatalf("skipped %q after %d write runs, want one write and no skip", res.Skipped, runs)
-		}
-		if got := boardTitles(t, f.board); got["a"] != "A2" || got["b"] != "B2" {
-			t.Errorf("board titles = %v, want a=A2 and b=B2", got)
 		}
 	})
 
@@ -520,21 +462,6 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 					t.Errorf("detail %q still names pull --rebase", res.SkipDetail)
 				}
 			})
-		}
-	})
-
-	t.Run("fetch failure skips with nothing written", func(t *testing.T) {
-		t.Parallel()
-		f := newBoltFixture(t)
-		gitkit.Git(t, f.board, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
-		var runs int
-
-		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
-		if err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
-		}
-		if res.Skipped != fabriclayout.BoltSkipFetchFailed || runs != 0 || !strings.Contains(res.SkipDetail, "origin") {
-			t.Errorf("skipped %q, %d writes run, detail %q; want fetch_failed naming origin and no write", res.Skipped, runs, res.SkipDetail)
 		}
 	})
 
@@ -596,37 +523,24 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a board with no upstream writes and commits", func(t *testing.T) {
+	t.Run("a board with no upstream writes and commits though the fetch fails", func(t *testing.T) {
 		t.Parallel()
-		for _, tc := range []struct {
-			name       string
-			fetchFails bool
-		}{
-			{name: "fetch succeeds"},
-			{name: "fetch fails", fetchFails: true},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				f := newBoltFixture(t)
-				gitkit.Git(t, f.board, "branch", "--unset-upstream")
-				if tc.fetchFails {
-					gitkit.Git(t, f.board, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
-				}
-				var runs int
-				rec := fabricengine.NewMutations(f.hub.Path)
+		f := newBoltFixture(t)
+		gitkit.Git(t, f.board, "branch", "--unset-upstream")
+		gitkit.Git(t, f.board, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "gone"))
+		var runs int
+		rec := fabricengine.NewMutations(f.hub.Path)
 
-				res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, rec)
-				if err != nil {
-					t.Fatalf("PullThenCommitWritten: %v", err)
-				}
-				if res.Skipped != "" || runs != 1 || len(res.SHAs) != 1 || res.SHAs[0] != f.head() {
-					t.Errorf("result = %+v after %d write runs, head %s; want one landed commit at head and no skip", res, runs, f.head())
-				}
-				want := []fabriclayout.Kind{fabriclayout.KindFileWritten, fabriclayout.KindCommitCreated}
-				if got := kindsOf(rec); !slices.Equal(got, want) {
-					t.Errorf("record kinds = %v, want %v", got, want)
-				}
-			})
+		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, rec)
+		if err != nil {
+			t.Fatalf("PullThenCommitWritten: %v", err)
+		}
+		if res.Skipped != "" || runs != 1 || len(res.SHAs) != 1 || res.SHAs[0] != f.head() {
+			t.Errorf("result = %+v after %d write runs, head %s; want one landed commit at head and no skip", res, runs, f.head())
+		}
+		want := []fabriclayout.Kind{fabriclayout.KindFileWritten, fabriclayout.KindCommitCreated}
+		if got := kindsOf(rec); !slices.Equal(got, want) {
+			t.Errorf("record kinds = %v, want %v", got, want)
 		}
 	})
 
@@ -824,7 +738,6 @@ func TestBolt_PullThenCommitWritten_RefusesARecordsStoreWithNoNamespacedFetchRef
 func TestBolt_PushRecorded_DropsSeedCommitsOnRebaseConflict(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	stencilPath := fabriclayout.StencilsSubtreeRel() + "/loom/s.md"
 
@@ -859,32 +772,6 @@ func TestBolt_PushRecorded_DropsSeedCommitsOnRebaseConflict(t *testing.T) {
 		gitkit.CommitFile(t, f.board, "notes/a.md", "mine\n", "board change")
 		tip := f.head()
 		f.moveUpstream(stencilPath, "upstream\n")
-		other := filepath.Join(t.TempDir(), "other")
-		gitkit.Git(t, filepath.Dir(other), "clone", "--branch", f.branch, f.hub.RecordsBare, other)
-		gitkit.CommitFile(t, other, "notes/a.md", "theirs\n", "upstream: notes/a.md")
-		gitkit.Git(t, other, "push", "origin", f.branch)
-		rec := fabricengine.NewMutations(f.hub.Path)
-
-		err := f.bolt.PushRecorded(fabricengine.SyncOptions{}, rec)
-
-		var failed *fabricengine.PushFailedError
-		if !errors.As(err, &failed) || failed.Record.Class != fabriclayout.PushFailureNotFastForward || !errors.Is(err, gitrepo.ErrPushRejected) {
-			t.Errorf("PushRecorded error = %v, want a not-fast-forward *PushFailedError satisfying ErrPushRejected", err)
-		}
-		if f.head() != tip {
-			t.Errorf("head = %s, want the original tip %s", f.head(), tip)
-		}
-		f.requireCleanBoard()
-		if n := rec.Snapshot().Len(); n != 0 {
-			t.Errorf("record holds %d entries, want none", n)
-		}
-	})
-
-	t.Run("a conflict with no seed commits ahead returns the error without a drop", func(t *testing.T) {
-		t.Parallel()
-		f := newBoltFixture(t)
-		gitkit.CommitFile(t, f.board, "notes/a.md", "mine\n", "board change")
-		tip := f.head()
 		f.moveUpstream("notes/a.md", "theirs\n")
 		rec := fabricengine.NewMutations(f.hub.Path)
 

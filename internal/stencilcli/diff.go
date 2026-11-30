@@ -24,11 +24,11 @@ import (
 
 	"github.com/Knatte18/loomyard/contracts/stencils"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/stencil"
+	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
@@ -102,7 +102,7 @@ func runDiffOne(cmd *cobra.Command, out io.Writer, l *lymcwd.Location, name stri
 	case !stamped:
 		reason = "on-disk stencil carries no parseable stamp"
 	default:
-		recovered, foundRev, ok, err := fabricengine.StencilBaseByStamp(l.HubPath, name, stamp)
+		recovered, foundRev, ok, err := stencilsource.StencilBaseByStamp(l.HubPath, name, stamp)
 		if err != nil {
 			clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("stencil: recover base for %q: %v", name, err)))
 			return

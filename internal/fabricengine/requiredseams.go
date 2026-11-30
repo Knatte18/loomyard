@@ -1,5 +1,5 @@
 // requiredseams.go holds fabric's process-wide required seams: where run records sit, the locks a run is held by,
-// and the reading of a status record.
+// and the reading and rewinding of a status record.
 // Each is a set of function values in fabric's own vocabulary, supplied from outside fabric.
 
 package fabricengine
@@ -22,6 +22,12 @@ type RunRecordPaths struct {
 	StatusFile func(prime *lymcwd.Location, runID string) string
 	// TreeStatusRel returns the slash-separated path of one run's status record in a records tree.
 	TreeStatusRel func(runID string) (string, error)
+	// RunsRootRel returns the path of the directory every run's records sit under, relative to an anchor.
+	RunsRootRel func() string
+	// RunDirRel returns the path of one run's record directory, relative to the anchor of l.
+	RunDirRel func(l *lymcwd.Location, runID string) string
+	// SelfRunID is the run ID of a pair's own run.
+	SelfRunID string
 }
 
 // RunLocks is the locks a run is held by.
@@ -32,7 +38,7 @@ type RunLocks struct {
 	StatusLock func(l *lymcwd.Location, runID string) string
 }
 
-// StatusCodec reads a run's status record from its bytes.
+// StatusCodec reads a run's status record from its bytes, and writes one back.
 type StatusCodec struct {
 	// LastMachine returns the machine the record's last history entry names, or "" when it has none.
 	LastMachine func(data []byte) (string, error)
@@ -41,6 +47,13 @@ type StatusCodec struct {
 	// Takeover returns the record's takeover entry.
 	// found is false when the record holds none, and bytes that do not parse return an error.
 	Takeover func(data []byte) (entry fabriclayout.TakeoverEntry, found bool, err error)
+	// Unfinished reports whether the record names a state other than done.
+	Unfinished func(data []byte) (bool, error)
+	// Rows returns the record's current producer, state and history producers.
+	Rows func(data []byte) (fabriclayout.RunStatusRows, error)
+	// Rewind writes the record data holds at statusPath under the lock at lockPath, keeping the keys the file holds.
+	// Bytes that do not parse return parseErr with nothing written, and a failed write returns writeErr.
+	Rewind func(data []byte, statusPath, lockPath string) (parseErr, writeErr error)
 }
 
 var (

@@ -6,6 +6,7 @@ package fabriccli_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -187,6 +188,73 @@ func TestInstallRequiredSeams(t *testing.T) {
 		if entry != tt.want || found != tt.wantFound || (err != nil) != tt.wantErr {
 			t.Errorf("%s: Takeover() = %+v, %v, %v; want %+v, %v, error %v", tt.name, entry, found, err, tt.want, tt.wantFound, tt.wantErr)
 		}
+	}
+
+	paths := fabriccli.RunRecordPathsForTest()
+	if got, want := paths.RunsRootRel(), shedrun.RunsRootRel(); got != want {
+		t.Errorf("RunsRootRel() = %q; want %q", got, want)
+	}
+	if got, want := paths.RunDirRel(pair, slug), shedrun.RunDirRel(pair, slug); got != want {
+		t.Errorf("RunDirRel(%q) = %q; want %q", slug, got, want)
+	}
+	if got := paths.SelfRunID; got != shedrun.SelfRunID {
+		t.Errorf("SelfRunID = %q; want %q", got, shedrun.SelfRunID)
+	}
+
+	codec := fabriccli.StatusCodecForTest()
+	writtenByShed := func(name string, status shedengine.Status) []byte {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), name)
+		err := state.UpdateJSON(path, path+".lock", func(shedengine.Status, bool) (shedengine.Status, error) {
+			return status, nil
+		})
+		if err != nil {
+			t.Fatalf("UpdateJSON(%s): %v", path, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile(%s): %v", path, err)
+		}
+		return data
+	}
+	running := writtenByShed("running.json", shedengine.Status{
+		CurrentProducer: "third",
+		State:           shedengine.StateRunning,
+		History: []shedengine.HistoryEntry{
+			{Producer: "first", Outcome: shedengine.Done},
+			{Producer: "second", Outcome: shedengine.Done},
+		},
+	})
+	done := writtenByShed("done.json", shedengine.Status{State: shedengine.StateDone})
+	for _, tt := range []struct {
+		name string
+		data []byte
+		want bool
+	}{{"Running", running, true}, {"Done", done, false}} {
+		if got, err := codec.Unfinished(tt.data); err != nil || got != tt.want {
+			t.Errorf("%s: Unfinished() = %v, %v; want %v, nil", tt.name, got, err, tt.want)
+		}
+	}
+	wantRows := fabriclayout.RunStatusRows{CurrentProducer: "third", State: string(shedengine.StateRunning), HistoryProducers: []string{"first", "second"}}
+	if got, err := codec.Rows(running); err != nil || !reflect.DeepEqual(got, wantRows) {
+		t.Errorf("Rows() = %+v, %v; want %+v, nil", got, err, wantRows)
+	}
+	notJSON := []byte("{not json")
+	if _, err := codec.Unfinished(notJSON); err == nil {
+		t.Error("Unfinished() of bytes that are not JSON = nil error; want one")
+	}
+	if _, err := codec.Rows(notJSON); err == nil {
+		t.Error("Rows() of bytes that are not JSON = nil error; want one")
+	}
+	untouched := filepath.Join(t.TempDir(), "status.json")
+	if err := os.WriteFile(untouched, done, 0o644); err != nil {
+		t.Fatalf("WriteFile(%s): %v", untouched, err)
+	}
+	if parseErr, writeErr := codec.Rewind(notJSON, untouched, untouched+".lock"); parseErr == nil || writeErr != nil {
+		t.Errorf("Rewind() of bytes that are not JSON = %v, %v; want a parse error alone", parseErr, writeErr)
+	}
+	if got, err := os.ReadFile(untouched); err != nil || string(got) != string(done) {
+		t.Errorf("status file after the refused Rewind() = %q, %v; want %q", got, err, done)
 	}
 
 	// The records branch is left diverged from origin, so a call that got past its refusal would fetch, push or record.

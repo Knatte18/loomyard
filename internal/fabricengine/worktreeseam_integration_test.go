@@ -24,12 +24,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -201,7 +199,6 @@ func TestWorktreeSeam_Events(t *testing.T) {
 	// Every later subtest's template copy is taken before the seam is installed:
 	// a template's first build must not run under the fake seam.
 	// The reconcile fixtures copy the "." shape inside buildReconcileFixture, so one copy here builds that template first.
-	boardkit.InstallReplay(t)
 	hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	boltOnlyOrigin := newOriginHub(t)
 	failingPullOrigin := newOriginHub(t)
@@ -322,28 +319,6 @@ func TestWorktreeSeam_Events(t *testing.T) {
 		requireWarning(t, "CloneAndWire() error", err.Error(), made.event.Root)
 		if _, statErr := os.Stat(made.event.Root); statErr != nil {
 			t.Errorf("prime %s is missing: %v; want the clone left intact", made.event.Root, statErr)
-		}
-	})
-
-	t.Run("A clone leaves the prime rendered by the heddle seam", func(t *testing.T) {
-		t.Cleanup(fabricengine.InstallWorktreeSeam(heddleengine.Seam{}))
-		container := t.TempDir()
-
-		res, err := fabriccli.CloneAndWire(container, fabriclayout.CloneOptions{
-			WeftURL:   filepath.ToSlash(hub.RecordsBare),
-			WarpURL:   filepath.ToSlash(hub.CodeBare),
-			Shortname: hubforge.TestShortname,
-		})
-		if err != nil {
-			t.Fatalf("CloneAndWire() error = %v", err)
-		}
-		hubforge.RegisterTeardown(t, res.HubPath)
-		if res.SeamWarning != "" {
-			t.Errorf("CloneResult.SeamWarning = %q; want none", res.SeamWarning)
-		}
-		rendered, err := os.ReadFile(filepath.Join(res.PrimeCwd, "CLAUDE.local.md"))
-		if err != nil || !strings.HasPrefix(string(rendered), heddleengine.Marker) {
-			t.Errorf("prime CLAUDE.local.md = %q, %v; want a file rendered by heddle", rendered, err)
 		}
 	})
 

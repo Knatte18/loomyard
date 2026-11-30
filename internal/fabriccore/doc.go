@@ -79,6 +79,36 @@
 // So are the rules of replaying local records commits onto their upstream.
 // They say which commits are skipped and how each changed path is carried, and word a conflict stop.
 //
+// So is the flow of a records replay.
+// It narrows the ended set to the runs this machine's own landing has not reached.
+// It classes each local commit as dropped, set aside, picked or applied by entry,
+// and it restores the starting tip when a step past the picks fails.
+//
+// So is the flow of a pull.
+// It refuses an unsupplied process.
+// It brings the weft level by a pull, or by a replay under the replay's locks.
+// It moves warp by a reset, refusing a dirty, rewound or unreachable warp and re-anchoring after a rewrite.
+//
+// So is the flow of the Bolt pull.
+// It fetches with no lock, reads under the push and board write locks, and fast-forwards or replays.
+// It skips a failed fetch, a dirty board and a diverged one.
+//
+// So is the flow of the hub pull.
+// It pulls the board, the prime and each local beam in turn.
+//
+// So is the flow of a pair's fast-forward to its upstream.
+// It refuses a merge record, a dirty code worktree and a move that is no fast-forward.
+// Otherwise it lists the records pull before the code reset.
+//
+// So is the flow that reads a code branch's tips.
+// It asks for each ancestry answer only while the relation to the upstream depends on it.
+//
+// So is the rule of when a kept answer about a code HEAD still holds.
+//
+// So is the flow of the reconcile sweep.
+// It walks each pair, recreates or adopts a missing records worktree and records a missing anchor marker.
+// It rewires a broken junction set and removes the stale junctions, then compares the warp binding.
+//
 // So are the rules of the task patch's skip list and of a history that only merges from the parent made.
 //
 // So is the flow that discards a task branch.
@@ -98,6 +128,16 @@
 // So are the flows that continue a merge, abort it and stage its resolutions.
 // They refuse under the write lock for a continue and an abort, and stage nothing before every path is placed.
 // They also give the answers of the mid-merge probes.
+//
+// So is the flow that returns a run to its previous transition.
+// It refuses an unsupplied process.
+// It reads the transitions and the status at the previous one.
+// It lists the rewind and its commit.
+//
+// So are the rules of the runs origin has ended.
+// They say which runs the run ledger on origin ends, at its tip and then through its history.
+// They also name the read that decision needs next.
+// They also say from a run's status rows whether this machine's own landing has passed its Finalize merge.
 //
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -22,47 +23,65 @@ import (
 // A missing local branch is an error naming it; a failed fetch is an error naming the command that reproduces it.
 // A branch with no configured or no fetched upstream returns ParentNoUpstream with an empty Upstream.
 func (f *Fabric) ReadParentTips(branch string, fetch bool) (fabriclayout.ParentTips, error) {
-	if fetch {
-		if err := f.code.Fetch(); err != nil {
-			return fabriclayout.ParentTips{}, fmt.Errorf("fabricengine: read tips of %q: %w", branch, err)
+	snapshot, err := f.runParentTips(branch, fetch)
+	if err != nil {
+		return fabriclayout.ParentTips{}, err
+	}
+	facts := snapshot.ParentTips
+	return fabriclayout.ParentTips{Local: facts.Local, Upstream: facts.Upstream, Relation: fabriccore.ParentTipsVerdict(snapshot)}, nil
+}
+
+// runParentTips runs the parent-tips flow for branch and returns the snapshot it ended on.
+func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, error) {
+	facts := fabriccore.ParentTipFacts{Fetch: fetch}
+	failed := func(step string, err error) error {
+		return fmt.Errorf("fabricengine: read tips of %q: %s%w", branch, step, err)
+	}
+	readTips := func() error {
+		if facts.Fetch {
+			if err := f.code.Fetch(); err != nil {
+				return failed("", err)
+			}
 		}
+		local, err := f.code.RefSHA("refs/heads/" + branch)
+		if err != nil {
+			return failed("local branch: ", err)
+		}
+		upstream, hasUpstream, err := f.code.Upstream(branch)
+		if err != nil {
+			return failed("upstream: ", err)
+		}
+		facts.TipsRead, facts.Local, facts.HasUpstream = true, local, hasUpstream
+		if hasUpstream {
+			facts.Upstream = upstream
+		}
+		return nil
 	}
-
-	local, err := f.code.RefSHA("refs/heads/" + branch)
-	if err != nil {
-		return fabriclayout.ParentTips{}, fmt.Errorf("fabricengine: read tips of %q: local branch: %w", branch, err)
+	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+		for _, field := range fields {
+			var err error
+			switch field {
+			case fabriccore.FieldParentTips:
+				if err := readTips(); err != nil {
+					return err
+				}
+			case fabriccore.FieldParentTipBehind:
+				facts.BehindRead = true
+				if facts.Behind, err = f.code.IsAncestor(facts.Local, facts.Upstream); err != nil {
+					return failed("classify: ", err)
+				}
+			case fabriccore.FieldParentTipAhead:
+				facts.AheadRead = true
+				if facts.Ahead, err = f.code.IsAncestor(facts.Upstream, facts.Local); err != nil {
+					return failed("classify: ", err)
+				}
+			}
+		}
+		snapshot.ParentTips = facts
+		return nil
 	}
-	upstream, hasUpstream, err := f.code.Upstream(branch)
-	if err != nil {
-		return fabriclayout.ParentTips{}, fmt.Errorf("fabricengine: read tips of %q: upstream: %w", branch, err)
-	}
-	if !hasUpstream {
-		return fabriclayout.ParentTips{Local: local, Relation: fabriclayout.ParentNoUpstream}, nil
-	}
-
-	tips := fabriclayout.ParentTips{Local: local, Upstream: upstream}
-	if local == upstream {
-		tips.Relation = fabriclayout.ParentEqual
-		return tips, nil
-	}
-	behind, err := f.code.IsAncestor(local, upstream)
-	if err != nil {
-		return fabriclayout.ParentTips{}, fmt.Errorf("fabricengine: read tips of %q: classify: %w", branch, err)
-	}
-	if behind {
-		tips.Relation = fabriclayout.ParentBehind
-		return tips, nil
-	}
-	ahead, err := f.code.IsAncestor(upstream, local)
-	if err != nil {
-		return fabriclayout.ParentTips{}, fmt.Errorf("fabricengine: read tips of %q: classify: %w", branch, err)
-	}
-	if ahead {
-		tips.Relation = fabriclayout.ParentAhead
-		return tips, nil
-	}
-	tips.Relation = fabriclayout.ParentDiverged
-	return tips, nil
+	start := fabriccore.ParentTipsRule(fabriccore.Snapshot{ParentTips: facts})
+	return runRule(fabriccore.ParentTipsRule, start, read, nil, nil, nil)
 }
 
 // ChangedPaths returns the paths that differ between from and to in the pair's code repository.
@@ -271,56 +290,79 @@ func (f *Fabric) ConflictsWith(ref string) (bool, error) {
 // It then resets the code side to the upstream the fetch returned.
 // opts.SkipGit skips the weft side.
 func (f *Fabric) FastForwardPair(opts SyncOptions) (res fabriclayout.FastForwardResult, err error) {
+	_, res, err = f.runFastForward(opts)
+	return res, err
+}
+
+// runFastForward runs the fast-forward flow and returns the snapshot it ended on beside the result.
+func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot, res fabriclayout.FastForwardResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	recordExists, err := f.mergeRecordExists()
-	if err != nil {
-		return fabriclayout.FastForwardResult{}, err
+	facts := fabriccore.FastForwardFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}
+	readOrigin := func() (err error) {
+		if err := f.code.Fetch(); err != nil {
+			return err
+		}
+		facts.OriginRead = true
+		if facts.Dirty, err = f.warpWorktreeDirty(); err != nil || facts.Dirty {
+			return err
+		}
+		if facts.Upstream, err = f.warpUpstreamSHA(); err != nil {
+			return err
+		}
+		if facts.Head, err = f.code.CurrentSHA(); err != nil {
+			return err
+		}
+		facts.FastForward, err = f.code.IsAncestor(facts.Head, facts.Upstream)
+		return err
 	}
-	if recordExists {
-		return fabriclayout.FastForwardResult{Refusal: fabriclayout.FastForwardMergeInProgress}, nil
-	}
-
-	if err := f.code.Fetch(); err != nil {
-		return fabriclayout.FastForwardResult{}, err
-	}
-	dirty, err := f.warpWorktreeDirty()
-	if err != nil {
-		return fabriclayout.FastForwardResult{}, err
-	}
-	if dirty {
-		return fabriclayout.FastForwardResult{Refusal: fabriclayout.FastForwardDirty}, nil
-	}
-
-	upstreamSHA, err := f.warpUpstreamSHA()
-	if err != nil {
-		return fabriclayout.FastForwardResult{}, err
-	}
-	localHEAD, err := f.code.CurrentSHA()
-	if err != nil {
-		return fabriclayout.FastForwardResult{}, err
-	}
-	isFastForward, err := f.code.IsAncestor(localHEAD, upstreamSHA)
-	if err != nil {
-		return fabriclayout.FastForwardResult{}, err
-	}
-	if !isFastForward {
-		return fabriclayout.FastForwardResult{Refusal: fabriclayout.FastForwardNotFastForward}, nil
-	}
-
-	if !opts.SkipGit {
-		f.fastForwardWeft(rec, opts)
+	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) (err error) {
+		for _, field := range fields {
+			switch field {
+			case fabriccore.FieldFastForwardRecord:
+				facts.RecordRead = true
+				facts.RecordExists, err = f.mergeRecordExists()
+			case fabriccore.FieldFastForwardOrigin:
+				err = readOrigin()
+			}
+			if err != nil {
+				return err
+			}
+		}
+		snapshot.FastForward = facts
+		return nil
 	}
 
-	if err := f.ResetHard(rec, upstreamSHA); err != nil {
-		return fabriclayout.FastForwardResult{}, err
+	var actionErr error
+	runners := keepingLastError(&actionErr, map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionWeftPull: func(fabriccore.Action) error {
+			f.fastForwardWeft(rec, opts)
+			return nil
+		},
+		fabriccore.ActionResetHard: func(action fabriccore.Action) error {
+			if err := f.ResetHard(rec, action.SHA); err != nil {
+				return err
+			}
+			f.recordWarpAdvance(rec, facts.Head)
+			// The pair took in origin's commits; the worktree seam hears of them.
+			// The call logs a failure and never fails the move.
+			f.fireTookIn(facts.Head, action.SHA)
+			return nil
+		},
+	})
+
+	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), read, nil, runners, nil)
+	if err != nil {
+		return snapshot, fabriclayout.FastForwardResult{}, err
 	}
-	f.recordWarpAdvance(rec, localHEAD)
-	// The pair took in origin's commits; the worktree seam hears of them.
-	// The call logs a failure and never fails the move.
-	f.fireTookIn(localHEAD, upstreamSHA)
-	return fabriclayout.FastForwardResult{NewHead: upstreamSHA}, nil
+	if refusal := fabriccore.FastForwardVerdict(snapshot); refusal != "" {
+		return snapshot, fabriclayout.FastForwardResult{Refusal: refusal}, nil
+	}
+	if actionErr != nil {
+		return snapshot, fabriclayout.FastForwardResult{}, actionErr
+	}
+	return snapshot, fabriclayout.FastForwardResult{NewHead: snapshot.FastForward.Upstream}, nil
 }
 
 // fastForwardWeft pulls the weft during a fast-forward.

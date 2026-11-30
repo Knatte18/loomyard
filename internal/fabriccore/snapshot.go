@@ -116,6 +116,24 @@ type Snapshot struct {
 	Discard DiscardFacts
 	// Merge is what is read for one merge-in or merge.
 	Merge MergeFacts
+	// CodeTipSettle is what is read for returning a run to its previous transition.
+	CodeTipSettle CodeTipSettleFacts
+	// EndedSet is what is read for deciding which runs origin has ended.
+	EndedSet EndedSetFacts
+	// Replay is what a records replay is handed and reads.
+	Replay ReplayFacts
+	// Pull is what a pull is handed and reads.
+	Pull PullFacts
+	// BoltPull is what a Bolt pull is handed and reads.
+	BoltPull BoltPullFacts
+	// HubPull is what a hub pull is handed and reads.
+	HubPull HubPullFacts
+	// FastForward is what a fast-forward of a pair is handed and reads.
+	FastForward FastForwardFacts
+	// ParentTips is what a read of a branch's tips is handed and reads.
+	ParentTips ParentTipFacts
+	// Sweep is what the reconcile sweep reads.
+	Sweep ReconcileSweepFacts
 	// Backoff holds the delays between the attempts of a retried step, in order.
 	Backoff []time.Duration
 	// Outcomes are the outcomes of every action run so far.

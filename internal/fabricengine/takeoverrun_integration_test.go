@@ -46,7 +46,16 @@ func newTakeoverFixture(t *testing.T) *takeoverFixture {
 	treeStatusRel := func(runID string) (string, error) {
 		return path.Join(lymdirs.LymDirName, "takeover-status", runID, "record.json"), nil
 	}
-	t.Cleanup(fabricengine.SetRunRecordPaths(&fabricengine.RunRecordPaths{TreeStatusRel: treeStatusRel}))
+	runsRootRel := path.Join(lymdirs.LymDirName, "takeover-status")
+	t.Cleanup(fabricengine.SetRunRecordPaths(&fabricengine.RunRecordPaths{
+		TreeStatusRel: treeStatusRel,
+		StatusFile: func(prime *lymcwd.Location, runID string) string {
+			return filepath.Join(prime.AnchorPath(), filepath.FromSlash(runsRootRel), runID, "record.json")
+		},
+		RunsRootRel: func() string { return runsRootRel },
+		RunDirRel:   func(_ *lymcwd.Location, runID string) string { return path.Join(runsRootRel, runID) },
+		SelfRunID:   "self",
+	}))
 	t.Cleanup(fabricengine.SetRunLocks(&fabricengine.RunLocks{StatusLock: func(l *lymcwd.Location, runID string) string {
 		return filepath.Join(l.HubPath, "takeover-status-"+l.WorktreeName+"-"+runID+".lock")
 	}}))

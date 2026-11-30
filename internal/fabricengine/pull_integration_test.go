@@ -14,18 +14,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -85,7 +86,6 @@ func rewriteWarpRemoteHistory(t *testing.T, fixturesDir, bareDir, resetToSHA str
 func TestPull_AbortsOnUnpushedPlusDiverged(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	fixturesDir := t.TempDir()
 	f, warpPath, bareDir, weftFixture, _, warpSHAs, _ := buildReconcileFixture(t, fixturesDir, 1)
@@ -149,12 +149,7 @@ func TestPull_DirtyWarpRefusesBeforeMovingWarp(t *testing.T) {
 
 	preWarpHEAD := fabricengine.CurrentSHAForTest(t, warpPath)
 
-	clone := filepath.Join(fixturesDir, "warp-clone-dirty-ff")
-	gitkit.MustRun(t, fixturesDir, "git", "clone", bareDir, clone)
-	gitkit.Git(t, clone, "config", "user.email", "test@test.com")
-	gitkit.Git(t, clone, "config", "user.name", "Test")
-	gitkit.CommitFile(t, clone, "ff-file.txt", "ff change", "ff change")
-	gitkit.MustRun(t, clone, "git", "push")
+	gitkit.CommitOnBare(t, bareDir, "main", "ff-file.txt", "ff change", "ff change")
 
 	// Dirty a tracked warp file, the state a fast-forward must not overwrite.
 	dirtyFile := filepath.Join(warpPath, "README")
@@ -231,9 +226,7 @@ func TestPull_EmptyIndexNoDrift(t *testing.T) {
 func TestPull_WeftDivergedAndWarpFetchFails_PartialError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
-	fixturesDir := t.TempDir()
 	warpPath := fabricengine.NewPlainWarpRepoForTest(t)
 	weftFixture := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	f := fabricengine.NewFabricForTest(t, warpPath, weftFixture.PrimeRecords())
@@ -247,12 +240,7 @@ func TestPull_WeftDivergedAndWarpFetchFails_PartialError(t *testing.T) {
 	weftBranch := fabriclayout.RecordsBranchName("main")
 	gitkit.MustRun(t, weftFixture.PrimeRecords(), "git", "push", "-u", "origin", weftBranch)
 
-	cloneB := filepath.Join(fixturesDir, "weft-cloneB")
-	gitkit.MustRun(t, fixturesDir, "git", "clone", "-q", "-b", weftBranch, weftFixture.RecordsBare, cloneB)
-	gitkit.Git(t, cloneB, "config", "user.email", "test@test.com")
-	gitkit.Git(t, cloneB, "config", "user.name", "Test")
-	gitkit.CommitFile(t, cloneB, "status.json", "from clone b", "b")
-	gitkit.MustRun(t, cloneB, "git", "push", "-q")
+	gitkit.CommitOnBare(t, weftFixture.RecordsBare, weftBranch, "status.json", "from clone b", "b")
 
 	// Diverge local weft too, on the same path, so the replay of the local commit conflicts.
 	gitkit.CommitFile(t, weftFixture.PrimeRecords(), "status.json", "local weft change", "local weft change")
@@ -324,7 +312,6 @@ func commitWeftSide(t *testing.T, dir, rel, content, marker, message string) str
 // It then advances warp's remote with a clean commit, so a pull runs both of its arms.
 func newDivergedWeftFixture(t *testing.T, originRel, originContent, originMarker, localRel, localContent, localMarker string) divergedWeftFixture {
 	t.Helper()
-	boardkit.InstallReplay(t)
 
 	fixturesDir := t.TempDir()
 	f, warpPath, bareDir, weftFixture, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
@@ -344,12 +331,7 @@ func newDivergedWeftFixture(t *testing.T, originRel, originContent, originMarker
 	localSHA := commitWeftSide(t, weftPath, localRel, localContent, localMarker, "local weft change")
 
 	// Advance warp's remote with a clean, non-rewritten commit.
-	clone := filepath.Join(fixturesDir, "warp-clone-weft-diverge")
-	gitkit.MustRun(t, fixturesDir, "git", "clone", bareDir, clone)
-	gitkit.Git(t, clone, "config", "user.email", "test@test.com")
-	gitkit.Git(t, clone, "config", "user.name", "Test")
-	warpFFSHA := gitkit.CommitFile(t, clone, "ff-file.txt", "ff change", "ff change")
-	gitkit.MustRun(t, clone, "git", "push")
+	warpFFSHA := gitkit.CommitOnBare(t, bareDir, "main", "ff-file.txt", "ff change", "ff change")
 
 	return divergedWeftFixture{
 		f: f, warpPath: warpPath, weftPath: weftPath, weftBranch: gitkit.CurrentBranch(t, weftPath),
@@ -469,9 +451,33 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 		t.Parallel()
 		fx := newDivergedWeftFixture(t, "from-clone-b.txt", "b", "", "local-only.txt", "local weft change", "")
 
-		result, err := fx.f.Pull(fabricengine.SyncOptions{})
+		snapshot, result, err := fabricengine.PullSnapshotForTest(fx.f, fabricengine.SyncOptions{})
 		if err != nil {
 			t.Fatalf("Pull() error = %v; want nil (the local weft commit replays)", err)
+		}
+		wantPhases := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseOrigin}
+		if !slices.Equal(snapshot.Phases, wantPhases) {
+			t.Errorf("phases read = %v; want %v", snapshot.Phases, wantPhases)
+		}
+		if facts := snapshot.Pull; !slices.Equal(facts.Ahead, []string{fx.localSHA}) || !slices.Equal(facts.Behind, []string{fx.originSHA}) || !facts.FastForward {
+			t.Errorf("read Ahead=%v Behind=%v FastForward=%v; want ahead %s, behind %s and a warp fast-forward", facts.Ahead, facts.Behind, facts.FastForward, fx.localSHA, fx.originSHA)
+		}
+		var ran []fabriccore.ActionKind
+		for _, o := range snapshot.Outcomes {
+			ran = append(ran, o.Action.Kind)
+		}
+		wantRan := []fabriccore.ActionKind{fabriccore.ActionWeftPull, fabriccore.ActionRecordsReplay, fabriccore.ActionResetHard}
+		if !slices.Equal(ran, wantRan) {
+			t.Errorf("actions run = %v; want %v", ran, wantRan)
+		}
+		warpTarget := hubRelForTest(t, fx.f, fx.warpPath)
+		wantEntries := []fabriclayout.Mutation{
+			{Kind: fabriclayout.KindRepoAdvanced, Target: hubRelForTest(t, fx.f, fx.weftPath), Detail: gitkit.RevParse(t, fx.weftPath, "HEAD")},
+			{Kind: fabriclayout.KindWorktreeReset, Target: warpTarget, Detail: fx.warpFFSHA},
+			{Kind: fabriclayout.KindRepoAdvanced, Target: warpTarget, Detail: fx.warpFFSHA},
+		}
+		if got := result.Mutations.Entries(); !slices.Equal(got, wantEntries) {
+			t.Errorf("mutation entries = %+v; want %+v", got, wantEntries)
 		}
 		if !result.WeftPulled {
 			t.Errorf("Pull() WeftPulled = false; want true (the weft was brought level)")
@@ -515,6 +521,7 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 		if got := fabricengine.CurrentSHAForTest(t, fx.weftPath); got != fx.weftHeadWas {
 			t.Errorf("weft HEAD after the stop = %q; want unchanged %q", got, fx.weftHeadWas)
 		}
+		requireClean(t, fx.weftPath)
 	})
 
 	t.Run("An uncommitted change on a replayed path returns a weft stop naming it", func(t *testing.T) {
@@ -689,7 +696,6 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 func TestPull_UpstreamAnchorStopRunsInTheAnchoredDir(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
 	hubforge.AddPair(t, hub, "task")
@@ -698,12 +704,7 @@ func TestPull_UpstreamAnchorStopRunsInTheAnchoredDir(t *testing.T) {
 	weftBranch := gitkit.CurrentBranch(t, weftPath)
 	gitkit.MustRun(t, weftPath, "git", "push", "-u", "origin", weftBranch)
 
-	cloneB := filepath.Join(t.TempDir(), "weft-cloneB")
-	gitkit.MustRun(t, filepath.Dir(cloneB), "git", "clone", "-q", "-b", weftBranch, hub.RecordsBare, cloneB)
-	gitkit.Git(t, cloneB, "config", "user.email", "test@test.com")
-	gitkit.Git(t, cloneB, "config", "user.name", "Test")
-	gitkit.CommitFile(t, cloneB, lymcwd.AnchorFileName, "other\n", "origin changes the marker")
-	gitkit.MustRun(t, cloneB, "git", "push", "-q")
+	gitkit.CommitOnBare(t, hub.RecordsBare, weftBranch, lymcwd.AnchorFileName, "other\n", "origin changes the marker")
 
 	loc, err := lymcwd.ResolveWorktree(warpPath)
 	if err != nil {
@@ -791,7 +792,6 @@ func TestPull_RecordsStoreWithNoNamespacedFetchRefspecFails(t *testing.T) {
 func TestPull_ReflogJudgesUnpushedAndRewinds(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	boardkit.InstallReplay(t)
 
 	t.Run("A fetched, never-pushed branch with a rewritten head takes the anchor walk", func(t *testing.T) {
 		t.Parallel()

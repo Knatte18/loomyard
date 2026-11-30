@@ -75,5 +75,5 @@ Rule: A code tip the run's last transition names, missing on origin, makes the r
 A run whose pair stands here and holds the tip is not held, since its pusher owes it.
 The owner's dobby pushes a tip its code branch holds and, past the grace, returns the run to its previous transition.
 
-Held by `TestOriginCodeTip` and `TestReturnToPreviousTransition` in `internal/fabricengine`
+Held by `TestOriginCodeTip` in `internal/fabricengine`, by `TestReturnToPreviousTransition` in `internal/shedengine`
 and by `TestSettleCodeTip` in `internal/battencli`.

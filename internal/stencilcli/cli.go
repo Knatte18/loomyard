@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
@@ -156,7 +157,7 @@ Examples:
 			running := buildvcs.Running()
 			binaryLabel := fabricengine.BinaryLabel()
 			mode := stencilstore.ModeFor(buildinfo.IsDev(), buildinfo.IsProduction(), running.Clean())
-			written, err := stencilstore.ForceRefresh(stencilsDir, stencils.Registry(), mode, fabricengine.StencilSource(l.WorktreePath(), sourceDir, running))
+			written, err := stencilstore.ForceRefresh(stencilsDir, stencils.Registry(), mode, stencilsource.StencilSource(l.WorktreePath(), sourceDir, running))
 			if err != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
 				return nil
@@ -180,7 +181,7 @@ Examples:
 			// That snapshot already includes the stencils half's mutations.
 			// Both return early, leaving the stencils commit landed and reported as partial.
 			specsDir := fabriclayout.SpecsDir(l.HubPath)
-			specsWritten, specsErr := stencilstore.ForceRefresh(specsDir, specs.Registry(), mode, fabricengine.StencilSource(l.WorktreePath(), "", running))
+			specsWritten, specsErr := stencilstore.ForceRefresh(specsDir, specs.Registry(), mode, stencilsource.StencilSource(l.WorktreePath(), "", running))
 			if specsErr != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, specsErr.Error()))
 				return nil

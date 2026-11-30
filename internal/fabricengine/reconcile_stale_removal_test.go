@@ -1,5 +1,5 @@
 // reconcile_stale_removal_test.go covers the stale-junction sweep of Reconcile.
-// The sweep never claims the scratch link, a hub-reserved name or a user's own symlink,
+// The sweep never claims a hub-reserved name or a user's own symlink,
 // and a refused removal reports nothing and keeps the junction's exclude entry.
 // It also covers Unwire sparing a user's symlink at the anchor.
 
@@ -18,7 +18,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -34,65 +33,6 @@ func findReconcilePair(t *testing.T, pairs []fabriclayout.ReconcilePairResult, w
 	}
 	t.Fatalf("Reconcile result has no pair for weft path %s: %+v", weftPath, pairs)
 	return nil
-}
-
-// TestReconcile_CorrectJunctionsAreNoOp asserts that a pair with correct junctions is a true no-op.
-// The action is ReconcileActionAlreadyHealthy with an empty Detail.
-// It is never ReconcileActionStaleRemoved from an empty stale set.
-//
-//testtiming:keep a no-op Reconcile recording no link_removed mutation at the root .scratch link; coverage of its blocks by other tests does not show an assertion of this
-func TestReconcile_CorrectJunctionsAreNoOp(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: the logger capture below replaces process-global logger output.
-	const slug = "stale-removal-correct-noop"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	topology := h.Topology
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	warpLayout, err := lymcwd.Resolve(fabricengine.WorktreePath(l, slug))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(warp): %v", err)
-	}
-	if err := fabricengine.WireJunctions(warpLayout, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("setup WireJunctions: %v", err)
-	}
-
-	// Widen the repo-wide pathspec to match what is wired on disk above.
-	// The fixture's default empty pathspec alone would make _extra stale,
-	// so this widening keeps the pair a genuine no-op rather than a stale-removal case.
-	boardDir := fabriclayout.BoardDir(l.HubPath)
-	cfgPath := configengine.ConfigFile(boardDir, "fabric")
-	if err := os.WriteFile(cfgPath, []byte("branch_prefix: \"\"\npathspec: _lym _extra\n"), 0o644); err != nil {
-		t.Fatalf("widen repo-wide pathspec: %v", err)
-	}
-
-	logs := logcapture.Capture(t)
-	result, err := topology.Reconcile(l)
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-
-	pair := findReconcilePair(t, result.Pairs, fabricengine.RecordsWorktreePath(l, slug))
-	if pair.Action != fabriclayout.ReconcileActionAlreadyHealthy {
-		t.Errorf("Action = %q; want %q (fully correct pair, nothing to converge)", pair.Action, fabriclayout.ReconcileActionAlreadyHealthy)
-	}
-	if pair.Detail != "" {
-		t.Errorf("Detail = %q; want empty for a true no-op", pair.Detail)
-	}
-
-	root, target := scratchPaths(l, slug)
-	if got, want := describeEntry(t, root), "link:"+target; got != want {
-		t.Errorf("root .scratch = %q; want %q", got, want)
-	}
-	if lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug)); !containsLine(lines, "/.scratch") {
-		t.Errorf("exclude lines = %v; want /.scratch kept", lines)
-	}
-	if hasMutation(result.Mutations, fabriclayout.KindLinkRemoved, scratchHubRelative(t, l, root), "") {
-		t.Errorf("record %+v holds link_removed at the root .scratch", result.Mutations.Entries())
-	}
-	if strings.Contains(logs.String(), "stale-junction removal refused") {
-		t.Errorf("logs %q hold a refused stale-junction removal; the sweep must never claim the scratch link", logs.String())
-	}
 }
 
 // TestReconcile_NeverRemovesReservedHubName proves that Reconcile never sweeps a hub-reserved name.
@@ -233,7 +173,7 @@ func TestUnwire_PreservesUserSymlinkAtAnchor(t *testing.T) {
 
 // TestReconcile_RefusedStaleRemovalReportsNothing checks that a refused stale removal reports nothing.
 // The destructive gate refuses removal of the only stale junction.
-// applyStaleRemoval must not set Action to stale_removed or append a removed-detail naming it.
+// Reconcile must report neither stale_removed nor a removed detail for a refused removal.
 // It must also keep the junction's .git/info/exclude entry.
 // Stripping that entry would leave the still-present junction showing as untracked dirt.
 //

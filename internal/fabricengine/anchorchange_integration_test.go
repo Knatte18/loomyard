@@ -1,6 +1,6 @@
 // anchorchange_integration_test.go covers the change of a worktree's anchor over hubforge hubs.
 // It tests the move, every refusal, the failures that undo it and the re-runs that finish a killed run's records.
-// It also tests the integration of a change a second clone made, and the read of a run status at a weft's upstream.
+// It also tests the integration of a change a second clone made.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -772,53 +772,6 @@ func TestAnchorChange(t *testing.T) {
 		requireNoMoveRecord(t, primeWeft)
 		if got, err := os.ReadFile(filepath.Join(primeWeft, "sub", lymdirs.DotLymDirName, "kept.txt")); err != nil || string(got) != "kept\n" {
 			t.Errorf("sub/.lym/kept.txt = (%q, %v); want the file kept", got, err)
-		}
-	})
-
-	t.Run("UpstreamRunUnfinished reads the status at the fetched upstream tip", func(t *testing.T) {
-		const statusRel = "_lym/shed/" + mover + "/status.json"
-		tests := []struct {
-			name string
-			// upstreamRel and upstreamState are the status the second clone pushes, none when upstreamRel is empty.
-			upstreamRel, upstreamState string
-			want                       bool
-		}{
-			{name: "A checked-out status that reads unfinished and an upstream that reads finished is finished", upstreamRel: statusRel, upstreamState: "done", want: false},
-			{name: "An upstream status that reads unfinished is unfinished", upstreamRel: statusRel, upstreamState: "running", want: true},
-			{name: "An upstream with no status is finished", want: false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h := newAnchorHub(t)
-				hubforge.AddPair(t, h, mover)
-				weft := h.PairRecordsSibling(mover)
-				gitkit.CommitFile(t, weft, statusRel, `{"state":"running"}`, "local run status")
-				branch := gitkit.CurrentBranch(t, weft)
-				other := filepath.Join(t.TempDir(), "other")
-				gitkit.Git(t, filepath.Dir(other), "clone", "-q", "--branch", branch, h.RecordsBare, other)
-				if tt.upstreamRel != "" {
-					gitkit.CommitFile(t, other, tt.upstreamRel, fmt.Sprintf(`{"state":%q}`, tt.upstreamState), "second clone's run status")
-				} else {
-					gitkit.CommitFile(t, other, "unrelated.txt", "x\n", "second clone's unrelated commit")
-				}
-				gitkit.Git(t, other, "push", "-q", "origin", branch)
-				gitkit.Git(t, weft, "fetch", "-q", "origin")
-				pair, err := lymcwd.NamedWorktree(h.Path, mover)
-				if err != nil {
-					t.Fatalf("NamedWorktree: %v", err)
-				}
-				names, err := fabricengine.RepoWiredNames(pair)
-				if err != nil {
-					t.Fatalf("RepoWiredNames: %v", err)
-				}
-
-				got, err := fabricengine.UpstreamRunUnfinished(pair, names)
-
-				if err != nil || got != tt.want {
-					t.Errorf("UpstreamRunUnfinished() = (%v, %v); want (%v, nil)", got, err, tt.want)
-				}
-			})
 		}
 	})
 }

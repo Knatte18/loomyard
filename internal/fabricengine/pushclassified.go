@@ -128,6 +128,8 @@ type pushJob struct {
 // a deferral it reports writes a deferred record and returns nil, leaving the commits to the next push.
 // A takeover it reports is returned as it is, with no record and no notice.
 // That is a *TakeoverError or an error wrapping ErrHandedOver.
+// A *fabriccore.Refusal it reports is returned as it is too, with no record and no notice:
+// the process lacks a seam, so running the push again cannot succeed, and no further retry runs or waits.
 // A code-side retry fetches and pushes again only while origin's tip is contained in the local tip;
 // it reports the rejection at once when origin holds commits the branch lacks.
 // An unsettled rejection records as not_fast_forward when a fresh fetch shows origin holding commits the branch lacks;

@@ -1,17 +1,20 @@
-// stencilhistory_integration_test.go covers StencilBaseByStamp against a real hubforge hub.
+// basebystamp_integration_test.go covers StencilBaseByStamp against a real hubforge hub.
 // The hub's board is seeded and re-seeded with a changed default.
 // Each seed goes through CommitSeededStencils, as the real seeding pass drives it.
 
-package fabricengine_test
+package stencilsource_test
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -36,7 +39,7 @@ func seedStencil(t *testing.T, hub *hubforge.Hub, name string, content []byte, m
 	}
 }
 
-// TestStencilBaseByStamp covers the three outcomes over one hub whose stencil history grows step by step.
+// TestStencilBaseByStamp covers the lookup's outcomes over one hub whose stencil history grows step by step.
 // The steps run in order on the same stencil.
 // Each step seeds a body no earlier step seeded last, and looks up a stamp only its own seeding (or none) produced.
 // That keeps each expectation fixed as the history grows.
@@ -56,7 +59,7 @@ func TestStencilBaseByStamp(t *testing.T) {
 		newer := []byte("newer default body\n")
 		seedStencil(t, hub, name, newer, "lym: seed stencils (v2)")
 
-		base, rev, found, err := fabricengine.StencilBaseByStamp(hub.Path, name, olderStamp)
+		base, rev, found, err := stencilsource.StencilBaseByStamp(hub.Path, name, olderStamp)
 		if err != nil {
 			t.Fatalf("StencilBaseByStamp() error = %v; want nil", err)
 		}
@@ -77,7 +80,7 @@ func TestStencilBaseByStamp(t *testing.T) {
 		seedStencil(t, hub, name, []byte("only default body\n"), "lym: seed stencils")
 
 		const neverMatchedStamp = "0000000000000000000000000000000000000000000000000000000000000000"
-		base, rev, found, err := fabricengine.StencilBaseByStamp(hub.Path, name, neverMatchedStamp)
+		base, rev, found, err := stencilsource.StencilBaseByStamp(hub.Path, name, neverMatchedStamp)
 		if err != nil {
 			t.Fatalf("StencilBaseByStamp() error = %v; want nil", err)
 		}
@@ -108,7 +111,7 @@ func TestStencilBaseByStamp(t *testing.T) {
 		newer := []byte("newer default body\n")
 		seedStencil(t, hub, name, newer, "lym: seed stencils (v2)")
 
-		base, _, found, err := fabricengine.StencilBaseByStamp(hub.Path, name, stampFromCRLFCopy)
+		base, _, found, err := stencilsource.StencilBaseByStamp(hub.Path, name, stampFromCRLFCopy)
 		if err != nil {
 			t.Fatalf("StencilBaseByStamp() error = %v; want nil", err)
 		}
@@ -117,6 +120,27 @@ func TestStencilBaseByStamp(t *testing.T) {
 		}
 		if string(base) != string(olderLF) {
 			t.Errorf("StencilBaseByStamp() base = %q; want %q", base, olderLF)
+		}
+	})
+
+	// A revision that deleted the stencil holds no body, so the walk passes it and reaches the older seed.
+	t.Run("SkipsARevisionThatDeletedTheStencil", func(t *testing.T) {
+		boardDir := fabriclayout.BoltDir(hub.Path)
+		older := []byte("default body before the deletion\n")
+		seedStencil(t, hub, name, older, "lym: seed stencils (v1)")
+		olderRev := gitkit.RevParse(t, boardDir, "HEAD")
+
+		gitkit.MustRun(t, boardDir, "git", "rm", "-q", path.Join(fabriclayout.StencilsSubtreeRel(), stencilstore.RelPath(name)))
+		gitkit.MustRun(t, boardDir, "git", "commit", "-m", "delete the stencil")
+		seedStencil(t, hub, name, []byte("default body after the deletion\n"), "lym: seed stencils (v2)")
+
+		base, rev, found, err := stencilsource.StencilBaseByStamp(hub.Path, name, stencilstore.BodyHash(older))
+
+		if err != nil || !found {
+			t.Fatalf("StencilBaseByStamp() found = %v, error = %v; want true, nil", found, err)
+		}
+		if string(base) != string(older) || rev != olderRev {
+			t.Errorf("StencilBaseByStamp() = %q at %s; want %q at %s", base, rev, older, olderRev)
 		}
 	})
 }

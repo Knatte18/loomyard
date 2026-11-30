@@ -59,7 +59,8 @@ const (
 	ActionAnchorWrite ActionKind = "anchor_write"
 	// ActionExcludeWrite writes the exclude entries of the worktree at Path: Path and Paths.
 	ActionExcludeWrite ActionKind = "exclude_write"
-	// ActionCommit commits the scoped pathspec Paths in the worktree at Path: Store, Path, Paths and Message.
+	// ActionCommit commits the scoped pathspec Paths in the worktree at Path: Store, Path, Paths, Message and SHA.
+	// A set SHA is the code tip the commit's Warp-SHA trailer names.
 	ActionCommit ActionKind = "commit"
 	// ActionPendingWrite writes the pending record at Path: Path and Message, the record's content.
 	ActionPendingWrite ActionKind = "pending_write"

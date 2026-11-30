@@ -1,42 +1,21 @@
-// codetipsettle_integration_test.go covers ReturnToPreviousTransition.
-// Its pair fixtures have a records origin that holds transitions.
+// codetipsettle_integration_test.go covers the refusals of the reads that settle a code tip or judge a run record:
+// a records store that lost its layout and a process lacking a required seam.
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// plantTwoTransitions makes origin's records branch hold two transitions of slug, with a fabric commit between and after.
-// The first names the tip origin's code branch holds and the second a commit only the pair's code branch holds.
-// The pair's code HEAD then moves past the second.
-// It returns the first tip and the second.
-func plantTwoTransitions(t *testing.T, p *pairFixture, slug string) (first, second string) {
-	t.Helper()
-
-	first = bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-	plantRunTransition(t, p, slug, first, "oslo")
-	p.originCommit(p.weftBranch, "fabric-note-1.txt", "note\n", "fabric commit\n\n"+fabriclayout.WarpSHATrailerKey+": "+first)
-	second = gitkit.CommitFile(t, p.warpPath, "second.txt", "second\n", "second tip")
-	plantRunTransition(t, p, slug, second, "bergen")
-	gitkit.CommitFile(t, p.warpPath, "later.txt", "later\n", "later local code")
-	p.originCommit(p.weftBranch, "fabric-note-2.txt", "note\n", "fabric commit\n\n"+fabriclayout.WarpSHATrailerKey+": "+first)
-	gitkit.Git(t, p.weftPath, "fetch")
-	gitkit.Git(t, p.weftPath, "merge", "--ff-only", "origin/"+p.weftBranch)
-	return first, second
-}
 
 // TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs asserts the settle reads the layout first.
 // With the records store's origin fetch refspecs unset, a fetch moves no tracking ref of the records side.
@@ -89,87 +68,60 @@ func TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs(t *te
 	}
 }
 
-// TestReturnToPreviousTransition gives up the last transition's code tip by committing the transition before it.
-func TestReturnToPreviousTransition(t *testing.T) {
+// TestRunRecordVerbs_RefuseAnUnsuppliedSeam is not parallel: it unsets a process-global seam.
+func TestRunRecordVerbs_RefuseAnUnsuppliedSeam(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
-	const slug = "giveup"
-	_, statusRel, err := shedrun.TreeRunFileRels(slug)
-	if err != nil {
-		t.Fatalf("TreeRunFileRels(%q): %v", slug, err)
+	const slug = "unsupplied"
+	p := newPairFixture(t, slug)
+	// Origin's records branch moves, so a verb that fetched would move the tracking ref.
+	p.originCommit(p.weftBranch, "moved.txt", "moved\n", "another machine's commit")
+	refs := func() string {
+		return gitkit.RevParse(t, p.weftPath, "refs/remotes/origin/"+p.weftBranch) + " " +
+			gitkit.RevParse(t, p.weftPath, "refs/heads/"+p.weftBranch)
+	}
+	before := refs()
+	t.Cleanup(fabricengine.SetStatusCodec(nil))
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"UpstreamRunUnfinished", func() error {
+			_, err := fabricengine.UpstreamRunUnfinished(p.location, nil)
+			return err
+		}},
+		{"ReturnToPreviousTransition", func() error {
+			_, err := fabricengine.ReturnToPreviousTransition(p.location, slug)
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		err := tt.call()
+		if err == nil || !strings.Contains(err.Error(), string(fabriccore.SeamStatusCodec)) {
+			t.Errorf("%s error = %v; want a refusal naming %s", tt.name, err, fabriccore.SeamStatusCodec)
+		}
+		if got := refs(); got != before {
+			t.Errorf("%s left the tracking ref and the branch at %q; want %q", tt.name, got, before)
+		}
 	}
 
-	t.Run("CommitsThePreviousTransitionsStatusAndNamesItsTipNotThePairsCodeHead", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, slug)
-		first, second := plantTwoTransitions(t, p, slug)
-		codeHead := gitkit.RevParse(t, p.warpPath, "HEAD")
-
-		returned, err := fabricengine.ReturnToPreviousTransition(p.location, slug)
-
-		if err != nil || !returned {
-			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want true, nil", slug, returned, err)
-		}
-		message := gitkit.Git(t, p.weftPath, "log", "-1", "--format=%B")
-		for _, want := range []string{
-			fabriclayout.WarpSHATrailerKey + ": " + first,
-			fabriclayout.TransitionTrailerKey + ": " + slug,
-		} {
-			if !strings.Contains(message, want) {
-				t.Errorf("commit message = %q; want it to hold %q", message, want)
-			}
-		}
-		for _, unwanted := range []string{second, codeHead} {
-			if strings.Contains(message, unwanted) {
-				t.Errorf("commit message = %q; want it to name neither the given-up tip nor the pair's code HEAD (%s)", message, unwanted)
-			}
-		}
-		var status shedengine.Status
-		if err := json.Unmarshal([]byte(gitkit.Git(t, p.weftPath, "show", "HEAD:"+statusRel)), &status); err != nil {
-			t.Fatalf("decode the committed status: %v", err)
-		}
-		if len(status.History) != 1 || status.History[0].Machine != "oslo" {
-			t.Errorf("committed status history = %+v; want the first transition's single entry of machine oslo", status.History)
-		}
-	})
-
-	t.Run("AGivenUpTipStaysOffOriginWhenTheOwingMachineHandsOver", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, slug)
-		first, _ := plantTwoTransitions(t, p, slug)
-		if returned, err := fabricengine.ReturnToPreviousTransition(p.location, slug); err != nil || !returned {
-			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want true, nil", slug, returned, err)
-		}
-		gitkit.Git(t, p.weftPath, "push")
-		entry := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "sub", At: "2026-11-17T10:00:00Z"}
-
-		res, err := fabricengine.HandOverTips(p.hub.Location, fabricengine.HandOverRequest{Slug: slug, Pair: p.location, Entry: entry})
-
-		if err != nil {
-			t.Fatalf("HandOverTips() error = %v; want none", err)
-		}
-		if res.TipPushed {
-			t.Errorf("HandOverTips() TipPushed = true; want false for a tip the last transition no longer names")
-		}
-		if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != first {
-			t.Errorf("origin's code branch = %s; want %s, the tip the previous transition names", got, first)
-		}
-	})
-
-	t.Run("ARecordsBranchWithOneTransitionReturnsFalseAndCommitsNothing", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, slug)
-		plantRunTransition(t, p, slug, bareBranchTip(t, p.hub.CodeBare, p.warpBranch), "oslo")
-		headBefore := gitkit.RevParse(t, p.weftPath, "HEAD")
-
-		returned, err := fabricengine.ReturnToPreviousTransition(p.location, slug)
-
-		if err != nil || returned {
-			t.Fatalf("ReturnToPreviousTransition(%q) = %v, %v; want false, nil", slug, returned, err)
-		}
-		if got := gitkit.RevParse(t, p.weftPath, "HEAD"); got != headBefore {
-			t.Errorf("records HEAD = %s; want %s, unchanged", got, headBefore)
-		}
-	})
+	// A pull needs the run-records paths, and refuses before either side moves.
+	fabric, err := fabricengine.Open(p.location)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	heads := func() string {
+		return gitkit.RevParse(t, p.location.WorktreePath(), "HEAD") + " " + gitkit.RevParse(t, p.weftPath, "HEAD")
+	}
+	headsBefore := heads()
+	restore := fabricengine.SetRunRecordPaths(nil)
+	result, err := fabric.Pull(fabricengine.SyncOptions{})
+	restore()
+	if err == nil || !strings.Contains(err.Error(), string(fabriccore.SeamRunRecordPaths)) {
+		t.Errorf("Pull error = %v; want a refusal naming %s", err, fabriccore.SeamRunRecordPaths)
+	}
+	if got := heads(); got != headsBefore || result.Mutations.Len() != 0 {
+		t.Errorf("Pull left the heads at %q with mutations %v; want %q and none", got, result.Mutations.Entries(), headsBefore)
+	}
 }

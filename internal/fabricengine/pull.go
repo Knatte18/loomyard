@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -27,7 +28,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // PartialPullError reports a Fabric.Pull call whose warp-side work did not complete.
@@ -133,21 +133,35 @@ func (f *Fabric) weftHasUpstream() (bool, error) {
 // It then fetches the weft branch and stops when taking origin's tip in would cross an anchor change.
 // A fetch that fails is warned past: the pull itself fails the same way and is warned past in turn.
 func (f *Fabric) weftAnchorStopBeforePull() (*AnchorStopError, error) {
+	if stop, err := f.weftStandingStop(); err != nil || stop != nil {
+		return stop, err
+	}
+	_, stop, err := f.weftFetchedStop()
+	return stop, err
+}
+
+// weftStandingStop returns the stop the weft worktree raises as it stands:
+// a standing move record, and failing that an empty own anchor marker.
+func (f *Fabric) weftStandingStop() (*AnchorStopError, error) {
 	if stop, err := moveRecordStop(f.weftPath); err != nil || stop != nil {
 		return stop, err
 	}
-	if stop := emptyMarkerStop(f.weftPath); stop != nil {
-		return stop, nil
-	}
+	return emptyMarkerStop(f.weftPath), nil
+}
+
+// weftFetchedStop fetches the weft branch and returns origin's tip and the anchor stop that taking it in raises.
+// A failed fetch is warned past, with neither returned.
+func (f *Fabric) weftFetchedStop() (upstream string, stop *AnchorStopError, err error) {
 	if err := f.records.Fetch(); err != nil {
 		logger.Warn("fabricengine: weft anchor comparison skipped, the fetch failed", "weft", f.weftPath, "err", err)
-		return nil, nil
+		return "", nil, nil
 	}
 	upstream, hasUpstream, err := upstreamSHAAt(f.weftPath)
 	if err != nil || !hasUpstream {
-		return nil, err
+		return "", nil, err
 	}
-	return upstreamAnchorStop(f.weftPath, f.warpPath, upstream)
+	stop, err = upstreamAnchorStop(f.weftPath, f.warpPath, upstream)
+	return upstream, stop, err
 }
 
 // warpWorktreeDirty reports whether the warp worktree carries uncommitted tracked changes.
@@ -232,180 +246,456 @@ func (f *Fabric) warpUpstreamSHA() (string, error) {
 // It refuses a task pair's branch that origin rewound, with ErrWarpRewound, before any reset.
 // A prime branch ahead of origin only by landings whose push is still owed reads as level, and warp does not move.
 // A warp fetch that cannot reach origin returns an error that gitexec.IsTransportFailure reports.
+// A process lacking the run-records paths is refused before anything is read, whatever opts say.
 func (f *Fabric) Pull(opts SyncOptions) (res fabriclayout.PullResult, err error) {
 	rec := NewMutations(filepath.Dir(f.warpPath))
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	if opts.SkipGit {
-		return fabriclayout.PullResult{}, nil
-	}
+	_, res, err = f.runPull(rec, opts)
+	return res, err
+}
 
-	// A pull hard-resets and re-anchors warp, which would discard an in-progress merge.
-	// It refuses before any mutation whenever a fabric merge record exists on the pair.
-	// It checks the record only: the foreign-state disposition belongs to Commit alone.
-	recordExists, err := f.mergeRecordExists()
+// runPull runs the pull flow, recording its effects on rec.
+// It returns the snapshot the flow ended on beside the result, whose mutation record the caller fills.
+func (f *Fabric) runPull(rec *Mutations, opts SyncOptions) (fabriccore.Snapshot, fabriclayout.PullResult, error) {
+	run := &pullSteps{f: f, rec: rec, opts: opts, facts: fabriccore.PullFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}}
+	snapshot, err := runRule(fabriccore.PullRule, fabriccore.PullRule(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
+	run.releaseReplayLocks()
 	if err != nil {
-		return fabriclayout.PullResult{}, err
+		return snapshot, fabriclayout.PullResult{}, err
 	}
-	if recordExists {
-		return fabriclayout.PullResult{}, &ErrMergeInProgress{}
-	}
-
-	var result fabriclayout.PullResult
-	weftStop, err := f.pullWeftArm(rec, &result, opts)
-	if err != nil {
-		return result, err
-	}
-	// An anchor stop leaves warp alone too.
-	// Moving warp past a weft it could not bring level would split the pair across the marker change.
-	if weftStop != nil && errors.Is(weftStop, ErrAnchorChange) {
-		return result, weftStop
-	}
-
-	warpErr := f.pullWarpArm(rec, &result)
+	outcome := fabriccore.PullVerdict(snapshot)
 	switch {
-	case weftStop != nil && warpErr != nil:
-		return result, errors.Join(weftStop, warpErr)
-	case weftStop != nil:
-		return result, weftStop
+	case outcome.OpeningErr != nil:
+		return snapshot, fabriclayout.PullResult{}, outcome.OpeningErr
+	case outcome.MergeInProgress:
+		return snapshot, fabriclayout.PullResult{}, &ErrMergeInProgress{}
+	}
+	result := fabriclayout.PullResult{
+		WeftPulled:      outcome.WeftPulled,
+		WarpFetched:     outcome.WarpFetched,
+		WarpAdvanced:    outcome.WarpAdvanced,
+		NewWarpHEAD:     outcome.NewWarpHEAD,
+		RewriteDetected: outcome.RewriteDetected,
+		Reconciled:      outcome.Reconciled,
+		AnchorWarpSHA:   outcome.AnchorWarpSHA,
+		AnchorWeftSHA:   outcome.AnchorWeftSHA,
+		ReanchorWeftSHA: outcome.ReanchorWeftSHA,
+		SeamWarning:     snapshot.Pull.SeamWarning,
+	}
+	if outcome.WeftErr != nil {
+		return snapshot, result, outcome.WeftErr
+	}
+
+	stop := f.pullWeftStop(snapshot.Pull, outcome)
+	warpErr := f.pullWarpError(snapshot.Pull, outcome)
+	switch {
+	case stop != nil && warpErr != nil:
+		return snapshot, result, errors.Join(stop, warpErr)
+	case stop != nil:
+		return snapshot, result, stop
 	default:
-		return result, warpErr
+		return snapshot, result, warpErr
 	}
 }
 
-// pullWeftArm brings the weft level with its upstream and records on result whether it did.
-// A weft branch with no upstream has nothing to pull from, as on a freshly bootstrapped hub before its first push.
-// That counts as pulled, not as git's "no tracking information" failure.
-// A failed probe or an unreachable origin is warned past, so the warp side still runs.
-// It leaves result.WeftPulled false.
-// A weft stop is returned as a *WeftStopError beside a nil error, and any other failure as the error.
-// With an upstream, a standing move record and an empty own anchor marker are weft stops.
-// So is an upstream carrying another anchor marker.
-// They are raised before the pull moves anything.
-// A records store whose origin layout cannot be read is a failure, read first:
-// with no fetch refspec mapping origin's namespace, its upstream reads as missing and nothing would be pulled.
-func (f *Fabric) pullWeftArm(rec *Mutations, result *fabriclayout.PullResult, opts SyncOptions) (*WeftStopError, error) {
-	if _, err := originNamespaceAt(f.weftPath); err != nil {
-		return nil, err
+// pullWeftStop returns the weft stop of outcome, or nil when the weft was not stopped.
+func (f *Fabric) pullWeftStop(facts fabriccore.PullFacts, outcome fabriccore.PullOutcome) *WeftStopError {
+	switch outcome.WeftStop {
+	case fabriccore.PullStopAnchor:
+		return (&AnchorStopError{Reason: facts.Anchor.Reason, WayForward: facts.Anchor.WayForward}).weftStop(facts.WeftBranch)
+	case fabriccore.PullStopDirty:
+		return f.weftDirtyStop(facts.WeftBranch, outcome.StopPaths, outcome.StopCause)
+	case fabriccore.PullStopConflict:
+		return f.weftConflictStop(facts.WeftBranch, outcome.StopPaths, facts.Ahead, outcome.StopCause)
 	}
-	weftHasUpstream, err := f.weftHasUpstream()
-	if err != nil {
-		logger.Warn("fabricengine: weft pull: resolve upstream failed, continuing to warp", "weft", f.weftPath, "err", err)
-		return nil, nil
-	}
-	if !weftHasUpstream {
-		result.WeftPulled = true
-		return nil, nil
-	}
+	return nil
+}
 
-	anchorStop, err := f.weftAnchorStopBeforePull()
-	if err != nil {
-		return nil, err
+// pullWarpError returns the warp refusal or the partial failure of outcome, or nil when warp met neither.
+func (f *Fabric) pullWarpError(facts fabriccore.PullFacts, outcome fabriccore.PullOutcome) error {
+	switch outcome.WarpRefused {
+	case fabriccore.PullRefusalDirty:
+		return ErrWarpDirty
+	case fabriccore.PullRefusalRewound:
+		return fmt.Errorf("%w: %s", ErrWarpRewound, rewoundWayForward(f.warpPath, facts.WarpBranch, facts.WarpUpstream, facts.Dropped))
+	case fabriccore.PullRefusalUnreached:
+		return ErrWarpDivergedUnpushed
+	case fabriccore.PullRefusalNoAnchor:
+		return ErrNoSurvivingAnchor
 	}
-	if anchorStop != nil {
-		branch, err := f.records.CurrentBranch()
-		if err != nil {
-			return nil, fmt.Errorf("fabricengine: read the weft branch in %s: %w", f.weftPath, err)
+	if outcome.WarpStage != "" {
+		return &PartialPullError{WeftPulled: outcome.WeftPulled, Stage: outcome.WarpStage, Err: outcome.WarpErr}
+	}
+	return nil
+}
+
+// pullSteps is one run of the pull flow.
+type pullSteps struct {
+	f     *Fabric
+	rec   *Mutations
+	opts  SyncOptions
+	facts fabriccore.PullFacts
+
+	// ended is what is read for the ended set of the local weft commits, in the Bolt checkout boardDir.
+	ended    fabriccore.EndedSetFacts
+	boardDir string
+	ledger   RunLedger
+	// location is the hub location the replay runs in.
+	location *lymcwd.Location
+	// earlier are the earlier values of warp's tracking ref, and entries the correspondence index's.
+	earlier []string
+	entries []corrEntry
+	// replayRelease releases the replay's locks while they are held, and is nil otherwise.
+	replayRelease func()
+}
+
+// read fills the snapshot.
+// A failed read is kept in the facts with the error the pull answers for it, so it never ends the rule here.
+func (s *pullSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	for _, field := range fields {
+		switch field {
+		case fabriccore.FieldSeams:
+			snapshot.Seams = suppliedSeams()
+		case fabriccore.FieldPullOpening:
+			// A pull hard-resets and re-anchors warp, which would discard an in-progress merge.
+			// It checks the record only: the foreign-state disposition belongs to Commit alone.
+			s.facts.OpeningRead = true
+			s.facts.MergeRecord, s.facts.OpeningErr = s.f.mergeRecordExists()
+		case fabriccore.FieldWeftUpstream:
+			s.readWeftUpstream()
+		case fabriccore.FieldWeftStops:
+			s.facts.StopsRead = true
+			stop, err := s.f.weftStandingStop()
+			s.keepAnchorStop(stop, err)
+		case fabriccore.FieldWeftFetch:
+			s.facts.FetchRead = true
+			upstream, stop, err := s.f.weftFetchedStop()
+			s.facts.FetchedUpstream = upstream
+			s.keepAnchorStop(stop, err)
+		case fabriccore.FieldWeftSides:
+			s.readWeftSides()
+		case fabriccore.FieldWeftBranch:
+			s.readWeftBranch()
+		case fabriccore.FieldWeftDirty:
+			s.readWeftDirty()
+		case fabriccore.FieldWeftEnded:
+			s.facts.EndedRead = true
+			s.facts.EndedErr = s.readWeftEnded()
+		case fabriccore.FieldEndedTip, fabriccore.FieldEndedHistory:
+			s.facts.EndedErr = readEndedStep(gitrepo.New(s.boardDir), s.ledger, field, &s.ended)
+		case fabriccore.FieldWarpFetch:
+			// A records failure the pull goes past is logged before the code side reads or moves anything.
+			if warned := fabriccore.PullVerdict(*snapshot).WeftWarned; warned != nil {
+				logger.Warn("fabricengine: weft pull failed, continuing to warp", "weft", s.f.weftPath, "err", warned)
+			}
+			s.readWarpFetch()
+		case fabriccore.FieldWarpOwed:
+			s.facts.OwedRead = true
+			location, err := s.f.hubLocation()
+			if err == nil {
+				s.facts.Owed, err = primeAheadByOwedTips(location)
+			}
+			s.facts.OwedErr = err
+		case fabriccore.FieldWarpDirty:
+			s.facts.WarpDirtyRead = true
+			s.facts.WarpDirty, s.facts.WarpDirtyErr = s.f.warpWorktreeDirty()
+		case fabriccore.FieldWarpFastForward:
+			s.facts.FastForwardRead = true
+			s.facts.FastForward, s.facts.FastForwardErr = s.f.code.IsAncestor(s.facts.WarpHead, s.facts.WarpUpstream)
+		case fabriccore.FieldWarpRewrite:
+			s.facts.RewriteRead = true
+			s.facts.RewriteErr = s.readWarpRewrite()
+		case fabriccore.FieldWarpPrime:
+			s.facts.PrimeRead = true
+			location, err := s.f.hubLocation()
+			if err == nil {
+				s.facts.Prime, err = IsPrimeWorktree(location)
+			}
+			s.facts.PrimeErr = err
+		case fabriccore.FieldWarpBranch:
+			s.facts.WarpBranchRead = true
+			s.facts.WarpBranch, s.facts.WarpBranchErr = s.f.code.CurrentBranch()
+		case fabriccore.FieldWarpUnreached:
+			s.facts.UnreachedRead = true
+			s.facts.Unreached, s.facts.UnreachedErr = s.firstUnreached()
+		case fabriccore.FieldWarpIndex:
+			s.facts.IndexRead = true
+			s.facts.IndexErr = s.readWarpIndex()
+		case fabriccore.FieldWarpAnchor:
+			s.readWarpAnchor()
 		}
-		return anchorStop.weftStop(branch), nil
 	}
+	snapshot.Pull = s.facts
+	snapshot.EndedSet = s.ended
+	return nil
+}
 
-	// Sample the weft SHA before and after the pull, and record KindRepoAdvanced only on a change.
-	// PullWeft's own f.records.Pull() also returns nil when the weft is already up to date,
-	// so an unconditional entry would fabricate a mutation on that no-op path.
-	// This is load-bearing: PullWeft can succeed while Pull still returns a *PartialPullError on the warp side.
-	// No commit is created and no gate primitive runs in that case.
-	// Without this entry the record would be empty.
-	// Partial would then read false while the weft worktree had genuinely been advanced.
-	// gitrepo.ErrNoCommits is tolerated: an unborn weft HEAD reports as "" rather than an error.
-	// An empty repo before the pull therefore gives a legitimate before-sample, not an observation failure.
-	beforeWeftSHA, beforeErr := weftSHAOrEmpty(f)
-	pullErr := f.PullWeft(opts)
-	if pullErr != nil {
-		return f.settleUnmovedWeft(rec, result, pullErr)
+// readWeftUpstream reads the records store's namespace and whether the weft branch has an upstream.
+// The namespace is read first:
+// with no fetch refspec mapping origin's namespace, the upstream reads as missing and nothing would be pulled.
+func (s *pullSteps) readWeftUpstream() {
+	s.facts.UpstreamRead = true
+	if _, err := originNamespaceAt(s.f.weftPath); err != nil {
+		s.facts.NamespaceErr = err
+		return
 	}
-	result.WeftPulled = true
+	s.facts.HasUpstream, s.facts.ProbeErr = s.f.weftHasUpstream()
+	if s.facts.ProbeErr != nil {
+		logger.Warn("fabricengine: weft pull: resolve upstream failed, continuing to warp", "weft", s.f.weftPath, "err", s.facts.ProbeErr)
+	}
+}
+
+// keepAnchorStop keeps the anchor stop or the failure of the read that looked for one.
+func (s *pullSteps) keepAnchorStop(stop *AnchorStopError, err error) {
+	s.facts.StopsErr = err
+	if err == nil && stop != nil {
+		s.facts.Anchor = &fabriccore.PullAnchorStop{Reason: stop.Reason, WayForward: stop.WayForward}
+	}
+}
+
+// readWeftSides reads the weft branch against its upstream after the fast-forward failed.
+func (s *pullSteps) readWeftSides() {
+	s.facts.SidesRead = true
+	upstream, hasUpstream, err := upstreamSHAAt(s.f.weftPath)
+	if err == nil && hasUpstream {
+		s.facts.WeftHead, err = s.f.records.CurrentSHA()
+	}
+	if err == nil && hasUpstream {
+		s.facts.Behind, err = s.f.records.CommitsNotIn(upstream, s.facts.WeftHead)
+	}
+	if err == nil && hasUpstream {
+		s.facts.Ahead, err = s.f.records.CommitsNotIn(s.facts.WeftHead, upstream)
+	}
+	if err != nil {
+		s.facts.SidesErr = fmt.Errorf("fabricengine: read the weft's state against its upstream in %s: %w", s.f.weftPath, errors.Join(err, s.facts.PullErr))
+		return
+	}
+	s.facts.HasSides, s.facts.Upstream = hasUpstream, upstream
+}
+
+// readWeftBranch reads the weft branch's name.
+func (s *pullSteps) readWeftBranch() {
+	s.facts.BranchRead = true
+	branch, err := s.f.records.CurrentBranch()
+	if err != nil {
+		s.facts.BranchErr = fmt.Errorf("fabricengine: read the weft branch in %s: %w", s.f.weftPath, err)
+		return
+	}
+	s.facts.WeftBranch = branch
+}
+
+// readWeftDirty reads the weft's uncommitted tracked paths.
+// After a replay refused over them it reads under that replay's locks and then releases them.
+// A failure after such a refusal is joined with it.
+func (s *pullSteps) readWeftDirty() {
+	s.facts.DirtyRead = true
+	paths, err := s.f.weftDirtyPaths()
+	s.releaseReplayLocks()
+	if err != nil && s.facts.ReplayErr != nil {
+		err = errors.Join(s.facts.ReplayErr, err)
+	}
+	s.facts.DirtyPaths, s.facts.DirtyErr = paths, err
+}
+
+// readWeftEnded reads the hub location and the runs the local weft commits touch, with origin's Bolt tip.
+func (s *pullSteps) readWeftEnded() error {
+	location, err := s.f.hubLocation()
+	if err != nil {
+		return err
+	}
+	s.location = location
+	candidates, err := s.f.weftEndedCandidates(location, s.facts.Ahead)
+	if err != nil || len(candidates.slugs) == 0 {
+		return err
+	}
+	s.boardDir = candidates.boardDir
+	if s.ledger, _, err = runLedger(); err != nil {
+		return err
+	}
+	tip, err := gitrepo.New(s.boardDir).ResolveSHA(candidates.boltTip)
+	if err != nil {
+		return fmt.Errorf("read the ended set: %w", err)
+	}
+	s.ended = fabriccore.EndedSetFacts{Slugs: candidates.slugs, Created: candidates.created, Tip: tip}
+	return nil
+}
+
+// readWarpFetch fetches warp and then reads its upstream and head.
+func (s *pullSteps) readWarpFetch() {
+	s.facts.WarpFetchRead = true
+	if err := s.f.code.Fetch(); err != nil {
+		s.facts.FetchErr = s.f.withTransportCause(err)
+		return
+	}
+	s.facts.WarpUpstream, s.facts.ResolveErr = s.f.warpUpstreamSHA()
+	if s.facts.ResolveErr == nil {
+		s.facts.WarpHead, s.facts.ResolveErr = s.f.code.CurrentSHA()
+	}
+}
+
+// readWarpRewrite judges a warp upstream that is not a fast-forward by the reflog of the remote-tracking ref.
+func (s *pullSteps) readWarpRewrite() error {
+	trackingRef, err := gitexec.Run([]string{"rev-parse", "--symbolic-full-name", "@{u}"}, s.f.warpPath)
+	if err != nil {
+		return err
+	}
+	if s.earlier, err = trackingReflog(s.f.warpPath, strings.TrimSpace(trackingRef)); err != nil {
+		return err
+	}
+	kind, dropped, err := classifyRewrite(s.f.code, s.facts.WarpHead, s.facts.WarpUpstream, s.earlier)
+	if err != nil {
+		return err
+	}
+	s.facts.Rewound, s.facts.Dropped = kind == rewriteRewound, dropped
+	return nil
+}
+
+// firstUnreached returns the first local-only warp commit that no value of the tracking ref reaches, empty for none.
+func (s *pullSteps) firstUnreached() (string, error) {
+	localOnly, err := s.f.code.CommitsNotIn(s.facts.WarpHead, s.facts.WarpUpstream)
+	if err != nil {
+		return "", err
+	}
+	for _, commit := range localOnly {
+		reached, err := reachedByAny(s.f.code, commit, s.earlier)
+		if err != nil {
+			return "", err
+		}
+		if !reached {
+			return commit, nil
+		}
+	}
+	return "", nil
+}
+
+// readWarpIndex reads the entries of the correspondence index.
+func (s *pullSteps) readWarpIndex() error {
+	path, err := s.f.corrIndexPath()
+	if err != nil {
+		return err
+	}
+	ix, err := loadCorrIndex(path)
+	if err != nil {
+		return err
+	}
+	s.entries = ix.entries()
+	s.facts.IndexEntries = len(s.entries)
+	return nil
+}
+
+// readWarpAnchor walks the correspondence entries to the newest whose warp commit the upstream holds.
+func (s *pullSteps) readWarpAnchor() {
+	s.facts.AnchorRead = true
+	anchor, found, err := reachableAnchor(s.entries, func(sha string) (bool, error) {
+		return s.f.code.IsAncestor(sha, s.facts.WarpUpstream)
+	})
+	s.facts.AnchorFound, s.facts.AnchorErr = found, err
+	s.facts.AnchorWarpSHA, s.facts.AnchorRecordsSHA = anchor.WarpSHA, anchor.WeftSHA
+}
+
+// runners returns the runners of the flow's actions, each keeping in the facts what the verdict needs of it.
+func (s *pullSteps) runners() map[fabriccore.ActionKind]actionRunner {
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionWeftPull:      s.pullWeft,
+		fabriccore.ActionRecordsReplay: s.replay,
+		fabriccore.ActionResetHard:     s.resetWarp,
+		fabriccore.ActionIndexRebuild: func(fabriccore.Action) error {
+			// The index is a rebuildable cache, never authoritative on its own.
+			// Here it decides whether the pair can recover at all.
+			// So it is rebuilt from the weft trailer history before the anchor walk:
+			// a re-cloned hub starts with an empty per-pair index, while its adopted weft history carries every anchor.
+			s.facts.IndexErr = s.f.RebuildIndex()
+			return s.facts.IndexErr
+		},
+		fabriccore.ActionReanchorCommit: s.reanchor,
+	}
+}
+
+// pullWeft fast-forwards the weft and records the advance when its head moved.
+func (s *pullSteps) pullWeft(fabriccore.Action) error {
+	// PullWeft also returns nil when the weft is already up to date,
+	// so an unconditional entry would record a mutation on that no-op path.
+	// The entry matters when the warp side then fails: nothing else records that the weft advanced.
+	// An unborn weft HEAD reads as "", a legitimate before-sample.
+	before, beforeErr := weftSHAOrEmpty(s.f)
+	if err := s.f.PullWeft(s.opts); err != nil {
+		s.facts.PullErr = err
+		return err
+	}
 	if beforeErr == nil {
-		if afterWeftSHA, afterErr := weftSHAOrEmpty(f); afterErr == nil && afterWeftSHA != beforeWeftSHA {
-			rec.Append(fabriclayout.KindRepoAdvanced, f.weftPath, afterWeftSHA)
+		if after, err := weftSHAOrEmpty(s.f); err == nil && after != before {
+			s.rec.Append(fabriclayout.KindRepoAdvanced, s.f.weftPath, after)
 		}
 	}
-	return nil, nil
+	return nil
 }
 
-// settleUnmovedWeft decides what a weft that could not fast-forward needs.
-// It runs after the pull that failed with pullErr has fetched origin's tip.
-// Origin holding nothing the weft lacks means the fetch itself failed, which is warned past.
-// A weft only behind is blocked by an uncommitted change.
-// A weft both sides moved has its local commits replayed onto origin's.
-func (f *Fabric) settleUnmovedWeft(rec *Mutations, result *fabriclayout.PullResult, pullErr error) (*WeftStopError, error) {
-	upstream, hasUpstream, err := upstreamSHAAt(f.weftPath)
-	var head string
-	var behind, ahead []string
-	if err == nil && hasUpstream {
-		head, err = f.records.CurrentSHA()
-	}
-	if err == nil && hasUpstream {
-		behind, err = f.records.CommitsNotIn(upstream, head)
-	}
-	if err == nil && hasUpstream {
-		ahead, err = f.records.CommitsNotIn(head, upstream)
-	}
+// replay replays the local weft commits onto the upstream under the replay's locks.
+// It releases them when it returns, except after a refusal over uncommitted paths:
+// the locks then stay held until those paths are read, so no writer changes them in between.
+func (s *pullSteps) replay(action fabriccore.Action) error {
+	release, err := s.f.lockWeftForReplay()
 	if err != nil {
-		return nil, fmt.Errorf("fabricengine: read the weft's state against its upstream in %s: %w", f.weftPath, errors.Join(err, pullErr))
+		s.facts.ReplayErr = err
+		return err
 	}
-	if !hasUpstream || len(behind) == 0 {
-		logger.Warn("fabricengine: weft pull failed, continuing to warp", "weft", f.weftPath, "err", pullErr)
-		return nil, nil
-	}
+	s.replayRelease = release
 
-	branch, err := f.records.CurrentBranch()
-	if err != nil {
-		return nil, fmt.Errorf("fabricengine: read the weft branch in %s: %w", f.weftPath, err)
+	var ended EndedSet
+	if len(s.ended.Slugs) > 0 {
+		_, set, _ := fabriccore.EndedSetNext(s.ended)
+		ended = set
 	}
-	if len(ahead) == 0 {
-		dirtyPaths, err := f.weftDirtyPaths()
+	outcome, err := replayWeft(s.rec, s.location, s.f.weftPath, action.Ref, ended)
+	s.facts.ReplayErr, s.facts.ReplayPaths = err, outcome.Conflicts
+	if err == nil {
+		logWeftReplay(s.f.weftPath, outcome)
+	}
+	if !errors.Is(err, ErrReplayDirty) {
+		s.releaseReplayLocks()
+	}
+	return err
+}
+
+// releaseReplayLocks releases the replay's locks when they are still held.
+func (s *pullSteps) releaseReplayLocks() {
+	if s.replayRelease != nil {
+		s.replayRelease()
+		s.replayRelease = nil
+	}
+}
+
+// resetWarp resets warp to the action's commit, records the advance and tells the worktree what it took in.
+func (s *pullSteps) resetWarp(action fabriccore.Action) error {
+	if err := s.f.ResetHard(s.rec, action.SHA); err != nil {
+		s.facts.ResetErr = err
+		return err
+	}
+	s.f.recordWarpAdvance(s.rec, s.facts.WarpHead)
+	s.facts.SeamWarning = s.f.fireTookIn(s.facts.WarpHead, action.SHA)
+	return nil
+}
+
+// reanchor commits the empty weft snapshot that binds the correspondence to the new warp head.
+func (s *pullSteps) reanchor(action fabriccore.Action) error {
+	err := func() error {
+		lockDir, err := s.f.ensureWeftLockDir()
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if len(dirtyPaths) == 0 {
-			logger.Warn("fabricengine: weft pull failed, continuing to warp", "weft", f.weftPath, "err", pullErr)
-			return nil, nil
+		l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+		if err != nil {
+			return fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
 		}
-		return f.weftDirtyStop(branch, dirtyPaths, pullErr), nil
-	}
+		defer func() { _ = l.Release() }()
 
-	l, err := f.hubLocation()
-	if err != nil {
-		return nil, err
-	}
-	ended, err := f.weftEndedByOrigin(l, ahead)
-	if err != nil {
-		return nil, err
-	}
-	release, err := f.lockWeftForReplay()
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-
-	outcome, err := replayWeft(rec, l, f.weftPath, upstream, ended)
-	switch {
-	case err == nil:
-		result.WeftPulled = true
-		logWeftReplay(f.weftPath, outcome)
-		return nil, nil
-	case errors.Is(err, ErrReplayConflict):
-		return f.weftConflictStop(branch, outcome.Conflicts, ahead, err), nil
-	case errors.Is(err, ErrReplayDirty):
-		dirtyPaths, pathsErr := f.weftDirtyPaths()
-		if pathsErr != nil {
-			return nil, errors.Join(err, pathsErr)
-		}
-		return f.weftDirtyStop(branch, dirtyPaths, err), nil
-	default:
-		return nil, err
-	}
+		message := appendWarpSHATrailer("fabric: re-anchor weft after warp rebase", action.SHA)
+		s.facts.ReanchorSHA, _, err = s.f.commitEmptySnapshot(message, action.SHA)
+		return err
+	}()
+	s.facts.ReanchorCommitErr = err
+	return err
 }
 
 // weftDirtyStop builds the weft stop for uncommitted tracked changes on paths, which `lym fabric commit` settles.
@@ -513,25 +803,45 @@ func (f *Fabric) lockWeftForReplay() (release func(), err error) {
 // It returns an empty set for a hub with no Bolt checkout or one with no upstream, and reads no network.
 // It returns ErrReplayerMissing when a local commit touches a run and no run ledger is registered.
 func (f *Fabric) weftEndedByOrigin(l *lymcwd.Location, ahead []string) (EndedSet, error) {
+	candidates, err := f.weftEndedCandidates(l, ahead)
+	if err != nil || len(candidates.slugs) == 0 {
+		return nil, err
+	}
+	return readEndedSet(candidates.boardDir, candidates.boltTip, candidates.slugs, candidates.created)
+}
+
+// endedCandidates are the runs whose end on origin is to be read, and where to read it.
+type endedCandidates struct {
+	boardDir, boltTip string
+	slugs             []string
+	// created maps a slug to the created stamp the local run ledger holds for it.
+	created map[string]string
+}
+
+// weftEndedCandidates reads the runs the local weft commits ahead touch, with their local created stamps.
+// It returns no slug for a hub with no Bolt checkout or one with no upstream, and reads no network.
+// It returns ErrReplayerMissing when a local commit touches a run and no run ledger is registered.
+func (f *Fabric) weftEndedCandidates(l *lymcwd.Location, ahead []string) (endedCandidates, error) {
+	none := endedCandidates{}
 	boardDir := filepath.Join(l.HubPath, fabriclayout.BoltDirName)
 	if _, err := os.Stat(boardDir); err != nil {
-		return nil, nil
+		return none, nil
 	}
 	boardRepo := gitrepo.New(boardDir)
 	boltTip, err := boardRepo.UpstreamSHA()
 	if errors.Is(err, gitrepo.ErrNoUpstream) {
-		return nil, nil
+		return none, nil
 	}
 	if err != nil {
 		logger.Warn("fabricengine: origin's board tip could not be read, so no run origin ended is set aside", "board", boardDir, "error", err)
-		return nil, nil
+		return none, nil
 	}
 
 	var slugs []string
 	for _, sha := range ahead {
 		detail, err := f.records.CommitDetail(sha)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
 		for _, path := range detail.Paths {
 			if slug, found := weftRunSlug(l, path); found && !slices.Contains(slugs, slug) {
@@ -540,20 +850,20 @@ func (f *Fabric) weftEndedByOrigin(l *lymcwd.Location, ahead []string) (EndedSet
 		}
 	}
 	if len(slugs) == 0 {
-		return nil, nil
+		return none, nil
 	}
 
 	ledger, _, err := runLedger()
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	head, err := boardRepo.CurrentSHA()
 	if err != nil {
-		return nil, err
+		return none, err
 	}
 	runs, err := ledgerRunsAt(boardRepo, ledger, head)
 	if err != nil {
-		return nil, fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
+		return none, fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
 	}
 	created := map[string]string{}
 	for _, run := range runs {
@@ -561,12 +871,12 @@ func (f *Fabric) weftEndedByOrigin(l *lymcwd.Location, ahead []string) (EndedSet
 			created[run.Slug] = run.Created.UTC().Format(time.RFC3339)
 		}
 	}
-	return readEndedSet(boardDir, boltTip, slugs, created)
+	return endedCandidates{boardDir: boardDir, boltTip: boltTip, slugs: slugs, created: created}, nil
 }
 
 // weftRunSlug returns the slug of the run whose record directory holds path, a records-repository-relative slash path.
 func weftRunSlug(l *lymcwd.Location, path string) (string, bool) {
-	root := pathpkg.Join(filepath.ToSlash(l.AnchorRel), filepath.ToSlash(shedrun.RunsRootRel())) + "/"
+	root := pathpkg.Join(filepath.ToSlash(l.AnchorRel), filepath.ToSlash(installedRunRecordPaths.Load().RunsRootRel())) + "/"
 	rest, found := strings.CutPrefix(path, strings.TrimPrefix(root, "./"))
 	if !found {
 		return "", false
@@ -583,73 +893,6 @@ func logWeftReplay(weftPath string, outcome ReplayOutcome) {
 	for _, aside := range outcome.SetAside {
 		logger.Warn("fabricengine: a local weft commit was set aside under a tag", "path", weftPath, "commit", aside.Commit, "tag", aside.Tag)
 	}
-}
-
-// pullWarpArm fetches warp and moves it level with its upstream, recording what it did on result.
-// It refuses a warp worktree with uncommitted tracked changes before warp moves.
-// A rewritten upstream is refused too when a task branch was rewound or a local commit is unreachable from the reflog.
-func (f *Fabric) pullWarpArm(rec *Mutations, result *fabriclayout.PullResult) error {
-	if err := f.code.Fetch(); err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "fetch", Err: f.withTransportCause(err)}
-	}
-	result.WarpFetched = true
-
-	upstreamSHA, err := f.warpUpstreamSHA()
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "resolve", Err: err}
-	}
-	localHEAD, err := f.code.CurrentSHA()
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "resolve", Err: err}
-	}
-
-	if localHEAD == upstreamSHA {
-		return nil
-	}
-	location, err := f.hubLocation()
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "classify", Err: err}
-	}
-	owedAhead, err := primeAheadByOwedTips(location)
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "classify", Err: err}
-	}
-	if owedAhead {
-		return nil
-	}
-
-	// Every remaining branch moves warp via ResetHard, which discards uncommitted tracked changes without a trace.
-	// So a dirty warp worktree is refused here, before anything mutates warp.
-	dirty, err := f.warpWorktreeDirty()
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "dirty-check", Err: err}
-	}
-	if dirty {
-		return ErrWarpDirty
-	}
-
-	isFF, err := f.code.IsAncestor(localHEAD, upstreamSHA)
-	if err != nil {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "classify", Err: err}
-	}
-
-	if isFF {
-		if err := f.ResetHard(rec, upstreamSHA); err != nil {
-			return &PartialPullError{WeftPulled: result.WeftPulled, Stage: "reset", Err: err}
-		}
-		f.recordWarpAdvance(rec, localHEAD)
-		result.WarpAdvanced = true
-		result.NewWarpHEAD = upstreamSHA
-		result.SeamWarning = f.fireTookIn(localHEAD, upstreamSHA)
-		return nil
-	}
-
-	result.RewriteDetected = true
-
-	if err := f.refuseUnsafeRewrite(result.WeftPulled, localHEAD, upstreamSHA); err != nil {
-		return err
-	}
-	return f.reanchorAfterRewrite(rec, result, localHEAD, upstreamSHA)
 }
 
 // withTransportCause returns fetchErr joined with the transport failure that asking origin for the warp branch meets.
@@ -690,138 +933,4 @@ func primeAheadByOwedTips(l *lymcwd.Location) (bool, error) {
 		return false, err
 	}
 	return AheadByOnly(l, tips)
-}
-
-// refuseUnsafeRewrite judges a warp upstream that is not a fast-forward of localHEAD.
-// It judges by the reflog of the remote-tracking ref, and refuses what a reset would lose.
-// A task pair's branch that origin rewound is refused with ErrWarpRewound, naming the dropped commits.
-// The prime's branch takes no such refusal, since its code branch is the operator's and a reset follows the rewind.
-// A local commit no reflog value reaches refuses with ErrWarpDivergedUnpushed.
-func (f *Fabric) refuseUnsafeRewrite(weftPulled bool, localHEAD, upstreamSHA string) error {
-	partial := func(stage string, err error) error {
-		return &PartialPullError{WeftPulled: weftPulled, Stage: stage, Err: err}
-	}
-
-	trackingRef, err := gitexec.Run([]string{"rev-parse", "--symbolic-full-name", "@{u}"}, f.warpPath)
-	if err != nil {
-		return partial("reflog", err)
-	}
-	earlier, err := trackingReflog(f.warpPath, strings.TrimSpace(trackingRef))
-	if err != nil {
-		return partial("reflog", err)
-	}
-
-	kind, dropped, err := classifyRewrite(f.code, localHEAD, upstreamSHA, earlier)
-	if err != nil {
-		return partial("reflog", err)
-	}
-	if kind == rewriteRewound {
-		l, err := f.hubLocation()
-		if err != nil {
-			return partial("reflog", err)
-		}
-		prime, err := IsPrimeWorktree(l)
-		if err != nil {
-			return partial("reflog", err)
-		}
-		if !prime {
-			branch, err := f.code.CurrentBranch()
-			if err != nil {
-				return partial("reflog", err)
-			}
-			return fmt.Errorf("%w: %s", ErrWarpRewound, rewoundWayForward(f.warpPath, branch, upstreamSHA, dropped))
-		}
-	}
-
-	localOnly, err := f.code.CommitsNotIn(localHEAD, upstreamSHA)
-	if err != nil {
-		return partial("reflog", err)
-	}
-	for _, commit := range localOnly {
-		reached, err := reachedByAny(f.code, commit, earlier)
-		if err != nil {
-			return partial("reflog", err)
-		}
-		if !reached {
-			return ErrWarpDivergedUnpushed
-		}
-	}
-	return nil
-}
-
-// reanchorAfterRewrite resets warp to upstreamSHA after a rewrite is judged safe.
-// It then re-anchors weft's correspondence to upstreamSHA.
-func (f *Fabric) reanchorAfterRewrite(rec *Mutations, result *fabriclayout.PullResult, localHEAD, upstreamSHA string) error {
-	partial := func(stage string, err error) error {
-		return &PartialPullError{WeftPulled: result.WeftPulled, Stage: stage, Err: err}
-	}
-
-	// The index is a rebuildable cache, never authoritative on its own.
-	// Here it decides whether the pair can recover at all.
-	// So it is rebuilt from the weft trailer history, the sole source of truth, before the anchor walk.
-	// A re-cloned hub starts with an empty per-pair index, while its adopted weft history carries every recorded anchor.
-	// Without the rebuild, the walk would miss those anchors and return a false ErrNoSurvivingAnchor.
-	if err := f.RebuildIndex(); err != nil {
-		return partial("load-index", err)
-	}
-	path, err := f.corrIndexPath()
-	if err != nil {
-		return partial("load-index", err)
-	}
-	ix, err := loadCorrIndex(path)
-	if err != nil {
-		return partial("load-index", err)
-	}
-	entries := ix.entries()
-
-	if len(entries) == 0 {
-		if err := f.ResetHard(rec, upstreamSHA); err != nil {
-			return partial("reset", err)
-		}
-		f.recordWarpAdvance(rec, localHEAD)
-		result.WarpAdvanced = true
-		result.NewWarpHEAD = upstreamSHA
-		result.SeamWarning = f.fireTookIn(localHEAD, upstreamSHA)
-		return nil
-	}
-
-	anchor, found, err := reachableAnchor(entries, func(sha string) (bool, error) {
-		return f.code.IsAncestor(sha, upstreamSHA)
-	})
-	if err != nil {
-		return partial("anchor-walk", err)
-	}
-	if !found {
-		return ErrNoSurvivingAnchor
-	}
-
-	if err := f.ResetHard(rec, upstreamSHA); err != nil {
-		return partial("reset", err)
-	}
-	f.recordWarpAdvance(rec, localHEAD)
-	result.WarpAdvanced = true
-	result.NewWarpHEAD = upstreamSHA
-	result.AnchorWarpSHA = anchor.WarpSHA
-	result.AnchorWeftSHA = anchor.WeftSHA
-	result.SeamWarning = f.fireTookIn(localHEAD, upstreamSHA)
-
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return partial("reanchor", err)
-	}
-	l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return partial("reanchor", fmt.Errorf("fabricengine: acquire weft write lock: %w", err))
-	}
-	defer func() { _ = l.Release() }()
-
-	msg := appendWarpSHATrailer("fabric: re-anchor weft after warp rebase", upstreamSHA)
-	reanchorSHA, _, err := f.commitEmptySnapshot(msg, upstreamSHA)
-	if err != nil {
-		return partial("reanchor", err)
-	}
-	result.Reconciled = true
-	result.ReanchorWeftSHA = reanchorSHA
-
-	return nil
 }

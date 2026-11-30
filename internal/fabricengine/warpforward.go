@@ -3,6 +3,7 @@
 // so an out-of-package caller can run warp git verbs through Fabric's public API.
 // That keeps the one-repo illusion, since no caller touches f.code directly.
 // The methods sit apart from fabric.go's construction and cross-repo plumbing.
+// It also holds the read-only functions that take a repository's path in place of a *Fabric.
 
 package fabricengine
 
@@ -10,10 +11,8 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
-	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
 // CurrentBranch returns the short name of the branch the warp checkout's HEAD currently points at.
@@ -86,7 +85,7 @@ func HeadContains(worktreePath, sha string) (bool, error) {
 	keptHeadAnswers.Lock()
 	kept, found := keptHeadAnswers.answers[worktreePath]
 	keptHeadAnswers.Unlock()
-	if found && kept.head == head && kept.sha == sha {
+	if found && fabriccore.HeadAnswerKept(kept.head, kept.sha, head, sha) {
 		return kept.held, nil
 	}
 
@@ -100,71 +99,37 @@ func HeadContains(worktreePath, sha string) (bool, error) {
 	return held, nil
 }
 
-// StencilSource builds the stencil seed pass's Source for worktreePath, given the running binary's identity.
-// A running identity with a revision sets Writer to its revision and commit time.
-// Older orders by ancestry when the worktree holds both commits; it answers RecordedOlder only for a strict ancestor.
-// It orders by commit time when the worktree lacks either commit.
-// It answers RecordedOlder only when the recorded time is strictly before the running time and both are set.
-// Otherwise, or on a failed read (logged once), it answers OrderingUnknown.
-// An empty sourceDir returns a Source with no Dir and no Build, which keeps the drift warning silent,
-// and an empty revision returns a Source with no Build.
-// Build asks HeadContains for the revision at most once per Source,
-// so a pass with several drifted stencils reads ancestry once and a pass with none runs no git.
-// A failed Build read is logged and reported as unknown ancestry.
-func StencilSource(worktreePath, sourceDir string, running buildvcs.Identity) stencilstore.Source {
-	source := stencilstore.Source{Dir: sourceDir}
-	if running.Revision == "" {
-		return source
-	}
+// CommitExistsAt reports whether the repository at worktreePath holds the commit sha.
+// It is read-only, and an invalid SHA or a read error reports false.
+func CommitExistsAt(worktreePath, sha string) bool {
+	return gitrepo.New(worktreePath).SHAExists(sha)
+}
 
-	source.Writer = stencilstore.Writer{Revision: running.Revision, Time: running.Time}
+// IsAncestorAt reports whether ancestor is an ancestor of descendant in the repository at worktreePath.
+// It is read-only.
+func IsAncestorAt(worktreePath, ancestor, descendant string) (bool, error) {
+	return gitrepo.New(worktreePath).IsAncestor(ancestor, descendant)
+}
 
-	var orderLogOnce sync.Once
-	source.Older = func(recorded stencilstore.Writer) stencilstore.Ordering {
-		repo := gitrepo.New(worktreePath)
-		if repo.SHAExists(recorded.Revision) && repo.SHAExists(running.Revision) {
-			ancestor, err := repo.IsAncestor(recorded.Revision, running.Revision)
-			if err != nil {
-				orderLogOnce.Do(func() {
-					logger.Warn("fabricengine: reading whether the recorded build precedes the running build failed", "worktree", worktreePath, "recorded", recorded.Revision, "running", running.Revision, "error", err)
-				})
-				return stencilstore.OrderingUnknown
-			}
-			if ancestor && recorded.Revision != running.Revision {
-				return stencilstore.RecordedOlder
-			}
-			return stencilstore.RecordedNotOlder
-		}
-		if recorded.Time.IsZero() || running.Time.IsZero() {
-			return stencilstore.OrderingUnknown
-		}
-		if recorded.Time.Before(running.Time) {
-			return stencilstore.RecordedOlder
-		}
-		return stencilstore.RecordedNotOlder
-	}
+// PathRevisions lists the revisions that touch relPath in the repository at repoDir, newest first.
+// A revision that deletes the path is listed too.
+// It is read-only.
+func PathRevisions(repoDir, relPath string) ([]string, error) {
+	return gitrepo.New(repoDir).PathRevisions(relPath, 0)
+}
 
-	if sourceDir == "" {
-		return source
+// FileAtRevision returns the bytes of relPath at rev in the repository at repoDir.
+// found is false with a nil error when rev does not hold the path.
+// It is read-only.
+func FileAtRevision(repoDir, rev, relPath string) (data []byte, found bool, err error) {
+	data, err = gitrepo.New(repoDir).FileAtRevision(rev, relPath)
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return nil, false, nil
 	}
-
-	var buildOnce sync.Once
-	ancestry := stencilstore.BuildAncestryUnknown
-	source.Build = func() stencilstore.BuildAncestry {
-		buildOnce.Do(func() {
-			held, err := HeadContains(worktreePath, running.Revision)
-			switch {
-			case err != nil:
-				logger.Warn("fabricengine: reading whether the worktree holds the build commit failed", "worktree", worktreePath, "revision", running.Revision, "error", err)
-			case held:
-				ancestry = stencilstore.BuildInHead
-			default:
-				ancestry = stencilstore.BuildNotInHead
-			}
-		})
-		return ancestry
+	if err != nil {
+		return nil, false, err
 	}
-	return source
+	return data, true, nil
 }
 
 // ResetHard is not a thin delegation: its gated executor lives in destroy.go.

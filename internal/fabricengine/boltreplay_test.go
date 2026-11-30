@@ -174,11 +174,17 @@ func unlisted() string { return "board.json" }
 	t.Run("The ended-set and owner readers and the replay log name no board file", func(t *testing.T) {
 		t.Parallel()
 		readers := map[string][]string{
-			"pull.go":                 {"Fabric.weftEndedByOrigin"},
+			"pull.go": {
+				"Fabric.weftEndedByOrigin", "Fabric.weftEndedCandidates",
+				"pullSteps.read", "pullSteps.readWeftEnded",
+			},
 			"pushclassified.go":       {"goneEntryEnded"},
 			"originreconcilemoves.go": {"addLocalCreatedStamps"},
 			"originreconcile.go":      {"readOriginOwners"},
-			"bolt.go":                 {"Bolt.endedByOrigin", "Bolt.logReplay"},
+			"bolt.go": {
+				"Bolt.endedByOrigin", "Bolt.logReplay",
+				"boltPullSteps.readEndedCandidates", "boltPullSteps.read", "boltPullSteps.replay",
+			},
 		}
 		for filename, functions := range readers {
 			src, err := os.ReadFile(filename)

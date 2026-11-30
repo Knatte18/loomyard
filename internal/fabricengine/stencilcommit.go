@@ -1,5 +1,5 @@
 // stencilcommit.go declares the board's seeded-subtree vocabulary:
-// the subtree prefixes, the commit subjects that name the writing binary, and the test for a droppable seed commit.
+// the subtree prefixes and the commit subjects that name the writing binary.
 // It also declares CommitSeededStencils, which lands the files a seeding pass or `lym stencil sync` writes.
 
 package fabricengine
@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/buildinfo"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -95,35 +94,4 @@ func binaryLabel(id buildvcs.Identity, channel, executable string) string {
 		channel = "unstamped"
 	}
 	return fmt.Sprintf("(%s %s %s)", id.Label(), channel, executable)
-}
-
-// IsSeedCommit reports whether a commit is a droppable seeding commit:
-// its first line is `lym: seed <subtree>` followed by one space and a non-empty parenthesised label,
-// and every path lies under the stencils or specs subtree.
-// A bare `lym: seed <subtree>` subject, a sync commit and a hub-wide config commit report false.
-// A commit that touches any other path also reports false.
-func IsSeedCommit(message string, paths []string) bool {
-	subject, _, _ := strings.Cut(message, "\n")
-	rest, found := strings.CutPrefix(subject, fabriclayout.SeedSubjectPrefix)
-	if !found {
-		return false
-	}
-	subtree, label, found := strings.Cut(rest, " ")
-	if !found || subtree == "" || len(label) <= len("()") || !strings.HasPrefix(label, "(") || !strings.HasSuffix(label, ")") {
-		return false
-	}
-	if len(paths) == 0 {
-		return false
-	}
-	for _, p := range paths {
-		if !underSubtree(p, fabriclayout.StencilsSubtreeRel()) && !underSubtree(p, fabriclayout.SpecsSubtreeRel()) {
-			return false
-		}
-	}
-	return true
-}
-
-// underSubtree reports whether the board-relative, slash-separated path p lies beneath the subtree prefix subtreeRel.
-func underSubtree(p, subtreeRel string) bool {
-	return strings.HasPrefix(p, subtreeRel+"/")
 }

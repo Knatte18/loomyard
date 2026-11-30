@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/preflight"
+	"github.com/Knatte18/loomyard/internal/stencilsource"
 	"github.com/Knatte18/loomyard/internal/stencilstore"
 )
 
@@ -56,7 +57,7 @@ func seedStencils(cmd *cobra.Command) {
 	}
 	running := buildvcs.Running()
 	// The read path orders writers the way the refresh does, so a descendant build's board copy is never read unchecked.
-	stencilstore.RegisterOrdering(fabricengine.StencilSource(worktree, "", running).Older)
+	stencilstore.RegisterOrdering(stencilsource.StencilSource(worktree, "", running).Older)
 	seedStencilsAt(hub, worktree, stencilstore.ModeFor(buildinfo.IsDev(), buildinfo.IsProduction(), running.Clean()), running)
 }
 
@@ -117,7 +118,7 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 	}
 
 	var writes []fabricengine.BoltWrite
-	if write, due := seedSubtree(fabriclayout.StencilsDir(hub), fabriclayout.StencilsSubtreeRel(), stencils.Registry(), mode, fabricengine.StencilSource(worktree, sourceDir, running), "stencils"); due {
+	if write, due := seedSubtree(fabriclayout.StencilsDir(hub), fabriclayout.StencilsSubtreeRel(), stencils.Registry(), mode, stencilsource.StencilSource(worktree, sourceDir, running), "stencils"); due {
 		writes = append(writes, write)
 	}
 
@@ -127,7 +128,7 @@ func seedStencilsAt(hub, worktree string, mode stencilstore.Mode, running buildv
 	// and a deployed copy is never authored.
 	// A per-name source mapping is not built either: the travelling docs live in different directories,
 	// and one's basename differs from its registered name, so no single sourceDir shape fits.
-	if write, due := seedSubtree(fabriclayout.SpecsDir(hub), fabriclayout.SpecsSubtreeRel(), specs.Registry(), mode, fabricengine.StencilSource(worktree, "", running), "specs"); due {
+	if write, due := seedSubtree(fabriclayout.SpecsDir(hub), fabriclayout.SpecsSubtreeRel(), specs.Registry(), mode, stencilsource.StencilSource(worktree, "", running), "specs"); due {
 		writes = append(writes, write)
 	}
 
