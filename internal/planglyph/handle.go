@@ -86,9 +86,7 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 // An interface method's signature is its bare method spec, with no "func" and no receiver, which quarry.Name rejects;
 // the declaration is then derived as a method on the symbol's owner, "func (Owner) Spec".
 // A C# symbol takes none of those paths: its head is derived by renameCSharpHead and the declaration is the head under the old symbol's unit and owner chain.
-// A Go symbol that plan.Ahead creates and the tree lacks has no signature to read:
-// its declaration is a func, or a method on the old glyph's owner, bearing the new identifier under the old glyph's unit.
-// It reports ok false, with a rename-old-unresolved Finding, when Old did not resolve found and is no such symbol, when Old resolved found but carries no symbol declaration (a self glyph's answer — a file or unit, not a symbol), when the new-side handle carries no member name, or when Old's own signature carries no occurrence of the identifier it is supposed to declare.
+// It reports ok false, with a rename-old-unresolved Finding, when Old did not resolve found, when Old resolved found but carries no symbol declaration (a self glyph's answer — a file or unit, not a symbol), when the new-side handle carries no member name, or when Old's own signature carries no occurrence of the identifier it is supposed to declare.
 //
 // The r.Status != quarry.StatusFound check below is Found-only by design, not an oversight left
 // over from before the vocabulary was widened: StatusMultipart is deliberately excluded alongside
@@ -103,24 +101,6 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 		if resolved && r.Status == quarry.StatusAmbiguous {
 			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
 				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
-			}
-		}
-		// What a dependency's plan creates is not in the tree yet.
-		// That plan need not hold its declaration head, and the declaration only feeds quarry.Name's glyph prediction, so the old glyph and the new identifier are enough.
-		if resolved && r.Status == quarry.StatusNotFound && plan.Ahead.Creates(oldRef) {
-			g, err := planparser.ParseRef(plan, oldRef)
-			identifier, named := planparser.HandleIdentifier(newHandle)
-			switch {
-			case err != nil || g.IsSelf():
-			case g.Lang == glyph.CSharp:
-				detail = fmt.Sprintf("Rename pair's old side %q is a C# member a dependency's snapshot plan creates; "+
-					"it is renamed only after that dependency merges, so drop the pair", oldRef)
-			case named:
-				decl := "func " + identifier + "()"
-				if len(g.Owner) > 0 {
-					decl = "func (" + strings.Join(g.Owner, ".") + ") " + identifier + "()"
-				}
-				return declSource{handle: newHandle, decl: quarry.Declaration{Lang: g.Lang, Unit: g.Unit, Decl: decl}}, Finding{}, true
 			}
 		}
 		return declSource{}, Finding{

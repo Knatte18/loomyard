@@ -265,7 +265,6 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 // They cover only the cards not recorded done, since a done card's rename already ran.
 //
 // A ref a dependency's snapshot plan creates counts as present: it passes path-missing and the glyph resolve pass.
-// A Rename of a C# member such a plan creates is the exception, refused by the resolve pass.
 // This holds while the plan-ahead record under anchorPath exists and is not marked merged.
 // pc.SkipAheadSnapshots sets that aside.
 // An unreadable record or snapshot is a returned error naming the way forward.
