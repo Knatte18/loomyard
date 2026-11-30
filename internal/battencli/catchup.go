@@ -226,9 +226,9 @@ func catchUpPair(prime *lymcwd.Location, slug string) (*lymcwd.Location, bool, e
 }
 
 // fetchRunForCatchUp fetches the branches of the run of slug from origin.
-// A fetch that fails reads as an unreachable origin.
+// A fetch that fails in the local repository is returned as is, naming the local refs whose tips do not read.
 // A records layout the fetch cannot read is returned as is, with the refspecs that restore it.
-// A fetch folds git's exit into its message and names no transport failure.
+// Any other failed fetch reads as an unreachable origin.
 func fetchRunForCatchUp(prime *lymcwd.Location, slug string) error {
 	pair, stands, err := catchUpPair(prime, slug)
 	if err != nil {
@@ -239,7 +239,7 @@ func fetchRunForCatchUp(prime *lymcwd.Location, slug string) error {
 	} else {
 		err = fabricengine.FetchRecords(prime)
 	}
-	if errors.Is(err, fabricengine.ErrRecordsLayout) {
+	if errors.Is(err, fabricengine.ErrRecordsLayout) || errors.Is(err, fabricengine.ErrFetchFailedLocally) {
 		return err
 	}
 	if err != nil {

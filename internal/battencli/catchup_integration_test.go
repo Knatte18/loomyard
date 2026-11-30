@@ -111,6 +111,85 @@ func TestHubCatchUp(t *testing.T) {
 		}
 	})
 
+	t.Run("A_task_branch_tip_whose_object_is_empty_returns_an_error_naming_the_branch_not_ErrOriginUnreachable", func(t *testing.T) {
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		alpha := hubforge.AddPair(t, h, "alpha")
+		code := h.PairCodeWorktree("alpha")
+		tip := gitkit.CommitFile(t, code, "alpha.txt", "alpha\n", "alpha code")
+		emptyLooseObject(t, code, tip)
+
+		_, err := catchUpOver(h, "alpha")
+
+		if errors.Is(err, dobbyengine.ErrOriginUnreachable) {
+			t.Errorf("CatchUp() error = %v; want no ErrOriginUnreachable, since origin answers", err)
+		}
+		if !errors.Is(err, fabricengine.ErrFetchFailedLocally) {
+			t.Errorf("CatchUp() error = %v; want it to wrap ErrFetchFailedLocally", err)
+		}
+		if wantRef := "refs/heads/" + alpha.Branch; err == nil || !strings.Contains(err.Error(), wantRef) {
+			t.Errorf("CatchUp() error = %v; want one naming %s, whose tip does not read", err, wantRef)
+		}
+	})
+
+	// corrupt breaks the pair's repository and returns what the catch-up's error must hold.
+	localFetchFailures := []struct {
+		name    string
+		corrupt func(t *testing.T, h *hubforge.Hub, branch string) (wantErrorHas string)
+	}{
+		{"A_records_branch_tip_whose_object_is_empty_returns_ErrFetchFailedLocally_naming_the_branch",
+			func(t *testing.T, h *hubforge.Hub, branch string) string {
+				records := h.PairRecordsSibling("alpha")
+				emptyLooseObject(t, records, gitkit.CommitFile(t, records, "alpha.txt", "alpha\n", "alpha transition"))
+				return "refs/heads/" + fabriclayout.RecordsBranchName(branch)
+			}},
+		{"A_tracking_ref_whose_object_is_empty_returns_ErrFetchFailedLocally_naming_the_ref",
+			func(t *testing.T, h *hubforge.Hub, _ string) string {
+				records := h.PairRecordsSibling("alpha")
+				tip := gitkit.CommitFile(t, records, "alpha.txt", "alpha\n", "alpha transition")
+				gitkit.Git(t, records, "push", "origin", "HEAD")
+				gitkit.Git(t, records, "reset", "--hard", "HEAD~1")
+				ref := gitkit.Git(t, records, "for-each-ref", "--points-at", tip, "--format=%(refname)", "refs/remotes")
+				emptyLooseObject(t, records, tip)
+				return "the tip of " + ref
+			}},
+		{"A_fetch_that_fails_locally_with_every_tip_readable_returns_ErrFetchFailedLocally_pointing_at_fsck",
+			func(t *testing.T, h *hubforge.Hub, branch string) string {
+				// A held lock on a tracking ref the fetch must write fails the fetch and leaves every object intact.
+				code := h.PairCodeWorktree("alpha")
+				ref := "refs/remotes/origin/" + branch
+				gitkit.Git(t, code, "update-ref", "-d", ref)
+				lockPath := gitkit.Git(t, code, "rev-parse", "--path-format=absolute", "--git-path", ref+".lock")
+				if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+					t.Fatalf("MkdirAll(%s) = %v; want nil", filepath.Dir(lockPath), err)
+				}
+				if err := os.WriteFile(lockPath, nil, 0o644); err != nil {
+					t.Fatalf("WriteFile(%s) = %v; want nil", lockPath, err)
+				}
+				return "fsck` to find the cause"
+			}},
+	}
+	for _, tt := range localFetchFailures {
+		t.Run(tt.name, func(t *testing.T) {
+			// The Bolt checkout shares the records store, so its pull would meet a corrupt records object before the run fetch.
+			t.Setenv("BOARD_SKIP_GIT", "1")
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			alpha := hubforge.AddPair(t, h, "alpha")
+			wantErrorHas := tt.corrupt(t, h, alpha.Branch)
+
+			_, err := catchUpOver(h, "alpha")
+
+			if errors.Is(err, dobbyengine.ErrOriginUnreachable) {
+				t.Errorf("CatchUp() error = %v; want no ErrOriginUnreachable, since origin answers", err)
+			}
+			if !errors.Is(err, fabricengine.ErrFetchFailedLocally) {
+				t.Fatalf("CatchUp() error = %v; want it to wrap ErrFetchFailedLocally", err)
+			}
+			if !strings.Contains(err.Error(), wantErrorHas) {
+				t.Errorf("CatchUp() error = %v; want one holding %q", err, wantErrorHas)
+			}
+		})
+	}
+
 	t.Run("A_records_store_that_lost_its_fetch_refspecs_returns_its_layout_error_not_ErrOriginUnreachable", func(t *testing.T) {
 		// The records store's config is shared by the Bolt checkout, whose pull would fail first on the lost refspecs.
 		t.Setenv("BOARD_SKIP_GIT", "1")
@@ -194,6 +273,20 @@ func TestHubCatchUp(t *testing.T) {
 			t.Errorf("HubRunSlugs() = %q; want none", got)
 		}
 	})
+}
+
+// emptyLooseObject replaces the loose object file of sha in the repository holding dir with an empty file.
+// A hard crash can leave an object file like that.
+func emptyLooseObject(t *testing.T, dir, sha string) {
+	t.Helper()
+	objects := gitkit.Git(t, dir, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	path := filepath.Join(objects, sha[:2], sha[2:])
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("Remove(%s) = %v; want nil", path, err)
+	}
+	if err := os.WriteFile(path, nil, 0o444); err != nil {
+		t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
+	}
 }
 
 // plantBattenRun writes the seed and a running status of a batten run named slug under the hub's prime.

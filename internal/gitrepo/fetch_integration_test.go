@@ -163,6 +163,7 @@ func TestFetch_RecordsRefspecs_PrunesTrackingRefsButKeepsLocalTags(t *testing.T)
 // Bare `git fetch` with no remote configured exits 0 having done nothing, because it never needs a merge target.
 // Fetch's error path is exercised with a remote whose URL cannot be reached.
 // Each error must name the repo path and must never leak git's raw "fatal:"-prefixed stderr.
+// Only a failure in transit wraps ErrFetchTransport.
 func TestRemoteFailurePaths(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -170,9 +171,10 @@ func TestRemoteFailurePaths(t *testing.T) {
 	tests := []struct {
 		name string
 		// setup receives the repo directory after its first commit.
-		setup   func(t *testing.T, dir string)
-		call    func(repo *gitrepo.Repo) error
-		wantErr bool
+		setup         func(t *testing.T, dir string)
+		call          func(repo *gitrepo.Repo) error
+		wantErr       bool
+		wantInTransit bool
 	}{
 		{
 			name:    "Fetch with no remote configured is a no-op",
@@ -183,6 +185,15 @@ func TestRemoteFailurePaths(t *testing.T) {
 			name: "Fetch against an unreachable remote errors",
 			setup: func(t *testing.T, dir string) {
 				gitkit.MustRun(t, dir, "git", "remote", "add", "origin", filepath.Join(dir, "does-not-exist.git"))
+			},
+			call:          (*gitrepo.Repo).Fetch,
+			wantErr:       true,
+			wantInTransit: true,
+		},
+		{
+			name: "Fetch against a path that holds no repository is refused",
+			setup: func(t *testing.T, dir string) {
+				gitkit.MustRun(t, dir, "git", "remote", "add", "origin", t.TempDir())
 			},
 			call:    (*gitrepo.Repo).Fetch,
 			wantErr: true,
@@ -219,6 +230,9 @@ func TestRemoteFailurePaths(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), "fatal:") {
 				t.Errorf("error = %q; must not leak raw git stderr", err)
+			}
+			if got := errors.Is(err, gitrepo.ErrFetchTransport); got != tt.wantInTransit {
+				t.Errorf("errors.Is(%q, ErrFetchTransport) = %t; want %t", err, got, tt.wantInTransit)
 			}
 		})
 	}

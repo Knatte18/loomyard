@@ -16,8 +16,10 @@ type AddResult struct {
 type BoltSkip string
 
 const (
-	// BoltSkipFetchFailed means the fetch from the remote failed.
+	// BoltSkipFetchFailed means the fetch from the remote failed on its transport, or while the remote did not answer.
 	BoltSkipFetchFailed BoltSkip = "fetch_failed"
+	// BoltSkipFetchFailedLocally means the fetch failed while the remote answered, so its cause lies in the local repository.
+	BoltSkipFetchFailedLocally BoltSkip = "fetch_failed_locally"
 	// BoltSkipDiverged means Bolt holds commits the moved upstream lacks and they could not be replayed onto it.
 	BoltSkipDiverged BoltSkip = "diverged"
 	// BoltSkipDirty means an uncommitted change in Bolt blocked bringing it up to date.

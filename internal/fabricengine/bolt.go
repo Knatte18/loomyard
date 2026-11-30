@@ -274,6 +274,7 @@ func (b *Bolt) Pull(opts SyncOptions, rec *Mutations) (fabriclayout.BoltSkip, st
 // fetchForPull fetches origin into the Bolt's checkout for a pull, holding no lock.
 // A fetch writes only refs and objects, never the worktree or the index, so a board write can run beside it.
 // fetchErr is a failed fetch, which the pull judges once it holds its locks.
+// One that failed in the local repository wraps ErrFetchFailedLocally.
 // err is a records store whose origin layout cannot be read, naming the refspecs to restore, with nothing fetched.
 func (b *Bolt) fetchForPull() (fetchErr, err error) {
 	// A one-repository store that lost its fetch refspecs fetches nothing and still exits clean,
@@ -281,7 +282,12 @@ func (b *Bolt) fetchForPull() (fetchErr, err error) {
 	if _, err := originNamespaceAt(b.path); err != nil {
 		return nil, err
 	}
-	return gitrepo.New(b.path).Fetch(), nil
+	fetchErr = gitrepo.New(b.path).Fetch()
+	if fetchErr != nil {
+		// A failed fetch is classed here, since asking origin under the pull's locks would make board writes wait on it.
+		fetchErr = fetchFailure(b.path, fetchErr)
+	}
+	return fetchErr, nil
 }
 
 // pullLocked brings Bolt up to date with the upstream fetchForPull fetched.
@@ -293,7 +299,8 @@ func (b *Bolt) fetchForPull() (fetchErr, err error) {
 // An error releases both and returns no lock.
 // The caller has passed the process's pause gate before the fetch, so a pause never holds this call.
 //
-// fetchErr is the fetch's failure: it skips as fetch_failed, or does nothing when Bolt has no upstream.
+// fetchErr is the fetch's failure, and it does nothing when Bolt has no upstream.
+// Otherwise it skips as fetch_failed_locally when it wraps ErrFetchFailedLocally, and as fetch_failed when not.
 // A Bolt with no upstream is left alone.
 // Commits ahead of a moved upstream are replayed onto it by entry;
 // commits of an entry that origin has ended are set aside, and seed commits are dropped;
@@ -330,6 +337,9 @@ func (b *Bolt) pullFetched(repo *gitrepo.Repo, fetchErr error, rec *Mutations) (
 	if fetchErr != nil {
 		if _, upstreamErr := repo.UpstreamSHA(); errors.Is(upstreamErr, gitrepo.ErrNoUpstream) {
 			return "", "", nil
+		}
+		if errors.Is(fetchErr, ErrFetchFailedLocally) {
+			return b.skip(fabriclayout.BoltSkipFetchFailedLocally, fetchErr.Error())
 		}
 		return b.skip(fabriclayout.BoltSkipFetchFailed, fmt.Sprintf("fetching %s for the board at %s failed (%v); re-run the command once the remote is reachable", originRemoteName, b.path, fetchErr))
 	}

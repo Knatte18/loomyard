@@ -13,7 +13,14 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gitexec"
 )
+
+// ErrFetchTransport marks a Fetch that git ended over a failure in transit, so running it again can plausibly succeed.
+// A fetch killed for outliving its deadline or stalling does not carry it.
+// That one holds a *gitexec.GitError whose Timeout is set.
+var ErrFetchTransport = errors.New("the fetch failed in transit")
 
 // fetchRemote is the remote whose fetch refspecs Fetch reads to prune.
 // A checkout with no remote of this name is fetched but never pruned.
@@ -49,14 +56,15 @@ func (r *Repo) Pull() error {
 // so a local tag is never pruned, even one a configured refspec fetches into refs/tags/.
 // Errors name the repo path and git's exit code, and give the command that reproduces git's own diagnosis.
 // Raw stderr stays out of the error.
+// An exit whose stderr names a failure in transit also wraps ErrFetchTransport.
 func (r *Repo) Fetch() error {
 	var code int
-	var failedCommand string
+	var stderr, failedCommand string
 	err := r.withRemoteRefs(func() error {
 		var runErr error
 		failedCommand = "fetch"
 		//gitexec:raw — a non-zero exit here IS a failure, but folding git's stderr into the message would break fetch_integration_test.go's test-enforced no-`fatal:`-leak surface; the reproduction pointer stands in for the stderr.
-		_, _, code, runErr = r.run("fetch")
+		_, stderr, code, runErr = r.run("fetch")
 		if runErr != nil || code != 0 {
 			return runErr
 		}
@@ -78,14 +86,18 @@ func (r *Repo) Fetch() error {
 		}
 		failedCommand = strings.Join(append([]string{"fetch", "--prune", "--no-tags", fetchRemote}, quoted...), " ")
 		//gitexec:raw — same justification as the plain fetch above.
-		_, _, code, runErr = r.run(args...)
+		_, stderr, code, runErr = r.run(args...)
 		return runErr
 	})
 	if err != nil {
 		return fmt.Errorf("gitrepo: fetch in %s: %w", r.path, err)
 	}
 	if code != 0 {
-		return fmt.Errorf("gitrepo: fetch in %s: git exited %d (run `git -C %s %s` for git's own diagnosis)", r.path, code, r.path, failedCommand)
+		failure := fmt.Errorf("gitrepo: fetch in %s: git exited %d (run `git -C %s %s` for git's own diagnosis)", r.path, code, r.path, failedCommand)
+		if gitexec.IsTransportFailure(&gitexec.GitError{Args: []string{"fetch"}, Stderr: stderr, Dir: r.path}) {
+			return fmt.Errorf("%w; %w", failure, ErrFetchTransport)
+		}
+		return failure
 	}
 	return nil
 }

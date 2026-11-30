@@ -20,7 +20,8 @@ const (
 	CatchUpWaitOrigin = "origin"
 	// CatchUpWaitRefused means this machine's registration was refused.
 	CatchUpWaitRefused = "refused"
-	// CatchUpWaitFailed means any other failure: a Bolt pull skipped, or a run's push or hand-over failed.
+	// CatchUpWaitFailed means any other failure.
+	// Examples are a skipped Bolt pull, a run fetch that failed in the local repository, and a failed push or hand-over.
 	CatchUpWaitFailed = "failed"
 )
 

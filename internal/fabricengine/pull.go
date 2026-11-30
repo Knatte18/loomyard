@@ -653,7 +653,7 @@ func (f *Fabric) pullWarpArm(rec *Mutations, result *fabriclayout.PullResult) er
 }
 
 // withTransportCause returns fetchErr joined with the transport failure that asking origin for the warp branch meets.
-// A fetch folds git's exit into its message and names no transport failure of its own.
+// A fetch folds git's exit into its message, so its error holds no failure gitexec.IsTransportFailure reports.
 // An origin that answers the question leaves fetchErr as it is.
 func (f *Fabric) withTransportCause(fetchErr error) error {
 	branch, err := f.code.CurrentBranch()
