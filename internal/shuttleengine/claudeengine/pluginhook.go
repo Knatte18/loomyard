@@ -122,6 +122,7 @@ func pluginHookContext(stdout []byte) string {
 // pluginSessionStartContexts runs the SessionStart command hooks of each plugin in ids that the scope turns on.
 // ids are the plugin ids in the order they run, and plugins maps each to its install directory.
 // It returns the non-empty contexts as items, and each hook or hooks file it left out as an omitted hook.
+// An item and an omitted hook name their plugin and hook command; an omitted hooks file names neither.
 // A nil req.RunHook runs nothing and omits every hook as not run.
 func pluginSessionStartContexts(req shuttleengine.UserSetupRequest, ids []string, plugins map[string]string, scope sessionScope) (items []shuttleengine.InstructionItem, omitted []shuttleengine.OmittedHook) {
 	// A map of strings always marshals.
@@ -148,7 +149,7 @@ func pluginSessionStartContexts(req shuttleengine.UserSetupRequest, ids []string
 		for _, hook := range hooks {
 			name := fmt.Sprintf("plugin %s %s hook", id, sessionStartEvent)
 			if req.RunHook == nil {
-				omitted = append(omitted, shuttleengine.OmittedHook{Name: name + " " + hook.command, Reason: "not run"})
+				omitted = append(omitted, shuttleengine.OmittedHook{Name: name + " " + hook.command, Reason: "not run", Plugin: id, Hook: hook.command})
 				continue
 			}
 			timeout := hook.timeout
@@ -163,7 +164,7 @@ func pluginSessionStartContexts(req shuttleengine.UserSetupRequest, ids []string
 				Timeout: timeout,
 			})
 			if err != nil {
-				omitted = append(omitted, shuttleengine.OmittedHook{Name: name + " " + hook.command, Reason: err.Error()})
+				omitted = append(omitted, shuttleengine.OmittedHook{Name: name + " " + hook.command, Reason: err.Error(), Plugin: id, Hook: hook.command})
 				continue
 			}
 			hookContext := pluginHookContext(stdout)
@@ -171,8 +172,10 @@ func pluginSessionStartContexts(req shuttleengine.UserSetupRequest, ids []string
 				continue
 			}
 			items = append(items, shuttleengine.InstructionItem{
-				Name: name,
-				Text: hookContext,
+				Plugin: id,
+				Hook:   hook.command,
+				Name:   name,
+				Text:   hookContext,
 				WayForward: "turn plugin " + id + " off in the session scope: drop its skills from the role's skills in agents.yaml (`lym config agents`) or from the spec, " +
 					"or, while claude.yaml's session_scope is off, turn it on (`lym config claude`), since then every installed plugin is on",
 			})

@@ -114,6 +114,8 @@ func validateSessionID(id string) error {
 }
 
 // Prepare writes prompt.md, settings.json and the Bash env file bash-env.sh into runDir and returns the Launch command strings.
+// It also writes the launch manifest there, read back from the files and the line of this launch.
+// A manifest that cannot be written refuses the launch.
 // The launch line carries a pointer to prompt.md rather than the prompt, so a prompt of any size launches.
 // A spec that names skills carries the skill-load message on the launch line instead and returns the pointer as Launch.PromptLine, for shuttle to send after the skills load.
 // It loads claude.yaml and the hub's gate config, whose refuse_raw list the run's shell guard installs and whose failure to load refuses the spawn, then validates spec.Effort, spec.Model, spec.PermissionMode, spec.ResumeSessionID, the prompt-cache TTL config, the keep-warm caps and the batching nudge before writing any artifacts.
@@ -259,12 +261,14 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 	notice := buildDenyNotice(spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish)
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
+	standing := shuttleengine.StandingPassages(c.dirs.Board, engineName, spec.Role)
 	var passages []string
-	for _, passage := range shuttleengine.StandingPassages(c.dirs.Board, "claude", spec.Role).Passages {
+	for _, passage := range standing.Passages {
 		passages = append(passages, passage.Text)
 	}
-	if passage := subagentPassage(cfg.Agents, spec.ConfigRole, spec.Skills); passage != "" {
-		passages = append([]string{passage}, passages...)
+	subagents := subagentPassage(cfg.Agents, spec.ConfigRole, spec.Skills)
+	if subagents != "" {
+		passages = append([]string{subagents}, passages...)
 	}
 	if err := os.WriteFile(appendPromptPath, []byte(appendPromptText(notice, passages)), 0o644); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("write append system prompt: %w", err)
@@ -278,8 +282,20 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if len(spec.Skills) > 0 {
 		launchArg, promptLine = skillLoadMessage, pointer
 	}
+	launchCmd := buildLaunchCmd(sh, bin, launchArg, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, resume, skipPermissions, spec.ForkSubagents)
+	inputs, err := c.manifestInputsFor(preparedLaunch{
+		spec: spec, cfg: cfg, claude: claude,
+		sh: sh, launchLine: launchCmd, settingsPath: settingsPath, appendPromptPath: appendPromptPath, eventsPathForHook: eventsPathForHook,
+		standing: standing, notice: notice, subagentPassage: subagents,
+	})
+	if err != nil {
+		return shuttleengine.Launch{}, err
+	}
+	if err := shuttleengine.WriteManifest(runDir, claudeManifest(inputs)); err != nil {
+		return shuttleengine.Launch{}, fmt.Errorf("write launch manifest %s: %w", filepath.Join(runDir, shuttleengine.ManifestFileName), err)
+	}
 	return shuttleengine.Launch{
-		Cmd:        buildLaunchCmd(sh, bin, launchArg, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, resume, skipPermissions, spec.ForkSubagents),
+		Cmd:        launchCmd,
 		ResumeCmd:  buildResumeCmd(sh, bin, settingsPath, sessionID, resolvedModel, spec.Effort, appendPromptPath, envFilePath, promptCacheTTL, spec.RemoteControlName, skipPermissions, spec.ForkSubagents),
 		SessionID:  sessionID,
 		PromptLine: promptLine,

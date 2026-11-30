@@ -386,6 +386,14 @@ func TestUserSetup_SkillListing(t *testing.T) {
 					t.Errorf("SkillListing = %q; want it to open with the rule for using a skill", setup.SkillListing)
 				}
 			}
+			var wantNames []string
+			for _, wantLine := range wantLines {
+				name, _, _ := strings.Cut(strings.TrimPrefix(wantLine, "- "), ": ")
+				wantNames = append(wantNames, name)
+			}
+			if !slices.Equal(setup.ListedSkills, wantNames) {
+				t.Errorf("ListedSkills = %q; want %q", setup.ListedSkills, wantNames)
+			}
 			if warnings := strings.Join(setup.Warnings, "\n"); wantWarn == "" && warnings != "" || !strings.Contains(warnings, wantWarn) {
 				t.Errorf("Warnings = %q; want one naming %q", setup.Warnings, wantWarn)
 			}
@@ -512,6 +520,9 @@ func TestUserSetup_PluginSessionStartContexts(t *testing.T) {
 				if item.Name != hookName || !strings.Contains(item.WayForward, "session scope") {
 					t.Errorf("plugin context item = %+v; want name %q and a way forward naming the session scope", item, hookName)
 				}
+				if item.Plugin != "scribe@market" || item.Hook != "emit" {
+					t.Errorf("plugin context item = %+v; want plugin scribe@market and hook emit", item)
+				}
 			}
 			if !reflect.DeepEqual(gotTexts, tt.wantTexts) {
 				t.Errorf("PluginContexts texts = %q; want %q", gotTexts, tt.wantTexts)
@@ -523,6 +534,16 @@ func TestUserSetup_PluginSessionStartContexts(t *testing.T) {
 			} else if len(setup.Omitted) != 1 || !strings.Contains(setup.Omitted[0].Name, tt.wantOmittedName) ||
 				!strings.Contains(setup.Omitted[0].Reason, tt.wantOmittedReason) {
 				t.Errorf("Omitted = %+v; want one with name holding %q and reason holding %q", setup.Omitted, tt.wantOmittedName, tt.wantOmittedReason)
+			}
+			// An omitted hook names its plugin and command, and an omitted hooks file neither.
+			var wantPlugin, wantHook string
+			if tt.wantOmittedName == hookName {
+				wantPlugin, wantHook = "scribe@market", "emit"
+			}
+			for _, omitted := range setup.Omitted {
+				if omitted.Plugin != wantPlugin || omitted.Hook != wantHook {
+					t.Errorf("omitted hook = %+v; want plugin %q and hook %q", omitted, wantPlugin, wantHook)
+				}
 			}
 			if len(runs) == 0 {
 				return

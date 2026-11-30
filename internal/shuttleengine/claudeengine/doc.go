@@ -725,4 +725,15 @@
 // a wait delay of two seconds bounds the wait for them on every system.
 // A hook run is short-lived and waited on in Prepare, so it registers no run process record.
 // Bound: a hook left by a Prepare killed mid-run runs to its own end with no owner to end it.
+//
+// Prepare writes the run's launch manifest after the prompt, the settings and the appended system prompt.
+// The manifest is read back from the launch:
+// an item delivered by a file or the launch line is listed only when the artifact as written holds its text or command.
+// The settings and the appended prompt count only while the launch line names them.
+// An item Claude Code loads itself is listed as native from the engine's resolution of it.
+// Those are the CLAUDE.md files, the skill listing and each plugin's session-start hooks, resolved with no hook run.
+// A heddle file entry counts only when the anchor's CLAUDE.local.md opens with heddle's marker and holds its text.
+// The anchor's repository root keys each CLAUDE.md below it by its root-relative path.
+// An anchor with no repository above it lists its own CLAUDE.md alone among the instruction files.
+// A manifest that cannot be written refuses the launch.
 package claudeengine
