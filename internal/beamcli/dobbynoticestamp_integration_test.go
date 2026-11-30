@@ -126,7 +126,7 @@ func TestHubDobbyDeps_RunNoticePostCarriesTheRunsAutonomy(t *testing.T) {
 	}{
 		{"PrimeDobbyOn", prime.WorktreeName, "true", "true", shortname + ":DOBBY", false},
 		{"BeamDobbyOff", "task1", "false", "false", shortname + ":task1:DOBBY", false},
-		{"PrimeDobbyUnattended", prime.WorktreeName, "unattended", "unattended", shortname + ":DOBBY", false},
+		{"PrimeDobbyFull", prime.WorktreeName, "full", "full", shortname + ":DOBBY", false},
 		{"BeamDobbyRefused", "task1", "maybe", "false", shortname + ":task1:DOBBY", true},
 	}
 	var want []postedMail

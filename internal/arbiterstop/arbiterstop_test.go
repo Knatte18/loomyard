@@ -136,7 +136,7 @@ func TestCheckStop_CarriesAutonomy(t *testing.T) {
 		autonomy func() dobbyengine.AutonomyLevel
 		want     dobbyengine.AutonomyLevel
 	}{
-		{name: "unattended", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyUnattended }, want: dobbyengine.AutonomyUnattended},
+		{name: "full", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyFull }, want: dobbyengine.AutonomyFull},
 		{name: "true", autonomy: func() dobbyengine.AutonomyLevel { return dobbyengine.AutonomyOn }, want: dobbyengine.AutonomyOn},
 		{name: "nil reader reads false", want: dobbyengine.AutonomyOff},
 	}

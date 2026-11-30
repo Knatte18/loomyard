@@ -80,7 +80,7 @@ func TestAutonomy(t *testing.T) {
 		{name: "a task true under a beam false reads true", taskValue: "true", beamValue: "false", slug: task, want: dobbyengine.AutonomyOn},
 		{name: "a task that sets nothing under a beam true reads true", beamValue: "true", slug: task, want: dobbyengine.AutonomyOn},
 		{name: "a task false under a beam true reads false", taskValue: "false", beamValue: "true", slug: task, want: dobbyengine.AutonomyOff},
-		{name: "a task unattended under a beam true reads unattended", taskValue: "unattended", beamValue: "true", slug: task, want: dobbyengine.AutonomyUnattended},
+		{name: "a task full under a beam true reads full", taskValue: "full", beamValue: "true", slug: task, want: dobbyengine.AutonomyFull},
 		{name: "the beam's own name starts at the beam, not at its parent", beamValue: "true", primeValue: "false", slug: beamPair, want: dobbyengine.AutonomyOn},
 		{name: "the prime's own name reads the prime's chain", primeValue: "true", slug: l.WorktreeName, want: dobbyengine.AutonomyOn},
 	}

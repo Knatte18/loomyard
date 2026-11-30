@@ -662,7 +662,7 @@ func TestGoDriver_RepeatedFailedHandBacks(t *testing.T) {
 		wantSettles []string
 	}{
 		{name: "level true", level: stopclass.LevelOn, wantSettles: []string{"orch", "orch", "operator"}},
-		{name: "level unattended", level: stopclass.LevelUnattended, wantSettles: []string{"orch", "orch", "operator"}},
+		{name: "level full", level: stopclass.LevelFull, wantSettles: []string{"orch", "orch", "operator"}},
 		{name: "level false", level: stopclass.LevelOff, wantSettles: []string{"orch", "orch", "orch"}},
 	}
 	for _, tt := range tests {

@@ -164,7 +164,10 @@
 //     LookupWithSource also names the worktree of the chain whose own files set the value, or the hub-wide default.
 //     A task's value is the one its own worktree's files set, else each parent worktree's own value up to the prime,
 //     else the hub's default layer's, else the template's.
-//   - LookupAutonomy answers an AutonomyLevel: false, true or unattended.
+//   - LookupAutonomy answers an AutonomyLevel: false, true or full.
+//     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
+//     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers
+//     across the rename.
 //     Every path that checks the key takes the three alike and refuses any other value, naming them.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.

@@ -46,14 +46,14 @@ const (
 	// AutonomyOn has the orch settle every halt.
 	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
 	AutonomyOn AutonomyLevel = beamsetting.AutonomyOn
-	// AutonomyUnattended has the orch settle every halt and never ask the operator; only a severe halt reaches them.
-	AutonomyUnattended AutonomyLevel = beamsetting.AutonomyUnattended
+	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	AutonomyFull AutonomyLevel = beamsetting.AutonomyFull
 )
 
-// On reports whether the level is true or unattended, the two under which the orch settles halts itself.
+// On reports whether the level is true or full, the two under which the orch settles halts itself.
 // A reader that asks only whether autonomy is on reads it through On.
 func (level AutonomyLevel) On() bool {
-	return level == AutonomyOn || level == AutonomyUnattended
+	return level == AutonomyOn || level == AutonomyFull
 }
 
 // The values of beam.pull_request, declared once in beamsetting.
@@ -154,7 +154,7 @@ func ConfigSpec() configengine.Spec {
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min below 1.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off, trail or merge-in, and beam.land_notice takes on or off.
-// beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or unattended.
+// beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
 // beam.window_placement takes "", off, same or next.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
@@ -191,12 +191,27 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err := yaml.Unmarshal(resolved, &perTask); err != nil {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal beam config: %w", err))
 	}
+	// The refusal's way forward must write the layer that holds the value.
+	stack, err := configengine.StackLayers(dirs, ConfigSpec())
+	if err != nil {
+		return Config{}, err
+	}
 	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey} {
-		if _, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml"); err != nil {
+		local := stack.Origins[key].Layer == configengine.LayerLocal
+		if _, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml", local); err != nil {
 			return Config{}, err
 		}
 	}
 	return cfg, nil
+}
+
+// beamSetCommand returns the command a way forward opens a set of a beam key with.
+// local says the value to replace sits in a worktree's local file, which the command then writes.
+func beamSetCommand(local bool) string {
+	if local {
+		return "lym config beam --layer local"
+	}
+	return "lym config beam"
 }
 
 // CheckLocalValues refuses a local-layer beam document holding a value its key does not take.
@@ -212,7 +227,7 @@ func CheckLocalValues(document []byte) error {
 		if !set {
 			continue
 		}
-		if _, err := checkTaskSetting(key, value, "the task's run_settings"); err != nil {
+		if _, err := checkTaskSetting(key, value, "the task's run_settings", false); err != nil {
 			return err
 		}
 	}
@@ -221,18 +236,19 @@ func CheckLocalValues(document []byte) error {
 
 // checkTaskSetting returns the per-task key's value as text, or refuses a value its key does not take.
 // where names the file or layer the value was read from, for the refusal.
+// local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
-// beam.autonomy takes a YAML boolean, answered "true" or "false", or the text unattended.
-func checkTaskSetting(key string, value any, where string) (string, error) {
+// beam.autonomy takes a YAML boolean, answered "true" or "false", or the text full.
+func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
 	if key == AutonomyKey {
 		if flag, isBool := value.(bool); isBool {
 			return strconv.FormatBool(flag), nil
 		}
-		if text, isText := value.(string); isText && text == beamsetting.AutonomyUnattended {
+		if text, isText := value.(string); isText && text == beamsetting.AutonomyFull {
 			return text, nil
 		}
 		levels := beamsetting.AutonomyValues()
-		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %v; way forward: fix it with `lym config beam --set %s=<%s>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, levels, key, strings.Join(levels, "|")))
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %v; way forward: fix it with `%s --set %s=<%s>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, levels, beamSetCommand(local), key, strings.Join(levels, "|")))
 	}
 	allowed := beamsetting.LandNoticeValues()
 	switch key {
@@ -252,5 +268,5 @@ func checkTaskSetting(key string, value any, where string) (string, error) {
 		}
 	}
 	choices := fmt.Sprint(allowed)
-	return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %s; way forward: fix it with `lym config beam --set %s=<value>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, choices, key))
+	return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be one of %s; way forward: fix it with `%s --set %s=<value>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, choices, beamSetCommand(local), key))
 }

@@ -29,14 +29,14 @@ func TestNewReaders_ReadTheTaskWorktree(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte("autonomy: unattended\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("autonomy: full\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 	}
 
 	readers := NewReaders(location)
 
-	if level := readers.AutonomyLevel(); level != dobbyengine.AutonomyUnattended {
-		t.Errorf("AutonomyLevel() = %q; want %q", level, dobbyengine.AutonomyUnattended)
+	if level := readers.AutonomyLevel(); level != dobbyengine.AutonomyFull {
+		t.Errorf("AutonomyLevel() = %q; want %q", level, dobbyengine.AutonomyFull)
 	}
 	if facts, found, err := readers.EscalationFacts("Plan-Write"); found || err != nil {
 		t.Errorf("EscalationFacts(Plan-Write) = %+v, found %v, %v; want not found and no error", facts, found, err)

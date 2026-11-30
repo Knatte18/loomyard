@@ -4,7 +4,7 @@
 //
 // The verdict is read in a fixed order:
 //
-//  1. The operator, when the level is "true" or "unattended" and the class's operator case holds:
+//  1. The operator, when the level is "true" or "full" and the class's operator case holds:
 //     always, or at the third halt at the row and after.
 //  2. lym, while lym's settles of the class at the row are within its bound.
 //  3. The orch otherwise.

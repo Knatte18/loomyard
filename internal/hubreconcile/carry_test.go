@@ -92,20 +92,39 @@ func TestCarryMovedRunSettings_FailedBoardWriteIsSkippedAndLeavesTheBoard(t *tes
 	}
 }
 
-// TestCarryMovedRunSettings_RenamedPullRequestValuesAreRewritten does not call t.Parallel:
+// TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten does not call t.Parallel:
 // it keeps the board write off git with t.Setenv.
 // Its machine already carried the per-task settings, so only the board carry can rename the entry's value.
-func TestCarryMovedRunSettings_RenamedPullRequestValuesAreRewritten(t *testing.T) {
+func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Setenv("BOARD_SKIP_GIT", "1")
-	tests := []struct{ renamed, want string }{
-		{"on", "review"},
-		{"merge", "trail"},
+	tests := []struct {
+		name string
+		// beam is the entry's beam run settings, as the members of a JSON object.
+		beam string
+		want map[string]any
+		// wantRenames are the renames the mailed line must tell, in order.
+		wantRenames []string
+	}{
+		{"pull_request_on", `"pull_request":"on"`, map[string]any{"pull_request": "review"}, []string{"pull_request: on"}},
+		{"pull_request_merge", `"pull_request":"merge"`, map[string]any{"pull_request": "trail"}, []string{"pull_request: merge"}},
+		{"autonomy_unattended", `"autonomy":"unattended"`, map[string]any{"autonomy": "full"}, []string{"autonomy: unattended"}},
+		{
+			"both_keys", `"autonomy":"unattended","pull_request":"merge"`,
+			map[string]any{"pull_request": "trail", "autonomy": "full"},
+			[]string{"pull_request: merge", "autonomy: unattended"},
+		},
 	}
+	var mailed string
+	t.Cleanup(InstallNotifier(func(_, line string) (bool, error) {
+		mailed = line
+		return true, nil
+	}))
 	for _, tt := range tests {
-		t.Run(tt.renamed, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
+			mailed = ""
 			geom, _ := carryHub(t, `{"version":1,"entries":[{"id":0,"slug":"task-a","title":"A","kind":"task",`+
-				`"run_settings":{"beam":{"pull_request":"`+tt.renamed+`"}}}]}`)
+				`"run_settings":{"beam":{`+tt.beam+`}}}]}`)
 			configPath := configengine.ConfigFile(geom.BoardDir, "board")
 			marker := geom.carriedMarker(dobbyengine.PerTaskSettingsReinterpretationID)
 			for path, content := range map[string]string{configPath: configengine.SparseBaseHeader, marker: ""} {
@@ -134,8 +153,17 @@ func TestCarryMovedRunSettings_RenamedPullRequestValuesAreRewritten(t *testing.T
 				t.Fatalf("parse board.json %s: %v", data, err)
 			}
 			settings := board.Entries[0].RunSettings
-			if want := map[string]any{"beam": map[string]any{"pull_request": tt.want}}; !reflect.DeepEqual(settings, want) {
+			if want := map[string]any{"beam": tt.want}; !reflect.DeepEqual(settings, want) {
 				t.Errorf("run_settings = %v; want %v", settings, want)
+			}
+			rest := mailed
+			for _, rename := range tt.wantRenames {
+				_, after, found := strings.Cut(rest, rename)
+				if !found {
+					t.Errorf("mailed = %q; want the renames %q in order", mailed, tt.wantRenames)
+					break
+				}
+				rest = after
 			}
 			if _, err := configreg.PrepareRunSettings(settings); err != nil {
 				t.Errorf("PrepareRunSettings(%v) error = %v; want the next seed to accept it", settings, err)

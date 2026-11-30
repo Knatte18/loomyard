@@ -42,10 +42,10 @@ func TestWithLaunchFacts(t *testing.T) {
 	}{
 		{name: "OnUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyOn, want: pointer + presenceLine + autonomyOnLine},
 		{name: "OffUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyOff, want: pointer + presenceLine + autonomyOffLine},
-		{name: "UnattendedUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyUnattended, want: pointer + presenceLine + autonomyUnattendedLine},
+		{name: "FullUnderSlack", presence: slackengine.PresenceSlack, autonomy: AutonomyFull, want: pointer + presenceLine + autonomyFullLine},
 		{name: "OnUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyOn, want: pointer + autonomyOnLine},
 		{name: "OffUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyOff, want: pointer + autonomyOffLine},
-		{name: "UnattendedUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyUnattended, want: pointer + autonomyUnattendedLine},
+		{name: "FullUnderTerminal", presence: slackengine.PresenceTerminal, autonomy: AutonomyFull, want: pointer + autonomyFullLine},
 		{name: "OnWithNoPresencePath", noPath: true, autonomy: AutonomyOn, want: pointer + autonomyOnLine},
 		{name: "OffWithNoPresencePath", noPath: true, autonomy: AutonomyOff, want: pointer + autonomyOffLine},
 		{name: "NilSeamReadsOff", presence: slackengine.PresenceSlack, nilSeam: true, want: pointer + presenceLine + autonomyOffLine},

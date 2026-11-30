@@ -55,8 +55,8 @@ const (
 	LevelOff Level = "false"
 	// LevelOn has the orch settle every halt but the severe ones.
 	LevelOn Level = "true"
-	// LevelUnattended has the orch settle every halt and never ask the operator; only a severe halt reaches them.
-	LevelUnattended Level = "unattended"
+	// LevelFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	LevelFull Level = "full"
 )
 
 // Verdict names who settles a stop.
@@ -87,7 +87,7 @@ type Decision struct {
 	Bound int
 }
 
-// operatorCase is when a class reaches the operator under the levels "true" and "unattended".
+// operatorCase is when a class reaches the operator under the levels "true" and "full".
 type operatorCase int
 
 const (
@@ -126,7 +126,7 @@ var table = map[Class]settlement{
 }
 
 // Settle decides who settles a stop of class at level, from the row's halt count and lym's settles of the class there.
-// It answers the operator when the level is "true" or "unattended" and the class's operator case holds.
+// It answers the operator when the level is "true" or "full" and the class's operator case holds.
 // Otherwise it answers lym while lymSettles is within the class's bound, and the orch after that.
 // It panics on a class or level outside its constants, which only a caller's own bug produces.
 func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
@@ -137,7 +137,7 @@ func Settle(class Class, level Level, haltsAtRow, lymSettles int) Decision {
 	decision := Decision{Verdict: VerdictOrch, Bound: row.lymBound}
 	switch level {
 	case LevelOff:
-	case LevelOn, LevelUnattended:
+	case LevelOn, LevelFull:
 		if row.operator == operatorAlways || (row.operator == operatorThirdHalt && haltsAtRow >= severeHaltAtRow) {
 			decision.Verdict = VerdictOperator
 			return decision

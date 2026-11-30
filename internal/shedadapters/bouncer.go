@@ -168,11 +168,11 @@ type BouncerConfig struct {
 	// It checks the open BLOCKING entries whose findings the round's fixer reported fixed.
 	// Each entry it confirms fixed is resolved in the ledger, so only the entries left open are escalated.
 	BlockingEscalates bool
-	// Unattended reports, at each settle, whether the run's autonomy level is unattended or cannot be read.
+	// FullAutonomy reports, at each settle, whether the run's autonomy level is full or cannot be read.
 	// While it answers true the Bouncer settles as with BlockingEscalates set.
 	// Neither the auto-accept nor the soft-cap rule's accept then passes a round with an open BLOCKING ledger entry.
 	// Nil is the absent value and reads false.
-	Unattended func() bool
+	FullAutonomy func() bool
 	// EscalateDecisions makes a judged round escalate with cause decision, whatever the judge ruled.
 	// It does so when its accepted review holds a finding of class decision; false, the default, changes nothing.
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
@@ -303,7 +303,7 @@ type Bouncer struct {
 // The soft-cap rule's automatic continue is exempt as well.
 // With cfg.AutoAccept set, a spent budget turns a freshly judged CONTINUE or CIRCLING round into an automatic accept.
 // Such a round returns Done instead of running the soft-cap rule.
-// Either cfg.BlockingEscalates set or cfg.Unattended answering true changes that over an open BLOCKING ledger entry.
+// Either cfg.BlockingEscalates set or cfg.FullAutonomy answering true changes that over an open BLOCKING ledger entry.
 // A spent budget then escalates with cause budget instead, unless a verifier pass confirms the round's fix closed it.
 // A judge that never recovers halts within MaxBounces counted Stucks.
 // A continue past the soft cap buys exactly one judged round.
@@ -1568,7 +1568,7 @@ func (b *Bouncer) softCapRule(round int, verdict bouncerVerdict, ptr shedengine.
 // The verification first closes each entry whose finding the fixer reported fixed and a verifier pass confirms.
 // An entry of class leftOut is not counted.
 // An empty leftOut counts every class, and an entry with no class always counts.
-// It returns "" when neither BlockingEscalates nor Unattended applies, or no counted entry stays open.
+// It returns "" when neither BlockingEscalates nor FullAutonomy applies, or no counted entry stays open.
 // unreadable reports that the detail is the ledger's read failure.
 func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class) (detail string, unreadable bool) {
 	if !b.blockingEscalates() {
@@ -1593,9 +1593,9 @@ func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class
 }
 
 // blockingEscalates reports whether a spent budget over an open BLOCKING entry escalates:
-// BlockingEscalates is set, or the run is unattended.
+// BlockingEscalates is set, or the run's autonomy is full.
 func (b *Bouncer) blockingEscalates() bool {
-	return b.cfg.BlockingEscalates || (b.cfg.Unattended != nil && b.cfg.Unattended())
+	return b.cfg.BlockingEscalates || (b.cfg.FullAutonomy != nil && b.cfg.FullAutonomy())
 }
 
 // openBlockingKeys returns the keys of round's ledger entries that are open at severity BLOCKING, in ledger order.

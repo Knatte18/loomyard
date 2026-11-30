@@ -160,7 +160,7 @@ func TestCirclingCLI_PreRunResolvesTarget(t *testing.T) {
 		code, out := run(pair.WorktreePath(), "circling", "accept")
 
 		if code != 1 || !strings.Contains(out, "could not be read") || !strings.Contains(out, "beam.autonomy") {
-			t.Errorf("circling accept = %d, %s; want 1 and the unattended refusal naming the unread input", code, out)
+			t.Errorf("circling accept = %d, %s; want 1 and the full-autonomy refusal naming the unread input", code, out)
 		}
 	})
 }

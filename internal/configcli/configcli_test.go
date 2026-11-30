@@ -541,9 +541,9 @@ func TestDispatchSet(t *testing.T) {
 			module:     "beam",
 			seed:       "pull_request: review\n",
 			args:       []string{"beam"},
-			setFlags:   []string{"autonomy=unattended"},
+			setFlags:   []string{"autonomy=full"},
 			wantSyncs:  1,
-			wantValues: map[string]any{"autonomy": "unattended"},
+			wantValues: map[string]any{"autonomy": "full"},
 		},
 		{
 			name:     "a fraction set on an integer key is refused",

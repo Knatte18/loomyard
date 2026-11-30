@@ -22,9 +22,10 @@ import (
 
 // TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne pins a registration of the beam module.
 // The reinterpretation of beam.pull_request's renamed on and merge comes after the per-task one.
-// Dropping it leaves a hub's beam.yaml holding on or merge unloadable.
+// The one of beam.autonomy's renamed unattended comes last.
+// Dropping either leaves a hub's beam.yaml holding a renamed value unloadable.
 //
-//testtiming:keep pins the order and shape of the beam module's two Reinterpretations entries, which no walk test reads
+//testtiming:keep pins the order and shape of the beam module's Reinterpretations entries, which no walk test reads
 func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -39,7 +40,7 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 			t.Errorf("reinterpretation %q has Rewrite nil %t, RunsWithoutFile %t; want a Rewrite and RunsWithoutFile set", change.ID, change.Rewrite == nil, change.RunsWithoutFile)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}
@@ -91,7 +92,7 @@ func TestLookup_ProfilesCarriesTheJacquardBlocksReinterpretationLast(t *testing.
 			t.Errorf("reinterpretation %q has no Rewrite; want one", change.ID)
 		}
 	}
-	want := []string{"profiles-pull-request-modes", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
+	want := []string{"profiles-pull-request-modes", "profiles-autonomy-full", "profiles-arras-default-dropped", "profiles-pawl-default-dropped", "profiles-jacquard-blocks"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(profiles).Reinterpretations IDs = %q; want %q", ids, want)
 	}

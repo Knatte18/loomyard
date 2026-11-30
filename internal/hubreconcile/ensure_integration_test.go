@@ -17,9 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -792,6 +795,48 @@ func TestEnsure_UnreachableBoardRemoteSkipsHubWideConfigAndLeavesStampAbsent(t *
 	}
 	if got := boardRunSettings(t, h); !strings.Contains(got, "code_max_bounces") {
 		t.Errorf("entry run_settings = %s; want the old key kept, since a skipped hub-wide write runs no carry", got)
+	}
+}
+
+// TestEnsure_RenamesUnattendedInThisMachinesLocalFilesOfAMarkedHub walks a hub another machine already reinterpreted:
+// the board holds the shared marker, and a pair here still sets the old level in its local beam.yaml.
+func TestEnsure_RenamesUnattendedInThisMachinesLocalFilesOfAMarkedHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newStaleHub(t)
+	// The copied hub's board already tracks the marker, as one another machine reinterpreted does.
+	if _, err := os.Stat(configengine.ReinterpretedMarker(h.BoardDir(), dobbyengine.AutonomyFullReinterpretationID)); err != nil {
+		t.Fatalf("the fixture hub lacks the board marker: %v", err)
+	}
+	// This machine has not carried the rename, so it holds no marker of its own beside the build stamp.
+	carried := filepath.Join(configengine.ScratchDir(h.BoardDir()), "carried-"+dobbyengine.AutonomyFullReinterpretationID)
+	if err := os.Remove(carried); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("remove the machine's carried marker: %v", err)
+	}
+	local := configengine.LocalFile(h.PairCodeWorktree("pair-a"), "beam")
+	if err := os.MkdirAll(filepath.Dir(local), 0o755); err != nil {
+		t.Fatalf("create the pair's .lym config dir: %v", err)
+	}
+	if err := os.WriteFile(local, []byte("autonomy: unattended\n"), 0o644); err != nil {
+		t.Fatalf("seed the pair's local beam.yaml: %v", err)
+	}
+
+	if err := hubreconcile.Ensure(geometryOf(h), hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	var written map[string]any
+	data, err := os.ReadFile(local)
+	if err != nil {
+		t.Fatalf("read the pair's local beam.yaml: %v", err)
+	}
+	if err := yaml.Unmarshal(data, &written); err != nil || written["autonomy"] != "full" {
+		t.Errorf("pair local beam.yaml = %q, %v; want autonomy full", data, err)
+	}
+	want := local + " beam.autonomy: unattended is retired; it now reads full"
+	if mailed := orchMail.lines(h.BoardDir()); !slices.ContainsFunc(mailed, func(line string) bool { return strings.Contains(line, want) }) {
+		t.Errorf("notices = %q; want one holding %q", mailed, want)
 	}
 }
 

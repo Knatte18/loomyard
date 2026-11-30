@@ -1559,7 +1559,7 @@ User-facing modules each get one `lym <module>` namespace:
   The perch then skips the soft-cap rule.
   On a perch whose Bouncer sets `blocking_escalates`, a round with an open BLOCKING finding escalates instead of being accepted,
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
-  A run whose `beam.autonomy` is `unattended`, or cannot be read, treats every perch this way.
+  A run whose `beam.autonomy` is `full`, or cannot be read, treats every perch this way.
   A verifier pass first checks each such finding the fixer reported fixed against the fix commits, and closes the ones it confirms.
   `loom.split.max_bounces`, `loom.split.hard_max_bounces` and `loom.split.auto_accept`
   are the split perch's budget, hard cap and auto-accept.

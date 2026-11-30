@@ -23,33 +23,33 @@ type verdictGrid map[stopclass.Level][3]stopclass.Verdict
 var (
 	// retriedOnce is a class lym retries once, then hands to the orch, and that turns severe at the third halt.
 	retriedOnce = verdictGrid{
-		stopclass.LevelOff:        {lym, orch, orch},
-		stopclass.LevelOn:         {lym, orch, operator},
-		stopclass.LevelUnattended: {lym, orch, operator},
+		stopclass.LevelOff:  {lym, orch, orch},
+		stopclass.LevelOn:   {lym, orch, operator},
+		stopclass.LevelFull: {lym, orch, operator},
 	}
 	// handedOn is a class the orch takes from the first halt and that turns severe at the third halt.
 	handedOn = verdictGrid{
-		stopclass.LevelOff:        {orch, orch, orch},
-		stopclass.LevelOn:         {orch, orch, operator},
-		stopclass.LevelUnattended: {orch, orch, operator},
+		stopclass.LevelOff:  {orch, orch, orch},
+		stopclass.LevelOn:   {orch, orch, operator},
+		stopclass.LevelFull: {orch, orch, operator},
 	}
 	// waited is a wait lym settles every time.
 	waited = verdictGrid{
-		stopclass.LevelOff:        {lym, lym, lym},
-		stopclass.LevelOn:         {lym, lym, lym},
-		stopclass.LevelUnattended: {lym, lym, lym},
+		stopclass.LevelOff:  {lym, lym, lym},
+		stopclass.LevelOn:   {lym, lym, lym},
+		stopclass.LevelFull: {lym, lym, lym},
 	}
 	// orchOnly is a class the orch takes at every halt, with no counted operator case.
 	orchOnly = verdictGrid{
-		stopclass.LevelOff:        {orch, orch, orch},
-		stopclass.LevelOn:         {orch, orch, orch},
-		stopclass.LevelUnattended: {orch, orch, orch},
+		stopclass.LevelOff:  {orch, orch, orch},
+		stopclass.LevelOn:   {orch, orch, orch},
+		stopclass.LevelFull: {orch, orch, orch},
 	}
 	// alwaysSevere is a class that reaches the operator at every halt under autonomy.
 	alwaysSevere = verdictGrid{
-		stopclass.LevelOff:        {orch, orch, orch},
-		stopclass.LevelOn:         {operator, operator, operator},
-		stopclass.LevelUnattended: {operator, operator, operator},
+		stopclass.LevelOff:  {orch, orch, orch},
+		stopclass.LevelOn:   {operator, operator, operator},
+		stopclass.LevelFull: {operator, operator, operator},
 	}
 )
 
@@ -129,7 +129,7 @@ func TestLevelAndVerdict_HoldTheirRecordedStrings(t *testing.T) {
 	}{
 		{"LevelOff", string(stopclass.LevelOff), "false"},
 		{"LevelOn", string(stopclass.LevelOn), "true"},
-		{"LevelUnattended", string(stopclass.LevelUnattended), "unattended"},
+		{"LevelFull", string(stopclass.LevelFull), "full"},
 		{"VerdictLym", string(stopclass.VerdictLym), "lym"},
 		{"VerdictOrch", string(stopclass.VerdictOrch), "orch"},
 		{"VerdictOperator", string(stopclass.VerdictOperator), "operator"},
@@ -158,12 +158,12 @@ func TestSettle_ReadsOperatorThenLymThenOrch(t *testing.T) {
 		lymSettles int
 		want       stopclass.Verdict
 	}{
-		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, stopclass.LevelUnattended, 3, 0, operator},
+		{"ThirdHaltOutranksLymBound", stopclass.ClassAgentFailure, stopclass.LevelFull, 3, 0, operator},
 		{"FourthHaltStaysSevere", stopclass.ClassGateAttempts, stopclass.LevelOn, 4, 3, operator},
 		{"ThirdHaltAtLevelOffLeavesLymBound", stopclass.ClassAgentFailure, stopclass.LevelOff, 3, 0, lym},
 		{"LymBoundOutranksOrch", stopclass.ClassBoardClaim, stopclass.LevelOn, 2, 0, lym},
-		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, stopclass.LevelUnattended, 1, 1, orch},
-		{"WaitIgnoresHaltCount", stopclass.ClassPause, stopclass.LevelUnattended, 5, 5, lym},
+		{"PastLymBoundGoesToOrch", stopclass.ClassBounceBudget, stopclass.LevelFull, 1, 1, orch},
+		{"WaitIgnoresHaltCount", stopclass.ClassPause, stopclass.LevelFull, 5, 5, lym},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

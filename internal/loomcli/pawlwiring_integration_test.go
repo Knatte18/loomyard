@@ -19,8 +19,8 @@ import (
 
 const beamPullRequestURL = "https://github.com/o/r/pull/7"
 
-// TestPawlDeps_AutonomousReadsUnattendedAsOn pins that the seam asks whether the beam's autonomy is on.
-func TestPawlDeps_AutonomousReadsUnattendedAsOn(t *testing.T) {
+// TestPawlDeps_AutonomousReadsFullAsOn pins that the seam asks whether the beam's autonomy is on.
+func TestPawlDeps_AutonomousReadsFullAsOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -30,7 +30,7 @@ func TestPawlDeps_AutonomousReadsUnattendedAsOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.ResolveWorktree(b) error = %v; want nil", err)
 	}
-	writeConfigFile(t, configengine.ConfigFile(beam.AnchorPath(), "beam"), "autonomy: unattended\n")
+	writeConfigFile(t, configengine.ConfigFile(beam.AnchorPath(), "beam"), "autonomy: full\n")
 
 	deps, err := pawlDeps(beam, "b")
 	if err != nil {
@@ -38,7 +38,7 @@ func TestPawlDeps_AutonomousReadsUnattendedAsOn(t *testing.T) {
 	}
 
 	if !deps.Autonomous() {
-		t.Error("Autonomous() = false under beam.autonomy unattended; want true")
+		t.Error("Autonomous() = false under beam.autonomy full; want true")
 	}
 }
 

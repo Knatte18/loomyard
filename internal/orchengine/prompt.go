@@ -53,8 +53,8 @@ func WithPresence(p Paths, pointer string) string {
 const (
 	// autonomyOnLine is appended while the orch's autonomy is true.
 	autonomyOnLine = " Autonomy is on: settle every halt yourself and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval, as role-autonomy.md beside your role says."
-	// autonomyUnattendedLine is appended while the orch's autonomy is unattended.
-	autonomyUnattendedLine = " Autonomy is unattended: settle every halt yourself and never ask the operator; only a severe halt reaches them, as role-autonomy.md beside your role says."
+	// autonomyFullLine is appended while the orch's autonomy is full.
+	autonomyFullLine = " Autonomy is full: settle every halt yourself and never ask the operator; only a severe halt reaches them, as role-autonomy.md beside your role says."
 	// autonomyOffLine is appended while the orch's autonomy is false.
 	autonomyOffLine = " Autonomy is off."
 )
@@ -69,8 +69,8 @@ func WithLaunchFacts(p Paths, pointer string) string {
 		switch p.Autonomy() {
 		case AutonomyOn:
 			line = autonomyOnLine
-		case AutonomyUnattended:
-			line = autonomyUnattendedLine
+		case AutonomyFull:
+			line = autonomyFullLine
 		}
 	}
 	return WithPresence(p, pointer) + line

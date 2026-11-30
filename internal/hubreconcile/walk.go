@@ -181,6 +181,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 		if !foundNew {
 			if !skipped {
 				carryBeamTaskSettings(geom, worktrees, fabricengine.BinaryLabel())
+				carryAutonomyFull(geom, worktrees, fabricengine.BinaryLabel())
 			}
 			return skipped, nil
 		}
@@ -409,7 +410,8 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 }
 
 // carryMovedRunSettings moves the old keys of the run_settings held by the entries of the board at boardDir.
-// It also renames a renamed beam.pull_request value there, which every later seed of the entry would refuse.
+// It also renames a renamed beam.pull_request or beam.autonomy value there.
+// Every later seed of the entry would refuse such a value.
 // It mails the hub's orch one line of what it moved and renamed.
 // A failed read or write is logged and reported as skipped, so the next walk tries again.
 func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped bool) {
@@ -418,7 +420,7 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped boo
 		if err != nil {
 			return nil, nil, err
 		}
-		settings, renamed := dobbyengine.RenameRunSettingsModes(settings)
+		settings, renamed := dobbyengine.RenameRunSettingsValues(settings)
 		return settings, append(moved, renamed...), nil
 	}, hooks.afterRunSettingsCarrySave)
 	if err != nil {

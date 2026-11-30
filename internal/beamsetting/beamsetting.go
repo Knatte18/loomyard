@@ -69,20 +69,20 @@ const (
 )
 
 // The values of beam.autonomy.
-// false and true are YAML booleans in a layer, and unattended is text.
+// false and true are YAML booleans in a layer, and full is text.
 const (
 	// AutonomyOff relays to the operator every halt the orch does not settle.
 	AutonomyOff = "false"
 	// AutonomyOn has the orch settle every halt.
 	// It reaches the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
 	AutonomyOn = "true"
-	// AutonomyUnattended has the orch settle every halt and never ask the operator; only a severe halt reaches them.
-	AutonomyUnattended = "unattended"
+	// AutonomyFull has the orch settle every halt and never ask the operator; only a severe halt reaches them.
+	AutonomyFull = "full"
 )
 
 // AutonomyValues returns every value beam.autonomy takes.
 func AutonomyValues() []string {
-	return []string{AutonomyOff, AutonomyOn, AutonomyUnattended}
+	return []string{AutonomyOff, AutonomyOn, AutonomyFull}
 }
 
 // PullRequestValues returns every value beam.pull_request takes.

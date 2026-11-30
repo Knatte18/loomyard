@@ -315,6 +315,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 			// Quoted, so autonomy's on is written as the text "on" the key refuses, not as the boolean settingDocument maps it to.
 			document := tt.key + ": \"" + tt.value + "\"\n"
 			var wantPath string
+			wantCommand := "lym config beam --set "
 			switch tt.place {
 			case "worktree":
 				writeBeamLayer(t, anchor, document)
@@ -322,6 +323,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 			case "local":
 				writeBeamLocalLayer(t, anchor, document)
 				wantPath = configengine.LocalFile(anchor, "beam")
+				wantCommand = "lym config beam --layer local --set "
 			case "hub":
 				writeBeamLayer(t, board, document)
 				wantPath = configengine.ConfigFile(board, "beam")
@@ -331,7 +333,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 			if err == nil {
 				t.Fatalf("lookup of %s = _, nil; want a refusal", tt.key)
 			}
-			for _, want := range []string{wantPath, tt.key, tt.value, tt.wantValues, "lym config beam --set " + tt.key + "="} {
+			for _, want := range []string{wantPath, tt.key, tt.value, tt.wantValues, wantCommand + tt.key + "="} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("lookup error = %q; want it to contain %q", err.Error(), want)
 				}

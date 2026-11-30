@@ -59,10 +59,10 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a pull_request of review loads", worktree: "pull_request: review\n", want: defaultsWith(func(*Config) {})},
 		{name: "a pull_request of trail loads", local: "pull_request: trail\n", want: defaultsWith(func(*Config) {})},
 		{name: "a renamed pull_request of on is refused naming the key and the way forward", worktree: "pull_request: \"on\"\n", wantErr: []string{"pull_request", "on", "lym config beam --set pull_request="}},
-		{name: "a renamed pull_request of merge is refused naming the key and the way forward", local: "pull_request: merge\n", wantErr: []string{"pull_request", "merge", "lym config beam --set pull_request="}},
+		{name: "a renamed pull_request of merge is refused naming the key and the way forward", local: "pull_request: merge\n", wantErr: []string{"pull_request", "merge", "lym config beam --layer local --set pull_request="}},
 		{name: "an unknown pull_request is refused naming the key and the way forward", worktree: "pull_request: maybe\n", wantErr: []string{"pull_request", "maybe", "lym config beam --set pull_request="}},
 		{name: "a retired land_notice of all is refused naming the key and the way forward", worktree: "land_notice: all\n", wantErr: []string{"land_notice", "all", "lym config beam --set land_notice="}},
-		{name: "a retired land_notice of per-task is refused naming the key and the way forward", local: "land_notice: per-task\n", wantErr: []string{"land_notice", "per-task", "lym config beam --set land_notice="}},
+		{name: "a retired land_notice of per-task is refused naming the key and the way forward", local: "land_notice: per-task\n", wantErr: []string{"land_notice", "per-task", "lym config beam --layer local --set land_notice="}},
 		{name: "a negative board_tidy_every is refused naming the key", worktree: "board_tidy_every: -1\n", wantErr: []string{"board_tidy_every", "lym config beam --set"}},
 		{name: "a negative task_headroom is refused naming the key", worktree: "task_headroom: -1\n", wantErr: []string{"task_headroom", "lym config beam --set"}},
 		{name: "a worktree layer's adopt_fix_tries resolves as set", worktree: "adopt_fix_tries: 1\n", want: defaultsWith(func(c *Config) { c.AdoptFixTries = 1 })},
@@ -121,7 +121,7 @@ func TestLoadConfig(t *testing.T) {
 }
 
 // TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels pins one value set for every checking path.
-// The lookup, the load's check and the local values check take false, true and unattended alike.
+// The lookup, the load's check and the local values check take false, true and full alike.
 // Each refuses any other value the same way.
 // The local values check is what a board run_settings goes through, so a boolean there still reads.
 func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
@@ -139,8 +139,9 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 	}{
 		{name: "the boolean false reads off", document: "autonomy: false\n", want: AutonomyOff},
 		{name: "the boolean true reads on", document: "autonomy: true\n", want: AutonomyOn, wantOn: true},
-		{name: "unattended reads unattended", document: "autonomy: unattended\n", want: AutonomyUnattended, wantOn: true},
-		{name: "a quoted unattended reads unattended", document: "autonomy: \"unattended\"\n", want: AutonomyUnattended, wantOn: true},
+		{name: "full reads full", document: "autonomy: full\n", want: AutonomyFull, wantOn: true},
+		{name: "a quoted full reads full", document: "autonomy: \"full\"\n", want: AutonomyFull, wantOn: true},
+		{name: "the renamed unattended is refused", document: "autonomy: unattended\n", want: AutonomyOff, wantRefused: true},
 		{name: "an unknown text is refused", document: "autonomy: maybe\n", want: AutonomyOff, wantRefused: true},
 		{name: "the text true is refused", document: "autonomy: \"true\"\n", want: AutonomyOff, wantRefused: true},
 		{name: "a number is refused", document: "autonomy: 1\n", want: AutonomyOff, wantRefused: true},
@@ -154,7 +155,7 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 		if !errors.Is(err, configengine.ErrInvalid) {
 			t.Errorf("%s = %v; want it marked configengine.ErrInvalid", path, err)
 		}
-		for _, want := range []string{"[false true unattended]", "lym config beam --set autonomy=<false|true|unattended>"} {
+		for _, want := range []string{"[false true full]", "lym config beam --set autonomy=<false|true|full>"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%s = %q; want it to contain %q", path, err.Error(), want)
 			}

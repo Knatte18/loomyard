@@ -1709,7 +1709,7 @@ func TestOrchAutonomy_KeepsEachLevel(t *testing.T) {
 	}{
 		{"Off", dobbyengine.AutonomyOff, orchengine.AutonomyOff},
 		{"On", dobbyengine.AutonomyOn, orchengine.AutonomyOn},
-		{"Unattended", dobbyengine.AutonomyUnattended, orchengine.AutonomyUnattended},
+		{"Full", dobbyengine.AutonomyFull, orchengine.AutonomyFull},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

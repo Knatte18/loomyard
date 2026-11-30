@@ -53,8 +53,8 @@ const (
 	AutonomyOff AutonomyLevel = iota
 	// AutonomyOn settles halts and reaches the operator for the few cases the orch role names.
 	AutonomyOn
-	// AutonomyUnattended never asks the operator, and only a severe halt reaches them.
-	AutonomyUnattended
+	// AutonomyFull never asks the operator, and only a severe halt reaches them.
+	AutonomyFull
 )
 
 // PendingStep is one post or inject the watcher persisted before sending it to creel.

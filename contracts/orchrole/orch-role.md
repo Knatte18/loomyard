@@ -33,7 +33,7 @@ Files beside this one hold what a rarer event needs; read the one that fits befo
 - `role-intake.md`: when the operator asks for intake.
 - `role-hibernate.md`: when the operator asks to hibernate the machine.
 - `role-slack.md`: on mail from `<shortname>:SLACK`, and before you send anything to Slack yourself.
-- `role-autonomy.md`: while your autonomy is on or a halt notice carries `autonomy: true` or `autonomy: unattended`.
+- `role-autonomy.md`: while your autonomy is on or a halt notice carries an `autonomy:` value other than `false`.
 
 ## The run loop
 
@@ -159,7 +159,7 @@ an arbiter's hand-on question; a `decision` escalation; a review finding;
 a hard-cap accept; a landing stop; or a false premise in the entry.
 Only a design question goes to the operator:
 what to build, a change of a task's scope, or a choice between designs the board entry leaves open.
-Under `autonomy: unattended` no question goes to the operator, and some accepts below are forbidden:
+Under `autonomy: full` no question goes to the operator, and some accepts below are forbidden:
 `role-autonomy.md` says what takes their place.
 
 Put every call in as early as you can: a task's scope closes when its first Code-Review round starts.
@@ -318,7 +318,7 @@ Every autonomous agent of a run, a drift judge, Drift-Expect agent or review fix
 puts each question it would ask the operator to you, its parent, as creel mail expecting a reply.
 Answer it with `lym creel post --reply <id> "<text>"`.
 Settle a run-level call yourself; put a design question to the operator first, then answer the agent with the operator's answer.
-Under `autonomy: unattended`, `role-autonomy.md` says how you answer instead.
+Under `autonomy: full`, `role-autonomy.md` says how you answer instead.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as Messaging says.
 A session the operator chose to sit in, an interactive Discussion, PR-Review, sampler or `drift.judge_interactive` judge, asks the operator in its pane.
 

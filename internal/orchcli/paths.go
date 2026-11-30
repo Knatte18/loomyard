@@ -40,8 +40,8 @@ func orchAutonomy(level dobbyengine.AutonomyLevel) orchengine.AutonomyLevel {
 	switch level {
 	case dobbyengine.AutonomyOn:
 		return orchengine.AutonomyOn
-	case dobbyengine.AutonomyUnattended:
-		return orchengine.AutonomyUnattended
+	case dobbyengine.AutonomyFull:
+		return orchengine.AutonomyFull
 	}
 	return orchengine.AutonomyOff
 }

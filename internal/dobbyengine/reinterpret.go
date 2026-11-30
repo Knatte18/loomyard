@@ -1,8 +1,10 @@
 // reinterpret.go carries a hub across the move of beam.pull_request and beam.land_notice onto the per-task lookup.
 // It also carries a hub across the renaming of beam.pull_request's on to review and merge to trail.
+// It carries a hub across the renaming of beam.autonomy's unattended to full as well.
 // Each rewrites the hub's beam.yaml and flags each beam.yaml in the hub that still holds a retired value.
 // The move also carries the beam settings the board's entries hold into the live worktrees that need them.
-// The renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
+// The renaming of unattended also rewrites the local beam.yaml of a machine's worktrees.
+// A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
 
 package dobbyengine
 
@@ -83,6 +85,64 @@ func ReinterpretPullRequestModes(existing []byte, worktrees []configengine.HubWo
 	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
 }
 
+// AutonomyFullReinterpretationID names the change that renamed beam.autonomy's unattended to full.
+const AutonomyFullReinterpretationID = "beam-autonomy-full"
+
+// renamedAutonomyUnattended is the beam.autonomy value full replaced.
+const renamedAutonomyUnattended = "unattended"
+
+// renamedAutonomyLevels maps the renamed beam.autonomy value to the value that now means the same.
+func renamedAutonomyLevels() map[string]map[string]string {
+	return map[string]map[string]string{
+		AutonomyKey: {renamedAutonomyUnattended: beamsetting.AutonomyFull},
+	}
+}
+
+// ReinterpretAutonomyFull carries a hub's beam config across the renaming of beam.autonomy's unattended to full.
+// An unattended in the hub file becomes full, which keeps what it meant.
+// The own beam.yaml files of each worktree it is told are read too.
+// An unattended in one is flagged with the way forward, since only the hub file is rewritten.
+// A read that fails is flagged and never fails the reinterpretation.
+// A file with no renamed value is returned unchanged.
+func ReinterpretAutonomyFull(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	rewritten, rewrote, flagged, err = rewriteHubFile(existing, renamedAutonomyLevels())
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	worktreeFlags, _ := flagRetiredValues(worktrees, renamedAutonomyLevels())
+	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
+}
+
+// CarryAutonomyFull renames beam.autonomy's unattended to full in the local beam.yaml files of the told worktrees.
+// It leaves the prime's local file as it is.
+// The local layer is untracked, so each machine of a hub holds its own.
+// It returns one line per file rewritten.
+// Every unattended that still decides a worktree's value is flagged with the way forward.
+// The prime's local value and a value in a worktree's own file are two such cases.
+// A failed write and a failed read are flagged too.
+func CarryAutonomyFull(worktrees []configengine.HubWorktree) (carried, flagged []string) {
+	for _, worktree := range worktrees {
+		if worktree.Main {
+			continue
+		}
+		dirs := configengine.Dirs{Anchor: worktree.Anchor}
+		localFile := configengine.LocalFile(worktree.Anchor, beamsetting.Module)
+		// A read that fails here is flagged by the pass over every worktree below.
+		value, path, _, err := ownTaskSetting(dirs, AutonomyKey)
+		if err != nil || path != localFile || value != renamedAutonomyUnattended {
+			continue
+		}
+		pairs := []yamlengine.KV{{Key: AutonomyKey, Value: beamsetting.AutonomyFull}}
+		if _, err := configengine.Set(dirs, ConfigSpec(), configengine.LayerLocal, pairs); err != nil {
+			flagged = append(flagged, fmt.Sprintf("%s could not be rewritten: %v", localFile, err))
+			continue
+		}
+		carried = append(carried, localFile+" "+rewriteLine(AutonomyKey, renamedAutonomyUnattended, beamsetting.AutonomyFull))
+	}
+	remaining, _ := flagRetiredValues(worktrees, renamedAutonomyLevels())
+	return carried, append(flagged, remaining...)
+}
+
 // ProfilePullRequestModesReinterpretationID names the rename of beam.pull_request's on and merge.
 // It applies to the hub's run profiles.
 const ProfilePullRequestModesReinterpretationID = "profiles-pull-request-modes"
@@ -93,6 +153,27 @@ const ProfilePullRequestModesReinterpretationID = "profiles-pull-request-modes"
 // A file with no renamed value is returned unchanged.
 // The worktrees argument is unused, as the rewrite judges the file alone.
 func ReinterpretProfilePullRequestModes(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return renameProfileValues(existing, renamedModes())
+}
+
+// ProfileAutonomyFullReinterpretationID names the rename of beam.autonomy's unattended to full.
+// It applies to the hub's run profiles.
+const ProfileAutonomyFullReinterpretationID = "profiles-autonomy-full"
+
+// ReinterpretProfileAutonomyFull renames beam.autonomy's unattended to full in the bytes of a hub profiles.yaml.
+// The values sit in the beam settings of each `<profile>.<recipe>` block, and no seed admits unattended.
+// It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
+// A file with no renamed value is returned unchanged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func ReinterpretProfileAutonomyFull(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return renameProfileValues(existing, renamedAutonomyLevels())
+}
+
+// renameProfileValues replaces each value renames maps in the beam settings of each block of a hub profiles.yaml.
+// renames maps a key to its renamed values, each to the value that now means the same.
+// It keeps comments and every other key, and returns one rewrote line per replaced value, naming its block.
+// A file with no renamed value is returned unchanged, and nothing is ever flagged.
+func renameProfileValues(existing []byte, renames map[string]map[string]string) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
@@ -107,7 +188,7 @@ func ReinterpretProfilePullRequestModes(existing []byte, _ []configengine.HubWor
 					continue
 				}
 				for key, value := range mappingEntries(settings) {
-					replacement, renamed := renamedModes()[key][value.Value]
+					replacement, renamed := renames[key][value.Value]
 					if value.Kind != yaml.ScalarNode || !renamed {
 						continue
 					}
@@ -162,21 +243,28 @@ func encodeDocument(document *yaml.Node) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// RenameRunSettingsModes replaces a renamed beam.pull_request value in the beam settings of a board entry's run_settings.
+// RenameRunSettingsValues replaces a renamed beam.pull_request or beam.autonomy value in run settings.
+// It looks in the beam settings of a board entry's run_settings.
 // The replacement is the value that now means the same, and no layer admits the renamed one.
 // It returns the settings and one line per replaced value; settings with none come back as they were, with no line.
-func RenameRunSettingsModes(settings map[string]any) (map[string]any, []string) {
+func RenameRunSettingsValues(settings map[string]any) (map[string]any, []string) {
 	beam, isMapping := settings[beamsetting.Module].(map[string]any)
 	if !isMapping {
 		return settings, nil
 	}
-	value, _ := beam[PullRequestKey].(string)
-	replacement, renamed := renamedModes()[PullRequestKey][value]
-	if !renamed {
-		return settings, nil
+	var lines []string
+	for _, renames := range []map[string]map[string]string{renamedModes(), renamedAutonomyLevels()} {
+		for key, replacements := range renames {
+			value, _ := beam[key].(string)
+			replacement, renamed := replacements[value]
+			if !renamed {
+				continue
+			}
+			beam[key] = replacement
+			lines = append(lines, rewriteLine(key, value, replacement))
+		}
 	}
-	beam[PullRequestKey] = replacement
-	return settings, []string{rewriteLine(PullRequestKey, value, replacement)}
+	return settings, lines
 }
 
 // ReinterpretPerTaskSettings carries a hub's beam config across its retired values.
@@ -249,11 +337,14 @@ func worktreeLabel(worktree configengine.HubWorktree) string {
 
 // flagRetiredValues returns one line for each value replacements maps that the own beam.yaml files of the worktrees set.
 // A worktree whose files cannot be read gives one line naming the failure, and the rest are still read.
-// It also returns the path of each worktree file that sets beam.pull_request.
+// It also returns the path of each worktree file that sets beam.pull_request, when replacements maps that key.
 func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[string]map[string]string) (flagged, pullRequestFiles []string) {
 	for _, worktree := range worktrees {
 		label := worktreeLabel(worktree)
-		for _, key := range []string{PullRequestKey, LandNoticeKey} {
+		for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey} {
+			if _, mapped := replacements[key]; !mapped {
+				continue
+			}
 			value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, key)
 			if err != nil {
 				flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
@@ -267,7 +358,8 @@ func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[st
 			}
 			text, isText := value.(string)
 			if replacement, retired := replacements[key][text]; isText && retired {
-				flagged = append(flagged, retiredFlag(label, path, key, text, replacement))
+				local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
+				flagged = append(flagged, retiredFlag(label, path, local, key, text, replacement))
 			}
 		}
 	}
@@ -275,9 +367,10 @@ func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[st
 }
 
 // retiredFlag returns the line that flags a retired value at path, with the way forward in the worktree called label.
-func retiredFlag(label, path, key, retired, replacement string) string {
-	opening := fmt.Sprintf("%s sets %s: %s, which is retired, so beam.yaml stops loading there; way forward: run `lym config beam --set %s=%s` in %s",
-		path, keyName(key), retired, key, replacement, label)
+// local says path is the worktree's local file, which the way forward then writes.
+func retiredFlag(label, path string, local bool, key, retired, replacement string) string {
+	opening := fmt.Sprintf("%s sets %s: %s, which is retired, so beam.yaml stops loading there; way forward: run `%s --set %s=%s` in %s",
+		path, keyName(key), retired, beamSetCommand(local), key, replacement, label)
 	if key == PullRequestKey && retired == retiredPullRequestRequired {
 		return fmt.Sprintf("%s to load it again, though %s; %s", opening, requiredLoss, requiredWayForward)
 	}
@@ -300,7 +393,7 @@ func retiredMeaning(key, retired string) string {
 	case key == PullRequestKey && retired == renamedPullRequestOn:
 		return "which keeps what on meant, except that the review now ends only on the operator's word whatever " +
 			keyName(AutonomyKey) + " says, since no parent review ends it"
-	case key == PullRequestKey:
+	case key == PullRequestKey, key == AutonomyKey:
 		return "which keeps what it meant"
 	case retired == retiredLandNoticeAll:
 		return "so every run still gets the landing notice unless a task or worktree below sets off"

@@ -60,8 +60,8 @@ func TestReceiverPaused(t *testing.T) {
 	}
 }
 
-// TestWireProduction_OrchAutonomousReadsUnattendedAsOn pins that the seam asks whether the orch's autonomy is on.
-func TestWireProduction_OrchAutonomousReadsUnattendedAsOn(t *testing.T) {
+// TestWireProduction_OrchAutonomousReadsFullAsOn pins that the seam asks whether the orch's autonomy is on.
+func TestWireProduction_OrchAutonomousReadsFullAsOn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
@@ -74,7 +74,7 @@ func TestWireProduction_OrchAutonomousReadsUnattendedAsOn(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("MkdirAll = %v", err)
 	}
-	if err := os.WriteFile(path, []byte("autonomy: unattended\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("autonomy: full\n"), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v", path, err)
 	}
 
@@ -84,7 +84,7 @@ func TestWireProduction_OrchAutonomousReadsUnattendedAsOn(t *testing.T) {
 	}
 
 	if !c.orchAutonomous() {
-		t.Error("orchAutonomous() = false under beam.autonomy unattended; want true")
+		t.Error("orchAutonomous() = false under beam.autonomy full; want true")
 	}
 }
 

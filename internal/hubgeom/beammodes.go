@@ -28,9 +28,9 @@ import (
 
 // autonomyTexts are the autonomy values the board files show, by beam.autonomy level.
 var autonomyTexts = map[dobbyengine.AutonomyLevel]string{
-	dobbyengine.AutonomyOff:        "off",
-	dobbyengine.AutonomyOn:         "on",
-	dobbyengine.AutonomyUnattended: "unattended",
+	dobbyengine.AutonomyOff:  "off",
+	dobbyengine.AutonomyOn:   "on",
+	dobbyengine.AutonomyFull: "full",
 }
 
 // errBeamWorktreeAbsent marks a beam whose worktree is not on this machine, which a hub that spans machines expects.
@@ -166,7 +166,7 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 
 // readBeamSettings reads beam.autonomy, beam.pull_request and beam.window_placement over chain.
 // Each value carries the worktree whose own files set it.
-// Autonomy reads as off, on or unattended.
+// Autonomy reads as off, on or full.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
 func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
 	autonomy := readBeamSetting(chain, dobbyengine.AutonomyKey)

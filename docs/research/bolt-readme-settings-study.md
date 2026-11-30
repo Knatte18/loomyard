@@ -3,6 +3,7 @@
 A study of code and config on 2026-11-29.
 The values are this hub's, as read on the machine `neve`.
 Nothing was run or tried, and no code changed.
+The `beam.autonomy` level `unattended` was later renamed to `full`, and this study uses the new name.
 
 ## Result
 
@@ -54,7 +55,7 @@ and its value cannot be read from the board already.
 
 | Setting | Show | Why | Read from | Per beam or once |
 | --- | --- | --- | --- | --- |
-| `beam.autonomy` | yes (shown) | decides whether a halt reaches the operator; the level (`off`, `on`, `unattended`) is what matters | per-task chain | per beam |
+| `beam.autonomy` | yes (shown) | decides whether a halt reaches the operator; the level (`off`, `on`, `full`) is what matters | per-task chain | per beam |
 | `beam.pull_request` | yes (shown) | `review` leaves a landing waiting for the operator; GitHub's branch rules can require a pull request under `off` | per-task chain | per beam |
 | `beam.window_placement` | yes | a value of `off` everywhere left the KWin placement doing nothing with no sign of it | per-task chain; `""` hands over to `desktop.window_placement` | per beam |
 | `desktop.window_placement` | inside the window column | it decides only where the beam key is `""`, so the effective value is what to show | template, hub `desktop.yaml`, machine file | per machine, folded into each row |

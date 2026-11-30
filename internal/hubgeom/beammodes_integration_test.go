@@ -75,7 +75,7 @@ func TestBeamModes(t *testing.T) {
 	}
 	writeBeamFile(t, h.BoardDir(), "autonomy: false\npull_request: \"off\"\nmax_runs: 5\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: true\nwindow_placement: same\n")
-	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: unattended\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\n")
+	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\n")
 	writeFile(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName),
@@ -107,7 +107,7 @@ func TestBeamModes(t *testing.T) {
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
-			Autonomy:          boardengine.SettingValue{Value: "unattended", SetBy: beam},
+			Autonomy:          boardengine.SettingValue{Value: "full", SetBy: beam},
 			PullRequest:       boardengine.SettingValue{Value: "trail", SetBy: beam},
 			WindowPlacement:   boardengine.SettingValue{Value: "next", SetBy: boardengine.MachineSubject},
 			MaxRuns:           boardengine.SettingValue{Value: "2", SetBy: beam},

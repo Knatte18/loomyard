@@ -2,17 +2,18 @@
      RenderRoleFile (internal/orchengine/prompt.go) renders it beside the role; it carries no markers. -->
 # Autonomy
 
-Read this file while your own autonomy is on, and when a halt notice carries `autonomy: true` or `autonomy: unattended`.
+Read this file while your own autonomy is on, and when a halt notice carries an `autonomy:` value other than `false`.
 Under autonomy you settle every halt and run-level call yourself,
 and reach the operator only for a severe halt, a merge-ready beam or a raddle split's approval.
 Where the role waits for the operator's word, this file is the exception for the runs and beams it covers.
-The level `unattended` is stricter: Unattended autonomy below says what it changes.
+The level `full` is stricter: Full autonomy below says what it changes.
 
 ## Whose value applies
 
 A halt is handled under the `autonomy:` value its notice carries, never your own worktree's, a beam's own Finalize halt included.
 A notice reading `false` is relayed to the operator, whichever orch it reaches.
-A notice reading `true` or `unattended` is settled under that level's rules, whichever orch it reaches.
+A notice reading `true` or `full` is settled under that level's rules, whichever orch it reaches.
+A notice reading `unattended`, stamped before that level was renamed `full`, is settled as `full`.
 For the steps you take for your own worktree, such as `[beam drained]`, read your own value with `lym config beam --resolved`.
 
 ## Settling a halt
@@ -30,7 +31,7 @@ For the steps you take for your own worktree, such as `[beam drained]`, read you
 
 ## Severe halts
 
-A severe halt is one of these classes, and no other; under `unattended` the classes are those Unattended autonomy lists:
+A severe halt is one of these classes, and no other; under `full` the classes are those Full autonomy lists:
 
 1. An owner halt (`owner check:`) or any takeover of a run onto this machine.
 2. A scope change: work the task's board entry rules out or lacks, or a new task you would have to file, since you file none beyond a merge task.
@@ -54,9 +55,9 @@ A relay opens `[operator] severe halt <slug> <key>:`, with `<key>` the `halt:` v
 then the halt, what you tried and the one action you ask for.
 A halt you classify with no such notice, such as a scope change or a cancel, opens `[operator] severe halt <slug>:`.
 
-## Unattended autonomy
+## Full autonomy
 
-Under `unattended` you never ask the operator: only a severe halt reaches them.
+Under `full` you never ask the operator: only a severe halt reaches them.
 The rules for `true` hold except where this section says otherwise.
 
 The severe classes narrow, and a scope change and a cancel are no longer among them.
@@ -89,7 +90,7 @@ or a red gate, nor on one the arbiter handed on over an input it could not read.
 Hold the run, with a note naming the findings, or the unread input and the escalation's way forward.
 The same holds at a run halted at Finalize after its fix reviews ran out of rounds,
 while an open BLOCKING finding or a red gate remains.
-When the verb itself refuses an accept under `unattended`, hold the run the same way.
+When the verb itself refuses an accept under `full`, hold the run the same way.
 
 ## Holding a run
 

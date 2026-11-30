@@ -44,7 +44,7 @@
 // The walk mails the hub's orch one line of what it moved, through notifyMovedKeys, even when a later step failed;
 // the pair call only logs its moves.
 // After a committed hub-wide write, carryMovedRunSettings moves the old keys of the board entries' run_settings.
-// It renames a renamed beam.pull_request value there too, on every walk, since no layer admits one.
+// It renames a renamed beam.pull_request or beam.autonomy value there too, on every walk, since no layer admits one.
 // A failed carry leaves board.json as it was and the stamp stale.
 //
 // # Reinterpretations
@@ -52,11 +52,16 @@
 // A binary that changes what a base-file value means registers a configreg.Reinterpretation.
 // The walk applies each once per hub, guarded by the board marker `_lym/config/reinterpreted-<id>`.
 // Once the commit landed, a `[reconcile notice]` line goes to the hub's orch through the InstallNotifier notifier.
-// A machine-local override file is not rewritten, since the marker is shared by every machine of the hub.
+// A reinterpretation rewrites no machine-local override file, since its marker is shared by every machine of the hub.
 //
 // The beam settings the board's entries hold are carried into this machine's worktrees by a separate step of the walk.
 // It runs once per machine, guarded by the untracked marker `.lym/config/carried-<id>` beside the build stamp,
 // and a walk that skips leaves it for the next walk.
+//
+// Another per-machine step renames beam.autonomy's unattended to full in local beam.yaml files.
+// Its marker and its skip rule are of the same kind.
+// It rewrites that file in each worktree but the prime.
+// It flags each worktree where unattended still decides the value.
 //
 // # The pair call
 //

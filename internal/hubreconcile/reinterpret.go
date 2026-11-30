@@ -1,6 +1,7 @@
 // reinterpret.go applies each registered reinterpretation once to the board's base files.
 // It mails the values each one rewrote or flagged to the hub's orch through the installed notifier.
 // It also carries the board entries' beam settings into this machine's worktrees once per machine.
+// Once per machine too, it renames beam.autonomy's unattended to full in those worktrees' local files.
 
 package hubreconcile
 
@@ -128,17 +129,34 @@ func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree,
 	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
 		logger.Warn("hubreconcile: the marker of the carried beam settings was not written, so the next walk carries them again", "marker", marker, "error", err)
 	}
-	notifyCarriedSettings(geom.BoardDir, label, append(carried, flagged...))
+	notifyCarried(geom.BoardDir, label, "carried the beam settings of the board's entries into this machine's worktrees", append(carried, flagged...))
 }
 
-// notifyCarriedSettings logs what the carry of the board entries' beam settings wrote or flagged.
+// carryAutonomyFull renames beam.autonomy's unattended to full in this machine's local beam.yaml files, once per machine.
+// Those files are untracked, so the board's shared reinterpretation marker cannot guard the rename,
+// and a marker beside the build stamp guards it instead.
+// What it rewrote or flagged goes to the hub's orch.
+func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
+	marker := geom.carriedMarker(dobbyengine.AutonomyFullReinterpretationID)
+	if fileExists(marker) {
+		return
+	}
+	carried, flagged := dobbyengine.CarryAutonomyFull(hubWorktrees(worktrees))
+	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
+		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
+	}
+	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to full into this machine's worktrees,"+
+		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
+}
+
+// notifyCarried logs what a once-per-machine carry, described by what, wrote or flagged.
 // It mails that as one line to the hub's orch through the installed notifier; with no lines, it sends nothing.
-func notifyCarriedSettings(boardDir, label string, lines []string) {
+func notifyCarried(boardDir, label, what string, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	line := fmt.Sprintf("%s lym build %s carried the beam settings of the board's entries into this machine's worktrees: %s", noticePrefix, label, strings.Join(lines, "; "))
-	logger.Info("hubreconcile: the beam settings of the board's entries were carried into this machine's worktrees", "board", boardDir, "lines", lines)
+	line := fmt.Sprintf("%s lym build %s %s: %s", noticePrefix, label, what, strings.Join(lines, "; "))
+	logger.Info("hubreconcile: a change was carried into this machine's worktrees", "board", boardDir, "change", what, "lines", lines)
 	mailOrch(boardDir, line)
 }
 

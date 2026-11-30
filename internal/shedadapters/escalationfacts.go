@@ -12,7 +12,7 @@ import (
 )
 
 // EscalationFacts is what a review segment's latest escalated round holds.
-// The arbiter's rules for a `budget` escalation decide from it, and so does the accept an unattended run refuses.
+// The arbiter's rules for a `budget` escalation decide from it, and so does the accept a run at full autonomy refuses.
 type EscalationFacts struct {
 	// Round is the escalated round.
 	Round int

@@ -173,7 +173,8 @@
 // A recorded decision is acted on first, whatever the budget.
 // A pending accept settles its record and maps to Done after Approve and Commit.
 // A continue below the hard cap maps to Stuck, BudgetExempt when the cause is budget or the budget is reached.
-// BouncerConfig.BlockingEscalates set, or BouncerConfig.Unattended answering true, guards an open BLOCKING ledger entry.
+// Setting BouncerConfig.BlockingEscalates guards an open BLOCKING ledger entry.
+// So does a BouncerConfig.FullAutonomy that answers true.
 // A spent budget over such an entry escalates with cause budget, so no automatic accept passes the round.
 // The escalation record also marks an escalation raised over an input that could not be read, and a red live gate.
 // ReadEscalationFacts reads those marks.

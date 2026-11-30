@@ -54,7 +54,7 @@ func TestPrompt(t *testing.T) {
 		VerdictPath:        "/hub/wt/.lym/arbiter/attempt-1/verdict.yaml",
 		AmendmentTarget:    "Plan-Burler-Review",
 		MayEdit:            true,
-		Autonomy:           dobbyengine.AutonomyUnattended,
+		Autonomy:           dobbyengine.AutonomyFull,
 		BudgetFacts:        "- Accept: closed.\n- Continue: open.",
 	}
 	batten := in
@@ -79,7 +79,7 @@ func TestPrompt(t *testing.T) {
 			want: []string{
 				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
-				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `unattended`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
+				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `full`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
 			},
 			wantNot: []string{noFixHeading, "No parent is recorded"},
 		},

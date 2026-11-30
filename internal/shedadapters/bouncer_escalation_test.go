@@ -480,8 +480,8 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		wantCause EscalationCause
 		// liveRed is BouncerConfig.LiveRed; nil tells none.
 		liveRed func(round int) (bool, error)
-		// unattended is BouncerConfig.Unattended; nil is absent.
-		unattended func() bool
+		// fullAutonomy is BouncerConfig.FullAutonomy; nil is absent.
+		fullAutonomy func() bool
 		// wantUnreadable and wantLiveRed are the marks the escalation record of a wantCause row must carry.
 		wantUnreadable, wantLiveRed bool
 		// wantDetail and wantDetailAlso are text the escalation brief must carry.
@@ -505,12 +505,12 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		{name: "BlockingEscalates escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, blockingEscalates: true, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
-		{name: "Unattended answering true escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return true }, bounces: spentBounces,
+		{name: "FullAutonomy answering true escalates an open BLOCKING entry to the parent instead of accepting", verdict: "CONTINUE", harvest: true, autoAccept: true, fullAutonomy: func() bool { return true }, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
-		{name: "Unattended answering true accepts a ledger with no open BLOCKING entry", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return true }, bounces: spentBounces,
+		{name: "FullAutonomy answering true accepts a ledger with no open BLOCKING entry", verdict: "CONTINUE", harvest: true, autoAccept: true, fullAutonomy: func() bool { return true }, bounces: spentBounces,
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
-		{name: "Unattended answering false leaves an open BLOCKING entry to the auto-accept", verdict: "CONTINUE", harvest: true, autoAccept: true, unattended: func() bool { return false }, bounces: spentBounces,
+		{name: "FullAutonomy answering false leaves an open BLOCKING entry to the auto-accept", verdict: "CONTINUE", harvest: true, autoAccept: true, fullAutonomy: func() bool { return false }, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
 		{name: "BlockingEscalates escalates an open BLOCKING entry without auto-accept instead of running the rule", verdict: "CONTINUE", harvest: true, blockingEscalates: true, bounces: spentBounces,
@@ -594,7 +594,7 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				cfg.HardCap = tt.hardCap
 			}
 			cfg.LiveRed = tt.liveRed
-			cfg.Unattended = tt.unattended
+			cfg.FullAutonomy = tt.fullAutonomy
 			seams.install(&cfg)
 			carry.install(&cfg)
 			rounds := []bouncerJudgeFixture{

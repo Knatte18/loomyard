@@ -129,7 +129,7 @@ A `Bouncer` row's optional boolean `blocking_escalates` key defaults to false.
 When true, a round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
 escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
 neither the auto-accept nor the soft-cap rule's accept passes such a round.
-A run whose `beam.autonomy` is `unattended`, or cannot be read, settles every `Bouncer` row as if the key were set.
+A run whose `beam.autonomy` is `full`, or cannot be read, settles every `Bouncer` row as if the key were set.
 Before it escalates, a verifier pass on the judge's model checks the open BLOCKING entries
 whose findings the round's fixer reported fixed against the fix commits;
 each entry it confirms fixed is resolved in the ledger, and only the entries left open reach the parent.

@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/envsource"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -46,7 +47,7 @@ func LookupLandNotice(chain TaskSettingChain) (bool, error) {
 	return value == LandNoticeOn, err
 }
 
-// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: false, true or unattended.
+// LookupAutonomy returns the beam.autonomy level of the task at the chain's head: false, true or full.
 // It decides how far the orch settles the halts of the task's runs without the operator.
 // A value the key does not take is refused, naming the file that set it.
 // A refused value reads as AutonomyOff, the level at which the orch asks the operator.
@@ -96,7 +97,7 @@ const HubWideSource = -1
 // and the first that sets the key decides.
 // With none set, the board's default layer decides, and then the template.
 // An envsource marker in the winning value is expanded the way a load of beam.yaml expands it.
-// beam.autonomy answers "false", "true" or "unattended".
+// beam.autonomy answers "false", "true" or "full".
 // A value the key does not take is refused, naming the file that set it.
 func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor int, err error) {
 	places := make([]configengine.Dirs, 0, len(chain.Anchors)+1)
@@ -121,14 +122,14 @@ func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor 
 		if index >= len(chain.Anchors) {
 			index = HubWideSource
 		}
-		value, err = checkTaskSetting(key, expanded, path)
+		value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(dirs.Anchor, beamsetting.Module))
 		return value, index, err
 	}
 	var template map[string]any
 	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &template); err != nil {
 		return "", 0, fmt.Errorf("decode beam.yaml's template: %w", err)
 	}
-	value, err = checkTaskSetting(key, template[key], "beam.yaml's template")
+	value, err = checkTaskSetting(key, template[key], "beam.yaml's template", false)
 	return value, HubWideSource, err
 }
 

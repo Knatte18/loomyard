@@ -946,11 +946,11 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		PreflightDrift:   preflightDrift,
 		Cwd:              cwd,
 		AnchorPath:       anchorPath,
-		Unattended: func() bool {
-			// The unattended level bounds what a Bouncer accepts,
-			// so a level that does not read counts as unattended: the bound fails closed.
+		FullAutonomy: func() bool {
+			// The full level bounds what a Bouncer accepts,
+			// so a level that does not read counts as full: the bound fails closed.
 			level, _, read := hubgeom.AutonomyWithRefusal(location, location.WorktreeName)
-			return !read || level == dobbyengine.AutonomyUnattended
+			return !read || level == dobbyengine.AutonomyFull
 		},
 		AmendmentPath:   loomengine.LoomAmendmentRecord(location),
 		HaltConflictDir: runplan.ConflictDir(websterGeom.AnchorRoot),

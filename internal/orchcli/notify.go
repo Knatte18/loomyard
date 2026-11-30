@@ -101,7 +101,7 @@ func WithRunAutonomy(location *lymcwd.Location, slug, line string) string {
 	return StampAutonomy(line, hubgeom.Autonomy(location, slug))
 }
 
-// StampAutonomy returns line followed by "; autonomy: " and level: false, true or unattended.
+// StampAutonomy returns line followed by "; autonomy: " and level: false, true or full.
 // The orch a halt notice reaches handles the halt under the level its stamp names.
 func StampAutonomy(line string, level dobbyengine.AutonomyLevel) string {
 	return line + "; autonomy: " + string(level)

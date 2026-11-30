@@ -354,7 +354,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 		ReviewInputs:      reviewInputs,
 
 		BlockingEscalates: blockingEscalates,
-		Unattended:        env.Unattended,
+		FullAutonomy:      env.FullAutonomy,
 		EscalateDecisions: escalateDecisions,
 		ScopeClosed:       scopeClosed,
 		ColorSegment:      colorSegment,
