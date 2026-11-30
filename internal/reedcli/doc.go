@@ -33,4 +33,8 @@
 // `retile`, run by hand, puts the hub's open terminal windows back on their home desktops and tiling zones.
 // It reads each window's placement mode as `place-window` does.
 // A window whose mode is off or cannot be read stays where it is.
+//
+// `place-window`, `watch-window` and `retile` read the machine record of hubs for the machine's other live hubs.
+// They tell the placement those hubs' Bolt checkouts,
+// so the windows those hubs placed keep a zone in the grid built on a shared desktop.
 package reedcli

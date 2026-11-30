@@ -13,6 +13,12 @@ const busyQuitSecKey = "busy_quit_sec"
 // tiersKey is the gate.yaml key that holds the tiers.
 const tiersKey = "tiers"
 
+// FarmEnabledKey is the gate.yaml key that lets the hub send tier runs to a farm.
+const FarmEnabledKey = "farm.enabled"
+
+// FarmListenKey is the gate.yaml key of this machine's farm listener address.
+const FarmListenKey = "farm.listen"
+
 // keyName returns the full name of the gate.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(configModule, path)

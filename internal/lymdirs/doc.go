@@ -7,6 +7,8 @@
 // BoltDirName names the Bolt checkout inside a hub.
 // The other constants name the directories modules keep under a worktree's or the hub's never-tracked directory.
 // HandOverDirName sits beside the other hub-level names and holds a machine's hand-over marks.
+// FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
+// the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // PusherDirName holds the locks of the background pushers, one per push target.
 // PushLedgerDirName holds the ledger of owed pushes, one entry per push target.
 // IgnoreCheckDirName holds the scratch repositories that ignore rules are checked in.

@@ -2,7 +2,7 @@
 // It names the killed binary's package directory and the tests it was told to run.
 // It tells a memory limit other load filled apart from the run's own growth, naming the other holders.
 
-package gatecli
+package gaterun
 
 import (
 	"cmp"
@@ -104,11 +104,11 @@ type memoryKill struct {
 	slicePressure bool
 }
 
-// guardKill is the line of one kill the guard made.
-type guardKill struct {
-	line string
-	// slicePressure is set when other load filled the memory limit that drove the kill, so the kill judged no code.
-	slicePressure bool
+// GuardKill is the line of one kill the memory guard made.
+type GuardKill struct {
+	Line string
+	// SlicePressure is set when other load filled the memory limit that drove the kill, so the kill judged no code.
+	SlicePressure bool
 }
 
 // run samples the tree under root once per period until ctx ends, and returns each kill.
@@ -118,9 +118,9 @@ type guardKill struct {
 // That kill is a slice-pressure kill when the calling gate call's processes hold less than half the limit's use.
 // Each binary is killed once.
 // A platform that cannot sample ends run after one log line.
-func (g memoryGuard) run(ctx context.Context, root int) []guardKill {
+func (g memoryGuard) run(ctx context.Context, root int) []GuardKill {
 	logger.Info("gate: memory guard started", "limit_mb", g.limit>>20, "period", g.period)
-	var kills []guardKill
+	var kills []GuardKill
 	killed := map[int]bool{}
 	for ctx.Err() == nil {
 		select {
@@ -193,7 +193,7 @@ func (g memoryGuard) kills(trees []testTree, killed map[int]bool) []memoryKill {
 			}
 		}
 		if !holdsInner {
-			kills = append(kills, memoryKill{tree: tree, reason: fmt.Sprintf("it held %d MB, over %s's %d MB", tree.held>>20, keyName(memoryQuitMBKey), g.limit>>20)})
+			kills = append(kills, memoryKill{tree: tree, reason: fmt.Sprintf("it held %d MB, over %s's %d MB", tree.held>>20, keyName(MemoryQuitMBKey), g.limit>>20)})
 		}
 	}
 	if len(kills) > 0 {
@@ -266,7 +266,7 @@ func (g memoryGuard) otherHolders(cgroup string, call []proc.ProcessSample) stri
 // It sends SIGKILL to every process of the tree.
 // It returns the kill with the line naming it, which it also logs and prints to out.
 // A process already gone is no failure.
-func (g memoryGuard) killTree(kill memoryKill) guardKill {
+func (g memoryGuard) killTree(kill memoryKill) GuardKill {
 	binary := kill.tree.binary
 	dir, filter := "", ""
 	if process, ok := g.describe(binary.PID); ok {
@@ -285,7 +285,7 @@ func (g memoryGuard) killTree(kill memoryKill) guardKill {
 	line := memoryGuardLine(filepath.Base(binary.Path), binary.PID, dir, filter, kill.reason, kill.slicePressure)
 	logger.Warn("gate: the memory guard killed a test binary and every process it started", "binary", binary.Path, "pid", binary.PID, "dir", dir, "filter", filter, "held_mb", kill.tree.held>>20, "reason", kill.reason, "slice_pressure", kill.slicePressure)
 	printLine(g.out, line)
-	return guardKill{line: line, slicePressure: kill.slicePressure}
+	return GuardKill{Line: line, SlicePressure: kill.slicePressure}
 }
 
 // memoryGuardLine is the line a memory guard kill prints and logs.
@@ -303,7 +303,7 @@ func memoryGuardLine(binary string, pid int, dir, filter, reason string, slicePr
 		tests = ", running the tests -test.run=" + filter + " selects"
 	}
 	outcome := fmt.Sprintf("its tests fail; way forward: find the test that holds memory without bound, fix it and re-run the same command; "+
-		"raise %s through \"lym config gate\" from the prime only for a package whose tests need that much", keyName(memoryQuitMBKey))
+		"raise %s through \"lym config gate\" from the prime only for a package whose tests need that much", keyName(MemoryQuitMBKey))
 	if slicePressure {
 		outcome = "an infrastructure stop, not a test failure: other load filled the memory limit, and no change to the code under test frees it; " +
 			"way forward: wait for that load to end, then re-run the same command"
@@ -312,17 +312,17 @@ func memoryGuardLine(binary string, pid int, dir, filter, reason string, slicePr
 		binary, pid, where, tests, reason, outcome)
 }
 
-// memoryGuardApplies decides whether the memory guard runs, and returns the reason it logs.
+// MemoryGuardApplies decides whether the memory guard runs, and returns the reason it logs.
 // It does not run with a limit of 0.
 // It also does not run when enclosing names a live ancestor `lym gate test`.
 // That ancestor's own guard already sees these test binaries.
 // An empty, unparsable or non-ancestor enclosing value is ignored.
-func memoryGuardApplies(limit int64, enclosing string, isAncestor func(pid int) bool) (bool, string) {
+func MemoryGuardApplies(limit int64, enclosing string, isAncestor func(pid int) bool) (bool, string) {
 	if limit <= 0 {
-		return false, keyName(memoryQuitMBKey) + " is 0"
+		return false, keyName(MemoryQuitMBKey) + " is 0"
 	}
 	if pid, err := strconv.Atoi(enclosing); err == nil && isAncestor(pid) {
 		return false, fmt.Sprintf("an enclosing lym gate test (pid %d) already guards this run's memory", pid)
 	}
-	return true, keyName(memoryQuitMBKey) + " is set and no enclosing lym gate test guards this run"
+	return true, keyName(MemoryQuitMBKey) + " is set and no enclosing lym gate test guards this run"
 }

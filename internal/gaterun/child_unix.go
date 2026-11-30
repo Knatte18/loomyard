@@ -3,7 +3,7 @@
 // child_unix.go starts a tier's or the build's shell on Unix with core dumps off.
 // It also lowers the CPU priority of a started process group.
 
-package gatecli
+package gaterun
 
 import (
 	"context"
@@ -24,9 +24,9 @@ const childNiceness = 10
 // so a test that ends a child with a core-dumping signal on purpose writes no core dump.
 const coreDumpsOffPrelude = "ulimit -c 0; "
 
-// newShellChild returns the command that runs command through the platform shell under ctx.
+// NewShellChild returns the command that runs command through the platform shell under ctx.
 // The shell command opens with coreDumpsOffPrelude.
-func newShellChild(ctx context.Context, command string) *exec.Cmd {
+func NewShellChild(ctx context.Context, command string) *exec.Cmd {
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
 	return exec.CommandContext(ctx, shellName, shellFlag, coreDumpsOffPrelude+command)
 }

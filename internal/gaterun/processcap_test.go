@@ -1,7 +1,7 @@
 // processcap_test.go covers the process cap's kill decisions over a scripted process list,
 // and the run marker it watches.
 
-package gatecli
+package gaterun
 
 import (
 	"context"
@@ -107,8 +107,8 @@ func TestRunMarker(t *testing.T) {
 		want string
 	}{
 		{"NoMarker", []string{"HOME=/home/u"}, ""},
-		{"OneMarker", []string{"HOME=/home/u", enclosingGateEnv + "=12"}, enclosingGateEnv + "=12"},
-		{"TheLastMarkerWins", []string{enclosingGateEnv + "=12", enclosingGateEnv + "=34"}, enclosingGateEnv + "=34"},
+		{"OneMarker", []string{"HOME=/home/u", EnclosingGateEnv + "=12"}, EnclosingGateEnv + "=12"},
+		{"TheLastMarkerWins", []string{EnclosingGateEnv + "=12", EnclosingGateEnv + "=34"}, EnclosingGateEnv + "=34"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

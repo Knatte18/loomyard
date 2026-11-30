@@ -11,6 +11,9 @@
 // ResolveLymBinary applies the same refusal to an injectable lookup, so a test's stand-in path still passes.
 // A lookup that only reads the binary, such as a build identity or a commit label, calls os.Executable itself.
 //
+// The farm server is a program of its own, installed beside lym.
+// FarmBinaryName names it once, and FarmBinary finds it in the directory of the binary LymBinary names.
+//
 // New resolves the process's executable path once and records that path with the file's identity.
 // Check re-stats the recorded path and never re-resolves it.
 // This is because on Linux a replaced binary's /proc/self/exe names a deleted file.

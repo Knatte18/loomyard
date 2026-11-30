@@ -363,6 +363,7 @@ func TestLoadConfig(t *testing.T) {
 		{"tier key not spelled tier<N>", baseKeys + `tiers: {fast: {command: x, timeout_min: 5, counter: vstest}}`, Config{}, `config key "gate.tiers.fast": want a name spelled tier<N>, such as tier0` + fixIt},
 		{"unknown scoper", baseKeys + "scoper: rust\n", Config{}, `config key "gate.scoper": "rust"; want go, none or dotnet` + fixIt},
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
+		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{
 			"filter, shared_build and carry false beside a build and inert_paths", baseKeys + `tiers: {tier0: {command: "dotnet test {filter}", filter: "Category!=Slow", shared_build: true, carry: false, timeout_min: 5, counter: vstest}, tier1: {command: x, timeout_min: 5, counter: vstest, carry: true}}
 build: {command: "dotnet build", timeout_min: 10}
@@ -448,6 +449,13 @@ inert_paths: ["*.md", "docs/*"]
 		})
 	}
 
+	// refusedListen lists the key and the way forward a refused machine gate.farm.listen names.
+	refusedListen := func(listen string) func(hub, machine string) []string {
+		return func(string, string) []string {
+			return []string{`config key "gate.farm.listen": "` + listen + `"`, `"lym config gate --layer machine --unset farm.listen" from the prime`}
+		}
+	}
+
 	machineTests := []struct {
 		name string
 		// hub is the hub file's contents; "" leaves it absent.
@@ -465,6 +473,8 @@ inert_paths: ["*.md", "docs/*"]
 		// wantMissing lists text a failure must not hold.
 		wantMissing func(hub, machine string) []string
 		wantAbsent  bool
+		// wantListen is the decoded gate.farm.listen of a load that passes.
+		wantListen string
 		// local is the anchor's local override file contents; "" leaves it absent.
 		local string
 		// anchorWithoutLym marks an anchor with no _lym/, so the load never stacks the local file.
@@ -542,6 +552,26 @@ inert_paths: ["*.md", "docs/*"]
 			name: "a machine file beside an absent hub file is still absent", machine: "tier_parallel:\n  tier0: 2\n",
 			wantAbsent: true,
 		},
+		{
+			name: "a machine farm.listen is decoded as written", hub: baseKeys, machine: "farm:\n  listen: 0.0.0.0:41234\n",
+			want: hubWith(func(*Config) {}), wantListen: "0.0.0.0:41234",
+		},
+		{
+			name: "a machine farm.listen with no port is refused", hub: baseKeys, machine: "farm:\n  listen: 0.0.0.0\n",
+			wantContains: refusedListen("0.0.0.0"),
+		},
+		{
+			name: "a machine farm.listen port above 65535 is refused", hub: baseKeys, machine: "farm:\n  listen: host:70000\n",
+			wantContains: refusedListen("host:70000"),
+		},
+		{
+			name: "a machine farm.listen port that is no number is refused", hub: baseKeys, machine: "farm:\n  listen: host:http\n",
+			wantContains: refusedListen("host:http"),
+		},
+		{
+			name: "a machine farm.listen port 0 is refused", hub: baseKeys, machine: "farm:\n  listen: host:0\n",
+			wantContains: refusedListen("host:0"),
+		},
 	}
 	for _, tc := range machineTests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -609,7 +639,9 @@ inert_paths: ["*.md", "docs/*"]
 				if err != nil {
 					t.Fatalf("LoadConfig() error = %v; want none", err)
 				}
-				if diff := cmp.Diff(tc.want, got, equateEmpty); diff != "" {
+				want := tc.want
+				want.Farm.Listen = tc.wantListen
+				if diff := cmp.Diff(want, got, equateEmpty); diff != "" {
 					t.Fatalf("LoadConfig() mismatch (-want +got):\n%s", diff)
 				}
 			}

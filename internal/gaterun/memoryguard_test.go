@@ -1,7 +1,7 @@
 // memoryguard_test.go covers the memory guard's kill decisions over a scripted sampler and memory limit.
 // It also covers the conditions under which the guard runs at all.
 
-package gatecli
+package gaterun
 
 import (
 	"bytes"
@@ -93,8 +93,8 @@ func runGuardScripted(t *testing.T, script []scriptedSample, limit proc.MemoryLi
 	}
 
 	for _, kill := range g.run(ctx, 1) {
-		result.lines = append(result.lines, kill.line)
-		if kill.slicePressure {
+		result.lines = append(result.lines, kill.Line)
+		if kill.SlicePressure {
 			result.pressureKills++
 		}
 	}
@@ -304,9 +304,9 @@ func TestMemoryGuardApplies(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, reason := memoryGuardApplies(tt.limit, tt.enclosing, isAncestor)
+			got, reason := MemoryGuardApplies(tt.limit, tt.enclosing, isAncestor)
 			if got != tt.want || reason == "" {
-				t.Errorf("memoryGuardApplies(%d, %q) = %v, %q; want %v and a reason", tt.limit, tt.enclosing, got, reason, tt.want)
+				t.Errorf("MemoryGuardApplies(%d, %q) = %v, %q; want %v and a reason", tt.limit, tt.enclosing, got, reason, tt.want)
 			}
 		})
 	}

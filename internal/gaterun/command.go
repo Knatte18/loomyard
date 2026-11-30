@@ -1,0 +1,141 @@
+// command.go runs one rendered tier command under the process cap, the memory guard and the CPU watchdog.
+
+package gaterun
+
+import (
+	"context"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// Command is one rendered shell command of a tier, with where it runs and what bounds it.
+type Command struct {
+	// Tier is the tier's label, such as tier0, which the command's logs and lines name.
+	Tier string
+	// Line is the shell line.
+	Line string
+	// Dir is the directory the shell runs in.
+	Dir string
+	// Env is the shell's environment.
+	// Its run marker entry, when it holds one, names the processes the process cap counts.
+	Env []string
+	// Output receives the command's stdout and stderr.
+	Output io.Writer
+	// MemoryLimit is the bytes the command's tree may hold; 0 keeps the memory cap of the calling process.
+	MemoryLimit int64
+	// MemoryMB is the memory limit in MB, which the line of a kill at it names.
+	MemoryMB int
+	// SessionCapKey is the full name of the config key that caps the memory of the calling session.
+	// The line of a kill at that cap names it.
+	SessionCapKey string
+}
+
+// Guards are the bounds a command runs under.
+type Guards struct {
+	// PipeWaitDelay is how long the command's output is still read after its shell exits.
+	PipeWaitDelay time.Duration
+	// Niceness is the nice value of the shell on Unix; 0 is the default.
+	Niceness int
+	// SamplePeriod is how often the CPU watchdog and the process cap sample; 0 or less starts no process cap.
+	SamplePeriod time.Duration
+	// BusyQuit is the CPU watchdog's busy window.
+	BusyQuit time.Duration
+	// Watching turns the CPU watchdog on.
+	Watching bool
+	// MemoryQuit is the bytes a test binary's tree may hold before the memory guard kills it.
+	MemoryQuit int64
+	// MemoryGuarding turns the memory guard on.
+	MemoryGuarding bool
+	// Stderr receives the lines the CPU watchdog and the memory guard print.
+	Stderr io.Writer
+	// ProcessCap runs the process cap over the processes carrying marker until ctx ends.
+	// It returns the line of a tripped cap, or "".
+	// Nil means the production cap.
+	ProcessCap func(ctx context.Context, marker string) string
+	// MemoryGuard runs the memory guard over the tree under pid until ctx ends, and returns its kills.
+	// Nil means the production guard.
+	MemoryGuard func(ctx context.Context, pid int) []GuardKill
+}
+
+// Outcome is how one command ended.
+type Outcome struct {
+	// Started reports whether the shell process started.
+	Started bool
+	// WaitErr is the error of the wait for the shell, or of a start that failed.
+	WaitErr error
+	// CapKilled reports a kernel kill of a process of the command at its own memory limit.
+	CapKilled bool
+	// CarriedCapKilled reports a kernel kill at the memory cap of the calling process.
+	CarriedCapKilled bool
+	// Stops is what the guards stopped.
+	Stops Stops
+}
+
+// RunCommand runs command's shell line as a child tied to this process and waits for it.
+// While it runs, the process cap, the memory guard and the CPU watchdog watch it as guards turns them on.
+// A cancelled ctx kills the command's tree.
+// Every guard has ended when it returns.
+func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
+	marker := runMarker(command.Env)
+	runCap := guards.ProcessCap
+	if runCap == nil {
+		runCap = func(ctx context.Context, marker string) string {
+			return newProcessCap(marker, guards.SamplePeriod).run(ctx)
+		}
+	}
+	runGuard := guards.MemoryGuard
+	if runGuard == nil {
+		runGuard = func(ctx context.Context, pid int) []GuardKill {
+			return newMemoryGuard(guards.MemoryQuit, guards.Stderr).run(ctx, pid)
+		}
+	}
+
+	cmd := NewShellChild(ctx, command.Line)
+	cmd.Dir = command.Dir
+	cmd.Env = command.Env
+	cmd.Stdout = command.Output
+	cmd.Stderr = command.Output
+	logger.Info("gate test: spawning tier command", "tier", command.Tier, "dir", command.Dir, "command", command.Line)
+
+	var outcome Outcome
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	var watchdogDone sync.WaitGroup
+	outcome.CapKilled, outcome.CarriedCapKilled, outcome.WaitErr = RunTiedChild(cmd, guards.PipeWaitDelay, guards.Niceness, command.MemoryLimit, func(pid int) {
+		if marker != "" && guards.SamplePeriod > 0 {
+			watchdogDone.Add(1)
+			go func() {
+				defer watchdogDone.Done()
+				outcome.Stops.ProcessCap = runCap(watchCtx, marker)
+			}()
+		}
+		if guards.MemoryGuarding {
+			watchdogDone.Add(1)
+			go func() {
+				defer watchdogDone.Done()
+				outcome.Stops.GuardKills = runGuard(watchCtx, pid)
+			}()
+		}
+		if !guards.Watching {
+			return
+		}
+		watchdogDone.Add(1)
+		go func() {
+			defer watchdogDone.Done()
+			newWatchdog(guards.BusyQuit, guards.SamplePeriod, guards.Stderr).run(watchCtx, pid)
+		}()
+	})
+	stopWatching()
+	watchdogDone.Wait()
+	outcome.Started = cmd.Process != nil
+	if outcome.CapKilled {
+		outcome.Stops.MemoryCap = TierMemoryCapLine(command.Tier, command.MemoryMB)
+	}
+	if outcome.CarriedCapKilled {
+		outcome.Stops.MemoryCap = CarriedCapKillLine(command.Tier, tierKeyName(command.Tier, TierMemoryMBLeaf), command.SessionCapKey)
+	}
+	return outcome
+}

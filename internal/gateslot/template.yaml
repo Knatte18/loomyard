@@ -58,3 +58,8 @@ refuse_raw: []
 # This machine's parallel for a tier, tier name to a count of at least 1; it beats gate.tiers.<tier>.parallel.
 # Set it inside a hub with lym config gate --layer machine --set tier_parallel.tier0=2, and in a standalone worktree, which has no machine layer, with plain lym config gate.
 tier_parallel: {}
+
+# The farm: a second machine that runs this hub's tier runs.
+farm:
+  enabled: false  # true lets the hub send tier runs to a farm
+  listen: ""  # this machine's farm listener address, host:port; lym gate farm pair writes it, and it takes a machine override

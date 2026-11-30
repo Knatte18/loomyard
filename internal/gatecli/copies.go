@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
@@ -64,7 +65,7 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 func runTierCopies(ctx context.Context, run tierRun, env []string, request testRequest) tierResult {
 	if len(run.invocations) > 0 && needsPrebuiltLym(run, request.root) {
 		prebuildCtx, cancel := withTimeoutMin(ctx, time.Duration(run.tier.TimeoutMin)*request.timeoutUnit, elapsedSinceNow(), time.After)
-		bin, cleanup, err := prebuildLym(prebuildCtx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil)
+		bin, cleanup, err := gaterun.PrebuildLym(prebuildCtx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {

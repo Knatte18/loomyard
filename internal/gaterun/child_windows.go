@@ -1,7 +1,7 @@
 // child_windows.go builds a tier's or the build's shell command on Windows.
 // It starts that shell and other commands of a run in the below-normal priority class.
 
-package gatecli
+package gaterun
 
 import (
 	"context"
@@ -15,11 +15,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/verifyrun"
 )
 
-// newShellChild returns the command that runs command through the platform shell under ctx.
+// NewShellChild returns the command that runs command through the platform shell under ctx.
 // The shell starts in the below-normal priority class, which every process it starts inherits,
 // so an interactive program wins the CPU over a gate run at once.
 // It logs the shell and its priority class at debug level.
-func newShellChild(ctx context.Context, command string) *exec.Cmd {
+func NewShellChild(ctx context.Context, command string) *exec.Cmd {
 	shellName, shellFlag := verifyrun.ShellFor(runtime.GOOS)
 	cmd := exec.CommandContext(ctx, shellName, shellFlag, command)
 	startInLowPriorityClass(cmd)

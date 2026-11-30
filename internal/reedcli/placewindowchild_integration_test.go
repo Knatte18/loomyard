@@ -1,7 +1,7 @@
 //go:build !windows
 
 // placewindowchild_integration_test.go runs the detached placement child of a built binary against real hubs.
-// It also resolves a placement request and the retile's mode lookup over a real hub.
+// It also resolves a placement request, the retile's request and the retile's mode lookup over a real hub.
 // One test runs the retile verb outside a hub, and two run the window watch.
 // The child's PATH holds no program reaching a desktop.
 // The window command is POSIX shell, so Windows is left out.
@@ -36,6 +36,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -207,6 +208,53 @@ func settled(hubPath, worktree string) bool {
 	return found && entry.Settled()
 }
 
+// recordMachineHub records a hub of its own in the machine record the test process reads, and returns its path.
+func recordMachineHub(t *testing.T) string {
+	t.Helper()
+	registry, err := standalonestate.UserStateDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recordHub(t, t.TempDir(), registry, "zz")
+}
+
+// TestRetileFlow_TellsTheOtherHubs resolves the retile's request in a session that passes the placement checks.
+// It is not parallel: the environment is process-global.
+func TestRetileFlow_TellsTheOtherHubs(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	falsePath, err := exec.LookPath("false")
+	if err != nil {
+		t.Skipf("no false on PATH: %v", err)
+	}
+	recording, err := kdekit.Embedded(kdekit.PlasmaWayland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	other := recordMachineHub(t)
+	bin := t.TempDir()
+	for program := range recording.Programs {
+		if err := os.Symlink(falsePath, filepath.Join(bin, program)); err != nil {
+			t.Fatalf("link %s: %v", program, err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for key, value := range recording.Env {
+		t.Setenv(key, value)
+	}
+
+	_, request, err := retileFlow(h.Location)
+
+	if err != nil {
+		t.Fatalf("retileFlow() error = %v", err)
+	}
+	// The record is shared by the package's tests, so it may hold further hubs.
+	if want := fabriclayout.BoltDir(other); !slices.Contains(request.OtherBoltDirs, want) {
+		t.Errorf("retileFlow() other Bolt checkouts = %q; want them to hold %q", request.OtherBoltDirs, want)
+	}
+}
+
 // TestPlacementRequest resolves the prime's window and a task's under it, over one hub.
 func TestPlacementRequest(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -226,6 +274,7 @@ func TestPlacementRequest(t *testing.T) {
 	primeName := h.Location.WorktreeName
 	wantWorktrees := []string{primeName, "task"}
 	slices.Sort(wantWorktrees)
+	otherBoltDir := fabriclayout.BoltDir(recordMachineHub(t))
 
 	tests := []struct {
 		name       string
@@ -253,6 +302,10 @@ func TestPlacementRequest(t *testing.T) {
 			if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.MinTileWidth != 400 || got.MinTileHeight != 300 {
 				t.Errorf("placementRequest() = parent %q, mode %q, tile %dx%d; want %q, %q, 400x300",
 					got.Parent, got.Mode, got.MinTileWidth, got.MinTileHeight, tt.wantParent, tt.wantMode)
+			}
+			// The record is shared by the package's tests, so it may hold further hubs.
+			if !slices.Contains(got.OtherBoltDirs, otherBoltDir) {
+				t.Errorf("placementRequest() other Bolt checkouts = %q; want them to hold %q", got.OtherBoltDirs, otherBoltDir)
 			}
 			worktrees, err := got.Worktrees()
 			slices.Sort(worktrees)

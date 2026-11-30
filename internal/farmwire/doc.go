@@ -1,0 +1,60 @@
+// Package farmwire is the protocol between the farm server and the caller that sends it work.
+// It imports the standard library only.
+//
+// # Roles
+//
+// The two ends of a connection are the farm and the caller, named by the role labels `farm` and `caller`.
+// Each holds the same token, which never travels.
+//
+// # Proofs and keys
+//
+// Each end draws a random challenge of ChallengeBytes bytes.
+// An end's proof is HMAC-SHA256 under the token over its own role label and then both challenges.
+// The farm's challenge comes before the caller's.
+// A proof reflected back to its sender is therefore a proof of the wrong role.
+//
+// A connection has one session key per direction.
+// Each is HMAC-SHA256 under the token over a direction label and then both challenges, in the same order.
+// The direction labels are `farm-to-caller` and `caller-to-farm`.
+//
+// # Handshake
+//
+// The handshake runs before any frame, as raw writes of fixed length.
+// Each end writes its 32-byte challenge and reads the peer's.
+// It then writes its 32-byte proof, reads the peer's and checks it against the peer's role.
+// Each write runs beside the read of the peer's matching item, and each read is bounded by Timing.Silence.
+// A proof that does not verify ends the connection before any frame.
+//
+// # Frames
+//
+// A frame on the wire is a 17-byte header, its body and a 32-byte MAC, with every number big-endian:
+//
+//	type (1) | run id (4) | sequence number (8) | body length (4) | body | MAC (32)
+//
+// The MAC is HMAC-SHA256 under the sending direction's session key.
+// It covers, in order, the direction label, the sequence number, the run id, the type and the body.
+// Each direction numbers its frames from 0.
+// A frame that fails its MAC or does not carry the next number ends the connection.
+// A body holds at most MaxFrameBytes; an end refuses to send more and ends a connection that announces more.
+//
+// An end that sent nothing for a heartbeat period sends an empty heartbeat frame, which the peer's Receive consumes.
+// A Receive that gets no whole frame within the silence bound ends the connection.
+//
+// A Mux shares one connection between runs by the run id of their data and end frames.
+//
+// The handshake's byte layout and the frame layout never change in a later build.
+//
+// # Frozen messages
+//
+// The messages travel as JSON bodies whose field names are fixed.
+// Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
+// UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
+// Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
+// DecodePairing is the one parser of a stored pairing.
+//
+// The handshake, Pairing, Handoff and these messages are the frozen part of the protocol:
+// their shape never changes in a later build.
+// HandshakeVersion is the version of that part, carried by Pairing and Handoff.
+// Hello carries ProtocolVersion alone,
+// so a protocol bump leaves every stored pairing and every handoff decodable.
+package farmwire

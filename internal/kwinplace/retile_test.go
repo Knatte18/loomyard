@@ -24,15 +24,7 @@ func (h *flowHarness) retile(mode func(worktree string) (string, error)) (Retile
 // retileWithin is retile under ctx.
 func (h *flowHarness) retileWithin(ctx context.Context, mode func(worktree string) (string, error)) (RetileReport, error) {
 	h.t.Helper()
-	if mode == nil {
-		mode = func(string) (string, error) { return "same", nil }
-	}
-	return h.flow.Retile(ctx, RetileRequest{
-		BoltDir:       h.req.BoltDir,
-		MinTileWidth:  h.req.MinTileWidth,
-		MinTileHeight: h.req.MinTileHeight,
-		Mode:          mode,
-	})
+	return h.flow.Retile(ctx, h.retileRequest(mode))
 }
 
 // offFor answers off for the named worktrees and same for every other.
@@ -181,6 +173,20 @@ func TestFlow_Retile(t *testing.T) {
 		h.wantReport(got, err,
 			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}, {"t2", "B1"}, {"t3", "B1"}}},
 			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w1", "w2", "w3"}, Moved: []string{"w1", "w2", "w3"}}})
+	})
+
+	run("AnotherHubsWindowsKeepTheirZonesAndTakeRoom", func(t *testing.T, h *flowHarness) {
+		// The screen takes three zones, and d2 holds two windows another hub remembers.
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(60, "d2"), planWindow(61, "d2")}
+		h.seed(homed(1, "d2", 0))
+		h.seed(homed(2, "d2", 1))
+		// The other hub's entries are written during the locked query, so only a read after it sees them.
+		boltDir := h.seedOtherHub()
+		h.onQuery = func(int) { h.writeOtherHub(boltDir, homed(60, "d2", 0), homed(61, "d2", 1)) }
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}, NotPlaced: []UnplacedWindow{{"t2", reasonFull}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w1", "w60", "w61"}, Moved: []string{"w1"}}})
 	})
 
 	run("AFullHomeTakesTheWindowsThatFit", func(t *testing.T, h *flowHarness) {

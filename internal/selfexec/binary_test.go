@@ -5,6 +5,8 @@ package selfexec_test
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -46,5 +48,21 @@ func TestResolveLymBinary(t *testing.T) {
 				t.Errorf("ResolveLymBinary() = %q, %v; want %q, %v", path, err, tt.wantPath, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestResolveFarmBinary(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	lym := filepath.Join("opt", "lym", "bin", "lym")
+	want := filepath.Join("opt", "lym", "bin", "lymfarm")
+	if runtime.GOOS == "windows" {
+		want += ".exe"
+	}
+
+	path, err := selfexec.ResolveFarmBinary(func() (string, error) { return lym, nil })
+
+	if path != want || err != nil {
+		t.Errorf("ResolveFarmBinary() = %q, %v; want %q, nil", path, err, want)
 	}
 }

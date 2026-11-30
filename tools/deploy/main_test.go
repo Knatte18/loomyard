@@ -1,5 +1,5 @@
 // main_test.go covers the deploy's helpers: the dirty-tree refusal, the marketplace parse, and the plugin mirror.
-// It also covers the binary install, the stray-binary report and the -dev destination.
+// It also covers the binary install and its program order, the stray-binary report and the -dev destination.
 // The drift guards pin the -X path, lymMainPackage and go.mod.
 // The tests spawn no git, go build or go env.
 // The mirror and stray-binary tests work in t.TempDir.
@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,6 +283,64 @@ func declaresExportedVar(file *ast.File, name string) bool {
 		}
 	}
 	return false
+}
+
+// TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild verifies the programs a deploy installs and their order.
+// A failed farm build leaves lym unbuilt.
+func TestInstallPrograms_WritesTheFarmFirstAndStopsOnAFailedBuild(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	farm, lym := "lymfarm", "lym"
+	if runtime.GOOS == "windows" {
+		farm, lym = "lymfarm.exe", "lym.exe"
+	}
+	buildErr := errors.New("build failed")
+	tests := []struct {
+		name      string
+		farmErr   error
+		wantErr   error
+		wantBuilt []string
+		wantFiles []string
+	}{
+		{"BothBuild", nil, nil, []string{farm + " 0", lym + " 1"}, []string{lym, farm}},
+		{"TheFarmBuildFails", buildErr, buildErr, []string{farm + " 0"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			var built []string
+
+			err := installPrograms(dir, programs(), func(program buildProgram, out string) error {
+				built = append(built, program.name+" "+program.cgoEnabled)
+				if err := os.WriteFile(out, []byte("new"), 0o755); err != nil {
+					return err
+				}
+				if program.name == farm {
+					return tt.farmErr
+				}
+				return nil
+			})
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("installPrograms() error = %v; want %v", err, tt.wantErr)
+			}
+			if !slices.Equal(built, tt.wantBuilt) {
+				t.Errorf("built = %q; want %q", built, tt.wantBuilt)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var files []string
+			for _, entry := range entries {
+				files = append(files, entry.Name())
+			}
+			if !slices.Equal(files, tt.wantFiles) {
+				t.Errorf("destination = %q; want %q", files, tt.wantFiles)
+			}
+		})
+	}
 }
 
 // TestInstallBinary_RenameFailureRemovesTheBuild verifies a failed rename leaves the target as it was.

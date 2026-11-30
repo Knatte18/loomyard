@@ -63,7 +63,7 @@ go test ./...
 
 ### 2. Deploy a fresh dev `lym.exe`
 
-Rebuilds `lym` from the current checkout and installs it into the derived `.dev-bin` directory at the repo root, overwriting the old dev binary.
+Rebuilds `lymfarm` and `lym` from the current checkout and installs both into the derived `.dev-bin` directory at the repo root, overwriting the old dev binaries.
 This never touches the production `lym` in the Go bin dir — `deploy-dev.cmd` and `update-plugins.cmd` are independent targets.
 
 ```cmd

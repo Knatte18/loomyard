@@ -1,5 +1,5 @@
 // tierrun_test.go covers the single rerun of a tier that failed on a resource shortage or crashed its test runner.
-// It also covers how the closing line names such a run.
+// It also covers how the closing line names such a run, and which targets make a run build the `lym` binary.
 // The attempts are fakes that spawn nothing.
 
 package gatecli
@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -304,6 +304,7 @@ func TestRunTierProcessCap(t *testing.T) {
 	}
 
 	const shortage = "resource temporarily unavailable"
+	const capLine = "gate test: the run held 2 processes at once, over the cap of 1"
 	tests := []struct {
 		name string
 		// marked is whether the run's environment carries the run marker.
@@ -333,22 +334,15 @@ func TestRunTierProcessCap(t *testing.T) {
 			var stderr bytes.Buffer
 			request := testRequest{
 				root: dir, stderr: &stderr, samplePeriod: time.Millisecond, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay,
-				processCapFor: func(marker string, period time.Duration) processCap {
+				processCapFor: func(_ context.Context, marker string) string {
 					starts.Add(1)
-					return processCap{
-						limit:  1,
-						period: period,
-						marker: marker,
-						list: func(string) ([]int, error) {
-							return []int{1, 2}, os.WriteFile(tripped, nil, 0o644)
-						},
-						kill: func(int) error { return nil },
-						after: func(time.Duration) <-chan time.Time {
-							elapsed := make(chan time.Time, 1)
-							elapsed <- time.Time{}
-							return elapsed
-						},
+					if want := enclosingGateEnv + "=1"; marker != want {
+						t.Errorf("process cap marker = %q; want %q", marker, want)
 					}
+					if err := os.WriteFile(tripped, nil, 0o644); err != nil {
+						t.Error(err)
+					}
+					return capLine
 				},
 			}
 			run := tierRun{
@@ -371,7 +365,6 @@ func TestRunTierProcessCap(t *testing.T) {
 				}
 				return
 			}
-			capLine := processCapLine(2, 1)
 			if result.record.ExitCode != 1 {
 				t.Errorf("runTier() exit = %d; want 1 for a command that exited 0 under a tripped cap", result.record.ExitCode)
 			}
@@ -403,9 +396,8 @@ func TestRunTierMemoryGuard(t *testing.T) {
 
 	const shortage = "resource temporarily unavailable"
 	const (
-		overCapReason  = "it held 5000 MB, over gate.memory_quit_mb's 4096 MB"
-		pressureReason = "the memory limit of /user.slice had 512 MB left of 16384 MB, and this run's processes held only 1500 MB of the 15872 MB in use; " +
-			"no other process under it holds memory the guard could read; it was the largest test binary at 1500 MB"
+		overCapLine  = "lym gate: memory guard: killed the test binary pkg.test (pid 42): it held 5000 MB, over gate.memory_quit_mb's 4096 MB"
+		pressureLine = "lym gate: memory guard: killed the test binary pkg.test (pid 42): other load filled the memory limit of /user.slice"
 	)
 	// killedPackageEvents are what go test reports for the package of a killed binary.
 	killedPackageEvents := []string{
@@ -416,7 +408,7 @@ func TestRunTierMemoryGuard(t *testing.T) {
 		name string
 		// guarding is whether the request turns the memory guard on.
 		guarding bool
-		// slicePressure has the guard see a small run under a memory limit other load filled, instead of a tree over the cap.
+		// slicePressure has the guard report a slice-pressure kill instead of a kill over the cap.
 		slicePressure bool
 		// events are further test events the command prints.
 		events     []string
@@ -445,11 +437,10 @@ func TestRunTierMemoryGuard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			reason := overCapReason
+			wantLine := overCapLine
 			if tt.slicePressure {
-				reason = pressureReason
+				wantLine = pressureLine
 			}
-			wantLine := memoryGuardLine(filepath.Base(testBinaryPath), testBinaryPID, guardTestDir, guardFilter, reason, tt.slicePressure)
 			killed := filepath.Join(dir, "killed")
 			command := "echo " + shortage
 			if tt.guarding {
@@ -462,36 +453,13 @@ func TestRunTierMemoryGuard(t *testing.T) {
 			var stderr bytes.Buffer
 			request := testRequest{
 				root: dir, stderr: &stderr, timeoutUnit: 30 * time.Second, pipeWaitDelay: defaultPipeWaitDelay, memoryGuarding: tt.guarding,
-				memoryGuardFor: func(limit int64, out io.Writer) memoryGuard {
+				memoryGuardFor: func(context.Context, int) []gaterun.GuardKill {
 					starts.Add(1)
-					return memoryGuard{
-						limit:  guardLimit,
-						floor:  guardFloor,
-						period: time.Millisecond,
-						sample: func(root int) ([]proc.ProcessSample, error) {
-							if tt.slicePressure {
-								return []proc.ProcessSample{{PID: testBinaryPID, Parent: root, Path: testBinaryPath, RSS: 1500 << 20}}, nil
-							}
-							return guardTree(3000<<20, 2000<<20), nil
-						},
-						own: func() ([]proc.ProcessSample, error) {
-							return []proc.ProcessSample{{PID: testBinaryPID, Path: testBinaryPath, RSS: 1500 << 20}}, nil
-						},
-						pressure: func() (proc.MemoryLimit, bool) {
-							if tt.slicePressure {
-								return proc.MemoryLimit{Used: 16384<<20 - 512<<20, Max: 16384 << 20, Cgroup: "/user.slice"}, true
-							}
-							return proc.MemoryLimit{}, false
-						},
-						holders: func(string) ([]proc.ProcessSample, error) { return nil, nil },
-						describe: func(pid int) (proc.Process, bool) {
-							process := proc.Process{PID: pid, Cwd: guardTestDir, Argv: []string{testBinaryPath, testRunFlagPrefix + guardFilter}}
-							return process, pid == testBinaryPID
-						},
-						kill:  func(int) error { return os.WriteFile(killed, nil, 0o644) },
-						after: time.After,
-						out:   out,
+					fmt.Fprintln(&stderr, wantLine)
+					if err := os.WriteFile(killed, nil, 0o644); err != nil {
+						t.Error(err)
 					}
+					return []gaterun.GuardKill{{Line: wantLine, SlicePressure: tt.slicePressure}}
 				},
 			}
 			run := tierRun{
@@ -696,34 +664,6 @@ func TestRunTierEndsAVSTestSummaryWithItsInvocation(t *testing.T) {
 	}
 }
 
-// A run's stops are slice pressure alone only when every one is a slice-pressure kill of the memory guard.
-func TestRunStopsSlicePressureOnly(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	pressure := guardKill{line: "pressure kill", slicePressure: true}
-	overCap := guardKill{line: "over-cap kill"}
-	tests := []struct {
-		name  string
-		stops runStops
-		want  bool
-	}{
-		{"NoStop", runStops{}, false},
-		{"SlicePressureKills", runStops{guardKills: []guardKill{pressure, pressure}}, true},
-		{"BesideAnOverCapKill", runStops{guardKills: []guardKill{pressure, overCap}}, false},
-		{"BesideTheMemoryCap", runStops{guardKills: []guardKill{pressure}, memoryCap: "memory cap"}, false},
-		{"BesideTheProcessCap", runStops{guardKills: []guardKill{pressure}, processCap: "process cap"}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.stops.slicePressureOnly(); got != tt.want {
-				t.Errorf("slicePressureOnly() = %v; want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 // A call closes with the memory pressure or runner crash line only when no failure judged the code.
 // A run that judged no code stops no --stop-on-fail call.
 func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
@@ -772,20 +712,6 @@ func TestUnjudgedRunsClosingLineAndStopsCall(t *testing.T) {
 	}
 }
 
-// The kill line names the tier's memory cap in full, as the key to raise.
-func TestTierMemoryCapLine(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	got := tierMemoryCapLine("tier1", 64)
-
-	for _, want := range []string{"gate test: tier1 held more than its gate.tiers.tier1.memory_mb of 64 MB", `or raise gate.tiers.tier1.memory_mb with "lym config gate" from the prime`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("tierMemoryCapLine(tier1, 64) = %q; want it to hold %q", got, want)
-		}
-	}
-}
-
 func TestFailedRunLabel(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -820,4 +746,63 @@ func TestFailedRunLabel(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvocationsUseLymBinary(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	root := t.TempDir()
+	// user's tests import the kit, plain's do not, and mod/user is a nested module's package whose tests import it.
+	for rel, content := range map[string]string{
+		"user/user_test.go":     "package user_test\n\nimport \"github.com/Knatte18/loomyard/internal/testkit/lymbin\"\n",
+		"plain/plain_test.go":   "package plain\n\nimport \"testing\"\n",
+		"mod/user/user_test.go": "package user\n\nimport \"example.com/mod/internal/testkit/lymbin\"\n",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		invocations []invocation
+		want        bool
+	}{
+		{"NoTargetRunsWhole", []invocation{{dir: "."}}, true},
+		{"WholePattern", []invocation{{dir: ".", targets: []string{"./..."}}}, true},
+		{"SubtreePattern", []invocation{{dir: ".", targets: []string{"./plain/..."}}}, true},
+		{"ImportPathTarget", []invocation{{dir: ".", targets: []string{"example.com/plain"}}}, true},
+		{"PackageWhoseTestsImportTheKit", []invocation{{dir: ".", targets: []string{"./plain", "./user"}}}, true},
+		{"AbsolutePackageWhoseTestsImportTheKit", []invocation{{dir: ".", targets: []string{filepath.Join(root, "user")}}}, true},
+		{"NestedModulePackageResolvedFromItsRunDir", []invocation{{dir: ".", targets: []string{"./plain"}}, {dir: "mod", targets: []string{"./user"}}}, true},
+		{"PackagesWhoseTestsDoNotImportTheKit", []invocation{{dir: ".", targets: []string{"./plain"}}}, false},
+		{"CurrentDirectoryTarget", []invocation{{dir: "plain", targets: []string{"."}}}, false},
+		{"ParentDirectoryTarget", []invocation{{dir: "plain/sub", targets: []string{".."}}}, false},
+		{"TargetOpeningWithTheParentDirectory", []invocation{{dir: "mod", targets: []string{"../plain"}}}, false},
+		{"NoInvocation", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := invocationsUseLymBinary(root, tt.invocations); got != tt.want {
+				t.Errorf("invocationsUseLymBinary(%+v) = %v; want %v", tt.invocations, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("CommandWithoutTargetsRunsWhole", func(t *testing.T) {
+		t.Parallel()
+		run := tierRun{
+			tier:        gateslot.Tier{Command: "go test ./...", PrebuiltLym: true},
+			invocations: []invocation{{dir: ".", targets: []string{"./plain"}}},
+		}
+		if !needsPrebuiltLym(run, root) {
+			t.Errorf("needsPrebuiltLym(%q over ./plain) = false; want true", run.tier.Command)
+		}
+	})
 }

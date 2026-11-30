@@ -31,7 +31,10 @@
 // So is a desktop after the last one when every desktop from the window's start on is full.
 // A home that is no longer a desktop otherwise is forgotten once the window is placed,
 // and the window takes the desktop it lands on as its home unless it was placed on a stand-in anchor.
-// Only the windows of the hub's entries count on a desktop: the grid holds as many zones as they are.
+// Only lym's own windows count on a desktop.
+// Those are the windows of the hub's entries and the ones remembered by the machine's other hubs.
+// The caller names those hubs' Bolt checkouts.
+// The grid holds as many zones as they are, so a placement keeps another hub's windows on a shared desktop tiled.
 // The zones are spread over the fewest rows, and no zone is smaller than the smallest tile.
 // A desktop whose next window would need a smaller zone is full and never a target.
 // Only the target desktop's windows are rearranged.
@@ -57,12 +60,13 @@
 // It starts it through an intermediate that exits at once.
 // Once the window's process ends, the watch builds again, under the placement lock, the grid of the desktop it left.
 // A watch whose worktree's entry has taken a newer window builds that of the desktop the window was placed on.
-// That grid has one zone to each window of the hub still there.
+// That grid has one zone to each window of the hub still there, and one to each window another hub remembers there.
 // A watch's regrid that fails because a lock stayed taken is tried again a few times.
 //
 // A retile, run by hand, puts the hub's open windows back on their home desktops under the same placement lock.
 // It rebuilds each home desktop's grid with the hub's windows homed there first, in order-key order.
-// The hub's other windows on that desktop follow as they stand, and a window of no entry of the hub takes no zone.
+// The other windows on that desktop that the hub or another hub of the machine remembers follow as they stand,
+// and a window no hub remembers takes no zone.
 // A desktop whose grid already stands so is left untouched.
 // It leaves a window where it is while its placement runs or when its worktree's mode is off or cannot be read.
 // It also leaves a window that is minimized, has no home that is still a desktop, or whose home has no zone left for it.

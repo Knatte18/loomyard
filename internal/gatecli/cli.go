@@ -4,6 +4,7 @@
 package gatecli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/envconfig"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 )
@@ -28,6 +30,15 @@ const SlotBusyExit = 75
 
 // defaultGoBinary is the go command `lym gate test` builds `lym` with.
 const defaultGoBinary = "go"
+
+// defaultPipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
+const defaultPipeWaitDelay = gaterun.DefaultPipeWaitDelay
+
+// enclosingGateEnv carries the pid of the `lym gate test` that started go test.
+const enclosingGateEnv = gaterun.EnclosingGateEnv
+
+// defaultSamplePeriod is how often the CPU watchdog samples a tier's process tree.
+const defaultSamplePeriod = gaterun.DefaultSamplePeriod
 
 // defaultPreTierCeiling bounds the work before a call's first tier.
 const defaultPreTierCeiling = 10 * time.Minute
@@ -133,6 +144,7 @@ Examples:
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
 	cmd.AddCommand(testCmd)
 	cmd.AddCommand(statusCmd())
+	cmd.AddCommand(farmCmd())
 	cmd.AddCommand(reportCmd())
 	cmd.AddCommand(cardVerifyCmd(seams))
 	cmd.AddCommand(redFirstCmd(goBinary, samplePeriod, preTierCeiling, timeoutUnit, rerunDelay, pipeWaitDelay))
@@ -233,12 +245,12 @@ type testRequest struct {
 	observer TierObserver
 	// phase, when set, hears where the call stands as each tier waits for slots and runs; only a detached runner sets it.
 	phase func(runPhase)
-	// processCapFor builds the process cap over a tier run's marker; nil means newProcessCap.
+	// processCapFor runs the process cap over a tier run's marker; nil means the production cap.
 	// A test replaces it so the cap trips without a runaway.
-	processCapFor func(marker string, period time.Duration) processCap
-	// memoryGuardFor builds the memory guard over a tier run's command; nil means newMemoryGuard.
+	processCapFor func(ctx context.Context, marker string) string
+	// memoryGuardFor runs the memory guard over a tier run's command; nil means the production guard.
 	// A test replaces it so the guard kills without a runaway.
-	memoryGuardFor func(limit int64, out io.Writer) memoryGuard
+	memoryGuardFor func(ctx context.Context, pid int) []gaterun.GuardKill
 }
 
 // absoluteDir returns the directory a request runs in: dir made absolute against cwd, or cwd when dir is empty.

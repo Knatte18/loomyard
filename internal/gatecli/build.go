@@ -14,9 +14,12 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
 // scopeBuild labels the run record of the build step.
@@ -43,24 +46,24 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	defer cancel()
 
 	var logBuffer bytes.Buffer
-	cmd := newShellChild(buildCtx, step.Command)
+	cmd := gaterun.NewShellChild(buildCtx, step.Command)
 	cmd.Dir = dir
 	cmd.Env = slices.Concat(env, renderBuildEnv(step))
 	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)
 	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)
-	_, carriedCapKilled, runErr := runTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
+	_, carriedCapKilled, runErr := gaterun.RunTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
 	exit := exitCodeOf(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
 	if errors.Is(runErr, proc.ErrMemoryCap) && e.ctx.Err() == nil {
-		return tierResult{refusal: scopeStartRefusal("the build", dir, runErr)}, false
+		return tierResult{refusal: gaterun.ScopeStartRefusal("the build", dir, runErr)}, false
 	}
 	if cmd.Process == nil && e.ctx.Err() == nil {
 		return tierResult{refusal: fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)}, false
 	}
 
 	if carriedCapKilled {
-		line := carriedCapKillLine("the build", "")
+		line := gaterun.CarriedCapKillLine("the build", "", configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey))
 		logger.Warn("gate test: the kernel killed a process of the build at the session's memory cap", "before", tierName(run.number), "exit", exit)
 		logBuffer.WriteString(line + "\n")
 		printLine(e.request.stderr, line)

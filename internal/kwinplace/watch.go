@@ -51,12 +51,15 @@ func (f Flow) RegridAfterClose(ctx context.Context, req RetileRequest, worktree 
 	}
 }
 
-// Regrid builds again, under the placement lock, the grid of desktop around the windows of the hub that sit on it,
-// so the grid takes as many zones as they are and no more than the screen takes.
+// Regrid builds again, under the placement lock, the grid of desktop.
+// The grid holds the hub's windows on desktop and the other windows there that any hub of the machine remembers.
+// It takes as many zones as those windows and no more than the screen takes.
 // The windows homed on desktop come first in order-key order, then the hub's other windows there as they stand.
-// A window whose placement still runs, or whose worktree's mode is off or cannot be read, keeps its zone after them;
-// a minimized window and a window of no entry of the hub get none.
-// A desktop that no longer exists, that holds no window to grid, or whose grid already stands so is left untouched.
+// A window whose placement still runs, or whose worktree's mode is off or cannot be read, keeps its zone after them.
+// So does a window another hub of the machine remembers.
+// A minimized window and a window no hub remembers get none.
+// A desktop that no longer exists or holds no window of the hub to grid is left untouched.
+// A desktop whose grid already stands so is also left untouched.
 func (f Flow) Regrid(ctx context.Context, req RetileRequest, desktop string) error {
 	tilingOutput, err := f.ReadTilingOutput(ctx)
 	if err != nil {
@@ -115,7 +118,7 @@ func (f Flow) Regrid(ctx context.Context, req RetileRequest, desktop string) err
 		moved = append(moved, member.window.InternalID)
 		moving[member.window.InternalID] = true
 	}
-	order := gridOrder(snap, desktop, tilingOutput, capacity, moved, moving, nil, hubWindowIDs(snap, places))
+	order := gridOrder(snap, desktop, tilingOutput, capacity, moved, moving, nil, hubWindowIDs(snap, places, readOtherPlaces(req.OtherBoltDirs)))
 	if gridStands(snap.Tiles[desktop], order.Zones, members, desktop, tilingOutput) {
 		return nil
 	}

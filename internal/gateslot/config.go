@@ -5,10 +5,12 @@ package gateslot
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,9 +22,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
-// roleClause ends every gate config refusal's way forward.
+// RoleClause closes the way forward of a refusal that sends the caller to `lym config gate`.
 // The steps need the prime, so any other session reports and the orch takes them.
-const roleClause = "; a session that is not the prime takes none of these steps; it reports status: FAILED and the orch runs them"
+const RoleClause = "; a session that is not the prime takes none of these steps; it reports status: FAILED and the orch runs them"
+
+// roleClause ends every gate config refusal's way forward.
+const roleClause = RoleClause
 
 // Config is the resolved gate config of the hub file and this machine's override.
 // The yaml tags name the gate.yaml keys.
@@ -54,6 +59,16 @@ type Config struct {
 	Build BuildStep `yaml:"build"`
 	// InertPaths are the path patterns of files no test reads, matched by Inert.
 	InertPaths []string `yaml:"inert_paths"`
+	// Farm is the gate farm's settings.
+	Farm FarmConfig `yaml:"farm"`
+}
+
+// FarmConfig is the gate.yaml farm mapping; its zero value sends no run to a farm.
+type FarmConfig struct {
+	// Enabled lets the hub send tier runs to a farm.
+	Enabled bool `yaml:"enabled"`
+	// Listen is this machine's farm listener address as host:port, empty when none is paired.
+	Listen string `yaml:"listen"`
 }
 
 // The scoper names the gate.scoper key takes.
@@ -127,6 +142,7 @@ type configFile struct {
 	TierParallel       map[string]yaml.Node `yaml:"tier_parallel"`
 	Build              buildFile            `yaml:"build"`
 	InertPaths         []string             `yaml:"inert_paths"`
+	Farm               FarmConfig           `yaml:"farm"`
 }
 
 // ErrConfigAbsent is LoadConfig's error for a layer stack whose hub gate.yaml is missing.
@@ -147,7 +163,9 @@ func ConfigPerNameMaps() []string {
 }
 
 // ConfigSpec returns gate's layered-load spec.
-// `gate.slots` and `gate.tier_parallel` take a machine override, and every key stays closed to the local layer.
+// `gate.slots`, `gate.tier_parallel` and `gate.farm.listen` take a machine override,
+// and every key stays closed to the local layer.
+// `gate.farm.enabled` is a guard key, so only the hub file sets it.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
@@ -181,6 +199,8 @@ func ConfigSpec() configengine.Spec {
 			"refuse_raw":            configengine.CategoryGuard,
 			"build":                 configengine.CategoryExecutable,
 			"inert_paths":           configengine.CategoryGuard,
+			FarmEnabledKey:          configengine.CategoryGuard,
+			FarmListenKey:           configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -368,7 +388,11 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	if err := checkFarmListen(file.Farm.Listen); err != nil {
+		return Config{}, err
+	}
 	return Config{
+		Farm:               file.Farm,
 		Slots:              file.Slots,
 		BusyQuitSec:        file.BusyQuitSec,
 		MemoryQuitMB:       file.MemoryQuitMB,
@@ -382,6 +406,20 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		Build:              build,
 		InertPaths:         file.InertPaths,
 	}, nil
+}
+
+// checkFarmListen refuses a non-empty listener address that is no host:port with a port from 1 to 65535.
+// The way forward is to unset it, since writing a fresh address loads the same config and meets the same refusal.
+func checkFarmListen(listen string) error {
+	if listen == "" {
+		return nil
+	}
+	if _, port, err := net.SplitHostPort(listen); err == nil {
+		if number, err := strconv.ParseUint(port, 10, 16); err == nil && number > 0 {
+			return nil
+		}
+	}
+	return guidedError{fmt.Errorf("config key %q: %q; want host:port with a port from 1 to 65535; unset it with \"lym config gate --layer machine --unset %s\" from the prime, after which \"lym gate farm pair\" writes a fresh address%s", keyName(FarmListenKey), listen, FarmListenKey, roleClause)}
 }
 
 // decodeBuild validates the build step and fills its defaults;

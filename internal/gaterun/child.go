@@ -2,7 +2,7 @@
 // It runs a `go` command at low CPU priority.
 // It ends what a shell leaves behind and names the signals that end the verb early.
 
-package gatecli
+package gaterun
 
 import (
 	"errors"
@@ -18,8 +18,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// defaultPipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
-const defaultPipeWaitDelay = 10 * time.Second
+// DefaultPipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
+const DefaultPipeWaitDelay = 10 * time.Second
 
 // childMarkerPrefix opens the name of the environment variable that marks every process of one tied child.
 // The name carries this process's pid and the child's number, so a nested gate's marker never replaces it.
@@ -33,12 +33,12 @@ func newChildMarker() string {
 	return fmt.Sprintf("%s%d_%d=1", childMarkerPrefix, os.Getpid(), childCount.Add(1))
 }
 
-// terminatingSignalSet lists the signals that `lym gate test` catches.
+// TerminatingSignals lists the signals that `lym gate test` catches.
 // On each one it kills the child's tree and releases its slot before it exits.
 // On Windows only the interrupt is delivered; the others are ignored.
-var terminatingSignalSet = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
+var TerminatingSignals = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP}
 
-// runTiedChild starts cmd tied to this process's life, waits for it and returns Wait's error.
+// RunTiedChild starts cmd tied to this process's life, waits for it and returns Wait's error.
 // A cancelled context kills the child's whole tree, logging the kill.
 // Once the child exits, its output is read for at most pipeWaitDelay.
 // A process it left behind that holds the output pipe cannot hang the call;
@@ -55,7 +55,7 @@ var terminatingSignalSet = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.
 // capKilled reports that the kernel killed a process of the tree at a memoryLimit above 0.
 // carriedCapKilled reports that it killed one at the cap a memoryLimit of 0 kept.
 // An error wrapping `proc.ErrMemoryCap` reports a scope or cap that could not be set, in which the child never ran.
-func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled, carriedCapKilled bool, err error) {
+func RunTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled, carriedCapKilled bool, err error) {
 	cmd.WaitDelay = pipeWaitDelay
 	env := cmd.Env
 	if env == nil {
@@ -105,9 +105,9 @@ func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 	return capKilled, carriedCapKilled, waitErr
 }
 
-// runAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.
+// RunAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.
 // cmd starts in a process group of its own, as proc.ConfigureGroupKill makes it, so the priority reaches all it starts.
-func runAtLowPriority(cmd *exec.Cmd) error {
+func RunAtLowPriority(cmd *exec.Cmd) error {
 	startInLowPriorityClass(cmd)
 	if err := cmd.Start(); err != nil {
 		return err

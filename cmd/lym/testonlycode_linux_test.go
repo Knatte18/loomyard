@@ -44,7 +44,8 @@ var testSupportPackages = []scankit.Entry{
 // a _test.go file of its package cannot serve them, and a kit cannot hold it.
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
-// A second, temporary kind of entry is a function of a fabric-core chain part that only tests reach so far.
+// A second, temporary kind of entry is a function that only tests reach so far.
+// It belongs to a fabric-core chain part or to a farm part: farm-core-connect, farm-tier-run or farm-pair-bootstrap.
 // A named later part adds its first production caller.
 // Its reason names that part's slug, and that part removes the entry in the change that adds the caller.
 var testOnlyCodeAllowed = []scankit.Entry{
@@ -63,6 +64,7 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/fabricengine.IsPushRejected", Why: "classifies a rejected push for internal/fabricengine's push tests, its last production caller having left with commit-records' push"},
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
+	{Key: "internal/farmwire.Mux.Register", Why: "only internal/farmwire's mux test registers a run; farm-tier-run adds the first production caller and removes this entry"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

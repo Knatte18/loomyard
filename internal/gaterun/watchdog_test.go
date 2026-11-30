@@ -1,7 +1,7 @@
 // watchdog_test.go covers the CPU watchdog's quit decisions over a scripted sampler and a fake clock.
 // It also covers the conditions under which the watchdog runs at all.
 
-package gatecli
+package gaterun
 
 import (
 	"bytes"
@@ -211,9 +211,9 @@ func TestWatchdogApplies(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, reason := watchdogApplies(tc.window, tc.flags, tc.enclosing, isAncestor)
+			got, reason := WatchdogApplies(tc.window, tc.flags, tc.enclosing, isAncestor)
 			if got != tc.want || reason == "" {
-				t.Errorf("watchdogApplies(%v, %q, %q) = %v, %q; want %v and a reason", tc.window, tc.flags, tc.enclosing, got, reason, tc.want)
+				t.Errorf("WatchdogApplies(%v, %q, %q) = %v, %q; want %v and a reason", tc.window, tc.flags, tc.enclosing, got, reason, tc.want)
 			}
 		})
 	}

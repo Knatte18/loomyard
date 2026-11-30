@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -170,10 +171,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.green = greenForCall(green, request)
 
 	env := gateEnv(os.Environ(), hubEnv)
-	watching, reason := watchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)
+	watching, reason := gaterun.WatchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: CPU watchdog decision", "applies", watching, "reason", reason)
 	exe.request.watching = watching
-	guarding, guardReason := memoryGuardApplies(request.memoryQuit, os.Getenv(enclosingGateEnv), proc.IsAncestor)
+	guarding, guardReason := gaterun.MemoryGuardApplies(request.memoryQuit, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: memory guard decision", "applies", guarding, "reason", guardReason)
 	exe.request.memoryGuarding = guarding
 	// A nested `lym gate test` reads the variable to learn this run's watchdog already sees its test binaries.
@@ -608,6 +609,8 @@ type execution struct {
 	failed []failedRun
 	// slotClock reads the times that bound a tier's wait for its slots; nil reads time.Now.
 	slotClock func() time.Time
+	// executor runs each attempt of a tier run inside its slots; nil runs it locally.
+	executor executor
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.
@@ -685,8 +688,12 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 			}
 		}
 		before, listed := untrackedBeforeRun(run, e.request.root)
+		var attempter executor = localExecutor{}
+		if e.executor != nil {
+			attempter = e.executor
+		}
 		return retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
-			return runTierChecked(e.ctx, e.out, run, env, e.request, before, listed)
+			return attempter.attempt(e.ctx, e.out, run, env, e.request, before, listed)
 		}, func(first tierResult) {
 			first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
 			first.record.ReusedFrom = run.reusedFrom
@@ -900,7 +907,7 @@ func releaseSlot(lease *gateslot.Lease, dir string) {
 func catchTerminatingSignals(ctx context.Context) (context.Context, *atomic.Int32, func()) {
 	runCtx, cancel := context.WithCancel(ctx)
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, terminatingSignalSet...)
+	signal.Notify(signals, gaterun.TerminatingSignals...)
 	var caught atomic.Int32
 	go func() {
 		select {
