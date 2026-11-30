@@ -29,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -524,28 +525,90 @@ func handedOver(records []SettleRecord, key StopKey, build string) bool {
 // It hands over whatever the tree holds.
 // A step of the old build can fail midway, as on a board stencil installed after it started.
 // Such a step leaves its producer's output uncommitted, and only the on-disk build can re-step it.
-// It records the hand-over and leaves the stop report, the park and the unwatched parent's notice.
-// It then releases the driver lock and spawns the successor.
-// A failed spawn leaves the run parked with its report for the parent;
-// a watching batten re-steps it only over a tree with no uncommitted paths outside the run's records.
+// An on-disk build that cannot be read hands the run back.
 // The seam must be set: the rule table reaches a hand-over only over facts that seam reads.
 func (d *goDriver) handOver(ctx context.Context, stop Stop) error {
-	seam := d.deps.HandOver
 	if err := d.holdPause(ctx); err != nil {
 		return err
 	}
-	onDisk, err := seam.OnDiskBuild()
+	// A stop not handed over loses the hand-over's class and counts as a halt.
+	untracked := classOf(stop, driveDecision{}, driveFacts{})
+	onDisk, err := d.deps.HandOver.OnDiskBuild()
 	if err != nil {
-		// The run is not handed over, so the stop loses the hand-over's class and counts as a halt.
-		d.trackStop(stop, classOf(stop, driveDecision{}, driveFacts{}))
+		d.trackStop(stop, untracked)
 		return d.handBackAs(stop, driveHandBack{Rules: []string{"reading the on-disk build: " + err.Error()}}, "the on-disk build could not be read")
 	}
+	return d.handOverTo(stop, onDisk, untracked)
+}
 
+// handOverOnNewerBoardCopy hands the run over to a fresh driver of the on-disk build on a newer board copy refusal.
+// The refusal is a judgeErr that wraps a stencilstore.NewerBoardCopyError.
+// The tackler's or the arbiter's call returned it at stop.
+// The running build refuses to render a stencil a newer build wrote, and the on-disk build may render it.
+// agent names the agent whose call failed, for the rule the stop report quotes.
+// On such a refusal, with the hand-over seam wired, it holds any pause before it reads the on-disk build.
+// A build deployed during the pause is therefore the one read.
+// Before the hand-over it retracks the stop under the stale-build class.
+// The hand-over therefore counts as no halt.
+// settled is false, and nothing is handed over, for any other error.
+// It is also false when the hand-over seam is unwired.
+// The same holds for an on-disk build that cannot be read or is the running build.
+// It is also false when the settle records cannot be read.
+// It holds too when the settle records already have a hand-over at the stop's key under the on-disk build.
+// The caller hands the run back whenever settled is false.
+// While settled is true, err is the hold's or the hand-over's own error.
+func (d *goDriver) handOverOnNewerBoardCopy(ctx context.Context, stop Stop, agent string, judgeErr error) (settled bool, err error) {
+	var newer *stencilstore.NewerBoardCopyError
+	seam := d.deps.HandOver
+	if !errors.As(judgeErr, &newer) || seam == nil {
+		return false, nil
+	}
+	if err := d.holdPause(ctx); err != nil {
+		return true, err
+	}
+	onDisk, err := seam.OnDiskBuild()
+	if err != nil {
+		logger.Warn("sheddriver: drive: the on-disk build is unreadable; handing back the newer board copy refusal", "run", d.deps.RunID, "error", err)
+		return false, nil
+	}
+	build := onDisk.Label()
+	if build == buildvcs.Running().Label() {
+		logger.Warn("sheddriver: drive: the on-disk build is the running build; handing back the newer board copy refusal", "run", d.deps.RunID, "build", build)
+		return false, nil
+	}
+	records, err := ReadSettleRecords(d.deps.SettlePath)
+	if err != nil {
+		logger.Warn("sheddriver: drive: the settle records are unreadable; handing back the newer board copy refusal", "run", d.deps.RunID, "error", err)
+		return false, nil
+	}
+	if handedOver(records, stop.Key(), build) {
+		return false, nil
+	}
+
+	d.rules = append(d.rules, fmt.Sprintf("the %s's prompt refused a stencil board copy a newer build wrote: hand over to a fresh driver of the on-disk build", agent))
+	d.loadStops()
+	untracked := classOf(stop, driveDecision{}, driveFacts{})
+	if d.stops.Open && d.stops.Stop.StopKey == stop.Key() {
+		untracked = stopclass.Class(d.stops.Stop.Class)
+	}
+	d.trackStop(stop, stopclass.ClassStaleBuild)
+	return true, d.handOverTo(stop, onDisk, untracked)
+}
+
+// handOverTo hands the run at stop to a fresh driver of the build onDisk.
+// It records the hand-over and leaves the stop report, the park and the unwatched parent's notice.
+// It then releases the driver lock and spawns the successor.
+// A hand-over that cannot be recorded hands back.
+// Before that hand-back it retracks the stop under untracked, the class the stop holds when not handed over.
+// A failed spawn leaves the run parked with its report for the parent;
+// a watching batten re-steps it only over a tree with no uncommitted paths outside the run's records.
+func (d *goDriver) handOverTo(stop Stop, onDisk buildvcs.Identity, untracked stopclass.Class) error {
+	seam := d.deps.HandOver
 	build := onDisk.Label()
 	d.ensureTracked(stop)
 	record := SettleRecord{StopKey: stop.Key(), Settler: shedrun.SettlerGoRule, Action: shedrun.SettleHandOver, Outcome: "handed over to a fresh driver", At: d.deps.Now(), Build: build}
 	if err := AppendSettleRecord(d.deps.SettlePath, d.stamped(record)); err != nil {
-		d.trackStop(stop, classOf(stop, driveDecision{}, driveFacts{}))
+		d.trackStop(stop, untracked)
 		return d.handBackAs(stop, driveHandBack{Rules: []string{"recording the hand-over: " + err.Error()}}, "the hand-over could not be recorded")
 	}
 	if err := d.handBack(stop, driveHandBack{Rules: []string{"handing the run over to a fresh driver of the on-disk build " + build}}); err != nil {
@@ -653,6 +716,9 @@ func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool,
 	case errors.Is(err, ErrTacklerResumeReturned):
 		return d.arbitrate(ctx, stop, "")
 	case err != nil:
+		if settled, handOverErr := d.handOverOnNewerBoardCopy(ctx, stop, "tackler", err); settled {
+			return Stop{}, true, handOverErr
+		}
 		return Stop{}, true, d.handBackAs(stop, driveHandBack{Rules: []string{"the tackler could not judge the stop: " + err.Error()}}, "the tackler was unavailable or refused the stop")
 	}
 	if envelope.AttemptDir != before {
@@ -743,6 +809,9 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, caseBriefPath strin
 
 	outcome, err := d.deps.Arbiter.Judge(stop.EnvelopePath, reportPath, caseBriefPath)
 	if err != nil {
+		if settled, handOverErr := d.handOverOnNewerBoardCopy(ctx, stop, "arbiter", err); settled {
+			return Stop{}, true, handOverErr
+		}
 		return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{"the arbiter refused the stop: " + err.Error()}}, "the arbiter refused the stop")
 	}
 	if outcome.AttemptDir != before {

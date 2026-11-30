@@ -12,6 +12,8 @@
 //
 // A call spawns at most Settings.MaxSpawns agents per run.
 // The count comes from the attempt records on disk, so no restart resets it.
+// A call renders the arbiter's prompt before it records the attempt,
+// so a render failure records no attempt and spends no spawn.
 // A call moves no run itself.
 // A call for a stop an earlier attempt already arbitrated spawns nothing:
 // it returns that attempt's verdict, or waits on the attempt's live arbiter.

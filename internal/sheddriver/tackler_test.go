@@ -120,6 +120,8 @@ type tacklerFixture struct {
 	noSnapshot     bool
 	// gotoGuard is the told goto guard the deps carry, nil for none.
 	gotoGuard shedengine.GotoGuard
+	// stencilsDir, when set, is where the call reads its stencils; empty reads a seeded copy.
+	stencilsDir string
 }
 
 const tacklerTestRun = "operator-surface"
@@ -160,8 +162,11 @@ func (f *tacklerFixture) deps() TacklerDeps {
 	for i, name := range f.producers {
 		producers[i] = shedengine.ProducerDef{Name: name}
 	}
-	stencilsDir := filepath.Join(f.t.TempDir(), "stencils")
-	stencilkit.SeedInto(f.t, stencilsDir)
+	stencilsDir := f.stencilsDir
+	if stencilsDir == "" {
+		stencilsDir = filepath.Join(f.t.TempDir(), "stencils")
+		stencilkit.SeedInto(f.t, stencilsDir)
+	}
 	deps := TacklerDeps{
 		Closed: func(_ StopKey, spawned time.Time) (bool, error) {
 			return f.closed != nil && f.closed(spawned), nil
@@ -442,6 +447,38 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTacklerCall_RenderFailureSpendsNoSpawn covers a call whose prompt does not render:
+// it records no attempt, so the next call at the same stop spawns a fresh tackler within a budget of one.
+func TestTacklerCall_RenderFailureSpendsNoSpawn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	f := newTacklerFixture(t)
+	f.settings.MaxSpawns = 1
+	f.stencilsDir = t.TempDir()
+
+	if _, err := f.settle(); err == nil {
+		t.Fatal("settle() over an empty stencils directory error = nil; want the render's error")
+	}
+
+	if _, err := os.Stat(f.attemptDir(1)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("attempt directory after the render failure: stat error %v; want none", err)
+	}
+	if len(f.fake.starts) != 0 {
+		t.Errorf("starts after the render failure = %d; want none", len(f.fake.starts))
+	}
+	f.stencilsDir = ""
+	f.fake.onWait = func(shuttleengine.Spec) {
+		writeTacklerFile(t, TacklerVerdictPath(f.attemptDir(1)), tacklerResumeVerdict)
+	}
+	envelope, err := f.settle()
+	if err != nil {
+		t.Fatalf("second settle() error = %v; want nil", err)
+	}
+	if len(f.fake.starts) != 1 || envelope.Attempt != 1 || envelope.Verdict != TacklerVerdictResume {
+		t.Errorf("second call starts, attempt, verdict = %d, %d, %q; want one fresh spawn as attempt 1 with its resume", len(f.fake.starts), envelope.Attempt, envelope.Verdict)
 	}
 }
 

@@ -72,6 +72,15 @@
 // Its settle record carries the class, which the next count at the row reads as one of lym's settles.
 // A stop past the bound is handed back with the table's verdict.
 //
+// A tackler or arbiter prompt can refuse a stencil board copy a newer build wrote.
+// The call's error is then a `stencilstore.NewerBoardCopyError`.
+// On it the driver hands the run over to a fresh driver of the on-disk build, at any stop.
+// It hands back instead when `HandOver` is unwired.
+// It also hands back when the on-disk build is unreadable or is the running build.
+// It also hands back when the settle records cannot be read, or the hand-over cannot be recorded.
+// So does a stop whose key already has a recorded hand-over under that build.
+// Every other error of those calls hands back.
+//
 // The settle records at `shedrun.SettleRecords` hold one line per action taken at a stop.
 // The repair cap, the one hand-over per build and the open tackler attempt are counted from them,
 // so a restarted driver keeps every cap.
@@ -128,6 +137,8 @@
 //
 // The tackler is a cold agent, spawned through shuttle for one stop from the shed stencil `shed-template-tackler`.
 // Each spawn is counted against the spawn budget before the agent starts.
+// The call renders the tackler's prompt before it records the attempt,
+// so a render failure records no attempt and spends no spawn.
 // Its verdict is `resume`, `hand-back` or `escalate`; a resume is checked against the status and the goto rules.
 // The stop is handed back with the cause when the agent timed out, died, or left no verdict or an unreadable one.
 // A tackler switched off, or a spawn budget spent, hands the stop back without a spawn.

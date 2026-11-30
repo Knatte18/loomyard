@@ -149,6 +149,8 @@ type callFixture struct {
 	wayForward       string
 	// worktree, when set, is the worktree seam the call reads; nil leaves Deps.Worktree unset.
 	worktree *fakeWorktree
+	// stencilsDir, when set, is where the call reads its stencils; empty reads a seeded copy.
+	stencilsDir string
 }
 
 // fakeWorktree is a scripted worktree seam over one current snapshot and changed-path list.
@@ -163,14 +165,19 @@ type fakeWorktree struct {
 	logErr      error
 	descends    bool
 	commits     []string
+	// snapshots counts the Snapshot reads.
+	snapshots int
 	// ancestorArgs and logArgs are the (sha, ref) and (from, to) pairs the last IsAncestor and CommitLog reads received.
 	ancestorArgs, logArgs [2]string
 }
 
 func (w *fakeWorktree) seam() *WorktreeSeam {
 	return &WorktreeSeam{
-		Snapshot: func() (sheddriver.WorktreeSnapshot, error) { return w.current, w.snapshotErr },
-		Changes:  func() (map[string]string, error) { return w.changes, w.changesErr },
+		Snapshot: func() (sheddriver.WorktreeSnapshot, error) {
+			w.snapshots++
+			return w.current, w.snapshotErr
+		},
+		Changes: func() (map[string]string, error) { return w.changes, w.changesErr },
 		IsAncestor: func(sha, ref string) (bool, error) {
 			w.ancestorArgs = [2]string{sha, ref}
 			return w.descends, w.ancestorErr
@@ -246,6 +253,10 @@ func (f *callFixture) deps() Deps {
 	if f.slug != "" {
 		prompt.Slug = f.slug
 	}
+	stencilsDir := f.stencilsDir
+	if stencilsDir == "" {
+		stencilsDir = seededStencils(f.t)
+	}
 	return Deps{
 		Worktree: worktree,
 		ReadStatus: func() (shedengine.Status, bool, error) {
@@ -286,7 +297,7 @@ func (f *callFixture) deps() Deps {
 		},
 		ScopeClosed:        func(string) (bool, error) { return f.scopeClosed, nil },
 		Prompt:             prompt,
-		StencilsDir:        seededStencils(f.t),
+		StencilsDir:        stencilsDir,
 		AmendmentTarget:    amendmentTarget,
 		Shuttle:            f.fake,
 		Now:                func() time.Time { return f.now },
@@ -403,12 +414,12 @@ func TestCall_SpawnPath(t *testing.T) {
 			setup: func(f *callFixture) { f.settings.ModelChoice.Engine = "codex" },
 		},
 		{
-			// The target answers only once the attempt record exists, so a prompt naming it pins the read at the spawn.
-			// settleFresh writes that record first.
-			name: "amendment target read at the spawn", producer: "Plan-Write", state: shedengine.StateBlocked,
+			name: "the amendment target is read at the spawn and named in the prompt", producer: "Plan-Write", state: shedengine.StateBlocked,
 			setup: func(f *callFixture) {
+				f.worktree = &fakeWorktree{current: sheddriver.WorktreeSnapshot{Head: "aaa", Branch: "task"}}
+				// The spawn reads the worktree before it renders the prompt, and building the call reads none.
 				f.amendmentTarget = func() string {
-					if _, err := loomengine.ReadArbiterAttempt(f.attemptDir(1)); err != nil {
+					if f.worktree.snapshots == 0 {
 						return AbsentPath
 					}
 					return "Plan-Burler-Review"
@@ -621,6 +632,9 @@ func TestCall_SpawnPath(t *testing.T) {
 				Number: 1, StopKey: sheddriver.StopKeyOf(f.status), SpawnedAt: f.now, Deadline: f.now.Add(30 * time.Minute),
 				StrandGUID: "guid-1", EnvelopePath: f.envelopePath, ReportPath: f.reportPath, CaseBriefPath: f.caseBriefPath, Dir: f.attemptDir(1),
 			}
+			if f.worktree != nil {
+				wantAttempt.Snapshot = &f.worktree.current
+			}
 			if !reflect.DeepEqual(captured.attempt, wantAttempt) {
 				t.Errorf("attempt.json = %+v; want %+v", captured.attempt, wantAttempt)
 			}
@@ -631,6 +645,36 @@ func TestCall_SpawnPath(t *testing.T) {
 				t.Error("marker still present after the call finished; want it removed")
 			}
 		})
+	}
+}
+
+// TestCall_RenderFailureSpendsNoSpawn covers a call whose prompt does not render:
+// it records no attempt, so the next call at the same stop spawns a fresh arbiter within a budget of one.
+func TestCall_RenderFailureSpendsNoSpawn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	f := newCallFixture(t, "Plan-Write", shedengine.StateBlocked)
+	f.settings.MaxSpawns = 1
+	f.stencilsDir = t.TempDir()
+
+	if _, err := f.run(); err == nil {
+		t.Fatal("Settle() over an empty stencils directory error = nil; want the render's error")
+	}
+
+	if _, err := os.Stat(f.attemptDir(1)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("attempt directory after the render failure: stat error %v; want none", err)
+	}
+	if len(f.fake.starts) != 0 {
+		t.Errorf("starts after the render failure = %d; want none", len(f.fake.starts))
+	}
+	f.stencilsDir = ""
+	f.fake.onWait = func(shuttleengine.Spec) { writeVerdictFile(t, f.attemptDir(1), handOnVerdict) }
+	envelope, err := f.run()
+	if err != nil {
+		t.Fatalf("second Settle() error = %v; want nil", err)
+	}
+	if len(f.fake.starts) != 1 || envelope.Attempt != 1 {
+		t.Errorf("second call starts, attempt = %d, %d; want one fresh spawn as attempt 1", len(f.fake.starts), envelope.Attempt)
 	}
 }
 

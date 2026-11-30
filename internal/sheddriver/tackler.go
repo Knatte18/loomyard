@@ -196,6 +196,8 @@ func (c *TacklerCall) attach(attempt TacklerAttempt, remaining time.Duration) (s
 }
 
 // settleFresh spawns a new tackler for the stop, after the budget checks.
+// It renders the prompt before it records the attempt,
+// so a render failure leaves no attempt a later call reads as open and spends none of the spawn budget.
 func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, error) {
 	settings := c.deps.Settings
 	if settings.MaxSpawns == 0 {
@@ -219,22 +221,6 @@ func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, e
 		}
 	}
 	dir := c.deps.AttemptDir(number)
-	now := c.deps.Now()
-	attempt := TacklerAttempt{
-		Number:       number,
-		StopKey:      c.key,
-		PauseBefore:  c.status.PauseBefore,
-		PauseAfter:   c.status.PauseAfter,
-		Snapshot:     snapshot,
-		SpawnedAt:    now,
-		Deadline:     now.Add(settings.Timeout),
-		EnvelopePath: c.in.EnvelopePath,
-		ReportPath:   c.in.ReportPath,
-		Dir:          dir,
-	}
-	if err := WriteTacklerAttempt(dir, attempt); err != nil {
-		return TacklerEnvelope{}, err
-	}
 
 	promptInput := c.deps.Prompt
 	promptInput.RunID = c.in.RunID
@@ -249,6 +235,23 @@ func (c *TacklerCall) settleFresh(attempts []TacklerAttempt) (TacklerEnvelope, e
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := RenderTacklerPrompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
+		return TacklerEnvelope{}, err
+	}
+
+	now := c.deps.Now()
+	attempt := TacklerAttempt{
+		Number:       number,
+		StopKey:      c.key,
+		PauseBefore:  c.status.PauseBefore,
+		PauseAfter:   c.status.PauseAfter,
+		Snapshot:     snapshot,
+		SpawnedAt:    now,
+		Deadline:     now.Add(settings.Timeout),
+		EnvelopePath: c.in.EnvelopePath,
+		ReportPath:   c.in.ReportPath,
+		Dir:          dir,
+	}
+	if err := WriteTacklerAttempt(dir, attempt); err != nil {
 		return TacklerEnvelope{}, err
 	}
 	if err := os.WriteFile(TacklerPromptPath(dir), []byte(prompt), 0o644); err != nil {

@@ -192,6 +192,8 @@ func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string,
 }
 
 // settleFresh spawns a new arbiter for the stop, after the eligibility and budget checks.
+// It renders the prompt before it records the attempt,
+// so a render failure leaves no attempt for a later call to attach to and spends none of the spawn budget.
 func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
 	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
 	if err != nil {
@@ -225,24 +227,6 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 		number = attempts[len(attempts)-1].Number + 1
 	}
 	dir := c.deps.AttemptDir(number)
-	now := c.deps.Now()
-	attempt := loomengine.ArbiterAttempt{
-		Number:        number,
-		StopKey:       c.key,
-		PauseBefore:   c.status.PauseBefore,
-		PauseAfter:    c.status.PauseAfter,
-		SpawnedAt:     now,
-		Deadline:      now.Add(settings.Timeout),
-		EnvelopePath:  c.in.EnvelopePath,
-		ReportPath:    c.in.ReportPath,
-		CaseBriefPath: c.in.CaseBriefPath,
-		Snapshot:      snapshot,
-		Changes:       changes,
-		Dir:           dir,
-	}
-	if err := loomengine.WriteArbiterAttempt(dir, attempt); err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
 
 	promptInput := c.deps.Prompt
 	promptInput.RunID = c.in.RunID
@@ -260,6 +244,25 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := Prompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
+
+	now := c.deps.Now()
+	attempt := loomengine.ArbiterAttempt{
+		Number:        number,
+		StopKey:       c.key,
+		PauseBefore:   c.status.PauseBefore,
+		PauseAfter:    c.status.PauseAfter,
+		SpawnedAt:     now,
+		Deadline:      now.Add(settings.Timeout),
+		EnvelopePath:  c.in.EnvelopePath,
+		ReportPath:    c.in.ReportPath,
+		CaseBriefPath: c.in.CaseBriefPath,
+		Snapshot:      snapshot,
+		Changes:       changes,
+		Dir:           dir,
+	}
+	if err := loomengine.WriteArbiterAttempt(dir, attempt); err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	if err := os.WriteFile(loomengine.ArbiterPromptPath(dir), []byte(prompt), 0o644); err != nil {

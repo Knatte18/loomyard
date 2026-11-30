@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,7 +21,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/stencilstore"
 	"github.com/Knatte18/loomyard/internal/stopclass"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -135,6 +138,15 @@ func TestGoDriver_Settle(t *testing.T) {
 	escalateStatus.Error = "escalate: the fixer needs a decision"
 	escalateStatus.History = append(slices.Clone(blockedStatus.History), shedengine.HistoryEntry{Producer: "Build", Outcome: shedengine.Stuck, At: driveTestEpoch.Add(2 * time.Second).Format(time.RFC3339)})
 	awaitingStatus := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Review", History: blockedStatus.History}
+	// reviewAwaitingStatus is an awaiting review escalation.
+	// Its own Awaiting entry counts as a halt once a hand-back names it.
+	reviewAwaitingStatus := shedengine.Status{State: shedengine.StateAwaiting, CurrentProducer: "Review", History: []shedengine.HistoryEntry{
+		{Producer: "Plan", Outcome: shedengine.Done, At: driveTestEpoch.Format(time.RFC3339)},
+		{Producer: "Review", Outcome: shedengine.Awaiting, At: driveTestEpoch.Add(time.Second).Format(time.RFC3339)},
+	}}
+	// newerCopy is a prompt render's refusal of a stencil board copy a newer build wrote, as an agent call returns it.
+	newerCopy := fmt.Errorf("loom: arbiter prompt: read stencil %q: %w", "loom-template-arbiter",
+		&stencilstore.NewerBoardCopyError{Stencil: "loom-template-arbiter", WrittenBy: "newbuild1234567", Running: "oldbuild"})
 	tacklerOutcome := func(verdict string, attempt int) TacklerEnvelope {
 		dir := fmt.Sprintf("tackler/%d", attempt)
 		return TacklerEnvelope{Verdict: verdict, Reason: "because", Question: "what now?", Attempt: attempt, AttemptDir: dir, VerdictPath: dir + "/verdict.yaml", CaseBriefPath: dir + "/case-brief.md"}
@@ -237,6 +249,14 @@ func TestGoDriver_Settle(t *testing.T) {
 		// spawnErr is what the successor spawn fails with.
 		buildChanged bool
 		spawnErr     error
+		// onDiskErr is what reading the on-disk build fails with; onDiskRunning reads it as the running build.
+		onDiskErr     error
+		onDiskRunning bool
+		// deployedInPause makes a later build the on-disk one once a pause has held the driver.
+		deployedInPause bool
+		// onJudge, when set, runs inside the arbiter's judge call with the settle records' path.
+		// The row seeds that file, which is made readable and writable again once the driver ends.
+		onJudge func(t *testing.T, settlePath string)
 
 		// Each no-group field leaves that optional group nil for the row.
 		noArbiter, noHandOver, noTamper, noCommit bool
@@ -265,6 +285,12 @@ func TestGoDriver_Settle(t *testing.T) {
 		wantOrder []string
 		// wantBuild, when set, is the build the last settle record names.
 		wantBuild string
+		// wantClass, when set, is the class the last settle record carries.
+		wantClass stopclass.Class
+		// wantHaltClass, when set, is the class of the last halt facts recorded on a history entry.
+		// wantHaltsAtRow is the halt count those facts carry.
+		wantHaltClass  stopclass.Class
+		wantHaltsAtRow int
 		// wantRestepCommits, when set, is the commits the last re-step settle record lists.
 		wantRestepCommits []string
 		// waitErr is what the Wait seam answers with once it has recorded its call.
@@ -709,6 +735,85 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantCalls: []string{"step", "hold", "release", "spawn:" + wiredExecutable}, wantActions: []string{shedrun.SettleHandOver}, wantBuild: "newbuild1234", wantReports: 1, wantParked: true, wantExit: ExitHandOver,
 		},
 		{
+			name:  "an arbiter refusing a newer build's board copy at an awaiting review escalation hands over as a stale build counting no halt",
+			steps: []func(*testing.T) []byte{awaiting("review is ready")}, statuses: []shedengine.Status{reviewAwaitingStatus}, escalation: true, arbiterErr: newerCopy,
+			wantCalls:   []string{"step", "arbiter:", "release", "spawn:" + wiredExecutable},
+			wantActions: []string{shedrun.SettleHandOver}, wantSettlers: []string{shedrun.SettlerGoRule}, wantBuild: "newbuild1234",
+			wantClass: stopclass.ClassStaleBuild, wantHaltClass: stopclass.ClassStaleBuild, wantHaltsAtRow: 0,
+			wantReports: 2, wantParked: true, wantExit: ExitHandOver,
+			wantReportHas: map[int][]string{2: {"the arbiter's prompt refused a stencil board copy a newer build wrote"}},
+		},
+		{
+			name:  "a tackler refusing a newer build's board copy hands over as a stale build",
+			steps: []func(*testing.T) []byte{blocked}, tacklerErr: newerCopy,
+			wantCalls:   []string{"step", "tackler", "release", "spawn:" + wiredExecutable},
+			wantActions: []string{shedrun.SettleHandOver}, wantSettlers: []string{shedrun.SettlerGoRule}, wantBuild: "newbuild1234",
+			wantClass: stopclass.ClassStaleBuild, wantHaltClass: stopclass.ClassStaleBuild, wantHaltsAtRow: 0,
+			wantReports: 2, wantParked: true, wantExit: ExitHandOver,
+			wantReportHas: map[int][]string{2: {"the tackler's prompt refused a stencil board copy a newer build wrote"}},
+		},
+		{
+			name:  "a pause covering the slug holds a newer board copy hand-over, which then names the build deployed meanwhile",
+			steps: []func(*testing.T) []byte{awaiting("review is ready")}, statuses: []shedengine.Status{reviewAwaitingStatus}, escalation: true, arbiterErr: newerCopy,
+			// The first two answers cover the holds before the arbiter call, the third the hold after it.
+			pauseCovered: []bool{false, false, true}, deployedInPause: true,
+			wantCalls:   []string{"step", "arbiter:", "hold", "release", "spawn:" + wiredExecutable},
+			wantActions: []string{shedrun.SettleHandOver}, wantBuild: "laterbuild12",
+			wantReports: 2, wantParked: true, wantExit: ExitHandOver,
+		},
+		{
+			name:  "a newer board copy hand-over that cannot be recorded hands back as the review escalation it was",
+			steps: []func(*testing.T) []byte{awaiting("")}, statuses: []shedengine.Status{reviewAwaitingStatus}, escalation: true, arbiterErr: newerCopy,
+			settleSeed: []SettleRecord{{StopKey: blockedKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
+			onJudge:    func(t *testing.T, settlePath string) { permkit.Chmod(t, settlePath, 0o444) },
+			// Neither the hand-over nor the hand-back can be appended, so only the seeded record remains,
+			// and the halt facts count no hand-back at the row.
+			wantCalls:   []string{"step", "arbiter:"},
+			wantActions: []string{shedrun.SettleRestep}, wantHaltClass: stopclass.ClassReviewEscalation, wantHaltsAtRow: 0,
+			wantReports: 2, wantParked: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{2: {"recording the hand-over: "}},
+		},
+		{
+			name:  "a newer board copy refusal hands back when the settle records cannot be read",
+			steps: []func(*testing.T) []byte{awaiting("")}, statuses: []shedengine.Status{reviewAwaitingStatus}, escalation: true, arbiterErr: newerCopy,
+			settleSeed:  []SettleRecord{{StopKey: blockedKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleRestep}},
+			onJudge:     func(t *testing.T, settlePath string) { permkit.Chmod(t, settlePath, 0) },
+			wantCalls:   []string{"step", "arbiter:"},
+			wantActions: []string{shedrun.SettleRestep},
+			wantReports: 2, wantParked: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{2: {"the arbiter refused the stop: "}},
+		},
+		{
+			name:  "a newer board copy refusal at a stop already handed over under the on-disk build hands back",
+			steps: []func(*testing.T) []byte{awaiting("")}, statuses: []shedengine.Status{reviewAwaitingStatus}, escalation: true, arbiterErr: newerCopy,
+			settleSeed:  []SettleRecord{{StopKey: awaitingKey, Settler: shedrun.SettlerGoRule, Action: shedrun.SettleHandOver, Build: "newbuild1234"}},
+			wantCalls:   []string{"step", "arbiter:"},
+			wantActions: []string{shedrun.SettleHandOver, shedrun.SettleHandBack}, wantSettlers: []string{shedrun.SettlerGoRule, shedrun.SettlerParent},
+			wantClass: stopclass.ClassReviewEscalation, wantHaltClass: stopclass.ClassReviewEscalation, wantHaltsAtRow: 1,
+			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
+			name:  "no hand-over seam: a newer board copy refusal hands back",
+			steps: []func(*testing.T) []byte{awaiting("")}, escalation: true, arbiterErr: newerCopy, noHandOver: true,
+			wantCalls:   []string{"step", "arbiter:"},
+			wantActions: []string{shedrun.SettleHandBack}, wantClass: stopclass.ClassReviewEscalation,
+			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
+			name:  "a newer board copy refusal hands back when the on-disk build is the running build",
+			steps: []func(*testing.T) []byte{awaiting("")}, escalation: true, arbiterErr: newerCopy, onDiskRunning: true,
+			wantCalls:   []string{"step", "arbiter:"},
+			wantActions: []string{shedrun.SettleHandBack}, wantClass: stopclass.ClassReviewEscalation,
+			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
+			name:  "a newer board copy refusal hands back when the on-disk build cannot be read",
+			steps: []func(*testing.T) []byte{blocked}, tacklerErr: newerCopy, onDiskErr: errors.New("no such file"),
+			wantCalls:   []string{"step", "tackler"},
+			wantActions: []string{shedrun.SettleHandBack}, wantClass: stopclass.ClassUnnamed,
+			wantReports: 2, wantParked: true, wantHandBack: true, wantExit: ExitHandBack,
+		},
+		{
 			name: "interrupted under reinvoke re-steps and writes restep records", steps: []func(*testing.T) []byte{interrupted, interrupted, done},
 			wantCalls: []string{"step", "step", "step", "commit-records"}, wantActions: []string{shedrun.SettleRestep, shedrun.SettleRestep}, wantExit: ExitDone,
 		},
@@ -820,6 +925,9 @@ func TestGoDriver_Settle(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			if tt.onJudge != nil && (runtime.GOOS == "windows" || os.Geteuid() == 0) {
+				t.Skip("permission bits do not stop a read or an append on Windows or as root")
+			}
 			root := t.TempDir()
 			settlePath := filepath.Join(root, "run", "settle-records.jsonl")
 			for _, record := range tt.settleSeed {
@@ -831,6 +939,7 @@ func TestGoDriver_Settle(t *testing.T) {
 			var calls, order, lines []string
 			var notified int
 			var filedNotes []ArbiterNote
+			var recordedHalts []shedengine.HaltFacts
 			stepsTaken := 0
 			statusReads := 0
 			pauseAnswers := slices.Clone(tt.pauseCovered)
@@ -1004,6 +1113,9 @@ func TestGoDriver_Settle(t *testing.T) {
 						if _, err := os.ReadFile(envelopePath); err != nil {
 							t.Errorf("the arbiter was handed an unreadable stop envelope: %v", err)
 						}
+						if tt.onJudge != nil {
+							tt.onJudge(t, settlePath)
+						}
 						return tt.arbiterReturns, tt.arbiterErr
 					},
 					AttemptEnvelope: func(string) (string, error) {
@@ -1016,8 +1128,20 @@ func TestGoDriver_Settle(t *testing.T) {
 						return tt.fileNoteErr
 					},
 				},
+				RecordHalt: func(_ int, _ string, facts shedengine.HaltFacts) error {
+					recordedHalts = append(recordedHalts, facts)
+					return nil
+				},
 				HandOver: &HandOverSeam{
-					OnDiskBuild:  func() (buildvcs.Identity, error) { return buildvcs.Identity{Revision: "newbuild1234567"}, nil },
+					OnDiskBuild: func() (buildvcs.Identity, error) {
+						if tt.onDiskRunning {
+							return buildvcs.Running(), nil
+						}
+						if tt.deployedInPause && slices.Contains(calls, "hold") {
+							return buildvcs.Identity{Revision: "laterbuild1234567"}, nil
+						}
+						return buildvcs.Identity{Revision: "newbuild1234567"}, tt.onDiskErr
+					},
 					BuildChanged: func(buildvcs.Identity) bool { return tt.buildChanged },
 					ReleaseLock: func() error {
 						calls = append(calls, "release")
@@ -1099,6 +1223,9 @@ func TestGoDriver_Settle(t *testing.T) {
 			if _, err := os.Stat(waitPath); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("stat the wait record after Run = %v; want it removed", err)
 			}
+			if tt.onJudge != nil {
+				permkit.Chmod(t, settlePath, 0o644)
+			}
 			records, err := ReadSettleRecords(settlePath)
 			if err != nil {
 				t.Fatalf("ReadSettleRecords: %v", err)
@@ -1137,6 +1264,19 @@ func TestGoDriver_Settle(t *testing.T) {
 			if tt.wantBuild != "" {
 				if last := records[len(records)-1]; last.Build != tt.wantBuild {
 					t.Errorf("last settle record build = %q; want %q", last.Build, tt.wantBuild)
+				}
+			}
+			if tt.wantClass != "" {
+				if last := records[len(records)-1]; last.Class != string(tt.wantClass) {
+					t.Errorf("last settle record class = %q; want %q", last.Class, tt.wantClass)
+				}
+			}
+			if tt.wantHaltClass != "" {
+				if len(recordedHalts) == 0 {
+					t.Fatalf("no halt facts recorded on a history entry; want class %q", tt.wantHaltClass)
+				}
+				if last := recordedHalts[len(recordedHalts)-1]; last.Class != string(tt.wantHaltClass) || last.HaltsAtRow != tt.wantHaltsAtRow {
+					t.Errorf("last halt facts class, halts at row = %q, %d; want %q, %d", last.Class, last.HaltsAtRow, tt.wantHaltClass, tt.wantHaltsAtRow)
 				}
 			}
 			if !slices.Equal(filedNotes, tt.wantFiledNotes) {
