@@ -109,9 +109,14 @@ func shapeOfType(t reflect.Type) *Shape {
 // a list key's value replaces its list whole, and a value that is not a YAML list is an error.
 // Otherwise every pair is applied to the working tree, a later pair for a repeated key winning,
 // and the mutated tree is marshalled into SetResult.Merged.
-// A scalar leaf outside a scalar-or-list open-map path keeps its tag, except one that is a null.
-// A value spelling `~`, `null`, `Null` or `NULL`, or a leaf holding a null;
-// the scalar then takes the tag its own text resolves to.
+// A set scalar leaf outside a scalar-or-list open-map path keeps its tag, existing's where existing holds the key.
+// A leaf holding text takes its template leaf's tag instead, so a key an earlier set wrote text on can be set back;
+// under a name the template lacks that is the template entry's tag.
+// A template node that is null or a list gives no such tag.
+// A value spelling `~`, `null`, `Null` or `NULL` takes the tag its own text resolves to.
+// So does a value over a null tag.
+// A value the tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
+// A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
 //
 // Each openMaps entry is a dotted key path whose value is an open map.
 // Any key P.<name> is known;
@@ -149,7 +154,8 @@ func shapeOfType(t reflect.Type) *Shape {
 // under a mapping of mappings it is a YAML flow mapping, and a value that is no flow mapping is an error.
 // A per-name map of mappings also knows P.<name>.<rest> for any name;
 // where rest is a scalar or list path some template entry holds:
-// the pair sets that one key in the name's mapping, creating it, under the template entry's tag or as a flow list.
+// the pair sets that one key in the name's mapping, creating the mapping when absent.
+// The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
 // A pair under P whose existing value at P is neither a mapping nor null is an error naming P and its shape.
 func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	// Parse the template into the tree we will mutate and ultimately marshal.
@@ -179,6 +185,8 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 
 	templateLeaves := make(map[string]*yaml.Node)
 	collectLeafPaths(&templateNode, templateLeaves)
+	pristineLeaves := make(map[string]*yaml.Node)
+	collectLeafPaths(&pristine, pristineLeaves)
 
 	templateSequences := make(map[string]*yaml.Node)
 	collectSequencePaths(&templateNode, "", templateSequences)
@@ -274,7 +282,19 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 			continue
 		}
 		leaf := templateLeaves[pair.Key]
-		if tag := scalarSetTag(leaf.Tag, pair.Value); tag != leaf.Tag {
+		leafTag := leaf.Tag
+		// Text may be what an earlier set wrote over a boolean or number, so the template's tag decides again.
+		// Any other tag stays: a key the template spells as an integer may hold a fraction in existing.
+		if leafTag == "!!str" {
+			declared := pristineLeaves[pair.Key]
+			if declared == nil {
+				_, declared, _ = splitPerNameEntryKey(pair.Key, perNameMaps, entryLeaves)
+			}
+			if declared != nil && declared.Kind == yaml.ScalarNode && declared.Tag != "!!null" {
+				leafTag = declared.Tag
+			}
+		}
+		if tag := scalarSetTag(leafTag, pair.Value); tag != leaf.Tag {
 			leaf.Tag, leaf.Style = tag, 0
 		}
 		leaf.Value = pair.Value
@@ -293,22 +313,45 @@ func SetValues(template, existing []byte, pairs []KV, perNameMaps []string, shap
 
 // scalarSetTag returns the tag a scalar holding value is written under when a set lands on a leaf tagged leafTag.
 // A value that spells a null (`~`, `null`, `Null`, `NULL`) takes the tag `!!null`.
-// A value on a leaf tagged `!!null`, other than an empty value, takes the tag its own text resolves to,
-// so a set to or over a null leaf reads back as written.
-// Every other set keeps leafTag, and an empty value is not a spelled null.
+// An empty value keeps leafTag, since it is not a spelled null.
+// Any other value keeps leafTag when leafTag decodes it, so a number set on a string leaf stays a string.
+// A value on a leaf tagged `!!null` takes the tag its own text resolves to.
+// A set over a null leaf therefore reads back as written.
+// A value leafTag cannot decode takes `!!str` unless it resolves to another scalar type.
+// Text set over a boolean or numeric leaf therefore reads back as written.
+// A value of another scalar type keeps leafTag, so a load refuses it instead of reading a fraction as another number.
+// A YAML 1.1 boolean spelling such as `yes` or `off` keeps a `!!bool` leafTag, so a load refuses it too.
 func scalarSetTag(leafTag, value string) string {
 	switch value {
 	case "~", "null", "Null", "NULL":
 		return "!!null"
 	}
-	if leafTag != "!!null" || value == "" {
+	if value == "" || (leafTag != "!!null" && decodesUnderTag(leafTag, value)) {
 		return leafTag
+	}
+	// As text, a decode into a Go bool reads these as true or false while a decode into any reads a string,
+	// so the readers of one file would disagree.
+	if leafTag == "!!bool" {
+		switch value {
+		case "y", "Y", "yes", "Yes", "YES", "on", "On", "ON", "n", "N", "no", "No", "NO", "off", "Off", "OFF":
+			return leafTag
+		}
 	}
 	var parsed yaml.Node
 	if err := yaml.Unmarshal([]byte(value), &parsed); err != nil || len(parsed.Content) != 1 || parsed.Content[0].Kind != yaml.ScalarNode {
 		return "!!str"
 	}
-	return parsed.Content[0].ShortTag()
+	tag := parsed.Content[0].ShortTag()
+	if leafTag != "!!null" && tag != "!!str" {
+		return leafTag
+	}
+	return tag
+}
+
+// decodesUnderTag reports whether a scalar holding value decodes under tag.
+func decodesUnderTag(tag, value string) bool {
+	var decoded any
+	return (&yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}).Decode(&decoded) == nil
 }
 
 // splitOpenMapKey splits key into a declared open-map path and the entry name under it.

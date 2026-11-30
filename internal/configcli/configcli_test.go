@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -508,12 +510,16 @@ func TestPrint(t *testing.T) {
 // --set keeps an orphan key of a sparse worktree file and omits the "preserved" field.
 // It refuses an unknown key, a --print/--set pair, a missing module, and a value without '='.
 // --unset is refused beside --set or --print.
+// A text value set on a key whose template value is a boolean lands as text that the module's loader takes.
+// A fraction set on an integer key is refused.
 func TestDispatchSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tests := []struct {
 		name string
-		// seed is the loom.yaml content; empty seeds nothing.
+		// module is the module written and named in the success envelope; empty means loom.
+		module string
+		// seed is the module's file content; empty seeds nothing.
 		seed       string
 		args       []string
 		printOnly  bool
@@ -527,7 +533,27 @@ func TestDispatchSet(t *testing.T) {
 		wantPreserved []string
 		// wantGone is a key the loom.yaml must no longer hold after a successful write.
 		wantGone string
+		// wantValues are top-level keys the module's file must decode to after a successful write.
+		wantValues map[string]any
 	}{
+		{
+			name:       "a text level set on a boolean template key lands and reads back",
+			module:     "beam",
+			seed:       "pull_request: review\n",
+			args:       []string{"beam"},
+			setFlags:   []string{"autonomy=unattended"},
+			wantSyncs:  1,
+			wantValues: map[string]any{"autonomy": "unattended"},
+		},
+		{
+			name:     "a fraction set on an integer key is refused",
+			module:   "beam",
+			seed:     "pull_request: review\n",
+			args:     []string{"beam"},
+			setFlags: []string{"max_runs=1.5"},
+			wantCode: 1,
+			wantErr:  "would not load after this write",
+		},
 		{
 			name:      "set on a clean file syncs once and reports nothing preserved",
 			seed:      "discussion:\n  timeout_min: 480\n",
@@ -637,8 +663,12 @@ func TestDispatchSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			baseDir := t.TempDir()
+			module := tt.module
+			if module == "" {
+				module = "loom"
+			}
 			if tt.seed != "" {
-				seedModuleConfig(t, baseDir, "loom", tt.seed)
+				seedModuleConfig(t, baseDir, module, tt.seed)
 			}
 
 			// A board dir marks the worktree as a hub, and a hub keeps its fabric sync.
@@ -670,7 +700,22 @@ func TestDispatchSet(t *testing.T) {
 				assertJSONErrContains(t, out.String(), tt.wantErr)
 				return
 			}
-			assertJSONOkContains(t, out.String(), map[string]any{"module": "loom"})
+			assertJSONOkContains(t, out.String(), map[string]any{"module": module})
+			if tt.wantValues != nil {
+				data, err := os.ReadFile(configengine.ConfigFile(baseDir, module))
+				if err != nil {
+					t.Fatalf("read %s.yaml: %v", module, err)
+				}
+				var got map[string]any
+				if err := yaml.Unmarshal(data, &got); err != nil {
+					t.Fatalf("decode %s.yaml %q: %v", module, data, err)
+				}
+				for key, want := range tt.wantValues {
+					if !reflect.DeepEqual(got[key], want) {
+						t.Errorf("%s.yaml %s = %#v; want %#v; file %q", module, key, got[key], want, data)
+					}
+				}
+			}
 			if tt.wantGone != "" {
 				data, err := os.ReadFile(configengine.ConfigFile(baseDir, "loom"))
 				if err != nil && !os.IsNotExist(err) {

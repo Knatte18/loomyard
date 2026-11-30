@@ -169,8 +169,10 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // Known is the sorted known set.
 // Merged is nil when Unknown is non-empty.
 // A scalar leaf outside a scalar-or-list open-map path takes its template leaf's tag.
-// The exception is a value spelling a null (`~`, `null`, `Null`, `NULL`), or a template leaf holding a null:
-// the leaf takes the tag its own text resolves to.
+// A value spelling a null (`~`, `null`, `Null`, `NULL`) takes the tag its own text resolves to.
+// So does a value on a template leaf holding a null.
+// A value that tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
+// A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
 // An open map that shapes maps to a shape takes a key at any path the shape reaches.
 // A path the shape does not reach is an error naming the key.
 // A whole-map value holding a mapping or list where the shape takes a string is an error naming the key.
@@ -184,7 +186,8 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // under a mapping of mappings it is a YAML flow mapping.
 // A per-name map of mappings also knows P.<name>.<rest> for any name.
 // Here rest is a scalar or list path that some template entry holds:
-// the pair writes that key into the mapping at P.<name>, creating it under the template entry's tag or as a flow list.
+// the pair writes that key into the mapping at P.<name>, creating the mapping when absent.
+// The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
 // A value at P that is neither a mapping nor null is an error naming P and its shape, and nothing is written.
 func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	var templateNode yaml.Node

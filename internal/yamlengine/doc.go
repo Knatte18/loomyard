@@ -85,7 +85,8 @@
 //     a YAML flow list under a mapping of lists; and a YAML flow mapping under a mapping of mappings.
 //     Under a mapping of mappings they also know P.<name>.<rest> for any name.
 //     Here rest is a scalar or list path some template entry holds.
-//     They set that one key under that entry's tag, creating the name's mapping.
+//     They set that one key, creating the name's mapping when absent.
+//     The key is written under the tag a set over that entry's leaf takes, or as a flow list.
 //     SetValues also carries every name the file holds under P and the template lacks,
 //     and leaves out every name holding the template's value once the pairs apply, as Reconcile does.
 //     A pair under a P that holds neither a mapping nor null is refused with the same way forward.
