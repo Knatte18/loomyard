@@ -132,6 +132,7 @@
 // It decides whether a run plans ahead of its unlanded dependencies or waits for them.
 // Its record is PlanAheadRecord, read and rewritten only through ReadPlanAhead and UpdatePlanAhead,
 // so a key it does not declare survives a rewrite.
+// ParsePlanAhead reads the record's bytes as a commit stores them.
 // On entry a record holding a verdict is removed with the snapshots and the verdict file,
 // and the board's mark is cleared.
 // A record holding only the first yield's time is a re-call after a yield and is kept.
@@ -139,9 +140,20 @@
 // Each other unlanded dependency's decision record and plan are snapshotted from its records branch.
 // A tip that cannot be read is Stuck, and its way forward is a pull from the hub's prime worktree, then a resume.
 // An unapproved snapshot plan yields until the snapshot wait has passed since the first yield.
+// Each such yield rewrites the record, so the record's modification time shows the run is still being called.
 // It then gives the verdict wait.
 // Otherwise one check session judges the snapshots and writes the verdict file, which ParseAheadVerdict reads strictly.
 // Every verdict sets the board's mark to the unlanded dependencies.
+//
+// The Ahead-Await and Dependency-Await rows share one producer (NewDependencyAwait), told the phase it runs in.
+// Ahead-Await, before any plan, acts on a wait verdict alone; Dependency-Await, after the plan's approval, acts on any.
+// While a dependency of the run's board entry is pending, the row yields, and its park mark in the record says so.
+// The mark names the row.
+// It is committed before the first such yield, since a yield persists nothing of its own.
+// Once none is pending, the row commits the mark's clear alone and merges the parent through its told seam.
+// It then sets the merge record's aligned tip to the merged tip and clears the board's mark.
+// Last, it marks the record merged and settled.
+// Each mark is committed with its step, and a re-entry skips each step whose mark the record holds.
 //
 // A raddle run's state is RaddleState, the run's `state.json`.
 // It is read and updated through internal/state under one lock, so a key it does not declare survives a rewrite.

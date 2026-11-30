@@ -243,6 +243,14 @@ type InnerRunDeps struct {
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
 	// A nil ChildDriverLockHeld resolves to a function reporting false in NewInnerRun.
 	ChildDriverLockHeld func() (bool, error)
+	// ChildProgress reads the modification time of the child's progress record:
+	// a record a row of the child rewrites on each pass that yields while it waits on a bounded condition.
+	// A write to it after the last respawn started is progress, like a write to the child's status file.
+	// Such a row is therefore re-called until its wait ends, however often the respawn cap would otherwise stop it.
+	// The zero time means no record.
+	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.
+	// A nil ChildProgress resolves to the zero time in NewInnerRun.
+	ChildProgress func() (time.Time, error)
 	// TacklerInFlight reads the child's in-flight tackler marker: its deadline, and whether its strand is live.
 	// The state-changed notice is held while a live tackler may still settle the child's stop.
 	// It is resolved on Call, never at wiring time, since the task worktree does not exist until WorktreeCreate has run.

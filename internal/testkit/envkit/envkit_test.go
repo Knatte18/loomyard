@@ -40,6 +40,7 @@ import (
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps
+//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
@@ -124,6 +125,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps
+//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
@@ -181,6 +183,7 @@ func TestNilSeams_ReportsExactPaths(t *testing.T) {
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps
+//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps

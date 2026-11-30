@@ -125,7 +125,7 @@ func writeSubjectPart(digest hash.Hash, name, kind string, content []byte) {
 // so no reader errors on it and the next Parent-Align or Finalize rewrites it.
 // The record and the fabric are read on each call, so a merge made after bootstrap is read as it stands.
 func taskMergeBase(l *lymcwd.Location) func() (string, error) {
-	fallback := pairMergeBase(l)
+	fallback := parentMergeBase(l)
 	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(l))
 	return func() (string, error) {
 		record, found, err := landingshed.ReadMergeRecord(recordPath)

@@ -58,6 +58,9 @@
 // They name the check session's model-spec, the setting whose value or first entry serves when it is empty,
 // and the snapshot wait in minutes, which is refused below 1.
 //
+// The DependencyAwait entry builds the Ahead-Await and Dependency-Await rows, each naming its phase.
+// It merges the parent through Parent-Align's merge step alone, over Env.Landing, with no gate and no fixer.
+//
 // # The Drift rows
 //
 // The DriftBaseline, DriftAwait, DriftExpect and DriftVerify entries build regression rows over Env.Drift.

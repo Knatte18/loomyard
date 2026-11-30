@@ -96,6 +96,7 @@ func TestNames(t *testing.T) {
 			"BurlerReview",
 			"Command",
 			"DarnWrite",
+			"DependencyAwait",
 			"Describe",
 			"DiscussionWrite",
 			"DriftAwait",

@@ -194,6 +194,13 @@ func landingDeps(
 		LandLocally:       landLocally(l, seedSlug(l.WorktreeName)),
 		ParentAheadByOwed: parentAheadByOwed(l),
 		ParentPushState:   parentPushState(l),
+		OwedPushWayForward: func() (string, error) {
+			parent, err := landingParentTarget(l)
+			if err != nil {
+				return "", err
+			}
+			return parentFailedPushWayForward(parent, true)
+		},
 		// The pre-merge step probes the pair's merge state.
 		// It aborts the row's own parked merge-in and stops the run's conflict sessions first.
 		MergeState: func() (fabriclayout.MidMergeState, error) {
@@ -1216,14 +1223,16 @@ func parentPushState(l *lymcwd.Location) func() (landingshed.ParentPush, error) 
 		if state.Refused, err = runpusher.TargetRefused(parent); err != nil || !state.Refused {
 			return state, err
 		}
-		state.WayForward, err = refusedParentWayForward(parent)
+		state.WayForward, err = parentFailedPushWayForward(parent, false)
 		return state, err
 	}
 }
 
-// refusedParentWayForward returns the way forward of the refused-push record that stands for the parent target.
+// parentFailedPushWayForward returns the way forward of a failed-push record that stands for the parent target.
+// With owed set it reads a record of a push still owed, and otherwise one of a refused push.
 // The prime's target reads its code branch's record alone, and a beam pair's also its records branch's.
-func refusedParentWayForward(parent runpusher.Target) (string, error) {
+// It is empty when no such record stands.
+func parentFailedPushWayForward(parent runpusher.Target, owed bool) (string, error) {
 	codeBranch, err := gitrepo.New(parent.Location.WorktreePath()).CurrentBranch()
 	if err != nil {
 		return "", fmt.Errorf("read the branch of the parent pair %s: %w", parent.Location.WorktreePath(), err)
@@ -1241,7 +1250,7 @@ func refusedParentWayForward(parent runpusher.Target) (string, error) {
 	for _, record := range records {
 		named := record.Repo == fabriclayout.RepoCode && record.Branch == codeBranch ||
 			record.Repo == fabriclayout.RepoRecords && record.Branch == recordsBranch
-		if named && !fabricengine.IsPushOwed(&fabricengine.PushFailedError{Record: record}) {
+		if named && fabricengine.IsPushOwed(&fabricengine.PushFailedError{Record: record}) == owed {
 			return fabricengine.FailedPushWayForward(record), nil
 		}
 	}

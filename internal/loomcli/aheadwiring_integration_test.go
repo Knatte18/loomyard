@@ -36,6 +36,7 @@ import (
 // A dependency's snapshot holds the decision record and the plan its records branch committed,
 // and a slug with no records branch is unreadable.
 // The mark lands on the run's own board entry in one commit, and setting it again commits nothing.
+// Clearing the mark of a run with no board entry is no error.
 // The subtests share the one hub's board in order, so they are not parallel.
 func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -174,6 +175,10 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 		}
 		if after := gitkit.RevParse(t, h.BoardDir(), "HEAD"); after != head {
 			t.Errorf("board HEAD = %s after an unchanged mark; want it still at %s", after, head)
+		}
+		noEntry := aheadOfSetter(&lymcwd.Location{HubPath: h.Path, WorktreeName: "no-such-entry"})
+		if err := noEntry(nil); err != nil {
+			t.Errorf("clearing the mark of a run with no board entry = %v; want nil", err)
 		}
 	})
 }

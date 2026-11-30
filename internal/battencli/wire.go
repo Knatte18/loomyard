@@ -1373,6 +1373,20 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				}
 				return taskLocation.WorktreePath(), nil
 			},
+			// ChildProgress reads the task worktree's plan-ahead record.
+			// Ahead-Check rewrites that record on each yield while it waits on an unapproved snapshot plan.
+			// An absent record or task worktree reads as none.
+			ChildProgress: func() (time.Time, error) {
+				present, err := taskWorktreePresent(location, slug)
+				if err != nil || !present {
+					return time.Time{}, err
+				}
+				taskLocation, err := locateTask()
+				if err != nil {
+					return time.Time{}, err
+				}
+				return planAheadModTime(taskLocation)
+			},
 			// DriverAlive resolves the task worktree at each call, never at wiring time.
 			// ReadDecision reports no decision: no verb writes an approval or rejection record,
 			// so an awaiting child is never resumed on an operator decision.

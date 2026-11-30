@@ -193,6 +193,12 @@ var intentionallyNil = map[string]string{
 	"AheadCheck.SetAheadOf":               "loom-only seam, batten runs no Ahead-Check row",
 	"AheadCheck.SnapshotWait":             "loom-only seam, batten runs no Ahead-Check row",
 	"AheadCheck.Now":                      "loom-only seam, batten runs no Ahead-Check row",
+	"DependencyAwait.Pending":             "loom-only seam, batten runs no DependencyAwait row",
+	"DependencyAwait.CommittedRecord":     "loom-only seam, batten runs no DependencyAwait row",
+	"DependencyAwait.CommitRecord":        "loom-only seam, batten runs no DependencyAwait row",
+	"DependencyAwait.SetAheadOf":          "loom-only seam, batten runs no DependencyAwait row",
+	"DependencyAwait.MergeParent":         "loom-only seam, batten runs no DependencyAwait row",
+	"DependencyAwait.AlignTip":            "loom-only seam, batten runs no DependencyAwait row",
 	"RaddleWrite.Deps.SplitPerch":         "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.AutoApprove":        "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.FreshEntry":         "raddle-only seam, batten runs no raddle row",
@@ -271,6 +277,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps
+//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
@@ -455,6 +462,37 @@ func TestWire_PairDirRefusesAnAbsentTaskWorktreeByName(t *testing.T) {
 	_, err := c.env.InnerRun.PairDir()
 	if err == nil || !strings.Contains(err.Error(), "a-slug") {
 		t.Errorf("PairDir() error = %v; want the absent-worktree refusal naming the slug", err)
+	}
+}
+
+// TestWire_ChildProgressReadsTheTaskWorktreesPlanAheadRecord asserts the seam returns the record's modification time.
+// It returns the zero time while the task worktree or the record is absent.
+func TestWire_ChildProgressReadsTheTaskWorktreesPlanAheadRecord(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	absent, _ := wiredPrime(t)
+	if at, err := absent.env.InnerRun.ChildProgress(); err != nil || !at.IsZero() {
+		t.Errorf("ChildProgress() with no task worktree = %v, %v; want the zero time", at, err)
+	}
+
+	const slug = "run-a"
+	prime := noticeTaskWorktree(t, slug)
+	c := &battenCLI{}
+	if err := c.wire(prime, slug); err != nil {
+		t.Fatalf("wire() error = %v; want nil", err)
+	}
+	if at, err := c.env.InnerRun.ChildProgress(); err != nil || !at.IsZero() {
+		t.Errorf("ChildProgress() with no record = %v, %v; want the zero time", at, err)
+	}
+	taskLocation, err := taskWorktreeLocator(prime, slug)()
+	if err != nil {
+		t.Fatalf("locate the task worktree: %v", err)
+	}
+	written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	writeProgressRecord(t, taskLocation, written)
+	if at, err := c.env.InnerRun.ChildProgress(); err != nil || !at.Equal(written) {
+		t.Errorf("ChildProgress() = %v, %v; want %v", at, err, written)
 	}
 }
 

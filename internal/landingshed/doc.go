@@ -35,6 +35,15 @@
 // The task worktree must be clean before and after each merge and after the verify;
 // a dirty tree is Stuck naming the paths, so nothing uncommitted is merged over or reviewed.
 //
+// MergeParent is Parent-Align's merge step alone.
+// It serves a row that merges the parent into a task holding no work of its own.
+// It takes the parent's upstream tip, never an owed local one.
+// It runs neither the landing gate nor the merge fixer, and it writes the merge record.
+// A task worktree with uncommitted changes before the merge is refused, naming the paths.
+// A task head that is not an ancestor of that tip is refused, naming its commits by kind, each with its way forward.
+// BranchPoint is the one rule a drift capture's branch point is read by:
+// the merge record's merged tip when it names one, and otherwise the merge base with the local parent branch.
+//
 // Finalize first merges the parent's tip into the task worktree with no parent lock held and runs no gate there.
 // It runs the owner checks before that lock-free merge, and again under the lock.
 // The lock-free merge takes the upstream tip.

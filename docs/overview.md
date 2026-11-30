@@ -1089,6 +1089,10 @@ User-facing modules each get one `lym <module>` namespace:
   Jacquard's `Ahead-Check` row, after `Record-Seed`, decides before any plan is written whether the run plans ahead of its unlanded dependencies.
   It snapshots each dependency's decision record and plan into `_lym/loom/ahead/<slug>/`, has one session judge them,
   and records the verdict in `_lym/loom/plan-ahead.json` and the board entry's `ahead_of`.
+  On a `wait` verdict, `Ahead-Await` parks the run before it plans; a run that planned ahead parks at `Dependency-Await`,
+  after `Plan-Bouncer`'s approval.
+  Once no dependency is pending, either row merges the parent's upstream tip, with no gate and no fixer,
+  and the drift capture's branch point becomes the merged tip.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
   The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.

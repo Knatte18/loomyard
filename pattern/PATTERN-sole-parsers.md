@@ -109,6 +109,7 @@ It reads the `outcome` key alone, in the format `contracts/specs/twill-lens-repo
 
 `ReadPlanAhead` and `UpdatePlanAhead` are the only reader and rewriter of `_lym/loom/plan-ahead.json`.
 Both go through `internal/state`, so a key the record's type does not declare survives a rewrite.
+`ParsePlanAhead` is the only reader of the record's bytes as a commit stores them, such as the committed park mark.
 `ParseAheadVerdict` is the only reader of the Ahead-Check session's verdict file.
 The verdict file is agent-written, so its parser is strict and refuses an unknown key.
 

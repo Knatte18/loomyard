@@ -1,6 +1,7 @@
-// aheadwiring.go builds the Ahead-Check row's deps for a worktree.
+// aheadwiring.go builds the deps of the plan-ahead rows for a worktree: Ahead-Check, Ahead-Await and Dependency-Await.
 // The deps read the run's dependencies from the board and a dependency's snapshot through fabric.
-// They also write the board's plan-ahead mark.
+// They also write the board's plan-ahead mark and commit the plan-ahead record.
+// It also holds the goto guard that refuses Ahead-Check once the task's code branch holds a commit of its own.
 
 package loomcli
 
@@ -18,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
 // aheadCheckDeps returns the Ahead-Check row's deps for the worktree at l.
@@ -30,13 +32,113 @@ func aheadCheckDeps(l *lymcwd.Location) loomshed.AheadCheckDeps {
 		VerdictPath:    loomengine.AheadVerdictPath(l),
 		Dependencies:   func() ([]loomshed.AheadDependency, error) { return aheadDependencies(l) },
 		Snapshot:       func(slug string) (loomshed.AheadSnapshot, error) { return aheadSnapshot(l, slug) },
-		SetAheadOf: func(slugs []string) error {
-			board, err := boardengine.OpenHub(l.HubPath)
-			if err != nil {
-				return fmt.Errorf("open the board: %w", err)
+		SetAheadOf:     aheadOfSetter(l),
+	}
+}
+
+// dependencyAwaitDeps returns the deps of the Ahead-Await and Dependency-Await rows for the worktree at l.
+// The entry fills the merge and aligned-tip seams from the landing deps.
+// Building it opens nothing: the board and the records checkout are read on each call.
+func dependencyAwaitDeps(l *lymcwd.Location) loomshed.DependencyAwaitDeps {
+	rel := loomengine.PlanAheadRecordRel()
+	return loomshed.DependencyAwaitDeps{
+		RecordPath:     loomengine.PlanAheadRecordPath(l),
+		RecordLockPath: loomengine.PlanAheadRecordLockPath(l),
+		Pending:        func() ([]string, error) { return pendingDependencies(l) },
+		CommittedRecord: func() (loomshed.PlanAheadRecord, bool, error) {
+			data, found, err := fabricengine.CommittedAnchoredFile(l, rel)
+			if err != nil || !found {
+				return loomshed.PlanAheadRecord{}, false, err
 			}
-			return board.SetAheadOf(seedSlug(l.WorktreeName), slugs)
+			record, err := loomshed.ParsePlanAhead(data)
+			return record, err == nil, err
 		},
+		CommitRecord: func(message string) error {
+			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{rel}, message, fabricengine.EnvSyncOptions())
+			return err
+		},
+		SetAheadOf: aheadOfSetter(l),
+	}
+}
+
+// aheadOfSetter returns the seam that writes the plan-ahead mark of the board entry of the run at l; nil clears it.
+// A clear for a run with no board entry writes nothing and is no error.
+func aheadOfSetter(l *lymcwd.Location) func(slugs []string) error {
+	return func(slugs []string) error {
+		board, err := boardengine.OpenHub(l.HubPath)
+		if err != nil {
+			return fmt.Errorf("open the board: %w", err)
+		}
+		slug := seedSlug(l.WorktreeName)
+		if len(slugs) == 0 {
+			// The local mark is not read: the write compares against origin's board, which can hold one this copy lacks.
+			_, found, err := board.GetTask(slug)
+			if err != nil {
+				return fmt.Errorf("read the board entry: %w", err)
+			}
+			if !found {
+				return nil
+			}
+		}
+		return board.SetAheadOf(slug, slugs)
+	}
+}
+
+// pendingDependencies returns the dependencies of the board entry of the run at l that the board counts as pending.
+// It reads the entry's dependencies as they stand now, so one added after the run started is waited on too.
+// A run with no board entry has none.
+func pendingDependencies(l *lymcwd.Location) ([]string, error) {
+	board, err := boardengine.OpenHub(l.HubPath)
+	if err != nil {
+		return nil, fmt.Errorf("open the board: %w", err)
+	}
+	entries, err := board.ListTasksFull()
+	if err != nil {
+		return nil, fmt.Errorf("list the board: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.Slug == seedSlug(l.WorktreeName) {
+			return boardengine.NewDependencies(entries).Pending(entry), nil
+		}
+	}
+	return nil, nil
+}
+
+// aheadCheckGotoGuard refuses a goto onto Ahead-Check while the task's code branch holds a commit of its own.
+// holdsOwnCommit reports whether it does.
+// The refusal stands because the row's merge and capture rest on a branch with none.
+// Every other target is admitted without a read, and a read error is returned, which refuses the move.
+// The guard only decides; it moves no run and writes no file.
+func aheadCheckGotoGuard(holdsOwnCommit func() (bool, error)) shedengine.GotoGuard {
+	return func(target string) (string, error) {
+		if target != loomshed.NameAheadCheck {
+			return "", nil
+		}
+		holds, err := holdsOwnCommit()
+		if err != nil || !holds {
+			return "", err
+		}
+		return fmt.Sprintf("the task's code branch holds a commit of its own, and %s decides on a branch with none; "+
+			"way forward: \"lym loom goto --to %s\", or to a later row, then \"lym loom resume\" in the task worktree",
+			loomshed.NameAheadCheck, loomshed.NamePlanWrite), nil
+	}
+}
+
+// codeBranchHoldsOwnCommit returns a reader for the code HEAD of the worktree at l.
+// The reader reports whether that HEAD holds a commit its branch point lacks.
+// Each call reads the branch point anew by the branch point rule.
+func codeBranchHoldsOwnCommit(l *lymcwd.Location) func() (bool, error) {
+	branchPoint := pairMergeBase(l)
+	return func() (bool, error) {
+		base, err := branchPoint()
+		if err != nil {
+			return false, err
+		}
+		handle, err := fabricengine.Open(l)
+		if err != nil {
+			return false, err
+		}
+		return handle.HeadHoldsCommitsNotIn(base)
 	}
 }
 

@@ -75,8 +75,9 @@ type innerRunMemory struct {
 	CoverageWarned string `json:"coverage_warned"`
 	// StartFallback is the revive's mark that the halted reason also names `lym loom start`.
 	StartFallback bool `json:"start_fallback"`
-	// Respawns counts the respawns of the running child with no status-file write in between.
-	// RespawnStatusTime is the status file's modification time after the last respawn.
+	// Respawns counts the respawns of the running child with no write to its status file or progress record in between.
+	// RespawnStatusTime is the later of two modification times of the last respawn.
+	// They are the status file's after it and the progress record's before it.
 	Respawns          int       `json:"respawns"`
 	RespawnStatusTime time.Time `json:"respawn_status_time"`
 }
@@ -198,21 +199,23 @@ func (p *innerRunProducer) saveMemory() {
 	}
 }
 
-// RespawnCap is how many times the row respawns a running child with no write to its status file in between.
-// Past it the row leaves the child to the operator.
+// RespawnCap is how many times the row respawns a running child with no progress in between.
+// A write to the child's status file or progress record is progress.
+// Past the cap the row leaves the child to the operator.
 const RespawnCap = respawnCap
 
 // RespawnCapReached reports whether the record under scratchDir shows producer's running child at the respawn limit.
-// The limit is reached when the child was respawned up to it with no write to its status file in between.
-// statusModified is the status file's current modification time: a write after the last respawn is progress,
-// and it reads as not capped.
+// The limit is reached when the child was respawned up to it with no progress in between.
+// A write to the child's status file or progress record is progress.
+// progressModified is the later of those two files' current modification times:
+// a write after the last respawn started, bar that spawn's own status write, is progress and reads as not capped.
 // It lets a reader outside the row name the limit; a missing record reads as false.
-func RespawnCapReached(scratchDir, producer string, statusModified time.Time) (bool, error) {
+func RespawnCapReached(scratchDir, producer string, progressModified time.Time) (bool, error) {
 	memory, found, err := state.ReadJSON[innerRunMemory](innerRunMemoryFile(scratchDir, producer), innerRunMemoryLockFile(scratchDir, producer))
 	if err != nil || !found {
 		return false, err
 	}
-	if statusModified.After(memory.RespawnStatusTime) {
+	if progressModified.After(memory.RespawnStatusTime) {
 		return false, nil
 	}
 	return memory.Respawns >= respawnCap, nil

@@ -20,6 +20,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -111,7 +113,8 @@ func (w *worktree) verbStatus() (driftengine.VerbStatus, error) {
 }
 
 // gitFacts reads HEAD, the branch point and the tracked dirty paths of the code checkout.
-// The branch point is the merge base of HEAD with the parent branch the pair's origin record names.
+// The branch point is the run's merge record's merged tip when that record names one.
+// Otherwise it is the merge base of HEAD with the parent branch the pair's origin record names.
 func (w *worktree) gitFacts() (head, branchPoint string, dirty []string, err error) {
 	fabric, err := fabricengine.Open(w.location)
 	if err != nil {
@@ -127,7 +130,8 @@ func (w *worktree) gitFacts() (head, branchPoint string, dirty []string, err err
 	if !found {
 		return "", "", nil, errors.New("drift: this worktree has no origin record, so its branch point is unknown; way forward: lym fabric reconcile")
 	}
-	if branchPoint, err = fabric.MergeBase(origin.ParentBranch); err != nil {
+	mergeBase := func() (string, error) { return fabric.MergeBase(origin.ParentBranch) }
+	if branchPoint, err = landingshed.BranchPoint(landingshed.MergeRecordPath(loomengine.LoomScratchDir(w.location)), mergeBase); err != nil {
 		return "", "", nil, fmt.Errorf("drift: find the branch point against %s: %w", origin.ParentBranch, err)
 	}
 	if _, dirty, err = fabric.CodeDirtyPaths(); err != nil {

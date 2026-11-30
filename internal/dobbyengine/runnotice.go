@@ -83,7 +83,8 @@ type ChildReading struct {
 	Modified time.Time
 	// PairDir is the task worktree's directory, which every path in a notice is rendered relative to.
 	PairDir string
-	// RespawnCap is the respawn count batten stopped at with no status write between, zero while the child is not capped.
+	// RespawnCap is the respawn count batten stopped at, zero while the child is not capped.
+	// No status or progress-record write came between those respawns.
 	RespawnCap int
 	// Halt is what the hand-back of the child's current halt recorded, zero while it stands at none.
 	Halt HaltReading

@@ -28,6 +28,7 @@ var registry = map[string]Constructor{
 	LoomRecordWriteEngine: recordWriteEntry,
 	LoomSeedEngine:        recordSeedEntry,
 	"AheadCheck":          aheadCheckEntry,
+	"DependencyAwait":     dependencyAwaitEntry,
 	"Finalize":            finalizeEntry,
 	"FrictionReflect":     frictionReflectEntry,
 	"Implementer":         implementerEntry,

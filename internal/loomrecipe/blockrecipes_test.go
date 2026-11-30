@@ -27,7 +27,8 @@ var motifRowNames = []string{loomshed.NameDiscussionWrite, loomshed.NameDiscussi
 // TestTapestryBlocks asserts the expanded tapestry recipe is the Motif block's rows followed by the Jacquard block's.
 // Each row is as the pre-block recipe held it, config included, but for the edges the blocks add:
 // Motif enters Discussion-Write and Discussion-Bouncer exits to Jacquard.
-// Jacquard enters Preflight, whose Done enters Record-Seed, then Ahead-Check ahead of Drift-Baseline.
+// Jacquard enters Preflight, whose Done enters Record-Seed, then Ahead-Check and Ahead-Await ahead of Drift-Baseline.
+// Plan-Bouncer's Done enters Dependency-Await ahead of Drift-Await.
 // The top-level keys match the pre-block recipe's but for the entry, and jacquard's but for the entry equal tapestry's.
 func TestTapestryBlocks(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -70,6 +71,15 @@ func TestTapestryBlocks(t *testing.T) {
 				want = append(want, row)
 			default:
 				row.BlockPath = loomshed.NameJacquard
+				if row.Name == loomshed.NamePlanBouncer {
+					row.OnDone = loomshed.NameDependencyAwait
+				}
+				if row.Name == loomshed.NameDriftAwait {
+					jacquardRows = append(jacquardRows, shedbuild.Row{
+						Name: loomshed.NameDependencyAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftAwait,
+						OnReroute: loomshed.NamePlanBurlerReview, BlockPath: loomshed.NameJacquard, Config: map[string]any{"phase": "after-plan"},
+					})
+				}
 				jacquardRows = append(jacquardRows, row)
 			}
 		}
@@ -85,10 +95,13 @@ func TestTapestryBlocks(t *testing.T) {
 			},
 			preflight,
 			shedbuild.Row{Name: loomshed.NameRecordSeed, Engine: shedrecipe.LoomSeedEngine, OnDone: loomshed.NameAheadCheck, BlockPath: loomshed.NameJacquard},
-			shedbuild.Row{Name: loomshed.NameAheadCheck, Engine: "AheadCheck", OnDone: loomshed.NameDriftBaseline, BlockPath: loomshed.NameJacquard, Config: map[string]any{
+			shedbuild.Row{Name: loomshed.NameAheadCheck, Engine: "AheadCheck", OnDone: loomshed.NameAheadAwait, BlockPath: loomshed.NameJacquard, Config: map[string]any{
 				"model_setting":          "tapestry.plan_ahead.check_model",
 				"fallback_model_setting": "tapestry.plan.reviewer_model",
 				"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
+			}},
+			shedbuild.Row{Name: loomshed.NameAheadAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftBaseline, BlockPath: loomshed.NameJacquard, Config: map[string]any{
+				"phase": "before-plan",
 			}},
 		)
 		want = append(want, jacquardRows...)

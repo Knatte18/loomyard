@@ -103,11 +103,11 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 	if !found {
 		return noStatus, false, nil
 	}
-	// An unreadable respawn memory reads as not capped.
+	// An unreadable respawn memory or progress record reads as not capped.
 	// The cap only words a driver-dead notice, so it must not hide the run's conditions.
-	capped, err := battenshed.RespawnCapReached(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, info.ModTime())
+	capped, err := noticeRespawnCapped(prime, slug, taskLocation, info.ModTime())
 	if err != nil {
-		logger.Debug("battencli: the run's respawn memory is unreadable; the child reads as not capped", "slug", slug, "error", err)
+		logger.Debug("battencli: the run's respawn state is unreadable; the child reads as not capped", "slug", slug, "error", err)
 		capped = false
 	}
 	child := dobbyengine.ChildReading{
@@ -129,6 +129,33 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 	}
 	child.Halt, child.HaltUnread = childHalt(slug, taskLocation, status)
 	return child, true, nil
+}
+
+// noticeRespawnCapped reports whether the child of slug is at the respawn limit.
+// statusModified is the modification time of its status file.
+// A later write to its progress record is progress, as a status write is.
+func noticeRespawnCapped(prime *lymcwd.Location, slug string, taskLocation *lymcwd.Location, statusModified time.Time) (bool, error) {
+	progressModified, err := planAheadModTime(taskLocation)
+	if err != nil {
+		return false, err
+	}
+	if statusModified.After(progressModified) {
+		progressModified = statusModified
+	}
+	return battenshed.RespawnCapReached(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, progressModified)
+}
+
+// planAheadModTime returns the modification time of the plan-ahead record in the task worktree at taskLocation.
+// An absent record reads as the zero time.
+func planAheadModTime(taskLocation *lymcwd.Location) (time.Time, error) {
+	info, err := os.Stat(loomengine.PlanAheadRecordPath(taskLocation))
+	if os.IsNotExist(err) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
 }
 
 // childHalt reads the halt facts the hand-back of the child's current stop recorded.

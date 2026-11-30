@@ -30,6 +30,9 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 			"fallback_model_setting": "tapestry.plan.reviewer_model",
 			"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
 		},
+		"DependencyAwait": {
+			"phase": "after-plan",
+		},
 		"Bouncer": {
 			"run_subdir":     "review-segment",
 			"artifact_paths": []string{"out/artifact.md"},

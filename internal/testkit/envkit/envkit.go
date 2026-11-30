@@ -100,6 +100,7 @@ var nilLegal = map[string]bool{
 	"Landing.LandLocally":          true,
 	"Landing.ParentAheadByOwed":    true,
 	"Landing.ParentPushState":      true,
+	"Landing.OwedPushWayForward":   true,
 	"Landing.RemoveLeftovers":      true,
 	"InnerRun.OwnerCheck":          true,
 	"InnerRun.ParentHoldsTaskWork": true,
@@ -683,6 +684,16 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			SnapshotWait:   func() (time.Duration, error) { return time.Hour, nil },
 			Now:            time.Now,
 		},
+		DependencyAwait: loomshed.DependencyAwaitDeps{
+			RecordPath:      filepath.Join(dir, "loom", "plan-ahead.json"),
+			RecordLockPath:  filepath.Join(dir, "locks", "plan-ahead.json.lock"),
+			Pending:         func() ([]string, error) { return nil, nil },
+			CommittedRecord: func() (loomshed.PlanAheadRecord, bool, error) { return loomshed.PlanAheadRecord{}, false, nil },
+			CommitRecord:    func(string) error { return nil },
+			SetAheadOf:      func([]string) error { return nil },
+			MergeParent:     func(context.Context) (string, string, error) { return "", "", nil },
+			AlignTip:        func(string) error { return nil },
+		},
 		RaddleWrite: raddleWriteEnv(dir),
 		RaddleFile:  raddleFileDeps(dir),
 		Harden:      hardenCampaign(dir),
@@ -711,6 +722,7 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 				return battenshed.ChildDriverNone, nil
 			},
 			ChildRunLockHeld: func() (bool, error) { return false, nil },
+			ChildProgress:    func() (time.Time, error) { return time.Time{}, nil },
 			ReviveStrands:    func(context.Context) error { return nil },
 			ArbiterInFlight: func(context.Context) (battenshed.ChildArbiter, bool, error) {
 				return battenshed.ChildArbiter{}, false, nil

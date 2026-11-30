@@ -236,13 +236,18 @@ func TestAheadCheck_Call(t *testing.T) {
 		if outcome, _ := f.call(t); outcome != shedengine.Yield {
 			t.Fatalf("first Call() = %v; want Yield", outcome)
 		}
-		f.now = aheadStart.Add(59 * time.Minute)
+		record, _ := f.record(t)
+		if !record.FirstYield.Equal(aheadStart) || !record.LastYield.Equal(aheadStart) {
+			t.Errorf("record after the first yield = %+v; want FirstYield and LastYield both %v", record, aheadStart)
+		}
+		later := aheadStart.Add(59 * time.Minute)
+		f.now = later
 		if outcome, _ := f.call(t); outcome != shedengine.Yield {
 			t.Fatalf("Call() before the wait passed = %v; want Yield", outcome)
 		}
-		record, _ := f.record(t)
-		if !record.FirstYield.Equal(aheadStart) || record.Verdict != "" || len(f.marks) != 0 {
-			t.Errorf("record after the yields = %+v, marks %v; want only the first yield's time and no mark", record, f.marks)
+		record, _ = f.record(t)
+		if !record.FirstYield.Equal(aheadStart) || !record.LastYield.Equal(later) || record.Verdict != "" || len(f.marks) != 0 {
+			t.Errorf("record after the yields = %+v, marks %v; want FirstYield %v, LastYield %v and no mark", record, f.marks, aheadStart, later)
 		}
 
 		f.now = aheadStart.Add(time.Hour)

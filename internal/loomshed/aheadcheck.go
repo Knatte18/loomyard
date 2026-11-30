@@ -58,8 +58,11 @@ type PlanAheadRecord struct {
 	Verdict string `json:"verdict,omitempty"`
 	// FirstYield is when the check first waited on an unapproved snapshot plan; zero when it never waited.
 	FirstYield time.Time `json:"first_yield,omitzero"`
-	// Parked marks a run that parked on a pending dependency.
-	Parked bool `json:"parked,omitempty"`
+	// LastYield is when the check last waited on an unapproved snapshot plan.
+	// Each such wait rewrites it, so the record's modification time shows the run is still being called.
+	LastYield time.Time `json:"last_yield,omitzero"`
+	// Parked is the park mark: the row a run parked at on a pending dependency, empty when it is not parked.
+	Parked string `json:"parked,omitempty"`
 	// MergedTip is the parent's tip the run merged once its dependencies landed.
 	MergedTip string `json:"merged_tip,omitempty"`
 	// Realigned marks a plan re-aligned onto the landed dependencies.
@@ -418,27 +421,35 @@ func writeSnapshot(dir string, snapshot AheadSnapshot) (approved bool, parseErr,
 }
 
 // awaitApproval yields on unapproved snapshot plans until the snapshot wait has passed since the first yield.
-// The record keeps that yield's time.
+// The record keeps that yield's time, and each yield rewrites the record with its own time.
 // Once the wait has passed, it gives the verdict wait.
 func (p *aheadCheck) awaitApproval(record PlanAheadRecord, dependencies []AheadDependency, tips map[string]string, unapproved map[string]error) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	now := p.now()
-	if record.FirstYield.IsZero() {
-		err := UpdatePlanAhead(p.deps.RecordPath, p.deps.RecordLockPath, func(current PlanAheadRecord, _ bool) (PlanAheadRecord, error) {
-			current.FirstYield = now
-			return current, nil
-		})
+	if !record.FirstYield.IsZero() {
+		wait, err := p.deps.SnapshotWait()
 		if err != nil {
-			return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: record the first yield: %w", p.name, err)
+			return "", shedengine.OutputPointer{}, err
 		}
-		return shedengine.Yield, shedengine.OutputPointer{}, nil
+		if now.Sub(record.FirstYield) >= wait {
+			return p.notApproved(dependencies, tips, unapproved)
+		}
 	}
-	wait, err := p.deps.SnapshotWait()
+	err := UpdatePlanAhead(p.deps.RecordPath, p.deps.RecordLockPath, func(current PlanAheadRecord, _ bool) (PlanAheadRecord, error) {
+		if current.FirstYield.IsZero() {
+			current.FirstYield = now
+		}
+		current.LastYield = now
+		return current, nil
+	})
 	if err != nil {
-		return "", shedengine.OutputPointer{}, err
+		return "", shedengine.OutputPointer{}, fmt.Errorf("loomshed: %s: record the yield: %w", p.name, err)
 	}
-	if now.Sub(record.FirstYield) < wait {
-		return shedengine.Yield, shedengine.OutputPointer{}, nil
-	}
+	return shedengine.Yield, shedengine.OutputPointer{}, nil
+}
+
+// notApproved gives the verdict wait once the snapshot wait has passed on unapproved snapshot plans.
+// Each unapproved dependency's reason says its plan is not approved, or does not parse; any other is not judged.
+func (p *aheadCheck) notApproved(dependencies []AheadDependency, tips map[string]string, unapproved map[string]error) (shedengine.Outcome, shedengine.OutputPointer, error) {
 	reasons := make(map[string]string, len(dependencies))
 	for _, dependency := range dependencies {
 		reasons[dependency.Slug] = aheadReasonNotJudged

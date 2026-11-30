@@ -361,6 +361,9 @@ type Env struct {
 	// AheadCheck is a whole-struct passthrough to loomshed.NewAheadCheck, read by the AheadCheck entry only.
 	// The entry fills its SnapshotWait from the row's setting and its Now from Env.Now.
 	AheadCheck loomshed.AheadCheckDeps
+	// DependencyAwait is a passthrough to loomshed.NewDependencyAwait, read by the DependencyAwait entry only.
+	// The entry fills its MergeParent and AlignTip from Landing.
+	DependencyAwait loomshed.DependencyAwaitDeps
 	// RaddleWrite is a whole-struct passthrough to the Raddle-Write producer and its gate.
 	// Only the RaddleWrite entry reads it.
 	RaddleWrite RaddleWriteEnv

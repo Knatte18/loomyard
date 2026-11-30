@@ -54,6 +54,21 @@ func noticeTaskWorktree(t *testing.T, slug string) *lymcwd.Location {
 	return locationkit.Location(hub, "prime", ".")
 }
 
+// writeProgressRecord writes the plan-ahead record of the task worktree at taskLocation with the modification time at.
+func writeProgressRecord(t *testing.T, taskLocation *lymcwd.Location, at time.Time) {
+	t.Helper()
+	path := loomengine.PlanAheadRecordPath(taskLocation)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestDobbyRunNotices_NewestAgentEndReadsOnlyTheTaskWorktreesEndedRuns asserts the end-time seam:
 // it returns the latest end of the ended runs under the slug's task worktree;
 // it ignores a run still running there and an ended run of a sibling worktree;
@@ -123,12 +138,15 @@ func TestReadNoticeChild(t *testing.T) {
 		// memory writes the memory record into the scratch directory, none when nil.
 		memory     func(t *testing.T, scratchDir string)
 		wantCapped bool
+		// progressWritten is the progress record's modification time, none written when zero.
+		progressWritten time.Time
 		// repeats is the folded repeats of the child status's newest history entry.
 		repeats int
 	}{
 		{name: "ARepeatedNewestHistoryEntryCarriesItsRepeats", repeats: 2},
 		{name: "ACappedChildCarriesTheRespawnCap", memory: writeMemory(statusWritten), wantCapped: true},
 		{name: "AStatusWriteSinceTheLastRespawnIsNotCapped", memory: writeMemory(statusWritten.Add(-time.Minute))},
+		{name: "AProgressWriteSinceTheLastRespawnIsNotCapped", memory: writeMemory(statusWritten), progressWritten: statusWritten.Add(time.Minute)},
 		{name: "AMissingMemoryRecordIsNotCapped"},
 		{
 			name: "AnUnreadableMemoryRecordIsNotCappedAndStillReadsTheChild",
@@ -180,6 +198,9 @@ func TestReadNoticeChild(t *testing.T) {
 					t.Fatal(err)
 				}
 				tt.memory(t, scratchDir)
+			}
+			if !tt.progressWritten.IsZero() {
+				writeProgressRecord(t, taskLocation, tt.progressWritten)
 			}
 
 			child, found, err := readNoticeChild(prime, slug, locateTask)

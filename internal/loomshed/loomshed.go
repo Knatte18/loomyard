@@ -32,6 +32,8 @@ const (
 	NameRecordWrite       = "Record-Write"
 	NameRecordSeed        = "Record-Seed"
 	NameAheadCheck        = "Ahead-Check"
+	NameAheadAwait        = "Ahead-Await"
+	NameDependencyAwait   = "Dependency-Await"
 	NameFinalize          = "Finalize"
 	NameFrictionReflect   = "Friction-Reflect"
 

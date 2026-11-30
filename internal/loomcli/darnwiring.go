@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hardenshed"
+	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -59,10 +60,23 @@ func darnVerifySource(l *lymcwd.Location, trees func() (map[string]string, error
 	}
 }
 
-// pairMergeBase returns the reader of the task branch's merge base with its recorded parent branch.
+// pairMergeBase returns the reader of the task's branch point, which the drift capture is taken on.
+// It is the run's merge record's merged tip when that record names one.
+// Otherwise it is the task branch's merge base with its recorded parent branch.
+// The record, the fabric and the parent branch are read on each call.
+// A merge made after bootstrap is therefore read as it stands.
+func pairMergeBase(l *lymcwd.Location) func() (string, error) {
+	mergeBase := parentMergeBase(l)
+	recordPath := landingshed.MergeRecordPath(loomengine.LoomScratchDir(l))
+	return func() (string, error) {
+		return landingshed.BranchPoint(recordPath, mergeBase)
+	}
+}
+
+// parentMergeBase returns the reader of the task branch's merge base with its recorded parent branch.
 // The fabric is opened and the parent branch read on each call,
 // so a parent that moved after bootstrap is read as it stands.
-func pairMergeBase(l *lymcwd.Location) func() (string, error) {
+func parentMergeBase(l *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {
 		parent, err := readRecordedParentBranch(l)
 		if err != nil {

@@ -194,6 +194,12 @@ type Deps struct {
 	//
 	// Nil reads as no landing owed and none refused.
 	ParentPushState func() (ParentPush, error)
+	// OwedPushWayForward returns the way forward the failed push record of the parent branch's owed push words.
+	// It is empty when no such record stands.
+	// MergeParent names it for an owed landing the task forked from.
+	//
+	// Nil reads as no record.
+	OwedPushWayForward func() (string, error)
 
 	// LandBlockers reads what still works under the beam the run lands:
 	// its open member entries and the local pairs forked from it.
