@@ -28,8 +28,11 @@ func AheadSnapshotDirs(anchorPath string) ([]string, error) {
 	record, found, err := ReadPlanAhead(recordPath, loomengine.PlanAheadRecordLockAt(anchorPath))
 	if err != nil {
 		// The move back reads the record too, so the record is restored first.
-		return nil, fmt.Errorf("loomshed: read the plan-ahead record %s: %w; way forward: restore it with `git -C %s checkout HEAD -- %s`, then %s",
-			recordPath, err, filepath.Dir(recordPath), filepath.Base(recordPath), retakeSnapshots)
+		// A status commit may already hold the unreadable bytes, so HEAD alone is not enough.
+		dir, name := filepath.Dir(recordPath), filepath.Base(recordPath)
+		return nil, fmt.Errorf("loomshed: read the plan-ahead record %s: %w; way forward: restore it with `git -C %s checkout HEAD -- %s`; "+
+			"when HEAD holds the unreadable bytes too, pick an earlier commit from `git -C %s log -- %s` and run `git -C %s checkout <commit> -- %s`; then %s",
+			recordPath, err, dir, name, dir, name, dir, name, retakeSnapshots)
 	}
 	if !found || record.Merged {
 		return nil, nil

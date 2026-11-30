@@ -271,7 +271,7 @@ func TestValidatePlan_AheadSnapshotRead(t *testing.T) {
 			corrupt: func(t *testing.T, anchorPath, _ string) {
 				replaceWithFile(t, loomengine.PlanAheadRecordAt(anchorPath), "{")
 			},
-			wantErr: []string{"read the plan-ahead record", "way forward: restore it with `git -C ", " checkout HEAD -- plan-ahead.json`", goTo},
+			wantErr: []string{"read the plan-ahead record", "way forward: restore it with `git -C ", " checkout HEAD -- plan-ahead.json`", " log -- plan-ahead.json`", " checkout <commit> -- plan-ahead.json`", goTo},
 		},
 		{
 			name: "a snapshots directory that cannot be listed",
