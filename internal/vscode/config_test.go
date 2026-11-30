@@ -110,6 +110,43 @@ func readTasksFile(t *testing.T, dir string) tasksFile {
 	return tasks
 }
 
+// TestWorkspaceTasks pins the workspace file's tasks member, with a given lym path and with an empty one.
+func TestWorkspaceTasks(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name        string
+		lymPath     string
+		wantCommand string
+	}{
+		{"GivenPath", "/opt/lym/bin/lym", "/opt/lym/bin/lym"},
+		{"EmptyPathIsTheBareName", "", "lym"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			name, value := WorkspaceTasks(tt.lymPath, "core", "/hub/core")
+
+			if name != "tasks" {
+				t.Errorf("WorkspaceTasks(%q) name = %q; want %q", tt.lymPath, name, "tasks")
+			}
+			var got tasksFile
+			if err := json.Unmarshal(value, &got); err != nil {
+				t.Fatalf("WorkspaceTasks(%q) value is not JSON: %v\n%s", tt.lymPath, err, value)
+			}
+			want := tasksFile{Version: "2.0.0", Tasks: []map[string]any{{
+				"label": "beam start", "type": "process", "command": tt.wantCommand,
+				"args":         []any{"beam", "start", "core"},
+				"options":      map[string]any{"cwd": "/hub/core"},
+				"presentation": map[string]any{"reveal": "always", "panel": "new", "echo": true, "focus": true},
+			}}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("WorkspaceTasks(%q) value = %v; want %v", tt.lymPath, got, want)
+			}
+		})
+	}
+}
+
 // TestWriteConfigFallsBackToBareName pins that an empty lym path degrades to the bare binary name in the generated tasks.
 func TestWriteConfigFallsBackToBareName(t *testing.T) {
 	tiergate.Require(t, 0)

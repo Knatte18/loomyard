@@ -1,6 +1,7 @@
 // config.go writes a worktree's VS Code configuration under .vscode.
 // settings.json sets the window's title and colours, and the markdown editor association when asked;
 // tasks.json holds the reed attach and board open tasks.
+// It also builds the tasks member of a .code-workspace file, which holds the beam start task.
 // Every other settings key is the operator's and is kept.
 // Limitation: the hub workspace file at <hub>/<RepoName>.code-workspace carries the prime's settings,
 // so a relative path value (starting with ./ or ../) resolves against the hub directory, not the prime's own folder.
@@ -11,6 +12,7 @@ package vscode
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -175,9 +177,49 @@ func applyMarkdownPreview(settings map[string]any, render bool) {
 const (
 	attachTaskLabel    = "reed attach"
 	boardOpenTaskLabel = "board open"
-	// beamStartTaskLabel names a task that no worktree's tasks.json holds.
+	// beamStartTaskLabel names a task that only a workspace file holds, never a worktree's tasks.json.
 	beamStartTaskLabel = "beam start"
 )
+
+// tasksSchemaVersion is the version a VS Code tasks document declares.
+const tasksSchemaVersion = "2.0.0"
+
+// focusedTaskPresentation is the presentation of a task whose terminal opens in a new panel and takes focus.
+func focusedTaskPresentation() map[string]any {
+	return map[string]any{
+		"reveal": "always",
+		"panel":  "new",
+		"echo":   true,
+		"focus":  true,
+	}
+}
+
+// WorkspaceTasks returns the name and value of a .code-workspace file's tasks member.
+// The value holds one on-demand "beam start" task, which runs "lymPath beam start <beam>" in the directory cwd.
+// An empty lymPath becomes "lym".
+// The task is a process task, since a workspace file admits only shell and process tasks.
+func WorkspaceTasks(lymPath, beam, cwd string) (name string, value json.RawMessage) {
+	if lymPath == "" {
+		lymPath = "lym"
+	}
+	value, err := json.MarshalIndent(map[string]any{
+		"version": tasksSchemaVersion,
+		"tasks": []map[string]any{
+			{
+				"label":        beamStartTaskLabel,
+				"type":         "process",
+				"command":      lymPath,
+				"args":         []string{"beam", "start", beam},
+				"options":      map[string]any{"cwd": cwd},
+				"presentation": focusedTaskPresentation(),
+			},
+		},
+	}, "  ", "  ")
+	if err != nil {
+		panic(fmt.Sprintf("vscode: encode the workspace tasks: %v", err))
+	}
+	return "tasks", value
+}
 
 // writeWorktreeTasks writes a tasks.json holding the on-demand "reed attach" and "board open" tasks.
 // It overwrites any existing file.
@@ -186,19 +228,14 @@ const (
 // The board open terminal comes forward without taking focus, so a refusal or a failed opener is seen.
 func writeWorktreeTasks(tasksPath, lymPath string) error {
 	tasks := map[string]any{
-		"version": "2.0.0",
+		"version": tasksSchemaVersion,
 		"tasks": []map[string]any{
 			{
-				"label":   attachTaskLabel,
-				"type":    "shell",
-				"command": lymPath,
-				"args":    []string{"reed", "attach"},
-				"presentation": map[string]any{
-					"reveal": "always",
-					"panel":  "new",
-					"echo":   true,
-					"focus":  true,
-				},
+				"label":        attachTaskLabel,
+				"type":         "shell",
+				"command":      lymPath,
+				"args":         []string{"reed", "attach"},
+				"presentation": focusedTaskPresentation(),
 			},
 			{
 				"label":   boardOpenTaskLabel,
