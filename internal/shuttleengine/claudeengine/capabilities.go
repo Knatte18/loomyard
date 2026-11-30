@@ -32,7 +32,7 @@ func (c *Claude) Supports(req shuttleengine.Requirement) bool {
 
 // InstructionFiles returns the file names Claude Code loads as project instructions.
 func (c *Claude) InstructionFiles() []string {
-	return []string{"CLAUDE.md", "CLAUDE.local.md"}
+	return []string{instructionFileName, localInstructionFileName}
 }
 
 // ResumeContext renders text as Claude Code's session-start hook output.
