@@ -79,6 +79,15 @@
 //     A task starts only when its dependencies are done, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug and no pause covers the hub or the slug.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
+//   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
+//     whose value only the prime's config stack decides; `beam.hub_max_runs: 0` starts nothing in any worktree.
+//     The count adds this dobby's own runs in flight to the runs the hub's other dobbies drive, read by Deps.HubSlots,
+//     under the same slot rule.
+//     A dobby reads the hub once per tick and may start up to the slots that read left free.
+//     Its first pass is invisible to another dobby until the pass leaves a status file,
+//     so dobbies that start before then can together pass the cap by up to the free slots each of them saw.
+//     A hub read that fails holds the tick's starts and is logged once per episode.
+//     The first start held in an episode logs the count, and the first let through after it logs the resume.
 //   - Ready tasks start in the order Deps.Tasks gives, the board's release queue: oldest release first.
 //     A held task keeps its place, so once nothing holds it, it starts ahead of every task released after it.
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
@@ -325,7 +334,9 @@
 //
 // The view:
 //
-//   - BuildView carries `beam.max_runs` and the tasks waiting with the reason each waits.
+//   - BuildView carries `beam.max_runs`, `beam.hub_max_runs` when it is given the hub's slots,
+//     and the tasks waiting with the reason each waits.
+//     When the hub's slots did not read, each task awaiting a turn waits on that.
 //     It also carries the kept pairs of cancelled runs and the listed runs that are not done.
 //     Each listed run says whether it asks for a landing notice.
 //   - The view does not read the task-limit hold, and the dobby log records it.

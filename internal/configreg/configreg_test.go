@@ -225,6 +225,7 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 	}
 	wantLocalDenied := map[string][]string{
 		"batten":   {"open_ide_command", "open_window_command", "seed_ide_command"},
+		"beam":     {"hub_max_runs"},
 		"claude":   {"account_pins", "accounts", "binary", "deny_ask_user_question"},
 		"codex":    {"binary", "sandbox_mode", "writable_roots"},
 		"reed":     {"buttons", "debug_log", "mouse", "shell", "tmux", "tmux_conf"},
@@ -263,6 +264,9 @@ func TestModules_EveryTemplateKeyClassified(t *testing.T) {
 				t.Errorf("%s LocalKeys = %v, LocalDenied = %v; want only the list of its own kind", m.Name, m.LocalKeys, m.LocalDenied)
 			}
 			wantMachineKeys := []string{}
+			if m.Name == "beam" {
+				wantMachineKeys = []string{"hub_max_runs"}
+			}
 			if m.Name == "gate" {
 				wantMachineKeys = []string{"slots", "tier_parallel"}
 			}

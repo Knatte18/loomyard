@@ -143,6 +143,27 @@ func TestBuildView(t *testing.T) {
 			}, Waiting: []WaitingTask{{Slug: "first"}, {Slug: "second", AtMaxRuns: true}}},
 		},
 		{
+			name: "TheHubCapHoldsBackTheTasksPastTheSlotsTheHubLeavesFree",
+			mutate: func(in *ViewInput) {
+				in.Config.MaxRuns = 4
+				in.Hub = &HubSlots{MaxRuns: 3, OtherRuns: 1}
+				in.Runs = []RunView{runningRun("r")}
+				in.Tasks = []TaskView{readyTask("first"), readyTask("second")}
+			},
+			want: View{Alive: true, MaxRuns: 4, HubMaxRuns: new(3), Runs: []ViewRun{{Slug: "r", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{
+				{Slug: "first"},
+				{Slug: "second", AtHubMaxRuns: true},
+			}},
+		},
+		{
+			name: "AnUnreadHubHoldsBackEveryTaskAwaitingATurn",
+			mutate: func(in *ViewInput) {
+				in.HubUnread = true
+				in.Tasks = []TaskView{readyTask("a")}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "a", HubUnread: true}}},
+		},
+		{
 			name: "OnlyTasksReleasedToThisWorktreeWait",
 			mutate: func(in *ViewInput) {
 				other, drafted, project := readyTask("other"), readyTask("drafted"), readyTask("project")
@@ -220,8 +241,14 @@ func TestBuildView(t *testing.T) {
 				Covers: func(string) bool { return false }, Now: now,
 			}
 			tt.mutate(&in)
-			if diff := cmp.Diff(tt.want, BuildView(in)); diff != "" {
+			got := BuildView(in)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("BuildView() mismatch (-want +got):\n%s", diff)
+			}
+			for _, waiting := range got.Waiting {
+				if (waiting.AtHubMaxRuns || waiting.HubUnread) && waiting.Ready() {
+					t.Errorf("Ready() of %q = true; want false while the hub holds it", waiting.Slug)
+				}
 			}
 		})
 	}

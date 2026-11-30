@@ -18,6 +18,14 @@ import (
 // startBackoffCeiling is the longest wait between two attempts to start a refused task.
 const startBackoffCeiling = time.Hour
 
+// HubSlots is the hub-wide cap on runs in flight on this machine and what fills it beside one dobby's own runs.
+type HubSlots struct {
+	// MaxRuns is beam.hub_max_runs as the prime's config stack resolves it.
+	MaxRuns int
+	// OtherRuns counts the runs that the hub's other dobbies drive on this machine and that take a slot.
+	OtherRuns int
+}
+
 // TaskView is what dobby reads of one board entry.
 type TaskView struct {
 	// Slug and Kind identify the entry; only a task starts.
@@ -88,8 +96,12 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // It adds first passes that have not yet left a status file.
 // A task whose backoff has not run out waits, unless its entry changed since the refusal.
 // While the cgroup task limit leaves fewer than beam.task_headroom tasks free, the step starts no task.
+// Nor does it while its own runs and those of the hub's other dobbies fill beam.hub_max_runs.
+// Deps.HubSlots reads that cap and the other dobbies' runs once per tick, only when a start is about to go ahead.
+// A read that fails holds the tick's starts, is logged once per episode and is no error of the step.
 // While an open front task of the worktree stands, the step starts no other task.
-// It starts the front task itself once it is released, even when the runs in flight fill beam.max_runs.
+// It starts the front task itself once it is released.
+// Runs in flight that fill beam.max_runs or beam.hub_max_runs do not hold that start.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
@@ -120,6 +132,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	if front, open := openFront(tasks, d.geom.Slug); open {
 		candidates, pastMaxRuns = []TaskView{front}, true
 	}
+	var hub *HubSlots
 	for _, task := range candidates {
 		if running >= cfg.MaxRuns && !pastMaxRuns {
 			break
@@ -150,6 +163,20 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		}
 		if d.taskLimitHolds(cfg.TaskHeadroom, now) {
 			break
+		}
+		if !pastMaxRuns && d.deps.HubSlots != nil {
+			if hub == nil {
+				read, err := d.deps.HubSlots()
+				if err != nil {
+					d.hubRead.Fail("dobbyengine: the runs in flight across the hub are unreadable; the dobby starts no task", "worktree", d.geom.WorktreeName, "error", err)
+					break
+				}
+				d.hubRead.Recover("dobbyengine: the runs in flight across the hub read again", "worktree", d.geom.WorktreeName)
+				hub = &read
+			}
+			if d.hubCapHolds(*hub, running, now) {
+				break
+			}
 		}
 		running++
 		d.startFirstPass(task, now)
@@ -297,6 +324,22 @@ func (d *daemon) taskLimitHolds(headroom int, now time.Time) bool {
 		d.logLine(now, "starts resume: no task limit applies")
 	}
 	d.taskLimitHeld = held
+	return held
+}
+
+// hubCapHolds reports whether beam.hub_max_runs holds a start:
+// running, this dobby's own runs in flight, and the runs of the hub's other dobbies fill it.
+// The first held start of an episode logs the count, and the first start let through after it logs the resume.
+func (d *daemon) hubCapHolds(hub HubSlots, running int, now time.Time) bool {
+	inFlight := hub.OtherRuns + running
+	held := inFlight >= hub.MaxRuns
+	switch {
+	case held && !d.hubCapHeld:
+		d.logLine(now, fmt.Sprintf("hold starts: %d runs in flight across the hub, at %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
+	case !held && d.hubCapHeld:
+		d.logLine(now, fmt.Sprintf("starts resume: %d runs in flight across the hub, under %s %d", inFlight, keyName(HubMaxRunsKey), hub.MaxRuns))
+	}
+	d.hubCapHeld = held
 	return held
 }
 

@@ -59,7 +59,7 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 // A window placement of "" takes this machine's desktop placement, set by the machine.
 // beam.max_runs reads through the worktree's own stack, never its parent's.
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
-// The hub's gate slots, with this machine's override, and its default run profiles are read once.
+// The hub's gate slots, with this machine's override, its beam.hub_max_runs and its default run profiles are read once.
 // A beam named with no worktree on this machine is left out.
 func TestBeamModes(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -73,9 +73,9 @@ func TestBeamModes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
 	}
-	writeBeamFile(t, h.BoardDir(), "autonomy: false\npull_request: \"off\"\nmax_runs: 5\n")
+	writeBeamFile(t, h.BoardDir(), "autonomy: false\npull_request: \"off\"\nmax_runs: 5\nhub_max_runs: 6\n")
 	writeBeamFile(t, l.AnchorPath(), "autonomy: true\nwindow_placement: same\n")
-	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\n")
+	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\npull_request: \"trail\"\nwindow_placement: \"\"\nmax_runs: 2\nhub_max_runs: 1\n")
 	writeMachineFile(t, l, desktophook.ConfigSpec(), "window_placement: next\n")
 	writeMachineFile(t, l, gateslot.ConfigSpec(), "slots: 4\n")
 	writeFile(t, configengine.ConfigFile(h.BoardDir(), runprofile.ModuleName),
@@ -117,11 +117,31 @@ func TestBeamModes(t *testing.T) {
 		}},
 		Hub: boardengine.HubSettings{
 			GateSlots:       boardengine.SettingValue{Value: "4"},
+			MaxRuns:         boardengine.SettingValue{Value: "6"},
 			DefaultProfiles: map[string]string{"darn": "lean"},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestBeamModes_ARefusedHubCapIsNotRead pins that a refused beam.hub_max_runs marks the hub's cap unread.
+// The root's own max runs loads the same files, so it is unread too.
+func TestBeamModes_ARefusedHubCapIsNotRead(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	writeBeamFile(t, h.BoardDir(), "hub_max_runs: -1\n")
+
+	got, err := hubgeom.BeamModes(h.BoardDir(), nil)
+	if err != nil {
+		t.Fatalf("BeamModes() error = %v; want nil", err)
+	}
+	unread := boardengine.SettingValue{Unread: true}
+	if got.Hub.MaxRuns != unread || got.Root.MaxRuns != unread {
+		t.Errorf("BeamModes() hub and root max runs = %+v, %+v; want both unread", got.Hub.MaxRuns, got.Root.MaxRuns)
 	}
 }
 
@@ -173,7 +193,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			MaxRuns:         unread,
 			ParentBranch:    primeBranch,
 		}},
-		Hub: boardengine.HubSettings{GateSlots: unread, DefaultProfilesUnread: true},
+		Hub: boardengine.HubSettings{GateSlots: unread, MaxRuns: boardengine.SettingValue{Value: "8"}, DefaultProfilesUnread: true},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)

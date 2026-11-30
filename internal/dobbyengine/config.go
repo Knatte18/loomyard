@@ -96,6 +96,10 @@ const WindowPlacementKey = beamsetting.WindowPlacementKey
 // MaxRunsKey is the worktree-wide key capping how many runs dobby drives at once.
 const MaxRunsKey = "max_runs"
 
+// HubMaxRunsKey is the key capping how many runs the dobbies of the prime and every beam drive at once on one machine.
+// Only the value the prime's config stack resolves applies.
+const HubMaxRunsKey = "hub_max_runs"
+
 // Config is the resolved beam.yaml's worktree-wide keys.
 // The per-task keys are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
 // LookupPullRequest, LookupLandNotice, LookupAutonomy, LookupRunWatch and LookupWindowPlacement each read one of them.
@@ -103,6 +107,9 @@ const MaxRunsKey = "max_runs"
 type Config struct {
 	// MaxRuns is the most runs dobby drives at once; 0 starts none.
 	MaxRuns int `yaml:"max_runs"`
+	// HubMaxRuns is the most runs the dobbies of the whole hub drive at once on this machine; 0 starts none.
+	// Only the prime's resolved value applies, so a beam's own layers never change the cap.
+	HubMaxRuns int `yaml:"hub_max_runs"`
 	// BoardTidyEvery is the landings between board tidies; 0 never tidies.
 	BoardTidyEvery int `yaml:"board_tidy_every"`
 	// BoardTidyTimeoutMin is the minutes the board-tidy agent may run.
@@ -118,7 +125,9 @@ type Config struct {
 	GateHoldMin int `yaml:"gate_hold_min"`
 }
 
-// ConfigSpec returns beam's layered-load spec: a per-worktree module whose keys are all open to every layer.
+// ConfigSpec returns beam's layered-load spec: a per-worktree module.
+// Every key but beam.hub_max_runs is open to the local layer.
+// That key bounds what the hub's worktrees share on one machine, so it takes a machine override instead.
 // beam.pull_request decides how a task lands, never what lands,
 // so a task's run settings may set it like beam.land_notice.
 // test_map_upkeep, test_map_every and test_map_batch are retired: a layer that still holds one loads as if it did not,
@@ -129,6 +138,7 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
 			MaxRunsKey:               configengine.CategoryNone,
+			HubMaxRunsKey:            configengine.CategoryMachine,
 			"board_tidy_every":       configengine.CategoryNone,
 			"board_tidy_timeout_min": configengine.CategoryNone,
 			"task_headroom":          configengine.CategoryNone,
@@ -171,6 +181,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		value int
 	}{
 		{MaxRunsKey, cfg.MaxRuns},
+		{HubMaxRunsKey, cfg.HubMaxRuns},
 		{"board_tidy_every", cfg.BoardTidyEvery},
 		{"board_tidy_timeout_min", cfg.BoardTidyTimeoutMin},
 		{"task_headroom", cfg.TaskHeadroom},

@@ -156,15 +156,17 @@
 // the lym root installs it, and a test binary installs none.
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
-// A row shows autonomy, the pull-request setting, the window mode in force and max runs.
+// A row shows autonomy, the pull-request setting, the window mode in force, max runs and the hub's max runs.
 // A line under it names the gate slots, the default recipe and each recipe's default run profile.
-// A value that did not read costs its own cell.
-// An open beam the reader leaves out reads as not read on this machine, and a beam whose worktree is elsewhere is one.
+// The hub's max runs is the same in every row, as a code span with no source.
+// A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.
+// The own settings of an open beam the reader leaves out read as not read on this machine,
+// and a beam whose worktree is elsewhere is one such beam.
 // An open beam's section in any board file carries a mode line naming its parent branch.
 // The line also links the beam's recorded pull request.
 // The link is the one the landing record names, so GitHub may already have closed or merged that pull request.
 // The file header of the root and of each open beam carries that mode line led by the project's own settings.
-// A setting is bold when the project sets it itself.
+// A BeamMode setting is bold when the project sets it itself.
 // Otherwise it is italic with the place it inherits from: a project, the hub-wide default or this machine's config.
 // A failed read renders the board with no Settings section and no mode line, and logs a warning.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.

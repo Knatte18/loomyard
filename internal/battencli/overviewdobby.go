@@ -29,7 +29,8 @@ var dobbyLandNotice = configengine.KeyName(beamsetting.Module, dobbyengine.LandN
 
 // DobbyLines renders the dobby labeled label as lines at now.
 // It takes the dobby's state from view and the cells of its runs from runCells.
-// The header gives beam.max_runs while the dobby is alive, else says it is not running and how to start it.
+// The header gives beam.max_runs, and beam.hub_max_runs when the view carries it, while the dobby is alive.
+// Otherwise it says the dobby is not running and how to start it.
 // Each run it drives takes one line, with its cells and its last pass.
 // What a run's cells say it owes ends its pass cell.
 // Each released task it has not started takes one line, naming everything that holds it back.
@@ -39,6 +40,9 @@ var dobbyLandNotice = configengine.KeyName(beamsetting.Module, dobbyengine.LandN
 // A duration still growing renders in whole minutes, so the lines change at most once a minute.
 func DobbyLines(label string, view dobbyengine.View, runCells map[string]RunCells, now time.Time) []string {
 	header := fmt.Sprintf("dobby %s: alive, %s %d", label, maxRunsName(), view.MaxRuns)
+	if view.HubMaxRuns != nil {
+		header += fmt.Sprintf(", %s %d", hubMaxRunsName(), *view.HubMaxRuns)
+	}
 	if !view.Alive {
 		header = fmt.Sprintf("dobby %s: not running; way forward: lym beam start", label)
 	}
@@ -84,7 +88,7 @@ func DobbyLines(label string, view dobbyengine.View, runCells map[string]RunCell
 		lines = append(lines, dobbyIndent+strings.Join(drawn, overviewColumnGap))
 	}
 	for _, task := range view.Waiting {
-		lines = append(lines, dobbyIndent+padRight(task.Slug, slugWidth)+overviewColumnGap+dobbyTaskWait(task, view.MaxRuns, now))
+		lines = append(lines, dobbyIndent+padRight(task.Slug, slugWidth)+overviewColumnGap+dobbyTaskWait(task, view.MaxRuns, view.HubMaxRuns, now))
 	}
 	for _, kept := range view.Kept {
 		age := "kept pair, age unknown"
@@ -135,7 +139,8 @@ func dobbyRunPass(run dobbyengine.ViewRun, now time.Time) string {
 
 // dobbyTaskWait renders what a released task waits on, or that nothing holds it back.
 // The last refused start is shown when one is recorded.
-func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, now time.Time) string {
+// hubMaxRuns is beam.hub_max_runs, nil when the view carries none.
+func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, now time.Time) string {
 	if task.Ready() {
 		if task.Refusal != "" {
 			return "ready to start, last refused start: " + firstLine(task.Refusal)
@@ -166,6 +171,12 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, now time.Time) str
 	}
 	if task.AtMaxRuns {
 		reasons = append(reasons, fmt.Sprintf("%s %d", maxRunsName(), maxRuns))
+	}
+	if task.AtHubMaxRuns && hubMaxRuns != nil {
+		reasons = append(reasons, fmt.Sprintf("%s %d", hubMaxRunsName(), *hubMaxRuns))
+	}
+	if task.HubUnread {
+		reasons = append(reasons, "an unread "+hubMaxRunsName())
 	}
 	return "waits on " + strings.Join(reasons, "; ")
 }

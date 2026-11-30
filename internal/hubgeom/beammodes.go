@@ -42,6 +42,7 @@ func BoardSettingKeys() map[string][]string {
 	return map[string][]string{
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
+			dobbyengine.HubMaxRunsKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey},
@@ -237,7 +238,7 @@ func readDesktopPlacement(dirs configengine.Dirs) boardengine.SettingValue {
 	return boardengine.SettingValue{Value: cfg.WindowPlacement, SetBy: boardengine.MachineSubject}
 }
 
-// readHubSettings reads the gate slots and the default run profiles through the prime's stack dirs.
+// readHubSettings reads the gate slots, beam.hub_max_runs and the default run profiles through the prime's stack dirs.
 // Each that does not read is marked unread with a warning.
 func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 	var hub boardengine.HubSettings
@@ -246,6 +247,12 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 		hub.GateSlots.Unread = true
 	} else {
 		hub.GateSlots.Value = strconv.Itoa(cfg.Slots)
+	}
+	if cfg, err := dobbyengine.LoadConfig(dirs); err != nil {
+		logger.Warn("hubgeom: "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.HubMaxRunsKey)+" did not read, the board files show it as not read", "error", err)
+		hub.MaxRuns.Unread = true
+	} else {
+		hub.MaxRuns.Value = strconv.Itoa(cfg.HubMaxRuns)
 	}
 	if profiles, err := runprofile.Load(dirs); err != nil {
 		logger.Warn("hubgeom: the default run profiles did not read, the board files show them as not read", "error", err)

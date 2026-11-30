@@ -58,6 +58,8 @@ func (m BeamMode) settings() []SettingValue {
 type HubSettings struct {
 	// GateSlots is gate.slots, how many gate runs the hub executes at once, this machine's override included.
 	GateSlots SettingValue
+	// MaxRuns is beam.hub_max_runs, the most runs the dobbies of the prime and every beam drive at once on this machine.
+	MaxRuns SettingValue
 	// DefaultProfiles maps each recipe to the run profile a task of it takes when it names none.
 	DefaultProfiles map[string]string
 	// DefaultProfilesUnread reports that the run profiles did not read.
@@ -130,6 +132,7 @@ const (
 	parentBranchLabel    = "Parent branch"
 	beamPRLabel          = "Beam PR"
 	gateSlotsLabel       = "Gate slots"
+	hubMaxRunsLabel      = "Hub max runs"
 	defaultRecipeLabel   = "Default recipe"
 	defaultProfilesLabel = "Default profiles"
 )
@@ -155,7 +158,7 @@ const (
 const (
 	// unreadText stands in a cell or after a label whose value did not read.
 	unreadText = "not read"
-	// unreadBeamText stands in each Settings cell of an open beam whose settings were not read.
+	// unreadBeamText stands in each Settings cell holding an open beam's own setting when its settings were not read.
 	// A beam whose worktree is on another machine is one such beam.
 	unreadBeamText = "not read on this machine"
 	// unreadModesText is the mode line of an open beam's board file when its settings were not read.
@@ -169,16 +172,22 @@ const (
 // settingsSection is the README's Settings section and the blank line after it, empty when the render has no modes.
 // It names the machine the settings were read on, since a machine's own layers decide some of them.
 // Its table holds a row for each open beam and for the root, in the order their README sections stand.
-// The line under it holds the settings the hub holds once.
+// Each row ends in the hub's max runs, the same in every row, a beam not read on this machine included.
+// The line under the table holds the other settings the hub holds once.
 func (b boardView) settingsSection() []string {
 	if b.modes == nil {
 		return nil
 	}
 	lines := []string{heading(readmeSectionLevel, settingsHeading), "", "As read on " + b.machineText() + ".", ""}
-	header := append([]string{columnBeam}, settingLabels...)
+	header := append(append([]string{columnBeam}, settingLabels...), hubMaxRunsLabel)
 	lines = append(lines, tableRow(header), tableRow(slices.Repeat([]string{"---"}, len(header))))
+	hubMaxRuns := unreadText
+	if !b.modes.Hub.MaxRuns.Unread {
+		hubMaxRuns = codeSpan(b.modes.Hub.MaxRuns.Value)
+	}
 	for _, project := range append(b.openBeams(rootProject), rootProject) {
-		lines = append(lines, tableRow(append([]string{cellText(project.Handle)}, b.settingCells(project)...)))
+		row := append([]string{cellText(project.Handle)}, b.settingCells(project)...)
+		lines = append(lines, tableRow(append(row, hubMaxRuns)))
 	}
 	return append(lines, "", b.hubSettingsLine(), "")
 }
@@ -226,8 +235,8 @@ func (b boardView) settingCells(project Task) []string {
 	return cells
 }
 
-// hubSettingsLine is the line naming the settings the hub holds once.
-// These are the gate slots, the default recipe and each recipe's default run profile, by recipe name.
+// hubSettingsLine is the line under the Settings table.
+// It names the gate slots, the default recipe and each recipe's default run profile, by recipe name.
 func (b boardView) hubSettingsLine() string {
 	hub := b.modes.Hub
 	slots := unreadText

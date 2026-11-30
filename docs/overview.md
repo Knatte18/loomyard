@@ -500,7 +500,8 @@ User-facing modules each get one `lym <module>` namespace:
   A beam project's heading ends in `BEAM`.
   The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
-  and the hub's gate slots, default recipe and default run profiles.
+  beside each the hub's max runs across the prime and every beam on that machine,
+  and under them the hub's gate slots, default recipe and default run profiles.
   A released task's Queue cell holds its start number and nothing else,
   and is empty while a dependency, an adopt hold or an open front task holds it.
   A project file shows its project and the projects under it.

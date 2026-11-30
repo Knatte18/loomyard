@@ -71,12 +71,17 @@ type dobbyRun struct {
 	status shedengine.Status
 }
 
-// dobbyParentRuns lists the batten runs of the prime whose parent worktree is geom's.
+// dobbyParentRuns lists the batten runs of the prime whose parent worktree is geom's, whatever each run's state.
+func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]dobbyRun, error) {
+	return battenRunsWhere(prime, parents, func(parent string) bool { return parent == geom.Slug })
+}
+
+// battenRunsWhere lists the batten runs of the prime whose parent worktree's slug keep accepts, "" for the prime.
 // It reads them from the prime's local status files, whatever each run's state.
 // A run whose seed or parent cannot be read is left out with one Warn, so one broken run never stops the rest.
 // An invalid anchor marker in a run's pair is not skipped like a read failure:
 // the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
-func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]dobbyRun, error) {
+func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, keep func(parent string) bool) ([]dobbyRun, error) {
 	slugs, err := shedrun.List(prime)
 	if err != nil {
 		return nil, err
@@ -99,7 +104,7 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 			logger.Warn("battencli: a run's parent is unreadable and the run is left out", "slug", slug, "error", err)
 			continue
 		}
-		if parent != geom.Slug {
+		if !keep(parent) {
 			continue
 		}
 		status, found, err := readDobbyRunStatus(shedrun.StatusFile(prime, slug))
@@ -112,6 +117,70 @@ func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents 
 		}
 	}
 	return runs, nil
+}
+
+// HubSlots reads beam.hub_max_runs through the prime's config stack.
+// It also counts the runs the hub's other dobbies drive here.
+// A counted run is a batten run of the prime whose parent worktree is not geom's and that takes a slot:
+// its entry on the local board at geom.BoardDir is neither done nor gone, it is no pawl run without its landing hold,
+// and the board reads no other machine as its owner.
+// A run in state done takes a slot only while its driver lock is held.
+// A run whose seed, parent, status, owner or driver lock does not read is left out, with one Warn.
+// An invalid anchor marker in a pair fails the whole read instead, wrapping lymcwd.ErrInvalidAnchor.
+func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) (dobbyengine.HubSlots, error) {
+	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(prime))
+	if err != nil {
+		return dobbyengine.HubSlots{}, fmt.Errorf("load the prime's beam.yaml: %w", err)
+	}
+	runs, err := battenRunsWhere(prime, parents, func(parent string) bool { return parent != geom.Slug })
+	if err != nil {
+		return dobbyengine.HubSlots{}, err
+	}
+	entries, err := boardengine.ReadTasks(geom.BoardDir)
+	if err != nil {
+		return dobbyengine.HubSlots{}, fmt.Errorf("read the board: %w", err)
+	}
+	entryOf := make(map[string]boardengine.Task, len(entries))
+	for _, entry := range entries {
+		entryOf[entry.Slug] = entry
+	}
+	owners, err := boardengine.ReadOwners(geom.BoardDir)
+	if err != nil {
+		return dobbyengine.HubSlots{}, err
+	}
+	here, err := machinename.ReadIdentity()
+	if err != nil {
+		return dobbyengine.HubSlots{}, err
+	}
+	others := 0
+	for _, run := range runs {
+		entry, onBoard := entryOf[run.slug]
+		if entryEnded(entry, onBoard) || runTakesNoSlot(entry) {
+			continue
+		}
+		if run.status.State == shedengine.StateDone {
+			held, err := lockHeld(shedrun.DriverLock(prime, run.slug))
+			if err != nil {
+				logger.Warn("battencli: a done run's driver lock is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
+				continue
+			}
+			if !held {
+				continue
+			}
+		}
+		owner, err := owners.Effective(run.slug, parents.Of)
+		if errors.Is(err, lymcwd.ErrInvalidAnchor) {
+			return dobbyengine.HubSlots{}, err
+		}
+		if err != nil {
+			logger.Warn("battencli: a run's owner is unreadable and the run is left out of the hub count", "slug", run.slug, "error", err)
+			continue
+		}
+		if !boardengine.OwnedElsewhere(owner, owners.Registry, here) {
+			others++
+		}
+	}
+	return dobbyengine.HubSlots{MaxRuns: cfg.HubMaxRuns, OtherRuns: others}, nil
 }
 
 // readDobbyRunStatus reads the status file at path, reporting false when it does not exist.
@@ -577,6 +646,8 @@ func (r *DobbyViewReader) Label() string {
 }
 
 // Read builds the dobby's View at now from its liveness, state record, beam.yaml, runs, board and pause record.
+// The view also carries beam.hub_max_runs and counts it against the runs the hub's other dobbies drive.
+// When those do not read, the view omits the hub cap and shows each task awaiting a turn as held on it, with one Warn.
 // It writes nothing; it takes the dobby's lock and each driver lock for an instant to learn whether it is held.
 func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 	alive, err := dobbyengine.Live(r.geom)
@@ -603,15 +674,24 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("read the pause record: %w", err)
 	}
+	var hubCap *dobbyengine.HubSlots
+	hub, hubErr := HubSlots(r.prime, r.geom, r.parents)
+	if hubErr != nil {
+		logger.Warn("battencli: the runs in flight across the hub are unreadable and the view omits the hub cap", "dobby", r.Label(), "error", hubErr)
+	} else {
+		hubCap = &hub
+	}
 	return dobbyengine.BuildView(dobbyengine.ViewInput{
-		Worktree: r.geom.WorktreeName,
-		Project:  r.geom.Slug,
-		Alive:    alive,
-		Config:   cfg,
-		Record:   record,
-		Runs:     runs,
-		Tasks:    tasks,
-		Covers:   func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
-		Now:      now,
+		Worktree:  r.geom.WorktreeName,
+		Project:   r.geom.Slug,
+		Alive:     alive,
+		Config:    cfg,
+		Hub:       hubCap,
+		HubUnread: hubErr != nil,
+		Record:    record,
+		Runs:      runs,
+		Tasks:     tasks,
+		Covers:    func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
+		Now:       now,
 	}), nil
 }

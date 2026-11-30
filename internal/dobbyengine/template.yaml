@@ -1,4 +1,5 @@
 max_runs: 3  # the most runs of this beam's tasks dobby drives at once; 0 starts none
+hub_max_runs: 8  # the most runs the dobbies of the prime and every beam drive at once on this machine, counted together and checked beside each beam.max_runs; only the prime's value applies, so set it at the prime, at the hub or in this machine's override, never in a beam; 0 starts none
 board_tidy_every: 5  # dobby starts the board-tidy agent after this many landings; 0 never tidies
 board_tidy_timeout_min: 30  # the minutes the board-tidy agent may run before dobby gives up on it
 task_headroom: 500  # the fewest free tasks under the cgroup task limit (pids.max) for dobby to start a run; 0 never holds a start

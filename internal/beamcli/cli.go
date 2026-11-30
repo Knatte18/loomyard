@@ -337,11 +337,11 @@ func statusCmd() *cobra.Command {
 		Short:       "show the dobby and the orch of the prime and of every local beam",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Prints, once, what a beam's window draws for a dobby, for the hub's prime and
-for every local beam: whether the dobby is alive with its ` + maxRunsName() + `, each run it
+for every local beam: whether the dobby is alive with its ` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
 drives with its state, stage, time in the stage, last pass and whether it owes a
 landing notice, and each released task it has not
 started with what the task waits on -- open dependencies, another machine's
-ownership, a pause, a start batten refuses, a refused start and its retry, or ` + maxRunsName() + `.
+ownership, a pause, a start batten refuses, a refused start and its retry, ` + maxRunsName() + ` or ` + hubMaxRunsName() + `.
 A ready task shows its last refused start when one is recorded. Each entry
 carries the structured view and its rendered lines, and the beam's orch: whether its
 strand is live, whether its watcher is live and the session id it recorded.

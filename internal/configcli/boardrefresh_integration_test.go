@@ -63,6 +63,11 @@ func TestConfigWriteRerendersTheBoard(t *testing.T) {
 			wantRender: true,
 		},
 		{
+			name:       "a write of the hub's max runs re-renders the board",
+			args:       []string{"beam", "--layer", "machine", "--set", "hub_max_runs=2"},
+			wantRender: true,
+		},
+		{
 			name: "a write of a beam key the board does not show leaves it unrendered",
 			args: []string{"beam", "--layer", "local", "--set", "board_tidy_every=5"},
 		},

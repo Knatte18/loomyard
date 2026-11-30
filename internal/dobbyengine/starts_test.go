@@ -79,6 +79,104 @@ func readyTask(slug string) TaskView {
 	return TaskView{Slug: slug, Kind: "task", Status: &empty, Parent: "prime", Fingerprint: slug + "-v1"}
 }
 
+func TestStartReady_HubMaxRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	front := readyTask("fix")
+	front.Front = true
+
+	tests := []struct {
+		name  string
+		hub   HubSlots
+		runs  []RunView
+		tasks []TaskView
+		// hubErr fails the hub read.
+		hubErr error
+		// wantStarted are the tasks whose first pass the tick spawns.
+		wantStarted []string
+		// wantReads is the number of hub reads the tick makes.
+		wantReads int
+		// wantLog, when set, is a line the tick must log.
+		wantLog string
+	}{
+		{
+			name: "TheHubsOtherRunsLeaveRoomForFewerStartsThanMaxRuns", hub: HubSlots{MaxRuns: 4, OtherRuns: 2},
+			tasks: []TaskView{readyTask("a"), readyTask("b"), readyTask("c")}, wantStarted: []string{"a", "b"},
+			wantReads: 1, wantLog: "hold starts: 4 runs in flight across the hub, at beam.hub_max_runs 4",
+		},
+		{
+			name: "TheDobbysOwnRunsCountTowardTheHubCap", hub: HubSlots{MaxRuns: 3, OtherRuns: 1}, runs: []RunView{runningRun("r")},
+			tasks: []TaskView{readyTask("a"), readyTask("b")}, wantStarted: []string{"a"}, wantReads: 1,
+		},
+		{
+			name: "AHubFullOfOtherRunsStartsNothing", hub: HubSlots{MaxRuns: 2, OtherRuns: 2},
+			tasks: []TaskView{readyTask("a")}, wantReads: 1,
+		},
+		{
+			name: "AHubMaxRunsOfZeroStartsNothing", hub: HubSlots{MaxRuns: 0},
+			tasks: []TaskView{readyTask("a")}, wantReads: 1,
+		},
+		{
+			name: "AnOpenFrontTaskStartsPastAFullHub", hub: HubSlots{MaxRuns: 1, OtherRuns: 1},
+			tasks: []TaskView{front, readyTask("a")}, wantStarted: []string{"fix"},
+		},
+		{name: "ATickWithNoReadyTaskNeverReadsTheHub", hub: HubSlots{MaxRuns: 4}},
+		{
+			name: "AFailedHubReadStartsNothingAndFailsNoTick", hubErr: errors.New("beam.yaml unreadable"),
+			tasks: []TaskView{readyTask("a"), readyTask("b")}, wantReads: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPassHarness(t, tt.runs...)
+			lines := h.recordLog()
+			h.fake.tasks = tt.tasks
+			reads := 0
+			h.d.deps.HubSlots = func() (HubSlots, error) {
+				reads++
+				return tt.hub, tt.hubErr
+			}
+
+			h.tick(true)
+
+			if reads != tt.wantReads {
+				t.Errorf("hub reads = %d; want %d", reads, tt.wantReads)
+			}
+			var started []string
+			for _, task := range tt.tasks {
+				if len(h.fake.spawnsOf(task.Slug)) > 0 {
+					started = append(started, task.Slug)
+				}
+			}
+			if !slices.Equal(started, tt.wantStarted) {
+				t.Errorf("tasks started = %q; want %q", started, tt.wantStarted)
+			}
+			if tt.wantLog != "" && !slices.Contains(*lines, tt.wantLog) {
+				t.Errorf("log lines = %q; want them to hold %q", *lines, tt.wantLog)
+			}
+		})
+	}
+
+	t.Run("AHubThatFreesUpLogsTheResume", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		lines := h.recordLog()
+		h.fake.tasks = []TaskView{readyTask("a")}
+		hub := HubSlots{MaxRuns: 4, OtherRuns: 4}
+		h.d.deps.HubSlots = func() (HubSlots, error) { return hub, nil }
+		h.tick(true)
+
+		hub.OtherRuns = 2
+		h.tick(true)
+
+		const resume = "starts resume: 2 runs in flight across the hub, under beam.hub_max_runs 4"
+		if !slices.Contains(*lines, resume) {
+			t.Errorf("log lines = %q; want them to hold %q", *lines, resume)
+		}
+	})
+}
+
 func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
