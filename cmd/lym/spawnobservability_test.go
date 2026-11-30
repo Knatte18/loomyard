@@ -64,8 +64,9 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	{
 		Key: "internal/proc/memorycap_linux.go",
 		Why: "structurally barred: internal/logger imports internal/proc, so importing logger here would " +
-			"close an import cycle; the callers of RunMemoryCapped log the command and its end, " +
-			"and the one-time probe's systemd-run spawn goes unlogged, since a caller sees only its outcome",
+			"close an import cycle; the callers of RunMemoryCapped and RunScopedVia log the command and its end, " +
+			"and the systemd-run spawns of the one-time probe and of the scope check ahead of an uncapped command go unlogged, " +
+			"since a caller sees only their outcome",
 	},
 	{
 		Key: "internal/proc/processscope_linux.go",

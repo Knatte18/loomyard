@@ -26,11 +26,13 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
 // tierResult is how one tier run ended.
@@ -51,7 +53,7 @@ type tierResult struct {
 	crash string
 	// processCapped is set when the process cap killed the run's processes; such a run is never rerun.
 	processCapped bool
-	// memoryStopped is set when the memory guard or the tier's memory cap killed a process of the run;
+	// memoryStopped is set when the memory guard or a memory cap of the command's scope killed a process of the run;
 	// such a run is never rerun, bar one whose stops were all slice-pressure kills.
 	memoryStopped bool
 	// slicePressure is set when other load filled the memory limit, so the run judged no code and is rerun once.
@@ -183,7 +185,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 		printLine(request.stderr, stops.processCap)
 		causes = append(causes, stops.processCap)
 	}
-	// The memory guard printed each kill's line as it happened; the tier's cap line is printed here.
+	// The memory guard printed each kill's line as it happened; the cap line is printed here.
 	if stops.memoryCap != "" {
 		printLine(request.stderr, stops.memoryCap)
 	}
@@ -325,11 +327,11 @@ type runStops struct {
 	processCap string
 	// guardKills holds the memory guard's kill of each test binary it killed.
 	guardKills []guardKill
-	// memoryCap is the line of a kill at the tier's memory cap, empty otherwise.
+	// memoryCap is the line of a kill at the memory cap of a command's scope, empty otherwise.
 	memoryCap string
 }
 
-// memoryLines returns the memory guard's lines followed by the tier's memory cap line, when there is one.
+// memoryLines returns the memory guard's lines followed by the memory cap line, when there is one.
 func (s runStops) memoryLines() []string {
 	var lines []string
 	for _, kill := range s.guardKills {
@@ -376,6 +378,19 @@ func tierMemoryCapLine(tier string, memoryMB int) string {
 		"or raise %s with \"lym config gate\" from the prime%s", tier, capKey, memoryMB, capKey, roleClause)
 }
 
+// carriedCapKillLine is the line of a shell, named by what, that had a process killed at the session's memory cap.
+// ownCapKey is the config key that gives the shell a cap of its own, "" for a shell that has no such key.
+func carriedCapKillLine(what, ownCapKey string) string {
+	ownCap := ""
+	if ownCapKey != "" {
+		ownCap = fmt.Sprintf(", or set %s with \"lym config gate\" from the prime", ownCapKey)
+	}
+	return fmt.Sprintf("gate test: %s had a process killed by the kernel at the memory cap of the session the verb runs in, "+
+		"which its scope carries; way forward: find what holds memory without bound and fix it, then re-run the same command%s, "+
+		"or raise that session's cap and re-run from a session started under it, for an agent pane one launched after an edit of %s%s",
+		what, ownCap, configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey), roleClause)
+}
+
 // unfinishedTestsShown caps the tests the line of unfinished tests names per package.
 const unfinishedTestsShown = 10
 
@@ -406,6 +421,14 @@ func tierMemoryCapRefusal(tier string, memoryMB int, dir string, err error) stri
 	return fmt.Sprintf("gate test: the command of %s in %s did not run under its %s of %d MB: %v; "+
 		"way forward: run from a session that reaches the systemd user manager, which must hand the memory controller to its scopes, "+
 		"or remove %s with \"lym config gate\" from the prime, then re-run the same command%s", tier, dir, capKey, memoryMB, err, capKey, roleClause)
+}
+
+// scopeStartRefusal returns the refusal of a shell, named by what, that did not start in dir in its low-CPU-weight scope.
+// Such a scope keeps any memory cap of the session that started the run, so a shell it failed is not run outside it.
+func scopeStartRefusal(what, dir string, err error) string {
+	return fmt.Sprintf("gate test: %s in %s did not start in a scope of its own: %v; "+
+		"way forward: run from a session that reaches the systemd user manager, which must hand the memory controller to its scopes, "+
+		"then re-run the same command", what, dir, err)
 }
 
 // testFailures returns the failed tests of failures as the run record carries them.
@@ -546,6 +569,7 @@ func retryTier(ctx context.Context, stderr io.Writer, tier string, delay time.Du
 // While a command runs, the process cap watches every process carrying env's run marker, when env sets one,
 // and the memory guard watches its test binaries, when the request turns it on.
 // A tier with memory_mb runs each command under that cap, and a command that cannot be started under it is a refusal.
+// A kill at that cap, or at the session's cap a tier without one keeps, is among the stops.
 // A tier with `results: trx` opens each invocation's {args} with vstestResultsArgs over a fresh temp directory.
 // It refuses a call whose own args hold a results directory or a trx logger, since the gate owns those words.
 // Once the command ends, the counter reads its whole output.
@@ -623,7 +647,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		logger.Info("gate test: spawning tier command", "tier", tierName(run.number), "dir", dir, "command", command)
 		watchCtx, stopWatching := context.WithCancel(ctx)
 		var watchdogDone sync.WaitGroup
-		capKilled, runErr := runTiedChild(cmd, request.pipeWaitDelay, request.niceness, run.tier.MemoryLimit(), func(pid int) {
+		capKilled, carriedCapKilled, runErr := runTiedChild(cmd, request.pipeWaitDelay, request.niceness, run.tier.MemoryLimit(), func(pid int) {
 			if marker != "" && request.samplePeriod > 0 {
 				watchdogDone.Add(1)
 				go func() {
@@ -652,8 +676,11 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		if capKilled {
 			stops.memoryCap = tierMemoryCapLine(tierName(run.number), run.tier.MemoryMB)
 		}
+		if carriedCapKilled {
+			stops.memoryCap = carriedCapKillLine(tierName(run.number), tierKeyName(tierName(run.number), tierMemoryMBLeaf))
+		}
 		exit = tierExitCodeOf(runErr)
-		logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", capKilled)
+		logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", capKilled, "session_cap_kill", carriedCapKilled)
 		if resultsDir != "" {
 			// A last console line without a newline is still pending, and would count on top of the file's results.
 			if err := counter.Flush(); err != nil {
@@ -665,6 +692,9 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 			removeResultsDir(resultsDir)
 		}
 		if errors.Is(runErr, proc.ErrMemoryCap) && ctx.Err() == nil {
+			if run.tier.MemoryMB == 0 {
+				return 0, commands, runStops{}, scopeStartRefusal("the command of "+tierName(run.number), dir, runErr)
+			}
 			return 0, commands, runStops{}, tierMemoryCapRefusal(tierName(run.number), run.tier.MemoryMB, dir, runErr)
 		}
 		if cmd.Process == nil && ctx.Err() == nil {

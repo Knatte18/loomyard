@@ -1,4 +1,5 @@
-// child.go runs a tier's or the build's shell as a child tied to this process, and a `go` command at low CPU priority.
+// child.go runs a tier's or the build's shell as a child tied to this process, in a low-CPU-weight scope.
+// It runs a `go` command at low CPU priority.
 // It ends what a shell leaves behind and names the signals that end the verb early.
 
 package gatecli
@@ -47,9 +48,14 @@ var terminatingSignalSet = []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.
 // That reaches a process of the tree that left the group, such as a test host in a session of its own.
 // Once the child runs, lowerGroupPriority lowers the CPU priority of its process group to niceness, 0 for the default.
 // A non-nil started is called with the child's pid once it is running, before the wait.
-// A memoryLimit above 0 caps the memory of the child's tree at that many bytes through `proc.RunMemoryCappedVia`.
-// capKilled reports that the kernel killed a process of the tree at the cap.
-func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled bool, err error) {
+// The child runs through `proc.RunScopedVia`, in a scope of its own at a low CPU weight where the host can start one,
+// so a program of another cgroup wins the CPU over it, which no nice value achieves.
+// A memoryLimit above 0 caps the memory of the child's tree at that many bytes,
+// and a memoryLimit of 0 keeps the memory cap of the cgroup this process runs in.
+// capKilled reports that the kernel killed a process of the tree at a memoryLimit above 0.
+// carriedCapKilled reports that it killed one at the cap a memoryLimit of 0 kept.
+// An error wrapping `proc.ErrMemoryCap` reports a scope or cap that could not be set, in which the child never ran.
+func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memoryLimit int64, started func(pid int)) (capKilled, carriedCapKilled bool, err error) {
 	cmd.WaitDelay = pipeWaitDelay
 	env := cmd.Env
 	if env == nil {
@@ -84,14 +90,9 @@ func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 		}
 		return handle.Wait, nil
 	}
-	var waitErr error
-	if memoryLimit > 0 {
-		capKilled, waitErr = proc.RunMemoryCappedVia(cmd, memoryLimit, start)
-	} else if wait, startErr := start(cmd); startErr != nil {
-		waitErr = startErr
-	} else {
-		waitErr = wait()
-	}
+	treeKilled, waitErr := proc.RunScopedVia(cmd, memoryLimit, start)
+	capKilled = treeKilled && memoryLimit > 0
+	carriedCapKilled = treeKilled && memoryLimit == 0
 	if handle := tied.Load(); handle != nil {
 		killLeftovers(handle.Record())
 	}
@@ -99,9 +100,9 @@ func runTiedChild(cmd *exec.Cmd, pipeWaitDelay time.Duration, niceness int, memo
 	if errors.Is(waitErr, exec.ErrWaitDelay) && cmd.ProcessState != nil {
 		// Wait reports the delay only after a zero exit: a failing exit's own error wins over it.
 		logger.Warn("gate test: a process the shell left behind held its output past the wait delay", "pid", cmd.Process.Pid, "delay", pipeWaitDelay)
-		return capKilled, nil
+		return capKilled, carriedCapKilled, nil
 	}
-	return capKilled, waitErr
+	return capKilled, carriedCapKilled, waitErr
 }
 
 // runAtLowPriority runs cmd as cmd.Run does, at the low CPU priority.

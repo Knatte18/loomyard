@@ -15,7 +15,7 @@ const CgroupMount = cgroupMount
 
 // RunMemoryCappedWithStarter runs cmd capped at limit bytes in a scope that starter, standing in for systemd-run, starts.
 func RunMemoryCappedWithStarter(cmd *exec.Cmd, limit int64, starter string) (killed bool, err error) {
-	killed, _, err = runMemoryCapped(cmd, limit, memoryScope{starter: starter}, startDirect)
+	killed, _, err = runMemoryCapped(cmd, cappedWithoutSwap(limit), memoryScope{starter: starter}, startDirect)
 	return killed, err
 }
 
@@ -57,6 +57,6 @@ func ScopeStateEnded(answer string) (state string, ended bool) {
 
 // RunMemoryCappedWithoutScope runs cmd capped at limit bytes as a host whose user manager cannot cap a scope does.
 func RunMemoryCappedWithoutScope(cmd *exec.Cmd, limit int64) (killed bool, err error) {
-	killed, _, err = runMemoryCapped(cmd, limit, memoryScope{}, startDirect)
+	killed, _, err = runMemoryCapped(cmd, cappedWithoutSwap(limit), memoryScope{}, startDirect)
 	return killed, err
 }

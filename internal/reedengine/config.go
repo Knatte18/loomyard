@@ -12,6 +12,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// PaneMemoryMaxKey is the reed.yaml key of the memory cap, in MiB, of the scope each strand pane runs in.
+const PaneMemoryMaxKey = "pane_memory_max_mib"
+
 // Config represents the resolved reed.yaml configuration.
 type Config struct {
 	Tmux   string `yaml:"tmux"`
@@ -61,20 +64,20 @@ func ConfigSpec() configengine.Spec {
 		Name:     "reed",
 		Template: []byte(ConfigTemplate()),
 		Categories: map[string]configengine.Category{
-			"tmux":                configengine.CategoryExecutable,
-			"shell":               configengine.CategoryExecutable,
-			"width":               configengine.CategoryNone,
-			"height":              configengine.CategoryNone,
-			"debug_log":           configengine.CategoryCrossPair,
-			"mouse":               configengine.CategoryCrossPair,
-			"watchdog":            configengine.CategoryNone,
-			"operator_quiet_s":    configengine.CategoryNone,
-			"window_share_max":    configengine.CategoryNone,
-			"window_split":        configengine.CategoryNone,
-			"pane_memory_max_mib": configengine.CategoryNone,
-			"tmux_conf":           configengine.CategorySourcedFile,
-			"segment_colors":      configengine.CategoryNone,
-			"buttons":             configengine.CategoryExecutable,
+			"tmux":             configengine.CategoryExecutable,
+			"shell":            configengine.CategoryExecutable,
+			"width":            configengine.CategoryNone,
+			"height":           configengine.CategoryNone,
+			"debug_log":        configengine.CategoryCrossPair,
+			"mouse":            configengine.CategoryCrossPair,
+			"watchdog":         configengine.CategoryNone,
+			"operator_quiet_s": configengine.CategoryNone,
+			"window_share_max": configengine.CategoryNone,
+			"window_split":     configengine.CategoryNone,
+			PaneMemoryMaxKey:   configengine.CategoryNone,
+			"tmux_conf":        configengine.CategorySourcedFile,
+			"segment_colors":   configengine.CategoryNone,
+			"buttons":          configengine.CategoryExecutable,
 		},
 		OpenMaps: ConfigOpenMaps(),
 		RetiredKeys: map[string]configengine.Category{

@@ -56,11 +56,12 @@ type Tier struct {
 	SharedBuild bool
 	// NoCarry keeps a green run from being carried over an unchanged tree; the zero value carries.
 	NoCarry bool
-	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts; 0 leaves it uncapped.
+	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts.
+	// 0 sets no cap of the tier's own, so the command keeps the cap of the session that runs it.
 	MemoryMB int
 }
 
-// MemoryLimit returns the tier's memory cap in bytes, 0 for an uncapped tier.
+// MemoryLimit returns the tier's memory cap in bytes, 0 for a tier with no cap of its own.
 func (t Tier) MemoryLimit() int64 {
 	return int64(t.MemoryMB) << 20
 }
@@ -268,7 +269,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 	}
 	if file.MemoryMB != nil {
 		if *file.MemoryMB < 1 {
-			return Tier{}, refuse("memory_mb", fmt.Sprintf("%d; want at least 1, or no memory_mb for an uncapped tier", *file.MemoryMB))
+			return Tier{}, refuse("memory_mb", fmt.Sprintf("%d; want at least 1, or no memory_mb for a tier with no cap of its own", *file.MemoryMB))
 		}
 		tier.MemoryMB = *file.MemoryMB
 	}

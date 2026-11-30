@@ -576,11 +576,21 @@
 // and every process it starts inherits it; a group already at a higher nice value keeps it.
 // On Windows each starts in the below-normal priority class.
 // The verb itself keeps its own priority.
-// Bound: on Linux the nice value orders these processes only against the others of their own cgroup.
-// For a run with no memory cap that cgroup also holds the session that started the verb.
-// A capped tier's command runs in a scope of its own where the host can cap one.
-// Sibling cgroups share the CPU by their `cpu.weight` whatever the nice values inside them.
-// A program in another cgroup, such as a desktop application, therefore gains no priority over the run.
+// A nice value orders processes only against the others of their own cgroup.
+// Sibling cgroups share a busy CPU by their `cpu.weight`, whatever the nice values inside them.
+// So on Linux a tier's or the build's shell also runs in a transient scope of its own, through `proc.RunScopedVia`.
+// The scope's `cpu.weight` is 1 against the default of 100.
+// A program in another cgroup, such as a desktop application, then wins the CPU over the run.
+// The build's shell has no cap of its own, and neither has a tier's shell with no `gate.tiers.<tier>.memory_mb`.
+// Such a shell's scope takes the `memory.max` and `memory.swap.max` of the cgroup the verb runs in.
+// A cap on the session that started the verb therefore still holds the shell.
+// A kernel kill at that carried cap prints a line naming the shell and the session's cap.
+// It fails the tier, which is never rerun; the build's exit code alone still decides the build.
+// A shell that does not start in its scope is a refusal naming the scope and its way forward.
+// The shell runs in the verb's cgroup, at the nice value alone, where the user manager cannot cap a scope's memory.
+// It does so too when the shell's environment names neither `DBUS_SESSION_BUS_ADDRESS` nor `XDG_RUNTIME_DIR`.
+// So it does when the verb's cgroup sets no `memory.max` and no scope starts with the shell's environment.
+// Bound: the `go build` of a prebuilt `lym` and the `go list` that expands a tier's pattern stay in the verb's cgroup.
 // Bound: the other `go list` runs of a call, such as those that derive its scope, keep the verb's priority.
 // On Unix every shell command opens with `ulimit -c 0`, so no process such a shell starts writes a core dump.
 // This includes a child that a test ends with SIGABRT or SIGSEGV on purpose.
@@ -614,10 +624,11 @@
 // the tier's log and failure report carry it.
 // A tier whose only stops were slice-pressure kills, and that failed nothing else, is rerun once;
 // after any other guard kill the tier is never rerun.
+// Bound: a tier's command in a scope of its own counts toward the verb's limit only at the cgroup levels both share.
 // The guard is off when `gate.memory_quit_mb` is 0 or when `LYM_GATE_TEST_PID` names a live ancestor.
 // It is also off where `proc.TreeSample` is unsupported.
 //
-// A tier's `memory_mb` runs its command under `proc.RunMemoryCappedVia`.
+// A tier's `gate.tiers.<tier>.memory_mb` is the memory limit of its command's scope.
 // One cap holds its builds and test binaries together.
 // A kill at that cap fails the run with a line naming the tier and its cap, and the tier is never rerun.
 // On a host whose user manager cannot cap a scope, the cap limits each process's data segment instead,

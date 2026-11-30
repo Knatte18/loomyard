@@ -4,6 +4,7 @@
 // The holder that keeps the scope ends with the run and is never a child of the command.
 // A scope that never starts, ignores the cap or lacks setsid is an error,
 // and a cancel still ends a capped run through its process group.
+// A scoped run's scope holds the low CPU weight, and one with no cap of its own keeps its caller's.
 
 package proc_test
 
@@ -106,7 +107,100 @@ func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *
 	requireProcessGone(t, pid)
 }
 
-func TestRunMemoryCappedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *testing.T) {
+func TestRunScopedVia_TheScopeHoldsALowCPUWeightAndItsMemoryLimit(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	if !proc.MemoryCapCoversTree() {
+		t.Skip("this host has no systemd user manager that caps a scope's memory")
+	}
+
+	ownMax, err := os.ReadFile(filepath.Join(proc.CgroupMount, cgroupOf(t, proc.SelfCgroupFile), "memory.max"))
+	if err != nil {
+		t.Fatalf("read this process's memory.max: %v", err)
+	}
+	// A host that does not account swap has no memory.swap.max to read.
+	ownSwap := "none"
+	if data, err := os.ReadFile(filepath.Join(proc.CgroupMount, cgroupOf(t, proc.SelfCgroupFile), "memory.swap.max")); err == nil {
+		ownSwap = strings.TrimSpace(string(data))
+	}
+	cappedSwap := "0"
+	if ownSwap == "none" {
+		cappedSwap = "none"
+	}
+	// A caller with no memory limit has none to keep, so its scope sets no swap limit either.
+	keptSwap := ownSwap
+	if strings.TrimSpace(string(ownMax)) == "max" && ownSwap != "none" {
+		keptSwap = "max"
+	}
+	tests := []struct {
+		name  string
+		limit int64
+		// wantMax and wantSwap are the memory.max and memory.swap.max the scope holds.
+		wantMax  string
+		wantSwap string
+	}{
+		{"ACappedRunHoldsItsCap", testMemoryCap, strconv.Itoa(testMemoryCap), cappedSwap},
+		{"ARunWithNoCapKeepsTheCallersCgroupLimit", 0, strings.TrimSpace(string(ownMax)), keptSwap},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The shell prints its cgroup and that cgroup's memory.max and memory.swap.max.
+			// It then prints the cgroup's cpu.weight, or none where the cpu controller does not reach it.
+			script := `while IFS= read -r l; do case $l in 0::*) c=${l#0::};; esac; done < ` + proc.SelfCgroupFile + `; ` +
+				`d=` + proc.CgroupMount + `$c; echo "$c"; cat "$d/memory.max"; cat "$d/memory.swap.max" 2>/dev/null || echo none; ` +
+				`cat "$d/cpu.weight" 2>/dev/null || echo none`
+			cmd := exec.Command("sh", "-c", script)
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			if _, err := proc.RunScopedVia(cmd, tt.limit, func(cmd *exec.Cmd) (func() error, error) {
+				if err := cmd.Start(); err != nil {
+					return nil, err
+				}
+				return cmd.Wait, nil
+			}); err != nil {
+				t.Fatalf("RunScopedVia(limit %d) = %v, output %q; want no error", tt.limit, err, out.String())
+			}
+			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+			if len(lines) != 4 {
+				t.Fatalf("the scoped shell printed %q; want its cgroup, memory.max, memory.swap.max and cpu.weight", out.String())
+			}
+			if own := cgroupOf(t, proc.SelfCgroupFile); lines[0] == own {
+				t.Errorf("the scoped shell's cgroup = %q; want a scope of its own, not this process's", lines[0])
+			}
+			if lines[1] != tt.wantMax {
+				t.Errorf("the scope's memory.max = %q; want %q", lines[1], tt.wantMax)
+			}
+			if lines[2] != tt.wantSwap {
+				t.Errorf("the scope's memory.swap.max = %q; want %q", lines[2], tt.wantSwap)
+			}
+			if lines[3] == "none" {
+				t.Skip("this user manager does not hand the cpu controller to its scopes")
+			}
+			if lines[3] != "1" {
+				t.Errorf("the scope's cpu.weight = %q; want 1", lines[3])
+			}
+		})
+	}
+}
+
+// cgroupOf returns the cgroup v2 path the cgroup file at path names.
+func cgroupOf(t *testing.T, path string) string {
+	t.Helper()
+	listing, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	for _, line := range strings.Split(string(listing), "\n") {
+		if cgroup, found := strings.CutPrefix(line, "0::"); found {
+			return cgroup
+		}
+	}
+	t.Fatalf("%s holds no cgroup v2 path: %q", path, listing)
+	return ""
+}
+
+func TestRunScopedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	if !proc.MemoryCapCoversTree() {
@@ -143,18 +237,18 @@ func TestRunMemoryCappedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(
 			var out bytes.Buffer
 			cmd.Stdout = &out
 			starts := 0
-			treeKilled, err := proc.RunMemoryCappedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
+			treeKilled, err := proc.RunScopedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
 				starts++
 				return tt.start(cmd)
 			})
 			if !treeKilled || err != nil || starts != 1 || out.String() != "survived\n" {
-				t.Errorf("RunMemoryCappedVia of a shell whose child keeps %d MB under %d = tree killed %v, %v, %d starts, output %q; want a tree kill, no error, one start and survived", hogOverCap, testMemoryCap, treeKilled, err, starts, out.String())
+				t.Errorf("RunScopedVia of a shell whose child keeps %d MB under %d = tree killed %v, %v, %d starts, output %q; want a tree kill, no error, one start and survived", hogOverCap, testMemoryCap, treeKilled, err, starts, out.String())
 			}
 		})
 	}
 }
 
-func TestRunMemoryCappedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
+func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	if !proc.MemoryCapCoversTree() {
@@ -163,7 +257,7 @@ func TestRunMemoryCappedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 
 	// The shell kills itself with SIGKILL, as a process cap or an operator does, so the kernel's cap kills nothing.
 	cmd := exec.Command("sh", "-c", "kill -9 $$")
-	treeKilled, err := proc.RunMemoryCappedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
+	treeKilled, err := proc.RunScopedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -171,7 +265,7 @@ func TestRunMemoryCappedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	})
 	var exitErr *exec.ExitError
 	if treeKilled || !errors.As(err, &exitErr) {
-		t.Errorf("RunMemoryCappedVia of a shell that kills itself = tree killed %v, %v; want no tree kill and the shell's *exec.ExitError", treeKilled, err)
+		t.Errorf("RunScopedVia of a shell that kills itself = tree killed %v, %v; want no tree kill and the shell's *exec.ExitError", treeKilled, err)
 	}
 }
 

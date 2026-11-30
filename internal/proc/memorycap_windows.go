@@ -37,6 +37,16 @@ func runMemoryCappedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (kille
 	return false, false, wait()
 }
 
+// runScopedPlatform runs cmd in a job object capped at a limit above 0, starting it through start.
+// Windows has no scope to carry a cap or a CPU weight into, so a limit of 0 starts cmd in place through start.
+func runScopedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
+	if limit == 0 {
+		return false, startAndWait(cmd, start)
+	}
+	_, treeKilled, err = runMemoryCappedPlatform(cmd, limit, start)
+	return treeKilled, err
+}
+
 // memoryCapCoversTreePlatform is always true: a job object holds every process its command starts.
 func memoryCapCoversTreePlatform() bool {
 	return true

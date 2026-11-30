@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // scopeBuild labels the run record of the build step.
@@ -26,6 +27,7 @@ const scopeBuild = "build"
 // Its output passes to the call's stdout and into its log,
 // and the build is bounded by its own gate.build.timeout_min counted from now.
 // It writes the build's run record, scope form build, for the tier it precedes, and prints its summary line.
+// A kernel kill at the session's memory cap adds a line to stderr and the log, and leaves the exit code to decide.
 // It marks the build started, so no later tier runs it again.
 // ok is false when the tier must not run its command.
 // The result then holds a refusal when the shell could not start.
@@ -47,11 +49,21 @@ func (e *execution) runBuild(run tierRun, env []string) (result tierResult, ok b
 	cmd.Stdout = io.MultiWriter(e.out, &logBuffer)
 	cmd.Stderr = io.MultiWriter(e.out, &logBuffer)
 	logger.Info("gate test: spawning the build", "before", tierName(run.number), "dir", dir, "command", step.Command)
-	_, runErr := runTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
+	_, carriedCapKilled, runErr := runTiedChild(cmd, e.request.pipeWaitDelay, e.request.niceness, 0, nil)
 	exit := exitCodeOf(runErr)
 	logger.Info("gate test: the build ended", "before", tierName(run.number), "exit", exit, "error", runErr)
+	if errors.Is(runErr, proc.ErrMemoryCap) && e.ctx.Err() == nil {
+		return tierResult{refusal: scopeStartRefusal("the build", dir, runErr)}, false
+	}
 	if cmd.Process == nil && e.ctx.Err() == nil {
 		return tierResult{refusal: fmt.Sprintf("gate test: could not start the shell for the build in %s: %v; way forward: make build.dir an existing directory and put the platform shell on PATH, then re-run the same command", dir, runErr)}, false
+	}
+
+	if carriedCapKilled {
+		line := carriedCapKillLine("the build", "")
+		logger.Warn("gate test: the kernel killed a process of the build at the session's memory cap", "before", tierName(run.number), "exit", exit)
+		logBuffer.WriteString(line + "\n")
+		printLine(e.request.stderr, line)
 	}
 
 	timedOut := e.ctx.Err() == nil && errors.Is(context.Cause(buildCtx), errTimeoutMinPassed) && exit != 0

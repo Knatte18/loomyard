@@ -1,4 +1,5 @@
 // memorycap_linux.go caps a command's memory with a transient scope of the systemd user manager.
+// It also runs a command in such a scope at a low CPU weight.
 // It ends what is left in the scope once the kernel kills a process in it at the cap.
 // On a host whose user manager cannot cap a scope's memory, it limits the data segment of each process instead.
 
@@ -30,6 +31,35 @@ const systemdRun = "systemd-run"
 
 // memoryController is the cgroup controller a scope's memory limit needs.
 const memoryController = "memory"
+
+// scopeCPUWeight is the CPUWeight of a scope that yields the CPU, against the default of 100.
+// Sibling cgroups share a busy CPU in proportion to their weights, whatever the nice values inside them.
+// So the processes of another cgroup, such as a desktop application, take nearly all of it before the scope's.
+const scopeCPUWeight = "1"
+
+// noMemoryMax is what a cgroup's memory.max holds when it sets no limit.
+const noMemoryMax = "max"
+
+// cgroupSwapMaxFile names the cgroup v2 file that holds the most swap the cgroup may use.
+const cgroupSwapMaxFile = "memory.swap.max"
+
+// scopeProperties is what a scope sets on the processes it holds; its zero value sets nothing.
+type scopeProperties struct {
+	// memoryMax is the scope's memory limit in bytes, 0 for none.
+	memoryMax int64
+	// memorySwapMax is the scope's MemorySwapMax beside a memoryMax above 0, "" to set none.
+	memorySwapMax string
+	// lowCPUWeight gives the scope scopeCPUWeight.
+	lowCPUWeight bool
+}
+
+// cappedWithoutSwap returns the properties of a scope capped at limit bytes of memory with no swap.
+func cappedWithoutSwap(limit int64) scopeProperties {
+	return scopeProperties{memoryMax: limit, memorySwapMax: "0"}
+}
+
+// userBusEnvPrefixes open the environment entries through which systemd-run reaches the user manager.
+var userBusEnvPrefixes = []string{"DBUS_SESSION_BUS_ADDRESS=", "XDG_RUNTIME_DIR="}
 
 // probeMemoryCap is the memory limit of the scope the probe starts.
 const probeMemoryCap = 64 << 20
@@ -91,7 +121,7 @@ func probeMemoryScope() memoryScope {
 	}
 	bounded, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()
-	probe := exec.CommandContext(bounded, starter, memoryScopeArgs(probeMemoryCap, "cat", selfCgroupFile)...)
+	probe := exec.CommandContext(bounded, starter, scopeArgs(cappedWithoutSwap(probeMemoryCap), "cat", selfCgroupFile)...)
 	probe.WaitDelay = probeWaitDelay
 	listing, err := probe.Output()
 	if err != nil {
@@ -108,21 +138,96 @@ func probeMemoryScope() memoryScope {
 	return memoryScope{starter: starter}
 }
 
-// memoryScopeArgs returns systemd-run's arguments for running command in a scope capped at limit bytes with no swap.
+// scopeArgs returns systemd-run's arguments for running command in a scope of its own that holds properties.
 // The scope is collected once it ends, whatever ended it.
 // Its OOM policy is continue, so a kill at the cap never fails the scope with the result oom-kill.
 // A desktop's out-of-memory notifier reports each unit that ends with that result as a host low on memory,
 // and a kill at a test's own cap says nothing about the host.
-func memoryScopeArgs(limit int64, command ...string) []string {
-	return append([]string{
-		"--user", "--scope", "--quiet", "--collect",
-		"-p", "MemoryMax=" + strconv.FormatInt(limit, 10), "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", "--",
-	}, command...)
+func scopeArgs(properties scopeProperties, command ...string) []string {
+	args := []string{"--user", "--scope", "--quiet", "--collect", "-p", "OOMPolicy=continue"}
+	if properties.lowCPUWeight {
+		args = append(args, "-p", "CPUWeight="+scopeCPUWeight)
+	}
+	if properties.memoryMax > 0 {
+		args = append(args, "-p", "MemoryMax="+strconv.FormatInt(properties.memoryMax, 10))
+		if properties.memorySwapMax != "" {
+			args = append(args, "-p", "MemorySwapMax="+properties.memorySwapMax)
+		}
+	}
+	return append(append(args, "--"), command...)
 }
 
 // runMemoryCappedPlatform runs cmd capped at limit bytes by the means the probe found, starting it through start.
 func runMemoryCappedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (killed, treeKilled bool, err error) {
-	return runMemoryCapped(cmd, limit, hostMemoryScope(), start)
+	return runMemoryCapped(cmd, cappedWithoutSwap(limit), hostMemoryScope(), start)
+}
+
+// runScopedPlatform runs cmd in a scope of its own at scopeCPUWeight, starting it through start.
+// A limit above 0 caps the scope's memory as runMemoryCappedPlatform does.
+// A limit of 0 gives the scope the memory limits of the calling process's own cgroup.
+// The cap cmd leaves therefore still holds it.
+// It starts cmd in place instead where the probe found no scope that caps memory.
+// It does so too where cmd's environment names no user bus, since systemd-run could then not reach the user manager.
+// So it does where there is no cap to keep and no scope starts with cmd's environment.
+func runScopedPlatform(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
+	scope := hostMemoryScope()
+	properties := cappedWithoutSwap(limit)
+	if limit == 0 {
+		if scope.starter == "" || !namesUserBus(cmd.Env) {
+			return false, startAndWait(cmd, start)
+		}
+		properties = ownMemoryLimits()
+		// With no cap to keep, the scope only lowers the CPU weight, so one that cannot start is no reason to fail cmd.
+		// The check runs ahead of cmd, since an exec.Cmd cannot be started a second time.
+		if properties.memoryMax == 0 && !scopeStarts(scope, cmd.Env) {
+			return false, startAndWait(cmd, start)
+		}
+	}
+	properties.lowCPUWeight = true
+	_, treeKilled, err = runMemoryCapped(cmd, properties, scope, start)
+	return treeKilled, err
+}
+
+// scopeStarts reports whether systemd-run, run with the environment env, starts a scope within probeTimeout.
+func scopeStarts(scope memoryScope, env []string) bool {
+	bounded, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	check := exec.CommandContext(bounded, scope.starter, scopeArgs(scopeProperties{lowCPUWeight: true}, "/bin/sh", "-c", ":")...)
+	check.Env = env
+	check.WaitDelay = probeWaitDelay
+	return check.Run() == nil
+}
+
+// namesUserBus reports whether env, a command's environment with nil for this process's own, names the user bus.
+func namesUserBus(env []string) bool {
+	if env == nil {
+		env = os.Environ()
+	}
+	return slices.ContainsFunc(env, func(entry string) bool {
+		return slices.ContainsFunc(userBusEnvPrefixes, func(prefix string) bool {
+			return strings.HasPrefix(entry, prefix) && len(entry) > len(prefix)
+		})
+	})
+}
+
+// ownMemoryLimits returns the memory and swap limits of the calling process's own cgroup, as a scope that keeps them.
+// It returns the zero value when that cgroup sets no memory limit or its memory.max is unreadable.
+// A swap limit it does not set, or that is unreadable, is left out.
+func ownMemoryLimits() scopeProperties {
+	cgroup, ok := readCgroupV2Path(selfCgroupFile)
+	if !ok {
+		return scopeProperties{}
+	}
+	dir := filepath.Join(cgroupMount, filepath.FromSlash(cgroup))
+	limit, ok := readIntFile(filepath.Join(dir, cgroupMemoryMaxFile))
+	if !ok {
+		return scopeProperties{}
+	}
+	properties := scopeProperties{memoryMax: int64(limit)}
+	if swap, ok := readIntFile(filepath.Join(dir, cgroupSwapMaxFile)); ok {
+		properties.memorySwapMax = strconv.Itoa(swap)
+	}
+	return properties
 }
 
 // memoryCapCoversTreePlatform reports whether the host caps a command in a scope, which holds its whole tree.
@@ -130,7 +235,9 @@ func memoryCapCoversTreePlatform() bool {
 	return hostMemoryScope().starter != ""
 }
 
-// runMemoryCapped runs cmd capped at limit bytes: in a scope when scope can start one, else under a data segment limit.
+// runMemoryCapped runs cmd in a scope holding properties when scope can start one, else under a data segment limit.
+// The limit is properties.memoryMax bytes.
+// A limit of 0 runs cmd in a scope with no memory limit, so it needs a scope that can start one.
 // It starts cmd through start and waits through the wait start returns.
 // In a scope, killed reports a command the kernel ended with SIGKILL when no cancel of cmd sent one.
 // treeKilled reports that the kernel killed a process in the scope at the scope's own limit.
@@ -140,10 +247,11 @@ func memoryCapCoversTreePlatform() bool {
 // Neither is a kill at the limit of a cgroup that encloses the scope.
 // After any SIGKILL of the command or kill at the cap, every process left in the scope is killed too.
 // A cap that could not be set returns an error wrapping ErrMemoryCap.
-// So does a scope that never ran the command, or whose memory.max is not limit rounded down to a whole page.
+// So does a scope that never ran the command, or whose memory.max is not the limit rounded down to a whole page.
 // That error is never an *exec.ExitError, so it never reads as a failing command.
 // The scope path uses cmd.ExtraFiles, so cmd must carry none.
-func runMemoryCapped(cmd *exec.Cmd, limit int64, scope memoryScope, start StartFunc) (killed, treeKilled bool, err error) {
+func runMemoryCapped(cmd *exec.Cmd, properties scopeProperties, scope memoryScope, start StartFunc) (killed, treeKilled bool, err error) {
+	limit := properties.memoryMax
 	if scope.starter == "" {
 		return false, false, runDataLimited(cmd, limit, start)
 	}
@@ -159,12 +267,15 @@ func runMemoryCapped(cmd *exec.Cmd, limit int64, scope memoryScope, start StartF
 	}
 	// Closing release ends the holder, after the scope's events are read and on every return.
 	defer release.Close()
-	// The kernel rounds a cgroup's memory.max down to a whole page.
-	wantMax := limit &^ int64(unix.Getpagesize()-1)
+	wantMax := noMemoryMax
+	if limit > 0 {
+		// The kernel rounds a cgroup's memory.max down to a whole page.
+		wantMax = strconv.FormatInt(limit&^int64(unix.Getpagesize()-1), 10)
+	}
 	// systemd-run moves itself into the scope and then becomes the shell, which becomes the command,
 	// so the pid and process group stay cmd's own.
-	shell := []string{"/bin/sh", "-c", scopeStartScript, "sh", strconv.FormatInt(wantMax, 10), cmd.Path}
-	cmd.Args = append([]string{systemdRun}, memoryScopeArgs(limit, append(shell, cmd.Args[1:]...)...)...)
+	shell := []string{"/bin/sh", "-c", scopeStartScript, "sh", wantMax, cmd.Path}
+	cmd.Args = append([]string{systemdRun}, scopeArgs(properties, append(shell, cmd.Args[1:]...)...)...)
 	cmd.Path = scope.starter
 	cmd.ExtraFiles = []*os.File{marker, holderEnd}
 	var cancelled atomic.Bool
@@ -187,7 +298,7 @@ func runMemoryCapped(cmd *exec.Cmd, limit int64, scope memoryScope, start StartF
 		return false, false, err
 	}
 	if !ranUnderCap {
-		return false, false, fmt.Errorf("%w: the scope did not run the command under a %s of %d bytes, and %s ended with: %v", ErrMemoryCap, cgroupMemoryMaxFile, wantMax, systemdRun, err)
+		return false, false, fmt.Errorf("%w: the scope did not run the command under a %s of %s, and %s ended with: %v", ErrMemoryCap, cgroupMemoryMaxFile, wantMax, systemdRun, err)
 	}
 	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
 	killed = ok && status.Signaled() && status.Signal() == syscall.SIGKILL

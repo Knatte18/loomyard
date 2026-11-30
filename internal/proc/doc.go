@@ -52,13 +52,21 @@
 // An allocation past that limit fails in the process, and the call reports no kill.
 // On Windows the command runs in a kill-on-close job object with a job memory limit.
 // That limit fails an allocation the same way.
-// RunMemoryCappedVia runs a command under the same cap through a caller's own start and wait.
+// RunScopedVia runs a command in such a scope through a caller's own start and wait, with a cap or with none of its own.
+// The scope's `CPUWeight` is 1, against the default of 100.
+// Sibling cgroups share a busy CPU by their weights whatever the nice values inside them,
+// so a program of another cgroup, such as a desktop application, wins the CPU over the command.
+// With no cap of its own, the scope keeps the `memory.max` and `memory.swap.max` of the caller's own cgroup.
+// So a cap on the session the command leaves still holds.
+// It starts the command in place, with neither a scope nor a weight, where no scope can be started or reached.
+// With no cap to keep, it learns that from a scope it starts ahead of the command.
 // A cap that could not be set returns an error wrapping `ErrMemoryCap`.
 // So does a scope that never ran the command, or one whose `memory.max` is not the cap.
 // MemoryCapCoversTree reports whether the cap bounds a command's whole tree as one.
 // Only the data segment limit does not.
 // proc cannot log, so the caller logs the command it hands over and its end.
 // The one-time probe's `systemd-run` spawn goes unlogged; a caller sees only its outcome, through MemoryCapCoversTree.
+// So does the scope started ahead of a command with no cap to keep, whose outcome is where the command runs.
 //
 // CapProcessMemory moves a process that is already running into a new transient scope with a memory cap and no swap.
 // It asks the systemd user manager over D-Bus through `busctl`.
