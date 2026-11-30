@@ -205,9 +205,15 @@
 //   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch` and `beam.window_placement`
 //     are per-task settings, read only through LookupPullRequest, LookupLandNotice, LookupAutonomy,
 //     LookupRunWatch, LookupWindowPlacement and LookupWithSource.
-//     LookupWithSource also names the worktree of the chain whose own files set the value, or the hub-wide default.
+//     LookupWithSource also names the worktree of the chain whose own files set the value, or TemplateSource.
 //     A task's value is the one its own worktree's files set, else each parent worktree's own value up to the prime,
-//     else the hub's default layer's, else the template's.
+//     else the template's.
+//     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
+//   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
+//     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
+//     and drop it from the default file.
+//     A value the key does not take, an envsource marker included, stays in the default file where the prime
+//     leaves the key unset.
 //   - LookupAutonomy answers an AutonomyLevel: false, true or full.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
 //     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers

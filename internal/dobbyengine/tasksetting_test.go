@@ -1,6 +1,6 @@
 // tasksetting_test.go pins the lookup of the per-task beam settings.
 // They are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
-// It pins which of a task's own files, its parents' files, the hub default and the template decides.
+// It pins which of a task's own files, its parents' files and the template decides.
 // It also pins the refusal of a bad value.
 
 package dobbyengine
@@ -93,28 +93,22 @@ func TestLookupTaskSettings(t *testing.T) {
 		task, parent, prime string
 		// taskLocal is the task's local file.
 		taskLocal string
-		// hub is the board's default layer.
-		hub  string
-		want string
+		want      string
 		// wantSource is the anchor index LookupWithSource names as the place that set the value.
 		wantSource int
 	}{
 		{name: "the task's local file wins over its worktree file and over the parent", task: "off", taskLocal: "on", parent: "off", want: "on", wantSource: 0},
 		{name: "the task's local file turns a worktree on off", task: "on", taskLocal: "off", parent: "on", want: "off", wantSource: 0},
 		{name: "a task that sets nothing takes the parent's value over the prime's", parent: "off", prime: "on", want: "off", wantSource: 1},
-		{name: "a task that sets nothing takes the parent's on over the hub default", parent: "on", hub: "off", want: "on", wantSource: 1},
 		{name: "a lower value overrides a parent's on", task: "off", parent: "on", want: "off", wantSource: 0},
 		{name: "a lower value overrides a parent's off", task: "on", parent: "off", want: "on", wantSource: 0},
-		{name: "the prime's own file applies when nothing nearer sets the key", prime: "off", hub: "on", want: "off", wantSource: 2},
-		{name: "a hub default that is on applies when no anchor sets the key", hub: "on", want: "on", wantSource: HubWideSource},
-		{name: "a hub default that is off applies when no anchor sets the key", hub: "off", want: "off", wantSource: HubWideSource},
-		{name: "a hub default never counts as the prime's own setting", prime: "on", hub: "off", want: "on", wantSource: 2},
+		{name: "the prime's own file applies when nothing nearer sets the key", prime: "off", want: "off", wantSource: 2},
 	}
 	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey} {
 		for _, tt := range tests {
 			t.Run(key+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
-				taskDir, parentDir, primeDir, board := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+				taskDir, parentDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
 				for dir, value := range map[string]string{taskDir: tt.task, parentDir: tt.parent, primeDir: tt.prime} {
 					if value != "" {
 						writeBeamLayer(t, dir, settingDocument(key, value))
@@ -123,11 +117,8 @@ func TestLookupTaskSettings(t *testing.T) {
 				if tt.taskLocal != "" {
 					writeBeamLocalLayer(t, taskDir, settingDocument(key, tt.taskLocal))
 				}
-				if tt.hub != "" {
-					writeBeamLayer(t, board, settingDocument(key, tt.hub))
-				}
 
-				chain := TaskSettingChain{Anchors: []string{taskDir, parentDir, primeDir}, Board: board}
+				chain := TaskSettingChain{Anchors: []string{taskDir, parentDir, primeDir}}
 				got, err := lookupAsText(key, chain)
 				if err != nil || got != tt.want {
 					t.Errorf("lookup of %s = %q, %v; want %q", key, got, err, tt.want)
@@ -142,20 +133,19 @@ func TestLookupTaskSettings(t *testing.T) {
 	t.Run("run_watch takes the nearest value that sets it, else the template's", func(t *testing.T) {
 		t.Parallel()
 		rows := []struct {
-			name                                string
-			task, taskLocal, parent, prime, hub string
-			want                                string
+			name                           string
+			task, taskLocal, parent, prime string
+			want                           string
 		}{
 			{name: "the task's local file wins over its worktree file", task: RunWatchOff, taskLocal: RunWatchRows, want: RunWatchRows},
 			{name: "a task that sets nothing takes the parent's value over the prime's", parent: RunWatchOff, prime: RunWatchRows, want: RunWatchOff},
-			{name: "the hub default applies when no anchor sets the key", hub: RunWatchRows, want: RunWatchRows},
 			{name: "nothing set anywhere takes the template's value", want: RunWatchStops},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {
 				t.Parallel()
-				taskDir, parentDir, primeDir, board := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-				for dir, value := range map[string]string{taskDir: row.task, parentDir: row.parent, primeDir: row.prime, board: row.hub} {
+				taskDir, parentDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
+				for dir, value := range map[string]string{taskDir: row.task, parentDir: row.parent, primeDir: row.prime} {
 					if value != "" {
 						writeBeamLayer(t, dir, settingDocument(RunWatchKey, value))
 					}
@@ -164,7 +154,7 @@ func TestLookupTaskSettings(t *testing.T) {
 					writeBeamLocalLayer(t, taskDir, settingDocument(RunWatchKey, row.taskLocal))
 				}
 
-				got, err := LookupRunWatch(TaskSettingChain{Anchors: []string{taskDir, parentDir, primeDir}, Board: board})
+				got, err := LookupRunWatch(TaskSettingChain{Anchors: []string{taskDir, parentDir, primeDir}})
 				if err != nil || got != row.want {
 					t.Errorf("LookupRunWatch() = %q, %v; want %q", got, err, row.want)
 				}
@@ -175,20 +165,19 @@ func TestLookupTaskSettings(t *testing.T) {
 	t.Run("window_placement takes the nearest value that sets it, else the template's", func(t *testing.T) {
 		t.Parallel()
 		rows := []struct {
-			name                          string
-			taskLocal, beam, prime, board string
-			want                          string
+			name                   string
+			taskLocal, beam, prime string
+			want                   string
 		}{
 			{name: "the task's local file wins over its parent beam's worktree file", taskLocal: "same", beam: "next", want: "same"},
 			{name: "a task that sets nothing takes its beam's value over the prime's", beam: "same", prime: "next", want: "same"},
-			{name: "the hub default applies when no anchor sets the key", board: "next", want: "next"},
 			{name: `nothing set anywhere takes the template's ""`, want: ""},
 		}
 		for _, row := range rows {
 			t.Run(row.name, func(t *testing.T) {
 				t.Parallel()
-				taskDir, beamDir, primeDir, board := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-				for dir, value := range map[string]string{beamDir: row.beam, primeDir: row.prime, board: row.board} {
+				taskDir, beamDir, primeDir := t.TempDir(), t.TempDir(), t.TempDir()
+				for dir, value := range map[string]string{beamDir: row.beam, primeDir: row.prime} {
 					if value != "" {
 						writeBeamLayer(t, dir, settingDocument(WindowPlacementKey, value))
 					}
@@ -199,7 +188,7 @@ func TestLookupTaskSettings(t *testing.T) {
 					writeBeamLocalLayer(t, taskDir, settingDocument(WindowPlacementKey, row.taskLocal))
 				}
 
-				got, err := LookupWindowPlacement(TaskSettingChain{Anchors: []string{taskDir, beamDir, primeDir}, Board: board})
+				got, err := LookupWindowPlacement(TaskSettingChain{Anchors: []string{taskDir, beamDir, primeDir}})
 				if err != nil || got != row.want {
 					t.Errorf("LookupWindowPlacement() = %q, %v; want %q", got, err, row.want)
 				}
@@ -221,7 +210,7 @@ func TestLookupTaskSettings(t *testing.T) {
 
 	t.Run("nothing set anywhere takes the template's values", func(t *testing.T) {
 		t.Parallel()
-		chain := TaskSettingChain{Anchors: []string{t.TempDir(), t.TempDir()}, Board: t.TempDir()}
+		chain := TaskSettingChain{Anchors: []string{t.TempDir(), t.TempDir()}}
 		if got, err := LookupPullRequest(chain); err != nil || got != "review" {
 			t.Errorf("LookupPullRequest() = %q, %v; want review", got, err)
 		}
@@ -231,16 +220,8 @@ func TestLookupTaskSettings(t *testing.T) {
 		if got, err := LookupAutonomy(chain); err != nil || got != AutonomyOff {
 			t.Errorf("LookupAutonomy() = %q, %v; want %q", got, err, AutonomyOff)
 		}
-		if got, source, err := LookupWithSource(chain, PullRequestKey); err != nil || got != "review" || source != HubWideSource {
-			t.Errorf("LookupWithSource(pull_request) = %q, %d, %v; want review, %d", got, source, err, HubWideSource)
-		}
-	})
-
-	t.Run("a chain with no board dir skips the hub default", func(t *testing.T) {
-		t.Parallel()
-		got, err := LookupPullRequest(TaskSettingChain{Anchors: []string{t.TempDir()}})
-		if err != nil || got != "review" {
-			t.Errorf("LookupPullRequest() = %q, %v; want review", got, err)
+		if got, source, err := LookupWithSource(chain, PullRequestKey); err != nil || got != "review" || source != TemplateSource {
+			t.Errorf("LookupWithSource(pull_request) = %q, %d, %v; want review, %d", got, source, err, TemplateSource)
 		}
 	})
 }
@@ -291,45 +272,39 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 		name  string
 		key   string
 		value string
-		// place is where the bad value is written: worktree, local or hub.
-		place string
+		// local writes the bad value into the local file instead of the worktree file.
+		local bool
 		// wantValues, when set, is the list of values the refusal must name.
 		wantValues string
 	}{
-		{name: "run_watch all in a worktree file", key: RunWatchKey, value: "all", place: "worktree", wantValues: "[stops rows off]"},
-		{name: "window_placement left in a worktree file", key: WindowPlacementKey, value: "left", place: "worktree", wantValues: "[ off same next]"},
-		{name: "pull_request required in a worktree file", key: PullRequestKey, value: "required", place: "worktree"},
-		{name: "land_notice all in a worktree file", key: LandNoticeKey, value: "all", place: "worktree"},
-		{name: "land_notice per-task in a worktree file", key: LandNoticeKey, value: "per-task", place: "worktree"},
-		{name: "pull_request on, renamed to review, in a worktree file", key: PullRequestKey, value: "on", place: "worktree"},
-		{name: "pull_request merge, renamed to trail, in a local file", key: PullRequestKey, value: "merge", place: "local"},
-		{name: "pull_request unknown in a local file", key: PullRequestKey, value: "maybe", place: "local"},
-		{name: "land_notice merge in the hub default", key: LandNoticeKey, value: "merge", place: "hub"},
-		{name: "autonomy yes in a worktree file", key: AutonomyKey, value: "yes", place: "worktree"},
-		{name: "autonomy on in a local file", key: AutonomyKey, value: "on", place: "local"},
+		{name: "run_watch all in a worktree file", key: RunWatchKey, value: "all", wantValues: "[stops rows off]"},
+		{name: "window_placement left in a worktree file", key: WindowPlacementKey, value: "left", wantValues: "[ off same next]"},
+		{name: "pull_request required in a worktree file", key: PullRequestKey, value: "required"},
+		{name: "land_notice all in a worktree file", key: LandNoticeKey, value: "all"},
+		{name: "land_notice per-task in a worktree file", key: LandNoticeKey, value: "per-task"},
+		{name: "pull_request on, renamed to review, in a worktree file", key: PullRequestKey, value: "on"},
+		{name: "pull_request merge, renamed to trail, in a local file", key: PullRequestKey, value: "merge", local: true},
+		{name: "pull_request unknown in a local file", key: PullRequestKey, value: "maybe", local: true},
+		{name: "autonomy yes in a worktree file", key: AutonomyKey, value: "yes"},
+		{name: "autonomy on in a local file", key: AutonomyKey, value: "on", local: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			anchor, board := t.TempDir(), t.TempDir()
+			anchor := t.TempDir()
 			// Quoted, so autonomy's on is written as the text "on" the key refuses, not as the boolean settingDocument maps it to.
 			document := tt.key + ": \"" + tt.value + "\"\n"
-			var wantPath string
+			wantPath := configengine.ConfigFile(anchor, "beam")
 			wantCommand := "lym config beam --set "
-			switch tt.place {
-			case "worktree":
-				writeBeamLayer(t, anchor, document)
-				wantPath = configengine.ConfigFile(anchor, "beam")
-			case "local":
+			if tt.local {
 				writeBeamLocalLayer(t, anchor, document)
 				wantPath = configengine.LocalFile(anchor, "beam")
 				wantCommand = "lym config beam --layer local --set "
-			case "hub":
-				writeBeamLayer(t, board, document)
-				wantPath = configengine.ConfigFile(board, "beam")
+			} else {
+				writeBeamLayer(t, anchor, document)
 			}
 
-			_, err := lookupAsText(tt.key, TaskSettingChain{Anchors: []string{anchor}, Board: board})
+			_, err := lookupAsText(tt.key, TaskSettingChain{Anchors: []string{anchor}})
 			if err == nil {
 				t.Fatalf("lookup of %s = _, nil; want a refusal", tt.key)
 			}

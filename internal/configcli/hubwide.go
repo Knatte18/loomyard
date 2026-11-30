@@ -12,8 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -327,6 +330,50 @@ func rollBack(path string, snap fileSnapshot, cause error) error {
 	return cause
 }
 
+// defaultDeniedError words the refusal of a write of key, which module's board file never takes.
+// The way forward is the prime's own worktree file, whose value every worktree below the prime inherits.
+func defaultDeniedError(module configreg.Module, key string) error {
+	return fmt.Errorf("%s takes no value from the hub's default file: a task's value comes from its own worktree up to the prime, and the prime's own value is the hub's; way forward: run \"lym config %s --set %s=<value>\" from the hub's prime worktree",
+		configengine.KeyName(module.Name, key), module.Name, key)
+}
+
+// refuseDefaultDeniedSet refuses a set naming a key the module's DefaultDenied names, whatever value the file holds.
+func refuseDefaultDeniedSet(module configreg.Module, setKeys []string) error {
+	for _, key := range setKeys {
+		if slices.Contains(module.DefaultDenied, key) {
+			return defaultDeniedError(module, key)
+		}
+	}
+	return nil
+}
+
+// refuseDefaultDeniedEdit refuses an editor save that adds a key the module's DefaultDenied names, or changes its value.
+// A save that keeps such a key at its existing value passes, so a file that still holds one stays editable.
+// A document that does not parse is left to the strict load that follows.
+func refuseDefaultDeniedEdit(module configreg.Module, before, after []byte) error {
+	if len(module.DefaultDenied) == 0 {
+		return nil
+	}
+	var was, now map[string]any
+	if yaml.Unmarshal(after, &now) != nil {
+		return nil
+	}
+	if yaml.Unmarshal(before, &was) != nil {
+		was = nil
+	}
+	for _, key := range module.DefaultDenied {
+		value, set := now[key]
+		if !set {
+			continue
+		}
+		if old, held := was[key]; held && reflect.DeepEqual(old, value) {
+			continue
+		}
+		return defaultDeniedError(module, key)
+	}
+	return nil
+}
+
 // validateHubFile loads module's board file strictly, alone, so a malformed edit never reaches the Bolt checkout.
 func validateHubFile(boardDir string, module configreg.Module) error {
 	_, err := configengine.Load(configengine.Dirs{Board: boardDir}, module.Spec())
@@ -367,7 +414,8 @@ func reportHubWrite(out io.Writer, module, path string, commitErr, writeErr erro
 // The file is validated strictly before the commit, then loaded alone through the module's own loader.
 // Its command dirs are checked against the prime, and the file is restored on any failure.
 // The check refuses the write only with a failure the file did not already have.
-func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, commit hubCommitFunc) int {
+// setKeys are the keys a set names, nil for an unset; one the board file never takes is refused before the write.
+func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write layerWrite, setKeys []string, commit hubCommitFunc) int {
 	path := configengine.ConfigFile(dirs.board, module.Name)
 	boardDirs := configengine.Dirs{Board: dirs.board}
 	var preserved []string
@@ -376,7 +424,9 @@ func setHubWide(dirs configDirs, out io.Writer, module configreg.Module, write l
 		snap, err := snapshotFile(path)
 		if err == nil {
 			before := checkHubModule(dirs, module)
-			preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
+			if err = refuseDefaultDeniedSet(module, setKeys); err == nil {
+				preserved, err = write(boardDirs, module.Spec(), configengine.LayerDefault)
+			}
 			if err == nil {
 				err = validateHubFile(dirs.board, module)
 			}
@@ -464,6 +514,9 @@ func copyStagedToHub(path, staging string, base []byte, template string, dirs co
 	staged, err := os.ReadFile(staging)
 	if err != nil {
 		return fmt.Errorf("read staging copy: %w", err)
+	}
+	if err := refuseDefaultDeniedEdit(module, current, staged); err != nil {
+		return err
 	}
 	before := checkHubModule(dirs, module)
 	if err := fsx.AtomicWriteBytes(path, staged); err != nil {

@@ -41,8 +41,8 @@ const requiredLoss = "review does not keep what required meant: `lym beam ready`
 
 // requiredWayForward says how to make every landing go through a pull request again.
 const requiredWayForward = "to require a pull request for every landing, require pull requests with GitHub branch rules" +
-	" on the parent branch, which review follows; `lym config beam --layer default --set pull_request=trail` from the prime" +
-	" also demands one for every landing, but it opens and squash-merges that pull request on GitHub at once, with no review"
+	" on the parent branch, which review follows; `lym config beam --set pull_request=trail` in the prime's worktree" +
+	" also demands one for every landing that inherits the prime's value, but it opens and squash-merges that pull request on GitHub at once, with no review"
 
 // retiredReplacements maps each key's value the per-task lookup retired to the value that stands in for it.
 func retiredReplacements() map[string]map[string]string {

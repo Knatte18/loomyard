@@ -628,7 +628,7 @@ func protectedParentWayForward(worktree, branch string) string {
 		"then run `git fetch origin` and `git reset --keep origin/%s` in %s; "+
 		"so that later landings go through a pull request lym squash-merges at once, set %s to trail, "+
 		"with `lym config beam --set pull_request=trail` in the parent's worktree, "+
-		"`lym config beam --layer default --set pull_request=trail` from the prime, or the task's run_settings",
+		"in the prime's worktree for every task that inherits the prime's value, or the task's run_settings",
 		branch, branch, branch, worktree, configengine.KeyName(beamsetting.Module, beamsetting.PullRequestKey))
 }
 

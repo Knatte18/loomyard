@@ -55,7 +55,8 @@ func writeMachineFile(t *testing.T, l *lymcwd.Location, spec configengine.Spec, 
 }
 
 // TestBeamModes pins what the board's reader answers for the root and a beam.
-// Each value comes with the worktree whose own files set it: root for the prime, empty for the hub-wide default.
+// Each value comes with the worktree whose own files set it: root for the prime, empty for the template.
+// The hub's default beam.yaml takes no part in a per-task setting, so its pull_request is not read.
 // A window placement of "" takes this machine's desktop placement, set by the machine.
 // beam.max_runs reads through the worktree's own stack, never its parent's.
 // The beam also gets its parent branch from its origin record and its pull request from its landing record.
@@ -102,7 +103,7 @@ func TestBeamModes(t *testing.T) {
 		Machine: machine,
 		Root: boardengine.BeamMode{
 			Autonomy:        boardengine.SettingValue{Value: "on", SetBy: boardengine.RootSubject},
-			PullRequest:     boardengine.SettingValue{Value: "off"},
+			PullRequest:     boardengine.SettingValue{Value: "review"},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
 		},
@@ -182,7 +183,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 		Machine: machine,
 		Root: boardengine.BeamMode{
 			Autonomy:        boardengine.SettingValue{Value: "on", SetBy: boardengine.RootSubject},
-			PullRequest:     boardengine.SettingValue{Value: "off"},
+			PullRequest:     boardengine.SettingValue{Value: "review"},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
 		},

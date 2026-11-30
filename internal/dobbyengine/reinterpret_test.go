@@ -45,7 +45,7 @@ func TestReinterpretPerTaskSettings(t *testing.T) {
 			existing:    "pull_request: required\n",
 			wantValues:  map[string]any{"pull_request": "review"},
 			wantRewrote: []string{"pull_request: required is retired; it now reads review"},
-			wantFlagged: [][]string{{"pull_request: required", requiredFlag, "lym beam ready", "lym config beam --layer default --set pull_request=trail", "GitHub branch rules"}},
+			wantFlagged: [][]string{{"pull_request: required", requiredFlag, "lym beam ready", "lym config beam --set pull_request=trail` in the prime's worktree", "GitHub branch rules"}},
 		},
 		{
 			name:        "an all land_notice becomes on",

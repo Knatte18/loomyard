@@ -10,7 +10,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -20,7 +19,6 @@ import (
 // Each anchor's worktree name stands beside it, "" for the prime.
 // A worktree with no directory in the hub on this machine is left out, so its parent's value applies.
 // A cycle among the parents ends the walk at the prime.
-// The board is the hub's Bolt checkout, whose default layer applies when no worktree sets a key.
 // A parent that does not read, or a worktree whose anchor does not resolve, is an error naming it.
 func TaskSettingChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
 	var chain dobbyengine.TaskSettingChain
@@ -46,6 +44,5 @@ func TaskSettingChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSett
 	}
 	chain.Anchors = append(chain.Anchors, prime.AnchorPath())
 	chain.Names = append(chain.Names, "")
-	chain.Board = fabriclayout.BoltDir(prime.HubPath)
 	return chain, nil
 }

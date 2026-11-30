@@ -4,6 +4,7 @@
 // ResetKeep moves HEAD and the index and carries uncommitted changes across.
 // IsLocalChangeRefusal reports whether err is the refusal over a local change, not another failure.
 // CherryPick replays one commit onto HEAD, and CherryPickAbort abandons a cherry-pick in progress.
+// UnstagePaths puts the index entries of named paths back to HEAD's.
 
 package gitrepo
 
@@ -41,6 +42,19 @@ func (r *Repo) ResetKeep(sha string) error {
 	_, err := r.runChecked("reset", "--keep", sha)
 	if err != nil {
 		return fmt.Errorf("gitrepo: reset --keep %s in %s: %w", sha, r.path, err)
+	}
+	return nil
+}
+
+// UnstagePaths puts the index entries of files back to HEAD's via `git reset`, leaving the working tree as it is.
+// A path HEAD does not hold leaves the index.
+// files must be plain paths relative to the checkout root.
+func (r *Repo) UnstagePaths(files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	if _, err := r.runChecked(append([]string{"reset", "-q", "HEAD", "--"}, files...)...); err != nil {
+		return fmt.Errorf("gitrepo: reset the index of %s in %s: %w", strings.Join(files, ", "), r.path, err)
 	}
 	return nil
 }

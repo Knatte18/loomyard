@@ -34,6 +34,7 @@
 // An incomplete pair, a worktree whose directory is gone and a mid-merge worktree are skipped.
 // A mid-merge skip leaves the stamp absent, so the next verb that loads a reconciled config retries.
 // So do a skipped hub-wide write and a failed carry of the board entries' run_settings.
+// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml.
 // The hub-wide write is skipped, leaving the stamp absent, when the board cannot be brought up to date.
 // A board with no upstream is never skipped.
 // A hub-wide commit that landed locally writes the stamp whether or not its push has landed.
@@ -62,6 +63,19 @@
 // Its marker and its skip rule are of the same kind.
 // It rewrites that file in each worktree but the prime.
 // It flags each worktree where unattended still decides the value.
+//
+// # The hub's beam settings
+//
+// A per-task beam setting takes no value from the board's beam.yaml: the prime's own beam.yaml holds the hub's value.
+// Inside the hub-wide write, the walk moves each such setting the board's file still holds into the prime's own file.
+// It moves a setting only where the prime leaves the key unset, and commits that file in the prime first.
+// It then drops each from the board's file, which the hub-wide commit carries.
+// Where the prime leaves a key unset, a value the key does not take stays in the board's file.
+// An envsource marker is such a value.
+// The step runs on every walk, and finds nothing once the board's file holds no such setting.
+// A prime mid-merge leaves both files as they are.
+// So does a prime beam.yaml with uncommitted changes, which the move commit would otherwise take in.
+// What it moved, dropped or kept joins the walk's `[reconcile notice]` to the hub's orch.
 //
 // # The pair call
 //

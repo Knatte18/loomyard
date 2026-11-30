@@ -227,7 +227,8 @@ func unsetKeys(keys []string) layerWrite {
 // A default-layer file is written at the board dir and committed in the Bolt checkout;
 // a local override is written uncommitted, and a worktree file syncs fabric.
 // A result the module's loader newly refuses leaves the file as it was.
-func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, sync syncFunc, commit hubCommitFunc) int {
+// setKeys are the keys write sets, nil for an unset.
+func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, setKeys []string, sync syncFunc, commit hubCommitFunc) int {
 	// Look up the module; its declared open maps let --set add or rewrite one entry.
 	mod, ok := configreg.Lookup(module)
 	if !ok {
@@ -242,7 +243,7 @@ func setModule(dirs configDirs, out io.Writer, module string, write layerWrite, 
 		if exitCode, refused := dirs.refuseHubWrite(out); refused {
 			return exitCode
 		}
-		return setHubWide(dirs, out, mod, write, commit)
+		return setHubWide(dirs, out, mod, write, setKeys, commit)
 	case configengine.LayerMachine:
 		if exitCode, refused := dirs.refuseHubWrite(out); refused {
 			return exitCode
@@ -436,10 +437,10 @@ func dispatch(l *lymcwd.Location, out io.Writer, args []string, edit configengin
 		if err != nil {
 			return output.Err(out, err.Error())
 		}
-		return setModule(dirs, out, args[0], setPairs(pairs), sync, commit)
+		return setModule(dirs, out, args[0], setPairs(pairs), writtenKeys(setFlags, nil), sync, commit)
 	}
 	if len(unsetFlags) > 0 {
-		return setModule(dirs, out, args[0], unsetKeys(unsetFlags), sync, commit)
+		return setModule(dirs, out, args[0], unsetKeys(unsetFlags), nil, sync, commit)
 	}
 
 	// The --print path is read-only and never opens the editor, so it runs before any edit dispatch.

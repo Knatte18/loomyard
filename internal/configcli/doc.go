@@ -21,6 +21,9 @@
 // With no flag, a verb addresses the module's own file:
 // the worktree file of a per-worktree module and the hub file of a hub-wide one.
 // `--layer default` writes the Bolt checkout's file of any module through the hub write path.
+// A `--set` there naming a key of the module's `configreg.Module.DefaultDenied` is refused, whatever its value.
+// An editor save is refused when it adds such a key or changes its value.
+// A per-task beam setting is such a key, and the refusal names a set of the prime's own worktree file instead.
 // `--layer worktree` writes the worktree file and syncs fabric.
 // A hub-wide module has none, and the refusal names the way forward.
 // `--layer machine` and `--layer local` never commit and run no fabric sync.

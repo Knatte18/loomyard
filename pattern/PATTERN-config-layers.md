@@ -127,10 +127,22 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 - The value the task's own worktree sets applies.
   A task sets it through its board `run_settings`, which batten copies into the worktree's local layer.
 - A worktree that does not set it takes its parent worktree's value, up through the beams to the prime.
-- With no worktree in the chain setting it, the hub's default layer applies, else the template.
+- With no worktree in the chain setting it, the template applies.
+  The prime's value is the hub's: the hub's default `beam.yaml` takes no part.
 - "Sets" means written in that worktree's own files, its worktree file or its local file, read through `configengine.TopLevelValue`.
-  A merged value never counts, so a hub default is never a worktree's own setting.
+  A merged value never counts.
 - A value set lower down overrides the one above in both directions; absence means the parent's value.
+- The hub's default `beam.yaml` takes none of these keys, which `configreg`'s `DefaultDenied` names for the module.
+  `lym config beam --layer default` refuses to set one, naming the prime's worktree file,
+  and a seed of that file from the prime leaves them out.
+  `hubreconcile`'s walk moves one an older build left there into the prime's own `beam.yaml`, where the prime leaves it unset,
+  committing the prime's file before the board's file drops it.
+  A value the key does not take stays in the board's file, flagged with a way forward,
+  and uncommitted changes to the prime's file hold the move for a later walk.
+  It runs on every walk and is no `configreg.Reinterpretation`:
+  a reinterpretation rewrites only the hub base file behind a once-per-hub marker, and this step must commit the prime first.
+- `beam.max_runs` and the other worktree-wide keys still stack the hub's default file under each worktree's own file.
+  The prime's file reaches no beam's stack, so the default file is the one place that sets every worktree's value at once.
 - No board field carries a per-task beam setting.
 - The board files show the root's and each beam's value, and the worktree that set it, through the same lookup:
   `hubgeom.BeamModes` reads them with `LookupWithSource`.
@@ -142,4 +154,4 @@ Rule: Writing a hub base file, from any package: only the units the hub tuned, n
 
 ## Config reinterpretation
 
-Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker.
+Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.

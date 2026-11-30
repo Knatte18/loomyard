@@ -1663,6 +1663,55 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
+			name: "default layer refuses a per-task beam key naming the prime's own file and leaves the board file as it was", module: "beam", layer: "default",
+			setFlags: []string{"autonomy=true"}, seedBoard: "max_runs: 3\n", wantCode: 1, wantErr: "lym config beam --set autonomy=<value>", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertJSONErrContains(t, out, "beam.autonomy")
+				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
+			},
+		},
+		{
+			name: "default layer still writes beam.max_runs", module: "beam", layer: "default",
+			setFlags: []string{"max_runs=2"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "beam"))
+				if err != nil || !strings.Contains(string(data), "max_runs: 2") {
+					t.Errorf("board beam.yaml = %q, %v; want max_runs: 2", data, err)
+				}
+			},
+		},
+		{
+			name: "default layer editor save setting a per-task beam key is refused and leaves the board file", module: "beam", layer: "default",
+			seedBoard: "max_runs: 3\n", editor: fakeEditor("max_runs: 3\nrun_watch: rows\n", nil), wantCode: 1, wantErr: "beam.run_watch", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
+			},
+		},
+		{
+			name: "default layer refuses a per-task beam key set to the value the board file already holds", module: "beam", layer: "default",
+			setFlags: []string{"autonomy=true"}, seedBoard: "autonomy: true\n", wantCode: 1, wantErr: "lym config beam --set autonomy=<value>", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "autonomy: true\n", false)
+			},
+		},
+		{
+			name: "default layer sets another key on a board file that still holds a per-task beam key", module: "beam", layer: "default",
+			setFlags: []string{"max_runs=2"}, seedBoard: "max_runs: 3\nautonomy: true\n", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				data, err := os.ReadFile(configengine.ConfigFile(fx.board, "beam"))
+				if err != nil || !strings.Contains(string(data), "max_runs: 2") || !strings.Contains(string(data), "autonomy: true") {
+					t.Errorf("board beam.yaml = %q, %v; want max_runs: 2 and autonomy: true kept", data, err)
+				}
+			},
+		},
+		{
+			name: "default layer editor save keeping an existing per-task beam key goes through", module: "beam", layer: "default",
+			seedBoard: "max_runs: 3\nautonomy: true\n", editor: fakeEditor("max_runs: 4\nautonomy: true\n", nil), wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 4\nautonomy: true\n", false)
+			},
+		},
+		{
 			name: "print reads the selected layer's file", module: "loom", layer: "local", printOnly: true,
 			seedLocal: "review:\n  max_bounces: 5\n",
 			check: func(t *testing.T, fx hubFixture, out string) {

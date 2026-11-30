@@ -167,7 +167,8 @@
 // The link is the one the landing record names, so GitHub may already have closed or merged that pull request.
 // The file header of the root and of each open beam carries that mode line led by the project's own settings.
 // A BeamMode setting is bold when the project sets it itself.
-// Otherwise it is italic with the place it inherits from: a project, the hub-wide default or this machine's config.
+// Otherwise it is italic with the place it inherits from: a project, P0, a default or this machine's config.
+// P0's own value of a per-task setting is the hub's, and a default is the template's or the hub's default beam.max_runs.
 // A failed read renders the board with no Settings section and no mode line, and logs a warning.
 // board-data.js is the board's view projection as `window.BOARD = <JSON>;`.
 // Each entry in it carries a revision, the SHA-256 of its stored encoding, which Board.View and the render both take.

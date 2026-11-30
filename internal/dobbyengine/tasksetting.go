@@ -2,7 +2,7 @@
 // They are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
 // A task's value is the one its own worktree's files set.
 // Failing that, it is the value of the nearest worktree above it that sets one, up to the prime.
-// Failing all of those, it is the hub's default layer's, else the template's.
+// Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
 
 package dobbyengine
 
@@ -27,9 +27,11 @@ type TaskSettingChain struct {
 	// Names are the worktree names of Anchors in the same order, "" for the prime's.
 	// Only a caller that reads where a value was set needs them.
 	Names []string
-	// Board is the hub's board directory, whose default layer applies when no worktree of Anchors sets the key.
-	// Empty means no default layer.
-	Board string
+}
+
+// TaskSettingKeys returns the keys of beam.yaml's per-task settings, which only the per-task lookup reads.
+func TaskSettingKeys() []string {
+	return beamsetting.TaskKeys()
 }
 
 // LookupPullRequest returns the beam.pull_request the task at the chain's head lands by:
@@ -87,27 +89,21 @@ func lookupTaskSetting(chain TaskSettingChain, key string) (string, error) {
 	return value, err
 }
 
-// HubWideSource is the anchor index LookupWithSource answers when no worktree of the chain sets the key.
-// The hub's default layer, else the template, then decides.
-const HubWideSource = -1
+// TemplateSource is the anchor index LookupWithSource answers when no worktree of the chain sets the key,
+// so the template decides.
+const TemplateSource = -1
 
 // LookupWithSource returns the value of the per-task key for the task at the chain's head, as its run reads it.
-// It also returns the index into the chain's Anchors of the worktree whose own files set the value, or HubWideSource.
+// It also returns the index into the chain's Anchors of the worktree whose own files set the value, or TemplateSource.
 // Each anchor's own files, its worktree file and its local file, are read in chain order,
 // and the first that sets the key decides.
-// With none set, the board's default layer decides, and then the template.
+// With none set, the template decides.
 // An envsource marker in the winning value is expanded the way a load of beam.yaml expands it.
 // beam.autonomy answers "false", "true" or "full".
 // A value the key does not take is refused, naming the file that set it.
 func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor int, err error) {
-	places := make([]configengine.Dirs, 0, len(chain.Anchors)+1)
-	for _, dir := range chain.Anchors {
-		places = append(places, configengine.Dirs{Anchor: dir})
-	}
-	if chain.Board != "" {
-		places = append(places, configengine.Dirs{Board: chain.Board})
-	}
-	for index, dirs := range places {
+	for index, dir := range chain.Anchors {
+		dirs := configengine.Dirs{Anchor: dir}
 		raw, path, set, err := ownTaskSetting(dirs, key)
 		if err != nil {
 			return "", 0, fmt.Errorf("look up %s: %w", keyName(key), err)
@@ -115,14 +111,11 @@ func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor 
 		if !set {
 			continue
 		}
-		expanded, err := expandEnvMarkers(dirs, key, raw)
+		expanded, err := expandEnvMarkers(dir, key, raw)
 		if err != nil {
 			return "", 0, fmt.Errorf("expand %s in %s: %w", keyName(key), path, err)
 		}
-		if index >= len(chain.Anchors) {
-			index = HubWideSource
-		}
-		value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(dirs.Anchor, beamsetting.Module))
+		value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(dir, beamsetting.Module))
 		return value, index, err
 	}
 	var template map[string]any
@@ -130,21 +123,17 @@ func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor 
 		return "", 0, fmt.Errorf("decode beam.yaml's template: %w", err)
 	}
 	value, err = checkTaskSetting(key, template[key], "beam.yaml's template", false)
-	return value, HubWideSource, err
+	return value, TemplateSource, err
 }
 
-// expandEnvMarkers expands the envsource markers of a text value, with the environment of the place dirs names.
+// expandEnvMarkers expands the envsource markers of a text value, with the environment of the worktree at anchor.
 // A value that is no text, or holds no marker, comes back as it is.
-func expandEnvMarkers(dirs configengine.Dirs, key string, value any) (any, error) {
+func expandEnvMarkers(anchor, key string, value any) (any, error) {
 	text, isText := value.(string)
 	if !isText || !strings.Contains(text, "${") {
 		return value, nil
 	}
-	baseDir := dirs.Anchor
-	if baseDir == "" {
-		baseDir = dirs.Board
-	}
-	env, err := envsource.Build(baseDir)
+	env, err := envsource.Build(anchor)
 	if err != nil {
 		return nil, fmt.Errorf("build environment: %w", err)
 	}

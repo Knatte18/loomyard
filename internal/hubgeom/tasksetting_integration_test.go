@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -19,7 +18,7 @@ import (
 )
 
 // TestTaskSettingChain pins the anchors a per-task beam setting is looked up through:
-// the task's worktree, each parent's and the prime's, nearest first, with the Bolt dir as the board.
+// the task's worktree, each parent's and the prime's, nearest first.
 // A slug with no worktree on this machine is left out, and an empty slug names the prime alone.
 func TestTaskSettingChain(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -52,7 +51,6 @@ func TestTaskSettingChain(t *testing.T) {
 		t.Fatalf("write board.json: %v", err)
 	}
 
-	wantBoard := fabriclayout.BoltDir(l.HubPath)
 	tests := []struct {
 		name string
 		slug string
@@ -72,9 +70,6 @@ func TestTaskSettingChain(t *testing.T) {
 			}
 			if !slices.Equal(got.Anchors, tt.want) {
 				t.Errorf("TaskSettingChain(%q).Anchors = %v; want %v", tt.slug, got.Anchors, tt.want)
-			}
-			if got.Board != wantBoard {
-				t.Errorf("TaskSettingChain(%q).Board = %q; want %q", tt.slug, got.Board, wantBoard)
 			}
 		})
 	}

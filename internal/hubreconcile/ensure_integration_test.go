@@ -840,6 +840,259 @@ func TestEnsure_RenamesUnattendedInThisMachinesLocalFilesOfAMarkedHub(t *testing
 	}
 }
 
+// TestEnsure_MovesTheBoardsPerTaskBeamSettingsIntoThePrime walks a board whose beam.yaml holds per-task beam settings.
+// One the prime's own beam.yaml leaves unset moves into that file, committed in the prime;
+// one the prime sets is only dropped, and the board's file keeps its beam.max_runs.
+// A second walk finds nothing to move.
+func TestEnsure_MovesTheBoardsPerTaskBeamSettingsIntoThePrime(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newPrimeOnlyHub(t)
+	geom := geometryOf(h)
+	beamRel := configengine.ConfigFileRel("beam")
+	gitkit.CommitFile(t, h.BoardDir(), beamRel, "autonomy: true\npull_request: \"trail\"\nmax_runs: 5\n", "fixture: per-task beam settings in the board's beam.yaml")
+	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "pull_request: \"off\"\n", "fixture: the prime sets its own pull_request")
+	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
+	readValues := func(dir string) map[string]any {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, beamRel))
+		if err != nil {
+			t.Fatalf("read %s: %v", beamRel, err)
+		}
+		var values map[string]any
+		if err := yaml.Unmarshal(data, &values); err != nil {
+			t.Fatalf("parse %q: %v", data, err)
+		}
+		return values
+	}
+	subject := "lym: move the hub's beam settings into the prime for build " + fabricengine.BinaryLabel()
+	movedCommits := func() int {
+		t.Helper()
+		return strings.Count(gitkit.Git(t, h.PrimeRecords(), "log", "--format=%s"), subject)
+	}
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	if got, want := readValues(h.PrimeRecords()), map[string]any{"autonomy": true, "pull_request": "off"}; !maps.Equal(got, want) {
+		t.Errorf("prime beam.yaml = %v; want %v", got, want)
+	}
+	if got, want := readValues(h.BoardDir()), map[string]any{"max_runs": 5}; !maps.Equal(got, want) {
+		t.Errorf("board beam.yaml = %v; want %v", got, want)
+	}
+	if got := movedCommits(); got != 1 {
+		t.Errorf("prime commits titled %q = %d; want 1", subject, got)
+	}
+	assertClean(t, h.PrimeRecords())
+	assertClean(t, h.BoardDir())
+	mailed := strings.Join(orchMail.lines(h.BoardDir()), "\n")
+	for _, want := range []string{"beam.yaml beam.autonomy: true moved", "beam.yaml beam.pull_request: trail is dropped"} {
+		if !strings.Contains(mailed, want) {
+			t.Errorf("orch mail = %q; want a reconcile notice naming %q", mailed, want)
+		}
+	}
+	if key, found := stampKey(t, geom); !found || key != runningKey() {
+		t.Errorf("stamp = (%q, %v); want the running key", key, found)
+	}
+
+	if err := os.Remove(geom.StampPath()); err != nil {
+		t.Fatalf("remove the stamp: %v", err)
+	}
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("second Ensure: %v", err)
+	}
+	if got := movedCommits(); got != 1 {
+		t.Errorf("prime commits titled %q after a second walk = %d; want still 1", subject, got)
+	}
+}
+
+// boardBeamSettings is a board beam.yaml holding one per-task beam setting and one worktree-wide key.
+const boardBeamSettings = "autonomy: true\nmax_runs: 5\n"
+
+// commitBoardBeamSettings gives the hub a board beam.yaml for the walk to move and no board remote.
+// It returns the beam.yaml path relative to a records or board checkout.
+func commitBoardBeamSettings(t *testing.T, h *hubforge.Hub) string {
+	t.Helper()
+	beamRel := configengine.ConfigFileRel("beam")
+	gitkit.CommitFile(t, h.BoardDir(), beamRel, boardBeamSettings, "fixture: a per-task beam setting in the board's beam.yaml")
+	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
+	return beamRel
+}
+
+// readOrEmpty returns the file's content, "" when it is absent.
+func readOrEmpty(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(data)
+}
+
+// TestEnsure_LeavesBothBeamFilesWhenThePrimeCannotTakeTheMove walks a hub whose prime cannot take the move:
+// a merge in progress, an uncommitted or untracked beam.yaml, or a commit that fails.
+// Both files keep their bytes, the prime gets no commit and the stamp stays absent.
+func TestEnsure_LeavesBothBeamFilesWhenThePrimeCannotTakeTheMove(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		arrange func(t *testing.T, h *hubforge.Hub, beamRel string)
+		wantErr bool
+	}{
+		{
+			name: "MidMerge",
+			arrange: func(t *testing.T, h *hubforge.Hub, _ string) {
+				markMergeRecord(t, h.PrimeRecords())
+			},
+		},
+		{
+			name: "UncommittedEdit",
+			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
+				gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "max_runs: 2\n", "fixture: the prime's beam.yaml")
+				if err := os.WriteFile(filepath.Join(h.PrimeRecords(), beamRel), []byte("max_runs: 4\n"), 0o644); err != nil {
+					t.Fatalf("edit the prime's beam.yaml: %v", err)
+				}
+			},
+		},
+		{
+			name: "UntrackedFile",
+			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
+				gitkit.Git(t, h.PrimeRecords(), "rm", "-q", "--ignore-unmatch", "--", filepath.ToSlash(beamRel))
+				gitkit.Git(t, h.PrimeRecords(), "commit", "-q", "--allow-empty", "-m", "fixture: no tracked beam.yaml")
+				path := filepath.Join(h.PrimeRecords(), beamRel)
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatalf("create the prime's config dir: %v", err)
+				}
+				if err := os.WriteFile(path, []byte("max_runs: 4\n"), 0o644); err != nil {
+					t.Fatalf("write the prime's beam.yaml: %v", err)
+				}
+			},
+		},
+		{
+			name: "RejectedCommit",
+			arrange: func(t *testing.T, h *hubforge.Hub, beamRel string) {
+				gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "max_runs: 2\n", "fixture: the prime's beam.yaml")
+				// A rejecting hook fails the commit after its file is staged.
+				hook := gitkit.Git(t, h.PrimeRecords(), "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit")
+				if err := os.MkdirAll(filepath.Dir(hook), 0o755); err != nil {
+					t.Fatalf("create the hooks dir: %v", err)
+				}
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+					t.Fatalf("write the pre-commit hook: %v", err)
+				}
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newPrimeOnlyHub(t)
+			geom := geometryOf(h)
+			beamRel := commitBoardBeamSettings(t, h)
+			tt.arrange(t, h, beamRel)
+			primeFile := filepath.Join(h.PrimeRecords(), beamRel)
+			primeBefore, commitsBefore := readOrEmpty(t, primeFile), commitCount(t, h.PrimeRecords())
+
+			if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); (err != nil) != tt.wantErr {
+				t.Fatalf("Ensure() error = %v; want an error: %v", err, tt.wantErr)
+			}
+
+			if got := readOrEmpty(t, primeFile); got != primeBefore {
+				t.Errorf("prime beam.yaml = %q; want %q, unchanged", got, primeBefore)
+			}
+			if got := readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel)); got != boardBeamSettings {
+				t.Errorf("board beam.yaml = %q; want %q, unchanged", got, boardBeamSettings)
+			}
+			if got := commitCount(t, h.PrimeRecords()); got != commitsBefore {
+				t.Errorf("prime records commits %d -> %d; want none", commitsBefore, got)
+			}
+			if staged := gitkit.Git(t, h.PrimeRecords(), "diff", "--cached", "--name-only"); staged != "" {
+				t.Errorf("prime records hold %q staged; want nothing", staged)
+			}
+			if _, found := stampKey(t, geom); found {
+				t.Errorf("stamp written although the beam setting still waits to move")
+			}
+		})
+	}
+}
+
+// TestEnsure_ABoardWriteThatFailsAfterTheMoveKeepsTheValueInBothFiles walks a hub twice.
+// The first walk's hub-wide write fails once the prime has committed the moved value.
+func TestEnsure_ABoardWriteThatFailsAfterTheMoveKeepsTheValueInBothFiles(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newPrimeOnlyHub(t)
+	geom := geometryOf(h)
+	beamRel := commitBoardBeamSettings(t, h)
+	boardFile, primeFile := filepath.Join(h.BoardDir(), beamRel), filepath.Join(h.PrimeRecords(), beamRel)
+	commitsBefore := commitCount(t, h.PrimeRecords())
+
+	if err := hubreconcile.EnsureFailingAfterHubWideWrite(geom, hubreconcile.Options{}, errors.New("the board write is made to fail")); err == nil {
+		t.Fatal("EnsureFailingAfterHubWideWrite() = nil; want the failure")
+	}
+
+	if got := readOrEmpty(t, boardFile); got != boardBeamSettings {
+		t.Errorf("board beam.yaml = %q; want %q, restored", got, boardBeamSettings)
+	}
+	if got := readOrEmpty(t, primeFile); !strings.Contains(got, "autonomy: true") {
+		t.Errorf("prime beam.yaml = %q; want the moved autonomy", got)
+	}
+	if got := commitCount(t, h.PrimeRecords()); got != commitsBefore+1 {
+		t.Fatalf("prime records commits %d -> %d; want the move commit alone", commitsBefore, got)
+	}
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("second Ensure: %v", err)
+	}
+
+	if got := readOrEmpty(t, boardFile); strings.Contains(got, "autonomy") || !strings.Contains(got, "max_runs: 5") {
+		t.Errorf("board beam.yaml = %q after the second walk; want autonomy dropped and max_runs kept", got)
+	}
+	if got := commitCount(t, h.PrimeRecords()); got != commitsBefore+1 {
+		t.Errorf("prime records commits %d -> %d after the second walk; want no second move commit", commitsBefore, got)
+	}
+}
+
+// TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps walks a board whose one per-task beam setting its key refuses.
+// The value stays in the board's file, the orch is told, and nothing is left for a later walk to move.
+func TestEnsure_KeepsARefusedBeamValueInTheBoardAndStamps(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newPrimeOnlyHub(t)
+	geom := geometryOf(h)
+	beamRel := configengine.ConfigFileRel("beam")
+	const refused = "autonomy: \"true\"\n"
+	gitkit.CommitFile(t, h.BoardDir(), beamRel, refused, "fixture: a refused value in the board's beam.yaml")
+	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
+	commitsBefore := commitCount(t, h.PrimeRecords())
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	if got := readOrEmpty(t, filepath.Join(h.BoardDir(), beamRel)); got != refused {
+		t.Errorf("board beam.yaml = %q; want %q, unchanged", got, refused)
+	}
+	if got := commitCount(t, h.PrimeRecords()); got != commitsBefore {
+		t.Errorf("prime records commits %d -> %d; want none", commitsBefore, got)
+	}
+	mailed := strings.Join(orchMail.lines(h.BoardDir()), "\n")
+	if want := "beam.yaml beam.autonomy: true is not a value the key takes"; !strings.Contains(mailed, want) {
+		t.Errorf("orch mail = %q; want a reconcile notice naming %q", mailed, want)
+	}
+	if key, found := stampKey(t, geom); !found || key != runningKey() {
+		t.Errorf("stamp = (%q, %v); want the running key", key, found)
+	}
+}
+
 // commitOldRunSettings commits a board whose one entry holds a run_settings object with an old loom key.
 func commitOldRunSettings(t *testing.T, h *hubforge.Hub) {
 	t.Helper()

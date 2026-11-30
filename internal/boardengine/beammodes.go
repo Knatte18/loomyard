@@ -72,7 +72,7 @@ type SettingValue struct {
 	// SetBy is the slug of the worktree whose own files set Value.
 	// RootSubject stands for the prime.
 	// MachineSubject stands for this machine's own config.
-	// It is empty when no worktree sets it, so the hub-wide default decides.
+	// It is empty when no worktree sets it, so a default decides: the template, or for beam.max_runs the hub's default file.
 	SetBy string
 	// Unread reports that the value did not read, so the board files say so in its place.
 	Unread bool
@@ -148,8 +148,8 @@ const columnBeam = "Beam"
 
 // The texts that name where an inherited value comes from.
 const (
-	// hubWideSourceText names the hub-wide default.
-	hubWideSourceText = "hub-wide"
+	// defaultSourceText names a value no worktree sets, which a default decides.
+	defaultSourceText = "default"
 	// machineSourceText names this machine's own config.
 	machineSourceText = "machine"
 )
@@ -311,11 +311,11 @@ func (b boardView) settingText(setting SettingValue, own string) string {
 // sourceText names the place setBy as an inherited value's source.
 // That is a project's handle, the root's P0 or this machine's config.
 // A worktree with no handle on the board is named by its slug.
-// An empty setBy names the hub-wide default.
+// An empty setBy names a default.
 func (b boardView) sourceText(setBy string) string {
 	switch setBy {
 	case "":
-		return hubWideSourceText
+		return defaultSourceText
 	case RootSubject:
 		return rootProject.Handle
 	case MachineSubject:

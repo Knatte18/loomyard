@@ -219,7 +219,7 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey} {
+	for _, key := range TaskSettingKeys() {
 		local := stack.Origins[key].Layer == configengine.LayerLocal
 		if _, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml", local); err != nil {
 			return Config{}, err
@@ -245,7 +245,7 @@ func CheckLocalValues(document []byte) error {
 	if err := yaml.Unmarshal(document, &keys); err != nil {
 		return configengine.MarkInvalid(fmt.Errorf("unmarshal beam run settings: %w", err))
 	}
-	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey} {
+	for _, key := range TaskSettingKeys() {
 		value, set := keys[key]
 		if !set {
 			continue

@@ -274,7 +274,7 @@ func TestPRReview_Call(t *testing.T) {
 		{
 			name: "AFailedModeLookupHaltsNamingTheErrorAndTheFix", modeErr: errors.New("bad yaml"), origin: githubOrigin,
 			wantOutcome: shedengine.Stuck, wantHalt: true,
-			wantReason: []string{"beam.pull_request for this landing could not be read", "bad yaml", "lym config beam --set pull_request=", "--layer default", "run_settings", "lym loom resume"},
+			wantReason: []string{"beam.pull_request for this landing could not be read", "bad yaml", "lym config beam --set pull_request=", "in the prime's worktree", "run_settings", "lym loom resume"},
 		},
 		{
 			name: "MergeWithALocalOriginHaltsWithItsWayForward", mode: "trail", origin: localOrigin,

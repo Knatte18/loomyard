@@ -8,6 +8,8 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 )
@@ -101,6 +103,17 @@ func (f *Fabric) CodeWorktreeChanges() ([]string, error) {
 		return nil, fmt.Errorf("fabricengine: code checkout worktree changes: %w", err)
 	}
 	return paths, nil
+}
+
+// RecordsFileUncommitted reports whether the records checkout holds an uncommitted change to file:
+// an edit, a staged change, a deletion or an untracked file.
+// file is relative to the checkout root.
+func (f *Fabric) RecordsFileUncommitted(file string) (bool, error) {
+	paths, err := f.records.WorktreeChangedFiles()
+	if err != nil {
+		return false, fmt.Errorf("fabricengine: records checkout worktree changes: %w", err)
+	}
+	return slices.Contains(paths, filepath.ToSlash(file)), nil
 }
 
 // Status reports every uncommitted path on both sides of the warp<->weft pair, merged into one side-labelled slice.

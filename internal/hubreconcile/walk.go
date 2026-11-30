@@ -84,7 +84,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return err
 	}
 	if skipped {
-		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the board's run_settings were not carried or a worktree is mid-merge, so the build stamp stays stale and the next verb that loads a reconciled config retries")
+		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the hub's beam settings were not moved, the board's run_settings were not carried or a worktree is mid-merge, so the build stamp stays stale and the next verb that loads a reconciled config retries")
 		return nil
 	}
 	return writeStamp(geom.StampPath(), running)
@@ -121,6 +121,7 @@ func readCurrentStamp(path, key string) (s stamp, current bool) {
 // It reports whether any step was skipped.
 // The hub-wide write is skipped when the board cannot be brought up to date, and a worktree when it is mid-merge.
 // A failed carry counts as skipped too.
+// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml.
 // The lines of the old keys it moved are mailed once it ends, a failed walk included.
 // The next walk finds no old key to report, so no later mail can carry them.
 func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err error) {
@@ -139,7 +140,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	var moved []string
 	defer func() { notifyMovedKeys(geom.BoardDir, fabricengine.BinaryLabel(), moved) }()
 
-	hubWideSkipped, hubMoved, err := reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
+	hubWideSkipped, beamDeferred, hubMoved, err := reconcileHubWide(geom.BoardDir, prime, worktrees, fabricengine.BinaryLabel(), hooks)
 	moved = append(moved, hubMoved...)
 	if err != nil {
 		return false, err
@@ -154,7 +155,7 @@ func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err
 	if err != nil {
 		return false, err
 	}
-	skipped = hubWideSkipped || carrySkipped || primeSkipped
+	skipped = hubWideSkipped || beamDeferred || carrySkipped || primeSkipped
 
 	for {
 		worktrees, err := fabricengine.CodeWorktrees(geom.WorktreePath)
@@ -222,6 +223,10 @@ var spawnBoardSync = boardengine.SpawnSync
 // A seed-only module's template base that the pass wrote joins the commit beside its file.
 // A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied.
 // Its marker joins the commit.
+// A per-task beam setting the board's beam.yaml holds moves into the prime's own beam.yaml, committed in the prime.
+// One whose key the prime already sets is dropped instead.
+// The board's file without the moved and dropped settings joins the commit.
+// A value its key does not take stays in the board's file.
 // The heddle overview is rendered afresh from what heddle holds, and joins the commit when its bytes changed.
 // The board is pulled first: when it cannot be brought up to date, nothing is written and skipped is true.
 // A reconcile or commit failure restores the board's config files and the overview to their prior bytes.
@@ -233,7 +238,8 @@ var spawnBoardSync = boardengine.SpawnSync
 // The walk never waits on that push.
 // A refusal of it reaches the orch as a failed-push record; a spawn failure is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
-func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped bool, moved []string, err error) {
+// beamDeferred reports that uncommitted changes to the prime's beam.yaml held the per-task settings back.
+func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, beamDeferred bool, moved []string, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
 	var notices, followed, movedKeys []string
@@ -268,12 +274,20 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if err != nil {
 				return nil, err
 			}
+			beamChanged, deferred, beamLines, err := moveBeamDefaultsToPrime(boardDir, prime, label)
+			if err != nil {
+				return nil, err
+			}
+			beamDeferred = deferred
+			if beamChanged {
+				reinterpreted = append(reinterpreted, configengine.ConfigFileRel(dobbyengine.ConfigSpec().Name))
+			}
 			for _, rel := range reinterpreted {
 				if !slices.Contains(written, rel) {
 					written = append(written, rel)
 				}
 			}
-			notices = lines
+			notices = append(lines, beamLines...)
 			if renderHeddleOverview(boardDir) {
 				written = append(written, heddleengine.OverviewFileName)
 			}
@@ -287,17 +301,17 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	}
 	res, err := bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(filepath.Dir(boardDir)))
 	if err != nil {
-		return false, nil, failRestoringConfig(prior, boardErrorFor(boardDir, err))
+		return false, false, nil, failRestoringConfig(prior, boardErrorFor(boardDir, err))
 	}
 	if res.Skipped != "" {
-		return true, nil, nil
+		return true, false, nil, nil
 	}
 	notifyReinterpretations(boardDir, label, notices)
 	notifyTemplateFollowed(boardDir, label, followed)
 	if err := spawnBoardSync(boardDir); err != nil {
 		logger.Warn("hubreconcile: the detached board sync did not start, so the board's commits wait for the board's next push", "board", boardDir, "committed", res.Committed, "error", err)
 	}
-	return false, movedKeys, nil
+	return false, beamDeferred, movedKeys, nil
 }
 
 // renderHeddleOverview renders the heddle overview in boardDir afresh and reports whether its bytes changed.

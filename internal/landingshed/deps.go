@@ -523,7 +523,7 @@ type PullRequestDeps struct {
 	CommitRecord func() error
 	// Mode reads `beam.pull_request` for the landing run through the per-task lookup.
 	// The run's own worktree's files apply first, then the nearest parent worktree's value.
-	// After those come the hub's default layer and the template.
+	// After those comes the template.
 	// A returned error is a lookup that failed, and it names the file to fix.
 	Mode func() (string, error)
 	// Origin reads the facts about the task pair's origin that a pull request needs.

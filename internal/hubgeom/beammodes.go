@@ -187,7 +187,7 @@ func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.Se
 
 // readBeamSetting reads the per-task key over chain.
 // The value's SetBy is the slug of the worktree that set it, and the root's subject stands for the prime.
-// SetBy is empty when the hub-wide default decides.
+// SetBy is empty when the template decides.
 // A failed read is marked unread with a warning.
 func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine.SettingValue {
 	value, anchor, err := dobbyengine.LookupWithSource(chain, key)
@@ -196,7 +196,7 @@ func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine
 		return boardengine.SettingValue{Unread: true}
 	}
 	setting := boardengine.SettingValue{Value: value}
-	if anchor != dobbyengine.HubWideSource {
+	if anchor != dobbyengine.TemplateSource {
 		setting.SetBy = chain.Names[anchor]
 		if setting.SetBy == "" {
 			setting.SetBy = boardengine.RootSubject
@@ -206,7 +206,7 @@ func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine
 }
 
 // readMaxRuns reads beam.max_runs through the config stack of worktree, whose board subject is own.
-// SetBy is own when the worktree's own files set the key, and empty when the hub-wide default or the template decides.
+// SetBy is own when the worktree's own files set the key, and empty when the hub's default file or the template decides.
 // A failed read is marked unread with a warning.
 func readMaxRuns(worktree *lymcwd.Location, own string) boardengine.SettingValue {
 	cfg, err := dobbyengine.LoadConfig(fabricengine.ConfigDirs(worktree))

@@ -140,7 +140,7 @@ func TestFinalize_PullRequest(t *testing.T) {
 	}{
 		{
 			name: "AFailedModeLookupHaltsNamingTheErrorAndTheFixBehindTheLandingPrefix", modeErr: errors.New("bad yaml"),
-			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"beam.pull_request for this landing could not be read", "bad yaml", "lym config beam", "--layer default", "run_settings", "lym loom resume"},
+			wantOutcome: shedengine.Stuck, wantHalt: true, wantReason: []string{"beam.pull_request for this landing could not be read", "bad yaml", "lym config beam", "in the prime's worktree", "run_settings", "lym loom resume"},
 		},
 		{
 			name: "AResolverHaltIsStuckBehindTheLandingPrefix", mode: "trail", origin: &Origin{},

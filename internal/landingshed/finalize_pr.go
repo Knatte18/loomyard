@@ -50,7 +50,7 @@ type prLanding struct {
 // beamModeUnreadableReason is the Stuck reason of a failed lookup of beam.pull_request for a landing.
 // err is the lookup's error.
 func beamModeUnreadableReason(err error) string {
-	return fmt.Sprintf("%s for this landing could not be read: %v; way forward: fix the beam.yaml file the error names, with lym config beam --set pull_request=<review|off|trail|merge-in> run in that worktree, or for the hub's default file with lym config beam --layer default --set pull_request=<review|off|trail|merge-in> from the prime, then run lym loom resume; a run_settings change applies from the next run", beamPullRequestName(), err)
+	return fmt.Sprintf("%s for this landing could not be read: %v; way forward: fix the beam.yaml file the error names, with lym config beam --set pull_request=<review|off|trail|merge-in> run in that worktree, or in the prime's worktree for every task that inherits the prime's value, then run lym loom resume; a run_settings change applies from the next run", beamPullRequestName(), err)
 }
 
 // pushHaltReason is the Stuck reason of a push of the task branch that failed for a reason other than a transient one.

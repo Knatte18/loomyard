@@ -96,7 +96,7 @@ func notifyReinterpretations(boardDir, label string, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	line := fmt.Sprintf("%s lym build %s changed what a value in the hub's config means, and the reconcile carried the hub's files across: %s", noticePrefix, label, strings.Join(lines, "; "))
+	line := fmt.Sprintf("%s lym build %s changed what a value in the hub's config means, and the reconcile carried the hub's files across or flagged what it left: %s", noticePrefix, label, strings.Join(lines, "; "))
 	logger.Warn("hubreconcile: a reinterpretation rewrote or flagged a hub config value", "board", boardDir, "lines", lines)
 	mailOrch(boardDir, line)
 }

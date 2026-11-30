@@ -21,6 +21,11 @@ const (
 	WindowPlacementKey = "window_placement"
 )
 
+// TaskKeys returns the keys of beam.yaml's per-task settings.
+func TaskKeys() []string {
+	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey}
+}
+
 // The values of beam.window_placement.
 // All but WindowPlacementInherit are also the modes of the machine's desktop.window_placement.
 const (

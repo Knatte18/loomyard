@@ -34,6 +34,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"IsAncestor",
 	"ResetHard",
 	"ResetKeep",
+	"UnstagePaths",
 	"CherryPick",
 	"CherryPickAbort",
 	"pushWithRebaseRetry",
