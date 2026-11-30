@@ -1,4 +1,4 @@
-// aheadscope_test.go covers the plan gate's reading of the snapshots of the dependencies a run plans ahead of.
+// aheadscope_test.go covers the plan checks' reading of the snapshots of the dependencies a run plans ahead of.
 
 package loomshed
 
@@ -118,38 +118,200 @@ func TestValidatePlan_AheadSnapshots(t *testing.T) {
 	}
 }
 
-// TestValidatePlan_AheadSnapshotRead pins how the plan gate reads a snapshot's plan:
-// a snapshot holding no plan file adds nothing, and one that does not parse fails the check with the way forward.
+// TestValidatePlan_AheadSkipDropsScope pins that the skip sets aside a scope an earlier check left on the same plan.
+func TestValidatePlan_AheadSkipDropsScope(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	anchorPath, worktreeRoot := t.TempDir(), t.TempDir()
+	snapshotDir := seedAheadRun(t, anchorPath, true, false)
+	plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), oneGroupPlan("Create", aheadCreated))
+	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+	if err != nil {
+		t.Fatalf("ParsePlan() = _, %v; want nil error", err)
+	}
+	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+
+	for _, skip := range []bool{false, true} {
+		findings, err := ValidatePlan(plan, anchorPath, worktreeRoot, index, PlanContext{SkipAheadSnapshots: skip})
+		if err != nil {
+			t.Fatalf("ValidatePlan(skip %v) = _, %v; want nil error", skip, err)
+		}
+		missing := slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == "path-missing" && f.Ref == aheadCreated })
+		if missing != skip {
+			t.Errorf("ValidatePlan(skip %v) reports path-missing = %v; want %v (findings %+v)", skip, missing, skip, findings)
+		}
+	}
+}
+
+// TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates by its `plan:` handle.
+func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	onePlan := func(label, target string) plankit.Plan {
+		return plankit.Plan{Language: "go", Framing: "Framing.", Cards: []plankit.Card{splitCard(1, "only", label, target)}}
+	}
+	for _, tt := range []struct {
+		name         string
+		merged       bool
+		declared     bool
+		wantNotFound bool
+	}{
+		{name: "an unmerged record admits the member the tree lacks"},
+		{name: "a merged record checks the tree that lacks the member", merged: true, wantNotFound: true},
+		{name: "a merged record passes the member the tree declares", merged: true, declared: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchorPath := t.TempDir()
+			source := "package sub\n\nfunc Foo() {}\n"
+			if tt.declared {
+				source += "\nfunc Gadget() {}\n"
+			}
+			worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": source})
+			snapshotDir := seedAheadRun(t, anchorPath, true, tt.merged)
+			plankit.Write(t, planparser.PlanDir(anchorPath), onePlan("Edit", "sub#Gadget"))
+			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), onePlan("Create", "plan:sub#Gadget` -> `func Gadget()"))
+
+			findings, err := validateAheadPlan(t, anchorPath, worktreeRoot, PlanContext{})
+			if err != nil {
+				t.Fatalf("ValidatePlan() = _, %v; want nil error", err)
+			}
+			notFound := slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == "glyph-not-found" })
+			if notFound != tt.wantNotFound {
+				t.Errorf("ValidatePlan() reports glyph-not-found = %v; want %v (findings %+v)", notFound, tt.wantNotFound, findings)
+			}
+		})
+	}
+}
+
+// TestValidatePart_AheadSnapshots pins that the part check shares the plan gate's exemption.
+func TestValidatePart_AheadSnapshots(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name        string
+		merged      bool
+		skip        bool
+		wantMissing bool
+	}{
+		{name: "an unmerged record admits the file the tree lacks"},
+		{name: "a merged record checks the tree", merged: true, wantMissing: true},
+		{name: "the context sets the exemption aside", skip: true, wantMissing: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchorPath := t.TempDir()
+			snapshotDir := seedAheadRun(t, anchorPath, true, tt.merged)
+			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), oneGroupPlan("Create", aheadCreated))
+			writeSplit(t, anchorPath, splitPartsFile())
+			writeSplitPart(t, anchorPath, "wiring", splitCard(1, "wire", "Edit", aheadCreated))
+			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+
+			findings, err := ValidatePart(anchorPath, splitWorktree(t), "wiring", index, PlanContext{SkipAheadSnapshots: tt.skip})
+			if err != nil {
+				t.Fatalf("ValidatePart() = _, %v; want nil error", err)
+			}
+			// A go plan reads the file as its self glyph, so both checks of the tree are asserted.
+			for _, check := range []string{"path-missing", "glyph-not-found"} {
+				has := slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == check })
+				if has != tt.wantMissing {
+					t.Errorf("ValidatePart() reports %s = %v; want %v (findings %+v)", check, has, tt.wantMissing, findings)
+				}
+			}
+		})
+	}
+}
+
+// TestValidatePlan_AheadSnapshotRead pins how the plan gate reads the record and the snapshots:
+// a snapshot holding no plan file or no plan directory adds nothing,
+// and one that cannot be read fails the check with the way forward.
 func TestValidatePlan_AheadSnapshotRead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	t.Run("a snapshot with no plan file admits nothing", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		seedAheadRun(t, anchorPath, true, false)
+	// replaceWithFile puts a regular file holding data where path stands.
+	replaceWithFile := func(t *testing.T, path, data string) {
+		t.Helper()
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatalf("remove %s: %v", path, err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	const goTo = `lym loom goto --to Ahead-Check`
+	for _, tt := range []struct {
+		name    string
+		corrupt func(t *testing.T, anchorPath, snapshotDir string)
+		// wantErr are the texts the error carries; none means the check passes and admits nothing.
+		wantErr []string
+	}{
+		{name: "a snapshot with no plan file admits nothing", corrupt: func(*testing.T, string, string) {}},
+		{
+			name: "a snapshot with no plan directory admits nothing",
+			corrupt: func(t *testing.T, _, snapshotDir string) {
+				if err := os.Remove(loomengine.AheadSnapshotPlanDir(snapshotDir)); err != nil {
+					t.Fatalf("remove the snapshot plan directory: %v", err)
+				}
+			},
+		},
+		{
+			name: "a snapshot plan that does not parse",
+			corrupt: func(t *testing.T, _, snapshotDir string) {
+				overview := filepath.Join(loomengine.AheadSnapshotPlanDir(snapshotDir), "00-overview.md")
+				replaceWithFile(t, overview, "---\nformat: [not, valid\n---\n")
+			},
+			wantErr: []string{"does not parse", "way forward: ", goTo},
+		},
+		{
+			name: "a record that does not decode",
+			corrupt: func(t *testing.T, anchorPath, _ string) {
+				replaceWithFile(t, loomengine.PlanAheadRecordAt(anchorPath), "{")
+			},
+			wantErr: []string{"read the plan-ahead record", "way forward: restore it with `git -C ", " checkout HEAD -- plan-ahead.json`", goTo},
+		},
+		{
+			name: "a snapshots directory that cannot be listed",
+			corrupt: func(t *testing.T, anchorPath, _ string) {
+				replaceWithFile(t, loomengine.AheadSnapshotsAt(anchorPath), "")
+			},
+			wantErr: []string{"list the snapshots in ", "way forward: ", goTo},
+		},
+		{
+			name: "a snapshot plan directory that cannot be listed",
+			corrupt: func(t *testing.T, _, snapshotDir string) {
+				replaceWithFile(t, loomengine.AheadSnapshotPlanDir(snapshotDir), "")
+			},
+			wantErr: []string{"list the snapshot plan in ", "way forward: ", goTo},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchorPath := t.TempDir()
+			snapshotDir := seedAheadRun(t, anchorPath, true, false)
+			tt.corrupt(t, anchorPath, snapshotDir)
 
-		findings, err := validateAheadPlan(t, anchorPath, t.TempDir(), PlanContext{})
-		if err != nil {
-			t.Fatalf("ValidatePlan() = _, %v; want nil error", err)
-		}
-		if !slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == "path-missing" && f.Ref == aheadCreated }) {
-			t.Errorf("ValidatePlan() findings = %+v; want path-missing for %s", findings, aheadCreated)
-		}
-	})
-
-	t.Run("a snapshot plan that does not parse names the way forward", func(t *testing.T) {
-		t.Parallel()
-		anchorPath := t.TempDir()
-		snapshotDir := seedAheadRun(t, anchorPath, true, false)
-		overview := filepath.Join(loomengine.AheadSnapshotPlanDir(snapshotDir), "00-overview.md")
-		if err := os.WriteFile(overview, []byte("---\nformat: [not, valid\n---\n"), 0o644); err != nil {
-			t.Fatalf("write the snapshot overview: %v", err)
-		}
-
-		_, err := validateAheadPlan(t, anchorPath, t.TempDir(), PlanContext{})
-		if err == nil || !strings.Contains(err.Error(), `lym loom goto --to Ahead-Check`) {
-			t.Errorf("ValidatePlan() error = %v; want one naming the goto to Ahead-Check", err)
-		}
-	})
+			findings, err := validateAheadPlan(t, anchorPath, t.TempDir(), PlanContext{})
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("ValidatePlan() = _, %v; want nil error", err)
+				}
+				if !slices.ContainsFunc(findings, func(f planindex.Finding) bool { return f.Check == "path-missing" && f.Ref == aheadCreated }) {
+					t.Errorf("ValidatePlan() findings = %+v; want path-missing for %s", findings, aheadCreated)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("ValidatePlan() error = nil; want one carrying %q", tt.wantErr)
+			}
+			for _, want := range tt.wantErr {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("ValidatePlan() error = %v; want it to carry %q", err, want)
+				}
+			}
+		})
+	}
 }

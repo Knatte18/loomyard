@@ -102,8 +102,13 @@ func partScope(parts *partsparser.Parts, part string) *planparser.PartScope {
 // The decision record is left out:
 // pattern-changes-mismatch and pattern-line-unprescribed rest on the joined overview, which the part lacks;
 // the joined plan's gate runs them.
-func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract partsparser.Part, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
+// A ref a dependency's snapshot plan creates counts as present while the plan-ahead record under anchorPath
+// exists and is not marked merged, unless pc.SkipAheadSnapshots sets that aside.
+func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract partsparser.Part, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	plan.Part = partScope(parts, contract.Name)
+	if err := setAheadScope(plan, anchorPath, pc.SkipAheadSnapshots); err != nil {
+		return nil, err
+	}
 	findings, err := index.ValidateFormat(plan, worktreeRoot, nil)
 	if err != nil {
 		return nil, err
@@ -151,7 +156,7 @@ func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, 
 	if err != nil {
 		return nil, fmt.Errorf("part %q: its plan in %s does not parse: %w; way forward: fix the part's plan files", part, dir, err)
 	}
-	return checkPartPlan(plan, parts, contract, worktreeRoot, index, pc)
+	return checkPartPlan(plan, parts, contract, anchorPath, worktreeRoot, index, pc)
 }
 
 // NewPartPlanGate returns the `plan-part` gate closure of a part writer's seat.
@@ -168,7 +173,7 @@ func NewPartPlanGate(anchorPath, worktreeRoot, scratchDir, part string, index pl
 		if err != nil {
 			return nil, err
 		}
-		return checkPartPlan(plan, parts, contract, worktreeRoot, index, pc)
+		return checkPartPlan(plan, parts, contract, anchorPath, worktreeRoot, index, pc)
 	})
 }
 

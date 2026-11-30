@@ -38,8 +38,9 @@
 // PlanContext.Progress, when set, is told the name of each stage of the checks as it starts.
 // A worktree with no `PATTERN.md`, or a nil PatternBase, runs no PATTERN check and reads no base.
 //
-// ValidatePlan reads what the dependencies' snapshot plans create as present, through planparser's ahead scope.
-// It does so while the run's plan-ahead record exists and is not marked merged.
+// ValidatePlan and the part check read what the dependencies' snapshot plans create as present,
+// through planparser's ahead scope.
+// They do so while the run's plan-ahead record exists and is not marked merged.
 // PlanContext.SkipAheadSnapshots sets that aside.
 // AheadSnapshotDirs names the snapshot directories, which Plan-Write reads as design context.
 //
