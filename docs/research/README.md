@@ -253,6 +253,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [bench-2026-11-28](weaver/bench-2026-11-28/report.md) — the same comparison again on one of those plans, with Weaver's cache reads per batch against Webster's per fork.
 - [weaver-tuning-bench](weaver-tuning-bench.md) — start context, re-read tokens and test time per batch after Weaver's tuning change, against one-card batches.
 - [dag-estimate-calibration-2026-11-30](weaver/dag-estimate-calibration-2026-11-30.md) — what the `dag` profile's batch estimate left out against that run's measured peaks, and the refitted coefficients.
+- [weaver-bench-quality-review](weaver-bench-quality-review.md) — batches, estimate against measured peak, cost and test time under the refitted `dag` coefficients, and a review of the result against the landed code.
 
 ## webster — implementation batches
 
