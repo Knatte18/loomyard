@@ -1,10 +1,11 @@
-// codexlaunch_test.go pins that the registry wires the Claude user setup into a Codex launch.
+// codexlaunch_test.go pins that the registry wires the Claude user setup and a caller's launch seams into a Codex launch.
 
 package shuttleengines
 
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -63,6 +64,55 @@ func newCodexLaunchFixture(t *testing.T) (engine shuttleengine.Engine, anchor, c
 		t.Fatalf("Lookup(codex) error: %v", err)
 	}
 	return engine, anchor, configDir
+}
+
+// TestNewWithSeams_CodexTakesTheGivenSeams pins that a seamed set's Codex launch runs the caller's probe and hook runner.
+// The launch also carries the context the runner prints.
+// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
+func TestNewWithSeams_CodexTakesTheGivenSeams(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	_, anchor, configDir := newCodexLaunchFixture(t)
+	pluginRoot := filepath.Join(configDir, "plugins", "p")
+	writeFixtureFiles(t, map[string]string{
+		configengine.ConfigFile(anchor, "codex"):                      "sandbox_mode: auto\nwritable_roots: []\n",
+		configengine.ConfigFile(anchor, "claude"):                     "session_scope:\n  enabled: false\n",
+		filepath.Join(configDir, "plugins", "installed_plugins.json"): `{"plugins":{"p@m":[{"scope":"user","installPath":"` + pluginRoot + `"}]}}`,
+		filepath.Join(pluginRoot, "hooks", "hooks.json"):              `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"the-plugin-hook"}]}]}}`,
+	})
+
+	var hookCommands, probedDirs []string
+	set, err := NewWithSeams(shuttleengine.Config{Engine: "claude"}, configengine.Dirs{Anchor: anchor}, LaunchSeams{
+		RunHook: func(run shuttleengine.HookRun) ([]byte, error) {
+			hookCommands = append(hookCommands, run.Command)
+			return []byte("plugin-context-marker"), nil
+		},
+		SandboxProbe: func(_, _, dir string) error {
+			probedDirs = append(probedDirs, dir)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewWithSeams() error: %v", err)
+	}
+	engine, err := set.Lookup("codex")
+	if err != nil {
+		t.Fatalf("Lookup(codex) error: %v", err)
+	}
+
+	launch, err := engine.Prepare(t.TempDir(), shuttleengine.Spec{Prompt: "p", PromptEngine: "codex"}, shuttleengine.Config{})
+	if err != nil {
+		t.Fatalf("Prepare() error: %v", err)
+	}
+	if want := []string{"the-plugin-hook"}; !reflect.DeepEqual(hookCommands, want) {
+		t.Errorf("hook runner commands = %q; want %q", hookCommands, want)
+	}
+	if want := []string{anchor}; !reflect.DeepEqual(probedDirs, want) {
+		t.Errorf("sandbox probe dirs = %q; want %q", probedDirs, want)
+	}
+	if !strings.Contains(launch.Cmd, "plugin-context-marker") {
+		t.Errorf("Prepare() launch line = %q; want it to carry the hook runner's context", launch.Cmd)
+	}
 }
 
 // TestNew_CodexLaunchCarriesTheClaudeUserSetup pins the wiring in the registry's codex entry.
