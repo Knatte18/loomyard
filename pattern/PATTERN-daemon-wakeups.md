@@ -49,10 +49,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   between turns it reads the events file and reed's status every `pollInterval`, floored at one second like every poll,
 - webster's long poll,
 - `lym shed status --watch`,
-- the gate test's CPU watchdog in `internal/gatecli/watchdog.go`:
+- the gate test's CPU watchdog in `internal/gaterun/watchdog.go`:
   it samples once per period, 5 seconds in production, for as long as go test runs;
   it spawns nothing,
-- the gate memory guard in `internal/gatecli/memoryguard.go`:
+- the gate memory guard in `internal/gaterun/memoryguard.go`:
   it samples once a second for as long as a tier's command runs;
   it spawns nothing,
 - the detached gate runner's lease read in `internal/gatecli/detachrun.go`:
@@ -119,7 +119,17 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it looks at the window's process from one second, doubling to eight seconds while the process lives,
 - the park wait of `lym loom start` and `lym loom resume` in `internal/loomcli/parkwait.go`:
   it waits from one second, doubling to eight seconds, until the keep-warm cap of the caller's role,
-  and gives up the bootstrap lock while it waits.
+  and gives up the bootstrap lock while it waits,
+- the farm connection's heartbeat and silence wait in `internal/farmwire/heartbeat.go`:
+  it wakes once per heartbeat period, 5 seconds in production, while the connection lives;
+  it spawns nothing,
+- the farm server's dial loop in `internal/farmserve/dial.go`:
+  while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
+  and at least 1 second separates a lost connection's dial from the redial after it;
+  it spawns nothing,
+- the farm listener's accept loop in `internal/farmlisten/accept.go`:
+  it blocks on accept with no timed wake;
+  it spawns nothing.
 
 A bounded wait that ends within a minute is outside the rule.
 

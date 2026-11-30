@@ -4,18 +4,19 @@
 // it puts the checked-out, committed code into production in one step.
 // It refuses a dirty working tree or a HEAD that is not pushed to origin/main;
 // it mirrors every installed loomyard plugin's git-tracked files into the Claude Code plugin cache,
-// and it builds lym into the Go bin dir (`go env GOBIN`, else GOPATH/bin).
+// and it builds lymfarm, the static farm server, and then lym into the Go bin dir (`go env GOBIN`, else GOPATH/bin).
+// lymfarm is installed first, so an installed lym never finds an older lymfarm beside it.
 // Nothing reaches production except through this step.
-// Every deploy installs lym by building it beside its target and renaming it over the target,
-// so a process starting lym while it deploys never finds the file open for writing.
+// Every deploy installs a binary by building it beside its target and renaming it over the target,
+// so a process starting it while it deploys never finds the file open for writing.
 // No pointer on origin records the deployed commit:
 // each machine deploys on its own, so a shared one could not say what any one machine runs.
 //
 // -dev (deploy-dev / deploy-dev.cmd) builds the working tree as-is for internal tests:
-// it writes lym into <repoRoot>/.dev-bin (see tools/internal/devbin) and touches nothing else.
+// it writes lymfarm and lym into <repoRoot>/.dev-bin (see tools/internal/devbin) and touches nothing else.
 //
-//	go run ./tools/deploy        # production: plugins + lym into the Go bin dir
-//	go run ./tools/deploy -dev   # dev: lym into <repoRoot>/.dev-bin
+//	go run ./tools/deploy        # production: plugins + lymfarm and lym into the Go bin dir
+//	go run ./tools/deploy -dev   # dev: lymfarm and lym into <repoRoot>/.dev-bin
 //
 // Run it from anywhere — it locates the module root itself.
 package main
@@ -33,6 +34,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/tools/internal/devbin"
 )
 
@@ -74,10 +76,7 @@ func run(dev bool) error {
 	}
 
 	name := binaryName()
-	dest := filepath.Join(destDir, name)
-
 	tag := gitTag(root)
-	fmt.Printf("Building lym @ %s -> %s\n", tag, dest)
 
 	// Stamp internal/buildinfo.Channel so a dev-installed binary seeds but does not refresh an untouched stencil.
 	// Only a production-stamped binary refreshes one.
@@ -85,15 +84,12 @@ func run(dev bool) error {
 	if dev {
 		ldflags = "-X github.com/Knatte18/loomyard/internal/buildinfo.Channel=dev"
 	}
-	err = installBinary(dest, func(out string) error {
-		build := exec.Command("go", "build", "-o", out, "-ldflags", ldflags, "./cmd/lym")
-		build.Dir = root
-		// lym links quarry's tree-sitter grammars through cgo, so pin CGO_ENABLED=1 explicitly:
-		// an environment that has disabled cgo must fail at the compiler, not produce a binary silently missing that linkage.
-		build.Env = append(os.Environ(), "CGO_ENABLED=1")
+	err = installPrograms(destDir, programs(), func(program buildProgram, out string) error {
+		fmt.Printf("Building %s @ %s -> %s\n", program.name, tag, filepath.Join(destDir, program.name))
+		build := buildCommand(root, out, ldflags, program)
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
 		if err := build.Run(); err != nil {
-			return fmt.Errorf("go build: %w", err)
+			return fmt.Errorf("go build %s: %w", program.pkg, err)
 		}
 		return nil
 	})
@@ -101,11 +97,14 @@ func run(dev bool) error {
 		return err
 	}
 
-	info, err := os.Stat(dest)
-	if err != nil {
-		return fmt.Errorf("stat built binary: %w", err)
+	for _, program := range programs() {
+		dest := filepath.Join(destDir, program.name)
+		info, err := os.Stat(dest)
+		if err != nil {
+			return fmt.Errorf("stat built binary: %w", err)
+		}
+		fmt.Printf("Deployed %s @ %s  (%d KB)  %s\n", program.name, tag, info.Size()/1024, dest)
 	}
-	fmt.Printf("Deployed lym @ %s  (%d KB)  %s\n", tag, info.Size()/1024, dest)
 
 	if dev {
 		return nil
@@ -117,6 +116,50 @@ func run(dev bool) error {
 	}
 	for _, other := range otherLymBinaries(pathDirs, destDir, name, lymMainPackage) {
 		fmt.Printf("  WARNING: another %s on PATH: %s - remove it; production lym lives only in %s.\n", name, other, destDir)
+	}
+	return nil
+}
+
+// buildProgram is one program the deploy installs: its main package, installed file name and CGO_ENABLED value.
+type buildProgram struct {
+	pkg        string
+	name       string
+	cgoEnabled string
+}
+
+// programs returns the programs a deploy installs, in install order.
+// The farm server comes first, so an installed lym never finds an older farm server beside it.
+func programs() []buildProgram {
+	farm := selfexec.FarmBinaryName
+	if runtime.GOOS == "windows" {
+		farm += ".exe"
+	}
+	return []buildProgram{
+		// The farm server is static, so it needs no C library on the farm machine.
+		{pkg: "./cmd/lymfarm", name: farm, cgoEnabled: "0"},
+		// lym links quarry's tree-sitter grammars through cgo, so cgo is pinned on:
+		// an environment that has disabled it must fail at the compiler, not produce a binary silently missing that linkage.
+		{pkg: "./cmd/lym", name: binaryName(), cgoEnabled: "1"},
+	}
+}
+
+// buildCommand returns the `go build` of program in the module at root, writing the binary to out.
+func buildCommand(root, out, ldflags string, program buildProgram) *exec.Cmd {
+	build := exec.Command("go", "build", "-o", out, "-ldflags", ldflags, program.pkg)
+	build.Dir = root
+	build.Env = append(os.Environ(), "CGO_ENABLED="+program.cgoEnabled)
+	return build
+}
+
+// installPrograms installs each of progs into destDir in order, and stops at the first one that fails.
+func installPrograms(destDir string, progs []buildProgram, build func(program buildProgram, out string) error) error {
+	for _, program := range progs {
+		err := installBinary(filepath.Join(destDir, program.name), func(out string) error {
+			return build(program, out)
+		})
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

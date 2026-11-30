@@ -1,0 +1,65 @@
+// heartbeat.go holds a connection's timing: the heartbeat a quiet end sends and the bound on a silent peer.
+
+package farmwire
+
+import (
+	"fmt"
+	"os"
+	"time"
+)
+
+// Timing holds the durations of a connection and the function its waits use.
+type Timing struct {
+	// Heartbeat is how long an end that sent nothing waits before it sends a heartbeat.
+	Heartbeat time.Duration
+	// Silence is how long a read may go without a whole frame, or handshake item, before the connection ends.
+	Silence time.Duration
+	// After waits as time.After does.
+	After func(time.Duration) <-chan time.Time
+}
+
+// DefaultTiming returns the timing every connection uses outside tests.
+func DefaultTiming() Timing {
+	return Timing{Heartbeat: 5 * time.Second, Silence: 15 * time.Second, After: time.After}
+}
+
+// heartbeats sends a heartbeat after every heartbeat period in which no other frame was sent.
+// It wakes once per period while the connection lives, spawns nothing and returns when the connection closes.
+func (c *Conn) heartbeats() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-c.timing.After(c.timing.Heartbeat):
+		}
+		if c.sent.Swap(false) {
+			continue
+		}
+		// A failed write has closed the connection, which ends the loop.
+		if err := c.write(Frame{Type: FrameHeartbeat}); err != nil {
+			return
+		}
+	}
+}
+
+// readWithinSilence runs read and closes the connection when it does not return within the silence bound.
+// The error of a read ended so wraps os.ErrDeadlineExceeded.
+func (c *Conn) readWithinSilence(read func() error) error {
+	finished := make(chan struct{})
+	expired := make(chan bool, 1)
+	go func() {
+		select {
+		case <-c.timing.After(c.timing.Silence):
+			c.Close()
+			expired <- true
+		case <-finished:
+			expired <- false
+		}
+	}()
+	err := read()
+	close(finished)
+	if <-expired {
+		return fmt.Errorf("farmwire: the peer sent no frame within %s: %w", c.timing.Silence, os.ErrDeadlineExceeded)
+	}
+	return err
+}

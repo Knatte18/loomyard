@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -153,9 +154,9 @@ func TestRunTierCheckedHoldsEveryAttemptToTheFirstListing(t *testing.T) {
 	t.Parallel()
 	root := newStrayRepo(t)
 	env := []string{"PATH=" + os.Getenv("PATH")}
-	before, listed := untrackedWorktreeFiles(root)
+	before, listed := gaterun.UntrackedFiles(root)
 	if !listed {
-		t.Fatal("untrackedWorktreeFiles() = not listed; want the repository listed")
+		t.Fatal("UntrackedFiles() = not listed; want the repository listed")
 	}
 
 	first := runTierChecked(context.Background(), io.Discard, strayRun("touch r.lock; exit 1", root), env, strayRequest(root, io.Discard), before, listed)

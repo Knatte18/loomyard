@@ -1,7 +1,7 @@
 // watchdog.go samples the process tree of a running go test.
 // It sends one SIGQUIT to a test binary that keeps a CPU core busy for the configured window.
 
-package gatecli
+package gaterun
 
 import (
 	"context"
@@ -20,12 +20,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// enclosingGateEnv carries the pid of the `lym gate test` that started go test.
+// EnclosingGateEnv carries the pid of the `lym gate test` that started go test.
 // A nested `lym gate test` reads it to tell that the outer run's watchdog already sees its test binaries.
-const enclosingGateEnv = "LYM_GATE_TEST_PID"
+const EnclosingGateEnv = "LYM_GATE_TEST_PID"
 
-// defaultSamplePeriod is how often the watchdog samples the child tree.
-const defaultSamplePeriod = 5 * time.Second
+// DefaultSamplePeriod is how often the watchdog samples the child tree.
+const DefaultSamplePeriod = 5 * time.Second
 
 // busyCoreFraction is the share of one core a sample must use to count as busy.
 const busyCoreFraction = 0.9
@@ -146,14 +146,14 @@ func (w watchdog) quit(binary proc.ProcessSample) {
 	fmt.Fprintln(w.out, gateslot.WatchdogLine(filepath.Base(binary.Path), binary.PID, w.window))
 }
 
-// watchdogApplies decides whether the watchdog runs for a go test run, and returns the reason it logs.
+// WatchdogApplies decides whether the watchdog runs for a go test run, and returns the reason it logs.
 // It does not run with a window of 0, or with -bench or -fuzz among flags, which keep a core busy by intent.
 // It also does not run when enclosing names a live ancestor `lym gate test`.
 // That ancestor's watchdog already sees this run's test binaries.
 // An empty, unparsable or non-ancestor enclosing value is ignored.
-func watchdogApplies(window time.Duration, flags []string, enclosing string, isAncestor func(pid int) bool) (bool, string) {
+func WatchdogApplies(window time.Duration, flags []string, enclosing string, isAncestor func(pid int) bool) (bool, string) {
 	if window <= 0 {
-		return false, keyName(busyQuitSecKey) + " is 0"
+		return false, keyName(BusyQuitSecKey) + " is 0"
 	}
 	for _, flag := range flags {
 		name, _, _ := strings.Cut(strings.TrimLeft(flag, "-"), "=")
@@ -165,5 +165,5 @@ func watchdogApplies(window time.Duration, flags []string, enclosing string, isA
 	if pid, err := strconv.Atoi(enclosing); err == nil && isAncestor(pid) {
 		return false, fmt.Sprintf("an enclosing lym gate test (pid %d) already watches this run", pid)
 	}
-	return true, keyName(busyQuitSecKey) + " is set and nothing exempts this run"
+	return true, keyName(BusyQuitSecKey) + " is set and nothing exempts this run"
 }

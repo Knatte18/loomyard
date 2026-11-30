@@ -18,8 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -132,7 +135,8 @@ func TestAKillAtTheCarriedSessionCapFailsTheShellAndIsReported(t *testing.T) {
 			if passed || result.refusal != "" {
 				t.Errorf("the shell = passed %v, refusal %q; want a failed run and no refusal", passed, result.refusal)
 			}
-			for _, want := range tt.wantLine {
+			sessionCapKey := configengine.KeyName(reedengine.ConfigSpec().Name, reedengine.PaneMemoryMaxKey)
+			for _, want := range append([]string{"after an edit of " + sessionCapKey}, tt.wantLine...) {
 				if !strings.Contains(stderr.String(), want) {
 					t.Errorf("stderr = %q; want it to hold %q", stderr.String(), want)
 				}
@@ -287,7 +291,7 @@ func TestRunTierMemoryCapKillsARunawayCommandAndNamesTheCap(t *testing.T) {
 	if result.refusal != "" {
 		t.Fatalf("runTier() refusal = %q; want the tier to run under its cap", result.refusal)
 	}
-	capLine := tierMemoryCapLine("tier1", memoryMB)
+	capLine := gaterun.TierMemoryCapLine("tier1", memoryMB)
 	if result.record.ExitCode == 0 {
 		t.Errorf("runTier() exit = 0; want a failing exit for a command the kernel killed at its cap")
 	}

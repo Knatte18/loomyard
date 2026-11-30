@@ -1,0 +1,465 @@
+// pair.go implements `lym gate farm pair`, which pairs a farm machine with this hub.
+// It keeps the hub's token and farm server binary, starts the listener and prints the command to paste on the farm.
+
+package gatecli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shell"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
+)
+
+// farmTokenBytes is the length of a farm token.
+const farmTokenBytes = 32
+
+// wslProgram is the Windows program that runs a command in the farm's Linux distribution.
+const wslProgram = "wsl"
+
+// listenerStartBound is how long pair waits for the listener it started to record itself.
+// listenerStartPoll is how often it looks.
+const (
+	listenerStartBound = 30 * time.Second
+	listenerStartPoll  = 20 * time.Millisecond
+)
+
+// runningFarmNote is what pair says beside the command it prints.
+const runningFarmNote = "A farm server that is already running keeps the pairing it holds: the command's start then exits, naming that server's pid and the `kill` step.\n" +
+	"To give it a changed port or token, stop that server, then start the farm from its shortcut.\n" +
+	"Paste this into PowerShell on the farm machine:"
+
+// farmPairCmd builds `lym gate farm pair`.
+func farmPairCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:         "pair",
+		Short:       "print the command that pairs a farm machine with this hub",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `pair prints one PowerShell command to paste on the farm machine.
+It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
+The command writes a start script in the farm's Linux distribution, creates a desktop shortcut for it and runs it once.
+The token lets its holder run commands on the farm machine, and PowerShell history may keep the command.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if clihelp.ShouldAbort(cmd.Context()) {
+				return nil
+			}
+			clihelp.SetExit(cmd.Context(), runFarmPair(cmd.Context(), cmd.OutOrStdout(), pairSeams{}))
+			return nil
+		},
+	}
+}
+
+// pairSeams are what a pairing takes from outside; a zero field means production's.
+type pairSeams struct {
+	// dir is the directory the hub is resolved from.
+	dir string
+	// random is what a new token is read from.
+	random io.Reader
+	// bind opens a listener on an address, to try whether its port is free.
+	bind func(address string) (net.Listener, error)
+	// farmBinary returns the path of the farm server binary to keep.
+	farmBinary func() (string, error)
+	// startListener starts the hub's farm listener.
+	startListener func(location *lymcwd.Location) error
+	// startBound is how long a started listener may take to record itself.
+	startBound time.Duration
+}
+
+// runFarmPair pairs the hub that contains the seam directory, prints the command and returns the verb's exit code.
+func runFarmPair(ctx context.Context, out io.Writer, seams pairSeams) int {
+	if seams.random == nil {
+		seams.random = rand.Reader
+	}
+	if seams.bind == nil {
+		seams.bind = func(address string) (net.Listener, error) { return net.Listen("tcp", address) }
+	}
+	if seams.farmBinary == nil {
+		seams.farmBinary = selfexec.FarmBinary
+	}
+	if seams.startBound == 0 {
+		seams.startBound = listenerStartBound
+	}
+	if seams.startListener == nil {
+		seams.startListener = func(location *lymcwd.Location) error {
+			return startFarmListener(location, seams.startBound)
+		}
+	}
+	refuse := func(format string, args ...any) int {
+		return output.Err(out, "gate farm pair: "+fmt.Sprintf(format, args...))
+	}
+
+	if seams.dir == "" {
+		cwd, err := lymcwd.CwdFrom(ctx)
+		if err != nil {
+			return refuse("cannot read the working directory: %v; way forward: re-run the same command", err)
+		}
+		seams.dir = cwd
+	}
+	location, inHub, err := resolveHub(seams.dir)
+	if err != nil {
+		return refuse("%v; way forward: re-run the same command", err)
+	}
+	if !inHub {
+		return refuse("no hub contains %s; way forward: run it from a directory inside the hub's worktrees", seams.dir)
+	}
+	dirs := configDirs(location, true)
+	cfg, err := gateslot.LoadConfig(dirs)
+	if err != nil {
+		return refuse("cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err)
+	}
+	if !cfg.Farm.Enabled {
+		return refuse("%s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause)
+	}
+
+	const deploy = "; way forward: run `go run ./tools/deploy` in lym's repository, then re-run the same command"
+	binary, err := seams.farmBinary()
+	if err != nil {
+		return refuse("cannot locate %s: %v%s", selfexec.FarmBinaryName, err, deploy)
+	}
+	if _, err := os.Stat(binary); err != nil {
+		return refuse("no farm server at %s: %v%s", binary, err, deploy)
+	}
+	hubName, found := fabricengine.ReadShortname(dirs.Board)
+	if !found {
+		return refuse("the hub has no short name; way forward: record one with `lym fabric shortname <shortname>` from the prime, then re-run the same command")
+	}
+
+	token, err := ensureFarmToken(farmTokenPath(location), seams.random)
+	if err != nil {
+		return refuse("%v", err)
+	}
+	binDir := filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmServerBinDirName)
+	digest, err := keepFarmServer(binary, binDir)
+	if err != nil {
+		return refuse("keep the farm server: %v; way forward: re-run the same command", err)
+	}
+
+	paths := farmPaths(location)
+	record, recorded, err := farmlisten.ReadState(paths)
+	if err != nil {
+		return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
+	}
+	held := false
+	if recorded && record.Address == cfg.Farm.Listen {
+		if held, err = liveListener(paths, record); err != nil {
+			return refuse("read the farm listener's state: %v; way forward: re-run the same command", err)
+		}
+	}
+	address, changed, err := pickListenAddress(cfg.Farm.Listen, held, seams.bind)
+	if err != nil {
+		return refuse("pick a listen address: %v; way forward: re-run the same command", err)
+	}
+	if changed {
+		if err := writeListenAddress(dirs, address); err != nil {
+			return refuse("write %s: %v; way forward: take the step it names, then re-run the same command", keyName(gateslot.FarmListenKey), err)
+		}
+	}
+	if err := seams.startListener(location); err != nil {
+		return refuse("start the farm listener: %v; way forward: re-run the same command", err)
+	}
+
+	_, portText, err := net.SplitHostPort(address)
+	if err != nil {
+		return refuse("read the port of %s: %v; way forward: re-run the same command", address, err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		return refuse("read the port of %s: %v; way forward: re-run the same command", address, err)
+	}
+	candidates, err := farmCandidates(port, machinename.Hostname, upInterfaceAddrs)
+	if err != nil {
+		return refuse("%v; way forward: re-run the same command", err)
+	}
+	command := renderPairCommand(farmwire.Pairing{
+		Hub: hubName, Token: hex.EncodeToString(token), SHA256: digest,
+		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: lymdirs.FarmInstallDir, Candidates: candidates,
+	})
+	if _, err := fmt.Fprintf(out, "%s\n\n%s\n\n", runningFarmNote, command); err != nil {
+		return refuse("print the command: %v; way forward: re-run the same command", err)
+	}
+	return output.Ok(out, map[string]any{"hub": hubName, "listen": address, "sha256": digest, "listen_changed": changed})
+}
+
+// ensureFarmToken returns the token the file at path holds in hex.
+// With no file it first writes a new token read from random, readable by its owner alone.
+// Concurrent calls on one path return one token.
+func ensureFarmToken(path string, random io.Reader) ([]byte, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("create the farm directory: %w", err)
+	}
+	held, err := lock.AcquireWriteLock(path + ".lock")
+	if err != nil {
+		return nil, fmt.Errorf("lock the farm token: %w", err)
+	}
+	defer held.Release()
+	token, err := readFarmToken(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return token, err
+	}
+	token = make([]byte, farmTokenBytes)
+	if _, err := io.ReadFull(random, token); err != nil {
+		return nil, fmt.Errorf("draw a farm token: %w", err)
+	}
+	// The atomic write leaves no partial token behind, and its file is readable by its owner alone.
+	if err := fsx.AtomicWriteBytes(path, []byte(hex.EncodeToString(token))); err != nil {
+		return nil, fmt.Errorf("write the farm token: %w", err)
+	}
+	return token, nil
+}
+
+// readFarmToken returns the token the file at path holds in hex.
+// With no file it returns an error wrapping fs.ErrNotExist.
+func readFarmToken(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read the farm token: %w", err)
+	}
+	token, err := hex.DecodeString(strings.TrimSpace(string(data)))
+	if err != nil || len(token) != farmTokenBytes {
+		return nil, fmt.Errorf("%s holds no farm token; way forward: remove that file, then run `lym gate farm pair` again", path)
+	}
+	return token, nil
+}
+
+// keepFarmServer copies farmBinary into binDir under the copy's SHA-256 and returns that digest.
+// It replaces a copy already under that name.
+func keepFarmServer(farmBinary, binDir string) (string, error) {
+	source, err := os.Open(farmBinary)
+	if err != nil {
+		return "", err
+	}
+	defer source.Close()
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		return "", err
+	}
+	// The rename makes the copy appear under its digest only once it is whole.
+	partial, err := os.CreateTemp(binDir, ".keep-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(partial.Name())
+	_, copyErr := io.Copy(partial, source)
+	if err := errors.Join(copyErr, partial.Chmod(0o700), partial.Close()); err != nil {
+		return "", err
+	}
+	// The digest is the copy's own, so a binary replaced meanwhile is never stored under another's digest.
+	digest, err := gaterun.FileSHA256(partial.Name())
+	if err != nil {
+		return "", err
+	}
+	return digest, os.Rename(partial.Name(), filepath.Join(binDir, digest))
+}
+
+// pickListenAddress returns the address the listener is to serve, and whether it differs from written.
+// A written address is kept when the hub's own listener holds it, or when bind can open it.
+// Otherwise the address is the wildcard host with a port the kernel gave, so it names no one network.
+func pickListenAddress(written string, held bool, bind func(address string) (net.Listener, error)) (address string, changed bool, err error) {
+	if written != "" {
+		if held {
+			return written, false, nil
+		}
+		if listener, err := bind(written); err == nil {
+			return written, false, listener.Close()
+		}
+	}
+	listener, err := bind("0.0.0.0:0")
+	if err != nil {
+		return "", false, err
+	}
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err := errors.Join(err, listener.Close()); err != nil {
+		return "", false, err
+	}
+	return net.JoinHostPort("0.0.0.0", port), true, nil
+}
+
+// writeListenAddress writes address as this machine's farm listener address, in the machine layer of the gate config.
+func writeListenAddress(dirs configengine.Dirs, address string) error {
+	_, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerMachine, []yamlengine.KV{{Key: gateslot.FarmListenKey, Value: address}})
+	return err
+}
+
+// startFarmListener starts the farm listener of the hub of location as a detached process and returns once it is bound.
+// It starts none when one is live on the written address with the hub's token.
+// A listener live on another address or token is ended first.
+// It fails when the started listener cannot bind, exits or records nothing within bound.
+func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
+	cfg, err := gateslot.LoadConfig(configDirs(location, true))
+	if err != nil {
+		return err
+	}
+	paths := farmPaths(location)
+	record, recorded, err := farmlisten.ReadState(paths)
+	if err != nil {
+		return err
+	}
+	live := false
+	if recorded {
+		if live, err = liveListener(paths, record); err != nil {
+			return err
+		}
+	}
+	if live {
+		token, err := readFarmToken(farmTokenPath(location))
+		if err != nil {
+			return err
+		}
+		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) {
+			return nil
+		}
+		if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
+			return fmt.Errorf("end the listener on %s: %w", record.Address, err)
+		}
+	}
+	lym, err := selfexec.LymBinary()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(paths.Log), 0o700); err != nil {
+		return err
+	}
+	log, err := os.OpenFile(paths.Log, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(lym, "gate", "farm", "listen")
+	cmd.Dir = location.AnchorPath()
+	// A refusal is an envelope on stdout, so the log takes both streams.
+	cmd.Stdout = log
+	cmd.Stderr = log
+	proc.Detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	logger.Info("gate farm pair: started the farm listener", "pid", cmd.Process.Pid, "log", paths.Log)
+	// The wait also reaps a listener that exits while pair still runs.
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	return awaitFarmListener(paths, cmd.Process.Pid, exited, bound)
+}
+
+// awaitFarmListener waits until the listener with pid records itself in paths, and returns its bind failure, if any.
+// It fails once exited delivers with no such record, or once bound passes.
+func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bound time.Duration) error {
+	expired := time.After(bound)
+	ended := false
+	for {
+		record, recorded, err := farmlisten.ReadState(paths)
+		if err != nil {
+			return err
+		}
+		if recorded && record.PID == pid {
+			if record.BindCause != "" {
+				return errors.New(record.BindCause)
+			}
+			return nil
+		}
+		if ended {
+			return fmt.Errorf("the listener, pid %d, exited before it recorded itself; its output is in %s", pid, paths.Log)
+		}
+		select {
+		case <-exited:
+			// One more read follows, for a record written just before the exit.
+			ended = true
+		case <-expired:
+			return fmt.Errorf("the listener, pid %d, recorded nothing within %s; its output is in %s", pid, bound, paths.Log)
+		case <-time.After(listenerStartPoll):
+		}
+	}
+}
+
+// renderStartScript returns the bash script that starts the farm server with pairing on its stdin,
+// so no part of the pairing is ever in a command line.
+func renderStartScript(pairing farmwire.Pairing) string {
+	document, err := json.Marshal(pairing)
+	if err != nil {
+		panic(err)
+	}
+	server := shell.Posix().Quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName))
+	return "#!/usr/bin/env bash\n" +
+		"exec " + server + " serve <<'PAIRING'\n" +
+		string(document) + "\n" +
+		"PAIRING\n"
+}
+
+// renderInstallProgram returns the bash program that writes pairing's start script into its install directory.
+// The program does not run the script.
+// It removes an earlier script before it writes, so a failed install leaves none to run.
+// Every line ends in a comment, so a carriage return a Windows pipe adds to a line is part of no command.
+func renderInstallProgram(pairing farmwire.Pairing) string {
+	quote := shell.Posix().Quote
+	directory := quote(pairing.InstallDir)
+	scriptPath := path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
+	script, partial := quote(scriptPath), quote(scriptPath+".new")
+	lines := []string{
+		"# Writes the farm's start script.",
+		"set -eu",
+		"umask 077",
+		"[ -d " + directory + " ] || mkdir -p -m 0700 " + directory,
+		"rm -f " + script,
+		"{",
+	}
+	for line := range strings.Lines(renderStartScript(pairing)) {
+		lines = append(lines, `printf '%s\n' `+quote(strings.TrimSuffix(line, "\n")))
+	}
+	lines = append(lines,
+		`} | tr -d '\r' > `+partial,
+		"chmod 0700 "+partial,
+		"mv "+partial+" "+script,
+	)
+	return strings.Join(lines, " #\n") + " #\n"
+}
+
+// renderPairCommand returns the one PowerShell command that pairs a farm machine:
+// it writes the start script, creates a desktop shortcut that runs it and runs the shortcut's target once.
+// The pairing travels only inside the piped script.
+func renderPairCommand(pairing farmwire.Pairing) string {
+	target := farmwire.WSLAsRoot + " bash " + path.Join(pairing.InstallDir, lymdirs.FarmStartScriptPrefix+pairing.Hub)
+	return strings.Join([]string{
+		"@'",
+		strings.TrimSuffix(renderInstallProgram(pairing), "\n"),
+		"'@ | " + farmwire.WSLAsRoot + " bash",
+		"$target = '" + target + "'",
+		"$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'lymfarm " + pairing.Hub + ".lnk'))",
+		"$shortcut.TargetPath = (Get-Command " + wslProgram + ".exe).Source",
+		fmt.Sprintf("$shortcut.Arguments = $target.Substring(%d)", len(wslProgram)+1),
+		"$shortcut.Save()",
+		target,
+	}, "\n")
+}

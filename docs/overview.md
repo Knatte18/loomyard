@@ -295,6 +295,7 @@ Records paths are computed on demand from geometry and do not require a registry
 github.com/Knatte18/loomyard/
 ├── cmd/lym/
 │   └── main.go                   entrypoint: routes the <module> argument to a module
+├── cmd/lymfarm/                  the farm server binary, whose `serve` mode runs on the farm machine
 ├── internal/adoptcli/            the adopt CLI command (`lym adopt`, the takeover of beam projects or root, and the runs under them, from another machine)
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
@@ -309,7 +310,11 @@ github.com/Knatte18/loomyard/
 ├── internal/buildcache/          the trim of the hub scoper's shared build cache, such as the go command's GOCACHE, of entries unused for a day
 ├── internal/fabriccli/           the fabric CLI command (git coordination of code and records)
 ├── internal/fabricengine/        the fabric domain kernel
-├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots; `lym gate report`, the machine's run records totalled per slug and gate key; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
+├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots and the farm listener; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug and gate key; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
+├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
+├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages and the stored pairing
+├── internal/farmserve/           the farm server's serve mode: its lock, its stored pairings and the connection it holds to each paired caller
+├── internal/farmlisten/          the caller's farm listener: the farms it holds, its state record and its lock
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
 ├── internal/idecli/              the ide CLI command
@@ -542,7 +547,7 @@ User-facing modules each get one `lym <module>` namespace:
   The worktree's sparse file follows, and the untracked local override at `<anchor>/.lym/config/<module>.local.yaml` is last.
   See [internal/configengine](../internal/configengine/doc.go).
   A module's machine keys also take a machine override.
-  Examples are `gate.slots`, `gate.tier_parallel`, `codex.sandbox_mode` and `fabric.branch_prefix`.
+  Examples are `gate.slots`, `gate.tier_parallel`, `gate.farm.listen`, `codex.sandbox_mode` and `fabric.branch_prefix`.
   The override lives at `<BoltDir>/.lym/config/<module>.machine.yaml` and is never tracked.
   It is written from the prime beside the local override.
   `lym config --layer default|worktree|machine|local` picks the layer a verb addresses,
@@ -1004,6 +1009,9 @@ User-facing modules each get one `lym <module>` namespace:
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
   and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to).
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
+  `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener and prints the one command to paste on the farm machine.
+  `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of each farm that proves it holds the hub's token,
+  and `lym gate status` shows that listener and its farms.
   `lym gate red-first --gate <key> [--base <rev>]` runs the tests the worktree's diff adds or changes, which `internal/testreach` names, once under the key's tiers,
   with a Go overlay that puts the base's production files and the non-Go files they embed back, and exits 0 when one of them fails there;
   under the `dotnet` scoper it runs the changed C# test methods, which `internal/dotnetimpact` names, by fully qualified name in a checkout of the base

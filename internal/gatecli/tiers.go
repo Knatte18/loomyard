@@ -27,7 +27,7 @@ const (
 
 // roleClause closes every refusal that sends the caller to `lym config gate`: the steps need the prime,
 // so any other session reports and the orch takes them.
-const roleClause = "; a session that is not the prime takes none of these steps; it reports status: FAILED and the orch runs them"
+const roleClause = gateslot.RoleClause
 
 // invocation is one run of a tier's command: the directory it runs in and the words its {targets} takes.
 type invocation struct {

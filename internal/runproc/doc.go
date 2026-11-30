@@ -6,7 +6,7 @@
 // It also holds the role, the command line and the registration time.
 // The role is one of the `Role` constants.
 // The hub's own processes register under `HubOwner`.
-// Their roles are `RoleSync`, `RoleSlackRelay`, `RoleBoardServer` and `RoleWindowWatch`.
+// Their roles are `RoleSync`, `RoleSlackRelay`, `RoleBoardServer`, `RoleFarmListener` and `RoleWindowWatch`.
 // A fixer strand role that `internal/gatefixer` declares is also valid; its `Registrar` registers it.
 // The provider process of a worktree's orch session registers through `RegisterOrch` as `RoleOrch`.
 // Its owner is the beam's slug, or `HubOwner` for the prime.
@@ -50,7 +50,7 @@
 // The dobby is ended last, and only when the caller asks.
 // It leaves every teardown child alone.
 // In the subject's own pass it also leaves alone what serves the whole hub:
-// the board syncs, the detached pushes, the Slack relay and the window watches.
+// the board syncs, the detached pushes, the Slack relay, the farm listener and the window watches.
 // EndProcess runs the same sequence on one unregistered pid.
 // It serves the orphans `lym tender reap` ends and those the Hardener sandbox reaper ends under a sandbox root.
 //

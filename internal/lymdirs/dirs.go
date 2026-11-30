@@ -1,6 +1,7 @@
 // dirs.go declares the names of lym's directories.
 // They are the two worktree-level directories and the Bolt checkout;
 // the subdirectories under a worktree's `.lym` and under a hub's `.lym` are declared here too.
+// The gate farm's directories and files on the calling machine and on the farm machine are declared here as well.
 // internal/lymdirs is the sole declarer of the worktree-level and Bolt literals;
 // TestEnforcement_GeometryLiterals in internal/lymcwd/enforcement_test.go enforces it.
 
@@ -146,3 +147,59 @@ const HardenSandboxDirName = "harden-sandbox"
 // HardenDirName is the directory under a worktree's `_lym` that holds a Hardener campaign's archived rounds.
 // It also holds the campaign's final bouncer ledger.
 const HardenDirName = "harden"
+
+// FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
+// It holds the hub's farm token, the kept farm server binaries and the listener's state record, lock, log and socket.
+const FarmDirName = "farm"
+
+// FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
+// The token is this machine's alone and the file has mode 0600.
+const FarmTokenFileName = "token"
+
+// FarmServerBinDirName is the directory under the farm directory that holds the kept farm server binaries.
+// It sits on the calling machine, and each binary is named by its SHA-256.
+const FarmServerBinDirName = "lymfarm-bin"
+
+// FarmListenerStateName is the file under the farm directory that holds the farm listener's state record.
+// It sits on the calling machine.
+const FarmListenerStateName = "listener.json"
+
+// FarmListenerLockName is the file under the farm directory that the farm listener holds locked while it runs.
+// It sits on the calling machine.
+const FarmListenerLockName = "listener.lock"
+
+// FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
+const FarmListenerLogName = "listener.log"
+
+// FarmListenerSocketName is the unix socket under the farm directory that the farm listener serves.
+// It sits on the calling machine.
+const FarmListenerSocketName = "listener.sock"
+
+// FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
+// It holds the installed farm server and that server's lock, pid file and handoff socket.
+// It also holds the stored pairings and each hub's start script.
+const FarmInstallDir = "/var/lib/lymfarm"
+
+// FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
+// The lock keeps a second server from starting beside it.
+const FarmServerLockName = "lymfarm.lock"
+
+// FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
+const FarmServerPidName = "lymfarm.pid"
+
+// FarmHandoffSocketName is the unix socket under the farm's install directory.
+// A newly started farm server reaches the running one over it.
+const FarmHandoffSocketName = "handoff.sock"
+
+// FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
+const FarmPairingsDirName = "pairings"
+
+// FarmStartScriptPrefix opens the name of each hub's start script under the farm's install directory;
+// the hub's short name follows it.
+const FarmStartScriptPrefix = "start-"
+
+// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
+const FarmRAMRootDir = "/run/lymfarm"
+
+// FarmGoDirName is the name of the Go directory on the farm machine, which holds the Go installation a run uses.
+const FarmGoDirName = "go"

@@ -103,7 +103,8 @@
 // A tier run first prints and logs one line naming each `env` variable the session sets to another value.
 // It names the tier's value only, never the session's, which may be a secret.
 // A tier with `prebuilt_lym` first builds `lym` inside its slots and timeout, where the worktree root holds `cmd/lym`.
-// It then exports `gateslot.PrebuiltLymEnv`.
+// The build and the store of its binary live in `internal/gaterun`.
+// The verb then exports `gateslot.PrebuiltLymEnv`.
 // It builds only when a test it runs may use the binary.
 // A command that takes no targets runs whole, so it always builds.
 // For one that takes targets, that is so when a targeted package's test file imports `internal/testkit/lymbin`.
@@ -111,8 +112,7 @@
 // The whole set's `./...` therefore builds it, and an invocation with no target does too.
 // The Testkit Invariant keeps every other file from importing the kit,
 // so a test reaches the binary through no other route.
-// Inside a hub the binary is copied into the pool's store under a name from its content hash.
-// Go therefore keeps a re-run on an unchanged tree cached.
+// Inside a hub that store is the pool's.
 //
 // # Scope
 //
@@ -321,6 +321,13 @@
 // It reads the worktree's own gate.yaml.
 // With none, or in no git worktree, the call is refused naming `lym config gate`.
 //
+// # Executor
+//
+// Each attempt of a tier run inside its slots goes through an executor, which takes the tier run and returns its result.
+// The local form runs the attempt in the call's own process tree.
+// The build step, the slots, the green record, the run records and the rerun stay above that seam,
+// so every form of attempt gets the same retry, report and green handling.
+//
 // # Slots
 //
 // A tier first takes the slots it asks for through `gateslot.Pool.AcquireSlots`, with a holder that names the tier.
@@ -337,9 +344,47 @@
 // Outside a hub the tiers run unslotted.
 //
 // `lym gate status` reads the pool of the hub that contains the working directory and changes nothing.
-// It answers an ok envelope with `in_hub`, the pool's `slots` count, `draining` and `held`.
+// It answers an ok envelope with `in_hub`, the pool's `slots` count, `draining`, `held` and `farm`.
 // `held` has one entry per held slot, oldest first.
 // Outside every hub it answers `in_hub: false` and nothing held.
+//
+// # Farm
+//
+// `lym gate farm` is the group of the hub's gate farm, a second machine that dials this hub.
+// A bare call prints help.
+//
+// `lym gate farm pair` prints the one PowerShell command that pairs a farm machine with the hub.
+// It refuses outside every hub, with `gate.farm.enabled` false and with no `lymfarm` beside `lym`.
+// It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
+// It keeps a written `gate.farm.listen` its own listener holds or whose port is free.
+// Otherwise it writes the wildcard host with a free port to the machine layer.
+// It starts the listener detached, ending first a listener on another address or one serving another token.
+// It returns once that listener is bound.
+// It refuses when the listener cannot bind, exits or records nothing within its start bound.
+// The command writes a start script on the farm machine, creates a desktop shortcut and runs it.
+// The token, the digest and the candidate addresses are only inside that start script.
+// The script hands the pairing to the server on stdin.
+// A farm server already running keeps its pairing until it is stopped and started again.
+// Bound: pair writes the machine layer's address, the token and the kept binary, and starts only the listener.
+// Bound: the token lets its holder run commands on the farm machine, and PowerShell history may keep the command.
+//
+// `lym gate farm listen` binds the `gate.farm.listen` address.
+// It holds one connection per farm that proves it holds the hub's token.
+// It refuses before it binds anything in each of these cases:
+// it runs outside every hub;
+// `gate.farm.enabled` is false;
+// `gate.farm.listen` is empty, or the token file is missing or holds no farm token.
+// It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
+// The farm is told to dial this machine's host name and every non-loopback address of its up interfaces.
+// Each address carries the port.
+// The hidden `--candidate` flag replaces that list.
+// Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
+// Bound: every connection must pass that proof before it is told anything.
+// A wildcard address answers on every interface.
+//
+// The `farm` object of `lym gate status` holds the listener's `address`, whether it is `live`, and its `farms`.
+// Each farm has its `machine`, `slots` and `build_id`.
+// A listener that could not bind adds `bind_cause`, which names `lym gate farm pair`.
 //
 // # Inheritance
 //
@@ -444,13 +489,9 @@
 //
 // # Stray files
 //
-// A tier run lists the worktree's untracked, non-ignored files before and after it.
-// A file the second listing holds and the first lacks fails the run with exit 1, a failing run keeping its own code.
-// Such a file is one a test wrote outside its own temp directory.
-// A stderr and log line names it, with the way forward of moving the write under the test's temp directory.
+// The listing of the worktree's files and the line naming the stray ones live in `internal/gaterun`.
+// A file new after a tier run fails the run with exit 1, a failing run keeping its own code.
 // A `--copies` run is listed once around all its copies.
-// A worktree git cannot list is not checked.
-// Bound: a file another process makes in the worktree while the tier runs fails the run as well.
 //
 // # Lint steps
 //
@@ -553,6 +594,7 @@
 //
 // # Child lifetime
 //
+// The tied child lives in `internal/gaterun`.
 // A tier's shell runs through `internal/proc`'s tied child, which ends the tree when the verb dies, a hard kill included.
 // On a terminating signal, including one sent to the verb's own group, the verb kills that tree.
 // It releases its slots and exits with 128 plus the signal number.
@@ -598,54 +640,22 @@
 //
 // # CPU watchdog
 //
-// While a tier's command runs, the verb samples its child tree through `proc.TreeSample`.
-// A `.test` process that keeps at least 90 percent of one core busy for `gate.busy_quit_sec` gets one SIGQUIT,
-// so the Go runtime prints every goroutine's stack and the run reports the package failed long before the tier's timeout.
-// The verb prints `gateslot.WatchdogLine` after the quit, and a halt names `gateslot.BusyQuitWayForward`.
-// The watchdog is off when `gate.busy_quit_sec` is 0 or when the words after `--` carry `-bench` or `-fuzz`.
-// It is also off when `LYM_GATE_TEST_PID` in the tier's environment names a live ancestor.
-// That ancestor's own watchdog sees these binaries.
-// It is off where `proc.TreeSample` is unsupported.
-// It watches `.test` processes only, so a `vstest` tier is bounded by its `gate.tiers.<tier>.timeout_min` alone.
+// The CPU watchdog lives in `internal/gaterun`.
+// The verb runs it over each tier's command unless `gaterun.WatchdogApplies` turns it off.
 //
 // # Memory guard
 //
-// While a tier's command runs, a memory guard samples its child tree through `proc.TreeSample`.
-// A `.test` process whose tree holds more than `gate.memory_quit_mb` resident is killed whole with SIGKILL;
-// a tree that holds another tree over the cap is spared, and the inner binary is killed.
-// When no tree passes the cap and the memory limit the verb sits under is nearly spent,
-// the largest tree of 1024 MB or more is killed whole.
-// That kill is a slice-pressure kill when the gate call's own process tree holds less than half the limit's use:
-// other load filled it.
-// The tree is the whole call's, so sibling `--copies` copies count as the call's own.
-// Its line names the largest other holders of the limit's cgroup, which `proc.ResidentInCgroup` lists.
-// It calls the kill an infrastructure stop, whose way forward is to wait for that load to end.
-// Each kill prints a line naming the binary, its package directory and the reason;
-// the tier's log and failure report carry it.
+// The memory guard and the memory cap of a tier's scope live in `internal/gaterun`.
+// The tier's log and failure report carry the line of each kill.
 // A tier whose only stops were slice-pressure kills, and that failed nothing else, is rerun once;
 // after any other guard kill the tier is never rerun.
-// Bound: a tier's command in a scope of its own counts toward the verb's limit only at the cgroup levels both share.
-// The guard is off when `gate.memory_quit_mb` is 0 or when `LYM_GATE_TEST_PID` names a live ancestor.
-// It is also off where `proc.TreeSample` is unsupported.
-//
-// A tier's `gate.tiers.<tier>.memory_mb` is the memory limit of its command's scope.
-// One cap holds its builds and test binaries together.
-// A kill at that cap fails the run with a line naming the tier and its cap, and the tier is never rerun.
-// On a host whose user manager cannot cap a scope, the cap limits each process's data segment instead,
-// and an allocation past it fails in that process with no cap line.
+// A kill at a tier's `gate.tiers.<tier>.memory_mb` fails the run, and the tier is never rerun.
 // A command that cannot be started under the cap is a refusal naming the cap and its way forward.
-// This cap holds every process of the command, a `vstest` tier's included.
 //
 // # Process cap
 //
-// While a tier's command runs, the verb also lists every process carrying the run's `LYM_GATE_TEST_PID` entry.
-// An example is a tmux server a test starts, which leaves the command's tree.
-// When the list passes `runProcessCap`, the verb kills every listed process with SIGKILL at each period.
-// It does so until the command ends.
-// The tier then fails with a line naming the cap and the way forward, and is never rerun as a resource shortage.
-// The cap guards against a test binary that a pinned tmux job or child runs again, re-running its own suite.
-// A nested `lym gate test` sets its own entry and counts once toward the outer cap.
-// It is unsupported where `proc.PIDsWithEnv` is, and the cap then ends.
+// The process cap lives in `internal/gaterun`.
+// A tier it tripped fails with a line naming the cap and the way forward, and is never rerun as a resource shortage.
 //
 // # Detached run
 //

@@ -1,6 +1,6 @@
 # PATTERN-cli-cobra
 
-Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`.
+Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`; the farm server `cmd/lymfarm` (new) is the one other program.
 
 ## Cobra subtree
 
@@ -37,6 +37,11 @@ Every lym CLI module is a cobra subtree assembled under one root in `cmd/lym/mai
 - The global `--envelope` flag, declared by `clihelp.InstallReadableOutput`, keeps the full JSON envelope.
   Without it, an operator verb on a terminal prints its readable summary.
   A command's own local `--envelope` flag, such as `lym creel read`, shadows it.
+
+`cmd/lymfarm` is the farm server's own program.
+It parses its own flags and mounts no cobra tree,
+so `newRoot`'s checks do not walk it and `cmd/lym/registration_test.go` names no package of it.
+The rule's set of programs is held by review; no test enforces it.
 
 ### Interactive-handoff exception
 

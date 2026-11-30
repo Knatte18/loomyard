@@ -63,11 +63,16 @@
 // # Config
 //
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
-// `gate.slots` and `gate.tier_parallel` take a machine-local override at `<BoardDir>/.lym/config/gate.machine.yaml`.
+// `gate.slots`, `gate.tier_parallel` and `gate.farm.listen` take a machine-local override.
+// Its file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
-// The machine override is a sibling map and not a path under `gate.tiers`.
+// The machine override of `gate.tier_parallel` is a sibling map and not a path under `gate.tiers`.
 // An open map is one unit in the layer merge, so a partial `gate.tiers` layer would replace all of the hub's tiers.
 // A standalone worktree has no machine layer and sets the key in its own file.
+// `gate.farm.enabled` is a guard key, false in the template, that lets the hub send tier runs to a farm.
+// `gate.farm.listen` is this machine's farm listener address, empty in the template.
+// LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
+// and its way forward unsets the key.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.

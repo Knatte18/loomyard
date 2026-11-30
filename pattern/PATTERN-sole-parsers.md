@@ -17,6 +17,8 @@ Each on-disk format has one parser; consumers read only its model.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
 - The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
+- The farm server's stored pairing: `internal/farmwire`, through `DecodePairing`.
+- The farm listener's state record: `internal/farmlisten`, through `ReadState`.
 
 A format another task adds joins this list with its sole parser.
 

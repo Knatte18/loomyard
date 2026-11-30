@@ -1,7 +1,7 @@
 // processcap.go caps the processes a tier command's run may hold at once,
 // so a runaway spawn loop fails the gate instead of freezing the machine.
 
-package gatecli
+package gaterun
 
 import (
 	"context"
@@ -94,7 +94,7 @@ func processCapLine(processes, limit int) string {
 func runMarker(env []string) string {
 	marker := ""
 	for _, entry := range env {
-		if strings.HasPrefix(entry, enclosingGateEnv+"=") {
+		if strings.HasPrefix(entry, EnclosingGateEnv+"=") {
 			marker = entry
 		}
 	}

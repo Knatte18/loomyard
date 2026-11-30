@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -640,7 +641,7 @@ func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gatesl
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	logger.Info("gate test: spawning go list", "dir", moduleDir, "targets", strings.Join(targets, " "))
-	if err := runAtLowPriority(cmd); err != nil {
+	if err := gaterun.RunAtLowPriority(cmd); err != nil {
 		return nil, fmt.Errorf("go list %s in %s: %w", strings.Join(targets, " "), moduleDir, err)
 	}
 	var packages []string

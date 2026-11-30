@@ -2,23 +2,26 @@
 
 package gatecli
 
-import "github.com/Knatte18/loomyard/internal/configengine"
+import (
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+)
 
 // configModule is the config module whose file is gate.yaml.
-const configModule = "gate"
+const configModule = gaterun.ConfigModule
 
 // The gate.yaml key paths that texts cite.
 const (
-	busyQuitSecKey  = "busy_quit_sec"
-	memoryQuitMBKey = "memory_quit_mb"
+	busyQuitSecKey  = gaterun.BusyQuitSecKey
+	memoryQuitMBKey = gaterun.MemoryQuitMBKey
 	inertPathsKey   = "inert_paths"
 	refuseRawKey    = "refuse_raw"
 	scoperKey       = "scoper"
 	gatesKey        = "gates"
-	tiersKey        = "tiers"
+	tiersKey        = gaterun.TiersKey
 	// tierDirLeaf, tierMemoryMBLeaf, tierTimeoutMinLeaf and tierFilterLeaf are keys of one tier's mapping.
 	tierDirLeaf        = "dir"
-	tierMemoryMBLeaf   = "memory_mb"
+	tierMemoryMBLeaf   = gaterun.TierMemoryMBLeaf
 	tierTimeoutMinLeaf = "timeout_min"
 	tierFilterLeaf     = "filter"
 )
