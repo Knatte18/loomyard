@@ -28,13 +28,24 @@ func PlanAheadRecordRel() string {
 // PlanAheadRecordPath returns the path of the plan-ahead record in the worktree at l.
 // The record says whether the run plans ahead of its unlanded dependencies.
 func PlanAheadRecordPath(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), PlanAheadRecordRel())
+	return PlanAheadRecordAt(l.AnchorPath())
+}
+
+// PlanAheadRecordAt returns the path of the plan-ahead record in the worktree whose anchor is anchorPath.
+func PlanAheadRecordAt(anchorPath string) string {
+	return filepath.Join(anchorPath, PlanAheadRecordRel())
 }
 
 // PlanAheadRecordLockPath returns the path of the lock that guards the plan-ahead record of the worktree at l.
 // The lock sits in the never-tracked lock directory, mirroring the record's path.
 func PlanAheadRecordLockPath(l *lymcwd.Location) string {
-	return lock.TrackedFileLockPath(PlanAheadRecordPath(l), planAheadLockSuffix)
+	return PlanAheadRecordLockAt(l.AnchorPath())
+}
+
+// PlanAheadRecordLockAt returns the path of the lock that guards the plan-ahead record
+// of the worktree whose anchor is anchorPath.
+func PlanAheadRecordLockAt(anchorPath string) string {
+	return lock.TrackedFileLockPath(PlanAheadRecordAt(anchorPath), planAheadLockSuffix)
 }
 
 // AheadSnapshotsRel returns the worktree-anchor-relative path of the directory holding the dependencies' snapshots.
@@ -44,7 +55,13 @@ func AheadSnapshotsRel() string {
 
 // AheadSnapshotsDir returns the directory holding one snapshot directory per dependency, in the worktree at l.
 func AheadSnapshotsDir(l *lymcwd.Location) string {
-	return filepath.Join(l.AnchorPath(), AheadSnapshotsRel())
+	return AheadSnapshotsAt(l.AnchorPath())
+}
+
+// AheadSnapshotsAt returns the directory holding one snapshot directory per dependency,
+// in the worktree whose anchor is anchorPath.
+func AheadSnapshotsAt(anchorPath string) string {
+	return filepath.Join(anchorPath, AheadSnapshotsRel())
 }
 
 // AheadSnapshotDir returns the snapshot directory of the dependency slug within snapshotsDir.
