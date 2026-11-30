@@ -113,8 +113,7 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	}
 
 	// Migrated before fn mutates, so a write that releases a task to an empty status is not re-drafted by the migration.
-	migrateDraftStatus(store)
-	migrateDiscussedStatus(store)
+	migrateLoaded(store)
 	loaded := cloneTasks(store.Tasks())
 	// Read before fn mutates, so the slug rule judges the raddle store as it stood before the write.
 	raddleStore, raddleStoreErr := ReadRaddleStore(b.boardPath)
@@ -198,6 +197,13 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 	}
 
 	return result, recordErr
+}
+
+// migrateLoaded brings a loaded store's entries to the form a write starts from, in memory.
+// It marks a board that has not been marked draft and makes a Sketch of every task left discussed.
+func migrateLoaded(store *Store) {
+	migrateDraftStatus(store)
+	migrateDiscussedStatus(store)
 }
 
 // UpsertTask creates or updates the task identified by fields["slug"] under the write lock;

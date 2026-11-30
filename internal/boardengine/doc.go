@@ -436,6 +436,13 @@
 // An entry with no handle or not on the board is named by its slug.
 // A pipe in a cell is escaped and a line break becomes a space, so an entry is always one row.
 //
+// Every write also renders board-data.js, the board as a viewer shows it.
+// Its content is `window.BOARD = <json>;` and a newline, the JSON being a BoardView.
+// The view is built from the same order, layers, sections and project nesting as README.md.
+// Each entry in it carries a revision, the hex SHA-256 of the entry's JSON encoding as board.json holds it.
+// That revision is taken over the stored entry even when a missing decision record file renders it as unflagged.
+// The entry's decision file name follows the rendered entry.
+//
 // # Intake
 //
 // The board is the one list, and intake reads the hub's own GitHub repository.
