@@ -129,7 +129,6 @@ func TestRemove_Snapshot(t *testing.T) {
 		"tag_pushed warp-bare-weft",
 		"remote_branch_deleted " + weftBranch,
 		"remote_branch_deleted " + slug,
-		"file_written warp-bare.code-workspace",
 	}
 	if got := mutationLines(res.Mutations); !slices.Equal(got, wantMutations) {
 		t.Errorf("mutations = %q; want %q", got, wantMutations)

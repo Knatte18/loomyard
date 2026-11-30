@@ -114,6 +114,14 @@ type Snapshot struct {
 	HandOver HandOverFacts
 	// Discard is what is read for discarding one task branch.
 	Discard DiscardFacts
+	// PairBranch is what is read for finding the task branch of one pair.
+	PairBranch PairBranchFacts
+	// Add is what is read for creating one pair.
+	Add AddFacts
+	// Checkout is what is read for switching a pair to another branch.
+	Checkout CheckoutFacts
+	// Clone is what is read for cloning one hub.
+	Clone CloneFacts
 	// Merge is what is read for one merge-in or merge.
 	Merge MergeFacts
 	// CodeTipSettle is what is read for returning a run to its previous transition.

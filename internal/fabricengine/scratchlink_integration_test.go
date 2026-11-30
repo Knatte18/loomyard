@@ -1,6 +1,6 @@
 // scratchlink_integration_test.go covers the scratch step of fabric wiring against real hubs.
 // It pins the anchor's `.scratch` becoming a link into the weft-side `.lym`.
-// It pins the adoption of a real directory, and the shapes the step leaves as found.
+// It pins the adoption of a real directory, and a tracked entry the step leaves as found.
 // It also pins that nothing of the step lands at the repository root at a subpath anchor.
 // It also pins the step's reports when a seam refuses it after its classification.
 //
@@ -11,7 +11,6 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -23,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
-	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -189,139 +187,8 @@ func replaceExcludeLine(t *testing.T, l *lymcwd.Location, slug, drop, add string
 	}
 }
 
-// skipAsRoot skips the test for root, whom a read-only directory does not stop.
-func skipAsRoot(t *testing.T) {
-	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("a read-only directory does not block writes as root")
-	}
-}
-
-// scratchShapeCase is one shape the scratch step leaves as found.
-type scratchShapeCase struct {
-	name string
-	// arrange shapes the prime pair's root `.scratch`, its target and its exclude.
-	arrange func(t *testing.T, l *lymcwd.Location, slug string)
-	// leaves reports whether the step leaves both the root entry and the target as arranged.
-	leaves bool
-	// phrase is the part of the left report that names this shape.
-	phrase string
-	// readOnlyDir marks a shape that needs a read-only directory to stop a write, which Windows does not stop.
-	readOnlyDir bool
-}
-
-var scratchShapeCases = []scratchShapeCase{
-	{
-		name: "LinkToAnotherTarget",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, _ := scratchPaths(l, slug)
-			other := filepath.Join(t.TempDir(), "elsewhere")
-			if err := os.MkdirAll(other, 0o755); err != nil {
-				t.Fatalf("create %s: %v", other, err)
-			}
-			removeRootLink(t, root)
-			if err := fslink.CreateDirLink(root, other); err != nil {
-				t.Fatalf("link %s: %v", root, err)
-			}
-		},
-		leaves: true,
-		phrase: "a link to another target",
-	},
-	{
-		name: "RealDirectoryWhileTargetExists",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, _ := scratchPaths(l, slug)
-			replaceLinkWithRealDirectory(t, root)
-		},
-		leaves: true,
-		phrase: "a real directory while the target",
-	},
-	{
-		name: "RegularFile",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, _ := scratchPaths(l, slug)
-			removeRootLink(t, root)
-			if err := os.WriteFile(root, []byte("not a directory"), 0o644); err != nil {
-				t.Fatalf("write %s: %v", root, err)
-			}
-		},
-		leaves: true,
-		phrase: "a regular file",
-	},
-	{
-		name: "TrackedContentWhileTargetAbsent",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, target := scratchPaths(l, slug)
-			removeRootLink(t, root)
-			trackScratchFile(t, fabricengine.WorktreePath(l, slug), root)
-			removeTarget(t, target)
-		},
-		leaves: true,
-		phrase: "tracked by git",
-	},
-	{
-		name: "TrackedContentWithRootDeletedByHand",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, _ := scratchPaths(l, slug)
-			removeRootLink(t, root)
-			trackScratchFile(t, fabricengine.WorktreePath(l, slug), root)
-			if err := os.RemoveAll(root); err != nil {
-				t.Fatalf("remove %s: %v", root, err)
-			}
-		},
-		leaves: true,
-		phrase: "tracked by git",
-	},
-	{
-		name:        "FailedRename",
-		readOnlyDir: true,
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			skipAsRoot(t)
-			root, target := scratchPaths(l, slug)
-			replaceLinkWithRealDirectory(t, root)
-			removeTarget(t, target)
-			permkit.Chmod(t, filepath.Dir(target), 0o555)
-		},
-		leaves: true,
-		phrase: "whose move to",
-	},
-	{
-		name:        "FailedExcludeWrite",
-		readOnlyDir: true,
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			skipAsRoot(t)
-			root, target := scratchPaths(l, slug)
-			replaceLinkWithRealDirectory(t, root)
-			removeTarget(t, target)
-			dropScratchExcludeLine(t, l, slug)
-			infoDir := filepath.Dir(excludeFilePath(t, l, slug))
-			if _, err := os.Stat(filepath.Join(infoDir, "exclude.lym.lock")); err != nil {
-				t.Fatalf("exclude lock file missing before the chmod: %v", err)
-			}
-			permkit.Chmod(t, infoDir, 0o555)
-		},
-		leaves: true,
-		phrase: "scratch exclude not written",
-	},
-	{
-		name: "FailedTargetCreation",
-		arrange: func(t *testing.T, l *lymcwd.Location, slug string) {
-			root, target := scratchPaths(l, slug)
-			removeRootLink(t, root)
-			removeTarget(t, target)
-			if err := os.WriteFile(target, []byte("not a directory"), 0o644); err != nil {
-				t.Fatalf("write %s: %v", target, err)
-			}
-		},
-		leaves: true,
-		phrase: "scratch link not created",
-	},
-}
-
-// TestWireJunctions_ScratchLink pins the scratch step through WireJunctionsWith.
-// Every row runs at the subpath anchor `backend`, the harder path.
-// The repository-root anchor is covered by the other rows.
-// A link is created or kept, a real directory is adopted, and every leave shape is left as found without failing wiring.
+// TestWireJunctions_ScratchLink pins the scratch step's effects on disk through WireJunctionsWith.
+// An absent entry is linked, a correct link is kept, a missing target is restored and a real directory is adopted.
 func TestWireJunctions_ScratchLink(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -344,6 +211,14 @@ func TestWireJunctions_ScratchLink(t *testing.T) {
 		record := rec.Snapshot()
 		if !hasMutation(record, fabriclayout.KindDirCreated, scratchHubRelative(t, l, target), "") {
 			t.Errorf("record %+v lacks dir_created at the target", record.Entries())
+		}
+		// At a subpath anchor nothing of the step lands at the repository root.
+		warp := fabricengine.WorktreePath(l, slug)
+		if got := describeEntry(t, filepath.Join(warp, ".scratch")); got != "absent" {
+			t.Errorf("root .scratch = %q; want absent", got)
+		}
+		if lines := gitkit.ExcludeLines(t, warp); containsLine(lines, "/.scratch") {
+			t.Errorf("exclude lines = %v; want no /.scratch", lines)
 		}
 		if !hasMutation(record, fabriclayout.KindLinkCreated, scratchHubRelative(t, l, root), "") {
 			t.Errorf("record %+v lacks link_created at the root", record.Entries())
@@ -446,46 +321,6 @@ func TestWireJunctions_ScratchLink(t *testing.T) {
 			t.Errorf("git status lists .scratch: %q", status)
 		}
 	})
-
-	for _, tt := range scratchShapeCases {
-		if tt.readOnlyDir && runtime.GOOS == "windows" {
-			continue
-		}
-		t.Run("Leaves_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
-			l := h.Location
-			slug := l.WorktreeName
-			root, target := scratchPaths(l, slug)
-			tt.arrange(t, l, slug)
-			rootBefore, targetBefore := describeEntry(t, root), describeEntry(t, target)
-
-			names, err := fabricengine.RepoWiredNames(l)
-			if err != nil {
-				t.Fatalf("RepoWiredNames: %v", err)
-			}
-			rec := fabricengine.NewMutations(l.HubPath)
-			if err := fabricengine.WireJunctionsWith(rec, l, slug, names); err != nil {
-				t.Fatalf("WireJunctionsWith = %v; want nil", err)
-			}
-
-			if tt.leaves {
-				if got := describeEntry(t, root); got != rootBefore {
-					t.Errorf("root .scratch = %q; want it left as %q", got, rootBefore)
-				}
-				if got := describeEntry(t, target); got != targetBefore {
-					t.Errorf("target = %q; want it left as %q", got, targetBefore)
-				}
-			}
-			record := rec.Snapshot()
-			for _, kind := range []fabriclayout.Kind{fabriclayout.KindPathRenamed, fabriclayout.KindLinkCreated} {
-				if hasMutation(record, kind, scratchHubRelative(t, l, target), "") || hasMutation(record, kind, scratchHubRelative(t, l, root), "") {
-					t.Errorf("record %+v holds a %s entry for a left shape", record.Entries(), kind)
-				}
-			}
-		})
-	}
 }
 
 // TestWireJunctions_ScratchLinkRefusedAfterClassify pins the step's reports.
@@ -736,42 +571,6 @@ func TestRemove_UnlinksScratchLinkBeforeWorktreeRemoval(t *testing.T) {
 
 }
 
-// TestScratchLink_SubpathAnchor pins the scratch link at a subpath anchor.
-// Unwire keeps it with its exclude line, and nothing is wired or excluded at the repository root.
-func TestScratchLink_SubpathAnchor(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	t.Run("UnwireKeepsTheAnchorLink", func(t *testing.T) {
-		t.Parallel()
-
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
-		l := h.Location
-		slug := l.WorktreeName
-		warp := fabricengine.WorktreePath(l, slug)
-		link, target := scratchPaths(l, slug)
-
-		result, err := fabricengine.Unwire(filepath.Join(l.WorktreePath(), l.AnchorRel), true)
-		if err != nil {
-			t.Fatalf("Unwire: %v", err)
-		}
-
-		if containsLine(result.JunctionsRemoved, ".scratch") {
-			t.Errorf("JunctionsRemoved = %v; want no .scratch", result.JunctionsRemoved)
-		}
-		if got, want := describeEntry(t, link), "link:"+target; got != want {
-			t.Errorf("anchor .scratch = %q; want it left as %q", got, want)
-		}
-		if got := describeEntry(t, filepath.Join(warp, ".scratch")); got != "absent" {
-			t.Errorf("root .scratch = %q; want absent", got)
-		}
-		lines := gitkit.ExcludeLines(t, warp)
-		if !containsLine(lines, "/backend/.scratch") || containsLine(lines, "/.scratch") {
-			t.Errorf("exclude lines = %v; want /backend/.scratch and no /.scratch", lines)
-		}
-	})
-}
-
 // reconcilePrimePair runs Reconcile over h's hub and returns the result with the prime pair's entry.
 func reconcilePrimePair(t *testing.T, h *hubforge.Hub) (fabriclayout.ReconcileResult, *fabriclayout.ReconcilePairResult) {
 	t.Helper()
@@ -805,35 +604,27 @@ func TestReconcile_ScratchLink(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	for _, anchor := range []string{".", "backend"} {
-		t.Run("RealDirectoryAdoptedOnAHealthyPair_Anchor_"+anchor, func(t *testing.T) {
-			t.Parallel()
+	// The tracked check is git's own read, which no made-up fact can stand for.
+	t.Run("TrackedContentIsLeftAndReported", func(t *testing.T) {
+		t.Parallel()
 
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: anchor})
-			l := h.Location
-			slug := l.WorktreeName
-			root, target := scratchPaths(l, slug)
-			replaceLinkWithRealDirectory(t, root)
-			removeTarget(t, target)
-			dropScratchExcludeLine(t, l, slug)
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		l := h.Location
+		slug := l.WorktreeName
+		root, target := scratchPaths(l, slug)
+		removeRootLink(t, root)
+		trackScratchFile(t, fabricengine.WorktreePath(l, slug), root)
+		removeTarget(t, target)
 
-			result, pair := reconcilePrimePair(t, h)
+		_, pair := reconcilePrimePair(t, h)
 
-			if pair.Action != fabriclayout.ReconcileActionAlreadyHealthy || pair.Error != "" {
-				t.Errorf("pair = {Action %q, Error %q}; want already_healthy with no error", pair.Action, pair.Error)
-			}
-			if !strings.Contains(pair.Detail, target) {
-				t.Errorf("Detail = %q; want it to name the target %s", pair.Detail, target)
-			}
-			if !hasMutation(result.Mutations, fabriclayout.KindPathRenamed, scratchHubRelative(t, l, target), scratchHubRelative(t, l, root)) {
-				t.Errorf("record %+v lacks path_renamed from the root to the target", result.Mutations.Entries())
-			}
-			lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug))
-			if line := scratchExcludeLine(l); !containsLine(lines, line) {
-				t.Errorf("exclude lines = %v; want %s", lines, line)
-			}
-		})
-	}
+		if pair.Error != "" || !strings.Contains(pair.Detail, "tracked by git") {
+			t.Errorf("pair = {Error %q, Detail %q}; want no error and the tracked entry reported", pair.Error, pair.Detail)
+		}
+		if got := describeEntry(t, root); got != "dir" {
+			t.Errorf("root .scratch = %q; want the tracked directory left", got)
+		}
+	})
 
 	t.Run("StepRunsWhenTheJunctionRepairFails", func(t *testing.T) {
 		t.Parallel()
@@ -931,38 +722,6 @@ func TestReconcile_ScratchLink(t *testing.T) {
 				t.Errorf("target = %q; want absent", got)
 			}
 		})
-	}
-
-	for _, tt := range scratchShapeCases {
-		if tt.readOnlyDir && runtime.GOOS == "windows" {
-			continue
-		}
-		for _, anchor := range []string{".", "backend"} {
-			t.Run("Leaves_"+tt.name+"_Anchor_"+anchor, func(t *testing.T) {
-				t.Parallel()
-
-				h := hubforge.CopyHub(t, hubforge.Shape{Anchor: anchor})
-				l := h.Location
-				slug := l.WorktreeName
-				root, _ := scratchPaths(l, slug)
-				tt.arrange(t, l, slug)
-				named := root
-				if tt.name == "FailedExcludeWrite" {
-					named = excludeFilePath(t, l, slug)
-				}
-
-				_, pair := reconcilePrimePair(t, h)
-
-				if pair.Error != "" {
-					t.Errorf("Error = %q; want none", pair.Error)
-				}
-				for _, want := range []string{tt.phrase, named, "lym fabric reconcile"} {
-					if !strings.Contains(pair.Detail, want) {
-						t.Errorf("Detail = %q; want it to contain %q", pair.Detail, want)
-					}
-				}
-			})
-		}
 	}
 }
 

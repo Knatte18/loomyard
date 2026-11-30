@@ -54,29 +54,3 @@ func WriteShortname(boardDir, shortname string) error {
 	}
 	return nil
 }
-
-// resolveEffectiveShortname decides the effective repo shortname from the record and the supplied value, without git.
-// recorded and found are the record at the probed weft, and supplied is the --shortname value.
-// freshBind is true when the weft carries neither the warp binding nor the anchor marker.
-// It returns the effective shortname and whether the caller must write a new record.
-// It also returns a warning for a bound weft that has no shortname, and an error when the request is refused.
-func resolveEffectiveShortname(recorded string, found bool, supplied string, freshBind bool) (effective string, writeRecord bool, warning string, err error) {
-	if supplied != "" {
-		if err := agentname.ValidateShortname(supplied); err != nil {
-			return "", false, "", err
-		}
-	}
-	if found {
-		if supplied == "" || supplied == recorded {
-			return recorded, false, "", nil
-		}
-		return "", false, "", fmt.Errorf("this repo's recorded shortname is %q, not %q; refusing to change it (`lym fabric shortname` cannot change a recorded shortname either) — drop --shortname, or pass --shortname %s", recorded, supplied, recorded)
-	}
-	if supplied != "" {
-		return supplied, true, "", nil
-	}
-	if freshBind {
-		return "", false, "", fmt.Errorf("a fresh clone needs the repo's shortname: pass --shortname <shortname>, 2-6 characters matching [a-z][a-z0-9]{1,5}, e.g. lym fabric clone --shortname lx <weft-url> <warp-url>")
-	}
-	return "", false, "this weft records no repo shortname, so no strand can be named until one is set; way forward: run `lym fabric shortname <shortname>` in the hub", nil
-}

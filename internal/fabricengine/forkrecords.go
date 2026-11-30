@@ -15,11 +15,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // createWeftWorktreeDroppingRuns creates a weft worktree on branch, forked from startPoint.
-// The run-records root (shedrun.RunsRootRel under l's anchor) stays out of the working tree.
+// The run-records root, runsRootRel under l's anchor, stays out of the working tree.
 // It reports whether startPoint tracks anything under that root.
 // That is what tells the caller its first commit has deletions to stage.
 //
@@ -31,8 +30,8 @@ import (
 // The root is then restored from HEAD (`read-tree -m HEAD`), so its entries stay tracked but absent on disk.
 // The drop is an index manipulation on a worktree that never had the files.
 // It deletes nothing, so it stays outside the Fabric Destruction Chokepoint.
-// An index-only removal after a full checkout would not do: shedrun reads seeds from disk.
-func createWeftWorktreeDroppingRuns(rec *Mutations, l *lymcwd.Location, slug, branch, startPoint string) (rootTracked bool, err error) {
+// An index-only removal after a full checkout would not do: run records are read from disk.
+func createWeftWorktreeDroppingRuns(rec *Mutations, l *lymcwd.Location, slug, branch, startPoint, runsRootRel string) (rootTracked bool, err error) {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
@@ -46,7 +45,7 @@ func createWeftWorktreeDroppingRuns(rec *Mutations, l *lymcwd.Location, slug, br
 	rec.Append(fabriclayout.KindWorktreeCreated, weftPath, "")
 	rec.AppendRef(fabriclayout.KindBranchCreated, branch, refDetail("records", weftRepoRoot, ""))
 
-	root := fabriclayout.ScopedPathspec(l.AnchorRel, []string{shedrun.RunsRootRel()})[0]
+	root := fabriclayout.ScopedPathspec(l.AnchorRel, []string{runsRootRel})[0]
 	root = filepath.ToSlash(root)
 
 	if _, err := gitexec.Run([]string{"read-tree", "HEAD"}, weftPath); err != nil {

@@ -1,6 +1,6 @@
-// junctionnames_test.go — unit tests for junctionNames, filterHubReserved and ConfigDirs.
+// junctionnames_test.go — unit tests for junctionNames and ConfigDirs.
 //
-// Package fabricengine, not fabricengine_test, so it can call the unexported junctionNames and filterHubReserved.
+// Package fabricengine, not fabricengine_test, so it can call the unexported junctionNames.
 // Hermetic: no git spawn, so this stays a Tier-1 unit test although other files in the package spawn git.
 
 package fabricengine
@@ -29,48 +29,6 @@ func TestJunctionNames_NoFallbackOnLoadFailure(t *testing.T) {
 	}
 	if names != nil {
 		t.Errorf("junctionNames(%q) names = %v; want nil on error (no fallback default)", baseDir, names)
-	}
-}
-
-// TestFilterHubReserved covers the reserved-name filter on mixed, all-reserved and no-reserved input.
-func TestFilterHubReserved(t *testing.T) {
-	tiergate.Require(t, 0)
-	reserved := fabriclayout.HubReservedNames()
-
-	tests := []struct {
-		name  string
-		input []string
-		want  []string
-	}{
-		{
-			name:  "MixedDropsReservedKeepsOrder",
-			input: append(append([]string{"_lym"}, reserved...), "_other", "_extra"),
-			want:  []string{"_lym", "_other", "_extra"},
-		},
-		{
-			name:  "AllReservedYieldsEmpty",
-			input: reserved,
-			want:  []string{},
-		},
-		{
-			name:  "NoneReservedReturnedUnchanged",
-			input: []string{"_lym", "_other", "_extra"},
-			want:  []string{"_lym", "_other", "_extra"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := filterHubReserved(tt.input)
-			if len(got) != len(tt.want) {
-				t.Fatalf("filterHubReserved(%v) = %v; want %v", tt.input, got, tt.want)
-			}
-			for i := range tt.want {
-				if got[i] != tt.want[i] {
-					t.Errorf("filterHubReserved(%v)[%d] = %q; want %q", tt.input, i, got[i], tt.want[i])
-				}
-			}
-		})
 	}
 }
 

@@ -13,8 +13,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -95,10 +95,7 @@ func mutateGitExclude(repoDir string, rewrite func(content string) (string, erro
 // so the caller must not reach this function in that case.
 // It takes no mutation recorder, since it is not a fabric CLI verb.
 func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath string, changed bool, err error) {
-	relDir := dirName
-	if slashed := filepath.ToSlash(anchorRel); slashed != "." && slashed != "" {
-		relDir = slashed + "/" + dirName
-	}
+	relDir, entry := fabriccore.AnchoredDirExclude(anchorRel, dirName)
 
 	_, err = gitexec.Run([]string{"check-ignore", "-q", "--", relDir + "/"}, worktreeDir)
 	if err == nil {
@@ -109,17 +106,8 @@ func ExcludeAnchoredDir(worktreeDir, anchorRel, dirName string) (excludePath str
 		return "", false, fmt.Errorf("check-ignore %q in %q: %w", relDir, worktreeDir, err)
 	}
 
-	entry := "/" + relDir + "/"
 	return mutateGitExclude(worktreeDir, func(content string) (string, error) {
-		for _, line := range strings.Split(content, "\n") {
-			if strings.TrimSpace(line) == entry {
-				return content, nil
-			}
-		}
-		if content != "" && !strings.HasSuffix(content, "\n") {
-			content += "\n"
-		}
-		return content + entry + "\n", nil
+		return fabriccore.WithExcludeLines(content, []string{entry}), nil
 	})
 }
 

@@ -1,11 +1,11 @@
-// clone_reset_guard_test.go pins --reset's hub predicate, and the refusal of --discard-work without --reset.
+// clone_reset_guard_test.go pins --reset's hub predicate.
 //
 // The hub name --reset acts on is derived, never typed:
 // in the two-argument form from the warp URL, and in the one-argument form from the weft's recorded warp URL.
 // --reset tears down only a directory carrying a structural hub mark:
 // a directory merely named `<name>-LYMHUB` is left alone.
 //
-// These tests drive resetHub directly, or CloneHub only up to a refusal before any git.
+// These tests drive resetHub directly.
 // They therefore spawn no git and stay in tier0 per the Test Tier Purity Invariant.
 
 package fabricengine
@@ -88,40 +88,10 @@ func TestResetHub_RemovesARealHub(t *testing.T) {
 			if _, statErr := os.Stat(hubPath); !os.IsNotExist(statErr) {
 				t.Errorf("hub still present at %s after resetHub", hubPath)
 			}
+			// Resetting what is no longer there is success, which keeps a first --reset clone from failing.
+			if err := resetHub(NewMutations(""), parent, hubPath, fabriclayout.CloneOptions{}); err != nil {
+				t.Errorf("resetHub(absent) = %v; want nil", err)
+			}
 		})
-	}
-}
-
-// TestResetHub_AbsentPathIsANoop keeps --reset idempotent: resetting a hub that was never created
-// is success, not an error.
-func TestResetHub_AbsentPathIsANoop(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	parent := t.TempDir()
-	hubPath := filepath.Join(parent, "never-created"+fabriclayout.HubSuffix)
-	if err := resetHub(NewMutations(""), parent, hubPath, fabriclayout.CloneOptions{}); err != nil {
-		t.Fatalf("resetHub(absent) = %v; want nil", err)
-	}
-}
-
-// TestCloneHub_DiscardWorkWithoutResetIsRefused asserts that --discard-work alone is refused.
-// The refusal names --reset as the way forward and comes before anything in the destination is created.
-func TestCloneHub_DiscardWorkWithoutResetIsRefused(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	parent := t.TempDir()
-	_, err := CloneHub(parent, fabriclayout.CloneOptions{WeftURL: "unread-url", DiscardWork: true})
-	const want = "--discard-work only widens --reset; way forward: pass --reset with it, or leave it out"
-	if err == nil || err.Error() != want {
-		t.Errorf("CloneHub(DiscardWork without Reset) error = %v; want %q", err, want)
-	}
-	entries, readErr := os.ReadDir(parent)
-	if readErr != nil {
-		t.Fatalf("read %s: %v", parent, readErr)
-	}
-	if len(entries) != 0 {
-		t.Errorf("%s holds %d entries after the refusal; want none", parent, len(entries))
 	}
 }

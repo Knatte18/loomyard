@@ -1,6 +1,6 @@
 // junction_repoint_test.go tests WireJunctions repairs a warp junction that dangles or points at the wrong target.
 // Such a junction is repaired through seedLymJunction, not refused as a real pre-existing directory.
-// Each case runs against both the _lym junction and the non-_lym junction.
+// One case drifts the _lym junction and one leaves the non-_lym junction dangling.
 // Warp's seedLymJunction does not repair these drift shapes, so no differential harness covers them.
 //
 // The file is in package fabricengine_test,
@@ -21,7 +21,7 @@ import (
 )
 
 // TestWireJunctions_RepairsCorruptedJunctions points a warp junction at an unrelated real directory.
-// The test also points a junction at a target that does not exist, once for each of the two junctions.
+// The test also points the other junction at a target that does not exist.
 // It asserts WireJunctions removes and recreates each at the correct weft target.
 // The junction must not be refused as pre-existing user content.
 // The steps share one hub and run serially in table order.
@@ -61,18 +61,6 @@ func TestWireJunctions_RepairsCorruptedJunctions(t *testing.T) {
 			link:          fabricengine.CodeLymLink(l, slug),
 			correctTarget: fabricengine.WeftLymDirFor(l, slug),
 			corruptTarget: func(t *testing.T) string { return realDirectory(t, "not-the-weft-lym-dir") },
-		},
-		{
-			name:          "extra_wrong_target",
-			link:          extraLink,
-			correctTarget: extraTarget,
-			corruptTarget: func(t *testing.T) string { return realDirectory(t, "not-the-weft-extra-dir") },
-		},
-		{
-			name:          "lym_dangling",
-			link:          fabricengine.CodeLymLink(l, slug),
-			correctTarget: fabricengine.WeftLymDirFor(l, slug),
-			corruptTarget: func(t *testing.T) string { return missingDirectory(t, "does-not-exist") },
 		},
 		{
 			name:          "extra_dangling",

@@ -119,7 +119,8 @@ func TestAddRollback_LeavesNoArchiveTag(t *testing.T) {
 	l := h.Location
 	weftRoot := mustRecordsRepoRoot(t, l)
 
-	// A blocker directory at the _lym junction path fails Add after its weft branch exists, triggering rollbackAdd.
+	// A blocker directory at the _lym junction path fails Add after its weft branch exists.
+	// The failure triggers Add's inverse action list.
 	topology := h.Topology
 	failAddBeforeWiring(t, topology, l, slug)
 	if _, err := topology.Add(l, slug, fabricengine.AddOptions{}); err == nil {

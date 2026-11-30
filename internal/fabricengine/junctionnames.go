@@ -13,31 +13,12 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
-
-// dedupUnion concatenates every slice in groups, keeping only the first occurrence of each name.
-// Names keep their first-occurrence order across the whole call.
-// The dedup is required, because a deployed `pathspec: _lym _extra` fabric.yaml delivers `_lym` twice in one call:
-// from fabriclayout.StructuralCommittedDirs and from cfg.Dirs().
-// Without dedup, the duplicate would reach WarpJunctions, ScopedPathspec and status output.
-func dedupUnion(groups ...[]string) []string {
-	seen := make(map[string]bool)
-	var out []string
-	for _, group := range groups {
-		for _, name := range group {
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
-			out = append(out, name)
-		}
-	}
-	return out
-}
 
 // pathspecNames returns the pathspec/commit-routing set for cfg:
 // fabriclayout.StructuralCommittedDirs unioned with cfg's hub-reserved-filtered directory names.
@@ -45,7 +26,7 @@ func dedupUnion(groups ...[]string) []string {
 // fabric's own weft sync and Commit's classification build from this set.
 // Committing a never-committed path would be a bug.
 func pathspecNames(cfg Config) []string {
-	return dedupUnion(fabriclayout.StructuralCommittedDirs(), filterHubReserved(cfg.Dirs()))
+	return fabriccore.PathspecNames(cfg.Dirs())
 }
 
 // PathspecNames loads the fabric config under dirs and returns its pathspec/commit-routing name set.
@@ -101,26 +82,6 @@ func existingDirOrLog(path, warning string) string {
 	return ""
 }
 
-// filterHubReserved drops every name in names that is a hub-reserved name, preserving the input order of the rest.
-// This is the wiring guard.
-// A hub-structural name in the fabric config's pathspec must never wire a per-worktree junction.
-// Such a junction would collide with the hub-level path of the same name.
-func filterHubReserved(names []string) []string {
-	reserved := make(map[string]bool)
-	for _, r := range fabriclayout.HubReservedNames() {
-		reserved[r] = true
-	}
-
-	kept := make([]string, 0, len(names))
-	for _, name := range names {
-		if reserved[name] {
-			continue
-		}
-		kept = append(kept, name)
-	}
-	return kept
-}
-
 // junctionNames loads the fabric config under dirs and returns its wired name-set.
 // The set is the structural directories plus the pathspec directory names.
 // The wiring guard filters only the pathspec names:
@@ -135,7 +96,7 @@ func junctionNames(dirs configengine.Dirs) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return dedupUnion(fabriclayout.StructuralCommittedDirs(), fabriclayout.StructuralNeverCommittedDirs(), filterHubReserved(cfg.Dirs())), nil
+	return fabriccore.JunctionNames(cfg.Dirs()), nil
 }
 
 // WiredNames returns the wired name-set of the fabric config under dirs, for callers outside this package.

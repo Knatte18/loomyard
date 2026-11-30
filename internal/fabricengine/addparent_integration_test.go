@@ -1,5 +1,5 @@
 // addparent_integration_test.go covers Add with AddOptions.Parent over a hubforge hub:
-// the fork from a named pair, the beam mark, the refusals that precede any mutation, and the dirt rule.
+// the fork from a named pair, the refusals that precede any mutation, and the dirt rule.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -47,7 +47,7 @@ func TestAdd_FromParentPair(t *testing.T) {
 	}
 
 	// The pairs exist before the prime turns dirty, since a plain Add refuses a dirty source.
-	for _, slug := range []string{"beam", "detached", "switched"} {
+	for _, slug := range []string{"beam", "detached"} {
 		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	}
 	beamPath := fabricengine.WorktreePath(l, "beam")
@@ -105,17 +105,6 @@ func TestAdd_FromParentPair(t *testing.T) {
 		}
 	})
 
-	t.Run("writes the beam mark when asked", func(t *testing.T) {
-		const slug = "member-beam"
-		if _, err := addSkippingPush(slug, "beam", true); err != nil {
-			t.Fatalf("Add(%q, Parent beam, Beam): %v", slug, err)
-		}
-		origin, found, err := fabricengine.ReadOriginFor(l, slug)
-		if err != nil || !found || !origin.Beam {
-			t.Errorf("ReadOriginFor(%q) = (%+v, %v, %v); want a record with the beam mark", slug, origin, found, err)
-		}
-	})
-
 	t.Run("refuses a parent that cannot be forked from before any mutation", func(t *testing.T) {
 		tests := []struct {
 			name   string
@@ -123,15 +112,10 @@ func TestAdd_FromParentPair(t *testing.T) {
 			want   []string
 		}{
 			{"UnknownParent", func(t *testing.T) string { return "no-such-pair" }, []string{"no-such-pair", "lym fabric pairs"}},
-			{"PrimeName", func(t *testing.T) string { return l.WorktreeName }, []string{l.WorktreeName, "drop --parent"}},
 			{"DetachedParent", func(t *testing.T) string {
 				gitOut(t, fabricengine.WorktreePath(l, "detached"), "checkout", "--detach")
 				return "detached"
 			}, []string{"detached", "lym fabric checkout ", "detached HEAD"}},
-			{"SwitchedParent", func(t *testing.T) string {
-				gitOut(t, fabricengine.WorktreePath(l, "switched"), "checkout", "-b", "elsewhere")
-				return "switched"
-			}, []string{"switched", "\"elsewhere\"", "lym fabric checkout "}},
 			{"EmptyForkPointMarker", func(t *testing.T) string {
 				marker := filepath.Join(beamWeftPath, lymcwd.AnchorFileName)
 				if err := os.WriteFile(marker, []byte("  \n"), 0o644); err != nil {

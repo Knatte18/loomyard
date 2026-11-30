@@ -7,9 +7,9 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sort"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -44,22 +44,11 @@ func readCheckoutState(root string) (fabriclayout.CheckoutState, error) {
 	if err != nil {
 		return fabriclayout.CheckoutState{}, err
 	}
-	state.Changed = make([]string, 0, len(dirty))
-	for _, path := range dirty {
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return fabriclayout.CheckoutState{}, fmt.Errorf("fabricengine: relate %s to %s: %w", path, root, err)
-		}
-		state.Changed = append(state.Changed, filepath.ToSlash(rel))
-	}
-	sort.Strings(state.Changed)
-
 	untracked, err := repo.UntrackedFiles()
 	if err != nil {
 		return fabriclayout.CheckoutState{}, fmt.Errorf("fabricengine: list untracked paths of %s: %w", root, err)
 	}
-	state.Untracked = append([]string{}, untracked...)
-	sort.Strings(state.Untracked)
+	state.Changed, state.Untracked = fabriccore.CheckoutPaths(root, dirty, untracked)
 	return state, nil
 }
 

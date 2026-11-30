@@ -1,14 +1,17 @@
 // checkout.go implements the coordinated switch of the warp and weft worktrees to another branch.
+// The core's checkout flow decides what is read and run; this file reads it and runs each action.
 // The switch is all-or-nothing: a failure on either side rolls both sides back, so the pair is never left half-switched.
 
 package fabricengine
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -26,110 +29,28 @@ func (t *Topology) Checkout(l *lymcwd.Location, branch string) (res fabriclayout
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	weftWorktree := RecordsWorktree(l)
-
-	// The empty-marker refusal comes first: an empty marker would otherwise trip the dirtiness check below,
-	// and the refusal names its own way forward.
-	if stop := emptyMarkerStop(weftWorktree); stop != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("%w: %s", stop, stop.WayForward)
-	}
-
-	// A standing move record is refused too:
-	// its re-run recovers against the branch the record was written on, and a switch would leave that branch behind.
-	moveStop, err := moveRecordStop(weftWorktree)
-	if err != nil {
+	if _, err := t.runCheckout(rec, l, branch); err != nil {
 		return fabriclayout.CheckoutResult{}, err
 	}
-	if moveStop != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("%w: %s", moveStop, moveStop.WayForward)
-	}
-
-	// A coordinated branch switch out of a half-merged pair is refused;
-	// the foreign-state disposition belongs to Commit alone, so this check stays record-only.
-	blocked, err := mergeBlocksMutation(l.WorktreePath(), weftWorktree)
-	if err != nil {
-		return fabriclayout.CheckoutResult{}, err
-	}
-	if blocked {
-		return fabriclayout.CheckoutResult{}, &ErrMergeInProgress{}
-	}
-
-	// Refuse if the weft worktree is dirty to prevent half-switched pairs.
-	weftDirty, _, err := worktreeDirty(scopeTracked, weftWorktree)
-	if err != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("check weft status: %w", err)
-	}
-	if weftDirty {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("weft worktree has uncommitted changes; stash or commit before checkout")
-	}
-
-	// A target weft branch anchored elsewhere would leave the pair's wiring and the worktree's anchor apart,
-	// so it is refused before anything is switched.
-	if err := refuseTargetAnchorChange(l, branch); err != nil {
-		return fabriclayout.CheckoutResult{}, err
-	}
-
-	// Capture both original branches for rollback on later failure.
-	originalBranch, err := readBranch(l.WorktreePath())
-	if err != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("capture warp branch: %w", err)
-	}
-
-	// The weft branch capture is best-effort.
-	// A detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
-	// rollbackSwitch then skips the weft side, matching the best-effort posture of the rollback as a whole.
-	originalWeftBranch := ""
-	if b, err := readBranch(weftWorktree); err == nil && b != "HEAD" {
-		originalWeftBranch = b
-	}
-
-	// The pre-flight refusals have passed: every exit from here, a rollback included, regenerates the hub workspace file.
-	defer regenerateAfterVerb(rec, l, "checkout")
-
-	// git's own stderr is carried into the error: the actionable half of a failure is invariably in it,
-	// and a bare exit code leaves nothing to act on.
-	if _, err := gitexec.Run(
-		[]string{"switch", branch},
-		l.WorktreePath(),
-	); err != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("warp switch to branch %q failed: %w", branch, err)
-	}
-	rec.Append(fabriclayout.KindWorktreeSwitched, l.WorktreePath(), branch)
-
-	// The weft side is switched next; a failure there rolls the warp switch back.
-	slug := filepath.Base(l.WorktreePath())
-	// A branch the call created, by forking or by adopting it from origin, is deleted on rollback.
-	// This holds also when the weft switch fails after the adoption.
-	weftCreated, err := t.switchOrForkWeft(rec, l, branch)
-	createdWeftBranch := ""
-	if weftCreated {
-		createdWeftBranch = fabriclayout.RecordsBranchName(branch)
-	}
-	if err != nil {
-		t.rollbackSwitch(rec, l, originalBranch, originalWeftBranch, createdWeftBranch)
-		return fabriclayout.CheckoutResult{}, err
-	}
-
-	// Re-point junctions; roll back both sides on failure (weft already switched).
-	names, err := RepoWiredNames(l)
-	if err != nil {
-		t.rollbackSwitch(rec, l, originalBranch, originalWeftBranch, createdWeftBranch)
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("re-point junctions: load fabric config: %w", err)
-	}
-	if err := WireJunctionsWith(rec, l, slug, names); err != nil {
-		t.rollbackSwitch(rec, l, originalBranch, originalWeftBranch, createdWeftBranch)
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("re-point junctions: %w", err)
-	}
-
-	// Refresh the correspondence index for the new branch; a failure here does not undo the switch.
-	if err := refreshCorrIndexAfterSwitch(l.WorktreePath(), weftWorktree); err != nil {
-		return fabriclayout.CheckoutResult{}, fmt.Errorf("checkout to %q completed, but refreshing the correspondence index failed (re-run `lym fabric checkout` to retry): %w", branch, err)
-	}
-
 	return fabriclayout.CheckoutResult{
 		Branch:          branch,
-		RecordsWorktree: weftWorktree,
+		RecordsWorktree: RecordsWorktree(l),
 	}, nil
+}
+
+// runCheckout runs the checkout of branch and returns the snapshot the flow ended on, recording its mutations in rec.
+// A failed switch returns the error of the first step that failed, whatever the rollback after it met.
+func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string) (fabriccore.Snapshot, error) {
+	steps := &checkoutSteps{rec: rec, l: l, facts: fabriccore.CheckoutFacts{
+		Branch: branch,
+		Read:   map[fabriccore.Field]bool{},
+	}}
+	start := fabriccore.CheckoutRule(fabriccore.Snapshot{Checkout: steps.facts})
+	snapshot, err := runRule(fabriccore.CheckoutRule, start, steps.read, nil, steps.runners(), nil)
+	if regenerate, _ := fabriccore.CheckoutVerdict(snapshot); regenerate {
+		regenerateAfterVerb(rec, l, "checkout")
+	}
+	return snapshot, steps.verdictError(snapshot, err)
 }
 
 // refuseTargetAnchorChange refuses a checkout of branch when its weft branch carries another anchor than the worktree.
@@ -212,85 +133,233 @@ func targetWeftTip(weftRepoRoot, weftBranch string) (string, error) {
 	return tracking, nil
 }
 
-// switchOrForkWeft switches the weft worktree to the weft branch matching branch.
-// It uses the local branch when one exists;
-// otherwise it adopts the branch on origin as a local tracking branch;
-// otherwise it forks a new branch from the weft worktree's current branch.
-// It reports whether this call created the local branch by adopting or forking it, so that a rollback can delete it.
-// created stays true alongside an error when the weft switch fails after the branch was adopted from origin.
-// A successful switch appends KindWorktreeSwitched to rec at the weft worktree root, with the branch as Detail;
-// a forked branch also appends KindBranchCreated, and so does an adoption from origin.
-// An unreachable origin is an error and forks nothing.
-func (t *Topology) switchOrForkWeft(rec *Mutations, l *lymcwd.Location, branch string) (created bool, err error) {
-	weftWorktree := RecordsWorktree(l)
-	weftBranch := fabriclayout.RecordsBranchName(branch)
-
-	exists, fromOrigin, err := resolveWeftBranch(rec, l, weftBranch, true, readOriginOnce)
-	if err != nil {
-		return false, err
-	}
-	if exists {
-		if _, err := gitexec.Run(
-			[]string{"switch", weftBranch},
-			weftWorktree,
-		); err != nil {
-			return fromOrigin, fmt.Errorf("weft switch to branch %q failed: %w", weftBranch, err)
-		}
-		rec.Append(fabriclayout.KindWorktreeSwitched, weftWorktree, weftBranch)
-		return fromOrigin, nil
-	}
-
-	// The branch does not exist, so fork it from the weft worktree's current branch to keep the merge-base.
-	parentWeftBranch, err := readBranch(weftWorktree)
-	if err != nil {
-		return false, fmt.Errorf("capture parent weft branch: %w", err)
-	}
-
-	if _, err := gitexec.Run(
-		[]string{"switch", "-c", weftBranch, parentWeftBranch},
-		weftWorktree,
-	); err != nil {
-		return false, fmt.Errorf("fork weft branch %q from %q failed: %w", weftBranch, parentWeftBranch, err)
-	}
-	rec.Append(fabriclayout.KindWorktreeSwitched, weftWorktree, weftBranch)
-	rec.AppendRef(fabriclayout.KindBranchCreated, weftBranch, refDetail("records", weftWorktree, ""))
-
-	return true, nil
+// checkoutSteps reads what the checkout flow asks for and runs its actions.
+type checkoutSteps struct {
+	rec *Mutations
+	l   *lymcwd.Location
+	// facts are copied into the snapshot after every read and action list.
+	facts fabriccore.CheckoutFacts
+	// failure is the error of the first action that failed.
+	// Every switch run once it is set is a switch back.
+	failure error
 }
 
-// rollbackSwitch switches the warp and weft checkouts back to their original branches on failure.
-// It discards the errors of both switch calls, since it runs on a path that already failed.
-// The junction stays consistent without rewiring, because the worktree directory path does not change.
-//
-// It deletes forkedWeftBranch through the destructive gate.
-// forkedWeftBranch is the weft branch this checkout created, by forking or by adopting it from origin;
-// only the local branch is deleted.
-// A refusal by the gate is logged with logger.Warn, since this function returns nothing.
-// rec collects the mutation records in order:
-// one KindWorktreeSwitched per successful switch, then the records of the deletion.
-func (t *Topology) rollbackSwitch(rec *Mutations, l *lymcwd.Location, originalBranch, originalWeftBranch, forkedWeftBranch string) {
-	if _, err := gitexec.Run([]string{"switch", originalBranch}, l.WorktreePath()); err == nil {
-		rec.Append(fabriclayout.KindWorktreeSwitched, l.WorktreePath(), originalBranch)
-	}
-	if originalWeftBranch != "" {
-		if _, err := gitexec.Run([]string{"switch", originalWeftBranch}, RecordsWorktree(l)); err == nil {
-			rec.Append(fabriclayout.KindWorktreeSwitched, RecordsWorktree(l), originalWeftBranch)
+// read reads the named fields, keeping each read's error in the facts, and copies the facts into the snapshot.
+func (s *checkoutSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	for _, field := range fields {
+		switch field {
+		case fabriccore.FieldCheckoutGuards:
+			s.readGuards()
+		case fabriccore.FieldCheckoutTarget:
+			s.readTarget()
+		case fabriccore.FieldCheckoutBranches:
+			s.readBranches()
+		default:
+			return fmt.Errorf("fabricengine: a checkout read has no field %q", field)
 		}
+		s.facts.Read[field] = true
 	}
-	if forkedWeftBranch != "" {
-		req := branchRequest{
-			what:      "delete forked weft branch",
-			repoDir:   RecordsWorktree(l),
-			branch:    forkedWeftBranch,
-			ownership: ownedManagedBranch(l),
-			dirtiness: dirtyCheckedOutBranch(),
-			force:     false,
-		}
-		if err := deleteBranch(rec, req); err != nil {
-			var refusal *destructiveRefusal
-			if errors.As(err, &refusal) {
-				logger.Warn("fabricengine: rollbackSwitch's branch deletion was refused by the destructive gate", "branch", forkedWeftBranch, "check", string(refusal.Check))
+	snapshot.Checkout = s.facts
+	return nil
+}
+
+// readGuards reads what refuses a switch of the records worktree, each only once the one before it passed.
+func (s *checkoutSteps) readGuards() {
+	weftWorktree := RecordsWorktree(s.l)
+
+	// The empty marker is read first: it would otherwise trip the dirtiness check,
+	// and its refusal names its own way forward.
+	if stop := emptyMarkerStop(weftWorktree); stop != nil {
+		s.facts.EmptyMarker = fmt.Errorf("%w: %s", stop, stop.WayForward)
+		return
+	}
+
+	// A standing move record's re-run recovers against the branch the record was written on,
+	// and a switch would leave that branch behind.
+	moveStop, err := moveRecordStop(weftWorktree)
+	if err != nil {
+		s.facts.MoveRecordErr = err
+		return
+	}
+	if moveStop != nil {
+		s.facts.MoveRecord = fmt.Errorf("%w: %s", moveStop, moveStop.WayForward)
+		return
+	}
+
+	// The foreign-state disposition of a half-merged pair belongs to Commit alone, so this check stays record-only.
+	s.facts.MergeBlocked, s.facts.MergeErr = mergeBlocksMutation(s.l.WorktreePath(), weftWorktree)
+	if s.facts.MergeErr != nil || s.facts.MergeBlocked {
+		return
+	}
+
+	s.facts.RecordsDirty, _, err = worktreeDirty(scopeTracked, weftWorktree)
+	if err != nil {
+		s.facts.DirtyErr = fmt.Errorf("check weft status: %w", err)
+	}
+}
+
+// readTarget compares the anchor of the target weft branch with the worktree's.
+func (s *checkoutSteps) readTarget() {
+	err := refuseTargetAnchorChange(s.l, s.facts.Branch)
+	if errors.Is(err, ErrAnchorChange) {
+		s.facts.AnchorRefusal = err
+		return
+	}
+	s.facts.TargetErr = err
+}
+
+// readBranches reads the two branches a failed switch returns to.
+func (s *checkoutSteps) readBranches() {
+	branch, err := readBranch(s.l.WorktreePath())
+	if err != nil {
+		s.facts.CodeBranchErr = fmt.Errorf("capture warp branch: %w", err)
+		return
+	}
+	s.facts.CodeBranch = branch
+
+	// The weft read is best-effort.
+	// A detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
+	if weftBranch, err := readBranch(RecordsWorktree(s.l)); err == nil && weftBranch != "HEAD" {
+		s.facts.RecordsBranch = weftBranch
+	}
+}
+
+// runners returns the runner of every action kind a checkout lists, each keeping the first failure.
+func (s *checkoutSteps) runners() map[fabriccore.ActionKind]actionRunner {
+	runners := map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionCodeSwitch:    s.switchCode,
+		fabriccore.ActionRecordsSwitch: s.switchRecords,
+		fabriccore.ActionJunctionWire:  s.wireJunctions,
+		fabriccore.ActionCorrespondenceRefresh: func(fabriccore.Action) error {
+			return refreshCorrIndexAfterSwitch(s.l.WorktreePath(), RecordsWorktree(s.l))
+		},
+		fabriccore.ActionRefDelete: s.deleteRecordsBranch,
+	}
+	for kind, run := range runners {
+		runners[kind] = func(action fabriccore.Action) error {
+			err := run(action)
+			if err != nil && s.failure == nil {
+				s.failure = err
 			}
+			return err
 		}
 	}
+	return runners
+}
+
+// switchTo switches the checkout at dir to the existing branch and records the switch.
+func (s *checkoutSteps) switchTo(dir, branch string) error {
+	// git's own stderr is carried in the error: the actionable half of a failure is invariably in it.
+	if _, err := gitexec.Run([]string{"switch", branch}, dir); err != nil {
+		return err
+	}
+	s.rec.Append(fabriclayout.KindWorktreeSwitched, dir, branch)
+	return nil
+}
+
+// switchCode switches the warp worktree.
+// The junctions need no rewiring on a switch back, since the worktree's path does not change.
+func (s *checkoutSteps) switchCode(action fabriccore.Action) error {
+	err := s.switchTo(s.l.WorktreePath(), action.Ref)
+	if err != nil && s.failure == nil {
+		return fmt.Errorf("warp switch to branch %q failed: %w", action.Ref, err)
+	}
+	return err
+}
+
+// switchRecords switches the weft worktree back to action.Ref once an action has failed.
+// Before that, it switches to the weft branch of the code branch action.Ref.
+// It uses the local branch when one exists.
+// Otherwise it adopts the branch on origin as a local tracking branch.
+// With neither, it forks the branch from the weft worktree's current branch, which keeps the merge-base.
+// An adopted branch counts as created even when the switch after the adoption fails.
+// An unreachable origin is an error and forks nothing.
+func (s *checkoutSteps) switchRecords(action fabriccore.Action) error {
+	weftWorktree := RecordsWorktree(s.l)
+	if s.failure != nil {
+		return s.switchTo(weftWorktree, action.Ref)
+	}
+
+	weftBranch := fabriclayout.RecordsBranchName(action.Ref)
+	exists, fromOrigin, err := resolveWeftBranch(s.rec, s.l, weftBranch, true, readOriginOnce)
+	if err != nil {
+		return err
+	}
+	if exists {
+		s.facts.RecordsBranchCreated = fromOrigin
+		if err := s.switchTo(weftWorktree, weftBranch); err != nil {
+			return fmt.Errorf("weft switch to branch %q failed: %w", weftBranch, err)
+		}
+		return nil
+	}
+
+	parentWeftBranch, err := readBranch(weftWorktree)
+	if err != nil {
+		return fmt.Errorf("capture parent weft branch: %w", err)
+	}
+	if _, err := gitexec.Run([]string{"switch", "-c", weftBranch, parentWeftBranch}, weftWorktree); err != nil {
+		return fmt.Errorf("fork weft branch %q from %q failed: %w", weftBranch, parentWeftBranch, err)
+	}
+	s.facts.RecordsBranchCreated = true
+	s.rec.Append(fabriclayout.KindWorktreeSwitched, weftWorktree, weftBranch)
+	s.rec.AppendRef(fabriclayout.KindBranchCreated, weftBranch, refDetail("records", weftWorktree, ""))
+	return nil
+}
+
+// wireJunctions re-points the worktree's junctions after the switch.
+func (s *checkoutSteps) wireJunctions(fabriccore.Action) error {
+	names, err := RepoWiredNames(s.l)
+	if err != nil {
+		return fmt.Errorf("re-point junctions: load fabric config: %w", err)
+	}
+	if err := WireJunctionsWith(s.rec, s.l, filepath.Base(s.l.WorktreePath()), names); err != nil {
+		return fmt.Errorf("re-point junctions: %w", err)
+	}
+	return nil
+}
+
+// deleteRecordsBranch deletes, through the destructive gate, the local weft branch the checkout forked or adopted.
+// Origin's copy of an adopted branch is left alone.
+func (s *checkoutSteps) deleteRecordsBranch(action fabriccore.Action) error {
+	err := deleteBranch(s.rec, branchRequest{
+		what:      "delete forked weft branch",
+		repoDir:   RecordsWorktree(s.l),
+		branch:    action.Ref,
+		ownership: ownedManagedBranch(s.l),
+		dirtiness: dirtyCheckedOutBranch(),
+		force:     false,
+	})
+	// The rollback's error is never returned to the caller, so the log is what makes a branch left behind visible.
+	var refusal *destructiveRefusal
+	if errors.As(err, &refusal) {
+		logger.Warn("fabricengine: the checkout rollback's branch deletion was refused by the destructive gate", "branch", action.Ref, "check", string(refusal.Check))
+	}
+	return err
+}
+
+// verdictError maps how the checkout ended to the error it returns, nil for a completed switch.
+// ruleErr is what driving the rule returned.
+func (s *checkoutSteps) verdictError(snapshot fabriccore.Snapshot, ruleErr error) error {
+	facts := s.facts
+	var refusal *fabriccore.Refusal
+	if errors.As(ruleErr, &refusal) {
+		// A refusal the engine's own read built keeps that error's identity.
+		switch {
+		case facts.EmptyMarker != nil:
+			return facts.EmptyMarker
+		case facts.MoveRecord != nil:
+			return facts.MoveRecord
+		case facts.MergeBlocked:
+			return &ErrMergeInProgress{}
+		case facts.AnchorRefusal != nil:
+			return facts.AnchorRefusal
+		}
+	}
+	if err := cmp.Or(ruleErr, facts.MoveRecordErr, facts.MergeErr, facts.DirtyErr, facts.TargetErr, facts.CodeBranchErr); err != nil {
+		return err
+	}
+	if _, refreshFailed := fabriccore.CheckoutVerdict(snapshot); refreshFailed {
+		return fmt.Errorf("checkout to %q completed, but refreshing the correspondence index failed (re-run `lym fabric checkout` to retry): %w", facts.Branch, s.failure)
+	}
+	return s.failure
 }

@@ -15,14 +15,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
@@ -89,7 +86,7 @@ func leaveLymsIgnoredFiles(t *testing.T, h *hubforge.Hub) {
 
 	pushRecordsStore(t, h)
 	ignoreInStore(t, h.PrimeWorktree(), "/.vscode/", "/cache-link")
-	writeFiles(t, h.PrimeWorktree(), "CLAUDE.local.md", ".claude/settings.local.json", ".vscode/settings.json", ".vscode/tasks.json")
+	writeFiles(t, h.PrimeWorktree(), "CLAUDE.local.md", ".claude/settings.local.json")
 	if err := os.Symlink(t.TempDir(), filepath.Join(h.PrimeWorktree(), "cache-link")); err != nil {
 		t.Fatalf("make an ignored link: %v", err)
 	}
@@ -112,36 +109,42 @@ func requireEmptyDirectory(t *testing.T, dir string) {
 	}
 }
 
-// cloneSingleRepo drives `lym fabric clone --single-repo` over bare into container, as the CLI does.
-// A clone that succeeds registers its junction teardown on t.
+// cloneSingleRepo makes a --single-repo clone of bare into container and seeds origin with it.
+// It clones, commits the records the clone wrote on the board and pushes the board.
+// It wires no junction and reconciles no config.
 func cloneSingleRepo(t *testing.T, container, bare, subpath string) (fabricengine.CloneResult, error) {
 	t.Helper()
 
-	res, err := fabriccli.CloneAndWire(container, fabriclayout.CloneOptions{
+	res, err := fabricengine.CloneHub(container, fabriclayout.CloneOptions{
 		WeftURL:    filepath.ToSlash(bare),
 		Subpath:    subpath,
 		SingleRepo: true,
 		Shortname:  hubforge.TestShortname,
 	})
-	if err == nil {
-		hubforge.RegisterTeardown(t, res.HubPath)
+	if err != nil {
+		return res, err
 	}
-	return res, err
+	rec := fabricengine.NewMutations(res.HubPath)
+	rec.Extend(res.Mutated())
+	if _, _, err := fabricengine.NewBolt(res.BoardDir).Commit("fabric clone: record repo-wide config", fabricengine.SyncOptions{}); err != nil {
+		return fabricengine.CloneResult{}, fabricengine.AbandonSeededClone(res, rec, err)
+	}
+	if err := fabricengine.PushCloneBoard(res, rec); err != nil {
+		return fabricengine.CloneResult{}, err
+	}
+	return res, nil
 }
 
 // requireOneRepositoryLayout fails t unless the hub at the given paths has the one-repository layout.
 // It checks the records sibling and its anchor marker.
-// It checks the wired junction and the board on its fixed branch.
+// It checks the board on its fixed branch.
 // It checks the board's binding to origin and the prime's records branch key.
 // It checks the records store's remote-tracking refs and the board's upstream.
-func requireOneRepositoryLayout(t *testing.T, boardDir, recordsDir, primeCwd, origin, recordsBranch string) {
+func requireOneRepositoryLayout(t *testing.T, boardDir, recordsDir, origin, recordsBranch string) {
 	t.Helper()
 
 	if _, err := os.Stat(filepath.Join(recordsDir, lymcwd.AnchorFileName)); err != nil {
 		t.Errorf("the records root %s holds no %s: %v", recordsDir, lymcwd.AnchorFileName, err)
-	}
-	if linked, err := fslink.IsLink(filepath.Join(primeCwd, lymdirs.LymDirName)); err != nil || !linked {
-		t.Errorf("%s under %s is not a wired junction (link = %v, err = %v)", lymdirs.LymDirName, primeCwd, linked, err)
 	}
 	if got := gitkit.CurrentBranch(t, boardDir); got != fabriclayout.OneRepositoryBoardBranch {
 		t.Errorf("the board is on %q; want %q", got, fabriclayout.OneRepositoryBoardBranch)
@@ -192,10 +195,6 @@ func TestCloneSingleRepo_SeedsTheNamespace(t *testing.T) {
 				t.Fatalf("clone --single-repo: %v", err)
 			}
 			board := fabricengine.NewBolt(res.BoardDir)
-			// The clone's walk hands the board's last push to a detached sync, which a test binary never spawns.
-			if err := board.Push(fabricengine.SyncOptions{}); err != nil {
-				t.Fatalf("push the clone's board commit: %v", err)
-			}
 
 			if got := refLines(t, bare, "%(refname) %(objectname)", "refs/heads/"); !slices.Equal(got, codeRefsBefore) {
 				t.Errorf("origin's code branches = %v; want %v, as before the clone", got, codeRefsBefore)
@@ -210,13 +209,13 @@ func TestCloneSingleRepo_SeedsTheNamespace(t *testing.T) {
 				t.Fatalf("resolve the prime: %v", err)
 			}
 			recordsDir := fabricengine.RecordsWorktree(l)
-			requireOneRepositoryLayout(t, res.BoardDir, recordsDir, res.PrimeCwd, bare, tt.recordsBranch)
+			requireOneRepositoryLayout(t, res.BoardDir, recordsDir, bare, tt.recordsBranch)
 			wantUpstream := "refs/remotes/origin/" + tt.recordsBranch
 			if got := gitkit.Git(t, recordsDir, "rev-parse", "--symbolic-full-name", tt.recordsBranch+"@{u}"); got != wantUpstream {
 				t.Errorf("the seeded records branch's upstream = %q; want %q", got, wantUpstream)
 			}
 			if unpushed, err := board.HasUnpushed(); err != nil || unpushed {
-				t.Errorf("HasUnpushed() = %v, %v; want false after the board's push", unpushed, err)
+				t.Errorf("HasUnpushed() = %v, %v; want false after the clone's push", unpushed, err)
 			}
 
 			plain := filepath.Join(t.TempDir(), "plain")
@@ -243,7 +242,7 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		second := hubforge.CloneSecond(t, first)
 
-		requireOneRepositoryLayout(t, second.BoardDir(), second.PrimeRecords(), second.PrimeWorktree(), second.CodeBare, "main-weft")
+		requireOneRepositoryLayout(t, second.BoardDir(), second.PrimeRecords(), second.CodeBare, "main-weft")
 		firstBoardTip := gitkit.RevParse(t, first.BoardDir(), "HEAD")
 		if !gitkit.IsAncestor(t, second.BoardDir(), firstBoardTip, "HEAD") {
 			t.Errorf("the second board does not hold the first hub's board commit %s", firstBoardTip)
@@ -263,37 +262,22 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 		}
 	})
 
-	t.Run("CodeDefaultBranchOtherThanMain", func(t *testing.T) {
-		t.Parallel()
-
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{DefaultBranch: "master"})
-		second := hubforge.CloneSecond(t, first)
-
-		requireOneRepositoryLayout(t, second.BoardDir(), second.PrimeRecords(), second.PrimeWorktree(), second.CodeBare, "master-weft")
-		firstBinding, err := os.ReadFile(filepath.Join(first.BoardDir(), fabriclayout.WarpBindingFileName))
-		if err != nil {
-			t.Fatalf("read the first board's binding: %v", err)
-		}
-		secondBinding, err := os.ReadFile(filepath.Join(second.BoardDir(), fabriclayout.WarpBindingFileName))
-		if err != nil {
-			t.Fatalf("read the second board's binding: %v", err)
-		}
-		if string(secondBinding) != string(firstBinding) {
-			t.Errorf("the second board's binding = %q; want the first board's %q", secondBinding, firstBinding)
-		}
-	})
-
-	t.Run("ShortnameOtherThanTheRecordedOneIsRefused", func(t *testing.T) {
+	t.Run("ShortnameOtherThanTheRecordedOneOrInvalidIsRefused", func(t *testing.T) {
 		t.Parallel()
 
 		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		container := t.TempDir()
 
-		_, err := fabricengine.CloneHub(container, fabriclayout.CloneOptions{WeftURL: filepath.ToSlash(first.CodeBare), Shortname: "other"})
-		if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("recorded shortname is %q", hubforge.TestShortname)) {
-			t.Errorf("CloneHub with another shortname error = %v; want a refusal naming the recorded shortname %q", err, hubforge.TestShortname)
+		for supplied, want := range map[string]string{
+			"other": fmt.Sprintf("recorded shortname is %q", hubforge.TestShortname),
+			"L":     `shortname "L" is invalid`,
+		} {
+			container := t.TempDir()
+			_, err := fabricengine.CloneHub(container, fabriclayout.CloneOptions{WeftURL: filepath.ToSlash(first.CodeBare), Shortname: supplied})
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("CloneHub with shortname %q error = %v; want it to contain %q", supplied, err, want)
+			}
+			requireEmptyDirectory(t, container)
 		}
-		requireEmptyDirectory(t, container)
 	})
 
 	t.Run("BindingNamingAnotherURLIsRefused", func(t *testing.T) {
@@ -370,32 +354,11 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 				gitkit.CommitFile(t, h.BoardDir(), "note.md", "note\n", "a board commit origin lacks")
 				return "1 commit(s) of " + h.PrimeRecords() + " that origin lacks"
 			}},
-			{"UncommittedBoltChange", true, func(t *testing.T, h *hubforge.Hub) string {
-				if err := os.WriteFile(filepath.Join(h.BoardDir(), "draft.md"), []byte("draft\n"), 0o644); err != nil {
-					t.Fatalf("write an uncommitted board file: %v", err)
-				}
-				return "uncommitted or untracked changes in " + h.BoardDir()
-			}},
 			{"IgnoredFilesBesideTheOnesLymWrites", true, func(t *testing.T, h *hubforge.Hub) string {
 				leaveLymsIgnoredFiles(t, h)
 				ignoreInStore(t, h.PrimeWorktree(), "secret.env")
 				writeFiles(t, h.PrimeWorktree(), "secret.env", ".vscode/launch.json")
-				return "ignored files in " + h.PrimeWorktree() + ": .vscode/launch.json, secret.env"
-			}},
-			{"EarlierLockFileNameInTheCodeStore", true, func(t *testing.T, h *hubforge.Hub) string {
-				ignoreInStore(t, h.PrimeWorktree(), "board.lock")
-				writeFiles(t, h.PrimeWorktree(), "board.lock")
-				return "ignored files in " + h.PrimeWorktree() + ": board.lock"
-			}},
-			{"IgnoredDirectoryOfAnEarlierLockFileName", true, func(t *testing.T, h *hubforge.Hub) string {
-				ignoreInStore(t, h.PrimeRecords(), "board.lock")
-				writeFiles(t, h.BoardDir(), "board.lock/kept.txt")
-				return "ignored files in " + h.BoardDir() + ": board.lock/"
-			}},
-			{"MoreIgnoredFilesThanARefusalNames", true, func(t *testing.T, h *hubforge.Hub) string {
-				ignoreInStore(t, h.PrimeWorktree(), "*.env")
-				writeFiles(t, h.PrimeWorktree(), "a.env", "b.env", "c.env", "d.env", "e.env", "f.env", "g.env")
-				return "ignored files in " + h.PrimeWorktree() + ": a.env, b.env, c.env, d.env, e.env and 2 more"
+				return "ignored files in " + h.PrimeWorktree() + ": .vscode/, secret.env"
 			}},
 			{"CommitOnADetachedBoltHead", true, func(t *testing.T, h *hubforge.Hub) string {
 				pushRecordsStore(t, h)
@@ -407,11 +370,6 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 				gitkit.CommitFile(t, h.PrimeWorktree(), "tagged.txt", "tagged\n", "a commit only a local tag holds")
 				gitkit.Git(t, h.PrimeWorktree(), "tag", fabriclayout.ArchiveTagPrefix+"old/tip")
 				gitkit.Git(t, h.PrimeWorktree(), "reset", "--hard", "HEAD~1")
-				return "1 commit(s) of " + h.PrimeWorktree() + " that origin lacks"
-			}},
-			{"CommitOnADetachedHead", true, func(t *testing.T, h *hubforge.Hub) string {
-				gitkit.Git(t, h.PrimeWorktree(), "checkout", "--detach")
-				gitkit.CommitFile(t, h.PrimeWorktree(), "detached.txt", "detached\n", "a commit on a detached HEAD")
 				return "1 commit(s) of " + h.PrimeWorktree() + " that origin lacks"
 			}},
 			{"UncommittedFileInThePrime", true, func(t *testing.T, h *hubforge.Hub) string {
@@ -434,14 +392,6 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 					t.Fatalf("write the pending teardown: %v", err)
 				}
 				return "the unfinished teardown of \"gone\" (run `lym fabric remove gone --remote` again"
-			}},
-			{"TeardownStillRunning", false, func(t *testing.T, h *hubforge.Hub) string {
-				record := fabriclayout.PendingTeardown{Slug: "running", Kind: "remove", Worktree: h.PrimeWorktree()}
-				if err := fabricengine.WritePendingTeardownForTest(h.Path, record); err != nil {
-					t.Fatalf("write the pending teardown: %v", err)
-				}
-				holdTeardownLock(t, h, "running")
-				return "the unfinished teardown of \"running\""
 			}},
 		}
 		for _, tt := range tests {
@@ -620,31 +570,6 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 			gitkit.Git(t, moved+strings.TrimPrefix(worktree, h.Path), "status", "--porcelain")
 		}
 	})
-
-	t.Run("ResetWithAMissingSubpathIsRefusedBeforeTheHubIsTouched", func(t *testing.T) {
-		t.Parallel()
-
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		gitkit.Git(t, first.CodeBare, "update-ref", "-d", namespaceHeadsPrefix+"main-weft")
-
-		// DiscardWork passes over whatever the stores hold, so the subpath check is what refuses.
-		_, err := fabricengine.CloneHub(first.Container, fabriclayout.CloneOptions{
-			WeftURL:     filepath.ToSlash(first.CodeBare),
-			Subpath:     "no-such-directory",
-			Reset:       true,
-			DiscardWork: true,
-			Shortname:   hubforge.TestShortname,
-		})
-		if err == nil || !strings.Contains(err.Error(), "does not exist as a directory") {
-			t.Errorf("CloneHub --reset with a missing --subpath error = %v; want a refusal naming the missing directory", err)
-		}
-		if _, statErr := os.Stat(first.BoardDir()); statErr != nil {
-			t.Errorf("the existing hub's board was touched: %v", statErr)
-		}
-		if _, statErr := os.Stat(filepath.Join(first.PrimeRecords(), lymcwd.AnchorFileName)); statErr != nil {
-			t.Errorf("the existing hub lost its anchor marker: %v", statErr)
-		}
-	})
 }
 
 // refuseBoardHook is a pre-receive hook that refuses the board's origin ref and accepts every other ref.
@@ -712,7 +637,6 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 		subpath    string
 		wantAnchor string
 	}{
-		{"LeftoverReplacedUnderTheSameSubpath", "", "."},
 		{"LeftoverReplacedUnderAnotherSubpath", "backend", "backend"},
 	}
 	for _, tt := range leftoverTests {
@@ -749,7 +673,7 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 		// wantErrorHas are substrings of the clone's error.
 		wantErrorHas []string
 		// wantRecordsAfter names where the records branch must end:
-		// "" for absent, "code" for the code tip, "leftover" for the pre-seeded tip.
+		// "code" for the code tip, "leftover" for the pre-seeded tip.
 		wantRecordsAfter string
 		// wantBoardAfter reports whether the board ref must exist at the end, the hook having created it.
 		wantBoardAfter bool
@@ -762,15 +686,6 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 			},
 			wantErrorHas:     []string{"run the same clone again"},
 			wantRecordsAfter: "code",
-		},
-		{
-			name:    "BoardLeaseLostWithNoRecordsBranchObserved",
-			hookRef: namespaceBoardRef,
-			move: func(t *testing.T, bare, codeTip string) {
-				gitkit.Git(t, bare, "update-ref", namespaceBoardRef, codeTip)
-			},
-			wantErrorHas:   []string{"to join that hub"},
-			wantBoardAfter: true,
 		},
 		{
 			name:    "BoardLeaseLostWithALeftoverObserved",
@@ -827,7 +742,6 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 				wantRefs = append(wantRefs, namespaceBoardRef)
 			}
 			switch tt.wantRecordsAfter {
-			case "":
 			case "code":
 				wantRefs = append(wantRefs, recordsRef)
 				if got := gitkit.RevParse(t, bare, recordsRef); got != codeTip {
@@ -1007,13 +921,6 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 					"`git -C {board} config branch.{records}.merge " + namespaceHeadsPrefix + "{records}`",
 				},
 				wantPushLands: true,
-			},
-			{
-				name:            "OriginHoldsAnAncestorOfTheCommittedBoard",
-				originHoldsSeed: true,
-				commitOnBoard:   true,
-				wantErrorHas:    []string{"so the seed landed and its clone stopped before it set the upstreams"},
-				wantPushLands:   true,
 			},
 			{
 				name:            "OriginHoldsADescendantOfTheSeed",

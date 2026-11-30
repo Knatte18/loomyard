@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -37,22 +38,18 @@ func resolveAddParent(l *lymcwd.Location, cfg Config, parent string) (addParent,
 		return addParent{}, err
 	}
 	parentPath := filepath.Clean(WorktreePath(l, parent))
-	found, isPrime := false, false
+	facts := fabriccore.AddParentFacts{Parent: parent, ParentPath: parentPath}
 	for _, entry := range entries {
 		if entry.Prunable || filepath.Clean(filepath.FromSlash(entry.Path)) != parentPath {
 			continue
 		}
-		found, isPrime = true, entry.Main
+		facts.Found, facts.IsPrime = true, entry.Main
 	}
-	if !found {
-		return addParent{}, fmt.Errorf("--parent %q is not a pair of this hub: no linked worktree at %s; way forward: run `lym fabric pairs` to list the hub's pairs and name one of them", parent, parentPath)
-	}
-	if isPrime {
-		return addParent{}, fmt.Errorf("--parent %q names the prime; way forward: drop --parent and run the add from the prime, since without --parent the add forks from the acting worktree's HEAD", parent)
+	// Asked before any read of the parent, so a read that fails there never hides these two refusals.
+	if refusal := fabriccore.RefuseAddParent(facts); refusal != nil {
+		return addParent{}, refusal
 	}
 
-	pairNames := pairBranchNames(cfg, parent)
-	pairBranch := pairNames[0]
 	location, err := lymcwd.ResolveWorktree(parentPath)
 	if err != nil {
 		return addParent{}, fmt.Errorf("resolve the worktree of --parent %q: %w", parent, err)
@@ -63,14 +60,16 @@ func resolveAddParent(l *lymcwd.Location, cfg Config, parent string) (addParent,
 		return addParent{}, fmt.Errorf("read HEAD of --parent %q: %w", parent, err)
 	}
 	headSHA, shaErr := repo.CurrentSHA()
-	if detached || errors.Is(shaErr, gitrepo.ErrNoCommits) {
-		return addParent{}, fmt.Errorf("--parent %q is on a detached HEAD or an unborn branch and has no branch to fork from; way forward: run `lym fabric checkout %s` in %s, then re-run the add", parent, pairBranch, parentPath)
-	}
-	if shaErr != nil {
+	facts.HeadRead = true
+	facts.DetachedOrUnborn = detached || errors.Is(shaErr, gitrepo.ErrNoCommits)
+	if !facts.DetachedOrUnborn && shaErr != nil {
 		return addParent{}, fmt.Errorf("read HEAD commit of --parent %q: %w", parent, shaErr)
 	}
-	if !slices.Contains(pairNames, branch) && !weftBranchExists(l, fabriclayout.RecordsBranchName(branch)) {
-		return addParent{}, fmt.Errorf("--parent %q has %q checked out, not its own pair branch %q; way forward: run `lym fabric checkout %s` in %s, then re-run the add", parent, branch, pairBranch, pairBranch, parentPath)
+	facts.Branch, facts.PairNames = branch, pairBranchNames(cfg, parent)
+	facts.HasRecordsBranch = !facts.DetachedOrUnborn && !slices.Contains(facts.PairNames, branch) &&
+		weftBranchExists(l, fabriclayout.RecordsBranchName(branch))
+	if refusal := fabriccore.RefuseAddParent(facts); refusal != nil {
+		return addParent{}, refusal
 	}
 	return addParent{location: location, branch: branch, recordsBranch: fabriclayout.RecordsBranchName(branch), headSHA: headSHA}, nil
 }

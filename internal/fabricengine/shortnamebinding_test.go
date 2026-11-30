@@ -1,11 +1,10 @@
-// shortnamebinding_test.go covers the .lym-shortname record's read/write helpers and every row of resolveEffectiveShortname.
+// shortnamebinding_test.go covers the .lym-shortname record's read and write helpers.
 
 package fabricengine
 
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -58,55 +57,3 @@ func TestReadShortname_NotFound(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
-
-func TestResolveEffectiveShortname(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name        string
-		recorded    string
-		found       bool
-		supplied    string
-		freshBind   bool
-		wantEff     string
-		wantWrite   bool
-		wantWarnSub string
-		wantErrSubs []string
-	}{
-		{name: "fresh without shortname refuses", freshBind: true, wantErrSubs: []string{"--shortname"}},
-		{name: "fresh with shortname records", freshBind: true, supplied: "lx", wantEff: "lx", wantWrite: true},
-		{name: "record present derives", recorded: "lx", found: true, wantEff: "lx"},
-		{name: "record present equal shortname", recorded: "lx", found: true, supplied: "lx", wantEff: "lx"},
-		{name: "record present differing shortname refuses", recorded: "lx", found: true, supplied: "ly", wantErrSubs: []string{`"lx"`, "lym fabric shortname"}},
-		{name: "bound without record takes shortname", supplied: "lx", wantEff: "lx", wantWrite: true},
-		{name: "bound without record or shortname warns", wantWarnSub: "lym fabric shortname"},
-		{name: "invalid supplied shortname refuses first", recorded: "lx", found: true, supplied: "L", wantErrSubs: []string{"invalid"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			eff, write, warning, err := resolveEffectiveShortname(tt.recorded, tt.found, tt.supplied, tt.freshBind)
-			if len(tt.wantErrSubs) > 0 {
-				if err == nil {
-					t.Fatalf("err = nil; want a refusal containing %v", tt.wantErrSubs)
-				}
-				for _, sub := range tt.wantErrSubs {
-					if !strings.Contains(err.Error(), sub) {
-						t.Errorf("err = %q; want it to contain %q", err.Error(), sub)
-					}
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("err = %v; want nil", err)
-			}
-			if eff != tt.wantEff || write != tt.wantWrite {
-				t.Errorf("got (%q, %v); want (%q, %v)", eff, write, tt.wantEff, tt.wantWrite)
-			}
-			if tt.wantWarnSub == "" && warning != "" {
-				t.Errorf("warning = %q; want none", warning)
-			}
-			if tt.wantWarnSub != "" && !strings.Contains(warning, tt.wantWarnSub) {
-				t.Errorf("warning = %q; want it to contain %q", warning, tt.wantWarnSub)
-			}
-		})
-	}
-}

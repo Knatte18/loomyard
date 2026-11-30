@@ -1,5 +1,5 @@
 // add_adoptlocal_integration_test.go covers Add with AddOptions.AdoptLocal over a hubforge hub.
-// It checks adopting an unmarked local branch, refusals before any mutation, and the default branch's root pair.
+// It checks adopting an unmarked local branch, the refusal without the flag, and the default branch's root pair.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -7,7 +7,6 @@ package fabricengine_test
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -53,6 +52,12 @@ func TestAdd_AdoptLocal(t *testing.T) {
 		if !errors.As(err, &exists) {
 			t.Fatalf("Add(%q) without AdoptLocal error = %v; want *ErrBranchExists", slug, err)
 		}
+		// A removal leaves the warp branch behind, so the refusal names every way past it.
+		for _, want := range []string{"already exists", "lym fabric checkout " + branchPrefix + slug, "git branch -D " + branchPrefix + slug, "lym fabric add <slug> --adopt-local"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("Add(%q) error = %q; want substring %q", slug, err, want)
+			}
+		}
 
 		if _, err := addAdopting(l, slug); err != nil {
 			t.Fatalf("Add(%q, AdoptLocal): %v", slug, err)
@@ -67,45 +72,6 @@ func TestAdd_AdoptLocal(t *testing.T) {
 		want := fabriclayout.Origin{ParentBranch: defaultBranch, ParentWorktree: l.WorktreeName}
 		if origin != want {
 			t.Errorf("adopted pair origin record = %+v; want %+v", origin, want)
-		}
-	})
-
-	t.Run("refuses a branch another worktree holds", func(t *testing.T) {
-		const slug = "held"
-		commitOnNewBranch(t, branchPrefix+slug)
-		elsewhere := filepath.Join(t.TempDir(), "elsewhere")
-		gitOut(t, prime, "worktree", "add", elsewhere, branchPrefix+slug)
-
-		_, err := addAdopting(l, slug)
-		if err == nil {
-			t.Fatalf("Add(%q, AdoptLocal) over a checked-out branch = nil; want a refusal", slug)
-		}
-		for _, want := range []string{filepath.Base(elsewhere), "lym fabric checkout"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("Add(%q, AdoptLocal) error = %v; want it to contain %q", slug, err, want)
-			}
-		}
-	})
-
-	t.Run("refuses a records branch another records worktree holds", func(t *testing.T) {
-		const slug = "records-held"
-		commitOnNewBranch(t, branchPrefix+slug)
-		recordsRoot, err := fabricengine.RecordsRepoRoot(l)
-		if err != nil {
-			t.Fatalf("RecordsRepoRoot: %v", err)
-		}
-		recordsBranch := fabriclayout.RecordsBranchName(branchPrefix + slug)
-		elsewhere := filepath.Join(t.TempDir(), "records-elsewhere")
-		gitOut(t, recordsRoot, "worktree", "add", "-b", recordsBranch, elsewhere)
-
-		_, err = addAdopting(l, slug)
-		if err == nil {
-			t.Fatalf("Add(%q, AdoptLocal) over a held records branch = nil; want a refusal", slug)
-		}
-		for _, want := range []string{filepath.Base(elsewhere), "git switch --detach"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("Add(%q, AdoptLocal) error = %v; want it to contain %q", slug, err, want)
-			}
 		}
 	})
 

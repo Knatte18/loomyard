@@ -6,8 +6,10 @@
 package fabricengine
 
 import (
+	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -16,7 +18,7 @@ import (
 // Hub-reserved names are filtered from the pathspec, and duplicates are removed.
 // It does no file I/O, so a hand-built Config needs no fixture on disk.
 func wiredNamesFromConfig(cfg Config) []string {
-	return dedupUnion(fabriclayout.StructuralCommittedDirs(), fabriclayout.StructuralNeverCommittedDirs(), filterHubReserved(cfg.Dirs()))
+	return fabriccore.JunctionNames(cfg.Dirs())
 }
 
 // TestStructuralNameSets_ForAConfigNamingNeitherStructuralDirectory asserts the following:
@@ -37,61 +39,22 @@ func TestStructuralNameSets_ForAConfigNamingNeitherStructuralDirectory(t *testin
 	cfg := Config{Pathspec: "_extra"}
 
 	wired := wiredNamesFromConfig(cfg)
-	if !containsName(wired, "_lym") {
+	if !slices.Contains(wired, "_lym") {
 		t.Errorf("wiredNamesFromConfig(%+v) = %v; want it to contain %q", cfg, wired, "_lym")
 	}
-	if !containsName(wired, ".lym") {
+	if !slices.Contains(wired, ".lym") {
 		t.Errorf("wiredNamesFromConfig(%+v) = %v; want it to contain %q", cfg, wired, ".lym")
 	}
 
 	routing := pathspecNames(cfg)
-	if !containsName(routing, "_lym") {
+	if !slices.Contains(routing, "_lym") {
 		t.Errorf("pathspecNames(%+v) = %v; want it to contain %q", cfg, routing, "_lym")
 	}
-	if containsName(routing, ".lym") {
+	if slices.Contains(routing, ".lym") {
 		t.Errorf("pathspecNames(%+v) = %v; want it to NEVER contain %q", cfg, routing, ".lym")
 	}
 
 	if !fabriclayout.IsReservedHubName(".lym", nil) {
 		t.Errorf("IsReservedHubName(%q, nil) = false; want true", ".lym")
 	}
-}
-
-// TestDeployedLymPathspec_YieldsNoDuplicateLym asserts a deployed `pathspec: "_lym _pattern"` Config.
-// `_lym` arrives from both the structural set and cfg.Dirs() in the same call.
-// The wired set and the routing set must each hold exactly one `_lym`.
-// Without dedup, duplicate names would reach WarpJunctions, ScopedPathspec, and status output.
-// The value keeps `_pattern` on purpose, unlike the package's other exemplar Configs.
-// Reconcile keeps a `pathspec:` key already present in a worktree's fabric.yaml and never widens it;
-// so an already-deployed repo keeps its value, and only a fresh clone gets the empty template default.
-//
-//testtiming:keep a deployed "_lym _pattern" pathspec yielding exactly one _lym in the wired and routing sets; coverage of its blocks by other tests does not show an assertion of this
-func TestDeployedLymPathspec_YieldsNoDuplicateLym(t *testing.T) {
-	tiergate.Require(t, 0)
-	cfg := Config{Pathspec: "_lym _pattern"}
-
-	wired := wiredNamesFromConfig(cfg)
-	if got := countName(wired, "_lym"); got != 1 {
-		t.Errorf("wiredNamesFromConfig(%+v) = %v; want exactly one %q, got %d", cfg, wired, "_lym", got)
-	}
-
-	routing := pathspecNames(cfg)
-	if got := countName(routing, "_lym"); got != 1 {
-		t.Errorf("pathspecNames(%+v) = %v; want exactly one %q, got %d", cfg, routing, "_lym", got)
-	}
-}
-
-func containsName(names []string, name string) bool {
-	return countName(names, name) > 0
-}
-
-// countName reports how many times name appears in names, so a test can assert an exact count.
-func countName(names []string, name string) int {
-	count := 0
-	for _, n := range names {
-		if n == name {
-			count++
-		}
-	}
-	return count
 }

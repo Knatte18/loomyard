@@ -10,6 +10,7 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -97,6 +98,18 @@ func TestCheckout_FailureDeletesWeftBranchAdoptedFromOrigin(t *testing.T) {
 			}
 			if got := gitkit.RevParse(t, h.RecordsBare, "refs/heads/"+weftBranch); got != originTip {
 				t.Errorf("origin %s = %s after the rollback; want %s (unchanged)", weftBranch, got, originTip)
+			}
+			// The branch deleted is the one the switch adopted from origin.
+			var adopted, deleted bool
+			for _, entry := range res.Mutated().Entries() {
+				if entry.Target != weftBranch {
+					continue
+				}
+				adopted = adopted || (entry.Kind == fabriclayout.KindBranchCreated && strings.Contains(entry.Detail, "remote=origin"))
+				deleted = deleted || (adopted && entry.Kind == fabriclayout.KindBranchDeleted)
+			}
+			if !adopted || !deleted {
+				t.Errorf("entries = %v; want %s adopted from origin and then deleted", res.Mutated().Entries(), weftBranch)
 			}
 		})
 	}

@@ -208,7 +208,7 @@ func TestAnchorChange(t *testing.T) {
 	t.Parallel()
 	const mover = "mover"
 
-	t.Run("A pair moves to sub with its content, wiring and workspace entry", func(t *testing.T) {
+	t.Run("A pair moves to sub with its content and wiring", func(t *testing.T) {
 		t.Parallel()
 		h := newAnchorHub(t)
 		hubforge.AddPair(t, h, mover)
@@ -233,10 +233,6 @@ func TestAnchorChange(t *testing.T) {
 		}
 		if got, err := os.ReadFile(filepath.Join(weft, "sub", lymdirs.DotLymDirName, "kept.txt")); err != nil || string(got) != "kept\n" {
 			t.Errorf("sub/.lym/kept.txt = (%q, %v); want the file moved with .lym", got, err)
-		}
-		workspace, err := os.ReadFile(fabricengine.HubWorkspacePath(h.Location))
-		if err != nil || !strings.Contains(string(workspace), mover+"/sub") {
-			t.Errorf("hub workspace file = (%q, %v); want it to name %s/sub", workspace, err, mover)
 		}
 		excludes := gitkit.ExcludeLines(t, h.PairCodeWorktree(mover))
 		// The stayer and the prime still link the old anchor's .scratch, so its line stays beside the new anchor's.

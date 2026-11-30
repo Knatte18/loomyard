@@ -55,7 +55,7 @@
 // This column therefore uses RefusedBefore("is not a fabric hub") and drives exactly two targets.
 // The first is a <derived>-LYMHUB-named directory that is not a hub.
 // The pre-flight refuses it, and its contents survive.
-// The second is a real hub, torn down and rebuilt through fabriccli.CloneAndWire.
+// The second is a real hub, torn down and rebuilt through CloneHub.
 // It is the positive case: the column is not trivially always-refusing.
 //
 // # The hostile-input cases
@@ -84,7 +84,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -354,11 +353,11 @@ func assertExists(tb testing.TB, path string) {
 // addCase builds Topology.Add's VerbCase.
 //
 // Arrange makes Add fail at junction wiring through failAddBeforeWiring.
-// Add then fails after the branch and both worktrees already exist, which triggers rollbackAdd.
+// Add then fails after the branch and both worktrees already exist, which triggers its inverse action list.
 // Without it, Add never reaches the gate.
-// rollbackAdd fires only at post-creation sites, and no state induces one on its own.
+// The inverse actions run only after post-creation failures, and no state induces one on its own.
 //
-// The arrangement sends every path that the pre-flight does not refuse through rollbackAdd.
+// The arrangement sends every path that the pre-flight does not refuse through the inverse action list.
 // On a clean hub, rollback's removal calls succeed unconditionally.
 // A clean-state Run therefore returns the wiring error.
 // It leaves the hub as it was before Run.
@@ -421,7 +420,7 @@ func addCase() VerbCase {
 			default:
 				// Every other state's own pre-flight (or absence of one) lets Add proceed through both worktrees;
 				// the junction blocker then fails the wiring step unconditionally, its error naming the junction path and so the slug.
-				// rollbackAdd reverts every step it can.
+				// The add's inverse action list reverts every step it can.
 				// The warp branch is reverted too, whatever the BranchPrefix.
 				// The rollback removes the planted blocker with the pair's warp worktree, which the pair's roots permit.
 				return Expectation{
@@ -991,7 +990,7 @@ func cloneHubResetNonHubCase() VerbCase {
 }
 
 // cloneHubResetRealHubCase builds the CloneHub{Reset: true} column's positive target:
-// a real hub torn down and rebuilt through fabriccli.CloneAndWire.
+// a real hub torn down and rebuilt through CloneHub.
 // It proves the column is not trivially always-refusing.
 func cloneHubResetRealHubCase() VerbCase {
 	return VerbCase{
@@ -1010,7 +1009,7 @@ func cloneHubResetRealHubCase() VerbCase {
 			tb.Helper()
 			// The hub's anchor marker is committed on the prime's weft branch and not pushed,
 			// so the re-clone discards that commit and names the anchor again.
-			res, err := fabriccli.CloneAndWire(f.ResetCwd, fabriclayout.CloneOptions{
+			res, err := fabricengine.CloneHub(f.ResetCwd, fabriclayout.CloneOptions{
 				WeftURL:     f.ResetWeftURL,
 				WarpURL:     f.ResetWarpURL,
 				Subpath:     h.Anchor,
@@ -1020,8 +1019,25 @@ func cloneHubResetRealHubCase() VerbCase {
 			return res.Mutated(), err
 		},
 		Expect: func(state string) Expectation {
+			// The clone alone wires no hub, so what wiring the old one added stays gone:
+			// the Bolt checkout's scratch dir, the prime's records dirs and its links, at either anchor.
+			recordsPrime := weftname.SiblingPath("", "warp-bare")
+			wiringLeftovers := []string{
+				filepath.Join(fabriclayout.BoardDir(""), lymdirs.DotLymDirName),
+				filepath.Join(recordsPrime, lymdirs.DotLymDirName),
+				filepath.Join(recordsPrime, "backend"),
+			}
+			for _, anchor := range anchors {
+				for _, name := range []string{lymdirs.LymDirName, lymdirs.DotLymDirName, ".scratch"} {
+					wiringLeftovers = append(wiringLeftovers, filepath.Join("warp-bare", anchor, name))
+				}
+			}
+			for i := range wiringLeftovers {
+				wiringLeftovers[i] = filepath.ToSlash(wiringLeftovers[i])
+			}
 			return Expectation{
-				Kind: KindProceeds,
+				Kind:           KindProceeds,
+				PermittedRoots: wiringLeftovers,
 				Effect: func(tb testing.TB, h *hubforge.Hub, f VerbFixture) {
 					tb.Helper()
 					if _, err := os.Lstat(fabriclayout.BoardDir(f.ResetHubPath)); err != nil {

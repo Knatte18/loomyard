@@ -154,7 +154,6 @@ func TestRemoveLocal(t *testing.T) {
 			"worktree_removed " + slug + "-weft",
 			"branch_deleted " + slug + "-weft",
 			"branch_deleted " + slug,
-			"file_written warp-bare.code-workspace",
 		}
 		if got := mutationLines(res.Mutations); !slices.Equal(got, wantMutations) {
 			t.Errorf("mutations = %q; want %q", got, wantMutations)

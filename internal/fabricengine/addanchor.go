@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // newPairAnchor returns the anchor that a new pair forked at fork moves to, or "" when no move is asked for.
@@ -35,10 +35,7 @@ func newPairAnchor(fork *lymcwd.Location, requested string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if filepath.Clean(anchor) == filepath.Clean(fork.AnchorRel) {
-		return "", nil
-	}
-	return anchor, nil
+	return fabriccore.NewPairAnchor(anchor, fork.AnchorRel), nil
 }
 
 // moveForkedWeftToAnchor moves the content of the new pair's forked weft from the anchor of fork to the anchor to.
@@ -48,7 +45,8 @@ func newPairAnchor(fork *lymcwd.Location, requested string) (string, error) {
 // Both locks are released on return, since only the record outlives this step.
 // When the fork point tracked run records, which the fork left off the disk, their deletion is staged first.
 // The move commit carries that deletion.
-func moveForkedWeftToAnchor(rec *Mutations, fork *lymcwd.Location, slug, to string, runRecordsTracked bool) error {
+// runsRootRel is the run-records root, relative to an anchor.
+func moveForkedWeftToAnchor(rec *Mutations, fork *lymcwd.Location, slug, to, runsRootRel string, runRecordsTracked bool) error {
 	weftPath := RecordsWorktreePath(fork, slug)
 	names, err := RepoWiredNames(fork)
 	if err != nil {
@@ -78,7 +76,7 @@ func moveForkedWeftToAnchor(rec *Mutations, fork *lymcwd.Location, slug, to stri
 	defer func() { _ = writeLock.Release() }()
 
 	if runRecordsTracked {
-		root := filepath.ToSlash(fabriclayout.ScopedPathspec(fork.AnchorRel, []string{shedrun.RunsRootRel()})[0])
+		root := filepath.ToSlash(fabriclayout.ScopedPathspec(fork.AnchorRel, []string{runsRootRel})[0])
 		if _, err := gitexec.Run([]string{"rm", "-r", "--cached", "-q", "--", root}, weftPath); err != nil {
 			return fmt.Errorf("stage the deletion of the run records in %s: %w", weftPath, err)
 		}

@@ -164,6 +164,26 @@ func assertBeamStartTask(t *testing.T, path, beam, anchor string) {
 	}
 }
 
+// installWorkspaceBuilder installs the package's workspace builder until the test ends.
+// The builder is process-global, so a test calling it is not parallel.
+func installWorkspaceBuilder(t *testing.T) {
+	t.Helper()
+	t.Cleanup(fabricengine.SetWorkspaceBuilder(&Workspace))
+}
+
+// assertRegenerationRecordsNothing regenerates the workspace files of h.
+// It fails the test when the call records a change.
+func assertRegenerationRecordsNothing(t *testing.T, h *hubforge.Hub) {
+	t.Helper()
+	rec := fabricengine.NewMutations(h.Path)
+	if _, err := fabricengine.RegenerateHubWorkspace(rec, h.Location); err != nil {
+		t.Fatalf("second regeneration: %v", err)
+	}
+	if entries := rec.Entries(); len(entries) != 0 {
+		t.Errorf("a regeneration of an unchanged hub recorded %+v; want nothing", entries)
+	}
+}
+
 // checkPrimeWritesHubWorkspace asserts the hub workspace file's location, folders and launch argument.
 // It sits at the hub's anchor and lists the prime's branch, Bolt and every task pair the scenario added so far.
 // It has no _portals folder.
@@ -178,7 +198,7 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	setIDEConfig(t, h, "open_files:\n  prime: [notes.md, absent.md, \"{beam}.md\"]\n")
 	primeAnchor := filepath.Join(h.Path, prime, l.AnchorRel)
 	wantFiles := []string{writeFileUnder(t, primeAnchor, "notes.md"), writeFileUnder(t, primeAnchor, prime+".md")}
-	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
+	installWorkspaceBuilder(t)
 
 	if _, err := Spawn(l, prime); err != nil {
 		t.Fatalf("Spawn: %v", err)
@@ -190,6 +210,7 @@ func checkPrimeWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	}
 	assertWorktreeTasks(t, primeAnchor)
 	assertBeamStartTask(t, wsPath, "root", primeAnchor)
+	assertRegenerationRecordsNothing(t, h)
 	if files := (*opened)[0]; !slices.Equal(files, wantFiles) {
 		t.Errorf("CodeLauncher files = %v; want %v", files, wantFiles)
 	}
@@ -280,6 +301,7 @@ func checkTaskSlugOpensBareFolder(t *testing.T, h *hubforge.Hub, slug string) {
 		t.Fatalf("remove keybindings: %v", err)
 	}
 	markerPath := setDesktopWindowCommand(t, h)
+	installWorkspaceBuilder(t)
 	workspaceBefore, workspaceExisted := readOptionalFile(t, fabricengine.HubWorkspacePath(l))
 	taskAnchor := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel)
 
@@ -370,7 +392,7 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	setIDEConfig(t, h, "open_files:\n  beam: [README.md, absent.md, docs, \"docs/{beam}.md\"]\n  task: [\"{beam}.md\"]\n")
 	beamAnchor := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel)
 	wantFiles := []string{writeFileUnder(t, beamAnchor, "README.md"), writeFileUnder(t, beamAnchor, "docs/"+slug+".md")}
-	t.Cleanup(fabricengine.InstallWorkspaceContent(WorkspaceContent))
+	installWorkspaceBuilder(t)
 
 	if _, err := Seed(l, slug); err != nil {
 		t.Fatalf("Seed: %v", err)
@@ -396,6 +418,10 @@ func checkBeamOpensBeamWorkspace(t *testing.T, h *hubforge.Hub, slug string) {
 	}
 	assertWorktreeTasks(t, beamAnchor)
 	assertBeamStartTask(t, beamPath, slug, beamAnchor)
+	assertRegenerationRecordsNothing(t, h)
+	if data, err := os.ReadFile(beamPath); err != nil || !strings.HasPrefix(string(data), "{\n  \""+fabriclayout.BeamWorkspaceMark+"\": true,\n") {
+		t.Errorf("beam workspace = (%q, %v); want the generated mark first", data, err)
+	}
 	if got := readWorkspaceLook(t, beamPath).Associations["*.md"]; got != "vscode.markdown.preview.editor" {
 		t.Errorf("beam workspace *.md editor association = %q; want the markdown preview", got)
 	}
@@ -456,6 +482,7 @@ func checkBeamWithoutReadableOriginOpensBareFolder(t *testing.T, h *hubforge.Hub
 		t.Fatalf("MarkBeam(%q) = (%v, %v); want (true, nil)", slug, marked, err)
 	}
 	setDesktopWindowCommand(t, h)
+	installWorkspaceBuilder(t)
 	setIDEConfig(t, h, "open_files:\n  task: [\"{beam}.md\"]\n")
 	// The entry reads as ".md" when {beam} is replaced by nothing, so this file is planted under that name.
 	writeFileUnder(t, filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel), ".md")
@@ -566,6 +593,7 @@ func windowCommandRuns(t *testing.T, markerPath string) int {
 // and that the seed launches nothing.
 func checkPrimeSeedWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	installWorkspaceBuilder(t)
 	l := h.Location
 	launched := recordLauncher(t)
 
@@ -586,6 +614,7 @@ func checkPrimeSeedWritesHubWorkspace(t *testing.T, h *hubforge.Hub) {
 // It also covers idempotence, settings changes and hand-edit overwrite.
 func checkPrimeSplicesSettingsAndRegenerates(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	installWorkspaceBuilder(t)
 	l := h.Location
 	prime := primeOf(t, h)
 	recordLauncher(t)
@@ -650,6 +679,7 @@ func checkPrimeSplicesSettingsAndRegenerates(t *testing.T, h *hubforge.Hub) {
 // checkPrimeSettingsReadFailure plants a directory at the prime's settings.json and asserts the spawn fails.
 func checkPrimeSettingsReadFailure(t *testing.T, h *hubforge.Hub) {
 	resetPrimeEditorState(t, h)
+	installWorkspaceBuilder(t)
 	l := h.Location
 	prime := primeOf(t, h)
 	launched := recordLauncher(t)
@@ -678,6 +708,7 @@ func checkPrimeWriteFailure(t *testing.T, h *hubforge.Hub) {
 		t.Skip("mode bits refuse nothing as root")
 	}
 	resetPrimeEditorState(t, h)
+	installWorkspaceBuilder(t)
 	l := h.Location
 	launched := recordLauncher(t)
 	wsPath := fabricengine.HubWorkspacePath(l)

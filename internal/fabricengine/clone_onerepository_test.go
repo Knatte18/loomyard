@@ -76,6 +76,9 @@ func TestCloneHub_OneURLRefusals(t *testing.T) {
 		{"NoShortname", func(t *testing.T, fixtures string) string {
 			return makeBareRemote(t, fixtures, "no-shortname")
 		}, true, "", false, []string{"--shortname"}},
+		{"InvalidShortname", func(t *testing.T, fixtures string) string {
+			return makeBareRemote(t, fixtures, "invalid-shortname")
+		}, true, "L", false, []string{`shortname "L" is invalid`}},
 		{"SecondURL", func(t *testing.T, fixtures string) string {
 			return makeBareRemote(t, fixtures, "second-url")
 		}, true, "tst", true, []string{"give --single-repo one URL, the code repository"}},

@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/ideengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -41,15 +42,16 @@ func readHubWorkspace(t *testing.T, h *hubforge.Hub) string {
 	return string(content)
 }
 
+// It is not parallel: it installs the process-wide workspace builder.
 func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolders(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 
 	const landed, cancelled = "landed-pair", "cancelled-pair"
 	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, landed)
 	hubforge.AddPair(t, h, cancelled)
+	t.Cleanup(fabricengine.SetWorkspaceBuilder(&ideengine.Workspace))
 	prime := h.Location
 
 	cfg, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")

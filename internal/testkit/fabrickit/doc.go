@@ -4,7 +4,8 @@
 // A snapshot also says which required seams are supplied.
 // The kit stands in for no other module's data.
 //
-// It also looks up one entry or one branch in an origin reconcile's report, and asserts nothing.
+// It also looks up one entry or one branch in an origin reconcile's report, asserting nothing there.
+// It also records the events fabric's worktree seam hears, passing each to the seam it wraps, and asserts on them.
 //
 // It imports only the standard library, internal/fabriclayout and internal/fabriccore.
 package fabrickit

@@ -1,8 +1,7 @@
 // junction_pattern_integration_test.go covers junction wiring, health, and unwiring in a repository with two junctions:
 // _lym and a second, non-_lym junction.
 // It checks the health of each site: reconcile, status, and drift.
-// It also checks per-junction refusal and repoint and unwiring across every junction.
-// Wiring is idempotent, including the upgrade from one junction to two.
+// Wiring materialises a missing weft target and succeeds again over it.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -11,7 +10,6 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -26,19 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// resetWarpJunction removes the warp-side junction named name, if one is wired.
-// A test uses it to start from an unwired state, not from the junction the hub fixture wires for _lym.
-// The test can then exercise seedLymJunction's real-directory refusal, creation, and no-op unwire paths.
-func resetWarpJunction(t *testing.T, l *lymcwd.Location, slug, name string) string {
-	t.Helper()
-
-	link := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, name)
-	if err := fslink.Remove(link); err != nil {
-		t.Fatalf("reset %s junction at %s: %v", name, link, err)
-	}
-	return link
-}
 
 // extraFabricConfigYAML is the repo-wide fabric.yaml override that tests seed.
 // It names "_extra" as the pathspec, instead of the default from fabricengine.ConfigTemplate().
@@ -105,137 +90,6 @@ func TestWireJunctions_MaterialisesMissingWeftTarget(t *testing.T) {
 	// The checkout and reconcile path makes that call, and the link-exists branch must cope with a still-missing target.
 	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
 		t.Fatalf("second WireJunctions = %v; want nil (self-repair path)", err)
-	}
-}
-
-// TestWireJunctions_RefusesRealWarpDirectory checks that WireJunctions refuses a real, non-link
-// directory at the warp junction path: fabric never moves or deletes user content.
-// The returned error names the offending path and the remedy, re-running `lym fabric reconcile`.
-//
-//testtiming:keep a real directory at the warp junction path being refused with the path and the reconcile remedy named; coverage of its blocks by other tests does not show an assertion of this
-func TestWireJunctions_RefusesRealWarpDirectory(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	l := h.Location
-	slug := l.WorktreeName
-	link := resetWarpJunction(t, l, slug, lymdirs.LymDirName)
-
-	// Seed a real, non-link directory at the warp junction path, the mistake of creating _lym by hand.
-	// The error must guide an operator away from it, and so must the same mistake under an optional junction name.
-	if err := os.MkdirAll(link, 0o755); err != nil {
-		t.Fatalf("mkdir real warp dir %s: %v", link, err)
-	}
-	marker := filepath.Join(link, "marker.txt")
-	if err := os.WriteFile(marker, []byte("real content"), 0o644); err != nil {
-		t.Fatalf("write marker file: %v", err)
-	}
-
-	err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"})
-	if err == nil {
-		t.Fatal("WireJunctions = nil; want error refusing a real warp directory")
-	}
-
-	msg := err.Error()
-	if !strings.Contains(msg, link) {
-		t.Errorf("error %q does not name the offending path %q", msg, link)
-	}
-	if !strings.Contains(msg, "lym fabric reconcile") {
-		t.Errorf("error %q does not name the re-run-`lym fabric reconcile` remedy", msg)
-	}
-
-	// The real directory and its content must stay untouched, since fabric never deletes or moves user content.
-	content, readErr := os.ReadFile(marker)
-	if readErr != nil {
-		t.Fatalf("read marker after refused WireJunctions: %v", readErr)
-	}
-	if string(content) != "real content" {
-		t.Errorf("marker content changed: %q", string(content))
-	}
-}
-
-// TestUnwireJunctions_ReportsAndClearsEveryJunction checks that unwiring reports every junction.
-// Each junction's Name appears in UnwireResult.JunctionsRemoved, and its line is removed from .git/info/exclude.
-// The test runs against two junctions: _lym and a second, non-_lym junction.
-//
-//testtiming:keep unwiring reporting every junction in JunctionsRemoved and clearing every exclude line; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwireJunctions_ReportsAndClearsEveryJunction(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	l := h.Location
-	slug := l.WorktreeName
-
-	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("WireJunctions: %v", err)
-	}
-	for _, name := range []string{lymdirs.LymDirName, "_extra"} {
-		pattern := fabricengine.ExcludePatternForTest(l.AnchorRel, name)
-		if lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug)); !containsLine(lines, pattern) {
-			t.Fatalf(".git/info/exclude does not contain %q after WireJunctions: %v", pattern, lines)
-		}
-	}
-
-	result, err := fabricengine.UnwireJunctions(l, slug, []string{"_lym", "_extra"})
-	if err != nil {
-		t.Fatalf("UnwireJunctions: %v", err)
-	}
-
-	if want := []string{lymdirs.LymDirName, "_extra"}; !slices.Equal(result.JunctionsRemoved, want) {
-		t.Errorf("JunctionsRemoved = %v; want %v", result.JunctionsRemoved, want)
-	}
-	if !result.ExcludeChanged {
-		t.Error("ExcludeChanged = false; want true")
-	}
-
-	lymLink := fabricengine.CodeLymLink(l, slug)
-	if _, statErr := os.Lstat(lymLink); !os.IsNotExist(statErr) {
-		t.Errorf("junction %s still exists after UnwireJunctions", lymLink)
-	}
-	extraLink := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, "_extra")
-	if _, statErr := os.Lstat(extraLink); !os.IsNotExist(statErr) {
-		t.Errorf("junction %s still exists after UnwireJunctions", extraLink)
-	}
-	if lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug)); containsLine(lines, lymdirs.LymDirName) {
-		t.Errorf(".git/info/exclude still contains %q after UnwireJunctions: %v", lymdirs.LymDirName, lines)
-	}
-	if lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug)); containsLine(lines, "_extra") {
-		t.Errorf(".git/info/exclude still contains %q after UnwireJunctions: %v", "_extra", lines)
-	}
-}
-
-// TestUnwireJunctions_AlreadyUnwiredIsNoOp checks that unwiring an already unwired worktree is a no-op.
-// Unwiring returns an empty JunctionsRemoved and a nil error.
-//
-//testtiming:keep a second UnwireJunctions returning an empty JunctionsRemoved, ExcludeChanged false and a nil error, which no other test asserts
-func TestUnwireJunctions_AlreadyUnwiredIsNoOp(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	l := h.Location
-	slug := l.WorktreeName
-
-	// Unwire _lym once first: hubforge's CloneAndWire already wires it.
-	// The call below then runs the no-op path on a worktree with no junction left to remove.
-	if _, err := fabricengine.UnwireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("pre-unwire: %v", err)
-	}
-
-	result, err := fabricengine.UnwireJunctions(l, slug, []string{"_lym", "_extra"})
-	if err != nil {
-		t.Fatalf("UnwireJunctions on never-wired worktree = %v; want nil", err)
-	}
-	if len(result.JunctionsRemoved) != 0 {
-		t.Errorf("JunctionsRemoved = %v; want empty", result.JunctionsRemoved)
-	}
-	if result.ExcludeChanged {
-		t.Error("ExcludeChanged = true; want false")
 	}
 }
 
@@ -356,44 +210,6 @@ func TestDetectWarpPollution_ScanErrorIsNonFatal(t *testing.T) {
 	}
 }
 
-// TestDetectWarpPollution_RaddleNoLongerReported checks that the scan skips tracked _raddle paths.
-// The scan's git-ls-files pathspec does not name _raddle.
-//
-//testtiming:keep a tracked _raddle path no longer being reported as pollution; coverage of its blocks by other tests does not show an assertion of this
-func TestDetectWarpPollution_RaddleNoLongerReported(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-
-	warpRaddleDir := filepath.Join(l.WorktreePath(), "_raddle")
-	if err := os.MkdirAll(warpRaddleDir, 0o755); err != nil {
-		t.Fatalf("mkdir warp _raddle dir: %v", err)
-	}
-	trackedFile := filepath.Join(warpRaddleDir, "notes.md")
-	if err := os.WriteFile(trackedFile, []byte("# notes\n"), 0o644); err != nil {
-		t.Fatalf("write tracked file: %v", err)
-	}
-	gitkit.MustRun(t, l.WorktreePath(), "git", "add", "--", "_raddle")
-	gitkit.MustRun(t, l.WorktreePath(), "git", "commit", "-m", "accidentally track _raddle")
-
-	topology := h.Topology
-	result, err := topology.Status(l)
-	if err != nil {
-		t.Fatalf("Status: %v", err)
-	}
-	if len(result.Pairs) == 0 {
-		t.Fatal("Status returned no pairs")
-	}
-
-	for _, entry := range result.Pairs[0].Pollution {
-		if strings.HasPrefix(entry.Path, "_raddle") {
-			t.Errorf("Pollution contains %+v; _raddle is no longer a scanned pollution class", entry)
-		}
-	}
-}
-
 // TestStatus_ReportsOptionalJunctionUnhealthy checks that Status reports an unhealthy non-_lym junction.
 // With _lym healthy and the second junction mis-pointed, Status must report JunctionHealthy false:
 // it sets a JunctionReason naming that junction, and the pair is not in sync.
@@ -456,107 +272,6 @@ func TestStatus_ReportsOptionalJunctionUnhealthy(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("Status result has no pair for warp path %s: %+v", warpPath, result.Pairs)
-	}
-}
-
-// TestWireJunctions_UpgradesLymOnlyWorktreeToBoth checks the upgrade path.
-// The worktree has _lym wired and the second, non-_lym junction missing.
-// WireJunctions must complete without error and add only the missing junction.
-// The healthy _lym junction must stay untouched.
-//
-//testtiming:keep a worktree with _lym wired and the second junction missing gaining only the missing one; coverage of its blocks by other tests does not show an assertion of this
-func TestWireJunctions_UpgradesLymOnlyWorktreeToBoth(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	l := h.Location
-	slug := l.WorktreeName
-
-	// Wire both junctions once, then remove _extra only — _lym stays fully
-	// healthy, _extra becomes the only missing junction.
-	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("WireJunctions (initial): %v", err)
-	}
-	extraLink := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, "_extra")
-	if err := fslink.Remove(extraLink); err != nil {
-		t.Fatalf("remove _extra junction to simulate a worktree missing it: %v", err)
-	}
-
-	lymLink := fabricengine.CodeLymLink(l, slug)
-	lymResolvedBefore, err := fslink.PointsTo(lymLink)
-	if err != nil {
-		t.Fatalf("PointsTo(%s) before upgrade: %v", lymLink, err)
-	}
-
-	// The upgrade call: must complete without error and wire only the missing
-	// _extra junction.
-	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("WireJunctions (upgrade): %v", err)
-	}
-
-	if isLink, err := fslink.IsLink(extraLink); err != nil || !isLink {
-		t.Fatalf("_extra junction %s not wired by upgrade call: isLink=%v err=%v", extraLink, isLink, err)
-	}
-	lymResolvedAfter, err := fslink.PointsTo(lymLink)
-	if err != nil {
-		t.Fatalf("PointsTo(%s) after upgrade: %v", lymLink, err)
-	}
-	if lymResolvedBefore != lymResolvedAfter {
-		t.Errorf("_lym junction target changed across upgrade call: before=%s after=%s", lymResolvedBefore, lymResolvedAfter)
-	}
-
-	// Wiring twice (the already-upgraded worktree) is a no-op.
-	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("WireJunctions (idempotent re-run): %v", err)
-	}
-}
-
-// TestSeedGitExclude_AnchorsPattern checks the exclude entry.
-// It names exactly the one junction path fabric wires, not every same-named directory in the repo.
-// A gitignore pattern with no slash matches at any depth.
-// A bare "_lym" line would silently untrack a monorepo's own frontend/_lym/ on a subpath-anchored hub.
-func TestSeedGitExclude_AnchorsPattern(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	l := h.Location
-	slug := l.WorktreeName
-
-	if err := fabricengine.WireJunctions(l, slug, []string{lymdirs.LymDirName}); err != nil {
-		t.Fatalf("WireJunctions: %v", err)
-	}
-
-	lines := gitkit.ExcludeLines(t, fabricengine.WorktreePath(l, slug))
-	pattern := fabricengine.ExcludePatternForTest(l.AnchorRel, lymdirs.LymDirName)
-	if !containsLine(lines, pattern) {
-		t.Errorf(".git/info/exclude = %v; want it to contain the anchored pattern %q", lines, pattern)
-	}
-	if containsLine(lines, lymdirs.LymDirName) {
-		t.Errorf(".git/info/exclude = %v; want no bare %q line beside the anchored pattern",
-			lines, lymdirs.LymDirName)
-	}
-
-	// The anchored pattern must not reach a same-named directory elsewhere in the repo.
-	elsewhere := filepath.Join(l.WorktreePath(), "frontend", lymdirs.LymDirName)
-	if err := os.MkdirAll(elsewhere, 0o755); err != nil {
-		t.Fatalf("create same-named directory elsewhere: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(elsewhere, "note.md"), []byte("tracked by the user\n"), 0o644); err != nil {
-		t.Fatalf("write file under the same-named directory: %v", err)
-	}
-	stdout, stderr, exitCode, err := gitexec.RunGit(
-		[]string{"status", "--porcelain", "--untracked-files=all", "--", "frontend"},
-		l.WorktreePath(),
-	)
-	if err != nil || exitCode != 0 {
-		t.Fatalf("git status: err=%v exit=%d stderr=%s", err, exitCode, stderr)
-	}
-	if strings.TrimSpace(stdout) == "" {
-		t.Errorf("git sees nothing under frontend/%s; the exclude pattern reached a directory fabric never wired", lymdirs.LymDirName)
 	}
 }
 

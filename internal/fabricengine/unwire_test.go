@@ -1,7 +1,6 @@
 // unwire_test.go tests fabricengine.Unwire, the per-worktree teardown verb.
-// It covers full on-disk junction removal, including a stale junction absent from the pathspec;
-// weft-side preservation of `_lym` and its optional junction; idempotency on a never-wired warp;
-// and preservation of the repo-wide weft:main records for a later reconcile re-wire.
+// It covers full on-disk junction removal, including a stale junction absent from the pathspec.
+// It also covers that the content behind a junction stays, and so do the exclude lines a sibling still needs.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -10,13 +9,11 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -31,9 +28,9 @@ import (
 // TestUnwire_RemovesOnDiskJunctionsIncludingStale proves that Unwire enumerates junctions on disk, not configured names:
 // it removes every fabric junction present for the worktree, including `_other`.
 // The repo-wide pathspec does not name `_other`, so a config-driven teardown would have left it behind.
-// It also leaves the root scratch link and its exclude line in place.
+// It also leaves the root scratch link and its exclude line in place, and the weft side as it was.
 //
-//testtiming:keep Unwire removing every on-disk fabric junction including one absent from the pathspec while the root scratch link stays; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep Unwire removing every on-disk fabric junction including one absent from the pathspec while the root scratch link and the weft content stay; coverage of its blocks by other tests does not show an assertion of this
 func TestUnwire_RemovesOnDiskJunctionsIncludingStale(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
@@ -86,6 +83,13 @@ func TestUnwire_RemovesOnDiskJunctionsIncludingStale(t *testing.T) {
 		}
 	}
 
+	// Content behind a junction, and the weft history, are what an unwire must leave alone.
+	weftMarker := filepath.Join(fabricengine.WeftLymDirFor(warpLayout, slug), "marker.txt")
+	if err := os.WriteFile(weftMarker, []byte("lym state"), 0o644); err != nil {
+		t.Fatalf("seed weft _lym content: %v", err)
+	}
+	weftHead := gitkit.RevParse(t, fabricengine.RecordsWorktreePath(l, slug), "HEAD")
+
 	res, err := fabricengine.Unwire(warpLayout.WorktreePath(), true)
 	if err != nil {
 		t.Fatalf("Unwire() = %v; want nil", err)
@@ -93,11 +97,32 @@ func TestUnwire_RemovesOnDiskJunctionsIncludingStale(t *testing.T) {
 	if !res.Applied {
 		t.Error("applied run Applied = false; want true")
 	}
+	if content, err := os.ReadFile(weftMarker); err != nil || string(content) != "lym state" {
+		t.Errorf("weft _lym content after Unwire = %q, %v; want it preserved", content, err)
+	}
+	if got := gitkit.RevParse(t, fabricengine.RecordsWorktreePath(l, slug), "HEAD"); got != weftHead {
+		t.Errorf("weft HEAD after Unwire = %s; want %s, since Unwire commits nothing", got, weftHead)
+	}
 
 	got := slices.Clone(res.JunctionsRemoved)
 	sort.Strings(got)
 	if !slices.Equal(got, want) {
 		t.Errorf("res.JunctionsRemoved (sorted) = %v; want %v", got, want)
+	}
+
+	// The applied run records one removal per junction, in directory order, and then the exclude rewrite.
+	wantRecord := []fabriclayout.Mutation{
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/.lym"},
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/_extra"},
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/_lym"},
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/_other"},
+		{Kind: fabriclayout.KindFileWritten, Target: filepath.Base(h.PrimeWorktree()) + "/.git/info/exclude"},
+	}
+	if entries := res.Mutated().Entries(); !slices.Equal(entries, wantRecord) {
+		t.Errorf("applied run Mutations = %+v; want %+v", entries, wantRecord)
+	}
+	if res.GitExclude != "reverted" {
+		t.Errorf("applied run GitExclude = %q; want %q", res.GitExclude, "reverted")
 	}
 
 	for _, name := range []string{"_other", lymdirs.DotLymDirName, lymdirs.LymDirName, "_extra"} {
@@ -114,207 +139,6 @@ func TestUnwire_RemovesOnDiskJunctionsIncludingStale(t *testing.T) {
 	}
 	if lines := gitkit.ExcludeLines(t, warpLayout.WorktreePath()); !containsLine(lines, "/.scratch") {
 		t.Errorf("warp .git/info/exclude lost %q after Unwire: %v", "/.scratch", lines)
-	}
-}
-
-// TestUnwire_PreservesWeftLymAndOptionalContent proves that Unwire leaves the weft side alone:
-// the weft `_lym` and `.lym` keep their content, WeftContent reports "preserved", and the weft log does not change.
-// The log is compared as a whole, not counted, so a setup commit on the weft branch cannot break the check.
-//
-//testtiming:keep weft-side _lym and .lym surviving Unwire with their content, WeftContent "preserved" and no clear commit in the weft log; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwire_PreservesWeftLymAndOptionalContent(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
-	t.Setenv("FABRIC_SKIP_PUSH", "1")
-
-	const slug = "unwire-preserves-lym-and-extra"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-
-	warpLayout, err := lymcwd.Resolve(fabricengine.WorktreePath(l, slug))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(warp): %v", err)
-	}
-	if err := fabricengine.WireJunctions(warpLayout, slug, []string{"_lym", ".lym", "_extra"}); err != nil {
-		t.Fatalf("setup WireJunctions: %v", err)
-	}
-
-	// Seed real content on the weft side of every junction: WireJunctions only
-	// materializes the target directories, it writes no files.
-	weftLymDir := fabricengine.WeftLymDirFor(warpLayout, slug)
-	if err := os.WriteFile(filepath.Join(weftLymDir, "marker.txt"), []byte("lym state"), 0o644); err != nil {
-		t.Fatalf("seed weft _lym content: %v", err)
-	}
-	weftDotLymDir := filepath.Join(fabricengine.RecordsWorktreePath(warpLayout, slug), warpLayout.AnchorRel, lymdirs.DotLymDirName)
-	dotLymFile := filepath.Join(weftDotLymDir, "scratch.txt")
-	if err := os.WriteFile(dotLymFile, []byte("scratch state"), 0o644); err != nil {
-		t.Fatalf("seed weft .lym content: %v", err)
-	}
-	weftExtraDir := filepath.Join(fabricengine.RecordsWorktreePath(warpLayout, slug), warpLayout.AnchorRel, "_extra")
-	extraFile := filepath.Join(weftExtraDir, "notes.md")
-	if err := os.WriteFile(extraFile, []byte("# constraints\n"), 0o644); err != nil {
-		t.Fatalf("seed weft _extra content: %v", err)
-	}
-
-	weftWorktree := fabricengine.RecordsWorktreePath(warpLayout, slug)
-	logBefore, _, exitCode, err := gitexec.RunGit([]string{"log", "--format=%s"}, weftWorktree)
-	if err != nil || exitCode != 0 {
-		t.Fatalf("git log (before Unwire) failed: %v (exit %d)", err, exitCode)
-	}
-
-	res, err := fabricengine.Unwire(warpLayout.WorktreePath(), true)
-	if err != nil {
-		t.Fatalf("Unwire() = %v; want nil", err)
-	}
-
-	if res.WeftContent != "preserved" {
-		t.Errorf("res.WeftContent = %q; want %q", res.WeftContent, "preserved")
-	}
-
-	// Unwire never touches the weft `_lym` content.
-	content, err := os.ReadFile(filepath.Join(weftLymDir, "marker.txt"))
-	if err != nil {
-		t.Fatalf("read weft _lym marker after Unwire: %v", err)
-	}
-	if string(content) != "lym state" {
-		t.Errorf("weft _lym marker content changed after Unwire: %q", string(content))
-	}
-
-	// Unwire never touches the weft `.lym` content either.
-	content, err = os.ReadFile(dotLymFile)
-	if err != nil {
-		t.Fatalf("read weft .lym scratch file after Unwire: %v", err)
-	}
-	if string(content) != "scratch state" {
-		t.Errorf("weft .lym scratch content changed after Unwire: %q", string(content))
-	}
-
-	// Unwire never touches the weft `_extra` content either;
-	// the `_lym` and `.lym` assertions above pin the same property.
-	content, err = os.ReadFile(extraFile)
-	if err != nil {
-		t.Fatalf("read notes.md after Unwire: %v", err)
-	}
-	if string(content) != "# constraints\n" {
-		t.Errorf("notes.md content changed after Unwire: %q", string(content))
-	}
-
-	logAfter, _, exitCode, err := gitexec.RunGit([]string{"log", "--format=%s"}, weftWorktree)
-	if err != nil || exitCode != 0 {
-		t.Fatalf("git log (after Unwire) failed: %v (exit %d)", err, exitCode)
-	}
-	if logBefore != logAfter {
-		t.Errorf("weft log changed by Unwire: before=%q after=%q", logBefore, logAfter)
-	}
-	if strings.Contains(logAfter, "lym fabric unwire: clear _lym") {
-		t.Error("weft log carries a \"lym fabric unwire: clear _lym\" commit; want none — Unwire must never commit to weft")
-	}
-}
-
-// TestUnwireVerbResult_HasNoGitignoreField asserts, via reflection, that UnwireVerbResult carries no
-// Gitignore field — the CLI envelope (internal/fabriccli/unwire.go's output.Ok map, built directly
-// from this struct's fields) can then never carry a "gitignore" key.
-//
-//testtiming:keep UnwireVerbResult carrying no Gitignore field so the CLI envelope never gains a gitignore key; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwireVerbResult_HasNoGitignoreField(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	typ := reflect.TypeOf(fabriclayout.UnwireVerbResult{})
-	if _, ok := typ.FieldByName("Gitignore"); ok {
-		t.Errorf("UnwireVerbResult has a Gitignore field; want it removed so the CLI envelope carries no gitignore key")
-	}
-}
-
-// TestUnwire_NeverWiredWarpIsIdempotentNoOp verifies that a second Unwire call is a clean, error-free no-op.
-// The prime pair arrives paired and already wired, so the first call does real teardown work.
-//
-//testtiming:keep a second Unwire call against an already torn-down pair being a clean no-op; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwire_NeverWiredWarpIsIdempotentNoOp(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
-	t.Setenv("FABRIC_SKIP_PUSH", "1")
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-	res, err := fabricengine.Unwire(h.PrimeWorktree(), true)
-	if err != nil {
-		t.Fatalf("Unwire() = %v; want nil", err)
-	}
-	if res.WeftContent != "preserved" {
-		t.Errorf("res.WeftContent = %q; want %q (the prime pair's weft sibling is genuinely present)", res.WeftContent, "preserved")
-	}
-	if len(res.JunctionsRemoved) == 0 {
-		t.Error("res.JunctionsRemoved is empty; want the prime pair's already-wired junctions removed")
-	}
-
-	// Running it again is a clean, identical no-op: nothing left to remove.
-	res2, err := fabricengine.Unwire(h.PrimeWorktree(), true)
-	if err != nil {
-		t.Fatalf("second Unwire() = %v; want nil", err)
-	}
-	if res2.WeftContent != "preserved" {
-		t.Errorf("second res.WeftContent = %q; want %q", res2.WeftContent, "preserved")
-	}
-	if len(res2.JunctionsRemoved) != 0 {
-		t.Errorf("second res.JunctionsRemoved = %v; want empty", res2.JunctionsRemoved)
-	}
-
-	// A dry run on the torn-down pair has nothing to report either.
-	dry, err := fabricengine.Unwire(h.PrimeWorktree(), false)
-	if err != nil {
-		t.Fatalf("dry-run Unwire() = %v; want nil", err)
-	}
-	if len(dry.JunctionsRemoved) != 0 {
-		t.Errorf("dry run JunctionsRemoved = %v; want empty", dry.JunctionsRemoved)
-	}
-	if dry.GitExclude != "unchanged" {
-		t.Errorf("dry run GitExclude = %q; want %q", dry.GitExclude, "unchanged")
-	}
-}
-
-// TestUnwire_PreservesRepoWideRecords proves Unwire's per-worktree scope: the repo-wide weft:main
-// records (.lym-anchor, <BoardDir>/_lym/config/fabric.yaml) survive a worktree's Unwire untouched,
-// so a later `lym fabric reconcile` can still re-wire it.
-//
-//testtiming:keep the repo-wide weft:main records surviving a worktree's Unwire so a later reconcile can re-wire; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwire_PreservesRepoWideRecords(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: t.Setenv("FABRIC_SKIP_PUSH") sets a process-global variable.
-	t.Setenv("FABRIC_SKIP_PUSH", "1")
-
-	const slug = "unwire-preserves-repo-wide-records"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-
-	// The prime's weft root holds the committed anchor marker clone and the repo-wide fabric.yaml seeded on weft:main.
-	boardDir := fabriclayout.BoardDir(l.HubPath)
-	anchorPath := filepath.Join(h.PrimeRecords(), lymcwd.AnchorFileName)
-	fabricConfigPath := configengine.ConfigFile(boardDir, "fabric")
-
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	warpLayout, err := lymcwd.Resolve(fabricengine.WorktreePath(l, slug))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(warp): %v", err)
-	}
-	if err := fabricengine.WireJunctions(warpLayout, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("setup WireJunctions: %v", err)
-	}
-
-	if _, err := fabricengine.Unwire(warpLayout.WorktreePath(), true); err != nil {
-		t.Fatalf("Unwire() = %v; want nil", err)
-	}
-
-	if _, statErr := os.Stat(anchorPath); statErr != nil {
-		t.Errorf(".lym-anchor missing after Unwire: %v", statErr)
-	}
-	if _, statErr := os.Stat(fabricConfigPath); statErr != nil {
-		t.Errorf("repo-wide fabric.yaml missing after Unwire: %v", statErr)
-	}
-	warpLymLink := filepath.Join(warpLayout.WorktreePath(), lymdirs.LymDirName)
-	if _, statErr := os.Lstat(warpLymLink); !os.IsNotExist(statErr) {
-		t.Errorf("warp _lym junction %s still exists after Unwire (stat err: %v)", warpLymLink, statErr)
 	}
 }
 

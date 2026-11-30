@@ -27,6 +27,33 @@ type CodeWorktree struct {
 	Main bool
 }
 
+// WorkspaceFolder is one folder entry of a hub's workspace file.
+type WorkspaceFolder struct {
+	// Name is the label the folder is listed under.
+	Name string
+	// Path is relative to the hub and slash-separated.
+	Path string
+}
+
+// WorkspaceFile is one workspace file of a hub: what it lists and what it is built from.
+type WorkspaceFile struct {
+	// Beam is the slug of the beam the file belongs to, empty for the hub's own file.
+	Beam string
+	// Folders are the folders the file lists, in order.
+	Folders []WorkspaceFolder
+	// Title is the window title of the file.
+	Title string
+	// Anchor is the absolute anchor path of the file's worktree, empty for a beam whose anchor cannot be read.
+	Anchor string
+	// PrimeAnchor is the absolute anchor path of the prime.
+	PrimeAnchor string
+}
+
+// BeamWorkspaceMark is the top-level key a generated beam workspace file carries, set to true and written first.
+// An editor ignores an unknown key;
+// the mark tells a generated beam file from an operator's file of the same name.
+const BeamWorkspaceMark = "lym.generated"
+
 // WorktreeEntry represents a single worktree of a repository, as `git worktree list` reports it.
 type WorktreeEntry struct {
 	Path     string `json:"path"`

@@ -10,31 +10,20 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// pairBranchNames returns the warp branch names a pair of slug may stand on.
-// The names are the current prefix's name, then the bare slug, which a pair made before the prefix was set carries.
-// An empty prefix gives the one name.
+// pairBranchNames returns the warp branch names a pair of slug may stand on under the configured prefix.
 func pairBranchNames(cfg Config, slug string) []string {
-	if cfg.BranchPrefix == "" {
-		return []string{slug}
-	}
-	return []string{cfg.BranchPrefix + slug, slug}
+	return fabriccore.PairBranchNames(cfg.BranchPrefix, slug)
 }
 
-// slugOfBranch returns the slug a warp branch names.
-// A branch carrying the current prefix has it trimmed.
-// Any other branch has everything through its last "/" trimmed, since a slug holds no "/",
-// so a branch another machine made under its own prefix names the same slug there as here.
-// A branch with neither, such as one a pair made before the prefix was set carries, is returned unchanged.
+// slugOfBranch returns the slug a warp branch names under the configured prefix.
 func slugOfBranch(cfg Config, branch string) string {
-	if strings.HasPrefix(branch, cfg.BranchPrefix) {
-		return strings.TrimPrefix(branch, cfg.BranchPrefix)
-	}
-	return branch[strings.LastIndex(branch, "/")+1:]
+	return fabriccore.SlugOfBranch(cfg.BranchPrefix, branch)
 }
 
 // PairTaskBranch returns the task branch of slug's pair.
@@ -58,66 +47,183 @@ func (t *Topology) PairTaskBranch(l *lymcwd.Location, slug string) (string, erro
 // When nothing local names the pair, it returns the first of the pair's names whose task branch origin holds.
 // Failing that, it returns the first whose records branch the weft origin holds.
 // Failing that, it returns the one origin branch another machine's prefix names for the slug.
-// originOtherPrefixBranch says how that branch is read.
+// The weft origin must hold that branch's records branch too.
+// More than one such branch is an error.
 // It returns the current prefix's name when origin holds none.
 // It asks origin only when nothing local names the pair, so a pair the local read names makes no network call.
 // A repository with no origin remote is not asked, and a failed lookup on a configured origin is returned.
 func (t *Topology) PairTaskBranchOrOrigin(l *lymcwd.Location, slug string) (string, error) {
-	branch, found, err := t.pairTaskBranchLocal(l, slug)
-	if err != nil || found {
-		return branch, err
-	}
-	onOrigin, err := t.originPairBranch(l, slug)
+	snapshot, err := t.runPairBranch(l, slug, fabriccore.PairBranchOrOrigin)
 	if err != nil {
 		return "", err
 	}
-	if onOrigin != "" {
-		return onOrigin, nil
-	}
+	branch, _, _ := fabriccore.PairBranchVerdict(snapshot)
 	return branch, nil
 }
 
 // pairTaskBranchLocal returns the task branch of slug's pair from local worktrees and branches only.
 // found is false when nothing local names the pair, and branch is then the current prefix's name.
 func (t *Topology) pairTaskBranchLocal(l *lymcwd.Location, slug string) (branch string, found bool, err error) {
+	snapshot, err := t.runPairBranch(l, slug, fabriccore.PairBranchLocal)
+	if err != nil {
+		return "", false, err
+	}
+	branch, found, _ = fabriccore.PairBranchVerdict(snapshot)
+	return branch, found, nil
+}
+
+// runPairBranch reads the branch slug's pair stands on in the places mode names and returns the snapshot it ended on.
+// It takes no lock and changes nothing.
+// More than one branch under another prefix is an error naming every candidate.
+func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (fabriccore.Snapshot, error) {
+	facts := fabriccore.PairBranchFacts{Mode: mode, Prefix: t.cfg.BranchPrefix, Slug: slug, Read: map[fabriccore.Field]bool{}}
 	names := pairBranchNames(t.cfg, slug)
-	if target := WorktreePath(l, slug); pathPresent(target) {
-		branch, err := worktreeBranchAt(l.WorktreePath(), target)
-		if err != nil {
-			return "", false, err
+
+	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+		if snapshot.PairBranch.Read == nil {
+			snapshot.PairBranch = facts
 		}
-		if branch != "" && (slices.Contains(names, branch) || weftBranchExists(l, fabriclayout.RecordsBranchName(branch))) {
-			return branch, true, nil
-		}
-	}
-	if target := RecordsWorktreePath(l, slug); pathPresent(target) {
-		// An unresolvable records repository leaves this step to the local-branch step, so a half-torn pair stays readable.
-		if weftRoot, rootErr := RecordsRepoRoot(l); rootErr == nil {
-			branch, err := worktreeBranchAt(weftRoot, target)
+		got := &snapshot.PairBranch
+		for _, field := range fields {
+			var err error
+			switch field {
+			case fabriccore.FieldPairTaskWorktree:
+				err = readPairTaskWorktree(l, slug, names, got)
+			case fabriccore.FieldPairRecordsWorktree:
+				err = readPairRecordsWorktree(l, slug, got)
+			case fabriccore.FieldPairLocalBranches:
+				got.LocalName, err = firstLocalPairName(l, names)
+			case fabriccore.FieldPairOriginTask:
+				got.OriginTaskName, err = firstOnOrigin(l.WorktreePath(), names, func(name string) string { return name })
+			case fabriccore.FieldPairOriginRecords:
+				weftRoot, rootErr := RecordsRepoRoot(l)
+				if rootErr != nil {
+					return fmt.Errorf("resolve weft repo root: %w", rootErr)
+				}
+				got.OriginRecordsName, err = firstOnOrigin(weftRoot, names, fabriclayout.RecordsBranchName)
+			case fabriccore.FieldPairOtherPrefix:
+				err = readPairOtherPrefix(l, slug, got)
+			default:
+				err = fmt.Errorf("fabricengine: a pair branch read has no field %q", field)
+			}
 			if err != nil {
-				return "", false, err
+				return err
 			}
-			if warp, ok := fabriclayout.WeftWarpSlug(branch); ok {
-				exists, err := localBranchExists(l.WorktreePath(), warp)
-				if err != nil {
-					return "", false, err
-				}
-				if exists || slices.Contains(names, warp) {
-					return warp, true, nil
-				}
-			}
+			got.Read[field] = true
 		}
+		return nil
 	}
+
+	start := fabriccore.PairBranchRule(fabriccore.Snapshot{PairBranch: facts})
+	snapshot, err := runRule(fabriccore.PairBranchRule, start, read, nil, nil, nil)
+	if err != nil {
+		return snapshot, err
+	}
+	if _, _, ambiguous := fabriccore.PairBranchVerdict(snapshot); len(ambiguous) > 0 {
+		return snapshot, fmt.Errorf("origin holds more than one pair of slug %q under other prefixes: %s", slug, strings.Join(ambiguous, ", "))
+	}
+	return snapshot, nil
+}
+
+// readPairTaskWorktree reads the task worktree's branch into facts.
+// It asks whether a records branch exists only for a branch that is none of names.
+func readPairTaskWorktree(l *lymcwd.Location, slug string, names []string, facts *fabriccore.PairBranchFacts) error {
+	target := WorktreePath(l, slug)
+	if !pathPresent(target) {
+		return nil
+	}
+	branch, err := worktreeBranchAt(l.WorktreePath(), target)
+	if err != nil {
+		return err
+	}
+	facts.TaskWorktreeBranch = branch
+	facts.TaskWorktreeHasRecords = branch != "" && !slices.Contains(names, branch) &&
+		weftBranchExists(l, fabriclayout.RecordsBranchName(branch))
+	return nil
+}
+
+// readPairRecordsWorktree reads the code branch paired with the records worktree's branch into facts.
+// An unresolvable records repository reads as none, so a half-torn pair stays readable through its local branches.
+func readPairRecordsWorktree(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
+	target := RecordsWorktreePath(l, slug)
+	if !pathPresent(target) {
+		return nil
+	}
+	weftRoot, rootErr := RecordsRepoRoot(l)
+	if rootErr != nil {
+		return nil
+	}
+	branch, err := worktreeBranchAt(weftRoot, target)
+	if err != nil {
+		return err
+	}
+	warp, ok := fabriclayout.WeftWarpSlug(branch)
+	if !ok {
+		return nil
+	}
+	exists, err := localBranchExists(l.WorktreePath(), warp)
+	if err != nil {
+		return err
+	}
+	facts.RecordsWorktreeCodeBranch, facts.RecordsWorktreeCodeBranchExists = warp, exists
+	return nil
+}
+
+// firstLocalPairName returns the first of names that a local task or records branch carries, or "" when none does.
+func firstLocalPairName(l *lymcwd.Location, names []string) (string, error) {
 	for _, name := range names {
 		exists, err := localBranchExists(l.WorktreePath(), name)
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		if exists || weftBranchExists(l, fabriclayout.RecordsBranchName(name)) {
-			return name, true, nil
+			return name, nil
 		}
 	}
-	return names[0], false, nil
+	return "", nil
+}
+
+// readPairOtherPrefix reads the code origin's branches ending in "/" and slug into facts.
+// For each, it records whether the records origin holds its records branch.
+// A slug holds no "/", so such a suffix leaves no ambiguity about where a prefix stops.
+// A repository with no origin remote gives none, and the records origin is listed only when a code branch matches.
+func readPairOtherPrefix(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
+	repoDir := l.WorktreePath()
+	if _, err := gitrepo.New(repoDir).RemoteURL(originRemoteName); err != nil {
+		return nil
+	}
+	facts.CodeHasOrigin = true
+	weftRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return fmt.Errorf("resolve weft repo root: %w", err)
+	}
+	if _, err := gitrepo.New(weftRoot).RemoteURL(originRemoteName); err != nil {
+		return nil
+	}
+	facts.RecordsHasOrigin = true
+	warpTips, err := remoteBranchTips(repoDir)
+	if err != nil {
+		return err
+	}
+	var matches []string
+	for branch := range warpTips {
+		if strings.HasSuffix(branch, "/"+slug) {
+			matches = append(matches, branch)
+		}
+	}
+	if len(matches) == 0 {
+		return nil
+	}
+	weftTips, err := remoteBranchTips(weftRoot)
+	if err != nil {
+		return err
+	}
+	facts.OtherPrefix = map[string]bool{}
+	for _, branch := range matches {
+		_, held := weftTips[fabriclayout.RecordsBranchName(branch)]
+		facts.OtherPrefix[branch] = held
+	}
+	return nil
 }
 
 // worktreeBranchAt returns the branch checked out in the linked worktree of repoDir at target.
@@ -141,90 +247,33 @@ func worktreeBranchAt(repoDir, target string) (string, error) {
 }
 
 // originTaskBranch returns the first of slug's pair names whose task branch origin holds.
-// Failing that, it returns the branch another machine's prefix names, as originOtherPrefixBranch reads it.
+// Failing that, it returns the one branch another machine's prefix names, whose records branch the weft origin holds.
 // It returns "" when origin holds none.
 // A repository with no origin remote gives "", and a failed lookup on a configured origin is returned.
 func (t *Topology) originTaskBranch(l *lymcwd.Location, slug string) (string, error) {
-	found, err := t.originTaskBranchByName(l, slug)
-	if err != nil || found != "" {
-		return found, err
-	}
-	return t.originOtherPrefixBranch(l, slug)
-}
-
-// originTaskBranchByName returns the first of slug's pair names whose task branch origin holds, or "" when none.
-func (t *Topology) originTaskBranchByName(l *lymcwd.Location, slug string) (string, error) {
-	return firstOnOrigin(l.WorktreePath(), pairBranchNames(t.cfg, slug), func(name string) string { return name })
+	return t.originBranchIn(l, slug, fabriccore.PairBranchTaskOnOrigin)
 }
 
 // originPairBranch returns the first of slug's pair names whose task branch origin holds.
 // Failing that, it returns the first name whose records branch the weft origin holds.
-// Failing that, it returns the branch another machine's prefix names, as originOtherPrefixBranch reads it.
+// Failing that, it returns the one branch another machine's prefix names, whose records branch the weft origin holds.
 // It returns "" when none holds.
 // A repository with no origin remote is not asked, and a failed lookup on a configured origin is returned.
 func (t *Topology) originPairBranch(l *lymcwd.Location, slug string) (string, error) {
-	found, err := t.originTaskBranchByName(l, slug)
-	if err != nil || found != "" {
-		return found, err
-	}
-	weftRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return "", fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	found, err = firstOnOrigin(weftRoot, pairBranchNames(t.cfg, slug), fabriclayout.RecordsBranchName)
-	if err != nil || found != "" {
-		return found, err
-	}
-	return t.originOtherPrefixBranch(l, slug)
+	return t.originBranchIn(l, slug, fabriccore.PairBranchOriginOnly)
 }
 
-// originOtherPrefixBranch returns the warp branch of slug's pair that another machine's prefix names.
-// It is the one origin branch named "<prefix><slug>" for a prefix other than the current one.
-// Its records branch must be on the weft origin too, so an unrelated branch ending in the slug is not taken.
-// A slug holds no "/", so the branch ends in "/" and the slug with no ambiguity about where the prefix stops.
-// It returns "" when no branch matches, or when either repository has no origin remote.
-// More than one match is an error naming every candidate.
-func (t *Topology) originOtherPrefixBranch(l *lymcwd.Location, slug string) (string, error) {
-	repoDir := l.WorktreePath()
-	if _, err := gitrepo.New(repoDir).RemoteURL(originRemoteName); err != nil {
-		return "", nil
-	}
-	weftRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return "", fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	if _, err := gitrepo.New(weftRoot).RemoteURL(originRemoteName); err != nil {
-		return "", nil
-	}
-	warpTips, err := remoteBranchTips(repoDir)
+// originBranchIn returns the branch a read of origin in mode finds for slug's pair, or "" when it finds none.
+func (t *Topology) originBranchIn(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (string, error) {
+	snapshot, err := t.runPairBranch(l, slug, mode)
 	if err != nil {
 		return "", err
 	}
-	var matches []string
-	for branch := range warpTips {
-		if strings.HasSuffix(branch, "/"+slug) {
-			matches = append(matches, branch)
-		}
-	}
-	if len(matches) == 0 {
+	branch, found, _ := fabriccore.PairBranchVerdict(snapshot)
+	if !found {
 		return "", nil
 	}
-	weftTips, err := remoteBranchTips(weftRoot)
-	if err != nil {
-		return "", err
-	}
-	matches = slices.DeleteFunc(matches, func(branch string) bool {
-		_, held := weftTips[fabriclayout.RecordsBranchName(branch)]
-		return !held
-	})
-	slices.Sort(matches)
-	switch len(matches) {
-	case 0:
-		return "", nil
-	case 1:
-		return matches[0], nil
-	}
-	return "", fmt.Errorf("origin holds more than one pair of slug %q under other prefixes: %s", slug, strings.Join(matches, ", "))
+	return branch, nil
 }
 
 // firstOnOrigin returns the first of names whose branch, as branchOf maps it, exists on origin.

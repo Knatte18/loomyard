@@ -7,10 +7,12 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"os"
+	"reflect"
+	"slices"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -114,117 +116,42 @@ func TestBranchPrefixChange_PairWithNothingLeftLocally(t *testing.T) {
 			t.Errorf("DiscardTaskBranch(%q) OriginDeleted = %v; want the bare-slug task branch deleted on origin", slug, res.OriginDeleted)
 		}
 	})
-
-	t.Run("OriginNamesThePairByWhicheverBranchItHolds", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "pn-origin"
-		tests := []struct {
-			name string
-			// dropTask and dropRecords delete that side's branch from origin.
-			dropTask, dropRecords bool
-			wantNotFound          bool
-			wantBranch            string
-		}{
-			{name: "BothBranchesOnOrigin", wantBranch: slug},
-			{name: "OnlyRecordsBranchOnOrigin", dropTask: true, wantBranch: slug},
-			{name: "OnlyTaskBranchOnOrigin", dropRecords: true, wantBranch: slug},
-			{name: "NeitherBranchOnOrigin", dropTask: true, dropRecords: true, wantNotFound: true, wantBranch: laterBranchPrefix + slug},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				h, top := pairOnOriginOnly(t, slug)
-				l := h.Location
-				if tt.dropTask {
-					gitkit.Git(t, h.CodeBare, "branch", "-D", slug)
-				}
-				if tt.dropRecords {
-					gitkit.Git(t, h.RecordsBare, "branch", "-D", fabriclayout.RecordsBranchName(slug))
-				}
-
-				err := top.RemoveRefusal(l, slug, false)
-				if gotNotFound := errors.Is(err, fabricengine.ErrPairNotFound); gotNotFound != tt.wantNotFound || (err != nil && !gotNotFound) {
-					t.Errorf("RemoveRefusal(%q) = %v; want ErrPairNotFound = %v and no other error", slug, err, tt.wantNotFound)
-				}
-				if got, err := top.PairTaskBranchOrOrigin(l, slug); err != nil || got != tt.wantBranch {
-					t.Errorf("PairTaskBranchOrOrigin(%q) = %q, %v; want %q", slug, got, err, tt.wantBranch)
-				}
-				if got, err := top.PairTaskBranch(l, slug); err != nil || got != laterBranchPrefix+slug {
-					t.Errorf("PairTaskBranch(%q) = %q, %v; want the current prefix's %q, as it never asks origin", slug, got, err, laterBranchPrefix+slug)
-				}
-			})
-		}
-	})
 }
 
-// TestPairTaskBranch_ReadsThePairItself pins PairTaskBranch's read order over one pair:
-// made under the empty prefix or an earlier one, with fabric.branch_prefix set afterwards.
+// TestPairTaskBranch_ReadsThePairItself pins what PairTaskBranch reads on a real pair.
+// The pair is made under the empty prefix, and fabric.branch_prefix is set afterwards.
 func TestPairTaskBranch_ReadsThePairItself(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	const slug = "pt-pair"
-	recordsBranch := fabriclayout.RecordsBranchName(slug)
-	tests := []struct {
-		name string
-		// arrange changes the pair before PairTaskBranch reads it.
-		arrange func(t *testing.T, h *hubforge.Hub)
-		want    string
-	}{
-		{"TaskWorktreeOnAnUnrelatedBranchIsNotRead", func(t *testing.T, h *hubforge.Hub) {
-			gitkit.MustRun(t, h.PairCodeWorktree(slug), "git", "checkout", "-b", "elsewhere")
-		}, slug},
-		{"DetachedTaskWorktreeIsNotRead", func(t *testing.T, h *hubforge.Hub) {
-			gitkit.MustRun(t, h.PairCodeWorktree(slug), "git", "checkout", "--detach")
-		}, slug},
-		{"OnlyTheRecordsWorktreeStands", func(t *testing.T, h *hubforge.Hub) {
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "worktree", "remove", "--force", h.PairCodeWorktree(slug))
-		}, slug},
-		{"RecordsWorktreeStepAnswersBeforeLocalBranches", func(t *testing.T, h *hubforge.Hub) {
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "worktree", "remove", "--force", h.PairCodeWorktree(slug))
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", laterBranchPrefix+slug)
-		}, slug},
-		{"OnlyLocalBareBranchesLeft", func(t *testing.T, h *hubforge.Hub) {
-			removePairWorktreesByHand(t, h, slug)
-		}, slug},
-		{"OnlyTheLocalRecordsBranchLeft", func(t *testing.T, h *hubforge.Hub) {
-			removePairWorktreesByHand(t, h, slug)
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "-D", slug)
-		}, slug},
-		{"PrefixedBranchWinsOverBareBranch", func(t *testing.T, h *hubforge.Hub) {
-			removePairWorktreesByHand(t, h, slug)
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", laterBranchPrefix+slug)
-		}, laterBranchPrefix + slug},
-		{"NothingLeftFallsThroughToThePrefixedName", func(t *testing.T, h *hubforge.Hub) {
-			removePairWorktreesByHand(t, h, slug)
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "-D", slug)
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "branch", "-D", recordsBranch)
-		}, laterBranchPrefix + slug},
-		{"TaskWorktreeOnAnEarlierPrefixBranchIsRead", func(t *testing.T, h *hubforge.Hub) {
-			renamePairBranches(t, h, slug, earlierBranchPrefix+slug)
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "worktree", "remove", "--force", h.PairRecordsSibling(slug))
-		}, earlierBranchPrefix + slug},
-		{"RecordsWorktreeOnAnEarlierPrefixBranchIsRead", func(t *testing.T, h *hubforge.Hub) {
-			renamePairBranches(t, h, slug, earlierBranchPrefix+slug)
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "worktree", "remove", "--force", h.PairCodeWorktree(slug))
-		}, earlierBranchPrefix + slug},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
 
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, h, slug)
-			tt.arrange(t, h)
+	// The snapshot shows which fields a real read asked: the local name stops the flow before origin,
+	// and a name that answers first is the one recorded.
+	t.Run("ALocalNameAnswersWithoutAskingOrigin", func(t *testing.T) {
+		t.Parallel()
 
-			top := topologyWithPrefix(t, h.Location, laterBranchPrefix)
-			if got, err := top.PairTaskBranch(h.Location, slug); err != nil || got != tt.want {
-				t.Errorf("PairTaskBranch(%q) = %q, %v; want %q", slug, got, err, tt.want)
-			}
-		})
-	}
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPair(t, h, slug)
+		removePairWorktreesByHand(t, h, slug)
+		gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", laterBranchPrefix+slug)
+
+		top := topologyWithPrefix(t, h.Location, laterBranchPrefix)
+		snapshot, err := fabricengine.PairBranchSnapshotForTest(top, h.Location, slug)
+		if err != nil {
+			t.Fatalf("PairBranchSnapshotForTest(%q) error = %v", slug, err)
+		}
+		facts := snapshot.PairBranch
+		if want := laterBranchPrefix + slug; facts.LocalName != want {
+			t.Errorf("LocalName = %q; want the first name %q, though the bare branch exists too", facts.LocalName, want)
+		}
+		wantRead := map[fabriccore.Field]bool{
+			fabriccore.FieldPairTaskWorktree: true, fabriccore.FieldPairRecordsWorktree: true, fabriccore.FieldPairLocalBranches: true,
+		}
+		if !reflect.DeepEqual(facts.Read, wantRead) || slices.Contains(snapshot.Phases, fabriccore.PhaseOrigin) {
+			t.Errorf("fields read = %v, phases %v; want the local fields only", facts.Read, snapshot.Phases)
+		}
+	})
 
 	// A half-torn pair whose records repository cannot be resolved stays readable:
 	// the records step is skipped and a local branch names the pair.
@@ -318,13 +245,4 @@ func TestBranchPrefixChange_PairMadeUnderAnotherMachinesPrefix(t *testing.T) {
 			t.Errorf("PairTaskBranchOrOrigin(%q) = %q, nil; want an error naming both candidates", slug, got)
 		}
 	})
-}
-
-// renamePairBranches renames slug's task branch to branch and its records branch to branch's records name.
-// It renames them as a pair made under an earlier prefix carries its branches, while both worktrees stand.
-func renamePairBranches(t *testing.T, h *hubforge.Hub, slug, branch string) {
-	t.Helper()
-
-	gitkit.MustRun(t, h.PairCodeWorktree(slug), "git", "branch", "-m", branch)
-	gitkit.MustRun(t, h.PairRecordsSibling(slug), "git", "branch", "-m", fabriclayout.RecordsBranchName(branch))
 }

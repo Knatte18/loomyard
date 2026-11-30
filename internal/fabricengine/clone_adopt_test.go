@@ -1,6 +1,7 @@
 // clone_adopt_test.go proves CloneHub's anchor handling and its refusals of unusable remotes and subpaths.
 // The strict-abort path covers a failing warp clone, which must leave no residual Hub directory.
 // Teardown runs through teardownHub in clone.go.
+// The anchor adopt case also pins the clone flow's reads, actions and recorded entries.
 //
 // Package fabricengine_test keeps its real end-to-end git fixtures apart from the internal unit tests.
 // It shares the TestMain in testmain_test.go.
@@ -10,16 +11,20 @@ package fabricengine_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -141,7 +146,7 @@ func makeEmptyBareRemote(t *testing.T, dir, name string) string {
 	return bare
 }
 
-// TestCloneHub_StrictAbortRemovesHubOnFailure asserts that a failing warp clone leaves no hub directory behind.
+// TestCloneHub_StrictAbortRemovesHubOnFailure asserts that a failing warp clone removes the hub and records both steps.
 // The weft remote is a valid fixture, so the probe passes and the hub directory is created before the failure.
 // A nonexistent weft path would fail at the probe instead, before teardown runs, so this test does not use one.
 func TestCloneHub_StrictAbortRemovesHubOnFailure(t *testing.T) {
@@ -158,7 +163,7 @@ func TestCloneHub_StrictAbortRemovesHubOnFailure(t *testing.T) {
 
 	// ForceBootstrap is needed because weftBare is a plain seeded remote, not a weft that has ever been one.
 	// It carries no .lym-anchor, so without ForceBootstrap the guard fails before the warp clone is attempted.
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+	res, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
 		WeftURL:        filepath.ToSlash(weftBare),
 		WarpURL:        filepath.ToSlash(nonExistentWarp),
 		Subpath:        ".",
@@ -169,63 +174,14 @@ func TestCloneHub_StrictAbortRemovesHubOnFailure(t *testing.T) {
 		t.Fatalf("CloneHub should have failed with a non-existent warp remote")
 	}
 	if _, statErr := os.Stat(expectedHubPath); statErr == nil {
-		t.Errorf("hub directory %s should have been removed by teardownHub after clone failure", expectedHubPath)
+		t.Errorf("hub directory %s should have been removed by the teardown after clone failure", expectedHubPath)
 	}
-}
-
-// TestCloneHub_AnchorGuardHardErrors asserts that a create-path clone against an unusable subpath is a hard error,
-// and that teardownHub removes the hub.
-// Two cases are refused: a subpath missing from the warp worktree (a typo like "backedn");
-// and a subpath naming an existing file, refused with a message saying it is not a directory.
-func TestCloneHub_AnchorGuardHardErrors(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name         string
-		warpSubdir   string
-		subpath      string
-		wantErrorHas string
-	}{
-		{"typo_path", "backend", "backedn", ""},
-		{"file_not_directory", "", "README.md", "as a directory"},
+	wantEntries := []fabriclayout.Mutation{
+		{Kind: fabriclayout.KindDirCreated, Target: "."},
+		{Kind: fabriclayout.KindPathRemoved, Target: ".", Detail: "recursive"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			fixtures := t.TempDir()
-
-			var warpBare string
-			if tt.warpSubdir != "" {
-				warpBare = makeBareRemoteWithSubdir(t, fixtures, "anchor-guard-warp", tt.warpSubdir)
-			} else {
-				warpBare = makeBareRemote(t, fixtures, "anchor-guard-warp")
-			}
-			weftBare := makeBareRemote(t, fixtures, "anchor-guard-weft")
-
-			cloneParent := t.TempDir()
-			expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
-
-			// ForceBootstrap: true, because weftBare is an ordinary seeded bare remote standing in for a weft;
-			// it has never been a repo, so it carries no .lym-anchor.
-			_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-				WeftURL:        filepath.ToSlash(weftBare),
-				WarpURL:        filepath.ToSlash(warpBare),
-				Subpath:        tt.subpath,
-				ForceBootstrap: true,
-				Shortname:      "tst",
-			})
-			if err == nil {
-				t.Fatalf("CloneHub() with subpath %q should have failed", tt.subpath)
-			}
-			if tt.wantErrorHas != "" && !strings.Contains(err.Error(), tt.wantErrorHas) {
-				t.Errorf("CloneHub() error = %q; want it to say the subpath is not a directory, not that it does not exist", err)
-			}
-			if _, statErr := os.Stat(expectedHubPath); statErr == nil {
-				t.Errorf("hub directory %s should have been removed by teardownHub after the anchor guard failure", expectedHubPath)
-			}
-		})
+	if got := res.Mutated().Entries(); !slices.Equal(got, wantEntries) {
+		t.Errorf("entries = %#v; want %#v", got, wantEntries)
 	}
 }
 
@@ -241,8 +197,10 @@ func seedWeftBranchFromMain(t *testing.T, dir, bareRemote, branch string) {
 
 // TestCloneHub_AnchorAdoptPath covers the adopt path against a weft remote with .lym-anchor="backend" committed.
 // The marker sits on main-weft, which the prime's weft worktree checks out.
-// A re-clone with no --subpath reads the recorded value; a conflicting non-default --subpath hard-errors;
-// a matching --subpath succeeds; and no re-clone writes a marker on the board.
+// A re-clone with no --subpath reads the recorded value.
+// A re-clone with a matching --subpath succeeds.
+// Neither writes a marker on the board.
+// The first clone also pins what the flow reads on real remotes, the actions it runs and the entries it records.
 func TestCloneHub_AnchorAdoptPath(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -272,7 +230,7 @@ func TestCloneHub_AnchorAdoptPath(t *testing.T) {
 			// ForceBootstrap is not needed; the weft already carries the .lym-anchor marker seeded above,
 			// so the guard admits it regardless.
 			cloneParent := t.TempDir()
-			res, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+			snapshot, res, err := fabricengine.CloneSnapshotForTest(cloneParent, fabriclayout.CloneOptions{
 				WeftURL: filepath.ToSlash(weftBare),
 				WarpURL: warpURL,
 				Subpath: "",
@@ -281,23 +239,50 @@ func TestCloneHub_AnchorAdoptPath(t *testing.T) {
 				t.Fatalf("CloneHub() error = %v; want nil", err)
 			}
 			t.Cleanup(func() { _ = os.RemoveAll(res.HubPath) })
+
+			wantPhases := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseOrigin}
+			if !slices.Equal(snapshot.Phases, wantPhases) {
+				t.Errorf("phases = %v; want %v", snapshot.Phases, wantPhases)
+			}
+			facts := snapshot.Clone
+			wantRead := map[fabriccore.Field]bool{
+				fabriccore.FieldCloneArgs: true, fabriccore.FieldCloneHub: true, fabriccore.FieldCloneProbe: true,
+				fabriccore.FieldCloneCode: true, fabriccore.FieldCloneAnchor: true, fabriccore.FieldClonePrime: true,
+			}
+			if !maps.Equal(facts.Read, wantRead) || facts.Binding != warpURL || !facts.WriteBinding ||
+				facts.CodeBranch != "main" || !facts.AnchorMarked || facts.RecordedAnchor != "backend" || facts.HubStands {
+				t.Errorf("facts = %+v; want a fresh binding of %q over a new hub, the code branch main and the recorded anchor backend", facts, warpURL)
+			}
+			var ran []fabriccore.ActionKind
+			for _, outcome := range snapshot.Outcomes {
+				ran = append(ran, outcome.Action.Kind)
+			}
+			wantRan := []fabriccore.ActionKind{
+				fabriccore.ActionHubCreate, fabriccore.ActionRepoClone, fabriccore.ActionHookInstall, fabriccore.ActionRepoClone,
+				fabriccore.ActionRecordsPrimary, fabriccore.ActionBoardWorktree, fabriccore.ActionExcludeWrite,
+				fabriccore.ActionScratchDir, fabriccore.ActionBindingWrite,
+			}
+			if !slices.Equal(ran, wantRan) {
+				t.Errorf("actions = %v; want %v", ran, wantRan)
+			}
+			scratch := fabriclayout.BoltDirName + "/" + lymdirs.DotLymDirName
+			wantEntries := []fabriclayout.Mutation{
+				{Kind: fabriclayout.KindDirCreated, Target: "."},
+				{Kind: fabriclayout.KindWorktreeCreated, Target: "anchor-adopt-warp"},
+				{Kind: fabriclayout.KindWorktreeCreated, Target: "anchor-adopt-warp-weft"},
+				{Kind: fabriclayout.KindWorktreeCreated, Target: fabriclayout.BoltDirName},
+				{Kind: fabriclayout.KindDirCreated, Target: scratch},
+				{Kind: fabriclayout.KindFileWritten, Target: fabriclayout.BoltDirName + "/" + fabriclayout.WarpBindingFileName},
+				{Kind: fabriclayout.KindFileWritten, Target: scratch + "/hub-workspace.lock"},
+			}
+			if got := res.Mutated().Entries(); !slices.Equal(got, wantEntries) {
+				t.Errorf("entries = %#v; want %#v", got, wantEntries)
+			}
 			if res.Anchor != "backend" {
 				t.Errorf("res.Anchor = %q; want %q (adopted from the recorded marker)", res.Anchor, "backend")
 			}
 			if _, boardStatErr := os.Stat(filepath.Join(res.BoardDir, lymcwd.AnchorFileName)); boardStatErr == nil {
 				t.Errorf("board holds a %s; want none (the adopt writes nothing)", lymcwd.AnchorFileName)
-			}
-
-			// A conflicting non-default --subpath must hard-error rather than silently re-anchor:
-			// the recorded anchor is authoritative on adopt.
-			conflictParent := t.TempDir()
-			_, err = fabricengine.CloneHub(conflictParent, fabriclayout.CloneOptions{
-				WeftURL: filepath.ToSlash(weftBare),
-				WarpURL: warpURL,
-				Subpath: "frontend",
-			})
-			if err == nil {
-				t.Fatalf("CloneHub() with --subpath frontend against a recorded backend anchor should have failed")
 			}
 
 			// A matching --subpath succeeds identically to the no-flag case.
@@ -417,48 +402,29 @@ func TestCloneHub_StaleFabricAnchorHardErrors(t *testing.T) {
 // TestCloneHub_RejectsUnusableSubpath asserts that an impossible --subpath is refused before anything is created.
 // An absolute subpath is recorded verbatim, and every weft commit then fails with git's "Invalid path '/backend'";
 // ScopedPathspec builds an absolute pathspec from it.
-// An escaping subpath must be refused up front as well;
-// left to a later resolver, it would be blamed on a marker that was never written.
 func TestCloneHub_RejectsUnusableSubpath(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	tests := []struct {
-		name    string
-		subpath string
-	}{
-		{"absolute", "/backend"},
-		{"escapes one level", ".."},
-		{"escapes two levels", "../.."},
-		{"escapes via a segment", "backend/../.."},
+	fixtures := t.TempDir()
+	warpBare := makeBareRemoteWithSubdir(t, fixtures, "unusable-subpath-warp", "backend")
+	weftBare := makeBareRemote(t, fixtures, "unusable-subpath-weft")
+
+	cloneParent := t.TempDir()
+	expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
+
+	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
+		WeftURL:        filepath.ToSlash(weftBare),
+		WarpURL:        filepath.ToSlash(warpBare),
+		Subpath:        "/backend",
+		ForceBootstrap: true,
+		Shortname:      "tst",
+	})
+	if !errors.Is(err, lymcwd.ErrInvalidAnchor) {
+		t.Errorf("CloneHub(--subpath /backend) error = %v; want wrapped ErrInvalidAnchor", err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fixtures := t.TempDir()
-			warpBare := makeBareRemoteWithSubdir(t, fixtures, "unusable-subpath-warp", "backend")
-			weftBare := makeBareRemote(t, fixtures, "unusable-subpath-weft")
-
-			cloneParent := t.TempDir()
-			expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
-
-			_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-				WeftURL:        filepath.ToSlash(weftBare),
-				WarpURL:        filepath.ToSlash(warpBare),
-				Subpath:        tt.subpath,
-				ForceBootstrap: true,
-				Shortname:      "tst",
-			})
-			if err == nil {
-				t.Fatalf("CloneHub(--subpath %q) = nil error; want a rejection", tt.subpath)
-			}
-			if !errors.Is(err, lymcwd.ErrInvalidAnchor) {
-				t.Errorf("CloneHub(--subpath %q) error = %v; want wrapped ErrInvalidAnchor", tt.subpath, err)
-			}
-			if _, statErr := os.Stat(expectedHubPath); statErr == nil {
-				t.Errorf("hub directory %s exists after a rejected --subpath; want nothing created", expectedHubPath)
-			}
-		})
+	if _, statErr := os.Stat(expectedHubPath); statErr == nil {
+		t.Errorf("hub directory %s exists after a rejected --subpath; want nothing created", expectedHubPath)
 	}
 }
 

@@ -139,6 +139,40 @@
 // They also name the read that decision needs next.
 // They also say from a run's status rows whether this machine's own landing has passed its Finalize merge.
 //
+// So are the rules of the hub workspace file's layout.
+// They say which folders each file lists, in what order and under what name.
+// They also say which generated beam files are stale.
+//
+// So are the rules of the exclude lines fabric writes and strips.
+//
+// So are the rules of the wired and pathspec name sets.
+//
+// So are the rules of what each junction and the scratch link need.
+// They say which junction removals refuse and what an unwire reports.
+//
+// So is the flow that reads which branch a pair stands on.
+// It reads locally first, and from origin only when nothing local names the pair.
+//
+// So are the rules of an add's pre-flight.
+// They refuse a parent an add cannot fork from or a branch another worktree holds.
+// They also say whether a new pair moves to another anchor.
+//
+// So is the flow of an add.
+// It refuses an unsupplied process and refuses before anything is made.
+// It creates the pair's two worktrees, then wires and records the pair.
+// On a failure it lists the inverse of every step it ran.
+//
+// So is the flow of a checkout.
+// It refuses before switching, then switches both sides and re-wires.
+// On a failure it switches both back and deletes a records branch it created.
+//
+// So are the rules of a clone's refusals and ways forward.
+// They say what in a hub counts as work origin lacks, and which shortname and anchor a clone takes.
+//
+// So is the flow of a clone.
+// It refuses its arguments before anything is fetched, and reads origin only when a refusal or the hub's name needs it.
+// It makes the hub, and tears down a half-built hub on a failure.
+//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.

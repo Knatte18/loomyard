@@ -5,9 +5,7 @@
 package fabricengine
 
 import (
-	"sort"
-	"strings"
-
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -52,22 +50,13 @@ func TaskBranchSlugs(prime *lymcwd.Location, prefix string) ([]string, error) {
 		return nil, err
 	}
 	repo := gitrepo.New(prime.WorktreePath())
-	seen := map[string]bool{}
+	var branches []string
 	for _, remote := range []string{"", originRemoteName} {
-		branches, err := repo.BranchNames(remote)
+		names, err := repo.BranchNames(remote)
 		if err != nil {
 			return nil, err
 		}
-		for _, branch := range branches {
-			if slug := slugOfBranch(cfg, branch); strings.HasPrefix(slug, prefix) {
-				seen[slug] = true
-			}
-		}
+		branches = append(branches, names...)
 	}
-	slugs := make([]string, 0, len(seen))
-	for slug := range seen {
-		slugs = append(slugs, slug)
-	}
-	sort.Strings(slugs)
-	return slugs, nil
+	return fabriccore.TaskBranchSlugs(cfg.BranchPrefix, prefix, branches), nil
 }

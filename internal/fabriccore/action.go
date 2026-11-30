@@ -51,7 +51,7 @@ const (
 	ActionTag ActionKind = "tag"
 	// ActionPush pushes a refspec to origin: Store, Refspec and Expect.
 	ActionPush ActionKind = "push"
-	// ActionWorktreeAdd adds a worktree: Store, Path and Ref.
+	// ActionWorktreeAdd adds a worktree: Store, Path, Ref and SHA, the start point of a branch the add creates.
 	ActionWorktreeAdd ActionKind = "worktree_add"
 	// ActionWorktreeRemove removes a worktree: Store and Path.
 	ActionWorktreeRemove ActionKind = "worktree_remove"

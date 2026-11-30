@@ -20,21 +20,24 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// runRecordFiles are the two run directories' record files every test seeds, each joined under shedrun's own run-records root.
-var runRecordFiles = []string{
-	filepath.Join(shedrun.RunsRootRel(), "run-a", "seed.json"),
-	filepath.Join(shedrun.RunsRootRel(), "run-b", "status.json"),
+// runRecordFiles returns the two run directories' record files every test seeds, each joined under the run-records root.
+// A test calls it after building its hub, which supplies that root.
+func runRecordFiles() []string {
+	root := fabricengine.RunsRootRelForTest()
+	return []string{
+		filepath.Join(root, "run-a", "seed.json"),
+		filepath.Join(root, "run-b", "status.json"),
+	}
 }
 
 // commitRunRecords writes runRecordFiles under l's anchor in the weft worktree at weftDir and commits them there.
 func commitRunRecords(t *testing.T, l *lymcwd.Location, weftDir string) {
 	t.Helper()
 
-	for _, rel := range runRecordFiles {
+	for _, rel := range runRecordFiles() {
 		full := filepath.Join(weftDir, l.AnchorRel, rel)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", filepath.Dir(full), err)
@@ -51,7 +54,7 @@ func commitRunRecords(t *testing.T, l *lymcwd.Location, weftDir string) {
 func trackedUnderRoot(t *testing.T, l *lymcwd.Location, dir, branch string) string {
 	t.Helper()
 
-	root := filepath.ToSlash(filepath.Join(l.AnchorRel, shedrun.RunsRootRel()))
+	root := filepath.ToSlash(filepath.Join(l.AnchorRel, fabricengine.RunsRootRelForTest()))
 	return gitkit.Git(t, dir, "ls-tree", "-r", "--name-only", branch, "--", root)
 }
 
@@ -68,7 +71,7 @@ func TestAdd_AtAnotherAnchorCommitsTheDeletionOfTheOnlyTrackedRunRecords(t *test
 	const slug = "moves-with-deletion"
 	weftRoot := mustRecordsRepoRoot(t, l)
 	commitRunRecords(t, l, weftRoot)
-	runsPrefix := filepath.ToSlash(shedrun.RunsRootRel()) + "/"
+	runsPrefix := filepath.ToSlash(fabricengine.RunsRootRelForTest()) + "/"
 	for _, tracked := range strings.Fields(gitkit.Git(t, weftRoot, "ls-files", "--", lymdirs.LymDirName)) {
 		if !strings.HasPrefix(tracked, runsPrefix) {
 			gitkit.Git(t, weftRoot, "rm", "-q", "--", tracked)
@@ -81,7 +84,7 @@ func TestAdd_AtAnotherAnchorCommitsTheDeletionOfTheOnlyTrackedRunRecords(t *test
 
 	pairWeft := fabricengine.RecordsWorktreePath(l, slug)
 	committed := gitkit.Git(t, weftRoot, "diff", "--name-status", forkPoint, fabriclayout.RecordsBranchName(slug))
-	for _, rel := range runRecordFiles {
+	for _, rel := range runRecordFiles() {
 		if want := "D\t" + filepath.ToSlash(rel); !strings.Contains(committed, want) {
 			t.Errorf("the pair's commits since the fork point hold %q; want them to carry %q", committed, want)
 		}
@@ -117,7 +120,7 @@ func TestAdd_DropsParentRunRecords_SubpathAnchor(t *testing.T) {
 	if got := trackedUnderRoot(t, l, weftRoot, weftBranch); got != "" {
 		t.Errorf("pair weft branch still tracks run records:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(fabricengine.RecordsWorktreePath(l, slug), l.AnchorRel, shedrun.RunsRootRel())); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fabricengine.RecordsWorktreePath(l, slug), l.AnchorRel, fabricengine.RunsRootRelForTest())); !os.IsNotExist(err) {
 		t.Errorf("run-records root exists on the pair's weft disk (stat err = %v)", err)
 	}
 
@@ -137,7 +140,7 @@ func TestAdd_DropsParentRunRecords_SubpathAnchor(t *testing.T) {
 		}
 
 		parentWeftPath := fabricengine.RecordsWorktreePath(l, parentSlug)
-		for _, rel := range runRecordFiles {
+		for _, rel := range runRecordFiles() {
 			gitkit.CommitFile(t, parentWeftPath, filepath.Join(parentAnchor, rel), "{}\n", "seed run records under the parent's anchor")
 		}
 		parentRecordsBranch := fabriclayout.RecordsBranchName(gitkit.Git(t, fabricengine.WorktreePath(l, parentSlug), "rev-parse", "--abbrev-ref", "HEAD"))
@@ -151,7 +154,7 @@ func TestAdd_DropsParentRunRecords_SubpathAnchor(t *testing.T) {
 		}
 
 		childBranch := fabriclayout.RecordsBranchName(childSlug)
-		if _, err := os.Stat(filepath.Join(fabricengine.RecordsWorktreePath(l, childSlug), parentAnchor, shedrun.RunsRootRel())); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(fabricengine.RecordsWorktreePath(l, childSlug), parentAnchor, fabricengine.RunsRootRelForTest())); !os.IsNotExist(err) {
 			t.Errorf("run-records root exists on the child's records disk under %q (stat err = %v)", parentAnchor, err)
 		}
 		if got := trackedUnderRoot(t, parentL, weftRoot, childBranch); got != "" {
@@ -160,12 +163,12 @@ func TestAdd_DropsParentRunRecords_SubpathAnchor(t *testing.T) {
 		deleted := 0
 		diff := gitkit.Git(t, weftRoot, "diff", "--name-status", forkPoint, childBranch)
 		for _, line := range strings.Split(diff, "\n") {
-			if strings.HasPrefix(line, "D\t"+filepath.ToSlash(filepath.Join(parentAnchor, shedrun.RunsRootRel()))) {
+			if strings.HasPrefix(line, "D\t"+filepath.ToSlash(filepath.Join(parentAnchor, fabricengine.RunsRootRelForTest()))) {
 				deleted++
 			}
 		}
-		if deleted != len(runRecordFiles) {
-			t.Errorf("the child's first records commit deletes %d run records under %q; want %d\ndiff:\n%s", deleted, parentAnchor, len(runRecordFiles), diff)
+		if deleted != len(runRecordFiles()) {
+			t.Errorf("the child's first records commit deletes %d run records under %q; want %d\ndiff:\n%s", deleted, parentAnchor, len(runRecordFiles()), diff)
 		}
 	})
 }

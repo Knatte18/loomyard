@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -324,6 +326,49 @@ func TestExitSweep_QuietZeroExitNeitherArmsNorSweeps(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestBinary_RunsFabricVerbsWithTheSeamsInstalled runs fabric verbs through the built binary on a real hub.
+// Only the binary installs the seams, since the root skips the installs in a test process.
+// A pull refuses a process with no run-records paths,
+// and a reconcile writes the workspace file only through an installed builder, which alone adds its tasks.
+// The hub has no pair, so neither verb starts a detached push.
+func TestBinary_RunsFabricVerbsWithTheSeamsInstalled(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	lymExe := lymbin.Build(t)
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	runFabric := func(verb string) string {
+		t.Helper()
+		// A strand's name would make the binary refuse the verb as an agent's own.
+		out, code, err := lymbin.RunWithEnv(lymExe, hub.PrimeWorktree(), []string{agentname.StrandNameEnv + "="}, time.Minute, "fabric", verb)
+		if err != nil || code != 0 {
+			t.Fatalf("lym fabric %s = exit %d, %v; output: %s", verb, code, err, out)
+		}
+		return out
+	}
+
+	if out := runFabric("pull"); strings.Contains(out, "run_record_paths") {
+		t.Errorf("lym fabric pull printed a run_record_paths refusal; output: %s", out)
+	}
+
+	workspace := fabricengine.HubWorkspacePath(hub.Location)
+	if err := os.Remove(workspace); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	out := runFabric("reconcile")
+	content, err := os.ReadFile(workspace)
+	if err != nil {
+		t.Fatalf("read the workspace file after reconcile: %v; output: %s", err, out)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(content, &members); err != nil {
+		t.Fatalf("parse %s: %v", workspace, err)
+	}
+	if _, found := members["tasks"]; !found {
+		t.Errorf("workspace file holds no tasks member; content: %s", content)
 	}
 }
 

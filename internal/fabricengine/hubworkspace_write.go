@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -46,7 +47,7 @@ func writeHubWorkspace(l *lymcwd.Location, path string, content []byte) (bool, e
 }
 
 // removeStaleBeamWorkspaces removes the stale Beam workspace files from the hub.
-// A stale file is a <hub>/<RepoName>-*.code-workspace file with beamWorkspaceMark whose slug is not in live.
+// A stale file is a <hub>/<RepoName>-*.code-workspace file with fabriclayout.BeamWorkspaceMark whose slug is not in live.
 // Files without the mark, files that do not parse as JSON, and directories are left alone.
 // An operator's own file of such a name therefore stays.
 // Every read and removal goes through an os.Root at the hub; a removal is recorded in rec.
@@ -67,13 +68,14 @@ func removeStaleBeamWorkspaces(rec *Mutations, l *lymcwd.Location, live map[stri
 		return fmt.Errorf("list hub dir %s: %w", l.HubPath, err)
 	}
 	prefix := l.RepoName + "-"
+	var files []fabriccore.BeamWorkspaceFile
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, hubWorkspaceExt) {
 			continue
 		}
 		slug := strings.TrimSuffix(strings.TrimPrefix(name, prefix), hubWorkspaceExt)
-		if slug == "" || live[slug] {
+		if slug == "" {
 			continue
 		}
 		data, err := root.ReadFile(name)
@@ -81,9 +83,10 @@ func removeStaleBeamWorkspaces(rec *Mutations, l *lymcwd.Location, live map[stri
 			logger.Debug("fabricengine: a hub workspace file that cannot be read is left in place", "name", name, "error", err)
 			continue
 		}
-		if !carriesBeamMark(data) {
-			continue
-		}
+		files = append(files, fabriccore.BeamWorkspaceFile{Slug: slug, Marked: carriesBeamMark(data)})
+	}
+	for _, slug := range fabriccore.StaleBeamWorkspaces(files, live) {
+		name := prefix + slug + hubWorkspaceExt
 		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove workspace file %s: %w", name, err)
 		}
@@ -92,7 +95,7 @@ func removeStaleBeamWorkspaces(rec *Mutations, l *lymcwd.Location, live map[stri
 	return nil
 }
 
-// carriesBeamMark reports whether the workspace file data opens with beamWorkspaceMark set to true as its first key.
+// carriesBeamMark reports whether the first key of the workspace file data is the generated beam mark, set to true.
 // Only the file's head is parsed, since the settings spliced behind it may hold comments a JSON decoder refuses.
 func carriesBeamMark(data []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(data))
@@ -100,7 +103,7 @@ func carriesBeamMark(data []byte) bool {
 		return false
 	}
 	key, err := decoder.Token()
-	if err != nil || key != beamWorkspaceMark {
+	if err != nil || key != fabriclayout.BeamWorkspaceMark {
 		return false
 	}
 	var marked bool

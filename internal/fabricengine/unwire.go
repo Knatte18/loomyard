@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -49,25 +50,22 @@ func Unwire(cwd string, apply bool) (res fabriclayout.UnwireVerbResult, err erro
 	}
 	names = withoutScratchLink(names)
 
-	var junctionsRemoved []string
-	var excludeChanged bool
+	facts := fabriccore.UnwireFacts{Applied: apply}
 	if apply {
 		junctionResult, err := UnwireJunctions(l, slug, names)
 		rec.Extend(junctionResult.Mutated())
 		if err != nil {
 			return fabriclayout.UnwireVerbResult{}, err
 		}
-		junctionsRemoved = junctionResult.JunctionsRemoved
-		excludeChanged = junctionResult.ExcludeChanged
+		facts.JunctionsRemoved = junctionResult.JunctionsRemoved
+		facts.ExcludeChanged = junctionResult.ExcludeChanged
 	} else {
-		junctionsRemoved = names
-		excludeChanged, err = unseedGitExclude(rec, l, slug, names, true)
+		facts.JunctionsRemoved = names
+		facts.ExcludeChanged, err = unseedGitExclude(rec, l, slug, names, true)
 		if err != nil {
 			return fabriclayout.UnwireVerbResult{}, err
 		}
 	}
-
-	result := fabriclayout.UnwireVerbResult{Applied: apply}
 
 	// The weft-side _lym is only observed, never mutated, and .lym is left alone too.
 	// It disappears with the weft worktree when the pair is torn down, and on Windows an open handle makes that fail.
@@ -75,24 +73,14 @@ func Unwire(cwd string, apply bool) (res fabriclayout.UnwireVerbResult, err erro
 	weftWorktree := RecordsWorktree(l)
 	if _, statErr := os.Stat(weftWorktree); statErr != nil && !os.IsNotExist(statErr) {
 		return fabriclayout.UnwireVerbResult{}, statErr
-	} else if os.IsNotExist(statErr) {
-		result.WeftContent = "not_present"
-	} else {
-		weftLymDir := WeftLymDirFor(l, slug)
-		if _, statErr := os.Stat(weftLymDir); statErr != nil && !os.IsNotExist(statErr) {
-			return fabriclayout.UnwireVerbResult{}, statErr
-		} else if os.IsNotExist(statErr) {
-			result.WeftContent = "not_present"
-		} else {
-			result.WeftContent = "preserved"
+	} else if statErr == nil {
+		facts.WeftPresent = true
+		_, lymErr := os.Stat(WeftLymDirFor(l, slug))
+		if lymErr != nil && !os.IsNotExist(lymErr) {
+			return fabriclayout.UnwireVerbResult{}, lymErr
 		}
+		facts.WeftLymPresent = lymErr == nil
 	}
 
-	result.JunctionsRemoved = junctionsRemoved
-	result.GitExclude = "unchanged"
-	if excludeChanged {
-		result.GitExclude = "reverted"
-	}
-
-	return result, nil
+	return fabriccore.UnwireVerdict(facts), nil
 }

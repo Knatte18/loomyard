@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -25,9 +26,6 @@ import (
 
 // scratchTargetName is the directory under the weft-side `.lym` the anchor's `.scratch` link points at.
 const scratchTargetName = "scratch"
-
-// scratchReconcileHint is the closing way forward every scratch report shares.
-const scratchReconcileHint = "then rerun `lym fabric reconcile`"
 
 // scratchBeforeLinkHook, when non-nil, runs between the classification of the anchor's `.scratch` and the creation of its link.
 // It exists so a test can recreate `.scratch` in that window; production never sets it.
@@ -94,18 +92,10 @@ func withoutScratchLink(names []string) []string {
 // It records KindFileWritten at the exclude file only when the content changed.
 // It returns the exclude path as far as it is known.
 func seedScratchLinkExclude(rec *Mutations, worktreeDir, anchorRel string) (excludePath string, err error) {
-	pattern := excludePatternFor(anchorRel, scratchDirName)
+	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
 
 	excludePath, changed, err := mutateGitExclude(worktreeDir, func(content string) (string, error) {
-		for _, line := range strings.Split(content, "\n") {
-			if strings.TrimSpace(line) == pattern {
-				return content, nil
-			}
-		}
-		if content != "" && !strings.HasSuffix(content, "\n") {
-			content += "\n"
-		}
-		return content + pattern + "\n", nil
+		return fabriccore.WithExcludeLines(content, []string{pattern}), nil
 	})
 	if err != nil {
 		return excludePath, err
@@ -121,24 +111,17 @@ func seedScratchLinkExclude(rec *Mutations, worktreeDir, anchorRel string) (excl
 // The exclude file is shared by every worktree of the repository.
 // It records KindFileWritten at the exclude file only when the content changed.
 func unseedScratchExclude(rec *Mutations, l *lymcwd.Location, slug, anchorRel string) error {
-	pattern := excludePatternFor(anchorRel, scratchDirName)
+	pattern := fabriccore.ExcludePattern(anchorRel, scratchDirName)
 	excludePath, changed, err := mutateGitExclude(WorktreePath(l, slug), func(content string) (string, error) {
-		lines := strings.Split(content, "\n")
-		kept := make([]string, 0, len(lines))
-		for _, line := range lines {
-			if strings.TrimSpace(line) == pattern {
-				continue
-			}
-			kept = append(kept, line)
-		}
-		if len(kept) == len(lines) {
+		stripped := fabriccore.WithoutExcludeLines(content, map[string]bool{pattern: true})
+		if stripped == content {
 			return content, nil
 		}
 		// The census runs inside the exclude lock, so a concurrent wire in a sibling cannot invalidate it before the write.
 		if scratchLinkedInSibling(l, slug, anchorRel) {
 			return content, nil
 		}
-		return strings.Join(kept, "\n"), nil
+		return stripped, nil
 	})
 	if err != nil {
 		return err
@@ -189,44 +172,65 @@ func wireScratchLink(rec *Mutations, l *lymcwd.Location, slug string) scratchOut
 	target := scratchLinkTarget(l, slug)
 	relLink := filepath.ToSlash(filepath.Join(l.AnchorRel, scratchDirName))
 
+	facts := fabriccore.ScratchFacts{Link: link, Target: target, RelLink: relLink}
+	failed := func(path string, err error) scratchOutcome {
+		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, path, err.Error())}
+	}
+
 	excludePath, err := seedScratchLinkExclude(rec, warp, l.AnchorRel)
 	if err != nil {
 		// Resolving the exclude path can fail and leave it empty; the warp worktree then stands in as the location named.
 		if excludePath == "" {
 			excludePath = warp
 		}
-		return scratchOutcome{left: fmt.Sprintf("scratch exclude not written at %s: %v; clear what blocks writing the exclude file, %s", excludePath, err, scratchReconcileHint)}
+		facts.ExcludeFailed, facts.ExcludeDetail, facts.ExcludePath = true, err.Error(), excludePath
+		_, left := fabriccore.JudgeScratchLink(facts)
+		return scratchOutcome{left: left}
 	}
 
-	tracked, err := scratchPathTracked(warp, relLink)
-	if err != nil {
-		return scratchFailure(link, target, link, err)
+	if facts.Tracked, err = scratchPathTracked(warp, relLink); err != nil {
+		return failed(link, err)
 	}
-	if tracked {
-		return scratchOutcome{left: fmt.Sprintf(
-			"scratch left as found at %s: tracked by git; stop tracking %s on the warp branch, move the untracked content into the target %s and remove %s, %s",
-			link, relLink, target, link, scratchReconcileHint)}
-	}
-
-	info, err := os.Lstat(link)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return linkAbsentScratch(rec, l, slug, link, target)
+	if !facts.Tracked {
+		info, err := os.Lstat(link)
+		switch {
+		case err == nil:
+			facts.EntryPresent, facts.IsDir = true, info.IsDir()
+		case !errors.Is(err, fs.ErrNotExist):
+			return failed(link, err)
 		}
-		return scratchFailure(link, target, link, err)
+	}
+	if facts.EntryPresent {
+		if facts.IsLink, err = fslink.IsLink(link); err != nil {
+			return failed(link, err)
+		}
+	}
+	if facts.IsLink {
+		if facts.RawTarget, err = fslink.RawTarget(link); err != nil {
+			return failed(link, err)
+		}
+	}
+	facts.WeftPresent = weftWorktreePresent(l, slug)
+
+	step, left := fabriccore.JudgeScratchLink(facts)
+	// The target is read only for an entry its shape alone does not leave,
+	// so a read of it never turns a leave into a failure.
+	if facts.EntryPresent && step != fabriccore.ScratchLeave {
+		if facts.TargetExists, err = scratchTargetExists(target); err != nil {
+			return failed(target, err)
+		}
+		step, left = fabriccore.JudgeScratchLink(facts)
 	}
 
-	isLink, err := fslink.IsLink(link)
-	if err != nil {
-		return scratchFailure(link, target, link, err)
+	switch step {
+	case fabriccore.ScratchLink:
+		return linkAbsentScratch(rec, link, target)
+	case fabriccore.ScratchRestoreTarget:
+		return restoreScratchTarget(rec, link, target)
+	case fabriccore.ScratchAdoptDirectory:
+		return adoptScratchDirectory(rec, l, link, target)
 	}
-	if isLink {
-		return restoreScratchTarget(rec, l, slug, link, target)
-	}
-	if !info.IsDir() {
-		return scratchLeave(link, target, "a regular file")
-	}
-	return adoptScratchDirectory(rec, l, slug, link, target)
+	return scratchOutcome{left: left}
 }
 
 // unlinkScratchLink removes slug's scratch link through the destructive gate and leaves its target untouched.
@@ -276,65 +280,31 @@ func removeOwnedScratchLink(rec *Mutations, l *lymcwd.Location, slug, link strin
 }
 
 // linkAbsentScratch creates the target and the link for an anchor `.scratch` that does not exist.
-func linkAbsentScratch(rec *Mutations, l *lymcwd.Location, slug, link, target string) scratchOutcome {
-	if !weftWorktreePresent(l, slug) {
-		return scratchOutcome{}
-	}
+func linkAbsentScratch(rec *Mutations, link, target string) scratchOutcome {
 	if failedPath, err := mkdirScratchTarget(rec, target); err != nil {
-		return scratchFailure(link, target, failedPath, err)
+		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, failedPath, err.Error())}
 	}
 	return createScratchLink(rec, link, target, scratchOutcome{changed: fmt.Sprintf("scratch linked: %s → %s", link, target)})
 }
 
-// restoreScratchTarget handles an anchor `.scratch` that is a link.
-// A link to the expected target gets the target recreated when absent.
-// A link to anything else is left.
-func restoreScratchTarget(rec *Mutations, l *lymcwd.Location, slug, link, target string) scratchOutcome {
-	raw, err := fslink.RawTarget(link)
-	if err != nil {
-		return scratchFailure(link, target, link, err)
-	}
-	if filepath.Clean(raw) != filepath.Clean(target) {
-		return scratchLeave(link, target, "a link to another target")
-	}
-	exists, err := scratchTargetExists(target)
-	if err != nil {
-		return scratchFailure(link, target, target, err)
-	}
-	if exists {
-		return scratchOutcome{}
-	}
-	if !weftWorktreePresent(l, slug) {
-		return scratchOutcome{}
-	}
+// restoreScratchTarget recreates the missing target of an anchor `.scratch` that already links to it.
+func restoreScratchTarget(rec *Mutations, link, target string) scratchOutcome {
 	if failedPath, err := mkdirScratchTarget(rec, target); err != nil {
-		return scratchFailure(link, target, failedPath, err)
+		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, failedPath, err.Error())}
 	}
 	return scratchOutcome{changed: fmt.Sprintf("scratch target restored at %s", target)}
 }
 
 // adoptScratchDirectory moves a real anchor `.scratch` into the absent target and links it.
-// With the target present, it leaves the directory in place.
-func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, slug, link, target string) scratchOutcome {
-	exists, err := scratchTargetExists(target)
-	if err != nil {
-		return scratchFailure(link, target, target, err)
-	}
-	if exists {
-		return scratchLeave(link, target, fmt.Sprintf("a real directory while the target %s already exists", target))
-	}
-	if !weftWorktreePresent(l, slug) {
-		return scratchOutcome{}
-	}
-
+func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, link, target string) scratchOutcome {
 	parent := filepath.Dir(target)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return scratchFailure(link, target, parent, err)
+		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, parent, err.Error())}
 	}
 	if err := os.Rename(link, target); err != nil {
 		return scratchOutcome{left: fmt.Sprintf(
 			"scratch left as found at %s: a real directory whose move to %s failed: %v; stop reed (an open handle inside %s is the expected cause on Windows), move its content into the target %s and remove %s, %s",
-			link, target, err, scratchDirName, target, link, scratchReconcileHint)}
+			link, target, err, scratchDirName, target, link, fabriccore.ScratchReconcileHint)}
 	}
 	rec.Append(fabriclayout.KindPathRenamed, target, hubRelativeTarget(l.HubPath, link))
 
@@ -344,7 +314,7 @@ func adoptScratchDirectory(rec *Mutations, l *lymcwd.Location, slug, link, targe
 	if err := fslink.CreateDirLink(link, target); err != nil {
 		return scratchOutcome{left: fmt.Sprintf(
 			"scratch link not created at %s after its content moved to %s: %v; move the recreated %s's content into %s, remove %s, %s",
-			link, target, err, scratchDirName, target, link, scratchReconcileHint)}
+			link, target, err, scratchDirName, target, link, fabriccore.ScratchReconcileHint)}
 	}
 	rec.Append(fabriclayout.KindLinkCreated, link, "")
 	return scratchOutcome{changed: fmt.Sprintf("moved %s into %s and linked it", link, target)}
@@ -356,7 +326,7 @@ func createScratchLink(rec *Mutations, link, target string, success scratchOutco
 		scratchBeforeLinkHook()
 	}
 	if err := fslink.CreateDirLink(link, target); err != nil {
-		return scratchFailure(link, target, link, err)
+		return scratchOutcome{left: fabriccore.ScratchFailureText(link, target, link, err.Error())}
 	}
 	rec.Append(fabriclayout.KindLinkCreated, link, "")
 	return success
@@ -397,18 +367,4 @@ func scratchTargetExists(target string) (bool, error) {
 func weftWorktreePresent(l *lymcwd.Location, slug string) bool {
 	_, err := os.Stat(RecordsWorktreePath(l, slug))
 	return !errors.Is(err, fs.ErrNotExist)
-}
-
-// scratchLeave reports an anchor `.scratch` left as found because of its shape.
-func scratchLeave(link, target, shape string) scratchOutcome {
-	return scratchOutcome{left: fmt.Sprintf(
-		"scratch left as found at %s: %s; move its content into the target %s and remove %s, %s",
-		link, shape, target, link, scratchReconcileHint)}
-}
-
-// scratchFailure reports a step that failed on failedPath with the anchor `.scratch` left as found.
-func scratchFailure(link, target, failedPath string, err error) scratchOutcome {
-	return scratchOutcome{left: fmt.Sprintf(
-		"scratch link not created at %s: %s: %v; clear what the error names, moving any content under a real %s into the target %s before removing it, %s",
-		link, failedPath, err, link, target, scratchReconcileHint)}
 }

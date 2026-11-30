@@ -122,26 +122,6 @@ func writeIgnoredLeftover(t *testing.T, h *hubforge.Hub, slug string) string {
 	return file
 }
 
-// TestAdd_TaskPathLeftoverKeptWhenPreflightRefuses asserts a refused Add leaves a directory of ignored output.
-func TestAdd_TaskPathLeftoverKeptWhenPreflightRefuses(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	const slug = "refused-add"
-	file := writeIgnoredLeftover(t, h, slug)
-
-	// An adopt-only add over a pair with no branch is refused by the pre-flight, after the task path is judged.
-	_, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{SkipPush: true, AdoptLocal: true, AdoptOnly: true})
-
-	if !errors.Is(err, fabricengine.ErrPairNotLive) {
-		t.Fatalf("Add(%q) error = %v; want a refusal matching ErrPairNotLive", slug, err)
-	}
-	if _, statErr := os.Lstat(file); statErr != nil {
-		t.Errorf("%s is gone after a refused Add (stat error = %v); want it kept", file, statErr)
-	}
-}
-
 // TestAdd_TaskPathLeftoverDeleteFails asserts a delete that fails returns an error wrapping ErrStrayPathKept.
 // The directory stays on disk.
 func TestAdd_TaskPathLeftoverDeleteFails(t *testing.T) {

@@ -232,7 +232,6 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 			{Kind: fabriclayout.KindWorktreeRemoved, Target: recordsDir},
 			{Kind: fabriclayout.KindBranchDeleted, Target: recordsBranch},
 			{Kind: fabriclayout.KindBranchDeleted, Target: codeBranch},
-			{Kind: fabriclayout.KindFileWritten, Target: h.Location.RepoName + ".code-workspace"},
 			{Kind: fabriclayout.KindRepoAdvanced, Target: filepath.Base(h.BoardDir()), Detail: originHead},
 		}
 		if got := report.Mutations.Entries(); !slices.Equal(got, want) {

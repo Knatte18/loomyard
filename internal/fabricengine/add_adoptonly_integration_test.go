@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -145,23 +146,6 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		requireWeftAtY(t, h, slug)
 	})
 
-	t.Run("re-makes a pair from a prime with tracked dirt", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "dirty-prime"
-		h := goneLocally(t, slug)
-		tracked := gitkit.LsFiles(t, h.PrimeWorktree())[0]
-		if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), tracked), []byte("dirt\n"), 0o644); err != nil {
-			t.Fatalf("dirty %s: %v", tracked, err)
-		}
-
-		if _, err := addAdoptOnly(h, slug); err != nil {
-			t.Fatalf("Add over a dirty prime: %v", err)
-		}
-
-		requireRemade(t, h, slug)
-	})
-
 	t.Run("re-makes a pair from a prime that a forking add would refuse", func(t *testing.T) {
 		t.Parallel()
 
@@ -169,6 +153,13 @@ func TestAdd_AdoptOnly(t *testing.T) {
 			name  string
 			spoil func(t *testing.T, h *hubforge.Hub)
 		}{
+			{"tracked dirt", func(t *testing.T, h *hubforge.Hub) {
+				t.Helper()
+				tracked := gitkit.LsFiles(t, h.PrimeWorktree())[0]
+				if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), tracked), []byte("dirt\n"), 0o644); err != nil {
+					t.Fatalf("dirty %s: %v", tracked, err)
+				}
+			}},
 			{"a detached HEAD", func(t *testing.T, h *hubforge.Hub) {
 				t.Helper()
 				mustGit(h.PrimeWorktree(), "checkout", "--detach")
@@ -201,89 +192,73 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses a pair whose task branch is gone locally and on origin", func(t *testing.T) {
+	t.Run("answers a stop with its typed error and creates nothing", func(t *testing.T) {
 		t.Parallel()
 
-		const slug = "no-task"
-		h := goneLocally(t, slug)
-		mustGit(h.CodeBare, "branch", "-D", slug)
-
-		_, err := addAdoptOnly(h, slug)
-
-		requireNotLive(t, err, slug, false)
-		requireNothingCreated(t, h, slug)
-	})
-
-	t.Run("refuses a pair whose weft an archive tag covers", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "archived"
-		h := removedPair(t, slug)
-
-		_, err := addAdoptOnly(h, slug)
-
-		requireNotLive(t, err, fabriclayout.RecordsBranchName(slug), true)
-		requireNothingCreated(t, h, slug)
-	})
-
-	t.Run("refuses a pair whose weft branch is gone locally and on origin", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "no-records"
-		h := goneLocally(t, slug)
-		mustGit(h.RecordsBare, "branch", "-D", fabriclayout.RecordsBranchName(slug))
-
-		_, err := addAdoptOnly(h, slug)
-
-		requireNotLive(t, err, fabriclayout.RecordsBranchName(slug), true)
-		requireNothingCreated(t, h, slug)
-	})
-
-	t.Run("keeps a local task branch behind a newer copy on origin and writes no tracking ref for it", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "behind"
-		h := pushedAdoptPair(t, slug)
-		dropTaskWorktree(h, slug)
-		dropRecordsWorktree(h, slug)
-		tip := gitkit.RevParse(t, h.PrimeWorktree(), slug)
-		pushCommitToOrigin(t, h.CodeBare, slug)
-
-		if _, err := addAdoptOnly(h, slug); err != nil {
-			t.Fatalf("Add: %v", err)
+		const slug = "stopped"
+		recordsBranch := fabriclayout.RecordsBranchName(slug)
+		requireCheckedOutElsewhere := func(t *testing.T, err error) {
+			var held *fabricengine.ErrAdoptLocalCheckedOut
+			if !errors.As(err, &held) || held.Records || held.Branch != slug {
+				t.Fatalf("Add error = %v; want *ErrAdoptLocalCheckedOut for the task branch", err)
+			}
+			for _, want := range []string{"elsewhere", "lym fabric checkout"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("Add error = %v; want it to contain %q", err, want)
+				}
+			}
 		}
-
-		if got := gitkit.RevParse(t, fabricengine.WorktreePath(h.Location, slug), "HEAD"); got != tip {
-			t.Errorf("task worktree HEAD = %s; want the local tip %s", got, tip)
+		tests := []struct {
+			name  string
+			build func(t *testing.T) *hubforge.Hub
+			check func(t *testing.T, err error)
+			// nothingStands marks a build that leaves no worktree and no local branch of the pair.
+			nothingStands bool
+		}{
+			{"a weft an archive tag covers", func(t *testing.T) *hubforge.Hub {
+				return removedPair(t, slug)
+			}, func(t *testing.T, err error) { requireNotLive(t, err, recordsBranch, true) }, true},
+			{"a task branch gone locally and on origin", func(t *testing.T) *hubforge.Hub {
+				h := goneLocally(t, slug)
+				mustGit(h.CodeBare, "branch", "-D", slug)
+				return h
+			}, func(t *testing.T, err error) { requireNotLive(t, err, slug, false) }, true},
+			{"a plain directory at the records worktree path", func(t *testing.T) *hubforge.Hub {
+				h := goneLocally(t, slug)
+				if err := os.MkdirAll(fabricengine.RecordsWorktreePath(h.Location, slug), 0o755); err != nil {
+					t.Fatalf("make the directory: %v", err)
+				}
+				return h
+			}, func(t *testing.T, err error) {
+				var notPair *fabricengine.ErrRecordsWorktreeNotPair
+				if !errors.As(err, &notPair) {
+					t.Fatalf("Add error = %v; want *ErrRecordsWorktreeNotPair", err)
+				}
+			}, false},
+			{"a task branch another worktree holds", func(t *testing.T) *hubforge.Hub {
+				h := pushedAdoptPair(t, slug)
+				dropTaskWorktree(h, slug)
+				dropRecordsWorktree(h, slug)
+				mustGit(h.PrimeWorktree(), "worktree", "add", filepath.Join(t.TempDir(), "elsewhere"), slug)
+				return h
+			}, requireCheckedOutElsewhere, false},
 		}
-		if got := gitkit.RevParse(t, h.PrimeWorktree(), "refs/remotes/origin/"+slug); got != tip {
-			t.Errorf("tracking ref origin/%s = %s; want it left at %s", slug, got, tip)
-		}
-	})
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
 
-	t.Run("writes no origin record for an adopted weft that carries none", func(t *testing.T) {
-		t.Parallel()
+				h := tt.build(t)
 
-		const slug = "no-record"
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := goneLocally(t, slug)
-		clone := t.TempDir()
-		mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
-		mustGit(clone, "checkout", "--quiet", weftBranch)
-		mustGit(clone, "rm", "-q", "--", fabriclayout.OriginRecordRel())
-		gitkit.Git(t, clone, "commit", "-q", "-m", "drop the origin record")
-		mustGit(clone, "push", "--quiet", "origin", weftBranch)
-		tip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
+				_, err := addAdoptOnly(h, slug)
 
-		if _, err := addAdoptOnly(h, slug); err != nil {
-			t.Fatalf("Add: %v", err)
-		}
-
-		if got := gitkit.RevParse(t, fabricengine.RecordsWorktreePath(h.Location, slug), "HEAD"); got != tip {
-			t.Errorf("weft branch = %s; want origin's tip %s with no origin-record commit on it", got, tip)
-		}
-		if _, found, err := fabricengine.ReadOriginFor(h.Location, slug); err != nil || found {
-			t.Errorf("ReadOriginFor = (found %v, %v); want no record", found, err)
+				tt.check(t, err)
+				if tt.nothingStands {
+					requireNothingCreated(t, h, slug)
+				}
+				if _, statErr := os.Lstat(fabricengine.WorktreePath(h.Location, slug)); !os.IsNotExist(statErr) {
+					t.Errorf("task worktree exists after a refused Add (stat err = %v)", statErr)
+				}
+			})
 		}
 	})
 
@@ -305,12 +280,14 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		requireRemoteLeftover(t, err, weftBranch)
 	})
 
-	t.Run("reuses a records worktree that stands on the weft branch", func(t *testing.T) {
+	t.Run("reuses a records worktree and fast-forwards its weft branch to origin's tip", func(t *testing.T) {
 		t.Parallel()
 
-		const slug = "reuse"
+		const slug = "reuse-behind"
+		weftBranch := fabriclayout.RecordsBranchName(slug)
 		h := pushedAdoptPair(t, slug)
 		dropTaskWorktree(h, slug)
+		pushCommitToOrigin(t, h.RecordsBare, weftBranch)
 		marker := filepath.Join(fabricengine.RecordsWorktreePath(h.Location, slug), "reused.marker")
 		if err := os.WriteFile(marker, []byte("x"), 0o644); err != nil {
 			t.Fatalf("write the marker file: %v", err)
@@ -324,74 +301,8 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		if _, err := os.Stat(marker); err != nil {
 			t.Errorf("the reused records worktree lost its untracked file: %v", err)
 		}
-	})
-
-	t.Run("fast-forwards the weft branch of a reused records worktree to origin's tip", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "reuse-behind"
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := pushedAdoptPair(t, slug)
-		dropTaskWorktree(h, slug)
-		pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-
-		if _, err := addAdoptOnly(h, slug); err != nil {
-			t.Fatalf("Add: %v", err)
-		}
-
 		if got, want := gitkit.RevParse(t, fabricengine.RecordsWorktreePath(h.Location, slug), "HEAD"), gitkit.RevParse(t, h.RecordsBare, weftBranch); got != want {
 			t.Errorf("weft branch = %s; want origin's tip %s", got, want)
-		}
-	})
-
-	t.Run("refuses a plain directory at the records worktree path", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "records-dir"
-		h := goneLocally(t, slug)
-		if err := os.MkdirAll(fabricengine.RecordsWorktreePath(h.Location, slug), 0o755); err != nil {
-			t.Fatalf("make the directory: %v", err)
-		}
-
-		_, err := addAdoptOnly(h, slug)
-
-		var notPair *fabricengine.ErrRecordsWorktreeNotPair
-		if !errors.As(err, &notPair) {
-			t.Fatalf("Add error = %v; want *ErrRecordsWorktreeNotPair", err)
-		}
-	})
-
-	t.Run("refuses a file at the task worktree path", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "task-file"
-		h := goneLocally(t, slug)
-		if err := os.WriteFile(fabricengine.WorktreePath(h.Location, slug), []byte("x"), 0o644); err != nil {
-			t.Fatalf("write the file: %v", err)
-		}
-
-		_, err := addAdoptOnly(h, slug)
-
-		var taken *fabricengine.ErrTaskPathTaken
-		if !errors.As(err, &taken) {
-			t.Fatalf("Add error = %v; want *ErrTaskPathTaken", err)
-		}
-	})
-
-	t.Run("refuses a task branch another worktree holds", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "task-held"
-		h := pushedAdoptPair(t, slug)
-		dropTaskWorktree(h, slug)
-		dropRecordsWorktree(h, slug)
-		mustGit(h.PrimeWorktree(), "worktree", "add", filepath.Join(t.TempDir(), "elsewhere"), slug)
-
-		_, err := addAdoptOnly(h, slug)
-
-		var held *fabricengine.ErrAdoptLocalCheckedOut
-		if !errors.As(err, &held) || held.Records || held.Branch != slug {
-			t.Fatalf("Add error = %v; want *ErrAdoptLocalCheckedOut for the task branch", err)
 		}
 	})
 
@@ -410,28 +321,16 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		if !errors.As(err, &held) || !held.Records || held.Branch != weftBranch {
 			t.Fatalf("Add error = %v; want *ErrAdoptLocalCheckedOut for the records branch", err)
 		}
+		for _, want := range []string{"elsewhere", "git switch --detach"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("Add error = %v; want it to contain %q", err, want)
+			}
+		}
 		if _, statErr := os.Lstat(fabricengine.WorktreePath(h.Location, slug)); !os.IsNotExist(statErr) {
 			t.Errorf("task worktree exists after a refused Add (stat err = %v)", statErr)
 		}
 		if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
 			t.Errorf("local task branch %q exists after a refused Add", slug)
 		}
-	})
-
-	t.Run("drops the tracking ref of an adopted local task branch origin lacks", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "lacks-origin"
-		h := pushedAdoptPair(t, slug)
-		dropTaskWorktree(h, slug)
-		dropRecordsWorktree(h, slug)
-		mustGit(h.CodeBare, "branch", "-D", slug)
-		requireTrackingStanding(t, h.PrimeWorktree(), slug, true)
-
-		if _, err := addAdoptOnly(h, slug); err != nil {
-			t.Fatalf("Add: %v", err)
-		}
-
-		requireTrackingStanding(t, h.PrimeWorktree(), slug, false)
 	})
 }

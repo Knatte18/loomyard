@@ -1,5 +1,5 @@
 // checkout_anchor_integration_test.go covers the anchor checks Checkout makes before it switches anything.
-// It refuses a target anchored elsewhere, and a worktree whose own anchor marker is empty.
+// It refuses a target anchored elsewhere, and a worktree whose own anchor is empty or mid-change.
 // A target with no weft branch yet is forked, not refused.
 // The target is a second pair, re-anchored with hubforge.ReanchorPair and then parked.
 // Parking detaches both worktrees, so the pair's branches are free to check out elsewhere.
@@ -10,11 +10,14 @@ package fabricengine_test
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -134,50 +137,82 @@ func TestCheckout_RefusesAnotherAnchor(t *testing.T) {
 		requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
 	})
 
+	t.Run("The worktree's own empty marker or move record refuses a checkout at the same anchor", func(t *testing.T) {
+		t.Parallel()
+
+		tests := []struct {
+			name  string
+			spoil func(t *testing.T, records string)
+			want  string
+		}{
+			{"EmptyMarker", func(t *testing.T, records string) {
+				writeFile(t, filepath.Join(records, lymcwd.AnchorFileName), "\n")
+			}, lymcwd.AnchorFileName},
+			{"MoveRecord", func(t *testing.T, records string) {
+				writeMoveRecord(t, records, fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove, PID: 4242})
+			}, "lym fabric anchor"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				h := newCheckoutHub(t)
+				gitkit.Git(t, h.PrimeWorktree(), "branch", "fresh")
+				warpBranch, weftBranch := gitkit.CurrentBranch(t, h.PrimeWorktree()), gitkit.CurrentBranch(t, h.PrimeRecords())
+				tt.spoil(t, h.PrimeRecords())
+
+				res, err := h.Topology.Checkout(h.Location, "fresh")
+
+				if !errors.Is(err, fabricengine.ErrAnchorChange) || !strings.Contains(err.Error(), tt.want) {
+					t.Fatalf("Checkout() error = %v; want an ErrAnchorChange refusal naming %q", err, tt.want)
+				}
+				requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
+			})
+		}
+	})
+
 	t.Run("A checkout to a new branch forks its weft branch and succeeds", func(t *testing.T) {
 		t.Parallel()
 
 		h := newCheckoutHub(t)
 		gitkit.Git(t, h.PrimeWorktree(), "branch", "fresh")
 
-		if _, err := h.Topology.Checkout(h.Location, "fresh"); err != nil {
+		warpBranch, weftBranch := gitkit.CurrentBranch(t, h.PrimeWorktree()), gitkit.CurrentBranch(t, h.PrimeRecords())
+
+		snapshot, res, err := fabricengine.CheckoutSnapshotForTest(h.Topology, h.Location, "fresh")
+		if err != nil {
 			t.Fatalf("Checkout() error = %v; want nil, a forked branch inherits the marker", err)
 		}
 
-		if got := gitkit.CurrentBranch(t, h.PrimeRecords()); got != fabriclayout.RecordsBranchName("fresh") {
-			t.Errorf("weft branch = %q; want the forked %q", got, fabriclayout.RecordsBranchName("fresh"))
+		forked := fabriclayout.RecordsBranchName("fresh")
+		if got := gitkit.CurrentBranch(t, h.PrimeRecords()); got != forked {
+			t.Errorf("weft branch = %q; want the forked %q", got, forked)
 		}
-	})
-
-	t.Run("An empty own marker refuses naming the marker file", func(t *testing.T) {
-		t.Parallel()
-
-		h := newCheckoutHub(t)
-		gitkit.Git(t, h.PrimeWorktree(), "branch", "fresh")
-		warpBranch, weftBranch := gitkit.CurrentBranch(t, h.PrimeWorktree()), gitkit.CurrentBranch(t, h.PrimeRecords())
-		writeFile(t, filepath.Join(h.PrimeRecords(), lymcwd.AnchorFileName), "\n")
-
-		res, err := h.Topology.Checkout(h.Location, "fresh")
-
-		if !errors.Is(err, fabricengine.ErrAnchorChange) || !strings.Contains(err.Error(), lymcwd.AnchorFileName) {
-			t.Fatalf("Checkout() error = %v; want an ErrAnchorChange refusal naming %s", err, lymcwd.AnchorFileName)
+		facts := snapshot.Checkout
+		wantRead := map[fabriccore.Field]bool{
+			fabriccore.FieldCheckoutGuards: true, fabriccore.FieldCheckoutTarget: true, fabriccore.FieldCheckoutBranches: true,
 		}
-		requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
-	})
-
-	t.Run("A move record on the worktree's weft refuses a checkout to a branch at the same anchor", func(t *testing.T) {
-		t.Parallel()
-
-		h := newCheckoutHub(t)
-		gitkit.Git(t, h.PrimeWorktree(), "branch", "fresh")
-		warpBranch, weftBranch := gitkit.CurrentBranch(t, h.PrimeWorktree()), gitkit.CurrentBranch(t, h.PrimeRecords())
-		writeMoveRecord(t, h.PrimeRecords(), fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove, PID: 4242})
-
-		res, err := h.Topology.Checkout(h.Location, "fresh")
-
-		if !errors.Is(err, fabricengine.ErrAnchorChange) || !strings.Contains(err.Error(), "lym fabric anchor") {
-			t.Fatalf("Checkout() error = %v; want an ErrAnchorChange refusal naming `lym fabric anchor`", err)
+		if !maps.Equal(facts.Read, wantRead) || facts.CodeBranch != warpBranch || facts.RecordsBranch != weftBranch || !facts.RecordsBranchCreated {
+			t.Errorf("facts = %+v; want every field read, the branches %q and %q left and the target's weft branch created", facts, warpBranch, weftBranch)
 		}
-		requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
+		var ran []fabriccore.ActionKind
+		for _, outcome := range snapshot.Outcomes {
+			ran = append(ran, outcome.Action.Kind)
+		}
+		wantRan := []fabriccore.ActionKind{
+			fabriccore.ActionCodeSwitch, fabriccore.ActionRecordsSwitch, fabriccore.ActionJunctionWire, fabriccore.ActionCorrespondenceRefresh,
+		}
+		if !slices.Equal(ran, wantRan) {
+			t.Errorf("actions = %v; want %v", ran, wantRan)
+		}
+		prime, records := filepath.Base(h.PrimeWorktree()), filepath.Base(h.PrimeRecords())
+		wantEntries := []fabriclayout.Mutation{
+			{Kind: fabriclayout.KindWorktreeSwitched, Target: prime, Detail: "fresh"},
+			{Kind: fabriclayout.KindWorktreeSwitched, Target: records, Detail: forked},
+			{Kind: fabriclayout.KindBranchCreated, Target: forked, Detail: "side=records repo=" + filepath.ToSlash(h.PrimeRecords())},
+		}
+		if got := res.Mutated().Entries(); !slices.Equal(got, wantEntries) {
+			t.Errorf("entries = %#v; want %#v", got, wantEntries)
+		}
 	})
 }

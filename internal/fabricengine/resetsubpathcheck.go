@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -53,17 +54,18 @@ func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns g
 	if err != nil {
 		return err
 	}
+	var recorded string
+	var isDir bool
 	if found {
-		_, err := adoptRecordedAnchor(markerData, source, requestedAnchor, true)
-		return err
+		recorded, err = validatedRecordedAnchor(markerData, source)
+	} else {
+		isDir, err = warpHasDirectory(warpStage, requestedAnchor)
 	}
-
-	isDir, err := warpHasDirectory(warpStage, requestedAnchor)
 	if err != nil {
 		return err
 	}
-	if !isDir {
-		return fmt.Errorf("subpath %q does not exist as a directory in the cloned warp repo", requestedAnchor)
+	if refusal := fabriccore.SubpathBeforeReset(found, recorded, source, requestedAnchor, isDir); refusal != nil {
+		return refusal
 	}
 	return nil
 }
@@ -72,7 +74,7 @@ func checkSubpathBeforeReset(cwd, weftURL, warpURL, requestedAnchor string, ns g
 // The prime's weft branch, RecordsBranchName(warpBranch), supplies it when the remote carries that branch;
 // otherwise the weft's default HEAD supplies it, matching how the clone creates that branch.
 // A marker found on neither reports not found.
-// source names where the marker was read, in adoptRecordedAnchor's wording.
+// source names where the marker was read, as "on <branch>".
 // Under a non-identity ns the staged clone is the code repository, whose HEAD is the code default branch.
 // The records branch is then read from the namespace alone, and an absent branch records no marker.
 func recordedAnchorOnWeft(weftURL, weftStage, warpBranch string, ns gitrepo.RefNamespace) (data []byte, source string, found bool, err error) {

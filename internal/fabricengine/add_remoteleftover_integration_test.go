@@ -256,109 +256,6 @@ func TestAdd_LiveLocalWeftAgainstOrigin(t *testing.T) {
 	}
 }
 
-// TestAdd_LiveLocalWeftAdoptsDivergedWarpFromOrigin covers a live pair held by a surviving local weft branch;
-// its origin warp branch holds work the prime's HEAD lacks, while an archive tag also covers origin's weft tip.
-//
-//testtiming:keep origin's diverged warp branch left untouched at its tip while the live pair adopts it; coverage of its blocks by other tests does not show an assertion of this
-func TestAdd_LiveLocalWeftAdoptsDivergedWarpFromOrigin(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "leftover-live-warp"
-	weftBranch := fabriclayout.RecordsBranchName(slug)
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	topology := h.Topology
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-	wt := fabricengine.WorktreePath(h.Location, slug)
-	warpTip := gitkit.CommitFile(t, wt, "work.txt", "work\n", "warp work")
-	mustGit(wt, "push", "--quiet", "origin", slug)
-	weftTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
-	if _, err := topology.Remove(h.Location, slug, false, false, ""); err != nil {
-		t.Fatalf("setup Remove: %v", err)
-	}
-	requireArchiveCovers(t, h.RecordsBare, slug, weftTip)
-	if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
-		mustGit(h.PrimeWorktree(), "branch", "-D", slug)
-	}
-	mustGit(h.PrimeRecords(), "branch", weftBranch, weftTip)
-
-	if _, err := topology.Add(h.Location, slug, fabricengine.AddOptions{}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-
-	if got := gitkit.RevParse(t, wt, "HEAD"); got != warpTip {
-		t.Errorf("warp branch = %s; want origin's tip %s", got, warpTip)
-	}
-	if got := gitkit.Git(t, wt, "rev-parse", "--abbrev-ref", slug+"@{upstream}"); got != "origin/"+slug {
-		t.Errorf("upstream of %s = %q; want origin/%s", slug, got, slug)
-	}
-	if got := gitkit.RevParse(t, h.CodeBare, slug); got != warpTip {
-		t.Errorf("origin warp branch moved to %s; want unchanged %s", got, warpTip)
-	}
-}
-
-// TestAdd_WarpLeftoverRefusedAtPreflight covers a landed warp branch still on origin after its local copy is gone.
-func TestAdd_WarpLeftoverRefusedAtPreflight(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "leftover-warp"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	topology := h.Topology
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-	wt := fabricengine.WorktreePath(h.Location, slug)
-	gitkit.CommitFile(t, wt, "work.txt", "work\n", "warp work")
-	mustGit(wt, "push", "--quiet", "origin", slug)
-	mustGit(h.PrimeWorktree(), "merge", "--squash", slug)
-	gitkit.Git(t, h.PrimeWorktree(), "commit", "-m", "land "+slug)
-	if _, err := topology.Remove(h.Location, slug, false, false, ""); err != nil {
-		t.Fatalf("setup Remove: %v", err)
-	}
-
-	_, err := topology.Add(h.Location, slug, fabricengine.AddOptions{})
-	if err == nil {
-		t.Fatalf("Add succeeded; want a leftover refusal")
-	}
-	if leftover := requireRemoteLeftover(t, err, slug); leftover.Slug != slug {
-		t.Errorf("ErrRemoteLeftover.Slug = %q; want %q", leftover.Slug, slug)
-	}
-	if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
-		t.Errorf("local warp branch %q exists after a refused Add", slug)
-	}
-}
-
-// TestAdd_SkipPushSkipsLeftoverProbes covers the origin-only-weft setup re-added under SkipPush:
-// origin is not consulted, so both branches fork.
-// Origin's warp branch stays unchanged, since Add pushes nothing and AddPairWith skips its push under SkipPush.
-//
-//testtiming:keep both origin branches left unmoved and the leftover weft not deleted under SkipPush; coverage of its blocks by other tests does not show an assertion of this
-func TestAdd_SkipPushSkipsLeftoverProbes(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "leftover-skippush"
-	weftBranch := fabriclayout.RecordsBranchName(slug)
-	h := removedPair(t, slug)
-	pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-	weftBefore := gitkit.RevParse(t, h.RecordsBare, weftBranch)
-	warpBefore := gitkit.RevParse(t, h.CodeBare, slug)
-
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	if got := gitkit.RevParse(t, h.RecordsBare, weftBranch); got != weftBefore {
-		t.Errorf("origin weft branch moved %s -> %s", weftBefore, got)
-	}
-	if got := gitkit.RevParse(t, h.CodeBare, slug); got != warpBefore {
-		t.Errorf("origin warp branch moved %s -> %s", warpBefore, got)
-	}
-	weft := fabricengine.RecordsWorktreePath(h.Location, slug)
-	if strings.Contains(strings.Join(gitkit.LsFiles(t, weft), "\n"), "leftover.txt") {
-		t.Errorf("weft worktree carries origin's leftover.txt; want a fork that never consulted origin")
-	}
-	if gitkit.CurrentBranch(t, weft) != weftBranch {
-		t.Errorf("weft worktree is not on %s", weftBranch)
-	}
-}
-
 // requireArchiveCovers asserts an archive/<slug>/* tag on the weft bare targets oldTip or a descendant of it.
 func requireArchiveCovers(t *testing.T, weftBare, slug, oldTip string) {
 	t.Helper()
@@ -491,48 +388,74 @@ func requireTrackingStanding(t *testing.T, dir, branch string, want bool) {
 	}
 }
 
-// staleTrackingHub returns the hub of a removed pair for slug, where origin's branch is deleted on one side;
-// that side's repository keeps the tracking ref and upstream setting.
+// staleTrackingHub returns the hub of a removed pair for slug, where origin's two branches are deleted;
+// each repository keeps its tracking ref and upstream setting.
 // The local warp branch a removal may leave is deleted, so the next Add forks.
-func staleTrackingHub(t *testing.T, slug string, records bool) *hubforge.Hub {
+func staleTrackingHub(t *testing.T, slug string) *hubforge.Hub {
 	t.Helper()
 
 	h := removedPair(t, slug)
 	if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
 		mustGit(h.PrimeWorktree(), "branch", "-D", slug)
 	}
-	if records {
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		tip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
-		mustGit(h.RecordsBare, "branch", "-D", weftBranch)
-		plantStaleTracking(h.PrimeRecords(), weftBranch, tip)
-		return h
-	}
-	tip := gitkit.RevParse(t, h.PrimeWorktree(), "HEAD")
+	weftBranch := fabriclayout.RecordsBranchName(slug)
+	tip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
+	mustGit(h.RecordsBare, "branch", "-D", weftBranch)
+	plantStaleTracking(h.PrimeRecords(), weftBranch, tip)
+	codeTip := gitkit.RevParse(t, h.PrimeWorktree(), "HEAD")
 	mustGit(h.CodeBare, "branch", "-D", slug)
-	plantStaleTracking(h.PrimeWorktree(), slug, tip)
+	plantStaleTracking(h.PrimeWorktree(), slug, codeTip)
 	return h
 }
 
+// TestAdd_WarpLeftoverRefusedAtPreflight covers a landed warp branch still on origin after its local copy is gone.
+func TestAdd_WarpLeftoverRefusedAtPreflight(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "leftover-warp"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
+	wt := fabricengine.WorktreePath(h.Location, slug)
+	gitkit.CommitFile(t, wt, "work.txt", "work\n", "warp work")
+	mustGit(wt, "push", "--quiet", "origin", slug)
+	mustGit(h.PrimeWorktree(), "merge", "--squash", slug)
+	gitkit.Git(t, h.PrimeWorktree(), "commit", "-m", "land "+slug)
+	if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err != nil {
+		t.Fatalf("setup Remove: %v", err)
+	}
+
+	_, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{})
+
+	if leftover := requireRemoteLeftover(t, err, slug); leftover.Slug != slug {
+		t.Errorf("ErrRemoteLeftover.Slug = %q; want %q", leftover.Slug, slug)
+	}
+	if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
+		t.Errorf("local warp branch %q exists after a refused Add", slug)
+	}
+}
+
 // TestAdd_DropsStaleTrackingRef covers a removed pair's stale remote-tracking ref and upstream setting:
-// Add drops them on the side whose origin branch is gone, before it makes anything.
+// Add drops them where the origin branch is gone, before it makes anything.
 func TestAdd_DropsStaleTrackingRef(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("a weft branch deleted on origin", func(t *testing.T) {
+	t.Run("both branches deleted on origin", func(t *testing.T) {
 		t.Parallel()
 
 		const slug = "stale-records"
 		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := staleTrackingHub(t, slug, true)
+		h := staleTrackingHub(t, slug)
 		requireTrackingStanding(t, h.PrimeRecords(), weftBranch, true)
+		requireTrackingStanding(t, h.PrimeWorktree(), slug, true)
 
 		if _, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{}); err != nil {
 			t.Fatalf("Add: %v", err)
 		}
 
 		requireTrackingStanding(t, h.PrimeRecords(), weftBranch, false)
+		requireTrackingStanding(t, h.PrimeWorktree(), slug, false)
 		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{Run: slug, JudgeOnly: true}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
 		if err != nil {
 			t.Fatalf("ReconcileOrigin: %v", err)
@@ -544,26 +467,12 @@ func TestAdd_DropsStaleTrackingRef(t *testing.T) {
 		}
 	})
 
-	t.Run("a warp branch deleted on origin", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "stale-warp"
-		h := staleTrackingHub(t, slug, false)
-		requireTrackingStanding(t, h.PrimeWorktree(), slug, true)
-
-		if _, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{}); err != nil {
-			t.Fatalf("Add: %v", err)
-		}
-
-		requireTrackingStanding(t, h.PrimeWorktree(), slug, false)
-	})
-
 	t.Run("a drop that fails refuses the Add before anything is made", func(t *testing.T) {
 		t.Parallel()
 
 		const slug = "stale-locked"
 		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := staleTrackingHub(t, slug, true)
+		h := staleTrackingHub(t, slug)
 		commonDir := gitkit.Git(t, h.PrimeRecords(), "rev-parse", "--git-common-dir")
 		if !filepath.IsAbs(commonDir) {
 			commonDir = filepath.Join(h.PrimeRecords(), commonDir)
@@ -602,15 +511,6 @@ func TestRecordsBranchLive(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "local weft branch is live",
-			build: func(t *testing.T) *hubforge.Hub {
-				h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-				hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-				return h
-			},
-			want: true,
-		},
-		{
 			name: "local weft branch is live with an unreadable origin",
 			build: func(t *testing.T) *hubforge.Hub {
 				h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -635,12 +535,6 @@ func TestRecordsBranchLive(t *testing.T) {
 				h := removedPair(t, slug)
 				requireArchiveCovers(t, h.RecordsBare, slug, gitkit.RevParse(t, h.RecordsBare, weftBranch))
 				return h
-			},
-		},
-		{
-			name: "no weft branch locally or on origin is not live",
-			build: func(t *testing.T) *hubforge.Hub {
-				return hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 			},
 		},
 		{

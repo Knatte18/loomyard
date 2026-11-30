@@ -36,6 +36,35 @@ func FastForwardPairSnapshotForTest(f *Fabric, opts SyncOptions) (fabriccore.Sna
 	return f.runFastForward(opts)
 }
 
+// AddSnapshotForTest runs an add as Add does and returns the snapshot it ended on beside its result.
+func AddSnapshotForTest(t *Topology, l *lymcwd.Location, slug string, opts AddOptions) (fabriccore.Snapshot, fabriclayout.AddResult, error) {
+	rec := NewMutations(l.HubPath)
+	snapshot, err := t.runAdd(rec, l, slug, opts)
+	var result fabriclayout.AddResult
+	if err == nil {
+		result = fabriccore.AddVerdict(snapshot).Result
+	}
+	result.Mutations = rec.Snapshot()
+	return snapshot, result, err
+}
+
+// CheckoutSnapshotForTest runs a checkout as Checkout does and returns the snapshot it ended on beside its result.
+func CheckoutSnapshotForTest(t *Topology, l *lymcwd.Location, branch string) (fabriccore.Snapshot, fabriclayout.CheckoutResult, error) {
+	rec := NewMutations(l.HubPath)
+	snapshot, err := t.runCheckout(rec, l, branch)
+	var result fabriclayout.CheckoutResult
+	if err == nil {
+		result = fabriclayout.CheckoutResult{Branch: branch, RecordsWorktree: RecordsWorktree(l)}
+	}
+	result.Mutations = rec.Snapshot()
+	return snapshot, result, err
+}
+
+// CloneSnapshotForTest clones as CloneHub does and returns the snapshot the flow ended on beside its result.
+func CloneSnapshotForTest(cwd string, opts fabriclayout.CloneOptions) (fabriccore.Snapshot, CloneResult, error) {
+	return runClone(cwd, opts)
+}
+
 // ReadParentTipsSnapshotForTest reads the tips of f's checked-out code branch and returns the snapshot the read ended on.
 func ReadParentTipsSnapshotForTest(f *Fabric, fetch bool) (fabriccore.Snapshot, error) {
 	branch, err := f.code.CurrentBranch()
@@ -146,7 +175,7 @@ const WarpProbeDirPrefixForTest = warpProbeDirPrefix
 
 // ExcludePatternForTest builds the anchored .git/info/exclude pattern for an anchor path and a name.
 // It lets tests in package fabricengine_test assert on that pattern without repeating its spelling.
-var ExcludePatternForTest = excludePatternFor
+var ExcludePatternForTest = fabriccore.ExcludePattern
 
 // IntegrateWeftForTest runs the integration of the weft at weftPath.
 // It records into a fresh recorder for the directory that holds weftPath.
@@ -825,6 +854,12 @@ func TakeOverSnapshotForTest(prime *lymcwd.Location, req TakeOverRequest) (fabri
 	return runTakeOver(prime, req)
 }
 
+// PairBranchSnapshotForTest reads slug's task branch locally and then from origin.
+// It returns the snapshot the read ended on.
+func PairBranchSnapshotForTest(t *Topology, l *lymcwd.Location, slug string) (fabriccore.Snapshot, error) {
+	return t.runPairBranch(l, slug, fabriccore.PairBranchOrOrigin)
+}
+
 // DiscardSnapshotForTest discards the task branch as DiscardTaskBranch does and returns both halves' snapshots.
 // In a test binary the half on origin runs in process.
 func DiscardSnapshotForTest(t *Topology, l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
@@ -877,16 +912,6 @@ func SetAddBeforeWeftReplaceHookForTest(t testing.TB, fn func()) {
 	original := addBeforeWeftReplaceHook
 	addBeforeWeftReplaceHook = fn
 	t.Cleanup(func() { addBeforeWeftReplaceHook = original })
-}
-
-// SetAddFailAfterWarpHookForTest sets addFailAfterWarpHook to hook and restores the previous value in t.Cleanup.
-// It mutates a package var, so it is usable only from a non-parallel test.
-func SetAddFailAfterWarpHookForTest(t testing.TB, hook func() error) {
-	t.Helper()
-
-	original := addFailAfterWarpHook
-	addFailAfterWarpHook = hook
-	t.Cleanup(func() { addFailAfterWarpHook = original })
 }
 
 // DeleteTaskBranchAtTipForTest exposes the gated task-branch deletion to package fabricengine_test integration tests.
@@ -1035,6 +1060,28 @@ func RegenerateHubWorkspaceWithinForTest(rec *Mutations, l *lymcwd.Location, wai
 	return regenerateHubWorkspace(rec, l, wait)
 }
 
+// HubWorkspaceFilesForTest returns the files a regeneration at l would hand the workspace builder, building none.
+// It reads the layout under the hub workspace lock, waiting long enough that a loaded machine does not give up.
+func HubWorkspaceFilesForTest(l *lymcwd.Location) ([]fabriclayout.WorkspaceFile, error) {
+	prime, err := PrimeName(l)
+	if err != nil {
+		return nil, err
+	}
+	names := pairFolderNames(l.HubPath)
+	if pathPresent(fabriclayout.BoltDir(l.HubPath)) {
+		release, err := lockHubWorkspace(NewMutations(l.HubPath), l.HubPath, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	layout, err := hubWorkspaceFolders(l, prime, names)
+	if err != nil {
+		return nil, fmt.Errorf("compute workspace folders: %w", err)
+	}
+	return hubWorkspaceFiles(l, prime, layout)
+}
+
 // SetHubWorkspaceBeforeLockHookForTest sets the hook that runs just before the hub workspace lock is taken.
 // The hook is reset to nil when the test ends.
 // It changes process-global state, so the calling test must not be parallel.
@@ -1114,6 +1161,11 @@ func RunDirForTest(l *lymcwd.Location, slug string) string {
 // TreeStatusRelForTest returns the path of a run's status record in a records tree, as the installed seam names it.
 func TreeStatusRelForTest(runID string) (string, error) {
 	return installedRunRecordPaths.Load().TreeStatusRel(runID)
+}
+
+// RunsRootRelForTest returns the run-records root, relative to an anchor, as the installed seam names it.
+func RunsRootRelForTest() string {
+	return installedRunRecordPaths.Load().RunsRootRel()
 }
 
 // WithoutBoltReplayersForTest empties the registry of Bolt replayers.

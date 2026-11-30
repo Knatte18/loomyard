@@ -1,5 +1,5 @@
 // mutation_record_integration_test.go asserts the mutation record at the engine boundary.
-// An Add that fails partway and runs rollbackAdd is the mutated-then-errored case.
+// An Add that fails partway and runs its inverse action list is the mutated-then-errored case.
 // It reads the record through res.Mutated().Entries(), the surface a CLI or this package's live-state harness uses.
 //
 // The file is in package fabricengine_test and shares the single TestMain in testmain_test.go.
@@ -9,6 +9,7 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -32,8 +33,8 @@ func refuseRecordsCommits(t *testing.T, l *lymcwd.Location) {
 }
 
 // TestMutationRecord_AddRollbackOrdersCreationBeforeItsOwnDestruction forces Add to fail after worktree creation.
-// It asserts that the returned record carries the creations and the rollback's own destructions in execution order:
-// a worktree_created entry before the worktree_removed that undoes it, not merely both present.
+// It asserts that the pair's worktrees and the created branches are gone,
+// and that the returned record carries the creations and then the rollback's own destructions in execution order.
 // Array order is the only thing carrying ordering in this vocabulary,
 // so a set-membership assertion would prove only half the contract.
 func TestMutationRecord_AddRollbackOrdersCreationBeforeItsOwnDestruction(t *testing.T) {
@@ -46,7 +47,7 @@ func TestMutationRecord_AddRollbackOrdersCreationBeforeItsOwnDestruction(t *test
 
 	// Refuse every records commit, so the origin-record commit fails after every earlier step has landed:
 	// warp and weft worktree creation and junction wiring.
-	// That forces rollbackAdd to run and undo them.
+	// That forces the inverse action list to run and undo them.
 	refuseRecordsCommits(t, l)
 
 	topology := h.Topology
@@ -55,24 +56,34 @@ func TestMutationRecord_AddRollbackOrdersCreationBeforeItsOwnDestruction(t *test
 		t.Fatalf("Add(%q) = nil error; want the refused records commit", slug)
 	}
 
-	entries := res.Mutated().Entries()
-	createdIdx, removedIdx := -1, -1
-	for i, entry := range entries {
-		if entry.Kind == fabriclayout.KindWorktreeCreated && createdIdx == -1 {
-			createdIdx = i
-		}
-		if entry.Kind == fabriclayout.KindWorktreeRemoved && removedIdx == -1 {
-			removedIdx = i
+	for _, path := range []string{fabricengine.WorktreePath(l, slug), fabricengine.RecordsWorktreePath(l, slug)} {
+		if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
+			t.Errorf("%s still stands after the rollback (stat error = %v)", path, statErr)
 		}
 	}
-	if createdIdx == -1 {
-		t.Fatalf("record %+v has no %s entry; want Add's own worktree creation recorded", entries, fabriclayout.KindWorktreeCreated)
+	if gitkit.BranchExists(t, l.WorktreePath(), slug) || gitkit.BranchExists(t, mustRecordsRepoRoot(t, l), slug+"-weft") {
+		t.Errorf("a branch the add created survived its rollback")
 	}
-	if removedIdx == -1 {
-		t.Fatalf("record %+v has no %s entry; want rollbackAdd's own destruction recorded", entries, fabriclayout.KindWorktreeRemoved)
+
+	want := []fabriclayout.Mutation{
+		{Kind: fabriclayout.KindFileWritten, Target: scratchHubRelative(t, l, fabriclayout.TeardownLockPath(l.HubPath, slug))},
+		{Kind: fabriclayout.KindWorktreeCreated, Target: slug},
+		{Kind: fabriclayout.KindBranchCreated, Target: slug, Detail: "side=code repo=" + filepath.ToSlash(l.WorktreePath())},
+		{Kind: fabriclayout.KindWorktreeCreated, Target: slug + "-weft"},
+		{Kind: fabriclayout.KindBranchCreated, Target: slug + "-weft", Detail: "side=records repo=" + filepath.ToSlash(mustRecordsRepoRoot(t, l))},
+		{Kind: fabriclayout.KindLinkCreated, Target: slug + "/_lym"},
+		{Kind: fabriclayout.KindLinkCreated, Target: slug + "/.lym"},
+		{Kind: fabriclayout.KindDirCreated, Target: slug + "-weft/.lym/scratch"},
+		{Kind: fabriclayout.KindLinkCreated, Target: slug + "/.scratch"},
+		{Kind: fabriclayout.KindFileWritten, Target: slug + "-weft/_lym/fabric/origin.json"},
+		{Kind: fabriclayout.KindWorktreeRemoved, Target: slug + "-weft"},
+		{Kind: fabriclayout.KindBranchDeleted, Target: slug + "-weft"},
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/_lym"},
+		{Kind: fabriclayout.KindLinkRemoved, Target: slug + "/.lym"},
+		{Kind: fabriclayout.KindWorktreeRemoved, Target: slug},
+		{Kind: fabriclayout.KindBranchDeleted, Target: slug},
 	}
-	if createdIdx > removedIdx {
-		t.Errorf("record has %s at index %d before %s at index %d; want the creation to precede its own rollback destruction: %+v",
-			fabriclayout.KindWorktreeRemoved, removedIdx, fabriclayout.KindWorktreeCreated, createdIdx, entries)
+	if got := res.Mutated().Entries(); !slices.Equal(got, want) {
+		t.Errorf("mutations = %+v; want %+v", got, want)
 	}
 }

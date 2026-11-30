@@ -6,11 +6,9 @@ package fabricengine
 
 import (
 	"fmt"
-	"path"
-	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -26,24 +24,8 @@ func seedWarpExcludeLines(rec *Mutations, worktree, anchorRel string, paths []st
 	if len(paths) == 0 {
 		return nil
 	}
-	anchorPrefix := filepath.ToSlash(anchorRel)
 	excludePath, changed, err := mutateGitExclude(worktree, func(content string) (string, error) {
-		present := make(map[string]bool)
-		for _, line := range strings.Split(content, "\n") {
-			present[strings.TrimSpace(line)] = true
-		}
-		for _, listed := range paths {
-			line := "/" + path.Join(anchorPrefix, listed)
-			if present[line] {
-				continue
-			}
-			if content != "" && !strings.HasSuffix(content, "\n") {
-				content += "\n"
-			}
-			content += line + "\n"
-			present[line] = true
-		}
-		return content, nil
+		return fabriccore.WithExcludeLines(content, fabriccore.WarpExcludeLines(anchorRel, paths)), nil
 	})
 	if err != nil {
 		return err

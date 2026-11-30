@@ -5,6 +5,7 @@
 package fabricengine_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -123,5 +124,22 @@ func TestRunRecordVerbs_RefuseAnUnsuppliedSeam(t *testing.T) {
 	}
 	if got := heads(); got != headsBefore || result.Mutations.Len() != 0 {
 		t.Errorf("Pull left the heads at %q with mutations %v; want %q and none", got, result.Mutations.Entries(), headsBefore)
+	}
+
+	// An add needs them too, and refuses before it creates even its lock file.
+	const unmade = "unmade"
+	restore = fabricengine.SetRunRecordPaths(nil)
+	added, err := fabricengine.NewTopology(fabricengine.Config{}).Add(p.location, unmade, fabricengine.AddOptions{})
+	restore()
+	if err == nil || !strings.Contains(err.Error(), string(fabriccore.SeamRunRecordPaths)) {
+		t.Errorf("Add error = %v; want a refusal naming %s", err, fabriccore.SeamRunRecordPaths)
+	}
+	if added.Mutations.Len() != 0 || gitkit.BranchExists(t, p.location.WorktreePath(), unmade) {
+		t.Errorf("a refused Add recorded %v or made its branch; want neither", added.Mutations.Entries())
+	}
+	for _, path := range []string{fabricengine.WorktreePath(p.location, unmade), fabriclayout.TeardownLockPath(p.location.HubPath, unmade)} {
+		if _, statErr := os.Lstat(path); !os.IsNotExist(statErr) {
+			t.Errorf("%s stands after a refused Add (stat error = %v)", path, statErr)
+		}
 	}
 }

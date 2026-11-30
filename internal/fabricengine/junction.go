@@ -5,11 +5,12 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -142,64 +143,49 @@ func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []st
 			return fmt.Errorf("materialise weft target %s: %w", target, err)
 		}
 
-		_, err := os.Lstat(link)
-		if err == nil {
-			targetResolved, errTarget := filepath.EvalSymlinks(target)
-			if errTarget != nil {
-				return fmt.Errorf("weft directory does not exist at %s; cannot validate junction target", target)
-			}
-
-			isLink, errIsLink := fslink.IsLink(link)
-			if errIsLink != nil {
-				return fmt.Errorf("islink %s: %w", link, errIsLink)
-			}
-			if isLink {
-				linkResolved, errResolve := fslink.PointsTo(link)
-				if errResolve == nil && linkResolved == targetResolved {
-					// Idempotent: junction exists and resolves correctly
-					continue
-				}
-
-				// The path is a link that dangles or points elsewhere.
-				// That is corrupted or externally modified wiring, not user content.
-				// Re-point it at the canonical weft target, so a pair whose junction drifted can be repaired.
-				// Reconcile relies on this.
-				if removeErr := repointLink(rec, "re-point junction", container, link, ownedDriftedWiredJunction(links)); removeErr != nil {
-					return fmt.Errorf("re-point junction %s: %w", link, removeErr)
-				}
-				if createErr := fslink.CreateDirLink(link, target); createErr != nil {
-					return createErr
-				}
-				rec.Append(fabriclayout.KindLinkCreated, link, "")
-				continue
-			}
-
-			// A real directory that predates weft is refused for `_lym`: it may hold user content, which fabric never deletes.
-			// Creating `_lym/` in the repo and writing to it is the natural operator mistake this guard exists to catch.
-			// `.lym` is the one exception.
-			// Its content is lym's own machine-local scratch, written unconditionally by several of lym's subsystems.
-			// The user-content concern does not apply there.
-			// Every existing worktree holds a real `.lym`.
-			// Without adoption, the first `reconcile` after `.lym` joined the wired name set would hard-error everywhere.
-			if j.Name == lymdirs.DotLymDirName {
-				if err := adoptDotLymContent(rec, link, target); err != nil {
-					return err
-				}
-				continue
-			}
-
-			return fmt.Errorf(
-				"warp repo already contains a real %s at %s; it predates weft — move its content into the paired weft worktree's own %s, or remove this directory, then re-run `lym fabric reconcile` to create the junction",
-				filepath.Base(link),
-				link,
-				filepath.Base(link),
-			)
-		}
-
-		if !os.IsNotExist(err) {
+		facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target, DotLym: j.Name == lymdirs.DotLymDirName}
+		if _, err := os.Lstat(link); err == nil {
+			facts.LinkPresent = true
+		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("lstat %s: %w", link, err)
 		}
+		if facts.LinkPresent {
+			if resolved, err := filepath.EvalSymlinks(target); err == nil {
+				facts.TargetResolves, facts.ResolvedTarget = true, resolved
+			}
+		}
+		if facts.TargetResolves {
+			isLink, err := fslink.IsLink(link)
+			if err != nil {
+				return fmt.Errorf("islink %s: %w", link, err)
+			}
+			facts.IsLink = isLink
+		}
+		if facts.IsLink {
+			// A link that cannot be resolved is a dangling one, which is re-pointed like any drifted link.
+			if resolved, err := fslink.PointsTo(link); err == nil {
+				facts.ResolvedLink = resolved
+			}
+		}
 
+		step, stop := fabriccore.JudgeJunction(facts)
+		if stop != "" {
+			return errors.New(stop)
+		}
+		switch step {
+		case fabriccore.JunctionKeep:
+			continue
+		case fabriccore.JunctionAdopt:
+			if err := adoptDotLymContent(rec, link, target); err != nil {
+				return err
+			}
+			continue
+		case fabriccore.JunctionRepoint:
+			// A drifted or dangling link is corrupted wiring, not user content.
+			if err := repointLink(rec, "re-point junction", container, link, ownedDriftedWiredJunction(links)); err != nil {
+				return fmt.Errorf("re-point junction %s: %w", link, err)
+			}
+		}
 		if err := fslink.CreateDirLink(link, target); err != nil {
 			return err
 		}
@@ -446,47 +432,38 @@ func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 		link := j.Link
 		target := j.Target
 
-		if _, err := os.Lstat(link); err != nil {
-			if os.IsNotExist(err) {
-				// This junction was never wired, or was already unwired.
-				// That is not an error: move on to the next junction.
-				continue
-			}
+		facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target}
+		if _, err := os.Lstat(link); err == nil {
+			facts.LinkPresent = true
+		} else if !os.IsNotExist(err) {
 			return removed, fmt.Errorf("lstat %s: %w", link, err)
 		}
-
-		// The link exists. Resolve the canonical weft-side target first.
-		// A missing or unreachable target is then reported distinctly from a wrong-target junction.
-		targetResolved, errTarget := filepath.EvalSymlinks(target)
-		if errTarget != nil {
-			return removed, fmt.Errorf("weft directory does not exist at %s; cannot validate junction target", target)
+		if facts.LinkPresent {
+			if resolved, err := filepath.EvalSymlinks(target); err == nil {
+				facts.TargetResolves, facts.ResolvedTarget = true, resolved
+			}
+		}
+		if facts.TargetResolves {
+			isLink, err := fslink.IsLink(link)
+			if err != nil {
+				return removed, fmt.Errorf("islink %s: %w", link, err)
+			}
+			facts.IsLink = isLink
+		}
+		if facts.IsLink {
+			resolved, err := fslink.PointsTo(link)
+			if err != nil {
+				return removed, fmt.Errorf("resolve link target %s: %w", link, err)
+			}
+			facts.ResolvedLink = resolved
 		}
 
-		isLink, err := fslink.IsLink(link)
-		if err != nil {
-			return removed, fmt.Errorf("islink %s: %w", link, err)
+		step, stop := fabriccore.JudgeJunctionRemoval(facts)
+		if stop != "" {
+			return removed, errors.New(stop)
 		}
-		if !isLink {
-			// A real directory, or anything else that is not a junction, is refused.
-			// Touching it could delete user content.
-			return removed, fmt.Errorf(
-				"warp repo already contains a real %s at %s; it is not a junction — refusing to remove it",
-				filepath.Base(link),
-				link,
-			)
-		}
-
-		linkResolved, err := fslink.PointsTo(link)
-		if err != nil {
-			return removed, fmt.Errorf("resolve link target %s: %w", link, err)
-		}
-		if linkResolved != targetResolved {
-			// The junction points somewhere other than the expected weft directory.
-			// That is corruption or external modification, not a normal unwire target.
-			return removed, fmt.Errorf(
-				"warp junction %s points to unexpected target %s (want %s); refusing to remove it",
-				link, linkResolved, targetResolved,
-			)
+		if step == fabriccore.JunctionKeep {
+			continue
 		}
 
 		req := pathRequest{
@@ -494,7 +471,7 @@ func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 			container: container,
 			target:    link,
 			slug:      nil,
-			ownership: ownedWiredJunction(links, targetResolved),
+			ownership: ownedWiredJunction(links, facts.ResolvedTarget),
 			dirtiness: dirtinessNA("a junction holds no content; the weft target it points at is untouched"),
 			force:     false,
 		}
@@ -537,12 +514,7 @@ func unseedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []s
 		// The sibling census runs inside the lock.
 		// A concurrent wire in another worktree cannot invalidate its answer before the write it feeds.
 		wired := namesWiredInSiblingWorktrees(l, slug, names)
-		stripSet := excludeLinesToStrip(l.AnchorRel, names, wired)
-		if len(stripSet) == 0 {
-			return content, nil
-		}
-
-		stripped := stripExcludeLines(content, stripSet)
+		stripped := fabriccore.WithoutExcludeLines(content, fabriccore.ExcludeLinesToStrip(l.AnchorRel, names, wired.sameAnchor))
 		if dryRun {
 			wouldChange = stripped != content
 			return content, nil
@@ -559,32 +531,6 @@ func unseedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []s
 		rec.Append(fabriclayout.KindFileWritten, excludePath, "")
 	}
 	return changed, nil
-}
-
-// excludeLinesToStrip returns the exclude lines an unwire of names at anchorRel may remove, given the sibling census.
-// The anchored pattern of a name is stripped when no other worktree links it at the same anchored path.
-func excludeLinesToStrip(anchorRel string, names []string, wired siblingWiring) map[string]bool {
-	stripSet := make(map[string]bool)
-	for _, name := range names {
-		if !wired.sameAnchor[name] {
-			stripSet[excludePatternFor(anchorRel, name)] = true
-		}
-	}
-	return stripSet
-}
-
-// stripExcludeLines returns content without the lines that trim to a key of stripSet.
-// The remaining lines keep their original order and spacing.
-func stripExcludeLines(content string, stripSet map[string]bool) string {
-	lines := strings.Split(content, "\n")
-	kept := make([]string, 0, len(lines))
-	for _, line := range lines {
-		if stripSet[strings.TrimSpace(line)] {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	return strings.Join(kept, "\n")
 }
 
 // siblingWiring is the census of the names the other warp worktrees of a repo still have linked.
@@ -643,20 +589,6 @@ func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []strin
 	return wired
 }
 
-// excludePatternFor returns the gitignore pattern that excludes the junction named name at the anchored directory only.
-//
-// A bare name matches at any depth in gitignore.
-// On a subpath-anchored monorepo, that untracks every same-named directory elsewhere in the repo.
-// One such directory, a `frontend/_lym/` the operator tracks, would be untracked.
-// Fabric wires one junction at one known path, so the pattern names only that path.
-// The leading slash anchors the pattern to the repo root, where .git/info/exclude is evaluated.
-// The pattern has no trailing slash:
-// a directory junction is a symlink, and git matches a symlink as a file,
-// so a directory-only pattern would not exclude it.
-func excludePatternFor(anchorRel, name string) string {
-	return "/" + filepath.ToSlash(filepath.Join(anchorRel, name))
-}
-
 // seedGitExclude adds junction names to the warp worktree's .git/info/exclude file if not already present.
 //
 // It appends the anchored exclude pattern of each warp junction that the file does not already hold.
@@ -665,27 +597,12 @@ func excludePatternFor(anchorRel, name string) string {
 // It records KindFileWritten at the resolved exclude path via Append, only when the rewrite reports changed.
 func seedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
 	excludePath, changed, err := mutateGitExclude(WorktreePath(l, slug), func(content string) (string, error) {
-		for _, j := range WarpJunctions(l, slug, names) {
-			pattern := excludePatternFor(l.AnchorRel, j.Name)
-
-			found := false
-			for _, line := range strings.Split(content, "\n") {
-				if strings.TrimSpace(line) == pattern {
-					found = true
-					break
-				}
-			}
-			if found {
-				continue
-			}
-
-			if content != "" && !strings.HasSuffix(content, "\n") {
-				content += "\n"
-			}
-			content += pattern + "\n"
+		junctions := WarpJunctions(l, slug, names)
+		lines := make([]string, 0, len(junctions))
+		for _, j := range junctions {
+			lines = append(lines, fabriccore.ExcludePattern(l.AnchorRel, j.Name))
 		}
-
-		return content, nil
+		return fabriccore.WithExcludeLines(content, lines), nil
 	})
 	if err != nil {
 		return err

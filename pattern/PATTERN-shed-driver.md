@@ -143,7 +143,7 @@ It is also the sole parser and writer of `seed.json`.
 #### Forked branches
 
 A freshly forked weft branch never carries its parent's shed run records.
-`fabricengine.Add` drops the root `shedrun.RunsRootRel` names in the pair's first weft commit,
+`fabricengine.Add` drops the run-records root that fabric's run-records seam supplies in the pair's first weft commit,
 and the adopt path drops nothing.
 
 ## Stop chain

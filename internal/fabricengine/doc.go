@@ -245,6 +245,7 @@
 // A true divergence is refused with an `*ErrRemoteLeftover`.
 // A removed pair's replaceable leftover is deleted through the destructive gate under a lease.
 // `Add` pushes neither branch; its callers spawn the pair's detached push.
+// A failed `Add` rolls back by the core's inverse action list, `fabriccore.AddRollback`.
 // A rollback deletes only the local branches this `Add` created and never an adopted warp branch or an origin branch.
 // `AddOptions` carries `Parent`, `AdoptLocal`, `AdoptOnly` and `Beam`.
 // `ErrSourceDirty`, `ErrBranchExists` and `*ErrNotLive` are the refusals their callers act on.
@@ -330,7 +331,7 @@
 // A phase that names `fabriccore.FieldSeams` reads which of them are installed.
 // A push whose machine names are not zero also refuses up front a process lacking the status codec.
 // A rejected records push reads the takeover entry through that codec.
-// A pull and a pair push refuse up front a process lacking the run-records paths.
+// A pull, a pair push and an add refuse up front a process lacking the run-records paths.
 // A replay's Finalize check reads a run's status through the status codec's rows.
 // A replay that needs that check refuses a process lacking the codec or the paths before it moves anything.
 //
@@ -490,7 +491,8 @@
 // settings belong in the prime's `.vscode/settings.json`.
 // A regeneration runs under `HubWorkspaceLockPath(hub)` and builds every file's bytes before writing any.
 // It writes through an `os.Root` at the hub.
-// `InstallWorkspaceContent` and `PairFolderNamer` are the process-wide seams that supply extra members and folder names.
+// `SetWorkspaceBuilder` and `PairFolderNamer` are the process-wide seams that supply the files' bytes and folder names.
+// A regeneration with no builder writes no workspace file.
 //
 // # The correspondence index's write path
 //
@@ -640,6 +642,9 @@
 // The failure names what origin took and what the seed withdrew.
 // A ref origin does not hold at that tip yet keeps the hub, with a way forward naming the refs origin may hold.
 // A board origin holds at another tip is another hub's: it is left alone and the way forward is a join.
+// A clone runs as the core flow `fabriccore.CloneRule`, driven by `runRule`.
+// Its teardown of a half-built hub is the flow's inverse action, `fabriccore.ActionHubTeardown`.
+// That action removes the hub through `destroy.go` on the token the creating action got.
 // A clone killed after its records store and before its Bolt checkout leaves a hub no verb finishes.
 // `RefuseHubWithoutBolt` refuses it naming the `--reset` clone that replaces it.
 // When the stores hold work origin lacks and nothing uses the hub, that clone takes `--discard-work`,
@@ -676,7 +681,7 @@
 // but its code has been executed on Linux only.
 // The branches reasoned about and never driven on Windows are:
 // `lymcwd.ValidateAnchorRel`'s volume-rooted rejection (`C:\...`, `\\server\share`);
-// `excludePatternFor`'s separator handling, where git wants forward slashes and `filepath` on Windows gives backslashes;
+// `fabriccore.ExcludePattern`'s separator handling, as git wants `/` and Windows `filepath` gives `\`;
 // `lymcwd.samePath`'s case-insensitive branch, which is dead code on Linux;
 // and `internal/fslink`'s junction path, which every link fabric creates on Windows goes through.
 // The anchor and subpath mechanism has likewise been verified on one platform only.

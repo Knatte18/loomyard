@@ -1,7 +1,7 @@
 // shortnamebinding_clone_integration_test.go checks CloneHub's shortname rule end to end on local bare-repo fixtures.
-// A fresh bind needs --shortname, and the record lands on weft:main beside .lym-warp.
-// A later clone derives the record, and a disagreeing shortname is refused.
-// The fixture helpers are reused from clone_adopt_test.go and warpbinding_clone_integration_test.go.
+// A fresh bind's record lands on weft:main beside .lym-warp.
+// A later clone derives the record, and a shortname breaking the grammar or disagreeing with it is refused.
+// The fixture helpers are reused from clone_adopt_test.go.
 
 package fabricengine_test
 
@@ -11,40 +11,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestCloneHub_FreshBindWithoutShortnameRefuses asserts a fresh weft refuses a clone with no shortname.
-// The refusal names the flag and comes before any hub directory exists.
-func TestCloneHub_FreshBindWithoutShortnameRefuses(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixtures := t.TempDir()
-	warpBare := makeBareRemote(t, fixtures, "noshortname-warp")
-	weftBare := makeEmptyBareRemote(t, fixtures, "noshortname-weft")
-
-	cloneParent := t.TempDir()
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-		WeftURL: filepath.ToSlash(weftBare),
-		WarpURL: filepath.ToSlash(warpBare),
-	})
-	if err == nil {
-		t.Fatal("CloneHub() on a fresh weft with no shortname = nil error; want a refusal")
-	}
-	if !strings.Contains(err.Error(), "--shortname") {
-		t.Errorf("CloneHub() error = %q; want it to name --shortname", err.Error())
-	}
-	noProbeResidueInParent(t, cloneParent, "noshortname-warp")
-}
-
 // TestCloneHub_ShortnameRecordLifecycle walks one repo through its shortname record.
 // The record is made at the first clone and committed on weft:main.
-// A second clone derives it, a --reset re-clone keeps it, and a different shortname is refused.
+// A second clone derives it, a --reset re-clone keeps it, and a grammar-breaking or different shortname is refused.
 // A --reset refusal leaves the existing hub in place.
 func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -56,15 +31,19 @@ func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 	weftURL := filepath.ToSlash(weftBare)
 
 	firstParent := t.TempDir()
-	first, err := fabriccli.CloneAndWire(firstParent, fabriclayout.CloneOptions{
+	first, err := fabricengine.CloneHub(firstParent, fabriclayout.CloneOptions{
 		WeftURL:   weftURL,
 		WarpURL:   filepath.ToSlash(warpBare),
 		Shortname: "tst",
 	})
 	if err != nil {
-		t.Fatalf("first CloneAndWire() error = %v; want nil", err)
+		t.Fatalf("first CloneHub() error = %v; want nil", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(first.HubPath) })
+	// The clone writes its records on the board and leaves the commit to its caller.
+	if _, _, err := fabricengine.NewBolt(first.BoardDir).Commit("fabric clone: record repo-wide config", fabricengine.SyncOptions{}); err != nil {
+		t.Fatalf("commit the first clone's records: %v", err)
+	}
 	// A reset refuses a hub holding records commits origin lacks, so origin takes them first.
 	gitkit.Git(t, filepath.Join(first.HubPath, "life-warp-weft"), "push", "-q", "origin", "--all")
 	if first.Shortname != "tst" || !first.ShortnameRecorded {
@@ -88,16 +67,12 @@ func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("DisagreeingShortnameRefuses", func(t *testing.T) {
+	t.Run("InvalidShortnameRefuses", func(t *testing.T) {
 		t.Parallel()
 
-		parent := t.TempDir()
-		_, err := fabricengine.CloneHub(parent, fabriclayout.CloneOptions{WeftURL: weftURL, Shortname: "other"})
-		if err == nil {
-			t.Fatal("CloneHub() with a disagreeing shortname = nil error; want a refusal")
-		}
-		if !strings.Contains(err.Error(), `"tst"`) {
-			t.Errorf("CloneHub() error = %q; want it to name the recorded shortname", err.Error())
+		_, err := fabricengine.CloneHub(t.TempDir(), fabriclayout.CloneOptions{WeftURL: weftURL, WarpURL: filepath.ToSlash(warpBare), Shortname: "L"})
+		if err == nil || !strings.Contains(err.Error(), `shortname "L" is invalid`) {
+			t.Errorf("CloneHub() with a grammar-breaking shortname error = %v; want the invalid-shortname refusal", err)
 		}
 	})
 
@@ -105,31 +80,20 @@ func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 	// they share the one existing hub (firstParent and first) and run in order;
 	// ResetKeepsRecord tears that hub down and rebuilds it.
 	t.Run("ResetWithDisagreeingShortnameKeepsHub", func(t *testing.T) {
-		tests := []struct {
-			name    string
-			warpURL string
-		}{
-			{"TwoArgument", filepath.ToSlash(warpBare)},
-			{"OneArgument", ""},
+		_, err := fabricengine.CloneHub(firstParent, fabriclayout.CloneOptions{
+			WeftURL:   weftURL,
+			WarpURL:   filepath.ToSlash(warpBare),
+			Shortname: "other",
+			Reset:     true,
+		})
+		if err == nil {
+			t.Fatal("CloneHub(Reset) with a disagreeing shortname = nil error; want a refusal")
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				_, err := fabricengine.CloneHub(firstParent, fabriclayout.CloneOptions{
-					WeftURL:   weftURL,
-					WarpURL:   tt.warpURL,
-					Shortname: "other",
-					Reset:     true,
-				})
-				if err == nil {
-					t.Fatal("CloneHub(Reset) with a disagreeing shortname = nil error; want a refusal")
-				}
-				if !strings.Contains(err.Error(), `"tst"`) {
-					t.Errorf("CloneHub(Reset) error = %q; want it to name the recorded shortname", err.Error())
-				}
-				if shortname, found := fabricengine.ReadShortname(first.BoardDir); !found || shortname != "tst" {
-					t.Errorf("ReadShortname(existing board) = %q, %v; want %q, true: the refused reset must leave the hub in place", shortname, found, "tst")
-				}
-			})
+		if !strings.Contains(err.Error(), `"tst"`) {
+			t.Errorf("CloneHub(Reset) error = %q; want it to name the recorded shortname", err.Error())
+		}
+		if shortname, found := fabricengine.ReadShortname(first.BoardDir); !found || shortname != "tst" {
+			t.Errorf("ReadShortname(existing board) = %q, %v; want %q, true: the refused reset must leave the hub in place", shortname, found, "tst")
 		}
 	})
 

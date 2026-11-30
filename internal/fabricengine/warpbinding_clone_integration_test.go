@@ -199,8 +199,7 @@ func TestCloneHub_OldOrderInvocationIsRefused(t *testing.T) {
 }
 
 // TestCloneHub_ResetRefusalKeepsExistingHub asserts that a --reset refused before removal leaves the hub in place.
-// The refusals are: a warp URL that disagrees with the recorded binding; the old-order bootstrap guard;
-// a --subpath that disagrees with the recorded anchor; or a --subpath absent from the warp.
+// The refusals are a warp URL that disagrees with the recorded binding and a --subpath absent from the warp.
 // A sentinel file written into the hub proves it survives, since a removed hub takes the file with it.
 // Each reset passes DiscardWork, so it gets past the work a bare CloneHub leaves to the refusal under test.
 func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
@@ -252,73 +251,6 @@ func TestCloneHub_ResetRefusalKeepsExistingHub(t *testing.T) {
 		if _, statErr := os.Stat(sentinel); statErr != nil {
 			t.Errorf("sentinel in the existing hub: %v; want the refused reset to leave the hub in place", statErr)
 		}
-	})
-
-	t.Run("OldOrderGuard", func(t *testing.T) {
-		t.Parallel()
-
-		fixtures := t.TempDir()
-		ordinarySourceBare := makeBareRemote(t, fixtures, "reset-refusal-source")
-		warpBare := makeBareRemote(t, fixtures, "reset-refusal-guard-warp")
-
-		opts := fabriclayout.CloneOptions{
-			WeftURL:        filepath.ToSlash(ordinarySourceBare),
-			WarpURL:        filepath.ToSlash(warpBare),
-			ForceBootstrap: true,
-			Shortname:      "tst",
-		}
-		cloneParent := t.TempDir()
-		first, err := fabricengine.CloneHub(cloneParent, opts)
-		if err != nil {
-			t.Fatalf("first CloneHub() error = %v; want nil", err)
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(first.HubPath) })
-		sentinel := plantSentinel(t, first.HubPath)
-
-		opts.ForceBootstrap = false
-		opts.Reset = true
-		opts.DiscardWork = true
-		_, err = fabricengine.CloneHub(cloneParent, opts)
-		if err == nil || !strings.Contains(err.Error(), "refusing to bootstrap") {
-			t.Errorf("CloneHub(Reset) error = %v; want it to contain %q", err, "refusing to bootstrap")
-		}
-		if _, statErr := os.Stat(sentinel); statErr != nil {
-			t.Errorf("sentinel in the existing hub: %v; want the refused reset to leave the hub in place", statErr)
-		}
-	})
-
-	t.Run("SubpathDisagreesWithRecordedAnchor", func(t *testing.T) {
-		t.Parallel()
-
-		fixtures := t.TempDir()
-		warpBare := makeBareRemote(t, fixtures, "reset-refusal-anchor-warp")
-		weftBare := makeBareRemote(t, fixtures, "reset-refusal-anchor-weft")
-		commitFileOnBranch(t, fixtures, weftBare, "main", lymcwd.AnchorFileName, ".\n")
-
-		opts := fabriclayout.CloneOptions{
-			WeftURL:   filepath.ToSlash(weftBare),
-			WarpURL:   filepath.ToSlash(warpBare),
-			Shortname: "tst",
-		}
-		cloneParent := t.TempDir()
-		first, err := fabricengine.CloneHub(cloneParent, opts)
-		if err != nil {
-			t.Fatalf("first CloneHub() error = %v; want nil", err)
-		}
-		t.Cleanup(func() { _ = os.RemoveAll(first.HubPath) })
-		sentinel := plantSentinel(t, first.HubPath)
-
-		opts.Subpath = "elsewhere"
-		opts.Reset = true
-		opts.DiscardWork = true
-		_, err = fabricengine.CloneHub(cloneParent, opts)
-		if err == nil || !strings.Contains(err.Error(), "does not match the recorded anchor") {
-			t.Errorf("CloneHub(Reset) error = %v; want it to contain %q", err, "does not match the recorded anchor")
-		}
-		if _, statErr := os.Stat(sentinel); statErr != nil {
-			t.Errorf("sentinel in the existing hub: %v; want the refused reset to leave the hub in place", statErr)
-		}
-		noProbeResidueInParent(t, cloneParent)
 	})
 
 	t.Run("SubpathAbsentFromWarp", func(t *testing.T) {

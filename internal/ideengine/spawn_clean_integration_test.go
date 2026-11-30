@@ -162,6 +162,7 @@ func checkSkipsTrackedVSCode(t *testing.T, h *hubforge.Hub, slug string, onPrime
 	} else {
 		hubforge.AddPair(t, h, slug)
 	}
+	installWorkspaceBuilder(t)
 	worktreeDir := fabricengine.WorktreePath(l, slug)
 	anchorDir := filepath.Join(worktreeDir, l.AnchorRel)
 	committed := `{"version":"2.0.0","tasks":[]}`

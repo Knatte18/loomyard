@@ -81,18 +81,6 @@ func TestAdd_AtAnchor(t *testing.T) {
 		requireWeftAtY(t, h, "beam")
 	})
 
-	t.Run("An anchor equal to the fork point's is no move", func(t *testing.T) {
-		t.Parallel()
-		h := newAtAnchorHub(t)
-
-		hubforge.AddPairWith(t, h, "beam", fabricengine.AddOptions{Anchor: "."})
-
-		if subject := gitkit.Git(t, h.PairRecordsSibling("beam"), "log", "-1", "--format=%s"); strings.Contains(subject, "fabric anchor") {
-			t.Errorf("weft HEAD subject = %q; want no move commit", subject)
-		}
-		requireNoMoveRecord(t, h.PairRecordsSibling("beam"))
-	})
-
 	t.Run("An anchor the fork point cannot hold is refused with nothing created", func(t *testing.T) {
 		t.Parallel()
 		h := newAtAnchorHub(t)

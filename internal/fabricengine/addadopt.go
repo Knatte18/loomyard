@@ -5,9 +5,11 @@ package fabricengine
 
 import (
 	"fmt"
-	"path/filepath"
+	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -25,33 +27,28 @@ func refuseAdoptLocalCheckedOut(l *lymcwd.Location, slug, warpBranch, weftBranch
 	if err != nil {
 		return err
 	}
-	for _, entry := range warpEntries {
-		if !entry.Prunable && entry.Branch == warpBranch {
-			path := filepath.FromSlash(entry.Path)
-			return &ErrAdoptLocalCheckedOut{Branch: warpBranch, Path: path, slug: slug}
+	held := fabriccore.FindAdoptCheckedOut(warpEntries, nil, warpBranch, weftBranch)
+	// The records worktrees are listed only when the code side holds no answer.
+	if held == nil && weftExists {
+		weftRepoRoot, err := RecordsRepoRoot(l)
+		if err != nil {
+			return fmt.Errorf("resolve weft repo root: %w", err)
 		}
+		weftEntries, err := List(weftRepoRoot)
+		if err != nil {
+			return err
+		}
+		if reusedWeft != "" {
+			weftEntries = slices.DeleteFunc(weftEntries, func(entry fabriclayout.WorktreeEntry) bool {
+				return samePath(entry.Path, reusedWeft)
+			})
+		}
+		held = fabriccore.FindAdoptCheckedOut(nil, weftEntries, warpBranch, weftBranch)
 	}
-	if !weftExists {
+	if held == nil {
 		return nil
 	}
-	weftRepoRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return fmt.Errorf("resolve weft repo root: %w", err)
-	}
-	weftEntries, err := List(weftRepoRoot)
-	if err != nil {
-		return err
-	}
-	for _, entry := range weftEntries {
-		if !entry.Prunable && entry.Branch == weftBranch {
-			path := filepath.FromSlash(entry.Path)
-			if reusedWeft != "" && samePath(entry.Path, reusedWeft) {
-				continue
-			}
-			return &ErrAdoptLocalCheckedOut{Branch: weftBranch, Path: path, Records: true, slug: slug}
-		}
-	}
-	return nil
+	return &ErrAdoptLocalCheckedOut{Branch: held.Branch, Path: held.Path, Records: held.Records, slug: slug}
 }
 
 // warpDefaultBranch returns the branch origin's HEAD points at.

@@ -56,7 +56,9 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/gitexclude.go", Why: "mutateGitExclude's os.MkdirAll(excludeDir) creates the git-owned .git/info directory " +
 		"resolved by git rev-parse --git-path info/exclude; the file replacement itself is a same-directory CreateTemp+Rename under " +
 		"a repo-wide flock, never a caller-derived path"},
-	{Key: "internal/fabricengine/clone.go", Why: "the hub scratch directory (in the Bolt checkout's .lym) is created in " +
+	{Key: "internal/fabricengine/clone.go", Why: "the records store directory of a one-repository hub is made by a bare os.Mkdir " +
+		"directly under the hub createExclusiveDir (os.Root) minted in this same CloneHub call — race-only, not statically pre-plantable"},
+	{Key: "internal/fabricengine/cloneflow.go", Why: "the hub scratch directory (in the Bolt checkout's .lym) is created in " +
 		"the Bolt checkout worktree containedWorktreeAdd just added, not the bare hub createExclusiveDir (os.Root) minted, in this " +
 		"same CloneHub call — race-only, not statically pre-plantable"},
 	{Key: "internal/fabricengine/codebinding.go", Why: "the code-side binding writer writes the code-side binding file into the Bolt checkout records worktree fabric created via " +
