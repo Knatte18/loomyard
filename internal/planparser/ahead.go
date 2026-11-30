@@ -63,7 +63,7 @@ func (s *AheadScope) CreatesPath(p string) bool {
 	return s != nil && slices.Contains(s.Paths, p)
 }
 
-// Creates reports whether the scope creates what ref names: one of its glyphs, or a path one of its self glyphs or paths names.
+// Creates reports whether the scope creates what ref names: one of its glyphs, or one of its paths named by a self glyph.
 func (s *AheadScope) Creates(ref string) bool {
 	if s == nil {
 		return false

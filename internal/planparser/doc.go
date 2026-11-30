@@ -88,7 +88,8 @@
 //
 // # Ahead scope
 //
-// Plan.Ahead, an *AheadScope, holds what the plans of a run's unlanded dependencies create; a caller sets it after parsing.
+// Plan.Ahead, an *AheadScope, holds what the plans of a run's unlanded dependencies create.
+// A caller sets it after parsing.
 // AheadCreates builds it from those plans: each Create target and Rename New side, and the paths and units they name.
 // path-missing reads a path the scope creates as present.
 // It is nil for a plan written ahead of nothing, and Plan.Reparse keeps it.
