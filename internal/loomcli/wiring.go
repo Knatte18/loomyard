@@ -1154,7 +1154,11 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 			if err != nil {
 				return seatengine.Table{}, err
 			}
-			return loomengine.PlanTable(location, fabricengine.ConfigDirs(location), websterGeom.StencilsDir, websterGeom.SpecsDir, loomCfg, registry, gateTiers, fixerOn)
+			aheadSnapshots, err := loomshed.AheadSnapshotDirs(location.AnchorPath())
+			if err != nil {
+				return seatengine.Table{}, err
+			}
+			return loomengine.PlanTable(location, fabricengine.ConfigDirs(location), websterGeom.StencilsDir, websterGeom.SpecsDir, loomCfg, registry, gateTiers, fixerOn, aheadSnapshots)
 		},
 		// CommitPlan keeps the working tree clean for the rows that follow.
 		// It makes the artifact durable across a crash or a resume.

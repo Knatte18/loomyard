@@ -63,6 +63,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"twill-writer-fork-gated", TwillWriterForkGated, []string{"disposition_place", "explore_step", "files_dir", "format_step", "input_record", "last_file", "reviewed_files"}},
 		{"loom-fragment-self-check-plan", LoomFragmentSelfCheckPlan, nil},
 		{"loom-fragment-self-check-plan-gated", LoomFragmentSelfCheckPlanGated, nil},
+		{"loom-fragment-plan-ahead", LoomFragmentPlanAhead, []string{"snapshot_dirs"}},
 		{"loom-fragment-self-check-discussion", LoomFragmentSelfCheckDiscussion, nil},
 		{"loom-fragment-self-check-discussion-gated", LoomFragmentSelfCheckDiscussionGated, nil},
 		{"darn-fragment-make-change", DarnFragmentMakeChange, nil},
@@ -150,6 +151,7 @@ func TestStencils_MarkerPositions(t *testing.T) {
 		want    string
 	}{
 		{"plan twill directive", "loom-template-plan", "## Step 2 — Explore the codebase", "{{.twill_directive}}"},
+		{"plan ahead snapshots", "loom-template-plan", "## Step 1 — Read the decision record", "{{.ahead_snapshots}}"},
 		{"discussion twill directive", "loom-template-discussion", "## Step 4 — How to get answers", "{{.twill_directive}}"},
 		{"darn make change", "darn-template-write", "## Step 4 — Make the change", "{{.make_change}}"},
 		{"plan self check", "loom-template-plan", "## Step 5 — Self-check before ending your turn", "{{.self_check}}"},

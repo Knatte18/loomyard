@@ -87,7 +87,7 @@ func TestPlanTable(t *testing.T) {
 			cfg := planTableConfig(tt.lenses)
 			dirs := configengine.Dirs{Anchor: layout.AnchorPath()}
 
-			table, err := PlanTable(layout, dirs, stencilsDir, specsDir, cfg, reg, "none", false)
+			table, err := PlanTable(layout, dirs, stencilsDir, specsDir, cfg, reg, "none", false, nil)
 			if err != nil {
 				t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
 			}
@@ -189,7 +189,7 @@ func TestPlanTable(t *testing.T) {
 				}
 				stencilsDir := newTestStencilsDir(t)
 
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, "none", false)
+				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, "none", false, nil)
 				if err != nil {
 					t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
 				}
@@ -230,7 +230,7 @@ func TestPlanTable(t *testing.T) {
 			}
 			writeDeclaredPatternRecord(t, layout, body)
 
-			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, newTestStencilsDir(t), newTestSpecsDir(t), planTableConfig(""), reg, "none", false)
+			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, newTestStencilsDir(t), newTestSpecsDir(t), planTableConfig(""), reg, "none", false, nil)
 			if malformed {
 				if err == nil || !strings.Contains(err.Error(), "lym loom validate-discussion") {
 					t.Errorf("PlanTable(malformed section) = _, %v; want an error naming lym loom validate-discussion", err)
@@ -259,7 +259,7 @@ func TestPlanTable(t *testing.T) {
 			if enabled {
 				cfg.Friction.Model = "sonnet[medium]"
 			}
-			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false)
+			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
 			if err != nil {
 				t.Fatalf("PlanTable(friction=%v) = _, %v; want nil error", enabled, err)
 			}
@@ -283,7 +283,7 @@ func TestPlanTable(t *testing.T) {
 		cfg := planTableConfig("")
 		cfg.Friction.Model = "sonnet[medium]"
 
-		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false)
+		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
 		if err != nil {
 			t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
 		}
@@ -304,7 +304,7 @@ func TestPlanTable(t *testing.T) {
 				layout := planTableLayout(t, "")
 				stencilsDir := newTestStencilsDir(t)
 
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(templatePlanFan), reg, "none", fixerOn)
+				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(templatePlanFan), reg, "none", fixerOn, nil)
 				if err != nil {
 					t.Fatalf("PlanTable(fixerOn=%v) = _, %v; want nil error", fixerOn, err)
 				}
@@ -326,6 +326,32 @@ func TestPlanTable(t *testing.T) {
 					t.Errorf("prompt lacks the dispute-evidence phrase %q", want)
 				}
 			})
+		}
+	})
+
+	t.Run("the snapshot directories reach the lead prompt as design context, and none render nothing", func(t *testing.T) {
+		t.Parallel()
+		layout := planTableLayout(t, "")
+		stencilsDir := newTestStencilsDir(t)
+		snapshotDir := AheadSnapshotDir(AheadSnapshotsDir(layout), "dependency")
+		for _, snapshots := range [][]string{{snapshotDir}, nil} {
+			table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, "none", false, snapshots)
+			if err != nil {
+				t.Fatalf("PlanTable(snapshots %v) = _, %v; want nil error", snapshots, err)
+			}
+			prompts, err := seatengine.Prompts(discussionTableGeometry(layout, stencilsDir), table)
+			if err != nil {
+				t.Fatalf("seatengine.Prompts(snapshots %v) = _, %v; want nil error", snapshots, err)
+			}
+			prompt := prompts[""]
+			for _, phrase := range []string{"- `" + snapshotDir + "`", "design context your plan builds on, never as scope", "never by the dependency's `plan:` handle"} {
+				if has := strings.Contains(prompt, phrase); has != (snapshots != nil) {
+					t.Errorf("lead prompt with snapshots %v carries %q = %v; want %v", snapshots, phrase, has, snapshots != nil)
+				}
+			}
+			if strings.Contains(prompt, "{{") {
+				t.Errorf("lead prompt with snapshots %v holds a leftover \"{{\" marker; want every marker filled", snapshots)
+			}
 		}
 	})
 
@@ -357,7 +383,7 @@ func TestPlanTable(t *testing.T) {
 				stencilsDir := newTestStencilsDir(t)
 				specsDir := newTestSpecsDir(t)
 
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, specsDir, planTableConfig(templatePlanFan), reg, "none", false)
+				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, specsDir, planTableConfig(templatePlanFan), reg, "none", false, nil)
 				if err != nil {
 					t.Fatalf("PlanTable(twill) = _, %v; want nil error", err)
 				}
@@ -432,7 +458,7 @@ func TestPlanTable(t *testing.T) {
 		cfg := planTableConfig(templatePlanFan)
 		cfg.Plan.Model = "sol"
 
-		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false)
+		table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
 		if err != nil {
 			t.Fatalf("PlanTable(Plan.Model=%q) = _, %v; want nil error", cfg.Plan.Model, err)
 		}
@@ -461,7 +487,7 @@ func TestPlanTable(t *testing.T) {
 				layout := planTableLayout(t, "")
 				stencilsDir := newTestStencilsDir(t)
 
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, tt.tiers, false)
+				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), planTableConfig(""), reg, tt.tiers, false, nil)
 				if err != nil {
 					t.Fatalf("PlanTable(...) = _, %v; want nil error", err)
 				}
@@ -521,7 +547,7 @@ func TestPlanTable(t *testing.T) {
 				cfg.Plan.Model = tt.plan
 
 				// A missing stencil is the seat engine's refusal: the table builder reads none, and Validate reads every seat's.
-				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false)
+				table, err := PlanTable(layout, configengine.Dirs{Anchor: layout.AnchorPath()}, stencilsDir, newTestSpecsDir(t), cfg, reg, "none", false, nil)
 				if err == nil {
 					err = table.Validate(stencilsDir, "")
 				}

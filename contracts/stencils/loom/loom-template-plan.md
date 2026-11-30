@@ -15,6 +15,8 @@
      parent_directive is an optional marker, rendered by internal/parentdirective.
      twill_directive is an optional marker, rendered by internal/twilldirective through internal/loomengine;
      it sits on the line that would otherwise be blank, so an empty value leaves the blank line and the prompt's bytes unchanged.
+     ahead_snapshots is an optional marker on such a line too.
+     internal/loomengine's PlanTable fills it from loom-fragment-plan-ahead while the run plans ahead of unlanded dependencies.
      edit_directive is a required marker, rendered unconditionally by internal/editdirective.
      self_check is a required marker, the body of Step 5, filled by internal/loomengine's PlanTable.
      It carries the fragment that has the writer run the validator or, when the row's gate has a cold fixer, the one that has it run none.
@@ -38,7 +40,7 @@ If the file is missing or empty, STOP and report that rather than inventing scop
 Then read `{{.relevant_path}}` if it exists.
 It lists the files and members the Discussion read and found relevant, as a head start for Step 2: it never adds scope, and `{{.specs_dir}}/loom/loom-discussion-spec.md` defines its format.
 A missing list is not an error; explore as Step 2 says.
-
+{{.ahead_snapshots}}
 An entry between `<!-- lym:carry-over … -->` marker lines in `## Open risks` lists review findings the closing round's fixer fixed or disputed, unseen by a fresh reviewer; the entry's fixer report says which.
 Check each one against the code while you explore, and never plan an entry as scope.
 

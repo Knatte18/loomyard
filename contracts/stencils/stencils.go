@@ -183,6 +183,13 @@ var LoomFragmentSelfCheckPlan []byte
 //go:embed loom/loom-fragment-self-check-plan-gated.md
 var LoomFragmentSelfCheckPlanGated []byte
 
+// LoomFragmentPlanAhead is the Plan-Write prompt's paragraph on the dependencies a run plans ahead of.
+// It names their snapshot directories as design context.
+// It is filled in while the run's plan-ahead record exists and is not marked merged.
+//
+//go:embed loom/loom-fragment-plan-ahead.md
+var LoomFragmentPlanAhead []byte
+
 // LoomFragmentSelfCheckDiscussion is the self-check step body of the Discussion-Write prompt.
 // It has the writer run the discussion validator, and it is filled in when the discussion gate has no cold fixer.
 //
@@ -985,6 +992,7 @@ var entries = []registryEntry{
 	{"loom-fragment-parts-medium", &LoomFragmentPartsMedium},
 	{"loom-fragment-self-check-plan", &LoomFragmentSelfCheckPlan},
 	{"loom-fragment-self-check-plan-gated", &LoomFragmentSelfCheckPlanGated},
+	{"loom-fragment-plan-ahead", &LoomFragmentPlanAhead},
 	{"loom-fragment-self-check-discussion", &LoomFragmentSelfCheckDiscussion},
 	{"loom-fragment-self-check-discussion-gated", &LoomFragmentSelfCheckDiscussionGated},
 	{"loom-template-part-writer", &LoomTemplatePartWriter},
