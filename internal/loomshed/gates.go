@@ -263,7 +263,15 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 //
 // The findings of the plan context checks over pc follow.
 // They cover only the cards not recorded done, since a done card's rename already ran.
+//
+// A ref a dependency's snapshot plan creates counts as present: it passes path-missing and the glyph resolve pass.
+// This holds while the plan-ahead record under anchorPath exists and is not marked merged.
+// pc.SkipAheadSnapshots sets that aside.
+// An unreadable record or snapshot is a returned error naming the way forward.
 func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
+	if err := setAheadScope(plan, anchorPath, pc.SkipAheadSnapshots); err != nil {
+		return nil, err
+	}
 	pc.Progress.Report(runRecordStage)
 	impl, st, err := weaverengine.Active(weaverengine.ActiveDeps{AnchorRoot: anchorPath})
 	if err != nil {

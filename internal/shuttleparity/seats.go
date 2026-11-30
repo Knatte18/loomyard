@@ -378,7 +378,7 @@ func buildPlan(env SeatEnv) ([]seatengine.Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	table, err := loomengine.PlanTable(location, env.Dirs, env.StencilsDir, env.SpecsDir, cfg, env.Registry, gateTiersStandIn, false)
+	table, err := loomengine.PlanTable(location, env.Dirs, env.StencilsDir, env.SpecsDir, cfg, env.Registry, gateTiersStandIn, false, nil)
 	return []seatengine.Table{table}, err
 }
 

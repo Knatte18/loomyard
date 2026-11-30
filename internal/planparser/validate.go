@@ -1255,7 +1255,8 @@ func renameTargetsUnion(plan *Plan) map[string]bool {
 // checkPathMissing reports each path that a card names and that is missing on disk.
 // Every card's Uses entries are checked, as are the refs of its Edit, Extends, Delete, Move and Prosa groups.
 // The Old side of each pair in a Rename group is checked too; Create and Custom refs are not.
-// A path is also satisfied by a Create target or Rename destination of any card, or by one the part scope lists.
+// A path is also satisfied by a Create target or Rename destination of any card.
+// So is a path the part scope lists or the ahead scope creates.
 // A ref that resolves to no disk path is skipped.
 func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
@@ -1264,7 +1265,7 @@ func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	renames := renameTargetsUnion(plan)
 
 	satisfied := func(p string) bool {
-		return pathExistsOnDisk(worktreeRoot, p) || creates[p] || renames[p] || (plan.Part != nil && slices.Contains(plan.Part.Paths, p))
+		return pathExistsOnDisk(worktreeRoot, p) || creates[p] || renames[p] || (plan.Part != nil && slices.Contains(plan.Part.Paths, p)) || plan.Ahead.CreatesPath(p)
 	}
 
 	checkRef := func(c Card, raw string) {

@@ -299,6 +299,9 @@ func convertAll(errs []planparser.ValidationError) []Finding {
 // Such a target passes for every card at or after the earliest card creating that member,
 // and a forthcoming card creates before every pending card.
 // A missing member of a unit that exists costs one more quarry query, which lists the members beside it in its finding.
+//
+// A ref plan.Ahead creates is kept out of the status check like a Create target.
+// A dependency the plan is written ahead of creates it.
 func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming map[string]bool) ([]Finding, error) {
 	if !plan.GlyphLanguage() {
 		return nil, nil
@@ -381,6 +384,10 @@ func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming m
 		}
 		// Under a part scope a self glyph of a file another part creates is forthcoming exactly as a Create target is.
 		if entryPath, ok := planparser.PathEntryPath(r.Target); ok && plan.Part != nil && slices.Contains(plan.Part.Paths, entryPath) {
+			continue
+		}
+		// What a dependency's plan creates is forthcoming for a plan written ahead of that dependency.
+		if plan.Ahead.Creates(r.Target) {
 			continue
 		}
 		nonCreateResults = append(nonCreateResults, r)

@@ -536,6 +536,38 @@ func TestValidateFormat_PartScope(t *testing.T) {
 	}
 }
 
+// TestValidateFormat_AheadScope asserts the plan-gate form reads a member and a file the ahead scope creates as present.
+// Without the scope, the same refs are reported as glyph-not-found and path-missing.
+func TestValidateFormat_AheadScope(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	root := writeFixtureRepo(t, map[string]string{"sub/a.go": resolveFixture})
+	card := "**Edit:**\n- `sub#Foo`\n\n**Uses:**\n- `sub#Gadget`\n- `sub/gadget.go#`\n\n**Intent:** use what a dependency creates\n"
+	scope := &planparser.AheadScope{Refs: []string{"sub#Gadget", "sub/gadget.go#"}, Paths: []string{"sub", "sub/gadget.go"}}
+
+	for _, tt := range []struct {
+		name  string
+		ahead *planparser.AheadScope
+		want  bool
+	}{
+		{"scope creates the refs", scope, false},
+		{"no scope", nil, true},
+	} {
+		_, plan := writePlanFixture(t, map[int]string{1: card})
+		plan.Ahead = tt.ahead
+		got, err := ValidateFormat(plan, root)
+		if err != nil {
+			t.Fatalf("%s: ValidateFormat(...) returned error: %v", tt.name, err)
+		}
+		for _, check := range []string{"glyph-not-found", "path-missing"} {
+			if hasCheck(got, check) != tt.want {
+				t.Errorf("%s: findings = %+v; want %s = %v", tt.name, got, check, tt.want)
+			}
+		}
+	}
+}
+
 // TestResolvePass_ForthcomingRenameNewSideExcludedFromStatus asserts the status check excludes a Rename New side.
 // A pending card's Uses of the New side are excluded only when the completed card declaring it is forthcoming.
 func TestResolvePass_ForthcomingRenameNewSideExcludedFromStatus(t *testing.T) {

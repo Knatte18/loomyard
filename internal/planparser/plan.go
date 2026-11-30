@@ -107,6 +107,10 @@ type Plan struct {
 	// A caller sets it after parsing a part directory; the checks that read it do so only when it is non-nil.
 	Part *PartScope
 
+	// Ahead is what the plans of the run's unlanded dependencies create, for a plan written ahead of them; nil otherwise.
+	// A caller sets it after parsing, and the checks that read it count a ref it creates as present.
+	Ahead *AheadScope
+
 	// overlay is the in-memory plan source the plan was parsed through, nil for a plan ParsePlan or ParsePlanFrom built.
 	overlay *Overlay
 }

@@ -57,6 +57,9 @@ type PlanContext struct {
 	// its merge base with the parent, or at HEAD when no parent is recorded; nil bytes mean the file is absent there.
 	// Nil skips the PATTERN checks.
 	PatternBase func() ([]byte, error)
+	// SkipAheadSnapshots sets aside the exemption for what the dependencies' snapshot plans create,
+	// so the plan is checked against the tree alone while the plan-ahead record still stands unmerged.
+	SkipAheadSnapshots bool
 	// Progress receives the name of each stage of the plan checks as it starts; nil drops them.
 	Progress planindex.Progress
 }
