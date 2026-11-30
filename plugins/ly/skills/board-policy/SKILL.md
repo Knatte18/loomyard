@@ -40,24 +40,25 @@ The commands that read and write the board are in the `ly:board` skill.
   A release is `lym board set-status '{"slug":"<slug>","status":null}'`; a new task is `draft` until then.
 - Fewer and larger tasks: bundle notes whose fixes touch the same packages into one run.
   A shared theme is not enough; notes about different packages stay in different tasks.
-- Never propose one note alone as a loom task: a loom run has a fixed cost of about half its spend whatever its size.
-  Fold related notes into one loom task, or propose darn for a small change and let the operator name darn.
-  A part of a darn task that looks large raises the darn's profile; it never becomes a loom run of its own.
-- A note or bundle weighed for a tapestry run is proposed as a `motif` task, never as a tapestry task straight from the board.
+- Leave `recipe` empty, so the task takes the hub's `default_recipe`, which is `darn` unless the hub changed it.
+  Never set `recipe: tapestry` on a board entry.
+- Pick a darn task's `profile` by its work:
+  `docs` for docs, benches, studies and trials;
+  else `solid` for data risk, a wide change, a bundle or several bugs;
+  else `light`.
+  A part of a task that looks large raises the task's profile and stays in that task.
+- Tapestry-sized work is proposed as a `motif` task, with `recipe: motif`.
   Its Motif stores the approved decision record and makes the entry a Sketch;
   promoting the Sketch runs raddle, which splits it into tasks or a project.
   The Sketch waits until it is promoted, so a design decided now can be split later, on code that is still changing.
   A project's release is one release: it releases its draft members at once, and the project keeps the whole record.
   Raddle chooses each part's recipe, jacquard or darn, and that choice stands:
   never change, on your own judgment, the recipe of a task raddle filed; the operator may still name darn for it.
-- Every task runs through loom, bug fixes included.
-  Never set `recipe: darn` on a board entry yourself; a task runs darn only when the operator names darn for that task.
 - A rename is a task of its own: mechanical, done by script, with nothing else in it.
   It runs alone, with no other run in flight:
   it depends on every task released before it, and every task made before it lands depends on it.
-- A bench, spike or other exploration the operator approves runs as a darn task with profile `docs`.
+- A bench, spike or other exploration the operator approves runs as a task with profile `docs`.
   It runs in its own worktree, so its report lands as a commit.
-  The operator naming an exploration for a run counts as naming darn for it.
   Its body states an exact cap on runs:
   inputs, models, efforts and repeats by number, one or two inputs unless the operator names more.
   It never uses an open word such as "many".

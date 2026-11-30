@@ -12,8 +12,9 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [orch-unattended-rules](orch-unattended-rules.md) — which full-autonomy rules the orch role holds, and which wait for severe-halt and stall posts that are not built.
 - [stop-classes-2026-11-27](autonomy/stop-classes-2026-11-27.md) — which stops runs hit over two weeks, who settled them, a proposed settlement table, and the notices that fired for correct waits.
 
-## board — what the rendered board shows
+## board — the rendered board and the policy for keeping it
 
+- [board-policy-darn-default](board-policy-darn-default.md) — recipe wording in the shipped board policy that predated `darn` as the default, and where else it was checked.
 - [bolt-readme-settings-study](bolt-readme-settings-study.md) — which hub and beam settings the Bolt README should show, where each is read from, and what showing them costs.
 
 ## burler — review rounds, lenses and fixers
