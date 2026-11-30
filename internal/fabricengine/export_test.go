@@ -980,16 +980,16 @@ func WireJunctions(l *lymcwd.Location, slug string, names []string) error {
 	return WireJunctionsWith(nil, l, slug, names)
 }
 
-// lockWaitWaiters maps a weft write lock path to the channel its test waits on.
+// lockWaitWaiters maps a lock path to the channel its test waits on.
 var lockWaitWaiters sync.Map
 
 // installLockWaitDispatch installs the lock-wait hook once for the process.
 var installLockWaitDispatch sync.Once
 
-// AwaitWeftLockWaitForTest registers lockPath and returns a channel.
-// The channel closes when a merge verb is about to wait for the weft write lock at that path.
+// AwaitLockWaitForTest registers lockPath and returns a channel.
+// The channel closes when a merge verb, a pull or a replay is about to wait for the lock at that path.
 // Only the registered path is signalled, so parallel tests each wait for their own verb.
-func AwaitWeftLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
+func AwaitLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
 	t.Helper()
 
 	installLockWaitDispatch.Do(func() {

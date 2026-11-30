@@ -25,14 +25,18 @@ import (
 )
 
 // lockWaitHook is a test seam, nil in production.
-// When set, it is called with the weft write lock's path just before a merge verb waits to acquire that lock.
+// When set, it is called with a lock's path just before a merge verb, a pull or a replay waits to acquire that lock.
 // An atomic pointer lets parallel tests read it without a race.
 var lockWaitHook atomic.Pointer[func(lockPath string)]
 
 // acquireWeftWriteLock takes the weft write lock in lockDir for a merge verb.
-// When lockWaitHook is installed, it is called with the lock's path before the wait starts.
 func acquireWeftWriteLock(lockDir string) (*lock.FileLock, error) {
-	lockPath := filepath.Join(lockDir, weftWriteLockFile)
+	return acquireHookedLock(filepath.Join(lockDir, weftWriteLockFile))
+}
+
+// acquireHookedLock takes the lock at lockPath, waiting while another holder has it.
+// When lockWaitHook is installed, it is called with the lock's path before the wait starts.
+func acquireHookedLock(lockPath string) (*lock.FileLock, error) {
 	if hook := lockWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
 	}
@@ -94,8 +98,8 @@ func (f *Fabric) mergeIn(source, warpSHA string) (res fabriclayout.MergeResult, 
 // The guard stage checks the not-synced precondition before anything is fetched,
 // so it cannot see a divergence the checkout has not learned about yet.
 // The sync step checks it again after the fetch and refuses with the same not-synced reason.
-// The sync runs inside the weft write lock, not ahead of it.
-// It mutates the warp checkout while no merge record exists yet, so only the lock serializes it.
+// The fetch runs before the weft write lock is taken, and the check and fast-forward run inside it.
+// The fast-forward mutates the warp checkout while no merge record exists yet, so only the lock serializes it.
 func (f *Fabric) Merge(source string, opts fabriclayout.MergeOptions) (res fabriclayout.MergeResult, err error) {
 	_, res, err = f.runMerge(fabriclayout.MergeVerbMerge, source, "", opts)
 	return res, err
@@ -236,6 +240,10 @@ func (m *mergeRun) readField(field fabriccore.Field, pair *fabriccore.MergePairF
 			return fmt.Errorf("fabricengine: classify merge source: %w", err)
 		}
 		m.facts.UpToDate = &upToDate
+	case fabriccore.FieldMergeFetch:
+		if err := m.fetchForSync(); err != nil {
+			return wrapMergeSyncError(err)
+		}
 	case fabriccore.FieldMergeSync:
 		if err := m.readSync(); err != nil {
 			return wrapMergeSyncError(err)
@@ -354,24 +362,27 @@ func (m *mergeRun) readGuards() error {
 	return nil
 }
 
-// readSync classes the code checkout against its upstream after a best-effort fetch.
+// fetchForSync fetches the code checkout's upstream, best-effort.
 // A checkout with no upstream is not fetched.
 // A fetch failure is logged and never fails the read.
-func (m *mergeRun) readSync() error {
+func (m *mergeRun) fetchForSync() error {
 	f := m.f
 	_, hasUpstream, err := upstreamSHAAt(f.warpPath)
 	if err != nil {
 		return err
 	}
-	if !hasUpstream {
-		m.facts.SyncClass = fabriccore.SyncNoUpstream
-		return nil
+	if hasUpstream {
+		if err := f.code.Fetch(); err != nil {
+			logger.Warn("fabricengine: best-effort fetch before merge sync failed", "side", "warp", "error", err)
+		}
 	}
+	m.facts.Fetched = true
+	return nil
+}
 
-	if err := f.code.Fetch(); err != nil {
-		logger.Warn("fabricengine: best-effort fetch before merge sync failed", "side", "warp", "error", err)
-	}
-
+// readSync classes the code checkout against its upstream as last fetched.
+func (m *mergeRun) readSync() error {
+	f := m.f
 	upstream, hasUpstream, err := upstreamSHAAt(f.warpPath)
 	if err != nil {
 		return err

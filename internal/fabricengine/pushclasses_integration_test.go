@@ -111,6 +111,45 @@ func holdWeftWriteLock(t *testing.T, weft string) *lock.FileLock {
 	return held
 }
 
+// holdPushInPreReceive installs a pre-receive hook in bare that holds a push until release is called.
+// held reports whether a push has reached the hook.
+// The hook declines a push that nothing releases within its bound, so a failed test never hangs on it.
+func holdPushInPreReceive(t *testing.T, bare string) (held func() bool, release func()) {
+	t.Helper()
+
+	dir := t.TempDir()
+	entered, opened := filepath.Join(dir, "entered"), filepath.Join(dir, "opened")
+	installPreReceive(t, bare, "#!/bin/sh\n: > '"+filepath.ToSlash(entered)+"'\ni=0\nwhile [ ! -e '"+filepath.ToSlash(opened)+"' ]; do\n  i=$((i + 1))\n  [ \"$i\" -gt 600 ] && exit 1\n  sleep 0.05\ndone\nexit 0\n")
+	held = func() bool {
+		_, err := os.Stat(entered)
+		return err == nil
+	}
+	release = func() {
+		if err := os.WriteFile(opened, nil, 0o644); err != nil {
+			t.Errorf("release the held push: %v", err)
+		}
+	}
+	return held, release
+}
+
+// requireReachedBefore polls reached until it reports true.
+// It fails the test when finished closes first or the deadline passes.
+func requireReachedBefore(t *testing.T, finished <-chan struct{}, what string, reached func() bool) {
+	t.Helper()
+
+	deadline := time.Now().Add(20 * time.Second)
+	for !reached() {
+		select {
+		case <-finished:
+			t.Fatalf("the push returned before %s", what)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+	}
+}
+
 // pairFixture is a hub with a pair whose two sides have been pushed once, so each has an upstream.
 type pairFixture struct {
 	*recordsFixture
@@ -227,6 +266,40 @@ func TestPushFailureClasses(t *testing.T) {
 		}
 		if got, want := bareBranchTip(t, f.hub.RecordsBare, branch), gitkit.RevParse(t, weft, "HEAD"); got != want {
 			t.Errorf("origin tip = %s; want the local HEAD %s", got, want)
+		}
+		requireNoFailedPush(t, f.hub.Location.HubPath)
+	})
+
+	t.Run("AWeftReplaysSecondPushRunsWithTheWriteLockFree", func(t *testing.T) {
+		f, fake := newFailureFixture(t)
+		weft, branch := f.primeWeft()
+		f.originCommit(branch, "other.txt", "other\n", "other machine")
+		gitkit.CommitFile(t, weft, "local.txt", "local\n", "local")
+		// The first push is rejected before the hook, so the hook holds the push that follows the replay.
+		held, release := holdPushInPreReceive(t, f.hub.RecordsBare)
+		var pushErr error
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			_, pushErr = fabricengine.CoalescePushRequest(fabriclayout.PushSpawn{WeftPath: weft}, fake.options(countingBackoff(new(int), nil)), fabriclayout.MachineNames{})
+		}()
+		t.Cleanup(func() {
+			release()
+			<-finished
+		})
+
+		requireReachedBefore(t, finished, "the push reached origin's hook", held)
+		if !fabricengine.LockFreeForTest(t, filepath.Join(fabriclayout.RecordsLockDirPath(weft), fabricengine.WeftWriteLockFileForTest)) {
+			t.Errorf("the weft write lock was held while the replayed commits were pushed; want it free for every records commit")
+		}
+		release()
+		<-finished
+
+		if pushErr != nil {
+			t.Fatalf("CoalescePushRequest() error = %v; want nil", pushErr)
+		}
+		if got, want := bareBranchTip(t, f.hub.RecordsBare, branch), gitkit.RevParse(t, weft, "HEAD"); got != want {
+			t.Errorf("origin tip = %s; want the replayed HEAD %s", got, want)
 		}
 		requireNoFailedPush(t, f.hub.Location.HubPath)
 	})

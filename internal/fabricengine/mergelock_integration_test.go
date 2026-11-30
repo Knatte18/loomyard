@@ -53,7 +53,7 @@ func launchBlockedOnLock(t *testing.T, f *fabricengine.Fabric, verb func() error
 	t.Helper()
 
 	lockPath := fabricengine.WeftWriteLockPathForTest(t, f)
-	waiting := fabricengine.AwaitWeftLockWaitForTest(t, lockPath)
+	waiting := fabricengine.AwaitLockWaitForTest(t, lockPath)
 	held, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
 		t.Fatalf("AcquireWriteLock(%q) error = %v", lockPath, err)

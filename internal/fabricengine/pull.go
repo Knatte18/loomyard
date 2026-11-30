@@ -210,7 +210,8 @@ func (f *Fabric) warpUpstreamSHA() (string, error) {
 // It brings the weft level with origin first, then fetches and inspects warp.
 // It reconciles weft's correspondence when warp's history has been rewritten.
 // The weft arm fast-forwards when it can.
-// A weft both sides moved has its local commits replayed onto origin's, under the weft write lock and push lock.
+// A weft both sides moved has its local commits replayed onto origin's, under the push lock and the weft write lock.
+// The fetch holds neither, and the write lock is taken only once the push lock is held.
 // Commits of a run that origin has ended are kept under a local tag instead.
 // A replay that stops on a conflict, or an uncommitted change that blocks the move, never stalls the warp side.
 // The warp fetch and reconcile run regardless.
@@ -457,29 +458,52 @@ func (f *Fabric) hubLocation() (*lymcwd.Location, error) {
 	return lymcwd.ResolveWorktree(filepath.Join(filepath.Dir(f.weftPath), slug))
 }
 
-// lockWeftForReplay takes the weft write lock and then the absorbing push lock, and returns the release of both.
-// It passes the process's pause gate before it takes the write lock and stays admitted until the release.
+// acquirePushAndWriteLocks takes a checkout's push lock and write lock and returns both held.
+// It never waits on either lock while it holds the other,
+// so it cannot deadlock against a process that takes the two in either order,
+// and no writer queues behind a push through it.
+func acquirePushAndWriteLocks(pushLockPath, writeLockPath string) (pushLock, writeLock *lock.FileLock, err error) {
+	waitPath, tryPath := pushLockPath, writeLockPath
+	for {
+		waited, err := acquireHookedLock(waitPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("fabricengine: acquire %s: %w", waitPath, err)
+		}
+		tried, acquired, err := lock.TryAcquireWriteLock(tryPath)
+		if err != nil {
+			_ = waited.Release()
+			return nil, nil, fmt.Errorf("fabricengine: acquire %s: %w", tryPath, err)
+		}
+		if acquired {
+			if waitPath == pushLockPath {
+				return waited, tried, nil
+			}
+			return tried, waited, nil
+		}
+		// The next wait is on the lock found held, with this one released.
+		_ = waited.Release()
+		waitPath, tryPath = tryPath, waitPath
+	}
+}
+
+// lockWeftForReplay takes the absorbing push lock and the weft write lock, and returns the release of both.
+// It never waits on either while it holds the other, so no records commit queues behind a push.
+// It passes the process's pause gate before it takes a lock and stays admitted until the release.
 func (f *Fabric) lockWeftForReplay() (release func(), err error) {
 	lockDir, err := f.ensureWeftLockDir()
 	if err != nil {
 		return nil, err
 	}
 	leaveGate := pauserecord.Admit(pushLockGateOp)
-	writeLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+	pushLock, writeLock, err := acquirePushAndWriteLocks(filepath.Join(lockDir, weftPushLockFile), filepath.Join(lockDir, weftWriteLockFile))
 	if err != nil {
 		leaveGate()
-		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	pushLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftPushLockFile))
-	if err != nil {
-		_ = writeLock.Release()
-		leaveGate()
-		return nil, fmt.Errorf("fabricengine: acquire push lock: %w", err)
+		return nil, err
 	}
 	releasePush := holdPushLock(pushLock, lockDir, time.Now())
 	return func() {
-		_ = releasePush()
 		_ = writeLock.Release()
+		_ = releasePush()
 		leaveGate()
 	}, nil
 }

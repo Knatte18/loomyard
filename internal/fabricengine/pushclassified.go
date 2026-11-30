@@ -950,6 +950,7 @@ func goneEntryEnded(hubPath, branch string) (bool, error) {
 // A failed read returns an error wrapping ErrTakeoverPassOwed.
 // The replay sets aside the commits of a run this machine already handed over, as it does an ended run's.
 // It then fetches origin's Bolt branch, and try-acquires the weft write lock, while the caller holds the push lock.
+// It releases the write lock after the replay, before it pushes, so no records commit waits on the push.
 // A held write lock and an uncommitted change on a path the replay touches report a deferral, with nothing changed.
 // A replay that stops returns ErrReplayConflict with the conflicting paths,
 // and a second rejection returns gitrepo.ErrPushRejected.
@@ -1016,75 +1017,87 @@ func retryWeftPush(rec *Mutations, hubPath, weftPath, runSlug string, here fabri
 	if !held {
 		return true, nil
 	}
-	defer func() { _ = writeLock.Release() }()
-
-	upstream, hasUpstream, err := upstreamSHAAt(weftPath)
-	if err != nil {
-		return false, err
-	}
-	if hasUpstream {
-		head, err := repo.CurrentSHA()
-		if err != nil {
-			return false, err
-		}
-		slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
-		if !ok {
-			return false, fmt.Errorf("fabricengine: %s is no weft sibling worktree", weftPath)
-		}
-		// A replay rewrites the weft's commits, which a standing move record forbids;
-		// a push that needs no replay is no write to the weft.
-		behind, err := repo.CommitsNotIn(upstream, head)
-		if err != nil {
-			return false, err
-		}
-		if len(behind) > 0 {
-			moveStop, err := moveRecordStop(weftPath)
-			if err != nil {
-				return false, err
-			}
-			if moveStop != nil {
-				return false, moveStop
-			}
-		}
-		stop, err := upstreamAnchorStop(weftPath, filepath.Join(hubPath, slug), upstream)
-		if err != nil {
-			return false, err
-		}
-		if stop != nil {
-			return false, stop
-		}
-		ahead, err := repo.CommitsNotIn(head, upstream)
-		if err != nil {
-			return false, err
-		}
-		l, err := lymcwd.ResolveWorktree(filepath.Join(filepath.Dir(weftPath), slug))
-		if err != nil {
-			return false, err
-		}
-		ended, err := (&Fabric{records: repo}).weftEndedByOrigin(l, ahead)
-		if err != nil {
-			return false, err
-		}
-		if len(handedOver) > 0 && ended == nil {
-			ended = EndedSet{}
-		}
-		for _, slug := range handedOver {
-			ended[slug] = EndedHandedOver
-		}
-		outcome, err := replayWeft(rec, l, weftPath, upstream, ended)
-		if errors.Is(err, ErrReplayDirty) {
-			return true, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		logWeftReplay(weftPath, outcome)
+	deferred, err = replayWeftOntoUpstream(rec, repo, hubPath, weftPath, handedOver)
+	_ = writeLock.Release()
+	if deferred || err != nil {
+		return deferred, err
 	}
 	ns, err := originNamespaceAt(weftPath)
 	if err != nil {
 		return false, err
 	}
 	return false, repo.PushRebaseFree(ns)
+}
+
+// replayWeftOntoUpstream replays the weft's local commits onto its fetched upstream.
+// The caller holds the weft write lock.
+// A weft with no upstream is left alone.
+// handedOver names the runs this machine handed over, whose commits are set aside as an ended run's are.
+// An uncommitted change on a path the replay touches reports a deferral, with nothing changed.
+// A move record standing while the upstream has commits the weft lacks returns its stop.
+// An anchor change upstream returns its stop too.
+func replayWeftOntoUpstream(rec *Mutations, repo *gitrepo.Repo, hubPath, weftPath string, handedOver []string) (deferred bool, err error) {
+	upstream, hasUpstream, err := upstreamSHAAt(weftPath)
+	if err != nil || !hasUpstream {
+		return false, err
+	}
+	head, err := repo.CurrentSHA()
+	if err != nil {
+		return false, err
+	}
+	slug, ok := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
+	if !ok {
+		return false, fmt.Errorf("fabricengine: %s is no weft sibling worktree", weftPath)
+	}
+	// A replay rewrites the weft's commits, which a standing move record forbids;
+	// a push that needs no replay is no write to the weft.
+	behind, err := repo.CommitsNotIn(upstream, head)
+	if err != nil {
+		return false, err
+	}
+	if len(behind) > 0 {
+		moveStop, err := moveRecordStop(weftPath)
+		if err != nil {
+			return false, err
+		}
+		if moveStop != nil {
+			return false, moveStop
+		}
+	}
+	stop, err := upstreamAnchorStop(weftPath, filepath.Join(hubPath, slug), upstream)
+	if err != nil {
+		return false, err
+	}
+	if stop != nil {
+		return false, stop
+	}
+	ahead, err := repo.CommitsNotIn(head, upstream)
+	if err != nil {
+		return false, err
+	}
+	l, err := lymcwd.ResolveWorktree(filepath.Join(filepath.Dir(weftPath), slug))
+	if err != nil {
+		return false, err
+	}
+	ended, err := (&Fabric{records: repo}).weftEndedByOrigin(l, ahead)
+	if err != nil {
+		return false, err
+	}
+	if len(handedOver) > 0 && ended == nil {
+		ended = EndedSet{}
+	}
+	for _, slug := range handedOver {
+		ended[slug] = EndedHandedOver
+	}
+	outcome, err := replayWeft(rec, l, weftPath, upstream, ended)
+	if errors.Is(err, ErrReplayDirty) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	logWeftReplay(weftPath, outcome)
+	return false, nil
 }
 
 // fetchBoltBranch fetches origin's Bolt branch into the hub's board checkout.
@@ -1105,10 +1118,12 @@ func fetchBoltBranch(hubPath string) error {
 }
 
 // retryBoltPush replays the board's local commits onto origin's and pushes again, after a rejected push.
-// It try-acquires the board write lock, then takes the push lock, in the order the pull path uses.
-// It holds both locks across the replay and the push.
-// It passes the process's pause gate before it tries the write lock and stays admitted until both are released.
+// It fetches holding no lock, takes the push lock, then try-acquires the board write lock.
+// It holds the push lock across the replay and the push, and the board write lock across the replay alone,
+// so no board write waits on the fetch or the push.
+// It passes the process's pause gate before it fetches and stays admitted until both are released.
 // A held write lock and an uncommitted change on a path the replay touches report a deferral, with nothing changed.
+// A failed fetch is returned before the write lock is tried, so a held write lock defers only once the fetch succeeded.
 // A replay that stops returns ErrReplayConflict, and a second rejection returns gitrepo.ErrPushRejected.
 func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
 	writeLockPath, err := BoltLockPath(boardDir, fabriclayout.BoardWriteLockFile)
@@ -1117,6 +1132,19 @@ func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
 	}
 	leaveGate := pauserecord.Admit(pushLockGateOp)
 	defer leaveGate()
+	repo := gitrepo.New(boardDir)
+	if err := repo.Fetch(); err != nil {
+		return false, fmt.Errorf("fabricengine: fetch the board in %s: %w", boardDir, err)
+	}
+	pushLockPath, err := repo.PushLockPath()
+	if err != nil {
+		return false, err
+	}
+	pushLock, err := acquireHookedLock(pushLockPath)
+	if err != nil {
+		return false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
+	}
+	defer func() { _ = pushLock.Release() }()
 	writeLock, held, err := lock.TryAcquireWriteLock(writeLockPath)
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: acquire board write lock: %w", err)
@@ -1124,21 +1152,22 @@ func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
 	if !held {
 		return true, nil
 	}
-	defer func() { _ = writeLock.Release() }()
-	repo := gitrepo.New(boardDir)
-	pushLockPath, err := repo.PushLockPath()
+	deferred, err = replayBoltOntoUpstream(rec, repo, boardDir)
+	_ = writeLock.Release()
+	if deferred || err != nil {
+		return deferred, err
+	}
+	ns, err := originNamespaceAt(boardDir)
 	if err != nil {
 		return false, err
 	}
-	pushLock, err := lock.AcquireWriteLock(pushLockPath)
-	if err != nil {
-		return false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
-	}
-	defer func() { _ = pushLock.Release() }()
+	return false, repo.PushRebaseFree(ns)
+}
 
-	if err := repo.Fetch(); err != nil {
-		return false, fmt.Errorf("fabricengine: fetch the board in %s: %w", boardDir, err)
-	}
+// replayBoltOntoUpstream replays the board's local commits onto its fetched upstream.
+// The caller holds the board write lock.
+// An uncommitted change on a path the replay touches reports a deferral, with nothing changed.
+func replayBoltOntoUpstream(rec *Mutations, repo *gitrepo.Repo, boardDir string) (deferred bool, err error) {
 	upstream, err := repo.UpstreamSHA()
 	if err != nil {
 		return false, err
@@ -1165,9 +1194,5 @@ func retryBoltPush(rec *Mutations, boardDir string) (deferred bool, err error) {
 		return false, err
 	}
 	bolt.logReplay(outcome)
-	ns, err := originNamespaceAt(boardDir)
-	if err != nil {
-		return false, err
-	}
-	return false, repo.PushRebaseFree(ns)
+	return false, nil
 }

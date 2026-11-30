@@ -341,7 +341,7 @@ func TestMergeFlows(t *testing.T) {
 		return from
 	}
 	intoTarget := with(ready, func(f *fabriccore.MergeFacts) {
-		f.Verb, f.SyncClass = fabriclayout.MergeVerbMerge, fabriccore.SyncEqual
+		f.Verb, f.Fetched, f.SyncClass = fabriclayout.MergeVerbMerge, true, fabriccore.SyncEqual
 	})
 	snapshot := func(facts fabriccore.MergeFacts, outcomes ...fabriccore.Outcome) fabriccore.Snapshot {
 		return fabriccore.Snapshot{Merge: facts, Outcomes: outcomes}
@@ -463,6 +463,12 @@ func TestMergeFlows(t *testing.T) {
 		forward := fabriccore.Action{Kind: fabriccore.ActionFastForward, SHA: "up"}
 		rows := []flowRow{
 			{"TheRecordComesFirst", fabriccore.Snapshot{}, pre(fabriccore.FieldMergeRecord)},
+			{"TheFetchPrecedesTheLock", snapshot(with(syncing(""), func(f *fabriccore.MergeFacts) {
+				f.Locked, f.Fetched = fabriccore.MergePairFacts{}, false
+			})), pre(fabriccore.FieldMergeFetch)},
+			{"TheFetchedSideIsReadUnderTheLock", snapshot(with(syncing(""), func(f *fabriccore.MergeFacts) {
+				f.Locked = fabriccore.MergePairFacts{}
+			})), locked(fabriccore.FieldMergeRecord)},
 			{"TheSyncFollowsTheRechecks", snapshot(syncing("")), locked(fabriccore.FieldMergeSync)},
 			{"ABehindSideIsFastForwarded", snapshot(syncing(fabriccore.SyncBehind)), list(forward)},
 			{"AFailedFastForwardEndsTheFlow", snapshot(syncing(fabriccore.SyncBehind), ranActions(true, forward)...), done},

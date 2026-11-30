@@ -13,8 +13,8 @@ func TestAcquireWeftWriteLock_SignalsOnlyItsOwnPath(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
-	firstSignal := AwaitWeftLockWaitForTest(t, filepath.Join(first, weftWriteLockFile))
-	secondSignal := AwaitWeftLockWaitForTest(t, filepath.Join(second, weftWriteLockFile))
+	firstSignal := AwaitLockWaitForTest(t, filepath.Join(first, weftWriteLockFile))
+	secondSignal := AwaitLockWaitForTest(t, filepath.Join(second, weftWriteLockFile))
 
 	held, err := acquireWeftWriteLock(first)
 	if err != nil {

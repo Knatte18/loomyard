@@ -24,7 +24,9 @@ const (
 	FieldMergeGuards Field = "merge_guards"
 	// FieldMergeUpToDate is whether the code side already holds its source.
 	FieldMergeUpToDate Field = "merge_up_to_date"
-	// FieldMergeSync fetches the code side and classes it against its upstream.
+	// FieldMergeFetch fetches the code side's upstream, for the sync step to class against.
+	FieldMergeFetch Field = "merge_fetch"
+	// FieldMergeSync classes the code side against its upstream.
 	FieldMergeSync Field = "merge_sync"
 	// FieldMergeStarts is both sides' heads before the merge, and the time they were read.
 	FieldMergeStarts Field = "merge_starts"
@@ -119,6 +121,8 @@ type MergeFacts struct {
 	// UpToDate is nil until read.
 	UpToDate *bool
 
+	// Fetched says the code side's upstream has been fetched for the sync step.
+	Fetched bool
 	// SyncClass is empty until the sync step's read, and SyncUpstream the upstream it classed against.
 	SyncClass    SyncClass
 	SyncUpstream string
@@ -196,14 +200,15 @@ func MergeInRule(snapshot Snapshot) Answer {
 }
 
 // MergeRule is the flow of a merge into a target pair, which expects no conflicts.
-// Under the write lock it syncs the code side to its upstream, by fast-forward only, before it merges.
+// It fetches the code side's upstream before the write lock.
+// Under the lock it syncs the code side to that upstream, by fast-forward only, before it merges.
 // A conflict is reset and refused.
 func MergeRule(snapshot Snapshot) Answer {
 	return mergeFlow(snapshot, true)
 }
 
 // mergeFlow holds what both merge verbs do.
-// intoTarget adds the sync step, moves the up-to-date probe under the lock and undoes a conflicted merge.
+// intoTarget adds the fetch and the sync step, moves the up-to-date probe under the lock and undoes a conflicted merge.
 func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 	// A failed start still has its undo to run, and every other failed action ends the flow.
 	if lastFailed(snapshot) && snapshot.Outcomes[len(snapshot.Outcomes)-1].Action.Kind != ActionMergeStart {
@@ -232,6 +237,9 @@ func mergeFlow(snapshot Snapshot, intoTarget bool) Answer {
 		return before(FieldMergeUpToDate)
 	case facts.UpToDate != nil && *facts.UpToDate:
 		return Answer{}
+	// The fetch is asked before the lock, so no write queues behind the network.
+	case intoTarget && !facts.Fetched:
+		return before(FieldMergeFetch)
 	// Another fabric process or an operator's plain git may change the pair during the wait for the lock.
 	// The record, the merge state and the dirt are therefore read again under it.
 	// Merge state is asked before the dirt: a conflicted index is dirty too, and the foreign refusal names its remedy.

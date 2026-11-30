@@ -172,6 +172,13 @@
 // A push under a pause defers instead of waiting: it pushes nothing more and leaves its pending flags.
 // It writes no failed-push record.
 // A holder of `fabric.push.lock` writes `fabric.push.holder` so an error wrapping `ErrPushLockBusy` can name it.
+// A pull or a rejected push's replay fetches holding no write lock, and replays under its push lock and write lock.
+// It never waits on one of the two while it holds the other:
+// a pull releases the one it holds and waits on the one it found held, and a retry only tries its write lock.
+// It releases the write lock before any push.
+// A merge into a target fetches its code side before it takes the weft write lock.
+// The weft write lock and the board write lock thus cover local work alone,
+// and a records or board write never waits on a fetch or a push through them.
 // A pusher writes a `pending.records` or `pending.code` flag before it tries the lock,
 // so the last holder to release always sees a flag set after its last push and no committed transition stays unpushed.
 //
@@ -545,7 +552,7 @@
 //
 // `Merge` decides the not-synced precondition twice, because the guard stage never fetches:
 // the guard refuses a diverged target with `branch not synced to upstream`,
-// and the pre-merge sync step re-decides it after its own fetches, fast-forwarding a behind side.
+// and the merge then fetches before the write lock and re-decides it under the lock, fast-forwarding a behind side.
 // A merge verb refuses while the warp checkout's HEAD is detached (`checkout is not on a branch`).
 // A conclude-commit there would be reachable from no ref.
 // The dirty guard reads the code checkout's tracked dirty paths and reports them in `MergeGuardError.DirtyPaths`.

@@ -15,12 +15,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -389,6 +392,68 @@ func TestPull_ReplayHeldByAPauseWithoutTheWeftLocks(t *testing.T) {
 	if waitsBeforeReplay != wantWaitsBeforeReplay {
 		t.Errorf("waits before the replay = %d; want %d: the gated calls of the pull before it, and the admission before the weft locks",
 			waitsBeforeReplay, wantWaitsBeforeReplay)
+	}
+}
+
+// TestPull_ReplayWaitsOnOneWeftLockWithoutTheOther covers a pull whose weft replay finds one of its two locks held.
+// The other lock is free while the pull waits, and the replay lands once the held one is released.
+func TestPull_ReplayWaitsOnOneWeftLockWithoutTheOther(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	tests := []struct {
+		name       string
+		held, free string
+	}{
+		{"PushLockHeld", fabricengine.WeftPushLockFileForTest, fabricengine.WeftWriteLockFileForTest},
+		{"WriteLockHeld", fabricengine.WeftWriteLockFileForTest, fabricengine.WeftPushLockFileForTest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newDivergedWeftFixture(t, "from-clone-b.txt", "b", "", "local-only.txt", "local weft change", "")
+			lockDir := fabriclayout.RecordsLockDirPath(fx.weftPath)
+			if err := os.MkdirAll(lockDir, 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", lockDir, err)
+			}
+			heldPath := filepath.Join(lockDir, tt.held)
+			holder, err := lock.AcquireWriteLock(heldPath)
+			if err != nil {
+				t.Fatalf("take %s: %v", tt.held, err)
+			}
+			releaseHolder := sync.OnceValue(holder.Release)
+			waiting := fabricengine.AwaitLockWaitForTest(t, heldPath)
+			var result fabriclayout.PullResult
+			var pullErr error
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				result, pullErr = fx.f.Pull(fabricengine.SyncOptions{})
+			}()
+			t.Cleanup(func() {
+				_ = releaseHolder()
+				<-finished
+			})
+
+			select {
+			case <-waiting:
+			case <-finished:
+				t.Fatalf("Pull() = (%+v, %v) while %s was held; want it waiting on the lock", result, pullErr, tt.held)
+			case <-time.After(30 * time.Second):
+				// The deadline only bounds a failing test.
+				t.Fatalf("the pull never reached its wait on %s", tt.held)
+			}
+			if !fabricengine.LockFreeForTest(t, filepath.Join(lockDir, tt.free)) {
+				t.Errorf("%s was held while the pull waited on %s; want it free", tt.free, tt.held)
+			}
+			if err := releaseHolder(); err != nil {
+				t.Fatalf("release %s: %v", tt.held, err)
+			}
+			<-finished
+
+			if pullErr != nil || !result.WeftPulled {
+				t.Errorf("Pull() = (%+v, %v); want the weft replayed", result, pullErr)
+			}
+		})
 	}
 }
 

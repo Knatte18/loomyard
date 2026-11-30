@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,6 +191,76 @@ func TestBolt_PushRecordedRetryHeldByAPauseWithoutTheBoardLocks(t *testing.T) {
 	}
 	if !gitkit.IsAncestor(t, f.board, upstream, "HEAD") {
 		t.Errorf("upstream %s missing under HEAD; want the board commit replayed onto it", upstream)
+	}
+	if got, want := gitkit.RevParse(t, f.hub.RecordsBare, "refs/heads/"+f.branch), f.head(); got != want {
+		t.Errorf("origin tip = %s; want the pushed board tip %s", got, want)
+	}
+}
+
+// TestBolt_PushRecordedRetryHoldsTheBoardWriteLockForTheReplayAlone covers a rejected board push.
+// The retry fetches and waits on a held push lock with the board write lock free.
+// The push that follows the replay runs with that lock free too, and lands.
+func TestBolt_PushRecordedRetryHoldsTheBoardWriteLockForTheReplayAlone(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	boardkit.InstallReplay(t)
+	f := newBoltFixture(t)
+	gitkit.CommitFile(t, f.board, "notes/a.md", "a\n", "board change")
+	upstream := f.moveUpstream("notes/up.md", "up\n")
+	writeLockPath, err := fabricengine.BoltLockPath(f.board, fabriclayout.BoardWriteLockFile)
+	if err != nil {
+		t.Fatalf("BoltLockPath: %v", err)
+	}
+	pushLockPath, err := gitrepo.New(f.board).PushLockPath()
+	if err != nil {
+		t.Fatalf("PushLockPath: %v", err)
+	}
+	pushLock, err := lock.AcquireWriteLock(pushLockPath)
+	if err != nil {
+		t.Fatalf("take the push lock: %v", err)
+	}
+	releasePush := sync.OnceValue(pushLock.Release)
+	waiting := fabricengine.AwaitLockWaitForTest(t, pushLockPath)
+	// The first push is rejected before the hook, so the hook holds the push that follows the replay.
+	held, release := holdPushInPreReceive(t, f.hub.RecordsBare)
+	var pushErr error
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		pushErr = f.bolt.PushRecorded(fabricengine.SyncOptions{BackoffSleep: func(time.Duration) {}}, fabricengine.NewMutations(f.hub.Path))
+	}()
+	t.Cleanup(func() {
+		_ = releasePush()
+		release()
+		<-finished
+	})
+
+	select {
+	case <-waiting:
+	case <-finished:
+		t.Fatalf("PushRecorded() = %v with the push lock held; want the retry waiting on it", pushErr)
+	case <-time.After(30 * time.Second):
+		// The deadline only bounds a failing test.
+		t.Fatal("the retry never reached its wait on the push lock")
+	}
+	if got := gitkit.RevParse(t, f.board, "@{u}"); got != upstream {
+		t.Errorf("tracking ref = %s when the retry waited on the push lock; want origin's %s, fetched before the wait", got, upstream)
+	}
+	if !fabricengine.LockFreeForTest(t, writeLockPath) {
+		t.Errorf("the board write lock was held while the retry waited on the push lock; want it free for every board write")
+	}
+	if err := releasePush(); err != nil {
+		t.Fatalf("release the push lock: %v", err)
+	}
+	requireReachedBefore(t, finished, "the replayed push reached origin's hook", held)
+	if !fabricengine.LockFreeForTest(t, writeLockPath) {
+		t.Errorf("the board write lock was held while the replayed commits were pushed; want it free for every board write")
+	}
+	release()
+	<-finished
+
+	if pushErr != nil {
+		t.Fatalf("PushRecorded: %v", pushErr)
 	}
 	if got, want := gitkit.RevParse(t, f.hub.RecordsBare, "refs/heads/"+f.branch), f.head(); got != want {
 		t.Errorf("origin tip = %s; want the pushed board tip %s", got, want)
@@ -607,7 +678,7 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a held push lock delays the drop and the write", func(t *testing.T) {
+	t.Run("a held push lock delays the drop and the write, with the fetch done and the board write lock free", func(t *testing.T) {
 		t.Parallel()
 		f := newBoltFixture(t)
 		f.seedCommitLocal(stencilPath, "old\n")
@@ -617,31 +688,104 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		if err != nil {
 			t.Fatalf("locate the push lock: %v", err)
 		}
+		writeLockPath, err := fabricengine.BoltLockPath(f.board, fabriclayout.BoardWriteLockFile)
+		if err != nil {
+			t.Fatalf("locate the board write lock: %v", err)
+		}
 		pushLock, err := lock.AcquireWriteLock(pushLockPath)
 		if err != nil {
 			t.Fatalf("take the push lock: %v", err)
 		}
+		releasePush := sync.OnceValue(pushLock.Release)
 		var runs int
-		done := make(chan error, 1)
+		var pullErr error
+		finished := make(chan struct{})
 		go func() {
-			_, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
-			done <- err
+			defer close(finished)
+			_, pullErr = f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
 		}()
+		t.Cleanup(func() {
+			_ = releasePush()
+			<-finished
+		})
 
-		// The goroutine cannot signal that it is blocked on the lock, so the check waits a short while;
-		// a call that ignored the lock would already have moved HEAD.
-		time.Sleep(300 * time.Millisecond)
+		// The pull fetches before it waits on the push lock, so the moved tracking ref is the signal that it waits.
+		// A pull that waited on the lock before fetching never moves the ref while the lock is held.
+		deadline := time.Now().Add(10 * time.Second)
+		for gitkit.RevParse(t, f.board, "@{u}") != upstream {
+			if time.Now().After(deadline) {
+				t.Fatalf("the tracking ref never reached upstream %s while the push lock was held; want the fetch done before the wait on the lock", upstream)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !fabricengine.LockFreeForTest(t, writeLockPath) {
+			t.Errorf("the board write lock was held while the pull waited on the push lock; want it free for every board write")
+		}
 		if f.head() != tip {
 			t.Errorf("head moved to %s while the push lock was held, want %s", f.head(), tip)
 		}
-		if err := pushLock.Release(); err != nil {
+		if err := releasePush(); err != nil {
 			t.Fatalf("release the push lock: %v", err)
 		}
-		if err := <-done; err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
+		<-finished
+		if pullErr != nil {
+			t.Fatalf("PullThenCommitWritten: %v", pullErr)
 		}
 		if !gitkit.IsAncestor(t, f.board, upstream, "HEAD") || runs != 1 {
 			t.Errorf("after release: upstream under HEAD = false or %d write runs, want the drop and one write", runs)
+		}
+	})
+
+	t.Run("a held board write lock delays the write, with the push lock free", func(t *testing.T) {
+		t.Parallel()
+		f := newBoltFixture(t)
+		upstream := f.moveUpstream("notes/up.md", "up\n")
+		pushLockPath, err := gitrepo.New(f.board).PushLockPath()
+		if err != nil {
+			t.Fatalf("locate the push lock: %v", err)
+		}
+		writeLockPath, err := fabricengine.BoltLockPath(f.board, fabriclayout.BoardWriteLockFile)
+		if err != nil {
+			t.Fatalf("locate the board write lock: %v", err)
+		}
+		writeLock, err := lock.AcquireWriteLock(writeLockPath)
+		if err != nil {
+			t.Fatalf("take the board write lock: %v", err)
+		}
+		releaseWrite := sync.OnceValue(writeLock.Release)
+		waiting := fabricengine.AwaitLockWaitForTest(t, writeLockPath)
+		var runs int
+		var pullErr error
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			_, pullErr = f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
+		}()
+		t.Cleanup(func() {
+			_ = releaseWrite()
+			<-finished
+		})
+
+		select {
+		case <-waiting:
+		case <-finished:
+			t.Fatalf("PullThenCommitWritten() = %v with the board write lock held; want it waiting on the lock", pullErr)
+		case <-time.After(30 * time.Second):
+			// The deadline only bounds a failing test.
+			t.Fatal("the pull never reached its wait on the board write lock")
+		}
+		if !fabricengine.LockFreeForTest(t, pushLockPath) {
+			t.Errorf("the push lock was held while the pull waited on the board write lock; want it free for its holder to take")
+		}
+		if err := releaseWrite(); err != nil {
+			t.Fatalf("release the board write lock: %v", err)
+		}
+		<-finished
+		if pullErr != nil {
+			t.Fatalf("PullThenCommitWritten: %v", pullErr)
+		}
+		if !gitkit.IsAncestor(t, f.board, upstream, "HEAD") || runs != 1 {
+			t.Errorf("after release: upstream under HEAD = false or %d write runs, want the pull and one write", runs)
 		}
 	})
 }
