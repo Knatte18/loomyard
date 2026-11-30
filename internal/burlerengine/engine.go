@@ -59,6 +59,17 @@ func New(shuttle seatengine.Shuttle, geom Geometry, cfg lenses.Config, stencilsD
 	return &Engine{seats: seats, geom: geom, cfg: cfg, stencilsDir: stencilsDir, frictionDir: frictionDir, languageSkills: languageSkills}
 }
 
+// SeatTables returns the review table and then the fix table of p under opts, as a probe of each half builds them,
+// so a caller can read what each seat is launched with outside a run.
+// It composes no prompt, writes no file and starts nothing.
+// p is not validated, so no path it names has to exist.
+func (e *Engine) SeatTables(p Profile, opts RunOpts) []seatengine.Table {
+	return []seatengine.Table{
+		e.probeTable(&p, opts),
+		p.fixTable(opts, fixSeatValues(&p, fixFilesIn(e.probeDirOf())), e.seatSkills(&p)),
+	}
+}
+
 // seatEngine returns the engine a half runs on, and that its instruction files are rendered for.
 // It is the engine choice names, else the geometry's DefaultEngine.
 func (e *Engine) seatEngine(choice shuttleengine.ModelChoice) string {

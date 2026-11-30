@@ -3,6 +3,7 @@
 package seatengine
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -282,6 +283,45 @@ func TestSeatPrompts_ValuesPromptsAndSpecs(t *testing.T) {
 			t.Errorf("Prompts() with an unlisted blank value = %v, want the blank-value refusal", err)
 		}
 	})
+}
+
+func TestSpecs_MatchTheStartedSpecs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	shuttle := newFakeShuttle(t)
+	engine, geom := engineFixture(t, shuttle)
+	table := engineTable(t.TempDir(), 1)
+	table.Interactive = true
+	table.Seats[0].Skills = []string{"scribe:prose"}
+	table.Seats[1].Engine = "codex"
+
+	specs, err := Specs(geom, table)
+	if err != nil {
+		t.Fatalf("Specs() = %v; want nil error", err)
+	}
+	ended := runAsync(engine, table)
+	shuttle.awaitStarts(len(table.Seats))
+	started := map[string]shuttleengine.Spec{}
+	for _, seat := range table.Seats {
+		started[seat.Name] = shuttle.spec(role(seat.Name))
+	}
+	shuttle.handle(role("")).release(shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, nil)
+	await(t, ended)
+
+	if started[""].HoldDeferral == nil {
+		t.Error("the started lead's spec has no hold deferral; want one")
+	}
+	for name, want := range started {
+		want.HoldDeferral = nil
+		got := specs[name]
+		got.HoldDeferral = nil
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Specs()[%q] = %+v; want the started spec %+v", name, got, want)
+		}
+	}
+	if len(specs) != len(table.Seats) {
+		t.Errorf("Specs() returned %d specs; want one per seat of %d", len(specs), len(table.Seats))
+	}
 }
 
 func TestPrompts_AssistantTable(t *testing.T) {

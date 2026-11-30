@@ -173,6 +173,26 @@ func fixReviewTable(in fixReviewInputs, cfg Config, reg modelspec.Registry) (sea
 	}, nil
 }
 
+// FixReviewSeatTable builds the fix review session's table with stand-ins for a run's own inputs,
+// so a caller can read what its seat is launched with outside a run.
+// The stand-in paths lie under stencilsDir, and nothing is written there.
+// cfg gives the session's model and timeout, and languageSkills the skills it loads after its role's.
+func FixReviewSeatTable(stencilsDir string, cfg Config, reg modelspec.Registry, languageSkills []string) (seatengine.Table, error) {
+	standIn := func(name string) string { return filepath.Join(stencilsDir, "stand-in-"+name) }
+	return fixReviewTable(fixReviewInputs{
+		StencilsDir:        stencilsDir,
+		DecisionRecordPath: standIn("decision-record.md"),
+		Baseline:           "stand-in-baseline",
+		Head:               "stand-in-head",
+		CapReason:          "stand-in cap reason",
+		ReportPath:         standIn("fix-review.md"),
+		TaskBranch:         "stand-in-task",
+		ParentBranch:       "stand-in-parent",
+		Slug:               "stand-in",
+		LanguageSkills:     languageSkills,
+	}, cfg, reg)
+}
+
 // fixReviewEnd names how one fix review session ended.
 type fixReviewEnd string
 
