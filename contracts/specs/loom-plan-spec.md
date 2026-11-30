@@ -273,6 +273,7 @@ Once bound, the bullet collapses to the plain `` - `<glyph>` `` form.
 A symbol `Rename` pair's `New` side is a handle whose declaration is derived from the resolved `Old` side,
 so it needs no head.
 The `Old` side must resolve against the tree before any card runs.
+The one exception is a Go symbol that an unlanded dependency's plan creates, in a plan written ahead of it.
 A plan therefore cannot rename a symbol it creates:
 give the `Create` target its final name (`rename-old-unresolved`).
 

@@ -146,7 +146,7 @@ func TestValidatePlan_AheadSkipDropsScope(t *testing.T) {
 
 // TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates,
 // which the run's plan edits or renames.
-// The snapshot plan names the member by its `plan:` handle.
+// The snapshot plan names the member by its `plan:` handle, or by its glyph once the dependency has built it.
 func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -154,20 +154,29 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 	onePlan := func(label, target string) plankit.Plan {
 		return plankit.Plan{Language: "go", Framing: "Framing.", Cards: []plankit.Card{splitCard(1, "only", label, target)}}
 	}
+	const (
+		handle = "plan:sub#Gadget` -> `func Gadget()"
+		method = "plan:sub#Gadget.Spin` -> `func (g Gadget) Spin()"
+	)
 	for _, tt := range []struct {
-		name         string
-		merged       bool
-		declared     bool
-		rename       bool
-		wantNotFound bool
+		name     string
+		merged   bool
+		declared bool
+		// created is the snapshot plan's Create bullet, handle when empty.
+		created string
+		// renameOld and renameNew make the run's plan rename the one to the other instead of editing the member.
+		renameOld, renameNew string
+		wantNotFound         bool
 		// wantUnderivable is whether the Rename pair's new declaration cannot be derived or named.
 		wantUnderivable bool
 	}{
 		{name: "an unmerged record admits the member the tree lacks"},
 		{name: "a merged record checks the tree that lacks the member", merged: true, wantNotFound: true},
 		{name: "a merged record passes the member the tree declares", merged: true, declared: true},
-		{name: "an unmerged record admits a rename of the member the tree lacks", rename: true},
-		{name: "a merged record refuses a rename of the member the tree lacks", merged: true, rename: true, wantNotFound: true, wantUnderivable: true},
+		{name: "an unmerged record admits a rename of the member the tree lacks", renameOld: "sub#Gadget", renameNew: "plan:sub#Gizmo"},
+		{name: "an unmerged record admits a rename of a member the dependency has built", created: "sub#Gadget", renameOld: "sub#Gadget", renameNew: "plan:sub#Gizmo"},
+		{name: "an unmerged record admits a rename of a method the tree lacks", created: method, renameOld: "sub#Gadget.Spin", renameNew: "plan:sub#Gadget.Whirl"},
+		{name: "a merged record refuses a rename of the member the tree lacks", merged: true, renameOld: "sub#Gadget", renameNew: "plan:sub#Gizmo", wantNotFound: true, wantUnderivable: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -179,11 +188,15 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 			worktreeRoot := plankit.Repo(t, map[string]string{"sub/a.go": source})
 			snapshotDir := seedAheadRun(t, anchorPath, true, tt.merged)
 			current := onePlan("Edit", "sub#Gadget")
-			if tt.rename {
-				current = onePlan("Rename", "`sub#Gadget` -> `plan:sub#Gizmo`")
+			if tt.renameOld != "" {
+				current = onePlan("Rename", "`"+tt.renameOld+"` -> `"+tt.renameNew+"`")
 			}
 			plankit.Write(t, planparser.PlanDir(anchorPath), current)
-			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), onePlan("Create", "plan:sub#Gadget` -> `func Gadget()"))
+			created := tt.created
+			if created == "" {
+				created = handle
+			}
+			plankit.Write(t, loomengine.AheadSnapshotPlanDir(snapshotDir), onePlan("Create", created))
 
 			findings, err := validateAheadPlan(t, anchorPath, worktreeRoot, PlanContext{})
 			if err != nil {
@@ -198,6 +211,17 @@ func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 			})
 			if underivable != tt.wantUnderivable {
 				t.Errorf("ValidatePlan() reports an underivable rename = %v; want %v (findings %+v)", underivable, tt.wantUnderivable, findings)
+			}
+			if tt.renameOld == "" {
+				return
+			}
+			// The gate respells the new handle on disk as the glyph it derived, so a wrong derivation shows here.
+			rewritten, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+			if err != nil {
+				t.Fatalf("ParsePlan() = _, %v; want nil error", err)
+			}
+			if got := rewritten.Cards[0].Pairs[0].New; got != tt.renameNew {
+				t.Errorf("ValidatePlan() left the pair's new side %q; want %q", got, tt.renameNew)
 			}
 		})
 	}

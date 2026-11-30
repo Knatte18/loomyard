@@ -136,9 +136,8 @@ Under `language: none` the glyph checks are skipped:
   A symbol the same plan creates does not resolve either.
   Way forward: give the `Create` target its final name.
   While the run's plan-ahead record exists and is not marked merged,
-  a Go symbol that a dependency's snapshot plan creates with a declaration head is renamed from that head.
-  A C# member such a plan creates, or a symbol it only names as a `Rename` `New` side,
-  is renamed only after the dependency merges.
+  a Go symbol that a dependency's snapshot plan creates passes, its new glyph derived from the old one.
+  A C# member such a plan creates is renamed only after the dependency merges.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
 - `rename-leaves-test` — under `go`, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
   a card lists a test named after it under `Edit` in the same unit, and no pair renames that test.
