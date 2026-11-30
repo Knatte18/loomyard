@@ -1140,50 +1140,79 @@ func TestReconcileHubWideAt_SeedOnlyFileFollowsItsTemplate(t *testing.T) {
 	}
 }
 
-// TestReconcileHubWideAt_ProfilesStillLoadAfterTheArrasBlocksDrop pins a hub's upgrade past the arras blocks.
-// Its profiles.yaml and template base hold the template that still covered arras, with an operator's defaults.arras.
+// TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop pins a hub's upgrade past the arras or pawl blocks.
+// Its profiles.yaml and template base hold a template that still covered the recipe, with an operator's default for it.
 // The follow and then the module's registered reinterpretations leave a file that loads.
-// The default stays only while the profile it names keeps an arras block.
-func TestReconcileHubWideAt_ProfilesStillLoadAfterTheArrasBlocksDrop(t *testing.T) {
+// The default stays only while the profile it names keeps a block for the recipe.
+func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const (
-		raddleBlock = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
-		arrasBlock  = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
-		ownBlock    = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
+		raddleBlock   = "  raddle:\n    loom: {raddle: {auto_approve: false}}\n"
+		arrasBlock    = "  arras:\n    loom: {split: {max_bounces: 1, hard_max_bounces: 2}}\n"
+		ownArrasBlock = "  arras:\n    loom: {split: {max_bounces: 4, hard_max_bounces: 5}}\n"
+		pawlBlock     = "  pawl:\n    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}\n"
+		ownPawlBlock  = "  pawl:\n    loom: {code: {max_bounces: 4, hard_max_bounces: 5}}\n"
 	)
-	withBlocks := strings.ReplaceAll(runprofile.ConfigTemplate(), raddleBlock, raddleBlock+arrasBlock)
-	older := strings.Replace(withBlocks, "  raddle: light\n", "  raddle: light\n  arras: solid\n", 1)
-	repointed := strings.Replace(older, "  arras: solid\n", "  arras: light\n", 1)
 	m, ok := configreg.Lookup(runprofile.ModuleName)
 	if !ok {
 		t.Fatalf("module %q is not registered", runprofile.ModuleName)
 	}
 
 	tests := []struct {
-		name    string
-		hubFile string
-		// wantDefault is the arras default the loaded file holds, empty for none.
+		name   string
+		recipe string
+		// block is the recipe's block in every starting profile of the older template;
+		// ownBlock replaces it in the light profile when edited is set.
+		block, ownBlock string
+		edited          bool
+		// wantDefault is the recipe's default the loaded file holds, empty for none.
 		wantDefault string
 		// wantLines holds the opening of each rewrote or flagged line, in order.
 		wantLines []string
 	}{
 		{
-			name:      "a default repointed at a profile left as shipped is dropped",
-			hubFile:   repointed,
+			name:      "an arras default repointed at a profile left as shipped is dropped",
+			recipe:    "arras",
+			block:     arrasBlock,
+			ownBlock:  ownArrasBlock,
 			wantLines: []string{"defaults.arras: light is dropped"},
 		},
 		{
-			name:        "a default naming a profile whose arras block the operator edited stays",
-			hubFile:     strings.Replace(repointed, raddleBlock+arrasBlock+"solid:", raddleBlock+ownBlock+"solid:", 1),
+			name:        "an arras default naming a profile whose arras block the operator edited stays",
+			recipe:      "arras",
+			block:       arrasBlock,
+			ownBlock:    ownArrasBlock,
+			edited:      true,
+			wantDefault: "light",
+		},
+		{
+			name:      "a pawl default repointed at a profile left as shipped is dropped",
+			recipe:    "pawl",
+			block:     pawlBlock,
+			ownBlock:  ownPawlBlock,
+			wantLines: []string{"defaults.pawl: light is dropped"},
+		},
+		{
+			name:        "a pawl default naming a profile whose pawl block the operator edited stays",
+			recipe:      "pawl",
+			block:       pawlBlock,
+			ownBlock:    ownPawlBlock,
+			edited:      true,
 			wantDefault: "light",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			withBlocks := strings.ReplaceAll(runprofile.ConfigTemplate(), raddleBlock, raddleBlock+tt.block)
+			older := strings.Replace(withBlocks, "  raddle: light\n", "  raddle: light\n  "+tt.recipe+": solid\n", 1)
+			hubFile := strings.Replace(older, "  "+tt.recipe+": solid\n", "  "+tt.recipe+": light\n", 1)
+			if tt.edited {
+				hubFile = strings.Replace(hubFile, raddleBlock+tt.block+"solid:", raddleBlock+tt.ownBlock+"solid:", 1)
+			}
 			boardDir := t.TempDir()
-			writeModuleFile(t, boardDir, runprofile.ModuleName, tt.hubFile)
+			writeModuleFile(t, boardDir, runprofile.ModuleName, hubFile)
 			if err := os.WriteFile(configengine.TemplateBaseFile(boardDir, runprofile.ModuleName), []byte(older), 0o644); err != nil {
 				t.Fatalf("write the template base: %v", err)
 			}
@@ -1211,8 +1240,8 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterTheArrasBlocksDrop(t *testing.
 			if err != nil {
 				t.Fatalf("Load() after the upgrade: %v; file:\n%s", err, hub)
 			}
-			if got := profiles.Defaults["arras"]; got != tt.wantDefault {
-				t.Errorf("Load() defaults.arras = %q; want %q", got, tt.wantDefault)
+			if got := profiles.Defaults[tt.recipe]; got != tt.wantDefault {
+				t.Errorf("Load() defaults.%s = %q; want %q", tt.recipe, got, tt.wantDefault)
 			}
 		})
 	}

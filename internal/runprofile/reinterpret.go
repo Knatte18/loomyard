@@ -1,5 +1,5 @@
 // reinterpret.go carries a hub's profiles.yaml across template changes the reconcile's follow alone gets wrong:
-// the drop of the starting profiles' arras blocks,
+// the drop of the starting profiles' arras blocks and then their pawl blocks,
 // and the jacquard blocks the profiles gained beside their tapestry blocks.
 
 package runprofile
@@ -20,6 +20,10 @@ import (
 // ArrasDefaultReinterpretationID names the change that stopped the starting profiles covering the arras recipe.
 const ArrasDefaultReinterpretationID = "profiles-arras-default-dropped"
 
+// PawlDefaultReinterpretationID names the change that stopped the starting profiles covering the pawl recipe.
+// That recipe's rows hold no review perch a block could tune.
+const PawlDefaultReinterpretationID = "profiles-pawl-default-dropped"
+
 // JacquardBlocksReinterpretationID names the change that gave each profile holding a tapestry block a jacquard block.
 const JacquardBlocksReinterpretationID = "profiles-jacquard-blocks"
 
@@ -36,11 +40,30 @@ const (
 // ReinterpretArrasDefault repairs the bytes of a hub profiles.yaml that its arras default keeps from loading.
 // It drops defaults.arras when the profile it names holds no arras block.
 // It keeps comments and every other key.
+// It reports the drop as one flagged line with a way forward.
+// A default written through an alias or a merge key is flagged for a hand edit, and the file is left as it is.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func ReinterpretArrasDefault(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return dropUncoveredDefault(existing, shedrun.RecipeArras)
+}
+
+// ReinterpretPawlDefault repairs the bytes of a hub profiles.yaml that its pawl default keeps from loading.
+// It drops defaults.pawl when the profile it names holds no pawl block.
+// It keeps comments and every other key.
+// It reports the drop as one flagged line with a way forward.
+// A default written through an alias or a merge key is flagged for a hand edit, and the file is left as it is.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func ReinterpretPawlDefault(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	return dropUncoveredDefault(existing, shedrun.RecipePawl)
+}
+
+// dropUncoveredDefault drops recipe's default from the profiles file existing.
+// It does so only when the profile that default names holds no block for recipe.
+// It keeps comments and every other key.
 // The drop does not keep what the default meant, so it is reported as one flagged line with a way forward.
 // A default written through an alias or a merge key is flagged for a hand edit, and the file is left as it is.
 // A file with no such default is returned unchanged, with no line.
-// The worktrees argument is unused, as the rewrite judges the file alone.
-func ReinterpretArrasDefault(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+func dropUncoveredDefault(existing []byte, recipe string) (rewritten []byte, rewrote, flagged []string, err error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(existing, &document); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse the profiles config: %w", err)
@@ -54,18 +77,18 @@ func ReinterpretArrasDefault(existing []byte, _ []configengine.HubWorktree) (rew
 		return nil, nil, nil, fmt.Errorf("decode the profiles config: %w", err)
 	}
 	defaults, _ := entries[DefaultsEntry].(map[string]any)
-	name, named := defaults[shedrun.RecipeArras].(string)
+	name, named := defaults[recipe].(string)
 	if !named {
 		return existing, nil, nil, nil
 	}
 	profile, _ := entries[name].(map[string]any)
-	if _, covered := profile[shedrun.RecipeArras]; covered {
+	if _, covered := profile[recipe]; covered {
 		return existing, nil, nil, nil
 	}
 	defaultsNode := mappingValue(document.Content[0], DefaultsEntry)
-	if defaultsNode == nil || holdsBesideOwnKey(defaultsNode, shedrun.RecipeArras) || !removeMappingKey(defaultsNode, shedrun.RecipeArras) {
+	if defaultsNode == nil || holdsBesideOwnKey(defaultsNode, recipe) || !removeMappingKey(defaultsNode, recipe) {
 		line := fmt.Sprintf("%s.%s: %s names a profile with no %s block, so the file does not load, and it is written through an alias or a merge key; "+
-			"way forward: remove that default by hand with `lym config profiles`", DefaultsEntry, shedrun.RecipeArras, name, shedrun.RecipeArras)
+			"way forward: remove that default by hand with `lym config profiles`", DefaultsEntry, recipe, name, recipe)
 		return existing, nil, []string{line}, nil
 	}
 	rewritten, err = encodeDocument(&document)
@@ -75,7 +98,7 @@ func ReinterpretArrasDefault(existing []byte, _ []configengine.HubWorktree) (rew
 	line := fmt.Sprintf("%s.%s: %s is dropped, even where another notice lists it as kept, since profile %s holds no %s block, "+
 		"so such a task naming no profile now runs on the hub's own config; "+
 		"way forward: to keep a default, add the block with `lym config profiles --set %s.%s='<json object>'`, then set the default again",
-		DefaultsEntry, shedrun.RecipeArras, name, name, shedrun.RecipeArras, name, shedrun.RecipeArras)
+		DefaultsEntry, recipe, name, name, recipe, name, recipe)
 	return rewritten, nil, []string{line}, nil
 }
 

@@ -22,7 +22,6 @@ defaults:
   motif: solid
   jacquard: solid
   darn: light
-  pawl: light
   raddle: light
 speed:
   tapestry:
@@ -35,8 +34,6 @@ speed:
     loom: {discussion: {max_bounces: 0, hard_max_bounces: 1}}
   darn:
     loom: {code: {max_bounces: 0, hard_max_bounces: 1, reviewer_model: "opus[medium]"}}
-  pawl:
-    loom: {code: {max_bounces: 0, hard_max_bounces: 1}}
   sampler:
     loom: {code: {max_bounces: 0, hard_max_bounces: 1}}
   raddle:
@@ -52,8 +49,6 @@ light:
     loom: {discussion: {max_bounces: 1, hard_max_bounces: 2}}
   darn:
     loom: {code: {max_bounces: 1, hard_max_bounces: 2, reviewer_model: "opus[medium]"}}
-  pawl:
-    loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
   sampler:
     loom: {code: {max_bounces: 1, hard_max_bounces: 2}}
     sampler: {code_review: true}
@@ -70,8 +65,6 @@ solid:
     loom: {discussion: {max_bounces: 2, hard_max_bounces: 3}}
   darn:
     loom: {code: {max_bounces: 2, hard_max_bounces: 3, reviewer_model: "opus[medium]"}}
-  pawl:
-    loom: {code: {max_bounces: 2, hard_max_bounces: 3}}
   sampler:
     loom: {code: {max_bounces: 2, hard_max_bounces: 3}}
     sampler: {code_review: true}
@@ -88,8 +81,6 @@ wide:
     loom: {discussion: {max_bounces: 3, hard_max_bounces: 4}}
   darn:
     loom: {code: {max_bounces: 3, hard_max_bounces: 4, reviewer_model: "opus[medium]"}}
-  pawl:
-    loom: {code: {max_bounces: 3, hard_max_bounces: 4}}
   sampler:
     loom: {code: {max_bounces: 3, hard_max_bounces: 4}}
     sampler: {code_review: true}

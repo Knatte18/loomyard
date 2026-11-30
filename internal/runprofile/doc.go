@@ -4,7 +4,7 @@
 // A profile maps a recipe name, such as `tapestry` or `darn`, to that recipe's settings.
 // The settings take the shape of a board task's `run_settings`: module name to that module's config keys.
 // One profile name serves every recipe, and each recipe's block may set the same key to its own value:
-// darn's and pawl's Code-Review perch read the `loom.code` area,
+// tapestry's and darn's Code-Review perches read the `loom.code` area,
 // so each recipe's block sets `loom.code.max_bounces` for its own runs.
 // The reserved top-level `defaults` entry maps a recipe name to the profile a task of that recipe takes.
 // A task takes it when it names no profile.
@@ -18,11 +18,13 @@
 // The template's starting profiles are a ladder of review rounds per perch, `speed`, `light`, `solid` and `wide`.
 // Each perch's hard cap is its rounds plus one.
 // `docs` is a darn-only profile for prose and config value edits.
-// No starting profile or default covers the `arras` recipe, which is kept in code but not offered,
-// so an arras run naming no profile runs on the hub's own config.
-// The reconcile drops a starting profile's arras block that the hub left as shipped.
-// A `defaults.arras` naming a profile left with no arras block would then keep the file from loading.
-// A one-time reinterpretation drops that default.
+// No starting profile or default covers the `arras` or `pawl` recipe.
+// The `arras` recipe is kept in code but not offered.
+// The `pawl` recipe is a beam's run, whose rows hold no review perch a block could tune.
+// An arras or pawl run naming no profile runs on the hub's own config.
+// The reconcile drops a starting profile's arras or pawl block that the hub left as shipped.
+// A default for either recipe naming a profile left with no block for it would then keep the file from loading.
+// A one-time reinterpretation per recipe drops that default.
 // Each profile holding a `tapestry` block also holds a `jacquard` block.
 // The two hold the same settings, except that the jacquard block holds no `loom.discussion`.
 // The reason is that a jacquard run holds tapestry's rows after Discussion.

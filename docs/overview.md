@@ -552,7 +552,8 @@ User-facing modules each get one `lym <module>` namespace:
   Seed-Child writes the profile's block for the task's recipe under the task's `run_settings`.
   A task naming no profile takes its recipe's default profile.
   The starting profiles are the ladder `speed`, `light`, `solid` and `wide`, plus the darn-only `docs`.
-  No starting profile or default covers `arras`, a recipe kept in code but not offered.
+  No starting profile or default covers `arras`, a recipe kept in code but not offered,
+  or `pawl`, a beam's run, whose rows hold no review perch a block could tune.
   `lym config profiles --set <name>='<json object>'` adds or replaces one whole profile,
   and a dotted key such as `docs.darn.loom.code.max_bounces=0` sets one value inside it.
   See [internal/runprofile](../internal/runprofile/doc.go). ✅ Implemented.

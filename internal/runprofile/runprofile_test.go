@@ -45,7 +45,7 @@ func TestLoad(t *testing.T) {
 		{
 			name:         "no file reads the template's ladder, docs and defaults",
 			wantNames:    []string{"docs", "light", "solid", "speed", "wide"},
-			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "pawl": "light", "raddle": "light"},
+			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "raddle": "light"},
 		},
 		{
 			name:         "a removed starting profile stays removed",
@@ -101,7 +101,8 @@ func TestLoad(t *testing.T) {
 // Only the darn block sets the Code-Review reviewer, to opus[medium].
 // Each profile's motif block holds its tapestry block's Discussion perch and nothing else.
 // Each profile's jacquard block holds its tapestry block's Plan and Code perches and no Discussion perch.
-// No profile holds an arras block, since the arras recipe is not offered.
+// No profile holds an arras block, since the arras recipe is not offered,
+// and no profile or default covers pawl, whose rows hold no review perch.
 //
 //testtiming:keep pins the template's per-block loom.code.reviewer_model values, which the lookup tests over a fixture file cannot see
 func TestTemplateLadder(t *testing.T) {
@@ -114,8 +115,8 @@ func TestTemplateLadder(t *testing.T) {
 	perch := func(rounds int) map[string]int {
 		return map[string]int{"max": rounds, "hard": rounds + 1}
 	}
-	if got, err := profiles.Default("pawl"); got != "light" || err != nil {
-		t.Errorf("Default(pawl) = %q, %v; want light", got, err)
+	if got, err := profiles.Default("pawl"); got != "" || err != nil {
+		t.Errorf("Default(pawl) = %q, %v; want none, so a pawl run naming no profile runs on the hub's config", got, err)
 	}
 	if got, err := profiles.Default("motif"); got != "solid" || err != nil {
 		t.Errorf("Default(motif) = %q, %v; want solid", got, err)
@@ -156,13 +157,6 @@ func TestTemplateLadder(t *testing.T) {
 			}
 			darnKeys := darn["loom"].(map[string]any)
 			got["darn code"] = areaRounds(darnKeys, "code")
-			pawl, err := profiles.Settings(tt.profile, "pawl")
-			if err != nil {
-				t.Fatal(err)
-			}
-			pawlKeys := pawl["loom"].(map[string]any)
-			got["pawl code"] = areaRounds(pawlKeys, "code")
-			want["pawl code"] = perch(tt.darnCode)
 			sampler, err := profiles.Settings(tt.profile, "sampler")
 			if err != nil {
 				t.Fatal(err)
@@ -196,8 +190,10 @@ func TestTemplateLadder(t *testing.T) {
 			if !reflect.DeepEqual(motif, wantMotif) {
 				t.Errorf("Settings(%s, motif) = %v; want %v", tt.profile, motif, wantMotif)
 			}
-			if arras, err := profiles.Settings(tt.profile, "arras"); err == nil {
-				t.Errorf("Settings(%s, arras) = %v, nil; want the refusal for a profile holding no arras block", tt.profile, arras)
+			for _, uncovered := range []string{"arras", "pawl"} {
+				if block, err := profiles.Settings(tt.profile, uncovered); err == nil {
+					t.Errorf("Settings(%s, %s) = %v, nil; want the refusal for a profile holding no %s block", tt.profile, uncovered, block, uncovered)
+				}
 			}
 			wantReview := tt.profile != "speed"
 			samplerKeys, _ := sampler["sampler"].(map[string]any)
@@ -207,7 +203,7 @@ func TestTemplateLadder(t *testing.T) {
 			if !wantReview && sampler["sampler"] != nil {
 				t.Errorf("Settings(%s, sampler) sampler = %v; want no sampler key, leaving code_review false", tt.profile, sampler["sampler"])
 			}
-			blockKeys := map[string]map[string]any{"tapestry": tapestry["loom"].(map[string]any), "jacquard": jacquardLoom, "darn": darnKeys, "pawl": pawlKeys, "sampler": samplerLoom}
+			blockKeys := map[string]map[string]any{"tapestry": tapestry["loom"].(map[string]any), "jacquard": jacquardLoom, "darn": darnKeys, "sampler": samplerLoom}
 			for block, keys := range blockKeys {
 				code := keys["code"].(map[string]any)
 				fan, present := code["reviewer_fan"]
