@@ -272,9 +272,9 @@
 //     A run whose level never read keeps no reading, so its first read tells the standing stop.
 //   - The level kept is the one read ahead of the Land row:
 //     the task worktree that sets it is torn down before batten reads done, so a later read would answer a parent's.
-//   - A stop is a derived state of paused, halted, cancelling, cancelled or landed,
+//   - A stop is a derived state of paused, halted, cancelling or cancelled,
 //     a batten state other than running, or a child state other than running or done.
-//     A finished child is no stop, so a normal landing tells only its landed line,
+//     A finished child is no stop, so a normal landing tells no stop,
 //     while a failed Land or Worktree-Teardown row stops batten and tells its own.
 //     A stop is new when the derived state, batten's state, the child's state, whether the child is read
 //     or the episode changed.
@@ -282,7 +282,7 @@
 //   - A run listed Waiting, whose live driver waits out a network failure, keeps its last reading and owes no line.
 //   - A run listed WaitDied, whose driver died while it waited, reads as one stop,
 //     and its line names the producer and failure class the wait record holds.
-//   - A landed run whose `beam.land_notice` read on owes no line, since the landing notice reports it.
+//   - A landed run owes no line at any level, since `beam.land_notice` is the one setting for landing mail.
 //   - The memory is State.Watches, keyed by slug, which outlives the run's entry in the pass records.
 //     It is dropped once the run is no longer listed, owes nothing and has no batten status.
 //   - An owed line stays in the memory until Deps.RunWatch.Post posts it, oldest first.

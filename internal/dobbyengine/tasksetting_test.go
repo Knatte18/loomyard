@@ -103,6 +103,7 @@ func TestLookupTaskSettings(t *testing.T) {
 		{name: "a lower value overrides a parent's on", task: "off", parent: "on", want: "off", wantSource: 0},
 		{name: "a lower value overrides a parent's off", task: "on", parent: "off", want: "on", wantSource: 0},
 		{name: "the prime's own file applies when nothing nearer sets the key", prime: "off", want: "off", wantSource: 2},
+		{name: "the prime's on reaches a task when nothing nearer sets the key", prime: "on", want: "on", wantSource: 2},
 	}
 	for _, key := range []string{PullRequestKey, LandNoticeKey, AutonomyKey} {
 		for _, tt := range tests {

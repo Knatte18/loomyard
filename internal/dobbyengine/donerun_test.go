@@ -305,11 +305,11 @@ func TestClearDoneRuns(t *testing.T) {
 		d.runWatch(context.Background(), cleared)
 		d.clearDoneRuns(cleared)
 
-		if want := []string{"[run watch] " + slug + ": landed; batten done at Done; child none; since 2026-11-15T12:00:00Z"}; !slices.Equal(posted, want) {
-			t.Errorf("lines posted = %q; want %q", posted, want)
+		if len(posted) != 0 {
+			t.Errorf("lines posted = %q; want none for a landed run", posted)
 		}
 		if !slices.Equal(calls, []string{slug}) {
-			t.Errorf("ClearDoneRun calls = %v; want the one call once the landed line posted", calls)
+			t.Errorf("ClearDoneRun calls = %v; want the one call once the level reads", calls)
 		}
 	})
 }

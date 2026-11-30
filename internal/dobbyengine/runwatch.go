@@ -86,10 +86,6 @@ type RunWatchState struct {
 	Level string `json:"level,omitempty"`
 	// Last is the last reading the watch handled, nil while there is none.
 	Last *WatchReading `json:"last,omitempty"`
-	// LandNotice is the run's beam.land_notice reading copied ahead of its Land row, nil while none was copied.
-	LandNotice *bool `json:"land_notice,omitempty"`
-	// AheadOfLand reports that the run was ahead of its Land row at the last tick that listed it.
-	AheadOfLand bool `json:"ahead_of_land,omitempty"`
 	// Owed is the lines still to post, oldest first.
 	Owed []OwedWatchLine `json:"owed,omitempty"`
 	// GateHolds is the gate holds of the run already noticed.
@@ -120,17 +116,11 @@ func (d *daemon) runWatch(ctx context.Context, now time.Time) {
 	listed := make(map[string]bool, len(d.listedRuns))
 	for _, run := range d.listedRuns {
 		listed[run.Slug] = true
-		watches[run.Slug] = d.watchRun(now, run, watches[run.Slug], record.LandNotices[run.Slug])
+		watches[run.Slug] = d.watchRun(now, run, watches[run.Slug])
 	}
 	for slug, watch := range watches {
 		if listed[slug] {
 			continue
-		}
-		// The landing memory of a run first listed again past Land is gone for good,
-		// so the copy would skip a line nothing else sends.
-		if _, remembered := record.LandNotices[slug]; watch.AheadOfLand && !remembered {
-			watch.LandNotice = nil
-			watches[slug] = watch
 		}
 		if len(watch.Owed) > 0 || d.deps.StatusExists == nil {
 			continue
@@ -167,13 +157,7 @@ func (d *daemon) recordWatches(watches map[string]RunWatchState) bool {
 }
 
 // watchRun returns run's memory after this tick's reading, with the line it owes, if any.
-func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState, landNote LandNoticeState) RunWatchState {
-	// Copied ahead of Land and before the level is read, since the landing notice drops its memory once it posted.
-	if !run.PastLand && landNote.read() {
-		requested := landNote.Requested
-		watch.LandNotice = &requested
-	}
-	watch.AheadOfLand = !run.PastLand
+func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState) RunWatchState {
 	// Past Land the task's worktree, where its own setting lives, is torn down, so a read would answer a parent's.
 	if !run.PastLand || watch.Level == "" {
 		level, err := d.deps.RunWatch.Level(run.Slug)
@@ -198,7 +182,8 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState, landN
 	if last != nil && reading.compared() == last.compared() {
 		return watch
 	}
-	if watch.Level == RunWatchOff {
+	// beam.land_notice is the one setting for landing mail, so the watch tells no landing at any level.
+	if watch.Level == RunWatchOff || reading.Run == string(runfsm.Landed) {
 		return watch
 	}
 	if watch.Level == RunWatchStops {
@@ -209,10 +194,6 @@ func (d *daemon) watchRun(now time.Time, run RunView, watch RunWatchState, landN
 			reading.ChildRead == last.ChildRead && reading.Episode == last.Episode && reading.WaitDied == last.WaitDied {
 			return watch
 		}
-	}
-	// The landing notice reports this landing.
-	if reading.Run == string(runfsm.Landed) && watch.LandNotice != nil && *watch.LandNotice {
-		return watch
 	}
 	told := reading
 	if reading.WaitDied {
@@ -278,16 +259,16 @@ func (d *daemon) readWatchedRun(now time.Time, run RunView, watch *RunWatchState
 }
 
 // watchStop reports whether reading shows a run that stopped.
-// A run has stopped when its derived state is paused, halted, cancelling, cancelled or landed.
+// A run has stopped when its derived state is paused, halted, cancelling or cancelled.
 // It has also stopped when batten's state is not running, or when its child's state is neither running nor done.
 // A driver that died while it waited is a stop too.
-// A finished child is no stop, since its run goes on to land and the landed state tells the landing once.
+// A finished child is no stop, since its run goes on to land.
 func watchStop(reading WatchReading) bool {
 	if reading.WaitDied {
 		return true
 	}
 	switch runfsm.State(reading.Run) {
-	case runfsm.Paused, runfsm.Halted, runfsm.Cancelling, runfsm.Cancelled, runfsm.Landed:
+	case runfsm.Paused, runfsm.Halted, runfsm.Cancelling, runfsm.Cancelled:
 		return true
 	}
 	childStopped := reading.ChildRead && reading.ChildState != childStateRunning && reading.ChildState != childStateDone

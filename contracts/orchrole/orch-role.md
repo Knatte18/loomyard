@@ -105,8 +105,7 @@ Only these reach you:
 - A line from the same senders opening `[operator] severe halt`, sent while your slack button is off:
   `role-autonomy.md`'s section Severe halts says how to handle it.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:
-  a line whose state is `landed` reports a landing and is no stop;
-  any other stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
+  a stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;
   a `rows` progress line asks for nothing.
 - A line opening `raddle: the proposal for the Sketch <slug> passes its checks and waits for the operator's approval`.
   It is no stop: put it to the operator with the run's attach command.
@@ -373,8 +372,9 @@ The copy includes the timeout value, since only a fork inherits that prompt.
 ## After landing
 
 A task run lands with no action from you.
-A landing that succeeds is reported by a `[run watch]` line at `landed` under `beam.run_watch: stops` or `rows`,
-or, with `beam.land_notice` on, by the landing notice in its place.
+A landing that succeeds is reported only by the landing notice, sent when the task's `beam.land_notice` reads on;
+no `[run watch]` line reports a landing.
+The setting is on for every task through the prime's `beam.yaml`, never set per task, though a task may turn it off.
 That report asks for nothing.
 A records-stop line comes besides when the prime's records side did not pull.
 Batten's Land row pulls the prime, runs the hub's `landing.deploy` command and prunes the board.

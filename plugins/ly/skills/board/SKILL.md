@@ -273,4 +273,5 @@ A task waiting on a note waits until the note becomes a task and lands, or is re
 A body holds an entry's design while it is unbuilt.
 The task that builds it documents the result in the repository and never rewrites its own entry's body or scope:
 the landing marks the entry done, and `lym board prune` removes it.
-A landing notice is asked for through `run_settings` `{"beam": {"land_notice": "on"}}`, and prune removes every done entry.
+The landing notice is on for every task through the prime's `beam.yaml`;
+a task turns its own off through `run_settings` `{"beam": {"land_notice": "off"}}`, and prune removes every done entry.

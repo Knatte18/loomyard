@@ -99,11 +99,6 @@ func (w *watchFake) tickUnlisted() {
 	w.h.tick(false)
 }
 
-// landNotice makes the landing notice read on for the run.
-func (w *watchFake) landNotice() {
-	w.h.d.deps.LandNotice = func(string) (bool, error) { return true, nil }
-}
-
 func (w *watchFake) memory() (RunWatchState, bool) {
 	w.t.Helper()
 	watch, found := w.h.stateRecord().Watches["task"]
@@ -118,14 +113,20 @@ func landingView(run *RunView) {
 	run.Run, run.Producer, run.PastLand = runfsm.Landing, "Land", true
 }
 
+// teardownBlocked makes batten blocked at a refused Worktree-Teardown.
+func teardownBlocked(run *RunView) {
+	run.State, run.Producer, run.Error = "blocked", "Worktree-Teardown", "the teardown refused"
+}
+
 func TestRunWatch(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const (
 		head    = "[run watch] task: running; batten running at Run-Shed; child "
-		landed  = "[run watch] task: landed; batten done at Done; child running at Plan-Write"
 		blocked = head + "blocked at Plan-Write"
+		// teardownRefused is the stop of a failed Worktree-Teardown past the Land row.
+		teardownRefused = "[run watch] task: landing; batten blocked at Worktree-Teardown; child running at Plan-Write; the teardown refused"
 	)
 
 	tests := []struct {
@@ -294,7 +295,7 @@ func TestRunWatch(t *testing.T) {
 			want: []string{"[run watch] task: cancelling; batten running at Run-Shed; child done at Land"},
 		},
 		{
-			name: "ANormalLandingPostsOnlyItsLandedLine",
+			name: "ANormalLandingPostsNoLine",
 			act: func(_ *testing.T, w *watchFake) {
 				w.tick()
 				w.writeChild("done", "Finalize")
@@ -302,7 +303,19 @@ func TestRunWatch(t *testing.T) {
 				w.tick(landingView, func(r *RunView) { r.Producer = "Worktree-Teardown" })
 				w.tick(landedView)
 			},
-			want: []string{"[run watch] task: landed; batten done at Done; child done at Finalize"},
+		},
+		{
+			name: "ALandingUnderRowsPostsItsRowsButNoLandedLine",
+			act: func(_ *testing.T, w *watchFake) {
+				w.level = RunWatchRows
+				w.tick()
+				w.tick(landingView)
+				w.tick(landedView)
+			},
+			want: []string{
+				"[run watch] task: running; batten running at Run-Shed; child running at Plan-Write",
+				"[run watch] task: landing; batten running at Land; child running at Plan-Write",
+			},
 		},
 		{
 			name: "APausedLandingPostsItsLine",
@@ -495,73 +508,12 @@ func TestRunWatch(t *testing.T) {
 			want: []string{head + "failed at Finalize; the driver died waiting at Finalize on a git-transport failure"},
 		},
 		{
-			name: "ALandedRunWithLandNoticeOffPostsOnceAndAVanishedChildStatusPostsNothing",
+			name: "ACancelledRunPostsItsLine",
 			act: func(_ *testing.T, w *watchFake) {
-				w.tick()
-				w.tick(landedView)
-				w.childMissing, w.childWritten = true, time.Time{}
-				w.tick(landedView)
-				w.tick(landedView)
-			},
-			want: []string{landed},
-		},
-		{
-			name: "ALandedRunWhoseLandNoticeNeverReadPostsItsLine",
-			act: func(_ *testing.T, w *watchFake) {
-				w.h.d.deps.LandNotice = func(string) (bool, error) { return false, errors.New("unreadable") }
-				w.tick()
-				w.tick(landedView)
-			},
-			want: []string{landed},
-		},
-		{
-			name: "ALandedRunWithLandNoticeOnPostsNoWatchLine",
-			act: func(_ *testing.T, w *watchFake) {
-				w.landNotice()
-				w.tick()
-				w.tick(landedView)
-			},
-		},
-		{
-			name: "ACancelledRunWithLandNoticeOnPostsItsLine",
-			act: func(_ *testing.T, w *watchFake) {
-				w.landNotice()
 				w.tick()
 				w.tick(func(r *RunView) { r.State, r.Run, r.PastLand = "cancelled", runfsm.Cancelled, true })
 			},
 			want: []string{"[run watch] task: cancelled; batten cancelled at Run-Shed; child running at Plan-Write"},
-		},
-		{
-			name: "ARunUnlistedAheadOfLandAndNextListedLandedPostsItsLine",
-			act: func(_ *testing.T, w *watchFake) {
-				w.landNotice()
-				w.h.fake.statuses["task"] = true
-				w.tick()
-				w.tickUnlisted()
-				w.tick(landedView)
-			},
-			want: []string{landed},
-		},
-		{
-			name: "ARunUnlistedPastLandKeepsItsLandNoticeReading",
-			act: func(_ *testing.T, w *watchFake) {
-				w.landNotice()
-				w.h.fake.statuses["task"] = true
-				w.tick()
-				w.tick(landingView)
-				w.tickUnlisted()
-				w.tick(landedView)
-			},
-		},
-		{
-			name: "ALevelThatFirstReadsPastLandKeepsTheLandNoticeReadingCopiedAheadOfIt",
-			act: func(_ *testing.T, w *watchFake) {
-				w.landNotice()
-				w.levelErr = errors.New("unreadable")
-				w.tick()
-				w.levelErr = nil
-				w.tick(landedView)
-			},
 		},
 		{
 			name: "ALevelOffAheadOfLandIsKeptPastIt",
@@ -571,7 +523,7 @@ func TestRunWatch(t *testing.T) {
 				w.level = RunWatchStops
 				w.tick(landingView)
 				w.h.restartDobby()
-				w.tick(landedView)
+				w.tick(landingView, teardownBlocked)
 			},
 		},
 		{
@@ -580,10 +532,10 @@ func TestRunWatch(t *testing.T) {
 				w.tick()
 				w.level = RunWatchOff
 				w.tick(landingView)
-				w.tick(landedView)
-				w.tick(landedView)
+				w.tick(landingView, teardownBlocked)
+				w.tick(landingView, teardownBlocked)
 			},
-			want: []string{landed},
+			want: []string{teardownRefused},
 		},
 		{
 			name: "OwedLinesWaitForAnOrchAndPostOldestFirst",
