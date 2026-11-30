@@ -82,7 +82,7 @@ func (p *Plan) RewriteRefs(subs map[string]string) error {
 }
 
 // Reparse parses the plan again from its source: the Overlay when the plan was parsed through one, and Dir on disk otherwise.
-// The returned plan keeps the receiver's Part scope.
+// The returned plan keeps the receiver's Part and Ahead scopes.
 func (p *Plan) Reparse() (*Plan, error) {
 	var reparsed *Plan
 	var err error
@@ -95,6 +95,7 @@ func (p *Plan) Reparse() (*Plan, error) {
 		return nil, err
 	}
 	reparsed.Part = p.Part
+	reparsed.Ahead = p.Ahead
 	return reparsed, nil
 }
 

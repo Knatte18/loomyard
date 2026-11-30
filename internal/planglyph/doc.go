@@ -29,6 +29,7 @@
 //
 //   - glyph-not-found, glyph-ambiguous, glyph-rejected: the resolve status policy, blocking,
 //     over every glyph target that neither a Create group owns nor a Rename pair names as its New side.
+//     A glyph or file the plan's ahead scope creates is not resolved either.
 //     glyph-rejected is also the fail-closed arm for an answer no policy understands.
 //     A target spelling the member an earlier card's Create handle names resolves for every card from that one on.
 //     A glyph-not-found member of a unit that exists lists the members declared beside it.

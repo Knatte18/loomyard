@@ -87,6 +87,7 @@ Under `language: none` the glyph checks are skipped:
 - `prosa-symbol-target` — a `Prosa` group target that is no self glyph; under `none`, a symbol-shaped one.
 - `path-missing` — a path or self glyph absent from disk and not created by a card:
   a card creates one through a `Create` target or a `Rename` `New` side.
+  While the run's plan-ahead record exists and is not marked merged, a path a dependency's snapshot plan creates is present too.
   It reads every `Uses:` entry and a `Rename` pair's `Old` side.
   It reads the targets of `Edit`, `Extends`, `Delete`, `Move` and `Prosa` groups.
   `Custom` targets and member glyphs are exempt.
@@ -97,6 +98,7 @@ Under `language: none` the glyph checks are skipped:
 - `glyph-not-found`, `glyph-ambiguous`, `glyph-rejected` *(planglyph)* — a glyph target that fails to resolve:
   it matches nothing, matches several declarations, or is rejected by quarry's grammar.
   A `Create` target and a `Rename` `New` side are not resolved.
+  Under that unmerged plan-ahead record, neither is a glyph a dependency's snapshot plan creates, nor a self glyph of a path it creates.
   A target spelling the member a `Create` handle names passes on the creating card and every card after it;
   on an earlier card its finding names the creating card.
   A missing member of a unit that exists says no card creates it and lists the members declared beside it.
