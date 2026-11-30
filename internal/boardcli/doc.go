@@ -5,8 +5,20 @@
 //   - From `storeVerbs`:
 //     `upsert`, `upsert-batch`, `set-status`, `remove`, `get`, `list`, `list-full`, `merge` and `set-deps`.
 //   - `promote`, `raddle`, `rename`, `prune`, `find`, `labels`, `profiles` and `retire-legacy` are built in `Command`.
-//     The `rerender` and `sync` maintenance verbs are built there too.
+//     The `rerender` and `sync` maintenance verbs are built there too, as are `open` and `serve`.
 //   - `intake` (list, import, close) comes from `intakeCommand`.
+//
+// `open` opens the hub's board page in the default browser and prints `{"address":…,"launcher":…,"started":…}`.
+// The printed address carries no server token.
+// It reuses the server that holds the board server's lock, and otherwise starts `serve` detached in the prime's anchor.
+// It waits for the server to answer, within a bound, and hands the platform's opener a launcher file,
+// so the token never reaches a command line.
+// With a strand name, the wait on the opener ends at the caller role's keep-warm cap;
+// the operator's call waits until the opener exits.
+// `serve` runs `boardserve.Run` over a board with an empty strand name, so every page write is the operator's.
+// It registers itself under the hub owner as `runproc.RoleBoardServer`.
+// It prints `"running": true` and succeeds when another server holds the lock.
+// Both refuse a run agent's session first, and `--board-path` after it, starting no process.
 //
 // `prune` and `retire-legacy` are read-only dry runs without `--apply`.
 // Each prints the fields an applied run prints, filled with what it would change, plus `"applied": false`;

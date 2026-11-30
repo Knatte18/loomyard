@@ -20,21 +20,29 @@ import (
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/boardserve"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fswatch"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
 
@@ -403,7 +411,7 @@ Example:
 
 	rerenderCmd := &cobra.Command{
 		Use:         "rerender",
-		Short:       "rebuild the README and design docs from board.json",
+		Short:       "rebuild the board's rendered files from board.json",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
 			if err := b.Rerender(); err != nil {
@@ -488,8 +496,115 @@ Example:
 		}),
 	}
 
+	serveCmd := &cobra.Command{
+		Use:         "serve",
+		Short:       "serve the board page on a loopback port until it is idle",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
+		Long: `Serve the hub's board page on a loopback port. "lym board open" starts it; it ends when no page
+has asked for anything in a while, or when the lym binary is replaced. When another server already
+runs it exits at once with "running": true. Refused in a run agent's session.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return clihelp.WrapRun(func(out io.Writer, args []string) int {
+				if err := refuseRunAgent("serve", strandNameFromEnv()); err != nil {
+					return outputError(out, err.Error())
+				}
+				if location == nil {
+					return outputError(out, refuseWithoutHub("serve").Error())
+				}
+				// An empty strand name makes every write from the page the operator's.
+				serveConfig := config
+				serveConfig.StrandName = ""
+				runProcDir := fabricengine.RunProcDir(location.HubPath)
+				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+				defer stop()
+				return writeServeExit(out, boardserve.Run(ctx, boardserve.Options{
+					Paths:     boardserve.Paths(fabricengine.HubScratchDir(location.HubPath)),
+					Board:     boardengine.New(serveConfig),
+					BoardPath: serveConfig.Path,
+					LockWait:  serveLockWait,
+					IdleBound: serveIdleBound,
+					PollBound: servePollBound,
+					Log:       cmd.ErrOrStderr(),
+					Register: func() error {
+						return runproc.Register(runProcDir, runproc.HubOwner, runproc.SelfRecord(runproc.RoleBoardServer))
+					},
+					Replaced: selfexec.New().Replaced,
+					Watch: func(dir string, names ...string) (<-chan fswatch.Event, func() error, error) {
+						watcher, err := fswatch.Watch(dir, names...)
+						if err != nil {
+							return nil, nil, err
+						}
+						return watcher.Events(), watcher.Close, nil
+					},
+					Now:   time.Now,
+					After: time.After,
+				}))
+			})(cmd, args)
+		},
+	}
+
+	openCmd := &cobra.Command{
+		Use:         "open",
+		Short:       "open the hub's board page in the default browser, starting its server when none runs",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Open the hub's board page, which shows the board live and edits it, in the default browser.
+A running board server is reused; otherwise one is started in the prime. Refused in a run agent's session.
+
+Output:
+  {"ok":true,"address":"http://...","launcher":"<path>","started":true}
+
+"launcher" is the file handed to the browser; open it by hand when the browser did not show the page.
+
+Example:
+  lym board open`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return clihelp.WrapRun(func(out io.Writer, args []string) int {
+				strand := strandNameFromEnv()
+				if err := refuseRunAgent("open", strand); err != nil {
+					return outputError(out, err.Error())
+				}
+				if location == nil {
+					return outputError(out, refuseWithoutHub("open").Error())
+				}
+				deps := openDeps{
+					Paths: boardserve.Paths(fabricengine.HubScratchDir(location.HubPath)),
+					Prime: func() (string, error) {
+						prime, err := fabricengine.PrimeName(location)
+						if err != nil {
+							return "", err
+						}
+						named, err := lymcwd.NamedWorktree(location.HubPath, prime)
+						if err != nil {
+							return "", err
+						}
+						return named.AnchorPath(), nil
+					},
+					Spawn:       spawnServer,
+					Probe:       boardserve.Probe,
+					Running:     proc.IsRunning,
+					StartOpener: startOpener,
+					StartBound:  openStartBound,
+					Poll:        openPoll,
+				}
+				// An agent's blocking wait is capped for its role; the operator's call has no cap.
+				if strand != "" {
+					deps.OpenerCap = shuttleengines.KeepWarm(fabricengine.ConfigDirs(location), strand).Cap
+				}
+				result, err := runOpen(cmd.Context(), deps)
+				if err != nil {
+					return outputError(out, err.Error())
+				}
+				return output.Ok(out, map[string]any{"address": result.Address, "launcher": result.Launcher, "started": result.Started})
+			})(cmd, args)
+		},
+	}
+
 	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
 	cmd.AddCommand(
+		serveCmd,
+		openCmd,
 		labelsCmd,
 		profilesCmd,
 		promoteCmd,
