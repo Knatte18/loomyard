@@ -139,8 +139,10 @@ func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract par
 // the format check over worktreeRoot;
 // the context checks without the decision record;
 // and a blocking part-export-missing finding for each contract export that no card creates.
+// A ref a dependency's snapshot plan creates counts as present while the plan-ahead record under anchorPath
+// exists and is not marked merged, unless pc.SkipAheadSnapshots sets that aside.
 // An absent or malformed parts file is an error, and so is a part the file does not hold, which wraps ErrPartUnknown.
-// A part directory that does not parse as a plan is an error too.
+// A part directory that does not parse as a plan is an error too, and so is an unreadable record or snapshot.
 // Each error names its way forward.
 func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	parts, err := readParts(anchorPath)
@@ -162,7 +164,7 @@ func ValidatePart(anchorPath, worktreeRoot, part string, index planindex.Index, 
 // NewPartPlanGate returns the `plan-part` gate closure of a part writer's seat.
 // The gate checks the part's plan directory and reports the findings as its result.
 // A part directory that cannot be parsed is a finding the writer can fix.
-// An index error stays a returned error.
+// An index error stays a returned error, and so does an unreadable plan-ahead record or snapshot.
 func NewPartPlanGate(anchorPath, worktreeRoot, scratchDir, part string, index planindex.Index, pc PlanContext) shuttleengine.Gate {
 	return planGate("Plan-Part-Gate", partsparser.PartDir(anchorPath, part), scratchDir, func(plan *planparser.Plan) ([]planindex.Finding, error) {
 		parts, err := readParts(anchorPath)
