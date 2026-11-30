@@ -936,4 +936,14 @@
 // A provider other than Claude takes the setup through the seam, so it imports no Claude specifics.
 // Only internal/shuttleengines wires a concrete source to it.
 // HookRunner runs one plugin hook for the source, and a nil runner runs none.
+//
+// A launch manifest records what one session receives.
+// It holds one ManifestItem per thing, keyed by channel and an engine-neutral key.
+// An engine's Prepare writes it as `manifest.json` in the run directory through WriteManifest.
+// WriteManifest stores the omitted items as the record's verdict.
+// MissingItems compares two manifests by channel and key, leaving out settings and items keyed to one engine.
+// Once the run record is saved, a launch copies the manifest to `manifests/<run id>.json` at the run directory root.
+// A done run's cleanup removes only the run directory, so the copy stays; nothing removes the copies.
+// A failed copy is logged at Warn and never fails the launch, and an engine that writes no manifest leaves no copy.
+// The orphan sweep and the run lookup by strand pass over the `manifests` directory, since it holds no run.json.
 package shuttleengine

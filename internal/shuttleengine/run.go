@@ -737,6 +737,8 @@ func (r *Runner) launch(spec Spec, gate GateSpec, engine Engine, engineName, res
 		_ = os.RemoveAll(runDir)
 		return nil, Result{}, fmt.Errorf("shuttle: save run state: %w", err)
 	}
+	// Only a launch whose strand registered and whose record is saved keeps a manifest copy.
+	copyManifest(root, runID, runDir)
 
 	logger.Info("shuttle: run started", "runDir", runDir, "strandGUID", strand.GUID, "sessionID", launch.SessionID, "role", spec.Role, "round", spec.Round, "forkSubagents", spec.ForkSubagents, "engine", engineName)
 
