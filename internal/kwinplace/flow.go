@@ -38,6 +38,10 @@ const windowQueryPause = time.Second
 type Request struct {
 	// BoltDir is the hub's Bolt checkout, under which the remembered places are kept.
 	BoltDir string
+	// OtherBoltDirs are the Bolt checkouts of the machine's other hubs.
+	// The windows their remembered places name take up room on a desktop as the hub's own do.
+	// They also keep a zone in the grid built there.
+	OtherBoltDirs []string
 	// Worktree, Title and PID name the window.
 	Worktree string
 	Title    string
@@ -326,6 +330,7 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 	plan := Plan(PlanInput{
 		Snapshot:       snap,
 		Places:         places,
+		OtherHubs:      readOtherPlaces(req.OtherBoltDirs),
 		Mode:           req.Mode,
 		MinTileWidth:   req.MinTileWidth,
 		MinTileHeight:  req.MinTileHeight,

@@ -192,6 +192,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 
 	return kwinplace.Request{
 		BoltDir:       fabriclayout.BoltDir(window.hubPath),
+		OtherBoltDirs: otherHubBoltDirs(window.hubPath),
 		Worktree:      window.worktree,
 		Title:         window.title,
 		PID:           window.pid,

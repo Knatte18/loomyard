@@ -15,9 +15,19 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-// retileRequest is the harness's hub as a retile or a regrid is told it, every worktree's mode answered by mode.
+// retileRequest is the harness's hub as a retile or a regrid is told it, every worktree's mode answered by mode;
+// nil answers same for all.
 func (h *flowHarness) retileRequest(mode func(worktree string) (string, error)) RetileRequest {
-	return RetileRequest{BoltDir: h.req.BoltDir, MinTileWidth: h.req.MinTileWidth, MinTileHeight: h.req.MinTileHeight, Mode: mode}
+	if mode == nil {
+		mode = func(string) (string, error) { return "same", nil }
+	}
+	return RetileRequest{
+		BoltDir:       h.req.BoltDir,
+		OtherBoltDirs: h.req.OtherBoltDirs,
+		MinTileWidth:  h.req.MinTileWidth,
+		MinTileHeight: h.req.MinTileHeight,
+		Mode:          mode,
+	}
 }
 
 // wantApplies checks that the flow ran the applies want names, in order.
@@ -137,6 +147,18 @@ func TestFlow_Regrid(t *testing.T) {
 			t.Fatalf("Regrid() error = %v", err)
 		}
 		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w3", "w2"}, Moved: []string{"w3"}}})
+	})
+
+	run("AnotherHubsWindowKeepsItsZoneAfterTheOthers", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(60, "d2"), planWindow(2, "d2")}
+		h.seed(homed(2, "d2", 0))
+		// The other hub's entry is written during the locked query, so only a read after it sees it.
+		boltDir := h.seedOtherHub()
+		h.onQuery = func(int) { h.writeOtherHub(boltDir, homed(60, "d2", 0)) }
+		if err := regrid(h, "d2", offFor()); err != nil {
+			t.Fatalf("Regrid() error = %v", err)
+		}
+		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w2", "w60"}, Moved: []string{"w2"}}})
 	})
 
 	run("AWindowStillBeingPlacedKeepsItsZoneAfterTheOthers", func(t *testing.T, h *flowHarness) {

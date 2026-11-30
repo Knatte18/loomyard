@@ -8,14 +8,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/desktophook"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/standalonestate"
 	"github.com/spf13/cobra"
 )
 
@@ -33,6 +37,36 @@ func retileWindowMode(prime *lymcwd.Location, primeName, machineMode string) fun
 		}
 		return windowPlacementMode(prime, slug, machineMode)
 	}
+}
+
+// otherHubBoltDirs returns the Bolt checkouts of the machine's live hubs other than the one at hubPath.
+// It reads the machine record of hubs in the per-user state directory.
+// A record that cannot be found or read is logged and lists none, so the hub's own windows still count.
+func otherHubBoltDirs(hubPath string) []string {
+	registryDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		logger.Warn("reed: the machine record of hubs is not found; other hubs' windows take no zone", "error", err)
+		return nil
+	}
+	return otherHubBoltDirsIn(registryDir, hubPath)
+}
+
+// otherHubBoltDirsIn returns the Bolt checkouts of the live hubs of the machine record in registryDir.
+// It leaves out the hub at hubPath.
+// A record that cannot be read is logged and lists none.
+func otherHubBoltDirsIn(registryDir, hubPath string) []string {
+	entries, err := hubregistry.Live(registryDir)
+	if err != nil {
+		logger.Warn("reed: the machine record of hubs is unreadable; other hubs' windows take no zone", "error", err)
+		return nil
+	}
+	var boltDirs []string
+	for _, entry := range entries {
+		if filepath.Clean(entry.HubPath) != filepath.Clean(hubPath) {
+			boltDirs = append(boltDirs, fabriclayout.BoltDir(entry.HubPath))
+		}
+	}
+	return boltDirs
 }
 
 // retileFlow returns the flow and the request that retile the hub holding location.
@@ -65,6 +99,7 @@ func retileFlow(location *lymcwd.Location) (kwinplace.Flow, kwinplace.RetileRequ
 	}
 	return kwinplace.NewFlow(runner, nil), kwinplace.RetileRequest{
 		BoltDir:       fabriclayout.BoltDir(location.HubPath),
+		OtherBoltDirs: otherHubBoltDirs(location.HubPath),
 		MinTileWidth:  desktop.Tiling.MinTileWidth,
 		MinTileHeight: desktop.Tiling.MinTileHeight,
 		Mode:          retileWindowMode(prime, primeName, desktop.WindowPlacement),
@@ -91,9 +126,10 @@ remembers back on its home desktop, tiled in its zone, and returns once
 KWin has been told. It takes the lock window placement takes, so it waits
 for a placement that is under way, and no window opens into the grid it
 builds. Each home desktop's grid holds the hub's windows homed there in
-their remembered order, then the hub's other windows there as they stand,
-one zone each, spread over the fewest rows; a window that belongs to no
-hub takes no zone and is never moved off its desktop. A desktop whose
+their remembered order, then the other windows there that this hub or
+another hub on the machine placed, as they stand, one zone each, spread
+over the fewest rows; a window that belongs to no hub takes no zone and
+is never moved off its desktop. A desktop whose
 grid already stands so is left untouched. A home is found by its
 desktop's name, or else its position, once its desktop's id is gone.
 

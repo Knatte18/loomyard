@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/google/go-cmp/cmp"
 )
 
 // TestFlow_PlaceLogsWhyItGaveUpOnTheParent is not parallel: it captures the process-wide logger.
@@ -247,6 +248,29 @@ func (h *flowHarness) seed(entry Entry) {
 	}
 }
 
+// seedOtherHub writes entries to the places file of another hub of the machine, which the harness's requests name.
+// It returns that hub's Bolt checkout.
+func (h *flowHarness) seedOtherHub(entries ...Entry) string {
+	h.t.Helper()
+	boltDir := h.t.TempDir()
+	h.writeOtherHub(boltDir, entries...)
+	h.req.OtherBoltDirs = append(h.req.OtherBoltDirs, boltDir)
+	return boltDir
+}
+
+// writeOtherHub writes entries to the places file of the hub whose Bolt checkout is at boltDir.
+func (h *flowHarness) writeOtherHub(boltDir string, entries ...Entry) {
+	h.t.Helper()
+	if err := writePlaces(PlacesPath(boltDir), func(places Places) Places {
+		for _, entry := range entries {
+			places[entry.Worktree] = entry
+		}
+		return places
+	}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 // parentOn records the parent's window as placed on desktop.
 func (h *flowHarness) parentOn(desktop string) {
 	h.seed(Entry{Worktree: parentName, PID: 9, Title: "T9!", SettledBy: 9, LastDesktop: desktop})
@@ -349,6 +373,37 @@ func TestFlow_Place(t *testing.T) {
 		}
 		if want := []string{"query", "query", "apply"}; !slices.Equal(h.events, want) {
 			t.Errorf("events = %q; want %q", h.events, want)
+		}
+	})
+
+	run("AnotherHubsWindowKeepsItsZone", func(t *testing.T, h *flowHarness) {
+		h.parentOn("d2")
+		h.windows = append(h.windows, planWindow(60, "d2"))
+		h.seedOtherHub(homed(60, "d2", 0))
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		want := []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w60", "w1"}, Moved: []string{"w1"}}}
+		if diff := cmp.Diff(want, h.applies); diff != "" {
+			t.Errorf("Place() applies mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	run("AnEntryAnotherHubWritesBeforeTheLockedQueryCounts", func(t *testing.T, h *flowHarness) {
+		h.parentOn("d2")
+		h.windows = append(h.windows, planWindow(60, "d2"))
+		boltDir := h.seedOtherHub()
+		h.onQuery = func(n int) {
+			if n == 2 {
+				h.writeOtherHub(boltDir, homed(60, "d2", 0))
+			}
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		want := []ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w60", "w1"}, Moved: []string{"w1"}}}
+		if diff := cmp.Diff(want, h.applies); diff != "" {
+			t.Errorf("Place() applies mismatch (-want +got):\n%s", diff)
 		}
 	})
 

@@ -99,6 +99,9 @@ func CurrentOrder(tiles []Tile, windows []Window) []string {
 type PlanInput struct {
 	Snapshot Snapshot
 	Places   Places
+	// OtherHubs are the places the machine's other hubs remember.
+	// The windows they name take up room on a desktop as the hub's own do.
+	OtherHubs []Places
 	// Mode is the window placement mode, one that places.
 	Mode          string
 	MinTileWidth  int
@@ -142,7 +145,8 @@ type Placement struct {
 // It passes on to later desktops while one is full, so a full desktop is never the target.
 // A desktop after the last one is to be created when no desktop is left:
 // the mode counts past the last one, or each desktop from the start on is full.
-// Only the windows of the hub's other worktrees count toward a desktop's grid; no other window is named in the result.
+// Only the windows of the hub's other worktrees and of the machine's other hubs count toward a desktop's grid;
+// no other window is named in the result.
 func Plan(in PlanInput) Placement {
 	var placed Window
 	for _, window := range in.Snapshot.Windows {
@@ -202,8 +206,9 @@ func Plan(in PlanInput) Placement {
 	return Placement{Placed: placed.InternalID, Create: missingDesktops(len(desktops), len(desktops), in.Places)}
 }
 
-// hubWindowsOn returns the windows of the hub's other worktrees that take up room on desktop, the placed one left out.
-// A window takes up room when it sits on the tiling output, on that desktop alone, and is not minimized.
+// hubWindowsOn returns the windows on desktop that belong to the hub's other worktrees or to the machine's other hubs.
+// The placed window is left out.
+// Only a window that takes up room counts: one on the tiling output, on that desktop alone, and not minimized.
 func hubWindowsOn(in PlanInput, placed Window, desktop string) []Window {
 	var windows []Window
 	for _, window := range in.Snapshot.Windows {
@@ -214,11 +219,23 @@ func hubWindowsOn(in PlanInput, placed Window, desktop string) []Window {
 		if slices.ContainsFunc(slices.Collect(maps.Keys(in.Places)), func(worktree string) bool {
 			other := in.Places[worktree]
 			return worktree != in.Worktree && window.Matches(other.PID, other.Title)
-		}) {
+		}) || rememberedIn(window, in.OtherHubs) {
 			windows = append(windows, window)
 		}
 	}
 	return windows
+}
+
+// rememberedIn reports whether an entry of any of hubs names the window.
+func rememberedIn(window Window, hubs []Places) bool {
+	return slices.ContainsFunc(hubs, func(places Places) bool {
+		for _, entry := range places {
+			if window.Matches(entry.PID, entry.Title) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // missingDesktops returns the desktops to create so that one stands at position, there being count of them now:
