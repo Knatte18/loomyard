@@ -318,7 +318,10 @@ func buildPartsPlanTables(env SeatEnv) ([]seatengine.Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	standIn := &lymcwd.Location{HubPath: env.Dir, WorktreeName: "parts-plan", AnchorRel: "."}
+	standIn, err := lymcwd.NamedWorktree(env.Dir, "parts-plan")
+	if err != nil {
+		return nil, err
+	}
 	if err := writeStandIn(partsparser.File(standIn.AnchorPath()), standInParts); err != nil {
 		return nil, err
 	}
