@@ -644,8 +644,8 @@ func TestWire_DefaultConfig(t *testing.T) {
 	})
 }
 
-// TestWire_PlanTableNamesTheAheadSnapshots asserts the wired Plan-Write table's lead prompt names the snapshot directory
-// of a run whose plan-ahead record stands unmerged.
+// TestWire_PlanTableNamesTheAheadSnapshots asserts the wired Plan-Write lead prompt names the snapshot directory.
+// The run's plan-ahead record stands unmerged.
 func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

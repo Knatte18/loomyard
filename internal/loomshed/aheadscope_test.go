@@ -144,7 +144,8 @@ func TestValidatePlan_AheadSkipDropsScope(t *testing.T) {
 	}
 }
 
-// TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates by its `plan:` handle.
+// TestValidatePlan_AheadMemberGlyph pins the plan gate's exemption for a Go member a snapshot plan creates.
+// The snapshot plan names the member by its `plan:` handle.
 func TestValidatePlan_AheadMemberGlyph(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -225,9 +226,9 @@ func TestValidatePart_AheadSnapshots(t *testing.T) {
 	}
 }
 
-// TestValidatePlan_AheadSnapshotRead pins how the plan gate reads the record and the snapshots:
-// a snapshot holding no plan file or no plan directory adds nothing,
-// and one that cannot be read fails the check with the way forward.
+// TestValidatePlan_AheadSnapshotRead pins how the plan gate reads the record and the snapshots.
+// A snapshot holding no plan file or no plan directory adds nothing.
+// A record or snapshot that cannot be read fails the check with the way forward.
 func TestValidatePlan_AheadSnapshotRead(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

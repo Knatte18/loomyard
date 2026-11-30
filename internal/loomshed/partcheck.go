@@ -102,8 +102,9 @@ func partScope(parts *partsparser.Parts, part string) *planparser.PartScope {
 // The decision record is left out:
 // pattern-changes-mismatch and pattern-line-unprescribed rest on the joined overview, which the part lacks;
 // the joined plan's gate runs them.
-// A ref a dependency's snapshot plan creates counts as present while the plan-ahead record under anchorPath
-// exists and is not marked merged, unless pc.SkipAheadSnapshots sets that aside.
+// A ref a dependency's snapshot plan creates counts as present.
+// This holds while the plan-ahead record under anchorPath exists and is not marked merged.
+// pc.SkipAheadSnapshots sets that aside.
 func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract partsparser.Part, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
 	plan.Part = partScope(parts, contract.Name)
 	if err := setAheadScope(plan, anchorPath, pc.SkipAheadSnapshots); err != nil {
@@ -139,8 +140,9 @@ func checkPartPlan(plan *planparser.Plan, parts *partsparser.Parts, contract par
 // the format check over worktreeRoot;
 // the context checks without the decision record;
 // and a blocking part-export-missing finding for each contract export that no card creates.
-// A ref a dependency's snapshot plan creates counts as present while the plan-ahead record under anchorPath
-// exists and is not marked merged, unless pc.SkipAheadSnapshots sets that aside.
+// A ref a dependency's snapshot plan creates counts as present.
+// This holds while the plan-ahead record under anchorPath exists and is not marked merged.
+// pc.SkipAheadSnapshots sets that aside.
 // An absent or malformed parts file is an error, and so is a part the file does not hold, which wraps ErrPartUnknown.
 // A part directory that does not parse as a plan is an error too, and so is an unreadable record or snapshot.
 // Each error names its way forward.
