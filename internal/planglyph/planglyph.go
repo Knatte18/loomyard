@@ -300,8 +300,8 @@ func convertAll(errs []planparser.ValidationError) []Finding {
 // and a forthcoming card creates before every pending card.
 // A missing member of a unit that exists costs one more quarry query, which lists the members beside it in its finding.
 //
-// A ref plan.Ahead creates is kept out of the status check like a Create target,
-// since a dependency the plan is written ahead of creates it.
+// A ref plan.Ahead creates is kept out of the status check like a Create target.
+// A dependency the plan is written ahead of creates it.
 func resolvePass(plan *planparser.Plan, worktreeRoot string, done, forthcoming map[string]bool) ([]Finding, error) {
 	if !plan.GlyphLanguage() {
 		return nil, nil

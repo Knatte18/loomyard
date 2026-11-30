@@ -42,8 +42,7 @@ func PlanAheadRecordLockPath(l *lymcwd.Location) string {
 	return PlanAheadRecordLockAt(l.AnchorPath())
 }
 
-// PlanAheadRecordLockAt returns the path of the lock that guards the plan-ahead record
-// of the worktree whose anchor is anchorPath.
+// PlanAheadRecordLockAt returns the plan-ahead record's lock path in the worktree whose anchor is anchorPath.
 func PlanAheadRecordLockAt(anchorPath string) string {
 	return lock.TrackedFileLockPath(PlanAheadRecordAt(anchorPath), planAheadLockSuffix)
 }
@@ -58,8 +57,7 @@ func AheadSnapshotsDir(l *lymcwd.Location) string {
 	return AheadSnapshotsAt(l.AnchorPath())
 }
 
-// AheadSnapshotsAt returns the directory holding one snapshot directory per dependency,
-// in the worktree whose anchor is anchorPath.
+// AheadSnapshotsAt returns the directory of the per-dependency snapshots in the worktree whose anchor is anchorPath.
 func AheadSnapshotsAt(anchorPath string) string {
 	return filepath.Join(anchorPath, AheadSnapshotsRel())
 }

@@ -1,5 +1,6 @@
-// ahead_test.go covers the ahead scope: what AheadCreates reads from the dependencies' plans,
-// and path-missing reading a path the scope creates as present.
+// ahead_test.go covers the ahead scope.
+// It tests what AheadCreates reads from the dependencies' plans.
+// It also tests that path-missing reads a path the scope creates as present.
 
 package planparser_test
 
@@ -12,8 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAheadCreates asserts the scope holds each created glyph, file and Go unit,
-// and nothing a plan only edits or renames away.
+// TestAheadCreates asserts the scope holds each created glyph, file and Go unit.
+// It holds nothing a plan only edits or renames away.
 func TestAheadCreates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

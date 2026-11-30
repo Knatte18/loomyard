@@ -29,8 +29,8 @@ func oneGroupPlan(label, target string) plankit.Plan {
 	}}}
 }
 
-// seedAheadRun writes, under anchorPath, a plan whose card edits aheadCreated,
-// and the snapshot directory of the dependency "dep".
+// seedAheadRun writes a plan whose card edits aheadCreated under anchorPath.
+// It also creates the snapshot directory of the dependency "dep" there.
 // With record set it also writes a plan-ahead record, marked merged when merged is set.
 // It returns the snapshot directory.
 func seedAheadRun(t *testing.T, anchorPath string, record, merged bool) string {

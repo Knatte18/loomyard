@@ -14,8 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 )
 
-// AheadSnapshotDirs returns the snapshot directories under anchorPath in slug order,
-// one per dependency the run plans ahead of.
+// AheadSnapshotDirs returns the snapshot directories under anchorPath in slug order.
+// There is one per dependency the run plans ahead of.
 // It returns none when no plan-ahead record exists there or the record is marked merged:
 // the dependencies' work is then in the tree, and the plan reads it there.
 func AheadSnapshotDirs(anchorPath string) ([]string, error) {

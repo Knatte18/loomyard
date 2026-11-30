@@ -264,8 +264,8 @@ func NewPlanGate(anchorPath, worktreeRoot, scratchDir string, index planindex.In
 // The findings of the plan context checks over pc follow.
 // They cover only the cards not recorded done, since a done card's rename already ran.
 //
-// While the plan-ahead record under anchorPath exists and is not marked merged,
-// a ref a dependency's snapshot plan creates counts as present: it passes path-missing and the glyph resolve pass.
+// A ref a dependency's snapshot plan creates counts as present: it passes path-missing and the glyph resolve pass.
+// This holds while the plan-ahead record under anchorPath exists and is not marked merged.
 // pc.SkipAheadSnapshots sets that aside.
 // A snapshot plan that does not parse is a returned error naming the way forward.
 func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]planindex.Finding, error) {
