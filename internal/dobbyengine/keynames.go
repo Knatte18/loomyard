@@ -16,6 +16,10 @@ const (
 	gateHoldMinKey    = "gate_hold_min"
 )
 
+// haltChaseMinKey is the beam.yaml key of the minutes a stall stands before its chase,
+// and the chase before the stall's severe post.
+const haltChaseMinKey = "halt_chase_min"
+
 // keyName returns the full name of the beam.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(beamsetting.Module, path)

@@ -167,7 +167,10 @@ type Deps struct {
 	// GateHolds are the seams of the gate-hold notice; a nil GateHolds.Holders or GateHolds.Post checks nothing.
 	GateHolds GateHoldDeps
 	// WaitReminders are the seams the reminders of a child waiting on the operator read; nil WaitReminders.Post sends none.
+	// They also remind of each severe post the state record holds open.
 	WaitReminders WaitReminderDeps
+	// Severe are the seams of the severe posts, the stall chase and the Slack reach warning; a nil Severe.Level runs none.
+	Severe SevereDeps
 	// CanLand reads whether the beam of this dobby is flagged ready with nothing working under it, and who owns its parent.
 	// A nil CanLand takes no landing step; the prime's dobby takes none whatever it returns.
 	CanLand func() (LandReading, error)
@@ -442,6 +445,10 @@ type daemon struct {
 	lastWaitCheck time.Time
 	// lastReminders holds when each wait was last reminded of, by slug, in memory only.
 	lastReminders map[string]time.Time
+	// lastPostReminders holds when each open severe post was last reminded of, by slug and key, in memory only.
+	lastPostReminders map[string]time.Time
+	// severeFailures guards the severe posts' reads and orch sends by slug and seam, or by a `|`-prefixed name.
+	severeFailures logger.EpisodeSet
 	// waitFailures guards the wait reads by slug or `|`-prefixed name: Warn first, Debug while it repeats, Info on recovery.
 	waitFailures logger.EpisodeSet
 	// teardown is the teardown of leftover pairs in flight, nil when none is.
@@ -756,6 +763,7 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		}
 		d.noticeKeptPairs(ctx)
 		d.runNotices(ctx, now)
+		d.severeHalts(ctx, now)
 		d.waitReminders(ctx, now)
 		d.landNotices(ctx, now, d.listedRuns)
 		d.runWatch(ctx, now)

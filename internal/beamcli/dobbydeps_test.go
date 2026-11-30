@@ -1,5 +1,6 @@
 // dobbydeps_test.go pins how the dobby reads a hub reconcile's report on the ended runs it asked to tear down.
 // It also pins the gate the describer agent's run carries over its draft, and the findings read of a description.
+// It also pins what the severe posts read of a run's decision record, the Slack reach and the open questions.
 
 package beamcli
 
@@ -15,15 +16,116 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/slackengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+func TestDecisionRecordedAfter(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	written := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		missing bool
+		since   time.Time
+		want    bool
+	}{
+		{name: "AMissingRecordReadsNone", missing: true, since: written.Add(-time.Hour)},
+		{name: "ARecordWrittenAfterSince", since: written.Add(-time.Hour), want: true},
+		{name: "ARecordWrittenBeforeSince", since: written.Add(time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := &lymcwd.Location{RepoName: "repo", HubPath: t.TempDir(), WorktreeName: "prime", AnchorRel: "."}
+			pair, err := pairLocation(prime, "task1")
+			if err != nil {
+				t.Fatalf("pairLocation() = %v; want nil", err)
+			}
+			if !tt.missing {
+				record := loomengine.DiscussionDecisionRecord(pair)
+				if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(record, []byte("# record\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chtimes(record, written, written); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := decisionRecordedAfter(prime, "task1", tt.since)
+			if err != nil || got != tt.want {
+				t.Errorf("decisionRecordedAfter() = %v, %v; want %v, nil", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSlackReachOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		button   bool
+		operator string
+		noSetup  bool
+		want     dobbyengine.SlackReach
+	}{
+		{name: "ButtonOnWithAnOperator", button: true, operator: "U1", want: dobbyengine.SlackReach{ButtonOn: true, Operator: true}},
+		{name: "TheButtonOff", operator: "U1", want: dobbyengine.SlackReach{Operator: true}},
+		{name: "ASetupWithNoOperator", button: true, want: dobbyengine.SlackReach{ButtonOn: true}},
+		{name: "NoSetupFile", button: true, noSetup: true, want: dobbyengine.SlackReach{ButtonOn: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			forwarding, setup := filepath.Join(dir, slackengine.ForwardingFileName), filepath.Join(dir, slackengine.SetupFileName)
+			if _, err := slackengine.WriteForwarding(forwarding, "ly:orch", tt.button, time.Unix(1, 0)); err != nil {
+				t.Fatalf("WriteForwarding() = %v; want nil", err)
+			}
+			if !tt.noSetup {
+				if err := slackengine.WriteSetup(setup, slackengine.Setup{OperatorID: tt.operator}); err != nil {
+					t.Fatalf("WriteSetup() = %v; want nil", err)
+				}
+			}
+			got, err := slackReachOf(forwarding, setup, "ly:orch")
+			if err != nil || got != tt.want {
+				t.Errorf("slackReachOf() = %+v, %v; want %+v, nil", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// TestAgentQuestions pins which of the hub's open questions are a run's agents' own:
+// a strand of the run's pair that is no orch.
+func TestAgentQuestions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	asked := time.Unix(100, 0)
+	open := []creelengine.OpenQuestion{
+		{ID: 1, From: "ly:task1:driver", Posted: asked},
+		{ID: 2, From: "ly:task2:driver", Posted: asked},
+		{ID: 3, From: "ly:task1:orch", Posted: asked},
+		{ID: 4, From: "ly:orch", Posted: asked},
+	}
+	want := []dobbyengine.QuestionReading{{ID: 1, From: "ly:task1:driver", Asked: asked}}
+	if got := agentQuestions(open, "task1"); !slices.Equal(got, want) {
+		t.Errorf("agentQuestions() = %+v; want %+v", got, want)
+	}
+}
 
 // TestRestartHubPushers pins that the hub's own targets are started in order:
 // the prime's, the board's, the landing and each beam pair with parent work.

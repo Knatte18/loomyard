@@ -1106,6 +1106,32 @@ func (s *Store) AwaitsReply(strand string) (bool, error) {
 	return awaits, err
 }
 
+// OpenQuestion is one question a strand asked that is neither answered nor settled.
+type OpenQuestion struct {
+	ID int64 `json:"id"`
+	// From is the strand that asked it.
+	From string `json:"from"`
+	// Posted is when it was sent.
+	Posted time.Time `json:"posted"`
+}
+
+// OpenQuestions returns, oldest first, each question a strand of this hub asked that a strand still holds open.
+// A reply the asker has not read is no open question.
+// A question a program holds is not listed.
+func (s *Store) OpenQuestions() ([]OpenQuestion, error) {
+	var open []OpenQuestion
+	err := s.do(func() error {
+		for _, msg := range s.state.messages {
+			if isOpenQuestionOfThisHub(msg) {
+				open = append(open, OpenQuestion{ID: msg.ID, From: msg.From, Posted: msg.Posted})
+			}
+		}
+		sort.Slice(open, func(i, j int) bool { return open[i].ID < open[j].ID })
+		return nil
+	})
+	return open, err
+}
+
 // Forward moves an unread message the caller holds to receiver.
 // The holder changes, From stays, and the caller joins the message's path.
 // A message from another hub or machine is forwarded only to a strand of this hub.

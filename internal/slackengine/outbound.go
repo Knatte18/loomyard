@@ -71,6 +71,10 @@ type outbound struct {
 	unsaved *outboxRecord
 	// saveFault is the first failed write of the outbox record in the current read.
 	saveFault error
+	// operator is the Slack user id of the configured operator, read at the start of each read; empty when none is set.
+	operator string
+	// mentions is when each severe halt last mentioned the operator, kept for the relay process's life.
+	mentions operatorMentions
 }
 
 func newOutbound(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock, floor *sharedFloor, keeper *channelKeeper, hub Hub) *outbound {
@@ -88,13 +92,14 @@ func newOutbound(geom Geometry, mailbox Mailbox, slack SlackClient, clock Clock,
 // A post Slack accepted counts as done whatever fails after it.
 // A record that fails to write stays in memory in the file's place, and the read returns the write's error once it ends.
 func (out *outbound) read(ctx context.Context) (time.Duration, error) {
-	_, found, err := ReadSetup(out.geom.SetupPath)
+	setup, found, err := ReadSetup(out.geom.SetupPath)
 	if err != nil {
 		return out.wait.afterIdle(), err
 	}
 	if !found {
 		return out.wait.afterIdle(), fmt.Errorf("slack: the setup file %s is gone; way forward: run `lym slack setup --operator <user-id>` from the operator's terminal", out.geom.SetupPath)
 	}
+	out.operator = setup.OperatorID
 	out.saveFault = nil
 	handlerRan := false
 	pollStarted := out.clock.Now()
@@ -175,12 +180,16 @@ func (out *outbound) reportStale(ctx context.Context, record *outboxRecord) erro
 // Mail of an orch whose slack button is off is handled unposted.
 // A message of a beam with no open channel is left unhandled and the rest of the batch goes on;
 // the batch then ends with errNoOpenChannel, so only that beam's own mail waits.
+// A message whose first line opens SevereHaltPrefix mentions the configured operator, whoever sent it.
+// It mentions no one when a post of the same slug and key mentioned them less than `slack.remind_after_min` ago;
+// a keyless post meets only an earlier keyless post of its slug.
 // It returns errReadBudget once the posting budget ends, and the error of a failed post.
 func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, messages []creelengine.Message) error {
 	forwarding, err := ReadForwarding(out.geom.ForwardingPath)
 	if err != nil {
 		return err
 	}
+	window := out.mentions.window(out.hub.MentionWindow)
 	messages = slices.Clone(messages)
 	slices.SortFunc(messages, func(a, b creelengine.Message) int { return cmp.Compare(a.ID, b.ID) })
 	started := out.clock.Now()
@@ -198,11 +207,22 @@ func (out *outbound) postMessages(ctx context.Context, record *outboxRecord, mes
 			logger.Warn("slackengine: dropped mail from a sender the relay does not post", "id", message.ID, "from", message.From)
 		} else if !sortedContains(forwarding, orch) {
 			logger.Info("slackengine: dropped mail of an orch whose slack button is off", "id", message.ID, "from", message.From, "orch", orch)
-		} else if err := out.postTo(ctx, record, message, orch, slackEscape.Replace(message.Body), sender); errors.Is(err, errNoOpenChannel) {
-			waiting = true
-			continue
-		} else if err != nil {
-			return err
+		} else {
+			text := slackEscape.Replace(message.Body)
+			slug, key, severe := severeHaltHeader(message.Body)
+			mention := severe && out.mentions.due(out.operator, slug, key, out.clock.Now(), window)
+			if mention {
+				text = mentionText(out.operator, text)
+			}
+			if err := out.postTo(ctx, record, message, orch, text, sender); errors.Is(err, errNoOpenChannel) {
+				waiting = true
+				continue
+			} else if err != nil {
+				return err
+			}
+			if mention {
+				out.mentions.record(slug, key, out.clock.Now(), window)
+			}
 		}
 		record.Handled = append(record.Handled, message.ID)
 		delete(record.Refusals, message.ID)

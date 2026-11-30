@@ -25,6 +25,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
 // resolveUnixRight is LANDLOCK_ACCESS_FS_RESOLVE_UNIX from the kernel's include/uapi/linux/landlock.h.
@@ -87,11 +89,11 @@ func main() {
 // It reports whether the restricted thread reached the test socket and was refused every denied target.
 // A denied target that no unrestricted connect reaches fails the check, since its refusal would prove nothing.
 func checkConnects(denied []target) (bool, error) {
-	dir, err := os.MkdirTemp("", "resolve-unix-probe-")
+	dir, err := lymtemp.MkdirTemp("resolve-unix-probe-")
 	if err != nil {
 		return false, err
 	}
-	defer os.RemoveAll(dir)
+	defer lymtemp.Remove()
 	testSocket := filepath.Join(dir, "test.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: testSocket, Net: "unix"})
 	if err != nil {

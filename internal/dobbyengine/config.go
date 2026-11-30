@@ -123,6 +123,9 @@ type Config struct {
 	GateHoldFactor float64 `yaml:"gate_hold_factor"`
 	// GateHoldMin is the minutes the gate-hold bound is for a holder with no tier or a tier with no timeout.
 	GateHoldMin int `yaml:"gate_hold_min"`
+	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
+	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as severe.
+	HaltChaseMin int `yaml:"halt_chase_min"`
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
@@ -150,6 +153,7 @@ func ConfigSpec() configengine.Spec {
 			"adopt_fix_tries":        configengine.CategoryNone,
 			gateHoldFactorKey:        configengine.CategoryNone,
 			gateHoldMinKey:           configengine.CategoryNone,
+			haltChaseMinKey:          configengine.CategoryNone,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"test_map_upkeep": configengine.CategoryNone,
@@ -161,7 +165,7 @@ func ConfigSpec() configengine.Spec {
 
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
 // A negative value is refused, naming its key.
-// So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min below 1.
+// So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off, trail or merge-in, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
@@ -195,8 +199,16 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	if factor := cfg.GateHoldFactor; math.IsNaN(factor) || math.IsInf(factor, 0) || factor < 0 {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %v: must be a finite number that is not negative; way forward: fix it with `lym config beam --set %s=<value>`", keyName(gateHoldFactorKey), factor, gateHoldFactorKey))
 	}
-	if cfg.GateHoldMin < 1 {
-		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least 1; way forward: fix it with `lym config beam --set %s=<value>`", keyName(gateHoldMinKey), cfg.GateHoldMin, gateHoldMinKey))
+	for _, key := range []struct {
+		name  string
+		value int
+	}{
+		{gateHoldMinKey, cfg.GateHoldMin},
+		{haltChaseMinKey, cfg.HaltChaseMin},
+	} {
+		if key.value < 1 {
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least 1; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.name))
+		}
 	}
 	var perTask map[string]any
 	if err := yaml.Unmarshal(resolved, &perTask); err != nil {

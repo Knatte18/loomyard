@@ -1,5 +1,5 @@
 // dobbynotice_test.go pins what the run notices read of a child over a task worktree on disk:
-// the mapping of its status file and respawn memory record into dobby's reading;
+// the mapping of its status file, stop record and respawn memory record into dobby's reading;
 // the held-lock reading of a child's driver; and the end time of its newest ended shuttle run.
 
 package battencli
@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/creelengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -203,6 +204,124 @@ func TestReadNoticeChild(t *testing.T) {
 			}
 			if child.RespawnCap != wantCap {
 				t.Errorf("readNoticeChild() RespawnCap = %d; want %d", child.RespawnCap, wantCap)
+			}
+		})
+	}
+}
+
+func TestReadNoticeChild_HaltFacts(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const slug = "run-a"
+	onEntry := shedengine.HaltFacts{Class: "unnamed", Settle: "operator", HaltsAtRow: 3, Halt: "Code-Review/s1"}
+	onRecord := shedengine.HaltFacts{Class: "agent-launch", Settle: "orch", HaltsAtRow: 1, Halt: "Code-Review/s2"}
+	entryIndex := 1
+	history := func(facts shedengine.HaltFacts) []shedengine.HistoryEntry {
+		return []shedengine.HistoryEntry{{Producer: "Worktree-Create"}, {Producer: "Code-Review", HaltFacts: facts}}
+	}
+	stopAt := func(runState shedengine.State, length int, index *int, facts shedengine.HaltFacts) shedrun.RecordedStop {
+		return shedrun.RecordedStop{
+			ID: "s", StopKey: shedrun.StopKey{CurrentProducer: "Code-Review", HistoryLength: length, State: string(runState)},
+			HistoryIndex: index, Facts: facts,
+		}
+	}
+
+	pastHistory := 2
+
+	tests := []struct {
+		name   string
+		status shedengine.Status
+		record shedrun.StopRecord
+		// noRecord writes no stop record, and corrupt writes one that does not parse.
+		noRecord, corrupt bool
+		want              dobbyengine.HaltReading
+		wantUnread        bool
+	}{
+		{
+			name:     "NoStopRecordReadsNone",
+			status:   shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(onEntry)},
+			noRecord: true,
+		},
+		{
+			name:   "AnIndexPastTheHistoryReadsNone",
+			status: shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(onEntry)},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateBlocked, 2, &pastHistory, onRecord)},
+		},
+		{
+			name:       "AnUnreadableStopRecordSaysTheHaltIsUnread",
+			status:     shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(onEntry)},
+			corrupt:    true,
+			wantUnread: true,
+		},
+		{
+			name:   "TheHaltEntryTheRecordNamesCarriesTheFacts",
+			status: shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(onEntry)},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateBlocked, 2, &entryIndex, onRecord)},
+			want:   dobbyengine.HaltReading{Class: "unnamed", Settle: "operator", HaltsAtRow: 3, Key: "Code-Review/s1"},
+		},
+		{
+			name:   "AFailedStopWithNoHistoryEntryReadsTheRecordsFacts",
+			status: shedengine.Status{State: shedengine.StateFailed, CurrentProducer: "Code-Review", History: history(shedengine.HaltFacts{})},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateFailed, 2, nil, onRecord)},
+			want:   dobbyengine.HaltReading{Class: "agent-launch", Settle: "orch", HaltsAtRow: 1, Key: "Code-Review/s2"},
+		},
+		{
+			name:   "AFoldThatClearedTheEntrysFactsReadsNone",
+			status: shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(shedengine.HaltFacts{})},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateBlocked, 2, &entryIndex, onRecord)},
+		},
+		{
+			name: "TheNextTransitionReadsNone",
+			status: shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review",
+				History: append(history(onEntry), shedengine.HistoryEntry{Producer: "Code-Review"})},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateBlocked, 2, &entryIndex, onRecord)},
+		},
+		{
+			name:   "AClosedStopReadsNone",
+			status: shedengine.Status{State: shedengine.StateBlocked, CurrentProducer: "Code-Review", History: history(onEntry)},
+			record: shedrun.StopRecord{Stop: stopAt(shedengine.StateBlocked, 2, &entryIndex, onRecord)},
+		},
+		{
+			name:   "ARunningChildReadsNone",
+			status: shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Code-Review", History: history(onEntry)},
+			record: shedrun.StopRecord{Open: true, Stop: stopAt(shedengine.StateRunning, 2, &entryIndex, onRecord)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := noticeTaskWorktree(t, slug)
+			locateTask := taskWorktreeLocator(prime, slug)
+			taskLocation, err := locateTask()
+			if err != nil {
+				t.Fatalf("locate the task worktree: %v", err)
+			}
+			statusPath, statusLockPath := shedrun.StatusFile(taskLocation, shedrun.SelfRunID), shedrun.StatusLock(taskLocation, shedrun.SelfRunID)
+			recordPath, recordLockPath := shedrun.StopRecordFile(taskLocation, shedrun.SelfRunID), shedrun.StopRecordLock(taskLocation, shedrun.SelfRunID)
+			for _, dir := range []string{filepath.Dir(statusPath), filepath.Dir(statusLockPath), filepath.Dir(recordPath), filepath.Dir(recordLockPath)} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := state.WriteJSON(statusPath, statusLockPath, tt.status); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tt.corrupt:
+				if err := os.WriteFile(recordPath, []byte("{not json"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			case !tt.noRecord:
+				if err := state.WriteJSON(recordPath, recordLockPath, tt.record); err != nil {
+					t.Fatal(err)
+				}
+			}
+			child, found, err := readNoticeChild(prime, slug, locateTask)
+			if err != nil || !found {
+				t.Fatalf("readNoticeChild() found=%v, error=%v; want the child found", found, err)
+			}
+			if child.Halt != tt.want || child.HaltUnread != tt.wantUnread {
+				t.Errorf("readNoticeChild() Halt = %+v, HaltUnread = %v; want %+v, %v", child.Halt, child.HaltUnread, tt.want, tt.wantUnread)
 			}
 		})
 	}

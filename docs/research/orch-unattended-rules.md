@@ -31,3 +31,11 @@ Once lym posts severe halts and stalls itself, the role needs these:
 - the orch relays only the severe halts it classifies itself, and never one whose notice reads `settle: operator`;
 - while the orch's slack button is off, it relays such a halt, and each severe stall post, in its pane;
 - under `full` it leaves a halt with no settling action open to the stall post.
+
+## Built since
+
+The dobby now posts a `settle: operator` halt to the hub's Slack program, the relay mentions the operator on a severe-halt post,
+the dobby chases a `settle: orch` halt, a driver dead past its respawn cap and an agent's open question in creel
+after `beam.halt_chase_min`,
+posts such a stall as severe under `full`, reminds of an open severe post and warns when Slack cannot reach the operator.
+`role-autonomy.md` carries the three rules above.

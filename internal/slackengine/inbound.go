@@ -135,6 +135,9 @@ type Hub struct {
 	// MachineNames reads this machine's current name and its former names.
 	// The relay always sets it.
 	MachineNames func() (current string, former []string, err error)
+	// MentionWindow reads `slack.remind_after_min`, within which a repeat of one severe halt mentions the operator no more.
+	// A nil MentionWindow reads no window, so every severe-halt post mentions the operator.
+	MentionWindow func() (time.Duration, error)
 }
 
 // owedRead is a read of one orch's channel, or of one thread in it, that is still to be made.

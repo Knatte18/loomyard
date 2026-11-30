@@ -356,6 +356,12 @@ func (d *daemon) dispatch(conn *net.UnixConn, reader *bufio.Reader, sender Sende
 			return err
 		}
 		ok.AwaitsReply = awaits
+	case VerbOpenQuestions:
+		open, err := store.OpenQuestions()
+		if err != nil {
+			return err
+		}
+		ok.OpenQuestions = open
 	case VerbForward:
 		if err := store.Forward(sender, req.ID, req.Receiver); err != nil {
 			return err

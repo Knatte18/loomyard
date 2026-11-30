@@ -1,9 +1,12 @@
 // awaitsreply_test.go pins awaits-reply: which questions a strand still waits on, in the store and through the daemon.
+// It also pins open-questions: the hub's questions still open.
 
 package creelengine_test
 
 import (
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/testkit/creelfake"
@@ -111,6 +114,31 @@ func TestStore_AwaitsReply(t *testing.T) {
 	})
 }
 
+func TestStore_OpenQuestions(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	e := newEnv(t)
+	// A read makes batten's mailbox known, so it can hold mail.
+	e.readBodies(t, program(batten), "")
+	e.postMarked(t, strand(alpha), batten, "held by a program")
+	e.post(t, strand(alpha), orch, "fyi")
+	answered := e.postMarked(t, strand(beta), orch, "answered")
+	open := e.postMarked(t, strand(alpha), orch, "still open")
+	e.readBodies(t, strand(orch), "")
+	if _, err := e.store.Reply(strand(orch), answered, "yes"); err != nil {
+		t.Fatalf("Reply: %v", err)
+	}
+
+	got, err := e.store.OpenQuestions()
+	if err != nil {
+		t.Fatalf("OpenQuestions: %v", err)
+	}
+	want := []creelengine.OpenQuestion{{ID: open, From: alpha, Posted: epoch}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("OpenQuestions() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestDaemon_AwaitsReplyAnswersThroughTheProtocol(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -125,5 +153,9 @@ func TestDaemon_AwaitsReplyAnswersThroughTheProtocol(t *testing.T) {
 		if got := mustCall(t, c, creelengine.Request{Verb: creelengine.VerbAwaitsReply, From: tt.strand}).AwaitsReply; got != tt.want {
 			t.Errorf("awaits-reply for %q = %v; want %v", tt.strand, got, tt.want)
 		}
+	}
+	open := mustCall(t, c, creelengine.Request{Verb: creelengine.VerbOpenQuestions}).OpenQuestions
+	if len(open) != 1 || open[0].From != alpha {
+		t.Errorf("open-questions = %+v; want the one question of %q", open, alpha)
 	}
 }

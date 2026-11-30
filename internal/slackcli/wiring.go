@@ -380,7 +380,8 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 			Paused:  func(receiver string) (bool, error) { return receiverPaused(hubPath, prime, receiver) },
 			Project: func(slug string) (string, string, error) { return orchProject(hubPath, slug) },
 
-			MachineNames: machinename.Names,
+			MachineNames:  machinename.Names,
+			MentionWindow: func() (time.Duration, error) { return mentionWindow(prime) },
 		},
 		LiveHubs:       liveHubGeometries,
 		Clock:          slackengine.SystemClock{},
@@ -396,6 +397,13 @@ func runRelay(ctx context.Context, hubPath, primeName string) error {
 		},
 	}
 	return slackengine.RunRelay(ctx, geom, deps)
+}
+
+// mentionWindow reads `slack.remind_after_min` of the hub whose prime is prime.
+// Within that window a repeat of one severe halt mentions the operator no more.
+func mentionWindow(prime *lymcwd.Location) (time.Duration, error) {
+	config, err := slackengine.LoadConfig(fabricengine.ConfigDirs(prime))
+	return time.Duration(config.RemindAfterMin) * time.Minute, err
 }
 
 // receiverPaused reports whether a pause covers the orch named receiver:

@@ -57,6 +57,8 @@ type State struct {
 	CatchUp *CatchUpWait `json:"catch_up,omitempty"`
 	// PushPeriod is the owed period of the push summary, nil while nothing is owed.
 	PushPeriod *PushPeriod `json:"push_period,omitempty"`
+	// SlackReachWarned reports whether the current episode's warning that lym's Slack posts reach no operator went out.
+	SlackReachWarned bool `json:"slack_reach_warned,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.
@@ -103,6 +105,9 @@ type RunState struct {
 	OperatorWait OperatorWaitState `json:"operator_wait,omitzero"`
 	// Pause is the run's pause episode, nil while no pause covers the run and its lift owes no resume.
 	Pause *PauseEpisode `json:"pause,omitempty"`
+	// Severe is what the dobby posted to Slack and chased about the run under autonomy.
+	// It also records when a pause last covered and left the run.
+	Severe SevereState `json:"severe,omitzero"`
 }
 
 // StartState is dobby's record of one task it tries to start.

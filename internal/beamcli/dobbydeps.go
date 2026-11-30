@@ -160,9 +160,16 @@ func (s *runAutonomyStamps) stamp(slug, line string) string {
 
 // level reads the autonomy level of the run slug, telling the orch of a refused value first.
 func (s *runAutonomyStamps) level(slug string) dobbyengine.AutonomyLevel {
+	level, _ := s.readLevel(slug)
+	return level
+}
+
+// readLevel returns what level returns and whether the read succeeded.
+// A failed read answers the level that asks the operator, which is not the run's own.
+func (s *runAutonomyStamps) readLevel(slug string) (dobbyengine.AutonomyLevel, bool) {
 	level, refusal, read := hubgeom.AutonomyWithRefusal(s.worktree, slug)
 	s.tellRefusal(slug, refusal, read)
-	return level
+	return level, read
 }
 
 // tellRefusal posts the run slug's refusal unless the open episode already has.
@@ -476,6 +483,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		RunNotices:    runNotices,
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
+		Severe:        severeDeps(prime, worktree, geom.Slug, autonomy),
 		LandNotice: func(slug string) (bool, error) {
 			chain, err := hubgeom.TaskSettingChain(prime, slug)
 			if err != nil {
@@ -979,23 +987,127 @@ func waitReminderDeps(prime, worktree *lymcwd.Location, slug, pauseRecordPath st
 			config, err := slackengine.LoadConfig(dirs)
 			return time.Duration(config.RemindAfterMin) * time.Minute, err
 		},
-		Post: func(_ context.Context, line string) error {
-			geometry, err := hubgeom.SlackGeometry(prime.HubPath)
-			if err != nil {
-				return err
+		Post: slackProgramPost(prime, worktree, slug),
+	}
+}
+
+// slackProgramPost returns a post of one line to the hub's Slack program, `<shortname>:SLACK`.
+// The post goes under the program name of the dobby of worktree, whose beam slug is slug.
+// The relay routes the line to that dobby's orch's channel.
+// The Slack geometry resolves at each post, so a hub it fails for loses the post and never its dobby.
+func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(context.Context, string) error {
+	return func(_ context.Context, line string) error {
+		geometry, err := hubgeom.SlackGeometry(prime.HubPath)
+		if err != nil {
+			return err
+		}
+		relay, err := agentname.FormatProgram(geometry.Shortname, slackengine.SlackProgram)
+		if err != nil {
+			return err
+		}
+		client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
+		if err != nil {
+			return err
+		}
+		_, err = client.Post(relay, line)
+		return err
+	}
+}
+
+// severeDeps fills the seams of the severe posts, the stall chase and the Slack reach warning of the dobby of worktree.
+// slug is that dobby's beam slug, and prime the hub's prime.
+// autonomy reads each run's beam.autonomy level and stamps the chase lines with it.
+func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAutonomyStamps) dobbyengine.SevereDeps {
+	return dobbyengine.SevereDeps{
+		Level: func(run string) (dobbyengine.AutonomyLevel, error) {
+			level, read := autonomy.readLevel(run)
+			if !read {
+				return level, fmt.Errorf("the %s of run %s does not read", autonomyName(), run)
 			}
-			relay, err := agentname.FormatProgram(geometry.Shortname, slackengine.SlackProgram)
-			if err != nil {
-				return err
+			return level, nil
+		},
+		Slack: slackProgramPost(prime, worktree, slug),
+		// Untagged, so no run notice replaces an unread chase line.
+		Orch: func(_ context.Context, run, line string) error {
+			posted, err := orchcli.NotifyRunFrom(worktree, slug, dobbyProgram, creelengine.PostTags{}, autonomy.stamp(run, line))
+			if err == nil && !posted {
+				return dobbyengine.ErrNoOrchStrand
 			}
-			client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
-			if err != nil {
-				return err
-			}
-			_, err = client.Post(relay, line)
 			return err
 		},
+		Reach: func() (dobbyengine.SlackReach, error) { return dobbySlackReach(prime, slug) },
+		Questions: func(_ context.Context, run string) ([]dobbyengine.QuestionReading, error) {
+			client, err := creelcli.NewScopedProgramClient(worktree, slug, dobbyProgram)
+			if err != nil {
+				return nil, err
+			}
+			open, err := client.OpenQuestions()
+			if err != nil {
+				return nil, err
+			}
+			return agentQuestions(open, run), nil
+		},
+		DecisionAfter: func(run string, since time.Time) (bool, error) { return decisionRecordedAfter(prime, run, since) },
 	}
+}
+
+// agentQuestions returns the questions of open that an agent of the run slug asked.
+// An orch strand's question is its own and no agent's.
+func agentQuestions(open []creelengine.OpenQuestion, slug string) []dobbyengine.QuestionReading {
+	var asked []dobbyengine.QuestionReading
+	for _, question := range open {
+		if agentname.TaskSlug(question.From) == slug && !creelengine.IsOrchStrand(question.From) {
+			asked = append(asked, dobbyengine.QuestionReading{ID: question.ID, From: question.From, Asked: question.Posted})
+		}
+	}
+	return asked
+}
+
+// dobbySlackReach reads whether the orch of the beam slug, the hub's own for an empty slug, has its slack button on.
+// It also reads whether the hub's Slack setup names an operator the relay can mention.
+// A hub with no setup file names none.
+func dobbySlackReach(prime *lymcwd.Location, slug string) (dobbyengine.SlackReach, error) {
+	geometry, err := hubgeom.SlackGeometry(prime.HubPath)
+	if err != nil {
+		return dobbyengine.SlackReach{}, err
+	}
+	orch, err := agentname.Format(geometry.Shortname, slug, agentname.RoleOrch)
+	if err != nil {
+		return dobbyengine.SlackReach{}, err
+	}
+	return slackReachOf(geometry.ForwardingPath, geometry.SetupPath, orch)
+}
+
+// slackReachOf reads the slack button of orch from the forwarding record at forwardingPath.
+// It also reads whether the setup file at setupPath names an operator.
+func slackReachOf(forwardingPath, setupPath, orch string) (dobbyengine.SlackReach, error) {
+	on, err := slackengine.ForwardingOn(forwardingPath, orch)
+	if err != nil {
+		return dobbyengine.SlackReach{}, err
+	}
+	setup, found, err := slackengine.ReadSetup(setupPath)
+	if err != nil {
+		return dobbyengine.SlackReach{}, err
+	}
+	return dobbyengine.SlackReach{ButtonOn: on, Operator: found && setup.OperatorID != ""}, nil
+}
+
+// decisionRecordedAfter reports whether the decision record of the run slug was written after since.
+// Recording a parent decision with `lym loom decision add` writes it.
+// A pair with no decision record reads as none.
+func decisionRecordedAfter(prime *lymcwd.Location, slug string, since time.Time) (bool, error) {
+	pair, err := pairLocation(prime, slug)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(loomengine.DiscussionDecisionRecord(pair))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.ModTime().After(since), nil
 }
 
 // holdReexec returns a binary check that runs check only while holds reports false.

@@ -96,9 +96,14 @@ Only these reach you:
   Also for a run, a gate slot it holds past its bound, naming the holder's process tree
   and any process outside it that carries its marker: dobby only reports, so you decide what to end.
 - Dobby's own lines, from the same senders:
-  a refused start, a pass that keeps failing, landings into a beam, and the board tidy's report path.
+  a refused start, a pass that keeps failing, landings into a beam, the board tidy's report path,
+  and the warning that what lym posts to Slack cannot reach the operator, which names its way forward.
   You put the report's removals and scope changes to the operator.
   A motif run's landing line says its entry is now a Sketch: follow it up under After landing.
+- A line from the same senders opening `[dobby chase]`, a stall you left unsettled:
+  `role-autonomy.md`'s section Chases says how to handle it.
+- A line from the same senders opening `[operator] severe halt`, sent while your slack button is off:
+  `role-autonomy.md`'s section Severe halts says how to handle it.
 - `[run watch]` lines, from `<shortname>:DOBBY` or `<shortname>:<slug>:DOBBY`:
   a line whose state is `landed` reports a landing and is no stop;
   any other stop line is a stop, and a later `[batten notice]` or driver line for the same stop adds its detail and opens no second fork;

@@ -85,6 +85,11 @@ type ChildReading struct {
 	PairDir string
 	// RespawnCap is the respawn count batten stopped at with no status write between, zero while the child is not capped.
 	RespawnCap int
+	// Halt is what the hand-back of the child's current halt recorded, zero while it stands at none.
+	Halt HaltReading
+	// HaltUnread is true when the record of the child's current stop does not read,
+	// so a zero Halt then says nothing about the halt.
+	HaltUnread bool
 }
 
 // AgentRun is one agent run of a child, as the run notices read it.

@@ -163,7 +163,42 @@
 //     Beam-Await is not among the rows, since it waits on the beam's members as well as the operator.
 //   - While WaitReminders.Away reads true, a wait as old as WaitReminders.Interval gets one reminder line
 //     through WaitReminders.Post, and each further interval brings another.
+//   - Each severe post the state record holds open is reminded of the same way, without the line prefix the Slack relay
+//     mentions the operator on, until its end event removes it.
 //   - A nil WaitReminders.Post or RunNotices.ReadChild checks nothing, and an anchor change stops the check.
+//
+// The severe posts and the stall chase:
+//
+//   - On each probe tick dobby reads Severe.Level for every running, non-cancelling run;
+//     only a run whose `beam.autonomy` is true or full gets a post or a chase.
+//   - The child read carries the halt facts the hand-back of the child's current halt recorded.
+//     A halt whose verdict is operator is posted once, by its halt key, through Severe.Slack to the hub's Slack program,
+//     as one line opening `[operator] severe halt <slug> <key>:`; the post does not depend on a recorded orch strand.
+//   - A stall is a halt whose verdict is orch and that still stands,
+//     a running child whose driver is dead past its respawn cap,
+//     or a question an agent of the run asked in creel, read through Severe.Questions,
+//     that is neither answered nor settled.
+//     A stall that stood `beam.halt_chase_min` minutes gets one `[dobby chase]` line through Severe.Orch;
+//     a halt whose decision record was written after it names `lym loom resume`.
+//     Under full autonomy a stall still standing `beam.halt_chase_min` minutes after its chase is posted as severe.
+//     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
+//     tried until it lands.
+//     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
+//   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
+//     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
+//     One already chased stays held, so a stall gets one chase and at most one severe post.
+//   - State.Runs keeps each run's open posts, its stalls and when a pause last covered and left it,
+//     so a restarted dobby sends no post or chase twice.
+//     A post ends when the run leaves its halt, or its stall ends or is held.
+//     A halt stall ends at any transition, a driver stall at a revive and a question stall at its answer or settle.
+//     The memory outlives a pause, a cancel under way,
+//     and a failed read of the child status, the stop record, the autonomy level or the pause record.
+//     It ends with the run's state entry, once the run is done or left the listing,
+//     and with an autonomy level that reads off on a running run.
+//     A run listed paused has the pause recorded whatever its level.
+//   - While any run's level is on and Severe.Reach reads the orch's slack button off or no operator configured,
+//     one warning per episode goes through Deps.Notice naming `lym slack`.
+//     A reading that reaches the operator ends the episode, and so does no run having autonomy on.
 //
 // The landing notice:
 //

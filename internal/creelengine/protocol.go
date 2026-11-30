@@ -39,6 +39,9 @@ const (
 	// VerbAwaitsReply answers whether the strand in From awaits the reply to a question it asked.
 	// Only the Go client sends it.
 	VerbAwaitsReply = "awaits-reply"
+	// VerbOpenQuestions answers the questions this hub's strands asked that are still open.
+	// Only the Go client sends it.
+	VerbOpenQuestions = "open-questions"
 )
 
 // CodeStrandClaimOutsidePane is the Response.Code of a refused strand claim for a listed strand, from no strand pane.
@@ -130,6 +133,8 @@ type Response struct {
 	Log         []LogEntry   `json:"log,omitempty"`
 	// AwaitsReply is the answer of awaits-reply.
 	AwaitsReply bool `json:"awaits_reply,omitempty"`
+	// OpenQuestions is the answer of open-questions, oldest first.
+	OpenQuestions []OpenQuestion `json:"open_questions,omitempty"`
 	// Outcome is how a waited-on thing settled, with the reply or returned message in Message.
 	Outcome OutcomeKind `json:"outcome,omitempty"`
 	Message *Message    `json:"message,omitempty"`

@@ -113,6 +113,9 @@
 // awaits-reply answers whether a strand awaits the reply to a question it asked:
 // a strand holds its marked message, unanswered and not settled unanswered, or it holds an unread reply to one.
 // Only the Go client sends it, and it changes nothing.
+// open-questions lists the marked messages strands of this hub sent, each with its sender and send time.
+// A listed message is held by a strand, unanswered and not settled unanswered.
+// Only the Go client sends it, and it changes nothing.
 //
 // forward moves an unread message the caller holds to another receiver.
 // The holder changes, the sender stays, and the caller joins the message's path.

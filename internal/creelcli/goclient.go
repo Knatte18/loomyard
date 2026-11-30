@@ -176,6 +176,12 @@ func (c *GoClient) AwaitsReply(strand string) (bool, error) {
 	return resp.AwaitsReply, err
 }
 
+// OpenQuestions returns the questions the hub's strands asked that are still open, oldest first.
+func (c *GoClient) OpenQuestions() ([]creelengine.OpenQuestion, error) {
+	resp, err := c.client.Call(creelengine.Request{Verb: creelengine.VerbOpenQuestions}, goCallTimeout, nil)
+	return resp.OpenQuestions, err
+}
+
 // AwaitsReplyProbe returns a probe that reports whether a strand of the location's hub awaits a reply.
 // The reply is the answer to a question the strand asked.
 // Each call asks the hub's daemon.

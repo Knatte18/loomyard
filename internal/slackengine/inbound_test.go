@@ -835,6 +835,10 @@ type fakeHub struct {
 	// projects maps a beam slug to the project the board names for it; a slug it lacks runs project P1 of its own slug.
 	projects   map[string]projectName
 	projectErr error
+	// mentionWindow is the window within which a repeat of one severe halt mentions the operator no more.
+	mentionWindow time.Duration
+	// mentionWindowErr fails the window's read when set.
+	mentionWindowErr error
 }
 
 // projectName is the handle and the slug of a board project.
@@ -869,6 +873,11 @@ func (h *fakeHub) hub() slackengine.Hub {
 			return "P1", slug, nil
 		},
 		MachineNames: func() (string, []string, error) { return testHubMachine, []string{"Old_Box"}, nil },
+		MentionWindow: func() (time.Duration, error) {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.mentionWindow, h.mentionWindowErr
+		},
 	}
 }
 

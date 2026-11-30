@@ -39,6 +39,7 @@ var dobbyengineAllowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/state",
 	"github.com/Knatte18/loomyard/internal/stencil",
 	"github.com/Knatte18/loomyard/internal/stencilstore",
+	"github.com/Knatte18/loomyard/internal/stopclass",
 	"github.com/Knatte18/loomyard/internal/yamlengine",
 	"gopkg.in/yaml.v3",
 }

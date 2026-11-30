@@ -32,7 +32,7 @@ func defaultsWith(change func(*Config)) Config {
 	cfg := Config{
 		MaxRuns: 3, HubMaxRuns: 8, BoardTidyEvery: 5, BoardTidyTimeoutMin: 30,
 		TaskHeadroom: 500, AdoptFixTries: 3,
-		GateHoldFactor: 1.5, GateHoldMin: 90,
+		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
 	}
 	change(&cfg)
 	return cfg
@@ -81,6 +81,8 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a gate_hold_factor that is not a number is refused", worktree: "gate_hold_factor: .nan\n", wantErr: []string{"gate_hold_factor", "NaN", "must be a finite number"}},
 		{name: "an infinite gate_hold_factor is refused", worktree: "gate_hold_factor: .inf\n", wantErr: []string{"gate_hold_factor", "+Inf", "must be a finite number"}},
 		{name: "a gate_hold_min of 0 is refused naming the key", worktree: "gate_hold_min: 0\n", wantErr: []string{"gate_hold_min", "at least 1", "lym config beam --set"}},
+		{name: "a halt_chase_min of 25 resolves as set", worktree: "halt_chase_min: 25\n", want: defaultsWith(func(c *Config) { c.HaltChaseMin = 25 })},
+		{name: "a halt_chase_min of 0 is refused naming the key in full", worktree: "halt_chase_min: 0\n", wantErr: []string{`"beam.halt_chase_min"`, "at least 1", "lym config beam --set halt_chase_min=<value>"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -45,15 +45,32 @@ Count class 5 from the run's status history.
 Each halt entry, a Stuck at the row with no `routed_to`, counts as one halt plus its `repeats`.
 A third halt at a row is severe.
 
-A halt whose notice reads `settle: operator` is severe: the settlement table has classed it.
+A halt whose notice reads `settle: operator` is severe: the settlement table has classed it,
+and lym posts it to Slack itself, so you never relay it.
 Classify every other halt against the list, and never relay a halt outside it as severe.
 
-Relay every severe halt yourself, a `settle: operator` one included.
-File the bug a repeating stop shows with `lym selfreport create` before you relay it, never as a task,
-a `settle: operator` third halt at a row included.
+Relay only the severe halts you classify yourself.
+File the bug a repeating stop shows with `lym selfreport create`, never as a task:
+before you relay it, or without relaying it for a `settle: operator` third halt at a row.
 A relay opens `[operator] severe halt <slug> <key>:`, with `<key>` the `halt:` value its notice carries,
 then the halt, what you tried and the one action you ask for.
 A halt you classify with no such notice, such as a scope change or a cancel, opens `[operator] severe halt <slug>:`.
+Never open any other line with `[operator] severe halt`: Slack notifies the operator's phone for it.
+
+While the slack button of the dobby's orch is off, the relay drops what lym posts to Slack.
+Then relay in your pane each halt whose notice reads `settle: operator`,
+and each `[operator] severe halt` line the dobby sends you for a stall.
+
+## Chases
+
+A line opening `[dobby chase]` names a stall you left unsettled for `beam.halt_chase_min` minutes:
+a halt handed to you with `settle: orch`, a driver dead past its respawn cap,
+or a question an agent of a run asked in creel that is still unanswered.
+Settle it as its way forward says.
+One that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
+A hold, or any other pause of the run, ends the chase:
+a stall already chased gets no further chase or severe post, even once the pause lifts,
+and one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
 
 ## Full autonomy
 
@@ -72,6 +89,9 @@ A severe halt is one of these, and no other:
 Once you relay a severe halt, hold the run.
 When the hold is refused because another machine owns the run, the relay stands alone.
 
+Never relay a halt you find no settling action for: leave it open,
+and lym posts it as severe one `beam.halt_chase_min` interval after its chase, so one halt gets one severe post.
+
 - **A scope change:** file it as a board note for a new task, and let the run finish within its decision record.
 - **A cancel:** never run `lym batten cancel`.
   Hold a run you would cancel, such as one whose entry landed work has overtaken.
@@ -81,6 +101,8 @@ When the hold is refused because another machine owns the run, the relay stands 
 - **An agent's question:** answer it yourself, a design question with the narrower reading, and never relay it.
   The one exception is a question that shows its run cannot finish within its decision record:
   relay it as that run's severe halt, hold the run, and answer the agent that the run is held.
+  lym itself posts as severe a question left unanswered past its chase;
+  while your slack button is off, show the line the dobby sends you for it in your pane, as Severe halts says.
 - **A defect or hub config stop you settle:** also file it with `lym selfreport create`.
 
 ### Rounds you never accept

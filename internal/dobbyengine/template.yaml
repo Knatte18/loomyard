@@ -11,3 +11,4 @@ run_watch: "stops"  # per task: which changes of a task's run dobby mails the or
 window_placement: ""  # per task: which desktop lym places the task's terminal window on, off, same or next, and "" hands over to desktop.window_placement; decided like beam.pull_request
 gate_hold_factor: 1.5  # dobby notices a gate slot a run holds past this many times its tier's gate.tiers.<tier>.timeout_min, in awake time; 0 sends no gate-hold notice
 gate_hold_min: 90  # the minutes the gate-hold bound is for a holder with no tier or a tier with no gate.tiers.<tier>.timeout_min; at least 1
+halt_chase_min: 10  # under beam.autonomy true or full, the minutes a halt handed to the orch, a dead driver past its respawn cap or an agent's unanswered creel question stands before dobby chases the orch once; under full, a stall still standing this many minutes after the chase is posted to Slack as a severe halt; at least 1
