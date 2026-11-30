@@ -176,8 +176,28 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				// A records replay merges heddle.json by entry through heddle's Bolt replayer.
 				// That replayer also claims HEDDLE.md and renders it afresh after each replay.
 				fabricengine.RegisterBoltReplayer(heddleengine.Replayer{})
-				// Every Claude session launched in a hub appends the passages heddle stores for its engine and role, an orch session's orch-prompt ones included.
-				shuttleengine.InstallPassageReader(heddleengine.Renderer{}.Passages)
+				// Every session launched in a hub appends the passages heddle stores for its engine and role.
+				// An orch session's passages include the orch-prompt ones.
+				// The launch also learns the entries of the instruction file its engine reads.
+				shuttleengine.InstallPassageReader(func(boltDir, engine, role string) (shuttleengine.Standing, error) {
+					renderer := heddleengine.Renderer{}
+					passages, err := renderer.Passages(boltDir, engine, role)
+					if err != nil {
+						return shuttleengine.Standing{}, err
+					}
+					fileEntries, err := renderer.FileEntries(boltDir, engine)
+					if err != nil {
+						return shuttleengine.Standing{}, err
+					}
+					converted := func(entries []heddleengine.Passage) []shuttleengine.Passage {
+						var out []shuttleengine.Passage
+						for _, entry := range entries {
+							out = append(out, shuttleengine.Passage(entry))
+						}
+						return out
+					}
+					return shuttleengine.Standing{Passages: converted(passages), FileEntries: converted(fileEntries)}, nil
+				})
 			}
 			// Seeding must never block a command from running, regardless of its outcome.
 			seedStencils(cmd)

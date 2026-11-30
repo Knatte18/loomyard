@@ -1,4 +1,4 @@
-// render_test.go drives Render, Show and Passages over temporary directories.
+// render_test.go drives Render, Show, Passages and FileEntries over temporary directories.
 // They stand in for a worktree's anchor, its scratch directory and the Bolt checkout.
 
 package heddleengine
@@ -179,6 +179,62 @@ func useShippedLayer(t *testing.T, json string) {
 	t.Cleanup(func() { shippedStore = previous })
 }
 
+// passageTexts returns the text of each passage, in order.
+func passageTexts(passages []Passage) []string {
+	var texts []string
+	for _, passage := range passages {
+		texts = append(texts, passage.Text)
+	}
+	return texts
+}
+
+// TestRenderer_EntryKeys is not parallel: it replaces shippedStore, which every render reads.
+func TestRenderer_EntryKeys(t *testing.T) {
+	tiergate.Require(t, 0)
+	useShippedLayer(t, `{"entries": []}`)
+	f := newRenderFixture(t, Store{Entries: []Entry{
+		entryFor("claude-p", "a", 1, "claude-prompt"),
+		entryFor("codex-p", "b", 2, "codex-prompt"),
+		entryFor("orch-p", "c", 3, "orch-prompt"),
+		entryFor("agents-p", "d", 4, "agents-prompt"),
+		entryFor("twice-p", "e", 5, "agents-prompt", "claude-prompt"),
+		entryFor("claude-f", "f", 6, "claude-file"),
+		entryFor("codex-f", "g", 7, "codex-file"),
+		entryFor("agents-f", "h", 8, "agents-file"),
+		entryFor("settings", `{"model": "x"}`, 9, "claude-settings"),
+	}})
+
+	tests := []struct {
+		engine       string
+		wantPassages []Passage
+		wantEntries  []Passage
+	}{
+		{
+			"claude",
+			[]Passage{{"claude-p", "a", "claude"}, {"orch-p", "c", ""}, {"agents-p", "d", ""}, {"twice-p", "e", ""}},
+			[]Passage{{"claude-f", "f", "claude"}, {"agents-f", "h", ""}},
+		},
+		{
+			"codex",
+			[]Passage{{"codex-p", "b", "codex"}, {"orch-p", "c", ""}, {"agents-p", "d", ""}, {"twice-p", "e", ""}},
+			[]Passage{{"codex-f", "g", "codex"}, {"agents-f", "h", ""}},
+		},
+		{"unknown", []Passage{{"orch-p", "c", ""}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.engine, func(t *testing.T) {
+			passages, err := Renderer{}.Passages(f.bolt, tt.engine, "orch")
+			if err != nil || !slices.Equal(passages, tt.wantPassages) {
+				t.Errorf("Passages(%q, orch) = %+v, %v; want %+v", tt.engine, passages, err, tt.wantPassages)
+			}
+			entries, err := Renderer{}.FileEntries(f.bolt, tt.engine)
+			if err != nil || !slices.Equal(entries, tt.wantEntries) {
+				t.Errorf("FileEntries(%q) = %+v, %v; want %+v", tt.engine, entries, err, tt.wantEntries)
+			}
+		})
+	}
+}
+
 // TestShowAndPassagesReadTheShippedLayerFirst is not parallel: it replaces shippedStore, which every render reads.
 func TestShowAndPassagesReadTheShippedLayerFirst(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -224,7 +280,7 @@ func TestShowAndPassagesReadTheShippedLayerFirst(t *testing.T) {
 				t.Errorf("Show(claude-prompt) = %q, %v; want %q", shown, err, tt.wantPrompt)
 			}
 			passages, err := r.Passages(f.bolt, "claude", "")
-			if want := strings.Split(tt.wantPrompt, "\n\n"); err != nil || !slices.Equal(passages, want) {
+			if want := strings.Split(tt.wantPrompt, "\n\n"); err != nil || !slices.Equal(passageTexts(passages), want) {
 				t.Errorf("Passages(claude) = %q, %v; want %q", passages, err, want)
 			}
 			shown, err = r.Show(f.bolt, "claude-file", f.anchor)
@@ -752,15 +808,15 @@ func TestRender(t *testing.T) {
 			t.Errorf("Show(agents-prompt) = %v; want a refusal naming the targets it renders into and lym heddle show", err)
 		}
 		claude, err := r.Passages(f.bolt, "claude", "")
-		if err != nil || !slices.Equal(claude, []string{"prompt one", "prompt two", "shared text", "shared and orch text"}) {
+		if err != nil || !slices.Equal(passageTexts(claude), []string{"prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude) = %v, %v", claude, err)
 		}
 		claudeOrch, err := r.Passages(f.bolt, "claude", "orch")
-		if err != nil || !slices.Equal(claudeOrch, []string{"prompt one", "prompt two", "shared text", "shared and orch text"}) {
+		if err != nil || !slices.Equal(passageTexts(claudeOrch), []string{"prompt one", "prompt two", "shared text", "shared and orch text"}) {
 			t.Errorf("Passages(claude, orch) = %v, %v; want each text once", claudeOrch, err)
 		}
 		codex, err := r.Passages(f.bolt, "codex", "")
-		if err != nil || !slices.Equal(codex, []string{"shared text", "shared and orch text"}) {
+		if err != nil || !slices.Equal(passageTexts(codex), []string{"shared text", "shared and orch text"}) {
 			t.Errorf("Passages(codex) = %v, %v; want the two agents-prompt texts", codex, err)
 		}
 		if f.anchorHas("CLAUDE.local.md") || f.anchorHas(".heddle") {
@@ -791,7 +847,7 @@ func TestRender(t *testing.T) {
 		}
 		for _, tt := range tests {
 			got, err := r.Passages(f.bolt, tt.engine, tt.role)
-			if err != nil || !slices.Equal(got, tt.want) {
+			if err != nil || !slices.Equal(passageTexts(got), tt.want) {
 				t.Errorf("%s: Passages(%q, %q) = %v, %v; want %v", tt.name, tt.engine, tt.role, got, err, tt.want)
 			}
 		}

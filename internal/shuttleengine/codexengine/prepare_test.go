@@ -402,17 +402,17 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 	fillBytes := maxArgumentBytes - 1 - len(developerInstructionsKey+"=") - len(tomlString(head+"\n\n"))
 	tests := []struct {
 		name     string
-		passages []string
+		passages []shuttleengine.Passage
 		// wantInstructions is the developer instructions the launch carries; empty when the launch is refused.
 		wantInstructions string
 		// wantErr holds the texts a refusal must carry; empty means the launch goes ahead.
 		wantErr []string
 	}{
-		{name: "PassagesFollowTheCreelHead", passages: []string{"first passage", "second passage"}, wantInstructions: head + "\n\nfirst passage\n\nsecond passage"},
-		{name: "AtTheArgumentCap", passages: []string{strings.Repeat("a", fillBytes)}, wantInstructions: head + "\n\n" + strings.Repeat("a", fillBytes)},
+		{name: "PassagesFollowTheCreelHead", passages: []shuttleengine.Passage{{Slug: "one", Text: "first passage"}, {Slug: "two", Text: "second passage"}}, wantInstructions: head + "\n\nfirst passage\n\nsecond passage"},
+		{name: "AtTheArgumentCap", passages: []shuttleengine.Passage{{Slug: "long", Text: strings.Repeat("a", fillBytes)}}, wantInstructions: head + "\n\n" + strings.Repeat("a", fillBytes)},
 		{
-			name: "OverTheArgumentCap", passages: []string{strings.Repeat("a", fillBytes+1)},
-			wantErr: []string{"codexengine:", strconv.Itoa(maxArgumentBytes), strconv.Itoa(fillBytes + 1), "heddle passage 1", "lym heddle show codex-prompt", "way forward"},
+			name: "OverTheArgumentCap", passages: []shuttleengine.Passage{{Slug: "long", Text: strings.Repeat("a", fillBytes+1)}},
+			wantErr: []string{"codexengine:", strconv.Itoa(maxArgumentBytes), strconv.Itoa(fillBytes + 1), "heddle passage long", "lym heddle show codex-prompt", "way forward"},
 		},
 	}
 	for _, tt := range tests {
@@ -424,9 +424,9 @@ func TestPrepare_AppendsStandingPassages(t *testing.T) {
 			repo.writeCodexConfig(t, configengine.ConfigFile(board, "codex"), "")
 			engine.dirs.Board = board
 			var asked []string
-			restore := shuttleengine.InstallPassageReader(func(boltDir, engine, role string) ([]string, error) {
+			restore := shuttleengine.InstallPassageReader(func(boltDir, engine, role string) (shuttleengine.Standing, error) {
 				asked = append(asked, engine, role)
-				return tt.passages, nil
+				return shuttleengine.Standing{Passages: tt.passages}, nil
 			})
 			t.Cleanup(restore)
 

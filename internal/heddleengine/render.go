@@ -1,5 +1,5 @@
 // render.go renders heddle's file targets into a worktree's anchor directory.
-// It also collects the prompt passages of a prompt target.
+// It also collects the passages that reach a session through its prompt targets and its file target.
 
 package heddleengine
 
@@ -61,6 +61,15 @@ type Report struct {
 	Removed   []string
 	Unwritten []string
 	Warnings  []string
+}
+
+// Passage is one entry's text as it reaches a session, identified by the entry's slug.
+// Engine is empty when the entry reaches the session through a target shared between engines or tied to none.
+// It names the session's engine when only targets aimed at that engine carry the entry there.
+type Passage struct {
+	Slug   string
+	Text   string
+	Engine string
 }
 
 // Renderer renders and reads the store.
@@ -359,7 +368,11 @@ func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 		return "", err
 	}
 	if named.Delivery == DeliveryPrompt {
-		return strings.Join(passagesOf(layers, named.Name), "\n\n"), nil
+		var texts []string
+		for _, passage := range passagesOf(layers, "", named.Name) {
+			texts = append(texts, passage.Text)
+		}
+		return strings.Join(texts, "\n\n"), nil
 	}
 	if named.JSONObject {
 		layers.addDerived(configengine.Dirs{Anchor: anchor, Board: boltDir})
@@ -373,11 +386,28 @@ func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 	return text, err
 }
 
-// Passages returns the texts of the entries aimed at prompt targets that reach a session of engine in strand role role.
-// The texts come in render order, and an entry aimed at several of those targets gives its text once.
+// Passages returns the entries aimed at prompt targets that reach a session of engine in strand role role.
+// They come in render order, and an entry aimed at several of those targets comes once.
 // A session no prompt target reaches gets none.
-func (r Renderer) Passages(boltDir, engine, role string) ([]string, error) {
-	targets := promptTargetsFor(engine, role)
+func (r Renderer) Passages(boltDir, engine, role string) ([]Passage, error) {
+	return r.readPassages(boltDir, engine, promptTargetsFor(engine, role))
+}
+
+// FileEntries returns the entries that render into the instruction file a session of engine reads, in render order.
+// An engine with no file target gets none.
+// It writes nothing.
+func (r Renderer) FileEntries(boltDir, engine string) ([]Passage, error) {
+	var targets []string
+	for _, target := range targetTable {
+		if target.Delivery == DeliveryFile && target.Engine == engine {
+			targets = append(targets, target.Name)
+		}
+	}
+	return r.readPassages(boltDir, engine, targets)
+}
+
+// readPassages reads the layers and returns the entries that reach targets, leaving the store unread for no target.
+func (r Renderer) readPassages(boltDir, engine string, targets []string) ([]Passage, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
@@ -385,17 +415,29 @@ func (r Renderer) Passages(boltDir, engine, role string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return passagesOf(layers, targets...), nil
+	return passagesOf(layers, engine, targets...), nil
 }
 
-// passagesOf returns the texts of the layered entries in render order.
+// passagesOf returns the layered entries that reach one of targets, in render order, for a session of engine.
 // An entry counts when it names one of targets or a shared target rendering into one.
-func passagesOf(layers Layers, targets ...string) []string {
-	var passages []string
+func passagesOf(layers Layers, engine string, targets ...string) []Passage {
+	var passages []Passage
 	for _, entry := range layers.Ordered() {
-		if slices.ContainsFunc(targets, func(name string) bool { return reachesFileTarget(name, entry.Targets) }) {
-			passages = append(passages, strings.Trim(entry.Text, "\n"))
+		reaches := func(aimed string) bool {
+			return slices.ContainsFunc(targets, func(name string) bool { return reachesFileTarget(name, []string{aimed}) })
 		}
+		if !slices.ContainsFunc(entry.Targets, reaches) {
+			continue
+		}
+		passage := Passage{Slug: entry.Slug, Text: strings.Trim(entry.Text, "\n"), Engine: engine}
+		// One route through a target tied to no engine makes the entry common to every engine it reaches.
+		if slices.ContainsFunc(entry.Targets, func(aimed string) bool {
+			target, ok := LookupTarget(aimed)
+			return ok && target.Engine == "" && reaches(aimed)
+		}) {
+			passage.Engine = ""
+		}
+		passages = append(passages, passage)
 	}
 	return passages
 }

@@ -52,6 +52,10 @@
 // The shared `agents-prompt` target has no engine or role of its own:
 // its entries reach every session `claude-prompt` or `codex-prompt` reaches, the Claude orch included.
 // An engine whose launch appends no passages delivers none of them.
+// A session's passages and its file target's entries are read as Passage values, each carrying its entry's slug.
+// A Passage names an engine only when targets aimed at that engine alone carry the entry to the session:
+// `claude-prompt`, `codex-prompt`, `claude-file` and `codex-file`.
+// An entry that also reaches the session through a shared target or `orch-prompt` names none.
 // A hub whose heddle.yaml sets lym_override renders a shipped entry with the text of its override.
 // The override lives in heddle-lym-override.json beside heddle.json, so lym's own text is tuned there with no build.
 // With the setting off every override is ignored.

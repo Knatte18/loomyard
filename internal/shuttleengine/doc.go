@@ -29,10 +29,11 @@
 // concrete engines import shuttleengine, not the reverse.
 // Only internal/shuttleengines and an engine's own directory import a concrete engine.
 // seam_enforcement_test.go enforces that rule module-wide.
-// StandingPassages returns the instruction passages heddle's layers hold for a session of an engine and a strand role.
+// StandingPassages returns the instructions heddle's layers hold for a session of an engine and a strand role:
+// the passages for its system prompt and the entries of its instruction file, each with its slug.
 // It reads them through the reader InstallPassageReader installs for the process.
 // It returns none outside a hub, with no reader installed, or when the reader fails, which is logged at Warn.
-// A launch therefore never waits on the store.
+// A launch therefore never fails on the store.
 // An engine appends the passages to the system prompt it launches with, and shuttle itself parses no store.
 // The Engine interface is extended by optional capabilities, which an engine can lack:
 // requirement support, fork audit, the outstanding-fork reading, resume-context rendering and instruction files;

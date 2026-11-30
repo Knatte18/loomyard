@@ -259,7 +259,10 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	}
 	notice := buildDenyNotice(spec.Interactive, cfg, claude, spec.ForkSubagents, spec.DenyPublish)
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
-	passages := shuttleengine.StandingPassages(c.dirs.Board, "claude", spec.Role)
+	var passages []string
+	for _, passage := range shuttleengine.StandingPassages(c.dirs.Board, "claude", spec.Role).Passages {
+		passages = append(passages, passage.Text)
+	}
 	if passage := subagentPassage(cfg.Agents, spec.ConfigRole, spec.Skills); passage != "" {
 		passages = append([]string{passage}, passages...)
 	}
