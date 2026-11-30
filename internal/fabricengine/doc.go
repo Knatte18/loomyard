@@ -1806,6 +1806,14 @@
 // It reads the folder names before taking the lock, so the namer's own locks never nest inside it.
 // The write goes through an `os.Root` at the hub, so a symlink planted at the file's path that escapes the hub is refused.
 //
+// A file's other top-level keys come from the process's installed `WorkspaceContent`, a general seam:
+// fabric hands it the hub path, the beam slug (empty for the hub's file) and that worktree's anchor path.
+// Fabric names no workspace key but its own mark.
+// It refuses a returned member of that name.
+// It passes the members on unread to `vscode.BuildWorkspace`, which splices them after `settings`.
+// A beam whose anchor cannot be read gets a file with no such member.
+// Every file is built before any is written, so a refused member leaves all of them as they were.
+//
 // # The retired launchers container
 //
 // Fabric once wrote launcher scripts under `<hub>/_launchers/<anchor>/`.
