@@ -322,6 +322,7 @@ github.com/Knatte18/loomyard/
 ├── internal/selfreportcli/       the selfreport CLI command
 ├── internal/selfreportengine/    the selfreport domain kernel, filing LoomYard bugs to LoomYard's own repository only
 ├── internal/shuttleengines/      the engine registry: the named engines a shuttle config builds into a set, and the only production importer of a concrete engine
+├── internal/shuttleparity/       the launch-manifest comparison: what each engine hands a session of one seat, the compared engine held to the reference engine, and the seat catalog it runs over
 ├── internal/treadleengine/       generalized round-loop engine (judge/gate/round-spawn/cap/pause/lock)
 ├── internal/shedengine/          generic outer phase-FSM: walks one flat producer list, honoring resume, crash-recovery, and pause at producer granularity
 ├── internal/shedtransient/       the one translation from lower-level failure classifications into the shed engine's transient mark
@@ -636,7 +637,7 @@ User-facing modules each get one `lym <module>` namespace:
   Every other reed verb still refuses on a cold worktree.
   ✅ Implemented.
   See the `internal/reedengine` package documentation.
-- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli`; `lym shuttle run|open|state|await|await-forks`).
+- **shuttle** — run **one** LLM agent as an interactive tmux strand over the file contract (`internal/shuttleengine` + `internal/shuttleengine/claudeengine` + `internal/shuttleengine/codexengine` + `internal/shuttleengine/bashlookup` + `internal/shuttleengines` + `internal/shuttlecli`; `lym shuttle run|open|state|await|await-forks|manifest`).
   `lym shuttle open` starts a named session with no turn in its own window, which closes when the session exits,
   and each repeatable `--skill` is loaded in its one first turn;
   in a hub an opened Claude session carries creel's hook delivery and the creel trust sentence as a run session does,
@@ -652,6 +653,8 @@ User-facing modules each get one `lym <module>` namespace:
   its cap defaults to the caller role's keep-warm cap from `claude.yaml`.
   `lym shuttle await-forks [--cap]` is the same capped wait over the forks the calling agent session spawned, read from its transcript through the engine:
   a reviewer, fixer or writer that waits inside it takes every fork's result in one turn instead of waking once per fork.
+  `lym shuttle manifest <seat>` prepares a seat's launch on every engine, starting no session, and prints each launch manifest with the compared items the Codex one lacks;
+  it exits non-zero only for such an item, and names an engine that cannot start the seat (`internal/shuttleparity`).
   `lym shuttle state` is read-only:
   it lists the session state of each running run (busy, idle-done, idle-stalled, idle-fresh, asking, dead or unknown, with its cause, since and history), read from the run's files, in shadow mode where no stop or notice depends on it.
   `Stop`-hook completion is read off an events file and classified into the outcomes `done`/`died`/`timeout` and `api-error`.

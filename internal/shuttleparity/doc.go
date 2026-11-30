@@ -1,6 +1,7 @@
 // Package shuttleparity compares what each engine hands a session of the same seat at launch.
 // It prepares one launch per engine and reads back each launch manifest.
 // It reports the items of the reference engine's manifest that the compared engine's lacks.
+// Report does this for one seat of the catalog and returns both manifests with that verdict.
 //
 // # Shared probe and runner
 //

@@ -55,7 +55,7 @@ since `Prepare` refuses no unmet requirement.
 ## lym shuttle manifest
 
 `lym shuttle manifest` prints both engines' manifests for a seat.
-It exits non-zero only for a missing compared item.
+It exits non-zero for a missing compared item, and otherwise only when it cannot build the report.
 It names an engine's unmet requirements, which never fail it.
 Bound: it calls `Prepare` directly, so it keeps no lasting copy of a record.
 

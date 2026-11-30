@@ -232,7 +232,7 @@ func parseSingleEnvelope(t *testing.T, out []byte) map[string]any {
 }
 
 // TestCommand_PositionalArgValidation verifies that "lym shuttle state" accepts no argument.
-// It also verifies that "lym shuttle await" needs one.
+// It also verifies that "lym shuttle await" and "lym shuttle manifest" need one.
 // Cobra's Args validation runs before PersistentPreRunE.
 // So this fires even against a non-git directory with no config to resolve.
 // It also asserts the command tree registers no `send` or `interrupt` child, so a verb registered again fails.
@@ -266,6 +266,7 @@ func TestCommand_PositionalArgValidation(t *testing.T) {
 		{"StateStrayArgument", []string{"state", "stray"}},
 		{"AwaitNoArgs", []string{"await"}},
 		{"AwaitForksStrayArgument", []string{"await-forks", "stray"}},
+		{"ManifestNoArgs", []string{"manifest"}},
 	}
 
 	for _, tt := range tests {
