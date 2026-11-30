@@ -118,6 +118,9 @@ func TestLoadConfig_TemplateDefaults(t *testing.T) {
 	if cfg.BatchMax != 4 {
 		t.Errorf("cfg.BatchMax = %d; want 4", cfg.BatchMax)
 	}
+	if cfg.BatchWaitMin != 10 {
+		t.Errorf("cfg.BatchWaitMin = %d; want 10", cfg.BatchWaitMin)
+	}
 	retiredKeys := []string{"publish_verify", "co_authored_by", "trailer_text", "engine_trailers", "finalize_lost_races"}
 	for _, key := range retiredKeys {
 		if strings.Contains(ConfigTemplate(), key) {
@@ -167,6 +170,26 @@ func TestConfig_BatchSize(t *testing.T) {
 	for _, tt := range tests {
 		if got := (Config{BatchMax: tt.batchMax}).BatchSize(); got != tt.want {
 			t.Errorf("Config{BatchMax: %d}.BatchSize() = %d; want %d", tt.batchMax, got, tt.want)
+		}
+	}
+}
+
+// TestConfig_BatchWait verifies the batch wait is the configured minutes, and none for a value below 0.
+func TestConfig_BatchWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		batchWaitMin int
+		want         time.Duration
+	}{
+		{10, 10 * time.Minute},
+		{0, 0},
+		{-2, 0},
+	}
+	for _, tt := range tests {
+		if got := (Config{BatchWaitMin: tt.batchWaitMin}).BatchWait(); got != tt.want {
+			t.Errorf("Config{BatchWaitMin: %d}.BatchWait() = %v; want %v", tt.batchWaitMin, got, tt.want)
 		}
 	}
 }

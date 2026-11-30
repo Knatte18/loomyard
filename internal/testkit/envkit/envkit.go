@@ -264,6 +264,11 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 			return fabricengine.ChainResult{}, nil
 		},
 		FirstParent: func(string) (string, error) { return "base", nil },
+		Gather: landingshed.GatherDeps{
+			Runs:  func() ([]landingshed.GatherRun, error) { return nil, nil },
+			Now:   time.Now,
+			Sleep: func(context.Context, time.Duration) error { return nil },
+		},
 		Detach: landingshed.DetachDeps{
 			WriteMarker:  func() error { return nil },
 			RemoveMarker: func() error { return nil },

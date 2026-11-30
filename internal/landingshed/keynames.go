@@ -22,6 +22,7 @@ const (
 	describeReviewKey           = "describe_review"
 	describeReviewTimeoutMinKey = "describe_review_timeout_min"
 	batchMaxKey                 = "batch_max"
+	batchWaitMinKey             = "batch_wait_min"
 )
 
 // beamPullRequestName returns the full name of the beam key that decides how a landing goes.

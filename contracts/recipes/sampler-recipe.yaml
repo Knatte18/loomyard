@@ -258,7 +258,10 @@ producers:
     engine: PRReview
     on_done: Finalize
 
-  # Finalize merges the parent into the task branch with no parent lock held, then waits in the parent lock's queue,
+  # Finalize merges the parent into the task branch with no parent lock held.
+  # It then waits up to landing.batch_wait_min for other runs on its parent,
+  # those at Finalize or estimated to reach it within that time,
+  # then waits in the parent lock's queue,
   # and the lock's holder gates and lands up to landing.batch_max queued runs together.
   # The lock is released on every way out.
   # An over-cap fixer change goes to Finalize's own fix review, whose findings the fixer fixes in place

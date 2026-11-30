@@ -126,6 +126,9 @@ var intentionallyNil = map[string]string{
 	"Landing.Backstop.WriteLanding":       "loom-only seam, batten lands no branch",
 	"Landing.DetachState":                 "loom-only seam, batten lands no branch",
 	"Landing.MemberDeps":                  "loom-only seam, batten lands no branch",
+	"Landing.Gather.Runs":                 "loom-only seam, batten lands no branch",
+	"Landing.Gather.Now":                  "loom-only seam, batten lands no branch",
+	"Landing.Gather.Sleep":                "loom-only seam, batten lands no branch",
 	"Landing.WriteLedgerLanding":          "loom-only seam, batten lands no branch",
 	"Landing.RecordsToHold":               "loom-only seam, batten lands no branch",
 	"Landing.BuildChain":                  "loom-only seam, batten lands no branch",
@@ -264,6 +267,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Deps
 //lym:seam internal/landingshed#DetachDeps
+//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps

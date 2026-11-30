@@ -79,6 +79,11 @@ type Config struct {
 	// BatchMax is the most entries one landing batch on a parent takes.
 	// A value below 1 reads as 1.
 	BatchMax int `yaml:"batch_max"`
+	// BatchWaitMin is the minutes a run at Finalize waits before it takes the parent lock.
+	// It waits for the other runs on its parent at Finalize or estimated to reach it within those minutes.
+	// A run overdue in its current row by more than those minutes is not waited for.
+	// 0 waits for none, and a value below 0 reads as 0.
+	BatchWaitMin int `yaml:"batch_wait_min"`
 }
 
 // BatchSize returns the most entries one landing batch takes.
@@ -91,6 +96,17 @@ func (c Config) BatchSize() int {
 		return 1
 	}
 	return c.BatchMax
+}
+
+// BatchWait returns how long a run at Finalize waits for other runs to join its landing batch.
+// A landing.batch_wait_min below 0 returns 0, with one Warn naming the key.
+func (c Config) BatchWait() time.Duration {
+	if c.BatchWaitMin < 0 {
+		name := keyName(batchWaitMinKey)
+		logger.Warn("landingshed: "+name+" is below 0, using 0", "key", name, "value", c.BatchWaitMin)
+		return 0
+	}
+	return time.Duration(c.BatchWaitMin) * time.Minute
 }
 
 // defaultIdleReleaseMin is the idle bound in minutes.
@@ -194,6 +210,8 @@ func ConfigSpec() configengine.Spec {
 			"finalize_fix_review_rounds": configengine.CategoryCrossPair,
 			// The batch size bounds how long one batch's leader holds the parent lock others wait on.
 			batchMaxKey: configengine.CategoryCrossPair,
+			// The batch wait delays every landing on a parent and the tasks that depend on it.
+			batchWaitMinKey: configengine.CategoryCrossPair,
 		},
 		// The local and machine layers judge a retired key by the category it held, so both refuse every one here.
 		// publish_verify belongs to the hub's publish gate.

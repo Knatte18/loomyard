@@ -15,6 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -458,6 +459,37 @@ type Deps struct {
 
 	// PullRequest is the PR-Review row's told seams.
 	PullRequest PullRequestDeps
+
+	// Gather is the told seams of the wait before the parent lock, in which the run gathers a landing batch.
+	Gather GatherDeps
+}
+
+// GatherDeps carries the told seams of Finalize's wait for other runs to join its landing batch.
+type GatherDeps struct {
+	// Runs reads the hub's in-flight runs on this machine, the caller's own among them.
+	// A run whose records cannot be read is left out.
+	// Nil waits for none, so the run goes to the parent lock at once.
+	Runs func() ([]GatherRun, error)
+	// Now reads the clock the wait's deadline and the estimates run on.
+	Now func() time.Time
+	// Sleep waits d or returns the context's error once ctx ends first.
+	Sleep func(ctx context.Context, d time.Duration) error
+}
+
+// GatherRun is one in-flight run as the batch wait reads it.
+type GatherRun struct {
+	// Slug is the run's slug, as its landing queue entry names it.
+	Slug string
+	// ParentBranch is the branch the run lands on.
+	ParentBranch string
+	// Rows are the row names of the run's recipe, in order.
+	Rows []string
+	// Current names the row the run is at; empty means its first row.
+	Current string
+	// Running reports whether the run is running, rather than paused, halted, failed or done.
+	Running bool
+	// History is the run's status history, oldest entry first.
+	History []shedengine.HistoryEntry
 }
 
 // DetachDeps carries the told seams of a detached checkout of the task worktree.

@@ -44,6 +44,9 @@ var intentionallyNil = map[string]string{
 	"Landing.Backstop.WriteLanding":       "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.DetachState":                 "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.MemberDeps":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.Gather.Runs":                 "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.Gather.Now":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.Gather.Sleep":                "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.WriteLedgerLanding":          "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.RecordsToHold":               "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.BuildChain":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
@@ -173,6 +176,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Deps
 //lym:seam internal/landingshed#DetachDeps
+//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps

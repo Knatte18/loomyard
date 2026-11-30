@@ -14,6 +14,11 @@ Rule: Moving, merging into or landing on a local parent branch, or merging a run
 
 A run at Finalize writes an entry in its parent branch's landing queue and waits for the parent lock.
 
+- **Gather.** Before the lock, a first pass with no outcome waits up to `landing.batch_wait_min` for running runs on its parent
+  that have no entry and are estimated to reach Finalize within that time.
+  A run already at Finalize counts as arriving now.
+  A run that entered its current row longer ago than that row's median plus that time is overdue and not waited for.
+  The wait never holds the parent lock, and 0 waits for none.
 - **Leader.** The run that takes the lock with no outcome, and whose work the parent does not hold, leads.
 - **Batch.** The leader takes its own entry, then live entries with no outcome in join order, up to `landing.batch_max`.
   It skips a paused or moved member.

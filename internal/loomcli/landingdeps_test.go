@@ -46,6 +46,7 @@ import (
 //lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Deps
 //lym:seam internal/landingshed#DetachDeps
+//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#PullRequestDeps
 func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -154,6 +155,13 @@ func TestLandingDeps_EveryFieldPopulated(t *testing.T) {
 	for i := 0; i < backstop.NumField(); i++ {
 		if backstop.Field(i).IsZero() {
 			t.Errorf("landingDeps(...).Backstop.%s is the zero value; want it populated", backstop.Type().Field(i).Name)
+		}
+	}
+
+	gather := reflect.ValueOf(deps.Gather)
+	for i := 0; i < gather.NumField(); i++ {
+		if gather.Field(i).IsZero() {
+			t.Errorf("landingDeps(...).Gather.%s is the zero value; want it populated", gather.Type().Field(i).Name)
 		}
 	}
 

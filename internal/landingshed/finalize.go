@@ -211,6 +211,10 @@ func (fz *Finalize) flakySection() string {
 //
 // With a landing queue, Finalize writes the run's entry between the lock-free merge and the lock.
 // A landing that needs GitHub writes no entry.
+// A first pass whose entry has no outcome then waits up to landing.batch_wait_min, with no lock held.
+// It waits for the other runs on its parent at Finalize or estimated to reach it within that time.
+// The wait lets them land in one batch.
+// A run overdue in its current row by more than that time is not waited for.
 // Under the lock it finishes the records an earlier move left, prunes dead entries and acts on its own entry.
 // A run whose work the parent holds merges nothing and records its own landing commit.
 // A run whose outcome is a conflict merges with the lock freed first.
@@ -355,6 +359,12 @@ func (fz *Finalize) Call(ctx context.Context) (shedengine.Outcome, shedengine.Ou
 		}
 		if end := fz.joinQueue(ctx, *summary, credit); end != nil {
 			return end.result()
+		}
+		// A pass back from a fixer lands at the front of the queue, so only a first pass waits for a batch.
+		if !front {
+			if end := fz.gatherBatch(ctx); end != nil {
+				return end.result()
+			}
 		}
 		if end := fz.landUnderLock(ctx, front, *summary, credit); end != nil {
 			return end.result()

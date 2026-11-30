@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/landingqueue"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -225,6 +226,59 @@ type countingResolver struct {
 func (r *countingResolver) Resolve(context.Context, string, string) (mergeresolve.Result, error) {
 	r.calls++
 	return resolved(r.onMerge != nil && r.onMerge(r.calls)), nil
+}
+
+// TestFinalize_WaitsForItsBatchOnAFirstPassOnly pins when Finalize runs the batch wait.
+// A first pass waits once the run has its queue entry and before it lands.
+// A run coming back from its fixer does not wait.
+func TestFinalize_WaitsForItsBatchOnAFirstPassOnly(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name          string
+		fromFixer     bool
+		wantSleptSome bool
+	}{
+		{name: "a first pass waits", wantSleptSome: true},
+		{name: "a pass back from a fixer does not", fromFixer: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newFinalizeGateFixture(t)
+			queue := &landingqueue.Store{Dir: t.TempDir(), Branch: "main", Alive: func(int, string) bool { return true }}
+			fx.fz.deps.Queue = queue
+			fx.fz.deps.MemberDeps = func(string) (Deps, error) { return Deps{}, nil }
+			fx.fz.deps.RecordsHead = func() (string, error) { return "records-head", nil }
+			fx.fz.deps.Config.BatchMax, fx.fz.deps.Config.BatchWaitMin = 3, 10
+			sleeps := 0
+			now := gatherEpoch
+			fx.fz.deps.Gather = GatherDeps{
+				Runs: func() ([]GatherRun, error) {
+					return []GatherRun{{Slug: "sib", ParentBranch: "main", Rows: gatherRows, Current: "Describe", Running: true}}, nil
+				},
+				Now: func() time.Time { return now },
+				Sleep: func(_ context.Context, d time.Duration) error {
+					sleeps++
+					now = now.Add(d)
+					if _, found, err := queue.Read("me"); err != nil || !found || len(fx.merger.calls) != 0 {
+						t.Errorf("at a sleep: entry found %t, %v, parent-side merges %d; want an entry and no merge yet", found, err, len(fx.merger.calls))
+					}
+					return nil
+				},
+			}
+			if tt.fromFixer {
+				fx.seed(t, FixerAttempts{Entry: fx.entry, Baseline: "t0", Judged: fx.head})
+			}
+
+			outcome, ptr := fx.call(t)
+
+			fx.requireLanded(t, outcome, ptr)
+			if (sleeps > 0) != tt.wantSleptSome {
+				t.Errorf("sleeps = %d; want some: %t", sleeps, tt.wantSleptSome)
+			}
+		})
+	}
 }
 
 // TestFinalize_FlakyGateFailureLands pins that a gate failure which does not repeat on a rerun lands with no fixer.

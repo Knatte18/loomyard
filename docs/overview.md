@@ -1434,6 +1434,8 @@ User-facing modules each get one `lym <module>` namespace:
   `Finalize` merges the parent's tip into the task in place with no parent lock held.
   It runs its owner checks before that merge, and again under the lock.
   It resolves a conflict with the conflict session.
+  It then waits up to `landing.batch_wait_min`, with no lock held, for other runs on its parent.
+  Those are the runs at `Finalize` or estimated to reach it within that time.
   It then waits in the parent lock's queue, and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
   Under the lock it merges the parent again, then runs the `finalize` gate key and the merge fixer in finalize mode.
   It lands on the parent with the credit block and releases the lock on every exit.

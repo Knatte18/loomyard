@@ -28,6 +28,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the parent lock wait in `internal/parentlock/acquire.go`:
   it polls from one second and doubles to thirty seconds;
   an `internal/fswatch` event on the branch's lock record also wakes it, never within a second of an attempt's start,
+- Finalize's batch wait in `internal/landingshed/finalize_gather.go`:
+  it polls from five seconds, doubling to thirty while the set of runs it waits for is unchanged,
+  and ends by `landing.batch_wait_min`,
 - the hibernate request's trigger wait in `internal/hibernateengine/watch.go`, run in the prime's dobby:
   it polls from one second and doubles to thirty seconds while its reading is unchanged,
 - the capture wait in `internal/driftengine/wait.go`:

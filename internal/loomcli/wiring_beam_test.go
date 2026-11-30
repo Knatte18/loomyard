@@ -36,6 +36,7 @@ import (
 //lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Deps
 //lym:seam internal/landingshed#DetachDeps
+//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
 //lym:seam internal/loomshed#AheadCheckDeps
