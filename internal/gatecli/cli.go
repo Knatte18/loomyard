@@ -71,7 +71,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		RunE: clihelp.GroupRunE,
 	}
 
-	var dir, tags, base, gate string
+	var dir, tags, base, gate, tier0Base string
 	var tiers []int
 	var upto, copies int
 	var cards []string
@@ -82,16 +82,16 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers, in ascending tier number, going on past a failed one unless --stop-on-fail ends the call there.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names, and goes with none of --tier, --upto, --all and --base.
-A key of scope card needs --card <id> per card, scope all runs every tier whole bar --diff, scope diff the default diff scope.
+Scope card needs --card <id> per card, scope all runs every tier whole bar --diff and --tier0-base, scope diff the default diff scope.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
---tier N names a tier and may repeat; the default is tier0 without --upto or --gate.
+--tier N names a tier and may repeat; default tier0 without --upto or --gate.
 --upto N adds every declared tier from 0 through N, bar a manual one, which --tier alone runs.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75, no failure, once its keep-warm cap passes:
 run the same command again in a turn that does nothing else, so the prompt cache stays warm; it prints the result once the run ended.
-With --wait, and with no strand, the tiers run in this process.
+With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
 Each tier's stderr summary line shows its slot wait as wait and its run time without that wait as wall.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the merge base with the pair's parent branch.
@@ -114,7 +114,7 @@ Examples:
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
-				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff,
+				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base,
 				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -141,6 +141,7 @@ Examples:
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")
 	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
+	testCmd.Flags().StringVar(&tier0Base, gateslot.Tier0BaseFlag, "", "with --gate naming a key of scope all, run tier0 over the diff from this revision to the working tree and the key's other tiers whole")
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
 	cmd.AddCommand(testCmd)
@@ -201,6 +202,9 @@ type testRequest struct {
 	noCarry bool
 	// diff is the --diff flag: a --gate key of scope all runs its tiers over the computed scope instead of the whole tree.
 	diff bool
+	// tier0Base is the --tier0-base revision.
+	// A --gate key of scope all then runs tier0 over the diff from it, and its other tiers whole.
+	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
 	// copiesRun is how many copies the tier run in progress runs; 0 runs the tier once.

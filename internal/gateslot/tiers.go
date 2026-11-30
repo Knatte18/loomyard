@@ -534,6 +534,17 @@ func DiffCall(call string) string {
 	return call + " --" + DiffFlag
 }
 
+// Tier0BaseFlag is the `lym gate test` flag, without its dashes, that narrows tier0 of a `--gate` key of scope all.
+// Tier0 then runs over the diff from a named revision, and the key's other tiers run whole.
+const Tier0BaseFlag = "tier0-base"
+
+// Tier0BaseCall returns call with Tier0BaseFlag naming base added last.
+// The given call is a `lym gate test --gate` call of a key of scope all with no `--`.
+// The returned call runs tier0 over the packages the diff from base to the working tree reaches.
+func Tier0BaseCall(call, base string) string {
+	return call + " --" + Tier0BaseFlag + " " + base
+}
+
 // StopOnFailFlag is the `lym gate test` flag, without its dashes, that ends a call at its first failed run.
 const StopOnFailFlag = "stop-on-fail"
 

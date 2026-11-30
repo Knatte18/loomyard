@@ -124,6 +124,11 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
   Finalize runs its call with `--diff`, through `gateslot.DiffCall`, when its merge-in under the lock brought no parent commits,
   the key has scope `all` and the verified-tree record holds another call's pass of the merged tree.
+  When the merge-in brought parent commits and the key has scope `all`, it runs the call with `--tier0-base`,
+  through `gateslot.Tier0BaseCall`, naming the task's merge base with the parent before that merge:
+  tier0 runs over what the run's whole change and the parent commits merged by that merge reach,
+  and the other tiers whole.
+  A darn Finalize's tree-scoped call keeps its targets, which the flag does not narrow.
   The call is resolved each time it runs and is one `lym gate test --wait` call;
   an empty one, rendered when no touched tree contributes a target, runs nothing.
   A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,

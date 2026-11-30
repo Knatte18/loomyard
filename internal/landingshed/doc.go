@@ -84,8 +84,14 @@
 // A run that lands alone merges the parent again and gates the merged tree under the lock.
 // That gate runs its key over the diff from the merge base, through `gateslot.DiffCall`, when three things hold:
 // the merge brought no parent commits, the key has scope all, and another verify of the run passed the same tree.
+// When the merge brought parent commits and the key has scope all, the gate runs through `gateslot.Tier0BaseCall`.
+// It names the task's merge base with the parent read before that merge:
+// the parent tip last merged into the task, or the fork point when no merge came before.
+// tier0 then runs over the packages the run's whole change and the parent commits merged by that merge reach,
+// and the key's other tiers run whole.
+// A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // Otherwise it runs the key's call as it is.
-// Bound: no such landing runs a test the import graph cannot reach from the change.
+// Bound: no such landing runs a test the import graph cannot reach from the change in a tier it narrows.
 // A test reading another package's files is one example.
 // Bound: such a landing trusts the parent's tip as it stands, however that tip was made.
 // A whole gate, a narrowed one or a commit outside Finalize may have made it.

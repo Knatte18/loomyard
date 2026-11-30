@@ -155,7 +155,7 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 - A whole-repository guard of `cmd/lym`, one that carries no `//lym:watch`, names `parent-align finalize`.
   So do the tree-sitter link check and the Linux cross-compile.
   Each catches a break and leaves the task gates, where `cmd/lym`'s test binary would otherwise run it on nearly every change.
-  It runs once at landing over the whole tree or, at a landing `--diff` narrows, through the guard step,
+  It runs once at landing over the whole tree or, at a landing `--diff` or `--tier0-base` narrows, through the guard step,
   which runs a watched one only on a change it watches.
   Naming both landing keys lets Finalize carry Parent-Align's pass over an unchanged tree.
 - A landing guard whose rule holds file by file can also run as a gate key's lint step over the files a change touches.

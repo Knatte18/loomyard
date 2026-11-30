@@ -377,6 +377,9 @@ func (r testRequest) words() []string {
 	if r.diff {
 		words = append(words, "--"+gateslot.DiffFlag)
 	}
+	if r.tier0Base != "" {
+		add(gateslot.Tier0BaseFlag, r.tier0Base)
+	}
 	if r.copies > 0 {
 		add("copies", strconv.Itoa(r.copies))
 	}

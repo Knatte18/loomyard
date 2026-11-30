@@ -49,6 +49,9 @@ type verifyGate struct {
 	onFlakyPass func(flakyPass)
 	// overDiff makes the gate run its key's call over the diff from the merge base, through gateslot.DiffCall.
 	overDiff bool
+	// tier0Base, when set, narrows tier0 of the gate key's call to the diff from that commit.
+	// The narrowed call is built through gateslot.Tier0BaseCall.
+	tier0Base string
 	// treePasses returns the commands whose pass the verified-tree record holds for HEAD's tree; nil reads none.
 	treePasses func() ([]string, error)
 	// runsWhole reports whether the named gate key has scope all; nil reports no key as such.
@@ -203,7 +206,7 @@ func (g verifyGate) keyRunsWhole(producer string) bool {
 }
 
 // passedByAnotherCall reports whether the verified-tree record holds another command's pass of HEAD's tree.
-// The call of the gate's own key does not count, whether it ran whole or over the diff.
+// The call of the gate's own key does not count, whether it ran whole or narrowed by a flag added to it.
 // Neither does a call that carries `--` arguments or `--card` ids, which runs a selection of tests, nor a red-first call.
 // A gate told no command or no record read reports false, and so does a read that fails, which it logs for producer.
 func (g verifyGate) passedByAnotherCall(producer string) bool {
@@ -221,7 +224,7 @@ func (g verifyGate) passedByAnotherCall(producer string) bool {
 		return false
 	}
 	return slices.ContainsFunc(passes, func(command string) bool {
-		return command != own && command != gateslot.DiffCall(own) &&
+		return command != own && !strings.HasPrefix(command, own+" ") &&
 			!strings.Contains(command, " -- ") && !strings.Contains(command, " --card ") &&
 			!strings.HasPrefix(command, gateslot.RedFirstCall(""))
 	})
@@ -288,8 +291,8 @@ func listShown(items []string) string {
 	return list
 }
 
-// gateCall reads the call of the row's gate key for producer, over the diff when the gate is told overDiff,
-// and the verify site it runs at.
+// gateCall reads the call of the row's gate key for producer, and the verify site it runs at.
+// The call runs over the diff when the gate is told overDiff, and with tier0 over the diff from tier0Base when told one.
 // The site's base command, when the gate is told one, is the command whose record entry every pass keeps.
 // ok is false when no command is wired, and when the source carries none for the key;
 // the latter logs skipped as a warning, with the producer and fields.
@@ -304,8 +307,11 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 		logger.Warn(skipped, append([]any{"producer", producer}, fields...)...)
 		return "", verifytree.Site{}, false, nil
 	}
-	if g.overDiff {
+	switch {
+	case g.overDiff:
 		command = gateslot.DiffCall(command)
+	case g.tier0Base != "":
+		command = gateslot.Tier0BaseCall(command, g.tier0Base)
 	}
 	site = verifytree.Site{Label: producer, Hold: g.hold}
 	if g.baseCommand != nil {

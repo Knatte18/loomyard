@@ -96,6 +96,10 @@ type Finalize struct {
 	parentHeadMerged string
 	// mergedUpToDate reports that the latest merge-in of this process found the task already holding the parent's tip.
 	mergedUpToDate bool
+	// mergeInBase is the task's merge base with the parent branch read right before the latest merge-in of this process:
+	// the parent tip last merged into the task, or the fork point when no merge came before.
+	// It is empty when no merge base was read.
+	mergeInBase string
 	// flaky holds each gate failure of this process that passed when run once more on the same head.
 	flaky []flakyPass
 	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
@@ -1259,6 +1263,12 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // The verified-tree record holds another call's pass of the merged tree, such as the writer row's verify.
 // Narrowing then trusts the parent's tip as it stands.
 // That includes a tip that another narrowed landing or a commit outside Finalize made.
+// The gate narrows tier0 alone when the merge-in brought parent commits and the key has scope all.
+// Tier0 then runs over the diff from the task's merge base with the parent before that merge,
+// and the key's other tiers run whole.
+// That diff holds the run's whole change and the parent commits merged by that merge,
+// so a break between the two that each passed alone still reaches tier0.
+// A darn tree-scoped call keeps its targets, which that narrowing does not touch.
 // Any other pass runs the key's call as it is.
 // A passing gate removes the landing failure record and a failing one writes it.
 // The fixer and the fix review run with the parent lock freed.
@@ -1307,9 +1317,15 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 	}
 
 	gate := fz.gate
-	gate.overDiff = fz.mergedUpToDate && gate.keyRunsWhole(finalizeName) && gate.passedByAnotherCall(finalizeName)
-	if gate.overDiff {
-		logger.Info("landingshed: the merge-in brought no parent commits onto a tree another verify passed, so the gate runs over the diff", "producer", finalizeName)
+	switch {
+	case fz.mergedUpToDate:
+		gate.overDiff = gate.keyRunsWhole(finalizeName) && gate.passedByAnotherCall(finalizeName)
+		if gate.overDiff {
+			logger.Info("landingshed: the merge-in brought no parent commits onto a tree another verify passed, so the gate runs over the diff", "producer", finalizeName)
+		}
+	case fz.mergeInBase != "" && gate.keyRunsWhole(finalizeName):
+		gate.tier0Base = fz.mergeInBase
+		logger.Info("landingshed: the merge-in brought parent commits, so the gate's call names the task's merge base with the parent before that merge for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
 	}
 	gateReason, unjudged, err := gate.check(ctx, finalizeName, fz.deps.ParentBranch)
 	if err != nil {
@@ -1582,7 +1598,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	if merge.Outcome == mergeresolve.OutcomeStuck {
 		return stuck(ctx, finalizeName, merge.Reason)
 	}
-	fz.mergedUpToDate = merge.AlreadyUpToDate
+	fz.mergedUpToDate, fz.mergeInBase = merge.AlreadyUpToDate, before.taskBase
 	if end := fz.removeLeftovers(ctx); end != nil {
 		return end
 	}

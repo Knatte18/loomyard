@@ -472,6 +472,102 @@ func TestGateTest_Scopes(t *testing.T) {
 			t.Errorf("tier0 run record = %+v; want the computed scope of the finalize key", run)
 		}
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "darn-write", "--diff"), `--gate "darn-write" has scope diff`, "way forward")
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "darn-write", "--tier0-base", f.mergeBase), `--gate "darn-write" has scope diff`, "way forward")
+	})
+
+	t.Run("--tier0-base runs tier0 of a key of scope all over the diff from that revision and the key's other tiers whole", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			delete(cfg["tiers"].(map[string]any)["tier1"].(map[string]any), "covers")
+			cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		base := f.commitChange(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		f.edit(t, "other/other.go", "package other\n\nvar Changed = true\n")
+		g := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", base)
+		f.wantArgs(t, g, []string{"./other"}, []string{"./..."}, guardInvocation)
+		f.wantDerivation(t, g, base, "tier0")
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "base" || run.GateKey != "finalize" {
+			t.Errorf("tier0 run record = %+v; want the base scope of the finalize key", run)
+		}
+	})
+
+	t.Run("--tier0-base narrows tier0 only where there is a set to narrow it to", func(t *testing.T) {
+		t.Parallel()
+		afterCommit := func(rel, content string) func(*testing.T, *scopesHub) string {
+			return func(t *testing.T, f *scopesHub) string {
+				base := f.commitChange(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+				f.edit(t, rel, content)
+				return base
+			}
+		}
+		otherEdit := afterCommit("other/other.go", "package other\n\nvar Changed = true\n")
+		whole := [][]string{{"./..."}, {"./..."}}
+		tests := []struct {
+			name        string
+			scoper      string
+			tier1Covers bool
+			// prepare edits the pair and returns the --tier0-base revision.
+			prepare func(*testing.T, *scopesHub) string
+			want    [][]string
+			// line is a stderr line the call prints, with %s standing for the revision; empty wants no derivation line.
+			line string
+		}{
+			{name: "no kept tier is tier0", scoper: "go", tier1Covers: true, prepare: otherEdit, want: [][]string{{"./..."}}},
+			{name: "a scoper other than go", scoper: "none", prepare: otherEdit, want: whole},
+			{
+				name: "an inert-only diff from the revision", scoper: "go",
+				prepare: afterCommit("docs/note.md", "inert note\n"),
+				want:    [][]string{{"./..."}, guardInvocation},
+				line:    "gate test: diff scope from %s for tier0: every changed file is inert, so the scope is empty",
+			},
+			{
+				name: "an inert-only diff from the merge base", scoper: "go",
+				prepare: func(t *testing.T, f *scopesHub) string {
+					f.edit(t, "docs/note.md", "inert note\n")
+					return f.mergeBase
+				},
+				line: "every file changed since %s is inert, so the scope is empty",
+			},
+			{
+				name: "a revision that is no ancestor of HEAD", scoper: "go",
+				prepare: func(t *testing.T, f *scopesHub) string {
+					return gitkit.Git(t, f.pair, "commit-tree", "HEAD^{tree}", "-m", "unrelated")
+				},
+				want: whole,
+				line: "the scope falls back to whole: base %s is not an ancestor of HEAD",
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				f := newScopesHub(t)
+				config := scopesConfigWith(t, tt.scoper, func(cfg map[string]any) {
+					cfg["inert_paths"] = []string{"*.md"}
+					if !tt.tier1Covers {
+						delete(cfg["tiers"].(map[string]any)["tier1"].(map[string]any), "covers")
+					}
+					cfg["gates"] = map[string]any{"finalize": map[string]any{"tiers": []int{0, 1}, "scope": "all"}}
+				})
+				if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				base := tt.prepare(t, f)
+				g := f.gate(t, f.pair, nil, "--gate", "finalize", "--tier0-base", base)
+				f.wantArgs(t, g, tt.want...)
+				output := g.stdout.String()
+				if tt.line == "" {
+					if strings.Contains(output, "diff scope from") {
+						t.Errorf("stdout = %q; want no derivation line", output)
+					}
+				} else if line := fmt.Sprintf(tt.line, base); !strings.Contains(output, line) {
+					t.Errorf("stdout = %q; want it to hold %q", output, line)
+				}
+			})
+		}
 	})
 
 	t.Run("a computed scope skips a //lym:watch test of an impacted package when the diff touches no file its pattern names, and runs it when the diff adds one", func(t *testing.T) {
