@@ -177,6 +177,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 
 - [darn-slowdown-study](darn-slowdown-study.md) — why landed darn runs took longer week by week from 2026-W44 to W48: profile mix, gate waiting against running, review, load and landing waits.
 - [gate-cpu-study](gate-cpu-study.md) — what uses the CPU in gate runs, the W44 to W45 verify jump, and ranked ways to cut test time.
+- [hub-services-cpu-profile](hub-services-cpu-profile.md) — what the hub's long-lived services and `loom step` spend CPU on, from `/proc` counters, and ranked fixes.
 - [batten-start-2026-10-18](speed/batten-start-2026-10-18/report.md) — the time of a batten start before the fast-start plan.
 - [gate-fewer-launches-2026-10-31](speed/gate-fewer-launches-2026-10-31/report.md) — new test binaries and launches per gate tier.
 - [gate-fewer-binaries-trial-2026-11-01](speed/gate-fewer-binaries-trial-2026-11-01/report.md) — trials of fewer new test binaries per gate run.
