@@ -29,7 +29,6 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 	}
 
 	specs := make([]map[string]shuttleengine.Spec, len(seats))
-	var skills []string
 	for i, seat := range seats {
 		specs[i] = map[string]shuttleengine.Spec{}
 		for _, engine := range engines.Names() {
@@ -38,18 +37,9 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 				t.Fatalf("seat %s: Specs(%q) error: %v", seat.Name, engine, err)
 			}
 			specs[i][engine] = spec
-			named := spec.Skills
-			if spec.ConfigRole != "" {
-				named, err = fx.cfg.Agents.Skills(spec.ConfigRole, spec.Skills)
-				if err != nil {
-					t.Fatalf("seat %s: Skills() error: %v", seat.Name, err)
-				}
-			}
-			skills = append(skills, named...)
 		}
 	}
-	slices.Sort(skills)
-	fx.addSkills(t, slices.Compact(skills))
+	fx.addSpecSkills(t, specs)
 
 	for i, seat := range seats {
 		t.Run(seat.Name, func(t *testing.T) {
@@ -58,8 +48,8 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 				t.Fatalf("PrepareEach() error: %v", err)
 			}
 			for _, item := range Compare(engines, manifests) {
-				t.Errorf("seat %s: the %s manifest lacks %s %q; way forward: give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine",
-					seat.Name, ComparedEngine, item.Channel, item.Key)
+				t.Errorf("seat %s: the %s manifest lacks %s %q; way forward: %s",
+					seat.Name, ComparedEngine, item.Channel, item.Key, missingItemWayForward)
 			}
 			sandboxed := slices.ContainsFunc(manifests[ComparedEngine].Items, func(item shuttleengine.ManifestItem) bool {
 				return item.Channel == shuttleengine.ChannelSettings && item.Detail == "workspace-write"

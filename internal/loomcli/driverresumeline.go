@@ -1,6 +1,4 @@
 // driverresumeline.go composes the one line typed into a parked loom driver session to resume it.
-// It lives beside driverprompt.go, which composes the launch prompt the session parks under.
-
 package loomcli
 
 import "fmt"

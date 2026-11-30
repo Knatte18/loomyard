@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -138,6 +139,29 @@ func (fx *parityFixture) writePlugins(t *testing.T) {
 		t.Fatalf("marshal the installed plugins: %v", err)
 	}
 	writeFiles(t, map[string]string{filepath.Join(fx.claudeDir, "plugins", "installed_plugins.json"): string(data)})
+}
+
+// missingItemWayForward says how a missing compared item is mended.
+const missingItemWayForward = "give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine"
+
+// addSpecSkills adds every skill the launches of specs load, a config role's own skills included.
+func (fx *parityFixture) addSpecSkills(t *testing.T, specs []map[string]shuttleengine.Spec) {
+	t.Helper()
+	var skills []string
+	for _, byEngine := range specs {
+		for _, spec := range byEngine {
+			named := spec.Skills
+			if spec.ConfigRole != "" {
+				var err error
+				if named, err = fx.cfg.Agents.Skills(spec.ConfigRole, spec.Skills); err != nil {
+					t.Fatalf("Skills(%q) error: %v", spec.ConfigRole, err)
+				}
+			}
+			skills = append(skills, named...)
+		}
+	}
+	slices.Sort(skills)
+	fx.addSkills(t, slices.Compact(skills))
 }
 
 // addSkills writes each skill, named `<plugin>:<name>`, where each engine looks one up.

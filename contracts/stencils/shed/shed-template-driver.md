@@ -1,6 +1,6 @@
 <!-- This is the shed driver's launch prompt: the whole procedure of the session that drives one seeded run
      through the detached `lym shed step --until-stop` loop.
-     It is filled via internal/stencil.Fill (internal/loomcli's RenderDriverPrompt)
+     It is filled via internal/stencil.Fill (internal/loomengine's RenderDriverPrompt)
      and typed into the driver session as its entire instruction set.
      Every marker below is a top-level {{.X}} substitution and every one is required non-empty:
      {{.run_id}} is the run the session drives, {{.report_path}} the file every stop report is written to,
