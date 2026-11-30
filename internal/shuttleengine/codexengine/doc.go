@@ -211,5 +211,15 @@
 // It is a pane-mail strand.
 // Its resume line is empty, so a revive starts no Codex and Runner.Open's chain ends the strand.
 //
+// Prepare writes the run's launch manifest after the prompt file and the batching nudge's state.
+// The manifest is read back from the launch:
+// an item the launch line carries is listed only when the line holds its text or command as quoted there.
+// A CLAUDE.md on the path from the checkout root to the anchor is keyed by its root-relative path.
+// It is delivered by the fallback filename setting when Codex reads it itself, and by its pointer otherwise.
+// A heddle file entry counts only when the anchor's AGENTS.override.md opens with heddle's marker and holds its text.
+// A plugin hook the user setup left out is listed as omitted with its reason.
+// A hook listed without being run is not warned about.
+// A manifest that cannot be written refuses the launch.
+//
 // The engine has no fork audit and no transcript reading.
 package codexengine

@@ -143,6 +143,8 @@ func validateChoice(choice shuttleengine.ModelChoice, permissionMode string, cod
 // A spec with skills starts with the skill load as its first turn.
 // It returns the prompt pointer as Launch.PromptLine, for shuttle to send once the skills load.
 // The launch records session starts and names no session id, since Codex mints its own at the first turn.
+// Prepare also writes the launch manifest into runDir, read back from the launch line.
+// A manifest that cannot be written refuses the launch.
 func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
@@ -164,17 +166,18 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 		questionDeny: !spec.Interactive,
 	}
 	// The told Board dir is the hub's Bolt checkout, empty outside a hub.
-	passages := shuttleengine.StandingPassages(c.dirs.Board, engineName, spec.Role).Passages
+	standing := shuttleengine.StandingPassages(c.dirs.Board, engineName, spec.Role)
 	items := []instructionItem{creelHeadItem(denyNotice(tools.questionDeny, tools.guards))}
 	subagentEffort := c.subagentEffort(cfg.Agents, spec.ConfigRole, codex)
-	if passage := subagentPassage(subagentEffort, spec.Skills); passage != "" {
+	subagents := subagentPassage(subagentEffort, spec.Skills)
+	if subagents != "" {
 		items = append(items, instructionItem{
 			name:       "the subagent passage",
-			text:       passage,
+			text:       subagents,
 			wayForward: "shorten the role's skills in agents.yaml with lym config agents, since the passage lists them",
 		})
 	}
-	items = append(items, passageItems(passages)...)
+	items = append(items, passageItems(standing.Passages)...)
 	home, writableRoots, found, err := c.readyHome(codex)
 	if err != nil {
 		return shuttleengine.Launch{}, err
@@ -226,16 +229,19 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if err := os.WriteFile(promptPath, []byte(spec.Prompt), 0o644); err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("codexengine: write prompt: %w", err)
 	}
+	batchingStatePath := filepath.Join(absRunDir, batchingNudgeStateFileName)
 	if codex.BatchingNudge.Enabled {
-		tools.batchingStatePath = filepath.Join(absRunDir, batchingNudgeStateFileName)
+		tools.batchingStatePath = batchingStatePath
 		if err := writeBatchingNudgeState(tools.batchingStatePath, codex.BatchingNudge); err != nil {
 			return shuttleengine.Launch{}, fmt.Errorf("codexengine: write the batching nudge state: %w", err)
 		}
 	}
 	firstTurn, promptLine := launchPointer(promptPath), ""
+	var skillRoots []string
 	if len(spec.Skills) > 0 {
 		// The roots come from the codex.yaml this launch already loaded, so one load serves the whole launch.
-		firstTurn, promptLine = skillLoadOver(spec.Skills, c.expandSkillRoots(codex)), firstTurn
+		skillRoots = c.expandSkillRoots(codex)
+		firstTurn, promptLine = skillLoadOver(spec.Skills, skillRoots), firstTurn
 	}
 
 	sh := shell.ForGOOS()
@@ -244,22 +250,32 @@ func (c *Codex) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengin
 	if c.dirs.Board != "" {
 		creel = creelDelivery{flagDir: shuttleengine.CreelFlagDir(c.dirs.Board), home: home, bin: codexBinary(codex)}
 	}
+	launchCmd := buildLaunchCmd(sh, launchLine{
+		bin:                   codexBinary(codex),
+		home:                  home,
+		sandboxMode:           sandboxMode,
+		writableRoots:         writableRoots,
+		model:                 spec.Model,
+		effort:                spec.Effort,
+		developerInstructions: instructions,
+		subagentEffort:        subagentEffort,
+		maxSubagentThreads:    codex.MaxSubagentThreads,
+		projectDocMaxBytes:    docMaxBytes,
+		hooks:                 hookSettings(eventsPath, tools, creel),
+		firstTurn:             firstTurn,
+		eventsPath:            eventsPath,
+	})
+	manifest := codexManifest(manifestInputsFor(preparedLaunch{
+		spec: spec, sh: sh,
+		launchLine: launchCmd, sandboxMode: sandboxMode, found: found, workDir: workDir,
+		standing: standing, tools: tools, refuseRaw: gate.RefuseRaw, subagentPassage: subagents, setup: setup,
+		instructions: instructions, skillRoots: skillRoots, batchingStatePath: batchingStatePath,
+	}))
+	if err := shuttleengine.WriteManifest(absRunDir, manifest); err != nil {
+		return shuttleengine.Launch{}, fmt.Errorf("codexengine: write the launch manifest %s: %w", filepath.Join(absRunDir, shuttleengine.ManifestFileName), err)
+	}
 	return shuttleengine.Launch{
-		Cmd: buildLaunchCmd(sh, launchLine{
-			bin:                   codexBinary(codex),
-			home:                  home,
-			sandboxMode:           sandboxMode,
-			writableRoots:         writableRoots,
-			model:                 spec.Model,
-			effort:                spec.Effort,
-			developerInstructions: instructions,
-			subagentEffort:        subagentEffort,
-			maxSubagentThreads:    codex.MaxSubagentThreads,
-			projectDocMaxBytes:    docMaxBytes,
-			hooks:                 hookSettings(eventsPath, tools, creel),
-			firstTurn:             firstTurn,
-			eventsPath:            eventsPath,
-		}),
+		Cmd:                  launchCmd,
 		ResumeCmd:            buildResumeCmd(sh),
 		PromptLine:           promptLine,
 		RecordsSessionStarts: true,
