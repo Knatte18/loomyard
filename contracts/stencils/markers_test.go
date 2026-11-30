@@ -73,6 +73,7 @@ func TestStencils_TopLevelMarkers(t *testing.T) {
 		{"twill-relaunch", TwillRelaunch, []string{"disposition_place", "format_step", "relaunch_files", "self_check_command", "self_check_step"}},
 		{"drift-template-expect", DriftTemplateExpect, []string{"baseline_dir", "diff_mode", "edit_directive", "expectation_format", "expected_path", "listing_path", "parent_directive", "plan_reading", "subject_reading"}},
 		{"drift-template-judge", DriftTemplateJudge, []string{"edit_directive", "judgement_path", "mode_rules", "parent_directive", "request_path", "subject_reading"}},
+		{"loom-template-ahead-check", LoomTemplateAheadCheck, []string{"edit_directive", "parent_directive", "record_path", "snapshot_plan", "snapshot_record", "snapshots_dir", "verdict_ahead", "verdict_path", "verdict_wait"}},
 		{"loom-template-discussion-chair", LoomTemplateDiscussionChair, nil},
 		{"loom-template-discussion-advisor", LoomTemplateDiscussionAdvisor, []string{"decision_record_path", "edit_directive", "output_files", "parent_directive", "pattern_directive", "slug", "support_log_path"}},
 		{"webster-body-verify-fix", WebsterBodyVerifyFix, []string{"fix_gate", "outcome_path", "plan_dir", "report_path", "summary_path", "worktree_root"}},

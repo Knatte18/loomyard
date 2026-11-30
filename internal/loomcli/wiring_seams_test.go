@@ -152,6 +152,8 @@ var intentionallyNil = map[string]string{
 	"Sampler.PauseCovered":                "sampler-only seam, filled by wire for a sampler seed",
 	"Sampler.Now":                         "sampler-only seam, filled by wire for a sampler seed",
 	"Sampler.Sleep":                       "sampler-only seam, filled by wire for a sampler seed",
+	"AheadCheck.SnapshotWait":             "filled by the AheadCheck entry from the setting its row names",
+	"AheadCheck.Now":                      "filled by the AheadCheck entry from Env.Now",
 }
 
 // TestWire_EverySeamFilled pins that wire fills every shedrecipe.Env seam, VerifyHold among them.
@@ -173,6 +175,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/landingshed#DetachDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
+//lym:seam internal/loomshed#AheadCheckDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps

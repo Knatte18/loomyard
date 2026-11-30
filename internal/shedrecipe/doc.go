@@ -51,6 +51,13 @@
 // Only rows of the recipes embedded in the binary name settings,
 // so a key that a local layer cannot override is never read from one.
 //
+// # The Ahead-Check row
+//
+// The AheadCheck entry's three "_setting" keys are checked when the row is built and read at every call,
+// so a setting changed while the row yields on an unapproved snapshot plan counts at its next pass.
+// They name the check session's model-spec, the setting whose value or first entry serves when it is empty,
+// and the snapshot wait in minutes, which is refused below 1.
+//
 // # The Drift rows
 //
 // The DriftBaseline, DriftAwait, DriftExpect and DriftVerify entries build regression rows over Env.Drift.

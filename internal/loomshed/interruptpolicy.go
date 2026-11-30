@@ -61,6 +61,9 @@ var InterruptPolicies = map[string]string{
 	NameRecordWrite: shedverbs.InterruptPolicyReinvoke,
 	NameRecordSeed:  shedverbs.InterruptPolicyReinvoke,
 
+	// Ahead-Check takes its snapshots afresh on every call and probes for a live check session before it spawns one.
+	NameAheadCheck: shedverbs.InterruptPolicyReinvoke,
+
 	// Agent-spawning Drift rows probe for a live chair and reattach to it; Drift-Await and Drift-Recheck spawn nothing.
 	NameDriftBaseline: shedverbs.InterruptPolicyReinvoke,
 	NameDriftAwait:    shedverbs.InterruptPolicyReinvoke,

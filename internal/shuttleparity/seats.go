@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/partsparser"
 	"github.com/Knatte18/loomyard/internal/seatengine"
+	"github.com/Knatte18/loomyard/internal/shedrecipe"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -142,6 +143,7 @@ var seatTables = []seatTable{
 	{Builder: "internal/loomengine#PartsPlanTable", Holders: []string{"internal/loomengine#PartsPlanTable"}, Build: buildPartsPlan},
 	{Builder: "internal/loomengine#DiscussionTable", Holders: []string{"internal/loomengine#DiscussionTable"}, Build: buildDiscussion},
 	{Builder: "internal/loomengine#RaddleTable", Holders: []string{"internal/loomengine#RaddleTable"}, Build: buildRaddle},
+	{Builder: "internal/shedrecipe#AheadCheckTable", Holders: []string{"internal/shedrecipe#AheadCheckTable"}, Build: buildAheadCheck},
 }
 
 // standInPath returns the absolute stand-in path of the file called name under env.Dir.
@@ -427,6 +429,13 @@ func buildDiscussion(env SeatEnv) ([]seatengine.Table, error) {
 	}
 	table, err := loomengine.DiscussionTable(location, env.Dirs, env.StencilsDir, env.SpecsDir, cfg, env.Registry, env.Slug, false)
 	return []seatengine.Table{table}, err
+}
+
+// buildAheadCheck builds the plan-ahead check's table with no model, which each seat spec replaces.
+func buildAheadCheck(env SeatEnv) ([]seatengine.Table, error) {
+	table := shedrecipe.AheadCheckTable(standInPath(env, "decision-record.md"), standInPath(env, "ahead"),
+		standInPath(env, "ahead-verdict.yaml"), shuttleengine.ModelChoice{}, shuttleengine.ModelKey{})
+	return []seatengine.Table{table}, nil
 }
 
 func buildRaddle(env SeatEnv) ([]seatengine.Table, error) {

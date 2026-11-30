@@ -1,5 +1,6 @@
-// recordsreads.go holds the read-only reads that restore a pair's records after the pair is gone:
-// the slug's archive and set-aside tags with their files, one file of a records branch, and a branch's upstream.
+// recordsreads.go holds the read-only reads of another pair's records:
+// the slug's archive and set-aside tags with their files, one file of a records branch, a branch's upstream,
+// and a snapshot of a live pair's records branch at its tip.
 // None of them writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
 
 package fabricengine
@@ -7,6 +8,7 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
+	"path"
 	"path/filepath"
 	"sort"
 
@@ -18,6 +20,108 @@ import (
 
 // configKeyNotSetExit is the exit code `git config --get` answers for a key that is not set.
 const configKeyNotSetExit = 1
+
+// ErrRecordsTipUnreadable marks a pair whose records branch tip cannot be read.
+// The branch is absent where the read looks, or origin cannot be asked or fetched from.
+// A standing pair whose task branch cannot be read is marked too.
+// PairRecordsSnapshot returns an error wrapping it.
+var ErrRecordsTipUnreadable = errors.New("fabricengine: the records branch tip cannot be read")
+
+// RecordsSnapshot is the content of a pair's records branch at one tip.
+type RecordsSnapshot struct {
+	// Branch is the records branch read.
+	Branch string
+	// Tip is the commit the files were read at.
+	Tip string
+	// FromOrigin reports that the tip is origin's, read because the pair stands on no worktree here.
+	FromOrigin bool
+	// Files holds each file read, keyed by its slash path relative to the anchor the branch records.
+	Files map[string][]byte
+}
+
+// PairRecordsSnapshot reads files and whole directories of slug's records branch at one tip.
+// It reads the local branch's tip when slug's pair stands on a worktree here, and origin's tip otherwise;
+// an origin tip the records repository lacks is fetched by its SHA, writing no branch, tag or remote-tracking ref.
+// files and dirs are slash paths relative to the anchor the branch records at that tip.
+// A file the tip lacks is left out, and a directory contributes every regular file under it.
+// A tip that cannot be read, locally or at origin, is an error wrapping ErrRecordsTipUnreadable.
+func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, dirs []string) (RecordsSnapshot, error) {
+	recordsRoot, err := RecordsRepoRoot(l)
+	if err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("resolve the records repository: %w", err)
+	}
+	repo := gitrepo.New(recordsRoot)
+
+	snapshot, err := t.pairRecordsTip(l, repo, recordsRoot, slug)
+	if err != nil {
+		return RecordsSnapshot{}, err
+	}
+
+	names, err := RepoWiredNames(l)
+	if err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("load the fabric config: %w", err)
+	}
+	anchor, err := treeAnchor(recordsRoot, snapshot.Tip, names, l.AnchorRel)
+	if err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("read the anchor of the records branch %q: %w", snapshot.Branch, err)
+	}
+	rels := append([]string(nil), files...)
+	for _, dir := range dirs {
+		under, err := repo.FilesUnderDirAtRevision(snapshot.Tip, path.Join(filepath.ToSlash(anchor), dir))
+		if err != nil {
+			return RecordsSnapshot{}, fmt.Errorf("list %s of the records branch %q at %s: %w", dir, snapshot.Branch, snapshot.Tip, err)
+		}
+		for _, rel := range under {
+			rels = append(rels, path.Join(dir, rel))
+		}
+	}
+	if snapshot.Files, err = recordsFilesAt(recordsRoot, snapshot.Tip, anchor, rels); err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("read the records branch %q: %w", snapshot.Branch, err)
+	}
+	return snapshot, nil
+}
+
+// pairRecordsTip returns the records branch of slug's pair and the tip PairRecordsSnapshot reads it at.
+// A pair on a worktree here gives its local branch's tip; any other pair gives origin's tip, fetched by SHA when absent.
+func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, slug string) (RecordsSnapshot, error) {
+	if pathPresent(WorktreePath(l, slug)) {
+		warp, _, err := t.pairTaskBranchLocal(l, slug)
+		if err != nil {
+			return RecordsSnapshot{}, fmt.Errorf("%w: read the task branch of the pair %q: %v", ErrRecordsTipUnreadable, slug, err)
+		}
+		branch := fabriclayout.RecordsBranchName(warp)
+		tip, err := repo.RefSHA("refs/heads/" + branch)
+		if err != nil {
+			return RecordsSnapshot{}, fmt.Errorf("%w: the local records branch %q of the pair %q: %v", ErrRecordsTipUnreadable, branch, slug, err)
+		}
+		return RecordsSnapshot{Branch: branch, Tip: tip}, nil
+	}
+
+	if _, err := repo.RemoteURL(originRemoteName); err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("%w: the pair %q stands on no worktree here and the records repository has no origin", ErrRecordsTipUnreadable, slug)
+	}
+	warp, err := t.originPairBranch(l, slug)
+	if err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("%w: look up the pair %q on origin: %v", ErrRecordsTipUnreadable, slug, err)
+	}
+	if warp == "" {
+		return RecordsSnapshot{}, fmt.Errorf("%w: origin holds no records branch of the pair %q", ErrRecordsTipUnreadable, slug)
+	}
+	branch := fabriclayout.RecordsBranchName(warp)
+	tip, err := remoteHeadTip(recordsRoot, branch)
+	if err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("%w: %v", ErrRecordsTipUnreadable, err)
+	}
+	if tip == "" {
+		return RecordsSnapshot{}, fmt.Errorf("%w: origin holds no records branch %q", ErrRecordsTipUnreadable, branch)
+	}
+	if !repo.SHAExists(tip) {
+		if _, err := repo.FetchWithArgs(originRemoteName, tip); err != nil {
+			return RecordsSnapshot{}, fmt.Errorf("%w: fetch the tip %s of the records branch %q from origin: %v", ErrRecordsTipUnreadable, tip, branch, err)
+		}
+	}
+	return RecordsSnapshot{Branch: branch, Tip: tip, FromOrigin: true}, nil
+}
 
 // SlugRecordsTags lists the tags that keep slug's records:
 // its archive tags on origin, and the records repository's local archive and set-aside tags.

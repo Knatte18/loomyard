@@ -295,6 +295,44 @@ func TestRowNames_FollowEachRecipesRowOrder(t *testing.T) {
 	}
 }
 
+// TestPastPlanApproval pins which rows of the shipped recipes follow the plan's approval.
+// Those are the rows after the plan's Bouncer, the code review ring included, never the plan rows or their review ring.
+// A recipe with no plan has none, and an unknown recipe name is refused.
+func TestPastPlanApproval(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		recipe string
+		row    string
+		want   bool
+	}{
+		{shedrun.RecipeJacquard, loomshed.NameWebster, true},
+		{shedrun.RecipeJacquard, loomshed.NameDriftAwait, true},
+		{shedrun.RecipeJacquard, loomshed.NameFinalize, true},
+		{shedrun.RecipeTapestry, loomshed.NameWebster, true},
+		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerReview, true},
+		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerFix, true},
+		{shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, true},
+		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerReview, false},
+		{shedrun.RecipeJacquard, loomshed.NamePreflight, false},
+		{shedrun.RecipeJacquard, loomshed.NamePlanWrite, false},
+		{shedrun.RecipeJacquard, loomshed.NamePlanBouncer, false},
+		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerFix, false},
+		{shedrun.RecipeDarn, loomshed.NameDarnWrite, false},
+		{shedrun.RecipeJacquard, "No-Such-Row", false},
+	} {
+		got, err := PastPlanApproval(tt.recipe, tt.row)
+		if err != nil || got != tt.want {
+			t.Errorf("PastPlanApproval(%q, %q) = %v, %v; want %v, nil", tt.recipe, tt.row, got, err, tt.want)
+		}
+	}
+
+	if _, err := PastPlanApproval("no-such-recipe", loomshed.NameWebster); err == nil || !strings.Contains(err.Error(), "no-such-recipe") {
+		t.Errorf("PastPlanApproval(%q) error = %v; want a refusal naming the recipe", "no-such-recipe", err)
+	}
+}
+
 // TestAmendmentTarget pins that loom's recipe names Plan-Burler-Review and that darn's and batten's name none;
 // an unknown recipe name is refused.
 func TestAmendmentTarget(t *testing.T) {
@@ -345,16 +383,16 @@ func TestEntryNumbers(t *testing.T) {
 		{"loom", shedrun.RecipeTapestry, map[string]int{
 			"Motif": 1, "Discussion-Write": 2,
 			"Discussion-Bouncer": 3, "Discussion-Burler-Review": 3, "Discussion-Burler-Fix": 3,
-			"Jacquard": 4, "Preflight": 5, "Record-Seed": 6,
-			"Drift-Baseline": 7,
-			"Parts-Write":    8, "Parts-Plan-Write": 9,
-			"Plan-Write":   10,
-			"Plan-Bouncer": 11, "Plan-Burler-Review": 11, "Plan-Burler-Fix": 11,
-			"Drift-Await": 12, "Drift-Expect": 13,
-			"Webster": 14, "Parent-Align": 15,
-			"Drift-Verify": 16,
-			"Code-Bouncer": 17, "Code-Burler-Review": 17, "Code-Burler-Fix": 17,
-			"Drift-Recheck": 18, "Describe": 19, "PR-Review": 20, "Finalize": 21, "Friction-Reflect": 22,
+			"Jacquard": 4, "Preflight": 5, "Record-Seed": 6, "Ahead-Check": 7,
+			"Drift-Baseline": 8,
+			"Parts-Write":    9, "Parts-Plan-Write": 10,
+			"Plan-Write":   11,
+			"Plan-Bouncer": 12, "Plan-Burler-Review": 12, "Plan-Burler-Fix": 12,
+			"Drift-Await": 13, "Drift-Expect": 14,
+			"Webster": 15, "Parent-Align": 16,
+			"Drift-Verify": 17,
+			"Code-Bouncer": 18, "Code-Burler-Review": 18, "Code-Burler-Fix": 18,
+			"Drift-Recheck": 19, "Describe": 20, "PR-Review": 21, "Finalize": 22, "Friction-Reflect": 23,
 		}},
 		{"motif", shedrun.RecipeMotif, map[string]int{
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,

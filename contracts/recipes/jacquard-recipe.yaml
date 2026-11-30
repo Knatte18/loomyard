@@ -9,7 +9,7 @@
 # The recipe declares contract: loom, so Shed checks the loom contract when it builds it.
 # Its Record-Seed row stands for the record row, since the recipe writes no record of its own.
 #
-# The main line is Preflight, Record-Seed, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write, the Plan-Review ring,
+# The main line is Preflight, Record-Seed, Ahead-Check, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write, the Plan-Review ring,
 # Drift-Await, Drift-Expect, Webster, Parent-Align, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
 # PR-Review, Finalize and Friction-Reflect.
 # Record-Seed writes the board entry's stored decision record when the run has no record,
@@ -32,7 +32,7 @@
 #
 # Those are not the whole escalate-to-a-human set, and the difference matters when auditing
 # routing from this header.
-# These PRODUCER rows also carry no on_stuck -- Record-Seed, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
+# These PRODUCER rows also carry no on_stuck -- Record-Seed, Ahead-Check, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
 # Drift-Await, Drift-Expect, Webster, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
 # as a gate's does.
 # PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
@@ -111,7 +111,21 @@ producers:
   # record its Stuck halts the run with nothing written, and its reason names the way forward.
   - name: Record-Seed
     engine: RecordSeed
+    on_done: Ahead-Check
+
+  # Ahead-Check decides, before any plan is written, whether the run plans ahead of its unlanded dependencies or waits
+  # for them. It writes no plan-ahead record when every dependency has landed, gives the verdict wait at once for a
+  # dependency that no longer counts as planned, and otherwise snapshots each dependency's decision record and plan
+  # from its records branch. It yields on a snapshot plan not yet approved until tapestry.plan_ahead.snapshot_wait_min
+  # has passed, and otherwise one check session, on tapestry.plan_ahead.check_model, writes the verdict. Its Stuck
+  # halts the run, with the ways forward in its reason.
+  - name: Ahead-Check
+    engine: AheadCheck
     on_done: Drift-Baseline
+    config:
+      model_setting: tapestry.plan_ahead.check_model
+      fallback_model_setting: tapestry.plan.reviewer_model
+      snapshot_wait_setting: tapestry.plan_ahead.snapshot_wait_min
 
   # Drift-Baseline records the task's regression scope from drift.yaml, with no agent, and takes the baseline capture
   # while the plan is written. Its Stuck halts the run, with the ways forward in its reason.

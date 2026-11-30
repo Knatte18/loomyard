@@ -185,6 +185,11 @@ var intentionallyNil = map[string]string{
 	"RecordSeed.ReadStored":               "loom-only seam, batten wires no loom record",
 	"RecordSeed.Commit":                   "loom-only seam, batten wires no loom record",
 	"RecordSeed.ReadSeed":                 "loom-only seam, batten wires no loom record",
+	"AheadCheck.Dependencies":             "loom-only seam, batten runs no Ahead-Check row",
+	"AheadCheck.Snapshot":                 "loom-only seam, batten runs no Ahead-Check row",
+	"AheadCheck.SetAheadOf":               "loom-only seam, batten runs no Ahead-Check row",
+	"AheadCheck.SnapshotWait":             "loom-only seam, batten runs no Ahead-Check row",
+	"AheadCheck.Now":                      "loom-only seam, batten runs no Ahead-Check row",
 	"RaddleWrite.Deps.SplitPerch":         "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.AutoApprove":        "raddle-only seam, batten runs no raddle row",
 	"RaddleWrite.Deps.FreshEntry":         "raddle-only seam, batten runs no raddle row",
@@ -261,6 +266,7 @@ var intentionallyNil = map[string]string{
 //lym:seam internal/landingshed#DetachDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
+//lym:seam internal/loomshed#AheadCheckDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps

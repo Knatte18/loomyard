@@ -128,6 +128,21 @@
 // A missing record with no stored record is Stuck with nothing written.
 // Its way forward depends on whether the recipe holds a Discussion row.
 //
+// The Ahead-Check row's producer (NewAheadCheck) runs before any plan is written.
+// It decides whether a run plans ahead of its unlanded dependencies or waits for them.
+// Its record is PlanAheadRecord, read and rewritten only through ReadPlanAhead and UpdatePlanAhead,
+// so a key it does not declare survives a rewrite.
+// On entry a record holding a verdict is removed with the snapshots and the verdict file,
+// and the board's mark is cleared.
+// A record holding only the first yield's time is a re-call after a yield and is kept.
+// A dependency that no longer counts as planned gives the verdict wait with no session.
+// Each other unlanded dependency's decision record and plan are snapshotted from its records branch.
+// A tip that cannot be read is Stuck, and its way forward is a pull from the hub's prime worktree, then a resume.
+// An unapproved snapshot plan yields until the snapshot wait has passed since the first yield.
+// It then gives the verdict wait.
+// Otherwise one check session judges the snapshots and writes the verdict file, which ParseAheadVerdict reads strictly.
+// Every verdict sets the board's mark to the unlanded dependencies.
+//
 // A raddle run's state is RaddleState, the run's `state.json`.
 // It is read and updated through internal/state under one lock, so a key it does not declare survives a rewrite.
 // CheckRaddleProposal is the one D6 check of a proposal on disk, and RecheckRaddleBoard is the one D8 re-check.

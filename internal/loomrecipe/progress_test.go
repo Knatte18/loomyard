@@ -102,7 +102,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("Motif, Discussion-Write, Discussion-Review, Jacquard and Preflight come before Drift-Baseline", func(t *testing.T) {
+	t.Run("Motif, Discussion-Write, Discussion-Review, Jacquard, Preflight and Ahead-Check come before Drift-Baseline", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []struct {
 			row  string
@@ -116,7 +116,8 @@ func TestRouting_ProgressAt(t *testing.T) {
 			// The step a pass-over of Motif moves to.
 			{loomshed.NameJacquard, 4, loomshed.NameJacquard},
 			{loomshed.NamePreflight, 5, loomshed.NamePreflight},
-			{loomshed.NameDriftBaseline, 7, loomshed.NameDriftBaseline},
+			{loomshed.NameAheadCheck, 7, loomshed.NameAheadCheck},
+			{loomshed.NameDriftBaseline, 8, loomshed.NameDriftBaseline},
 		} {
 			if got := routing.ProgressAt(want.row); got.Step != want.step || got.Name != want.name {
 				t.Errorf("ProgressAt(%q) = step %d %q; want step %d %q", want.row, got.Step, got.Name, want.step, want.name)

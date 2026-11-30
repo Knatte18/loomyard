@@ -31,6 +31,7 @@ func minimalEntries() map[string]minimalEntry {
 		"SamplerSession":  {newTestEnv, emptyConfig},
 		"RecordWrite":     {newTestEnv, emptyConfig},
 		"RecordSeed":      {newTestEnv, emptyConfig},
+		"AheadCheck":      {aheadCheckTestEnv, func(*testing.T, Env) Config { return aheadCheckTestConfig() }},
 		"RaddleWrite":     {newTestEnv, func(*testing.T, Env) Config { return gatesCfg("raddle", 3) }},
 		"RaddleFile":      {newTestEnv, emptyConfig},
 		"Finalize":        {withLanding, emptyConfig},

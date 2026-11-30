@@ -439,6 +439,7 @@ func (b *Board) EndRaddleEntry(slug string) error {
 		}
 		done := StatusDone
 		store.tasks[i].Status = &done
+		clearEndedRunFacts(&store.tasks[i])
 		return nil, nil
 	}, nil)
 	return err
@@ -455,6 +456,7 @@ func (b *Board) ClearProjectRunStatus(slug string) error {
 			return noWrite{}, nil
 		}
 		store.tasks[i].Status = nil
+		clearEndedRunFacts(&store.tasks[i])
 		return nil, nil
 	}, nil)
 	return err

@@ -56,6 +56,7 @@ func sketchOf(t Task, vocab Vocabulary) Task {
 // withoutRunFields returns t with no status and with every field a run, a landing or the dependency graph reads cleared.
 func withoutRunFields(t Task) Task {
 	t.Status = nil
+	t.AheadOf = nil
 	t.DependsOn = []string{}
 	t.Isolated = false
 	t.Recipe = ""

@@ -5,6 +5,7 @@ package boardengine_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -474,6 +475,178 @@ func TestSetRunStatus(t *testing.T) {
 			}
 			if !found || task.Status == nil || *task.Status != *tc.want {
 				t.Errorf("status = %v, want %q", task.Status, *tc.want)
+			}
+		})
+	}
+}
+
+// aheadSeed returns a board.json holding one task x with the given status and, when not empty, the ahead_of slugs.
+// Its keys stand in an order the board never writes, so any rewrite of the file changes its bytes.
+func aheadSeed(status, aheadOf string) string {
+	ahead := ""
+	if aheadOf != "" {
+		ahead = `,"ahead_of":[` + aheadOf + `]`
+	}
+	return `{"version":1,"entries":[{"slug":"x","id":0,"title":"X","kind":"task","labels":["bug"],"issues":[],"depends_on":[],"status":"` + status + `"` + ahead + `}]}`
+}
+
+// newAheadBoard returns a board over a temp directory that holds seed as its board.json, with git skipped.
+func newAheadBoard(t *testing.T, seed string) (*boardengine.Board, string) {
+	t.Helper()
+	w, boardPath := newTestBoard(t)
+	if err := os.WriteFile(filepath.Join(boardPath, "board.json"), []byte(seed), 0o644); err != nil {
+		t.Fatalf("seed board.json: %v", err)
+	}
+	return w, boardPath
+}
+
+// TestAheadOfFollowsRunStatus pins that ahead_of lives and dies with the run status.
+// A status that is not a run status clears it, through a status write or an upsert of a null status.
+// Another run status and a rewrite by another writer keep it, and an upsert naming it is refused.
+func TestAheadOfFollowsRunStatus(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	done := "done"
+	tests := []struct {
+		name    string
+		write   func(w *boardengine.Board) error
+		wantErr string
+		want    []string
+	}{
+		{"StatusClearedClearsIt", func(w *boardengine.Board) error { return w.SetStatus("x", nil) }, "", nil},
+		{"DoneClearsIt", func(w *boardengine.Board) error { return w.SetStatus("x", &done) }, "", nil},
+		{"UpsertOfNullStatusClearsIt", func(w *boardengine.Board) error {
+			_, err := w.UpsertTask(map[string]any{"slug": "x", "status": nil})
+			return err
+		}, "", nil},
+		{"AnotherRunStatusKeepsIt", func(w *boardengine.Board) error {
+			return w.SetStatus("x", strPtr(boardengine.RunStatus("running", "Webster")))
+		}, "", []string{"a"}},
+		{"UpsertOfAnotherFieldKeepsIt", func(w *boardengine.Board) error {
+			_, err := w.UpsertTask(map[string]any{"slug": "x", "profile": "fast"})
+			return err
+		}, "", []string{"a"}},
+		{"UpsertNamingItIsRefused", func(w *boardengine.Board) error {
+			_, err := w.UpsertTask(map[string]any{"slug": "x", "ahead_of": []string{"b"}})
+			return err
+		}, `unknown field: "ahead_of"`, []string{"a"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w, _ := newAheadBoard(t, aheadSeed("running · Plan-Write", `"a"`))
+			err := tt.write(w)
+			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("write error = %v; want one containing %q", err, tt.wantErr)
+			}
+			got, found, err := w.GetTask("x")
+			if err != nil || !found {
+				t.Fatalf("GetTask(x) found %v, err %v", found, err)
+			}
+			if !slices.Equal(got.AheadOf, tt.want) {
+				t.Errorf("ahead_of = %v; want %v", got.AheadOf, tt.want)
+			}
+		})
+	}
+}
+
+// TestAheadOfFollowsItsSlugs pins that the writers that rename, remove or reshape an entry carry ahead_of with it.
+func TestAheadOfFollowsItsSlugs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	seed := func(dependencyStatus string) string {
+		return `{"version":1,"entries":[` +
+			`{"slug":"x","id":0,"title":"X","kind":"task","labels":["bug"],"status":"running · Plan-Write","ahead_of":["a"]},` +
+			`{"slug":"a","id":1,"title":"A","kind":"task","labels":["bug"]` + dependencyStatus + `}]}`
+	}
+	tests := []struct {
+		name   string
+		status string
+		write  func(w *boardengine.Board) error
+		want   []string
+	}{
+		{name: "RenameRewritesTheSlug", write: func(w *boardengine.Board) error {
+			_, err := w.Rename("a", "a2")
+			return err
+		}, want: []string{"a2"}},
+		{name: "RemoveStripsTheSlug", write: func(w *boardengine.Board) error { return w.RemoveTask("a") }},
+		{name: "PruneStripsTheSlug", status: `,"status":"done"`, write: func(w *boardengine.Board) error {
+			_, err := w.Prune(true)
+			return err
+		}},
+		{name: "SketchClearsIt", write: func(w *boardengine.Board) error { return w.MakeSketch("x") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, boardPath := newAheadBoard(t, seed(tt.status))
+			// A Sketch carries the sketch type label, which a loaded config always lists.
+			types := append(slices.Clone(testTypes), boardengine.Label{Name: boardengine.SketchType})
+			w := boardengine.New(boardengine.Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: types, Labels: testLabels, SkipGit: true})
+			if err := tt.write(w); err != nil {
+				t.Fatalf("write error = %v", err)
+			}
+			got, found, err := w.GetTask("x")
+			if err != nil || !found {
+				t.Fatalf("GetTask(x) found %v, err %v", found, err)
+			}
+			if !slices.Equal(got.AheadOf, tt.want) {
+				t.Errorf("ahead_of = %v; want %v", got.AheadOf, tt.want)
+			}
+		})
+	}
+}
+
+// TestSetAheadOf pins Board.SetAheadOf over a board with git skipped:
+// the list is stored sorted and without duplicates, a nil list clears it, and an unchanged list rewrites nothing.
+// An absent entry and a non-empty list on an entry with no run status are refused.
+func TestSetAheadOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const running = "running · Plan-Write"
+	tests := []struct {
+		name    string
+		seed    string
+		slug    string
+		list    []string
+		wantErr string
+		want    []string
+		// unchanged requires board.json to keep the seed's bytes, since a rewrite would reorder its keys.
+		unchanged bool
+	}{
+		{name: "SetsTheListSortedAndDeduplicated", seed: aheadSeed(running, ""), slug: "x", list: []string{"b", "a", "b"}, want: []string{"a", "b"}},
+		{name: "ReplacesTheList", seed: aheadSeed(running, `"a"`), slug: "x", list: []string{"c"}, want: []string{"c"}},
+		{name: "NilClearsIt", seed: aheadSeed(running, `"a"`), slug: "x", list: nil, want: nil},
+		{name: "SameListInAnyOrderWritesNothing", seed: aheadSeed(running, `"a","b"`), slug: "x", list: []string{"b", "a"}, want: []string{"a", "b"}, unchanged: true},
+		{name: "EmptyListOnAnEntryWithNoneWritesNothing", seed: aheadSeed(running, ""), slug: "x", list: []string{}, want: nil, unchanged: true},
+		{name: "AbsentEntryIsRefused", seed: aheadSeed(running, ""), slug: "ghost", list: []string{"a"}, wantErr: "task not found", unchanged: true},
+		{name: "NonRunStatusIsRefusedNamingTheWayForward", seed: aheadSeed("done", ""), slug: "x", list: []string{"a"},
+			wantErr: "; way forward: set ahead_of while a run holds the entry", want: nil, unchanged: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w, boardPath := newAheadBoard(t, tt.seed)
+			err := w.SetAheadOf(tt.slug, tt.list)
+			if (tt.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("SetAheadOf(%q, %v) = %v; want an error containing %q", tt.slug, tt.list, err, tt.wantErr)
+			}
+			raw, readErr := os.ReadFile(filepath.Join(boardPath, "board.json"))
+			if readErr != nil {
+				t.Fatalf("read board.json: %v", readErr)
+			}
+			if tt.unchanged != (string(raw) == tt.seed) {
+				t.Errorf("board.json = %s; want it unchanged: %v", raw, tt.unchanged)
+			}
+			if tt.slug != "x" {
+				return
+			}
+			got, found, err := w.GetTask("x")
+			if err != nil || !found {
+				t.Fatalf("GetTask(x) found %v, err %v", found, err)
+			}
+			if !slices.Equal(got.AheadOf, tt.want) {
+				t.Errorf("ahead_of = %v; want %v", got.AheadOf, tt.want)
 			}
 		})
 	}

@@ -31,6 +31,7 @@ const (
 	NameSamplerSession    = "Sampler-Session"
 	NameRecordWrite       = "Record-Write"
 	NameRecordSeed        = "Record-Seed"
+	NameAheadCheck        = "Ahead-Check"
 	NameFinalize          = "Finalize"
 	NameFrictionReflect   = "Friction-Reflect"
 

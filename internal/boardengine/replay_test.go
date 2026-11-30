@@ -113,6 +113,10 @@ func withBeamColor(color string) func(*Task) {
 	return func(task *Task) { task.BeamColor = color }
 }
 
+func withAheadOf(slugs ...string) func(*Task) {
+	return func(task *Task) { task.AheadOf = slugs }
+}
+
 func withReleased(released time.Time) func(*Task) {
 	return func(task *Task) { task.Released = released }
 }
@@ -235,6 +239,20 @@ func TestFabricReplay(t *testing.T) {
 	beamEntry := []Task{replayEntry("a", asProject, asBeam)}
 	legacyPullRequest := []Task{replayEntry("a", withUnknownKey("pull_request", `"merge"`))}
 	rows := []replayRow{
+		{
+			name:        "ACommitThatSetsOnlyAheadOfLandsOnAMovedOrigin",
+			base:        []Task{replayEntry("a", withTitle("A"), withStatus(runLocked))},
+			origin:      []Task{replayEntry("a", withTitle("origin"), withStatus(runLocked))},
+			parent:      []Task{replayEntry("a", withTitle("A"), withStatus(runLocked))},
+			commit:      []Task{replayEntry("a", withTitle("A"), withStatus(runLocked), withAheadOf("b"))},
+			wantEntries: map[string]string{"a": "origin"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				if want := []string{"b"}; !reflect.DeepEqual(got["a"].AheadOf, want) {
+					t.Errorf("entry a ahead_of = %v; want %v", got["a"].AheadOf, want)
+				}
+			},
+		},
 		{
 			name:        "ACommitThatSetsOnlyALegacyNotifyOnLandLandsAsBeamLandNotice",
 			base:        oneEntry,

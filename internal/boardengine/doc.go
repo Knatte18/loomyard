@@ -202,11 +202,20 @@
 // so a batch or merge that clears the status early and then edits the entry is still refused, and nothing reaches disk.
 // A status-only net change passes.
 // The discussed flag is no scope either, and only StoreDecisionRecord writes it.
+// The plan-ahead mark, ahead_of, is no scope, as run_settings and profile are not.
 // MakeSketch's change, ending a Discussion-only run, passes.
 // So does a family's project conversion under a Raddle-File run.
 // Prune passes, since a held entry's dependency on a done entry that the same write removes is not a change.
 // The refusal is a *RunLockedError that matches ErrRunLocked through errors.Is.
 // An abandoned run is ended with `lym batten cancel <slug>` from the prime.
+//
+// A run's plan-ahead mark is the ahead_of list: the slugs of the dependencies whose plan the run plans or parks ahead of.
+// Only SetAheadOf writes it, committed and pushed before it returns, as a landing's done mark is.
+// It stores the list sorted and without duplicates, and writes nothing when the entry already holds it.
+// It is a run fact like the status: any write that leaves the entry with no run status clears it.
+// The replay merges it as a field, and an upsert payload naming it is refused as an unknown field.
+// The board files show it beside the status as "plans ahead of" the slugs.
+// They show "parked ahead of" while the status names AheadAwaitRow or DependencyAwaitRow as its producer.
 //
 // # The landing hold
 //
@@ -371,9 +380,10 @@
 //
 // Board sequences all mutating operations with a file lock:
 // lock → load → mutate → save board.json → move or remove decision record files → render → write files.
-// After each write but the run claim, the owner write and a landing's `done`, spawn.go starts the board's pusher.
+// The run claim, the owner write, a landing's `done` and the plan-ahead mark are exceptions to the background push.
+// After every other write, spawn.go starts the board's pusher.
 // That process commits and pushes the changes to the remote, and the write returns without waiting for it.
-// The three exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
+// Those exceptions each pull the Bolt first, commit, wait for their push and spawn no sync.
 // Read methods (Get/List) bypass the lock and load directly from disk, persisting nothing.
 //
 // Board.Expecting returns a copy of the board that expects one entry's revision, which Board.View gave a viewer.

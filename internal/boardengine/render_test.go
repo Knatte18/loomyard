@@ -315,6 +315,57 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 	})
 }
 
+// TestRender_AheadOfMark pins the plan-ahead text beside a run's status:
+// the Running table's At cell and the design doc's metadata line state it, "parked" at the two park rows.
+func TestRender_AheadOfMark(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		status   string
+		aheadOf  []string
+		wantAt   string
+		wantMeta string
+	}{
+		{"PlansAheadWhileRunning", boardengine.RunStatus("running", "Plan-Write"), []string{"a"},
+			"Plan-Write · plans ahead of a", "`run` · Task · enhancement · running · Plan-Write · plans ahead of a"},
+		{"ParkedAtAheadAwait", boardengine.RunStatus("paused", boardengine.AheadAwaitRow), []string{"a", "b"},
+			"paused · Ahead-Await · parked ahead of a, b", "`run` · Task · enhancement · paused · Ahead-Await · parked ahead of a, b"},
+		{"ParkedAtDependencyAwait", boardengine.RunStatus("running", boardengine.DependencyAwaitRow), []string{"a"},
+			"Dependency-Await · parked ahead of a", "`run` · Task · enhancement · running · Dependency-Await · parked ahead of a"},
+		{"NoAheadOfStatesNothing", boardengine.RunStatus("running", "Plan-Write"), nil,
+			"Plan-Write", "`run` · Task · enhancement · running · Plan-Write"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			task := boardengine.Task{Handle: "T1", Slug: "run", Title: "Run", Kind: boardengine.KindTask, Labels: []string{"enhancement"},
+				Body: "body", Status: &tt.status, AheadOf: tt.aheadOf}
+			files, err := boardengine.Render([]boardengine.Task{task}, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "d-"}, renderTime)
+			if err != nil {
+				t.Fatalf("Render: %v", err)
+			}
+			var row, meta string
+			for _, line := range strings.Split(files["Home.md"], "\n") {
+				if strings.Contains(line, "**Run**") {
+					row = line
+				}
+			}
+			for _, line := range strings.Split(files["d-run.md"], "\n") {
+				if strings.HasPrefix(line, "`run` · ") {
+					meta = line
+				}
+			}
+			if !strings.Contains(row, "| "+tt.wantAt+" |") {
+				t.Errorf("README row = %q; want an At cell %q", row, tt.wantAt)
+			}
+			if meta != tt.wantMeta {
+				t.Errorf("design doc metadata line = %q; want %q", meta, tt.wantMeta)
+			}
+		})
+	}
+}
+
 // TestStartPlaces pins which released tasks get a start number, that a task behind a held one moves up,
 // and that the adopt holds given to a render reach the files it writes.
 func TestStartPlaces(t *testing.T) {

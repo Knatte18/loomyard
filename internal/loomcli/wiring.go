@@ -1084,6 +1084,9 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// RecordSeed is filled for every recipe: only a recipe with a RecordSeed row reads it,
 		// and it opens the board and reads the seed on a call, never at wire time.
 		RecordSeed: recordSeedDeps(location, record, c.runID, discussionRow),
+		// AheadCheck is filled for every recipe: only a recipe with an AheadCheck row reads it,
+		// and it opens the board and fabric on a call, never at wire time.
+		AheadCheck: aheadCheckDeps(location),
 		// RaddleWrite and RaddleFile are filled for every recipe: only a recipe with a raddle row reads them,
 		// and every closure reads the board, the status or the setting on a call, never at wire time.
 		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), c.recipe, settingLookup),

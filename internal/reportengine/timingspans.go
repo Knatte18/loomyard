@@ -63,6 +63,7 @@ func loomPhases() map[string]string {
 		loomshed.NamePreflight:       PhaseSetup,
 		loomshed.NameJacquard:        PhaseSetup,
 		loomshed.NameRecordSeed:      PhaseSetup,
+		loomshed.NameAheadCheck:      PhasePlan,
 		loomshed.NameDescribe:        PhaseWebster,
 		loomshed.NameDriftBaseline:   PhasePlan,
 		loomshed.NamePartsWrite:      PhasePlan,

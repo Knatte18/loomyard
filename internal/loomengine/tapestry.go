@@ -29,8 +29,18 @@ const tapestryModule = "tapestry"
 // It holds the model-specs, timeout, lens fans and review settings.
 // The tapestry.implementer key is read where the recipe builds the Webster row, never here.
 type TapestryConfig struct {
-	Plan  PlanConfig  `yaml:"plan"`
-	Parts PartsConfig `yaml:"parts"`
+	Plan      PlanConfig      `yaml:"plan"`
+	Parts     PartsConfig     `yaml:"parts"`
+	PlanAhead PlanAheadConfig `yaml:"plan_ahead"`
+}
+
+// PlanAheadConfig is the plan_ahead area of tapestry.yaml: the Ahead-Check row's check session and snapshot wait.
+// The row reads both keys through its setting lookup at call time; the load only refuses a bad value early.
+type PlanAheadConfig struct {
+	// CheckModel is the model-spec of the check session; empty takes tapestry.plan.reviewer_model's first entry.
+	CheckModel string `yaml:"check_model"`
+	// SnapshotWaitMin is the minutes the row waits on an unapproved snapshot plan before it gives the verdict wait.
+	SnapshotWaitMin int `yaml:"snapshot_wait_min"`
 }
 
 // PlanConfig is the plan area of tapestry.yaml: the Plan-Write agent and the Plan-Review perch.
@@ -161,7 +171,7 @@ func TapestryConfigSpec() configengine.Spec {
 			"plan.assist_reviewer_fan":   none,
 		},
 	}
-	for _, key := range []string{planSplitKey, partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey} {
+	for _, key := range []string{planSplitKey, partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey, PlanAheadCheckModelKey, PlanAheadSnapshotWaitKey} {
 		spec.Categories[key] = none
 	}
 	for key, category := range reviewbudget.Categories([]string{string(PerchPlan)}) {
@@ -293,6 +303,15 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	}
 	if cfg.Parts.Max < 1 {
 		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(partsMaxKey), cfg.Parts.Max)
+	}
+	// An empty tapestry.plan_ahead.check_model takes tapestry.plan.reviewer_model and must load cleanly.
+	if cfg.PlanAhead.CheckModel != "" {
+		if _, err := modelspec.Parse(cfg.PlanAhead.CheckModel); err != nil {
+			return TapestryConfig{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config tapestry\", or \"\" to take %s", FullKeyName(PlanAheadCheckModelKey), err, FullKeyName(segmentKey(areaPlan, leafReviewerModel)))
+		}
+	}
+	if cfg.PlanAhead.SnapshotWaitMin < 1 {
+		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(PlanAheadSnapshotWaitKey), cfg.PlanAhead.SnapshotWaitMin)
 	}
 	// With tapestry.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min, which the table builder checks.
 	if cfg.Parts.ChairTimeoutMin != nil && cfg.Plan.TimeoutMin > 0 && *cfg.Parts.ChairTimeoutMin <= cfg.Plan.TimeoutMin {

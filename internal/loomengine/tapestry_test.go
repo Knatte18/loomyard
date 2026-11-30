@@ -131,7 +131,8 @@ func TestLoadTapestryConfig(t *testing.T) {
 				MaxBounces: intPtr(2), HardMaxBounces: 3, AutoAccept: true,
 				Split: false,
 			},
-			Parts: PartsConfig{Depth: "light", Max: 6, Model: "opus[medium]", Writer: "opus[medium]", Chair: "opus[medium]"},
+			Parts:     PartsConfig{Depth: "light", Max: 6, Model: "opus[medium]", Writer: "opus[medium]", Chair: "opus[medium]"},
+			PlanAhead: PlanAheadConfig{CheckModel: "", SnapshotWaitMin: 60},
 		}
 		if !reflect.DeepEqual(loaded, want) {
 			t.Errorf("LoadTapestryConfig() = %+v; want %+v", loaded, want)
@@ -333,6 +334,8 @@ func TestLoadTapestryConfig(t *testing.T) {
 		{name: "malformed parts.chair spec", key: "parts.chair", value: `"opus[effort"`},
 		{name: "unknown parts.depth", key: "parts.depth", value: "deep", wantIn: []string{"light", "medium"}},
 		{name: "zero parts.max", key: "parts.max", value: "0", wantIn: []string{"set it to 1 or more"}},
+		{name: "malformed plan_ahead.check_model spec", key: "plan_ahead.check_model", value: `"opus[effort"`, wantIn: []string{"lym config tapestry", "tapestry.plan.reviewer_model"}},
+		{name: "zero plan_ahead.snapshot_wait_min", key: "plan_ahead.snapshot_wait_min", value: "0", wantIn: []string{"tapestry.plan_ahead.snapshot_wait_min", "set it to 1 or more"}},
 		{name: "parts.chair_timeout_min not above plan.timeout_min", key: "parts.chair_timeout_min", value: "120", wantIn: []string{"120", "not above tapestry.plan.timeout_min", "set it above that key", "null"}},
 		{
 			name: "plan.hard_max_bounces below the budget inherited from loom.yaml",

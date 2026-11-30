@@ -99,6 +99,12 @@ var DriftTemplateExpect []byte
 //go:embed drift/drift-template-judge.md
 var DriftTemplateJudge []byte
 
+// LoomTemplateAheadCheck is the Ahead-Check session's shipped-default prompt.
+// It is the whole instruction set of the session that judges whether a task plans ahead of its unlanded dependencies.
+//
+//go:embed loom/loom-template-ahead-check.md
+var LoomTemplateAheadCheck []byte
+
 // LoomTemplateDiscussion is the loom Discussion producer's shipped-default interview prompt.
 //
 //go:embed loom/loom-template-discussion.md
@@ -964,6 +970,7 @@ var entries = []registryEntry{
 	{"raddle-template-agent", &RaddleTemplateAgent},
 	{"drift-template-expect", &DriftTemplateExpect},
 	{"drift-template-judge", &DriftTemplateJudge},
+	{"loom-template-ahead-check", &LoomTemplateAheadCheck},
 	{"loom-template-discussion", &LoomTemplateDiscussion},
 	{"loom-template-discussion-chair", &LoomTemplateDiscussionChair},
 	{"loom-template-discussion-advisor", &LoomTemplateDiscussionAdvisor},
@@ -1146,6 +1153,7 @@ var roleOpeningStencils = map[string][]string{
 	"raddle":               {"raddle-template-agent"},
 	"drift-expect":         {"drift-template-expect"},
 	"drift-judge":          {"drift-template-judge"},
+	"ahead-check":          {"loom-template-ahead-check"},
 	"board-tidy":           {"beam-template-board-tidy"},
 	"beam-describe":        {"beam-template-describe"},
 }

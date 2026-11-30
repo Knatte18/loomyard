@@ -16,6 +16,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The burler review file and the fixer-report frontmatter: `internal/burlerengine`.
 - Bridge envelope: `internal/slackengine`.
 - The Bouncer's verification file: `internal/shedadapters`, through `parseVerification`.
+- The plan-ahead record and the Ahead-Check verdict file: `internal/loomshed`.
 
 A format another task adds joins this list with its sole parser.
 
@@ -103,6 +104,13 @@ Consumers read only the `raddleparser.Proposal` model and the findings its check
 
 `internal/lensreport`'s `Returned` is the sole Go reader of a lens report.
 It reads the `outcome` key alone, in the format `contracts/specs/twill-lens-report-spec.md` pins.
+
+## Plan-ahead record and verdict (`internal/loomshed`)
+
+`ReadPlanAhead` and `UpdatePlanAhead` are the only reader and rewriter of `_lym/loom/plan-ahead.json`.
+Both go through `internal/state`, so a key the record's type does not declare survives a rewrite.
+`ParseAheadVerdict` is the only reader of the Ahead-Check session's verdict file.
+The verdict file is agent-written, so its parser is strict and refuses an unknown key.
 
 ## Fixer report format (`internal/landingshed`)
 

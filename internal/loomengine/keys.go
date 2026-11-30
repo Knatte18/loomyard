@@ -31,10 +31,10 @@ func DarnVerifyAttemptsName() string {
 }
 
 // FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml or tapestry.yaml key at path.
-// A path under the plan or parts area belongs to tapestry, and every other path to loom.
+// A path under the plan, parts or plan_ahead area belongs to tapestry, and every other path to loom.
 func FullKeyName(path string) string {
 	module := loomModule
-	if area, _, _ := strings.Cut(path, "."); area == areaPlan || area == areaParts {
+	if area, _, _ := strings.Cut(path, "."); area == areaPlan || area == areaParts || area == areaPlanAhead {
 		module = tapestryModule
 	}
 	return configengine.KeyName(module, path)
@@ -50,6 +50,7 @@ const (
 	areaReview     = "review"
 	areaPlan       = "plan"
 	areaParts      = "parts"
+	areaPlanAhead  = "plan_ahead"
 )
 
 // The leaf names the areas hold.
@@ -81,6 +82,8 @@ const (
 	leafChair                  = "chair"
 	leafChairTimeoutMin        = "chair_timeout_min"
 	leafSplit                  = "split"
+	leafCheckModel             = "check_model"
+	leafSnapshotWaitMin        = "snapshot_wait_min"
 )
 
 // The loom.yaml paths.
@@ -125,6 +128,11 @@ const (
 	partsWriterKey          = areaParts + "." + leafWriter
 	partsChairKey           = areaParts + "." + leafChair
 	partsChairTimeoutMinKey = areaParts + "." + leafChairTimeoutMin
+
+	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the tapestry.yaml paths of the Ahead-Check row's settings.
+	// The recipe's row names them, so its setting lookup and this module's load read the same keys.
+	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel
+	PlanAheadSnapshotWaitKey = areaPlanAhead + "." + leafSnapshotWaitMin
 )
 
 // segmentKey returns the path of leaf in the area of the review segment named segment.

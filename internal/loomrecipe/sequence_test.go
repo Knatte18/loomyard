@@ -89,7 +89,7 @@ func deriveSequenceOrder() []wantSequenceEntry {
 
 // TestSequence_FullRunBlocksAtMergeIn runs the built row list of an undiscussed entry from Motif through Webster.
 // The run walks Motif, the Discussion rows, Jacquard and Preflight.
-// It then walks Record-Seed, which writes nothing, and Drift-Baseline.
+// It then walks Record-Seed, which writes nothing, Ahead-Check, which finds no dependency, and Drift-Baseline.
 // It checks that the run blocks on Merge-In's Stuck verdict, never reaching the Code-Review perch.
 // It also checks that the plan is left approved after the run.
 // The fake writer seeds and rewrites the plan unapproved.

@@ -623,6 +623,7 @@ type MergeStatusUpdate struct {
 // and an upsert naming it is refused as an unknown field.
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
+// "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "owner_machine", "project", "order", "beam", "front", onLandKey, "discussed"}
 }
@@ -777,14 +778,14 @@ func (s *Store) GetTask(selector any) (Task, bool) {
 }
 
 // RemoveTask deletes the entry that selector identifies: a slug string, a numeric id or a Handle.
-// It strips the entry's slug from the depends_on of every remaining entry.
+// It strips the entry's slug from the depends_on and ahead_of of every remaining entry.
 // It returns an error when no entry matches.
 func (s *Store) RemoveTask(selector any) error {
 	return s.removeEntry(selector, true)
 }
 
 // removeEntry deletes the entry that selector identifies.
-// When stripDependencies is set, it also strips that entry's slug from the depends_on of every remaining entry.
+// When stripDependencies is set, it also strips that slug from every remaining entry's depends_on and ahead_of.
 // A caller that puts an entry of the same slug back in the same write passes false, so its dependents keep waiting.
 func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	i, found := s.index(selector)
@@ -800,12 +801,16 @@ func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 		if slices.Contains(s.tasks[j].DependsOn, slug) {
 			s.tasks[j].DependsOn = slices.DeleteFunc(slices.Clone(s.tasks[j].DependsOn), func(dep string) bool { return dep == slug })
 		}
+		if slices.Contains(s.tasks[j].AheadOf, slug) {
+			s.tasks[j].AheadOf = slices.DeleteFunc(slices.Clone(s.tasks[j].AheadOf), func(ahead string) bool { return ahead == slug })
+		}
 	}
 	return nil
 }
 
 // SetStatus sets or clears the status field of the entry that selector identifies.
 // The selector is a slug string, a numeric id or a Handle.
+// A status that is not a run status also clears the entry's ahead_of.
 // It returns an error when no entry matches.
 func (s *Store) SetStatus(selector any, status *string) error {
 	i, found := s.index(selector)
@@ -819,7 +824,31 @@ func (s *Store) SetStatus(selector any, status *string) error {
 		return err
 	}
 	s.tasks[i].Status = status
+	clearEndedRunFacts(&s.tasks[i])
 	return nil
+}
+
+// SetAheadOf replaces the ahead_of list of the entry that selector identifies, and reports whether the entry changed.
+// The selector is a slug string, a numeric id or a Handle.
+// The list is stored sorted and without duplicates, and a nil or empty list clears it.
+// It changes nothing when the entry already holds exactly that list, nil and empty being equal.
+// It returns an error when no entry matches.
+// It also returns one for a non-empty list on an entry whose status is not a run status.
+func (s *Store) SetAheadOf(selector any, aheadOf []string) (changed bool, err error) {
+	i, found := s.index(selector)
+	if !found {
+		return false, fmt.Errorf("task not found: %v", selector)
+	}
+	list := slices.Compact(slices.Sorted(slices.Values(aheadOf)))
+	if slices.Equal(s.tasks[i].AheadOf, list) {
+		return false, nil
+	}
+	if len(list) > 0 && !IsRunStatus(s.tasks[i].Status) {
+		return false, fmt.Errorf("entry %q has no run status, and ahead_of records what a run plans or parks ahead of; "+
+			"way forward: set ahead_of while a run holds the entry, once its status names the run's state and producer", s.tasks[i].Slug)
+	}
+	s.tasks[i].AheadOf = list
+	return true, nil
 }
 
 // SetDeps replaces the depends_on list of the entry that selector identifies.
@@ -994,7 +1023,7 @@ func (s *Store) promoteTo(idOrSlug any, recipe string, dependsOn []string, recor
 }
 
 // Prune removes every done entry except the survivors described here, and returns the removed slugs in store order.
-// It strips the removed slugs from the depends_on and order of the surviving entries.
+// It strips the removed slugs from the depends_on, ahead_of and order of the surviving entries.
 // An abandoned entry survives, and so does a done project that a surviving entry names as its project.
 func (s *Store) Prune() []string {
 	gone := make(map[string]bool)
@@ -1035,6 +1064,9 @@ func (s *Store) Prune() []string {
 		kept[i].DependsOn = deps
 		if len(kept[i].Order) > 0 {
 			kept[i].Order = slices.DeleteFunc(slices.Clone(kept[i].Order), func(slug string) bool { return gone[slug] })
+		}
+		if len(kept[i].AheadOf) > 0 {
+			kept[i].AheadOf = slices.DeleteFunc(slices.Clone(kept[i].AheadOf), func(slug string) bool { return gone[slug] })
 		}
 	}
 

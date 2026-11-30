@@ -27,6 +27,7 @@ var registry = map[string]Constructor{
 	"SamplerSession":      samplerSessionEntry,
 	LoomRecordWriteEngine: recordWriteEntry,
 	LoomSeedEngine:        recordSeedEntry,
+	"AheadCheck":          aheadCheckEntry,
 	"Finalize":            finalizeEntry,
 	"FrictionReflect":     frictionReflectEntry,
 	"Implementer":         implementerEntry,

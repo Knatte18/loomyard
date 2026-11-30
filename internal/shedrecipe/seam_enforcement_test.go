@@ -59,6 +59,8 @@ var shedrecipeAllowedImports = []string{
 	// internal/hardenshed is imported for the told Campaign type of Env.Harden and the HardenFix row.
 	// It takes absolute paths and resolves no geometry.
 	"github.com/Knatte18/loomyard/internal/hardenshed",
+	// internal/agentconfig is imported for the Role a seat table names; it is a leaf and resolves no geometry.
+	"github.com/Knatte18/loomyard/internal/agentconfig",
 }
 
 // shedrecipeDeniedLymcwdImport is the exact import path the Shed Recipe Registry Invariant excludes

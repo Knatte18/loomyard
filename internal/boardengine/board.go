@@ -247,6 +247,31 @@ func (b *Board) SetStatus(idOrSlug any, status *string) error {
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func (b *Board) SetStatusPushed(slug string, status *string) error {
+	return b.writePushed("board: status of "+slug, "status", func(store *Store) (bool, error) {
+		return true, store.SetStatus(slug, status)
+	})
+}
+
+// SetAheadOf sets the ahead_of list of the entry slug to the slugs in aheadOf, stored sorted and without duplicates.
+// A nil or empty list clears it.
+// It is the only writer of the field.
+// The field is a run fact, committed and pushed before the call returns, like a landing's done mark.
+// It brings the Bolt up to date with origin first, commits the write and waits for the push, and it spawns no sync.
+// It writes and commits nothing when the entry already holds exactly that list.
+// It refuses an absent entry, and a non-empty list on an entry whose status is not a run status.
+// An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
+// BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
+func (b *Board) SetAheadOf(slug string, aheadOf []string) error {
+	return b.writePushed("board: ahead_of of "+slug, "ahead_of", func(store *Store) (bool, error) {
+		return store.SetAheadOf(slug, aheadOf)
+	})
+}
+
+// writePushed runs mutate over a freshly loaded store.
+// It commits the saved board under message and pushes it before it returns.
+// what names the write in the refusal returned when the board could not be brought up to date.
+// A mutate that reports no change saves, renders and commits nothing.
+func (b *Board) writePushed(message, what string, mutate func(store *Store) (changed bool, err error)) error {
 	opts := fabricengine.SyncOptions{SkipGit: b.skipGit, SkipPush: b.skipPush, BackoffSleep: b.backoffSleep}
 	bolt := fabricengine.NewBolt(b.boardPath)
 	write := func() ([]string, error) {
@@ -257,8 +282,12 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 		if err := store.Load(); err != nil {
 			return nil, err
 		}
-		if err := store.SetStatus(slug, status); err != nil {
+		changed, err := mutate(store)
+		if err != nil {
 			return nil, err
+		}
+		if !changed {
+			return nil, nil
 		}
 		if err := store.Save(); err != nil {
 			return nil, fmt.Errorf("save store: %w", err)
@@ -270,7 +299,6 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 		return append([]string{boardFile}, rendered...), nil
 	}
 
-	message := "board: status of " + slug
 	if b.skipGit || b.skipPush {
 		_, _, err := bolt.CommitWritten(message, write, opts)
 		return err
@@ -285,7 +313,7 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 	case fabriclayout.BoltSkipFetchFailed:
 		return fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
 	default:
-		return fmt.Errorf("board: the status write was refused, since the board could not be brought up to date: %s", result.SkipDetail)
+		return fmt.Errorf("board: the %s write was refused, since the board could not be brought up to date: %s", what, result.SkipDetail)
 	}
 	return pushOwnerCommit(bolt, opts, rec, time.Sleep, false)
 }

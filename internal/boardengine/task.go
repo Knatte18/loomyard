@@ -43,6 +43,10 @@ type Task struct {
 	// Only the write critical section and MoveInQueue set it.
 	Released time.Time `json:"released,omitzero"`
 
+	// AheadOf lists the slugs of the dependencies whose plan this entry's run plans or parks ahead of.
+	// It is a run fact like Status, written only by SetAheadOf and cleared with the run status.
+	AheadOf []string `json:"ahead_of,omitempty"`
+
 	// RunSettings maps a module name to a mapping of that module's config keys, nested as in its YAML file;
 	// an empty value is stored as no field.
 	RunSettings map[string]any `json:"run_settings,omitempty"`
@@ -294,9 +298,11 @@ const (
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
 // The owner and beam color are cleared unless t is a beam project.
+// An entry with no run status holds no ahead_of.
 // Only a project carries order or beam, and a task's recipe is never the project recipe.
 // A project carries none of depends_on, profile, run_settings or priority.
 func normalizeTask(t *Task) error {
+	clearEndedRunFacts(t)
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject {
 		return fmt.Errorf("kind %q is not one of %s, %s, %s", t.Kind, KindTask, KindNote, KindProject)
 	}
@@ -333,6 +339,14 @@ func normalizeTask(t *Task) error {
 		return fmt.Errorf("task %q has recipe %q, and a task's recipe is tapestry, motif, darn, hardener or sampler: %q belongs to a beam project, so set the recipe to tapestry, motif, darn, hardener or sampler", t.Slug, t.Recipe, ProjectRecipe)
 	}
 	return nil
+}
+
+// clearEndedRunFacts clears the facts only a run holds from t when its status is not a run status.
+// It clears AheadOf, so an entry whose run ended, was cancelled or landed keeps no plan-ahead mark.
+func clearEndedRunFacts(t *Task) {
+	if !IsRunStatus(t.Status) {
+		t.AheadOf = nil
+	}
 }
 
 // checkProjectFields refuses a project that carries a field only a task carries, naming the field to drop.

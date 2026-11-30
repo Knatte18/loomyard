@@ -250,6 +250,30 @@ const recipeProfileSeparator = " · "
 // runningState is the run state the At cell leaves out, since the Running section already says it.
 const runningState = "running"
 
+// The rows of a run's recipe at which the run parks ahead of a dependency.
+// The render reads them to tell a parked run from one planning ahead.
+const (
+	AheadAwaitRow      = "Ahead-Await"
+	DependencyAwaitRow = "Dependency-Await"
+)
+
+// aheadSeparator stands between the status and the plan-ahead text in one cell or metadata line.
+const aheadSeparator = " · "
+
+// aheadText states what t's run plans or parks ahead of, empty when its ahead_of is empty.
+// A run whose status names AheadAwaitRow or DependencyAwaitRow is parked ahead of the slugs.
+// Any other run plans ahead of them.
+func aheadText(t Task) string {
+	if len(t.AheadOf) == 0 {
+		return ""
+	}
+	slugs := strings.Join(t.AheadOf, ", ")
+	if producer, _ := RunStatusProducer(t.Status); producer == AheadAwaitRow || producer == DependencyAwaitRow {
+		return "parked ahead of " + slugs
+	}
+	return "plans ahead of " + slugs
+}
+
 // cellBullet starts one detail line under the title inside one table cell.
 // A markdown list does not render in a table cell.
 const cellBullet = cellBreak + "• "
@@ -324,7 +348,7 @@ func noteType(t Task, types []string) string {
 	return ""
 }
 
-// metaLine is `slug` · [middle ·] [labels ·] [status], the design doc header's metadata line.
+// metaLine is `slug` · [middle ·] [labels ·] [status ·] [ahead text], the design doc header's metadata line.
 func metaLine(t Task, middle ...string) string {
 	parts := append([]string{"`" + t.Slug + "`"}, middle...)
 	if len(t.Labels) > 0 {
@@ -332,6 +356,9 @@ func metaLine(t Task, middle ...string) string {
 	}
 	if t.Status != nil {
 		parts = append(parts, *t.Status)
+	}
+	if ahead := aheadText(t); ahead != "" {
+		parts = append(parts, ahead)
 	}
 	return strings.Join(parts, " · ")
 }
@@ -722,7 +749,7 @@ func (b boardView) entrySections(project Task, level int) []string {
 		return []string{entryCell(t), recipeCell(t, b.out), b.afterCell(t), b.queueCell(t)}
 	}}
 	section(runningHeading, byLayer(runningLayer), readmeTable{columns: []string{columnTask, columnRecipe, columnAt, columnOwner}, cells: func(t Task) []string {
-		return []string{entryCell(t), recipeCell(t, b.out), atCell(*t.Status), cellText(b.ownerOf(t.Slug))}
+		return []string{entryCell(t), recipeCell(t, b.out), atCell(t), cellText(b.ownerOf(t.Slug))}
 	}})
 	section(readyHeading, byLayer(readyLayer), waitTable)
 	// Tasks are ordered by layer, so each dependency layer, Independent and Draft, is one contiguous run.
@@ -1035,12 +1062,18 @@ func recipeCell(t Task, out Outputs) string {
 	return recipe + recipeProfileSeparator + cellText(t.Profile)
 }
 
-// atCell is where a run stands: the producer alone while it is running, else the whole run status.
-func atCell(status string) string {
-	if state, producer, _ := strings.Cut(status, runStatusSeparator); state == runningState {
-		return cellText(producer)
+// atCell is where t's run stands: the producer alone while it is running, else the whole run status.
+// The plan-ahead text follows it when t has any.
+// t must carry a status.
+func atCell(t Task) string {
+	cell := *t.Status
+	if state, producer, _ := strings.Cut(cell, runStatusSeparator); state == runningState {
+		cell = producer
 	}
-	return cellText(status)
+	if ahead := aheadText(t); ahead != "" {
+		cell += aheadSeparator + ahead
+	}
+	return cellText(cell)
 }
 
 // labelsCell lists the labels of t that are not type labels; the section shows a note's type.

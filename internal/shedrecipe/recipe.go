@@ -358,6 +358,9 @@ type Env struct {
 	RecordWrite loomshed.RecordWriteDeps
 	// RecordSeed is a whole-struct passthrough to loomshed.NewRecordSeed, read by the RecordSeed entry only.
 	RecordSeed loomshed.RecordSeedDeps
+	// AheadCheck is a whole-struct passthrough to loomshed.NewAheadCheck, read by the AheadCheck entry only.
+	// The entry fills its SnapshotWait from the row's setting and its Now from Env.Now.
+	AheadCheck loomshed.AheadCheckDeps
 	// RaddleWrite is a whole-struct passthrough to the Raddle-Write producer and its gate.
 	// Only the RaddleWrite entry reads it.
 	RaddleWrite RaddleWriteEnv

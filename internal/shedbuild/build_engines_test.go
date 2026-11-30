@@ -25,6 +25,11 @@ import (
 // the lead's includes seat-directive-chair.
 func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName string) map[string]map[string]any {
 	return map[string]map[string]any{
+		"AheadCheck": {
+			"model_setting":          "tapestry.plan_ahead.check_model",
+			"fallback_model_setting": "tapestry.plan.reviewer_model",
+			"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
+		},
 		"Bouncer": {
 			"run_subdir":     "review-segment",
 			"artifact_paths": []string{"out/artifact.md"},
