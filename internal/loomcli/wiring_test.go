@@ -650,6 +650,47 @@ func TestWire_DefaultConfig(t *testing.T) {
 // It asserts that the lead prompt names the parent and carries no unrendered marker.
 // It then asserts the table's seats and fork authorization.
 // It does so under the loom.discussion.advisors and loom.discussion.lenses keys.
+func TestWire_PlanTableNamesTheAheadSnapshots(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	loc := hubLocation(t, "pair", ".")
+	c := &loomCLI{runID: shedrun.SelfRunID}
+	if err := c.wire(loc, loc.AnchorPath()); err != nil {
+		t.Fatalf("wire() = %v; want nil", err)
+	}
+	snapshotDir := loomengine.AheadSnapshotDir(loomengine.AheadSnapshotsDir(loc), "dependency")
+	if err := os.MkdirAll(snapshotDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", snapshotDir, err)
+	}
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(loc), loomengine.PlanAheadRecordLockPath(loc), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead}, nil
+	})
+	if err != nil {
+		t.Fatalf("UpdatePlanAhead() = %v; want nil", err)
+	}
+
+	table, err := c.env.PlanTable()
+	if err != nil {
+		t.Fatalf("c.env.PlanTable() = %v; want nil", err)
+	}
+	prompts, err := seatengine.Prompts(seatengine.Geometry{
+		WorktreeRoot:  loc.WorktreePath(),
+		AnchorPath:    loc.AnchorPath(),
+		StencilsDir:   fabriclayout.StencilsDir(loc.HubPath),
+		DefaultEngine: "claude",
+		ParentName:    "hub:orch",
+		Shortname:     "hub",
+		Slug:          "pair",
+	}, table)
+	if err != nil {
+		t.Fatalf("seatengine.Prompts() = %v; want nil", err)
+	}
+	if want := "- `" + snapshotDir + "`"; !strings.Contains(prompts[""], want) {
+		t.Errorf("lead prompt lacks the snapshot directory bullet %q", want)
+	}
+}
+
 func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
