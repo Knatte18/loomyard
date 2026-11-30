@@ -92,9 +92,13 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   which registers the restore that lets the test's temp tree be removed.
 - After the run `Main` sweeps the servers.
   On Linux it then scans `/proc` for any process whose cwd, executable or an argv element references that directory.
-  It waits up to two seconds for such a process to exit on its own.
+  It waits up to two seconds for such a process of this run to exit on its own.
   A leftover is killed and fails the package with exit 1, naming its pid, cwd and argv on stderr;
   a `lym reed watchdog` daemon is killed without failing the package, because it idles out on its own schedule.
+  A process that started before the test binary is killed and reported as a machine finding without failing the package,
+  and so is a descendant of it that the scan finds through an unbroken chain of found parents:
+  an earlier binary whose run directory had the same name left it, killed before its own sweep,
+  and a later start's sweep of `internal/lymtemp` removed that directory.
   Off Linux the scan is skipped.
 - The probes behind the scan are kit exports: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe` and `IsWatchdog`.
   They read files only and start nothing.

@@ -182,7 +182,7 @@ func TestCheckSockets(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		code := afterRun(&out, dir, 0, 100*time.Millisecond, removeAll, func() error { return os.RemoveAll(dir) })
+		code := afterRun(&out, dir, 0, 0, 100*time.Millisecond, removeAll, func() error { return os.RemoveAll(dir) })
 
 		if code != 1 {
 			t.Errorf("afterRun code = %d; want 1 for an unregistered socket the sweep removed", code)

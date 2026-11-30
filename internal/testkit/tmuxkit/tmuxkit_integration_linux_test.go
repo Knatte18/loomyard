@@ -120,7 +120,7 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 	watchdog := start(watchdogCmd)
 
 	var out strings.Builder
-	code := afterRun(&out, dir, 0, 100*time.Millisecond, func() {}, func() error { return os.RemoveAll(dir) })
+	code := afterRun(&out, dir, 0, 0, 100*time.Millisecond, func() {}, func() error { return os.RemoveAll(dir) })
 
 	if code != 1 {
 		t.Errorf("afterRun code = %d; want 1 for a stray process", code)
@@ -161,5 +161,165 @@ func TestAfterRun_LeftoverProcesses(t *testing.T) {
 		if got := IsWatchdog(tt.argv); got != tt.want {
 			t.Errorf("IsWatchdog(%q) = %v; want %v", tt.argv, got, tt.want)
 		}
+	}
+}
+
+// TestAfterRun_ProcessOfAnEarlierRun pins which processes count as an earlier run's.
+// One started before the run, and a child it forks later, are killed and named as machine findings.
+// Neither fails the run, and the run does not wait for them to exit.
+// One started in the run's own first tick fails the run.
+func TestAfterRun_ProcessOfAnEarlierRun(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+
+	const (
+		earlierFinding = "tmuxkit: machine finding, this package is not failed for it: process %d in %s belongs to a process tree older than this test binary, so an earlier run whose directory had this path left it; it is killed: %q\n"
+		leftFinding    = "tmuxkit: process %d left running by the package in %s: %q\n"
+		// A wait on an earlier run's process lasts until that process exits by itself.
+		// The output then leaves it unnamed.
+		longGrace = 2 * time.Minute
+	)
+	sleeper := []string{"sleep", "60"}
+	// The shell forks its lasting child several clock ticks after its own start,
+	// and it blocks on a pipe the test holds open if that child is killed first.
+	forker := []string{"sh", "-c", "sleep 0.1; sleep 60 & wait; read -r line"}
+
+	tests := []struct {
+		name string
+		argv []string
+		// forksSleeper makes the case wait for the sleeper child of argv's process.
+		forksSleeper bool
+		// ticksAfterStart is the run's start, counted from the start of argv's process.
+		ticksAfterStart uint64
+		grace           time.Duration
+		wantCode        int
+		wantFinding     string
+	}{
+		{"StartedBeforeTheRun", sleeper, false, 1, longGrace, 0, earlierFinding},
+		{"ChildForkedAfterTheRunStarted", forker, true, 1, longGrace, 0, earlierFinding},
+		{"StartedInTheRunStartTick", sleeper, false, 0, 100 * time.Millisecond, 1, leftFinding},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := lymtemp.MkdirTemp(dirPrefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(dir) })
+
+			cmd := exec.Command(tt.argv[0], tt.argv[1:]...)
+			cmd.Dir = dir
+			hold, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = hold.Close() })
+			if err := cmd.Start(); err != nil {
+				t.Fatalf("start %v: %v", cmd.Args, err)
+			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
+			started, ok := procStartTicks(cmd.Process.Pid)
+			if !ok {
+				t.Fatalf("procStartTicks(%d) found no start time", cmd.Process.Pid)
+			}
+			want := []string{fmt.Sprintf(tt.wantFinding, cmd.Process.Pid, dir, tt.argv)}
+
+			child := 0
+			if tt.forksSleeper {
+				for deadline := time.Now().Add(10 * time.Second); child == 0; time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("%v never forked %v", tt.argv, sleeper)
+					}
+					for _, pid := range Pids() {
+						ppid, _ := ProcPPID(pid)
+						if argv, _ := ProcArgv(pid); ppid == cmd.Process.Pid && slices.Equal(argv, sleeper) {
+							child = pid
+							t.Cleanup(func() { _ = proc.KillPID(pid) })
+						}
+					}
+				}
+				want = append(want, fmt.Sprintf(tt.wantFinding, child, dir, sleeper))
+			}
+
+			var out strings.Builder
+			code := afterRun(&out, dir, 0, started+tt.ticksAfterStart, tt.grace, func() {}, func() error { return os.RemoveAll(dir) })
+
+			if code != tt.wantCode {
+				t.Errorf("afterRun code = %d; want %d", code, tt.wantCode)
+			}
+			// The scan lists processes in no order a test can rely on, so the lines are compared sorted.
+			got := slices.Sorted(strings.Lines(out.String()))
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("afterRun output lines = %q; want %q", got, want)
+			}
+			done := make(chan error, 1)
+			go func() { done <- cmd.Wait() }()
+			select {
+			case err := <-done:
+				if err == nil {
+					t.Errorf("%v exited cleanly; want it killed by afterRun", tt.argv)
+				}
+			case <-time.After(10 * time.Second):
+				t.Errorf("%v still running after afterRun", tt.argv)
+			}
+			if child == 0 {
+				return
+			}
+			// A killed process stays a zombie until its new parent reaps it.
+			for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+				if state, ok := ProcState(child); !ok || state == "Z" {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Errorf("child %d of %v still running after afterRun", child, tt.argv)
+					break
+				}
+			}
+		})
+	}
+}
+
+// TestProcStartTicks_FollowsTheUptimeClock pins the start time read against /proc/uptime:
+// the test binary started before now, and a child started now reads a start time within the read around its launch.
+// Linux counts both in 1/100 s since boot.
+// It also pins that Main kept the binary's own start time as the run's start.
+func TestProcStartTicks_FollowsTheUptimeClock(t *testing.T) {
+	tiergate.Require(t, 2)
+	t.Parallel()
+	uptimeTicks := func() uint64 {
+		raw, err := os.ReadFile("/proc/uptime")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The first field is seconds with two decimals, so dropping the point gives hundredths.
+		seconds, _, _ := strings.Cut(string(raw), " ")
+		ticks, err := strconv.ParseUint(strings.Replace(seconds, ".", "", 1), 10, 64)
+		if err != nil {
+			t.Fatalf("parse /proc/uptime %q: %v", raw, err)
+		}
+		return ticks
+	}
+
+	own, ok := procStartTicks(os.Getpid())
+	before := uptimeTicks()
+	if !ok || own == 0 || own > before {
+		t.Errorf("procStartTicks(own pid) = %d, %v; want a nonzero start no later than %d", own, ok, before)
+	}
+	if runStart != own {
+		t.Errorf("run start Main kept = %d; want the binary's own start %d", runStart, own)
+	}
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatalf("start %v: %v", child.Args, err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	got, ok := procStartTicks(child.Process.Pid)
+	if after := uptimeTicks(); !ok || got < before || got > after {
+		t.Errorf("procStartTicks(child) = %d, %v; want a start from %d to %d", got, ok, before, after)
 	}
 }

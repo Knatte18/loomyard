@@ -106,7 +106,7 @@ func TestAfterRun_ReportsFailedRemovalKeepingTheCode(t *testing.T) {
 		removeErr := errors.New("directory in use")
 
 		var out bytes.Buffer
-		got := afterRun(&out, dir, code, 100*time.Millisecond, func() {}, func() error { return removeErr })
+		got := afterRun(&out, dir, code, 0, 100*time.Millisecond, func() {}, func() error { return removeErr })
 
 		if got != code {
 			t.Errorf("afterRun code = %d, want the input code %d unchanged", got, code)
