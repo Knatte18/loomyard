@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -59,15 +58,6 @@ func loopSpecFor(loc *lymcwd.Location, runID, executable string, idle time.Durat
 		IdleTimeout:   idle,
 		Activity:      activity,
 		OnStart:       func() { registerRunProcess(loc, loc.WorktreeName, runproc.RoleLoop) },
-		// Only a Go-driven run has a rule table to settle these; a prompt-driven one keeps the loop's re-step.
-		LeavesToDriver: func(class shedengine.TransientClass) bool {
-			seed, found, err := shedrun.ReadSeed(loc, runID)
-			if err != nil {
-				logger.Warn("loom: the run's seed is unreadable, so the loop re-steps a transient failure itself", "run", runID, "error", err.Error())
-				return false
-			}
-			return found && seed.Driver == shedrun.DriverGo && class.DriverBounded()
-		},
 		Pause: func(now time.Time) (pauserecord.Coverage, error) {
 			geometry, err := hubgeom.PauseGeometry(loc)
 			if err != nil {
@@ -94,7 +84,7 @@ func (c *loomCLI) loopExecutable() string {
 // registerRunProcess registers the calling process in the hub's owner record under owner with the given role.
 // A failure is logged at Warn and never fails the role, since the record only lets a teardown find the process.
 func registerRunProcess(loc *lymcwd.Location, owner, role string) {
-	if err := runproc.Register(fabriclayout.RunProcDir(loc.HubPath), owner, runproc.SelfRecord(role)); err != nil {
+	if err := runproc.Register(fabricengine.RunProcDir(loc.HubPath), owner, runproc.SelfRecord(role)); err != nil {
 		logger.Warn("loom: could not register the run process", "owner", owner, "role", role, "error", err.Error())
 	}
 }

@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -45,11 +44,23 @@ type IntegrateOutcome struct {
 // A local commit that changed a path the upstream changed differently stops the integration with ErrIntegrateConflict.
 // The error names the commit, its paths and the steps that settle it.
 // A tracked change on a path the result rewrites returns ErrReplayDirty.
+// In a one-repository worktree only records-only commits are carried, each with its records paths moved to target.
+// A local commit that changes a code path is never rewritten:
+// the integration then moves nothing and returns a *localCodeCommitsStop naming those commits.
 func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []string, fallback string) (IntegrateOutcome, error) {
 	repo := gitrepo.New(weftPath)
 	upstreamSHA, err := repo.ResolveSHA(upstream)
 	if err != nil {
 		return IntegrateOutcome{}, err
+	}
+	if oneRepositoryAt(weftPath) {
+		codeCommits, err := unpushedCodeCommits(weftPath, upstreamSHA)
+		if err != nil {
+			return IntegrateOutcome{}, err
+		}
+		if len(codeCommits) > 0 {
+			return IntegrateOutcome{}, &localCodeCommitsStop{commits: codeCommits}
+		}
 	}
 	head, err := repo.CurrentSHA()
 	if err != nil {
@@ -157,7 +168,7 @@ func (b *integrateBuild) replay(sha, frame, fallback string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if fabriccore.IntegrateSkipsCommit(detail.Paths, lymcwd.AnchorFileName) {
+	if slices.Contains(detail.Paths, lymcwd.AnchorFileName) {
 		return false, nil
 	}
 	parents, err := repo.CommitParents(sha)
@@ -186,15 +197,16 @@ func (b *integrateBuild) replay(sha, frame, fallback string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		switch fabriccore.JudgeIntegrateChange(current, change.oldBlob, moved.newBlob) {
-		case fabriccore.IntegrateChangeApply:
+		switch {
+		case current == moved.newBlob:
+		case current == change.oldBlob:
 			apply = append(apply, moved)
-		case fabriccore.IntegrateChangeConflict:
+		default:
 			conflicts = append(conflicts, change.path)
 		}
 	}
 	if len(conflicts) > 0 {
-		return false, fmt.Errorf("%w: %s", ErrIntegrateConflict, fabriccore.IntegrateConflictText(b.weftPath, sha, b.head, b.target, conflicts))
+		return false, integrateConflict(b.weftPath, sha, b.head, b.target, conflicts)
 	}
 	if len(apply) == 0 {
 		return false, nil
@@ -379,4 +391,27 @@ func commitAuthorEnv(weftPath, sha string) ([]string, error) {
 		return nil, fmt.Errorf("fabricengine: unreadable author of %s: %q", sha, out)
 	}
 	return []string{"GIT_AUTHOR_NAME=" + fields[0], "GIT_AUTHOR_EMAIL=" + fields[1], "GIT_AUTHOR_DATE=" + fields[2]}, nil
+}
+
+// integrateConflict returns the ErrIntegrateConflict stop for the local commit sha.
+// The local commit changed paths that the upstream changed too.
+// The error message lists the manual steps.
+// A tag on the local tip keeps every dropped commit reachable until the saved changes are written back at target.
+func integrateConflict(weftPath, sha, head, target string, conflicts []string) error {
+	slug := filepath.Base(weftPath)
+	if warpSlug, ok := WeftWarpSlug(slug); ok {
+		slug = warpSlug
+	}
+	return fmt.Errorf("%w: local commit %s changed %s, which the upstream changed too; "+
+		"tag the local tip by hand (`git -C %s tag archive/%s/%s %s`), "+
+		"save the changes of %s and of every later local commit outside the weft, "+
+		"reset the weft branch by hand to its parent (`git -C %s reset --keep %s^`), "+
+		"re-run `lym fabric anchor %s --set %s`, "+
+		"then write the saved changes back at %s and commit them; the tag keeps every dropped commit reachable until they are back",
+		ErrIntegrateConflict, sha, strings.Join(conflicts, ", "),
+		weftPath, slug, head, head,
+		sha,
+		weftPath, sha,
+		slug, target,
+		target)
 }

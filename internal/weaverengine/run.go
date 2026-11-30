@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,7 +23,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/runplan"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
 
@@ -66,10 +66,6 @@ type RunResult struct {
 	StuckReason string
 	// BatchesDone counts the batches recorded done, set when Outcome is resultDone.
 	BatchesDone int
-	// VerifySpans are the time spans of this call's plan-level verify, in the order they started:
-	// one gate span per run of the verify and one rework span per verify fixer, from its spawn to its end.
-	// They are nil when the call ran no verify.
-	VerifySpans []shuttleengine.GateSpan
 }
 
 // outcomeRecord is outcome.yaml's one shape, with the keys Webster's outcome file holds so the two read alike.
@@ -261,8 +257,6 @@ func newRunGUID() (string, error) {
 
 // beginBatch begins the next batch under the state-mutation lease.
 // It re-reads the plan and partitions the cards no batch has recorded done.
-// A begun batch with no terminal record stays the first batch with the cards it was begun over.
-// It is refused when it names a card the plan no longer holds, or a card of it now depends on an unbuilt one outside it.
 // It records the partition and re-resolves the plan for the first fresh batch.
 // It records the batch's card set, card hashes and start commit once, and the records head on the run's first begin.
 // It leaves the stop record alone, which a re-entry's Reentered marking reads, then saves.
@@ -291,15 +285,7 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		return nil, batcher.Batch{}, false, err
 	}
 
-	// A begun batch is never regrouped: the plan's text and the files' sizes may have changed since it began.
-	var done []runplan.PartitionBatch
-	var fresh []batcher.Batch
-	sizes := batcher.DiskSizes(geom.WorktreeRoot)
-	if _, open := openBatch(st); open != nil {
-		done, fresh, err = runplan.PendingPartitionKeepingBegun(plan, &st.State, open.Cards, deps.Batcher, sizes, begunBatchWayForward)
-	} else {
-		done, fresh, err = runplan.PendingPartition(plan, &st.State, deps.Batcher, sizes)
-	}
+	done, fresh, err := runplan.PendingPartition(plan, &st.State, deps.Batcher, batcher.DiskSizes(geom.WorktreeRoot))
 	if err != nil {
 		return nil, batcher.Batch{}, false, err
 	}
@@ -307,6 +293,10 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 		return plan, batcher.Batch{}, true, nil
 	}
 	number, _ := runplan.BatchIdentity(fresh[0])
+	if existing := st.Batches[number]; existing != nil && !existing.Terminal && !slices.Equal(existing.Cards, runplan.BatchCardIDs(fresh[0])) {
+		return nil, batcher.Batch{}, false, fmt.Errorf("weaver: batch %02d was begun over cards %s, but the plan's remaining cards now begin it with %s; way forward: %s",
+			number, strings.Join(existing.Cards, ", "), strings.Join(runplan.BatchCardIDs(fresh[0]), ", "), reentryWayForward)
+	}
 	runplan.RecordBeginPartition(&st.State, done, fresh)
 
 	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
@@ -400,6 +390,11 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 	if record == nil {
 		return batchEnd{}, fmt.Errorf("weaver: batch %s has no record", label)
 	}
+	batches, err := runplan.MapPartition(plan, st.Partition, partitionWayForward(deps.ReentryStep))
+	if err != nil {
+		return batchEnd{}, err
+	}
+	last := runplan.IsLastBatch(batches, batch)
 	gate, err := geom.GateConfig()
 	if err != nil {
 		return batchEnd{}, fmt.Errorf("weaver: read the gate config: %w", err)
@@ -456,10 +451,10 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			PromptsDir:         geom.PromptsDir,
 			Label:              label,
 			Attempt:            attemptNumber,
-			Plan:               plan,
 			Cards:              batch.Cards,
 			PlanDirDisplay:     planDirDisplay(geom),
 			Gate:               gate,
+			LastBatch:          last,
 			RepoRoot:           geom.WorktreeRoot,
 			DecisionRecordPath: geom.DecisionRecordPath,
 			JournalPath:        JournalPath(geom.RunDir),
@@ -474,11 +469,11 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 		if err != nil {
 			return batchEnd{}, err
 		}
-		gateSpec, err := batchGateSpec(geom, batch.Cards, deps.Gate)
+		gateSpec, err := batchGateSpec(geom, batch.Cards, last, deps.Gate)
 		if err != nil {
 			return batchEnd{}, err
 		}
-		spec := attemptSpec(attemptLaunch{Prompt: prompt, Engine: engine, ReportPath: attempt.ReportPath, Choice: deps.Ladder[rung], Label: label, Skills: deps.LanguageSkills, Timeout: deps.attemptTimeout()})
+		spec := attemptSpec(attemptLaunch{Prompt: prompt, Engine: engine, ReportPath: attempt.ReportPath, Choice: deps.Ladder[rung], Label: label, Skills: deps.LanguageSkills})
 
 		var verdict attemptVerdict
 		run, startErr := deps.Runner.StartGated(spec, gateSpec)
@@ -724,12 +719,9 @@ func clipBytes(text string) string {
 // finishRun runs the plan-level verify and its fixers once every batch is recorded.
 // A failure goes to one verify fixer on the next rung, and the verify runs again before any next fixer.
 // A pass writes summary.md and outcome.yaml, commits the run record and returns done.
-// Every result it returns, done or stuck, carries the spans of the verify runs and fixers it started.
-func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
+func finishRun(deps RunDeps, st *State) (RunResult, error) {
 	geom := deps.Geom
 	batchesDone := doneBatches(st)
-	var spans []shuttleengine.GateSpan
-	defer func() { result.VerifySpans = spans }()
 	verifyStop := func(rung int, cause string) RunResult {
 		st.Stop = &StopRecord{Kind: stopKindVerify, Rung: rung}
 		if err := saveRunState(geom, st, false); err != nil {
@@ -740,7 +732,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 
 	var flaky []string
 	for evaluation := 1; ; evaluation++ {
-		out, err := runVerify(deps, st, evaluation, &spans)
+		out, err := runVerify(deps, st, evaluation)
 		if err != nil {
 			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
 		}
@@ -748,7 +740,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 			flaky = append(flaky, out.Flaky...)
 			break
 		}
-		if out.Unjudged {
+		if out.RunnerCrash {
 			return verifyStop(len(st.Fixers), out.Findings), nil
 		}
 
@@ -769,12 +761,10 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 		if err := saveRunState(geom, st, false); err != nil {
 			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
 		}
-		stopCause, err := runFixer(deps, st, fixer, &spans)
-		if err != nil {
+		if result, err := runFixer(deps, st, fixer); err != nil {
 			return stuck(stopReason(deps, st, "the plan-level verify", err.Error())), nil
-		}
-		if stopCause != "" {
-			return verifyStop(fixer.Rung, stopCause), nil
+		} else if result != "" {
+			return verifyStop(fixer.Rung, result), nil
 		}
 	}
 
@@ -811,8 +801,7 @@ func nextFixerRung(st *State) int {
 // runFixer spawns one verify fixer and waits for its end, then records the end on the fixer's state.
 // A terminal result sets the record's status, since the wait never marks it, and the fixer's outcome.
 // It returns a non-empty stop cause when the fixer's strand could not be stopped, and an error for any other fault.
-// A fixer that spawned appends one rework span to spans, however its run then ends.
-func runFixer(deps RunDeps, st *State, fixer *FixerState, spans *[]shuttleengine.GateSpan) (stopCause string, err error) {
+func runFixer(deps RunDeps, st *State, fixer *FixerState) (stopCause string, err error) {
 	spec, err := fixerSpec(deps, st, fixer, fixer.Findings)
 	if err != nil {
 		return "", err
@@ -822,10 +811,6 @@ func runFixer(deps RunDeps, st *State, fixer *FixerState, spans *[]shuttleengine
 	if err != nil {
 		return "", err
 	}
-	start := deps.clock().Now()
-	defer func() {
-		*spans = append(*spans, shuttleengine.GateSpan{Kind: shuttleengine.GateSpanRework, Start: start, End: deps.clock().Now()})
-	}()
 	if err := saveRunState(deps.Geom, st, false); err != nil {
 		return "", err
 	}

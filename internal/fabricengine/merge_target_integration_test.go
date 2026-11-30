@@ -11,13 +11,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -67,233 +64,224 @@ func seedSourceAndTarget(t *testing.T, commitOnSourceWarp, commitOnSourceWeft fu
 	commitOnSourceWeft("feature-weft", "weft-feature.txt", "weft feature\n", "weft: add feature")
 }
 
-// TestMerge_DirtyWeftDoesNotHalt covers a target whose weft is dirty, which does not halt the merge:
+// TestMerge_DirtyTargetHalts covers Merge's dirty-target guard.
+// A dirty warp halts before mutating anything: the SHA is unchanged, no record is written,
+// and the reason is the fixed "worktree dirty".
+// A dirty weft does not halt the merge:
 // the weft is not a merge participant, so its dirtiness cannot affect a warp-only merge's correctness;
 // Merge lands the warp-side merge as it would against a clean weft,
 // and the dirty weft file stays as the test left it (uncommitted, untouched, HEAD unmoved).
 //
 //testtiming:keep the operator's uncommitted weft edit left untouched by a warp-only Merge; coverage of its blocks by other tests does not show an assertion of this
-func TestMerge_DirtyWeftDoesNotHalt(t *testing.T) {
+func TestMerge_DirtyTargetHalts(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h1, target1, commitOnSourceWarp1, commitOnSourceWeft1 := newMergeTargetFixture(t, ".")
+	seedSourceAndTarget(t, commitOnSourceWarp1, commitOnSourceWeft1)
+	targetWarpPath1 := h1.PairCodeWorktree("target")
+	gitkit.CommitFile(t, targetWarpPath1, "tracked.txt", "v1\n", "target: seed tracked")
+	warpBefore1 := fabricengine.CurrentSHAForTest(t, targetWarpPath1)
+	weftBefore1 := fabricengine.CurrentSHAForTest(t, h1.PairRecordsSibling("target"))
+	if err := os.WriteFile(filepath.Join(targetWarpPath1, "tracked.txt"), []byte("v2 (uncommitted)\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(tracked.txt): %v", err)
+	}
+	_, errWarpDirty := target1.Merge("feature", fabricengine.MergeOptions{})
+
+	var guardErrWarp *fabricengine.MergeGuardError
+	if !errors.As(errWarpDirty, &guardErrWarp) {
+		t.Fatalf("Merge(feature) [warp dirty] error = %v (%T); want *MergeGuardError", errWarpDirty, errWarpDirty)
+	}
+	if len(guardErrWarp.Reasons) != 1 || guardErrWarp.Reasons[0] != "worktree dirty" {
+		t.Errorf("warp-dirty guard reasons = %v; want exactly [\"worktree dirty\"]", guardErrWarp.Reasons)
+	}
+	assertGuardDirt(t, guardErrWarp, targetWarpPath1, []string{"tracked.txt"})
+
+	if got := fabricengine.CurrentSHAForTest(t, targetWarpPath1); got != warpBefore1 {
+		t.Errorf("[warp dirty] target warp HEAD changed to %q; want unchanged %q", got, warpBefore1)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, h1.PairRecordsSibling("target")); got != weftBefore1 {
+		t.Errorf("[warp dirty] target weft HEAD changed to %q; want unchanged %q", got, weftBefore1)
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(target1); err != nil || exists {
+		t.Errorf("[warp dirty] MergeRecordExistsForTest() = (%v, %v); want (false, nil)", exists, err)
+	}
+
+	h2, target2, commitOnSourceWarp2, commitOnSourceWeft2 := newMergeTargetFixture(t, ".")
+	targetWarpPath2 := h2.PairCodeWorktree("target")
+	// A target-side warp commit makes merging "feature" a genuine (non-fast-forward) merge that fabricates a commit.
+	// That shape is needed to assert Committed true below.
+	gitkit.CommitFile(t, targetWarpPath2, "warp-progress.txt", "target progress\n", "target: progress")
+	seedSourceAndTarget(t, commitOnSourceWarp2, commitOnSourceWeft2)
+	targetWeftPath2 := h2.PairRecordsSibling("target")
+	gitkit.CommitFile(t, targetWeftPath2, "_lym/tracked.txt", "v1\n", "target: seed tracked weft")
+	warpBefore2 := fabricengine.CurrentSHAForTest(t, targetWarpPath2)
+	weftBefore2 := fabricengine.CurrentSHAForTest(t, targetWeftPath2)
+	if err := os.WriteFile(filepath.Join(targetWeftPath2, "_lym", "tracked.txt"), []byte("v2 (uncommitted)\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile(_lym/tracked.txt): %v", err)
+	}
+	res, errWeftDirty := target2.Merge("feature", fabricengine.MergeOptions{})
+	if errWeftDirty != nil {
+		t.Fatalf("Merge(feature) [weft dirty] error = %v; want nil — a dirty weft must no longer halt a merge the warp alone completes", errWeftDirty)
+	}
+	if !res.Committed {
+		t.Errorf("Merge(feature) [weft dirty].Committed = false; want true")
+	}
+	if got := fabricengine.CurrentSHAForTest(t, targetWarpPath2); got == warpBefore2 {
+		t.Errorf("[weft dirty] target warp HEAD = %q; want it to have moved off %q", got, warpBefore2)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, targetWeftPath2); got != weftBefore2 {
+		t.Errorf("[weft dirty] target weft HEAD changed to %q; want unchanged %q — Merge never touches the weft", got, weftBefore2)
+	}
+	if got := gitkit.GitStatusPorcelain(t, targetWeftPath2); !strings.Contains(got, "_lym/tracked.txt") {
+		t.Errorf("[weft dirty] weft git status --porcelain = %q; want it to still mention the uncommitted _lym/tracked.txt", got)
+	}
+}
+
+// TestMerge_StaleTargetSyncsBeforeMerging covers a target behind its own upstream:
+// Merge's pre-merge sync step fetches and fast-forwards the warp side (KindRepoAdvanced recorded) before merging,
+// landing both the remote advance and the merge's own content.
+// The weft side is not synced, since it is not a merge participant;
+// a weft-side remote advance is left unfetched.
+//
+//testtiming:keep the repo_advanced mutation record entry from the pre-merge sync fast-forward; coverage of its blocks by other tests does not show an assertion of this
+func TestMerge_StaleTargetSyncsBeforeMerging(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
-	targetWarpPath := h.PairCodeWorktree("target")
-	// A target-side warp commit makes merging "feature" a genuine (non-fast-forward) merge that fabricates a commit.
-	// That shape is needed to assert Committed true below.
-	gitkit.CommitFile(t, targetWarpPath, "warp-progress.txt", "target progress\n", "target: progress")
 	seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
-	targetWeftPath := h.PairRecordsSibling("target")
-	gitkit.CommitFile(t, targetWeftPath, "_lym/tracked.txt", "v1\n", "target: seed tracked weft")
-	warpBefore := fabricengine.CurrentSHAForTest(t, targetWarpPath)
-	weftBefore := fabricengine.CurrentSHAForTest(t, targetWeftPath)
-	if err := os.WriteFile(filepath.Join(targetWeftPath, "_lym", "tracked.txt"), []byte("v2 (uncommitted)\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(_lym/tracked.txt): %v", err)
-	}
-	res, err := target.Merge("feature", fabriclayout.MergeOptions{})
+
+	advanceRemoteBranch(t, h.CodeBare, "target", "remote-warp.txt", "remote content\n", "origin: advance target")
+
+	res, err := target.Merge("feature", fabricengine.MergeOptions{})
 	if err != nil {
-		t.Fatalf("Merge(feature) error = %v; want nil — a dirty weft must no longer halt a merge the warp alone completes", err)
+		t.Fatalf("Merge(feature) error = %v", err)
 	}
 	if !res.Committed {
-		t.Errorf("Merge(feature).Committed = false; want true")
+		t.Fatalf("Merge(feature).Committed = false; want true")
 	}
-	if got := fabricengine.CurrentSHAForTest(t, targetWarpPath); got == warpBefore {
-		t.Errorf("target warp HEAD = %q; want it to have moved off %q", got, warpBefore)
+
+	foundAdvance := false
+	for _, e := range res.Mutated().Entries() {
+		if e.Kind == fabricengine.KindRepoAdvanced {
+			foundAdvance = true
+		}
 	}
-	if got := fabricengine.CurrentSHAForTest(t, targetWeftPath); got != weftBefore {
-		t.Errorf("target weft HEAD changed to %q; want unchanged %q — Merge never touches the weft", got, weftBefore)
+	if !foundAdvance {
+		t.Errorf("Merge(feature).Mutated() = %v; want at least one repo_advanced entry from the pre-merge sync step", res.Mutated().Entries())
 	}
-	if got := gitkit.GitStatusPorcelain(t, targetWeftPath); !strings.Contains(got, "_lym/tracked.txt") {
-		t.Errorf("weft git status --porcelain = %q; want it to still mention the uncommitted _lym/tracked.txt", got)
+
+	if _, err := os.Stat(filepath.Join(h.PairCodeWorktree("target"), "remote-warp.txt")); err != nil {
+		t.Errorf("remote-warp.txt missing after Merge: %v; want it fetched and fast-forwarded before merging", err)
 	}
 }
 
-// TestMerge_Snapshot pins what a merge does on a real hub.
-// It checks what each phase reads, what the merge leaves behind and the mutations it prints.
-func TestMerge_Snapshot(t *testing.T) {
+// TestMerge_DivergedTargetRefuses covers a diverged target:
+// local commits past an already fetched, moved-elsewhere upstream.
+// It expects Merge to refuse with *MergeGuardError carrying "branch not synced to upstream" and to mutate nothing.
+func TestMerge_DivergedTargetRefuses(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	phases := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseUnderLock}
-	checkRun := func(t *testing.T, snapshot fabriccore.Snapshot, res fabriclayout.MergeResult, wantMutations []fabriclayout.Mutation) {
-		t.Helper()
-		if !slices.Equal(snapshot.Phases, phases) {
-			t.Errorf("phases read = %v; want %v", snapshot.Phases, phases)
-		}
-		if got := res.Mutated().Entries(); !slices.Equal(got, wantMutations) {
-			t.Errorf("Mutations = %+v; want %+v", got, wantMutations)
-		}
-		facts := snapshot.Merge
-		for _, pair := range []fabriccore.MergePairFacts{facts.Early, facts.Locked} {
-			if !pair.RecordRead || pair.Record != nil || !pair.ForeignRead || pair.Foreign.Present() || !pair.DirtyRead || len(pair.DirtyPaths) > 0 {
-				t.Errorf("pair facts = %+v; want no record, no merge state and no dirt, each read", pair)
-			}
-		}
-		if !facts.GuardsRead || !facts.SourceFound || facts.Detached || facts.NotSynced {
-			t.Errorf("guard facts = %+v; want the source found and no guard failed", facts)
-		}
+	h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
+	seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
+
+	targetWarpPath := h.PairCodeWorktree("target")
+	advanceRemoteBranch(t, h.CodeBare, "target", "remote-warp.txt", "remote content\n", "origin: advance target")
+	// Fetch so the guard's own read-only @{u} check sees the remote advance (the guard stage never
+	// fetches on its own), then diverge locally so neither direction is an ancestor of the other.
+	gitkit.MustRun(t, targetWarpPath, "git", "fetch", "-q", "origin")
+	gitkit.CommitFile(t, targetWarpPath, "local-warp.txt", "local content\n", "target: local progress")
+
+	warpBefore := fabricengine.CurrentSHAForTest(t, targetWarpPath)
+	weftBefore := fabricengine.CurrentSHAForTest(t, h.PairRecordsSibling("target"))
+
+	res, err := target.Merge("feature", fabricengine.MergeOptions{})
+	var guardErr *fabricengine.MergeGuardError
+	if !errors.As(err, &guardErr) {
+		t.Fatalf("Merge(feature) error = %v (%T); want *MergeGuardError", err, err)
+	}
+	if len(guardErr.Reasons) != 1 || guardErr.Reasons[0] != "branch not synced to upstream" {
+		t.Errorf("Merge(feature) guard reasons = %v; want exactly [\"branch not synced to upstream\"]", guardErr.Reasons)
 	}
 
-	t.Run("MergeInOfADivergedSourceConcludes", func(t *testing.T) {
-		t.Parallel()
-		h, f, _, _, _, _ := newMergeLayerFixture(t, &nonFastForwardLayer)
-		prime := h.PrimeWorktree()
-		source := gitkit.RevParse(t, prime, "feature")
-		codeStart := gitkit.RevParse(t, prime, "HEAD")
-		recordsStart := gitkit.RevParse(t, h.PrimeRecords(), "HEAD")
-		recordsSource := gitkit.RevParse(t, h.PrimeRecords(), "feature-weft")
+	if got := fabricengine.CurrentSHAForTest(t, targetWarpPath); got != warpBefore {
+		t.Errorf("target warp HEAD changed to %q; want unchanged %q", got, warpBefore)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, h.PairRecordsSibling("target")); got != weftBefore {
+		t.Errorf("target weft HEAD changed to %q; want unchanged %q", got, weftBefore)
+	}
+	if res.Mutated().Len() != 0 {
+		t.Errorf("Merge(feature).Mutated() = %v; want empty (the guard stage is strictly read-only)", res.Mutated().Entries())
+	}
+}
 
-		snapshot, res, err := fabricengine.MergeSnapshotForTest(f, fabriclayout.MergeVerbMergeIn, "feature", fabriclayout.MergeOptions{})
-		if err != nil {
-			t.Fatalf("MergeIn(feature) error = %v", err)
-		}
+// TestMerge_ConflictSelfAborts covers a warp-side merge that would conflict: it self-aborts,
+// restoring the target pair's warp SHA and worktree exactly.
+// It returns *ErrMergeInRequired with Source set and leaves no record.
+// Merge merges only the warp side, so a weft-side conflict cannot occur.
+func TestMerge_ConflictSelfAborts(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
-		head := gitkit.RevParse(t, prime, "HEAD")
-		target := hubRelForTest(t, f, prime)
-		checkRun(t, snapshot, res, []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindMergeStaged, Target: target, Detail: source},
-			{Kind: fabriclayout.KindMergeCommitted, Target: target, Detail: head},
-		})
-		facts := snapshot.Merge
-		got := []string{facts.CodeSource, facts.RecordsSource, facts.CodeStart, facts.RecordsStart, facts.Attempt, facts.Conclude.Head, facts.Concluded, facts.CodeHead, facts.RecordsHead}
-		want := []string{source, recordsSource, codeStart, recordsStart, fabriccore.MergeOutcomeStaged, codeStart, head, head, recordsStart}
-		if !slices.Equal(got, want) {
-			t.Errorf("facts = %v; want %v", got, want)
-		}
-		if !res.Committed || res.AlreadyUpToDate || len(res.Conflicts) != 0 {
-			t.Errorf("result = %+v; want committed with no conflicts", res)
-		}
-		if exists, err := fabricengine.MergeRecordExistsForTest(f); err != nil || exists {
-			t.Errorf("MergeRecordExistsForTest() = (%v, %v); want (false, nil)", exists, err)
-		}
-		if paired, err := f.WeftSHAForWarpSHA(head); err != nil || paired != recordsStart {
-			t.Errorf("WeftSHAForWarpSHA(%s) = (%q, %v); want %q", head, paired, err, recordsStart)
-		}
-	})
+	hWarp, targetWarp, commitOnSourceWarp1, commitOnSourceWeft1 := newMergeTargetFixture(t, ".")
+	gitkit.CommitFile(t, hWarp.PairCodeWorktree("target"), "conflict.txt", "target content\n", "target: seed conflict.txt")
+	commitOnSourceWarp1("feature", "conflict.txt", "feature content\n", "feature: diverge conflict.txt")
+	commitOnSourceWeft1("feature-weft", "clean-weft.txt", "clean\n", "weft: clean branch")
 
-	t.Run("MergeInOfAConflictingSourceStaysMidMerge", func(t *testing.T) {
-		t.Parallel()
-		h, f, _, _, _, _ := newMergeLayerFixture(t, &conflictLayer)
-		prime := h.PrimeWorktree()
-		source := gitkit.RevParse(t, prime, "feature")
+	warpBeforeW := fabricengine.CurrentSHAForTest(t, hWarp.PairCodeWorktree("target"))
+	weftBeforeW := fabricengine.CurrentSHAForTest(t, hWarp.PairRecordsSibling("target"))
 
-		snapshot, res, err := fabricengine.MergeSnapshotForTest(f, fabriclayout.MergeVerbMergeIn, "feature", fabriclayout.MergeOptions{})
-		if err != nil {
-			t.Fatalf("MergeIn(feature) error = %v", err)
-		}
+	_, errWarpConflict := targetWarp.Merge("feature", fabricengine.MergeOptions{})
+	var reqWarp *fabricengine.ErrMergeInRequired
+	if !errors.As(errWarpConflict, &reqWarp) {
+		t.Fatalf("Merge(feature) [warp conflict] error = %v (%T); want *ErrMergeInRequired", errWarpConflict, errWarpConflict)
+	}
+	if reqWarp.Source != "feature" {
+		t.Errorf("[warp conflict] ErrMergeInRequired.Source = %q; want %q", reqWarp.Source, "feature")
+	}
+	if got := fabricengine.CurrentSHAForTest(t, hWarp.PairCodeWorktree("target")); got != warpBeforeW {
+		t.Errorf("[warp conflict] target warp HEAD = %q; want restored pre-merge SHA %q", got, warpBeforeW)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, hWarp.PairRecordsSibling("target")); got != weftBeforeW {
+		t.Errorf("[warp conflict] target weft HEAD = %q; want restored pre-merge SHA %q", got, weftBeforeW)
+	}
+	if out := gitkit.GitStatusPorcelain(t, hWarp.PairCodeWorktree("target")); out != "" {
+		t.Errorf("[warp conflict] target warp git status --porcelain = %q; want clean", out)
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(targetWarp); err != nil || exists {
+		t.Errorf("[warp conflict] MergeRecordExistsForTest() = (%v, %v); want (false, nil)", exists, err)
+	}
+	if inProgress, err := targetWarp.MergeInProgress(); err != nil || inProgress {
+		t.Errorf("[warp conflict] MergeInProgress() = (%v, %v); want (false, nil)", inProgress, err)
+	}
+}
 
-		checkRun(t, snapshot, res, []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindMergeStaged, Target: hubRelForTest(t, f, prime), Detail: source},
-		})
-		facts := snapshot.Merge
-		want := []string{"conflict.txt"}
-		if facts.Attempt != fabriccore.MergeOutcomeConflicted || !facts.ConflictsRead || !slices.Equal(facts.CodeConflicts, want) || facts.HeadsRead {
-			t.Errorf("facts = %+v; want a conflicted attempt, its code conflicts and no heads", facts)
-		}
-		if !slices.Equal(res.Conflicts, want) {
-			t.Errorf("Conflicts = %v; want %v", res.Conflicts, want)
-		}
-		if inProgress, err := f.MergeInProgress(); err != nil || !inProgress {
-			t.Errorf("MergeInProgress() = (%v, %v); want (true, nil)", inProgress, err)
-		}
-	})
+// TestMerge_BothSidesAlreadyUpToDate covers the degenerate no-op: AlreadyUpToDate true, no record
+// written (and, by extension, no lock taken).
+func TestMerge_BothSidesAlreadyUpToDate(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
 
-	t.Run("MergeSyncsATargetBehindAnUnfetchedUpstream", func(t *testing.T) {
-		t.Parallel()
-		h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
-		seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
-		advanceRemoteBranch(t, h.CodeBare, "target", "remote-warp.txt", "remote content\n", "origin: advance target")
-		upstream := gitkit.RevParse(t, h.CodeBare, "target")
-		source := gitkit.RevParse(t, h.PrimeWorktree(), "feature")
-		worktree := h.PairCodeWorktree("target")
+	h, target, _, _ := newMergeTargetFixture(t, ".")
 
-		snapshot, res, err := fabricengine.MergeSnapshotForTest(target, fabriclayout.MergeVerbMerge, "feature", fabriclayout.MergeOptions{})
-		if err != nil {
-			t.Fatalf("Merge(feature) error = %v", err)
-		}
+	branchAtCurrentHEAD(t, h.PrimeWorktree(), "feature")
+	branchAtCurrentHEAD(t, h.PrimeRecords(), "feature-weft")
 
-		head := gitkit.RevParse(t, worktree, "HEAD")
-		rel := hubRelForTest(t, target, worktree)
-		checkRun(t, snapshot, res, []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindRepoAdvanced, Target: rel, Detail: upstream},
-			{Kind: fabriclayout.KindMergeStaged, Target: rel, Detail: source},
-			{Kind: fabriclayout.KindMergeCommitted, Target: rel, Detail: head},
-		})
-		facts := snapshot.Merge
-		if facts.SyncClass != fabriccore.SyncBehind || facts.SyncUpstream != upstream || facts.CodeStart != upstream {
-			t.Errorf("sync facts = (%s, %s) and start %s; want behind %s and a start there", facts.SyncClass, facts.SyncUpstream, facts.CodeStart, upstream)
-		}
-		if !res.Committed {
-			t.Errorf("Committed = false; want true")
-		}
-		for _, name := range []string{"remote-warp.txt", "warp-feature.txt"} {
-			if _, err := os.Stat(filepath.Join(worktree, name)); err != nil {
-				t.Errorf("%s after Merge: %v; want both the upstream advance and the source merged", name, err)
-			}
-		}
-	})
-
-	t.Run("MergeWithNoFastForwardMakesAMergeCommitOfAFastForwardableSource", func(t *testing.T) {
-		t.Parallel()
-		h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
-		seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
-		worktree := h.PairCodeWorktree("target")
-		start := gitkit.RevParse(t, worktree, "HEAD")
-		source := gitkit.RevParse(t, h.PrimeWorktree(), "feature")
-		if !gitkit.IsAncestor(t, worktree, start, source) {
-			t.Fatalf("target HEAD %s is no ancestor of the source %s; want a source that could fast-forward", start, source)
-		}
-
-		if _, err := target.Merge("feature", fabriclayout.MergeOptions{NoFastForward: true}); err != nil {
-			t.Fatalf("Merge(feature) error = %v", err)
-		}
-
-		if parents := gitkit.Git(t, worktree, "log", "-1", "--format=%P"); parents != start+" "+source {
-			t.Errorf("parents of the target HEAD = %q; want %s and %s", parents, start, source)
-		}
-	})
-
-	t.Run("AnUntrackedFileInTheWayFailsTheStartAndLeavesNoRecord", func(t *testing.T) {
-		t.Parallel()
-		h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
-		seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
-		worktree := h.PairCodeWorktree("target")
-		start := gitkit.RevParse(t, worktree, "HEAD")
-		inTheWay := filepath.Join(worktree, "warp-feature.txt")
-		if err := os.WriteFile(inTheWay, []byte("in the way\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s): %v", inTheWay, err)
-		}
-
-		_, err := target.Merge("feature", fabriclayout.MergeOptions{})
-
-		if err == nil || !strings.HasPrefix(err.Error(), "fabricengine: merge attempt failed: ") {
-			t.Fatalf("Merge(feature) error = %v; want the failed merge attempt", err)
-		}
-		if exists, err := fabricengine.MergeRecordExistsForTest(target); err != nil || exists {
-			t.Errorf("MergeRecordExistsForTest() = (%v, %v); want (false, nil)", exists, err)
-		}
-		if got := gitkit.RevParse(t, worktree, "HEAD"); got != start {
-			t.Errorf("target HEAD = %s; want %s unchanged", got, start)
-		}
-		if data, err := os.ReadFile(inTheWay); err != nil || string(data) != "in the way\n" {
-			t.Errorf("untracked file after the failed merge = %q, %v; want it kept", data, err)
-		}
-	})
-
-	t.Run("AFailedFetchStillMergesALocalSource", func(t *testing.T) {
-		t.Parallel()
-		h, f, _, _, _, _ := newMergeLayerFixture(t, &nonFastForwardLayer)
-		prime := h.PrimeWorktree()
-		gitkit.Git(t, prime, "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing"))
-
-		snapshot, res, err := fabricengine.MergeSnapshotForTest(f, fabriclayout.MergeVerbMergeIn, "feature", fabriclayout.MergeOptions{})
-		if err != nil {
-			t.Fatalf("MergeIn(feature) error = %v; want the failed fetch only logged", err)
-		}
-		if len(snapshot.ReadFailures) != 0 || !res.Committed {
-			t.Errorf("ReadFailures = %v, Committed = %v; want none and a landed merge", snapshot.ReadFailures, res.Committed)
-		}
-	})
+	res, err := target.Merge("feature", fabricengine.MergeOptions{})
+	if err != nil {
+		t.Fatalf("Merge(feature) error = %v", err)
+	}
+	if !res.AlreadyUpToDate {
+		t.Errorf("Merge(feature).AlreadyUpToDate = false; want true")
+	}
+	if res.Mutated().Len() != 0 {
+		t.Errorf("Merge(feature).Mutated().Len() = %d; want 0 (empty mutation record)", res.Mutated().Len())
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(target); err != nil || exists {
+		t.Errorf("MergeRecordExistsForTest() after already-up-to-date Merge = (%v, %v); want (false, nil)", exists, err)
+	}
 }
 
 // divergeSideWithoutFetching creates the unfetched-divergence shape on one side of the target pair:
@@ -323,7 +311,7 @@ func divergeSideWithoutFetching(t *testing.T, worktree, bareRemote, branch, remo
 
 // assertMergeRefusedAsNotSynced asserts res/err is exactly the not-synced guard refusal and that
 // neither side of the target pair moved.
-func assertMergeRefusedAsNotSynced(t *testing.T, h *hubforge.Hub, res fabriclayout.MergeResult, err error, warpBefore, weftBefore string) {
+func assertMergeRefusedAsNotSynced(t *testing.T, h *hubforge.Hub, res fabricengine.MergeResult, err error, warpBefore, weftBefore string) {
 	t.Helper()
 
 	var guardErr *fabricengine.MergeGuardError
@@ -363,6 +351,43 @@ func TestMerge_UnfetchedDivergedTargetRefuses(t *testing.T) {
 	warpBefore := fabricengine.CurrentSHAForTest(t, h.PairCodeWorktree("target"))
 	weftBefore := fabricengine.CurrentSHAForTest(t, h.PairRecordsSibling("target"))
 
-	res, err := target.Merge("feature", fabriclayout.MergeOptions{})
+	res, err := target.Merge("feature", fabricengine.MergeOptions{})
 	assertMergeRefusedAsNotSynced(t, h, res, err, warpBefore, weftBefore)
+}
+
+// TestMerge_FetchedBehindTargetIsSyncedNotRefused pins the behind arm of `sideNotSyncedToUpstream`:
+// a target whose upstream advance is fetched, so HEAD is strictly behind it, must count as synced.
+// Merge's own pre-merge sync step advances it, and refusing it would make every stale target unmergeable.
+func TestMerge_FetchedBehindTargetIsSyncedNotRefused(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
+	seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
+
+	targetWarpPath := h.PairCodeWorktree("target")
+	advanceRemoteBranch(t, h.CodeBare, "target", "remote-warp.txt", "remote content\n", "origin: advance target")
+	gitkit.MustRun(t, targetWarpPath, "git", "fetch", "-q", "origin")
+
+	// Precondition: strictly behind — HEAD is an ancestor of the fetched upstream and not equal to it,
+	// so the predicate must reach its behind arm rather than its equality or ahead arm.
+	head := gitkit.RevParse(t, targetWarpPath, "HEAD")
+	tracking := gitkit.RevParse(t, targetWarpPath, "origin/target")
+	if head == tracking {
+		t.Fatalf("HEAD and origin/target are both %s; want HEAD strictly behind a fetched upstream", head)
+	}
+	if !gitkit.IsAncestor(t, targetWarpPath, head, tracking) {
+		t.Fatalf("HEAD (%s) is not an ancestor of origin/target (%s); want the strictly-behind shape", head, tracking)
+	}
+
+	res, err := target.Merge("feature", fabricengine.MergeOptions{})
+	if err != nil {
+		t.Fatalf("Merge(feature) error = %v; want a behind-but-not-diverged target to pass the sync guard and be fast-forwarded", err)
+	}
+	if !res.Committed {
+		t.Errorf("Merge(feature).Committed = false; want true")
+	}
+	if _, err := os.Stat(filepath.Join(targetWarpPath, "remote-warp.txt")); err != nil {
+		t.Errorf("remote-warp.txt missing after Merge: %v; want the pre-merge sync step to have fast-forwarded it in", err)
+	}
 }

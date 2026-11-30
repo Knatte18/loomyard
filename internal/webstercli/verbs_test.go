@@ -8,10 +8,8 @@
 // They drive one verb's cobra.Command through clihelp.Execute, the package's injection point for these tests.
 // seedPersistentPreRunFixture and its tests are the exception.
 // They drive Command()'s real PersistentPreRunE through clihelp.ExecuteIn.
-// A test whose verb reaches a working fabricSync builds its fixture with newSkipGitVerbsFixture.
-// That fixture's CLI skips the sync's git work through its syncOptions, so no real records sibling worktree is needed.
-// The tests of a verb's fabric-sync refusal reach fabricSync through a failing opener instead.
-// The one test proving fabricSync was never reached (ErrRunBusy) keeps the zero syncOptions.
+// FABRIC_SKIP_GIT=1 is set on every test that reaches a fabricSync call, so no real records sibling worktree is needed.
+// The one test proving fabricSync was never reached (ErrRunBusy) leaves FABRIC_SKIP_GIT unset.
 // It asserts the envelope carries no fabric-sync or fabricengine error text:
 // that is the failure a reached fabricSync would stamp in this records-less geometry.
 
@@ -31,7 +29,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -50,13 +47,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// seedHubStencils populates hub's fabriclayout.StencilsDir(hub) with every shipped stencil.
+// seedHubStencils populates hub's fabricengine.StencilsDir(hub) with every shipped stencil.
 // webster's prompts are read from disk at call time.
 // A fixture hub that is never seeded therefore fails every verb that renders one.
 // It also gives the fake engine its edit directive copy, since the fixture launches on that engine.
 func seedHubStencils(t *testing.T, hub string) {
 	t.Helper()
-	stencilsDir := fabriclayout.StencilsDir(hub)
+	stencilsDir := fabricengine.StencilsDir(hub)
 	stencilkit.SeedInto(t, stencilsDir)
 	stencilkit.SeedEngineBlockCopies(t, stencilsDir, shuttlefake.EngineName)
 }
@@ -131,7 +128,7 @@ func newVerbsFixture(t *testing.T) *verbsFixture {
 	}
 
 	// The default (empty) batcher name resolves to the identity batchifier.
-	// PersistentPreRunE would resolve the same batcher from webster.yaml's batch_profile and store it on c.batcher.
+	// PersistentPreRunE would resolve the same batcher via Active and store it on c.batcher.
 	// This fixture bypasses that step along with the rest of PersistentPreRunE.
 	activeBatcher := batcher.Identity()
 
@@ -157,15 +154,6 @@ func newVerbsFixture(t *testing.T) *verbsFixture {
 	return &verbsFixture{CLI: c, Reed: reed, Engine: engine, Runner: runner, Worktree: worktree}
 }
 
-// newSkipGitVerbsFixture is newVerbsFixture with the CLI's fabric syncs skipping their git work.
-// A verb that reaches a sync therefore needs no real records sibling worktree.
-func newSkipGitVerbsFixture(t *testing.T) *verbsFixture {
-	t.Helper()
-	fx := newVerbsFixture(t)
-	fx.CLI.syncOptions = fabricengine.SyncOptions{SkipGit: true}
-	return fx
-}
-
 // TestPersistentPreRun_OpenFabricWiredButUninvoked proves that pre-run wiring builds the fabric-handle opener.
 // The opener is a closure stored on c, and wiring never calls it.
 // The fixture carries a hub-level board directory, so preflight.HubPresent selects hub mode.
@@ -174,7 +162,6 @@ func newSkipGitVerbsFixture(t *testing.T) *verbsFixture {
 // Reaching exit 0 is therefore the behavioural half of the proof, and c.openFabric != nil is the structural half.
 func TestPersistentPreRun_OpenFabricWiredButUninvoked(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	container := t.TempDir()
 	worktree := filepath.Join(container, "pair")
 	if err := os.MkdirAll(worktree, 0o755); err != nil {
@@ -186,7 +173,7 @@ func TestPersistentPreRun_OpenFabricWiredButUninvoked(t *testing.T) {
 	gitkit.CommitFile(t, worktree, "base.txt", "base", "base commit")
 	// A hub-level board directory with no records sibling near it selects hub mode here.
 	// It does so without wiring a real, paired fabric hub: preflight.HubPresent only stats the Bolt checkout's _lym.
-	if err := os.MkdirAll(filepath.Join(fabriclayout.BoardDir(container), "_lym"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(fabricengine.BoardDir(container), "_lym"), 0o755); err != nil {
 		t.Fatalf("mkdir hub board dir: %v", err)
 	}
 
@@ -239,7 +226,6 @@ func (b *sizeProbeBatcher) Name() string { return "size-probe" }
 // A source rooted at the pane's cwd would not find it.
 func TestExecutionBatches_SizesReadFromWorktreeRoot(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	fx := newVerbsFixture(t)
 	probe := &sizeProbeBatcher{path: "backend/README.md"}
 	fx.CLI.batcher = probe
@@ -261,8 +247,8 @@ func TestExecutionBatches_SizesReadFromWorktreeRoot(t *testing.T) {
 // It applies when rebaseline re-forms the unbegun tail of a recorded partition.
 func TestRebaselineCmd_SizesReadFromWorktreeRoot(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	plan := onlyCreatePlan("", "internal/only/new.go")
 	plan.Root = fx.CLI.anchorRel
 	plan.Cards = append(plan.Cards, plankit.Card{Number: 2, Slug: "second", Summary: "edits the README", Groups: []plankit.Group{{Label: "Edit", Targets: []string{"README.md"}}}, Intent: "edit it.", ImpactSummary: "Edits the README."})
@@ -290,8 +276,8 @@ func TestRebaselineCmd_SizesReadFromWorktreeRoot(t *testing.T) {
 // It also proves that begin-batch types nothing into Master's pane and persists state.json with the new BatchState.
 func TestBeginBatchCmd_HappyPath(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	fx.initState(t)
 
 	var out strings.Builder
@@ -332,8 +318,8 @@ func TestBeginBatchCmd_HappyPath(t *testing.T) {
 // so a prompt worded for Recovery's engine or the default one fails it.
 func TestBeginBatchCmd_PromptFollowsMasterEngine(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	fx.CLI.roles[websterengine.RoleMaster] = shuttleengine.ModelChoice{Engine: "codex", Model: "master-model"}
 	fx.initState(t)
 
@@ -362,7 +348,6 @@ func TestBeginBatchCmd_PromptFollowsMasterEngine(t *testing.T) {
 // A report over a recorded batch is refused, with the record's state and its one remedy named.
 func TestBeginBatchCmd_ReportOnDisk(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	tests := []struct {
 		name         string
 		record       *websterengine.BatchState
@@ -395,8 +380,8 @@ func TestBeginBatchCmd_ReportOnDisk(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
+			t.Setenv("FABRIC_SKIP_GIT", "1")
+			fx := newVerbsFixture(t)
 			st := fx.initState(t)
 			if tt.record != nil {
 				st.Batches[1] = tt.record
@@ -438,8 +423,8 @@ func TestBeginBatchCmd_ReportOnDisk(t *testing.T) {
 // An earlier recorded batch deleted the target, and the envelope's advisories name it as already deleted.
 func TestBeginBatchCmd_DeleteTargetAlreadyGone(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	const target = "internal/gone/x.txt"
 	gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, target, "x", "add the target")
 	// The fixture's own single-card plan is replaced, so its card file goes too.
@@ -483,7 +468,6 @@ func TestBeginBatchCmd_DeleteTargetAlreadyGone(t *testing.T) {
 // The engine's own test covers it.
 func TestBeginBatchCmd_PlanConflict(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	// Every row starts with a stale conflict record and a routed file in the scratch directory.
 	// A row with a blocked path occupies it with a non-empty directory instead.
 	const (
@@ -576,8 +560,8 @@ func TestBeginBatchCmd_PlanConflict(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
+			t.Setenv("FABRIC_SKIP_GIT", "1")
+			fx := newVerbsFixture(t)
 			fx.CLI.frictionDir = t.TempDir()
 			if tt.shapePlan != nil {
 				tt.shapePlan(t, fx)
@@ -677,7 +661,6 @@ func TestBeginBatchCmd_PlanConflict(t *testing.T) {
 // Each refusal carries the plan_drifted flag.
 func TestFingerprintRefusals_CarryPlanDrifted(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	tests := []struct {
 		name string
 		// seed brings the fixture to the state the verb refuses from, before the card file is edited.
@@ -718,8 +701,8 @@ func TestFingerprintRefusals_CarryPlanDrifted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
+			t.Setenv("FABRIC_SKIP_GIT", "1")
+			fx := newVerbsFixture(t)
 			tt.seed(t, fx, fx.initState(t))
 			plankit.Write(t, fx.CLI.geom.PlanDir, onlyCreatePlan("", "internal/edited/new.go"))
 
@@ -740,7 +723,6 @@ func TestFingerprintRefusals_CarryPlanDrifted(t *testing.T) {
 // Until then, it returns the {"no_report": true} ladder signal, which is not an error.
 func TestRecordBatchCmd_Envelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	tests := []struct {
 		name        string
 		writeReport bool
@@ -776,8 +758,8 @@ func TestRecordBatchCmd_Envelope(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
+			t.Setenv("FABRIC_SKIP_GIT", "1")
+			fx := newVerbsFixture(t)
 			// record-batch runs on a recorded state and prices no partition, so a lister that fails proves it is never called.
 			fx.CLI.instructionFiles = failingInstructionFiles
 			st := fx.initState(t)
@@ -840,8 +822,8 @@ func TestRecordBatchCmd_Envelope(t *testing.T) {
 // The call exits non-zero with batch_failed and names recover-batch; state.json leaves the batch terminal and failed.
 func TestRecordBatchCmd_FailedBatchEnvelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	st := fx.initState(t)
 	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
 	st.Batches[1] = &websterengine.BatchState{Slug: "only", StartSHA: startSHA, Kind: "fork", AmendedCards: []websterengine.AmendedCard{{Card: "01-only"}}}
@@ -886,8 +868,8 @@ func TestRecordBatchCmd_FailedBatchEnvelope(t *testing.T) {
 // recover-batch over the same batch then refuses before spawning, with the same flag and way forward.
 func TestRecordBatchCmd_DeleteReferencedByLaterCard(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	root := fx.CLI.geom.WorktreeRoot
 	// The fixture's own single-card plan is replaced, so its card file goes too.
 	if err := os.Remove(filepath.Join(fx.CLI.geom.PlanDir, "01-only.md")); err != nil {
@@ -952,8 +934,8 @@ func TestRecordBatchCmd_DeleteReferencedByLaterCard(t *testing.T) {
 // The open batch is saved marked handed back.
 func TestRecordBatchCmd_LaterTargetRemovedEnvelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	root := fx.CLI.geom.WorktreeRoot
 	// The fixture's own single-card plan is replaced, so its card file goes too.
 	if err := os.Remove(filepath.Join(fx.CLI.geom.PlanDir, "01-only.md")); err != nil {
@@ -1007,8 +989,8 @@ func TestRecordBatchCmd_LaterTargetRemovedEnvelope(t *testing.T) {
 // The call exits non-zero with report_archived, and the report is gone from its live path.
 func TestRecordBatchCmd_ReportArchivedEnvelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	fx.initState(t)
 	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
 	writeBatchReport(t, fx.CLI.geom.ReportsDir, startSHA)
@@ -1036,8 +1018,8 @@ func TestRecordBatchCmd_ReportArchivedEnvelope(t *testing.T) {
 // The envelope names the reset-to-start route, and recover-batch spawns nothing.
 func TestRecoverBatchCmd_NeedsFreshEnvelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	st := fx.initState(t)
 	st.Batches[1] = &websterengine.BatchState{
 		Slug: "only", Kind: "fork", Terminal: true, Status: websterengine.DigestStatusFailed,
@@ -1088,11 +1070,10 @@ func TestRecoverBatchCmd_NeedsFreshEnvelope(t *testing.T) {
 // Both verbs name the way forward and spawn nothing.
 func TestRenameToolMissingEnvelope(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("FABRIC_SKIP_GIT", "1")
 	for _, verb := range []string{"begin-batch", "recover-batch"} {
 		t.Run(verb, func(t *testing.T) {
-			t.Parallel()
-			fx := newSkipGitVerbsFixture(t)
+			fx := newVerbsFixture(t)
 			plan := onlyCreatePlan("", "internal/only/new.go")
 			plan.Cards[0].Groups = []plankit.Group{{Label: "Rename", Targets: []string{"`sub#Foo` -> `plan:sub#Bar`"}}}
 			plankit.Write(t, fx.CLI.geom.PlanDir, plan)
@@ -1130,8 +1111,8 @@ func TestRenameToolMissingEnvelope(t *testing.T) {
 // `recover-batch 1` then spawns with the edited card's gate in its prompt.
 func TestRebaselineCmd_EditedCardOfFailedBatchThenRecover(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	fx.initState(t)
 
 	var out strings.Builder
@@ -1203,8 +1184,8 @@ func TestRebaselineCmd_EditedCardOfFailedBatchThenRecover(t *testing.T) {
 // A dead recovery that committed offers its retry; a third counted spawn is refused, and a new amendment spawns anyway.
 func TestRecoverBatchCmd_RunningThenTerminal(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	// recover-batch runs on a recorded state and prices no partition, so a lister that fails proves it is never called.
 	fx.CLI.instructionFiles = failingInstructionFiles
 	fx.initState(t)
@@ -1411,7 +1392,7 @@ func TestRecoverBatchCmd_RunningThenTerminal(t *testing.T) {
 		t.Errorf("stat of the waiting report = %v; want it archived", err)
 	}
 	var outResume strings.Builder
-	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &outResume, []string{"1", "--wait", "1ns", "--answer", "the timeout is raised"}); code != 0 || !strings.Contains(outResume.String(), `"status":"running"`) {
+	if code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &outResume, []string{"1", "--wait", "1ns"}); code != 0 || !strings.Contains(outResume.String(), `"status":"running"`) {
 		t.Fatalf("recover-batch 1 over a waiting batch at two recoveries = %d, output: %s; want a running respawn", code, outResume.String())
 	}
 	loaded, err = websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
@@ -1425,13 +1406,12 @@ func TestRecoverBatchCmd_RunningThenTerminal(t *testing.T) {
 
 // TestRunCmd_ErrRunBusySkipsRecordsBackstop proves the ErrRunBusy refusal never reaches Master's own spawn.
 // It also proves the refusal never runs the exit-time fabric backstop.
-// The CLI keeps its zero syncOptions, so an accidental fabricSync call fails loudly.
+// FABRIC_SKIP_GIT stays unset, so an accidental fabricSync call fails loudly.
 // With no records sibling on disk, the stat validation in fabricengine.Open fails,
 // and the run envelope would carry "fabric sync failed" plus fabricengine's missing-path text.
 // The output text is the signal that fabricSync was reached, so both strings are asserted absent below.
 func TestRunCmd_ErrRunBusySkipsRecordsBackstop(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	fx := newVerbsFixture(t)
 	starter := &verbsFakeMasterStarter{}
 	fx.CLI.masterStarter = starter
@@ -1493,8 +1473,8 @@ var (
 // The test asserts that the friction note on disk states the error outcome and that the next run reclaims the strand.
 func TestRunCmd_DiedMasterNotesExpiredShellOutcome(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	fx.CLI.frictionDir = t.TempDir()
 	fx.CLI.cfg.VerifyGateAttempts = 3
 	master := &verbsDiedMaster{strandGUID: "master-strand-died", sessionID: "master-session-died"}
@@ -1538,7 +1518,7 @@ func TestRunCmd_DiedMasterNotesExpiredShellOutcome(t *testing.T) {
 
 // seedPersistentPreRunFixture returns a fresh real hub, built at anchor ("." or "backend").
 // It seeds shuttle, reed, webster and batcher config.
-// The batcher.yaml content is caller-supplied, so a test can override its profiles.
+// The batcher.yaml content is caller-supplied, so a test can override its active: key.
 // Tests that use it drive Command()'s real PersistentPreRunE, never a hand-built *websterCLI literal.
 // Load-time batcher selection is wired in PersistentPreRunE.
 // Callers pass h.PrimeWorktree() (unanchored) or h.Location.AnchorPath() (anchored) to clihelp.ExecuteIn.
@@ -1563,23 +1543,15 @@ func seedPersistentPreRunConfig(t *testing.T, h *hubforge.Hub, batcherConfig str
 	})
 }
 
-// seedWebsterBatchProfile rewrites h's webster.yaml as the template with batch_profile set to profile.
-func seedWebsterBatchProfile(t *testing.T, h *hubforge.Hub, profile string) {
-	t.Helper()
-	hubforge.SeedConfig(t, h, map[string]string{
-		"webster": strings.Replace(websterengine.ConfigTemplate(), "batch_profile: wide", "batch_profile: "+profile, 1),
-	})
-}
-
 // TestPersistentPreRunE_BatcherSelection proves the load-time batcher selection.
-// PersistentPreRunE resolves the profile webster.yaml's batch_profile names under batcher.yaml's profiles.
+// PersistentPreRunE wires it through batcher.Active(baseDir).
 // It runs through the `status` verb, which never touches the batcher itself.
-// The test uses one hub whose config each step rewrites.
-// A batch_profile naming no profile is a fail-fast gate: it aborts before any verb's RunE runs,
-// and the output.Err envelope names batcher.yaml, the key and the bad name.
+// The test uses one hub whose batcher.yaml each step rewrites.
+// An active: key naming no profile is a fail-fast gate: it aborts before any verb's RunE runs,
+// and the output.Err envelope names batcher.yaml and the bad key.
 // A rebaseline under a profile with a negative coefficient is refused the same way,
 // and it leaves state.json byte-identical.
-// The template's default batch_profile resolves its wide profile,
+// The template's default active: key resolves its wide profile,
 // so the command proceeds through the rest of PersistentPreRunE into the verb's own RunE.
 // A last step drives the config-load refusals of batcher.yaml and webster.yaml.
 // Broken content, including a retired key whose way forward is the reconcile, carries `config_invalid: true`.
@@ -1593,8 +1565,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 
 	if !t.Run("unknown batcher fails fast", func(t *testing.T) {
-		seedPersistentPreRunConfig(t, h, batcher.ConfigTemplate())
-		seedWebsterBatchProfile(t, h, "bogus")
+		seedPersistentPreRunConfig(t, h, strings.Replace(batcher.ConfigTemplate(), `active: "wide"`, `active: "bogus"`, 1))
 
 		var out strings.Builder
 		exitCode := clihelp.ExecuteIn(Command(), h.PrimeWorktree(), &out, []string{"status"})
@@ -1608,7 +1579,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 		}
 		// The message is JSON-encoded, so its literal quotes appear as \".
 		// Match the substrings separately, not the raw Go-quoted form.
-		for _, want := range []string{"batcher.yaml did not load", "webster.batch_profile", "bogus", "names no profile under batcher.profiles", "way forward: fix batcher.yaml, or webster.batch_profile where it names no profile, under _lym/config"} {
+		for _, want := range []string{"batcher.yaml did not load", "bogus", "way forward: fix batcher.yaml under _lym/config"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("output missing %q; got %q", want, got)
 			}
@@ -1685,7 +1656,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 					seedPersistentPreRunConfig(t, h, strings.Replace(batcher.ConfigTemplate(), "fork_messages: 4", "fork_messages: -1", 1))
 				},
 				wantConfig:   true,
-				wantContains: []string{"batcher.yaml did not load", "fork_messages", "way forward: fix batcher.yaml, or webster.batch_profile where it names no profile, under _lym/config, then re-run the verb"},
+				wantContains: []string{"batcher.yaml did not load", "fork_messages", "way forward: fix batcher.yaml under _lym/config, then re-run the verb"},
 			},
 			{
 				name: "a batcher profile carrying master_base",
@@ -1693,7 +1664,7 @@ func TestPersistentPreRunE_BatcherSelection(t *testing.T) {
 					seedPersistentPreRunConfig(t, h, strings.Replace(batcher.ConfigTemplate(), "orientation: 31400", "master_base: 52000", 1))
 				},
 				wantConfig:   true,
-				wantContains: []string{"batcher.yaml did not load", "master_base", `or run \"lym config reconcile --apply\", which removes a key the template lacks, then re-run the verb`},
+				wantContains: []string{"batcher.yaml did not load", "master_base", `way forward: run \"lym config reconcile --apply\", then re-run the verb`},
 			},
 			{
 				name: "an unreadable batcher.yaml",
@@ -1805,9 +1776,9 @@ func unmakeConfigUnreadable(t *testing.T, h *hubforge.Hub, module string) {
 // It asserts on planparser's own error text, which only a wrong-root c.planDir can produce.
 // The plan's `root:` names the anchor's own directory and its Edit target is a file there,
 // so a card path checked against the anchor instead of the worktree root doubles the prefix and reads as missing.
+// The test does not call t.Parallel().
 func TestPersistentPreRunE_PlanDirAnchoredAtSubpath(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
 	h := seedPersistentPreRunFixture(t, "backend", batcher.ConfigTemplate())
 
 	if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), "backend", "README.md"), []byte("# backend\n"), 0o644); err != nil {
@@ -1856,7 +1827,7 @@ func TestPersistentPreRunE_PlanDirAnchoredAtSubpath(t *testing.T) {
 // The per-verb tests below reach each refusal through a failing opener, which needs no hub.
 func TestFabricSyncWayForward_NextSyncCommitsSavedState(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("FABRIC_SKIP_GIT", "")
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	geom := hubgeom.WebsterGeometry(h.Location)
 	st := &websterengine.State{State: runplan.State{PlanFingerprint: "fp", Batches: map[int]*websterengine.BatchState{1: {Slug: "only", Kind: "fork"}}}}
@@ -1864,12 +1835,12 @@ func TestFabricSyncWayForward_NextSyncCommitsSavedState(t *testing.T) {
 		t.Fatalf("SaveState() error = %v", err)
 	}
 
-	if _, err := fabricSync(failingFabricOpen, h.Location.AnchorRel, fabricengine.SyncOptions{}, "begin-batch 01-only"); err == nil {
+	if _, err := fabricSync(failingFabricOpen, h.Location.AnchorRel, "begin-batch 01-only"); err == nil {
 		t.Fatal("fabricSync with a failing opener = nil error; want the refusal's cause")
 	}
 
 	open := func() (*fabricengine.Fabric, error) { return fabricengine.Open(h.Location) }
-	committed, err := fabricSync(open, h.Location.AnchorRel, fabricengine.SyncOptions{}, "record-batch 01-only done")
+	committed, err := fabricSync(open, h.Location.AnchorRel, "record-batch 01-only done")
 	if err != nil || !committed {
 		t.Fatalf("fabricSync after the failure = %v, %v; want the saved state committed", committed, err)
 	}
@@ -1888,7 +1859,7 @@ func TestFabricSyncWayForward_NextSyncCommitsSavedState(t *testing.T) {
 // TestFabricSyncWayForward_NextSyncCommitsSavedState is the proof that a working sync commits it.
 func TestBeginBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("FABRIC_SKIP_GIT", "")
 	fx := newVerbsFixture(t)
 	fx.initState(t)
 	fx.CLI.openFabric = failingFabricOpen
@@ -1914,7 +1885,7 @@ func TestBeginBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
 // The batch is terminal on disk despite the sync failure, which is the state the way forward commits.
 func TestRecordBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("FABRIC_SKIP_GIT", "")
 	fx := newVerbsFixture(t)
 	st := fx.initState(t)
 	startSHA := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/internal/only/new.go", "package only\n", "01.1: add impl")
@@ -1946,7 +1917,7 @@ func TestRecordBatchCmd_FabricSyncFailureWayForward(t *testing.T) {
 // TestFabricSyncWayForward_NextSyncCommitsSavedState is the proof that a working sync commits the saved state.
 func TestRecoverBatchCmd_FabricSyncAndReedBootWayForward(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
+	t.Setenv("FABRIC_SKIP_GIT", "")
 	fx := newVerbsFixture(t)
 	fx.initState(t)
 
@@ -1977,8 +1948,8 @@ func TestRecoverBatchCmd_FabricSyncAndReedBootWayForward(t *testing.T) {
 // Once the run's state exists, the same verb proceeds.
 func TestBracketVerbs_NoRunInProgressWayForward(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newSkipGitVerbsFixture(t)
+	t.Setenv("FABRIC_SKIP_GIT", "1")
+	fx := newVerbsFixture(t)
 	verbs := map[string]*cobra.Command{
 		"begin-batch":   fx.CLI.beginBatchCmd(),
 		"record-batch":  fx.CLI.recordBatchCmd(),

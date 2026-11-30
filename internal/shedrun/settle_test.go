@@ -19,7 +19,6 @@ func TestParseSettleRecords(t *testing.T) {
 		first  = `{"stop_key":{"current_producer":"Plan-Write","history_length":2,"state":"blocked"},"settler":"go-rule","action":"restep","outcome":"ok","at":"2026-01-02T03:04:05Z"}`
 		second = `{"stop_key":{"current_producer":"Publish","history_length":5,"state":"blocked"},"settler":"go-rule","action":"verify-retry","outcome":"spent","at":"2026-01-02T03:05:05Z","build":"abc123","target":"Publish"}`
 		newer  = `{"stop_key":{"current_producer":"B","history_length":1,"state":"failed"},"settler":"tackler","action":"spawn","outcome":"ok","at":"2026-01-02T03:04:05Z","from_a_newer_binary":true}`
-		stop   = `{"stop_key":{"current_producer":"Build","history_length":3,"state":"blocked"},"settler":"parent","action":"hand-back","outcome":"ok","at":"2026-01-02T03:04:05Z","stop_id":"s-2","class":"unnamed","history_index":2}`
 		torn   = `{"stop_key":{"current_prod`
 	)
 	firstWant := SettleRecord{
@@ -62,16 +61,6 @@ func TestParseSettleRecords(t *testing.T) {
 			At:      time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
 		}}, wantSkipLine: []int{3}},
 		{name: "no bytes", lines: nil},
-		{name: "a record of a stop carries its identity, class and halt entry", lines: []string{stop}, want: []SettleRecord{{
-			StopKey:      StopKey{CurrentProducer: "Build", HistoryLength: 3, State: "blocked"},
-			Settler:      SettlerParent,
-			Action:       SettleHandBack,
-			Outcome:      "ok",
-			At:           time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-			StopID:       "s-2",
-			Class:        "unnamed",
-			HistoryIndex: func() *int { index := 2; return &index }(),
-		}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

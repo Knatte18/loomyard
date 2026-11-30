@@ -261,9 +261,8 @@ type env struct {
 	boardSyncs  int
 	// pushPairErr is what the pair push seam answers when set.
 	pushPairErr error
-	// pushOwed holds the pairs with commits origin lacks; a nil map with a nil pushOwedErr leaves the seam unset.
-	pushOwed    map[string]bool
-	pushOwedErr error
+	// pushDeferred holds the pairs a pause deferred a detached push of; a nil map leaves the seam unset.
+	pushDeferred map[string]bool
 	// owners and ownersErr are what the owners reading answers; a nil owners leaves the seam unset.
 	owners    []PairOwner
 	ownersErr error
@@ -377,8 +376,8 @@ func (e *env) deps() Deps {
 	if e.owners != nil || e.ownersErr != nil {
 		deps.Owners = func() ([]PairOwner, error) { return e.owners, e.ownersErr }
 	}
-	if e.pushOwed != nil || e.pushOwedErr != nil {
-		deps.PushOwed = func(slug string) (bool, error) { return e.pushOwed[slug], e.pushOwedErr }
+	if e.pushDeferred != nil {
+		deps.PushDeferred = func(slug string) bool { return e.pushDeferred[slug] }
 	}
 	if e.boltHold != nil || e.boltHoldErr != nil {
 		deps.BoltHold = func() (BoltHoldState, error) {
@@ -833,11 +832,11 @@ func TestPause(t *testing.T) {
 			p := newPair("p1", "a")
 			e := newEnv(t, p)
 
-			first, err := Pause(e.deps(), PauseRequest{Slug: "p1", Caller: "first"})
+			first, err := Pause(e.deps(), PauseRequest{Slug: "p1", Caller: pauserecord.OwnerCaller})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if record := e.record(); first.AlreadyPaused || len(record.Live) != 1 || record.Live[0].Caller != "first" {
+			if record := e.record(); first.AlreadyPaused || len(record.Live) != 1 || record.Live[0].Caller != pauserecord.OwnerCaller {
 				t.Errorf("record = %+v, already paused %v; want one entry carrying the request's caller", record, first.AlreadyPaused)
 			}
 
@@ -845,54 +844,8 @@ func TestPause(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if record := e.record(); !second.AlreadyPaused || len(record.Live) != 1 || record.Live[0].Caller != "first" {
+			if record := e.record(); !second.AlreadyPaused || len(record.Live) != 1 || record.Live[0].Caller != pauserecord.OwnerCaller {
 				t.Errorf("record = %+v, already paused %v; want the standing entry kept and none added", record, second.AlreadyPaused)
-			}
-		}},
-		{"a hold of a slug with no entry writes one live entry carrying the reason", func(t *testing.T) {
-			e := newEnv(t, newPair("p1"))
-
-			report, err := Pause(e.deps(), PauseRequest{Slug: "p1", HoldReason: "waits on review"})
-
-			live := e.record().Live
-			if err != nil || report.AlreadyPaused || len(live) != 1 || live[0].Scope != "p1" || live[0].HoldReason != "waits on review" {
-				t.Errorf("report %+v, err %v, live %+v; want one live p1 entry carrying the reason", report, err, live)
-			}
-		}},
-		{"a hold over a live entry of the slug sets the reason on it, adds none and reports already paused", func(t *testing.T) {
-			now := newFakeClock().Now()
-			tests := []struct {
-				name  string
-				entry pauserecord.Entry
-			}{
-				{"an operator's slug pause", pauserecord.Entry{Scope: "p1", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL"}},
-				{"a bolt-hold entry", pauserecord.Entry{Scope: "p1", PausedAt: now, GraceEnd: now, Caller: pauserecord.BoltHoldCaller, Machine: "oslo"}},
-			}
-			for _, tc := range tests {
-				e := newEnv(t, newPair("p1"))
-				e.seedLive(tc.entry)
-
-				report, err := Pause(e.deps(), PauseRequest{Slug: "p1", HoldReason: "waits on review", Caller: "other"})
-
-				live := e.record().Live
-				if err != nil || !report.AlreadyPaused || len(live) != 1 {
-					t.Fatalf("%s: report %+v, err %v, live %+v; want one entry and already paused", tc.name, report, err, live)
-				}
-				if live[0].HoldReason != "waits on review" || live[0].Caller != tc.entry.Caller || live[0].Machine != tc.entry.Machine || !live[0].PausedAt.Equal(now) {
-					t.Errorf("%s: live entry = %+v; want the reason set and caller %q, machine %q and pause time kept", tc.name, live[0], tc.entry.Caller, tc.entry.Machine)
-				}
-			}
-		}},
-		{"a hold with no slug is refused and writes no entry", func(t *testing.T) {
-			e := newEnv(t, newPair("p1", "a"))
-
-			_, err := Pause(e.deps(), PauseRequest{HoldReason: "waits on review"})
-
-			if !errors.Is(err, holdNeedsSlugRefusal) {
-				t.Errorf("err = %v; want holdNeedsSlugRefusal", err)
-			}
-			if live := e.record().Live; len(live) != 0 {
-				t.Errorf("live entries = %+v; want none", live)
 			}
 		}},
 		{"an entry resumed during the grace sends no Esc and the report says so", func(t *testing.T) {

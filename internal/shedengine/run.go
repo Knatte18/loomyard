@@ -33,9 +33,9 @@ const ReasonBounceBudgetExhausted = "bounce budget exhausted"
 
 // ReasonPreconditionUnmet is the exact prefix of a blocked halt's reason for an unmet precondition.
 // A producer sets it when a precondition the run cannot settle on its own is unmet.
-// Shed writes it itself only for a refused Restore.
 // The reason continues with what is unmet and its way forward as a trailing clause,
 // so a reader matches it with strings.HasPrefix, never equality.
+// Shed never writes it itself.
 const ReasonPreconditionUnmet = "precondition unmet"
 
 // ReasonRerouteCapReached is the exact prefix of the reason the reroute-cap blocked halt persists.
@@ -234,6 +234,8 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// An empty current_producer is the run's start, the list's first row, so a seed never names a row the recipe lacks.
 	// Every write this step makes then names the row itself.
 	// A named row that is not found is a hard error that changes nothing on disk.
+	// The exception is a row the recipe's Retired map names:
+	// the run moves once onto the row the map names and pauses, and the driver hands the pause back.
 	// Shed never guesses: it neither restarts from the first producer nor advances to the nearest match.
 	// Both fabricate a status nobody confirmed.
 	// started records whether the status on disk names a row yet, which step 3b reads.
@@ -241,6 +243,23 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	st.CurrentProducer = RowAt(s.Producers, st.CurrentProducer)
 	def, ok := findProducer(s.Producers, st.CurrentProducer)
 	if !ok {
+		if target, retired := s.Retired[st.CurrentProducer]; retired {
+			from := st.CurrentProducer
+			wayForward := s.RetiredWayForward
+			if wayForward == "" {
+				wayForward = runVerb("run", s.RunID)
+			}
+			if s.RetiredMove != nil {
+				if err := s.RetiredMove(from, target, st.State != StateRunning); err != nil {
+					return StepResult{}, fmt.Errorf("shedengine: move the run off the retired row %s: %w; way forward: fix the cause it names, then %s", from, err, wayForward)
+				}
+			}
+			reason := fmt.Sprintf("the row %s is retired from the recipe, so the run moved to %s and paused; way forward: %s", from, target, wayForward)
+			if err := s.persistTransient(target, StatePaused, "", st.History, false, false, "", "", "", reason); err != nil {
+				return StepResult{}, err
+			}
+			return StepResult{Next: target, State: StatePaused, Reason: reason, History: st.History}, nil
+		}
 		names := make([]string, len(s.Producers))
 		for i, p := range s.Producers {
 			names[i] = p.Name
@@ -317,7 +336,7 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 	// It is conditional: on the ordinary running-to-running path it never fires,
 	// so the loop's one-persist-per-iteration shape holds for every step after the first.
 	if st.State != StateRunning || !started {
-		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", "", false); err != nil {
+		if err := s.persistMarked(true, st.CurrentProducer, StateRunning, "", st.History, false, false, "", "", "", "", false); err != nil {
 			return StepResult{}, err
 		}
 	}
@@ -370,7 +389,6 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 			GenerationStart: outcome == Stuck && output.GenerationStart,
 			Machine:         s.Machine,
 			Block:           def.Block,
-			StuckCause:      stuckCause(outcome, output),
 		})
 	}
 
@@ -400,12 +418,11 @@ func (s *Shed) stepLocked(ctx context.Context) (StepResult, error) {
 		// The producer error is why the step halted, and the persist error is a second, independent fault.
 		// Replacing one with the other would hide the failure that stopped the step, the only one an operator can act on.
 		// A classified failure is wrapped with the transient mark, persisted with its class, and returned marked.
-		// A refusal the producer marked is persisted with its kind.
 		if s.Transient != nil {
 			callErr = MarkTransient(s.Transient(callErr), callErr)
 		}
 		nextHistory := appendHistory("")
-		if persistErr := s.persistFailed(st.CurrentProducer, callErr.Error(), nextHistory, TransientOf(callErr), RefusalOf(callErr)); persistErr != nil {
+		if persistErr := s.persistTransient(st.CurrentProducer, StateFailed, callErr.Error(), nextHistory, false, false, "", TransientOf(callErr), "", ""); persistErr != nil {
 			return StepResult{}, errors.Join(callErr, persistErr)
 		}
 		return StepResult{}, callErr
@@ -536,13 +553,6 @@ func (s *Shed) Run(ctx context.Context) (Result, error) {
 	if err := s.refuseUnderRunLock(); err != nil {
 		return Result{}, err
 	}
-	halted, stop, err := s.restoreUnderRunLock()
-	if err != nil {
-		return Result{}, err
-	}
-	if stop {
-		return Result{Outcome: RunBlocked, HaltedProducer: halted.Next, Reason: halted.Reason, History: halted.History}, nil
-	}
 
 	for {
 		res, err := s.stepLocked(ctx)
@@ -594,39 +604,8 @@ func (s *Shed) Step(ctx context.Context) (StepResult, error) {
 	if err := s.refuseUnderRunLock(); err != nil {
 		return StepResult{}, err
 	}
-	halted, stop, err := s.restoreUnderRunLock()
-	if err != nil || stop {
-		return halted, err
-	}
 
 	return s.stepLocked(ctx)
-}
-
-// restoreUnderRunLock runs Restore, which must be called with the run lock held.
-// A done run is left as it is, and so is one with no status file, which the step that follows refuses.
-// A restore error persists a blocked halt at the current row with the history unchanged.
-// It returns that result with true, so no producer is called.
-func (s *Shed) restoreUnderRunLock() (StepResult, bool, error) {
-	if s.Restore == nil {
-		return StepResult{}, false, nil
-	}
-	st, found, err := state.ReadJSON[Status](s.StatusPath, s.StatusLockPath)
-	if err != nil {
-		return StepResult{}, false, fmt.Errorf("shedengine: read status file %q: %w", s.StatusPath, err)
-	}
-	if !found || st.State == StateDone {
-		return StepResult{}, false, nil
-	}
-	restoreErr := s.Restore()
-	if restoreErr == nil {
-		return StepResult{}, false, nil
-	}
-	row := RowAt(s.Producers, st.CurrentProducer)
-	reason := oneLine(ReasonPreconditionUnmet + ": " + restoreErr.Error())
-	if err := s.persist(row, StateBlocked, reason, st.History, false, ""); err != nil {
-		return StepResult{}, false, err
-	}
-	return StepResult{Next: row, State: StateBlocked, Reason: reason, History: st.History}, true, nil
 }
 
 // refuseUnderRunLock runs LockedCheck, which must be called with the run lock held.
@@ -741,7 +720,6 @@ func segmentEnders(producers []ProducerDef, def ProducerDef) []string {
 // Otherwise entry is appended unchanged.
 // A fold keeps the last element's At and StartedAt and increments its Repeats.
 // It sets LastAt to entry.At and appends entry's GateSpans to the last element's own.
-// It clears the last element's HaltFacts, since the folded call is a new halt.
 // The last element's Repeats, LastAt and spans never take part in the match.
 // It never writes through history's backing array or its entries' span arrays.
 func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
@@ -750,7 +728,6 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	if n := len(next); n > 0 && foldsInto(next[n-1], entry) {
 		next[n-1].Repeats++
 		next[n-1].LastAt = entry.At
-		next[n-1].HaltFacts = HaltFacts{}
 		if len(entry.GateSpans) != 0 {
 			spans := make([]GateSpan, 0, len(next[n-1].GateSpans)+len(entry.GateSpans))
 			spans = append(spans, next[n-1].GateSpans...)
@@ -761,16 +738,8 @@ func appendOrFold(history []HistoryEntry, entry HistoryEntry) []HistoryEntry {
 	return append(next, entry)
 }
 
-// stuckCause returns the cause a Stuck verdict's pointer names, and none for every other outcome.
-func stuckCause(outcome Outcome, output OutputPointer) StuckCause {
-	if outcome != Stuck {
-		return ""
-	}
-	return output.StuckCause
-}
-
 // foldsInto reports whether entry folds into last.
-// Both must be budget-exempt Stucks with equal Producer, Output, RoutedTo, StuckCause and GateAttempts values.
+// Both must be budget-exempt Stucks with equal Producer, Output, RoutedTo and GateAttempts values.
 // Neither may be a reroute-cap halt.
 func foldsInto(last, entry HistoryEntry) bool {
 	if entry.Outcome != Stuck || !entry.BudgetExempt || last.Outcome != Stuck || !last.BudgetExempt {
@@ -779,7 +748,7 @@ func foldsInto(last, entry HistoryEntry) bool {
 	if entry.RerouteCapped || last.RerouteCapped {
 		return false
 	}
-	if last.Producer != entry.Producer || last.Output != entry.Output || last.RoutedTo != entry.RoutedTo || last.StuckCause != entry.StuckCause {
+	if last.Producer != entry.Producer || last.Output != entry.Output || last.RoutedTo != entry.RoutedTo {
 		return false
 	}
 	if (last.GateAttempts == nil) != (entry.GateAttempts == nil) {
@@ -916,13 +885,7 @@ func recordedVerdict(cur, next []HistoryEntry) bool {
 // pauseReason is recorded as pause_reason when nextState is StatePaused.
 // It keeps the entered row, so a resume or a halt re-calls the row without evaluating its entry gate.
 func (s *Shed) persistTransient(nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, parentNotice, pauseReason string) error {
-	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, "", parentNotice, pauseReason, false)
-}
-
-// persistFailed writes the failed status of a producer error, recording its transient class and refusal kind.
-// It keeps the entered row, so a resume re-calls the row without evaluating its entry gate.
-func (s *Shed) persistFailed(currentProducer, errorText string, nextHistory []HistoryEntry, transient TransientClass, refusal RefusalKind) error {
-	return s.persistMarked(false, currentProducer, StateFailed, errorText, nextHistory, false, false, "", transient, refusal, "", "", false)
+	return s.persistMarked(false, nextCurrentProducer, nextState, nextError, nextHistory, consumePause, clearConditions, routedTo, transient, parentNotice, pauseReason, false)
 }
 
 // persistRouted writes a routed running outcome or a skip, with an empty error, transient class and parent notice.
@@ -930,7 +893,7 @@ func (s *Shed) persistFailed(currentProducer, errorText string, nextHistory []Hi
 // a route back into it evaluates its gate again.
 // It records ResumedBy as the pending caller label, since a skip can be the first write of a resumed run.
 func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHistory []HistoryEntry, clearConditions bool, routedTo, pauseReason string) error {
-	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", "", pauseReason, true)
+	return s.persistMarked(true, nextCurrentProducer, nextState, "", nextHistory, false, clearConditions, routedTo, "", "", pauseReason, true)
 }
 
 // persistMarked writes the status file for one transition of the run.
@@ -938,12 +901,11 @@ func (s *Shed) persistRouted(nextCurrentProducer string, nextState State, nextHi
 // It does so only over a blocked, failed or awaiting status with no label pending.
 // The first label of a resumed run therefore stands, and a resume from paused records nothing.
 // A write recording StatePaused sets pause_reason to pauseReason, and every other write clears it.
-// Every write sets the refusal kind to refusal, so a later write never carries a stale one.
 // Consuming pause_requested also clears pause_requested_by.
 // Clearing the conditions clears both condition labels.
 // A write that appends a skipped entry keeps a pending label for the next verdict's entry instead of the skipped one.
 // clearEntered clears the entered row in the same write.
-func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, refusal RefusalKind, parentNotice, pauseReason string, clearEntered bool) error {
+func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextState State, nextError string, nextHistory []HistoryEntry, consumePause, clearConditions bool, routedTo string, transient TransientClass, parentNotice, pauseReason string, clearEntered bool) error {
 	err := state.UpdateJSON(s.StatusPath, s.StatusLockPath, func(cur Status, found bool) (Status, error) {
 		if !found {
 			return Status{}, fmt.Errorf("shedengine: status file %q vanished mid-run; Shed refuses to create one", s.StatusPath)
@@ -962,7 +924,6 @@ func (s *Shed) persistMarked(markResume bool, nextCurrentProducer string, nextSt
 		cur.State = nextState
 		cur.Error = nextError
 		cur.Transient = string(transient)
-		cur.Refusal = string(refusal)
 		cur.ParentNotice = parentNotice
 		cur.PauseReason = ""
 		if nextState == StatePaused {

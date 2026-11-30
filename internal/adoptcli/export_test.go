@@ -1,5 +1,4 @@
 // export_test.go exposes the takeover over a real hub, run as a named machine, to the external integration test.
-// It also exposes the reads that takeover runs over such a hub.
 
 package adoptcli
 
@@ -8,18 +7,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/machinename"
-	"github.com/Knatte18/loomyard/internal/shedengine"
 )
-
-// ReadOriginRun reads the run record of slug, whose parent is the prime, on origin, as the adopt over prime does.
-func ReadOriginRun(prime *lymcwd.Location, slug string) (shedengine.Status, bool, error) {
-	deps, err := hubDepsAs(prime, machinename.Name)
-	if err != nil {
-		return shedengine.Status{}, false, err
-	}
-	return deps.OriginRun(slug, "")
-}
 
 // Outcome, SlugOutcome and DeployState name the verb's result types for the external test package.
 type (

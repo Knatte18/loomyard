@@ -180,9 +180,6 @@ type Table struct {
 	Round string
 	// Timeout bounds every seat's run, except a seat that sets its own Timeout, which overrides it.
 	Timeout time.Duration
-	// DeadlineNotice warns the lead's session and the run's parent before the lead's deadline; its zero value is off.
-	// No later seat carries it.
-	DeadlineNotice shuttleengine.DeadlineNotice
 	// Interactive makes the chair's session interactive; advisors never are.
 	Interactive bool
 	// Values are stencil marker values every seat shares; a name may not be reserved and a value may not be blank.

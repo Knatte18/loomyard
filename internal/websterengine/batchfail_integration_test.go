@@ -52,7 +52,6 @@ func TestFailBatch_RecordsSuspectBlobs(t *testing.T) {
 	in, _ := failBatchFixture(t, true)
 	in.WorktreeRoot = repo
 	in.PaneCwd = repo
-	in.Git = nil
 	in.SuspectPaths = []string{"internal/x.go", "internal/gone.go"}
 	if _, err := failBatch(in); err != nil {
 		t.Fatal(err)
@@ -73,7 +72,6 @@ func TestFailBatch_RecordsSuspectBlobs(t *testing.T) {
 	split, _ := failBatchFixture(t, true)
 	split.WorktreeRoot = repo
 	split.PaneCwd = filepath.Join(repo, "internal")
-	split.Git = nil
 	split.SuspectPaths = []string{"x.go"}
 	if _, err := failBatch(split); err != nil {
 		t.Fatal(err)

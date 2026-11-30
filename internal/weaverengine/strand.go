@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -19,6 +18,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
+)
+
+// The gate keys a batch attempt's own gates render their calls from.
+const (
+	gateKeyCard  = "card"
+	gateKeyBatch = "batch"
 )
 
 // batchGateAttempts is the re-prompt budget of each of a batch attempt's own gate entries.
@@ -71,15 +76,12 @@ type attemptLaunch struct {
 	Label string
 	// Skills are the hub's language skills, loaded after the implementer role's own.
 	Skills []string
-	// Timeout bounds the attempt's strand from its spawn, or from an attach for a strand a crash left.
-	Timeout time.Duration
 }
 
 // attemptSpec builds the spawn of one batch attempt.
 // The attempt runs autonomously under the implementer role's skills, in a pane with no operator.
 func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 	return shuttleengine.Spec{
-		Timeout:      in.Timeout,
 		Prompt:       string(in.Prompt),
 		PromptEngine: in.Engine,
 		OutputFiles:  []string{in.ReportPath},
@@ -92,42 +94,67 @@ func attemptSpec(in attemptLaunch) shuttleengine.Spec {
 	}
 }
 
-// batchGateName names the one must-pass gate entry a batch attempt carries of its own.
-const batchGateName = "batch"
-
-// batchGateCall returns the gate call of one batch attempt: one `card` call over every card of the batch.
-// It runs the cards' own packages alone.
-// The plan-level verify after the last batch runs the dependent packages, the guard tests and the main packages once.
-// A gate config without the `card` key refuses with the config's way forward.
-func batchGateCall(geom Geometry, cards []planparser.Card) (string, error) {
+// batchGateCalls returns the gate calls of one batch attempt, in the order the attempt must pass them.
+// There is one `card` call per card in card order, then one `batch` call over every card of the batch.
+// The last batch's `batch` call also runs the module's main packages.
+// A gate config without the `card` or `batch` key refuses with the config's way forward.
+func batchGateCalls(geom Geometry, cards []planparser.Card, last bool) ([]string, error) {
 	if geom.GateConfig == nil {
-		return "", errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
+		return nil, errors.New("weaver: the geometry carries no gate config reader; way forward: the CLI layer must set Geometry.GateConfig")
 	}
 	cfg, err := geom.GateConfig()
 	if err != nil {
-		return "", fmt.Errorf("weaver: read the gate config for the batch gate: %w", err)
+		return nil, fmt.Errorf("weaver: read the gate config for the batch gates: %w", err)
 	}
+	calls := make([]string, 0, len(cards)+1)
 	ids := make([]string, 0, len(cards))
 	for _, card := range cards {
+		call, err := cfg.GateCall(gateKeyCard, card.ID())
+		if err != nil {
+			return nil, err
+		}
+		calls = append(calls, call)
 		ids = append(ids, card.ID())
 	}
-	return cfg.GateCall(gateslot.CardGateKey, ids...)
-}
-
-// batchGateSpec returns the must-pass gates of one batch attempt's strand, so the agent fixes its own gate failures.
-// The batch's gate call comes first, then rowGates unchanged.
-// The batch's entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
-func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengine.GateSpec) (shuttleengine.GateSpec, error) {
-	call, err := batchGateCall(geom, cards)
+	batchCall, err := cfg.GateCall(gateKeyBatch, ids...)
 	if err != nil {
 		return nil, err
 	}
-	spec := shuttleengine.GateSpec{{Name: batchGateName, Gate: batchGateClosure(geom, batchGateName, call), Attempts: batchGateAttempts}}
+	if last {
+		batchCall += " --" + gateslot.MainPackagesFlag
+	}
+	return append(calls, batchCall), nil
+}
+
+// batchGateSpec returns the must-pass gates of one batch attempt's strand, so the agent fixes its own gate failures.
+// There is one entry per call batchGateCalls returns, in its order, then rowGates unchanged.
+// Each entry runs its call through verifytree.Verify under the geometry's pause hold, with a budget of re-prompts.
+func batchGateSpec(geom Geometry, cards []planparser.Card, last bool, rowGates shuttleengine.GateSpec) (shuttleengine.GateSpec, error) {
+	calls, err := batchGateCalls(geom, cards, last)
+	if err != nil {
+		return nil, err
+	}
+	spec := make(shuttleengine.GateSpec, 0, len(calls)+len(rowGates))
+	for i, call := range calls {
+		name := gateKeyBatch
+		if i < len(cards) {
+			name = gateKeyCard + " " + cards[i].ID()
+		}
+		gate := batchGateClosure(geom, name, call)
+		if i >= len(cards) && geom.ReachPending != nil {
+			gate = verifytree.WithReachTurn(gate, verifytree.ReachTurn{
+				Pending:    func() (verifytree.ReachPending, bool, error) { return geom.ReachPending(gateKeyBatch) },
+				Attempts:   batchGateAttempts,
+				ListedPath: verifytree.ReachListedPath(geom.VerifyDir, batchGateSite),
+			})
+		}
+		spec = append(spec, shuttleengine.GateEntry{Name: name, Gate: gate, Attempts: batchGateAttempts})
+	}
 	return append(spec, rowGates...), nil
 }
 
 // batchGateClosure returns the gate that runs call through verifytree.Verify at each arrival.
-// A dirty tree and a failed run fail with findings the agent reads, and a run that judged no code fails terminally.
+// A dirty tree and a failed run fail with findings the agent reads, and a crashed test runner fails terminally.
 func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
@@ -144,8 +171,8 @@ func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 		case verifytree.StatusDirty:
 			return shuttleengine.GateResult{Findings: verifytree.UncommittedFindings(res.Dirty)}, nil
 		}
-		if res.Unjudged() {
-			return shuttleengine.GateResult{Terminal: true, Findings: unjudgedFindings(res)}, nil
+		if res.RunnerCrash {
+			return shuttleengine.GateResult{Terminal: true, Findings: runnerCrashFindings(res)}, nil
 		}
 		output, err := readVerifyLog(res.Log)
 		if err != nil {
@@ -156,9 +183,9 @@ func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 	}
 }
 
-// unjudgedFindings words a verify that judged no code, which no code change mends.
-func unjudgedFindings(res verifytree.Result) string {
-	return fmt.Sprintf("The verify command's %s, so no test judged the code: %s. No change to the code mends it; before it runs again, note that %s; output: %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log)
+// runnerCrashFindings words a verify whose every failed run crashed its test runner, which no code change mends.
+func runnerCrashFindings(res verifytree.Result) string {
+	return fmt.Sprintf("The verify command's test runner crashed in its run and its one rerun, so no test judged the code: %s. No change to the code mends it; output: %s.", res.Detail, res.Log)
 }
 
 // readVerifyLog returns the content of the verify log at path.
@@ -173,6 +200,7 @@ func readVerifyLog(path string) (string, error) {
 // failureReport builds the verify-failure record of a failed run of command.
 // A timed-out run carries its timeout and the log tail.
 // A failure that names no test carries the log tail alone, and any other carries its failing identities.
+// A log whose failure report holds triage lines under its failed tests adds them to the record.
 func failureReport(command string, attempt, budget int, res verifytree.Result, output string) runplan.VerifyGateReport {
 	report := runplan.VerifyGateReport{Attempt: attempt, Cap: budget, Command: command, ExitCode: res.ExitCode, LogPath: res.Log}
 	if res.TimedOut {
@@ -180,6 +208,7 @@ func failureReport(command string, attempt, budget int, res verifytree.Result, o
 		report.LogTail = runplan.LogTail(output)
 		return report
 	}
+	report.Triage = gateslot.TriageLines(output)
 	failures := runplan.ParseVerifyRun(output, false)
 	if len(failures) == 1 && failures[0].Kind == runplan.FailureKindOpaque {
 		report.LogTail = runplan.LogTail(output)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -58,8 +57,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 	}
 	locate := func(t *testing.T, slug string) func(gateKey string) (string, bool, error) {
 		t.Helper()
-		location := resolve(t, slug)
-		return darnTreeScope(location, recipeTrees(location, shedrun.RecipeDarn))
+		return darnTreeScope(resolve(t, slug))
 	}
 	// landing builds the pair's landing seams over the darn verify source.
 	// The values the seams under test do not read are left minimal.
@@ -80,7 +78,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 			nil,
 			func(string, time.Time) error { return nil },
 			func() (string, error) { return "", nil },
-			darnVerifySource(location, recipeTrees(location, shedrun.RecipeDarn)),
+			darnVerifySource(location),
 			parentLockDeps(location, shedrun.SelfRunID, "", ""),
 		)
 	}
@@ -215,40 +213,6 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 		return
 	}
 
-	if !t.Run("a pair detached at a chain commit of two runs scopes to both runs' trees", func(t *testing.T) {
-		var links []fabricengine.ChainLink
-		var leader string
-		for _, member := range []struct{ slug, file string }{{"chainone", "docs/one.md"}, {"chaintwo", "tools/two.go"}} {
-			hubforge.AddPair(t, hub, member.slug)
-			dir := hub.PairCodeWorktree(member.slug)
-			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(member.file)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			head := gitkit.CommitFile(t, dir, member.file, "package tools\n", "member work")
-			links = append(links, fabricengine.ChainLink{Slug: member.slug, TaskHead: head, Message: "land " + member.slug})
-			if leader == "" {
-				leader = member.slug
-			}
-		}
-		handle, err := fabricengine.Open(resolve(t, leader))
-		if err != nil {
-			t.Fatalf("fabricengine.Open: %v", err)
-		}
-		chain, err := handle.BuildLandingChain(gitkit.RevParse(t, prime, "HEAD"), links)
-		if err != nil || len(chain.Commits) != 2 {
-			t.Fatalf("BuildLandingChain() = %+v, %v; want two commits", chain, err)
-		}
-		if err := handle.CheckoutDetached(chain.Commits[1].Commit); err != nil {
-			t.Fatalf("CheckoutDetached: %v", err)
-		}
-
-		seed(t, `tree_scope: {"docs": "./docs/...", "tools": "./tools/..."}`)
-		assertAnswer(t, locate(t, leader), "./docs/... ./tools/...", true)
-		seed(t, trees)
-	}) {
-		return
-	}
-
 	if !t.Run("a tree key with a leading dot is refused with the editor way forward", func(t *testing.T) {
 		seed(t, `tree_scope: {"./tools": ""}`)
 		assertRefusal(t, seam, "./tools", "lym config darn's editor")
@@ -269,7 +233,7 @@ func TestDarnTreeScope_ClassifiesAtEachCall(t *testing.T) {
 
 	if !t.Run("a darn.yaml that does not unmarshal is refused with the hub config way forward", func(t *testing.T) {
 		seed(t, trees)
-		path := filepath.Join(fabriclayout.BoardDir(hub.Path), "_lym", "config", "darn.yaml")
+		path := filepath.Join(fabricengine.BoardDir(hub.Path), "_lym", "config", "darn.yaml")
 		if err := os.WriteFile(path, []byte("writer: [\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}

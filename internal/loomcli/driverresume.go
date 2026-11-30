@@ -19,7 +19,7 @@ import (
 
 // driverResumeSendAttempts and driverResumeSendInterval bound the wait for a parked driver's pane to be ready for input.
 // The bound applies when the engine has no idle reading.
-// Against Claude, the send's own shuttle.send_ready_timeout_s window bounds that wait instead.
+// Against Claude, the send's own send_ready_timeout_s window bounds that wait instead.
 // The attempt count is the cap rather than elapsed time, so a fake wait in a test cannot loop forever.
 const (
 	driverResumeSendAttempts = 20
@@ -64,24 +64,6 @@ func driverBusyMessage(err error, retry string) string {
 	return err.Error() + `; clear or send the draft in the driver's pane, then run "` + retry + `" again, or run "lym batten run <slug>" from the prime`
 }
 
-// pausedPaneError is the refusal of a resume line that a pause kept out of the driver's pane.
-// Its text carries the way forward for the verb's own retry.
-// The send's error stays in the chain for a caller that tells refusals apart.
-type pausedPaneError struct {
-	refusal error
-	sendErr error
-}
-
-// Error implements error.
-func (e *pausedPaneError) Error() string {
-	return "loom: the driver's pane is held by a pause: " + e.refusal.Error()
-}
-
-// Unwrap returns both wrapped errors for errors.Is and errors.As.
-func (e *pausedPaneError) Unwrap() []error {
-	return []error{e.refusal, e.sendErr}
-}
-
 // resumeParkedDriver resumes the live, parked driver strand guid by typing driverResumeLine into its pane.
 // It then removes the park marker and the resume-report file.
 //
@@ -97,7 +79,6 @@ func (e *pausedPaneError) Unwrap() []error {
 // Re-sending could therefore type the line into the driver twice.
 // A send a pause covers (shuttleengine.ErrPaused) makes no further attempt.
 // It is refused with the pause's way forward, which names the resume that lifts it and then retry.
-// That refusal still wraps shuttleengine.ErrPaused, so the caller can give it its envelope kind.
 // A failure leaves the marker in place, and its message names retry, the calling verb, as the way to try again.
 // It returns the path of the stop report the driver is asked to write.
 func (c *loomCLI) resumeParkedDriver(guid, retry string) (string, error) {
@@ -125,10 +106,7 @@ func (c *loomCLI) resumeParkedDriver(guid, retry string) (string, error) {
 		logger.Warn("loom: could not resume the parked driver", "guid", guid, "attempts", attempts, "err", sendErr)
 		var paused *shuttleengine.PausedError
 		if errors.As(sendErr, &paused) {
-			return "", &pausedPaneError{
-				refusal: pauserecord.CoveredError(paused.Entry, paused.Slug, fmt.Sprintf("run %q again", retry)),
-				sendErr: sendErr,
-			}
+			return "", fmt.Errorf("loom: the driver's pane is held by a pause: %w", pauserecord.CoveredError(paused.Entry, paused.Slug, fmt.Sprintf("run %q again", retry)))
 		}
 		if errors.Is(sendErr, shuttleengine.ErrSessionBusy) {
 			return "", fmt.Errorf("loom: the driver's pane did not take the resume line: %w", sendErr)

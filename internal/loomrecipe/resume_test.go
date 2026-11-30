@@ -61,13 +61,13 @@ func resetCurrentProducer(t *testing.T, statusPath, statusLockPath, currentProdu
 func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
-	writeBatcherConfig(t, env.AnchorPath, "profiles: [not valid yaml\n")
+	writeBatcherConfig(t, env.AnchorPath, "active: [not valid yaml\n")
 
 	shed1, err := New(shedrun.RecipeTapestry, env, paths)
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed1, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed1.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result1, err := shed1.Run(context.Background())
 	if err != nil {
 		t.Fatalf("first Run() error = %v; want nil", err)
@@ -79,13 +79,13 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWebster)
 	}
 
-	writeBatcherConfig(t, env.AnchorPath, "profiles: {}\n")
+	writeBatcherConfig(t, env.AnchorPath, `active: "identity"`+"\n")
 
 	shed2, err := New(shedrun.RecipeTapestry, env, paths)
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed2, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed2.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
@@ -132,7 +132,7 @@ func TestResume_CrashRecoveryRecallsUnconditionally(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed1, loomshed.NamePreflight, counting)
+	shed1.Producers[0].Producer = counting
 	result1, err := shed1.Run(context.Background())
 	if err != nil {
 		t.Fatalf("first Run() error = %v; want nil", err)
@@ -150,7 +150,7 @@ func TestResume_CrashRecoveryRecallsUnconditionally(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed2, loomshed.NamePreflight, counting)
+	shed2.Producers[0].Producer = counting
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
@@ -176,7 +176,7 @@ func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed1, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed1.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result1, err := shed1.Run(context.Background())
 	if err != nil {
 		t.Fatalf("first Run() error = %v; want nil", err)
@@ -212,7 +212,7 @@ func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed2, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed2.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result2, err := shed2.Run(context.Background())
 	if err != nil {
 		t.Fatalf("second Run() error = %v; want nil", err)
@@ -245,7 +245,7 @@ func TestBounceRouting_StuckContinuesAtDeclaredTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
@@ -275,13 +275,13 @@ func TestBounceRouting_StuckContinuesAtDeclaredTarget(t *testing.T) {
 func TestBounceRouting_EmptyTargetBlocksInstead(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
-	writeBatcherConfig(t, env.AnchorPath, "profiles: [not valid yaml\n")
+	writeBatcherConfig(t, env.AnchorPath, "active: [not valid yaml\n")
 
 	shed, err := New(shedrun.RecipeTapestry, env, paths)
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
@@ -293,7 +293,7 @@ func TestBounceRouting_EmptyTargetBlocksInstead(t *testing.T) {
 		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NameWebster)
 	}
 	// The block reason carries the batcher fault's own cause, not a generic missing-OnStuck message.
-	const wantPrefix = "batchifier did not resolve: "
+	const wantPrefix = "active batchifier did not resolve: "
 	if !strings.HasPrefix(result.Reason, wantPrefix) {
 		t.Errorf("Run() Reason = %q; want prefix %q", result.Reason, wantPrefix)
 	}
@@ -324,7 +324,7 @@ func TestBounceRouting_BudgetExhaustionBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
@@ -376,7 +376,7 @@ func TestResume_DiscussionWriteRespawnsRatherThanReportDoneOffFileExistence(t *t
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
@@ -438,7 +438,7 @@ func TestResume_LiveMatchingRunAttachesInsteadOfRespawning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
-	setRowProducer(t, shed, loomshed.NamePreflight, fakeAlwaysDoneProducer{})
+	shed.Producers[0].Producer = fakeAlwaysDoneProducer{}
 	result, err := shed.Run(context.Background())
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)

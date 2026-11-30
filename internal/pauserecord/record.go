@@ -19,9 +19,26 @@ const RecordFileName = "record.json"
 // ScopeHub is the scope of an entry that covers every pair and the prime.
 const ScopeHub = "hub"
 
+// OwnerCaller is the Caller a legacy pause entry carried for a run owned by another machine.
+// No code path writes it now; the name stays declared so the upgrade's first read recognises and drops such entries.
+const OwnerCaller = "owner"
+
+// AdoptCaller is the legacy Caller of the pause entry an older `lym adopt` wrote.
+// It sat on a run, or a released task, that adopt took over.
+// No code writes it now.
+// The upgrade's first read turns a standing one into the Bolt model.
+// CoverageOf still reads one as held.
+const AdoptCaller = "adopt"
+
+// HoldCaller is the legacy Caller of the pause entry an older `lym adopt` left on a run it took over.
+// A released task it took over carries it too.
+// No code writes it now.
+// The upgrade's first read turns a standing one into the Bolt model.
+// CoverageOf still reads one as held.
+const HoldCaller = "adopt-hold"
+
 // BoltHoldCaller is the Caller of the slug entry a machine writes for one of its runs while a Bolt hold stands.
 // It holds the run's processes and network calls on that machine, and the machine's dobby lifts it once the hold clears.
-// An entry carrying a hold reason becomes a hold instead, which only a resume naming its slug lifts.
 const BoltHoldCaller = "bolt-hold"
 
 // Retention is how long a resumed entry stays in the record.
@@ -64,10 +81,6 @@ type Entry struct {
 	ResumedAt time.Time `json:"resumed_at"`
 	// Machine is the machine of the hold the entry stands for, set on a BoltHoldCaller entry.
 	Machine string `json:"machine,omitempty"`
-	// HoldReason is set on a slug entry the orch set as a hold of the run, and says why it holds the run.
-	// Such an entry stands through a resume with no slug, and only a resume naming the slug lifts it.
-	// A run whose pause was a hold is never resumed when the pause lifts.
-	HoldReason string `json:"hold_reason,omitempty"`
 }
 
 // Record is the whole file: at most one live entry per scope.
@@ -90,15 +103,14 @@ type Coverage struct {
 	Entry Entry
 	// Intervals holds every interval of every entry covering the slug, live and resumed.
 	Intervals []Interval
-	// Held reports whether a live entry of the slug's own scope carries BoltHoldCaller.
+	// OwnerHeld reports whether a live entry of the slug's own scope carries OwnerCaller.
+	// It is set even when another entry is the covering one.
+	OwnerHeld bool
+	// Held reports whether a live entry of the slug's own scope carries AdoptCaller, HoldCaller or BoltHoldCaller.
 	// It is set even when another entry is the covering one.
 	Held bool
 	// HoldMachine is the Machine of the BoltHoldCaller entry that set Held, empty when none did.
 	HoldMachine string
-	// HoldReason is the HoldReason of a live entry covering the slug that carries one, empty when none does.
-	HoldReason string
-	// HoldLiftedAt is the latest resume of a retained entry covering the slug that carried a hold reason, zero when none did.
-	HoldLiftedAt time.Time
 }
 
 // Read returns the record at path, or the empty record when the file does not exist.
@@ -233,31 +245,31 @@ func ClaimSession(path, slug string, session Session, now time.Time) (Entry, boo
 
 // CoverageOf returns the covering live entry for slug and the interval of every entry covering it.
 // A live entry's interval runs from its pause to now, a resumed one's to its resume.
-// Held is set when a live entry of slug's own scope carries BoltHoldCaller.
-// HoldMachine then names that entry's machine.
-// HoldReason is set when a live entry covering slug carries a hold reason.
-// HoldLiftedAt is set when a resumed entry covering slug carried one.
+// OwnerHeld is set when a live entry of slug's own scope carries OwnerCaller.
+// Held is set when one carries AdoptCaller, HoldCaller or BoltHoldCaller.
+// HoldMachine then names a BoltHoldCaller entry's machine.
 func (r Record) CoverageOf(slug string, now time.Time) Coverage {
 	var coverage Coverage
 	coverage.Entry, coverage.Covered = r.Covering(slug)
 	for _, entry := range r.Live {
-		if slug != "" && entry.Scope == slug && entry.Caller == BoltHoldCaller {
-			coverage.Held = true
-			coverage.HoldMachine = entry.Machine
+		if slug != "" && entry.Scope == slug {
+			switch entry.Caller {
+			case OwnerCaller:
+				coverage.OwnerHeld = true
+			case AdoptCaller, HoldCaller:
+				coverage.Held = true
+			case BoltHoldCaller:
+				coverage.Held = true
+				coverage.HoldMachine = entry.Machine
+			}
 		}
 		if entry.covers(slug) {
 			coverage.Intervals = append(coverage.Intervals, Interval{Start: entry.PausedAt, End: now})
-			if entry.HoldReason != "" {
-				coverage.HoldReason = entry.HoldReason
-			}
 		}
 	}
 	for _, entry := range r.Resumed {
 		if entry.covers(slug) {
 			coverage.Intervals = append(coverage.Intervals, Interval{Start: entry.PausedAt, End: entry.ResumedAt})
-			if entry.HoldReason != "" && entry.ResumedAt.After(coverage.HoldLiftedAt) {
-				coverage.HoldLiftedAt = entry.ResumedAt
-			}
 		}
 	}
 	return coverage
@@ -314,27 +326,15 @@ func holdMachineName(e Entry) string {
 
 // CoveredError renders the refusal an entry point returns when entry covers its run.
 // The refusal names the resume that lifts the hold and the retry to make after it.
-// An entry carrying BoltHoldCaller reads as an adopt's hold on its machine instead, even when it carries a hold reason:
-// the refusal names no resume to run while the adopt's hold stands, since that resume is refused.
-// With no hold reason the entry lifts when the adopt's hold clears;
-// with one, the refusal names the reason and the resume of its slug to run after the adopt's hold clears.
-// Any other entry carrying a hold reason names that reason and the resume of its slug, the one resume that lifts it.
+// An entry carrying BoltHoldCaller reads as an adopt's hold on its machine instead:
+// the refusal names no resume, since the hold lifts when the adopt's hold clears.
 func CoveredError(e Entry, slug, retry string) error {
 	if e.Caller == BoltHoldCaller {
 		machine := holdMachineName(e)
-		if e.HoldReason != "" {
-			return fmt.Errorf("pause: an adopt on machine %s holds this run since %s (held for: %s); way forward: wait for that adopt's hold to clear, "+
-				"then run \"lym tender resume %s\", then %s; if machine %s has stopped, ask the operator",
-				machine, e.PausedAt.Format(time.RFC3339), e.HoldReason, e.Scope, retry, machine)
-		}
 		return fmt.Errorf("pause: an adopt on machine %s holds this run since %s; way forward: wait for that adopt's hold to clear, "+
 			"which lifts this entry at the next tick of the worktree's dobby (with no dobby running, `lym beam start` starts one), "+
 			"then %s; if machine %s has stopped, ask the operator",
 			machine, e.PausedAt.Format(time.RFC3339), retry, machine)
-	}
-	if e.HoldReason != "" {
-		return fmt.Errorf("pause: a hold of %s has held this run since %s: %s; way forward: run \"lym tender resume %s\", then %s",
-			e.Scope, e.PausedAt.Format(time.RFC3339), e.HoldReason, e.Scope, retry)
 	}
 	pause, resume := "a hub-wide pause", `"lym tender resume"`
 	if e.Scope != ScopeHub {

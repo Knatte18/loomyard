@@ -1,4 +1,4 @@
-// mergeerrors_test.go asserts the pinned Error() strings and the guard-error accessors.
+// mergeerrors_test.go asserts the pinned Error() strings and the sort and dedup of newMergeGuardError.
 // Error output and closed-set constants on the merge error surface must not leak warp/weft/host vocabulary.
 
 package fabricengine
@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -23,6 +22,11 @@ func TestMergeErrors_PinnedStrings(t *testing.T) {
 			name: "MergeGuardError",
 			err:  &MergeGuardError{Reasons: []string{"a", "b"}},
 			want: "fabricengine: merge preconditions failed: a; b",
+		},
+		{
+			name: "MergeGuardErrorParked",
+			err:  &MergeGuardError{Reasons: []string{mergeReasonRecordsUnsettled}, Parked: true},
+			want: `fabricengine: merge preconditions failed: merge records step unfinished; the merge is left in progress: run "lym fabric merge --abort", then merge again`,
 		},
 		{
 			name: "ErrMergeInRequired",
@@ -45,6 +49,11 @@ func TestMergeErrors_PinnedStrings(t *testing.T) {
 			want: `fabricengine: merge conclude did not finish; run "lym fabric merge --continue" again`,
 		},
 		{
+			name: "ErrUnmergeableState",
+			err:  &ErrUnmergeableState{},
+			want: "fabricengine: merge produced conflicts outside the fabric-managed tree; operator intervention required",
+		},
+		{
 			name: "ErrMergeInProgress",
 			err:  &ErrMergeInProgress{},
 			want: `fabricengine: a merge is in progress; run "lym fabric merge --continue" or "lym fabric merge --abort" first`,
@@ -54,6 +63,44 @@ func TestMergeErrors_PinnedStrings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.err.Error(); got != tt.want {
 				t.Errorf("%s.Error() = %q; want %q", tt.name, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMergeErrors_NewMergeGuardErrorSortsAndDeduplicates(t *testing.T) {
+	tiergate.Require(t, 0)
+	tests := []struct {
+		name    string
+		reasons []string
+		want    []string
+	}{
+		{
+			name:    "unsorted",
+			reasons: []string{mergeReasonWorktreeDirty, mergeReasonAlreadyInProgress},
+			want:    []string{mergeReasonAlreadyInProgress, mergeReasonWorktreeDirty},
+		},
+		{
+			name:    "duplicates",
+			reasons: []string{mergeReasonNotSynced, mergeReasonNotSynced, mergeReasonSourceNotFound},
+			want:    []string{mergeReasonNotSynced, mergeReasonSourceNotFound},
+		},
+		{
+			name:    "empty",
+			reasons: nil,
+			want:    []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := newMergeGuardError(tt.reasons)
+			if len(got.Reasons) != len(tt.want) {
+				t.Fatalf("newMergeGuardError(%v).Reasons = %v; want %v", tt.reasons, got.Reasons, tt.want)
+			}
+			for i := range tt.want {
+				if got.Reasons[i] != tt.want[i] {
+					t.Errorf("newMergeGuardError(%v).Reasons = %v; want %v", tt.reasons, got.Reasons, tt.want)
+				}
 			}
 		})
 	}
@@ -75,7 +122,7 @@ func assertNoVocabularyLeak(t *testing.T, label, s string) {
 	}
 }
 
-// TestMergeGuardError_WorktreeDirty pins each accessor's coupling to its guard-reason constant.
+// TestMergeGuardError_WorktreeDirty pins the accessor's coupling to the unexported mergeReasonWorktreeDirty constant.
 // A guard error with the dirty-worktree reason reports true; one with any other single reason reports false.
 // One carrying the dirty reason alongside others still reports true.
 // The coverage lives here rather than in the consumer (internal/landingshed),
@@ -94,27 +141,27 @@ func TestMergeGuardError_WorktreeDirty(t *testing.T) {
 	}{
 		{
 			name:    "dirty reason alone",
-			reasons: []string{fabriccore.MergeReasonWorktreeDirty},
+			reasons: []string{mergeReasonWorktreeDirty},
 			dirty:   true,
 		},
 		{
 			name:       "a different single reason",
-			reasons:    []string{fabriccore.MergeReasonAlreadyInProgress},
+			reasons:    []string{mergeReasonAlreadyInProgress},
 			inProgress: true,
 		},
 		{
 			name:      "not-synced reason alone",
-			reasons:   []string{fabriccore.MergeReasonNotSynced},
+			reasons:   []string{mergeReasonNotSynced},
 			notSynced: true,
 		},
 		{
 			name:     "detached reason alone",
-			reasons:  []string{fabriccore.MergeReasonDetachedHead},
+			reasons:  []string{mergeReasonDetachedHead},
 			detached: true,
 		},
 		{
 			name:       "dirty reason alongside others",
-			reasons:    []string{fabriccore.MergeReasonAlreadyInProgress, fabriccore.MergeReasonWorktreeDirty, fabriccore.MergeReasonNotSynced},
+			reasons:    []string{mergeReasonAlreadyInProgress, mergeReasonWorktreeDirty, mergeReasonNotSynced},
 			dirty:      true,
 			inProgress: true,
 			notSynced:  true,

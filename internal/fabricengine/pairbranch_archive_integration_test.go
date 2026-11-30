@@ -8,21 +8,19 @@
 package fabricengine_test
 
 import (
+	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// wantArchiveTag returns the archive tag name a teardown derives for slug and tip.
+// wantArchiveTag returns the archive tag name archiveWeftTip derives for slug and tip.
 func wantArchiveTag(slug, tip string) string {
 	return "archive/" + slug + "/" + tip[:12]
 }
@@ -32,7 +30,8 @@ func wantArchiveTag(slug, tip string) string {
 // An orphan whose origin tip diverges from the local one gets a tag at each tip;
 // the sweep pushes no branch, and the origin branch is deleted under a lease on the tip the archive read.
 // A branch origin moved between that read and the delete stays on origin and is reported kept.
-// A slug whose teardown lock is held is skipped whole, and a pair a worktree turned live under the lock gets no entry.
+// A slug whose teardown lock is held is skipped whole; a pair a worktree turned live under the lock gets no entry,
+// and a lock directory that cannot be made keeps the branch with an entry error.
 // The moved row sets a package-level hook, so neither the test nor that row is parallel.
 func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -46,14 +45,14 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		weftRoot := mustRecordsRepoRoot(t, l)
 		tips := make(map[string]string, len(slugs))
 		for _, slug := range slugs {
-			branch := fabriclayout.RecordsBranchName(slug)
+			branch := fabricengine.RecordsBranchName(slug)
 			mustCreateOrphanWeftBranch(t, weftRoot, branch)
 			tips[slug] = gitkit.RevParse(t, weftRoot, branch)
 		}
 
 		// A diverged orphan: origin's weft tip and the local one each hold a commit the other lacks.
 		const divergedSlug = "cleanup-archive-diverged"
-		divergedBranch := fabriclayout.RecordsBranchName(divergedSlug)
+		divergedBranch := fabricengine.RecordsBranchName(divergedSlug)
 		mustCreateOrphanWeftBranch(t, weftRoot, divergedBranch)
 		mustPushBranch(t, weftRoot, divergedBranch)
 		pushCommitToOrigin(t, h.RecordsBare, divergedBranch)
@@ -65,42 +64,9 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		localDivergedTip = strings.TrimSpace(localDivergedTip)
 		gitkit.MustRun(t, weftRoot, "git", "branch", "-f", divergedBranch, localDivergedTip)
 
-		// The last orphan in listing order is the diverged one, whose facts the snapshot ends on.
-		snapshot, err := fabricengine.CleanupSnapshotForTest(h.Topology, l, true, true)
-		if err != nil {
-			t.Fatalf("CleanupSnapshotForTest: %v", err)
-		}
-		if want := []fabriccore.Phase{fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
-			t.Errorf("phases = %v; want %v", snapshot.Phases, want)
-		}
-		facts := snapshot.Cleanup
-		prime := gitkit.CurrentBranch(t, l.WorktreePath())
-		if facts.PrimaryBranch != fabriclayout.RecordsBranchName(prime) || !facts.LiveWarpBranches[prime] || facts.OriginRemote != "origin" ||
-			facts.Worktree != l.WorktreePath() || facts.BranchPrefix != "" || facts.RecordsRootError != "" || facts.OriginURLError != "" {
-			t.Errorf("facts = %+v; want the prime's branch live and primary, an origin and no pre-check failure", facts)
-		}
-		wantOrphan := fabriccore.CleanupOrphanFacts{Slug: divergedSlug, Tip: localDivergedTip}
-		if got := facts.Branches[facts.Current]; got.Name != divergedBranch || got.WorktreePath != "" || got.Orphan != wantOrphan {
-			t.Errorf("current branch = %+v; want %s with orphan %+v", got, divergedBranch, wantOrphan)
-		}
-
 		res, err := h.Topology.Cleanup(l, true, false, true)
 		if err != nil {
 			t.Fatalf("Cleanup(apply=true, remote=true) error = %v", err)
-		}
-		tagPushed := "tag_pushed " + filepath.Base(weftRoot)
-		wantMutations := []string{
-			"branch_deleted " + fabriclayout.RecordsBranchName(slugs[0]),
-			tagPushed,
-			"branch_deleted " + fabriclayout.RecordsBranchName(slugs[1]),
-			tagPushed,
-			"branch_deleted " + divergedBranch,
-			tagPushed,
-			tagPushed,
-			"remote_branch_deleted " + divergedBranch,
-		}
-		if got := mutationLines(res.Mutations); !slices.Equal(got, wantMutations) {
-			t.Errorf("mutations = %q; want %q", got, wantMutations)
 		}
 
 		diverged := findCleanupEntry(t, res.Entries, divergedBranch)
@@ -121,7 +87,7 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		}
 
 		for _, slug := range slugs {
-			branch := fabriclayout.RecordsBranchName(slug)
+			branch := fabricengine.RecordsBranchName(slug)
 			wantTag := wantArchiveTag(slug, tips[slug])
 			entry := findCleanupEntry(t, res.Entries, branch)
 			if !entry.Deleted || entry.ArchiveTag != wantTag {
@@ -144,7 +110,7 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 
 	t.Run("OriginMovedBeforeTheDeleteKeepsItsBranch", func(t *testing.T) {
 		const slug = "cleanup-archive-moved"
-		branch := fabriclayout.RecordsBranchName(slug)
+		branch := fabricengine.RecordsBranchName(slug)
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		weftRoot := mustRecordsRepoRoot(t, h.Location)
 		mustCreateOrphanWeftBranch(t, weftRoot, branch)
@@ -173,7 +139,7 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		t.Parallel()
 
 		const heldSlug, freeSlug = "cleanup-lock-held", "cleanup-lock-free"
-		heldBranch, freeBranch := fabriclayout.RecordsBranchName(heldSlug), fabriclayout.RecordsBranchName(freeSlug)
+		heldBranch, freeBranch := fabricengine.RecordsBranchName(heldSlug), fabricengine.RecordsBranchName(freeSlug)
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		weftRoot := mustRecordsRepoRoot(t, h.Location)
 		for _, branch := range []string{heldBranch, freeBranch} {
@@ -209,7 +175,7 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		t.Parallel()
 
 		const slug = "cleanup-turned-live"
-		branch := fabriclayout.RecordsBranchName(slug)
+		branch := fabricengine.RecordsBranchName(slug)
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 		weftRoot := mustRecordsRepoRoot(t, h.Location)
 		mustCreateOrphanWeftBranch(t, weftRoot, branch)
@@ -233,6 +199,37 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		}
 		if tags := archiveTagsAt(t, h.RecordsBare); len(tags) != 0 {
 			t.Errorf("origin archive tags = %v; want none for a pair found live", tags)
+		}
+	})
+
+	t.Run("KeepsTheBranchWhenTheLockDirectoryCannotBeMade", func(t *testing.T) {
+		t.Parallel()
+
+		const slug = "cleanup-lock-dir-blocked"
+		branch := fabricengine.RecordsBranchName(slug)
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		weftRoot := mustRecordsRepoRoot(t, h.Location)
+		mustCreateOrphanWeftBranch(t, weftRoot, branch)
+		mustPushBranch(t, weftRoot, branch)
+		scratch := fabricengine.HubScratchDir(h.Path)
+		if err := os.MkdirAll(scratch, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", scratch, err)
+		}
+		if err := os.WriteFile(filepath.Join(scratch, "teardown"), []byte("not a directory"), 0o644); err != nil {
+			t.Fatalf("plant a file at the teardown lock directory: %v", err)
+		}
+
+		res, err := h.Topology.Cleanup(h.Location, true, false, true)
+		if err != nil {
+			t.Fatalf("Cleanup(apply=true, remote=true) error = %v; want the lock error on the entry only", err)
+		}
+
+		entry := findCleanupEntry(t, res.Entries, branch)
+		if entry.Error == "" || entry.Skipped || entry.Deleted {
+			t.Errorf("entry = %+v; want Error set, not Skipped and not Deleted", *entry)
+		}
+		if !gitkit.BranchExists(t, weftRoot, branch) || !gitkit.BranchExists(t, h.RecordsBare, branch) {
+			t.Errorf("branch %q gone locally or on origin; want it kept", branch)
 		}
 	})
 }
@@ -261,8 +258,40 @@ func TestCleanup_ArchiveFailureKeepsTheLocalTagAndContinuesSweep(t *testing.T) {
 	if entry.Error == "" || !entry.Deleted {
 		t.Errorf("entry = %+v; want Error set and Deleted true", *entry)
 	}
-	slug, _ := fabriclayout.WeftWarpSlug(branch)
-	if got := gitkit.RevParse(t, weftRoot, "refs/tags/"+fabriclayout.ArchiveTagName(slug, tip)); got != tip {
+	slug, _ := fabricengine.WeftWarpSlug(branch)
+	if got := gitkit.RevParse(t, weftRoot, "refs/tags/"+fabricengine.ArchiveTagName(slug, tip)); got != tip {
 		t.Errorf("local archive tag points at %s; want the orphan's tip %s kept", got, tip)
+	}
+}
+
+// TestCleanup_NoOriginDeletesAndReportsArchiveSkip covers a weft repo with no origin:
+// the orphan is deleted and the result reports the skipped archive once.
+//
+//testtiming:keep no archive tag on the entry and a reported skip reason when the weft repo has no origin
+func TestCleanup_NoOriginDeletesAndReportsArchiveSkip(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const branch = "cleanup-archive-noorigin-weft"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	l := h.Location
+	weftRoot := mustRecordsRepoRoot(t, l)
+	mustCreateOrphanWeftBranch(t, weftRoot, branch)
+	mustRemoveOrigin(t, weftRoot)
+
+	res, err := h.Topology.Cleanup(l, true, false, false)
+	if err != nil {
+		t.Fatalf("Cleanup(apply=true) error = %v", err)
+	}
+
+	entry := findCleanupEntry(t, res.Entries, branch)
+	if !entry.Deleted || entry.Error != "" || entry.ArchiveTag != "" {
+		t.Errorf("entry = %+v; want Deleted, no Error, no ArchiveTag", *entry)
+	}
+	if res.ArchiveSkippedReason == "" {
+		t.Error("ArchiveSkippedReason is empty; want the no-origin skip reported")
+	}
+	if gitkit.BranchExists(t, weftRoot, branch) {
+		t.Errorf("branch %q still present after Cleanup", branch)
 	}
 }

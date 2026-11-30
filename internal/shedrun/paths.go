@@ -44,20 +44,8 @@ const tacklerMarkerFileName = "tackler-inflight.json"
 // driverLockFileName is the filename of the Go-driver lock, whose path DriverLock returns.
 const driverLockFileName = "driver.lock"
 
-// driveWaitFileName is the filename of the Go driver's wait record, whose path DriveWaitRecord returns.
-const driveWaitFileName = "drive-wait.json"
-
 // settleRecordsFileName is the filename of the Go driver's settle records, whose path SettleRecords returns.
 const settleRecordsFileName = "go-settle.jsonl"
-
-// stopRecordFileName is the filename of the Go driver's stop record, whose path StopRecordFile returns.
-const stopRecordFileName = "go-stop.json"
-
-// stopRecordLockSuffix ends the name of the lock guarding the run's stop record.
-const stopRecordLockSuffix = ".lock"
-
-// mergeInBaseFileName is the filename of the merge-in base file, whose path MergeInBaseFile returns.
-const mergeInBaseFileName = "merge-in-base"
 
 // alignmentDirName is the segment under a run's directory that holds its alignment attempts, one directory per point.
 const alignmentDirName = "alignment"
@@ -115,18 +103,12 @@ func ParseBattenWatched(data []byte) (pid int, scratchDir, producer string, err 
 	return pid, scratchDir, producer, nil
 }
 
-// StartNotParkedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
+// StartNotParkedKind is the envelope "kind" of the `lym loom start` refusal.
 // It fires for a live driver whose run has halted at a hand-back but whose park marker is not written yet.
 // That refusal is retryable.
 // The driver is still writing its stop report and committing its records, and parks within seconds.
-// Both verbs wait for the park before they refuse, unless they are called with NoWaitFlag.
 // It is exported so battencli recognises the refusal by this one declared value rather than by its message text.
 const StartNotParkedKind = "driver_not_parked"
-
-// NoWaitFlag is the flag of `lym loom start` and `lym loom resume` that skips the wait for the driver to park.
-// With it, both verbs refuse with StartNotParkedKind at once.
-// A caller that retries the refusal itself, on a probe of its own, passes it so its tick never blocks on the wait.
-const NoWaitFlag = "no-wait"
 
 // StartDriverBusyKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
 // It is for a parked driver whose pane would not take the resume line:
@@ -142,12 +124,6 @@ const StartDriverBusyKind = "driver_busy"
 // Batten's InnerRun row never counts it as a failed spawn.
 const StartOwnedElsewhereKind = "owned_elsewhere"
 
-// StartPausedKind is the envelope "kind" of the `lym loom start` and `lym loom resume` refusal.
-// It is for a run a live pause covers.
-// That refusal is retryable once the pause lifts.
-// It is exported so batten's InnerRun row marks the refusal by this one declared value, not by its message text.
-const StartPausedKind = "paused"
-
 // ResumeReportFileName is the filename of the resume-report file, whose path ResumeReport returns.
 // The file holds the park marker's content on its first line.
 // On its second line it holds the stop-report path the resume branch picked for that park.
@@ -162,6 +138,7 @@ const StartMergeInProgressKind = "merge_in_progress"
 // RunDir returns the path to the durable, fabric-synced directory holding a single run's seed.json and status.json.
 // It joins the given *lymcwd.Location's AnchorPath() with lymdirs.LymDirName, shedDirName and the run's segment.
 // runSegment picks the segment: the worktree slug for SelfRunID.
+// The legacy "self" directory serves when only that one exists.
 func RunDir(l *lymcwd.Location, runID string) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.LymDirName, shedDirName, runSegment(l, runID))
 }
@@ -226,12 +203,6 @@ func ScratchDir(l *lymcwd.Location, runID string) string {
 	return filepath.Join(l.AnchorPath(), lymdirs.DotLymDirName, shedDirName, runSegment(l, runID))
 }
 
-// MergeInBaseFile returns the path to the ephemeral file that holds the task head a merge-in started from.
-// It is merge-in-base under ScratchDir(l, runID).
-func MergeInBaseFile(l *lymcwd.Location, runID string) string {
-	return filepath.Join(ScratchDir(l, runID), mergeInBaseFileName)
-}
-
 // StepsDir returns the path to the ephemeral directory of a run's `lym shed step` records.
 // It sits under ScratchDir(l, runID).
 func StepsDir(l *lymcwd.Location, runID string) string {
@@ -275,6 +246,13 @@ func PullRequestRecordLock(l *lymcwd.Location, runID string) string {
 // It is the pathspec a records commit takes for the record.
 func PullRequestRecordRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), pullRequestRecordFileName)
+}
+
+// LegacyPullRequestRecord returns the path where the run's pull request record lived while it was never-tracked.
+// It is pull-request.json under ScratchDir(l, runID).
+// A record found only there is moved to PullRequestRecord's path once, so a run in flight keeps its pull request.
+func LegacyPullRequestRecord(l *lymcwd.Location, runID string) string {
+	return filepath.Join(ScratchDir(l, runID), pullRequestRecordFileName)
 }
 
 // ParentNoticeFile returns the path to the ephemeral file, pre-push-parent-notice under ScratchDir(l, runID).
@@ -323,7 +301,7 @@ func BattenWatchedMarker(l *lymcwd.Location, runID string) string {
 // GateFindingsFile returns the path to the ephemeral gate findings file of the row named row.
 // It sits under ScratchDir(l, runID).
 // There is one file per row: the row's producer writes it when its gate is exhausted,
-// and a later call whose gates pass leaves it in place.
+// and the row's next call whose gates pass removes it.
 // A goto, a resume and a pause leave the scratch directory alone, so the file outlives them.
 func GateFindingsFile(l *lymcwd.Location, runID, row string) string {
 	return filepath.Join(ScratchDir(l, runID), gateFindingsDirName, row+gateFindingsFileSuffix)
@@ -352,24 +330,6 @@ func StatusRel(l *lymcwd.Location, runID string) string {
 // It exists so a caller building a fabric commit pathspec never has to name a segment shedrun owns.
 func SettleRecordsRel(l *lymcwd.Location, runID string) string {
 	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), settleRecordsFileName)
-}
-
-// StopRecordFile returns the path to the Go driver's durable stop record, stopRecordFileName under RunDir(l, runID).
-// It sits beside the settle records, and a status commit stages it through StopRecordRel.
-func StopRecordFile(l *lymcwd.Location, runID string) string {
-	return filepath.Join(RunDir(l, runID), stopRecordFileName)
-}
-
-// StopRecordLock returns the path to the advisory lock guarding StopRecordFile(l, runID).
-// lock.TrackedFileLockPath places it in the never-tracked lock directory, outside the tracked run directory.
-func StopRecordLock(l *lymcwd.Location, runID string) string {
-	return lock.TrackedFileLockPath(StopRecordFile(l, runID), stopRecordLockSuffix)
-}
-
-// StopRecordRel returns the worktree-anchor-relative form of StopRecordFile's path.
-// It exists so a caller building a fabric commit pathspec never has to name a segment shedrun owns.
-func StopRecordRel(l *lymcwd.Location, runID string) string {
-	return filepath.Join(lymdirs.LymDirName, shedDirName, runSegment(l, runID), stopRecordFileName)
 }
 
 // noticeEpisodeFileName is the file in a run's durable directory holding the keys of the notices dobby sent for it.
@@ -430,12 +390,6 @@ func ArbiterMarker(l *lymcwd.Location, runID string) string {
 // It is distinct from the run lock and the status lock, so a live Go driver is observable without holding either.
 func DriverLock(l *lymcwd.Location, runID string) string {
 	return filepath.Join(ScratchDir(l, runID), driverLockFileName)
-}
-
-// DriveWaitRecord returns the path to the ephemeral record the Go driver keeps while it waits out a network failure.
-// The file is driveWaitFileName under ScratchDir(l, runID).
-func DriveWaitRecord(l *lymcwd.Location, runID string) string {
-	return filepath.Join(ScratchDir(l, runID), driveWaitFileName)
 }
 
 // TacklerDir returns the path to the durable directory holding every tackler attempt of a run:
@@ -563,7 +517,7 @@ type RunTreeRels struct {
 }
 
 // TreeRunRels returns the tree-relative record paths of runID.
-// It validates runID and applies no "self" alias:
+// It validates runID and applies no "self" alias and no legacy directory fallback:
 // a tree read from git has no disk to resolve against.
 // A runID that fails validation returns that error and a zero value.
 func TreeRunRels(runID string) (RunTreeRels, error) {
@@ -584,7 +538,7 @@ func TreeRunRels(runID string) (RunTreeRels, error) {
 
 // TreeRunFileRels returns the tree-relative paths of a run's seed.json and status.json.
 // They are slash-separated, as a git tree read takes them.
-// It validates runID and applies no "self" alias:
+// It validates runID and applies no "self" alias and no legacy directory fallback:
 // a tree read from git has no disk to resolve against.
 // A runID that fails validation returns that error and empty paths.
 func TreeRunFileRels(runID string) (seedRel, statusRel string, err error) {

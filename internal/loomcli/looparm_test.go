@@ -10,11 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -42,7 +40,7 @@ func TestRegisterRunProcess(t *testing.T) {
 
 			tt.register(loc)
 
-			records, err := runproc.List(fabriclayout.RunProcDir(loc.HubPath), "slug-1")
+			records, err := runproc.List(fabricengine.RunProcDir(loc.HubPath), "slug-1")
 			if err != nil {
 				t.Fatalf("List() = %v; want nil", err)
 			}
@@ -53,7 +51,7 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 
 	blocked := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-2", AnchorRel: "."}
-	blockedDir := fabriclayout.RunProcDir(blocked.HubPath)
+	blockedDir := fabricengine.RunProcDir(blocked.HubPath)
 	if err := os.MkdirAll(filepath.Dir(blockedDir), 0o755); err != nil {
 		t.Fatalf("MkdirAll() = %v; want nil", err)
 	}
@@ -69,41 +67,6 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(blockedDir, "slug-2")); err == nil {
 		t.Errorf("a record owner directory exists under the blocked record path; want nothing registered")
-	}
-}
-
-// TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly pins which transient failures the loop does not re-step.
-// The answer depends on the run's seeded driver.
-func TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		driver string
-		class  shedengine.TransientClass
-		want   bool
-	}{
-		{name: "a bounded class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientAgentStart, want: true},
-		{name: "another class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientGitTransport},
-		{name: "a bounded class under the prompt driver", driver: shedrun.DriverLLM, class: shedengine.TransientAgentStart},
-		{name: "an unseeded run", class: shedengine.TransientAgentStart},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-1", AnchorRel: "."}
-			if tt.driver != "" {
-				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: tt.driver}); err != nil {
-					t.Fatalf("WriteSeed() = %v; want nil", err)
-				}
-			}
-
-			got := loopSpecFor(loc, shedrun.SelfRunID, "", 0, nil).LeavesToDriver(tt.class)
-
-			if got != tt.want {
-				t.Errorf("LeavesToDriver(%q) = %v; want %v", tt.class, got, tt.want)
-			}
-		})
 	}
 }
 

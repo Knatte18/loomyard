@@ -1,5 +1,6 @@
 // teardownlock_test.go covers DetachedPush's exit under a pause, which needs no git and no real hub:
-// the worktree paths it is given do not exist.
+// the worktree paths it is given do not exist,
+// so a child that goes on past the pause check stops at the gone-worktree check.
 
 package fabricengine
 
@@ -9,43 +10,53 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestDetachedPush_CoveredChildExitsBeforeItsFlags covers a covered child not spawned under its pair's parent lock:
-// it logs the deferral and returns before it takes the teardown lock, and records no failed push and no mutation.
+// it logs the deferral and returns before it takes the teardown lock, and records no failed push.
+// A parent-locked child skips the covered check, which the teardown lock file it then writes shows.
 // Serial: HoldHubPauseForTest installs the process's network gate.
 func TestDetachedPush_CoveredChildExitsBeforeItsFlags(t *testing.T) {
 	tiergate.Require(t, 0)
 	const slug = "pair"
 
-	hub := t.TempDir()
-	HoldHubPauseForTest(t, slug)
-	logged := logcapture.CaptureVerbose(t)
+	tests := []struct {
+		name         string
+		parentLocked bool
+		wantLockFile bool
+	}{
+		{"CoveredChildExits", false, false},
+		{"ParentLockedChildSkipsTheCheck", true, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hub := t.TempDir()
+			HoldHubPauseForTest(t, slug)
+			logged := logcapture.CaptureVerbose(t)
 
-	res, err := DetachedPush(hub, fabriclayout.PushSpawn{
-		WarpPath:     filepath.Join(hub, slug),
-		WeftPath:     filepath.Join(hub, slug+"-weft"),
-		PauseSlug:    slug,
-		TeardownSlug: slug,
-	}, fabriclayout.MachineNames{})
-	if err != nil {
-		t.Fatalf("DetachedPush() error = %v; want nil", err)
-	}
+			_, err := DetachedPush(hub, PushSpawn{
+				WarpPath:     filepath.Join(hub, slug),
+				WeftPath:     filepath.Join(hub, slug+"-weft"),
+				PauseSlug:    slug,
+				TeardownSlug: slug,
+				ParentLocked: tt.parentLocked,
+			}, MachineNames{})
+			if err != nil {
+				t.Fatalf("DetachedPush() error = %v; want nil", err)
+			}
 
-	if res.Mutations.Len() != 0 {
-		t.Errorf("DetachedPush() mutations = %+v; want none", res.Mutations.Entries())
-	}
-	if _, err := os.Stat(fabriclayout.TeardownLockPath(hub, slug)); err == nil {
-		t.Errorf("teardown lock file present; want none")
-	}
-	failed, err := ListFailedPushes(hub)
-	if err != nil || len(failed) != 0 {
-		t.Errorf("ListFailedPushes() = (%+v, %v); want none", failed, err)
-	}
-	if !strings.Contains(logged.String(), "a pause covers the push") {
-		t.Errorf("deferral not logged")
+			if _, err := os.Stat(TeardownLockPath(hub, slug)); (err == nil) != tt.wantLockFile {
+				t.Errorf("teardown lock file present = %v; want %v", err == nil, tt.wantLockFile)
+			}
+			failed, err := ListFailedPushes(hub)
+			if err != nil || len(failed) != 0 {
+				t.Errorf("ListFailedPushes() = (%+v, %v); want none", failed, err)
+			}
+			if got := strings.Contains(logged.String(), "a pause covers the push"); got == tt.parentLocked {
+				t.Errorf("deferral logged = %v; want %v", got, !tt.parentLocked)
+			}
+		})
 	}
 }

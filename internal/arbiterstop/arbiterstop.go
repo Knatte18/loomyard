@@ -9,8 +9,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -60,8 +58,6 @@ type Stop struct {
 	PreconditionUnmet bool
 	// PauseHonoured reports whether the stop is a blocked Land stop that honours a pause, which the arbiter never relaunches over.
 	PauseHonoured bool
-	// Autonomy is the run's beam.autonomy level when the stop was read, which bounds what the arbiter may accept.
-	Autonomy dobbyengine.AutonomyLevel
 }
 
 // HandsBack reports whether a blocked stop at producer goes to the run's parent, not to a recipe row or the arbiter.
@@ -75,9 +71,8 @@ func HandsBack(producer, reason string) bool {
 // A loom stop is settled when it is an error stop of kind producer or bootstrap, or it has a transient class.
 // It is also settled when it is an interrupted stop under the reinvoke policy.
 // It is also settled when it is a blocked halt that is neither a landing halt nor a decision halt.
-// It is also settled when it awaits with a pending review escalation of a known cause.
-// The known causes are `hard-cap`, `circling`, `decision`, `stalemate` and `budget`.
-// Every other loom stop is refused, including a landing halt, a decision halt and an escalation of unknown cause.
+// It is also settled when it awaits with a pending escalation of cause `hard-cap`, `circling`, `decision` or `stalemate`.
+// Every other loom stop is refused, including a landing halt, a decision halt and a `budget` escalation.
 // Only the run's parent lifts those.
 // A batten stop is settled unless its bounce budget is spent or a precondition is unmet.
 // A Land stop that honours a pause is refused too.
@@ -115,8 +110,7 @@ func Eligibility(stop Stop) error {
 			return refuse(fmt.Sprintf("the review escalation at %q is unreadable: %v", stop.Producer, stop.EscalationErr))
 		case !stop.EscalationPending:
 			return refuse(fmt.Sprintf("the run awaits at %q with no pending review escalation", stop.Producer))
-		case stop.EscalationCause == shedadapters.EscalationHardCap, stop.EscalationCause == shedadapters.EscalationCircling, stop.EscalationCause == shedadapters.EscalationDecision,
-			stop.EscalationCause == shedadapters.EscalationStalemate, stop.EscalationCause == shedadapters.EscalationBudget:
+		case stop.EscalationCause == shedadapters.EscalationHardCap, stop.EscalationCause == shedadapters.EscalationCircling, stop.EscalationCause == shedadapters.EscalationDecision, stop.EscalationCause == shedadapters.EscalationStalemate:
 			return nil
 		default:
 			return refuse(fmt.Sprintf("the review escalation at %q has cause %q, which goes to the run's parent", stop.Producer, stop.EscalationCause))
@@ -153,19 +147,6 @@ type Readers struct {
 	InterruptPolicy func(producer string) string
 	// Batten selects the batten eligibility rule for every stop judged.
 	Batten bool
-	// Autonomy reads the run's beam.autonomy level at the moment of the call; nil reads dobbyengine.AutonomyOff.
-	Autonomy func() dobbyengine.AutonomyLevel
-	// EscalationFacts reads, at a Bouncer row, the facts of the latest round's escalation, decided or not.
-	// found is false at any other row and where no round is escalated; nil reads nothing found.
-	EscalationFacts func(producer string) (facts shedadapters.EscalationFacts, found bool, err error)
-}
-
-// AutonomyLevel returns the run's autonomy level through the Autonomy reader, AutonomyOff when none is set.
-func (r Readers) AutonomyLevel() dobbyengine.AutonomyLevel {
-	if r.Autonomy == nil {
-		return dobbyengine.AutonomyOff
-	}
-	return r.Autonomy()
 }
 
 // NewBattenReaders builds the readers of a batten run, where every stop follows the batten rule.
@@ -182,12 +163,6 @@ func NewBattenReaders() Readers {
 // The brief path is the review escalation's, and only for an admitted awaiting stop.
 // An unreadable escalation record is a not-eligible refusal, never a separate error.
 func Check(status shedengine.Status, kind, transient string, readers Readers) (briefPath string, err error) {
-	_, briefPath, err = CheckStop(status, kind, transient, readers)
-	return briefPath, err
-}
-
-// CheckStop judges the stop as Check does, and also returns the stop it judged, the run's autonomy level among its facts.
-func CheckStop(status shedengine.Status, kind, transient string, readers Readers) (judged Stop, briefPath string, err error) {
 	stop := Stop{
 		State:           status.State,
 		Producer:        status.CurrentProducer,
@@ -197,7 +172,6 @@ func CheckStop(status shedengine.Status, kind, transient string, readers Readers
 		LandingHalt:     status.State == shedengine.StateBlocked && landingshed.HandsBack(status.CurrentProducer, status.Error),
 		DecisionHalt:    status.State == shedengine.StateBlocked && strings.HasPrefix(status.Error, shedadapters.DecisionHaltPrefix),
 		Batten:          readers.Batten,
-		Autonomy:        readers.AutonomyLevel(),
 	}
 	if status.State == shedengine.StateBlocked {
 		stop.BudgetExhausted = strings.HasPrefix(status.Error, shedengine.ReasonBounceBudgetExhausted)
@@ -209,12 +183,12 @@ func CheckStop(status shedengine.Status, kind, transient string, readers Readers
 		stop.EscalationCause, escalationBrief, stop.EscalationPending, stop.EscalationErr = readers.PendingEscalation(status.CurrentProducer)
 	}
 	if err := Eligibility(stop); err != nil {
-		return stop, "", err
+		return "", err
 	}
 	if stop.EscalationPending {
 		briefPath = escalationBrief
 	}
-	return stop, briefPath, nil
+	return briefPath, nil
 }
 
 // EscalationEligible reports whether the arbiter may settle an awaiting stop at producer.
@@ -226,7 +200,6 @@ func EscalationEligible(producer string, readers Readers) bool {
 }
 
 // NewReaders builds the real readers of the task worktree at location.
-// The autonomy level is the task worktree's own, read at each call.
 func NewReaders(location *lymcwd.Location) Readers {
 	reviewsDir := loomengine.LoomReviewsDir(location)
 	return Readers{
@@ -238,15 +211,5 @@ func NewReaders(location *lymcwd.Location) Readers {
 			return shedadapters.PendingEscalationCause(filepath.Join(reviewsDir, subdir))
 		},
 		InterruptPolicy: loomshed.InterruptPolicyFor,
-		Autonomy: func() dobbyengine.AutonomyLevel {
-			return hubgeom.Autonomy(location, location.WorktreeName)
-		},
-		EscalationFacts: func(producer string) (shedadapters.EscalationFacts, bool, error) {
-			subdir, isBouncer, err := loomrecipe.BouncerRunSubdir(producer)
-			if err != nil || !isBouncer {
-				return shedadapters.EscalationFacts{}, false, err
-			}
-			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
-		},
 	}
 }

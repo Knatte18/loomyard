@@ -41,7 +41,6 @@ func (d configDirs) layersHolding(module configreg.Module) string {
 // It reads one line from in and quits with 0 on 'q'.
 // Otherwise it parses the line as a 1-indexed number and routes a valid choice to editOne,
 // returning 1 on invalid input.
-// A saved edit then calls dirs.afterWrite, when it is set, with the module's name.
 // Without a terminal it refuses first, before printing the list or reading a choice.
 func menu(dirs configDirs, in io.Reader, out io.Writer, edit configengine.EditorFunc, sync syncFunc, commit hubCommitFunc, terminal bool) int {
 	if !terminal {
@@ -74,10 +73,5 @@ func menu(dirs configDirs, in io.Reader, out io.Writer, edit configengine.Editor
 		return 1
 	}
 
-	module := modules[num-1].Name
-	code := editOne(dirs, out, module, edit, sync, commit)
-	if code == 0 && dirs.afterWrite != nil {
-		dirs.afterWrite(module)
-	}
-	return code
+	return editOne(dirs, out, modules[num-1].Name, edit, sync, commit)
 }

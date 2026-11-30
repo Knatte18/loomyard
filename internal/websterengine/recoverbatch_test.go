@@ -465,7 +465,7 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			},
 		},
 		{
-			// The default wait budget outlasts webster.recovery_timeout_min.
+			// The default wait budget outlasts recovery_timeout_min.
 			// A strand that never reports classifies dead/timeout inside one call,
 			// and it never returns a running snapshot.
 			name:       "the default wait budget ends a silent strand dead inside one call",
@@ -523,8 +523,8 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			check: checkRecoveryRunning,
 		},
 		{
-			// A shell only the transcript reports keeps the strand running past shuttle.background_shell_wait_min.
-			// As with a payload-reported shell, no shell expires; webster.recovery_timeout_min bounds the strand.
+			// A shell only the transcript reports keeps the strand running past background_shell_wait_min.
+			// As with a payload-reported shell, no shell expires; recovery_timeout_min bounds the strand.
 			name: "a turn end waiting on a transcript-reported shell keeps the strand running past background_shell_wait_min",
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
 				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
@@ -564,26 +564,6 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			check: checkRecoveryAsking,
 		},
 		{
-			// A closing message is no request to the parent: the strand stays dead, and the message is kept for the halt note.
-			name: "a turn end carrying a message stays dead asking and records the message",
-			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
-				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
-				appendClaudeHook(t, fx, "Stop", clk.now.Add(-10*time.Second), map[string]any{
-					"background_tasks":       []any{},
-					"last_assistant_message": "  All cards are\ncommitted,   I think.\n",
-				})
-				return secondCall{}
-			},
-			check: func(t *testing.T, fx *recoverFixture, a attempt) {
-				checkRecoveryAsking(t, fx, a)
-				const wantMessage = "All cards are committed, I think."
-				bs := fx.Deps.State.Batches[1]
-				if !bs.Terminal || bs.Digest == nil || bs.Digest.LastMessage != wantMessage {
-					t.Errorf("Batches[1] Terminal, Digest = %v, %+v; want true and LastMessage %q", bs.Terminal, bs.Digest, wantMessage)
-				}
-			},
-		},
-		{
 			name: "a recorded session whose engine key is absent reads its turn end through the default",
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
 				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, claudeengine.New())
@@ -616,7 +596,7 @@ func TestRecoverBatch_SecondCall(t *testing.T) {
 			afterFirst: func(t *testing.T, fx *recoverFixture, clk *recoverFakeClock) secondCall {
 				fx.Deps.Engines = namedEngines(shuttlefake.EngineName, struct{ shuttleengine.Engine }{fx.Engine})
 				fx.Deps.State.Batches[1].RecoveryEngines = nil
-				return secondCall{refusal: []string{"shuttle.engine", "set shuttle.engine in shuttle.yaml back to an engine with fork audit"}}
+				return secondCall{refusal: []string{"engine:", "set engine: in shuttle.yaml back to an engine with fork audit"}}
 			},
 		},
 	}
@@ -737,8 +717,8 @@ func TestRecoverBatch_TerminalRunsTheSamePostBatchChecksAsRecordBatch(t *testing
 	if bs.Digest == nil || len(bs.Digest.Reasons) == 0 {
 		t.Errorf("failed digest = %+v; want reasons naming the done-check finding", bs.Digest)
 	}
-	if !strings.Contains(err.Error(), "way forward: amend the card's Create target") || !strings.Contains(err.Error(), "--drops-create <target>") || !strings.Contains(err.Error(), "to build the target as the card names it") {
-		t.Errorf("RecoverBatch() second call error = %q; want the card amendment, the dropping decision and recover-batch as its way forward", err)
+	if !strings.Contains(err.Error(), "way forward: amend the card's Create target") || strings.Contains(err.Error(), "to build the target as the card names it") {
+		t.Errorf("RecoverBatch() second call error = %q; want the card amendment alone as its way forward", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(fx.ReportsDir, websterengine.ReportFileName(1, "json-flag"))); !os.IsNotExist(statErr) {
 		t.Errorf("stat(live report) = %v; want the report archived away", statErr)
@@ -891,88 +871,6 @@ func recoverRemovedLaterTarget(t *testing.T, renames, wantPending string) {
 	}
 }
 
-// TestRecoverBatch_DigestKeepsEarlierAttemptsRenames walks a stuck fork's batch through four recoveries:
-// stuck, failed on a card amended while it ran, waiting on the parent, and the done resume.
-// The post-batch pass applied the stuck and failed attempts' renames to the later cards,
-// so the done recovery's persisted digest lists them beside its own.
-// A failed digest lists its own attempt's renames, and a waiting digest's renames are never carried on.
-// An old glyph a recovery renames again is listed once, as the recovery renames it.
-func TestRecoverBatch_DigestKeepsEarlierAttemptsRenames(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	fx := newRecoverFixture(t)
-	clk := &recoverFakeClock{now: time.Unix(0, 0)}
-
-	forkRename := websterengine.ReportRename{Old: "internal/foo#Parse", New: "internal/foo#ParseFlags", Reason: "Parse collides with an existing function"}
-	stuckRename := websterengine.ReportRename{Old: "internal/foo#Render", New: "internal/foo#RenderJSON", Reason: "Render is taken"}
-	amendedRename := websterengine.ReportRename{Old: "internal/foo#Emit", New: "internal/foo#EmitJSON", Reason: "Emit is taken"}
-	waitingRename := websterengine.ReportRename{Old: "internal/foo#Load", New: "internal/foo#LoadFile", Reason: "Load is taken"}
-	doneRename := websterengine.ReportRename{Old: "internal/foo#Parse", New: "internal/foo#ParseArgs", Reason: "ParseFlags is taken too"}
-	// The answer is read only by the spawn that resumes the waiting recovery.
-	fx.Deps.Answer = "keep it"
-	fx.Deps.State.Batches[1] = &websterengine.BatchState{
-		Slug: "json-flag", Kind: "fork", Terminal: true, Status: websterengine.DigestStatusStuck, StartSHA: fx.Git.head,
-		Digest: &websterengine.Digest{
-			Batch: "01-json-flag", Status: websterengine.DigestStatusStuck, HeadSHA: fx.Git.head,
-			Renames: []websterengine.ReportRename{forkRename},
-		},
-	}
-
-	steps := []struct {
-		name   string
-		report string
-		// amend accepts a card amendment while the recovery runs, which fails it.
-		amend       bool
-		wantStatus  string
-		wantRenames []websterengine.ReportRename
-	}{
-		{
-			name:        "stuck recovery",
-			report:      "status: FAILED\nrenames:\n  - old: internal/foo#Render\n    new: internal/foo#RenderJSON\n    reason: Render is taken\n",
-			wantStatus:  websterengine.DigestStatusStuck,
-			wantRenames: []websterengine.ReportRename{forkRename, stuckRename},
-		},
-		{
-			name:        "recovery failed on an amended card",
-			report:      "status: OK\nrenames:\n  - old: internal/foo#Emit\n    new: internal/foo#EmitJSON\n    reason: Emit is taken\n",
-			amend:       true,
-			wantStatus:  websterengine.DigestStatusFailed,
-			wantRenames: []websterengine.ReportRename{amendedRename},
-		},
-		{
-			name:        "waiting recovery",
-			report:      "status: NEEDS_PARENT\nneed: keep the old flag?\nrenames:\n  - old: internal/foo#Load\n    new: internal/foo#LoadFile\n    reason: Load is taken\n",
-			wantStatus:  websterengine.DigestStatusWaiting,
-			wantRenames: []websterengine.ReportRename{waitingRename},
-		},
-		{
-			name:        "done recovery",
-			report:      "status: OK\nrenames:\n  - old: internal/foo#Parse\n    new: internal/foo#ParseArgs\n    reason: ParseFlags is taken too\n",
-			wantStatus:  websterengine.DigestStatusDone,
-			wantRenames: []websterengine.ReportRename{stuckRename, amendedRename, doneRename},
-		},
-	}
-	for _, step := range steps {
-		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
-			t.Fatalf("%s: spawn = %+v, %v; want a running spawned recovery", step.name, res, err)
-		}
-		if step.amend {
-			fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
-		}
-		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+step.report)
-		if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); errors.Is(err, websterengine.ErrBatchFailed) != step.amend || (!step.amend && err != nil) {
-			t.Fatalf("%s: RecoverBatch() error = %v; want a batch failure %v and no other error", step.name, err, step.amend)
-		}
-		bs := fx.Deps.State.Batches[1]
-		if bs.Status != step.wantStatus || bs.Digest == nil {
-			t.Fatalf("%s: record = status %q, digest %+v; want status %q with a digest", step.name, bs.Status, bs.Digest, step.wantStatus)
-		}
-		if !slices.Equal(bs.Digest.Renames, step.wantRenames) {
-			t.Errorf("%s: persisted Digest.Renames = %+v; want %+v", step.name, bs.Digest.Renames, step.wantRenames)
-		}
-	}
-}
-
 // TestRecoverBatch_AmendedCards walks one batch's amendment through its recoveries.
 // A spawn renders the amended card into the prompt and carries the entry as rendered.
 // The rendering recovery's own stuck record is therefore not forced failed.
@@ -1039,71 +937,6 @@ func TestRecoverBatch_AmendedCards(t *testing.T) {
 	if bs := fx.Deps.State.Batches[1]; bs.Status != websterengine.DigestStatusDone || len(bs.AmendedCards) != 0 {
 		t.Fatalf("record after the done recovery = status %q, AmendedCards %+v; want done with the entries cleared", bs.Status, bs.AmendedCards)
 	}
-}
-
-// TestRecoverBatch_WaitingResume walks a waiting recovery through two resumes.
-// A resume with no answer is refused before any strand starts, so a repeated wait never loops unanswered.
-// A resume whose strand fails to start says the re-run needs the answer again.
-// A resumed strand's prompt holds every need the batch waited on beside the parent's answer, and spends no recovery.
-func TestRecoverBatch_WaitingResume(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	fx := newRecoverFixture(t)
-	clk := &recoverFakeClock{now: time.Unix(0, 0)}
-	fx.Deps.State.Batches[1] = &websterengine.BatchState{
-		Slug: "json-flag", Kind: "recovery", Status: websterengine.DigestStatusWaiting, Recoveries: 1,
-		Digest: &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusWaiting, Need: "keep the old flag?"},
-	}
-
-	resume := func(answer string) (*recoverDriveResult, error) {
-		deps := fx.Deps
-		deps.Answer = answer
-		return driveRecoverBatch(deps, 1, time.Second, clk)
-	}
-	requireRefused := func(need string) {
-		t.Helper()
-		prompts := fx.Engine.PrepareCalls
-		_, err := resume(" \n")
-		if err == nil || !strings.Contains(err.Error(), need) || !strings.Contains(err.Error(), "lym webster recover-batch 1 --answer") {
-			t.Fatalf("resume with no answer: err = %v; want a refusal naming %q and --answer", err, need)
-		}
-		if fx.Engine.PrepareCalls != prompts {
-			t.Fatalf("resume with no answer started a strand; want none")
-		}
-	}
-	requireResumed := func(answer string, wantEntries ...string) {
-		t.Helper()
-		res, err := resume(answer)
-		if err != nil || !res.Spawned || !res.Running {
-			t.Fatalf("resume(%q) = %+v, %v; want a running spawned recovery", answer, res, err)
-		}
-		for _, want := range wantEntries {
-			if !strings.Contains(fx.Engine.LastPrompt, want) {
-				t.Errorf("resumed prompt lacks %q", want)
-			}
-		}
-		if got := fx.Deps.State.Batches[1].Recoveries; got != 1 {
-			t.Errorf("Recoveries = %d; want 1, since a resume is not counted", got)
-		}
-	}
-
-	const first = "- need: keep the old flag?\n  answer: keep it\n  for one release"
-	const second = "- need: which default?\n  answer: false"
-	requireRefused("keep the old flag?")
-	failing := fx.Deps
-	failing.Answer, failing.Starter = "keep it", erroringStarter{}
-	if _, err := driveRecoverBatch(failing, 1, time.Second, clk); !errors.Is(err, shuttleengine.ErrNotStarted) || !strings.Contains(err.Error(), "pass the same --answer") {
-		t.Fatalf("resume with a failing start: err = %v; want the start error naming the same --answer", err)
-	}
-	requireResumed("keep it\nfor one release\n", first)
-
-	writeRecoverReport(t, fx.ReportsDir, "status: NEEDS_PARENT\nhead_sha: "+fx.Git.head+"\nneed: which default?\n")
-	if res, err := resume(""); err != nil || res.Digest == nil || res.Digest.Status != websterengine.DigestStatusWaiting {
-		t.Fatalf("attach to the asking recovery = %+v, %v; want a waiting digest", res, err)
-	}
-	requireRefused("which default?")
-	requireResumed("false", first, second)
 }
 
 // failedRecord builds the record a batch leaves behind when it failed on its merits:
@@ -1319,7 +1152,7 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 				if err == nil || spawned {
 					t.Fatalf("RecoverSpawnOrAttach() = spawned %v, error %v; want a refusal", spawned, err)
 				}
-				for _, want := range []string{"recovery", strconv.Quote(engine), "set webster.recovery in webster.yaml"} {
+				for _, want := range []string{"recovery", strconv.Quote(engine), "set recovery in webster.yaml"} {
 					if !strings.Contains(err.Error(), want) {
 						t.Errorf("error %q lacks %q", err, want)
 					}
@@ -2067,24 +1900,6 @@ func TestRecoveryRetry(t *testing.T) {
 				start := g.head
 				g.commit()
 				return deadRecovery(2, start)
-			},
-			wantRecoveries: 2,
-		},
-		{
-			name: "a dead recovery at two recoveries holding an unrendered amendment retries",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				rec := deadRecovery(2, g.head)
-				rec.AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag", Rendered: false}}
-				return rec
-			},
-			wantRetry: true, wantRecoveries: 2,
-		},
-		{
-			name: "a dead recovery at two recoveries holding only a rendered amendment does not retry",
-			setup: func(g *fakeGit) *websterengine.BatchState {
-				rec := deadRecovery(2, g.head)
-				rec.AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag", Rendered: true}}
-				return rec
 			},
 			wantRecoveries: 2,
 		},

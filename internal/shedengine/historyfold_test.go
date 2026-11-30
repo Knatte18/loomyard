@@ -66,14 +66,9 @@ func TestAppendOrFold_Folds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var h []HistoryEntry
-			for i, e := range tt.entries {
+			for _, e := range tt.entries {
 				e.StartedAt = "s" + e.At
 				h = appendOrFold(h, e)
-				if i > 0 && h[0].HaltFacts != (HaltFacts{}) {
-					t.Errorf("HaltFacts after fold %d = %+v; want them cleared", i, h[0].HaltFacts)
-				}
-				// The hand-back of each halt records its facts on the entry; the next fold is a new halt.
-				h[0].HaltFacts = HaltFacts{Class: "unnamed", Settle: "orch", HaltsAtRow: i + 1, Halt: "Wait/" + e.At}
 			}
 			if len(h) != 1 {
 				t.Fatalf("len = %d; want 1", len(h))

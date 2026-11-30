@@ -10,10 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomshed"
-	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
@@ -55,7 +53,7 @@ func TestLoomPark(t *testing.T) {
 			commit := commitStatusDeps{
 				MergeActive: func() (bool, error) { return false, nil },
 				Commit:      func(string) (bool, error) { return tt.commitErr == nil, tt.commitErr },
-				StartPush:   func() bool { return true },
+				Push:        func() error { return nil },
 			}
 			const reportPath = "/reports/report-1.md"
 
@@ -109,35 +107,6 @@ func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
 			t.Parallel()
 			if got := seam.JudgesFirst(tt.producer, tt.reason); got != tt.want {
 				t.Errorf("JudgesFirst(%q, %q) = %v; want %v", tt.producer, tt.reason, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestLoomArbiterSeam_BudgetEscalation pins that only a pending escalation of cause budget reads as a budget escalation.
-func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	pending := func(cause shedadapters.EscalationCause, isPending bool) func(string) (shedadapters.EscalationCause, string, bool, error) {
-		return func(string) (shedadapters.EscalationCause, string, bool, error) { return cause, "", isPending, nil }
-	}
-	tests := []struct {
-		name    string
-		reading func(string) (shedadapters.EscalationCause, string, bool, error)
-		want    bool
-	}{
-		{name: "a pending budget cause", reading: pending(shedadapters.EscalationBudget, true), want: true},
-		{name: "another pending cause", reading: pending(shedadapters.EscalationHardCap, true)},
-		{name: "a budget cause that is not pending", reading: pending(shedadapters.EscalationBudget, false)},
-		{name: "no pending reader"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{PendingEscalation: tt.reading}}, "run-1")
-			if got, err := seam.BudgetEscalation(loomshed.NameWebster); got != tt.want || err != nil {
-				t.Errorf("BudgetEscalation() = (%t, %v); want (%t, nil)", got, err, tt.want)
 			}
 		})
 	}

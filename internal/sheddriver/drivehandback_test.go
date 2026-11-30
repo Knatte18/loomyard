@@ -15,8 +15,6 @@ import (
 )
 
 // TestDriveNotices pins what a hand-back tells its parent under each notify rule: the notice verbatim, the question line, the friction-failed done line and the run-id line, each ending in the tail.
-//
-//testtiming:keep exact hand-back notice text and the judged-by-state matrix
 func TestDriveNotices(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,7 +22,6 @@ func TestDriveNotices(t *testing.T) {
 	const tail = " Answer briefly, then continue your task."
 	awaiting := Stop{OK: true, State: "awaiting", LoopState: "awaiting"}
 	done := Stop{OK: true, State: "done", LoopState: "done"}
-	blocked := Stop{OK: true, State: "blocked", LoopState: "blocked"}
 	generic := "Run run-1 stopped; stop report /r.md." + tail
 	question := "Run run-1 stopped with a question; stop report /r.md. Question: widen the task?" + tail
 	friction := "Run run-1 is done but reported friction: failed; stop report /r.md." + tail
@@ -44,17 +41,6 @@ func TestDriveNotices(t *testing.T) {
 		{name: "watched awaiting without a notice sends nothing", h: driveHandBack{Stop: awaiting}, watched: true},
 		{name: "unwatched awaiting without a notice sends the run-id line", h: driveHandBack{Stop: awaiting}, want: []string{generic}},
 		{name: "unwatched done without friction sends nothing", h: driveHandBack{Stop: done}},
-		{name: "watched blocked stop an agent judged sends the run-id line", h: driveHandBack{Stop: blocked, Judged: true}, watched: true, want: []string{generic}},
-		{name: "watched blocked stop no agent judged sends nothing", h: driveHandBack{Stop: blocked}, watched: true},
-		{name: "watched awaiting stop an agent judged sends nothing", h: driveHandBack{Stop: awaiting, Judged: true}, watched: true},
-		{
-			name: "every notice of a hand-back ends with its halt stamp",
-			h:    driveHandBack{Stop: awaiting, Relay: "review is ready", Question: "widen the task?", Stamp: "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1"},
-			want: []string{
-				"review is ready" + tail + "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1",
-				question + "; class: unnamed; settle: orch; halts_at_row: 1; halt: Build/seeded-1",
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -68,7 +54,7 @@ func TestDriveNotices(t *testing.T) {
 				t.Errorf("driveNotices() = %q; want %q", got, tt.want)
 			}
 			for _, notice := range got {
-				if !strings.HasSuffix(notice, driveNoticeTail+tt.h.Stamp) {
+				if !strings.HasSuffix(notice, driveNoticeTail) {
 					t.Errorf("notice %q does not end with the tail", notice)
 				}
 			}

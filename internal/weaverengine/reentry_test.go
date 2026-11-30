@@ -12,7 +12,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
@@ -70,28 +69,8 @@ func TestRun_Reentry(t *testing.T) {
 		if st.BatchEnds[1] == "" || st.BatchEnds[1] == head {
 			t.Errorf("batch 1 end = %q, head = %q; want the end commit of the repaired batch", st.BatchEnds[1], head)
 		}
-		if got := len(fx.verify.calls); got != 2 {
-			t.Errorf("verify calls = %d; want the batch's gate and the plan-level verify", got)
-		}
-	})
-
-	t.Run("StoppedBatchWithADroppedCreateIsRecordedDoneWithNoSpawn", func(t *testing.T) {
-		t.Parallel()
-		const target = "internal/x/one.go"
-		fx := newRunFixture(t, 1, "one")
-		stopFirstBatch(t, fx)
-		fx.git.commit("the parent repaired the batch")
-		fx.index.notDone = []planindex.Finding{{Check: "create-not-done", Card: "1-one", Severity: planindex.SeverityBlocking, Detail: target + " does not resolve"}}
-		fx.index.notDoneTarget = target
-		record := "## Decisions\n\n### Added after Discussion (parent, 2026-11-21): Drop it\n\nDecision: drop it.\nRationale: unneeded.\nDrops Create: `" + target + "`\n"
-		if err := os.WriteFile(fx.deps.Geom.DecisionRecordPath, []byte(record), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		requireDone(t, mustRun(t, fx), 1)
-
-		if got := len(fx.runner.specs); got != 3 {
-			t.Errorf("strands started = %d; want the stopped batch's three, none to re-enter", got)
+		if got := len(fx.verify.calls); got != 3 {
+			t.Errorf("verify calls = %d; want the batch's card and batch gate and the plan-level verify", got)
 		}
 	})
 
@@ -196,33 +175,6 @@ func TestRun_Reentry(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("StoppedBatchKeepsItsCardsWhenAPlanEditWouldRegroupThem", func(t *testing.T) {
-		t.Parallel()
-		fx := newRunFixture(t, 2, "one", "two", "three")
-		stopFirstBatch(t, fx)
-		card, err := os.OpenFile(filepath.Join(fx.deps.Geom.PlanDir, "03-three.md"), os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := card.WriteString("\n**Uses:**\n- `internal/x/one.go`\n"); err != nil {
-			t.Fatal(err)
-		}
-		_ = card.Close()
-		// The fixture's batcher reads no card text, so its new size stands for the regrouping the edit causes.
-		fx.deps.Batcher = chunkBatcher{size: 1}
-		fx.git.dirty = []string{"x.go"}
-		fx.runner.scripts = append(fx.runner.scripts, attemptScript{commit: true}, attemptScript{commit: true})
-
-		requireDone(t, mustRun(t, fx), 2)
-
-		if got, want := fx.loadState().Batches[1].Cards, []string{"01-one", "02-two"}; !slices.Equal(got, want) {
-			t.Errorf("re-entered batch cards = %v; want the recorded %v", got, want)
-		}
-		if got := len(fx.runner.specs); got != 5 {
-			t.Errorf("strands started = %d; want the stopped batch's four and card three's one", got)
-		}
-	})
 
 	t.Run("LostLastRungAttemptsThenReentryRetriesOnceOnTheLastRung", func(t *testing.T) {
 		t.Parallel()

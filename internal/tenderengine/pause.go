@@ -50,15 +50,7 @@ type PauseRequest struct {
 	Record func() error
 	// HoldMachine, when set, is recorded as the added entry's Machine: the machine of the hold the entry stands for.
 	HoldMachine string
-	// HoldReason, when set, makes the pause a hold of the slug's run, recorded as the entry's hold reason.
-	// A scope that already has a live entry gets the reason set on that entry instead of a new one.
-	// The operator's slug pause and a bolt-hold entry are such entries.
-	// A hold needs a slug, so one with an empty slug is refused with nothing written.
-	HoldReason string
 }
-
-// holdNeedsSlugRefusal is the refusal of a hold that names no run.
-var holdNeedsSlugRefusal = errors.New(`pause: a hold holds one run and names no slug; way forward: run "lym tender pause <slug> --hold <reason>" naming the run to hold`)
 
 // OwnerRefusal is the refusal of a pause of slug that machine owner owns.
 // subject is the adopt subject that takes the run over.
@@ -124,7 +116,6 @@ type session struct {
 // The entry is on disk before the first Esc, and each session is recorded in it before its Esc.
 // The Added and Record callbacks run after the entry is on disk and before the grace.
 // A request's Owner is asked before anything is written, and a run another machine owns is refused.
-// A hold, a request with a HoldReason, is refused when it names no slug.
 func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 	scope := pauserecord.ScopeHub
 	if req.Slug != "" {
@@ -134,9 +125,6 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		Scope:       scope,
 		Interrupted: []string{}, NoRunningTurn: []string{}, AlreadyIdle: []string{}, Background: []BackgroundSession{}, StillBusy: []string{},
 		Refused: []SessionNote{}, Skipped: []SessionNote{},
-	}
-	if req.HoldReason != "" && req.Slug == "" {
-		return report, holdNeedsSlugRefusal
 	}
 
 	if req.Owner != nil {
@@ -152,12 +140,9 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 	var entry pauserecord.Entry
 	now := deps.Now()
 	_, err := pauserecord.Update(deps.RecordPath, now, func(record *pauserecord.Record) error {
-		for i := range record.Live {
-			if record.Live[i].Scope == scope {
-				if req.HoldReason != "" {
-					record.Live[i].HoldReason = req.HoldReason
-				}
-				entry, report.AlreadyPaused = record.Live[i], true
+		for _, live := range record.Live {
+			if live.Scope == scope {
+				entry, report.AlreadyPaused = live, true
 				return nil
 			}
 		}
@@ -168,10 +153,7 @@ func Pause(deps Deps, req PauseRequest) (PauseReport, error) {
 		if caller == "" {
 			caller = externalCaller
 		}
-		entry = pauserecord.Entry{
-			Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{},
-			Machine: req.HoldMachine, HoldReason: req.HoldReason,
-		}
+		entry = pauserecord.Entry{Scope: scope, PausedAt: now, GraceEnd: now.Add(req.Grace), Caller: caller, Sessions: []pauserecord.Session{}, Machine: req.HoldMachine}
 		record.Live = append(record.Live, entry)
 		return nil
 	})

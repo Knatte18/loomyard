@@ -1,27 +1,37 @@
-// render.go turns the entry list into the board's output files:
-// README.md, a board file per project and the root, a design file per entry with a body, board-data.js and board.html.
-// RenderToDisk writes them and removes the files the previous render produced and this one does not.
+// render.go turns the entry list into the board's output files.
+// Those are README.md, a project-<slug>.md for each project and the root, and a design-*.md for each entry with a body.
+// Render is a pure function from the entries to a map of filename to content; the caller writes the files.
+// README.md is the overview of every top-level project, each in a collapsible section, with the root's own section last.
+// A project file holds its heading, its facts and brief, and its own entries.
+// Each open sub-project gets a section one heading level below the project's heading.
+// The root project P0 renders the same way, but its projects stand beside it rather than under it.
+// A project's own entries split into Tasks, Notes and Done;
+// Tasks split by Running, Ready, dependency layers, Independent and Draft.
+// The design files are built by renderDesigns;
+// each opens with a header naming the entry's slug, kind, labels and status, then the stored body unchanged.
+// A discussed entry's header and Slug cells link its decision record.
+// RenderToDisk writes the files and maintains the manifest sidecar .board-rendered.json;
+// so renamed or removed outputs are cleaned up on the next render.
 
 package boardengine
 
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 )
 
 // renderManifestFile is the name of the sidecar that records the filenames the last render produced.
 // `ensureBoardIgnores` gitignores it, so it adds no commit churn, and it is never a member of the rendered file set.
-const renderManifestFile = fabriclayout.BoardRenderManifestFile
+const renderManifestFile = ".board-rendered.json"
 
 // RenderToDisk renders the board as of now and writes its output files under boardPath.
 // It rewrites an existing output file in place, keeping its inode.
@@ -30,10 +40,8 @@ const renderManifestFile = fabriclayout.BoardRenderManifestFile
 // It removes the files the previous render recorded in the manifest that this render does not produce.
 // An entry flagged discussed whose decision record file is missing from boardPath renders as undiscussed,
 // so no board file links a missing record.
-// The board files carry the beam modes out's reader reads for the hub of boardPath, and none when it has no reader.
 func RenderToDisk(boardPath string, tasks []Task, primeOwner string, out Outputs, now time.Time) error {
-	modes := readBeamModes(boardPath, tasks, out)
-	files, err := renderFiles(tasks, withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, out, now, modes)
+	files, err := Render(withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, out, now)
 	if err != nil {
 		return err
 	}
@@ -109,24 +117,13 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
 // Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
-// BoardDataFile holds the board's view projection beside the README, and BoardPageFile the viewer page.
-// The files carry no beam mode line, since Render reads no hub.
 func Render(tasks []Task, primeOwner string, out Outputs, now time.Time) (map[string]string, error) {
-	return renderFiles(tasks, tasks, primeOwner, out, now, nil)
-}
-
-// renderFiles renders every board file from rendered, and the view projection's revisions from stored.
-// The two differ only where RenderToDisk clears the discussed flag of an entry whose decision record is missing,
-// so an entry's revision covers its stored copy while its files follow the copy rendered.
-// modes are the beam modes the files show, nil for none.
-func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now time.Time, modes *BeamModes) (map[string]string, error) {
-	ordered, err := RenderOrder(rendered)
+	ordered, err := RenderOrder(tasks)
 	if err != nil {
 		return nil, err
 	}
 
 	board := newBoardView(ordered, primeOwner, out, now)
-	board.modes = modes
 	result := map[string]string{
 		out.Readme:      board.renderReadme(),
 		rootProjectFile: board.renderProjectFile(rootProject),
@@ -137,21 +134,16 @@ func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now ti
 		}
 	}
 
-	for name, content := range renderDesigns(rendered, out.DesignPrefix) {
+	for name, content := range renderDesigns(tasks, out.DesignPrefix) {
 		result[name] = content
 	}
-
-	view, err := buildView(stored, rendered, primeOwner, out, now)
-	if err != nil {
-		return nil, err
-	}
-	script, err := boardDataScript(view)
-	if err != nil {
-		return nil, err
-	}
-	result[BoardDataFile] = script
-	result[BoardPageFile] = string(ViewerPage())
 	return result, nil
+}
+
+// readmeSection is one section of a board file: its heading name and the one-line meaning under it.
+type readmeSection struct {
+	name    string
+	meaning string
 }
 
 // boardIntro is the paragraph every board file holds under its header.
@@ -161,26 +153,30 @@ var boardIntro = []string{
 	"",
 }
 
-// The fixed section headings of the board files.
-const (
-	ownEntriesHeading = "Own entries"
-	runningHeading    = "Running"
-	readyHeading      = "Ready"
-	doneHeading       = "Done"
+// The section headings of the board files, declared here alone:
+// the heading over a project's own entries beside its sub-projects; the Tasks, Notes and Done sections;
+// and the Running and Ready subsections of Tasks.
+var (
+	ownEntriesSection = readmeSection{"Own entries", "The entries directly under this project and under none of its sub-projects."}
+	tasksSection      = readmeSection{"Tasks", "Concrete and claimable; only a task can run."}
+	runningSection    = readmeSection{"Running", "Held by a run; its scope is locked until the run ends."}
+	readySection      = readmeSection{"Ready", "Waits on nothing open; can start now."}
+	notesSection      = readmeSection{"Notes", "Not tasks: ideas and observations, merged into a task when one is promoted."}
+	doneSection       = readmeSection{"Done", "Finished, awaiting `lym board prune --apply`."}
 )
 
-// otherNotesHeading is the section heading for a note whose type label is no longer configured.
+// otherNotesHeading is the Notes subsection for a note whose type label is no longer configured.
 const otherNotesHeading = "Other"
 
 // researchType is the type label of a measurement, bench or study.
-// Its section follows the leading note types.
+// Its Notes subsection follows the leading note types.
 const researchType = "research"
 
-// leadingNoteTypes are the type labels whose sections lead the other note sections, in this order:
+// leadingNoteTypes are the type labels whose Notes subsections lead the others, in this order:
 // Sketches wait for the operator's triage, and research follows them.
 var leadingNoteTypes = []string{SketchType, researchType}
 
-// typeHeadings gives the section heading of each note type label that does not follow the default.
+// typeHeadings gives the Notes subsection heading of each type label that does not follow the default.
 // The default is the label capitalised with an s appended.
 var typeHeadings = map[string]string{researchType: "Research", SketchType: "Sketches"}
 
@@ -206,6 +202,9 @@ func RootProjectBrief() BriefTask {
 // rootProjectFile is the name of the root project's own board file.
 var rootProjectFile = projectFileName(RootSubject)
 
+// emptySectionLine stands in for the table of a subsection that is always rendered and has no entry.
+const emptySectionLine = "_None._"
+
 // The column headings of the board's tables, one constant per heading.
 const (
 	columnHandle     = "#"
@@ -218,21 +217,12 @@ const (
 	columnAt         = "At"
 	columnOwner      = "Owner"
 	columnAfter      = "After"
-	columnQueue      = "Queue"
 	columnAgeRevised = "Age" + cellBreak + "Revised"
 	columnLabels     = "Labels"
 )
 
-// beamMarker ends a beam project's heading and its Done row, so a reader tells a beam from a plain project.
-const beamMarker = " · BEAM"
-
-// beamSuffix is the marker that ends a beam's heading and Done row, and empty for any other entry.
-func beamSuffix(t Task) string {
-	if t.Beam {
-		return beamMarker
-	}
-	return ""
-}
+// projectBeamText is the line under a beam project's brief that says it is a beam.
+const projectBeamText = "beam"
 
 // cellBreak stacks two lines inside one table cell, where a newline would end the row.
 const cellBreak = "<br>"
@@ -274,7 +264,7 @@ func kindName(kind string) string {
 	return "Note"
 }
 
-// typeHeading is the section heading of a note type label.
+// typeHeading is the Notes subsection heading of a type label.
 // It is the label's entry in `typeHeadings` when it has one.
 // Otherwise it is the label capitalised with an s appended, and an empty label gives "s".
 func typeHeading(typeLabel string) string {
@@ -287,7 +277,7 @@ func typeHeading(typeLabel string) string {
 	return strings.ToUpper(typeLabel[:1]) + typeLabel[1:] + "s"
 }
 
-// notesTypeOrder is the order of the note sections.
+// notesTypeOrder is the order of the Notes subsections.
 // The leading note types come first, in their configured order.
 // The other types follow in configured order, and "" for Other comes last.
 func notesTypeOrder(types []string) []string {
@@ -362,21 +352,10 @@ type boardView struct {
 	ordered      []TaskWithLayer
 	bySlug       map[string]TaskWithLayer
 	dependencies Dependencies
-	// queue is each released task's place in its parent's release queue, by slug.
-	queue map[string]int
-	// startPlaces is, by slug, a released task's place in start order.
-	// The order counts its parent's released tasks that neither a dependency nor an open front task holds.
-	// A task either one holds has no place.
-	startPlaces map[string]int
-	// startHolds is, by slug, what holds a released task with no place:
-	// its pending dependencies, or else its parent's open front task.
-	startHolds map[string][]string
-	primeOwner string
-	ownerOf    func(slug string) string
-	out        Outputs
-	now        time.Time
-	// modes are the beam modes the board files show, nil for none.
-	modes *BeamModes
+	primeOwner   string
+	ownerOf      func(slug string) string
+	out          Outputs
+	now          time.Time
 }
 
 // newBoardView indexes ordered for rendering the board files with the given prime owner and outputs, every age as of now.
@@ -387,55 +366,15 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		bySlug[twl.Slug] = twl
 		entries = append(entries, twl.Task)
 	}
-	board := boardView{
+	return boardView{
 		ordered:      ordered,
 		bySlug:       bySlug,
 		dependencies: NewDependencies(entries),
-		queue:        QueuePositions(entries),
 		primeOwner:   primeOwner,
 		ownerOf:      readmeOwners(ordered, primeOwner),
 		out:          out,
 		now:          now,
 	}
-	board.startPlaces, board.startHolds = board.startOrder(entries)
-	return board
-}
-
-// startOrder judges each released task of entries as its parent's next start would.
-// places holds, by slug, the 1-based start place of each task nothing here holds.
-// The places run in release-queue order and are counted within each parent, the beam ParentBeam names or the prime.
-// holds names, by slug, what holds each other released task:
-// its pending dependencies, or else the open front task of its parent.
-// An open front task, released or running, holds its parent's other tasks while it has no place itself.
-func (b boardView) startOrder(entries []Task) (places map[string]int, holds map[string][]string) {
-	ordered := QueueOrder(entries)
-	// fronts is, by the project a front task is filed in, the first open one in queue order.
-	fronts := map[string]string{}
-	for _, t := range ordered {
-		open := t.Kind == KindTask && t.Front && (IsEmptyStatus(t.Status) || IsRunStatus(t.Status))
-		if _, found := fronts[t.Project]; open && !found {
-			fronts[t.Project] = t.Slug
-		}
-	}
-	places, holds = map[string]int{}, map[string][]string{}
-	counted := map[string]int{}
-	for _, t := range ordered {
-		if !Queued(t) {
-			break
-		}
-		if pending := b.dependencies.Pending(t); len(pending) > 0 {
-			holds[t.Slug] = pending
-			continue
-		}
-		parent := ParentBeam(entries, t.Slug)
-		if front, open := fronts[parent]; open && front != t.Slug && places[front] == 0 {
-			holds[t.Slug] = []string{front}
-			continue
-		}
-		counted[parent]++
-		places[t.Slug] = counted[parent]
-	}
-	return places, holds
 }
 
 // upLink is a markdown link to the board file that project's file links up to.
@@ -467,14 +406,15 @@ func (b boardView) renderedLine() string {
 }
 
 // fileHeader is the opening of project's board file.
-// It holds the heading, the render time and a link up to the file above.
-// The facts line, the mode line, the brief and the body follow.
+// It holds the handle and title, the render time, a link up to the file above, the facts line and the brief.
+// For a beam it adds the beam text, and when the project has a body it adds the body.
 func (b boardView) fileHeader(project Task) []string {
-	title := "# " + cellText(project.Handle+" "+project.Title) + beamSuffix(project)
-	lines := []string{title, "", b.renderedLine(), "Under: " + b.upLink(project) + ".", "", b.projectFacts(project), ""}
-	lines = append(lines, b.modeLines(project, true)...)
+	lines := []string{"# " + cellText(project.Handle+" "+project.Title), "", b.renderedLine(), "Under: " + b.upLink(project) + ".", "", b.projectFacts(project), ""}
 	if project.Brief != "" {
 		lines = append(lines, project.Brief, "")
+	}
+	if project.Beam {
+		lines = append(lines, projectBeamText, "")
 	}
 	if strings.TrimSpace(project.Body) == "" {
 		return lines
@@ -579,22 +519,34 @@ func (b boardView) projectFacts(project Task) string {
 }
 
 // renderReadme builds README.md, the overview of every project.
-// Its header names the render time and the prime owner, and the Settings section follows it when the render has modes;
-// then comes the intro.
-// Each open project directly under the root gets a section, and the root's own section comes last.
+// Its header names the render time and the prime owner, then comes the intro.
+// Each open project directly under the root gets a collapsible section, and the root's own section comes last.
 func (b boardView) renderReadme() string {
 	lines := []string{"# " + rootTitle, "", b.renderedLine(), "Prime owner: " + primeOwnerText(b.primeOwner) + ".", ""}
-	lines = append(lines, b.settingsSection()...)
 	lines = append(lines, boardIntro...)
 	for _, child := range b.childProjects(rootProject) {
-		lines = append(lines, b.projectSection(child.Task, readmeSectionLevel)...)
+		lines = append(lines, b.collapsibleProjectSection(child.Task)...)
 	}
-	lines = append(lines, b.projectSection(rootProject, readmeSectionLevel)...)
+	lines = append(lines, b.collapsibleProjectSection(rootProject)...)
 	return joinLines(lines)
 }
 
-// readmeSectionLevel is the heading level of each project section of README.md.
+// readmeSectionLevel is the heading level a README section's summary stands in for;
+// the section's own headings sit one level below it.
 const readmeSectionLevel = 2
+
+// collapsibleProjectSection renders project as one README section the reader can collapse, open by default.
+// Its summary links the project's handle and title to its file and counts its open members.
+// The summary is HTML, since markdown does not render inside it.
+// Blank lines around the section's contents let the markdown there render.
+func (b boardView) collapsibleProjectSection(project Task) []string {
+	title := html.EscapeString(strings.Join(strings.Fields(project.Handle+" "+project.Title), " "))
+	summary := fmt.Sprintf(`<summary><strong><a href="%s">%s</a> (%d)</strong></summary>`,
+		html.EscapeString(projectFile(project)), title, b.openMembers(project))
+	lines := append([]string{"<details open>", summary, ""}, b.projectSectionContent(project, readmeSectionLevel)...)
+	// The contents end in a blank line, as every section of a board file does.
+	return append(lines, "</details>", "")
+}
 
 // renderProjectFile builds the board file of project.
 // Its header stands as the project's level-one heading; the intro follows, then the project's sub-projects and own entries.
@@ -607,7 +559,7 @@ func (b boardView) renderProjectFile(project Task) string {
 // projectSection renders project as one section at the heading level given.
 // Its heading links the project's handle and title to its file and counts its open members.
 func (b boardView) projectSection(project Task, level int) []string {
-	heading := countedHeading(level, projectLink(project), b.openMembers(project)) + beamSuffix(project)
+	heading := countedHeading(level, projectLink(project), b.openMembers(project))
 	return append([]string{heading, ""}, b.projectSectionContent(project, level)...)
 }
 
@@ -625,10 +577,9 @@ func (b boardView) openMembers(project Task) int {
 }
 
 // projectSectionContent is what a section of project at heading level level holds under its heading:
-// its facts line, its mode line for the root or a beam, its brief when it has one, and its body.
+// its facts line, its brief when it has one, and its body.
 func (b boardView) projectSectionContent(project Task, level int) []string {
 	lines := []string{b.projectFacts(project), ""}
-	lines = append(lines, b.modeLines(project, false)...)
 	if project.Brief != "" {
 		lines = append(lines, project.Brief, "")
 	}
@@ -636,23 +587,26 @@ func (b boardView) projectSectionContent(project Task, level int) []string {
 }
 
 // projectBody renders what sits under the heading of project at heading level level.
-// Each open sub-project directly under project gets a section one level down;
-// with any, project's own entries follow under an Own entries heading, so a reader sees where the last sub-project ends.
+// Each open sub-project directly under project gets a section one level down, holding its own sub-projects in turn;
+// project's own Tasks, Notes and Done follow.
+// With no open sub-project the own entries sit one level down;
+// with any, they sit under an Own entries heading at the sub-projects' level,
+// so a reader sees where the last sub-project ends.
 // The root's body is its own entries alone, since its projects stand beside it in README.md.
 func (b boardView) projectBody(project Task, level int) []string {
+	if project.Slug == "" {
+		return b.entrySections(project, level+1)
+	}
 	children := b.childProjects(project)
-	if project.Slug == "" || len(children) == 0 {
+	if len(children) == 0 {
 		return b.entrySections(project, level+1)
 	}
 	var lines []string
 	for _, child := range children {
 		lines = append(lines, b.projectSection(child.Task, level+1)...)
 	}
-	if own := b.entrySections(project, level+2); len(own) > 0 {
-		lines = append(lines, heading(level+1, ownEntriesHeading), "")
-		lines = append(lines, own...)
-	}
-	return lines
+	lines = append(lines, heading(level+1, ownEntriesSection.name), "", ownEntriesSection.meaning, "")
+	return append(lines, b.entrySections(project, level+2)...)
 }
 
 // joinLines joins a board file's lines into its content, ending in exactly one newline.
@@ -681,24 +635,23 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 	return append(lines, "")
 }
 
-// entrySections renders the entries whose project is project as sections at heading level level,
-// leaving out a section with no entry.
-// Layers, After cells and owners read the whole board.
+// entrySections builds the Tasks, Notes and Done sections of project.
+// level is the heading level of their headings, and their subsections sit one level down.
+// Tasks split into Running, Ready, dependency layers, Independent and Draft;
+// Notes split by type label; Done appears when any of its entries is done.
+// Every section holds only the entries whose project is project, while layers, After cells and owners read the whole board.
 func (b boardView) entrySections(project Task, level int) []string {
+	sublevel := level + 1
 	var own []TaskWithLayer
 	for _, twl := range b.ordered {
 		if twl.Project == project.Slug {
 			own = append(own, twl)
 		}
 	}
-	var lines []string
-	section := func(name string, entries []TaskWithLayer, table readmeTable) {
-		if len(entries) == 0 {
-			return
-		}
-		lines = append(lines, countedHeading(level, name, len(entries)), "")
-		lines = append(lines, b.table(entries, table)...)
-	}
+	types := b.out.Types
+	waitTable := readmeTable{columns: []string{columnTask, columnRecipe, columnAfter}, cells: func(t Task) []string {
+		return []string{entryCell(t), recipeCell(t, b.out), b.afterCell(t)}
+	}}
 
 	var tasks []TaskWithLayer
 	for _, twl := range own {
@@ -706,6 +659,7 @@ func (b boardView) entrySections(project Task, level int) []string {
 			tasks = append(tasks, twl)
 		}
 	}
+	lines := []string{countedHeading(level, tasksSection.name, len(tasks)), "", tasksSection.meaning, ""}
 	byLayer := func(layer string) []TaskWithLayer {
 		var entries []TaskWithLayer
 		for _, twl := range tasks {
@@ -715,13 +669,19 @@ func (b boardView) entrySections(project Task, level int) []string {
 		}
 		return entries
 	}
-	waitTable := readmeTable{columns: []string{columnTask, columnRecipe, columnAfter, columnQueue}, cells: func(t Task) []string {
-		return []string{entryCell(t), recipeCell(t, b.out), b.afterCell(t), b.queueCell(t)}
-	}}
-	section(runningHeading, byLayer(runningLayer), readmeTable{columns: []string{columnTask, columnRecipe, columnAt, columnOwner}, cells: func(t Task) []string {
-		return []string{entryCell(t), recipeCell(t, b.out), atCell(*t.Status), cellText(b.ownerOf(t.Slug))}
-	}})
-	section(readyHeading, byLayer(readyLayer), waitTable)
+	if running := byLayer(runningLayer); len(running) > 0 {
+		lines = append(lines, countedHeading(sublevel, runningSection.name, len(running)), "", runningSection.meaning, "")
+		lines = append(lines, b.table(running, readmeTable{columns: []string{columnTask, columnRecipe, columnAt, columnOwner}, cells: func(t Task) []string {
+			return []string{entryCell(t), recipeCell(t, b.out), atCell(*t.Status), cellText(b.ownerOf(t.Slug))}
+		}})...)
+	}
+	ready := byLayer(readyLayer)
+	lines = append(lines, countedHeading(sublevel, readySection.name, len(ready)), "", readySection.meaning, "")
+	if len(ready) > 0 {
+		lines = append(lines, b.table(ready, waitTable)...)
+	} else {
+		lines = append(lines, emptySectionLine, "")
+	}
 	// Tasks are ordered by layer, so each dependency layer, Independent and Draft, is one contiguous run.
 	for start := 0; start < len(tasks); {
 		end := start
@@ -729,21 +689,35 @@ func (b boardView) entrySections(project Task, level int) []string {
 			end++
 		}
 		if layer := tasks[start].Layer; layer != runningLayer && layer != readyLayer {
-			section(layerHeading(layer), tasks[start:end], waitTable)
+			section := layerSection(layer)
+			lines = append(lines, countedHeading(sublevel, section.name, end-start), "", section.meaning, "")
+			lines = append(lines, b.table(tasks[start:end], waitTable)...)
 		}
 		start = end
 	}
 
-	types := b.out.Types
 	byType := make(map[string][]TaskWithLayer)
+	noteCount := 0
 	for _, twl := range own {
 		if !isDone(twl.Task) && twl.Kind == KindNote {
 			typeLabel := noteType(twl.Task, types)
 			byType[typeLabel] = append(byType[typeLabel], twl)
+			noteCount++
 		}
 	}
+	lines = append(lines, countedHeading(level, notesSection.name, noteCount), "", notesSection.meaning, "")
+	noteTable := readmeTable{columns: []string{columnNote}, cells: func(t Task) []string { return []string{entryCell(t)} }, priority: true}
 	for _, typeLabel := range notesTypeOrder(types) {
-		section(noteSectionName(typeLabel), byType[typeLabel], b.noteTable(byType[typeLabel]))
+		entries := byType[typeLabel]
+		if len(entries) == 0 {
+			continue
+		}
+		sectionName := otherNotesHeading
+		if typeLabel != "" {
+			sectionName = typeHeading(typeLabel)
+		}
+		lines = append(lines, countedHeading(sublevel, sectionName, len(entries)), "")
+		lines = append(lines, b.table(entries, noteTable)...)
 	}
 
 	var done []TaskWithLayer
@@ -752,25 +726,16 @@ func (b boardView) entrySections(project Task, level int) []string {
 			done = append(done, twl)
 		}
 	}
-	section(doneHeading, done, readmeTable{columns: []string{columnEntry}, cells: func(t Task) []string {
-		if t.Kind == KindProject {
-			return []string{"**[" + cellText(t.Title) + "](" + projectFileName(t.Slug) + ")**" + beamSuffix(t)}
-		}
-		return []string{entryCell(t)}
-	}})
-	return lines
-}
-
-// noteTable returns the table of one note section holding notes.
-// It carries the After column only when one of the notes waits on a dependency that is not met.
-func (b boardView) noteTable(notes []TaskWithLayer) readmeTable {
-	waits := slices.ContainsFunc(notes, func(twl TaskWithLayer) bool { return len(b.unmetDependencies(twl.Task)) > 0 })
-	if !waits {
-		return readmeTable{columns: []string{columnNote}, cells: func(t Task) []string { return []string{entryCell(t)} }, priority: true}
+	if len(done) > 0 {
+		lines = append(lines, countedHeading(level, doneSection.name, len(done)), "", doneSection.meaning, "")
+		lines = append(lines, b.table(done, readmeTable{columns: []string{columnEntry}, cells: func(t Task) []string {
+			if t.Kind == KindProject {
+				return []string{"**[" + cellText(t.Title) + "](" + projectFileName(t.Slug) + ")**"}
+			}
+			return []string{entryCell(t)}
+		}})...)
 	}
-	return readmeTable{columns: []string{columnNote, columnAfter}, cells: func(t Task) []string {
-		return []string{entryCell(t), b.afterCell(t)}
-	}, priority: true}
+	return lines
 }
 
 // childProjects returns the open projects directly under project, in project's order, then by handle.
@@ -804,54 +769,24 @@ func (b boardView) childProjects(project Task) []TaskWithLayer {
 	return children
 }
 
-// unmetDependencies returns the slugs of t's dependencies that are not met, in depends_on order.
+// afterCell returns the After cell of t.
+// The cell holds the handles of its dependencies that are not met, one per line in depends_on order.
 // A project dependency is judged by its landing members too.
-// A dependency the board holds no entry for counts as unmet.
-func (b boardView) unmetDependencies(t Task) []string {
-	var unmet []string
-	for _, dep := range t.DependsOn {
-		if _, found := b.bySlug[dep]; found && b.dependencies.met(dep) {
-			continue
-		}
-		unmet = append(unmet, dep)
-	}
-	return unmet
-}
-
-// handlesOf returns the handles of the entries slugs names, in their order, as a cell shows them.
-// An entry the board holds no handle for is shown by its slug.
-func (b boardView) handlesOf(slugs []string) []string {
-	var handles []string
-	for _, slug := range slugs {
-		if entry, found := b.bySlug[slug]; found && entry.Handle != "" {
-			handles = append(handles, cellText(entry.Handle))
-		} else {
-			handles = append(handles, codeSpan(slug))
-		}
-	}
-	return handles
-}
-
-// afterCell returns the After cell of t: the handles of its dependencies that are not met, one per line.
+// A dependency the board holds no handle for is shown by its slug.
 func (b boardView) afterCell(t Task) string {
-	return strings.Join(b.handlesOf(b.unmetDependencies(t)), cellBreak)
-}
-
-// queueAfterPrefix opens the Queue cell of a held released task, ahead of the handles of what holds it.
-const queueAfterPrefix = "after "
-
-// queueCell returns the Queue cell of t.
-// A released task with a start place shows it.
-// A held one shows what holds it instead, since its release place would read as if it starts next.
-// The cell is empty for a task that is not released.
-func (b boardView) queueCell(t Task) string {
-	if place, startable := b.startPlaces[t.Slug]; startable {
-		return strconv.Itoa(place)
+	var after []string
+	for _, dep := range t.DependsOn {
+		entry, found := b.bySlug[dep]
+		switch {
+		case found && b.dependencies.met(dep):
+			// A met dependency does not hold t back.
+		case found && entry.Handle != "":
+			after = append(after, cellText(entry.Handle))
+		default:
+			after = append(after, codeSpan(dep))
+		}
 	}
-	if holds, held := b.startHolds[t.Slug]; held {
-		return queueAfterPrefix + strings.Join(b.handlesOf(holds), ", ")
-	}
-	return ""
+	return strings.Join(after, cellBreak)
 }
 
 // primeOwnerText is a board file's statement of the prime owner: the machine in a code span, or none recorded.
@@ -862,15 +797,18 @@ func primeOwnerText(primeOwner string) string {
 	return codeSpan(primeOwner)
 }
 
-// layerHeading is the section heading of a computed dependency layer.
-func layerHeading(layer string) string {
+// layerSection names a computed dependency layer and says when its entries can start.
+func layerSection(layer string) readmeSection {
 	switch layer {
+	case "A":
+		return readmeSection{"Layer A", "Waits only on Running, Ready or Draft entries."}
 	case isolatedLayer:
-		return "Independent"
+		return readmeSection{"Independent", "Depends on nothing and nothing depends on it, by design."}
 	case draftLayer:
-		return "Draft"
+		return readmeSection{"Draft", "Not released; nothing starts it until its status is cleared."}
+	default:
+		return readmeSection{"Layer " + layer, "Starts when every entry it names under After is done."}
 	}
-	return "Layer " + layer
 }
 
 // tableRow joins cells into one markdown table row.
@@ -953,10 +891,14 @@ func entryCell(t Task) string {
 
 // runFieldLines is one `<key>: <value>` line per field of t that changes how its run goes, in a fixed order.
 // It leaves out the run settings and the Recipe cell.
+// pull_request decides whether the landing opens a pull request.
 // on_land names the action that runs once the task lands.
 // A field left empty gives no line.
 func runFieldLines(t Task) []string {
 	var lines []string
+	if t.PullRequest != "" {
+		lines = append(lines, pullRequestKey+": "+t.PullRequest)
+	}
 	if t.OnLand != "" {
 		lines = append(lines, onLandKey+": "+t.OnLand)
 	}

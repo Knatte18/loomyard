@@ -6,14 +6,12 @@ package planglyph
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -793,9 +791,7 @@ const skippedCaller = "package caller\n\nimport \"example.com/glyphchain/callees
 // The untagged tier's type loader always fails,
 // so the rows pin that the gate then answers with the scan's findings and no error.
 // One row fails the load at a slotted index's acquire instead, over an unusable gate.yaml.
-// Another fails it at a slot wait past its bound, while another holder keeps the only slot.
-// Both pin the same answer, with no wait record left.
-// The slot-wait row also pins that the wait and the fallback to the scan are named as stages.
+// It pins the same answer, with no wait record left.
 func TestGlyphChain_CallerCoverage(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -818,8 +814,6 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 		subject string
 		// unusableGate validates through a slotted index whose hub gate.yaml holds slots: 0, so the slot acquire fails.
 		unusableGate bool
-		// heldGate validates through a slotted index whose only slot another holder keeps past the index's slot-wait bound.
-		heldGate bool
 		// partScope validates the plan as one part of a split plan, which reports no caller-uncovered finding.
 		partScope bool
 		// want lists "<severity> <file>" for every caller-uncovered finding, sorted.
@@ -838,12 +832,6 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			cards:        []string{deleteCard("callees#Target")},
 			unusableGate: true,
 			want:         []string{"blocking callees/callees_external_test.go", "blocking callees/local.go", "blocking callers/callers.go"},
-		},
-		{
-			name:     "a gate slot held past the slot-wait bound leaves the slotted load to the scan",
-			cards:    []string{deleteCard("callees#Target")},
-			heldGate: true,
-			want:     []string{"blocking callees/callees_external_test.go", "blocking callees/local.go", "blocking callers/callers.go"},
 		},
 		{
 			name:  "delete of a member listed twice",
@@ -1074,31 +1062,9 @@ func TestGlyphChain_CallerCoverage(t *testing.T) {
 			findings, err := ValidateFormat(plan, root)
 			if tc.unusableGate {
 				waitDir := t.TempDir()
-				findings, err = NewSlottedIndex(fabricengine.NewReferenceRule(), unusableGatePool(t), waitDir, nil).ValidateFormat(plan, root, nil)
+				findings, err = NewSlottedIndex(fabricengine.NewReferenceRule(), unusableGatePool(t), waitDir).ValidateFormat(plan, root, nil)
 				if waits, readErr := gateslot.ReadWaits(waitDir); readErr != nil || len(waits) != 0 {
 					t.Errorf("ReadWaits after the failed acquire = (%+v, %v); want no records", waits, readErr)
-				}
-			}
-			if tc.heldGate {
-				waitDir := t.TempDir()
-				var stages []string
-				loader := goListLoader{
-					timeout:  time.Minute,
-					slots:    heldGatePool(t, root),
-					waitDir:  waitDir,
-					slotWait: 20 * time.Millisecond,
-					progress: func(stage string) { stages = append(stages, stage) },
-				}
-				findings, err = index{matcher: fabricengine.NewReferenceRule(), loader: loader}.ValidateFormat(plan, root, nil)
-				if want := "caller-uncovered type load: waiting up to 20ms for a gate slot"; !slices.Contains(stages, want) {
-					t.Errorf("stages = %q; want one naming the slot wait, %q", stages, want)
-				}
-				fallback := "caller-uncovered and delete-before-reference checks by import-path scan, the type load having failed: no gate slot held within 20ms"
-				if !slices.ContainsFunc(stages, func(stage string) bool { return strings.HasPrefix(stage, fallback) }) {
-					t.Errorf("stages = %q; want one opening with %q", stages, fallback)
-				}
-				if waits, readErr := gateslot.ReadWaits(waitDir); readErr != nil || len(waits) != 0 {
-					t.Errorf("ReadWaits after the bounded wait = (%+v, %v); want no records", waits, readErr)
 				}
 			}
 			if err != nil {
@@ -1159,24 +1125,4 @@ func unusableGatePool(t *testing.T) *gateslot.Pool {
 			return cfg.Limits(), err
 		},
 	}
-}
-
-// heldGatePool returns a one-slot gate pool whose slot a test holder keeps for root until the test ends.
-func heldGatePool(t *testing.T, root string) *gateslot.Pool {
-	t.Helper()
-	pool := &gateslot.Pool{
-		Dir:    t.TempDir(),
-		Limits: func() (gateslot.Limits, error) { return gateslot.Limits{Slots: 1, Tier0Parallel: 1}, nil },
-		Poll:   5 * time.Millisecond,
-	}
-	held, err := pool.Acquire(context.Background(), gateslot.Holder{Worktree: root, Site: "test holder"})
-	if err != nil {
-		t.Fatalf("Acquire(...) returned error: %v", err)
-	}
-	t.Cleanup(func() {
-		if err := held.Release(); err != nil {
-			t.Errorf("Release() returned error: %v", err)
-		}
-	})
-	return pool
 }

@@ -58,6 +58,7 @@ func TestGateRows_StopsNameAWayForward(t *testing.T) {
 		{"Webster", func(c func() error) shedengine.ShedProducer {
 			fake := &fakeWebsterRun{}
 			anchorPath := t.TempDir()
+			writeBatcherConfig(t, anchorPath, `active: "identity"`+"\n")
 			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, fake.run, websterengine.RunDeps{}, c, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
 		}},
 	} {
@@ -147,25 +148,26 @@ func TestGateRows_StopsNameAWayForward(t *testing.T) {
 		make func(anchorPath string) shedengine.ShedProducer
 	}{
 		{"Webster", func(a string) shedengine.ShedProducer {
-			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: a}, (&fakeWebsterRun{}).run, websterengine.RunDeps{Config: websterengine.Config{BatchProfile: "no-such-batcher"}}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: a})
+			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: a}, (&fakeWebsterRun{}).run, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: a})
 		}},
 	} {
 		t.Run("BrokenBatcherConfig"+tt.name, func(t *testing.T) {
 			anchorPath := t.TempDir()
+			writeBatcherConfig(t, anchorPath, `active: "no-such-batcher"`+"\n")
 			p := tt.make(anchorPath)
 
 			outcome, pointer, err := p.Call(context.Background())
 			if err != nil || outcome != shedengine.Stuck {
 				t.Fatalf("Call() = (%q, %v); want Stuck with no error", outcome, err)
 			}
-			if !strings.Contains(pointer.Reason, "way forward: fix webster.batch_profile or the batcher.yaml profile it names, then re-step") {
-				t.Errorf("Reason = %q; want the batch profile way forward", pointer.Reason)
+			if !strings.Contains(pointer.Reason, "way forward: fix batcher.yaml (its active: key or the profile it names)") {
+				t.Errorf("Reason = %q; want the batcher.yaml way forward", pointer.Reason)
 			}
 
-			writeBatcherConfig(t, anchorPath, "profiles:\n  no-such-batcher:\n    batchifier: identity\n")
+			writeBatcherConfig(t, anchorPath, `active: "identity"`+"\n")
 			outcome, _, err = p.Call(context.Background())
 			if err != nil || outcome != shedengine.Done {
-				t.Errorf("re-step Call() = (%q, %v); want Done after defining the profile", outcome, err)
+				t.Errorf("re-step Call() = (%q, %v); want Done after fixing active:", outcome, err)
 			}
 		})
 	}
@@ -173,7 +175,7 @@ func TestGateRows_StopsNameAWayForward(t *testing.T) {
 
 func TestNewDiscussionGate(t *testing.T) {
 	tiergate.Require(t, 0)
-	index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+	index := planglyph.NewIndex(fabricengine.NewReferenceRule())
 	// gateOf builds the gate over a fixture directory holding record, with the citation checks on, and an empty history.
 	gateOf := func(t *testing.T, dir, record string) (DiscussionCheck, string) {
 		t.Helper()
@@ -395,7 +397,7 @@ func TestNewPlanGate(t *testing.T) {
 		worktreeRoot := t.TempDir()
 		seedPlanFormatFixture(t, anchorPath, false)
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
@@ -427,7 +429,7 @@ func TestNewPlanGate(t *testing.T) {
 					}
 				}
 
-				gate := NewLensReviewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+				gate := NewLensReviewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 				result, err := gate()
 				if err != nil {
 					t.Fatalf("gate() error = %v; want nil", err)
@@ -453,7 +455,7 @@ func TestNewPlanGate(t *testing.T) {
 		seedFormatInvalidPlanFixture(t, anchorPath)
 
 		buf := logcapture.Capture(t)
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
@@ -480,7 +482,7 @@ func TestNewPlanGate(t *testing.T) {
 		// so the gate must return an error rather than report GateResult{Passed: false}.
 		worktreeRoot := filepath.Join(t.TempDir(), "does-not-exist")
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err == nil {
 			t.Fatalf("gate() error = nil; want a non-nil error for a quarry-unavailable worktreeRoot")
@@ -519,7 +521,7 @@ func TestNewPlanGate(t *testing.T) {
 		}
 		for _, tc := range cases {
 			buf := logcapture.Capture(t)
-			gate := NewPlanGate(anchorPath, worktreeRoot, tc.scratchDir, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+			gate := NewPlanGate(anchorPath, worktreeRoot, tc.scratchDir, planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 			result, err := gate()
 			if err != nil {
 				t.Fatalf("%s: gate() error = %v; want nil", tc.name, err)
@@ -553,7 +555,7 @@ func TestNewPlanGate(t *testing.T) {
 		// One blocking finding is enough to fail the gate.
 		seedGlyphPlanFixture(t, anchorPath, true, "newpkg#Bar", "sub#Missing")
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
@@ -583,7 +585,7 @@ func TestNewPlanGate(t *testing.T) {
 		seedGlyphPlanFixture(t, anchorPath, true, "sub#Foo", "")
 		saveState(t, anchorPath, doneBatchOne)
 
-		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -598,7 +600,7 @@ func TestNewPlanGate(t *testing.T) {
 		worktreeRoot := plankit.Repo(t, builtRepo)
 		seedGlyphPlanFixture(t, anchorPath, true, "sub#Foo", "")
 
-		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -620,7 +622,7 @@ func TestNewPlanGate(t *testing.T) {
 		plankit.Write(t, planparser.PlanDir(anchorPath), plan)
 		saveState(t, anchorPath, doneBatchOne)
 
-		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		result, err := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -695,7 +697,7 @@ func TestNewPlanGate(t *testing.T) {
 				appendToCard(t, anchorPath)
 			}
 
-			result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+			result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 			if err != nil {
 				t.Fatalf("gate() error = %v; want nil", err)
 			}
@@ -720,119 +722,12 @@ func TestNewPlanGate(t *testing.T) {
 		}
 		appendToCard(t, anchorPath)
 
-		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
 		if result.Passed || !strings.Contains(result.Findings, "done-card-edited/01-first-card") {
 			t.Errorf("gate() = %+v; want a done-card-edited failure on card 1 from Weaver's record", result)
-		}
-	})
-
-	// Once a batch has begun, the overview outside its Card Index is frozen: an edit there fails the gate.
-	// The frame comes from the record or, without it, from the run directory's baseline copy of the recorded overview.
-	const (
-		recordFrame       = "frame"
-		recordHashAndCopy = "hash and baseline copy, no frame"
-		recordHashNoCopy  = "hash without a baseline copy"
-		recordNoOverview  = "no overview hash"
-	)
-	for _, tt := range []struct {
-		name string
-		// batches is whether the record holds a begun batch; record is what the record and run directory hold of the overview.
-		batches bool
-		record  string
-		// edit rewrites the framing; editCardIndex rewrites a Card Index line only.
-		edit, editCardIndex bool
-		wantPassing         bool
-	}{
-		{"OverviewEditedOutsideTheCardIndexAfterABegunBatchFails", true, recordFrame, true, false, false},
-		{"UneditedOverviewAfterABegunBatchReportsNothing", true, recordFrame, false, false, true},
-		{"CardIndexEditedAfterABegunBatchReportsNothing", true, recordFrame, false, true, true},
-		{"OverviewEditedBeforeAnyBatchBeganReportsNothing", false, recordFrame, true, false, true},
-		{"RecordWithoutAnOverviewHashReportsNothing", true, recordNoOverview, true, false, true},
-		{"FrameFromTheBaselineCopyFailsOnAnEditOutsideTheCardIndex", true, recordHashAndCopy, true, false, false},
-		{"FrameFromTheBaselineCopyAllowsACardIndexEdit", true, recordHashAndCopy, false, true, true},
-		{"MissingBaselineCopyFailsOnAnyOverviewEdit", true, recordHashNoCopy, true, false, false},
-		{"MissingBaselineCopyFailsOnACardIndexEdit", true, recordHashNoCopy, false, true, false},
-		{"MissingBaselineCopyWithAnUneditedOverviewReportsNothing", true, recordHashNoCopy, false, false, true},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			anchorPath := t.TempDir()
-			seedPlanFormatFixture(t, anchorPath, true)
-			planDir := planparser.PlanDir(anchorPath)
-			st := &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{}}}
-			if tt.batches {
-				st = batchOne(false, "", nil)
-			}
-			if tt.record == recordFrame {
-				frame, err := runplan.OverviewFrameHash(planDir)
-				if err != nil {
-					t.Fatalf("OverviewFrameHash: %v", err)
-				}
-				st.PlanOverviewFrameHash = frame
-			}
-			if tt.record == recordHashAndCopy || tt.record == recordHashNoCopy {
-				hashes, err := runplan.PlanFileHashes(planDir)
-				if err != nil {
-					t.Fatalf("PlanFileHashes: %v", err)
-				}
-				st.PlanFileHashes = hashes
-				if tt.record == recordHashAndCopy {
-					if err := runplan.StorePlanBaseline(websterengine.Dir(anchorPath), planDir, hashes); err != nil {
-						t.Fatalf("StorePlanBaseline: %v", err)
-					}
-				}
-			}
-			saveState(t, anchorPath, st)
-			for _, edit := range []struct {
-				wanted        bool
-				old, replaced string
-			}{
-				{tt.edit, "Framing.", "Framing, amended by a decision."},
-				{tt.editCardIndex, "placeholder card 1", "a reworded card 1"},
-			} {
-				if !edit.wanted {
-					continue
-				}
-				overviewPath := filepath.Join(planDir, runplan.PlanOverviewFile)
-				overview, err := os.ReadFile(overviewPath)
-				if err != nil {
-					t.Fatalf("read overview: %v", err)
-				}
-				if !strings.Contains(string(overview), edit.old) {
-					t.Fatalf("overview %q holds no %q to edit", overview, edit.old)
-				}
-				if err := os.WriteFile(overviewPath, []byte(strings.Replace(string(overview), edit.old, edit.replaced, 1)), 0o644); err != nil {
-					t.Fatalf("write overview: %v", err)
-				}
-			}
-
-			result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
-			if err != nil {
-				t.Fatalf("gate() error = %v; want nil", err)
-			}
-			if result.Passed != tt.wantPassing {
-				t.Errorf("gate() = %+v; want Passed %v", result, tt.wantPassing)
-			}
-			if got := strings.Contains(result.Findings, "overview-frame-edited"); got != !tt.wantPassing {
-				t.Errorf("gate() Findings = %q; want overview-frame-edited: %v", result.Findings, !tt.wantPassing)
-			}
-		})
-	}
-
-	t.Run("UnreadableOverviewIsAReturnedError", func(t *testing.T) {
-		t.Parallel()
-		planDir := t.TempDir()
-		// A directory in the overview's place fails the read with an error other than not-exist.
-		if err := os.Mkdir(filepath.Join(planDir, runplan.PlanOverviewFile), 0o755); err != nil {
-			t.Fatalf("mkdir overview: %v", err)
-		}
-		st := &runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first-card"}}, PlanOverviewFrameHash: "recorded"}
-
-		if findings, err := overviewFrameEditedFindings(planDir, t.TempDir(), st); err == nil {
-			t.Errorf("overviewFrameEditedFindings() = %+v, nil; want a returned error", findings)
 		}
 	})
 
@@ -843,7 +738,7 @@ func TestNewPlanGate(t *testing.T) {
 		plantWebsterBegun(t, anchorPath)
 		plantWeaverBegun(t, anchorPath)
 
-		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})()
+		result, err := NewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})()
 		if err == nil || !errors.Is(err, weaverengine.ErrImplementerConflict) {
 			t.Errorf("gate() error = %v; want one wrapping ErrImplementerConflict", err)
 		}
@@ -865,7 +760,7 @@ func TestNewPlanGate(t *testing.T) {
 			t.Fatalf("remove card file: %v", err)
 		}
 
-		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		if err == nil || findings != nil {
 			t.Errorf("ValidatePlan() = %v, %v; want a returned error and no findings", findings, err)
 		}
@@ -1029,7 +924,7 @@ func TestNewPlanGate(t *testing.T) {
 				plan.Cards = append(plan.Cards, second)
 			}
 
-			findings, err := ValidatePlan(plan, anchorPath, worktreeRoot, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)
+			findings, err := ValidatePlan(plan, anchorPath, worktreeRoot, planglyph.NewIndex(fabricengine.NewReferenceRule()), pc)
 			if tt.wantErr {
 				if err == nil || findings != nil {
 					t.Errorf("ValidatePlan() = %v, %v; want a returned error and no findings", findings, err)
@@ -1084,7 +979,7 @@ func TestNewPlanGate(t *testing.T) {
 			t.Fatalf("ParsePlan: %v", err)
 		}
 
-		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)
+		findings, err := ValidatePlan(plan, anchorPath, t.TempDir(), planglyph.NewIndex(fabricengine.NewReferenceRule()), pc)
 		if err == nil || !strings.Contains(err.Error(), "lym loom validate-discussion") || findings != nil {
 			t.Errorf("ValidatePlan() = %v, %v; want a returned error naming lym loom validate-discussion and no findings", findings, err)
 		}
@@ -1095,7 +990,7 @@ func TestNewPlanGate(t *testing.T) {
 		anchorPath := t.TempDir()
 		pc := seedPlanContextFixture(t, anchorPath, symbolPair, "", "absent", "")
 
-		result, err := NewLensReviewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)()
+		result, err := NewLensReviewPlanGate(anchorPath, t.TempDir(), "", planglyph.NewIndex(fabricengine.NewReferenceRule()), pc)()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil", err)
 		}
@@ -1141,7 +1036,7 @@ func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
 		// fmt.Errorf, never a *fs.PathError.
 		writeOverviewOnlyPlanDir(t, anchorPath, "---\nformat: [not, valid\n---\n\n## Card Index\n\n1 — c — c\n")
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil (a malformed overview is findings, not a returned error)", err)
@@ -1164,7 +1059,7 @@ func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
 		}
 		writeOverviewOnlyPlanDir(t, anchorPath, overview)
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil (an unparseable card index line is findings, not a returned error)", err)
@@ -1184,7 +1079,7 @@ func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
 		// fmt.Errorf, never wrapping the underlying *fs.PathError with %w -- so it is findings, the same
 		// disposition discussionparser.Validate already gives a missing file.
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err != nil {
 			t.Fatalf("gate() error = %v; want nil (an absent overview is findings, not a returned error)", err)
@@ -1210,7 +1105,7 @@ func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
 			t.Fatalf("mkdir overview path: %v", err)
 		}
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err == nil {
 			t.Fatalf("gate() error = nil; want a non-nil error for an unreadable overview file")
@@ -1234,7 +1129,7 @@ func TestNewPlanGate_ParsePlanSplit(t *testing.T) {
 			t.Fatalf("mkdir card file path: %v", err)
 		}
 
-		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+		gate := NewPlanGate(anchorPath, worktreeRoot, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 		result, err := gate()
 		if err == nil {
 			t.Fatalf("gate() error = nil; want a non-nil error for an unreadable card file")
@@ -1517,7 +1412,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 			if check == "" {
 				check = testTierUnstatedCheck
 			}
-			index := planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+			index := planglyph.NewIndex(fabricengine.NewReferenceRule())
 
 			findings, err := ValidatePlan(parsed, anchorPath, worktreeRoot, index, pc)
 			if err != nil {
@@ -1587,7 +1482,7 @@ func TestValidatePlan_CardChecks(t *testing.T) {
 			t.Fatalf("ParsePlan: %v", err)
 		}
 
-		_, err = ValidatePlan(parsed, anchorPath, worktreeRoot, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{SeamTests: SeamTestReader(worktreeRoot)})
+		_, err = ValidatePlan(parsed, anchorPath, worktreeRoot, planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{SeamTests: SeamTestReader(worktreeRoot)})
 		var scanErr *impactset.GuardScanError
 		if !errors.As(err, &scanErr) || scanErr.Kind != impactset.GuardMisplaced {
 			t.Fatalf("ValidatePlan error = %v; want a GuardMisplaced scan error", err)

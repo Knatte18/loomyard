@@ -3,8 +3,7 @@
 // The parent is the one recorded in the pair's origin record.
 // Otherwise the branch is kept with a reason.
 //
-// Every hub is built through hubforge.NewHub with an empty fabric.branch_prefix,
-// so the pair's warp branch is the bare slug.
+// Every hub is built through hubforge.NewHub with an empty branch_prefix, so the pair's warp branch is the bare slug.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -27,31 +26,41 @@ func warpBranchCommit(t *testing.T, l *lymcwd.Location, slug, name string) {
 	gitkit.CommitFile(t, dir, name, name, name)
 }
 
-//testtiming:keep a local task branch carrying unlanded commits surviving Remove, even with force; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep a local task branch carrying unlanded commits surviving Remove, with and without force; coverage of its blocks by other tests does not show an assertion of this
 func TestRemove_UnlandedWarpBranchIsKept(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const slug = "wb-unlanded"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	if _, err := h.Topology.Add(l, slug, fabricengine.AddOptions{}); err != nil {
-		t.Fatalf("setup Add(%q): %v", slug, err)
-	}
-	warpBranchCommit(t, l, slug, "work.txt")
+	for _, force := range []bool{false, true} {
+		name := "no-force"
+		if force {
+			name = "force"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	// Force answers dirtiness only, so it never answers the branch's gate.
-	res, err := h.Topology.Remove(l, slug, true, false, "")
-	if err != nil {
-		t.Fatalf("Remove(%q, force) error = %v; a kept branch is not a failure", slug, err)
-	}
-	if res.CodeBranchDeleted {
-		t.Errorf("CodeBranchDeleted = true; want the unlanded branch kept")
-	}
-	if res.CodeBranchKeptReason == "" {
-		t.Errorf("CodeBranchKeptReason is empty; want the gate's reason")
-	}
-	if !gitkit.BranchExists(t, l.WorktreePath(), slug) {
-		t.Errorf("warp branch %q was deleted despite unlanded work", slug)
+			slug := "wb-unlanded-" + name
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			l := h.Location
+			topology := h.Topology
+			if _, err := topology.Add(l, slug, fabricengine.AddOptions{}); err != nil {
+				t.Fatalf("setup Add(%q): %v", slug, err)
+			}
+			warpBranchCommit(t, l, slug, "work.txt")
+
+			res, err := topology.Remove(l, slug, force, false)
+			if err != nil {
+				t.Fatalf("Remove(%q, force=%v) error = %v; a kept branch is not a failure", slug, force, err)
+			}
+			if res.CodeBranchDeleted {
+				t.Errorf("CodeBranchDeleted = true; want the unlanded branch kept")
+			}
+			if res.CodeBranchKeptReason == "" {
+				t.Errorf("CodeBranchKeptReason is empty; want the gate's reason")
+			}
+			if !gitkit.BranchExists(t, l.WorktreePath(), slug) {
+				t.Errorf("warp branch %q was deleted despite unlanded work", slug)
+			}
+		})
 	}
 }

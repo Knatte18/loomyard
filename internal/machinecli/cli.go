@@ -12,10 +12,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
-	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -41,7 +39,7 @@ type deps struct {
 	// cwdHub returns the hub the directory lies in, and false when it lies in none.
 	cwdHub func(dir string) (string, bool)
 	// pull brings the board at boardDir level with its upstream and reports a skip with its detail.
-	pull func(boardDir string) (fabriclayout.BoltSkip, string, error)
+	pull func(boardDir string) (fabricengine.BoltSkip, string, error)
 	// unpushed reports whether the board at boardDir holds commits origin lacks.
 	unpushed func(boardDir string) (bool, error)
 	// readOwners reads the owners the local board at boardDir records.
@@ -69,10 +67,7 @@ type deps struct {
 	// openWorkspace opens the VS Code workspace file at path.
 	openWorkspace func(path string) error
 	// terminal returns the opener of a terminal window attached to a worktree's reed session, or why none resolves.
-	// The opener returns the window's process id and whether the window is to be placed.
-	terminal func() (func(dir, title, lymPath string) (int, bool, error), error)
-	// handPlacement hands an opened window of the worktree of the hub at hubPath to the placement child.
-	handPlacement func(lymPath, hubPath, worktree, title string, pid int, prime bool) error
+	terminal func() (func(dir, title, lymPath string) error, error)
 	// desktop returns this machine's desktop for the launchers, or why it has none.
 	desktop func() (desktoplauncher.Desktop, error)
 }
@@ -116,22 +111,19 @@ func productionDeps() deps {
 		lymBinary:     selfexec.LymBinary,
 		beamStart:     runBeamStart,
 		openWorkspace: func(path string) error { return vscode.Launch(path) },
-		terminal: func() (func(dir, title, lymPath string) (int, bool, error), error) {
+		terminal: func() (func(dir, title, lymPath string) error, error) {
 			launcher, err := termwindow.Resolve()
 			if err != nil {
 				return nil, err
 			}
-			return func(dir, title, lymPath string) (int, bool, error) {
-				return kwinplace.ThisSession().OpenWindow(launcher, dir, title, lymPath)
-			}, nil
+			return launcher.OpenAttach, nil
 		},
-		handPlacement: kwinplace.Spawn,
-		desktop:       desktoplauncher.Locate,
+		desktop: desktoplauncher.Locate,
 	}
 }
 
 // pullBoard brings the board at boardDir level with its upstream, with the skip options the owner write builds.
-func pullBoard(boardDir string) (fabriclayout.BoltSkip, string, error) {
+func pullBoard(boardDir string) (fabricengine.BoltSkip, string, error) {
 	cfg := boardengine.ApplySkipEnv(boardengine.Config{Path: boardDir})
 	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush}
 	return fabricengine.NewBolt(boardDir).Pull(opts, fabricengine.NewMutations(filepath.Dir(boardDir)))

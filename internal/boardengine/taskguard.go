@@ -1,5 +1,4 @@
-// taskguard.go — which sessions a board write is judged to come from.
-// It holds the refusal of a write that creates or promotes a task from a run's agent session.
+// taskguard.go — the refusal of a board write that creates or promotes a task from a run's agent session.
 
 package boardengine
 
@@ -9,21 +8,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 )
 
-// IsRunAgentSession reports whether strandName is a session of a run's agent.
+// isRunAgentSession reports whether strandName is a session of a run's agent.
 // Such a name carries a task slug under any role but the orch's;
 // an empty name, a slug-free name and an orch thread's name are not.
-func IsRunAgentSession(strandName string) bool {
+func isRunAgentSession(strandName string) bool {
 	name, err := agentname.Parse(strandName)
 	return err == nil && name.Slug != "" && !agentname.MatchesRole(name.Role, agentname.RoleOrch)
-}
-
-// isOperatorOrOrchSession reports whether strandName is the operator, who has no strand name, or an orch thread.
-func isOperatorOrOrchSession(strandName string) bool {
-	if strandName == "" {
-		return true
-	}
-	name, err := agentname.Parse(strandName)
-	return err == nil && agentname.MatchesRole(name.Role, agentname.RoleOrch)
 }
 
 // checkTaskCreation refuses a net change that creates a task, for a run agent's strandName.
@@ -32,7 +22,7 @@ func isOperatorOrOrchSession(strandName string) bool {
 // a note write and an edit of an existing task do not.
 // It returns the first refusal in after's order.
 func checkTaskCreation(strandName string, loaded, after []Task) error {
-	if !IsRunAgentSession(strandName) {
+	if !isRunAgentSession(strandName) {
 		return nil
 	}
 	wasTask := make(map[string]bool, len(loaded))

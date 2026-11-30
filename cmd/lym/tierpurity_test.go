@@ -19,7 +19,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
 // tmuxTier is the lowest tier whose tests may start a tmux server.
@@ -49,7 +48,6 @@ var allowedSpawners = []scankit.Entry{
 // Each entry gives a reason the file starts no server.
 var allowedTmuxkitOutsideTmuxTier = []scankit.Entry{
 	{Key: "internal/gatecli/test_integration_test.go", Why: "reads a process's state through the kit's spawn-free ProcState probe; starts no server"},
-	{Key: "internal/machinecli/start_integration_test.go", Why: "waits for the placement child to exit through the kit's spawn-free Pids and ProcCwd probes; starts no server"},
 }
 
 // bannedTokens are the raw substrings a tier0 *_test.go file may not contain.
@@ -87,7 +85,6 @@ var bannedTokens = []string{
 // A support file holding no test function is skipped.
 //
 //lym:guard
-//lym:only parent-align finalize
 func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 	tiergate.Require(t, 0)
 	spawners := scankit.NewAllowlist(allowedSpawners)
@@ -115,7 +112,7 @@ func TestTierPurity_UntaggedTestsSpawnNothing(t *testing.T) {
 // A tier0 file fails on a banned spawn token or a long literal sleep unless the matching allowlist lists it;
 // a tier1 file fails on a tmuxkit spawn reference unless tmuxless lists it.
 func tierPurityFailures(rel, abs string, data []byte, file *ast.File, spawners, sleepers, tmuxless *scankit.Allowlist) []string {
-	if len(tierlint.TestFunctions(file)) == 0 {
+	if len(testFunctions(file)) == 0 {
 		return nil
 	}
 	var failures []string

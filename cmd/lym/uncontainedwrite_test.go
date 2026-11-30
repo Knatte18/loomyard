@@ -59,6 +59,9 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/clone.go", Why: "the hub scratch directory (in the Bolt checkout's .lym) is created in " +
 		"the Bolt checkout worktree containedWorktreeAdd just added, not the bare hub createExclusiveDir (os.Root) minted, in this " +
 		"same CloneHub call — race-only, not statically pre-plantable"},
+	{Key: "internal/fabricengine/clone_onerepository.go", Why: "the hub scratch directory and the anchor marker are written into the Bolt checkout " +
+		"worktree ensureBoardWorktree just added in the same clone call, a fabric-owned board directory never derived from " +
+		"a caller slug, inside the hub createExclusiveDir minted; race-only, not statically pre-plantable"},
 	{Key: "internal/fabricengine/codebinding.go", Why: "the code-side binding writer writes the code-side binding file into the Bolt checkout records worktree fabric created via " +
 		"containedWorktreeAdd; it is committed onto the records main branch by the caller, and the board directory is fabric-owned, never a " +
 		"caller-derived slug path"},
@@ -70,9 +73,7 @@ var uncontainedWriteAllowlist = []scankit.Entry{
 	{Key: "internal/fabricengine/junctionnames.go", Why: "BoltLockPath's os.MkdirAll creates the never-tracked lock directory under the Bolt checkout " +
 		"root the caller passes, a directory fabric created via containedWorktreeAdd; race-only, not statically pre-plantable"},
 	{Key: "internal/fabricengine/originreconcilemoves.go", Why: "tryPrimeLock's os.MkdirAll creates the hub-scoped ephemeral run-lock directory under the prime's .lym, " +
-		"the same directory batten's own prime lock creates, so the try-acquire has a file to lock; " +
-		"the path is the installed run-lock seam's, shed's prime run-lock path in every lym process and test binary, " +
-		"and only the installer and SetRunLocks set that seam"},
+		"the same directory batten's own prime lock creates, so the try-acquire has a file to lock; the path is shedrun's, never caller-derived"},
 	{Key: "internal/fabricengine/junction.go", Why: "seedLymJunction's os.MkdirAll(target) materialises a junction's records-side target inside the " +
 		"records worktree fabric created via containedWorktreeAdd, and the code-side junction LINKS route through fslink; race-only " +
 		"(add.go refuses a pre-existing worktree path), not statically pre-plantable"},

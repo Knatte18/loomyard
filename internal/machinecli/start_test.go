@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubregistry"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -47,11 +46,7 @@ const startPrimeName = "main"
 
 // hubFixture is one hub of a start fixture.
 type hubFixture struct {
-	shortname string
-	// path is the hub's directory, "" for <shortname>-LYMHUB under the fixture's root.
-	path string
-	// primeName is the prime worktree's name, "" for startPrimeName.
-	primeName  string
+	shortname  string
 	primeOwner string
 	// beamOwners maps each local beam's slug to the owner it effectively reads as.
 	beamOwners map[string]string
@@ -75,18 +70,10 @@ func (f hubFixture) owners() boardengine.Owners {
 	return boardengine.Owners{Prime: f.primeOwner, Entries: entries, Registry: startRegistry, Holds: f.holds}
 }
 
-// prime returns the name of the hub's prime worktree.
-func (f hubFixture) prime() string {
-	if f.primeName == "" {
-		return startPrimeName
-	}
-	return f.primeName
-}
-
 // startDeps returns the hub's start deps, its owners judged through the registry.
 func (f hubFixture) startDeps() dobbyengine.StartDeps {
 	return dobbyengine.StartDeps{
-		PrimeName: f.prime(),
+		PrimeName: startPrimeName,
 		PrimeOwner: func() (string, bool, error) {
 			return f.primeOwner, boardengine.OwnedElsewhere(f.primeOwner, startRegistry, startHereIdentity), nil
 		},
@@ -116,7 +103,6 @@ type startCalls struct {
 }
 
 // newStartDeps returns deps over fixtures under root, with a terminal launcher, and a freedesktop desktop in root.
-// Its terminal places no window, so it sets no hand-off to the placement child.
 func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *startCalls, desktoplauncher.Desktop) {
 	t.Helper()
 	desktop := desktoplauncher.Desktop{Dir: filepath.Join(root, "desktop"), Form: desktoplauncher.FormFreedesktop}
@@ -128,11 +114,8 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 	byBoard := map[string]hubFixture{}
 	live := []hubregistry.Entry{}
 	for _, f := range fixtures {
-		hub := f.path
-		if hub == "" {
-			hub = filepath.Join(root, f.shortname+"-LYMHUB")
-		}
-		byHub[hub], byBoard[fabriclayout.BoardDir(hub)] = f, f
+		hub := filepath.Join(root, f.shortname+"-LYMHUB")
+		byHub[hub], byBoard[fabricengine.BoardDir(hub)] = f, f
 		if !f.gone {
 			live = append(live, hubregistry.Entry{HubPath: hub, Shortname: f.shortname})
 		}
@@ -147,11 +130,11 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 			}
 			return "", errors.New("the machine record holds no hub under " + shortname)
 		},
-		pull:       func(string) (fabriclayout.BoltSkip, string, error) { return "", "", nil },
+		pull:       func(string) (fabricengine.BoltSkip, string, error) { return "", "", nil },
 		readOwners: func(boardDir string) (boardengine.Owners, error) { return byBoard[boardDir].owners(), nil },
 		identity:   func() (machinename.Identity, error) { return startHereIdentity, nil },
 		hubStart: func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error) {
-			prime, err := lymcwd.NamedWorktree(hub, byHub[hub].prime())
+			prime, err := lymcwd.NamedWorktree(hub, startPrimeName)
 			return prime, byHub[hub].startDeps(), err
 		},
 		lymBinary: func() (string, error) { return "/opt/lym", nil },
@@ -182,10 +165,10 @@ func newStartDeps(t *testing.T, root string, fixtures ...hubFixture) (deps, *sta
 			return entries, nil
 		},
 		openWorkspace: func(path string) error { calls.workspaces = append(calls.workspaces, path); return nil },
-		terminal: func() (func(dir, title, lymPath string) (int, bool, error), error) {
-			return func(dir, title, _ string) (int, bool, error) {
+		terminal: func() (func(dir, title, lymPath string) error, error) {
+			return func(dir, title, _ string) error {
 				calls.terminals = append(calls.terminals, terminalCall{dir: dir, title: title})
-				return 0, false, nil
+				return nil
 			}, nil
 		},
 		desktop: func() (desktoplauncher.Desktop, error) { return desktop, nil },
@@ -437,8 +420,8 @@ func TestStart_WindowAndHubFailuresLeaveTheRestStarted(t *testing.T) {
 			name: "ATerminalThatDoesNotOpenCarriesTheAttachCommand",
 			hubs: []hubFixture{ownedPrime},
 			mutate: func(d *deps) {
-				d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
-					return func(string, string, string) (int, bool, error) { return 0, false, errors.New("no display") }, nil
+				d.terminal = func() (func(dir, title, lymPath string) error, error) {
+					return func(string, string, string) error { return errors.New("no display") }, nil
 				}
 			},
 			check: func(t *testing.T, result startResult, calls *startCalls) {
@@ -570,7 +553,7 @@ func TestStart_PrintsAttachCommandsWhereNoTerminalLauncherResolves(t *testing.T)
 	tiergate.Require(t, 0)
 	t.Parallel()
 	d, calls, _ := newStartDeps(t, t.TempDir(), hubFixture{shortname: "ly", primeOwner: startHere, beamOwners: map[string]string{"pay": startHere}})
-	d.terminal = func() (func(dir, title, lymPath string) (int, bool, error), error) {
+	d.terminal = func() (func(dir, title, lymPath string) error, error) {
 		return nil, termwindow.ErrNoLauncher
 	}
 

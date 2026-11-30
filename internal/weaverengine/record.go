@@ -118,7 +118,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	in.State.LastEnd = head
 
 	if report := in.Verdict.Report; report != nil {
-		if err := AppendJournal(JournalPath(in.Geom.RunDir), JournalHeading(in.Label, in.Attempt.Number), JournalEntry(*report)); err != nil {
+		if err := AppendJournal(JournalPath(in.Geom.RunDir), JournalHeading(in.Label, in.Attempt.Number), report.Journal); err != nil {
 			return out, errors.Join(checkErr, err)
 		}
 	}
@@ -167,7 +167,6 @@ func checkRecordable(in recordInputs) (recordOutcome, error) {
 		Batches:                batches,
 		Number:                 number,
 		Cards:                  in.Batch.Cards,
-		DecisionRecordPath:     in.Geom.DecisionRecordPath,
 		StartSHA:               in.Record.StartSHA,
 		HeadSHA:                head,
 		Label:                  in.Label,

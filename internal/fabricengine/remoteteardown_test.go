@@ -5,14 +5,13 @@ package fabricengine
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -20,45 +19,106 @@ import (
 // recordNotices installs a push notifier that records every notice it is given until the test ends.
 // It returns a reader of the recorded notices.
 // It changes process-global state, so the calling test must not be parallel.
-func recordNotices(t *testing.T) (notices func() []fabriclayout.PushNotice) {
+func recordNotices(t *testing.T) (notices func() []PushNotice) {
 	t.Helper()
-	var got []fabriclayout.PushNotice
-	restore := InstallPushNotifier(func(hubPath string, notice fabriclayout.PushNotice) (bool, error) {
+	var got []PushNotice
+	restore := InstallPushNotifier(func(hubPath string, notice PushNotice) (bool, error) {
 		got = append(got, notice)
 		return true, nil
 	})
 	t.Cleanup(restore)
-	return func() []fabriclayout.PushNotice { return slices.Clone(got) }
+	return func() []PushNotice { return slices.Clone(got) }
 }
 
-// TestNoticeRemoteTeardown covers the one creel notice of a failed remote step, posted through the installed notifier,
-// and a process with no notifier installed.
+// TestNoticeRemoteTeardown covers the log line and the one creel notice of a failed remote step.
+// Each carries the slug, the operation and the way forward.
+// A job reports every failed step in one notice, and a kept branch or a clean outcome mails nothing.
 // The rows install the process's push notifier, so neither the test nor its rows are parallel.
 func TestNoticeRemoteTeardown(t *testing.T) {
 	tiergate.Require(t, 0)
 	const slug = "pair"
-	job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: slug, Worktree: t.TempDir()}
-	failed := remoteOutcome{taskKept: "ls-remote refused", taskFailed: true}
+	worktree := t.TempDir()
+	weftTip := strings.Repeat("a", 40)
+	taskTip := strings.Repeat("b", 40)
+	weftTagPush := "push " + originRemoteName + " refs/tags/" + ArchiveTagName(slug, weftTip)
+	taskTagPush := "push " + originRemoteName + " refs/tags/" + ArchiveTagName(slug, taskTip)
+	removeAgain := "`lym fabric remove " + slug + " --remote`"
+	cleanupAgain := "`lym fabric cleanup --apply --remote`"
+	discardAgain := "run the command that discarded the task branch again"
+	removeJob := remoteTeardownJob{Kind: remoteTeardownRemove, Slug: slug, Worktree: worktree}
+	cleanupJob := remoteTeardownJob{Kind: remoteTeardownCleanup, Slug: slug, Worktree: worktree}
+	discardJob := remoteTeardownJob{Kind: remoteTeardownDiscard, Slug: slug, Worktree: worktree}
+	withWeftTip := func(job remoteTeardownJob) remoteTeardownJob {
+		job.WeftTip = weftTip
+		return job
+	}
+	archiveFailure := remoteOutcome{err: errors.New("tag push refused")}
+	weftDeleteFailure := remoteOutcome{weft: CleanupBranchEntry{RemoteError: "lease lost"}}
+	taskDeleteFailure := remoteOutcome{taskKept: "ls-remote refused", taskFailed: true}
 
-	t.Run("PostsOneNoticeOfTheFailedStep", func(t *testing.T) {
-		notices := recordNotices(t)
+	tests := []struct {
+		name string
+		job  remoteTeardownJob
+		out  remoteOutcome
+		// weftRoot is the records repository root the notice may name; empty means it could not be found.
+		weftRoot string
+		// wantInLine are the texts the one notice holds; none means no notice at all.
+		wantInLine []string
+		wantAbsent []string
+	}{
+		{"RemoveArchiveFailureWithWeftTip", withWeftTip(removeJob), archiveFailure, "/weft", []string{slug, "the archive of its records", "tag push refused", "git -C /weft " + weftTagPush, "when origin still holds a branch of the pair", removeAgain}, nil},
+		{"RemoveArchiveFailureWithWeftTipAndNoWeftRoot", withWeftTip(removeJob), archiveFailure, "", []string{slug, "the archive of its records", "tag push refused", "when origin still holds a branch of the pair", removeAgain}, []string{"refs/tags/", "git -C"}},
+		{"RemoveArchiveFailureWithoutWeftTip", removeJob, archiveFailure, "/weft", []string{slug, "the archive of its records", "tag push refused", removeAgain}, []string{"refs/tags/"}},
+		{"CleanupArchiveFailureWithWeftTip", withWeftTip(cleanupJob), archiveFailure, "/weft", []string{slug, weftTagPush, cleanupAgain}, []string{"lym fabric remove"}},
+		{"RecordsRepositoryLookupFailure", withWeftTip(removeJob), remoteOutcome{err: errors.New("resolve weft repo root: no records repository"), weftRootErr: errors.New("resolve weft repo root: no records repository")}, "", []string{slug, "the lookup of its records repository", "no records repository", removeAgain}, []string{"the archive of its records", "refs/tags/"}},
+		{"DiscardFailureWithTaskTip", func() remoteTeardownJob { job := discardJob; job.TaskTip = taskTip; return job }(), archiveFailure, "", []string{slug, "the archive and origin delete of its task branch", taskTagPush, discardAgain}, nil},
+		{"DiscardFailureWithoutTaskTip", discardJob, archiveFailure, "", []string{slug, "the archive and origin delete of its task branch", discardAgain}, []string{"refs/tags/"}},
+		{"WeftDeleteFailure", removeJob, weftDeleteFailure, "", []string{slug, "the delete of its records branch on origin", "lease lost", removeAgain}, nil},
+		{"CleanupWeftDeleteFailure", cleanupJob, weftDeleteFailure, "", []string{slug, "lease lost", cleanupAgain}, []string{"lym fabric remove"}},
+		{"TaskBranchDeleteFailure", removeJob, taskDeleteFailure, "", []string{slug, "the delete of its task branch on origin", "ls-remote refused", removeAgain}, nil},
+		{"WeftAndTaskDeleteFailuresShareOneNotice", removeJob, remoteOutcome{weft: weftDeleteFailure.weft, taskKept: taskDeleteFailure.taskKept, taskFailed: true}, "",
+			[]string{"the delete of its records branch on origin", "lease lost", "the delete of its task branch on origin", "ls-remote refused"}, nil},
+		{"TaskBranchKeptIsNoFailure", removeJob, remoteOutcome{taskKept: "3 commit(s) not landed"}, "", nil, nil},
+		{"WeftBranchKeptIsNoFailure", removeJob, remoteOutcome{weft: CleanupBranchEntry{RemoteKeptReason: "moved since the archive"}}, "", nil, nil},
+		{"CleanOutcome", removeJob, remoteOutcome{}, "", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			notices := recordNotices(t)
 
-		noticeRemoteTeardown("hub", job, failed, "")
+			noticeRemoteTeardown("hub", tt.job, tt.out, tt.weftRoot)
 
-		want := []fabriclayout.PushNotice{{
-			Line:  "the remote teardown of pair failed at the delete of its task branch on origin: ls-remote refused; way forward: run `lym fabric remove pair --remote` again",
-			Topic: "remote-teardown/" + slug,
-		}}
-		if got := notices(); !slices.Equal(got, want) {
-			t.Errorf("noticeRemoteTeardown() posted %q; want %q", got, want)
-		}
-	})
+			got := notices()
+			if len(tt.wantInLine) == 0 {
+				if len(got) != 0 {
+					t.Errorf("noticeRemoteTeardown() posted %q; want no notice", got)
+				}
+				return
+			}
+			if len(got) != 1 {
+				t.Fatalf("noticeRemoteTeardown() posted %d notices %q; want exactly one", len(got), got)
+			}
+			if got[0].Topic != "remote-teardown/"+slug || got[0].Run != "" {
+				t.Errorf("notice topic %q run %q; want topic %q and no run", got[0].Topic, got[0].Run, "remote-teardown/"+slug)
+			}
+			for _, want := range tt.wantInLine {
+				if !strings.Contains(got[0].Line, want) {
+					t.Errorf("notice = %q; want it to hold %q", got[0].Line, want)
+				}
+			}
+			for _, absent := range tt.wantAbsent {
+				if strings.Contains(got[0].Line, absent) {
+					t.Errorf("notice = %q; want it free of %q", got[0].Line, absent)
+				}
+			}
+		})
+	}
 
 	t.Run("NoNotifierInstalled", func(t *testing.T) {
 		previous := installedPushNotifier.Swap(nil)
 		t.Cleanup(func() { installedPushNotifier.Store(previous) })
 
-		noticeRemoteTeardown("hub", job, failed, "")
+		noticeRemoteTeardown("hub", removeJob, archiveFailure, "")
 	})
 }
 
@@ -82,7 +142,7 @@ func TestSyncOptionsNotifier(t *testing.T) {
 			var own []string
 			options := SyncOptions{}
 			if tt.setOwn {
-				options.Notifier = func(hubPath string, notice fabriclayout.PushNotice) (bool, error) {
+				options.Notifier = func(hubPath string, notice PushNotice) (bool, error) {
 					own = append(own, notice.Line)
 					return true, nil
 				}
@@ -92,7 +152,7 @@ func TestSyncOptionsNotifier(t *testing.T) {
 			if notify == nil {
 				t.Fatalf("SyncOptions.notifier() = nil; want a notifier")
 			}
-			if _, err := notify("hub", fabriclayout.PushNotice{Line: "line"}); err != nil {
+			if _, err := notify("hub", PushNotice{Line: "line"}); err != nil {
 				t.Fatalf("notifier error = %v; want nil", err)
 			}
 
@@ -108,22 +168,33 @@ func TestSyncOptionsNotifier(t *testing.T) {
 
 // TestNoticeRemoteTeardownEnded covers the notice of a teardown that ended before its last step:
 // it carries the slug, the reason and a way forward naming the command of every job kind.
-// It installs the process's push notifier, so it is not parallel.
+// The rows install the process's push notifier, so neither the test nor its rows are parallel.
 func TestNoticeRemoteTeardownEnded(t *testing.T) {
 	tiergate.Require(t, 0)
-	const slug, reason = "pair", "the child was ended by the signal terminated"
-	notices := recordNotices(t)
-
-	NoticeRemoteTeardownEnded("hub", slug, reason)
-
-	got := notices()
-	if len(got) != 1 {
-		t.Fatalf("NoticeRemoteTeardownEnded() posted %d notices %q; want exactly one", len(got), got)
+	const slug = "pair"
+	tests := []struct {
+		name   string
+		reason string
+	}{
+		{"EndedBySignal", "the child was ended by the signal terminated"},
+		{"JobNotHandedOver", "its job could not be handed to the child: broken pipe"},
 	}
-	for _, want := range []string{slug, "ended before its last step", reason, "`lym fabric remove " + slug + " --remote`", "`lym fabric cleanup --apply --remote`", "discarded the task branch"} {
-		if !strings.Contains(got[0].Line, want) {
-			t.Errorf("notice = %q; want it to hold %q", got[0].Line, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			notices := recordNotices(t)
+
+			NoticeRemoteTeardownEnded("hub", slug, tt.reason)
+
+			got := notices()
+			if len(got) != 1 {
+				t.Fatalf("NoticeRemoteTeardownEnded() posted %d notices %q; want exactly one", len(got), got)
+			}
+			for _, want := range []string{slug, "ended before its last step", tt.reason, "`lym fabric remove " + slug + " --remote`", "`lym fabric cleanup --apply --remote`", "discarded the task branch"} {
+				if !strings.Contains(got[0].Line, want) {
+					t.Errorf("notice = %q; want it to hold %q", got[0].Line, want)
+				}
+			}
+		})
 	}
 }
 
@@ -173,7 +244,7 @@ func TestRunTeardownChild_HoldsTheLockUntilItsInputCloses(t *testing.T) {
 	if err != nil || answer != teardownHeldSignal+"\n" {
 		t.Fatalf("child answer = (%q, %v); want %q", answer, err, teardownHeldSignal)
 	}
-	if held, acquired, err := lock.TryAcquireReadLock(fabriclayout.TeardownLockPath(hub, slug)); err != nil || acquired {
+	if held, acquired, err := lock.TryAcquireReadLock(TeardownLockPath(hub, slug)); err != nil || acquired {
 		if acquired {
 			_ = held.Release()
 		}
@@ -184,7 +255,7 @@ func TestRunTeardownChild_HoldsTheLockUntilItsInputCloses(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("RunTeardownChild() error = %v; want nil", err)
 	}
-	held, acquired, err := lock.TryAcquireWriteLock(fabriclayout.TeardownLockPath(hub, slug))
+	held, acquired, err := lock.TryAcquireWriteLock(TeardownLockPath(hub, slug))
 	if err != nil || !acquired {
 		t.Fatalf("TryAcquireWriteLock after the child ended = (%v, %v); want (true, nil)", acquired, err)
 	}
@@ -211,7 +282,7 @@ func TestRunTeardownChild_AnswersBusyOnAHeldLock(t *testing.T) {
 			if err := ensureTeardownLockDir(hub, slug); err != nil {
 				t.Fatalf("ensureTeardownLockDir() error = %v; want nil", err)
 			}
-			held, acquired, err := lock.TryAcquireWriteLock(fabriclayout.TeardownLockPath(hub, slug))
+			held, acquired, err := lock.TryAcquireWriteLock(TeardownLockPath(hub, slug))
 			if err != nil || !acquired {
 				t.Fatalf("TryAcquireWriteLock() = (%v, %v); want (true, nil)", acquired, err)
 			}
@@ -238,8 +309,8 @@ func TestTeardownChildArgs(t *testing.T) {
 		try  bool
 		want []string
 	}{
-		{"Wait", false, []string{"fabric", fabriclayout.TeardownChildVerb, "--slug", "s", "--wait", "2s"}},
-		{"Try", true, []string{"fabric", fabriclayout.TeardownChildVerb, "--slug", "s", "--wait", "2s", "--try"}},
+		{"Wait", false, []string{"fabric", TeardownChildVerb, "--slug", "s", "--wait", "2s"}},
+		{"Try", true, []string{"fabric", TeardownChildVerb, "--slug", "s", "--wait", "2s", "--try"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

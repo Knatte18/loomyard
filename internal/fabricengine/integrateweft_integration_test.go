@@ -101,15 +101,14 @@ func TestIntegrateWeft(t *testing.T) {
 	t.Run("A re-anchored upstream gets both local commits under its anchor", func(t *testing.T) {
 		t.Parallel()
 		f, localOne, localTwo, upstream := reanchored(t)
-		localMarker := gitkit.CommitFile(t, f.weft, lymcwd.AnchorFileName, "elsewhere\n", "local marker")
 
 		got, err := fabricengine.IntegrateWeftForTest(f.weft, upstream, "b", names, "a")
 		if err != nil {
 			t.Fatalf("IntegrateWeft() error = %v; want nil", err)
 		}
 
-		if !slices.Equal(got.Replayed, []string{localOne, localTwo}) || !slices.Equal(got.Skipped, []string{localMarker}) {
-			t.Errorf("IntegrateWeft() replayed %v, skipped %v; want [%s %s] and the marker commit %s", got.Replayed, got.Skipped, localOne, localTwo, localMarker)
+		if !slices.Equal(got.Replayed, []string{localOne, localTwo}) || len(got.Skipped) != 0 {
+			t.Errorf("IntegrateWeft() replayed %v, skipped %v; want [%s %s] and none", got.Replayed, got.Skipped, localOne, localTwo)
 		}
 		if head := gitkit.RevParse(t, f.weft, "HEAD"); head != got.Tip {
 			t.Errorf("weft HEAD = %s; want the integrated tip %s", head, got.Tip)
@@ -147,6 +146,26 @@ func TestIntegrateWeft(t *testing.T) {
 		}
 		if marker := gitkit.Git(t, f.weft, "show", got.Tip+":"+lymcwd.AnchorFileName); marker != "c" {
 			t.Errorf("marker = %q; want c", marker)
+		}
+	})
+
+	t.Run("A local commit that changed the marker is skipped", func(t *testing.T) {
+		t.Parallel()
+		f := newIntegrateFixture(t, base)
+		localOne := gitkit.CommitFile(t, f.weft, "a/_lym/one.txt", "one\n", "local one")
+		localMarker := gitkit.CommitFile(t, f.weft, lymcwd.AnchorFileName, "z\n", "local re-anchor")
+		upstream := f.upstreamReanchors("a", "b")
+
+		got, err := fabricengine.IntegrateWeftForTest(f.weft, upstream, "b", names, "a")
+		if err != nil {
+			t.Fatalf("IntegrateWeft() error = %v; want nil", err)
+		}
+
+		if !slices.Equal(got.Skipped, []string{localMarker}) || !slices.Equal(got.Replayed, []string{localOne}) {
+			t.Errorf("IntegrateWeft() replayed %v, skipped %v; want [%s] and [%s]", got.Replayed, got.Skipped, localOne, localMarker)
+		}
+		if marker := gitkit.Git(t, f.weft, "show", got.Tip+":"+lymcwd.AnchorFileName); marker != "b" {
+			t.Errorf("marker = %q; want the upstream's b", marker)
 		}
 	})
 

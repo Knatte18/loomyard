@@ -1,13 +1,9 @@
-// decisionids.go implements CheckDecisionIDs, the decision record's decision-id and acceptance-coverage check,
-// and the readers of the decisions' ids and texts.
+// decisionids.go implements CheckDecisionIDs, the decision record's decision-id and acceptance-coverage check.
 
 package discussionparser
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -112,64 +108,6 @@ func DecisionIDs(record []byte) []string {
 	return ids
 }
 
-// DecisionTexts returns the decisions of the `## Decisions` section of the record at recordPath, keyed by id `D<n>`.
-// Callers render the texts a card cites into an agent's prompt.
-// Each text is the decision's `### D<n> — <title>` heading and its body verbatim.
-// The body runs to its last non-blank line before the next H3 heading or the section's end.
-// An added-decision entry and a malformed heading are no decision, and each ends the decision before it.
-// A heading inside a fenced block starts and ends nothing, and a repeated id keeps its first text.
-// An empty recordPath, a missing record and a record without a `## Decisions` section return nil and no error;
-// a read error is returned.
-func DecisionTexts(recordPath string) (map[string]string, error) {
-	if recordPath == "" {
-		return nil, nil
-	}
-	data, err := os.ReadFile(recordPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	lines := strings.Split(string(data), "\n")
-	fenced := fencedLines(lines)
-	first, end := sectionBounds(lines, fenced, decisionsHeading)
-	if first < 0 {
-		return nil, nil
-	}
-
-	texts := map[string]string{}
-	open, openID := -1, ""
-	closeBefore := func(stop int) {
-		if open < 0 {
-			return
-		}
-		last := stop - 1
-		for last > open && strings.TrimSpace(lines[last]) == "" {
-			last--
-		}
-		if _, seen := texts[openID]; !seen {
-			texts[openID] = strings.Join(lines[open:last+1], "\n")
-		}
-		open = -1
-	}
-	for i := first; i < end; i++ {
-		heading := strings.TrimRight(lines[i], " \t\r")
-		if fenced[i] || !strings.HasPrefix(heading, "### ") {
-			continue
-		}
-		closeBefore(i)
-		if isAddedDecisionHeading(heading) {
-			continue
-		}
-		if id, ok := parseDecisionHeading(heading); ok {
-			open, openID = i, id
-		}
-	}
-	closeBefore(end)
-	return texts, nil
-}
-
 // walkDecisionHeadings calls visit for each unfenced H3 in [first, end) that is not an added-decision entry heading.
 // visit gets the line index, the trimmed heading, the id read from it, and ok, which is false for a malformed heading.
 func walkDecisionHeadings(lines []string, fenced []bool, first, end int, visit func(i int, heading, id string, ok bool)) {
@@ -229,7 +167,7 @@ func parseDecisionHeading(heading string) (string, bool) {
 }
 
 // bulletLines returns the unfenced lines in [first, end) that belong to a list item:
-// the bullet line itself and the lines continuing it.
+// the bullet line itself and the indented lines continuing it.
 func bulletLines(lines []string, fenced []bool, first, end int) []string {
 	var bullets []string
 	inItem := false
@@ -243,7 +181,7 @@ func bulletLines(lines []string, fenced []bool, first, end int) []string {
 		switch {
 		case isBulletLine(trimmed):
 			inItem = true
-		case !continuesItem(line):
+		case line == "" || (inItem && trimmed == line):
 			inItem = false
 		}
 		if inItem {
@@ -253,46 +191,8 @@ func bulletLines(lines []string, fenced []bool, first, end int) []string {
 	return bullets
 }
 
-// The unindented lines that end a list item, as CommonMark lets each interrupt a paragraph.
-var (
-	atxHeadingLine    = regexp.MustCompile(`^#{1,6}([ \t]|$)`)
-	thematicBreakLine = regexp.MustCompile(`^((-[ \t]*){3,}|(\*[ \t]*){3,}|(_[ \t]*){3,})$`)
-	// htmlBlockStartLine matches CommonMark's HTML block start conditions 1 to 6;
-	// any other tag, an autolink or a `<placeholder>` is paragraph text.
-	htmlBlockStartLine = regexp.MustCompile(`(?i)^(<!--|<\?|<![a-z]|<!\[CDATA\[` +
-		`|<(script|pre|style|textarea)([ \t>]|$)` +
-		`|</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt` +
-		`|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu` +
-		`|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr` +
-		`|track|ul)([ \t]|/?>|$))`)
-)
-
-// continuesItem reports whether line, right-trimmed and right after a list item's line, continues that item.
-// An indented line continues it.
-// So does an unindented line, as markdown reads a lazy continuation.
-// A record writer may leave a long criterion's second line unindented.
-// An unindented ATX heading, thematic break or blockquote ends the item.
-// So does the start of an HTML block that can interrupt a paragraph.
-// A blank line ends the item.
-func continuesItem(line string) bool {
-	if line == "" {
-		return false
-	}
-	if line[0] == ' ' || line[0] == '\t' {
-		return true
-	}
-	return line[0] != '>' &&
-		!atxHeadingLine.MatchString(line) &&
-		!thematicBreakLine.MatchString(line) &&
-		!htmlBlockStartLine.MatchString(line)
-}
-
 // isBulletLine reports whether line, left-trimmed, starts a markdown list item.
-// A spaced thematic break such as `* * *` starts none.
 func isBulletLine(line string) bool {
-	if thematicBreakLine.MatchString(line) {
-		return false
-	}
 	if len(line) >= 2 && strings.ContainsRune("-*+", rune(line[0])) && line[1] == ' ' {
 		return true
 	}

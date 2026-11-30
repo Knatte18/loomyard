@@ -127,9 +127,6 @@ type LoopSpec struct {
 	LockGrace time.Duration
 	// BootID reports the id of the machine's current boot, and false when it cannot tell; nil selects proc.BootID.
 	BootID func() (string, bool)
-	// LeavesToDriver reports whether the run's driver settles a failure of class itself, so the loop makes no re-step of it.
-	// Nil re-steps every transient class.
-	LeavesToDriver func(class shedengine.TransientClass) bool
 }
 
 // ChildRequest is everything a ChildRunner needs to start one child step.
@@ -200,8 +197,7 @@ func (r childResult) ok() bool {
 // runLoop is the detached loop: it holds the loop lock and the named job for its life, records itself in the pid file, runs child steps until one stops the run, writes the loop's one envelope under loopID and prints it on out.
 // It returns the stop step's exit code.
 // argv is the child's command line after the executable, the loop's own without the flag that selects the loop.
-// A transient error gets one immediate re-step, unless LoopSpec.LeavesToDriver claims its class.
-// An error or interrupted stop on a run still reading running writes it failed.
+// A transient error gets one immediate re-step; an error or interrupted stop on a run still reading running writes it failed.
 // The exception is a stop on the status read at an iteration's top, absent or unreadable: nothing can be written without destroying the evidence, so the file is left as found.
 // A read error that is not a decode failure gets the same one re-step, as a re-read.
 // LoopSpec.OnStart runs once in the loop after the start is logged and before the first step.
@@ -464,8 +460,7 @@ func stepUntilStop(ctx context.Context, spec *Spec, loopID string, argv []string
 				run.stop = LoopStopBusy
 				return run
 			}
-			leftToDriver := loop.LeavesToDriver != nil && loop.LeavesToDriver(shedengine.TransientClass(transient))
-			if transient != "" && !restepped && !leftToDriver {
+			if transient != "" && !restepped {
 				restepped = true
 				obj.Restep = &loopRestep{Producer: run.before.CurrentProducer, Error: errText, Transient: transient}
 				logger.Warn("shed: loop re-steps a transient failure", "producer", run.before.CurrentProducer, "transient", transient, "error", errText)

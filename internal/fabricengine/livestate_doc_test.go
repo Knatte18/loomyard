@@ -19,9 +19,8 @@
 //
 // The filesystem capture taken before and after a verb runs is called a manifest.
 // The names are Manifest, CaptureManifest and DiffManifest; never call the capture a snapshot.
-// In fabric's own vocabulary, Snapshot has two meanings.
-// One is the `Snapshot: <tag>` trailer, which records a warp SHA on the weft branch, and this package drives that code.
-// The other is the core's input snapshot, the facts a rule decides on, which the harness does not drive.
+// In fabric's own vocabulary, Snapshot names the `Snapshot: <tag>` trailer.
+// That trailer records a warp SHA on the weft branch, and this package drives that code.
 //
 // # The Windows gap
 //
@@ -93,9 +92,13 @@
 //     So a gate refusal fails the cell even when its substring matches.
 //     The manifest diff also fails, because remove.go tears down the pair's junction links before the pre-flight.
 //   - (4) clean x Cleanup x "." -- cleanup must never delete the primary weft branch.
-//     Three checks guard it: the sweep's primary carve-out, its live-pair check ahead of that carve-out,
-//     and the primaryWeftBranch check in resolveManagedBranch (destroy.go).
-//     The clean/Cleanup/"." cell covers this protection.
+//     Three checks guard it: the primaryWeft carve-out in cleanup.go, the liveWarpBranches liveness check
+//     one line above that carve-out, and the primaryWeftBranch check in resolveManagedBranch (destroy.go).
+//     The liveness check alone protects the primary in TestCleanup_PrimaryBranchSurvivesForceWhenNotCheckedOut.
+//     That fixture moves only the weft side off main-weft.
+//     Disabling any one check leaves the branch protected by the other two.
+//     With all three disabled, that test fails: Cleanup reports the primary weft branch "main-weft" as handled.
+//     The clean/Cleanup/"." cell covers the same protection.
 //     It also covers Cleanup's ordinary orphan deletion, through the branch cleanupCase deliberately orphans.
 //     Its Build moves the prime pair off the hub's default branch.
 //     Its Effect asserts that the primary weft branch still exists afterward.
@@ -176,7 +179,7 @@
 // A rollback that creates and then destroys the same path in one call nets to zero in the before/after manifest,
 // yet the record carries both entries; folding first keeps that legitimate case from reading as a lie.
 //
-// Not every fabriclayout.Kind is judged the same way in the commission direction.
+// Not every fabricengine.Kind is judged the same way in the commission direction.
 // manifestObservableKind splits the kinds into two groups.
 // The manifest-observable kinds are real filesystem changes that CaptureManifest would see.
 // The git-state kinds are git-internal state that CaptureManifest's filesystem walk never fully captures;

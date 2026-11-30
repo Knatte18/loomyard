@@ -17,7 +17,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/machinename"
@@ -47,7 +46,7 @@ func newOwnerFixture(t *testing.T, primeOwner string) *ownerFixture {
 	bare := newBareRemote(t, side)
 	// The hub's records repository sits beside the Bolt checkout under a name that pairs with a warp branch;
 	// fabric alone composes that name.
-	weftDir := newBoardRepo(t, hub, fabriclayout.RecordsBranchName("hub"), bare)
+	weftDir := newBoardRepo(t, hub, fabricengine.RecordsBranchName("hub"), bare)
 
 	store := NewStore(weftDir)
 	for _, fields := range []map[string]any{
@@ -99,7 +98,7 @@ func newOwnerFixture(t *testing.T, primeOwner string) *ownerFixture {
 	gitkit.Git(t, weftDir, "push", "-u", "origin", "main")
 
 	// The weft repository's own checkout moves off main, which the hub's Bolt checkout worktree then holds.
-	boardDir := fabriclayout.BoltDir(hub)
+	boardDir := fabricengine.BoltDir(hub)
 	gitkit.Git(t, weftDir, "checkout", "-b", "home")
 	gitkit.Git(t, weftDir, "worktree", "add", boardDir, "main")
 	gitkit.MustRun(t, side, "git", "clone", bare, "other")
@@ -281,12 +280,6 @@ func TestSetOwners(t *testing.T) {
 				if want := "Prime owner: `" + tt.wantPrime + "`.\n"; !strings.Contains(string(readme), want) {
 					t.Errorf("README.md = %q; want it to contain %q", readme, want)
 				}
-				committed := strings.Fields(gitkit.Git(t, f.bare, "show", "--name-only", "--format=", "main"))
-				for _, name := range []string{boardFile, "README.md", BoardDataFile, BoardPageFile} {
-					if !slices.Contains(committed, name) {
-						t.Errorf("origin's newest commit holds %v; want it to hold %s", committed, name)
-					}
-				}
 			}
 			if len(tt.wantStatus) > 0 {
 				tasks, err := ParseBoardTasks([]byte(gitkit.Git(t, f.bare, "show", "main:board.json")))
@@ -319,18 +312,12 @@ func TestSetOwners(t *testing.T) {
 	refusals := []struct {
 		name string
 		// setup runs after the fixture is built and before SetOwners, and may return a BeforePush.
-		setup   func(t *testing.T, f *ownerFixture) (beforePush func())
-		machine string
-		// claim makes the write a claim.
-		claim  bool
-		wantIs error
-		// wantNotIs is an error the refusal must not match.
-		wantNotIs  error
+		setup      func(t *testing.T, f *ownerFixture) (beforePush func())
+		machine    string
+		wantIs     error
 		wantSubstr string
 		// wantKept requires the owner commit to stay in the local board, ahead of origin.
 		wantKept bool
-		// wantBackoff is the delays the push to origin waits out between its attempts.
-		wantBackoff []time.Duration
 	}{
 		{
 			name:       "EmptyMachineIsRefused",
@@ -341,7 +328,6 @@ func TestSetOwners(t *testing.T) {
 		{
 			name: "UnreachableOriginAtPull",
 			setup: func(t *testing.T, f *ownerFixture) func() {
-				gitkit.AllowHTTPTransport(t, f.boardDir)
 				gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin)
 				return nil
 			},
@@ -351,26 +337,11 @@ func TestSetOwners(t *testing.T) {
 		{
 			name: "TransportFailureAtPush",
 			setup: func(t *testing.T, f *ownerFixture) func() {
-				gitkit.AllowHTTPTransport(t, f.boardDir)
 				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
 			},
-			machine:     "neve",
-			wantIs:      ErrOwnerOriginUnreachable,
-			wantKept:    true,
-			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
-		},
-		{
-			name: "ClaimTransportFailureAtPush",
-			setup: func(t *testing.T, f *ownerFixture) func() {
-				gitkit.AllowHTTPTransport(t, f.boardDir)
-				return func() { gitkit.Git(t, f.boardDir, "remote", "set-url", "origin", unreachableOrigin) }
-			},
-			machine:     "neve",
-			claim:       true,
-			wantIs:      ErrOwnerOriginUnreachable,
-			wantNotIs:   ErrClaimPushRefused,
-			wantKept:    true,
-			wantBackoff: []time.Duration{time.Second, 2 * time.Second, 4 * time.Second},
+			machine:  "neve",
+			wantIs:   ErrOwnerOriginUnreachable,
+			wantKept: true,
 		},
 		{
 			name: "DivergedPull",
@@ -406,19 +377,7 @@ func TestSetOwners(t *testing.T) {
 				t.Fatalf("read board.json: %v", err)
 			}
 
-			var delays []time.Duration
-			recordDelay := func(delay time.Duration) { delays = append(delays, delay) }
-			req := OwnerRequest{Machine: tt.machine, Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: failOnSleep(t), BackoffSleep: recordDelay}
-			if tt.claim {
-				req.Claim = RunStatus("running", "Worktree-Create")
-			}
-			got, err := SetOwners(f.boardDir, req)
-			if tt.wantNotIs != nil && errors.Is(err, tt.wantNotIs) {
-				t.Errorf("SetOwners() error = %v; want it not to match %v", err, tt.wantNotIs)
-			}
-			if !slices.Equal(delays, tt.wantBackoff) {
-				t.Errorf("SetOwners() backoff delays = %v; want %v", delays, tt.wantBackoff)
-			}
+			got, err := SetOwners(f.boardDir, OwnerRequest{Machine: tt.machine, Slugs: []string{"beamer"}, BeforePush: beforePush, Sleep: failOnSleep(t)})
 			if err == nil {
 				t.Fatalf("SetOwners() error = nil; want a refusal")
 			}
@@ -599,36 +558,13 @@ func TestSetOwners(t *testing.T) {
 		}
 	})
 
-	t.Run("Refusal_ClaimRejectedOverAMovedRef", func(t *testing.T) {
-		t.Parallel()
-		f := newOwnerFixture(t, "neve")
-
-		_, err := SetOwners(f.boardDir, OwnerRequest{
-			Machine: "neve", Slugs: []string{"beamer"}, Claim: RunStatus("running", "Worktree-Create"),
-			Sleep: failOnSleep(t), BackoffSleep: func(time.Duration) {},
-			// Both sides change one file, so the replay of the rejected push conflicts.
-			BeforePush: func() {
-				gitkit.CommitFile(t, f.boardDir, "notes/c.md", "mine\n", "local note")
-				gitkit.CommitFile(t, f.otherDir, "notes/c.md", "theirs\n", "other note")
-				gitkit.Git(t, f.otherDir, "push", "origin", "main")
-			},
-		})
-
-		if !errors.Is(err, ErrClaimPushRefused) {
-			t.Errorf("SetOwners() error = %v; want it to match %v", err, ErrClaimPushRefused)
-		}
-	})
-
 	deferrals := []struct {
 		name string
 		// releaseOnSleep releases the held board lock on the first wait, so the retried push lands.
 		releaseOnSleep bool
-		// claim makes the write a claim.
-		claim bool
 	}{
 		{name: "RetriedPushLands", releaseOnSleep: true},
-		{name: "PushStillAheadIsRefused"},
-		{name: "ClaimPushStillAheadIsRefused", claim: true},
+		{name: "PushStillAheadIsRefused", releaseOnSleep: false},
 	}
 	for _, tt := range deferrals {
 		t.Run("DeferredPush_"+tt.name, func(t *testing.T) {
@@ -656,7 +592,7 @@ func TestSetOwners(t *testing.T) {
 							}
 						}
 					})
-					boardLockPath, err := fabricengine.BoltLockPath(f.boardDir, fabriclayout.BoardWriteLockFile)
+					boardLockPath, err := fabricengine.BoltLockPath(f.boardDir, fabricengine.BoardWriteLockFile)
 					if err != nil {
 						t.Fatalf("locate the board write lock: %v", err)
 					}
@@ -674,9 +610,6 @@ func TestSetOwners(t *testing.T) {
 				},
 			}
 
-			if tt.claim {
-				req.Claim = RunStatus("running", "Worktree-Create")
-			}
 			got, err := SetOwners(f.boardDir, req)
 			if len(waits) != 1 || waits[0] != time.Second {
 				t.Errorf("SetOwners() waited %v; want one wait of %v", waits, time.Second)
@@ -684,9 +617,6 @@ func TestSetOwners(t *testing.T) {
 			if !tt.releaseOnSleep {
 				if err == nil || !strings.Contains(err.Error(), "lym board sync") {
 					t.Fatalf("SetOwners() error = %v; want a refusal naming `lym board sync`", err)
-				}
-				if errors.Is(err, ErrClaimPushRefused) != tt.claim {
-					t.Errorf("SetOwners() error = %v matches %v: %v; want %v", err, ErrClaimPushRefused, !tt.claim, tt.claim)
 				}
 				return
 			}

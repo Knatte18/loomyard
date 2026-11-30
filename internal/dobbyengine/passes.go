@@ -21,11 +21,6 @@ const (
 	runStatePaused = "paused"
 	// runStateDone is the batten status state of a run that finished, which dobby drives no further.
 	runStateDone = "done"
-	// runStateAwaiting is the batten status state of a run that handed off and waits on an answer.
-	runStateAwaiting = "awaiting"
-	// runStateFailed and runStateBlocked are the batten status states of a run a failure or a block halted.
-	runStateFailed  = "failed"
-	runStateBlocked = "blocked"
 	// producerRunShed is the batten producer that waits on the child run, the only row a continue pass may re-enter.
 	producerRunShed = "Run-Shed"
 	// failingPassNoticeAfter is the count of consecutive failures with one text that posts the notice.
@@ -39,12 +34,6 @@ type RunView struct {
 	// State is batten's status state and Producer its current producer.
 	State    string
 	Producer string
-	// HistoryLen is the length of batten's status history.
-	// LastRepeats is the folded repeats of its last entry, zero for an empty history.
-	HistoryLen  int
-	LastRepeats int
-	// Error is batten's status reason.
-	Error string
 	// StatusModified is the modification time of batten's own status file and ChildStatusModified that of the child's status file.
 	StatusModified      time.Time
 	ChildStatusModified time.Time
@@ -57,35 +46,16 @@ type RunView struct {
 	Verdict runfsm.Verdict
 	// DriverLockHeld reports whether the run's driver lock is held, which a pass in flight does.
 	DriverLockHeld bool
-	// Waiting reports that a live driver of the run, the child's or batten's own, is waiting out a network failure.
-	// WaitDied reports that such a driver died while it waited, so the run is stopped.
-	Waiting  bool
-	WaitDied bool
-	// WaitProducer, WaitClass and WaitSince are the row, the failure class and the start of that wait.
-	// WaitSince is zero for a wait whose record is not yet written.
-	WaitProducer string
-	WaitClass    string
-	WaitSince    time.Time
 	// Covered reports whether a pause entry covers the hub or the slug.
 	Covered bool
-	// PausedSince is the pause time of the oldest live entry covering the run, zero when none covers it.
-	PausedSince time.Time
-	// PauseHold reports whether a live entry covering the run carries a hold reason: the orch holds the run.
-	PauseHold bool
-	// HoldLiftedAt is when a hold covering the run was last lifted, zero when the pause record keeps none.
-	HoldLiftedAt time.Time
-	// StoppedAt is when batten recorded its newest history entry, zero for an empty history.
-	StoppedAt time.Time
-	// PauseRefusal reports whether batten marked its status as a pause refusal: a stop a covering pause caused.
-	PauseRefusal bool
-	// Held reports whether a live pause entry of the run's own scope is a bolt-hold entry.
-	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself when it has no hold reason.
-	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
+	// Held reports whether a live pause entry of the run's own scope is an adopt pause or a bolt-hold entry.
+	// An adopt pause carries pauserecord.AdoptCaller, or the legacy pauserecord.HoldCaller, and only a hand lifts it.
+	// A bolt-hold entry carries pauserecord.BoltHoldCaller, and the dobby lifts it itself.
 	Held bool
-	// NoSlot reports whether the run takes no slot under beam.max_runs: a pawl run whose landing hold does not stand.
+	// NoSlot reports whether the run takes no slot under max_runs: a pawl run whose landing hold does not stand.
 	NoSlot bool
 	// EntryEnded reports whether the run's board entry is done or gone from the board, whatever batten's state says.
-	// Such a run takes no slot under beam.max_runs.
+	// Such a run takes no slot under max_runs.
 	EntryEnded bool
 	// PairPresent reports whether the run's task worktree is still on disk.
 	PairPresent bool
@@ -106,8 +76,6 @@ type RunView struct {
 	LandingCommit string
 	// EmptyLanding reports that the run's landing changed no code path on its parent branch, so none of its work reached it.
 	EmptyLanding bool
-	// Motif reports whether the run's child ran the motif recipe, whose landing leaves its entry a Sketch.
-	Motif bool
 	// ReachedParent reports whether the run's work already reached its parent branch.
 	// Then only its Land and Worktree-Teardown rows are left.
 	// It is read for a paused run only.
@@ -198,7 +166,6 @@ type flight struct {
 }
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
-// A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
 // A done run is driven no further.
@@ -233,21 +200,17 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		rs := current.Runs[run.Slug]
 		trigger := d.triggerFor(run)
 		kind := planPass(run, rs, trigger)
-		if kind == passNone {
-			kind = planLiftPass(run, rs, trigger)
-		}
 		if !trigger.InFlight && (!drivable(run) || run.CancelMarker || run.Verdict.Answer != runfsm.AnswerAct) {
 			// No pass answers the lift while the run cannot be given one, and a later pass must not inherit it.
 			delete(d.liftPending, run.Slug)
 		}
-		probe := passTrigger{ProbeTick: true}
 		switch {
 		case trigger.InFlight:
 			d.busy = true
 		case kind != passNone:
 			d.busy = true
 			d.spawn(run.Slug, kind, now)
-		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone:
+		case planPass(run, rs, passTrigger{ProbeTick: true}) != passNone:
 			d.busy = true
 		}
 	}
@@ -354,10 +317,8 @@ func oneLine(text string) string {
 }
 
 // recordOwed owes every listed run a full pass while the dobby owes all, and drops the records of runs no longer listed.
-// It also records each listed run's next pause episode.
 func (d *daemon) recordOwed(runs []RunView) error {
 	return UpdateState(d.geom.StatePath, func(s *State) error {
-		recordPauseEpisodes(s, runs)
 		listed := make(map[string]bool, len(runs))
 		for _, run := range runs {
 			listed[run.Slug] = true
@@ -440,8 +401,7 @@ func (d *daemon) collectExits(now time.Time) {
 // Exit 0 clears the run's failing-pass count and noticed texts.
 // It also clears the owed full pass when the pass was full.
 // A refused continue pass owes a full pass, and a covered pass counts as no failure.
-// The owned-elsewhere, origin-wait and refused-catch-up exits are never a failing pass.
-// Each of them owes the catch-up from origin.
+// The owned-elsewhere exit and the origin-wait exit are never a failing pass, and each owes the catch-up from origin.
 // Any other exit counts a failure by its error text.
 // Once the count reaches failingPassNoticeAfter, one notice per error text goes to the nearest live orch.
 func (d *daemon) passExited(slug string, full bool, code int, errText string, at time.Time) {
@@ -459,7 +419,7 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 			}
 		case PassExitContinueRefused:
 			rs.FullPassOwed = true
-		case PassExitCovered, PassExitOwnedElsewhere, PassExitOriginWait, PassExitCatchUpRefused:
+		case PassExitCovered, PassExitOwnedElsewhere, PassExitOriginWait:
 		default:
 			if errText == rs.FailingPassError {
 				rs.FailingPassCount++
@@ -488,7 +448,7 @@ func (d *daemon) passExited(slug string, full bool, code int, errText string, at
 	if noticeDue {
 		d.noticeFailingPass(slug, errText)
 	}
-	if code == PassExitOriginWait || code == PassExitCatchUpRefused {
+	if code == PassExitOriginWait {
 		d.oweCatchUp()
 	}
 	if code == PassExitOwnedElsewhere {

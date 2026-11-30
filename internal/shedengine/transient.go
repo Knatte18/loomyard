@@ -26,24 +26,7 @@ const (
 	// TransientHostResources is a process start the host refused for a temporary resource shortage:
 	// EAGAIN from fork or exec, or an agent dying soon after such a refusal; any other death or a timeout never qualifies.
 	TransientHostResources TransientClass = "host-resources"
-	// TransientBoardClaim is a board claim committed locally whose push was refused, for a held board lock or a moved ref.
-	// A sync of the board and a re-step can clear it; an entry another machine owns never qualifies.
-	TransientBoardClaim TransientClass = "board-claim"
-	// TransientStrandLost is an agent whose strand can take no keys: reed does not track it or its pane is gone.
-	TransientStrandLost TransientClass = "strand-lost"
-	// TransientFixerFork is a fixer the run's agent asked for whose spawn failed.
-	TransientFixerFork TransientClass = "fixer-fork"
 )
-
-// DriverBounded reports whether the Go driver's rule table settles a failure of class c itself, within its bound.
-// Such a failure of a Go-driven run takes no other automatic retry, so that the bound counts every fresh start.
-func (c TransientClass) DriverBounded() bool {
-	switch c {
-	case TransientAgentStart, TransientBoardClaim, TransientStrandLost, TransientFixerFork:
-		return true
-	}
-	return false
-}
 
 // transientError carries a class beside the error it wraps.
 // Error and Unwrap pass the wrapped error through untouched,

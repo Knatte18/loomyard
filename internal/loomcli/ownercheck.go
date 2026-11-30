@@ -1,7 +1,6 @@
 // ownercheck.go judges who owns a run and whether the act rule lets it act.
 // It runs before `lym loom start` or `lym loom resume` drives the run.
 // It refuses a run that another machine owns, and a run the act rule waits on.
-// It also holds the one check both verbs make before they drive a run, which refuses a paused run too.
 
 package loomcli
 
@@ -16,7 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -64,7 +62,7 @@ func runOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machinena
 	}
 	options := pairteardown.HubSeamOptions(prime)
 	options.Machine = identity
-	report, err := fabricengine.ReconcileOrigin(prime, fabriclayout.ReconcileScope{Run: slug, JudgeOnly: true}, teardown.OriginSeams(options), fabricengine.ReconcileOptions{})
+	report, err := fabricengine.ReconcileOrigin(prime, fabricengine.ReconcileScope{Run: slug, JudgeOnly: true}, teardown.OriginSeams(options), fabricengine.ReconcileOptions{})
 	if err != nil {
 		return ownerVerdict{}, fmt.Errorf("origin reconcile of %q: %w", slug, err)
 	}
@@ -72,7 +70,7 @@ func runOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machinena
 		return localOwnerVerdict(l, slug, identity, options.ParentOf)
 	}
 	for _, entry := range reportOfRun(report, slug).Entries {
-		if entry.State == fabriclayout.EntryOwnedElsewhere {
+		if entry.State == fabricengine.EntryOwnedElsewhere {
 			return ownerVerdict{Owner: entry.Owner, AdoptSubject: entry.AdoptSubject, Elsewhere: true}, nil
 		}
 	}
@@ -85,7 +83,7 @@ func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machine
 	if err != nil {
 		return ownerVerdict{}, err
 	}
-	owners, err := boardengine.ReadOwners(fabriclayout.BoardDir(l.HubPath))
+	owners, err := boardengine.ReadOwners(fabricengine.BoardDir(l.HubPath))
 	if err != nil {
 		return ownerVerdict{}, err
 	}
@@ -98,20 +96,6 @@ func localOwnerVerdict(l *lymcwd.Location, slug string, identity func() (machine
 		return ownerVerdict{}, err
 	}
 	return ownerVerdict{Owner: owner, AdoptSubject: subject, Elsewhere: boardengine.OwnedElsewhere(owner, owners.Registry, here)}, nil
-}
-
-// refuseRestart writes the refusal envelope when verb may not put the run back to work:
-// a pause covers it, another machine owns it, or the act rule does not let it act.
-// verb is the command the refusal names for the retry.
-// A pause's refusal carries the kind shedrun.StartPausedKind.
-// It returns true when it wrote a refusal, and false when the run may go on.
-func (c *loomCLI) refuseRestart(ctx context.Context, out io.Writer, verb string) bool {
-	again := `run "` + verb + `" again`
-	if err := c.refuseCovered(again); err != nil {
-		clihelp.SetExit(ctx, output.ErrFields(out, err.Error(), map[string]any{"kind": shedrun.StartPausedKind}))
-		return true
-	}
-	return c.refuseOwnedElsewhere(ctx, out, again) || c.refuseByAct(ctx, out, `"`+verb+`"`)
 }
 
 // refuseOwnedElsewhere writes the refusal envelope when another machine owns the run or its owner cannot be judged.

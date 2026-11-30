@@ -371,26 +371,15 @@ func TestResume(t *testing.T) {
 				t.Errorf("report %+v, err %v, pushed %v; want only p1 pushed", report, err, e.pushedPairs)
 			}
 		}},
-		{"a lifted entry spawns the push of a pair holding commits origin lacks and of no level one", func(t *testing.T) {
+		{"a lifted entry over a pair with no deferred push spawns no pair push", func(t *testing.T) {
 			e := newEnv(t, newPair("p1"), newPair("p2"))
-			e.pushOwed = map[string]bool{"p2": true}
+			e.pushDeferred = map[string]bool{"p2": true}
 			e.seedLive(hubEntry(e.clock.Now()))
 
 			report, err := e.resume("")
 
 			if err != nil || !reflect.DeepEqual(e.pushedPairs, []string{"p2"}) || !reflect.DeepEqual(report.Spawned, []string{"pair:p2", "prime-records", "board-sync"}) {
-				t.Errorf("report %+v, err %v, pushed %v; want only p2, which is ahead", report, err, e.pushedPairs)
-			}
-		}},
-		{"a failing read of what a pair owes is listed under spawn_failed", func(t *testing.T) {
-			e := newEnv(t, newPair("p1"))
-			e.pushOwedErr = errors.New("ref unreadable")
-			e.seedLive(hubEntry(e.clock.Now()))
-
-			report, err := e.resume("")
-
-			if err != nil || len(e.pushedPairs) != 0 || len(report.SpawnFailed) != 1 || !strings.Contains(report.SpawnFailed[0].Reason, "ref unreadable") {
-				t.Errorf("report %+v, err %v, pushed %v; want no pair push and the read error listed", report, err, e.pushedPairs)
+				t.Errorf("report %+v, err %v, pushed %v; want only p2, whose push a pause deferred", report, err, e.pushedPairs)
 			}
 		}},
 		{"a lifted entry whose pair is gone spawns no pair push", func(t *testing.T) {
@@ -474,7 +463,6 @@ func TestResume(t *testing.T) {
 
 			want := "tender: p1 is held by an adopt on machine oslo; way forward: wait for that adopt's hold to clear, " +
 				"and the worktree's dobby lifts its entry at its next tick (with no dobby running, run lym beam start); " +
-				"an entry carrying a hold reason becomes a hold instead, which \"lym tender resume p1\" lifts once the adopt's hold has cleared; " +
 				"if machine oslo has stopped, ask the operator"
 			if err == nil || err.Error() != want {
 				t.Errorf("err = %v; want %q", err, want)
@@ -525,30 +513,6 @@ func TestResume(t *testing.T) {
 
 			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p1"}) || !reflect.DeepEqual(report.Lines, []string{"a"}) || len(e.record().Live) != 0 {
 				t.Errorf("report %+v, err %v, live %+v; want p1 lifted with a given its line", report, err, e.record().Live)
-			}
-		}},
-		{"a resume with no slug lifts the other entries and leaves a hold entry live, and a resume naming its slug lifts it", func(t *testing.T) {
-			e := newEnv(t, newPair("p1"), newPair("p2"))
-			now := e.clock.Now()
-			e.seedLive(
-				pauserecord.Entry{Scope: "p1", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL", HoldReason: "waits on review"},
-				pauserecord.Entry{Scope: "p2", PausedAt: now, GraceEnd: now, Caller: "EXTERNAL"},
-			)
-
-			report, err := e.resume("")
-
-			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p2"}) {
-				t.Errorf("report %+v, err %v; want p2 resumed alone", report, err)
-			}
-			live := e.record().Live
-			if len(live) != 1 || live[0].Scope != "p1" || live[0].HoldReason != "waits on review" {
-				t.Fatalf("live entries = %+v; want the hold entry of p1 standing", live)
-			}
-
-			report, err = e.resume("p1")
-
-			if err != nil || !reflect.DeepEqual(report.Resumed, []string{"p1"}) || len(e.record().Live) != 0 {
-				t.Errorf("report %+v, err %v, live %+v; want p1 lifted and nothing live", report, err, e.record().Live)
 			}
 		}},
 		{"a failed hold reading refuses with nothing lifted and no intent cleared", func(t *testing.T) {

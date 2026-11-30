@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -21,13 +21,13 @@ import (
 )
 
 // TestRecipeKeyedWiring asserts that each recipe-keyed branch picks the answer the recipe's rows and keys give.
-// It runs for tapestry, jacquard, motif, darn, pawl, sampler, raddle and arras.
+// It runs for tapestry, motif, darn, pawl, sampler, raddle and arras.
 func TestRecipeKeyedWiring(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
-	if err := os.MkdirAll(fabriclayout.BoardDir(loc.HubPath), 0o755); err != nil {
+	if err := os.MkdirAll(fabricengine.BoardDir(loc.HubPath), 0o755); err != nil {
 		t.Fatalf("MkdirAll(board dir) = %v; want nil", err)
 	}
 	// The hub holds a gate.yaml and no darn.yaml: the plan source reads the gate call alone,
@@ -43,7 +43,6 @@ func TestRecipeKeyedWiring(t *testing.T) {
 		wantSketch   bool
 	}{
 		{"Tapestry", shedrun.RecipeTapestry, false, true, "a tapestry run, a task driven from discussion to landing", false},
-		{"Jacquard", shedrun.RecipeJacquard, false, true, "a jacquard run, a task driven from its stored decision record to landing", false},
 		{"Motif", shedrun.RecipeMotif, false, false, "a motif run, a task's Discussion", true},
 		{"Darn", shedrun.RecipeDarn, true, false, "its decision record through one build session", false},
 		{"Pawl", shedrun.RecipePawl, false, false, "a beam's life", false},

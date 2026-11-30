@@ -19,7 +19,7 @@ func Command() *cobra.Command {
 	var apply bool
 	cmd := &cobra.Command{
 		Use:         "cleanup",
-		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, old handoffs, scratch, logs and temp",
+		Short:       "remove the hub prime's routine leftovers: finished batten runs, done board entries, old handoffs, scratch, logs, temp and launchers",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Without --apply, cleanup is a dry run: it lists, per segment, what --apply would
 remove, prints "applied": false and changes nothing. With --apply it removes it.
@@ -35,15 +35,15 @@ reconcile error, refuses --apply with the report and runs no segment; a stop on 
 pair is only reported, and an unreachable origin is a warning.
 
 Segments, in order, each calling its owner's own cleanup in-process:
-  batten      done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
-              push_spawned says its records push was started, not that origin took it
-  board       done board entries (lym board prune)
-  orch        every handoff but the last one the orchestrator cycled from
-  scratch     old children of the prime's .scratch/ that no open board entry cites
-  logs        trace files past the retention bounds, in the prime and the board, and
-              gate run records and logs past theirs
-  buildcache  build cache entries unused for a day, listed as counts and bytes
-  temp        temp directories left by dead lym processes
+  batten   done runs' records and scratch, and aged orphan scratch (lym batten cleanup);
+           push_spawned says its records push was started, not that origin took it
+  board    done board entries (lym board prune)
+  orch     every handoff but the last one the orchestrator cycled from
+  scratch  old children of the prime's .scratch/ that no open board entry cites
+  logs     trace files past the retention bounds, in the prime and the board
+  temp     temp directories left by dead lym processes
+  launchers the retired _launchers directory: scripts and workspace files
+           fabric wrote there; anything else is kept and listed
 
 Every segment runs even when an earlier one fails; the failing ones are named in
 the error. Nothing is removed that the segment's own verb would refuse to remove.
@@ -105,7 +105,7 @@ Example:
 				fields["reconcile_error"] = reconcileErr.Error()
 			}
 
-			results, allSucceeded := runSegments(primeSegments(ctx, location), apply)
+			results, allSucceeded := runSegments(primeSegments(location), apply)
 			fields["segments"] = results
 			if allSucceeded {
 				clihelp.SetExit(ctx, output.Ok(out, fields))

@@ -11,9 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/languageconfig"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -24,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runfsm"
-	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -90,11 +87,6 @@ type loomCLI struct {
 	// Nil means the runner stops them.
 	// A test sets it to record the call.
 	stopOrphanedRuns func(stepsDir string) (shuttleengine.StepStopReport, error)
-	// retireRuns, when set, sets aside the interrupted shuttle runs an admitted goto restarts.
-	// It stands in for the receiver's runner.
-	// Nil means the runner sets them aside.
-	// A test sets it to record the call.
-	retireRuns func() (int, error)
 	// runner is the constructed shuttle runner.
 	// It is carried on the struct so run.go can pass it to landingDeps as the landing seam's Shuttle value.
 	runner *shuttleengine.Runner
@@ -102,7 +94,7 @@ type loomCLI struct {
 	// It is zero under the lightweight wiring, whose verbs never run the loop.
 	shuttleCfg shuttleengine.Config
 	// stepIdleTimeout is the window after which a --until-stop step showing no activity is killed.
-	// It comes from loom.step_idle_timeout_min and is zero under the lightweight wiring.
+	// It comes from loom.yaml's step_idle_timeout_min and is zero under the lightweight wiring.
 	// A step at a row waiting on the operator (Beam-Await, PR-Review, Sampler-Session) reads as active and is never killed.
 	stepIdleTimeout time.Duration
 	// landingCfg is the loaded landing.yaml configuration, loaded once in wire().
@@ -122,16 +114,13 @@ type loomCLI struct {
 	spawnWatchdog func(hubPath, tmuxPath, shellPath string, suppress bool)
 	// midMerge is the seam through which start reads the pair's merge state before spawning or resuming a driver.
 	// The Test Tier Purity Invariant bars real mid-merge pairs in untagged tests; tests substitute a canned state or error.
-	midMerge func(*lymcwd.Location) (fabriclayout.MidMergeState, error)
+	midMerge func(*lymcwd.Location) (fabricengine.MidMergeState, error)
 	// recordedParentBranch is the seam through which start and resume read the pair's recorded parent branch.
 	// It tells a parked merge-in of that branch from any other merge state; a test substitutes a canned branch or error.
 	recordedParentBranch func(*lymcwd.Location) (string, error)
 	// parentCodeDirt is the seam through which the Finalize goto guard reads the parent pair's code checkout.
 	// It reports the tracked dirty paths and whether fabric holds a merge record; untagged tests substitute canned answers.
 	parentCodeDirt func() (checkout string, paths []string, mergeRecord bool, err error)
-	// progress names validate-plan's running stage on stderr once a run outlasts its quiet period.
-	// wireLightweight sets it; nil, as on a hand-populated receiver, keeps the verb silent.
-	progress *stageReporter
 	// spec is the shedverbs.Spec that the pre-run fills in place (arm.go).
 	// The shedverbs verbs read it at run time.
 	// It is non-nil after newLoomCLI, so Command() can hand the same pointer to shedverbs.Verbs before the pre-run has run.
@@ -200,19 +189,6 @@ type loomCLI struct {
 	// notifyParent posts one line to the run's parent orch, signed as lym's loom program.
 	// A test substitutes a recorder.
 	notifyParent func(line string) error
-	// startPusher starts the pusher of the run's pair, which a resume does before it wakes a driver.
-	// Nil starts nothing, which only a hand-populated receiver has.
-	startPusher func()
-	// restoreStatusPane brings the worktree's reed session up and keeps, replaces or adds its status strand.
-	// A resume runs it before it puts a driver to work, so a run resumed after a reboot gets its status pane back.
-	// Nil restores nothing, which only a hand-populated receiver has.
-	restoreStatusPane func() error
-	// pusherStart is the pusher start startPusher runs.
-	// Nil selects runpusher.Start.
-	pusherStart func(runpusher.Target) (bool, error)
-	// parkWait bounds how long start and resume wait for a driver over a halted run to park.
-	// Its zero value, which only a hand-populated receiver has, waits not at all.
-	parkWait parkWaitSeams
 }
 
 // newLoomCLI is the only place production code may build a *loomCLI.
@@ -235,7 +211,6 @@ func newLoomCLI() *loomCLI {
 		_, err := orchcli.NotifyParent(c.location, loomProgram, line)
 		return err
 	}
-	c.parkWait = parkWaitSeams{cap: c.parkWaitCap, now: time.Now, sleep: sleepContext}
 	c.spawnGoDriverFrom = func(executable string) (int, error) { return spawnDetachedDrive(c.location, executable) }
 	c.spawnGoDriver = func() (int, error) {
 		executable, err := selfexec.LymBinary()
@@ -276,14 +251,8 @@ func (s runnerMasterStarter) StartMaster(spec shuttleengine.Spec, gate shuttleen
 // cmd/lym sets cobra.EnableTraverseRunHooks, so cobra runs this pre-run for them too;
 // without the skip it would arm them and read a slug as a run-id.
 // The checklist pane verb is skipped as well, because arming refuses a missing seed and a pane must outlive one.
-// So is the pusher verb, which resolves the worktree its flag names and arms no run.
-//
-// It reconciles the hub's config after a binary change, ahead of any config load.
-// The reconcile comes before the groups' skip, so their verbs are covered too.
-// The bare group, checklist and pusher load no loom or tapestry config and reconcile nothing.
-// A cwd that is no git repository reconciles nothing either.
 func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
-	if cmd.Name() == "loom" || cmd.Name() == "checklist" || cmd.Name() == "pusher" {
+	if cmd.Name() == "loom" || cmd.Name() == "checklist" || inReviewGroup(cmd) {
 		return nil
 	}
 
@@ -291,15 +260,6 @@ func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) err
 	out := cmd.OutOrStdout()
 
 	cwd, err := lymcwd.CwdFrom(ctx)
-	if err == nil {
-		// A cwd that does not resolve is left to the verb's own resolve, which refuses it.
-		if location, resolveErr := lymcwd.Resolve(cwd); resolveErr == nil {
-			hubgeom.ReconcileBeforeLoad(location)
-		}
-	}
-	if inReviewGroup(cmd) {
-		return nil
-	}
 	if err != nil {
 		output.Err(out, err.Error())
 		clihelp.Abort(ctx, 1)
@@ -362,7 +322,7 @@ func inReviewGroup(cmd *cobra.Command) bool {
 // That includes `step`, which drives a producer through `shedengine.Shed.Step`.
 func verbUsesLightweightWiring(name string) bool {
 	switch name {
-	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", "validate-description", "lint-comments", "lint-pattern", "lint-tiers", "fmt", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve":
+	case "status", "pause", "goto", "validate-discussion", "validate-plan", "validate-parts", "validate-description", "lint-comments", "lint-pattern", "fmt", "commit-records", "insert-card", "remove-card", "restore-renumber", "raddle-propose", "raddle-approve":
 		return true
 	default:
 		return false
@@ -534,18 +494,10 @@ func Command() *cobra.Command {
 		Use:   "loom",
 		Short: "bootstrap and drive one task's phase machine for this worktree",
 		Long: `loom drives one task's phase machine over a per-worktree status.json, on
-the generic shed engine. The machine walks the producer rows of the recipe the
-run's seed records. The tapestry recipe's main steps are, in order:
-
-  Discussion and its review (skipped for an already discussed entry)
-  Preflight and Record-Seed
-  Plan and its review
-  Webster, which implements the plan
-  Parent-Align, which merges in the parent branch, then the code review
-  Describe, PR-Review, Finalize and Friction-Reflect
-
-A review runs rounds of reviewer, fixer and judge. When its round budget is
-spent, the run either goes on or halts, by what is still open.
+the generic shed engine. The machine walks its producer rows: a two-row
+preflight, then Discussion, Plan and Webster, each followed by its own LLM
+review segment that loops until it approves or escalates, then Describe,
+Publish and Finalize, and last Friction-Reflect, before the run records done.
 
 Reach for it to start a task in its worktree, watch and steer the run, and
 answer the gates that wait on the operator or the run's parent.
@@ -575,7 +527,7 @@ Example:
 	pauseVerb.Args = cobra.MaximumNArgs(1)
 	gotoVerb.Args = cobra.MaximumNArgs(1)
 
-	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.lintTiersCmd(), c.fmtCmd(), c.commitRecordsCmd(), c.prContinueCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd(), c.pusherCmd())
+	parent.AddCommand(c.startCmd(), c.resumeCmd(), runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, c.validateDiscussionCmd(), c.validatePlanCmd(), c.validatePartsCmd(), c.joinPartsCmd(), c.insertCardCmd(), c.removeCardCmd(), c.restoreRenumberCmd(), c.validateDescriptionCmd(), c.lintCommentsCmd(), c.lintPatternCmd(), c.fmtCmd(), c.commitRecordsCmd(), c.prContinueCmd(), c.prFindingsCmd(), c.samplerDoneCmd(), c.raddleProposeCmd(), c.raddleApproveCmd(), c.circlingCmd(), c.decisionCmd(), c.parentReviewCmd(), c.peersCmd(), c.arbiterCmd(), c.checklistCmd(), c.driveCmd())
 
 	return parent
 }

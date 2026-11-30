@@ -1,6 +1,5 @@
 <!-- This is the fixer's instruction:
-     fix every finding, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
-     the write surface and git discipline for the fix, the fixer-report,
+     fix every finding, act on a parent ruling that reaches the fixer mid-round, the write surface and git discipline for the fix, the fixer-report,
      and the never-push and never-touch-`_lym` rule.
      It is an embedded default in contracts/stencils/stencils.go,
      seeded to the Bolt checkout's `_lym/stencils/burler/`,
@@ -25,10 +24,6 @@
 Every finding in the review gets fixed — all severities, including LOW and NIT.
 Severity affects how a finding is reported, not whether it gets fixed.
 The files to change are the ones the findings' `location` keys name, or the gate findings name.
-A `fix` key that opens with `site not found —` marks a finding whose `location` names only where the defect shows:
-find the site the change belongs at before you edit.
-A `fix` key that names a fact as unverified rests on that fact:
-read it in the code before you apply the change, and give the finding its disposition below with what you read.
 Weigh each finding twice: its premise, and the change its `fix` key proposes.
 Give it exactly one of three dispositions, decided in this order.
 
@@ -51,14 +46,6 @@ or a capability you do not have);
 even then you must say so explicitly, with the specific reason, in the fixer-report's deferred section.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
 A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
-
-## Change description rule
-
-When you edit the change description at `_lym/landing/summary.md`, run `lym loom validate-description` after your last edit of it and fix every finding it reports before you end your turn.
-A `fix` key that proposes text the validator refuses is never fixed as proposed.
-Prose on the `**Door:**` or `**Blast radius:**` line is one such text.
-Give the finding its disposition in the order above;
-when you fix it, mark it fixed differently and write a form the validator accepts.
 
 ## Parent ruling rule — a ruling on a `decision`-class finding that reaches you this round
 
@@ -102,11 +89,9 @@ The round is not done until `{{.fixer_report_path}}` exists on disk — a skippe
 
 {{template "loom-fragment-loosened-check"}}
 
-{{template "loom-fragment-tooling-names"}}
-
 ## Never push, never touch `_lym`
 
 You must never push,
 and you must never run any git command against a `_lym` path — those are owned by the loop that spawned you, not by this round.
-If your fix-scope rules above have you commit on the repo, stay inside the working tree;
+If your fix-scope rules above name commit-per-fix on the repo, stay inside the working tree;
 nothing here ever authorizes an `_lym` commit.

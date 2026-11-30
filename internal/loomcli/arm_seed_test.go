@@ -54,10 +54,10 @@ func TestResolveRunID(t *testing.T) {
 		{name: "validate-plan never refuses", verb: "validate-plan"},
 		{name: "lint-comments never refuses", verb: "lint-comments"},
 		{name: "lint-pattern never refuses", verb: "lint-pattern"},
-		{name: "lint-tiers never refuses", verb: "lint-tiers"},
 		{name: "insert-card's position is not a run-id", verb: "insert-card", args: []string{"3", "slug"}, wantRunID: shedrun.SelfRunID},
 		{name: "remove-card's position is not a run-id", verb: "remove-card", args: []string{"3"}, wantRunID: shedrun.SelfRunID},
 		{name: "fmt's file arguments are not a run-id", verb: "fmt", args: []string{"internal/x/y.go"}, wantRunID: shedrun.SelfRunID},
+		{name: "pr-findings' findings file is not a run-id", verb: "pr-findings", args: []string{".scratch/pr-findings.md"}, wantRunID: shedrun.SelfRunID},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

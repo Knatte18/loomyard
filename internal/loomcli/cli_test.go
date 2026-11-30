@@ -56,19 +56,11 @@ func TestResolvePersistentPreRun_SkipsSlugGroups(t *testing.T) {
 			}
 		}
 	}
-
-	// The pusher verb is skipped too: it exits with the resolve error of its flag, not the pre-run's arming refusal.
-	var out bytes.Buffer
-	missing := filepath.Join(t.TempDir(), "no-such-worktree")
-	exitCode := clihelp.ExecuteIn(Command(), t.TempDir(), &out, []string{"pusher", "--worktree", missing})
-	wayForward := "; way forward: run lym loom pusher --worktree with the path of an existing code worktree; the next commit, dobby tick or resume starts the pusher again"
-	if exitCode != 1 || !strings.Contains(out.String(), wayForward) {
-		t.Errorf("loom pusher --worktree <missing> = exit %d, output %q; want exit 1 and the resolve error ending in %q", exitCode, out.String(), wayForward)
-	}
 }
 
-// TestCommand_StartVerbCarriesParent pins the start verb under the loom parent command: it exposes --parent.
-func TestCommand_StartVerbCarriesParent(t *testing.T) {
+// TestCommand_StartVerbCarriesParentAndHiddenNoAttach pins the start verb under the loom parent command:
+// it exposes --parent, and it accepts --no-attach, hidden, for existing callers.
+func TestCommand_StartVerbCarriesParentAndHiddenNoAttach(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -83,6 +75,11 @@ func TestCommand_StartVerbCarriesParent(t *testing.T) {
 	}
 	if registered.Flags().Lookup("parent") == nil {
 		t.Error(`"loom start" is missing the --parent flag`)
+	}
+	if noAttach := registered.Flags().Lookup("no-attach"); noAttach == nil {
+		t.Error(`"loom start" is missing the --no-attach flag`)
+	} else if !noAttach.Hidden {
+		t.Error(`"loom start"'s --no-attach flag is not hidden`)
 	}
 }
 
@@ -104,7 +101,7 @@ func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 // TestNewLoomCLI_SetsInjectedSeams pins the fields newLoomCLI sets:
 // Command does not expose the receiver it builds, and its other tests do not assert these fields.
 //
-//testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch, parkWait and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
+//testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
 func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
 	c := newLoomCLI()
@@ -117,11 +114,6 @@ func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	}
 	if c.recordedParentBranch == nil {
 		t.Error("newLoomCLI().recordedParentBranch = nil; want the origin-record reader")
-	}
-	// An unset seam turns every production park wait into an immediate refusal.
-	if c.parkWait.cap == nil || c.parkWait.now == nil || c.parkWait.sleep == nil {
-		t.Errorf("newLoomCLI().parkWait has an unset seam: cap %t, now %t, sleep %t; want all set",
-			c.parkWait.cap != nil, c.parkWait.now != nil, c.parkWait.sleep != nil)
 	}
 	if c.suppressWatchdogSpawn != testing.Testing() {
 		t.Errorf("newLoomCLI().suppressWatchdogSpawn = %v; want %v (testing.Testing())", c.suppressWatchdogSpawn, testing.Testing())

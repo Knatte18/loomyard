@@ -25,8 +25,7 @@ type BoltHoldState struct {
 type BoltHoldRequest struct {
 	// Machine is the hold's machine, recorded on each bolt-hold entry written.
 	Machine string
-	// Standing is true while the hold stands.
-	// Once false, every bolt-hold entry of Scope is lifted, bar one carrying a hold reason, which becomes a hold entry.
+	// Standing is true while the hold stands; once false, every bolt-hold entry of Scope is lifted.
 	Standing bool
 	// Hold lists the slugs the hold holds: those the act rule answers wait with reason held for.
 	Hold []string
@@ -37,25 +36,17 @@ type BoltHoldRequest struct {
 	// HoldsParentLock, when set, reports whether a slug's run holds its parent lock.
 	// A slug that does gets no entry and has its bolt-hold entry lifted,
 	// so the gate does not hold its step in flight while the act rule still starts no producer for it.
-	// An entry carrying a hold reason becomes a hold entry instead.
 	// A nil seam reads no slug as holding its lock.
 	HoldsParentLock func(slug string) (bool, error)
 }
 
 // BoltHoldReport lists what SyncBoltHold changed.
 type BoltHoldReport struct {
-	// Written holds the slugs given a bolt-hold entry, or whose entry was rewritten to record the hold's machine.
+	// Written holds the slugs given a bolt-hold entry.
 	Written []string `json:"written"`
 	// Dropped holds the slugs whose bolt-hold entry was lifted.
 	Dropped []string `json:"dropped"`
-	// Holds holds the slugs whose bolt-hold entry carried a hold reason and so became a hold entry instead of lifting.
-	Holds []string `json:"holds"`
 }
-
-// boltHoldSuccessorCaller is the Caller of the hold entry that a bolt-hold entry carrying a hold reason becomes.
-// The entry changes once the adopt's hold clears.
-// The dobby that settles the hold then owns the entry, which only a resume naming its slug lifts.
-const boltHoldSuccessorCaller = "dobby"
 
 // SyncBoltHold brings the bolt-hold entries of req.Scope in line with the hold.
 // While the hold stands, each slug of req.Hold with no live entry of its own scope gets a bolt-hold entry through Pause,
@@ -63,14 +54,10 @@ const boltHoldSuccessorCaller = "dobby"
 // Each bolt-hold entry of a Scope slug that left Hold, or holds its parent lock, is lifted;
 // so is every one once the hold stands no longer.
 // A bolt-hold entry that records another machine than req.Machine is replaced by one that records req.Machine.
-// One carrying a hold reason is instead rewritten in place to record req.Machine.
-// The rewrite keeps its pause time, sessions and reason.
-// A bolt-hold entry that carries a hold reason is never lifted: it becomes a hold entry, its sessions still held,
-// so the run stays held until a resume names its slug.
 // Only bolt-hold entries are written or lifted, so an operator's hub entry or slug entry stands.
 // A failed read or write for one slug is joined into the returned error and leaves that slug's entries as they are.
 func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
-	report := BoltHoldReport{Written: []string{}, Dropped: []string{}, Holds: []string{}}
+	report := BoltHoldReport{Written: []string{}, Dropped: []string{}}
 	held := make(map[string]bool, len(req.Hold))
 	for _, slug := range req.Hold {
 		held[slug] = true
@@ -95,18 +82,6 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 			if hasOwn && !(own.Caller == pauserecord.BoltHoldCaller && own.Machine != req.Machine) {
 				continue
 			}
-			if hasOwn && own.HoldReason != "" {
-				// Lifting a hold to pause again would give its sessions resume lines, and a failed pause would lose it.
-				changed, err := rewriteBoltHold(deps, own, func(entry *pauserecord.Entry) { entry.Machine = req.Machine })
-				if err != nil {
-					failures = append(failures, fmt.Errorf("bolt hold: move the hold of %s: %w", slug, err))
-					continue
-				}
-				if changed {
-					report.Written = append(report.Written, slug)
-				}
-				continue
-			}
 			if hasOwn {
 				// The hold moved to another machine: replace the entry so the refusals name the current one.
 				if _, err := Lift(deps, EntryRef{Scope: slug, Caller: pauserecord.BoltHoldCaller, PausedAt: own.PausedAt}); err != nil {
@@ -122,17 +97,6 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 			if !paused.AlreadyPaused {
 				report.Written = append(report.Written, slug)
 			}
-		case hasOwn && own.Caller == pauserecord.BoltHoldCaller && own.HoldReason != "":
-			changed, err := rewriteBoltHold(deps, own, func(entry *pauserecord.Entry) {
-				entry.Caller, entry.Machine = boltHoldSuccessorCaller, ""
-			})
-			if err != nil {
-				failures = append(failures, fmt.Errorf("bolt hold: keep the hold of %s: %w", slug, err))
-				continue
-			}
-			if changed {
-				report.Holds = append(report.Holds, slug)
-			}
 		case hasOwn && own.Caller == pauserecord.BoltHoldCaller:
 			lifted, err := Lift(deps, EntryRef{Scope: slug, Caller: pauserecord.BoltHoldCaller, PausedAt: own.PausedAt})
 			if err != nil {
@@ -145,24 +109,6 @@ func SyncBoltHold(deps Deps, req BoltHoldRequest) (BoltHoldReport, error) {
 		}
 	}
 	return report, errors.Join(failures...)
-}
-
-// rewriteBoltHold applies change to the live bolt-hold entry own, in place under the record lock.
-// It reports whether it applied the change.
-// The entry stays live, so no session is given a resume line.
-// An entry no longer live, or no longer a bolt-hold one, is left as it is.
-func rewriteBoltHold(deps Deps, own pauserecord.Entry, change func(entry *pauserecord.Entry)) (changed bool, err error) {
-	_, err = pauserecord.Update(deps.RecordPath, deps.Now(), func(record *pauserecord.Record) error {
-		for i := range record.Live {
-			live := &record.Live[i]
-			if sameEntry(*live, own) && live.Caller == pauserecord.BoltHoldCaller {
-				change(live)
-				changed = true
-			}
-		}
-		return nil
-	})
-	return changed && err == nil, err
 }
 
 // ownEntry returns the live entry of record whose scope is slug.
@@ -191,8 +137,7 @@ func boltHoldRefusal(slug, machine string) error {
 	}
 	return fmt.Errorf("tender: %s is held by an adopt on machine %s; way forward: wait for that adopt's hold to clear, "+
 		"and the worktree's dobby lifts its entry at its next tick (with no dobby running, run lym beam start); "+
-		"an entry carrying a hold reason becomes a hold instead, which \"lym tender resume %s\" lifts once the adopt's hold has cleared; "+
-		"if machine %s has stopped, ask the operator", slug, machine, slug, machine)
+		"if machine %s has stopped, ask the operator", slug, machine, machine)
 }
 
 // replacementHoldEntries returns the bolt-hold entries that take the place of the slug entries in lifted.

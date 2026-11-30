@@ -3,11 +3,7 @@
 
 package fabricengine
 
-import (
-	"fmt"
-
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-)
+import "fmt"
 
 // RemoteOnlyCommits fetches the warp origin.
 // It returns the tip of the remote branch named like the warp checkout's current branch,
@@ -17,9 +13,7 @@ import (
 // A failed fetch or branch read returns the error, and the caller decides whether it refuses or degrades.
 // It mutates no ref other than the remote-tracking refs the fetch refreshes.
 func (f *Fabric) RemoteOnlyCommits() (tip string, commits []string, err error) {
-	_, urlErr := f.code.RemoteURL(originRemoteName)
-	hasOrigin := urlErr == nil
-	if _, read := fabriccore.RemoteOnly(hasOrigin, nil, ""); !read {
+	if _, urlErr := f.code.RemoteURL(originRemoteName); urlErr != nil {
 		return "", nil, nil
 	}
 
@@ -38,8 +32,8 @@ func (f *Fabric) RemoteOnlyCommits() (tip string, commits []string, err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	tip, read := fabriccore.RemoteOnly(hasOrigin, tips, branch)
-	if !read {
+	tip, ok := tips[branch]
+	if !ok {
 		return "", nil, nil
 	}
 

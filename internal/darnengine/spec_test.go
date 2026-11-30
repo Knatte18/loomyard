@@ -16,7 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -37,12 +36,8 @@ func newSpecInputs(t *testing.T) DarnInputs {
 
 		ConditionStopMarkerPath: filepath.Join(t.TempDir(), "condition-stop-marker"),
 		SubagentModel:           "haiku",
-		MeasureCall:             measureCall,
 	}
 }
-
-// measureCall is the measuring call the inputs carry, a form no stencil spells itself.
-const measureCall = "lym gate test --tier 0 -- <args>"
 
 // newTestRegistry loads an empty-directory model registry, which still resolves the built-in aliases.
 func newTestRegistry(t *testing.T) modelspec.Registry {
@@ -83,16 +78,7 @@ const (
 	gatedNoGateStep     = "3. Run no `lym gate test` yourself."
 )
 
-// The Step 4 lines of the rule for an entry whose deliverable is gate measurements, which both gate rules carry.
-// One keeps the calls out of every subagent;
-// the other names how a stopped run with no parent gets them allowed and resumes.
-const (
-	measureNoSubagent         = "Run them in this session: no subagent runs them."
-	measureNoParentWayForward = "as the way forward `lym loom decision add` with an entry naming the calls it allows and their limits"
-)
-
-// The values the report passage fills for a darn.report_dir of reportDir,
-// and the heading of the step the passage follows.
+// The values the report passage fills for a report_dir of reportDir, and the heading of the step the passage follows.
 const (
 	reportDir   = "docs/research"
 	reportPath  = reportDir + "/fix-the-thing.md"
@@ -106,11 +92,11 @@ func TestDarnSpec(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	cfg := Config{Writer: "opus[effort=high]", WriterTimeoutMin: 45, WriterTimeoutNoticeMin: 10}
+	cfg := Config{Writer: "opus[effort=high]", WriterTimeoutMin: 45}
 	tests := []struct {
 		name      string
 		configure func(in *DarnInputs)
-		// reportDir is the Config's darn.report_dir for the row; empty asks for no report file.
+		// reportDir is the Config's report_dir for the row; empty asks for no report file.
 		reportDir    string
 		parentName   string
 		wantInPrompt func(in DarnInputs) []string
@@ -125,9 +111,9 @@ func TestDarnSpec(t *testing.T) {
 			name:      "first spawn renders the prior-work token as none",
 			configure: func(in *DarnInputs) {},
 			wantInPrompt: func(in DarnInputs) []string {
-				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate, measureNoSubagent, measureNoParentWayForward}
+				return []string{"fix-the-thing", in.DescriptionPath, filepath.ToSlash(in.SpecsDir), in.DecisionRecordPath, in.StopMarkerPath, in.ConditionStopMarkerPath, `model: "haiku"`, ungatedTestStep, ungatedSubagentGate}
 			},
-			wantNotInPrompt: []string{gatedNoGateStep, reportPath, measureCall},
+			wantNotInPrompt: []string{gatedNoGateStep, reportPath},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -141,21 +127,12 @@ func TestDarnSpec(t *testing.T) {
 			wantNoParent:   true,
 		},
 		{
-			name:      "an ungated writer builds with no measuring call",
-			configure: func(in *DarnInputs) { in.MeasureCall = "" },
-			wantInPrompt: func(in DarnInputs) []string {
-				return []string{ungatedTestStep}
-			},
-			wantNone:     1,
-			wantNoParent: true,
-		},
-		{
 			name:      "a cold fixer on the verify gate has the writer and its subagents run no gate",
 			configure: func(in *DarnInputs) { in.GateFixed = true },
 			wantInPrompt: func(in DarnInputs) []string {
-				return []string{`model: "haiku"`, gatedNoGateStep, "run that one test class once through `" + measureCall + "`", measureNoSubagent, measureNoParentWayForward}
+				return []string{`model: "haiku"`, gatedNoGateStep}
 			},
-			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate, "--gate darn-write"},
+			wantNotInPrompt: []string{ungatedTestStep, ungatedSubagentGate},
 			wantNone:        1,
 			wantNoParent:    true,
 		},
@@ -230,9 +207,6 @@ func TestDarnSpec(t *testing.T) {
 			}
 			if table.Timeout != 45*time.Minute {
 				t.Errorf("table timeout = %s; want 45m0s", table.Timeout)
-			}
-			if want := (shuttleengine.DeadlineNotice{Lead: 10 * time.Minute, LimitKey: "darn.writer_timeout_min"}); table.DeadlineNotice != want {
-				t.Errorf("table deadline notice = %+v; want %+v", table.DeadlineNotice, want)
 			}
 			if table.Interactive || lead.ForkSubagents {
 				t.Errorf("table interactive %v and lead fork %v; want both false", table.Interactive, lead.ForkSubagents)
@@ -312,10 +286,6 @@ func TestDarnSpec_Refusals(t *testing.T) {
 		{"empty StopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.StopMarkerPath = "" }, "StopMarkerPath"},
 		{"empty ConditionStopMarkerPath", func(t *testing.T, in *DarnInputs, cfg *Config) { in.ConditionStopMarkerPath = "" }, "ConditionStopMarkerPath"},
 		{"empty SubagentModel", func(t *testing.T, in *DarnInputs, cfg *Config) { in.SubagentModel = "" }, "SubagentModel"},
-		{"empty MeasureCall of a gate-fixed writer", func(t *testing.T, in *DarnInputs, cfg *Config) {
-			in.GateFixed = true
-			in.MeasureCall = ""
-		}, "MeasureCall"},
 		{"malformed writer spec", func(t *testing.T, in *DarnInputs, cfg *Config) { cfg.Writer = "opus[effort=high" }, "writer model-spec"},
 		{"missing stencil", func(t *testing.T, in *DarnInputs, cfg *Config) { stencilkit.Remove(t, in.StencilsDir, darnStencilName) }, darnStencilName},
 		{"missing Step 4 fragment", func(t *testing.T, in *DarnInputs, cfg *Config) {
