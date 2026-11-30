@@ -169,6 +169,35 @@ func (f *Fabric) CommitMessages(from, to string) ([]string, error) {
 	return messages, nil
 }
 
+// LandingCommitsBetween returns the landing commits reachable from to and not from from in the pair's code repository.
+// They are keyed by the run each one's landing trailer names, each list newest first as seven-character SHA prefixes.
+// A commit with no landing trailer is left out, and a ref that does not resolve is an error naming it.
+func (f *Fabric) LandingCommitsBetween(from, to string) (map[string][]string, error) {
+	fromSHA, err := f.code.ResolveSHA(from)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: landing commits from %s to %s: %w", from, to, err)
+	}
+	toSHA, err := f.code.ResolveSHA(to)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: landing commits from %s to %s: %w", from, to, err)
+	}
+	shas, err := f.code.CommitsNotIn(toSHA, fromSHA)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: landing commits from %s to %s: %w", from, to, err)
+	}
+	landings := map[string][]string{}
+	for _, sha := range shas {
+		detail, err := f.code.CommitDetail(sha)
+		if err != nil {
+			return nil, fmt.Errorf("fabricengine: landing commits from %s to %s: %w", from, to, err)
+		}
+		if run := trailerValue(detail.Message, fabriclayout.LandingTrailerKey); run != "" {
+			landings[run] = append(landings[run], sha[:shortSHALength])
+		}
+	}
+	return landings, nil
+}
+
 // ErrBranchUnresolved marks a FirstParentCommits error whose branch resolves to no commit.
 var ErrBranchUnresolved = errors.New("the branch resolves to no commit")
 

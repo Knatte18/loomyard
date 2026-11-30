@@ -157,9 +157,21 @@
 // The mark names the row.
 // It is committed before the first such yield, since a yield persists nothing of its own.
 // Once none is pending, the row commits the mark's clear alone and merges the parent through its told seam.
-// It then sets the merge record's aligned tip to the merged tip and clears the board's mark.
+// Ahead-Await then sets the merge record's aligned tip to the merged tip and clears the board's mark.
 // Last, it marks the record merged and settled.
+// Dependency-Await instead re-aligns the plan onto what landed.
+// It takes the drift baseline capture again on the merged tip.
+// It then runs the plan gate over the merged tree with the snapshot exemption set aside (PlanGateFindings).
+// The re-align fixer proposes decision entries over the gate's findings.
+// Go records them as plan amendments while the cards they change stay within tapestry.plan_ahead.realign_cap.
+// Over that cap Go records none, and each pass returns the Stuck until the run's status history holds it.
+// The row then sets the aligned tip, marks the record merged, and routes the run.
+// A plan amendment record reroutes the run to the plan review.
+// A clean gate settles the record and clears the board's mark.
+// Findings with no amendment are Stuck for the parent.
+// The board's mark stays set until the row's Done, so a reroute keeps it until the re-aligned plan is approved.
 // Each mark is committed with its step, and a re-entry skips each step whose mark the record holds.
+// A realigned mark whose recording did not land is cleared instead, and the fixer runs again.
 //
 // A raddle run's state is RaddleState, the run's `state.json`.
 // It is read and updated through internal/state under one lock, so a key it does not declare survives a rewrite.

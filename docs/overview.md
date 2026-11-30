@@ -1101,6 +1101,10 @@ User-facing modules each get one `lym <module>` namespace:
   after `Plan-Bouncer`'s approval.
   Once no dependency is pending, either row merges the parent's upstream tip, with no gate and no fixer,
   and the drift capture's branch point becomes the merged tip.
+  `Dependency-Await` then takes the drift baseline capture again on the merged tree and runs the plan gate over it.
+  Its ahead-align fixer proposes decision entries that re-align the plan onto what landed.
+  Go records them as plan amendments while they change at most `tapestry.plan_ahead.realign_cap` cards,
+  and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
   The verbs are `lym loom start|resume|run|step|status|pause|commit-records|validate-discussion|validate-plan|validate-parts|join-parts|insert-card|remove-card|restore-renumber|validate-description|lint-comments|lint-pattern|lint-tiers|fmt|circling accept|continue|decision add|decision replace|decision store|parent-review answer|parent-review await|peers|peers show|raddle-propose|raddle-approve`.

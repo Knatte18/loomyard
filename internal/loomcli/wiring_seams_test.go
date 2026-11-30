@@ -160,6 +160,10 @@ var intentionallyNil = map[string]string{
 	"AheadCheck.Now":                      "filled by the AheadCheck entry from Env.Now",
 	"DependencyAwait.MergeParent":         "filled by the DependencyAwait entry from Env.Landing",
 	"DependencyAwait.AlignTip":            "filled by the DependencyAwait entry from Env.Landing",
+	"DependencyAwait.Recapture":           "filled by the DependencyAwait entry from Env.Drift",
+	"DependencyAwait.PlanGate":            "filled by the DependencyAwait entry from Env.PlanIndex",
+	"DependencyAwait.Realign":             "filled by the DependencyAwait entry from Env.Landing",
+	"DependencyAwait.RealignCap":          "filled by the DependencyAwait entry from the setting its row names",
 }
 
 // TestWire_EverySeamFilled pins that wire fills every shedrecipe.Env seam, VerifyHold among them.

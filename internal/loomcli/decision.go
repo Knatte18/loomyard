@@ -72,6 +72,9 @@ const (
 	decisionByParent   = "parent"
 	decisionByOperator = "operator"
 	decisionByArbiter  = "arbiter"
+	// decisionByAheadAlign labels the entries the Dependency-Await row records from its re-align report.
+	// It is admitted only to that row's in-process call, never through the verb's --by flag.
+	decisionByAheadAlign = "ahead-align"
 
 	decisionWayWriter = `way forward: Discussion-Write owns the record while it runs; message the Discussion-Write session with the decision instead, or re-run once the row has handed off`
 
@@ -165,12 +168,16 @@ const decisionWayNoRecord = `way forward: the record exists once Discussion-Writ
 // from names the batch file whose entries replace the per-entry fields, and is empty for a one-entry call.
 // amendsPlan marks a decision that amends the approved plan, so the call also writes the plan amendment record.
 // dropsCreate lists the Create targets of plan cards the call's one entry drops.
+// aheadAlign carries the entries of the Dependency-Await row's in-process call.
+// That is the one call the ahead-align label is admitted to.
+// It is nil for every call made through the verb's flags.
 type decisionInput struct {
 	by, title, decision, rationale           string
 	patternEntry, patternAction, patternText string
 	from                                     string
 	amendsPlan                               bool
 	dropsCreate                              []string
+	aheadAlign                               []decisionEntry
 }
 
 // replaceInput holds the flag values of one `decision replace` call.
@@ -201,7 +208,11 @@ func patternFormBroken(entry, action, text string) bool {
 // It refuses a file that is unreadable, is not one JSON array of entries with nothing after it, or holds no entry.
 // It refuses an entry with an empty title, decision or rationale, or a partial PATTERN-change form.
 // It also refuses an unknown key, and two entries that share a title or a PATTERN entry ID.
+// The in-process call's entries are taken as told, since the row's report parser already checked them.
 func decisionEntries(input decisionInput) ([]decisionEntry, string) {
+	if input.aheadAlign != nil {
+		return input.aheadAlign, ""
+	}
 	if input.from == "" {
 		for _, flag := range []struct{ name, value string }{{"title", input.title}, {"decision", input.decision}, {"rationale", input.rationale}} {
 			if strings.TrimSpace(flag.value) == "" {
@@ -1007,6 +1018,7 @@ func planApprovedReader(anchorPath string) func() (bool, error) {
 // The optional PATTERN-change form appends one bullet beside its entry, in the same write.
 // The bullet follows the record's PATTERN-change shape.
 // It passes through the verb's existing checks and its --by parent|operator|arbiter caller guards.
+// The ahead-align label is taken only from the Dependency-Await row's in-process call, which tells its entries in input.
 // Only the run's parent, the operator's own shell or the run's own arbiter therefore declares a change after Discussion.
 // The form rewrites only the record's bullet for the same entry ID, which its new bullet replaces.
 // Its `withdraws` action strikes that bullet instead, and is refused when the record declares none.
@@ -1022,7 +1034,8 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 		return output.Err(out, fmt.Sprintf("loom: %s add: ", decisionGroup)+fmt.Sprintf(format, args...))
 	}
 
-	if input.by != decisionByParent && input.by != decisionByOperator && input.by != decisionByArbiter {
+	inProcessAheadAlign := input.by == decisionByAheadAlign && input.aheadAlign != nil
+	if input.by != decisionByParent && input.by != decisionByOperator && input.by != decisionByArbiter && !inProcessAheadAlign {
 		return refuse("--by is %q; way forward: pass --by %s or --by %s", input.by, decisionByParent, decisionByOperator)
 	}
 	entries, refusal := decisionEntries(input)
@@ -1685,17 +1698,27 @@ func (s *decisionState) preRun(cmd *cobra.Command, args []string) error {
 		clihelp.Abort(ctx, 1)
 		return nil
 	}
+	s.deps, err = newDecisionDeps(target, recipe, os.Getenv(agentname.StrandNameEnv))
+	if err != nil {
+		output.Err(out, err.Error())
+		clihelp.Abort(ctx, 1)
+	}
+	return nil
+}
+
+// newDecisionDeps builds the side effects of a decision call on target's run of recipe.
+// strandName names the strand that makes the call.
+// An empty strandName is a caller reed did not spawn.
+func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisionDeps, error) {
 	record := runRecordOf(target, recipe)
 	recordPath := record.path
 	supportLogPath := record.supportLog
 	recordUnderLym, err := filepath.Rel(lymdirs.LymDirName, record.rel)
 	if err != nil {
-		output.Err(out, err.Error())
-		clihelp.Abort(ctx, 1)
-		return nil
+		return decisionDeps{}, err
 	}
-	s.deps = decisionDeps{
-		strandName:  os.Getenv(agentname.StrandNameEnv),
+	return decisionDeps{
+		strandName:  strandName,
 		programName: loomProgramName(target),
 		parent:      func() (hubgeom.Parent, error) { return decisionParent(target, record, orchcli.OrchLive) },
 		orchChain:   func() ([]hubgeom.Parent, error) { return decisionOrchChain(target, record) },
@@ -1776,7 +1799,7 @@ func (s *decisionState) preRun(cmd *cobra.Command, args []string) error {
 			return decisionReceivers(target, record, liveRunStrands)
 		},
 		notify: func(receiver, line string) error {
-			return postDecisionNotice(decisionNoticeClients(target), os.Getenv(agentname.StrandNameEnv), receiver, line)
+			return postDecisionNotice(decisionNoticeClients(target), strandName, receiver, line)
 		},
 		implementerSeam: anchorImplementerSeam(target),
 		recordDelivery: func(strandName string, headings []string) error {
@@ -1813,8 +1836,7 @@ func (s *decisionState) preRun(cmd *cobra.Command, args []string) error {
 			return recorded.Mode == loomengine.RaddleModePerch, err
 		},
 		raddleFiled: func() ([]string, bool, error) { return raddleRunFiling(target, seedSlug(target.WorktreeName)) },
-	}
-	return nil
+	}, nil
 }
 
 // headCarriesReplace reports whether the fabric HEAD of target is a commit whose replace trailer carries value.

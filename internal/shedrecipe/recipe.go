@@ -363,6 +363,8 @@ type Env struct {
 	AheadCheck loomshed.AheadCheckDeps
 	// DependencyAwait is a passthrough to loomshed.NewDependencyAwait, read by the DependencyAwait entry only.
 	// The entry fills its MergeParent and AlignTip from Landing.
+	// For an after-plan row it also fills Recapture from Drift and PlanGate from PlanIndex.
+	// For that row it fills Realign from Landing and RealignCap from the setting the row names.
 	DependencyAwait loomshed.DependencyAwaitDeps
 	// RaddleWrite is a whole-struct passthrough to the Raddle-Write producer and its gate.
 	// Only the RaddleWrite entry reads it.

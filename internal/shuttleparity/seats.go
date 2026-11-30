@@ -131,6 +131,7 @@ var seatTables = []seatTable{
 	{Builder: "internal/landingshed#DescribeTable", Holders: []string{soloSessionHolder, "internal/landingshed#describeReviewSeat"}, Build: buildDescribe},
 	{Builder: "internal/landingshed#FixerTable", Holders: []string{soloSessionHolder}, Build: buildFixer},
 	{Builder: "internal/landingshed#FixReviewSeatTable", Holders: []string{soloSessionHolder}, Build: buildFixReview},
+	{Builder: "internal/landingshed#AheadAlignTable", Holders: []string{soloSessionHolder}, Build: buildAheadAlign},
 	{
 		Builder: "internal/burlerengine#Engine.SeatTables",
 		Holders: []string{"internal/burlerengine#Profile.reviewTable", "internal/burlerengine#Profile.fixTable", "internal/burlerengine#Engine.assistSeat"},
@@ -262,6 +263,28 @@ func buildFixer(env SeatEnv) ([]seatengine.Table, error) {
 		ParentBranch:       "parent",
 		Slug:               env.Slug,
 		LanguageSkills:     skills,
+	}, cfg, env.Registry)
+	return []seatengine.Table{table}, err
+}
+
+func buildAheadAlign(env SeatEnv) ([]seatengine.Table, error) {
+	cfg, err := landingshed.LoadConfig(env.Dirs, "landing")
+	if err != nil {
+		return nil, err
+	}
+	table, err := landingshed.AheadAlignTable(landingshed.AheadAlignTableInputs{
+		StencilsDir:        env.StencilsDir,
+		DecisionRecordPath: standInPath(env, "decision-record.md"),
+		MergeRecordPath:    standInPath(env, "merge-record.json"),
+		SnapshotsDir:       standInPath(env, "ahead"),
+		FindingsPath:       standInPath(env, "ahead-align-findings.yaml"),
+		ReportPath:         standInPath(env, "ahead-align-report.yaml"),
+		FromTip:            "from-tip",
+		MergedTip:          "merged-tip",
+		LandingCommits:     "dependency: landing-commit",
+		TaskBranch:         "task",
+		ParentBranch:       "parent",
+		Slug:               env.Slug,
 	}, cfg, env.Registry)
 	return []seatengine.Table{table}, err
 }

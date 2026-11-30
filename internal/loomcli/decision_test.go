@@ -2370,6 +2370,59 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 	}
 }
 
+// TestDecisionVerb_AheadAlignLabel covers the ahead-align label:
+// the in-process call records its entries under it, each amending the plan,
+// and a call through the verb's flags is refused it.
+func TestDecisionVerb_AheadAlignLabel(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("the in-process call records each entry under the label and amends the plan", func(t *testing.T) {
+		t.Parallel()
+		f := newDecisionFake(t)
+		f.planApproved = true
+		input := decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: []decisionEntry{
+			{Title: "Keep the cache", Decision: "Keep it per run. Cards: none.", Rationale: "A shared cache races."},
+			{Title: "Follow the client", Decision: "Card 2 api-client calls the landed client.", Rationale: "The dependency renamed it."},
+		}}
+
+		var out bytes.Buffer
+		if code := decisionVerb(&out, "task-a", f.deps(), input); code != 0 {
+			t.Fatalf("exit = %d, out %s; want 0", code, out.String())
+		}
+
+		record := readDecisionRecord(t, f.path)
+		for _, heading := range []string{"### Added after Discussion (ahead-align, 2026-03-04): Keep the cache", "### Added after Discussion (ahead-align, 2026-03-04): Follow the client"} {
+			if !strings.Contains(record, heading) {
+				t.Errorf("decision record = %q; want the heading %q", record, heading)
+			}
+		}
+		amendment, _, err := loomshed.ReadAmendment(f.amendmentPath)
+		if err != nil || !reflect.DeepEqual(amendment.Titles, []string{"Keep the cache", "Follow the client"}) || f.commits != 1 {
+			t.Errorf("amendment titles = %v, %v, commits %d; want both titles in one commit", amendment.Titles, err, f.commits)
+		}
+	})
+
+	t.Run("a call through the flags is refused the label", func(t *testing.T) {
+		t.Parallel()
+		f := newDecisionFake(t)
+		f.planApproved = true
+		input := goodDecisionInput()
+		input.by, input.amendsPlan = decisionByAheadAlign, true
+
+		var out bytes.Buffer
+		if code := decisionVerb(&out, "task-a", f.deps(), input); code == 0 {
+			t.Fatalf("exit = 0, out %s; want a refusal", out.String())
+		}
+		if msg := envelope.Decode(t, out.String()).Error; !strings.Contains(msg, `--by is "ahead-align"; way forward: pass --by parent or --by operator`) {
+			t.Errorf("message %q; want the --by refusal with its way forward", msg)
+		}
+		if record := readDecisionRecord(t, f.path); record != decisionPriorRecord || f.commits != 0 {
+			t.Errorf("decision record changed or committed (%d commits); want it as before", f.commits)
+		}
+	})
+}
+
 // writeDecisionPlan writes a one-card plan under the plan directory of the worktree anchored at anchor.
 func writeDecisionPlan(t *testing.T, anchor string, approved bool) {
 	t.Helper()

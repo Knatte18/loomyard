@@ -77,7 +77,8 @@ func TestTapestryBlocks(t *testing.T) {
 				if row.Name == loomshed.NameDriftAwait {
 					jacquardRows = append(jacquardRows, shedbuild.Row{
 						Name: loomshed.NameDependencyAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftAwait,
-						OnReroute: loomshed.NamePlanBurlerReview, BlockPath: loomshed.NameJacquard, Config: map[string]any{"phase": "after-plan"},
+						OnReroute: loomshed.NamePlanBurlerReview, BlockPath: loomshed.NameJacquard,
+						Config: map[string]any{"phase": "after-plan", "realign_cap_setting": "tapestry.plan_ahead.realign_cap"},
 					})
 				}
 				jacquardRows = append(jacquardRows, row)

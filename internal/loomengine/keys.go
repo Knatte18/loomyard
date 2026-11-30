@@ -84,6 +84,7 @@ const (
 	leafSplit                  = "split"
 	leafCheckModel             = "check_model"
 	leafSnapshotWaitMin        = "snapshot_wait_min"
+	leafRealignCap             = "realign_cap"
 )
 
 // The loom.yaml paths.
@@ -130,9 +131,11 @@ const (
 	partsChairTimeoutMinKey = areaParts + "." + leafChairTimeoutMin
 
 	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the tapestry.yaml paths of the Ahead-Check row's settings.
-	// The recipe's row names them, so its setting lookup and this module's load read the same keys.
+	// PlanAheadRealignCapKey is the path of the Dependency-Await row's setting.
+	// The recipe's rows name them, so their setting lookup and this module's load read the same keys.
 	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel
 	PlanAheadSnapshotWaitKey = areaPlanAhead + "." + leafSnapshotWaitMin
+	PlanAheadRealignCapKey   = areaPlanAhead + "." + leafRealignCap
 )
 
 // segmentKey returns the path of leaf in the area of the review segment named segment.

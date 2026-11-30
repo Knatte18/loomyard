@@ -8,6 +8,7 @@ package fabricengine_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -453,6 +454,34 @@ func TestCommitMessages_ListsWholeMessagesNewestFirst(t *testing.T) {
 
 	if _, err := f.CommitMessages("no-such-ref", second); err == nil || !strings.Contains(err.Error(), "no-such-ref") {
 		t.Errorf("CommitMessages(unknown from) error = %v; want it to name the ref", err)
+	}
+}
+
+// TestLandingCommitsBetween_KeysTheRangesLandingsByRun asserts the range's landing commits are keyed by run.
+// Each run's commits come newest first.
+// A commit with no landing trailer is left out, and an unresolvable ref is an error naming it.
+func TestLandingCommitsBetween_KeysTheRangesLandingsByRun(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	base := fabricengine.CurrentSHAForTest(t, warpPath)
+	first := gitkit.CommitFile(t, warpPath, "a.txt", "a", "land dep-a\n\nLym-Landing: dep-a")
+	gitkit.CommitFile(t, warpPath, "b.txt", "b", "a hand commit")
+	second := gitkit.CommitFile(t, warpPath, "c.txt", "c", "land dep-a again\n\nLym-Landing: dep-a")
+	third := gitkit.CommitFile(t, warpPath, "d.txt", "d", "land dep-b\n\nLym-Landing: dep-b")
+
+	got, err := f.LandingCommitsBetween(base, third)
+	if err != nil {
+		t.Fatalf("LandingCommitsBetween() error = %v", err)
+	}
+	want := map[string][]string{"dep-a": {second[:7], first[:7]}, "dep-b": {third[:7]}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LandingCommitsBetween() = %v; want %v", got, want)
+	}
+
+	if _, err := f.LandingCommitsBetween(base, "no-such-ref"); err == nil || !strings.Contains(err.Error(), "no-such-ref") {
+		t.Errorf("LandingCommitsBetween(unknown to) error = %v; want it to name the ref", err)
 	}
 }
 

@@ -324,16 +324,20 @@ producers:
         fix-scope: overlay
 
   # Dependency-Await parks a run that planned ahead, once its plan is approved, until no dependency is pending, then
-  # merges the parent as Ahead-Await does. With no plan-ahead record or a settled one it clears the board's plan-ahead
-  # mark and is Done at once, which it decides in its own call. Its Stuck halts the run, with the ways forward in its
-  # reason. It declares on_reroute: Plan-Burler-Review, the recipe's amendment_target, for a plan the landed
-  # dependencies reshape; shed's reroute cap bounds that edge.
+  # merges the parent as Ahead-Await does. With no plan-ahead record, or a settled one and no plan amendment record, it
+  # clears the board's plan-ahead mark and is Done at once, which it decides in its own call. After the merge it takes the
+  # drift baseline capture again on the merged tree, runs the plan gate over it, and has the ahead-align fixer propose
+  # decision entries, which Go records as plan amendments while they change at most tapestry.plan_ahead.realign_cap
+  # cards. A plan amendment record then reroutes the run through on_reroute: Plan-Burler-Review, the recipe's
+  # amendment_target, a clean gate settles the record and is Done, and its other Stucks halt the run with the ways
+  # forward in their reasons. Shed's reroute cap bounds the reroute edge.
   - name: Dependency-Await
     engine: DependencyAwait
     on_done: Drift-Await
     on_reroute: Plan-Burler-Review
     config:
       phase: after-plan
+      realign_cap_setting: tapestry.plan_ahead.realign_cap
 
   # Drift-Await is mechanical and spawns nothing: it holds the run until the baseline capture passed
   # on the branch point, or the parent deferred it.

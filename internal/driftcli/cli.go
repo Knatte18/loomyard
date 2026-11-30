@@ -93,14 +93,14 @@ func captureCmd() *cobra.Command {
 		Short:       "capture the baseline in a detached process",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `capture takes the suite's profile on the task's branch point. It runs at
-Drift-Baseline, or at a Drift-Await halt, with HEAD on the branch point and a
-clean tracked tree, starts the capture in a detached process that outlives this
-call, and returns once its record reads running; lym drift status shows it.
-Another capture holding the lock is refused. A capture that has already ended
-failed when the call returns, such as one that exited 0 with no baseline file,
-fails the call with its reason: the directory the command ran in, its last
-output and the ways forward. One that fails later records the same reason,
-which lym drift status shows and the Drift-Await halt carries.
+Drift-Baseline or Dependency-Await, or at a Drift-Await halt, with HEAD on the
+branch point and a clean tracked tree, starts the capture in a detached process
+that outlives this call, and returns once its record reads running; lym drift
+status shows it. Another capture holding the lock is refused. A capture that
+has already ended failed when the call returns, such as one that exited 0 with
+no baseline file, fails the call with its reason: the directory the command ran
+in, its last output and the ways forward. One that fails later records the same
+reason, which lym drift status shows and the Drift-Await halt carries.
 
 Example:
   lym drift capture`,
@@ -334,10 +334,10 @@ func deferCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `defer sets the baseline as awaited with none taken, so the run goes on to
 code changes; run lym loom resume after it. It settles a Drift-Await halt, a
-Drift-Baseline capture halt, and a halt of Drift-Expect, the writer,
-Drift-Verify or Drift-Recheck whose reason names it or whose baseline check
-fails. It is refused while a capture or a lym drift check holds the capture
-lock. After the writer it skips the regression check for the rest of the run,
+Drift-Baseline or Dependency-Await capture halt, and a halt of Drift-Expect,
+the writer, Drift-Verify or Drift-Recheck whose reason names it or whose
+baseline check fails. It is refused while a capture or a lym drift check holds
+the capture lock. After the writer it skips the regression check for the rest of the run,
 and the verdict states it, so only an orch on the run's beam chain above the
 pair, or the operator's own shell, runs it.
 

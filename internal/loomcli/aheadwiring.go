@@ -1,12 +1,16 @@
 // aheadwiring.go builds the deps of the plan-ahead rows for a worktree: Ahead-Check, Ahead-Await and Dependency-Await.
 // The deps read the run's dependencies from the board and a dependency's snapshot through fabric.
+// They count a row's Stucks in the run's status history.
 // They also write the board's plan-ahead mark and commit the plan-ahead record.
+// Dependency-Await's re-align entries are recorded here through the decision verb's in-process call.
 // It also holds the goto guard that refuses Ahead-Check once the task's code branch holds a commit of its own,
 // and the goto admission of a parked run.
 
 package loomcli
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -23,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 )
 
 // aheadCheckDeps returns the Ahead-Check row's deps for the worktree at l.
@@ -39,15 +44,46 @@ func aheadCheckDeps(l *lymcwd.Location) loomshed.AheadCheckDeps {
 	}
 }
 
-// dependencyAwaitDeps returns the deps of the Ahead-Await and Dependency-Await rows for the worktree at l.
-// The entry fills the merge and aligned-tip seams from the landing deps.
-// Building it opens nothing: the board and the records checkout are read on each call.
-func dependencyAwaitDeps(l *lymcwd.Location) loomshed.DependencyAwaitDeps {
+// dependencyAwaitDeps returns the deps of the Ahead-Await and Dependency-Await rows of run runID in the worktree at l.
+// The entry fills the merge, aligned-tip, re-capture, plan gate, re-align fixer and re-align cap seams.
+// Building it opens nothing: the board, the status, the code checkout and the records checkout are read on each call.
+func dependencyAwaitDeps(l *lymcwd.Location, runID string) loomshed.DependencyAwaitDeps {
 	rel := loomengine.PlanAheadRecordRel()
 	return loomshed.DependencyAwaitDeps{
+		StuckCount: func(row string) (int, error) {
+			status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(l, runID), shedrun.StatusLock(l, runID))
+			if err != nil {
+				return 0, fmt.Errorf("read the run's status: %w", err)
+			}
+			stucks := 0
+			for _, entry := range status.History {
+				if entry.Producer == row && entry.Outcome == shedengine.Stuck {
+					stucks += 1 + entry.Repeats
+				}
+			}
+			return stucks, nil
+		},
 		RecordPath:     loomengine.PlanAheadRecordPath(l),
 		RecordLockPath: loomengine.PlanAheadRecordLockPath(l),
-		Pending:        func() ([]string, error) { return pendingDependencies(l) },
+		SnapshotsDir:   loomengine.AheadSnapshotsDir(l),
+		AmendmentPath:  loomengine.LoomAmendmentRecord(l),
+		LandingCommits: func(from, to string, slugs []string) (map[string][]string, error) {
+			handle, err := fabricengine.Open(l)
+			if err != nil {
+				return nil, err
+			}
+			landings, err := handle.LandingCommitsBetween(from, to)
+			if err != nil {
+				return nil, err
+			}
+			wanted := make(map[string][]string, len(slugs))
+			for _, slug := range slugs {
+				wanted[slug] = landings[slug]
+			}
+			return wanted, nil
+		},
+		RecordRealign: func(entries []loomshed.RealignEntry) (string, error) { return recordAheadAlignEntries(l, entries) },
+		Pending:       func() ([]string, error) { return pendingDependencies(l) },
 		CommittedRecord: func() (loomshed.PlanAheadRecord, bool, error) {
 			data, found, err := fabricengine.CommittedAnchoredFile(l, rel)
 			if err != nil || !found {
@@ -62,6 +98,43 @@ func dependencyAwaitDeps(l *lymcwd.Location) loomshed.DependencyAwaitDeps {
 		},
 		SetAheadOf: aheadOfSetter(l),
 	}
+}
+
+// recordAheadAlignEntries records entries in the decision record of the run at l under the ahead-align label.
+// Each entry amends the plan, and the call goes through the add verb's checks, commit, board copy and notices.
+// It is the Dependency-Await row's in-process call, the one call the label is admitted to,
+// and it is made as no strand, as the operator's own shell is.
+// Its commit also carries the plan-ahead record, so the row's realigned mark lands with the entries.
+// It returns the verb's refusal text, or empty once the entries are committed.
+func recordAheadAlignEntries(l *lymcwd.Location, entries []loomshed.RealignEntry) (string, error) {
+	recipe, err := seedRecipe(l)
+	if err != nil {
+		return "", fmt.Errorf("read the run's seed: %w", err)
+	}
+	deps, err := newDecisionDeps(l, recipe, "")
+	if err != nil {
+		return "", err
+	}
+	deps.commit = func() error {
+		pathspec := append(discussionCommitPathspec(l), loomengine.PlanAheadRecordRel())
+		_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, pathspec, fmt.Sprintf("loom: re-align entries for %s", seedSlug(l.WorktreeName)), fabricengine.EnvSyncOptions())
+		return err
+	}
+	calls := make([]decisionEntry, len(entries))
+	for i, entry := range entries {
+		calls[i] = decisionEntry{Title: entry.Title, Decision: entry.Decision, Rationale: entry.Rationale}
+	}
+	var out bytes.Buffer
+	if decisionVerb(&out, l.WorktreeName, deps, decisionInput{by: decisionByAheadAlign, amendsPlan: true, aheadAlign: calls}) == 0 {
+		return "", nil
+	}
+	var refusal struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &refusal); err != nil || refusal.Error == "" {
+		return strings.TrimSpace(out.String()), nil
+	}
+	return refusal.Error, nil
 }
 
 // aheadOfSetter returns the seam that writes the plan-ahead mark of the board entry of the run at l; nil clears it.

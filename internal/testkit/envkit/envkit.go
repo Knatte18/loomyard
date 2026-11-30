@@ -693,6 +693,17 @@ func FullEnv(t testing.TB) shedrecipe.Env {
 			SetAheadOf:      func([]string) error { return nil },
 			MergeParent:     func(context.Context) (string, string, error) { return "", "", nil },
 			AlignTip:        func(string) error { return nil },
+			SnapshotsDir:    filepath.Join(dir, "loom", "ahead"),
+			AmendmentPath:   filepath.Join(dir, "loom", "amendment.yaml"),
+			LandingCommits:  func(string, string, []string) (map[string][]string, error) { return nil, nil },
+			Recapture:       func(context.Context, string) (string, error) { return "", nil },
+			PlanGate:        func() ([]loomshed.PlanGateFinding, error) { return nil, nil },
+			Realign: func(context.Context, loomshed.RealignRequest) (loomshed.RealignProposal, error) {
+				return loomshed.RealignProposal{}, nil
+			},
+			RealignCap:    func() (int, string, error) { return 8, "tapestry.plan_ahead.realign_cap", nil },
+			RecordRealign: func([]loomshed.RealignEntry) (string, error) { return "", nil },
+			StuckCount:    func(string) (int, error) { return 0, nil },
 		},
 		RaddleWrite: raddleWriteEnv(dir),
 		RaddleFile:  raddleFileDeps(dir),

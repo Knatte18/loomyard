@@ -60,6 +60,9 @@
 //
 // The DependencyAwait entry builds the Ahead-Await and Dependency-Await rows, each naming its phase.
 // It merges the parent through Parent-Align's merge step alone, over Env.Landing, with no gate and no fixer.
+// The after-plan row's re-align seams take the drift capture again over Env.Drift.
+// They run the plan gate over Env.PlanIndex and the ahead-align fixer over Env.Landing.
+// The row's realign_cap_setting key names the setting of its re-align cap.
 //
 // # The Drift rows
 //

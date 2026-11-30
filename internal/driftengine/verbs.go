@@ -36,7 +36,7 @@ var deferHaltRows = []string{expectRow, darnWriteRow, websterRow, verifyRow, rec
 
 // Defer settles the baseline wait with no baseline taken,
 // so the run goes on to code changes, and records `awaited_at` and `deferred` in the drift records.
-// It is admitted while the run is blocked at Drift-Await, or at a Drift-Baseline capture halt.
+// It is admitted while the run is blocked at Drift-Await, or at a Drift-Baseline or Dependency-Await capture halt.
 // It is also admitted at a blocked halt of Drift-Expect, a writer row, Drift-Verify or Drift-Recheck.
 // For those halts, the error must open with the defer halt prefix, optionally after a decision halt prefix.
 // A run whose scope is neither off nor deferred is also admitted when its baseline check fails.
@@ -48,7 +48,7 @@ func Defer(d Deps, st VerbStatus) error {
 		return err
 	}
 	if !admitted {
-		return fmt.Errorf("drift defer refused: the run is at %s (%s), and defer settles only a blocked %s, a %s capture halt, or a blocked %s halt whose reason names lym drift defer or whose baseline check fails; way forward: lym loom status shows the halt's own ways forward", orNone(st.Status.CurrentProducer), st.Status.State, captureRowAwait, captureRowBaseline, strings.Join(deferHaltRows, ", "))
+		return fmt.Errorf("drift defer refused: the run is at %s (%s), and defer settles only a blocked %s, a %s or %s capture halt, or a blocked %s halt whose reason names lym drift defer or whose baseline check fails; way forward: lym loom status shows the halt's own ways forward", orNone(st.Status.CurrentProducer), st.Status.State, captureRowAwait, captureRowBaseline, captureRowDependencyAwait, strings.Join(deferHaltRows, ", "))
 	}
 	if st.CaptureHeld {
 		return errors.New("drift defer refused: a capture holds the capture lock; way forward: lym loom resume, whose row waits on a running capture, or, when a lym drift check or the drift gate holds it, wait for that check to finish, then run lym drift defer again")
@@ -75,7 +75,7 @@ func deferAdmitted(d Deps, st VerbStatus) (bool, error) {
 	switch {
 	case row == captureRowAwait:
 		return true, nil
-	case row == captureRowBaseline:
+	case isCaptureRow(row):
 		return strings.HasPrefix(st.Status.Error, CaptureHaltPrefix), nil
 	case !slices.Contains(deferHaltRows, row):
 		return false, nil

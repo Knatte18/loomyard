@@ -73,6 +73,8 @@ func TestDefer(t *testing.T) {
 		}{
 			{name: "blocked at Drift-Await", st: statusAt("Drift-Await", shedengine.StateBlocked, "")},
 			{name: "blocked at a Drift-Baseline capture halt", st: statusAt("Drift-Baseline", shedengine.StateBlocked, CaptureHaltPrefix+DeferHaltPrefix+"exit 1")},
+			{name: "blocked at a Dependency-Await capture halt", st: statusAt("Dependency-Await", shedengine.StateBlocked, CaptureHaltPrefix+DeferHaltPrefix+"exit 1")},
+			{name: "blocked at another Dependency-Await halt", st: statusAt("Dependency-Await", shedengine.StateBlocked, "the re-align cap"), wantErr: []string{"Dependency-Await capture halt", "lym loom status"}},
 			{name: "blocked at a Drift-Expect halt whose head moved", st: statusAt(expectRow, shedengine.StateBlocked, decisionDefer+"the code HEAD moved")},
 			{name: "blocked at a Drift-Verify halt whose capture never counted and whose current capture failed", st: statusAt(verifyRow, shedengine.StateBlocked, decisionDefer+"the current capture did not pass"), baseline: true},
 			{name: "blocked at a Drift-Recheck halt with a missing baseline directory", st: statusAt(recheckRow, shedengine.StateBlocked, decisionDefer+"the baseline directory is missing")},

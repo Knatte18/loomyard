@@ -34,13 +34,16 @@ type TapestryConfig struct {
 	PlanAhead PlanAheadConfig `yaml:"plan_ahead"`
 }
 
-// PlanAheadConfig is the plan_ahead area of tapestry.yaml: the Ahead-Check row's check session and snapshot wait.
-// The row reads both keys through its setting lookup at call time; the load only refuses a bad value early.
+// PlanAheadConfig is the plan_ahead area of tapestry.yaml:
+// the Ahead-Check row's check session and snapshot wait, and the Dependency-Await row's re-align cap.
+// The rows read each key through their setting lookup at call time; the load only refuses a bad value early.
 type PlanAheadConfig struct {
 	// CheckModel is the model-spec of the check session; empty takes tapestry.plan.reviewer_model's first entry.
 	CheckModel string `yaml:"check_model"`
 	// SnapshotWaitMin is the minutes the row waits on an unapproved snapshot plan before it gives the verdict wait.
 	SnapshotWaitMin int `yaml:"snapshot_wait_min"`
+	// RealignCap is the most plan cards the re-align fixer's proposed entries may change before Go records them.
+	RealignCap int `yaml:"realign_cap"`
 }
 
 // PlanConfig is the plan area of tapestry.yaml: the Plan-Write agent and the Plan-Review perch.
@@ -171,7 +174,7 @@ func TapestryConfigSpec() configengine.Spec {
 			"plan.assist_reviewer_fan":   none,
 		},
 	}
-	for _, key := range []string{planSplitKey, partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey, PlanAheadCheckModelKey, PlanAheadSnapshotWaitKey} {
+	for _, key := range []string{planSplitKey, partsDepthKey, partsMaxKey, partsModelKey, partsWriterKey, partsChairKey, partsChairTimeoutMinKey, PlanAheadCheckModelKey, PlanAheadSnapshotWaitKey, PlanAheadRealignCapKey} {
 		spec.Categories[key] = none
 	}
 	for key, category := range reviewbudget.Categories([]string{string(PerchPlan)}) {
@@ -312,6 +315,9 @@ func LoadTapestryConfig(dirs configengine.Dirs, module string) (TapestryConfig, 
 	}
 	if cfg.PlanAhead.SnapshotWaitMin < 1 {
 		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(PlanAheadSnapshotWaitKey), cfg.PlanAhead.SnapshotWaitMin)
+	}
+	if cfg.PlanAhead.RealignCap < 1 {
+		return TapestryConfig{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to 1 or more", FullKeyName(PlanAheadRealignCapKey), cfg.PlanAhead.RealignCap)
 	}
 	// With tapestry.plan.timeout_min 0 the effective plan timeout is shuttle.run_timeout_min, which the table builder checks.
 	if cfg.Parts.ChairTimeoutMin != nil && cfg.Plan.TimeoutMin > 0 && *cfg.Parts.ChairTimeoutMin <= cfg.Plan.TimeoutMin {

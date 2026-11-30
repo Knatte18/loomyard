@@ -44,6 +44,13 @@
 // BranchPoint is the one rule a drift capture's branch point is read by:
 // the merge record's merged tip when it names one, and otherwise the merge base with the local parent branch.
 //
+// RunAheadAlign runs the ahead-align fixer, the fixer mode of a row that merged the parent into a plan written ahead.
+// It is one cold session that changes no file and writes the re-align report:
+// the decision entries it proposes, each naming the cards it changes and the plan gate findings it covers.
+// ParseRealignReport is the report's one parser, and it refuses no unknown key.
+// CheckRealignReport is Go's check that every finding is covered; the session is re-prompted until the report passes.
+// Its turns are kept in the attempt record of the row it serves, never Parent-Align's.
+//
 // Finalize first merges the parent's tip into the task worktree with no parent lock held and runs no gate there.
 // It runs the owner checks before that lock-free merge, and again under the lock.
 // The lock-free merge takes the upstream tip.

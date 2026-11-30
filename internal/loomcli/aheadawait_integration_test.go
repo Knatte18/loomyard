@@ -3,6 +3,7 @@
 // It covers the park mark in the records checkout and the board's pending dependencies and plan-ahead mark.
 // It covers the parent merge with its merge record, and the branch point a drift capture is admitted on.
 // It also drives the goto guard that refuses Ahead-Check once the code branch holds a commit of its own.
+// It drives Dependency-Await's drift re-capture after the merge, as far as Drift-Await counting it.
 // It drives the goto of a parked run and the start of a --resume-parked pass, driven by the dobby or not.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
@@ -45,6 +46,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -123,7 +125,7 @@ func (a *awaitHub) row(name, phase string) shedengine.ShedProducer {
 	if err != nil {
 		a.t.Fatalf("shedrecipe.Lookup() error = %v", err)
 	}
-	env := shedrecipe.Env{Landing: a.landing(), DependencyAwait: dependencyAwaitDeps(a.location)}
+	env := shedrecipe.Env{Landing: a.landing(), DependencyAwait: dependencyAwaitDeps(a.location, shedrun.SelfRunID)}
 	producer, err := construct(shedrecipe.RowIdentity{Name: name}, shedrecipe.Config{"phase": phase}, env)
 	if err != nil {
 		a.t.Fatalf("build %s: %v", name, err)
@@ -326,6 +328,91 @@ func TestAheadAwait_OverRealHub(t *testing.T) {
 			t.Errorf("merge record = %+v, %v at head %s; want %+v unchanged at %s", after, err, a.taskHead(), before, head)
 		}
 	})
+}
+
+// TestRecapture_OverRealHub drives the drift re-capture over the loom wiring.
+// It runs on the tree Dependency-Await's merge left, with the local parent branch behind origin.
+// The capture passes both through the detached child and in this process.
+// Drift-Await then counts it, since its head is HEAD.
+func TestRecapture_OverRealHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		detached bool
+	}{
+		{name: "through the detached child", detached: true},
+		{name: "in this process, once a detached start is refused breakaway"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := newAwaitHub(t)
+			driftFile := configengine.ConfigFile(a.h.BoardDir(), "drift")
+			if err := os.MkdirAll(filepath.Dir(driftFile), 0o755); err != nil {
+				t.Fatalf("make the config directory: %v", err)
+			}
+			driftYAML := "enabled: true\ncapture:\n  command: 'mkdir -p {baseline_dir} && echo ok > {baseline_dir}/profile.txt'\n  timeout_min: 1\n"
+			if err := os.WriteFile(driftFile, []byte(driftYAML), 0o644); err != nil {
+				t.Fatalf("write the drift config: %v", err)
+			}
+			if err := shedrun.WriteSeed(a.location, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverGo}); err != nil {
+				t.Fatalf("write the run's seed: %v", err)
+			}
+			statusPath, statusLockPath := shedrun.StatusFile(a.location, shedrun.SelfRunID), shedrun.StatusLock(a.location, shedrun.SelfRunID)
+			standAt := func(row string) {
+				t.Helper()
+				status := shedengine.Status{CurrentProducer: row, State: shedengine.StateRunning}
+				if err := state.WriteJSON(statusPath, statusLockPath, status); err != nil {
+					t.Fatalf("write the run's status file: %v", err)
+				}
+			}
+			standAt(loomshed.NameDependencyAwait)
+			paths := driftengine.NewPaths(a.location.AnchorPath())
+			err := driftengine.UpdateScope(paths, func(driftengine.ScopeRecord, bool) (driftengine.ScopeRecord, error) {
+				return driftengine.ScopeRecord{Scope: driftengine.ScopeFull, Diff: driftengine.DiffLines}, nil
+			})
+			if err != nil {
+				t.Fatalf("write the scope record: %v", err)
+			}
+
+			forkPoint := a.taskHead()
+			landed := gitkit.CommitOnBare(t, a.h.CodeBare, a.parentBranch, "landed.txt", "landed\n", "the dependency landed")
+			tip, reason, err := landingshed.MergeParent(context.Background(), a.landing(), loomshed.NameDependencyAwait)
+			if tip != landed || reason != "" || err != nil {
+				t.Fatalf("MergeParent() = %q, %q, %v; want the tip %s", tip, reason, err, landed)
+			}
+			if local := gitkit.RevParse(t, a.h.PrimeWorktree(), "refs/heads/"+a.parentBranch); local != forkPoint {
+				t.Fatalf("local parent = %s; want it left behind origin at %s", local, forkPoint)
+			}
+
+			deps := driftDeps(a.location, statusPath, statusLockPath, driftTables{runID: shedrun.SelfRunID})
+			// The wiring starts the running binary, which under go test is the test binary, so the start is told here.
+			deps.StartCapture = func() error { return driftengine.ErrBreakawayRefused }
+			if tt.detached {
+				bin := lymbin.Build(t)
+				deps.StartCapture = func() error {
+					_, err := driftengine.StartCapture(captureSpawnRequest(a.location, paths, bin))
+					return err
+				}
+			}
+
+			reason, err = driftengine.Recapture(context.Background(), loomshed.NameDependencyAwait, deps, tip)
+
+			if reason != "" || err != nil {
+				t.Fatalf("Recapture() = %q, %v; want the capture passed", reason, err)
+			}
+			capture, found, err := driftengine.ReadCapture(paths)
+			if err != nil || !found || capture.State != driftengine.CapturePassed || capture.Head != a.taskHead() || capture.Head != landed {
+				t.Errorf("capture record = %+v, %v, %v; want a pass at HEAD, the merged tip %s", capture, found, err, landed)
+			}
+			standAt(loomshed.NameDriftAwait)
+			outcome, pointer, err := driftengine.NewDriftAwait(loomshed.NameDriftAwait, deps).Call(context.Background())
+			if err != nil || outcome != shedengine.Done {
+				t.Errorf("Drift-Await Call() = %v (%s), %v; want Done", outcome, pointer.Reason, err)
+			}
+		})
+	}
 }
 
 // TestMergeParent_KeepsTheEarlierAlignedTip drives the merge alone over a merge record that holds an aligned tip.

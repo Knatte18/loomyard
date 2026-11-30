@@ -160,46 +160,61 @@ func (p *DriftBaseline) captureAgain(ctx context.Context, commitAll *bool) (shed
 	if err != nil {
 		return shedengine.Stuck, shedengine.OutputPointer{Reason: fmt.Sprintf("%v; then lym loom resume", err)}, nil
 	}
-	refusal, err := p.checkCapture()
-	if err != nil {
+	reason, ran, record, err := startMainCapture(ctx, p.name, d)
+	*commitAll = ran
+	switch {
+	case err != nil:
 		return "", shedengine.OutputPointer{}, err
+	case reason != "":
+		return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
+	case !ran || record.State == CapturePassed:
+		return shedengine.Done, shedengine.OutputPointer{}, nil
+	}
+	// The capture ran past its precondition, so HEAD is on the branch point.
+	reason = fmt.Sprintf("%sthe capture ended %s (%s), log %s; way forward: %s", deferrableCaptureHalt, record.State, record.Reason, record.Log, awaitWaysForward(true))
+	return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
+}
+
+// startMainCapture checks the main capture's precondition and starts the capture for the row named name.
+// The capture is a detached child, which it leaves running once the child's record exists;
+// when a detached start is refused breakaway, the capture runs in this process.
+// ran reports a capture run in this process, and record is its final record.
+// reason is the Stuck reason of a refused capture, or of a child that ended or stalled before it recorded its start;
+// it opens with CaptureHaltPrefix and DeferHaltPrefix and names its ways forward.
+// A start that fails for any other reason, and a failed read of the precondition's facts, is the error.
+func startMainCapture(ctx context.Context, name string, d Deps) (reason string, ran bool, record CaptureRecord, err error) {
+	refusal, err := checkMainCaptureFacts(d)
+	if err != nil {
+		return "", false, CaptureRecord{}, err
 	}
 	if refusal != nil {
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: deferrableCaptureHalt + refusal.Error()}, nil
+		return deferrableCaptureHalt + refusal.Error(), false, CaptureRecord{}, nil
 	}
 
 	startErr := d.StartCapture()
 	var noRecord childNoRecordError
 	switch {
 	case startErr == nil:
-		return shedengine.Done, shedengine.OutputPointer{}, nil
+		return "", false, CaptureRecord{}, nil
 	case errors.As(startErr, &noRecord) && noRecord.lasting:
-		reason := fmt.Sprintf("%sthe baseline capture did not start: %v; lym loom resume cannot change this error, since it starts the capture child the same way; way forward: lym drift defer followed by lym loom resume to go on with regression deferred, or a fix of the error's cause", deferrableCaptureHalt, startErr)
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
+		return fmt.Sprintf("%sthe baseline capture did not start: %v; lym loom resume cannot change this error, since it starts the capture child the same way; way forward: lym drift defer followed by lym loom resume to go on with regression deferred, or a fix of the error's cause", deferrableCaptureHalt, startErr), false, CaptureRecord{}, nil
 	case errors.As(startErr, &noRecord):
-		reason := fmt.Sprintf("%sthe baseline capture did not start: %v; way forward: lym loom resume to capture again, or lym drift defer followed by lym loom resume to go on with regression deferred", deferrableCaptureHalt, startErr)
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
+		return fmt.Sprintf("%sthe baseline capture did not start: %v; way forward: lym loom resume to capture again, or lym drift defer followed by lym loom resume to go on with regression deferred", deferrableCaptureHalt, startErr), false, CaptureRecord{}, nil
 	case !errors.Is(startErr, ErrBreakawayRefused):
-		return "", shedengine.OutputPointer{}, fmt.Errorf("drift: %s: start the baseline capture: %w", p.name, startErr)
+		return "", false, CaptureRecord{}, fmt.Errorf("drift: %s: start the baseline capture: %w", name, startErr)
 	}
 
-	*commitAll = true
-	record, err := d.RunCapture(ctx)
+	record, err = d.RunCapture(ctx)
 	if err != nil {
-		return "", shedengine.OutputPointer{}, fmt.Errorf("drift: %s: run the baseline capture: %w", p.name, err)
+		return "", true, CaptureRecord{}, fmt.Errorf("drift: %s: run the baseline capture: %w", name, err)
 	}
-	if record.State == CapturePassed {
-		return shedengine.Done, shedengine.OutputPointer{}, nil
-	}
-	// The capture ran past its precondition, so HEAD is on the branch point.
-	reason := fmt.Sprintf("%sthe capture ended %s (%s), log %s; way forward: %s", deferrableCaptureHalt, record.State, record.Reason, record.Log, awaitWaysForward(true))
-	return shedengine.Stuck, shedengine.OutputPointer{Reason: reason}, nil
+	return "", true, record, nil
 }
 
-// checkCapture reads the run's status, HEAD, branch point and dirty paths and returns the main capture's refusal, or nil when it may run.
+// checkMainCaptureFacts reads the run's status, HEAD, branch point and dirty paths.
+// It returns the main capture's refusal, or nil when it may run.
 // A failed read is the error.
-func (p *DriftBaseline) checkCapture() (refusal, err error) {
-	d := p.deps
+func checkMainCaptureFacts(d Deps) (refusal, err error) {
 	status, err := d.Status()
 	if err != nil {
 		return nil, err

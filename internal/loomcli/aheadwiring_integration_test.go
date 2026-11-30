@@ -1,5 +1,6 @@
 // aheadwiring_integration_test.go drives the real Ahead-Check deps over a hub forged by hubforge:
 // the dependencies the board gives, a dependency's snapshot read from its records branch and the board's plan-ahead mark.
+// It also drives the real recording of Dependency-Await's re-align entries.
 // This package's own testmain_test.go arms the hermetic git test environment for the whole binary,
 // so this file adds no TestMain.
 
@@ -24,10 +25,99 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestRecordAheadAlignEntries_OverRealHub drives the re-align recording through the decision verb.
+// A plan that is not approved gets the verb's refusal text back and commits nothing.
+// An approved one commits the entries, the plan amendment record and the plan-ahead record's realigned mark together.
+// The subtests share the one hub in order, so they are not parallel.
+func TestRecordAheadAlignEntries_OverRealHub(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	a := newAwaitHub(t)
+	l := a.location
+	if err := shedrun.WriteSeed(l, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeJacquard, Driver: shedrun.DriverGo}); err != nil {
+		t.Fatalf("write the run's seed: %v", err)
+	}
+	status := shedengine.Status{CurrentProducer: loomshed.NameDependencyAwait, State: shedengine.StateRunning}
+	if err := state.WriteJSON(shedrun.StatusFile(l, shedrun.SelfRunID), shedrun.StatusLock(l, shedrun.SelfRunID), status); err != nil {
+		t.Fatalf("write the run's status file: %v", err)
+	}
+	record := "# Record\n\n## Goal\n\nG.\n\n## Scope\n\nS.\n\n## Decisions\n\n### First\n\nDecision: a.\n\n" +
+		"## Constraints\n\nC.\n\n## Auto-mode assumptions\n\nA.\n\n## Open risks\n\nR.\n\n## Acceptance criteria\n\nK.\n"
+	plankit.WriteTree(t, filepath.Dir(loomengine.DiscussionDecisionRecord(l)), map[string]string{
+		filepath.Base(loomengine.DiscussionDecisionRecord(l)): record,
+		filepath.Base(loomengine.DiscussionSupportLog(l)):     "# Support log\n",
+	})
+	if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{loomengine.DiscussionDirRel()}, "test: the discussion", fabricengine.EnvSyncOptions()); err != nil {
+		t.Fatalf("commit the discussion: %v", err)
+	}
+	writePlan := func(approved bool) {
+		plankit.Write(t, planparser.PlanDir(l.AnchorPath()), plankit.Plan{Approved: approved, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
+			Number: 1, Slug: "only", ImpactSummary: "impact", Groups: []plankit.Group{{Label: "Prosa", Targets: []string{"README.md"}}},
+		}}})
+	}
+	err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(l), loomengine.PlanAheadRecordLockPath(l), func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) {
+		return loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead, Realigned: true, RealignedTitles: []string{"Follow the client", "Keep the cache"}}, nil
+	})
+	if err != nil {
+		t.Fatalf("write the plan-ahead record: %v", err)
+	}
+	entries := []loomshed.RealignEntry{
+		{Title: "Follow the client", Decision: "Card 1 calls the landed client.", Rationale: "It was renamed."},
+		{Title: "Keep the cache", Decision: "Keep it per run.", Rationale: "A shared cache races."},
+	}
+
+	t.Run("a plan that is not approved returns the refusal and commits nothing", func(t *testing.T) {
+		writePlan(false)
+		before := a.recordsHead()
+
+		refusal, err := recordAheadAlignEntries(l, entries)
+
+		if err != nil || !strings.HasPrefix(refusal, "loom: decision add: ") || !strings.Contains(refusal, "no approved plan to amend") {
+			t.Errorf("recordAheadAlignEntries() = %q, %v; want the verb's refusal text", refusal, err)
+		}
+		if after := a.recordsHead(); after != before {
+			t.Errorf("records head = %s; want it still at %s", after, before)
+		}
+	})
+
+	t.Run("an approved plan commits the entries with the realigned mark", func(t *testing.T) {
+		writePlan(true)
+
+		refusal, err := recordAheadAlignEntries(l, entries)
+
+		if refusal != "" || err != nil {
+			t.Fatalf("recordAheadAlignEntries() = %q, %v; want the entries committed", refusal, err)
+		}
+		changed := gitkit.Git(t, fabricengine.RecordsWorktree(l), "show", "--name-only", "--format=", "HEAD")
+		for _, rel := range []string{loomengine.DiscussionDecisionRecordRel(), loomengine.LoomAmendmentRecordRel(), loomengine.PlanAheadRecordRel()} {
+			if !strings.Contains(changed, filepath.ToSlash(rel)) {
+				t.Errorf("records HEAD changed %q; want it to hold %s", changed, rel)
+			}
+		}
+		for rel, wants := range map[string][]string{
+			loomengine.DiscussionDecisionRecordRel(): {"### Added after Discussion (ahead-align, ", "): Follow the client", "): Keep the cache"},
+			loomengine.LoomAmendmentRecordRel():      {"Follow the client", "Keep the cache"},
+		} {
+			data, found, err := fabricengine.CommittedAnchoredFile(l, rel)
+			for _, want := range wants {
+				if err != nil || !found || !strings.Contains(string(data), want) {
+					t.Errorf("committed %s = %q, %v, %v; want it to hold %q", rel, data, found, err, want)
+				}
+			}
+		}
+		if committed := a.committedRecord(); !committed.Realigned {
+			t.Errorf("committed plan-ahead record = %+v; want the realigned mark", committed)
+		}
+	})
+}
 
 // TestAheadCheckDeps_OverRealHub asserts the behaviors of the real Ahead-Check closures.
 // A done dependency has landed, and one past its plan's approval counts as planned;

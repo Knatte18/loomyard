@@ -65,8 +65,15 @@ type PlanAheadRecord struct {
 	Parked string `json:"parked,omitempty"`
 	// MergedTip is the parent's tip the run merged once its dependencies landed.
 	MergedTip string `json:"merged_tip,omitempty"`
-	// Realigned marks a plan re-aligned onto the landed dependencies.
+	// Realigned marks the re-align step done: the entries proposed at or under the cap are recorded, or none was over it.
 	Realigned bool `json:"realigned,omitempty"`
+	// RealignedTitles are the titles of the entries the re-align step recorded, committed with those entries.
+	RealignedTitles []string `json:"realigned_titles,omitempty"`
+	// RealignOverCap is the Stuck reason of re-align entries over the cap.
+	RealignOverCap string `json:"realign_over_cap,omitempty"`
+	// RealignOverCapStuck is the number of Stucks the row's status history holds once it records the over-cap one.
+	// It is zero until a pass first returns that Stuck.
+	RealignOverCapStuck int `json:"realign_over_cap_stuck,omitempty"`
 	// Merged marks the parent merged into the run's code branch.
 	Merged bool `json:"merged,omitempty"`
 	// Settled marks a record no later row acts on again.

@@ -1088,8 +1088,8 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		// and it opens the board and fabric on a call, never at wire time.
 		AheadCheck: aheadCheckDeps(location),
 		// DependencyAwait is filled for every recipe: only a recipe with a DependencyAwait row reads it,
-		// and it opens the board and the records checkout on a call, never at wire time.
-		DependencyAwait: dependencyAwaitDeps(location),
+		// and it reads the board, the status and the records checkout on a call, never at wire time.
+		DependencyAwait: dependencyAwaitDeps(location, c.runID),
 		// RaddleWrite and RaddleFile are filled for every recipe: only a recipe with a raddle row reads them,
 		// and every closure reads the board, the status or the setting on a call, never at wire time.
 		RaddleWrite: raddleWriteEnv(location, loomCfg, websterGeom.StencilsDir, websterGeom.SpecsDir, registry, seedSlug(location.WorktreeName), c.recipe, settingLookup),

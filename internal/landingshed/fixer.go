@@ -25,6 +25,9 @@ const (
 	FixerModeParentAlign FixerMode = "parent-align"
 	// FixerModeFinalize is the fixer of Finalize: it fixes failing tests only.
 	FixerModeFinalize FixerMode = "finalize"
+	// FixerModeAheadAlign is the fixer of Dependency-Await: it changes no file and proposes decision entries in a report.
+	// AheadAlignTable builds its session, never FixerTable.
+	FixerModeAheadAlign FixerMode = "ahead-align"
 )
 
 // fixerStencilName is the registered name of the merge fixer's prompt.

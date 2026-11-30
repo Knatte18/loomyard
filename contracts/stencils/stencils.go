@@ -32,6 +32,12 @@ var LandingTemplateDescribeReview []byte
 //go:embed landing/landing-template-fixer.md
 var LandingTemplateFixer []byte
 
+// LandingTemplateAheadAlign is the ahead-align fixer's shipped-default prompt.
+// It is the solo session that proposes the decision entries re-aligning a plan written ahead of its dependencies.
+//
+//go:embed landing/landing-template-ahead-align.md
+var LandingTemplateAheadAlign []byte
+
 // LandingTemplateFixReview is the landing fix review's shipped-default prompt.
 // It is the solo session that judges an over-cap merge fixer change before Finalize lands it.
 //
@@ -966,6 +972,7 @@ var entries = []registryEntry{
 	{"landing-template-describe", &LandingTemplateDescribe},
 	{"landing-template-describe-review", &LandingTemplateDescribeReview},
 	{"landing-template-fixer", &LandingTemplateFixer},
+	{"landing-template-ahead-align", &LandingTemplateAheadAlign},
 	{"landing-template-fix-review", &LandingTemplateFixReview},
 	{"landing-template-pr-review", &LandingTemplatePRReview},
 	{"darn-template-write", &DarnTemplateWrite},
@@ -1148,6 +1155,7 @@ var roleOpeningStencils = map[string][]string{
 	"burler-fix":           {"burler-template-fixer"},
 	"conflict":             {"landing-template-conflict"},
 	"fixer":                {"landing-template-fixer"},
+	"ahead-align":          {"landing-template-ahead-align"},
 	"fix-reviewer":         {"landing-template-fix-review"},
 	"pr-reviewer":          {"landing-template-pr-review"},
 	"bouncer-judge":        {"bouncer-template-judge"},

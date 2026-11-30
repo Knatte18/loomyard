@@ -186,6 +186,13 @@
 // When Windows refuses the detached start breakaway, the capture runs in the step's own process and dies with the step.
 // The row carries no on_stuck, so each Stuck halts the run.
 //
+// Recapture takes the capture again for Dependency-Await, the row that merges the parent before any code change.
+// CheckMainCapture admits a main capture at that row while it runs, and at its capture halt.
+// It takes none for drift switched off, no recorded scope, scope off or a deferred scope.
+// It waits on a capture holding the lock, and takes none when a passed capture on the merged tip exists.
+// Otherwise it starts the capture as Drift-Baseline does, waits for the lock to read free, and then reads the record.
+// Its halts open as Drift-Baseline's do, and Defer is admitted at them.
+//
 // # Drift-Expect
 //
 // DriftExpect seals the expectation of changes before the writer starts.

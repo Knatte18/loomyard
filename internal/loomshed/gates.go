@@ -318,6 +318,32 @@ func ValidatePlan(plan *planparser.Plan, anchorPath, worktreeRoot string, index 
 	return append(findings, contextFindings...), nil
 }
 
+// PlanGateFindings runs the plan gate's checks over the plan under anchorPath and returns its blocking findings.
+// They are numbered F1 on, in the order the checks give them, each carrying the card it names and its rendered text.
+// A plan that does not parse is one finding naming no card.
+// A read failure of the plan and an error of the checks are returned.
+func PlanGateFindings(anchorPath, worktreeRoot string, index planindex.Index, pc PlanContext) ([]PlanGateFinding, error) {
+	plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+	if err != nil {
+		if errors.As(err, new(*fs.PathError)) {
+			return nil, err
+		}
+		return []PlanGateFinding{{ID: "F1", Text: err.Error()}}, nil
+	}
+	findings, err := ValidatePlan(plan, anchorPath, worktreeRoot, index, pc)
+	if err != nil {
+		return nil, err
+	}
+	var blocking []PlanGateFinding
+	for _, finding := range findings {
+		if finding.Severity == planindex.SeverityInformational {
+			continue
+		}
+		blocking = append(blocking, PlanGateFinding{ID: fmt.Sprintf("F%d", len(blocking)+1), Card: finding.Card, Text: finding.Error()})
+	}
+	return blocking, nil
+}
+
 // doneCardEditedCheck names the finding ValidatePlan appends for an edited done card.
 const doneCardEditedCheck = "done-card-edited"
 
