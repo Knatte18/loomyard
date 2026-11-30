@@ -153,6 +153,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [sandboxing-options-2026-10-30.md](platform/sandboxing-options-2026-10-30.md) — sandboxing options for a closed area for lym.
 - [landlock-area-2026-11-23.md](platform/landlock-area-2026-11-23.md) — whether a lym-started Landlock area closes the bus and other hubs' tmux without root, measured with [its probe](platform/landlock-probe/main.go).
 - [sandbox-without-new-kernel-2026-11-23.md](platform/sandbox-without-new-kernel-2026-11-23.md) — what closes the bus and other hubs' tmux on kernel 7.0 without root: a seccomp connect supervisor, measured with [its probe](platform/seccomp-connect-probe/main.go) and [a take-away probe](platform/same-uid-probe/main.go).
+- [landlock-abi9-kernel-2026-11-30.md](platform/landlock-abi9-kernel-2026-11-30.md) — which kernel brings Landlock ABI 9, how Neve installs and rolls it back, and what the closed-area design loses, with [its probe](platform/landlock-resolve-unix-probe/main.go).
 
 ## quarry — code search
 
