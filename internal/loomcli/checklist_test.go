@@ -221,6 +221,7 @@ func TestRenderChecklist(t *testing.T) {
 		poll    statuspane.StatusPoll
 		wait    string
 		waitErr error
+		drive   *sheddriver.DriveWait
 		nowMin  int
 		arbiter []checklistArbiter
 		paused  []pauserecord.Interval
@@ -518,6 +519,20 @@ func TestRenderChecklist(t *testing.T) {
 				"[!] 2. Review 4m", "  10:05 4m running",
 				"[ ] 3. Build",
 				"loom failed | now working", "failed at Review, waiting on a resume",
+			},
+		},
+		{
+			name:   "a failed run whose driver waits out a network failure names that wait",
+			rows:   recipe,
+			poll:   withActivityWait(checklistStatus(shedengine.StateFailed, "Review", doneEntry("Plan", 5)), "failed: git push timed out"),
+			drive:  &sheddriver.DriveWait{Producer: "Review", Class: "git-transport", Since: checklistClock.Add(6 * time.Minute)},
+			nowMin: 9,
+			want: []string{
+				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
+				"[!] 2. Review 4m", "  10:05 4m running",
+				"[ ] 3. Build",
+				"loom failed | now working",
+				"waiting Review: the driver waits out a git-transport failure 3m, then steps again",
 			},
 		},
 		{
@@ -1197,7 +1212,7 @@ func TestRenderChecklist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			now := checklistClock.Add(time.Duration(tt.nowMin) * time.Minute)
-			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitNote: tt.wait, waitErr: tt.waitErr, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
+			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitNote: tt.wait, waitErr: tt.waitErr, driveWait: tt.drive, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
 			if diff := cmp.Diff(tt.want, got.Lines); diff != "" {
 				t.Errorf("renderChecklist lines mismatch (-want +got):\n%s", diff)
 			}
@@ -1309,19 +1324,55 @@ func TestRenderChecklist(t *testing.T) {
 // TestChecklistPoll_WaitLineKeepsTheNoteText asserts the pane's wait line carries the Waiting hook's text.
 // The line keeps the elapsed time and never shows the steady form.
 // It also asserts that a failed hook call is named on the line and that a settled run waits on nothing.
+// A failed run's line names the Go driver's recorded network wait only while that driver is live and the record reads.
 func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+
+	writeRecord := func(t *testing.T, location *lymcwd.Location, body []byte) {
+		t.Helper()
+		record := shedrun.DriveWaitRecord(location, shedrun.SelfRunID)
+		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
+			t.Fatalf("mkdir wait record dir: %v", err)
+		}
+		if err := os.WriteFile(record, body, 0o644); err != nil {
+			t.Fatalf("write wait record: %v", err)
+		}
+	}
+	// The wait began far enough back that its rendered elapsed time holds for the length of the test.
+	standingWait := func(t *testing.T, location *lymcwd.Location) {
+		t.Helper()
+		body, err := json.Marshal(sheddriver.DriveWait{Producer: "Build", Class: "git-transport", Since: time.Now().Add(-(2*time.Hour + 5*time.Minute + 30*time.Second))})
+		if err != nil {
+			t.Fatalf("marshal wait record: %v", err)
+		}
+		writeRecord(t, location, body)
+	}
+	liveDriver := func(t *testing.T, location *lymcwd.Location) {
+		t.Helper()
+		holdTestLock(t, shedrun.DriverLock(location, shedrun.SelfRunID))
+	}
+	const resumeLine = "failed at Build, waiting on a resume"
 
 	tests := []struct {
 		name  string
 		state shedengine.State
 		err   error
+		drive func(t *testing.T, location *lymcwd.Location)
 		want  string
 	}{
-		{"Running", shedengine.StateRunning, nil, "waiting Build: verify running 6m"},
-		{"RunningHookFails", shedengine.StateRunning, errors.New("verify marker unreadable"), "running Build, wait unreadable: verify marker unreadable"},
-		{"Done", shedengine.StateDone, nil, "waiting on nothing"},
+		{"Running", shedengine.StateRunning, nil, nil, "waiting Build: verify running 6m"},
+		{"RunningHookFails", shedengine.StateRunning, errors.New("verify marker unreadable"), nil, "running Build, wait unreadable: verify marker unreadable"},
+		{"Done", shedengine.StateDone, nil, nil, "waiting on nothing"},
+		{"FailedWithALiveDriverWaiting", shedengine.StateFailed, nil, func(t *testing.T, location *lymcwd.Location) {
+			standingWait(t, location)
+			liveDriver(t, location)
+		}, "waiting Build: the driver waits out a git-transport failure 2h5m, then steps again"},
+		{"FailedWithAGoneDriversRecord", shedengine.StateFailed, nil, standingWait, resumeLine},
+		{"FailedWithAnUnreadableRecord", shedengine.StateFailed, nil, func(t *testing.T, location *lymcwd.Location) {
+			writeRecord(t, location, []byte("{"))
+			liveDriver(t, location)
+		}, resumeLine},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1344,6 +1395,9 @@ func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 					return shedverbs.WaitNote{}, tt.err
 				}
 				return shedverbs.WaitNote{Text: "Build: verify running 6m", Steady: "Build: verify running <elapsed>"}, nil
+			}
+			if tt.drive != nil {
+				tt.drive(t, location)
 			}
 
 			frame := (&loomCLI{}).checklistPoll(location, waiting)()

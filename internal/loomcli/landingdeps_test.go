@@ -496,6 +496,7 @@ func TestReportOfRunKeepsOnlyTheRunsOwnEntry(t *testing.T) {
 
 // TestPushRidingOutBusyLock covers the landing push's retry: a busy push lock is retried after each pause in turn,
 // and any other outcome ends the retry at once.
+// Each pause sees the wait record, started at the first push, and the retry leaves none behind.
 func TestPushRidingOutBusyLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -520,10 +521,30 @@ func TestPushRidingOutBusyLock(t *testing.T) {
 			t.Parallel()
 			calls := 0
 			push := func() error { calls++; return tt.results[calls-1] }
+			started := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+			waitPath := filepath.Join(t.TempDir(), "loom", pushLockWaitName)
+			alive := func(int, string) bool { return true }
 			var slept []time.Duration
-			err := pushRidingOutBusyLock(push, pauses, func(d time.Duration) { slept = append(slept, d) })
+			sleep := func(d time.Duration) {
+				slept = append(slept, d)
+				wait, found, err := readPushLockWait(waitPath, alive)
+				if err != nil || !found || !wait.Started.Equal(started) {
+					t.Errorf("wait record during pause %v = %+v, found %v, err %v; want one started at %v", d, wait, found, err, started)
+				}
+			}
+			// The clock jumps an hour once a push has run, so only a reading taken before the first push dates the record right.
+			now := func() time.Time {
+				if calls == 0 {
+					return started
+				}
+				return started.Add(time.Hour)
+			}
+			err := pushRidingOutBusyLock(push, pauses, sleep, waitPath, now)
 			if !errors.Is(err, tt.wantErr) || (tt.wantErr == nil && err != nil) {
 				t.Errorf("pushRidingOutBusyLock() = %v; want %v", err, tt.wantErr)
+			}
+			if _, statErr := os.Stat(waitPath); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("wait record after the retry: stat err = %v; want it absent", statErr)
 			}
 			if calls != len(tt.results) {
 				t.Errorf("push ran %d times; want %d", calls, len(tt.results))

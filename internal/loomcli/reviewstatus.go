@@ -1,5 +1,6 @@
 // reviewstatus.go fills shedverbs.Hooks.Waiting for loom.
-// It makes `lym loom status` report a run that waits on a gate slot, the parent lock, a verify or a shuttle.
+// It makes `lym loom status` report what a run waits on:
+// a gate slot, the parent lock, the push lock, a verify or a shuttle.
 
 package loomcli
 
@@ -191,9 +192,29 @@ func parentLockWaiting(waitPath string, alive func(pid int, startTime string) bo
 	}
 }
 
+// pushLockWaiting returns the Waiting hook that reports a live push lock wait from the record at waitPath.
+// With no such wait, the hook falls through to next.
+// The note reads `<producer>: waiting for the push lock <elapsed>`.
+// Elapsed counts from the push's first attempt.
+// A record whose writer `alive` reports as not alive reads as absent, so a wait left by a dead step is ignored.
+func pushLockWaiting(waitPath string, alive func(pid int, startTime string) bool, now func() time.Time, next func(st shedengine.Status) (shedverbs.WaitNote, error)) func(st shedengine.Status) (shedverbs.WaitNote, error) {
+	return func(st shedengine.Status) (shedverbs.WaitNote, error) {
+		wait, found, err := readPushLockWait(waitPath, alive)
+		if err != nil {
+			return shedverbs.WaitNote{}, err
+		}
+		if !found {
+			return next(st)
+		}
+		return timedNote(func(shown string) string {
+			return fmt.Sprintf("%s: waiting for the push lock %s", st.CurrentProducer, shown)
+		}, now().Sub(wait.Started)), nil
+	}
+}
+
 // reviewWaitingFor builds the Waiting hook for loc's worktree, or nil when no location is wired.
 // A gate wait is reported first and never hides the rest.
-// After it come a parent lock wait, a verify and a shuttle wait; the first live one wins.
+// After it come a parent lock wait, a push lock wait, a verify and a shuttle wait; the first live one wins.
 func reviewWaitingFor(loc *lymcwd.Location) func(st shedengine.Status) (shedverbs.WaitNote, error) {
 	if loc == nil {
 		return nil
@@ -209,6 +230,7 @@ func reviewWaitingFor(loc *lymcwd.Location) func(st shedengine.Status) (shedverb
 	markerPath := verifytree.NewPaths(loc.WorktreePath(), verifytree.Dir(loc.AnchorPath())).Marker
 	holders := hubgeom.GateSlots(loc).Holders
 	verify := verifyWaiting(markerPath, holders, time.Now, shuttleWaiting(readShuttleMarker, time.Now, noWait))
-	parentLock := parentLockWaiting(parentlock.WaitRecordPath(loomengine.LoomScratchDir(loc)), parentlock.ProcessAlive, time.Now, verify)
+	pushLock := pushLockWaiting(pushLockWaitPath(loc), parentlock.ProcessAlive, time.Now, verify)
+	parentLock := parentLockWaiting(parentlock.WaitRecordPath(loomengine.LoomScratchDir(loc)), parentlock.ProcessAlive, time.Now, pushLock)
 	return gateWaiting(gateslot.WaitDir(loc.AnchorPath()), holders, time.Now, parentLock)
 }

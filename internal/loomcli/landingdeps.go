@@ -556,7 +556,7 @@ func pullRequestDepsGuardedBy(check prePushCheck, l *lymcwd.Location, parentBran
 				}
 				_, err = pairteardown.PushRun(prime, l, slug, pairteardown.RunPush{LockWait: fabriclayout.StatusPushLockWait, InsidePair: true})
 				return err
-			}, landingPushRetryPauses, time.Sleep)
+			}, landingPushRetryPauses, time.Sleep, pushLockWaitPath(l), time.Now)
 		}),
 		// CommitsMissing reads over the task pair, whose repository holds the merged head once the pair has fetched it.
 		// A pawl run replaces it with the beam's own reading, which the beam's landing wiring sets.
@@ -648,15 +648,23 @@ var landingPushRetryPauses = []time.Duration{30 * time.Second, time.Minute, 2 * 
 // pushRidingOutBusyLock runs push, and while its error wraps fabricengine.ErrPushLockBusy, retries it.
 // Each retry logs the error and sleeps the next of pauses first.
 // It returns nil once a push lands, the first error that is no busy lock, and the last busy error once pauses run out.
-func pushRidingOutBusyLock(push func() error, pauses []time.Duration, sleep func(time.Duration)) error {
+// From the first busy lock until the retry ends, a wait record at waitPath names the wait.
+// The record dates the wait from the start of the first push.
+func pushRidingOutBusyLock(push func() error, pauses []time.Duration, sleep func(time.Duration), waitPath string, now func() time.Time) error {
+	started := now()
 	err := push()
+	if !errors.Is(err, fabricengine.ErrPushLockBusy) {
+		return err
+	}
+	writePushLockWait(waitPath, started)
+	defer removePushLockWait(waitPath)
 	for _, pause := range pauses {
-		if !errors.Is(err, fabricengine.ErrPushLockBusy) {
-			return err
-		}
 		logger.Info("loomcli: the task branch push found the push lock held; retrying after a pause", "pause", pause, "cause", err)
 		sleep(pause)
 		err = push()
+		if !errors.Is(err, fabricengine.ErrPushLockBusy) {
+			return err
+		}
 	}
 	return err
 }
