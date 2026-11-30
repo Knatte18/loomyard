@@ -5,6 +5,8 @@ package claudeengine
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
@@ -50,8 +52,16 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		claude string
 		// unmarked writes the CLAUDE.local.md without heddle's marker.
 		unmarked bool
-		want     []manifestID
-		absent   []manifestID
+		// subFolder anchors the engine in the repository's folder sub, with a CLAUDE.md at the root too.
+		subFolder bool
+		// noRepository leaves the anchor with no repository at or above it.
+		noRepository bool
+		// blocked puts a directory where the manifest belongs, so Prepare refuses the launch.
+		blocked bool
+		want    []manifestID
+		absent  []manifestID
+		// sources, when set, are all the instruction-source keys the manifest holds, sorted.
+		sources []string
 	}{
 		{
 			name: "AutonomousWithSkills",
@@ -89,6 +99,22 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		{name: "BatchingNudgeOn", spec: shuttleengine.Spec{PromptEngine: engineName}, claude: "batching_nudge:\n  enabled: true\n", want: []manifestID{nudge}},
 		{name: "BatchingNudgeOff", spec: shuttleengine.Spec{PromptEngine: engineName}, claude: "batching_nudge:\n  enabled: false\n", absent: []manifestID{nudge}},
 		{name: "UnmarkedLocalFile", spec: shuttleengine.Spec{PromptEngine: engineName}, unmarked: true, absent: []manifestID{fileEntry}},
+		{
+			name:      "SubFolderAnchor",
+			spec:      shuttleengine.Spec{PromptEngine: engineName},
+			subFolder: true,
+			want: []manifestID{
+				{shuttleengine.ChannelInstructionSource, "CLAUDE.md"},
+				{shuttleengine.ChannelInstructionSource, "sub/CLAUDE.md"},
+			},
+		},
+		{
+			name:         "NoRepository",
+			spec:         shuttleengine.Spec{PromptEngine: engineName},
+			noRepository: true,
+			sources:      []string{"CLAUDE.md", "heddle-file/entry"},
+		},
+		{name: "UnwritableManifest", spec: shuttleengine.Spec{PromptEngine: engineName}, blocked: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -98,7 +124,13 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 					FileEntries: []shuttleengine.Passage{{Slug: "entry", Text: "file entry text"}},
 				}, nil
 			}))
-			engine, anchor := engineWithAnchor(t)
+			engine, root := engineWithAnchor(t)
+			anchor := root
+			if tt.subFolder {
+				anchor = filepath.Join(root, "sub")
+				engine.dirs.Anchor = anchor
+				writeUserSetupFile(t, filepath.Join(root, instructionFileName), "root rules")
+			}
 			engine.dirs.Board = t.TempDir()
 			if tt.claude != "" {
 				writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), tt.claude)
@@ -110,10 +142,12 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			writeUserSetupFile(t, filepath.Join(plugin, "hooks", "hooks.json"), sessionStartHooksJSON("", 0, "emit"))
 			writeSkillFile(t, plugin, "prose", "Write tersely.")
 			writeSkillFile(t, engine.claudeDir, "mine", "The user's own.")
-			writeUserSetupFile(t, filepath.Join(anchor, ".git", "HEAD"), "ref: refs/heads/main\n")
-			for _, dir := range []string{"objects", "refs"} {
-				if err := os.MkdirAll(filepath.Join(anchor, ".git", dir), 0o755); err != nil {
-					t.Fatalf("MkdirAll: %v", err)
+			if !tt.noRepository {
+				writeUserSetupFile(t, filepath.Join(root, ".git", "HEAD"), "ref: refs/heads/main\n")
+				for _, dir := range []string{"objects", "refs"} {
+					if err := os.MkdirAll(filepath.Join(root, ".git", dir), 0o755); err != nil {
+						t.Fatalf("MkdirAll: %v", err)
+					}
 				}
 			}
 			writeUserSetupFile(t, filepath.Join(anchor, instructionFileName), "repository rules")
@@ -132,8 +166,21 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			spec := tt.spec
 			spec.Prompt = "p"
 			runDir := t.TempDir()
+			manifestPath := filepath.Join(runDir, shuttleengine.ManifestFileName)
+			if tt.blocked {
+				if err := os.Mkdir(manifestPath, 0o755); err != nil {
+					t.Fatalf("Mkdir: %v", err)
+				}
+			}
 
-			if _, err := engine.Prepare(runDir, spec, cfg); err != nil {
+			_, err = engine.Prepare(runDir, spec, cfg)
+			if tt.blocked {
+				if err == nil || !strings.Contains(err.Error(), manifestPath) {
+					t.Errorf("Prepare() error = %v; want one naming %s", err, manifestPath)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
 			}
 
@@ -153,6 +200,18 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			for _, id := range tt.absent {
 				if item, ok := items[id]; ok {
 					t.Errorf("manifest holds %+v; want no item %v", item, id)
+				}
+			}
+			if tt.sources != nil {
+				var sources []string
+				for id := range items {
+					if id.channel == shuttleengine.ChannelInstructionSource {
+						sources = append(sources, id.key)
+					}
+				}
+				slices.Sort(sources)
+				if !slices.Equal(sources, tt.sources) {
+					t.Errorf("instruction sources = %q; want %q", sources, tt.sources)
 				}
 			}
 			if got := items[manifestID{shuttleengine.ChannelSettings, "settings.json"}].Engine; got != "claude" {

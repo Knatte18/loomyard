@@ -5,6 +5,7 @@ package codexengine
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
@@ -53,8 +54,10 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		codexExtra string
 		// unmarked writes the AGENTS.override.md without heddle's marker.
 		unmarked bool
-		want     []manifestID
-		absent   []manifestID
+		// blocked puts a directory where the manifest belongs, so Prepare refuses the launch.
+		blocked bool
+		want    []manifestID
+		absent  []manifestID
 	}{
 		{
 			name: "AutonomousWithSkills",
@@ -88,6 +91,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		{name: "BatchingNudgeOn", codexExtra: "batching_nudge:\n  enabled: true\n", want: []manifestID{nudge}},
 		{name: "BatchingNudgeOff", codexExtra: "batching_nudge:\n  enabled: false\n", absent: []manifestID{nudge}},
 		{name: "UnmarkedOverride", unmarked: true, absent: []manifestID{fileEntry}},
+		{name: "UnwritableManifest", blocked: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,8 +139,19 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			spec := tt.spec
 			spec.Prompt, spec.PromptEngine = "p", engineName
 			runDir := t.TempDir()
+			manifestPath := filepath.Join(runDir, shuttleengine.ManifestFileName)
+			if tt.blocked {
+				mkdirAll(t, manifestPath)
+			}
 
-			if _, err := engine.Prepare(runDir, spec, cfg); err != nil {
+			_, err = engine.Prepare(runDir, spec, cfg)
+			if tt.blocked {
+				if err == nil || !strings.Contains(err.Error(), manifestPath) {
+					t.Errorf("Prepare() error = %v; want one naming %s", err, manifestPath)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatalf("Prepare() error: %v", err)
 			}
 
