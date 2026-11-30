@@ -27,6 +27,12 @@ const ClaudeSettingsFile = ".claude/settings.local.json"
 // A hub whose fabric.yaml sets that list would otherwise leave the file unwritten.
 const SettingsExcludeReinterpretation = "heddle-claude-settings-excluded"
 
+// The engine names a target aimed at one engine carries.
+const (
+	claudeEngineName = "claude"
+	codexEngineName  = "codex"
+)
+
 const (
 	// claudeFileTarget is the file target rendered into CLAUDE.local.md, the instructions a Claude session reads.
 	claudeFileTarget = "claude-file"
@@ -65,12 +71,12 @@ type Target struct {
 
 // targetTable holds one row per target; a further target is one new row.
 var targetTable = []Target{
-	{Name: claudeFileTarget, Delivery: DeliveryFile, Engine: "claude", File: "CLAUDE.local.md", ReRender: []string{"CLAUDE.local.md", "AGENTS.md", "CLAUDE.md", ".claude/AGENTS.md", ".claude/CLAUDE.md"}},
-	{Name: codexFileTarget, Delivery: DeliveryFile, Engine: "codex", File: "AGENTS.override.md", ReRender: []string{"AGENTS.md", "CLAUDE.md", "AGENTS.override.md"}},
+	{Name: claudeFileTarget, Delivery: DeliveryFile, Engine: claudeEngineName, File: "CLAUDE.local.md", ReRender: []string{"CLAUDE.local.md", "AGENTS.md", "CLAUDE.md", ".claude/AGENTS.md", ".claude/CLAUDE.md"}},
+	{Name: codexFileTarget, Delivery: DeliveryFile, Engine: codexEngineName, File: "AGENTS.override.md", ReRender: []string{"AGENTS.md", "CLAUDE.md", "AGENTS.override.md"}},
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
-	{Name: "claude-prompt", Delivery: DeliveryPrompt, Engine: "claude"},
-	{Name: "codex-prompt", Delivery: DeliveryPrompt, Engine: "codex"},
+	{Name: "claude-prompt", Delivery: DeliveryPrompt, Engine: claudeEngineName},
+	{Name: "codex-prompt", Delivery: DeliveryPrompt, Engine: codexEngineName},
 	{Name: OrchPromptTarget, Delivery: DeliveryPrompt, Role: agentname.RoleOrch},
 	{Name: agentsPromptTarget, Delivery: DeliveryPrompt, RendersInto: []string{"claude-prompt", "codex-prompt"}},
 }
