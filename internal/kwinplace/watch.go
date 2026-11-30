@@ -1,4 +1,5 @@
 // watch.go waits for a placed window to close, then builds again the grid of the desktop it left.
+// That regrid also moves windows past any desktop's capacity on.
 
 package kwinplace
 
@@ -21,7 +22,8 @@ const (
 )
 
 // RegridAfterClose waits until the window process pid ends.
-// It then builds again the grid of the desktop that process's window was last on, as the worktree's entry records it.
+// It then moves the windows past any desktop's capacity on.
+// It builds again the grid of the desktop that process's window was last on, as the worktree's entry records it.
 // worktree names the window's worktree in the hub of req.
 // landed is the desktop the window was placed on.
 // Its grid is the one built when the entry has since taken a newer window or names no desktop.
@@ -52,14 +54,16 @@ func (f Flow) RegridAfterClose(ctx context.Context, req RetileRequest, worktree 
 }
 
 // Regrid builds again, under the placement lock, the grid of desktop.
+// It first moves the hub's windows past any desktop's capacity on to later desktops, keeping their homes.
 // The grid holds the hub's windows on desktop and the other windows there that any hub of the machine remembers.
 // It takes as many zones as those windows and no more than the screen takes.
 // The windows homed on desktop come first in order-key order, then the hub's other windows there as they stand.
 // A window whose placement still runs, or whose worktree's mode is off or cannot be read, keeps its zone after them.
 // So does a window another hub of the machine remembers.
 // A minimized window and a window no hub remembers get none.
-// A desktop that no longer exists or holds no window of the hub to grid is left untouched.
-// A desktop whose grid already stands so is also left untouched.
+// The grid of a desktop that no longer exists or holds no window of the hub to grid is not built.
+// Nor is one that already stands so.
+// A move that finds the script lock taken ends the regrid with that failure.
 func (f Flow) Regrid(ctx context.Context, req RetileRequest, desktop string) error {
 	tilingOutput, err := f.ReadTilingOutput(ctx)
 	if err != nil {
@@ -74,6 +78,15 @@ func (f Flow) Regrid(ctx context.Context, req RetileRequest, desktop string) err
 	snap, capacity, err := f.queryTiling(ctx, tilingOutput, req.MinTileWidth, req.MinTileHeight)
 	if err != nil {
 		return err
+	}
+	_, changed, busy := f.spill(ctx, tilingOutput, snap, req, nil)
+	if err := cmp.Or(ctx.Err(), busy); err != nil {
+		return err
+	}
+	if changed {
+		if snap, capacity, err = f.queryTiling(ctx, tilingOutput, req.MinTileWidth, req.MinTileHeight); err != nil {
+			return err
+		}
 	}
 	if !snap.hasDesktop(desktop) {
 		return nil

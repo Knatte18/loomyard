@@ -1,6 +1,7 @@
 // watchwindowchild.go implements the hidden `watch-window` reed verb.
 // The verb is the detached process that waits for a placed terminal window to close.
 // It then builds again, through internal/kwinplace, the grid of the desktop the window left.
+// That regrid also moves windows past any desktop's capacity on.
 // Told --fork, it is instead the intermediate that starts that process and exits.
 
 package reedcli
@@ -83,6 +84,7 @@ func (c *reedCLI) watchWindowCmd() *cobra.Command {
 
 // regridAfterWindowCloses waits for the window of watch to close.
 // It then retiles the desktop the window left, under the desktop config of the hub's prime worktree.
+// That retile first moves the windows past any desktop's capacity on.
 func regridAfterWindowCloses(ctx context.Context, watch kwinplace.WindowWatch) error {
 	prime, err := lymcwd.NamedWorktree(watch.HubPath, watch.PrimeWorktree)
 	if err != nil {

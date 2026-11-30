@@ -160,6 +160,7 @@ func newFlowHarness(t *testing.T) *flowHarness {
 			PID:           1,
 			Parent:        parentName,
 			Mode:          "same",
+			ModeOf:        offFor(),
 			MinTileWidth:  500,
 			MinTileHeight: 600,
 		},
@@ -304,6 +305,16 @@ func (h *flowHarness) wantTarget(desktop string) {
 	if len(h.applies) != 1 || h.applies[0].Desktop != desktop {
 		h.t.Errorf("applies = %+v; want one on %q", h.applies, desktop)
 	}
+}
+
+// landing answers an apply as movedReport does, and later queries show the moved windows on its desktop.
+func (h *flowHarness) landing(order ApplyOrder) (ApplyReport, error) {
+	for i, window := range h.windows {
+		if slices.Contains(order.Moved, window.InternalID) {
+			h.windows[i].Desktops = []string{order.Desktop}
+		}
+	}
+	return movedReport(order)
 }
 
 // underAPanel answers an apply on a screen with a panel:
@@ -1008,6 +1019,49 @@ func TestFlow_Place(t *testing.T) {
 		h.wantTarget("d2")
 		if home := ReadPlaces(h.path)["t1"].Home; home != "" {
 			t.Errorf("home = %q; want none for a window placed from a stand-in anchor", home)
+		}
+	})
+
+	// The operator views d2, where two windows of the hub sit loose, while the parent's window, with no entry, is on d1.
+	run("NextFromAParentWithNoEntryCountsFromItsTitledWindow", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.req.ParentTitle = "ORCH [ly:P0] root"
+		h.current = "d2"
+		parent := planWindow(9, "d1")
+		parent.Caption = "ORCH [ly:P0] root — Konsole"
+		h.windows = []Window{planWindow(1, "d3"), planWindow(2, "d2"), planWindow(3, "d2"), parent}
+		for n := 2; n <= 3; n++ {
+			h.seed(Entry{Worktree: "t" + strconv.Itoa(n), PID: n, Title: "T" + strconv.Itoa(n) + "!", SettledBy: n, LastDesktop: "d2"})
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantTarget("d2")
+		if got, want := h.applies[0].Zones, []string{"w2", "w3", "w1"}; !slices.Equal(got, want) {
+			t.Errorf("zones = %q; want %q, every window of the hub on d2 in a zone", got, want)
+		}
+	})
+
+	// The screen takes three zones, and d2 holds four windows of the hub beside the placed one, which just opened there.
+	run("WindowsPastADesktopsCapacityMoveOnAfterThePlacement", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.parentOn("d1")
+		h.windows = []Window{planWindow(1, "d2"), planWindow(2, "d2"), planWindow(3, "d2"), planWindow(4, "d2"), planWindow(5, "d2")}
+		for n := 2; n <= 5; n++ {
+			h.seedSitting(n, n)
+		}
+		h.worktrees = append(h.worktrees, "t5")
+		h.report = h.landing
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantApplies([]ApplyOrder{
+			{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 1, Zones: []string{"w1"}, Moved: []string{"w1"}},
+			{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 2, Zones: []string{"w5", "w1"}, Moved: []string{"w5"}},
+			{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w3", "w4"}, Moved: []string{}},
+		})
+		if entry := ReadPlaces(h.path)["t5"]; entry.Home != "d2" || entry.LastDesktop != "d3" {
+			t.Errorf("entry of the moved window = %+v; want it homed on d2 and last seen on d3", entry)
 		}
 	})
 

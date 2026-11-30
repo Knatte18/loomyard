@@ -1,0 +1,5 @@
+command: "query.js (run ids fdba7f37b488, 488818c1ef66 and f62ded807de3, tilingOutput DP-2) via qdbus6 as placements and grid builds ran it; journalctl --user -u plasma-kwin_wayland.service --since @1796037630 -o cat, those runs' lines kept"
+date: 2026-11-30
+machine: Neve
+plasma: "6.6.6"
+kwin: "6.6.6"

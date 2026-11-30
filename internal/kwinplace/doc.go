@@ -37,13 +37,23 @@
 // The grid holds as many zones as they are, so a placement keeps another hub's windows on a shared desktop tiled.
 // The zones are spread over the fewest rows, and no zone is smaller than the smallest tile.
 // A desktop whose next window would need a smaller zone is full and never a target.
-// Only the target desktop's windows are rearranged.
+// A placement rearranges the target desktop's windows,
+// and those of the desktops it moves windows past capacity to or from.
+//
+// Windows can reach a desktop with no placement, and put more on it than its grid takes.
+// The hub's windows past a desktop's capacity are moved to the first later desktops with room.
+// Desktops are created after the last one when none has room.
+// A placement that put its window in a grid makes that move once the window is placed.
+// A retile and a watch's regrid make it before they build their own grids.
+// A window moved so keeps its home and order key.
+// Another hub's windows, and those whose placement runs or whose worktree's mode is off or cannot be read, never move.
 //
 // A placement records its window, waits for it to appear, and then waits for its parent window's place.
 // A parent with no entry in the places file is waited for only briefly.
 // A parent whose window was never placed never gets one.
 // A parent wait that gives up logs why, and the window is then counted from a stand-in anchor:
 // the desktop KWin shows the parent's window on, else the parent's home, else the current desktop.
+// A parent with no entry is known by the title its window opens with, when exactly one Konsole window bears it.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
 // A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.
@@ -68,9 +78,11 @@
 // The other windows on that desktop that the hub or another hub of the machine remembers follow as they stand,
 // and a window no hub remembers takes no zone.
 // A desktop whose grid already stands so is left untouched.
-// It leaves a window where it is while its placement runs or when its worktree's mode is off or cannot be read.
-// It also leaves a window that is minimized, has no home that is still a desktop, or whose home has no zone left for it.
+// It does not take a window home while its placement runs or when its worktree's mode is off or cannot be read.
+// Nor does it take one that is minimized, has no home that is still a desktop, or whose home has no zone left for it.
+// Such a window stays where it is unless it is moved off a desktop over its capacity.
 // A window that did not get to its home may still sit on a desktop whose grid was built.
 // It is put back into that grid while the grid has a zone for it.
-// It changes no home and no order key, so a window moved by hand that a later placement rehomed stays where it was moved.
+// It changes no home and no order key.
+// So it does not take back a window moved by hand that a later placement rehomed.
 package kwinplace

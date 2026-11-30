@@ -95,6 +95,13 @@ func TestStandInAnchor(t *testing.T) {
 	onEvery.Desktops = []string{"d1", "d2", "d3"}
 	homeless := unsettled
 	homeless.Home = ""
+	orch := Window{PID: 77, ResourceClass: konsoleResourceClass, Caption: "ORCH [ly:P0] root — Konsole", Desktops: []string{"d3"}}
+	orchAgain := orch
+	orchAgain.PID = 78
+	orchOnEvery := orch
+	orchOnEvery.Desktops = []string{"d1", "d2", "d3"}
+	notKonsole := orch
+	notKonsole.ResourceClass = "com.microsoft.VSCode"
 	tests := []struct {
 		name    string
 		windows []Window
@@ -105,7 +112,11 @@ func TestStandInAnchor(t *testing.T) {
 		{"TheParentsHomeWhileItsWindowIsNotShown", nil, Places{"parent": unsettled}, "d3"},
 		{"TheParentsHomeWhileItsWindowIsOnEveryDesktop", []Window{onEvery}, Places{"parent": unsettled}, "d3"},
 		{"TheCurrentDesktopWithNeither", nil, Places{"parent": homeless}, "d1"},
-		{"TheCurrentDesktopWithNoEntry", []Window{live}, Places{}, "d1"},
+		{"TheParentsTitledWindowWithNoEntry", []Window{live, orch}, Places{}, "d3"},
+		{"TheCurrentDesktopWithNoEntryAndNoTitledWindow", []Window{live}, Places{}, "d1"},
+		{"TheCurrentDesktopWithNoEntryAndTwoTitledWindows", []Window{orch, orchAgain}, Places{}, "d1"},
+		{"TheCurrentDesktopWithNoEntryAndTheTitledWindowOnEveryDesktop", []Window{orchOnEvery}, Places{}, "d1"},
+		{"TheCurrentDesktopWithNoEntryAndOnlyANonKonsoleWindowTitled", []Window{notKonsole}, Places{}, "d1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -115,7 +126,7 @@ func TestStandInAnchor(t *testing.T) {
 				Desktops:       []Desktop{{ID: "d1", Order: 0}, {ID: "d2", Order: 1}, {ID: "d3", Order: 2}},
 				Windows:        tt.windows,
 			}
-			if got := StandInAnchor(snap, tt.places, "parent"); got != tt.want {
+			if got := StandInAnchor(snap, tt.places, "parent", "ORCH [ly:P0] root"); got != tt.want {
 				t.Errorf("StandInAnchor() = %q; want %q", got, tt.want)
 			}
 		})

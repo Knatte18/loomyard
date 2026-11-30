@@ -50,8 +50,14 @@ type Request struct {
 	Prime bool
 	// Parent is the name of the worktree whose window this one is placed from, "" only for the prime's own window.
 	Parent string
+	// ParentTitle is the title the parent's window opens with, "" when it is not known.
+	// It finds the parent's window while the places file holds no entry of the parent.
+	ParentTitle string
 	// Mode is the window placement mode in force: off, same or next.
 	Mode string
+	// ModeOf returns the window placement mode in force for the window of any worktree of the hub.
+	// A window of another worktree moves off a desktop over its capacity only while its mode is not off.
+	ModeOf func(worktree string) (string, error)
 	// MinTileWidth and MinTileHeight are the smallest zone a grid may have, both positive.
 	MinTileWidth  int
 	MinTileHeight int
@@ -323,7 +329,7 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 		case !known && (run.parentDeadline.IsZero() || f.now().Before(run.parentDeadline)):
 			return true, nil
 		default:
-			anchor, fallback = StandInAnchor(snap, places, req.Parent), true
+			anchor, fallback = StandInAnchor(snap, places, req.Parent, req.ParentTitle), true
 		}
 	}
 
@@ -372,7 +378,31 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 		return false, err
 	}
 	run.placedOn = plan.Target
+	// Windows past a desktop's capacity move on only now, so none takes the room the placed window was planned into.
+	f.spillAfterPlacement(ctx, run.tilingOutput, snap, RetileRequest{
+		BoltDir:       req.BoltDir,
+		OtherBoltDirs: req.OtherBoltDirs,
+		MinTileWidth:  req.MinTileWidth,
+		MinTileHeight: req.MinTileHeight,
+		Mode:          req.ModeOf,
+	})
 	return false, nil
+}
+
+// spillAfterPlacement moves windows past a desktop's capacity on, for a placement that has recorded its window.
+// before is the snapshot the placement was planned from.
+// The windows are read again only when it shows one to move.
+// A failure is logged, since the placement itself has succeeded.
+func (f Flow) spillAfterPlacement(ctx context.Context, tilingOutput string, before Snapshot, req RetileRequest) {
+	if !overCapacity(before, tilingOutput, req) {
+		return
+	}
+	snap, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
+	if err != nil {
+		logger.Warn("kwinplace: windows past a desktop's capacity not moved", "error", err)
+		return
+	}
+	f.spill(ctx, tilingOutput, snap, req, nil)
 }
 
 func (r *flowRun) see(snap Snapshot) {

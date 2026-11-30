@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 )
@@ -57,16 +58,39 @@ func Anchor(snap Snapshot, places Places, parent string) (string, bool) {
 
 // StandInAnchor returns the desktop a window counts from while its parent's place is not known:
 // the one desktop the parent's window sits on when KWin shows it, else the parent's home, else the current desktop.
-func StandInAnchor(snap Snapshot, places Places, parent string) string {
-	if entry, found := places[parent]; found {
-		if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) != "" {
+// parentTitle is the title the parent's window opened with.
+// While places hold no entry of the parent, its window is the one Konsole window whose caption holds that title.
+// The current desktop stands in when no such window, or more than one, is shown.
+func StandInAnchor(snap Snapshot, places Places, parent, parentTitle string) string {
+	entry, found := places[parent]
+	if !found {
+		if window, titled := onlyWindowTitled(snap, parentTitle); titled && desktopOf(window) != "" {
 			return desktopOf(window)
 		}
-		if home := snap.homeOf(entry); home != "" {
-			return home
-		}
+		return snap.CurrentDesktop
+	}
+	if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) != "" {
+		return desktopOf(window)
+	}
+	if home := snap.homeOf(entry); home != "" {
+		return home
 	}
 	return snap.CurrentDesktop
+}
+
+// onlyWindowTitled returns the one Konsole window whose caption holds title, and whether exactly one does.
+// An empty title names no window.
+func onlyWindowTitled(snap Snapshot, title string) (Window, bool) {
+	if title == "" {
+		return Window{}, false
+	}
+	titled := slices.DeleteFunc(slices.Clone(snap.Windows), func(w Window) bool {
+		return w.ResourceClass != konsoleResourceClass || !strings.Contains(w.Caption, title)
+	})
+	if len(titled) != 1 {
+		return Window{}, false
+	}
+	return titled[0], true
 }
 
 // CurrentOrder returns the ids of the windows sitting on one desktop in the order they stand in its zones.
@@ -163,7 +187,7 @@ func Plan(in PlanInput) Placement {
 	}
 	capacity := Capacity(in.Snapshot.Outputs[screen].Geometry, in.MinTileWidth, in.MinTileHeight)
 
-	desktops := slices.SortedFunc(slices.Values(in.Snapshot.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
+	desktops := in.Snapshot.orderedDesktops()
 	indexOf := func(id string) int {
 		return slices.IndexFunc(desktops, func(d Desktop) bool { return d.ID == id })
 	}
@@ -272,6 +296,12 @@ func targetOrder(in PlanInput, target string, entry Entry, placed Window, window
 	if in.Snapshot.homeOf(entry) == target {
 		keys[placed.InternalID] = entry.OrderKey
 	}
+	sortHomedFirst(ids, keys)
+	return ids
+}
+
+// sortHomedFirst puts the ids that keys holds first, in key order, and keeps the rest after them as they stand.
+func sortHomedFirst(ids []string, keys map[string]int) {
 	slices.SortStableFunc(ids, func(a, b string) int {
 		keyA, homedA := keys[a]
 		keyB, homedB := keys[b]
@@ -285,5 +315,4 @@ func targetOrder(in PlanInput, target string, entry Entry, placed Window, window
 		}
 		return 0
 	})
-	return ids
 }

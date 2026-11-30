@@ -40,10 +40,11 @@ type RetileRequest struct {
 	Mode func(worktree string) (string, error)
 }
 
-// RetiledWindow is a window of the hub that sits in its zone on its home desktop.
+// RetiledWindow is a window of the hub and the desktop a retile put it on or found it in its zone on.
 type RetiledWindow struct {
 	Worktree string `json:"worktree"`
-	// Desktop is the name of the window's home desktop.
+	// Desktop is the name of that desktop:
+	// the window's home, or for a window moved off a desktop over its capacity the one it went to.
 	Desktop string `json:"desktop"`
 }
 
@@ -56,6 +57,9 @@ type UnplacedWindow struct {
 // RetileReport is what a retile did with each open window of the hub.
 // A window whose worktree has an entry in the places file but whose window is not open is in none of the lists.
 type RetileReport struct {
+	// Overflowed holds the windows moved off a desktop over its capacity, each with the desktop it went to.
+	// A retile that runs to its end names such a window in one of the other lists too.
+	Overflowed []RetiledWindow `json:"overflowed"`
 	// Retiled holds the windows put in their zones on desktops whose grid was built anew.
 	Retiled []RetiledWindow `json:"retiled"`
 	// InPlace holds the windows of desktops whose grid already stood as the retile would build it.
@@ -120,15 +124,18 @@ func (f Flow) queryTiling(ctx context.Context, tilingOutput string, minTileWidth
 
 // Retile puts each open window of the hub back on its home desktop, tiled in its zone in order-key order.
 // It holds the placement lock throughout, so no placement runs between its query and its applies.
+// It first moves the hub's windows past a desktop's capacity on to later desktops, keeping their homes.
+// A window it is about to take home is not moved so, and room is left for it there.
 // Each home desktop's grid holds the hub's windows homed there first.
 // The other windows there that the hub or another hub of the machine remembers follow them, as they stand.
 // A window no hub remembers takes no zone, and only the hub's own windows are moved off their desktop.
 // A desktop whose grid already holds its windows so is left untouched.
-// A window is left where it is when its placement is still running or its worktree's mode is off or cannot be read.
-// It is also left when it is minimized, has no home that is still a desktop, or has a home with no zone left for it.
+// A window is not taken home when its placement is still running or its worktree's mode is off or cannot be read.
+// Nor is one that is minimized, has no home that is still a desktop, or has a home with no zone left for it.
+// Such a window stays where it is unless it is moved off a desktop over its capacity.
 // A window already on its home keeps its zone there over one coming from another desktop.
-// An error from the screen, the lock or the query means no window was placed.
-// A ctx that ends during the applies is returned with the report of what was done until then.
+// An error from the screen, the lock or a query means no window was placed on its home.
+// Such an error, and a ctx that ends during the applies, is returned with the report of what was done until then.
 // An apply that fails leaves that desktop's windows unplaced, naming the failure,
 // and the other desktops are still retiled.
 // A window that did not get to its home may still sit on a desktop whose grid was built.
@@ -151,11 +158,28 @@ func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, erro
 		return RetileReport{}, err
 	}
 
+	report := RetileReport{Overflowed: []RetiledWindow{}, Retiled: []RetiledWindow{}, InPlace: []RetiledWindow{}, NotPlaced: []UnplacedWindow{}}
 	path := PlacesPath(req.BoltDir)
 	places := ReadPlaces(path)
+	before, _, _ := planRetile(snap, places, tilingOutput, capacity, hubWindowIDs(snap, places, readOtherPlaces(req.OtherBoltDirs)), req.Mode)
+	// A move that finds the script lock taken is left for the next run, as the report lists no failed move.
+	moved, changed, _ := f.spill(ctx, tilingOutput, snap, req, homingWindows(before, tilingOutput))
+	for _, move := range moved {
+		report.Overflowed = append(report.Overflowed, RetiledWindow{Worktree: move.worktree, Desktop: move.to.Name})
+	}
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
+	if changed {
+		if snap, capacity, err = f.queryTiling(ctx, tilingOutput, req.MinTileWidth, req.MinTileHeight); err != nil {
+			return report, err
+		}
+	}
+
+	places = ReadPlaces(path)
 	hub := hubWindowIDs(snap, places, readOtherPlaces(req.OtherBoltDirs))
 	grids, moving, unplaced := planRetile(snap, places, tilingOutput, capacity, hub, req.Mode)
-	report := RetileReport{Retiled: []RetiledWindow{}, InPlace: []RetiledWindow{}, NotPlaced: unplaced}
+	report.NotPlaced = unplaced
 	var landed []homedWindow
 	// Deferred after the lock's release, so it runs before it, however the applies end.
 	defer func() {
@@ -201,6 +225,19 @@ func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, erro
 		}
 	}
 	return report, nil
+}
+
+// homingWindows returns, by internal id, the desktop of each window grids bring to a desktop it does not sit on.
+func homingWindows(grids []homeGrid, tilingOutput string) map[string]string {
+	homing := map[string]string{}
+	for _, grid := range grids {
+		for _, member := range grid.members {
+			if !sitsOn(member.window, grid.desktop.ID, tilingOutput) {
+				homing[member.window.InternalID] = grid.desktop.ID
+			}
+		}
+	}
+	return homing
 }
 
 // putBack builds again each applied grid whose desktop a stranded window still sits on, with that window in it.
@@ -300,7 +337,7 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid
 	byHome := map[string][]homedWindow{}
 	// moving holds the internal id of every window of the hub that a grid holds.
 	moving := map[string]bool{}
-	desktops := slices.SortedFunc(slices.Values(snap.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
+	desktops := snap.orderedDesktops()
 	for _, worktree := range slices.Sorted(maps.Keys(places)) {
 		entry := places[worktree]
 		window, open := windowIn(snap, entry.PID, entry.Title)

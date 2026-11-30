@@ -3,6 +3,7 @@
 package kwinplace
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 )
@@ -73,6 +74,11 @@ type Snapshot struct {
 	PerDesktopTiling bool              `json:"perDesktopTiling"`
 	Windows          []Window          `json:"windows"`
 	Tiles            map[string][]Tile `json:"tiles"`
+}
+
+// orderedDesktops returns the snapshot's desktops in position order.
+func (s Snapshot) orderedDesktops() []Desktop {
+	return slices.SortedFunc(slices.Values(s.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
 }
 
 func (s Snapshot) hasDesktop(id string) bool {

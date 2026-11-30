@@ -174,6 +174,45 @@ func TestFlow_Regrid(t *testing.T) {
 		h.wantApplies([]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w3", "w4"}, Moved: []string{"w2", "w3"}}})
 	})
 
+	run("WindowsPastADesktopsCapacityMoveOnBeforeTheRegrid", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(2, "d2"), planWindow(3, "d2"), planWindow(4, "d2"), planWindow(5, "d2")}
+		for n := 2; n <= 5; n++ {
+			h.seed(homed(n, "d2", n))
+		}
+		// Window 6, still being placed, sits on the desktop window 5 goes to.
+		h.windows = append(h.windows, planWindow(6, "d3"))
+		placing := homed(6, "d3", 0)
+		placing.SettledBy = 0
+		h.seed(placing)
+		h.report = h.landing
+		if err := regrid(h, "d2", offFor()); err != nil {
+			t.Fatalf("Regrid() error = %v", err)
+		}
+		ids := []string{"w2", "w3", "w4"}
+		h.wantApplies([]ApplyOrder{
+			{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 2, Zones: []string{"w5", "w6"}, Moved: []string{"w5"}},
+			{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: ids, Moved: []string{}},
+			{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: ids, Moved: ids},
+		})
+	})
+
+	run("AMoveThatFindsTheScriptLockTakenFailsTheRegrid", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(2, "d2"), planWindow(3, "d2"), planWindow(4, "d2"), planWindow(5, "d2")}
+		for n := 2; n <= 5; n++ {
+			h.seed(homed(n, "d2", n))
+		}
+		// Only the move's apply finds the lock taken.
+		h.report = func(order ApplyOrder) (ApplyReport, error) {
+			if len(h.applies) == 1 {
+				return ApplyReport{}, errScriptLockBusy
+			}
+			return movedReport(order)
+		}
+		if err := regrid(h, "d2", offFor()); !errors.Is(err, errScriptLockBusy) {
+			t.Errorf("Regrid() error = %v; want %v", err, errScriptLockBusy)
+		}
+	})
+
 	run("AStandingGridIsLeftUntouched", func(t *testing.T, h *flowHarness) {
 		h.windows = []Window{planWindow(2, "d2"), planWindow(3, "d2")}
 		h.tiles = map[string][]Tile{"d2": {{Windows: []string{"w3"}}, {Windows: []string{"w2"}}}}

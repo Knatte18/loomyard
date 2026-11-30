@@ -125,7 +125,12 @@ func (c *reedCLI) retileCmd() *cobra.Command {
 remembers back on its home desktop, tiled in its zone, and returns once
 KWin has been told. It takes the lock window placement takes, so it waits
 for a placement that is under way, and no window opens into the grid it
-builds. Each home desktop's grid holds the hub's windows homed there in
+builds. A desktop holding more of these windows than its grid takes first
+gives this hub's windows past that number to later desktops with room,
+creating desktops when none has; they keep their homes. A window whose
+placement runs or whose mode is off or cannot be read, another hub's
+window, and a window the retile is taking home are not moved so.
+Each home desktop's grid holds the hub's windows homed there in
 their remembered order, then the other windows there that this hub or
 another hub on the machine placed, as they stand, one zone each, spread
 over the fewest rows; a window that belongs to no hub takes no zone and
@@ -133,15 +138,17 @@ is never moved off its desktop. A desktop whose
 grid already stands so is left untouched. A home is found by its
 desktop's name, or else its position, once its desktop's id is gone.
 
-A window is left where it is while its placement still runs, when window
+A window is not taken home while its placement still runs, when window
 placement is off for its worktree, when it is minimized, when it has no
 home desktop or its home is no longer a desktop, and when its home has no
-zone left for it. A window moved by hand to another desktop takes that
+zone left for it; it stays where it is unless its desktop is over
+capacity. A window moved by hand to another desktop takes that
 desktop as its home once another window is placed, and retile then leaves
 it there.
 
 The envelope lists the windows "retiled", the windows "in_place" and the
-windows "not_placed" with the reason for each. It runs only from a
+windows "not_placed" with the reason for each, and under "overflowed" the
+windows moved off a desktop over its capacity. It runs only from a
 terminal of the KDE Plasma 6 Wayland session the windows are on.
 
 Example:
@@ -166,13 +173,14 @@ Example:
 			}
 			report, err := retileHubWindows(ctx, location)
 			fields := map[string]any{
+				"overflowed": report.Overflowed,
 				"retiled":    report.Retiled,
 				"in_place":   report.InPlace,
 				"not_placed": report.NotPlaced,
 			}
 			if err != nil {
 				// A retile cut short has moved windows, so its error envelope keeps the lists.
-				if len(report.Retiled)+len(report.InPlace)+len(report.NotPlaced) == 0 {
+				if len(report.Overflowed)+len(report.Retiled)+len(report.InPlace)+len(report.NotPlaced) == 0 {
 					fields = nil
 				}
 				clihelp.SetExit(ctx, output.ErrFields(out, fmt.Sprintf("%s: %v", retileVerbName, err), fields))

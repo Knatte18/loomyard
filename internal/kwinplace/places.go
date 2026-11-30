@@ -170,7 +170,7 @@ type ReportUpdate struct {
 	Landed string
 	// Overflowed reports that the window landed off its home because the home was full.
 	Overflowed bool
-	// Fallback reports that the window was anchored on the current desktop for want of a parent's place.
+	// Fallback reports that the window was anchored on a stand-in for its parent's unknown place.
 	Fallback bool
 	// HomeGone reports that the window's remembered home is no longer a desktop.
 	HomeGone bool

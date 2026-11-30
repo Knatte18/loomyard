@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -168,7 +169,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 	}
 
 	// The prime's own window has no parent, and an empty slug names the prime to the settings chain.
-	slug, parent := "", ""
+	slug, parent, parentTitle := "", "", ""
 	if !window.prime {
 		slug = window.worktree
 		parent, err = hubgeom.ParentOf(prime, window.worktree)
@@ -178,6 +179,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		if parent == "" {
 			parent = primeName
 		}
+		parentTitle = boardengine.ConsoleWindowTitle(window.hubPath, primeName, parent)
 	}
 
 	// The load's refusals of a desktop key name the command that sets it.
@@ -198,7 +200,9 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		PID:           window.pid,
 		Prime:         window.prime,
 		Parent:        parent,
+		ParentTitle:   parentTitle,
 		Mode:          mode,
+		ModeOf:        retileWindowMode(prime, primeName, desktop.WindowPlacement),
 		MinTileWidth:  desktop.Tiling.MinTileWidth,
 		MinTileHeight: desktop.Tiling.MinTileHeight,
 		Worktrees:     func() ([]string, error) { return hubWorktreeNames(location.AnchorPath()) },

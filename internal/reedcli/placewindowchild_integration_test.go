@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/desktophook"
@@ -33,10 +34,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/kwinplace"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/standalonestate"
+	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -255,13 +258,36 @@ func TestRetileFlow_TellsTheOtherHubs(t *testing.T) {
 	}
 }
 
-// TestPlacementRequest resolves the prime's window and a task's under it, over one hub.
+// TestPlacementRequest resolves the prime's window, a task's under it and a task's under a beam, over one hub.
 func TestPlacementRequest(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
+	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.AddPair(t, h, "task")
+	hubforge.AddPairWith(t, h, "b", fabricengine.AddOptions{SkipPush: true, Beam: true})
+	hubforge.AddPairWith(t, h, "member", fabricengine.AddOptions{SkipPush: true, Parent: "b"})
+	boardConfig, err := boardengine.LoadConfig(configengine.Dirs{Board: h.BoardDir()}, "board")
+	if err != nil {
+		t.Fatalf("load board config: %v", err)
+	}
+	boardConfig.Path, boardConfig.SkipGit = h.BoardDir(), true
+	beam, err := boardengine.New(boardConfig).UpsertTask(map[string]any{"slug": "b", "kind": "project", "title": "b", "labels": []string{"bug"}})
+	if err != nil {
+		t.Fatalf("seed the beam's board entry: %v", err)
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatalf("machine name: %v", err)
+	}
+	if _, err := boardengine.SetOwners(h.BoardDir(), boardengine.OwnerRequest{Machine: machine, Slugs: []string{"b"}, Beam: true}); err != nil {
+		t.Fatalf("flag b as a beam: %v", err)
+	}
+	shortname, found := fabricengine.ReadShortname(fabriclayout.BoltDir(h.Location.HubPath))
+	if !found {
+		t.Fatal("the hub records no shortname")
+	}
 	setMachineDesktop(t, h,
 		yamlengine.KV{Key: "window_placement", Value: "same"},
 		yamlengine.KV{Key: "tiling.min_tile_width", Value: "400"},
@@ -272,7 +298,7 @@ func TestPlacementRequest(t *testing.T) {
 		t.Fatalf("set the task's beam key: %v", err)
 	}
 	primeName := h.Location.WorktreeName
-	wantWorktrees := []string{primeName, "task"}
+	wantWorktrees := []string{primeName, "task", "b", "member"}
 	slices.Sort(wantWorktrees)
 	otherBoltDir := fabriclayout.BoltDir(recordMachineHub(t))
 
@@ -281,10 +307,15 @@ func TestPlacementRequest(t *testing.T) {
 		worktree   string
 		prime      bool
 		wantParent string
-		wantMode   string
+		// wantParentTitle is the title the parent's window opens with.
+		wantParentTitle string
+		wantMode        string
 	}{
 		{name: "PrimeTakesTheMachinesMode", worktree: primeName, prime: true, wantMode: "same"},
-		{name: "TaskTakesItsOwnModeUnderThePrime", worktree: "task", wantParent: primeName, wantMode: "next"},
+		{name: "TaskTakesItsOwnModeUnderThePrime", worktree: "task", wantParent: primeName,
+			wantParentTitle: "ORCH [" + shortname + ":P0] root", wantMode: "next"},
+		{name: "TaskUnderABeamIsTitledByTheBeam", worktree: "member", wantParent: "b",
+			wantParentTitle: "ORCH [" + shortname + ":" + beam.Handle + "] b", wantMode: "same"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -302,6 +333,12 @@ func TestPlacementRequest(t *testing.T) {
 			if got.Parent != tt.wantParent || got.Mode != tt.wantMode || got.MinTileWidth != 400 || got.MinTileHeight != 300 {
 				t.Errorf("placementRequest() = parent %q, mode %q, tile %dx%d; want %q, %q, 400x300",
 					got.Parent, got.Mode, got.MinTileWidth, got.MinTileHeight, tt.wantParent, tt.wantMode)
+			}
+			if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
+				t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
+			}
+			if got.ParentTitle != tt.wantParentTitle {
+				t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
 			}
 			// The record is shared by the package's tests, so it may hold further hubs.
 			if !slices.Contains(got.OtherBoltDirs, otherBoltDir) {

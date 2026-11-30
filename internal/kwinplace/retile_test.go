@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func (h *flowHarness) wantReport(got RetileReport, err error, want RetileReport,
 	if err != nil {
 		h.t.Fatalf("Retile() error = %v", err)
 	}
-	for _, list := range []*[]RetiledWindow{&want.Retiled, &want.InPlace} {
+	for _, list := range []*[]RetiledWindow{&want.Overflowed, &want.Retiled, &want.InPlace} {
 		if *list == nil {
 			*list = []RetiledWindow{}
 		}
@@ -135,7 +136,7 @@ func TestFlow_Retile(t *testing.T) {
 	run("WindowsLeftWhereTheyAreAreNamed", func(t *testing.T, h *flowHarness) {
 		minimized := planWindow(3, "d1")
 		minimized.Minimized = true
-		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), minimized, planWindow(4, "d1"), planWindow(5, "d1"), planWindow(6, "d1")}
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), minimized, planWindow(4, "d1"), planWindow(5, "d1"), planWindow(6, "d3")}
 		h.seed(Entry{Worktree: "t1", PID: 1, Title: "T1!", Home: "d2"})
 		h.seed(homed(2, "d2", 0))
 		h.seed(homed(3, "d2", 1))
@@ -415,7 +416,7 @@ func TestFlow_Retile(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("Retile() error = %v; want %v", err, context.Canceled)
 		}
-		want := RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}, InPlace: []RetiledWindow{}, NotPlaced: []UnplacedWindow{}}
+		want := RetileReport{Overflowed: []RetiledWindow{}, Retiled: []RetiledWindow{{"t1", "B1"}}, InPlace: []RetiledWindow{}, NotPlaced: []UnplacedWindow{}}
 		if diff := cmp.Diff(want, got); diff != "" {
 			t.Errorf("Retile() report mismatch (-want +got):\n%s", diff)
 		}
@@ -465,6 +466,97 @@ func TestFlow_Retile(t *testing.T) {
 			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w1", "w2"}, Moved: []string{"w1", "w2"}}})
 		if last := ReadPlaces(h.path)["t2"].LastDesktop; last != "" {
 			t.Errorf("last desktop of t2 = %q; want none", last)
+		}
+	})
+
+	// The screen takes three zones, d1 holds four windows of the hub and d2 is full, so one of d1's goes to d3.
+	// Window 4 comes last on d1 and its mode is off, so window 3 goes in its place.
+	run("AWindowPastADesktopsCapacityGoesToTheNextWithRoom", func(t *testing.T, h *flowHarness) {
+		h.windows, h.tiles = nil, map[string][]Tile{}
+		for n := 1; n <= 7; n++ {
+			desktop, key := "d1", n
+			if n > 4 {
+				desktop = "d2"
+			}
+			h.windows = append(h.windows, planWindow(n, desktop))
+			h.seed(homed(n, desktop, key))
+			if n != 3 {
+				h.tiles[desktop] = append(h.tiles[desktop], Tile{Windows: []string{h.windows[n-1].InternalID}})
+			}
+		}
+		h.report = h.landing
+		got, err := h.retile(offFor("t4"))
+		h.wantReport(got, err,
+			RetileReport{
+				Overflowed: []RetiledWindow{{"t3", "B2"}},
+				InPlace:    []RetiledWindow{{"t1", "B0"}, {"t2", "B0"}, {"t5", "B1"}, {"t6", "B1"}, {"t7", "B1"}},
+				NotPlaced:  []UnplacedWindow{{"t4", reasonOff}, {"t3", reasonFull}},
+			},
+			[]ApplyOrder{
+				{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 1, Zones: []string{"w3"}, Moved: []string{"w3"}},
+				{TilingOutput: "DP", Desktop: "d1", Rows: 1, Cols: 3, Zones: []string{"w1", "w2", "w4"}, Moved: []string{}},
+			})
+	})
+
+	run("AWindowPastTheLastDesktopsCapacityGetsANewDesktop", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(1, "d3"), planWindow(2, "d3"), planWindow(3, "d3"), planWindow(4, "d3")}
+		for n := 1; n <= 4; n++ {
+			h.seed(homed(n, "", 0))
+		}
+		h.report = h.landing
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{
+				Overflowed: []RetiledWindow{{"t4", ""}},
+				NotPlaced:  []UnplacedWindow{{"t1", reasonNoHome}, {"t2", reasonNoHome}, {"t3", reasonNoHome}, {"t4", reasonNoHome}},
+			},
+			[]ApplyOrder{
+				{TilingOutput: "DP", Desktop: "new3", Rows: 1, Cols: 1, Zones: []string{"w4"}, Moved: []string{"w4"}},
+				{TilingOutput: "DP", Desktop: "d3", Rows: 1, Cols: 3, Zones: []string{"w1", "w2", "w3"}, Moved: []string{}},
+			})
+		if want := [][]NewDesktop{{{Position: 3}}}; !reflect.DeepEqual(h.creates, want) {
+			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
+		}
+	})
+
+	// d1 holds one window too many, and window 7 is on its way home to d2, which fills it.
+	run("RoomIsLeftForAWindowOnItsWayHome", func(t *testing.T, h *flowHarness) {
+		h.windows = nil
+		for n, desktop := range []string{"d1", "d1", "d1", "d1", "d2", "d2", "d3"} {
+			h.windows = append(h.windows, planWindow(n+1, desktop))
+		}
+		for n := 1; n <= 3; n++ {
+			h.seed(homed(n, "d1", n))
+		}
+		h.seed(homed(4, "", 0))
+		for n := 5; n <= 7; n++ {
+			h.seed(homed(n, "d2", n))
+		}
+		h.report = h.landing
+		got, err := h.retile(nil)
+		if err != nil {
+			t.Fatalf("Retile() error = %v", err)
+		}
+		if diff := cmp.Diff([]RetiledWindow{{"t4", "B2"}}, got.Overflowed); diff != "" {
+			t.Errorf("Retile() overflowed mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff([]UnplacedWindow{{"t4", reasonNoHome}}, got.NotPlaced); diff != "" {
+			t.Errorf("Retile() not placed mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	run("AWindowOnItsWayHomeIsNotMovedOn", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(1, "d3"), planWindow(2, "d3"), planWindow(3, "d3"), planWindow(4, "d3")}
+		for n, home := range []string{"d1", "d1", "d2", "d2"} {
+			h.seed(homed(n+1, home, n))
+		}
+		h.report = h.landing
+		got, err := h.retile(nil)
+		if err != nil {
+			t.Fatalf("Retile() error = %v", err)
+		}
+		if len(got.Overflowed) != 0 || len(h.creates) != 0 {
+			t.Errorf("overflowed, created desktops = %+v, %+v; want none", got.Overflowed, h.creates)
 		}
 	})
 
