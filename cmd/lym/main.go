@@ -125,6 +125,30 @@ func runCommand(cmd *cobra.Command) bool {
 	return cmd.Annotations[clihelp.RunProcessAnnotation] == clihelp.AnnotationEnabled
 }
 
+// readStandingPassages reads the standing instructions heddle holds in boltDir for a session of engine in strand role role.
+// It is a shuttleengine.PassageReader.
+// File entries that cannot be read are logged and left out, so the session still gets its passages.
+func readStandingPassages(boltDir, engine, role string) (shuttleengine.Standing, error) {
+	renderer := heddleengine.Renderer{}
+	passages, err := renderer.Passages(boltDir, engine, role)
+	if err != nil {
+		return shuttleengine.Standing{}, err
+	}
+	fileEntries, err := renderer.FileEntries(boltDir, engine)
+	if err != nil {
+		logger.Warn("lym: the instruction file entries are unreadable, so the launch manifest lists none of them; run `lym heddle list` to inspect the store", "engine", engine, "error", err)
+		fileEntries = nil
+	}
+	converted := func(entries []heddleengine.Passage) []shuttleengine.Passage {
+		var out []shuttleengine.Passage
+		for _, entry := range entries {
+			out = append(out, shuttleengine.Passage(entry))
+		}
+		return out
+	}
+	return shuttleengine.Standing{Passages: converted(passages), FileEntries: converted(fileEntries)}, nil
+}
+
 // newRoot builds the lym cobra root with all module subcommands, --json flag, and JSON help.
 func newRoot() *cobra.Command {
 	var verbosity int
@@ -179,25 +203,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 				// Every session launched in a hub appends the passages heddle stores for its engine and role.
 				// An orch session's passages include the orch-prompt ones.
 				// The launch also learns the entries of the instruction file its engine reads.
-				shuttleengine.InstallPassageReader(func(boltDir, engine, role string) (shuttleengine.Standing, error) {
-					renderer := heddleengine.Renderer{}
-					passages, err := renderer.Passages(boltDir, engine, role)
-					if err != nil {
-						return shuttleengine.Standing{}, err
-					}
-					fileEntries, err := renderer.FileEntries(boltDir, engine)
-					if err != nil {
-						return shuttleengine.Standing{}, err
-					}
-					converted := func(entries []heddleengine.Passage) []shuttleengine.Passage {
-						var out []shuttleengine.Passage
-						for _, entry := range entries {
-							out = append(out, shuttleengine.Passage(entry))
-						}
-						return out
-					}
-					return shuttleengine.Standing{Passages: converted(passages), FileEntries: converted(fileEntries)}, nil
-				})
+				shuttleengine.InstallPassageReader(readStandingPassages)
 			}
 			// Seeding must never block a command from running, regardless of its outcome.
 			seedStencils(cmd)
