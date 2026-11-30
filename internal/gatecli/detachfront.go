@@ -374,6 +374,9 @@ func (r testRequest) words() []string {
 	if r.noCarry {
 		words = append(words, "--"+gateslot.NoCarryFlag)
 	}
+	if r.diff {
+		words = append(words, "--"+gateslot.DiffFlag)
+	}
 	if r.copies > 0 {
 		add("copies", strconv.Itoa(r.copies))
 	}

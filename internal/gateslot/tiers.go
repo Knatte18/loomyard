@@ -132,6 +132,11 @@ func (k GateKey) Reuses() bool {
 	return k.Reuse == nil || *k.Reuse
 }
 
+// RunsWhole reports whether the key has scope all, whose call runs every tier over the whole tree.
+func (k GateKey) RunsWhole() bool {
+	return k.Scope == scopeAll
+}
+
 // CardGateKey is the name of the gate.yaml key that runs a card's gate, the one key whose agent call may hold a fixer.
 const CardGateKey = "card"
 
@@ -519,6 +524,15 @@ func (c Config) AgentGateCallWithMainPackages(key string, cards ...string) (stri
 // NoCarryFlag is the `lym gate test` flag, without its dashes, that keeps a green run from being carried for one call.
 // A call with it runs its tests even over an unchanged tree.
 const NoCarryFlag = "no-carry"
+
+// DiffFlag is the `lym gate test` flag, without its dashes, that runs a `--gate` key of scope all over the diff scope.
+const DiffFlag = "diff"
+
+// DiffCall returns call, a `lym gate test --gate` call of a key of scope all with no `--`, and DiffFlag added last.
+// The call then runs the key's tiers over the diff from the merge base with the parent branch, not the whole tree.
+func DiffCall(call string) string {
+	return call + " --" + DiffFlag
+}
 
 // StopOnFailFlag is the `lym gate test` flag, without its dashes, that ends a call at its first failed run.
 const StopOnFailFlag = "stop-on-fail"

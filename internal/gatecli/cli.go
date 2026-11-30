@@ -75,14 +75,14 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 	var tiers []int
 	var upto, copies int
 	var cards []string
-	var all, guards, wait, mainPackages, stopOnFail, noCarry bool
+	var all, guards, wait, mainPackages, stopOnFail, noCarry, diff bool
 	testCmd := &cobra.Command{
 		Use:         "test [<targets>...]",
 		Short:       "run the hub's test tiers once their gate slots are free",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers, in ascending tier number, going on past a failed one unless --stop-on-fail ends the call there.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names, and goes with none of --tier, --upto, --all and --base.
-A key of scope card needs --card <id> per card, scope all runs every tier whole, and scope diff takes the default diff scope.
+A key of scope card needs --card <id> per card, scope all runs every tier whole bar --diff, scope diff the default diff scope.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
@@ -114,7 +114,7 @@ Examples:
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
-				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry,
+				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff,
 				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
 			}
 			if dash := cmd.ArgsLenAtDash(); dash >= 0 {
@@ -140,6 +140,7 @@ Examples:
 	testCmd.Flags().BoolVar(&guards, "guards", false, "after the listed tiers, run every //lym:guard test of the module under the tier its file belongs to")
 	testCmd.Flags().BoolVar(&stopOnFail, gateslot.StopOnFailFlag, false, "end the call at its first failed run, so no later tier, vet or guard run starts")
 	testCmd.Flags().BoolVar(&noCarry, gateslot.NoCarryFlag, false, "run every tier of the call even where its last green run covers the unchanged tree")
+	testCmd.Flags().BoolVar(&diff, gateslot.DiffFlag, false, "with --gate naming a key of scope all, run its tiers over the diff from the merge base with the parent branch instead of the whole tree")
 	testCmd.Flags().IntVar(&copies, "copies", 0, "with --gate and explicit targets, run this many copies of the key's one tier side by side inside one slot lease; 0 is off")
 	testCmd.Flags().BoolVar(&wait, "wait", false, "run the tiers in this process and block until they end, instead of in the detached runner an agent call starts or joins")
 	cmd.AddCommand(testCmd)
@@ -198,6 +199,8 @@ type testRequest struct {
 	stopOnFail bool
 	// noCarry is the --no-carry flag: every tier of the call runs as a carry: false tier does, so no green record is carried.
 	noCarry bool
+	// diff is the --diff flag: a --gate key of scope all runs its tiers over the computed scope instead of the whole tree.
+	diff bool
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
 	// copiesRun is how many copies the tier run in progress runs; 0 runs the tier once.

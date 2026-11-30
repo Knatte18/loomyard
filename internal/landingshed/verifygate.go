@@ -47,6 +47,12 @@ type verifyGate struct {
 	// onFlakyPass, when set, makes check run a failure of test runs once more on the same head before judging it.
 	// It gets each failure that rerun did not repeat; nil runs no rerun.
 	onFlakyPass func(flakyPass)
+	// overDiff makes the gate run its key's call over the diff from the merge base, through gateslot.DiffCall.
+	overDiff bool
+	// treePasses returns the commands whose pass the verified-tree record holds for HEAD's tree; nil reads none.
+	treePasses func() ([]string, error)
+	// runsWhole reports whether the named gate key has scope all; nil reports no key as such.
+	runsWhole func(gateKey string) (bool, error)
 }
 
 // flakyPass is a failed verify that passed when run once more on the same head.
@@ -154,6 +160,7 @@ func newBatchGate(deps Deps) verifyGate {
 
 // newVerifyGate copies the gate's told values from deps and wires the real verifytree functions.
 func newVerifyGate(deps Deps) verifyGate {
+	paths := verifytree.NewPaths(deps.WorktreeRoot, deps.VerifyDir)
 	return verifyGate{
 		key:         deps.GateKey,
 		command:     deps.VerifyCommand,
@@ -161,13 +168,63 @@ func newVerifyGate(deps Deps) verifyGate {
 		tiers:       deps.GateTiers,
 		waitMark:    deps.VerifyWaitMark,
 		hold:        deps.VerifyHold,
-		paths:       verifytree.NewPaths(deps.WorktreeRoot, deps.VerifyDir),
+		paths:       paths,
 		dirty:       verifytree.DirtyPaths,
 		now:         time.Now,
 		verify: func(ctx context.Context, p verifytree.Paths, site verifytree.Site, command string) (verifytree.Result, error) {
 			return verifytree.Verify(ctx, p, site, command)
 		},
+		treePasses: func() ([]string, error) {
+			tree, err := verifytree.HeadTree(deps.WorktreeRoot)
+			if err != nil {
+				return nil, err
+			}
+			return verifytree.PassesOnTree(paths, tree), nil
+		},
+		runsWhole: deps.GateRunsWhole,
 	}
+}
+
+// keyRunsWhole reports whether the gate's own key has scope all, the one scope the diff form narrows.
+// A gate told no lookup reports false, and so does a lookup that fails, which it logs for producer.
+func (g verifyGate) keyRunsWhole(producer string) bool {
+	if g.runsWhole == nil {
+		return false
+	}
+	whole, err := g.runsWhole(g.key)
+	if err != nil {
+		logger.Warn("landingshed: could not read the gate key's scope, so the gate runs its call as it is", "producer", producer, "gate", g.key, "cause", err)
+		return false
+	}
+	if !whole {
+		logger.Info("landingshed: the gate key's scope is not all, so the gate runs its call as it is", "producer", producer, "gate", g.key)
+	}
+	return whole
+}
+
+// passedByAnotherCall reports whether the verified-tree record holds another command's pass of HEAD's tree.
+// The call of the gate's own key does not count, whether it ran whole or over the diff.
+// Neither does a call that carries `--` arguments or `--card` ids, which runs a selection of tests, nor a red-first call.
+// A gate told no command or no record read reports false, and so does a read that fails, which it logs for producer.
+func (g verifyGate) passedByAnotherCall(producer string) bool {
+	if g.command == nil || g.treePasses == nil {
+		return false
+	}
+	own, err := g.command(g.key)
+	if err != nil {
+		logger.Warn("landingshed: could not read the gate command, so the gate runs whole", "producer", producer, "cause", err)
+		return false
+	}
+	passes, err := g.treePasses()
+	if err != nil {
+		logger.Warn("landingshed: could not read which verifies passed the tree, so the gate runs whole", "producer", producer, "cause", err)
+		return false
+	}
+	return slices.ContainsFunc(passes, func(command string) bool {
+		return command != own && command != gateslot.DiffCall(own) &&
+			!strings.Contains(command, " -- ") && !strings.Contains(command, " --card ") &&
+			!strings.HasPrefix(command, gateslot.RedFirstCall(""))
+	})
 }
 
 // markWait sets the driver strand's pane mark to label, started now, and clears it when label is empty.
@@ -231,7 +288,8 @@ func listShown(items []string) string {
 	return list
 }
 
-// gateCall reads the call of the row's gate key for producer, and the verify site it runs at.
+// gateCall reads the call of the row's gate key for producer, over the diff when the gate is told overDiff,
+// and the verify site it runs at.
 // The site's base command, when the gate is told one, is the command whose record entry every pass keeps.
 // ok is false when no command is wired, and when the source carries none for the key;
 // the latter logs skipped as a warning, with the producer and fields.
@@ -245,6 +303,9 @@ func (g verifyGate) gateCall(producer, skipped string, fields ...any) (command s
 	if command == "" {
 		logger.Warn(skipped, append([]any{"producer", producer}, fields...)...)
 		return "", verifytree.Site{}, false, nil
+	}
+	if g.overDiff {
+		command = gateslot.DiffCall(command)
 	}
 	site = verifytree.Site{Label: producer, Hold: g.hold}
 	if g.baseCommand != nil {

@@ -10,7 +10,7 @@
 //
 // # Verb
 //
-// The form is `lym gate test [-C <dir>] [--gate <key>] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [<targets>...] [-- <args>]`.
+// The form is `lym gate test [-C <dir>] [--gate <key> [--diff]] [--tier N]... [--upto N] [--card <id>]... [--main-packages] [--base <rev>] [--all] [--guards] [--stop-on-fail] [--no-carry] [--copies N] [--wait] [<targets>...] [-- <args>]`.
 // It runs the tiers the hub declares in gate.yaml in ascending tier number.
 // It then runs the vet step and the guard step below when they are planned.
 // A run that fails does not stop the call: every later tier, vet and guard run still runs,
@@ -36,6 +36,9 @@
 // In a hub that declares no tier at all, a `--gate` call runs the key's lints and no tier.
 // A key of scope `card` takes the `--card` ids and is refused without one.
 // A key of scope `all` is the `--all` form, and `diff` is the computed form.
+// `--diff` beside a key of scope `all` runs the computed form instead.
+// A landing gate takes it when its merge-in brought no parent commits and another verify passed the same tree.
+// `--diff` with no `--gate`, or beside a key of another scope, is refused.
 // A key of scope `marked` runs only the tests marked for it, as Held tests below says.
 // Explicit `<targets>` beside `--gate` replace the key's scope, bar a key of scope `marked`, whose call they narrow.
 // Each run record carries the key as `gate_key`.
@@ -166,7 +169,7 @@
 // each other listed tier passes with zero discovered and takes no slot, and only the guard step runs.
 // A tier with `carry: false` runs whole over its `all_targets` under every scope form but explicit targets.
 // The import graph cannot see everything a narrower run skips, such as `go build ./...`;
-// the whole runs at `final` and `landing` cover that.
+// the whole runs at `final` and `landing` cover that, bar a landing gate a `--diff` call narrows.
 //
 // Under the `dotnet` scoper the forms are derived through `dotnetimpact` over test projects and their classes.
 // A narrowed share runs each selected test project once in the tier's `dir`.
@@ -181,6 +184,7 @@
 // A narrowed project invocation is partial and writes no green entry.
 // The class closure misses only references that never spell a changed type's name;
 // the gates that run whole, such as `parent-align` and `finalize`, catch those.
+// A landing gate a `--diff` call narrows is not one of them.
 //
 // Once the config is loaded, planning refuses these before any slot, naming `lym config gate`:
 // words after `--` for a tier whose command lacks `{args}`;

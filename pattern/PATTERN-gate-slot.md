@@ -122,6 +122,8 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   The base command is the `final` call in a tapestry run and the `landing` call in a darn run,
   so a landing-list pass keeps the entry the next round diffs from.
   A darn Finalize runs its `finalize` key's call over the touched trees' targets instead, for a tree-scoped diff.
+  Finalize runs its call with `--diff`, through `gateslot.DiffCall`, when its merge-in under the lock brought no parent commits,
+  the key has scope `all` and the verified-tree record holds another call's pass of the merged tree.
   The call is resolved each time it runs and is one `lym gate test --wait` call;
   an empty one, rendered when no touched tree contributes a target, runs nothing.
   A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,

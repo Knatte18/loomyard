@@ -21,6 +21,19 @@ func gateCallSource(dirs configengine.Dirs) func(key string) (string, error) {
 	}
 }
 
+// gateRunsWholeLookup returns a lookup of whether a named gate has scope all.
+// The lookup loads the config over dirs at each call.
+func gateRunsWholeLookup(dirs configengine.Dirs) func(gate string) (bool, error) {
+	return func(gate string) (bool, error) {
+		cfg, err := gateslot.LoadConfig(dirs)
+		if err != nil {
+			return false, err
+		}
+		key, err := cfg.Gate(gate)
+		return key.RunsWhole(), err
+	}
+}
+
 // gateTiersLookup returns a lookup of a named gate's tier list that loads the config over dirs at each call.
 func gateTiersLookup(dirs configengine.Dirs) func(gate string) ([]int, error) {
 	return func(gate string) ([]int, error) {

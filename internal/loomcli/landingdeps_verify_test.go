@@ -76,6 +76,11 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 	if got, err := deps.GateTiers("finalize"); err != nil || !slices.Equal(got, []int{0, 1}) {
 		t.Errorf("GateTiers(finalize) = (%v, %v), want ([0 1], nil)", got, err)
 	}
+	for gate, want := range map[string]bool{"finalize": true, "code-burler-fix": false} {
+		if got, err := deps.GateRunsWhole(gate); err != nil || got != want {
+			t.Errorf("GateRunsWhole(%s) = (%t, %v), want (%t, nil)", gate, got, err, want)
+		}
+	}
 
 	// An edit between two calls is seen: the finalize key names a tier the hub does not declare.
 	edited := strings.NewReplacer("  finalize: {tiers: [0, 1]", "  finalize: {tiers: [0, 7]").Replace(gateConfigWithTwoTiers())

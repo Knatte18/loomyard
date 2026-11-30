@@ -7,6 +7,7 @@
 // A record in an older format, or a malformed one, reads as no record.
 // A caller's own cancel is a returned error and no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot), so a pass at one site lets the next site skip.
+// PassesOnTree names the commands whose pass the record holds for a tree, so a site can see which other sites passed it.
 //
 // Verify takes no gate slot and applies no timeout.
 // Each command is one `lym gate test --wait` call, or such calls joined by `&&`, bounded by the gate.

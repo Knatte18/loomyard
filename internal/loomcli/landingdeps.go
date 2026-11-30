@@ -313,6 +313,7 @@ func landingDeps(
 		VerifyCommand:  verify.command,
 		BaseCommand:    verify.baseCommand,
 		GateTiers:      verify.gateTiers,
+		GateRunsWhole:  verify.gateRunsWhole,
 		FailingTests:   failingTestsOf,
 		TraceFailure:   traceFailure,
 		VerifyDir:      verifytree.Dir(l.AnchorPath()),
@@ -900,6 +901,8 @@ type verifySource struct {
 	baseCommand func() (string, error)
 	// gateTiers lists the tier numbers of a named gate, read from the hub's gate config at each call.
 	gateTiers func(gate string) ([]int, error)
+	// gateRunsWhole reports whether a named gate has scope all, read from the hub's gate config at each call.
+	gateRunsWhole func(gate string) (bool, error)
 }
 
 // planVerifySource returns loom's verify source.
@@ -911,9 +914,10 @@ func planVerifySource(l *lymcwd.Location) verifySource {
 	dirs := fabricengine.ConfigDirs(l)
 	call := gateCallSource(dirs)
 	return verifySource{
-		command:     call,
-		baseCommand: func() (string, error) { return call("code-burler-fix") },
-		gateTiers:   gateTiersLookup(dirs),
+		command:       call,
+		baseCommand:   func() (string, error) { return call("code-burler-fix") },
+		gateTiers:     gateTiersLookup(dirs),
+		gateRunsWhole: gateRunsWholeLookup(dirs),
 	}
 }
 

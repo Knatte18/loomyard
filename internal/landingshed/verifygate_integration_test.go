@@ -2,6 +2,7 @@
 // It runs them with real shell commands, and pins the record-keyed behaviour the unit tests fake.
 // The log holds the command's output on a pass and a fail.
 // A verify interrupted before the record write runs again, and a no-op merge onto a verified tree skips it.
+// It also drives Finalize's narrowing of its gate over a real record and gate config.
 
 package landingshed
 
@@ -13,9 +14,109 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
+
+// gateRunsWholeOver returns a scope lookup over a real gate config whose `finalize` key has scope.
+// An empty scope writes no config, so every lookup fails.
+func gateRunsWholeOver(t *testing.T, scope string) func(string) (bool, error) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, lymdirs.LymDirName), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dirs := configengine.Dirs{Anchor: dir, Board: dir}
+	if scope != "" {
+		key := []yamlengine.KV{{Key: "gates.finalize", Value: "{tiers: [0], scope: " + scope + "}"}}
+		if _, err := configengine.Set(dirs, gateslot.ConfigSpec(), configengine.LayerDefault, key); err != nil {
+			t.Fatalf("configengine.Set() error = %v", err)
+		}
+	}
+	return func(gate string) (bool, error) {
+		cfg, err := gateslot.LoadConfig(dirs)
+		if err != nil {
+			return false, err
+		}
+		key, err := cfg.Gate(gate)
+		return key.RunsWhole(), err
+	}
+}
+
+// TestFinalize_NarrowsTheGateToTheDiff pins when Finalize's gate runs its key over the diff from the merge base.
+// It runs over a real verified-tree record of a scratch repo, and the key's scope comes from a real gate config.
+// A fixer's change after a failed narrowed gate is gated by the key's own call.
+func TestFinalize_NarrowsTheGateToTheDiff(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	// own is the call of the row's gate key and other another verify's, each a command every shell passes.
+	const own, other = "echo finalize", "echo darn-write"
+	narrowed := gateslot.DiffCall(own)
+	tests := []struct {
+		name     string
+		upToDate bool
+		scope    string
+		// passes are the commands that pass the tree before Finalize is called.
+		passes []string
+		// noRepo makes the record read run over a directory that is no git repository.
+		noRepo bool
+		// gateFails fails the first gate, so the fixer commits a change.
+		gateFails bool
+		want      string
+	}{
+		{name: "an unmoved parent and another call's pass of the tree", upToDate: true, scope: "all", passes: []string{other, own}, want: narrowed},
+		{name: "an unmoved parent and only the key's own passes", upToDate: true, scope: "all", passes: []string{own, narrowed}, want: own},
+		{name: "only the pass of a few named tests", upToDate: true, scope: "all", passes: []string{other + " -- -run TestA"}, want: own},
+		{name: "only the pass of a card's call", upToDate: true, scope: "all", passes: []string{other + " --card 1"}, want: own},
+		{name: "a merge that brought parent commits", scope: "all", passes: []string{other}, want: own},
+		{name: "a record that cannot be read", upToDate: true, scope: "all", passes: []string{other}, noRepo: true, want: own},
+		{name: "a key of scope diff", upToDate: true, scope: "diff", passes: []string{other}, want: own},
+		{name: "a gate config that cannot be read", upToDate: true, passes: []string{other}, want: own},
+		{name: "a failed narrowed gate", upToDate: true, scope: "all", passes: []string{other}, gateFails: true, want: narrowed + "," + own},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			deps, _ := newGateScratch(t)
+			paths := verifytree.NewPaths(deps.WorktreeRoot, deps.VerifyDir)
+			for _, command := range tt.passes {
+				result, err := verifytree.Verify(context.Background(), paths, verifytree.Site{Label: "earlier"}, command)
+				if err != nil || result.Status != verifytree.StatusPassed {
+					t.Fatalf("Verify(%q) = (%+v, %v); want a pass", command, result, err)
+				}
+			}
+			if tt.noRepo {
+				deps.WorktreeRoot = t.TempDir()
+			}
+			deps.GateRunsWhole = gateRunsWholeOver(t, tt.scope)
+			wired := newVerifyGate(deps)
+
+			fx := newFinalizeGateFixture(t)
+			fx.fz.resolver = &countingResolver{onMerge: func(int) bool { return tt.upToDate }}
+			fx.fz.gate.command = func(string) (string, error) { return own, nil }
+			fx.fz.gate.treePasses, fx.fz.gate.runsWhole = wired.treePasses, wired.runsWhole
+			if tt.gateFails {
+				fx.lineChange = fabriclayout.LineChange{Lines: 3, Paths: []string{"a/a.go"}}
+				fx.scriptGate(verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1}, verifytree.Result{Status: verifytree.StatusPassed})
+				fx.seats.turns = []func(){fx.turn(t, fixedReport, "f1")}
+			}
+
+			outcome, ptr := fx.call(t)
+
+			fx.requireLanded(t, outcome, ptr)
+			if got := strings.Join(fx.gate.fake.commands, ","); got != tt.want {
+				t.Errorf("verify commands = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
 
 // newGateScratch returns a Deps over a fresh one-commit repo.
 // Its verify directory and counter file lie outside the worktree.

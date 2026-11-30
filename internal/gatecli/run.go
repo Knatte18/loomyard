@@ -410,6 +410,9 @@ func flagShapeRefusal(request testRequest) string {
 	if request.copies > 0 && len(request.targets) == 0 {
 		return "gate test: --copies runs the same explicit targets in every copy; way forward: name the packages to run as targets, then re-run the same command"
 	}
+	if request.diff && request.gate == "" {
+		return fmt.Sprintf("gate test: --%s runs a --gate key of scope all over the diff scope, and the call names no key; way forward: name a key of scope all with --gate, or drop --%s, then re-run the same command", gateslot.DiffFlag, gateslot.DiffFlag)
+	}
 	if request.tags != "" {
 		return fmt.Sprintf("gate test: --tags %q is refused, since a tier's own command sets its build tags; way forward: name the tier that compiles them with --tier, for example --tier 1, and re-run the same command", request.tags)
 	}
@@ -472,6 +475,9 @@ func gateKeyRefusal(cfg gateslot.Config, request testRequest) string {
 	}
 	if key.Scope == scopeCard && len(request.cards) == 0 && len(request.targets) == 0 {
 		return fmt.Sprintf("gate test: --gate %q has scope card, which runs the packages of the cards named; way forward: pass --card <id> once per card, then re-run the same command", request.gate)
+	}
+	if request.diff && key.Scope != scopeAll {
+		return fmt.Sprintf("gate test: --%s runs a key of scope all over the diff scope, and --gate %q has scope %s; way forward: drop --%s, or name a key of scope all, then re-run the same command", gateslot.DiffFlag, request.gate, key.Scope, gateslot.DiffFlag)
 	}
 	if request.copies > 0 && key.Scope == gateslot.ScopeMarked {
 		return fmt.Sprintf("gate test: --copies runs copies of a listed tier's run, and --gate %q has scope marked, whose tests run only in the guard step, which runs no copies; way forward: drop --copies, or name a key of scope diff or all, then re-run the same command", request.gate)

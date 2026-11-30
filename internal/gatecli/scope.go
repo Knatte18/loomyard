@@ -107,7 +107,7 @@ func (s scope) forTier(number int) scope {
 }
 
 // withGateScope returns request with the scope form its --gate key names in place of the scope flags.
-// A key of scope all is the --all form, and a key of scope diff is the computed form.
+// A key of scope all is the --all form, or the computed form under --diff, and a key of scope diff is the computed form.
 // A key of scope card keeps the --card ids; the other scopes drop them.
 // Explicit targets replace the key's scope, bar scope marked, and a call with no key is returned unchanged.
 func withGateScope(cfg gateslot.Config, request testRequest) testRequest {
@@ -116,7 +116,7 @@ func withGateScope(cfg gateslot.Config, request testRequest) testRequest {
 	}
 	switch cfg.Gates[request.gate].Scope {
 	case "all":
-		request.all = true
+		request.all = !request.diff
 		request.cards = nil
 	case "diff", gateslot.ScopeMarked:
 		request.cards = nil

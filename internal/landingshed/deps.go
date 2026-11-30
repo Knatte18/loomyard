@@ -364,6 +364,11 @@ type Deps struct {
 	// Told, and required wherever a failure record is written:
 	// a nil lookup would panic on a failing log with no tier summary line.
 	GateTiers func(gate string) ([]int, error)
+	// GateRunsWhole reports whether the named gate key has scope all, the one scope whose call may be narrowed to the diff.
+	// It is read at each narrowing decision.
+	// Nil, or an error, keeps the gate's call as it is.
+	// `internal/loomcli`'s `landingDeps` fills it.
+	GateRunsWhole func(gate string) (bool, error)
 	// VerifyWaitMark sets or clears the pane mark of the run's driver strand around the post-merge verify.
 	// It lets the wait show on screen.
 	// The gate clears the mark before each verify.

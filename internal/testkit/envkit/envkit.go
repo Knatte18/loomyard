@@ -228,6 +228,7 @@ func LandingDeps(t testing.TB, dir string) landingshed.Deps {
 		TaskHead:         func() (string, error) { return "head", nil },
 		BaseCommand:      func() (string, error) { return "lym gate test --wait --tier 0 --all", nil },
 		GateTiers:        fixedGateTiers,
+		GateRunsWhole:    func(string) (bool, error) { return true, nil },
 		VerifyHold:       verifytree.NewPauseHold(pauserecord.Geometry{}, nil),
 		Lock: landingshed.ParentLockDeps{
 			Store:          &parentlock.Store{Dir: filepath.Join(dir, "parent-lock")},

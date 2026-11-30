@@ -82,6 +82,13 @@
 // A failed run merges, gates and lands alone under the lock, with its own fixer.
 // A run with a conflict frees the lock and merges unlocked before it lands alone.
 // A run that lands alone merges the parent again and gates the merged tree under the lock.
+// That gate runs its key over the diff from the merge base, through `gateslot.DiffCall`, when three things hold:
+// the merge brought no parent commits, the key has scope all, and another verify of the run passed the same tree.
+// Otherwise it runs the key's call as it is.
+// Bound: no such landing runs a test the import graph cannot reach from the change.
+// A test reading another package's files is one example.
+// Bound: such a landing trusts the parent's tip as it stands, however that tip was made.
+// A whole gate, a narrowed one or a commit outside Finalize may have made it.
 // Finalize holds the lock until every way out of its locked pass.
 // It re-reads the lock record before each landing attempt.
 // A record that does not name the run, or an unreadable one, is Stuck with Halt.

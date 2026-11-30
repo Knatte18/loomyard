@@ -94,6 +94,8 @@ type Finalize struct {
 	// It is the base of the landed diff.
 	// It is empty when this process read none, as in a Finalize resumed past the merge.
 	parentHeadMerged string
+	// mergedUpToDate reports that the latest merge-in of this process found the task already holding the parent's tip.
+	mergedUpToDate bool
 	// flaky holds each gate failure of this process that passed when run once more on the same head.
 	flaky []flakyPass
 	// configBeforeMerge is the read of the task's config changes made before the current call's first merge of the parent.
@@ -1251,6 +1253,13 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // gateAndFix runs the `landing` gate over the merged tree and, on a failure, the merge fixer in finalize mode.
 // The gate skips a tree it already verified,
 // so a run that went right holds the lock for one merge, a skipped gate and the landing.
+// The gate runs its key over the diff from the merge base when three things hold.
+// The merge-in found the task already holding the parent's tip.
+// The row's gate key has scope all.
+// The verified-tree record holds another call's pass of the merged tree, such as the writer row's verify.
+// Narrowing then trusts the parent's tip as it stands.
+// That includes a tip that another narrowed landing or a commit outside Finalize made.
+// Any other pass runs the key's call as it is.
 // A passing gate removes the landing failure record and a failing one writes it.
 // The fixer and the fix review run with the parent lock freed.
 //
@@ -1297,7 +1306,12 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		return fail(ctx, finalizeName, err)
 	}
 
-	gateReason, unjudged, err := fz.gate.check(ctx, finalizeName, fz.deps.ParentBranch)
+	gate := fz.gate
+	gate.overDiff = fz.mergedUpToDate && gate.keyRunsWhole(finalizeName) && gate.passedByAnotherCall(finalizeName)
+	if gate.overDiff {
+		logger.Info("landingshed: the merge-in brought no parent commits onto a tree another verify passed, so the gate runs over the diff", "producer", finalizeName)
+	}
+	gateReason, unjudged, err := gate.check(ctx, finalizeName, fz.deps.ParentBranch)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
@@ -1568,6 +1582,7 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	if merge.Outcome == mergeresolve.OutcomeStuck {
 		return stuck(ctx, finalizeName, merge.Reason)
 	}
+	fz.mergedUpToDate = merge.AlreadyUpToDate
 	if end := fz.removeLeftovers(ctx); end != nil {
 		return end
 	}

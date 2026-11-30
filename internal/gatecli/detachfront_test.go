@@ -431,6 +431,13 @@ func TestCallKeyDir(t *testing.T) {
 		seen[got] = strand
 	}
 
+	keyDirOf := func(request testRequest) string {
+		return detachKeyDir(location.AnchorPath(), verbTest, location.WorktreePath(), request.words())
+	}
+	if whole := keyDirOf(testRequest{gate: "finalize"}); keyDirOf(testRequest{gate: "finalize", diff: true}) == whole {
+		t.Errorf("the --diff call's key directory = %q, the whole call's", whole)
+	}
+
 	roles := []struct {
 		strand string
 		want   string
@@ -461,6 +468,7 @@ func TestTestRequestWords_MainPackages(t *testing.T) {
 		{"TargetsOnly", testRequest{targets: []string{"./pkg"}}, []string{"./pkg"}},
 		{"Copies", testRequest{gate: "live", targets: []string{"./pkg"}, copies: 2}, []string{"--gate=live", "--copies=2", "./pkg"}},
 		{"CopiesUnset", testRequest{gate: "live", targets: []string{"./pkg"}}, []string{"--gate=live", "./pkg"}},
+		{"Diff", testRequest{gate: "finalize", diff: true}, []string{"--gate=finalize", "--diff"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -461,6 +461,19 @@ func TestGateTest_Scopes(t *testing.T) {
 		}
 	})
 
+	t.Run("--diff runs a key of scope all over the diff from the merge base and is refused beside a key of scope diff", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 2 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "finalize", "--diff")
+		f.wantArgs(t, g, []string{"./lib", "./user"}, guardInvocation)
+		f.wantDerivation(t, g, f.mergeBase, "tier0")
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" || run.GateKey != "finalize" {
+			t.Errorf("tier0 run record = %+v; want the computed scope of the finalize key", run)
+		}
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "darn-write", "--diff"), `--gate "darn-write" has scope diff`, "way forward")
+	})
+
 	t.Run("a computed scope skips a //lym:watch test of an impacted package when the diff touches no file its pattern names, and runs it when the diff adds one", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
