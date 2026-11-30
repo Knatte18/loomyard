@@ -200,7 +200,9 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 // env is the environment every command gets, before the tier's own env is added.
 // When the resulting GOFLAGS carries `-trimpath`, it logs a line saying so before the first command,
 // and it returns that line for the caller to print.
-// Every command's GOFLAGS then opens with gateslot.TestCacheOffFlag, so `go test` keeps no test result cache.
+// Every command's GOFLAGS then opens with the tier's test cache flag that gateslot.TierEnv sets.
+// A tier without `gate.tiers.<tier>.test_cache` keeps no test result cache, nor does a run that must start its tests;
+// any other run keeps the results under an entry of the tier's own.
 // A passing `vstest` invocation that reported no test prints the line naming it to stderr and the log.
 // A failed run prints and logs each run-level message its test results files report, such as a test host crash.
 // It counts each among the causes.
@@ -220,6 +222,10 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	defer cancel()
 
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
+	// A manual tier and the billed tier run only when named, so a call that names one wants its tests run.
+	if request.runsLive || run.tier.Manual || run.number == gateslot.BilledTier {
+		run.tier.TestCache = false
+	}
 	trimpathNote := ""
 	if len(run.invocations) > 0 {
 		trimpathNote = trimpathLine(tierName(run.number), tierEnv)
@@ -231,7 +237,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 		logBuffer.WriteString(line + "\n")
 		printLine(request.stderr, line)
 	}
-	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, gateslot.WithTestCacheOff(tierEnv), request, notice)
+	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, gateslot.TierEnv(tierEnv, run.number, run.tier), request, notice)
 	if refusal != "" {
 		return tierResult{refusal: refusal}
 	}

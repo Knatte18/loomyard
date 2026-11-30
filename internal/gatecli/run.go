@@ -169,6 +169,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 
 	exe.green = greenForCall(green, request)
+	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
 	env := gateEnv(os.Environ(), hubEnv)
 	watching, reason := gaterun.WatchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)

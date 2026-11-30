@@ -599,9 +599,20 @@
 //
 // # Test result cache
 //
-// Every tier command runs with `gateslot.TestCacheOffFlag`, `-count=1`, first in its GOFLAGS,
+// A tier command runs with `gateslot.TestCacheOffFlag`, `-count=1`, first in its GOFLAGS,
 // so `go test` keeps no test result cache and the green record carries a pass over an unchanged tree.
-// A hub's own `-count` in GOFLAGS, or one in the words after `--`, still wins.
+// A tier with `gate.tiers.<tier>.test_cache` true runs with `gateslot.TierCacheKeyFlag` first instead.
+// `go test` then reuses a package's result while its test binary and flags are unchanged,
+// and the files and environment variables its tests read are too; it also skips linking that binary.
+// The flag differs per tier, so tiers that share a test binary keep separate cache entries.
+// A run that must start its tests runs with `-count=1` all the same.
+// That is a run of a tier with `gate.tiers.<tier>.carry` false or `gate.tiers.<tier>.manual` true, or of the billed tier.
+// So is every run of a --no-carry or --copies call, guard steps included.
+// So is every run of a call whose gate key sets `gate.gates.<key>.reuse` to false.
+// A slot holder's child inherits a GOFLAGS that opens with `-count=1`.
+// So a caching run of a tier whose `gate.tiers.<tier>.env` sets no GOFLAGS drops each `-count=1` that opens the value,
+// and a gate call from a card's `**Verify:**` line or a drift step caches too.
+// Any other `-count` in GOFLAGS, the tier env's own included, or one in the words after `--`, still wins.
 //
 // # Child lifetime
 //

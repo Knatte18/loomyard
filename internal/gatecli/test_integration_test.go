@@ -1283,6 +1283,59 @@ func TestGateTest_Scenario(t *testing.T) {
 		f.requireFree(t)
 	})
 
+	t.Run("a test_cache tier's command gets its own cache key flag, and the cache-off flag when the run must start its tests", func(t *testing.T) {
+		t.Parallel()
+		f := newScenarioHub(t)
+		f.writeConfig(t, scenarioConfig(t, func(cfg map[string]any) {
+			tiers := cfg["tiers"].(map[string]any)
+			delete(tiers["tier3"].(map[string]any), "prebuilt_lym")
+			for _, name := range []string{"tier0", "tier3", "tier6", "tier7"} {
+				tier := tiers[name].(map[string]any)
+				tier["test_cache"] = true
+				tier["env"] = map[string]string{"GOFLAGS": "-trimpath"}
+			}
+			tiers["tier7"].(map[string]any)["manual"] = true
+			cfg["gates"] = map[string]any{
+				"copied": map[string]any{"tiers": []int{6}, "scope": "all"},
+				"fresh":  map[string]any{"tiers": []int{6}, "scope": "all", "reuse": false},
+			}
+		}))
+		guarded := f.writeModule(t, "guarded", map[string]string{
+			"pkg/pkg.go":  "package pkg\n",
+			"g/g.go":      "package g\n",
+			"g/g_test.go": "package g\n\nimport \"testing\"\n\n//lym:guard\nfunc TestGuardZero(t *testing.T) {}\n",
+		})
+		gitkit.Git(t, f.prime, "add", "guarded")
+		gitkit.Git(t, f.prime, "commit", "-q", "-m", "add the guarded module")
+
+		live := "-count=1 -trimpath"
+		for _, tc := range []struct {
+			flags []string
+			want  []string
+		}{
+			{[]string{"--tier", "6"}, []string{"-skip=^tier6$ -trimpath"}},
+			{[]string{"--tier", "6", "--no-carry"}, []string{live}},
+			{[]string{"--gate", "copied", "--copies", "2"}, []string{live, live}},
+			{[]string{"--gate", "fresh"}, []string{live}},
+			{[]string{"--tier", "7"}, []string{live}},
+			{[]string{"--tier", strconv.Itoa(gateslot.BilledTier)}, []string{live}},
+			// The second run is tier0's guard step.
+			{[]string{"-C", guarded, "--tier", "6", "--guards", "--no-carry"}, []string{live, live}},
+		} {
+			g := startGate(t, gateRun{cwd: f.prime, args: slices.Concat([]string{"test"}, tc.flags, []string{"./pkg"})})
+			if code := g.wait(t); code != 0 {
+				t.Fatalf("gate %q = exit %d, stdout %q, stderr %q; want 0", tc.flags, code, g.stdout.String(), g.stderr.String())
+			}
+			var got []string
+			for _, record := range g.tierRecords(t) {
+				got = append(got, record.GoFlags)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("gate %q tier GOFLAGS = %q; want %q", tc.flags, got, tc.want)
+			}
+		}
+	})
+
 	t.Run("a tier's own env overrides the MSBuild variables the gate sets", func(t *testing.T) {
 		t.Parallel()
 		f := newScenarioHub(t)

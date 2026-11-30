@@ -592,6 +592,33 @@ func TestLeaseEnv(t *testing.T) {
 		})
 	}
 
+	tierEnvTests := []struct {
+		name   string
+		base   []string
+		number int
+		tier   Tier
+		want   []string
+	}{
+		{"a tier without test_cache opens GOFLAGS with the cache-off flag", []string{"GOFLAGS=-trimpath", "A=1"}, 2, Tier{}, []string{"A=1", "GOFLAGS=-count=1 -trimpath"}},
+		{"a tier0 with test_cache opens GOFLAGS with its own cache key flag", []string{"GOFLAGS=-trimpath", "A=1"}, 0, Tier{TestCache: true}, []string{"A=1", "GOFLAGS=-skip=^tier0$ -trimpath"}},
+		{"a tier2 with test_cache gets a cache key flag of its own", []string{"A=1"}, 2, Tier{TestCache: true}, []string{"A=1", "GOFLAGS=-skip=^tier2$"}},
+		{"a tier with test_cache drops the cache-off flags that open an inherited GOFLAGS", []string{"GOFLAGS=-count=1 -count=1 -p=4 -trimpath", "A=1"}, 0, Tier{TestCache: true}, []string{"A=1", "GOFLAGS=-skip=^tier0$ -p=4 -trimpath"}},
+		{"a tier with test_cache keeps another count that opens GOFLAGS", []string{"GOFLAGS=-count=10"}, 0, Tier{TestCache: true}, []string{"GOFLAGS=-skip=^tier0$ -count=10"}},
+		{"a tier with test_cache keeps the cache-off flag of its own GOFLAGS", []string{"GOFLAGS=-count=1 -trimpath"}, 0, Tier{TestCache: true, Env: map[string]string{"GOFLAGS": "-count=1 -trimpath"}}, []string{"GOFLAGS=-skip=^tier0$ -count=1 -trimpath"}},
+		{"a tier with test_cache that carries nothing opens GOFLAGS with the cache-off flag", []string{"GOFLAGS=-trimpath", "A=1"}, 0, Tier{TestCache: true, NoCarry: true}, []string{"A=1", "GOFLAGS=-count=1 -trimpath"}},
+	}
+	for _, tc := range tierEnvTests {
+		t.Run("TierEnv "+tc.name, func(t *testing.T) {
+			base := slices.Clone(tc.base)
+			if got := TierEnv(base, tc.number, tc.tier); !slices.Equal(got, tc.want) {
+				t.Errorf("TierEnv(%v, %d, %+v) = %v; want %v", tc.base, tc.number, tc.tier, got, tc.want)
+			}
+			if !slices.Equal(base, tc.base) {
+				t.Errorf("TierEnv changed its base to %v; want it left as %v", base, tc.base)
+			}
+		})
+	}
+
 	t.Run("InheritEnv sets only the inheritance variable", func(t *testing.T) {
 		base := []string{"GOFLAGS=-count=1", "LYM_GATE_SLOT=old", "A=1"}
 		want := []string{"GOFLAGS=-count=1", "A=1", "LYM_GATE_SLOT=" + slotPath}

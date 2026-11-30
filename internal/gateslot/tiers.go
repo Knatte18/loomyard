@@ -56,6 +56,9 @@ type Tier struct {
 	SharedBuild bool
 	// NoCarry keeps a green run from being carried over an unchanged tree; the zero value carries.
 	NoCarry bool
+	// TestCache lets `go test` keep and reuse the tier's test results; the zero value runs every test each time.
+	// A tier that also has NoCarry set runs every test each time.
+	TestCache bool
 	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts.
 	// 0 sets no cap of the tier's own, so the command keeps the cap of the session that runs it.
 	MemoryMB int
@@ -85,6 +88,7 @@ type tierFile struct {
 	Filter         string            `yaml:"filter"`
 	SharedBuild    bool              `yaml:"shared_build"`
 	Carry          *bool             `yaml:"carry"`
+	TestCache      bool              `yaml:"test_cache"`
 	MemoryMB       *int              `yaml:"memory_mb"`
 }
 
@@ -231,6 +235,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		Filter:      file.Filter,
 		SharedBuild: file.SharedBuild,
 		NoCarry:     file.Carry != nil && !*file.Carry,
+		TestCache:   file.TestCache,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")
@@ -284,6 +289,9 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		return Tier{}, refuse("counter", "missing; want go-json or vstest")
 	default:
 		return Tier{}, refuse("counter", fmt.Sprintf("%q; want go-json or vstest", tier.Counter))
+	}
+	if tier.TestCache && tier.Counter != "go-json" {
+		return Tier{}, refuse("test_cache", fmt.Sprintf("true, but the counter is %q; want counter go-json, whose go test keeps the result cache, or no test_cache", tier.Counter))
 	}
 	switch tier.Results {
 	case "":

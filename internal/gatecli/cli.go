@@ -207,6 +207,9 @@ type testRequest struct {
 	tier0Base string
 	// copies is the --copies value: how many copies of the gate key's one tier run side by side; 0 is off.
 	copies int
+	// runsLive is set for a call whose every run, guard steps included, must start its tests:
+	// a --no-carry call, a --copies call and one whose gate key sets `gate.gates.<key>.reuse` to false.
+	runsLive bool
 	// copiesRun is how many copies the tier run in progress runs; 0 runs the tier once.
 	// runWithSlots sets it once the lease is held.
 	copiesRun int

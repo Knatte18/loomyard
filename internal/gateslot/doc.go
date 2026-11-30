@@ -46,6 +46,12 @@
 // no package of the module imports "C", and `go vet` never opens another worktree's files.
 // GOFLAGS also opens with TestCacheOffFlag, `-count=1`, so `go test` keeps no result cache;
 // the gate's own green record carries a pass over an unchanged tree instead.
+// A tier run's GOFLAGS comes from TierEnv.
+// A tier with `gate.tiers.<tier>.test_cache` opens it with TierCacheKeyFlag instead.
+// `go test` then keeps the tier's results under a cache entry no other tier overwrites.
+// Such a tier run drops the `-count=1` a holder's child inherited, so a gate run nested in a holder caches too.
+// A tier with `gate.tiers.<tier>.carry` false keeps `-count=1`, so its tests run live.
+// A run whose caller clears the tier's TestCache keeps it too.
 // A nested gate run checks Pool.Inherited and runs inside its parent's slot without acquiring.
 //
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
@@ -95,6 +101,8 @@
 // It ignores a key the GateKey does not hold, such as the `reports` list of an older template.
 // A Tier's `manual: true` keeps it out of a `lym gate test --upto` range.
 // A Tier's `carry: false` keeps a green run from being carried over an unchanged tree.
+// A Tier's `gate.tiers.<tier>.test_cache: true` lets `go test` keep and reuse its results;
+// only a go-json tier may set it.
 // A Tier's `memory_mb` caps the memory its command holds with every process it starts.
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -487,18 +488,68 @@ func (l *Lease) Release() error {
 }
 
 // TestCacheOffFlag is the go flag that makes `go test` neither read nor write its test result cache.
-// The gate puts it first in the GOFLAGS of every tier command it runs and every non-tier slot holder's child.
+// The gate puts it first in the GOFLAGS of every non-tier slot holder's child.
+// It also puts it first for every tier command but that of a tier with TestCache and without NoCarry.
 // A cacheable test run logs every file and environment variable its test touches into the build cache.
 // A gate run's tests touch fresh temp directories, so that log grows large and its result is never reused;
 // the gate's own green record already carries a pass over an unchanged tree.
 // The build cache is unaffected, and a later `-count` in GOFLAGS or on the command line wins.
 const TestCacheOffFlag = "-count=1"
 
+// TierCacheKeyFlag returns the go flag that gives the cached test results of tier number a cache entry of their own.
+// Go keys the list of files and environment variables a cached result read by the test binary and its flags alone.
+// Tiers that share a binary and flags would overwrite each other's list, so each lookup after another tier's run misses.
+// The flag skips only a top-level test named `tier<N>`, a name no Go test, benchmark, fuzz test or example takes,
+// so it skips none, and `go test` counts it among the flags a cached result may carry.
+func TierCacheKeyFlag(number int) string {
+	return "-skip=^" + tierKey(number) + "$"
+}
+
+// TierEnv returns a copy of env for a run of tier number, whose GOFLAGS opens with the tier's test cache flag.
+// A tier with TestCache gets TierCacheKeyFlag there, so `go test` keeps and reuses its results;
+// any other tier gets TestCacheOffFlag, and so does one with NoCarry, whose every run must start its tests.
+// The rest of the value is that of env's last GOFLAGS entry, the one a child sees; env with none gets the flag alone.
+// When the tier's own Env sets no GOFLAGS, the value is inherited,
+// and a caching tier drops every TestCacheOffFlag that opens it, as a slot holder's child gets them.
+// The copy holds one GOFLAGS entry, last.
+func TierEnv(env []string, number int, tier Tier) []string {
+	if !tier.TestCache || tier.NoCarry {
+		return withLeadingGoFlag(env, TestCacheOffFlag)
+	}
+	if _, ownGoFlags := tier.Env[goFlagsEnvName]; !ownGoFlags {
+		env = withoutOpeningTestCacheOff(env)
+	}
+	return withLeadingGoFlag(env, TierCacheKeyFlag(number))
+}
+
+// withoutOpeningTestCacheOff returns a copy of env whose GOFLAGS entries open with no TestCacheOffFlag.
+// A holder nested in another holder's child leaves one such flag each, so all of them go.
+func withoutOpeningTestCacheOff(env []string) []string {
+	stripped := slices.Clone(env)
+	for i, entry := range stripped {
+		key, value, _ := strings.Cut(entry, "=")
+		if !strings.EqualFold(key, goFlagsEnvName) {
+			continue
+		}
+		for first, rest, _ := strings.Cut(value, " "); first == TestCacheOffFlag; first, rest, _ = strings.Cut(value, " ") {
+			value = rest
+		}
+		stripped[i] = key + "=" + value
+	}
+	return stripped
+}
+
 // WithTestCacheOff returns a copy of env whose GOFLAGS opens with TestCacheOffFlag.
 // The rest of the value is that of env's last GOFLAGS entry, the one a child sees; env with none gets the flag alone.
 // The copy holds one GOFLAGS entry, last.
 func WithTestCacheOff(env []string) []string {
-	flags := []string{TestCacheOffFlag}
+	return withLeadingGoFlag(env, TestCacheOffFlag)
+}
+
+// withLeadingGoFlag returns a copy of env whose one GOFLAGS entry, last, opens with flag.
+// The rest of the value is that of env's last GOFLAGS entry; env with none gets the flag alone.
+func withLeadingGoFlag(env []string, flag string) []string {
+	flags := []string{flag}
 	kept := make([]string, 0, len(env)+1)
 	existingFlags := ""
 	for _, entry := range env {
