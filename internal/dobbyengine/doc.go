@@ -70,6 +70,10 @@
 //   - A continue pass needs the run at Run-Shed with no full pass owed and no lift to answer.
 //     Every other pass is full.
 //     The state record keeps a full pass owed until one exits 0.
+//   - A pass the dobby spawned wakes the loop when it exits, as a watch event does.
+//     When the pass moved the run on, to another producer or a longer history, or refused to continue it,
+//     that tick gives the run its next pass, so the next row starts without waiting for a probe tick.
+//     A pass that yielded where the run stood gives none, so a run waiting at a row is not passed on every wake.
 //   - A pass that exits as owned by another machine keeps the run's full pass owed and marks it owned elsewhere.
 //     Dobby pauses nothing: it releases the parent lock record naming its child and owes the catch-up from origin.
 //     It posts one notice per owner episode naming `lym adopt <subject>`.

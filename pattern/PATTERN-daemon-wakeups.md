@@ -17,7 +17,7 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the resize watch loop's poll mode in `internal/reedengine/watchloop.go`:
   its timer starts at a two-second base and backs off to a minute while nothing changes,
 - dobby's loop in `internal/dobbyengine/loop.go`:
-  it wakes on a file event or its timer, at most one tick a second,
+  it wakes on a file event, the exit of a pass it spawned or its timer, at most one tick a second,
   and it doubles the timer from batten's probe interval to a minute while no run is in flight,
 - the board server's watch loop in `internal/boardserve/run.go`:
   it wakes on an `internal/fswatch` event on `board.json`, never within a second of its previous read, or on its timer,

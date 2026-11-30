@@ -155,12 +155,16 @@ func TestDrivePasses_PauseLiftResumesTheHandBack(t *testing.T) {
 		if episode := h.state().Pause; episode != nil {
 			t.Fatalf("pause episode once the lift's pass left the run running = %+v; want none", episode)
 		}
+		spawned := h.fake.spawnsOf("task")
+		if len(spawned) != 3 || !spawned[2].continuePass {
+			t.Fatalf("passes = %+v; want a continue pass on the tick that read the exit of the lift's full pass", spawned)
+		}
 
 		h.tick(true)
 
-		spawned := h.fake.spawnsOf("task")
-		if len(spawned) != 3 || !spawned[2].continuePass {
-			t.Fatalf("passes = %+v; want the next probe tick's continue pass after the lift's full pass", spawned)
+		spawned = h.fake.spawnsOf("task")
+		if len(spawned) != 4 || !spawned[3].continuePass {
+			t.Fatalf("passes = %+v; want the next probe tick's continue pass", spawned)
 		}
 	})
 }

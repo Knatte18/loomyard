@@ -55,11 +55,14 @@ func TestPlanPass(t *testing.T) {
 		{"BattenWriteNoLaterThanTheLastExitGivesNone", func(_ *RunView, rs *RunState) { rs.LastPassExit = exited }, passTrigger{}, passNone},
 		{"BattenWriteLaterThanTheLastExitGivesContinue", func(_ *RunView, rs *RunState) { rs.LastPassExit = exited.Add(-time.Second) }, passTrigger{}, passContinue},
 		{"LiftGivesFull", nil, passTrigger{Lift: true}, passFull},
+		{"AdvancedGivesContinue", nil, passTrigger{Advanced: true}, passContinue},
+		{"AdvancedToAnotherProducerGivesFull", func(run *RunView, _ *RunState) { run.Producer = "Seed-Child" }, passTrigger{Advanced: true}, passFull},
 	}
 
 	// A run whose verdict does not act, and a run with a cancel under way beside an act verdict, get none on every trigger.
 	triggers := map[string]passTrigger{
 		"Probe": probe, "ChildWrite": {ChildWrite: true}, "Start": {Start: true}, "Lift": {Lift: true}, "BattenWrite": {},
+		"Advanced": {Advanced: true},
 	}
 	verdicts := map[string]runfsm.Verdict{
 		"PauseCovers": waitVerdict(runfsm.ReasonPauseCovers),
@@ -406,6 +409,22 @@ func TestDrivePasses_ExitHandling(t *testing.T) {
 		}
 		if rs := h.state(); rs.FailingPassCount != 0 || len(h.fake.notices) != 0 {
 			t.Errorf("failures, notices = %d, %d; want none", rs.FailingPassCount, len(h.fake.notices))
+		}
+	})
+
+	t.Run("a first pass's exit gives its listed run a pass without a probe tick", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		h.fake.tasks = []TaskView{readyTask("a")}
+		h.tick(true)
+
+		run := runningRun("a")
+		run.HistoryLen = 1
+		h.fake.runs, h.fake.tasks, h.fake.statuses["a"] = []RunView{run}, nil, true
+		h.tick(false)
+
+		if got := h.fake.spawnsOf("a"); len(got) != 2 || !got[1].continuePass {
+			t.Errorf("passes = %+v; want the first pass and then a continue pass", got)
 		}
 	})
 

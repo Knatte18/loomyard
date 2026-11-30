@@ -845,6 +845,122 @@ func TestRun_Heartbeat(t *testing.T) {
 	})
 }
 
+func TestRun_PassExitWakesTheLoop(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const unreported = "the pass ended without reporting an exit"
+	tests := []struct {
+		name string
+		// atRunShed starts the run at Run-Shed under a re-exec, so its first pass is a continue pass.
+		atRunShed bool
+		// pass moves run as its nth pass does and ends that pass's exit channel.
+		pass   func(run *RunView, n int, exit chan PassExit)
+		stopAt int
+		// wantContinue holds the continue flag of each pass spawned, in order.
+		wantContinue []bool
+		// wantFailures and wantFailure are the run's failing-pass count and text in the state record at the end.
+		wantFailures int
+		wantFailure  string
+	}{
+		{
+			name: "APassThatMovedTheRunOnStartsTheNextAtOnce",
+			pass: func(run *RunView, n int, exit chan PassExit) {
+				run.HistoryLen++
+				run.Producer = fmt.Sprintf("Row-%d", n)
+				exit <- PassExit{}
+			},
+			stopAt: 3, wantContinue: []bool{false, false, false},
+		},
+		{
+			name: "APassThatOnlyGrewTheHistoryStartsTheNextAtOnce",
+			pass: func(run *RunView, _ int, exit chan PassExit) {
+				run.HistoryLen++
+				exit <- PassExit{}
+			},
+			stopAt: 3, wantContinue: []bool{false, false, false},
+		},
+		{
+			name:   "APassThatYieldedWhereTheRunStoodStartsNone",
+			pass:   func(_ *RunView, _ int, exit chan PassExit) { exit <- PassExit{} },
+			stopAt: 2, wantContinue: []bool{false},
+		},
+		{
+			name:      "ARefusedContinuePassStartsTheFullPassAtOnce",
+			atRunShed: true,
+			pass: func(_ *RunView, n int, exit chan PassExit) {
+				if n == 1 {
+					exit <- PassExit{Code: PassExitContinueRefused}
+					return
+				}
+				exit <- PassExit{}
+			},
+			stopAt: 2, wantContinue: []bool{true, false},
+		},
+		{
+			name: "AFailedPassThatMovedTheRunOnStartsNone",
+			pass: func(run *RunView, _ int, exit chan PassExit) {
+				run.HistoryLen++
+				run.Producer = "Row-1"
+				exit <- PassExit{Code: 1, Error: "boom"}
+			},
+			stopAt: 2, wantContinue: []bool{false}, wantFailures: 1, wantFailure: "boom",
+		},
+		{
+			name:   "AnExitChannelClosedWithoutAnExitWakesTheLoopAsAFailedPass",
+			pass:   func(_ *RunView, _ int, exit chan PassExit) { close(exit) },
+			stopAt: 2, wantContinue: []bool{false}, wantFailures: 1, wantFailure: unreported,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newLoopHarness(t, tt.stopAt)
+			run := RunView{Slug: "task", State: runStateRunning, Run: runfsm.Running, Verdict: actVerdict, Producer: "Worktree-Create"}
+			if tt.atRunShed {
+				run.Producer = producerRunShed
+				writeLoopRecord(t, h, os.Getpid(), loopStartTicks)
+			}
+			h.deps.Runs = func() ([]RunView, error) { return []RunView{run}, nil }
+			var continued []bool
+			h.deps.SpawnPass = func(_ string, continuePass, _ bool) (<-chan PassExit, error) {
+				continued = append(continued, continuePass)
+				exit := make(chan PassExit, 1)
+				tt.pass(&run, len(continued), exit)
+				return exit, nil
+			}
+			// The probe timer never fires, so every tick after the first is one a pass exit woke.
+			h.deps.Sleep = func(ctx context.Context, d time.Duration) {
+				if d >= h.deps.ProbeInterval {
+					<-ctx.Done()
+					return
+				}
+				h.clock.sleep(ctx, d)
+			}
+			if err := h.run(t); err != nil {
+				t.Fatalf("Run() = %v; want nil", err)
+			}
+			if len(h.ticks) != tt.stopAt || !slices.Equal(continued, tt.wantContinue) {
+				t.Errorf("ticks, continue flags of the passes = %d, %v; want %d, %v", len(h.ticks), continued, tt.stopAt, tt.wantContinue)
+			}
+			for i, in := range h.ticks[1:] {
+				if in.ProbeDue {
+					t.Errorf("tick %d ProbeDue = true; want a tick the pass exit woke within the probe interval", i+2)
+				}
+			}
+			if want := slices.Repeat([]time.Duration{time.Second}, tt.stopAt-1); !slices.Equal(h.clock.waits, want) {
+				t.Errorf("waits = %v; want %v, the one-second floor before each woken tick", h.clock.waits, want)
+			}
+			record, _, err := ReadState(h.geom.StatePath)
+			if err != nil {
+				t.Fatalf("ReadState() = %v; want nil", err)
+			}
+			if rs := record.Runs["task"]; rs.FailingPassCount != tt.wantFailures || rs.FailingPassError != tt.wantFailure {
+				t.Errorf("failing passes, text = %d, %q; want %d, %q", rs.FailingPassCount, rs.FailingPassError, tt.wantFailures, tt.wantFailure)
+			}
+		})
+	}
+}
+
 func TestNextWait(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -852,20 +968,20 @@ func TestNextWait(t *testing.T) {
 		name     string
 		current  time.Duration
 		inFlight bool
-		event    bool
+		woke     bool
 		want     time.Duration
 	}{
 		{"IdleDoubles", 10 * time.Second, false, false, 20 * time.Second},
 		{"IdleStopsAtTheCeiling", 40 * time.Second, false, false, time.Minute},
 		{"IdleStaysAtTheCeiling", time.Minute, false, false, time.Minute},
-		{"AnEventResetsToTheProbeInterval", 40 * time.Second, false, true, 0},
+		{"AWakeResetsToTheProbeInterval", 40 * time.Second, false, true, 0},
 		{"InFlightKeepsTheProbeInterval", 40 * time.Second, true, false, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := nextWait(tt.current, tt.inFlight, tt.event); got != tt.want {
-				t.Errorf("nextWait(%v, %v, %v) = %v; want %v", tt.current, tt.inFlight, tt.event, got, tt.want)
+			if got := nextWait(tt.current, tt.inFlight, tt.woke); got != tt.want {
+				t.Errorf("nextWait(%v, %v, %v) = %v; want %v", tt.current, tt.inFlight, tt.woke, got, tt.want)
 			}
 		})
 	}

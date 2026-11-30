@@ -144,7 +144,7 @@ func (d *daemon) resumeParkedRuns(ctx context.Context, now time.Time) error {
 		running++
 		d.busy = true
 		d.logLine(now, "resume parked "+run.Slug)
-		d.flights[run.Slug] = flight{exit: exit, full: true}
+		d.flights[run.Slug] = flight{exit: exit, full: true, historyLen: run.HistoryLen, producer: run.Producer}
 		if err := d.updatePark(run.Slug, func(p *ParkState) { p.Resumes, p.Closed = p.Resumes+1, false }); err != nil {
 			return err
 		}

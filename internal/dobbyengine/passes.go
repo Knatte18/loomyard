@@ -155,6 +155,8 @@ type passTrigger struct {
 	Lift bool
 	// InFlight reports a pass of the run this dobby spawned that has not exited.
 	InFlight bool
+	// Advanced is the exit, read and not yet planned, of a pass that moved the run on or refused to continue it.
+	Advanced bool
 }
 
 // planPass decides, for one run and trigger, none, a continue pass or a full pass.
@@ -166,6 +168,7 @@ type passTrigger struct {
 // Nor is there one while a pass is in flight; a held driver lock reads as in flight.
 // A write of batten's own status file triggers only when it is later than the run's last pass exit,
 // so a pass's own writes never trigger the next.
+// The exit of a pass that moved the run on triggers instead, so the run's next row starts at once.
 // The lift of a pause that covered the run gives the full pass, and an owed full pass is given with it.
 // A continue pass needs the run at Run-Shed, with no full pass owed and no lift to answer.
 // Every other pass is full.
@@ -184,7 +187,7 @@ func planPass(run RunView, rs RunState, trigger passTrigger) passKind {
 		return passNone
 	}
 	battenWrite := run.StatusModified.After(rs.LastPassExit)
-	if !(trigger.ProbeTick || trigger.ChildWrite || trigger.Start || trigger.Lift || battenWrite) {
+	if !(trigger.ProbeTick || trigger.ChildWrite || trigger.Start || trigger.Lift || trigger.Advanced || battenWrite) {
 		return passNone
 	}
 	if rs.FullPassOwed || run.Producer != producerRunShed || trigger.Lift {
@@ -201,6 +204,19 @@ type flight struct {
 	// fingerprint is the board entry dobby read for it.
 	first       bool
 	fingerprint string
+	// historyLen and producer are the run's history length and producer when the pass was spawned, zero for a first pass.
+	historyLen int
+	producer   string
+	// ended reports that the loop's wait received the pass's exit, which result then holds.
+	ended  bool
+	result PassExit
+}
+
+// passEnd is a pass exit a tick read, with the run's history length and producer when the pass was spawned.
+type passEnd struct {
+	code       int
+	historyLen int
+	producer   string
 }
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
@@ -252,11 +268,13 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 			d.busy = true
 		case kind != passNone:
 			d.busy = true
-			d.spawn(run.Slug, kind, now)
+			d.spawn(run, kind, now)
 		case planPass(run, rs, probe) != passNone || planLiftPass(run, rs, probe) != passNone:
 			d.busy = true
 		}
 	}
+	// Cleared only once planned, so a tick that fails before this keeps the exits for the next one.
+	d.exitsRead = nil
 	listed := make(map[string]bool, len(runs))
 	for _, run := range runs {
 		listed[run.Slug] = true
@@ -387,9 +405,15 @@ func (d *daemon) recordOwed(runs []RunView) error {
 
 // triggerFor reads what woke the planner for run and updates the memory the next tick compares against.
 // A child write that arrives while a pass is in flight is kept for the tick after the pass exits.
+// A pass that exited 0 moved the run on when the run's producer or history length differs from when it was spawned;
+// one that yielded where the run stood did not, so a run waiting at a row is not given a pass on every wake.
 func (d *daemon) triggerFor(run RunView) passTrigger {
 	_, inFlight := d.flights[run.Slug]
 	trigger := passTrigger{ProbeTick: d.probeDue, Start: d.owesAll, InFlight: inFlight}
+	if end, exited := d.exitsRead[run.Slug]; exited {
+		moved := run.HistoryLen != end.historyLen || run.Producer != end.producer
+		trigger.Advanced = end.code == PassExitContinueRefused || end.code == 0 && moved
+	}
 	if !inFlight {
 		seen, known := d.childSeen[run.Slug]
 		trigger.ChildWrite = known && run.ChildStatusModified.After(seen)
@@ -403,17 +427,17 @@ func (d *daemon) triggerFor(run RunView) passTrigger {
 	return trigger
 }
 
-// spawn starts a pass of the given kind for slug.
+// spawn starts a pass of the given kind for run.
 // A spawn that fails counts as a failed pass whose text is the spawn error.
-func (d *daemon) spawn(slug string, kind passKind, now time.Time) {
+func (d *daemon) spawn(run RunView, kind passKind, now time.Time) {
 	full := kind != passContinue
-	exit, err := d.deps.SpawnPass(slug, !full, false)
-	delete(d.liftPending, slug)
+	exit, err := d.deps.SpawnPass(run.Slug, !full, false)
+	delete(d.liftPending, run.Slug)
 	if err != nil {
-		d.passExited(slug, full, 1, err.Error(), now)
+		d.passExited(run.Slug, full, 1, err.Error(), now)
 		return
 	}
-	d.flights[slug] = flight{exit: exit, full: full}
+	d.flights[run.Slug] = flight{exit: exit, full: full, historyLen: run.HistoryLen, producer: run.Producer}
 }
 
 // logLine writes one line to the dobby's log, stamped with at.
@@ -424,22 +448,39 @@ func (d *daemon) logLine(at time.Time, text string) {
 }
 
 // collectExits reads the exit of every pass that has ended, without waiting for one that has not.
+// That includes an exit the loop's wait already received.
+// It adds the exits it read to d.exitsRead for the pass planning.
 func (d *daemon) collectExits(now time.Time) {
+	if d.exitsRead == nil {
+		d.exitsRead = map[string]passEnd{}
+	}
 	for slug, f := range d.flights {
-		select {
-		case exit, ok := <-f.exit:
-			delete(d.flights, slug)
-			if !ok {
-				exit = PassExit{Code: 1, Error: "the pass ended without reporting an exit"}
-			}
-			if f.first {
-				d.firstPassExited(slug, f, exit, now)
+		exit := f.result
+		if !f.ended {
+			select {
+			case received, ok := <-f.exit:
+				exit = readExit(received, ok)
+			default:
 				continue
 			}
-			d.passExited(slug, f.full, exit.Code, exit.Error, now)
-		default:
 		}
+		delete(d.flights, slug)
+		d.exitsRead[slug] = passEnd{code: exit.Code, historyLen: f.historyLen, producer: f.producer}
+		if f.first {
+			d.firstPassExited(slug, f, exit, now)
+			continue
+		}
+		d.passExited(slug, f.full, exit.Code, exit.Error, now)
 	}
+}
+
+// readExit returns the exit a pass's channel delivered, or a failure for a channel closed without one.
+// ok is the second result of the receive.
+func readExit(exit PassExit, ok bool) PassExit {
+	if !ok {
+		return PassExit{Code: 1, Error: "the pass ended without reporting an exit"}
+	}
+	return exit
 }
 
 // passExited reads how a pass of slug exited.

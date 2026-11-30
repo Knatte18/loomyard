@@ -296,6 +296,36 @@ func TestParkedRuns(t *testing.T) {
 		}
 	})
 
+	t.Run("a resume pass's exit gives the run a pass without a probe tick only when the resume moved it on", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name       string
+			grown      int
+			wantPasses int
+		}{
+			{"MovedOn", 1, 1},
+			{"StayedWhereItStood", 0, 0},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				run := parkedRun("p", false)
+				run.HistoryLen = 4
+				h := newPassHarness(t, run)
+				withParkSeams(h)
+				h.tick(false)
+
+				resumed := runningRun("p")
+				resumed.HistoryLen = run.HistoryLen + tt.grown
+				h.fake.runs[0] = resumed
+				h.tick(false)
+
+				if got := h.fake.spawnsOf("p"); len(got) != tt.wantPasses {
+					t.Errorf("passes after the resume exited = %+v; want %d", got, tt.wantPasses)
+				}
+			})
+		}
+	})
+
 	t.Run("a pending dependency resets the resume count", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, parkedRun("p", false))
