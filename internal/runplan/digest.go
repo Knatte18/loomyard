@@ -8,8 +8,7 @@ import "fmt"
 
 // The six legal Digest.Status values.
 // DigestStatusFailed marks a batch whose report the implementer rejected on its merits.
-// DigestStatusWaiting marks a batch stopped on a step or an answer only the run's parent can give;
-// it is in flight, never terminal.
+// DigestStatusWaiting marks a batch stopped on a step only the run's parent can take; it is in flight, never terminal.
 const (
 	DigestStatusRunning = "running"
 	DigestStatusDone    = "done"
@@ -40,19 +39,12 @@ type Digest struct {
 	// informational only, never affects Status.
 	Departures []string `json:"departures,omitempty"`
 	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
-	// A recovery's done, stuck or dead digest also lists those of the batch's earlier attempts.
 	Renames []ReportRename `json:"renames,omitempty"`
-	// BatchGate is the batch gate result the batch's report gave, nil when it gave none.
-	// A failed gate lists the failures the batch judged its cards did not cause; informational only, never affects Status.
-	BatchGate *ReportBatchGate `json:"batch_gate,omitempty"`
 	// DeadReason is set only when Status is Dead.
 	DeadReason string `json:"dead_reason,omitempty"`
-	// LastMessage is the final message, on one line, of a strand that ended its turn without a report.
-	// It is set only when DeadReason is DeadReasonAsking and the turn end carried a message.
-	LastMessage string `json:"last_message,omitempty"`
 	// Reasons is set only when Status is Failed.
 	Reasons []string `json:"reasons,omitempty"`
-	// Need is the step only the parent can take or the question only it can answer; set only when Status is Waiting.
+	// Need is the step only the parent can take; set only when Status is Waiting.
 	Need string `json:"need,omitempty"`
 	// ElapsedS is the seconds since spawn, for running snapshots only.
 	ElapsedS int `json:"elapsed_s,omitempty"`
@@ -79,15 +71,15 @@ func BatchDepartures(geom Geometry, startSHA, headSHA string) ([]string, error) 
 
 // Distill computes the digest for a batch report.
 // An OK report maps to Done, a FAILED report to Stuck, and a NEEDS_PARENT report to Waiting with its Need.
-// HeadSHA, Renames and BatchGate carry through.
+// HeadSHA and Renames carry through.
 // The caller sets Batch, and the scope guard fills Deviations afterwards.
 func Distill(r *Report) Digest {
 	switch r.Status {
 	case ReportStatusOK:
-		return Digest{Status: DigestStatusDone, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
+		return Digest{Status: DigestStatusDone, HeadSHA: r.HeadSHA, Renames: r.Renames}
 	case ReportStatusNeedsParent:
-		return Digest{Status: DigestStatusWaiting, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate, Need: r.Need}
+		return Digest{Status: DigestStatusWaiting, HeadSHA: r.HeadSHA, Renames: r.Renames, Need: r.Need}
 	default:
-		return Digest{Status: DigestStatusStuck, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
+		return Digest{Status: DigestStatusStuck, HeadSHA: r.HeadSHA, Renames: r.Renames}
 	}
 }

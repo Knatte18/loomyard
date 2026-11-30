@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/testkit/scankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
-	"github.com/Knatte18/loomyard/internal/tierlint"
 )
 
 // llmTier is the tier whose tests may reach an LLM.
@@ -160,7 +159,7 @@ func llmTierFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlis
 			}
 			return
 		}
-		if importsPath(file, llmkitImportPath) && len(tierlint.TestFunctions(file)) > 0 && impactset.FileTier(file) != llmTier {
+		if importsPath(file, llmkitImportPath) && len(testFunctions(file)) > 0 && impactset.FileTier(file) != llmTier {
 			failures = append(failures, fmt.Sprintf("%s: imports llmkit but holds tests below tier3; open each with tiergate.Require(t, 3), or move them to a file of their own", f.Rel))
 		}
 		if bin := lookPathLLMBinary(file); bin != "" {
@@ -176,7 +175,6 @@ func llmTierFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowlis
 // A kit file that uses `os/exec` beyond LookPath also fails.
 //
 //lym:guard
-//lym:only parent-align finalize
 func TestLLMTier_OnlyLLMFilesReachAnLLM(t *testing.T) {
 	tiergate.Require(t, 0)
 	allow := scankit.NewAllowlist(allowedLLMTierScanData)

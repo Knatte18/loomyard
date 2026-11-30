@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -225,7 +225,7 @@ func TestStartLLMDriverArm(t *testing.T) {
 	})
 
 	// The refusal comes from shuttle's Start over an engine that meets no requirement, before any pane exists.
-	// The message names the loom.driver key in place of the generic way forward.
+	// The message names the driver key in place of the generic way forward.
 	t.Run("a requirements refusal names the driver key and adds no strand", func(t *testing.T) {
 		reed := &shuttlefake.Reed{}
 		root := t.TempDir()
@@ -329,8 +329,8 @@ func newTestSpawnAndWaitReceiver(t *testing.T, starter driverStarter, probe driv
 		registry:        modelspec.Registry{},
 		driverStarter:   starter,
 		driverPaneProbe: probe,
-		midMerge: func(*lymcwd.Location) (fabriclayout.MidMergeState, error) {
-			return fabriclayout.MidMergeState{Kind: fabriclayout.MidMergeNone}, nil
+		midMerge: func(*lymcwd.Location) (fabricengine.MidMergeState, error) {
+			return fabricengine.MidMergeState{Kind: fabricengine.MidMergeNone}, nil
 		},
 		shedPaths: shedbuild.ShedPaths{
 			LockPath:       filepath.Join(runLockDir, "run.lock"),
@@ -485,7 +485,7 @@ func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 
 			bootstrapLock := acquireTestBootstrapLock(t, bootstrapLockPath)
 			var out bytes.Buffer
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+			ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
 			if ok {
 				t.Error("runDriverSpawnAndWait() = true; want false")
@@ -517,7 +517,7 @@ func TestRunDriverSpawnAndWait_LiveRetiringDriverIsRemovedThenReplaced(t *testin
 	c, bootstrapLockPath := newTestSpawnAndWaitReceiver(t, orderingStarter{starter: starter, order: &order}, probe)
 
 	bootstrapLock := acquireTestBootstrapLock(t, bootstrapLockPath)
-	ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+	ok, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 	defer func() { _ = bootstrapLock.Release() }()
 
 	if !ok {
@@ -550,7 +550,7 @@ func TestRunDriverSpawnAndWait_LLMArm_NeverConsultsTheRunLockHandshake(t *testin
 	}
 
 	bootstrapLock := acquireTestBootstrapLock(t, bootstrapLockPath)
-	ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, countingLockHeld, nil)
+	ok, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, countingLockHeld)
 
 	if !ok {
 		t.Fatal("runDriverSpawnAndWait() = false; want true (this scenario is a clean success)")
@@ -626,7 +626,7 @@ func TestRunDriverSpawnAndWait_SpawnVouchesForTheResume(t *testing.T) {
 			}
 
 			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+			ok, putToWork := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 			_ = bootstrapLock.Release()
 
 			if !ok || !putToWork || !starter.called {
@@ -654,7 +654,7 @@ func TestRunDriverSpawnAndWait_LiveParkedDriverIsResumedNotSpawned(t *testing.T)
 
 	var out bytes.Buffer
 	bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-	ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+	ok, putToWork := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
 	if !ok {
 		t.Fatalf("runDriverSpawnAndWait() = false; want true (output %q)", out.String())
@@ -758,7 +758,7 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 
 				var out bytes.Buffer
 				bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-				ok, putToWork, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+				ok, putToWork := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
 				if len(sender.texts) != 0 || starter.called || probe.removeCalled {
 					t.Errorf("sent %d line(s), starter called = %v, strand removed = %v; want none", len(sender.texts), starter.called, probe.removeCalled)
@@ -835,7 +835,7 @@ func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
 
 			var out bytes.Buffer
 			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverGo, bootstrapLock, c.driverLockHeld, nil)
+			ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverGo, bootstrapLock, c.driverLockHeld)
 
 			if spawns != 1 {
 				t.Errorf("spawnGoDriver called %d times; want 1", spawns)
@@ -867,7 +867,7 @@ func TestRunDriverSpawnAndWait_DeadDriverWithStaleMarkerRemovesItAndSpawns(t *te
 	}
 
 	bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-	ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+	ok, _ := c.runDriverSpawnAndWait(context.Background(), &bytes.Buffer{}, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
 	if !ok {
 		t.Fatal("runDriverSpawnAndWait() = false; want true")
@@ -892,7 +892,7 @@ func TestRunDriverSpawnAndWait_ResumeNeverReadyRefusesAndKeepsMarker(t *testing.
 
 	var out bytes.Buffer
 	bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-	ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+	ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
 	if ok {
 		t.Error("runDriverSpawnAndWait() = true; want a refusal")
@@ -909,49 +909,36 @@ func TestRunDriverSpawnAndWait_ResumeNeverReadyRefusesAndKeepsMarker(t *testing.
 	assertBootstrapLockReleased(t, lockPath)
 }
 
-func TestRunDriverSpawnAndWait_ARefusedResumeLineCarriesItsKindAndKeepsMarker(t *testing.T) {
+func TestRunDriverSpawnAndWait_ResumeOnABusyPaneRefusesAsDriverBusyAndKeepsMarker(t *testing.T) {
 	tiergate.Require(t, 0)
-	tests := []struct {
-		name     string
-		sendErr  error
-		wantKind string
-		wantIn   []string
-	}{
-		{"BusyPane", fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy), shedrun.StartDriverBusyKind, []string{"draft", `"lym loom start" again`}},
-		{"PaneAPauseHolds", &shuttleengine.PausedError{Slug: "pair", Err: shuttleengine.ErrPaused}, shedrun.StartPausedKind, []string{"lym tender resume", `"lym loom start" again`}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			starter := &fakeDriverStarter{}
-			sender := &fakeDriverSender{repeatErr: tt.sendErr}
-			c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
+	starter := &fakeDriverStarter{}
+	sender := &fakeDriverSender{repeatErr: fmt.Errorf("the input box holds a draft: %w", shuttleengine.ErrSessionBusy)}
+	c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
 
-			var out bytes.Buffer
-			bootstrapLock := acquireTestBootstrapLock(t, lockPath)
-			ok, _, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld, nil)
+	var out bytes.Buffer
+	bootstrapLock := acquireTestBootstrapLock(t, lockPath)
+	ok, _ := c.runDriverSpawnAndWait(context.Background(), &out, shedrun.DriverLLM, bootstrapLock, noopLockHeld)
 
-			if ok {
-				t.Error("runDriverSpawnAndWait() = true; want a refusal")
-			}
-			var env struct {
-				Kind  string `json:"kind"`
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-				t.Fatalf("envelope %q: %v", out.String(), err)
-			}
-			if env.Kind != tt.wantKind {
-				t.Errorf("kind = %q; want %q", env.Kind, tt.wantKind)
-			}
-			for _, want := range tt.wantIn {
-				if !strings.Contains(env.Error, want) {
-					t.Errorf("error %q lacks %q", env.Error, want)
-				}
-			}
-			if !markerExists(marker) {
-				t.Error("park marker was removed despite the refusal")
-			}
-			assertBootstrapLockReleased(t, lockPath)
-		})
+	if ok {
+		t.Error("runDriverSpawnAndWait() = true; want a refusal")
 	}
+	var env struct {
+		Kind  string `json:"kind"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+		t.Fatalf("envelope %q: %v", out.String(), err)
+	}
+	if env.Kind != shedrun.StartDriverBusyKind {
+		t.Errorf("kind = %q; want %q", env.Kind, shedrun.StartDriverBusyKind)
+	}
+	for _, want := range []string{"draft", `"lym loom start" again`} {
+		if !strings.Contains(env.Error, want) {
+			t.Errorf("error %q lacks %q", env.Error, want)
+		}
+	}
+	if !markerExists(marker) {
+		t.Error("park marker was removed despite the busy refusal")
+	}
+	assertBootstrapLockReleased(t, lockPath)
 }

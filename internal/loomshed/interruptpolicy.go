@@ -37,7 +37,7 @@ var InterruptPolicies = map[string]string{
 	NameCodeBouncer:       shedverbs.InterruptPolicyReinvoke,
 	NameDescribe:          shedverbs.InterruptPolicyReinvoke,
 	NameParentAlign:       shedverbs.InterruptPolicyReinvoke, // spawns only the conflict session the resolver reattaches
-	// PR-Review's re-call finds the recorded pull request, reuses or resumes the recorded session, and waits again.
+	// PR-Review reattaches the live interactive session or resumes its recorded one, rather than spawning a second one.
 	NamePRReview:        shedverbs.InterruptPolicyReinvoke,
 	NameDarnWrite:       shedverbs.InterruptPolicyReinvoke, // the single-session adapter reattaches rather than double-spawns
 	NameFinalize:        shedverbs.InterruptPolicyReinvoke,
@@ -51,21 +51,8 @@ var InterruptPolicies = map[string]string{
 	NameCodeBurlerReview:       shedverbs.InterruptPolicyReinvoke,
 	NameCodeBurlerFix:          shedverbs.InterruptPolicyReinvoke,
 
-	// The Harden ring's rows probe for a live session and resume it, as every review segment's rows do.
-	NameHardenBouncer:      shedverbs.InterruptPolicyReinvoke,
-	NameHardenBurlerReview: shedverbs.InterruptPolicyReinvoke,
-	NameHardenBurlerFix:    shedverbs.InterruptPolicyReinvoke,
-
-	// Record-Write and Record-Seed write their files only when missing and commit the pair.
-	// A re-invocation completes what a crash left.
+	// Record-Write writes its files only when missing and commits the pair; a re-invocation completes what a crash left.
 	NameRecordWrite: shedverbs.InterruptPolicyReinvoke,
-	NameRecordSeed:  shedverbs.InterruptPolicyReinvoke,
-
-	// Ahead-Check takes its snapshots afresh on every call and probes for a live check session before it spawns one.
-	NameAheadCheck: shedverbs.InterruptPolicyReinvoke,
-	// Ahead-Await and Dependency-Await spawn nothing and skip each step whose mark the plan-ahead record holds.
-	NameAheadAwait:      shedverbs.InterruptPolicyReinvoke,
-	NameDependencyAwait: shedverbs.InterruptPolicyReinvoke,
 
 	// Agent-spawning Drift rows probe for a live chair and reattach to it; Drift-Await and Drift-Recheck spawn nothing.
 	NameDriftBaseline: shedverbs.InterruptPolicyReinvoke,
@@ -78,9 +65,8 @@ var InterruptPolicies = map[string]string{
 	NamePartsWrite:     shedverbs.InterruptPolicyReinvoke,
 	NamePartsPlanWrite: shedverbs.InterruptPolicyReinvoke,
 
-	// A block row's producer returns Done at once, so re-invoking Motif or Jacquard repeats nothing.
-	NameMotif:    shedverbs.InterruptPolicyReinvoke,
-	NameJacquard: shedverbs.InterruptPolicyReinvoke,
+	// The Motif producer returns Done at once, so re-invoking it repeats nothing.
+	NameMotif: shedverbs.InterruptPolicyReinvoke,
 
 	// Sampler-Session reattaches the live session or resumes the recorded one rather than spawning a second.
 	NameSamplerSession: shedverbs.InterruptPolicyReinvoke,

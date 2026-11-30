@@ -11,14 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -38,16 +34,9 @@ func TestBattenDriverDeps(t *testing.T) {
 	t.Parallel()
 
 	c := newFakeReceiver(t, nil)
-	config := strings.Replace(fabricengine.ConfigTemplate(), "push_ceiling_s: 300", "push_ceiling_s: 77", 1)
-	if err := os.WriteFile(configengine.ConfigFile(fabriclayout.BoltDir(c.location.HubPath), "fabric"), []byte(config), 0o644); err != nil {
-		t.Fatalf("WriteFile() = %v", err)
-	}
 	deps, err := c.driverDepsFor()
 	if err != nil {
 		t.Fatalf("driverDepsFor() error = %v", err)
-	}
-	if want := shedrun.DriveWaitRecord(c.location, c.slug); deps.NetworkWaitCeiling != 77*time.Second || deps.WaitRecordPath != want {
-		t.Errorf("ceiling = %s, wait record = %q; want 1m17s and %q", deps.NetworkWaitCeiling, deps.WaitRecordPath, want)
 	}
 
 	unwired := map[string]bool{
@@ -77,7 +66,6 @@ func TestBattenDriverDeps(t *testing.T) {
 		"CommitRecords":         deps.CommitRecords != nil,
 		"Arbiter":               deps.Arbiter != nil,
 		"Now":                   deps.Now != nil,
-		"BoardSync":             deps.BoardSync != nil,
 		"HandBack.Notify":       deps.HandBack.Notify != nil,
 		"HandBack.OrchRecorded": deps.HandBack.OrchRecorded != nil,
 		"HandBack.Park":         deps.HandBack.Park != nil,
@@ -87,10 +75,6 @@ func TestBattenDriverDeps(t *testing.T) {
 		if !isSet {
 			t.Errorf("driverDepsFor() leaves %s nil; the driver calls it", seam)
 		}
-	}
-
-	if leaves := battenLoopSpec(c.location, c.slug).LeavesToDriver; leaves == nil || !leaves(shedengine.TransientBoardClaim) {
-		t.Error("battenLoopSpec() leaves a refused board claim to the loop's re-step; want it left to the driver")
 	}
 
 	if pending, err := deps.Arbiter.EscalationPending(battenrecipe.NameRunShed); pending || err != nil {
@@ -115,12 +99,9 @@ func TestBattenDriverDeps(t *testing.T) {
 		t.Errorf("NewReportPath() directory = %q; want %q", filepath.Dir(deps.NewReportPath()), want)
 	}
 
-	tackler := c.tacklerDepsFor(sheddriver.TacklerSettings{}, nil, "tst:orch")
+	tackler := c.tacklerDepsFor(sheddriver.TacklerSettings{}, nil)
 	if tackler.Recipe != battenTacklerRecipe || tackler.GotoRoutedFrom {
 		t.Errorf("tackler Recipe = %q, GotoRoutedFrom = %v; want %q and false", tackler.Recipe, tackler.GotoRoutedFrom, battenTacklerRecipe)
-	}
-	if tackler.Prompt.ParentName != "tst:orch" {
-		t.Errorf("tackler Prompt.ParentName = %q; want tst:orch", tackler.Prompt.ParentName)
 	}
 	if want := shedrun.TacklerDir(c.location, c.slug); tackler.TacklerDir != want {
 		t.Errorf("tackler TacklerDir = %q; want %q", tackler.TacklerDir, want)
@@ -242,7 +223,7 @@ func TestBattenRecordsCommitSeams(t *testing.T) {
 						messages = append(messages, msg)
 						return false, tt.commitErr
 					},
-					StartPush: func() bool { return false },
+					Spawn: func() error { return nil },
 				}
 			}
 			deps, err := c.driverDepsFor()
@@ -321,12 +302,6 @@ func TestBattenHandBackNotice(t *testing.T) {
 			stop:     sheddriver.Stop{State: "blocked", CurrentProducer: battenrecipe.NameWorktreeTeardown, HistoryLength: 4, Reason: "session shutdown failed: boom"},
 			wantSent: true,
 			wantLine: "Worktree-Teardown failed: session shutdown failed: boom; report /reports/stop.md; way forward: fix the cause, then run \"lym batten run a-slug\"",
-		},
-		{
-			name:     "ALandStopsRowStopLineEndsWithTheHaltStamp",
-			stop:     sheddriver.Stop{State: "blocked", CurrentProducer: battenrecipe.NameLand, HistoryLength: 3, Reason: "boom", HaltKey: "Land/s-1", HaltStamp: "; class: landing; settle: orch; halts_at_row: 1; halt: Land/s-1"},
-			wantSent: true,
-			wantLine: "way forward: fix the cause, then run \"lym batten run a-slug\"; class: landing; settle: orch; halts_at_row: 1; halt: Land/s-1",
 		},
 		{
 			name: "APauseHonouredLandStopPostsNothing",

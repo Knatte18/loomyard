@@ -1,4 +1,4 @@
-// mergestate_integration_test.go covers the on-disk merge-state record.
+// mergestate_integration_test.go covers the on-disk merge-state record and resetMergeSides.
 // It tests the save and load roundtrip, absence, and delete idempotence against a real hubforge pair.
 
 package fabricengine_test
@@ -42,6 +42,7 @@ func assertNoZeroFields(t *testing.T, label string, v any) {
 }
 
 // TestMergeState_Record drives the on-disk merge-state record through one pair, in this order:
+// with no record saved, loadMergeState reports not-found and mergeRecordExists reports false;
 // the save->load roundtrip preserves every field;
 // the record lands at <weft gitdir>/fabric-merge.json, and git status on both sides does not show it;
 // and deleteMergeState removes a saved record and tolerates a second call against an absent one.
@@ -54,6 +55,24 @@ func TestMergeState_Record(t *testing.T) {
 	t.Parallel()
 
 	f, h := newMergeStateFixture(t)
+
+	t.Run("absent record", func(t *testing.T) {
+		_, found, err := fabricengine.LoadMergeStateForTest(f)
+		if err != nil {
+			t.Fatalf("LoadMergeStateForTest() error = %v", err)
+		}
+		if found {
+			t.Error("LoadMergeStateForTest() found = true; want false with no record ever saved")
+		}
+
+		exists, err := fabricengine.MergeRecordExistsForTest(f)
+		if err != nil {
+			t.Fatalf("MergeRecordExistsForTest() error = %v", err)
+		}
+		if exists {
+			t.Error("MergeRecordExistsForTest() = true; want false with no record ever saved")
+		}
+	})
 
 	t.Run("save and load roundtrip preserves every field", func(t *testing.T) {
 		want := fabricengine.MergeStateForTest{
@@ -148,7 +167,9 @@ func assertMergeStateFileInvisibleToGit(t *testing.T, label, dir string) {
 // driveConflictedMergeStart builds a divergent "conflict-branch" in dir off the current HEAD.
 // It then runs repo.MergeStart against it.
 // The merge leaves dir with conflict markers present and the tracked worktree dirty.
+// That is the state the reset under test exists to discard.
 // It fails the test unless the merge is classified as conflicted.
+// A non-conflicted outcome would make the reset assertions vacuous.
 func driveConflictedMergeStart(t *testing.T, dir string, repo *gitrepo.Repo) {
 	t.Helper()
 
@@ -165,4 +186,121 @@ func driveConflictedMergeStart(t *testing.T, dir string, repo *gitrepo.Repo) {
 	if outcome != gitrepo.MergeConflicted {
 		t.Fatalf("MergeStart(conflict-branch) outcome = %v; want MergeConflicted", outcome)
 	}
+}
+
+// wantWorktreeResetEntries asserts entries is exactly one KindWorktreeReset entry carrying the warp
+// pre-merge SHA.
+// The weft is never a reset target, so the warp reset is the record's only entry.
+func wantWorktreeResetEntries(t *testing.T, entries []fabricengine.Mutation, wantWarpSHA string) {
+	t.Helper()
+
+	if len(entries) != 1 {
+		t.Fatalf("resetMergeSides record has %d entries; want exactly 1 (warp reset): %+v", len(entries), entries)
+	}
+	if entries[0].Kind != fabricengine.KindWorktreeReset {
+		t.Errorf("entries[0].Kind = %q; want %q", entries[0].Kind, fabricengine.KindWorktreeReset)
+	}
+	if entries[0].Detail != wantWarpSHA {
+		t.Errorf("entries[0] (warp) Detail = %q; want warp pre-merge SHA %q", entries[0].Detail, wantWarpSHA)
+	}
+}
+
+// TestMergeState_ResetMergeSides drives resetMergeSides on one fixture, running its steps serially.
+// With the warp side left dirty by a real conflicted MergeStart, the reset restores warp HEAD.
+// Warp HEAD returns to the captured pre-merge SHA, and the warp worktree ends clean.
+// MergeHeadPresent is false on the warp, and the record holds exactly one KindWorktreeReset entry.
+// The weft side is never dirtied in that case, so its unchanged HEAD check is trivially true.
+// Against the hub's prime warp worktree with nothing to reset, the ownership gate must admit the reset.
+// With the weft side left dirty by a real conflicted MergeStart, the warp-only reset restores warp HEAD alone.
+// The weft's conflicted merge state stays exactly as it was:
+// MERGE_HEAD still present, conflict markers still on disk.
+// The weft step leaves its conflict in place, so it runs last.
+//
+//testtiming:keep the single KindWorktreeReset mutation entry carrying the warp pre-merge SHA, and the weft's conflicted state left untouched; coverage of its blocks by other tests does not show an assertion of this
+func TestMergeState_ResetMergeSides(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	f, h := newMergeStateFixture(t)
+	warpPath, weftPath := h.PrimeWorktree(), h.PrimeRecords()
+
+	t.Run("warp side conflicted", func(t *testing.T) {
+		warpStartSHA := fabricengine.CurrentSHAForTest(t, warpPath)
+		weftStartSHA := fabricengine.CurrentSHAForTest(t, weftPath)
+
+		driveConflictedMergeStart(t, warpPath, fabricengine.WarpForTest(f))
+
+		rec := fabricengine.NewMutations(h.Path)
+		if err := fabricengine.ResetMergeSidesForTest(f, rec, warpStartSHA); err != nil {
+			t.Fatalf("ResetMergeSidesForTest() error = %v", err)
+		}
+
+		if got := fabricengine.CurrentSHAForTest(t, warpPath); got != warpStartSHA {
+			t.Errorf("warp HEAD after reset = %q; want restored pre-merge SHA %q", got, warpStartSHA)
+		}
+		if got := fabricengine.CurrentSHAForTest(t, weftPath); got != weftStartSHA {
+			t.Errorf("weft HEAD after reset = %q; want unchanged %q — the weft was never dirtied and is never a reset target", got, weftStartSHA)
+		}
+		if out := gitkit.GitStatusPorcelain(t, warpPath); out != "" {
+			t.Errorf("warp git status --porcelain after reset = %q; want clean", out)
+		}
+		assertMergeStateFileInvisibleToGit(t, "weft", weftPath)
+
+		if present, err := fabricengine.WarpForTest(f).MergeHeadPresent(); err != nil || present {
+			t.Errorf("warp MergeHeadPresent() after reset = (%v, %v); want (false, nil)", present, err)
+		}
+		if present, err := fabricengine.WeftForTest(f).MergeHeadPresent(); err != nil || present {
+			t.Errorf("weft MergeHeadPresent() after reset = (%v, %v); want (false, nil)", present, err)
+		}
+
+		wantWorktreeResetEntries(t, rec.Snapshot().Entries(), warpStartSHA)
+	})
+
+	t.Run("prime warp worktree is admitted by the ownership gate", func(t *testing.T) {
+		warpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
+
+		rec := fabricengine.NewMutations(h.Path)
+		if err := fabricengine.ResetMergeSidesForTest(f, rec, warpSHA); err != nil {
+			t.Fatalf("ResetMergeSidesForTest() against the prime pair error = %v; want the ownership gate to admit the prime warp worktree", err)
+		}
+
+		wantWorktreeResetEntries(t, rec.Snapshot().Entries(), warpSHA)
+	})
+
+	t.Run("weft side conflicted is left untouched", func(t *testing.T) {
+		warpStartSHA := fabricengine.CurrentSHAForTest(t, warpPath)
+
+		driveConflictedMergeStart(t, weftPath, fabricengine.WeftForTest(f))
+
+		// Capture the weft HEAD after driveConflictedMergeStart, not before it.
+		// That helper commits real content onto the checked-out branch before MergeStart,
+		// so the weft HEAD has already moved off its pre-fixture SHA.
+		// The reset must leave the weft where the conflict left it, not restore an earlier point.
+		weftBeforeReset := fabricengine.CurrentSHAForTest(t, weftPath)
+
+		rec := fabricengine.NewMutations(h.Path)
+		if err := fabricengine.ResetMergeSidesForTest(f, rec, warpStartSHA); err != nil {
+			t.Fatalf("ResetMergeSidesForTest() error = %v", err)
+		}
+
+		if got := fabricengine.CurrentSHAForTest(t, warpPath); got != warpStartSHA {
+			t.Errorf("warp HEAD after reset = %q; want restored pre-merge SHA %q", got, warpStartSHA)
+		}
+		if got := fabricengine.CurrentSHAForTest(t, weftPath); got != weftBeforeReset {
+			t.Errorf("weft HEAD after reset = %q; want unchanged %q — the weft is not a reset target", got, weftBeforeReset)
+		}
+		// The reset must leave the weft's conflict exactly as driveConflictedMergeStart left it.
+		if out := gitkit.GitStatusPorcelain(t, weftPath); !strings.Contains(out, "conflict-target.txt") {
+			t.Errorf("weft git status --porcelain after reset = %q; want it to still mention conflict-target.txt — the weft is not a reset target", out)
+		}
+
+		if present, err := fabricengine.WarpForTest(f).MergeHeadPresent(); err != nil || present {
+			t.Errorf("warp MergeHeadPresent() after reset = (%v, %v); want (false, nil)", present, err)
+		}
+		if present, err := fabricengine.WeftForTest(f).MergeHeadPresent(); err != nil || !present {
+			t.Errorf("weft MergeHeadPresent() after reset = (%v, %v); want (true, nil) — the weft's conflicted merge state is not a reset target", present, err)
+		}
+
+		wantWorktreeResetEntries(t, rec.Snapshot().Entries(), warpStartSHA)
+	})
 }

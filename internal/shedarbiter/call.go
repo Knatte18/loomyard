@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -52,13 +51,6 @@ type Deps struct {
 	// PendingCirclingDecision reports whether a circling decision is recorded and unsettled at a Bouncer row;
 	// it is false at any other row.
 	PendingCirclingDecision func(producer string) (bool, error)
-	// WithdrawCirclingDecision moves aside the pending circling decision at a Bouncer row, leaving its escalation pending.
-	// It is called only for a decision at a budget escalation that the budget rules close.
-	WithdrawCirclingDecision func(producer string) error
-	// ScopeClosed reports whether the task's scope is closed at producer.
-	// It is closed when the row runs at or past the first Code-Review round.
-	// It is read only for an accepted budget escalation that leaves BLOCKING findings open.
-	ScopeClosed func(producer string) (bool, error)
 	// Prompt holds the prompt inputs that do not vary per attempt; StencilsDir is where the arbiter stencil is read from.
 	Prompt      PromptInput
 	StencilsDir string
@@ -193,14 +185,13 @@ func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string,
 
 // settleFresh spawns a new arbiter for the stop, after the eligibility and budget checks.
 func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
-	stop, briefPath, err := arbiterstop.CheckStop(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
+	briefPath, err := arbiterstop.Check(c.status, c.stop.Kind, c.stop.Transient, c.deps.Stop)
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
 	settings := c.deps.Settings
 	if settings.MaxSpawns == 0 {
-		// The budget may be the run's own module's key rather than shed.yaml's, so the text names both.
-		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "off: the run's arbiter spawn budget is 0; the run's own module key sets it, else %s", sheddriver.ArbiterMaxSpawnsName())
+		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "off: arbiter_max_spawns is 0")
 	}
 	if len(attempts) >= settings.MaxSpawns {
 		return loomengine.ArbiterEnvelope{}, refusal(c.deps, "spawn budget spent: the run has used %d of its %d arbiter spawns", len(attempts), settings.MaxSpawns)
@@ -253,10 +244,6 @@ func (c *Call) settleFresh(attempts []loomengine.ArbiterAttempt) (loomengine.Arb
 	promptInput.VerdictPath = loomengine.ArbiterVerdictPath(dir)
 	promptInput.AmendmentTarget = c.deps.AmendmentTarget()
 	promptInput.MayEdit = c.deps.Worktree != nil
-	promptInput.Autonomy = stop.Autonomy
-	if stop.EscalationCause == shedadapters.EscalationBudget {
-		promptInput.BudgetFacts = c.budgetPromptFacts(stop.Autonomy)
-	}
 	engine := c.deps.Shuttle.EngineName(settings.ModelChoice)
 	prompt, err := Prompt(c.deps.StencilsDir, engine, promptInput)
 	if err != nil {
@@ -332,7 +319,6 @@ func (c *Call) stopRunAndHandOn(attempt loomengine.ArbiterAttempt, stop func() e
 // conclude validates the attempt's verdict file and finishes the call with it.
 // A resume is handed on when the worktree the arbiter left fails readEdits or the resume's precondition;
 // an agent's own hand-on keeps its question, followed by the arbiter's commits and any problem with the worktree.
-// Every hand-on also withdraws a recorded decision the budget rules close.
 func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEnvelope, error) {
 	verdict, found, err := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir))
 	if err != nil {
@@ -351,11 +337,7 @@ func (c *Call) conclude(attempt loomengine.ArbiterAttempt) (loomengine.ArbiterEn
 			return c.handOnWith(attempt, edits, sheddriver.CausePrecondition, problem)
 		}
 	} else {
-		withdrawn, err := c.withdrawClosedDecision(attempt)
-		if err != nil {
-			return loomengine.ArbiterEnvelope{}, err
-		}
-		question = edits.appendTo(question) + withdrawn
+		question = edits.appendTo(question)
 	}
 	envelope := loomengine.ArbiterEnvelope{
 		Verdict:     verdict.Verdict,
@@ -389,9 +371,6 @@ func (c *Call) resumePrecondition(verdict loomengine.ArbiterVerdict, commits []s
 		if !pending {
 			return "a resume at a review escalation needs its circling decision recorded first, and none is pending"
 		}
-		if problem := c.budgetPrecondition(); problem != "" {
-			return problem
-		}
 	case shedengine.StateBlocked:
 		if verdict.Goto == "" {
 			return "a resume at a blocked stop needs a goto target, and the verdict names none"
@@ -424,14 +403,10 @@ func (c *Call) handOn(attempt loomengine.ArbiterAttempt, cause, detail string) (
 // it then names the arbiter's commits and any problem with the worktree, which the envelope also lists.
 func (c *Call) handOnWith(attempt loomengine.ArbiterAttempt, edits attemptEdits, cause, detail string) (loomengine.ArbiterEnvelope, error) {
 	question := fmt.Sprintf("The arbiter could not settle this stop (%s); decide it yourself and report the choice in the stop report.", sheddriver.HandBackQuestionCause(cause, detail))
-	withdrawn, err := c.withdrawClosedDecision(attempt)
-	if err != nil {
-		return loomengine.ArbiterEnvelope{}, err
-	}
 	return c.finish(loomengine.ArbiterEnvelope{
 		Verdict:     loomengine.ArbiterVerdictHandOn,
 		Reason:      detail,
-		Question:    edits.appendTo(question) + withdrawn,
+		Question:    edits.appendTo(question),
 		Cause:       cause,
 		Attempt:     attempt.Number,
 		AttemptDir:  attempt.Dir,

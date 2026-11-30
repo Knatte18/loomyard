@@ -1,5 +1,5 @@
 // roundgate.go builds the told sources of the hub's gate keys.
-// The loom and darn wiring hands them to the verify gate and the landing producers.
+// The loom and darn wiring hands them to the verify gate, the landing producers and the Publish failure note.
 
 package loomcli
 

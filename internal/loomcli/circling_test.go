@@ -2,17 +2,14 @@ package loomcli
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -46,15 +43,6 @@ type circlingFake struct {
 	// acceptErr is what the Finalize acceptance returns; accepted records the row entry of each acceptance.
 	acceptErr error
 	accepted  []int
-	// autonomy is the run's level, empty reading off.
-	autonomy dobbyengine.AutonomyLevel
-	// facts, factsFound and factsErr are what the escalation facts read returns.
-	facts      shedadapters.EscalationFacts
-	factsFound bool
-	factsErr   error
-	// fixFindings and fixFindingsErr are what the read of Finalize's open fix review findings returns.
-	fixFindings    []string
-	fixFindingsErr error
 }
 
 func (f *circlingFake) deps() circlingDeps {
@@ -65,15 +53,11 @@ func (f *circlingFake) deps() circlingDeps {
 	return circlingDeps{
 		readStatus:    func() (shedengine.Status, bool, error) { return f.status, f.found, f.statusErr },
 		bouncerSubdir: bouncerSubdir,
-		record: func(subdir string, d shedadapters.CirclingDecision, inScope []string) (int, shedadapters.EscalationCause, error) {
+		record: func(subdir string, d shedadapters.CirclingDecision) (int, shedadapters.EscalationCause, error) {
 			if f.recordErr != nil {
 				return 0, "", f.recordErr
 			}
-			record := subdir + ":" + string(d)
-			if len(inScope) > 0 {
-				record += ":" + strings.Join(inScope, ",")
-			}
-			f.records = append(f.records, record)
+			f.records = append(f.records, subdir+":"+string(d))
 			return f.round, f.cause, nil
 		},
 		latestRound:       func(string) (int, error) { return f.latest, f.latestErr },
@@ -86,11 +70,6 @@ func (f *circlingFake) deps() circlingDeps {
 			f.accepted = append(f.accepted, entry)
 			return nil
 		},
-		autonomy: func() dobbyengine.AutonomyLevel { return cmp.Or(f.autonomy, dobbyengine.AutonomyOff) },
-		escalationFacts: func(string) (shedadapters.EscalationFacts, bool, error) {
-			return f.facts, f.factsFound, f.factsErr
-		},
-		fixReviewFindings: func(int) ([]string, error) { return f.fixFindings, f.fixFindingsErr },
 	}
 }
 
@@ -107,91 +86,31 @@ func TestCirclingVerb_Records(t *testing.T) {
 	belowCap.latest, belowCap.hardCap = 3, 4
 	acceptAtCap := escalated(4, shedadapters.EscalationHardCap)
 	acceptAtCap.latest, acceptAtCap.hardCap = 4, 4
-	// withFacts sets the run's autonomy level and the escalation facts a round at the Bouncer holds.
-	withFacts := func(f circlingFake, level dobbyengine.AutonomyLevel, facts shedadapters.EscalationFacts) circlingFake {
-		f.autonomy, f.facts, f.factsFound = level, facts, true
-		return f
-	}
-	openBlocking := shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, OpenBlocking: []string{"f1"}}
-	acceptOnOverBlocking := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyOn, openBlocking)
-	fullContinue := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyFull, openBlocking)
-	fullClean := withFacts(escalated(2, shedadapters.EscalationDecision), dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision})
 	tests := []struct {
 		name      string
 		decision  shedadapters.CirclingDecision
-		inScope   []string
 		fake      circlingFake
 		wantRound float64
 		wantCause string
-		// wantRecord is the record the verb makes after the plan subdir's prefix.
-		wantRecord string
 	}{
-		{"accept", shedadapters.CirclingAccept, nil, escalated(3, shedadapters.EscalationBudget), 3, "budget", "accept"},
-		{"continue", shedadapters.CirclingContinue, nil, escalated(3, shedadapters.EscalationBudget), 3, "budget", "continue"},
-		{"continue below the hard cap on a circling escalation", shedadapters.CirclingContinue, nil, belowCap, 3, "circling", "continue"},
-		{"accept at the hard cap", shedadapters.CirclingAccept, nil, acceptAtCap, 4, "hard-cap", "accept"},
-		{"continue ruling findings in scope", shedadapters.CirclingContinue, []string{"f1", "f3"}, escalated(2, shedadapters.EscalationDecision), 2, "decision", "continue:f1,f3"},
-		{"full-autonomy accept of a round with nothing held", shedadapters.CirclingAccept, nil, fullClean, 2, "decision", "accept"},
-		{"accept at level true over open BLOCKING findings", shedadapters.CirclingAccept, nil, acceptOnOverBlocking, 3, "budget", "accept"},
-		{"full-autonomy continue over open BLOCKING findings", shedadapters.CirclingContinue, nil, fullContinue, 3, "budget", "continue"},
+		{"accept", shedadapters.CirclingAccept, escalated(3, shedadapters.EscalationBudget), 3, "budget"},
+		{"continue", shedadapters.CirclingContinue, escalated(3, shedadapters.EscalationBudget), 3, "budget"},
+		{"continue below the hard cap on a circling escalation", shedadapters.CirclingContinue, belowCap, 3, "circling"},
+		{"accept at the hard cap", shedadapters.CirclingAccept, acceptAtCap, 4, "hard-cap"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := tt.fake
 			var out bytes.Buffer
-			if code := circlingVerb(&out, "task-a", f.deps(), tt.decision, tt.inScope); code != 0 {
+			if code := circlingVerb(&out, "task-a", f.deps(), tt.decision); code != 0 {
 				t.Fatalf("exit = %d, out %s; want 0", code, out.String())
 			}
 			data := envelope.RequireOK(t, out.String()).Raw
 			if data["slug"] != "task-a" || data["decision"] != string(tt.decision) || data["round"] != tt.wantRound || data["cause"] != tt.wantCause || data["resume"] != "lym loom resume" {
 				t.Fatalf("envelope = %v; want slug, decision, round %v, cause %s and the resume hint", data, tt.wantRound, tt.wantCause)
 			}
-			if _, named := data["in_scope"]; named != (tt.inScope != nil) {
-				t.Errorf("envelope in_scope present = %v; want %v", named, tt.inScope != nil)
-			}
-			if want := "plan:" + tt.wantRecord; len(f.records) != 1 || f.records[0] != want {
+			if want := "plan:" + string(tt.decision); len(f.records) != 1 || f.records[0] != want {
 				t.Fatalf("records = %v; want [%s]", f.records, want)
-			}
-		})
-	}
-}
-
-// TestRecordCircling asserts that a continue records the findings it names as ruled in scope, and no others.
-func TestRecordCircling(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name    string
-		inScope []string
-	}{
-		{name: "RulingFindingsInScope", inScope: []string{"D1"}},
-		{name: "WithoutARuling"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			reviewsDir := t.TempDir()
-			runDir := filepath.Join(reviewsDir, "code")
-			if err := os.MkdirAll(runDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll(%s) = %v; want nil", runDir, err)
-			}
-			files := map[string]string{
-				"round-1-review.md":     "---\nverdict: APPROVED\nfindings:\n  - id: D1\n    severity: LOW\n    class: decision\n    location: plan.md:4\n    summary: open question\n    fix: settle it\n---\n",
-				"round-1-escalation.md": "---\nround: 1\ncause: decision\n---\n",
-			}
-			for name, content := range files {
-				if err := os.WriteFile(filepath.Join(runDir, name), []byte(content), 0o644); err != nil {
-					t.Fatalf("WriteFile(%s) = %v; want nil", name, err)
-				}
-			}
-
-			round, cause, err := recordCircling(reviewsDir)("code", shedadapters.CirclingContinue, tt.inScope)
-
-			if err != nil || round != 1 || cause != shedadapters.EscalationDecision {
-				t.Fatalf("record(code, continue, %v) = %d, %q, %v; want 1, decision, nil", tt.inScope, round, cause, err)
-			}
-			if got, err := shedadapters.InScopeFindings(runDir, 1); err != nil || !slices.Equal(got, tt.inScope) {
-				t.Errorf("InScopeFindings() = %v, %v; want %v", got, err, tt.inScope)
 			}
 		})
 	}
@@ -208,46 +127,29 @@ func blockedAtFinalize() shedengine.Status {
 
 // TestCirclingVerb_AcceptsFinalizeFixReviewHalt pins one behavior:
 // accept at a run halted at Finalize records the acceptance for Finalize's current row entry and no Bouncer decision.
-// Open fix review findings stop it only under the full autonomy level.
 func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	tiergate.Require(t, 0)
-	tests := []struct {
-		name string
-		fake circlingFake
-	}{
-		{"autonomy off", circlingFake{status: blockedAtFinalize(), found: true}},
-		{"full autonomy with no open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull}},
-		{"level true over open findings", circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyOn, fixFindings: []string{"f1: unchecked error"}}},
+	f := circlingFake{status: blockedAtFinalize(), found: true}
+	var out bytes.Buffer
+
+	if code := circlingVerb(&out, "task-a", f.deps(), shedadapters.CirclingAccept); code != 0 {
+		t.Fatalf("exit = %d, out %s; want 0", code, out.String())
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := tt.fake
-			var out bytes.Buffer
 
-			if code := circlingVerb(&out, "task-a", f.deps(), shedadapters.CirclingAccept, nil); code != 0 {
-				t.Fatalf("exit = %d, out %s; want 0", code, out.String())
-			}
-
-			data := envelope.RequireOK(t, out.String()).Raw
-			if data["slug"] != "task-a" || data["decision"] != "accept" || data["row"] != loomshed.NameFinalize || data["resume"] != "lym loom resume" {
-				t.Errorf("envelope = %v; want slug, decision accept, row Finalize and the resume hint", data)
-			}
-			if len(f.accepted) != 1 || f.accepted[0] != 1 || len(f.records) != 0 {
-				t.Errorf("Finalize acceptances = %v, Bouncer records = %v; want one for row entry 1 and none", f.accepted, f.records)
-			}
-		})
+	data := envelope.RequireOK(t, out.String()).Raw
+	if data["slug"] != "task-a" || data["decision"] != "accept" || data["row"] != loomshed.NameFinalize || data["resume"] != "lym loom resume" {
+		t.Errorf("envelope = %v; want slug, decision accept, row Finalize and the resume hint", data)
+	}
+	if len(f.accepted) != 1 || f.accepted[0] != 1 || len(f.records) != 0 {
+		t.Errorf("Finalize acceptances = %v, Bouncer records = %v; want one for row entry 1 and none", f.accepted, f.records)
 	}
 }
 
 func TestCirclingVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
-	const loomRaise = `run "lym config loom --set review.hard_max_bounces=<n>" in the task worktree`
-	const localRaise = `run "lym config loom --layer local --set review.hard_max_bounces=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too, so a later Seed-Child writes the same value`
+	const loomRaise = `run "lym config loom --set review_hard_max_bounces=<n>" in the task worktree`
+	const localRaise = `run "lym config loom --layer local --set review_hard_max_bounces=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too, so a later Seed-Child writes the same value`
 	atPlanBouncer := awaitingAt(loomshed.NamePlanBouncer)
-	fullAt := func(facts shedadapters.EscalationFacts) circlingFake {
-		return circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, facts: facts, factsFound: true}
-	}
-	const fullWay = `lym loom circling continue task-a`
 	tests := []struct {
 		name string
 		// decision defaults to accept.
@@ -267,8 +169,6 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"latest round not escalated", "", circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: shedadapters.ErrNotEscalated}, []string{"is not escalated"}},
 		{"malformed escalation record", "", circlingFake{status: atPlanBouncer, found: true, recordErr: fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed)}, []string{"fix or delete the named escalation file"}},
 		{"second decision", "", circlingFake{status: awaitingAt(loomshed.NameDiscussionBouncer), found: true, recordErr: shedadapters.ErrCirclingDecided}, []string{`already recorded for the escalated round at Discussion-Bouncer; way forward: the decision for this round is recorded and stays; run "lym loom resume"`}},
-		{"in-scope ruling on another cause", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: round 2's escalation cause is budget", shedadapters.ErrInScopeCause)}, []string{"answers only a decision escalation", `run "lym loom circling continue task-a" without it`}},
-		{"in-scope ruling naming no decision finding", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: f9, while round 2's decision-class findings are f1", shedadapters.ErrInScopeFinding)}, []string{"f9, while round 2's decision-class findings are f1", "name only their ids"}},
 		{
 			"continue at the hard cap", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latest: 4, hardCap: 4, pending: true, raise: loomRaise},
@@ -291,57 +191,13 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		},
 		{
 			"hard cap unresolved", shedadapters.CirclingContinue,
-			circlingFake{status: atPlanBouncer, found: true, hardCapErr: errors.New("loom config key \"review.hard_max_bounces\": must be at least 1")},
+			circlingFake{status: atPlanBouncer, found: true, hardCapErr: errors.New("loom config key \"review_hard_max_bounces\": must be at least 1")},
 			[]string{"fix the file or key the message names", "lym loom circling continue task-a", "in place of any"},
 		},
 		{
 			"latest round unreadable", shedadapters.CirclingContinue,
 			circlingFake{status: atPlanBouncer, found: true, latestErr: errors.New("read the run directory: boom")},
 			[]string{"re-run the verb"},
-		},
-		{
-			"full-autonomy accept of a hard-cap escalation with an open BLOCKING finding", "",
-			fullAt(shedadapters.EscalationFacts{Round: 4, Cause: shedadapters.EscalationHardCap, OpenBlocking: []string{"f1", "f3"}}),
-			[]string{"open BLOCKING findings (f1, f3)", "beam.autonomy", fullWay},
-		},
-		{
-			"full-autonomy accept with a red live gate", "",
-			fullAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, LiveRed: true}),
-			[]string{"red live gate", "beam.autonomy", fullWay},
-		},
-		{
-			"full-autonomy accept with an unread input", "",
-			fullAt(shedadapters.EscalationFacts{Round: 3, Cause: shedadapters.EscalationBudget, Unreadable: "round-3-ledger.md"}),
-			[]string{"could not be read (round-3-ledger.md)", "beam.autonomy", fullWay},
-		},
-		{
-			"full-autonomy accept of a decision escalation with open BLOCKING findings", "",
-			fullAt(shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision, OpenBlocking: []string{"f1", "f2"}}),
-			[]string{"open BLOCKING findings (f1, f2)", "beam.autonomy", fullWay},
-		},
-		{
-			"full-autonomy accept at Finalize with open fix review findings", "",
-			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindings: []string{"f1: unchecked error", "f2: missing test"}},
-			[]string{"left findings open (f1: unchecked error; f2: missing test)", "beam.autonomy", "lym loom resume"},
-		},
-		{
-			"full-autonomy accept whose escalation facts do not read", "",
-			circlingFake{status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull, factsErr: errors.New("boom")},
-			[]string{"boom", "re-run the verb"},
-		},
-		{
-			"full-autonomy accept of a malformed escalation record", "",
-			circlingFake{
-				status: atPlanBouncer, found: true, autonomy: dobbyengine.AutonomyFull,
-				factsErr:  fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed),
-				recordErr: fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed),
-			},
-			[]string{"fix or delete the named escalation file"},
-		},
-		{
-			"full-autonomy accept at a Finalize halt on another cause", "",
-			circlingFake{status: blockedAtFinalize(), found: true, autonomy: dobbyengine.AutonomyFull, fixFindingsErr: landingshed.ErrNoFixReviewHalt},
-			[]string{"not after its fix reviews ran out of rounds"},
 		},
 	}
 	for _, tt := range tests {
@@ -352,7 +208,7 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 				decision = shedadapters.CirclingAccept
 			}
 			var out bytes.Buffer
-			if code := circlingVerb(&out, "task-a", f.deps(), decision, nil); code != 1 {
+			if code := circlingVerb(&out, "task-a", f.deps(), decision); code != 1 {
 				t.Fatalf("exit = %d; want 1", code)
 			}
 			msg := envelope.RequireErr(t, out.String(), tt.want[0]).Error
@@ -391,10 +247,10 @@ func TestPerchHardCap(t *testing.T) {
 			name: "a plan cap in tapestry.yaml",
 			row:  loomshed.NamePlanBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"plan.hard_max_bounces": "6"})
+				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"plan_hard_max_bounces": "6"})
 			},
 			wantHard:  6,
-			wantRaise: []string{"lym config tapestry --set plan.hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config tapestry --set plan_hard_max_bounces=<n>"},
 		},
 		{
 			name: "a plan cap that falls back to the run-wide one routes through loom",
@@ -404,12 +260,12 @@ func TestPerchHardCap(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localPath), err)
 				}
-				if err := os.WriteFile(localPath, []byte("review: {hard_max_bounces: 5}\n"), 0o644); err != nil {
+				if err := os.WriteFile(localPath, []byte("review_hard_max_bounces: 5\n"), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
 				}
 			},
 			wantHard:     5,
-			wantRaise:    []string{"lym config loom --layer local --set review.hard_max_bounces=<n>"},
+			wantRaise:    []string{"lym config loom --layer local --set review_hard_max_bounces=<n>"},
 			rejectRaised: []string{"lym config tapestry"},
 		},
 		{
@@ -420,30 +276,21 @@ func TestPerchHardCap(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 					t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(localPath), err)
 				}
-				if err := os.WriteFile(localPath, []byte("review: {hard_max_bounces: 5}\n"), 0o644); err != nil {
+				if err := os.WriteFile(localPath, []byte("review_hard_max_bounces: 5\n"), 0o644); err != nil {
 					t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
 				}
 			},
 			wantHard:  5,
-			wantRaise: []string{"lym config loom --layer local --set review.hard_max_bounces=<n>", "lym board upsert"},
-		},
-		{
-			name: "a harden cap in hardener.yaml, raised through the hardener module",
-			row:  loomshed.NameHardenBouncer,
-			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedHardenerConfig(t, loc.HubPath, "hard_max_bounces: 6\n")
-			},
-			wantHard:  6,
-			wantRaise: []string{"lym config hardener", "hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config loom --layer local --set review_hard_max_bounces=<n>", "lym board upsert"},
 		},
 		{
 			name: "a code cap, the darn recipe's perch's too",
 			row:  loomshed.NameCodeBouncer,
 			seed: func(t *testing.T, loc *lymcwd.Location) {
-				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"code.hard_max_bounces": "7"})
+				seedLoomConfigWithKeys(t, loc.AnchorPath(), map[string]string{"code_hard_max_bounces": "7"})
 			},
 			wantHard:  7,
-			wantRaise: []string{"lym config loom --set code.hard_max_bounces=<n>"},
+			wantRaise: []string{"lym config loom --set code_hard_max_bounces=<n>"},
 		},
 	}
 	for _, tt := range tests {

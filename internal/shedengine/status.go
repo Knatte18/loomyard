@@ -4,10 +4,7 @@
 
 package shedengine
 
-import (
-	"encoding/json"
-	"fmt"
-)
+import "encoding/json"
 
 // State is the status file's lifecycle field.
 // It is a superset of RunOutcome, adding running and failed, which Run never returns.
@@ -133,26 +130,6 @@ type HistoryEntry struct {
 	// It is the enclosing block rows' names, outermost first, joined by "/", and it is empty outside every block.
 	// A status file written before the field existed decodes as empty.
 	Block string `json:"block,omitempty"`
-	// StuckCause is the cause a Stuck entry's producer named, empty on every other entry and on a Stuck that named none.
-	// A status file written before the field existed decodes as empty.
-	StuckCause StuckCause `json:"stuck_cause,omitempty"`
-	// HaltFacts are the facts the Go driver's hand-back of the halt this entry records wrote on it.
-	// They are empty on every other entry, and a fold into the entry clears them.
-	// A status file written before the fields existed decodes them as empty.
-	HaltFacts
-}
-
-// HaltFacts are what a hand-back records about a halt beside the autonomy level.
-// The JSON keys are the stamps a hand-back's notice carries.
-type HaltFacts struct {
-	// Class is the settlement table's class of the halt.
-	Class string `json:"class,omitempty"`
-	// Settle is the verdict of who settles the halt: orch or operator.
-	Settle string `json:"settle,omitempty"`
-	// HaltsAtRow is the halt count at the halt's row, the halt itself among them.
-	HaltsAtRow int `json:"halts_at_row,omitempty"`
-	// Halt is the halt's key, distinct for every stop, which readers treat as an opaque string.
-	Halt string `json:"halt,omitempty"`
 }
 
 // CancelFinish records how a cancel ended.
@@ -183,21 +160,10 @@ type PauseIntent struct {
 	At string `json:"at"`
 }
 
-// Takeover is the entry another machine's adopt writes into a run's status file when it takes the run over.
-type Takeover struct {
-	// Machine is the machine that owns the run after the takeover.
-	Machine string `json:"machine"`
-	// Subject is the adopt subject that moved the run.
-	Subject string `json:"subject"`
-	// At is the RFC 3339 time the takeover was recorded.
-	At string `json:"at"`
-}
-
 // Status is the whole status file.
 //
 // Field ownership follows who writes each field.
 // CurrentProducer, State, PauseReason, Error, Activity, and History are Shed-owned and rewritten on every persist.
-// The one exception is a history entry's HaltFacts, which RecordHaltFacts writes for the Go driver's hand-back.
 // PauseRequested is shared write-to-clear.
 // An outside actor sets it true; Shed writes it false, exactly once, in the persist that records StatePaused.
 // PauseBefore and PauseAfter are set from outside.
@@ -205,9 +171,9 @@ type Takeover struct {
 // PauseRequestedBy, PauseBeforeBy and PauseAfterBy are set from outside beside the request they accompany.
 // They are cleared in the same write as the request.
 // EnteredRow is Shed-owned.
-// Its writers are the entry evaluation, the routed writes, Goto and Relaunch.
+// Its writers are the entry evaluation, the routed writes, Goto, Relaunch and RenameProducers.
 // Product is external-writer-owned and only ever carried through.
-// Cancel, PauseIntent and Takeover are outside-owned like PauseRequested: Shed never writes them.
+// Cancel and PauseIntent are outside-owned like PauseRequested: Shed never writes them.
 type Status struct {
 	// CurrentProducer names the row the run is at;
 	// empty means the run is at its start, the first row of its producer list.
@@ -217,9 +183,6 @@ type Status struct {
 	// Transient is the TransientClass of the failure that put the run in StateFailed, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	Transient string `json:"transient,omitempty"`
-	// Refusal is the RefusalKind of the refusal that put the run in StateFailed, empty on every other write.
-	// A status file written before the field existed decodes as empty.
-	Refusal string `json:"refusal,omitempty"`
 	// ParentNotice is the one-line notice an awaiting producer handed for the run's parent, empty on every other write.
 	// A status file written before the field existed decodes as empty.
 	ParentNotice string `json:"parent_notice,omitempty"`
@@ -257,9 +220,6 @@ type Status struct {
 	// PauseIntent is the run's pause intent, written by the pause verb and never by Shed.
 	// A status file written before the field existed decodes as nil.
 	PauseIntent *PauseIntent `json:"pause_intent,omitempty"`
-	// Takeover is the entry another machine's takeover of the run wrote, never written by Shed.
-	// A status file written before the field existed decodes as nil.
-	Takeover *Takeover `json:"takeover,omitempty"`
 }
 
 // ParseStatusTolerant decodes data, the bytes of a status.json a caller read elsewhere, such as from a git tree.
@@ -271,27 +231,4 @@ func ParseStatusTolerant(data []byte) (Status, error) {
 		return Status{}, err
 	}
 	return st, nil
-}
-
-// StatusLastMachine returns the Machine of the last history entry of the status record in data.
-// It returns "" when the history is empty.
-// It decodes as tolerantly as ParseStatusTolerant, and errors when data does not parse.
-func StatusLastMachine(data []byte) (string, error) {
-	st, err := ParseStatusTolerant(data)
-	if err != nil {
-		return "", fmt.Errorf("parse the status record: %w", err)
-	}
-	if len(st.History) == 0 {
-		return "", nil
-	}
-	return st.History[len(st.History)-1].Machine, nil
-}
-
-// StatusRecorded reports whether data parses as a status record.
-// It decodes as tolerantly as ParseStatusTolerant, and errors when data does not parse.
-func StatusRecorded(data []byte) (bool, error) {
-	if _, err := ParseStatusTolerant(data); err != nil {
-		return false, fmt.Errorf("parse the status record: %w", err)
-	}
-	return true, nil
 }

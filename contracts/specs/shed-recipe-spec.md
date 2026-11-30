@@ -9,8 +9,7 @@
 ## The idea
 
 `internal/loomrecipe.New()` builds tapestry's `[]shedengine.ProducerDef` by parsing and building a declarative recipe.
-The recipes are the data files under `contracts/recipes/`, which name, per engine row, its `Name`, `Engine`, `Config` and routing fields.
-`tapestry-recipe.yaml` composes `motif-recipe.yaml` and `jacquard-recipe.yaml` through block rows.
+The recipe is the data file `contracts/recipes/tapestry-recipe.yaml`, which names, per row, its `Name`, `Engine`, `Config` and routing fields.
 The rows are assembled into the `[]shedengine.ProducerDef` `shedengine.Shed` consumes, with no change to `shedengine`.
 
 Most rows are pure `Engine + Config`, the shape a declarative recipe expresses cleanly; `Discussion-Write` is not.
@@ -22,7 +21,7 @@ The entry runs the lead and its advisors, when the table has any, on `MultiLLMPr
 The table is told through `Env.DiscussionTable`.
 It carries the row's gates on the lead.
 The recipe file names `DiscussionWrite`,
-and the built row carries that engine whatever `loom.discussion.advisors` and `loom.discussion.lenses` hold.
+and the built row carries that engine whatever `discussion_advisors` and `discussion_lenses` hold.
 `Plan-Write` is the second such row, and it ships as its own `PlanWrite` entry for the same reason.
 Its seat table is resolved from the `plan` role's own model-spec and timeout rather than from recipe strings.
 Building it needs a `*lymcwd.Location` to build the plan paths.
@@ -108,8 +107,7 @@ It selects the seams that tell the Bouncer what its segment judges.
 `document` selects `Env.DocumentSubject`, told the row's resolved artifact paths.
 `document` also selects `Env.RecordHead`, told as the settled base.
 `code` selects `Env.CodeSubject` and `Env.MergeInOnly`.
-Every kind also tells the Bouncer `Env.ReviewInputs`, which stays optional.
-The Bouncer takes every input written after the settle, and an input marked full forces a full generation.
+Every kind also tells the Bouncer `Env.ReviewInput`, which stays optional.
 Every kind also tells it the segment's `AmendMaxBounces` as the amendment allowance.
 It follows the same two rules as `commit_seam`.
 An absent key tells no subject and keeps the Bouncer on its clear-and-reseed path,
@@ -119,27 +117,9 @@ A `Bouncer` row's optional boolean `escalate_decisions` key defaults to false.
 When true, a judged round whose review holds a `decision`-class finding escalates with cause `decision`.
 The arbiter settles that escalation where the board entry and the decision record answer it,
 and the run's parent settles it otherwise.
-Where `blocking_escalates` is set, a CONTINUE or CIRCLING round in the soft-cap window whose ledger holds an open BLOCKING entry
-of another class escalates with cause `budget` instead,
-which the arbiter settles by its budget rules or hands on to the run's parent.
 A `BurlerFix` row's optional boolean `decisions_escalated` key (default false) says its segment's Bouncer does so:
 the fixer is given no `decision` finding and the row posts no parent notice of its own.
-The shipped recipes set both keys on their Discussion-Review, Code-Review, split and Harden-Review rows.
-A `Bouncer` row's optional boolean `blocking_escalates` key defaults to false.
-When true, a round in the soft-cap window whose ledger holds an open BLOCKING entry, or cannot be read,
-escalates with cause `budget` to the arbiter, which settles it by its budget rules or hands it on to the run's parent;
-neither the auto-accept nor the soft-cap rule's accept passes such a round.
-A run whose `beam.autonomy` is `full`, or cannot be read, settles every `Bouncer` row as if the key were set.
-Before it escalates, a verifier pass on the judge's model checks the open BLOCKING entries
-whose findings the round's fixer reported fixed against the fix commits;
-each entry it confirms fixed is resolved in the ledger, and only the entries left open reach the parent.
-A round whose review holds a `decision`-class finding is handed over the same way under `escalate_decisions`,
-unless every open BLOCKING entry is of class `decision`.
-The shipped Code-Review rows set it.
-A `Bouncer` row's optional boolean `scope_closed` key defaults to false.
-When true, its decision escalation's brief, notice and reason name the `--in-scope` ruling and a board note
-in place of a decision-record entry.
-The shipped Code-Review rows of `tapestry`, `darn` and `sampler` set it.
+Loom's recipe sets both keys on its Discussion-Review rows and on no other row.
 
 A `MultiLLM` row runs one lead and its advisors as seats.
 Its keys are `role`, `segment` and `seats`, and the optional `gates`, `timeout_min`, `interactive` and `tokens`.
@@ -207,10 +187,8 @@ It parses each block's recipe through `Parse`.
 It returns a new `Recipe` in which every block row is followed by the rows of its recipe, under their own names.
 The block row becomes an `engine: Block` row.
 Its `on_done` is the sub-recipe's `entry`, and its skip target is the block's exit.
-The exit is the block row's own `on_done`, or, when that is empty, the exit of the block enclosing it.
-A block row whose exit is still empty ends the run once its rows do.
-It is admitted only as the last row of its recipe with `block_gate` `always`,
-and the rows it inlines keep an empty `on_done` where they set none.
+The exit is the block row's own `on_done`, or, when that is empty, the exit of the block enclosing it,
+and an outermost block row must set `on_done`.
 Every inlined row's empty `on_done` becomes the exit of the innermost block enclosing the row.
 So does an inlined block row's empty skip target.
 Each inlined row carries its block path, the enclosing block rows' names joined by `/`, outermost first.
@@ -226,10 +204,7 @@ Every error this package raises after a successful decode names the offending ro
 `Build` refuses one that breaks a clause, naming the clause and its way forward.
 The clauses are checked in this order:
 
-1. The recipe holds at most one record row (an engine of `shedrecipe.LoomRecordEngines`),
-   at most one seed row (`shedrecipe.LoomSeedEngine`), and at least one of the two.
-   With both, the seed row lies after the record row on the `on_done` path walked from `entry`.
-   With no record row, the seed row stands for the record row in every later clause.
+1. The recipe holds exactly one record row, an engine of `shedrecipe.LoomRecordEngines`.
 2. It holds exactly one build row, an engine of `shedrecipe.LoomBuildEngines`;
    the build segment is the rows a variant owns that turn the record into the change,
    and the contract checks the one row of it that is a build engine.

@@ -1,23 +1,10 @@
 // export_test.go exposes the run-lock judgment to the external tests, for the changes no board write can reach.
-// It also exposes the start places the board files number, so a test reads them without reading a file's layout.
-// It also holds the promote entry points that take no recipe, which the tests use to make a task.
+// It also holds the promote entry points that take no recipe and no depends_on, which the tests use to make a task.
 
 package boardengine
 
-import "time"
-
 // CheckRunLocks judges the net change from loaded to after as a board write does.
 var CheckRunLocks = checkRunLocks
-
-// StartPlaces returns the start place of each task the board files number, by slug, under the adopt holds given.
-// It panics when tasks have no render order.
-func StartPlaces(tasks []Task, holds []Hold) map[string]int {
-	ordered, err := RenderOrder(tasks)
-	if err != nil {
-		panic(err)
-	}
-	return newBoardView(ordered, "", Outputs{}, time.Time{}).startOrder(tasks, holds)
-}
 
 // Promote makes the entry identified by idOrSlug a task under the write lock, with no recipe and no depends_on.
 // An entry that is already a task is returned unchanged without a write.
@@ -32,9 +19,4 @@ func (b *Board) Promote(idOrSlug any) (Task, error) {
 // The promoted entry must pass the store's validation, so an entry without a type label is refused.
 func (s *Store) Promote(idOrSlug any) (task Task, changed bool, err error) {
 	return s.promoteTo(idOrSlug, "", nil, nil)
-}
-
-// PromoteWithDeps promotes as Promote does, and a non-nil dependsOn replaces the entry's depends_on in the same write.
-func (s *Store) PromoteWithDeps(idOrSlug any, dependsOn []string) (task Task, changed bool, err error) {
-	return s.promoteTo(idOrSlug, "", dependsOn, nil)
 }

@@ -69,8 +69,6 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
     {"producer": "Preflight", "outcome": "done", "output": "", "at": "2026-07-17T10:01:30Z"}
     // a reroute entry also carries "routed_to": "<target row>"; so does a Stuck entry whose on_stuck edge bounced the run
     // the Stuck entry of a reroute-cap halt carries "reroute_capped": true
-    // a Stuck entry whose producer named a cause carries "stuck_cause": "gate-attempts" or "session-timeout",
-    // omitted otherwise, and two halts fold into one entry only when their causes match
     // an entry of a row inside a block carries "block": "<block path>", omitted outside every block
     // the block path is the enclosing block rows' names joined by "/"
   ],
@@ -133,10 +131,10 @@ every other field is `Shed`'s, documented in `internal/shedengine`'s own package
 `lym loom status` carries a top-level `hand_back` key, and the loop's stop envelope carries `loop.hand_back`.
 Both are true only when the run is blocked and the recipe's told check answers true.
 The check reads the status's `current_producer` and `error`; with no check told, both are false.
-For tapestry, jacquard and darn the check is `landingshed.HandsBack`:
+For tapestry and darn the check is `landingshed.HandsBack`:
 a blocked stop at Parent-Align or Finalize whose reason opens with the landing-stop prefix.
 A true key marks a halt that goes to the orch, so every driver hands it back instead of routing it.
-A tapestry, jacquard, darn or sampler fixer's escalate halt opens with the landing-escalate prefix.
+A tapestry, darn or sampler fixer's escalate halt opens with the landing-escalate prefix.
 `landingshed.EscalateHalt` answers true for it, and the key stays false: the halt goes to the arbiter first.
 
 ## The `restep_hold` key
@@ -144,21 +142,20 @@ A tapestry, jacquard, darn or sampler fixer's escalate halt opens with the landi
 `lym loom status` carries a top-level `restep_hold` key, and the loop's stop envelope carries `loop.restep_hold`.
 Both are true only when the run is blocked and the recipe's told check answers true.
 The check reads the status's `current_producer` and `error`; with no check told, both are false.
-For tapestry, jacquard and darn the check is `landingshed.EscalateHalt`:
+For tapestry and darn the check is `landingshed.EscalateHalt`:
 a blocked stop at Parent-Align or Finalize whose reason opens with the landing-escalate prefix.
 A true key marks a halt the LLM driver's own build re-launch and binary watch leave alone;
 it still goes to the arbiter first, and only the arbiter's `resume` or the orch's `lym loom resume` moves it.
 
 ## The `waiting` key
 
-`lym loom status` adds a `waiting` key to its envelope while the run's state is `running` and one of the waits below is present.
+`lym loom status` adds a `waiting` key to its envelope while the run's state is `running` and one of four waits is present.
 The waits are read in order:
 
 1. a gate wait, read from the worktree's live gate wait records, which each gate caller writes while it waits for a gate slot;
 2. a parent lock wait, read from the record a landing row writes while it waits for the parent lock;
-3. a push lock wait, read from the record a landing row's task-branch push writes while it retries a busy push lock;
-4. a verify, read from the verify marker, running or waiting for a gate slot;
-5. a shuttle wait, read from the run's wait marker (a gate entry or the background-shell wait).
+3. a verify, read from the verify marker, running or waiting for a gate slot;
+4. a shuttle wait, read from the run's wait marker (a gate entry or the background-shell wait).
 
 A gate wait does not hide the others: its note is followed, after `; `, by the first other wait with a live pid.
 
@@ -174,21 +171,16 @@ A verify waiting for a gate slot renders `<producer>: verify waiting for a gate 
 Its elapsed is measured from the wait start.
 A parent lock wait renders `<producer>: waiting for the parent lock on <branch> held by <slug> <elapsed>`.
 Its elapsed is measured from the record's start.
-A push lock wait renders `<producer>: waiting for the push lock <elapsed>`.
-Its elapsed is measured from the push's first attempt, which already waited for the lock.
 A lock wait record whose writer is dead is ignored.
 A holders clause is dropped when no slot is held or the holders cannot be read.
 `<producer>` is the run's current producer.
 `<elapsed>` is whole seconds under a minute, whole minutes under an hour and hours with minutes beyond (`45s`, `6m`, `1h12m`).
 A verify's attempt clause is dropped when no attempt counter applies.
-These waits add no key when the run is in any state other than `running`.
-While a live Go driver waits out a network failure, `waiting` is present in any state.
-Its value is then an object holding the row (`producer`), the failure class (`class`) and the start (`since`),
-and a note from the waits above replaces it.
+The key is absent when none of the waits applies, or when the run is in any state other than `running`.
 `lym loom status --watch` appends the same note to its line.
 It decides whether a poll prints by the note with every `<elapsed>` left out,
 so a wait whose elapsed time alone grows prints no new line.
-The note is read from the markers, the wait records, the parent lock and push lock wait records and the round store.
+The note is read from the markers, the wait records, the parent lock wait record and the round store.
 It is never read from the status file, so the file's schema above is unchanged.
 It is display only: no Go decision reads it.
 

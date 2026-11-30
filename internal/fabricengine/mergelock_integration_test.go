@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -53,7 +52,7 @@ func launchBlockedOnLock(t *testing.T, f *fabricengine.Fabric, verb func() error
 	t.Helper()
 
 	lockPath := fabricengine.WeftWriteLockPathForTest(t, f)
-	waiting := fabricengine.AwaitLockWaitForTest(t, lockPath)
+	waiting := fabricengine.AwaitWeftLockWaitForTest(t, lockPath)
 	held, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
 		t.Fatalf("AcquireWriteLock(%q) error = %v", lockPath, err)
@@ -269,7 +268,7 @@ func TestMerge_ForeignStateAppearingWhileWaitingForLock_Refuses(t *testing.T) {
 	h, f := newCleanMergeablePair(t)
 
 	held, done := launchBlockedOnLock(t, f, func() error {
-		_, mergeErr := f.Merge("feature", fabriclayout.MergeOptions{})
+		_, mergeErr := f.Merge("feature", fabricengine.MergeOptions{})
 		return mergeErr
 	})
 
@@ -304,11 +303,11 @@ func assertGuardDirt(t *testing.T, guardErr *fabricengine.MergeGuardError, wantC
 	}
 }
 
-// TestMergeIn_PairTurningDirtyWhileWaitingForLock_RefusesPreservingDirt pins MergeIn's dirt recheck.
-// The merge rule makes that recheck under the lock.
-// The test uses the overlapping shape: the mid-wait tracked edit lands on a file the merge source also touches.
-// A merge start refused on that overlap must never be reached.
-// Otherwise the failed start's reset action resets the operator's edit away under force: true.
+// TestMergeIn_PairTurningDirtyWhileWaitingForLock_RefusesPreservingDirt pins the dirty half of
+// recheckMergePreconditionsUnderLock on MergeIn, on the overlapping shape: the mid-wait tracked
+// edit lands on a file the merge source also touches.
+// A MergeStart refusal on that overlap must not count as a genuine error.
+// Otherwise selfAbortMergeAttempt resets the operator's edit away under force: true.
 // The re-check refuses with the same aggregated reason as a strictly sequential MergeIn over a dirty pair.
 // The edit survives.
 //
@@ -361,9 +360,9 @@ func TestMerge_PairTurningDirtyWhileWaitingForLock_RefusesPreservingDirt(t *test
 	commitOnWarpBranch("feature", "overlap.txt", "feature content\n", "feature: modify overlap.txt")
 	commitOnWeftBranch("feature-weft", "_lym/clean-weft.txt", "clean\n", "weft: clean branch")
 
-	var mergeRes fabriclayout.MergeResult
+	var mergeRes fabricengine.MergeResult
 	held, done := launchBlockedOnLock(t, f, func() error {
-		res, mergeErr := f.Merge("feature", fabriclayout.MergeOptions{})
+		res, mergeErr := f.Merge("feature", fabricengine.MergeOptions{})
 		mergeRes = res
 		return mergeErr
 	})

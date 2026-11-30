@@ -99,14 +99,13 @@ func TestStrip(t *testing.T) {
 	}
 }
 
-const sparseTemplate = "name: tmpl\nport: 80\nsquash: false\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nspec:\n    vars: {}\n"
+const sparseTemplate = "name: tmpl\nport: 80\nnested:\n    deep: 1\nlabels: {}\nlist: [a]\nplan_max_bounces: ~\nrounds: \"\"\nnames:\n    a: default a\nlists:\n    l: [x]\nprofiles:\n    plain:\n        kind: identity\n    costed:\n        kind: cost\n        budget: 200\ntiers: {}\nspec:\n    vars: {}\n"
 
 // TestSetSparse pins that SetSparse writes only the set keys.
 // It covers writes into empty bytes, beside an existing key, and through intermediate mappings.
 // It covers writes as an open-map entry, as a whole open map, and as one key of a shaped open-map entry.
 // It also covers writes as a per-name entry, as one key of a per-name mapping entry, and as a flow list.
-// A template tag is kept except under text it cannot decode, YAML 1.1 boolean spellings on a boolean aside.
-// An unknown or misshapen request is refused.
+// A template tag is kept, and an unknown or misshapen request is refused.
 func TestSetSparse(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -132,9 +131,6 @@ func TestSetSparse(t *testing.T) {
 		{name: "set creates the intermediate mapping", pairs: []KV{{Key: "nested.deep", Value: "5"}}, want: "nested:\n    deep: 5\n"},
 		{name: "int tag is kept from the template", pairs: []KV{{Key: "port", Value: "81"}}, want: "port: 81\n"},
 		{name: "string tag quotes a number-like value", pairs: []KV{{Key: "name", Value: "81"}}, want: "name: \"81\"\n"},
-		{name: "text set on a boolean template leaf is written as text", pairs: []KV{{Key: "squash", Value: "unattended"}}, want: "squash: unattended\n"},
-		{name: "a YAML 1.1 boolean spelling set on a boolean template leaf keeps the bool tag", pairs: []KV{{Key: "squash", Value: "yes"}}, want: "squash: !!bool yes\n"},
-		{name: "text set on an int template leaf is written as text", pairs: []KV{{Key: "port", Value: "abc"}}, want: "port: abc\n"},
 		{name: "open-map entry", pairs: []KV{{Key: "labels.bug", Value: "desc"}}, want: "labels:\n    bug: desc\n"},
 		{name: "open-map entry beside another", existing: "labels:\n    a: x\n", pairs: []KV{{Key: "labels.bug", Value: "desc"}}, want: "labels:\n    a: x\n    bug: desc\n"},
 		{name: "open-map flow mapping entry keeps its scalar tags", pairs: []KV{{Key: "labels.t0", Value: "{timeout_min: 60, counter: go-json}"}}, want: "labels:\n    t0:\n        timeout_min: 60\n        counter: go-json\n"},

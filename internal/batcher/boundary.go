@@ -30,23 +30,18 @@ func renameBoundaries(plan *planparser.Plan, cards []planparser.Card) []int {
 		targets := cardTargets(card)
 		resigned := csharpResignTargets(plan, card)
 		for j := i + 1; j < len(cards) && boundaries[i] == len(cards); j++ {
-			if conflictsWithEarlier(plan, cards[j], targets, resigned) {
+			for _, cover := range planparser.CardCovers(cards[j]) {
+				if coversAny(plan, cover, targets) {
+					boundaries[i] = j
+					break
+				}
+			}
+			if boundaries[i] == len(cards) && namesAny(cards[j], resigned) {
 				boundaries[i] = j
 			}
 		}
 	}
 	return boundaries
-}
-
-// conflictsWithEarlier reports whether later covers one of an earlier card's targets or names a C# member it re-signs.
-// targets and resigned are the earlier card's cardTargets and csharpResignTargets.
-func conflictsWithEarlier(plan *planparser.Plan, later planparser.Card, targets, resigned []string) bool {
-	for _, cover := range planparser.CardCovers(later) {
-		if coversAny(plan, cover, targets) {
-			return true
-		}
-	}
-	return namesAny(later, resigned)
 }
 
 // csharpResignTargets returns the re-sign targets in card's Edit groups that plan's alphabet parses as C# glyphs.

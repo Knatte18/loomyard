@@ -4,7 +4,6 @@
 package gatecli
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -22,12 +21,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -44,63 +41,24 @@ const greenWholeCommitsKept = 20
 // A longer remainder runs whole instead, since a shell refuses an overlong command line.
 const greenCommandBudget = 6000
 
-// greenEntry is one tier pass the green record holds, run on its tree or carried to it over inert history.
-// It records the tier's fingerprint, the tree and commit it stands for, and the module directory and args it ran with.
+// greenEntry is one tier pass the green record holds.
+// It records the tier's fingerprint, the tree and commit it passed on, and the module directory and args it ran with.
 // Whole or the package list says which targets passed.
 type greenEntry struct {
 	// Fingerprint identifies the tier's declaration that passed.
 	Fingerprint string `json:"fingerprint"`
-	// Tree and Commit are HEAD's tree and commit when the entry was written.
+	// Tree and Commit are HEAD's tree and commit when the tier passed.
 	Tree   string `json:"tree"`
 	Commit string `json:"commit"`
 	// ModuleDir is the run directory relative to the worktree root, "." for the root.
 	ModuleDir string `json:"module_dir"`
-	// Args are the words after `--` the tier ran with, the held tests' skip left out.
+	// Args are the words after `--` the tier ran with.
 	Args []string `json:"args"`
-	// Held names the `//lym:only` tests the run skipped because its gate key did not name them, sorted.
-	// The entry covers only a request that holds back each of them too.
-	Held []string `json:"held,omitempty"`
 	// Whole means the tier passed over every target it can run.
 	Whole bool `json:"whole"`
 	// Packages are the module-relative package arguments that passed, when Whole is not set.
-	Packages []string `json:"packages,omitempty"`
-	// Runs are the log paths of the runs whose passes the entry stands on, sorted,
-	// so a call that reuses the entry names them.
-	// "" stands for a run that named no log, and an entry with no Runs names none.
-	// An entry carried over inert history keeps the runs of the ancestor's entry.
-	Runs []string `json:"runs,omitempty"`
-	// RanOnTree means a run on Tree passed the entry's targets; an entry an inert carry writes leaves it unset.
-	// A call that needs a pass of its own tree counts only the entries that set it.
-	RanOnTree bool      `json:"ran_on_tree,omitempty"`
-	Written   time.Time `json:"written"`
-}
-
-// reusedRuns returns the logs a call that reuses e names, "" alone when e names none.
-func (e greenEntry) reusedRuns() []string {
-	if len(e.Runs) == 0 {
-		return []string{""}
-	}
-	return e.Runs
-}
-
-// packagesOf returns the sorted union of the packages the entries passed.
-func packagesOf(entries []greenEntry) []string {
-	var packages []string
-	for _, entry := range entries {
-		packages = unionSorted(packages, entry.Packages)
-	}
-	return packages
-}
-
-// runsCovering returns the logs of the runs behind each entry that passed at least one of packages.
-func runsCovering(entries []greenEntry, packages []string) []string {
-	var runs []string
-	for _, entry := range entries {
-		if slices.ContainsFunc(entry.Packages, func(pkg string) bool { return slices.Contains(packages, pkg) }) {
-			runs = append(runs, entry.reusedRuns()...)
-		}
-	}
-	return runs
+	Packages []string  `json:"packages,omitempty"`
+	Written  time.Time `json:"written"`
 }
 
 // greenRecord is the content of green.json.
@@ -109,7 +67,7 @@ type greenRecord struct {
 }
 
 // tierFingerprint hashes tier's declaration without its parallel, timeouts and slots.
-// A changed command, env, targets, counter, results, filter or carry setting therefore never carries a pass over.
+// A changed command, env, targets, counter, filter or carry setting therefore never carries a pass over.
 // build is hashed only for a tier with shared_build, and inert only when non-empty.
 // Optional keys are hashed only at a non-default value, so a tier that sets none of them keeps its fingerprint.
 func tierFingerprint(tier gateslot.Tier, build gateslot.BuildStep, inert []string) string {
@@ -123,7 +81,6 @@ func tierFingerprint(tier gateslot.Tier, build gateslot.BuildStep, inert []strin
 		Covers      []int
 		PrebuiltLym bool
 		Manual      bool
-		Results     string              `json:",omitempty"`
 		Filter      string              `json:",omitempty"`
 		SharedBuild bool                `json:",omitempty"`
 		NoCarry     bool                `json:",omitempty"`
@@ -131,7 +88,7 @@ func tierFingerprint(tier gateslot.Tier, build gateslot.BuildStep, inert []strin
 		Inert       []string            `json:",omitempty"`
 	}{
 		About: tier.About, Command: tier.Command, Dir: tier.Dir, Env: tier.Env, AllTargets: tier.AllTargets, Counter: tier.Counter, Covers: tier.Covers, PrebuiltLym: tier.PrebuiltLym, Manual: tier.Manual,
-		Results: tier.Results, Filter: tier.Filter, SharedBuild: tier.SharedBuild, NoCarry: tier.NoCarry, Inert: inert,
+		Filter: tier.Filter, SharedBuild: tier.SharedBuild, NoCarry: tier.NoCarry, Inert: inert,
 	}
 	if tier.SharedBuild {
 		declaration.Build = &build
@@ -157,9 +114,8 @@ func readGreen(path string) greenRecord {
 }
 
 // recordGreen adds entry, stamped now, to the green record at path under the record's lock.
-// A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages and runs;
-// a package entry run on the tree is kept beside a same-key whole entry that no run on the tree passed.
-// A write drops the entries of other trees, except the whole entries with empty args of the newest commits.
+// A same-key whole entry replaces the key's entries and a same-key package entry joins the key's packages;
+// a write drops the entries of other trees, except the whole entries with empty args of the newest commits.
 // Each fingerprint keeps at most greenWholeCommitsKept of those commits.
 // A malformed file is replaced by a record holding entry alone.
 func recordGreen(path string, entry greenEntry, now time.Time) error {
@@ -180,7 +136,7 @@ func recordGreen(path string, entry greenEntry, now time.Time) error {
 func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 	entry.Written = now
 	sameKey := func(other greenEntry) bool {
-		return other.Fingerprint == entry.Fingerprint && other.Tree == entry.Tree && other.ModuleDir == entry.ModuleDir && slices.Equal(other.Args, entry.Args) && slices.Equal(other.Held, entry.Held)
+		return other.Fingerprint == entry.Fingerprint && other.Tree == entry.Tree && other.ModuleDir == entry.ModuleDir && slices.Equal(other.Args, entry.Args)
 	}
 
 	var entries []greenEntry
@@ -188,15 +144,11 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 		switch {
 		case !sameKey(held):
 			entries = append(entries, held)
-		case held.Whole && !held.RanOnTree && entry.RanOnTree && !entry.Whole:
-			// A call that needs a pass of this tree skips the held entry, so the packages run here are kept too.
-			entries = append(entries, held)
 		case held.Whole && !entry.Whole:
 			// A whole entry already covers every package the new one names.
 			return r
 		case !held.Whole && !entry.Whole:
 			entry.Packages = unionSorted(entry.Packages, held.Packages)
-			entry.Runs = unionSorted(entry.Runs, held.Runs)
 		}
 	}
 	entries = append(entries, entry)
@@ -224,40 +176,34 @@ func (r greenRecord) with(entry greenEntry, now time.Time) greenRecord {
 }
 
 // covered returns what the record holds green for the tier of fingerprint on tree, in moduleDir, under args:
-// the entry that passed over every target, else nil and the matching entries that passed some packages.
+// whole when an entry passed over every target, else the union of the packages the matching entries passed.
 // An entry with empty args matches a request with empty args, the guard step's own -run filter and the watch skip;
 // an entry with any other args matches only exactly.
-// An entry matches only when the request's held tests, heldTests, include every test the entry held back.
-// With exactTree, only an entry that a run on tree passed counts.
-func (r greenRecord) covered(fingerprint, tree, moduleDir string, args, heldTests []string, exactTree bool) (whole *greenEntry, parts []greenEntry) {
-	for i, held := range r.Entries {
-		if held.Fingerprint != fingerprint || held.Tree != tree || held.ModuleDir != moduleDir || !argsMatch(held.Args, args) || !heldWithin(held.Held, heldTests) {
-			continue
-		}
-		if exactTree && !held.RanOnTree {
+func (r greenRecord) covered(fingerprint, tree, moduleDir string, args []string) (whole bool, packages []string) {
+	for _, held := range r.Entries {
+		if held.Fingerprint != fingerprint || held.Tree != tree || held.ModuleDir != moduleDir || !argsMatch(held.Args, args) {
 			continue
 		}
 		if held.Whole {
-			return &r.Entries[i], nil
+			return true, nil
 		}
-		parts = append(parts, held)
+		packages = unionSorted(packages, held.Packages)
 	}
-	return nil, parts
+	return false, packages
 }
 
-// newestWholeAncestor returns the newest whole-green entry for the tier of fingerprint in moduleDir.
-// Its commit must be an ancestor of HEAD; the boolean reports whether there is one.
+// newestWholeAncestor returns the commit of the newest whole-green entry for the tier of fingerprint in moduleDir.
+// The commit must be an ancestor of HEAD; the boolean reports whether there is one.
 // isAncestor reports whether its first commit is an ancestor of its second, which may be "HEAD".
 // Newest is by history: a commit that another accepted commit descends from loses to it.
 // Only commits unrelated by history compare by write time.
 // Only an entry that ran with empty args counts:
 // a whole pass under `-- -run X` covers less than the tier, and a package entry covers only part of it.
-// Nor does an entry that held back a test heldTests does not hold back, which the request runs.
-func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, heldTests []string, isAncestor func(commit, of string) bool) (greenEntry, bool) {
+func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, isAncestor func(commit, of string) bool) (string, bool) {
 	var newest greenEntry
 	found := false
 	for _, held := range r.Entries {
-		if !held.Whole || held.Fingerprint != fingerprint || held.ModuleDir != moduleDir || len(held.Args) > 0 || !heldWithin(held.Held, heldTests) {
+		if !held.Whole || held.Fingerprint != fingerprint || held.ModuleDir != moduleDir || len(held.Args) > 0 {
 			continue
 		}
 		if !isAncestor(held.Commit, "HEAD") {
@@ -271,7 +217,7 @@ func (r greenRecord) newestWholeAncestor(fingerprint, moduleDir string, heldTest
 			newest = held
 		}
 	}
-	return newest, found
+	return newest.Commit, found
 }
 
 // argsMatch reports whether an entry that ran with entryArgs covers a request with requestArgs.
@@ -280,11 +226,6 @@ func argsMatch(entryArgs, requestArgs []string) bool {
 		return len(requestArgs) == 0 || isGuardRunFilter(requestArgs) || isWatchSkip(requestArgs)
 	}
 	return slices.Equal(entryArgs, requestArgs)
-}
-
-// heldWithin reports whether every test of entryHeld is in requestHeld, so the entry skipped no test the request runs.
-func heldWithin(entryHeld, requestHeld []string) bool {
-	return !slices.ContainsFunc(entryHeld, func(name string) bool { return !slices.Contains(requestHeld, name) })
 }
 
 // isGuardRunFilter reports whether args are exactly the -run filter the guard step builds over its guard test names.
@@ -316,16 +257,8 @@ type greenRun struct {
 	scoperGo bool
 	goBinary string
 	// cfg is the call's gate config.
-	// Its build step and gate.inert_paths join a tier's fingerprint, and its gate.inert_paths decide an inert carry.
+	// Its build step and inert_paths join a tier's fingerprint, and its inert_paths decide an inert carry.
 	cfg gateslot.Config
-	// noReuse is set for a call whose gate key sets `gate.gates.<key>.reuse` to false:
-	// it carries nothing, yet still records its passes.
-	noReuse bool
-	// exactTreeOnly is set for a call of Finalize's gate key, which stands only on passes run on its own tree.
-	// Such a call takes no carry over inert-only history.
-	// It reuses only entries that a run on the tree passed.
-	// It takes no green ancestor as its diff base.
-	exactTreeOnly bool
 }
 
 // fingerprint returns the fingerprint a pass of tier is recorded and looked up under.
@@ -333,20 +266,10 @@ func (g *greenRun) fingerprint(tier gateslot.Tier) string {
 	return tierFingerprint(tier, g.cfg.Build, g.cfg.InertPaths)
 }
 
-// reuses reports whether run may be carried on an earlier pass.
-// A tier whose `gate.tiers.<tier>.carry` is false never is, nor any tier of a call whose gate key opts out.
-// Neither is a manual tier or the billed tier: such a tier runs only when named, so a call that names it wants it run.
-func (g *greenRun) reuses(run tierRun) bool {
-	return !g.noReuse && !run.tier.NoCarry && !run.tier.Manual && run.number != gateslot.BilledTier
-}
-
 // openGreen reads the green record for a call at root when the worktree is clean.
 // It returns nil when the worktree is dirty or a status or HEAD read fails, so the call runs every tier.
 // A failed read is logged.
-// gate is the call's gate key, empty for a call with manual flags.
-// A key that sets `gate.gates.<key>.reuse` to false carries nothing.
-// Finalize's gate key carries only a pass of the exact tree.
-func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string) *greenRun {
+func openGreen(gateDir, root, goBinary string, cfg gateslot.Config) *greenRun {
 	dirty, err := verifytree.DirtyPaths(root)
 	if err != nil {
 		logger.Warn("gate test: could not check the worktree for the green record; running every tier", "cause", err)
@@ -362,11 +285,7 @@ func openGreen(gateDir, root, goBinary string, cfg gateslot.Config, gate string)
 		return nil
 	}
 	recordPath := filepath.Join(gateDir, greenFileName)
-	noReuse := gate != "" && !cfg.Gates[gate].Reuses()
-	return &greenRun{
-		path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == gateslot.ScoperGo, goBinary: goBinary, cfg: cfg,
-		noReuse: noReuse, exactTreeOnly: gate == gateslot.FinalizeGateKey,
-	}
+	return &greenRun{path: recordPath, root: root, tree: tree, commit: commit, record: readGreen(recordPath), scoperGo: cfg.Scoper == "go", goBinary: goBinary, cfg: cfg}
 }
 
 // headIdentity returns HEAD's tree and commit in root.
@@ -398,35 +317,22 @@ type greenPlan struct {
 	invocations []invocation
 	// carried maps a module key to the packages of its invocation the record held green.
 	carried map[string][]string
-	// inertCarried lists the modules an ancestor's whole entry carries over an inert-only diff; each needs a whole entry.
-	inertCarried []inertCarry
-	// carriedRuns maps a module key of carried to the log paths of the passes that held its packages green.
-	carriedRuns map[string][]string
-	// reusedFrom lists the logs of the earlier passes that carry an invocation whole or in part, in invocation order.
-	// A run that named no log adds "".
-	reusedFrom []string
-}
-
-// inertCarry is a module an ancestor's whole entry carries over an inert-only diff.
-// It holds the log paths of the runs that entry stands on.
-type inertCarry struct {
-	key  string
-	runs []string
+	// inertCarried lists module keys an ancestor's whole entry carries over an inert-only diff; each needs a whole entry.
+	inertCarried []string
 }
 
 // subtract returns run with what the record holds green for the current tree taken out.
 // A whole entry drops its module's invocation.
-// A call of Finalize's gate key counts only the entries a run on the current tree passed.
 // Under the go scoper, a package entry drops the packages it names from the invocation's targets.
 // A command whose targets render to more than greenCommandBudget bytes keeps the whole invocation.
 // A command whose packages cannot be listed also keeps the whole invocation.
-// A run that may not reuse an earlier pass keeps every invocation.
-// Under gate.inert_paths, a whole invocation the record holds nothing for can still be carried.
+// A tier with carry: false keeps every invocation.
+// Under inert_paths, a whole invocation the record holds nothing for can still be carried.
 // That happens when an ancestor's whole entry stands for it over an inert-only diff,
 // and its module key then joins the plan's inertCarried.
 func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) greenPlan {
-	plan := greenPlan{carried: map[string][]string{}, carriedRuns: map[string][]string{}}
-	if !g.reuses(run) {
+	plan := greenPlan{carried: map[string][]string{}}
+	if run.tier.NoCarry {
 		plan.invocations = run.invocations
 		return plan
 	}
@@ -434,18 +340,13 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 	hasTargets := gateslot.HoldsTargets(run.tier.Command)
 	for _, inv := range run.invocations {
 		key := moduleKey(g.root, inv.dir)
-		whole, parts := g.record.covered(fingerprint, g.tree, key, run.greenArgs(), run.held, g.exactTreeOnly)
-		if whole != nil {
-			plan.reusedFrom = append(plan.reusedFrom, whole.reusedRuns()...)
+		whole, packages := g.record.covered(fingerprint, g.tree, key, run.args)
+		if whole {
 			continue
 		}
-		packages := packagesOf(parts)
-		if len(packages) == 0 {
-			if base, found := g.carriesOverInert(ctx, run, inv, key, fingerprint); found {
-				plan.inertCarried = append(plan.inertCarried, inertCarry{key: key, runs: base.Runs})
-				plan.reusedFrom = append(plan.reusedFrom, base.reusedRuns()...)
-				continue
-			}
+		if len(packages) == 0 && g.carriesOverInert(ctx, run, inv, key, fingerprint) {
+			plan.inertCarried = append(plan.inertCarried, key)
+			continue
 		}
 		if len(packages) == 0 || !g.scoperGo || !hasTargets || len(inv.targets) == 0 {
 			plan.invocations = append(plan.invocations, inv)
@@ -462,13 +363,10 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 		case len(remainder) == len(listed):
 			plan.invocations = append(plan.invocations, inv)
 		case len(remainder) == 0:
-			plan.reusedFrom = append(plan.reusedFrom, runsCovering(parts, listed)...)
 		case len(strings.Join(remainder, " ")) > greenCommandBudget:
 			plan.invocations = append(plan.invocations, inv)
 		default:
 			plan.carried[key] = slices.DeleteFunc(slices.Clone(listed), func(pkg string) bool { return slices.Contains(remainder, pkg) })
-			plan.carriedRuns[key] = runsCovering(parts, plan.carried[key])
-			plan.reusedFrom = append(plan.reusedFrom, plan.carriedRuns[key]...)
 			inv.targets = remainder
 			plan.invocations = append(plan.invocations, inv)
 		}
@@ -476,60 +374,38 @@ func (g *greenRun) subtract(ctx context.Context, run tierRun, env []string) gree
 	return plan
 }
 
-// carriesOverInert returns the ancestor's entry that carries the whole invocation inv of run over an inert-only diff.
-// The boolean reports whether there is one.
+// carriesOverInert reports whether the whole invocation inv of run is carried over an inert-only diff.
 // The record must hold a whole entry under the same fingerprint, empty args and module key from an ancestor.
 // That ancestor's diff to the working tree must be inert.
 // Only a whole invocation of a tier's own run qualifies:
 // not the guard or vet step, not a run with args, not a partial invocation.
-// A hub with no gate.inert_paths carries nothing this way.
-// A call of Finalize's gate key carries nothing this way either.
-// The gate that lands a change stands only on a pass of its own tree.
-func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) (greenEntry, bool) {
-	if g.exactTreeOnly || len(g.cfg.InertPaths) == 0 || len(run.greenArgs()) > 0 || run.guardStep || run.vetStep || inv.partial {
-		return greenEntry{}, false
+// A hub with no inert_paths carries nothing this way.
+func (g *greenRun) carriesOverInert(ctx context.Context, run tierRun, inv invocation, key, fingerprint string) bool {
+	if len(g.cfg.InertPaths) == 0 || len(run.args) > 0 || run.guardStep || run.vetStep || inv.partial {
+		return false
 	}
 	if gateslot.HoldsTargets(run.tier.Command) && (key != moduleKey(g.root, run.tier.Dir) || !slices.Equal(inv.targets, strings.Fields(run.tier.AllTargets))) {
-		return greenEntry{}, false
+		return false
 	}
 	isAncestor := func(commit, of string) bool {
 		held, err := gitrepo.New(g.root).IsAncestor(commit, of)
 		return err == nil && held
 	}
-	base, found := g.record.newestWholeAncestor(fingerprint, key, run.held, isAncestor)
-	if !found || !allInertSince(ctx, g.cfg, g.root, base.Commit) {
-		return greenEntry{}, false
-	}
-	return base, true
+	base, found := g.record.newestWholeAncestor(fingerprint, key, isAncestor)
+	return found && allInertSince(ctx, g.cfg, g.root, base)
 }
 
-// recordInertCarried writes a whole entry for the current tree for each module plan carried over an inert-only diff.
-// A later gate then carries each one directly, naming the ancestor's runs.
-// No entry is marked as run on the current tree, since no run passed on it.
+// recordInertCarried writes a whole entry for the current tree for each module key plan carried over an inert-only diff.
+// A later gate then carries each one directly.
 // A failed write is logged and decides nothing.
 func (g *greenRun) recordInertCarried(run tierRun, plan greenPlan, now time.Time) {
 	fingerprint := g.fingerprint(run.tier)
-	for _, carried := range plan.inertCarried {
-		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: carried.key, Held: run.held, Whole: true, Runs: carried.runs}
+	for _, key := range plan.inertCarried {
+		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Whole: true}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)
 		}
 	}
-}
-
-// reusedLine returns the stderr line a carried run prints, naming the earlier passes it reuses by their logs.
-// A pass whose entry names no log is named as such.
-func reusedLine(label string, logs []string) string {
-	named := make([]string, 0, len(logs))
-	for _, log := range logs {
-		if log == "" {
-			log = "an earlier run whose log the record does not name"
-		}
-		if !slices.Contains(named, log) {
-			named = append(named, log)
-		}
-	}
-	return fmt.Sprintf("gate test: %s reuses the earlier pass of this tree, run %s", label, strings.Join(named, ", "))
 }
 
 // subtractPackages returns the packages of listed that green does not name, in listed's order.
@@ -549,8 +425,7 @@ func (g *greenRun) stillGreen() bool {
 }
 
 // recordPass records the invocations of run that just passed, when the tree is still the one the call started on.
-// Each entry names the pass's log path, log, which is "" for a pass that wrote none.
-// The carried packages that plan names count toward a whole entry, which then also names the runs that passed them.
+// The carried packages that plan names count toward a whole entry.
 // An invocation is recorded whole when it ran every target of its tier.
 // It is also recorded whole when the packages it ran and the carried ones cover all_targets.
 // Otherwise, under the go scoper, it records the packages it ran.
@@ -558,7 +433,7 @@ func (g *greenRun) stillGreen() bool {
 // A filtered pass therefore never stands in for a whole run.
 // A tier with carry: false records nothing.
 // A failed write is logged and decides nothing.
-func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation, plan greenPlan, env []string, log string, now time.Time) {
+func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation, plan greenPlan, env []string, now time.Time) {
 	if !g.stillGreen() {
 		logger.Info("gate test: the tree changed during the run, so the pass is not recorded", "tier", tierName(run.number))
 		return
@@ -569,7 +444,7 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 	fingerprint := g.fingerprint(run.tier)
 	for _, inv := range ran {
 		key := moduleKey(g.root, inv.dir)
-		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.greenArgs(), Held: run.held, Runs: []string{log}, RanOnTree: true}
+		entry := greenEntry{Fingerprint: fingerprint, Tree: g.tree, Commit: g.commit, ModuleDir: key, Args: run.args}
 		switch {
 		case inv.partial:
 			continue
@@ -594,7 +469,6 @@ func (g *greenRun) recordPass(ctx context.Context, run tierRun, ran []invocation
 		}
 		if entry.Whole {
 			entry.Packages = nil
-			entry.Runs = unionSorted(entry.Runs, plan.carriedRuns[key])
 		}
 		if err := recordGreen(g.path, entry, now); err != nil {
 			logger.Warn("gate test: could not write the green record", "tier", tierName(run.number), "cause", err)
@@ -616,7 +490,7 @@ var buildTagsPattern = regexp.MustCompile(`-tags[= ]+"?([A-Za-z0-9_,!.-]+)"?`)
 
 // expandPackages returns the targets as sorted, unique, module-relative package arguments of the module at moduleDir.
 // A target with no `...` is only cleaned;
-// a pattern is listed with goBinary's `go list`, at a low CPU priority, under the build tags the tier's command names.
+// a pattern is listed with goBinary's `go list` under the build tags the tier's command names.
 func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gateslot.Tier, targets []string, env []string) ([]string, error) {
 	if !slices.ContainsFunc(targets, func(target string) bool { return strings.Contains(target, "...") }) {
 		packages := make([]string, len(targets))
@@ -635,17 +509,13 @@ func expandPackages(ctx context.Context, goBinary, moduleDir string, tier gatesl
 	cmd := exec.CommandContext(ctx, goBinary, args...)
 	cmd.Dir = moduleDir
 	cmd.Env = slices.Concat(env, renderTierEnv(tier))
-	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
-		logger.Info("gate test: killed the process group of go list", "pid", pid, "error", groupErr)
-	})
-	var out bytes.Buffer
-	cmd.Stdout = &out
 	logger.Info("gate test: spawning go list", "dir", moduleDir, "targets", strings.Join(targets, " "))
-	if err := gaterun.RunAtLowPriority(cmd); err != nil {
+	out, err := cmd.Output()
+	if err != nil {
 		return nil, fmt.Errorf("go list %s in %s: %w", strings.Join(targets, " "), moduleDir, err)
 	}
 	var packages []string
-	for _, listed := range strings.Fields(out.String()) {
+	for _, listed := range strings.Fields(string(out)) {
 		relative, err := filepath.Rel(moduleDir, listed)
 		if err != nil {
 			return nil, fmt.Errorf("package directory %s outside %s: %w", listed, moduleDir, err)

@@ -10,12 +10,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -71,7 +69,7 @@ func diffHeader(path string) string {
 	return "diff --git a/" + path + " b/" + path
 }
 
-func readTaskPatch(t *testing.T, fx taskPatchFixture, base string, skip []string) fabriclayout.TaskPatch {
+func readTaskPatch(t *testing.T, fx taskPatchFixture, base string, skip []string) fabricengine.TaskPatch {
 	t.Helper()
 
 	patch, err := fx.fabric.ReadTaskPatch(base, skip)
@@ -85,7 +83,7 @@ func readTaskPatch(t *testing.T, fx taskPatchFixture, base string, skip []string
 // and it reads the patch before and after a file is written under it.
 // With linked, `.scratch` is a link into a directory outside the warp excluded as `/.scratch`;
 // otherwise it is a real directory excluded as `/.scratch/`.
-func readPatchAroundScratchWrite(t *testing.T, fx taskPatchFixture, linked bool) (before, after fabriclayout.TaskPatch) {
+func readPatchAroundScratchWrite(t *testing.T, fx taskPatchFixture, linked bool) (before, after fabricengine.TaskPatch) {
 	t.Helper()
 
 	writeTaskPatchFile(t, fx.warpDir, "lib.txt", strings.Replace(fx.baseFile, "line 15\n", "line 15 changed\n", 1))
@@ -119,31 +117,6 @@ func readPatchAroundScratchWrite(t *testing.T, fx taskPatchFixture, linked bool)
 	writeTaskPatchFile(t, root, scratchNoteName, "scratch content\n")
 	after = readTaskPatch(t, fx, fx.baseSHA, nil)
 	return before, after
-}
-
-// TestFabric_ReadCommittedDiff proves the committed diff holds the commits past the base and nothing else:
-// an uncommitted edit and an untracked file stay out of it.
-func TestFabric_ReadCommittedDiff(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newTaskPatchFixture(t)
-	gitkit.CommitFile(t, fx.warpDir, "task.txt", "committed\n", "task change")
-	writeTaskPatchFile(t, fx.warpDir, "lib.txt", strings.Replace(fx.baseFile, "line 15\n", "line 15 edited\n", 1))
-	writeTaskPatchFile(t, fx.warpDir, "untracked.txt", "new\n")
-
-	diff, err := fx.fabric.ReadCommittedDiff(fx.baseSHA)
-
-	if err != nil {
-		t.Fatalf("ReadCommittedDiff(%q) error = %v; want nil", fx.baseSHA, err)
-	}
-	if !strings.Contains(diff, diffHeader("task.txt")) {
-		t.Errorf("ReadCommittedDiff() lacks the committed change %q:\n%s", diffHeader("task.txt"), diff)
-	}
-	for _, path := range []string{"lib.txt", "untracked.txt"} {
-		if strings.Contains(diff, diffHeader(path)) {
-			t.Errorf("ReadCommittedDiff() holds %q; want only the committed change:\n%s", diffHeader(path), diff)
-		}
-	}
 }
 
 // TestFabric_ReadTaskPatch covers which changes the patch holds and how skip exempts untracked paths;
@@ -184,15 +157,33 @@ func TestFabric_ReadTaskPatch(t *testing.T) {
 			wantNot: []string{"ignored.txt"},
 		},
 		{
+			name: "SkippedUntrackedFileIsLeftOut",
+			mutate: func(t *testing.T, fx taskPatchFixture) {
+				writeTaskPatchFile(t, fx.warpDir, "skipme.txt", "x\n")
+				writeTaskPatchFile(t, fx.warpDir, "kept.txt", "y\n")
+			},
+			skip:      []string{"skipme.txt"},
+			wantPaths: []string{"kept.txt"},
+			wantNot:   []string{"skipme.txt"},
+		},
+		{
+			name: "UntrackedFileUnderSkippedDirectoryIsLeftOut",
+			mutate: func(t *testing.T, fx taskPatchFixture) {
+				writeTaskPatchFile(t, fx.warpDir, "gen/out.txt", "x\n")
+				writeTaskPatchFile(t, fx.warpDir, "genuine.txt", "y\n")
+			},
+			skip:      []string{"gen/"},
+			wantPaths: []string{"genuine.txt"},
+			wantNot:   []string{"gen/out.txt"},
+		},
+		{
 			name: "TrackedFileOfSkippedNameCounts",
 			mutate: func(t *testing.T, fx taskPatchFixture) {
 				gitkit.CommitFile(t, fx.warpDir, "keep.txt", "one\n", "add keep")
 				writeTaskPatchFile(t, fx.warpDir, "keep.txt", "two\n")
-				writeTaskPatchFile(t, fx.warpDir, "skipped.txt", "untracked\n")
 			},
-			skip:      []string{"keep.txt", "skipped.txt"},
+			skip:      []string{"keep.txt"},
 			wantPaths: []string{"keep.txt"},
-			wantNot:   []string{"skipped.txt"},
 		},
 	}
 	for _, tt := range tests {
@@ -293,147 +284,87 @@ func TestFabric_ReadTaskPatch(t *testing.T) {
 	})
 }
 
-// TestFabric_WorktreeTreeID covers what the working-tree id follows and what ChangedPathsBetween lists,
-// and that neither verb touches the index or HEAD.
-func TestFabric_WorktreeTreeID(t *testing.T) {
+// TestFabric_MergeInOnly covers the verdict for each way the task's first-parent history can stand against the parent.
+func TestFabric_MergeInOnly(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// mutate edits the checkout after the first id is read.
-		mutate func(t *testing.T, fx taskPatchFixture)
-		// wantSame is whether the second id equals the first.
-		wantSame bool
-		// wantPaths is what ChangedPathsBetween lists for the two ids.
-		wantPaths []string
+		// build moves the task branch and returns the since and parentTip arguments.
+		build func(t *testing.T, fx taskPatchFixture) (since, parentTip string)
+		want  bool
 	}{
 		{
-			name:     "UnchangedTree",
-			mutate:   func(t *testing.T, fx taskPatchFixture) {},
-			wantSame: true,
+			name: "SinceIsHead",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				return fx.baseSHA, fx.baseSHA
+			},
+			want: true,
 		},
 		{
-			name: "UncommittedEditToTrackedFile",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				writeTaskPatchFile(t, fx.warpDir, "lib.txt", "edited\n")
+			name: "AfterMergeOfTheParent",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
+				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
+				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+				return fx.baseSHA, parentTip
 			},
-			wantPaths: []string{"lib.txt"},
+			want: true,
 		},
 		{
-			name: "UntrackedFile",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				writeTaskPatchFile(t, fx.warpDir, "new.txt", "new\n")
+			name: "AfterFastForwardToTheParent",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
+				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
+				gitkit.Git(t, fx.warpDir, "merge", "-q", "--ff-only", "main")
+				return fx.baseSHA, parentTip
 			},
-			wantPaths: []string{"new.txt"},
+			want: true,
 		},
 		{
-			name: "UntrackedIgnoredFile",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				excludePath := filepath.Join(fx.warpDir, ".git", "info", "exclude")
-				if err := os.WriteFile(excludePath, []byte("ignored.txt\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile %s: %v", excludePath, err)
-				}
-				writeTaskPatchFile(t, fx.warpDir, "ignored.txt", "x\n")
+			name: "AfterTaskCommit",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				gitkit.CommitFile(t, fx.warpDir, "task.txt", "t\n", "task change")
+				return fx.baseSHA, fx.baseSHA
 			},
-			wantSame: true,
+			want: false,
 		},
 		{
-			name: "EditToTrackedFileMatchedByExclude",
-			mutate: func(t *testing.T, fx taskPatchFixture) {
-				excludePath := filepath.Join(fx.warpDir, ".git", "info", "exclude")
-				if err := os.WriteFile(excludePath, []byte("lib.txt\n"), 0o644); err != nil {
-					t.Fatalf("WriteFile %s: %v", excludePath, err)
-				}
-				writeTaskPatchFile(t, fx.warpDir, "lib.txt", "edited\n")
+			name: "AfterMergeOfASecondParentOutsideTheParent",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				gitkit.Git(t, fx.warpDir, "checkout", "-q", "-b", "other", fx.baseSHA)
+				gitkit.CommitFile(t, fx.warpDir, "other.txt", "o\n", "other change")
+				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
+				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge other", "other")
+				return fx.baseSHA, fx.baseSHA
 			},
-			wantPaths: []string{"lib.txt"},
+			want: false,
+		},
+		{
+			name: "SinceOffTheFirstParentHistory",
+			build: func(t *testing.T, fx taskPatchFixture) (string, string) {
+				parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
+				gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
+				gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
+				return parentTip, parentTip
+			},
+			want: false,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fx := newTaskPatchFixture(t)
-			first, err := fx.fabric.WorktreeTreeID()
-			if err != nil {
-				t.Fatalf("WorktreeTreeID() error = %v", err)
-			}
-			head := gitkit.RevParse(t, fx.warpDir, "HEAD")
-			tt.mutate(t, fx)
-			status := gitkit.GitStatusPorcelain(t, fx.warpDir)
+			since, parentTip := tt.build(t, fx)
 
-			second, err := fx.fabric.WorktreeTreeID()
+			got, err := fx.fabric.MergeInOnly(since, parentTip)
 			if err != nil {
-				t.Fatalf("WorktreeTreeID() after the edit error = %v", err)
+				t.Fatalf("MergeInOnly(%q, %q) error = %v", since, parentTip, err)
 			}
-			if (first == second) != tt.wantSame {
-				t.Errorf("WorktreeTreeID() before %q, after %q; want equal = %v", first, second, tt.wantSame)
-			}
-			paths, err := fx.fabric.ChangedPathsBetween(first, second)
-			if err != nil {
-				t.Fatalf("ChangedPathsBetween(%q, %q) error = %v", first, second, err)
-			}
-			if !slices.Equal(paths, tt.wantPaths) {
-				t.Errorf("ChangedPathsBetween(%q, %q) = %v; want %v", first, second, paths, tt.wantPaths)
-			}
-			if got := gitkit.GitStatusPorcelain(t, fx.warpDir); got != status {
-				t.Errorf("git status --porcelain after the reads = %q; want it as before, %q", got, status)
-			}
-			if got := gitkit.RevParse(t, fx.warpDir, "HEAD"); got != head {
-				t.Errorf("HEAD after the reads = %q; want %q", got, head)
+			if got != tt.want {
+				t.Errorf("MergeInOnly(%q, %q) = %v; want %v", since, parentTip, got, tt.want)
 			}
 		})
-	}
-
-	t.Run("CommittingTheEditKeepsTheId", func(t *testing.T) {
-		t.Parallel()
-		fx := newTaskPatchFixture(t)
-		writeTaskPatchFile(t, fx.warpDir, "lib.txt", "edited\n")
-		uncommitted, err := fx.fabric.WorktreeTreeID()
-		if err != nil {
-			t.Fatalf("WorktreeTreeID() error = %v", err)
-		}
-		gitkit.CommitFile(t, fx.warpDir, "lib.txt", "edited\n", "commit the edit")
-		committed, err := fx.fabric.WorktreeTreeID()
-		if err != nil {
-			t.Fatalf("WorktreeTreeID() after the commit error = %v", err)
-		}
-		if committed != uncommitted {
-			t.Errorf("WorktreeTreeID() after the commit = %q; want the uncommitted id, %q", committed, uncommitted)
-		}
-	})
-
-	t.Run("UnknownTreeIsAnError", func(t *testing.T) {
-		t.Parallel()
-		fx := newTaskPatchFixture(t)
-		known, err := fx.fabric.WorktreeTreeID()
-		if err != nil {
-			t.Fatalf("WorktreeTreeID() error = %v", err)
-		}
-		unknown := strings.Repeat("0", len(known))
-		if paths, err := fx.fabric.ChangedPathsBetween(known, unknown); err == nil {
-			t.Errorf("ChangedPathsBetween(%q, %q) = %v, nil; want an error", known, unknown, paths)
-		}
-	})
-}
-
-// TestFabric_MergeInOnly covers the verdict over a real history's log and ancestry reads:
-// true while the task branch has only merged its parent, and false once it has a commit of its own.
-func TestFabric_MergeInOnly(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	fx := newTaskPatchFixture(t)
-	parentTip := gitkit.CommitFileOnBranch(t, fx.warpDir, "main", "parent.txt", "p\n", "parent change")
-	gitkit.Git(t, fx.warpDir, "checkout", "-q", "task")
-	gitkit.Git(t, fx.warpDir, "merge", "-q", "--no-ff", "-m", "merge main", "main")
-
-	got, err := fx.fabric.MergeInOnly(fx.baseSHA, parentTip)
-
-	if err != nil || !got {
-		t.Errorf("MergeInOnly(%q, %q) = %v, %v; want true, nil", fx.baseSHA, parentTip, got, err)
-	}
-	gitkit.CommitFile(t, fx.warpDir, "task.txt", "t\n", "task change")
-	if got, err = fx.fabric.MergeInOnly(fx.baseSHA, parentTip); err != nil || got {
-		t.Errorf("MergeInOnly(%q, %q) after a task commit = %v, %v; want false, nil", fx.baseSHA, parentTip, got, err)
 	}
 }

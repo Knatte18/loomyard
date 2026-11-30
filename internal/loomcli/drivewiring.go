@@ -1,6 +1,6 @@
 // drivewiring.go wires the Go driver's seams to the real run:
 // the loop's step and goto, the status and lock reads, the records, reports and pause reads;
-// the hand-back, the stop record and halt facts, the agents, the worktree reads and the hand-over.
+// the hand-back, the agents, the worktree reads and the hand-over.
 // It also holds loom's hidden `drive` verb and the detached spawn of a driver.
 
 package loomcli
@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -37,14 +36,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedarbiter"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shedworktree"
-	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
 // driveRefusal is the refusal of a second Go driver for a run one already drives.
@@ -154,50 +151,7 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 	seam.JudgesFirst = func(producer, reason string) bool {
 		return producer == loomshed.NameWebster || landingshed.EscalateHalt(producer, reason)
 	}
-	seam.BudgetEscalation = func(producer string) (bool, error) {
-		if arbiterDeps.Stop.PendingEscalation == nil {
-			return false, nil
-		}
-		cause, _, pending, err := arbiterDeps.Stop.PendingEscalation(producer)
-		return pending && cause == shedadapters.EscalationBudget, err
-	}
 	return seam
-}
-
-// arbiterNoteLabel is the type label of an arbiter's board note, which lists defects left open.
-// The board refuses a note that carries no type label.
-const arbiterNoteLabel = "bug"
-
-// boardNoteFiler returns the filer of an arbiter's board note on the board of the hub at hubPath, opened at each filing.
-// A note whose slug the board already holds is rewritten, so a driver that files one settle twice leaves one note.
-func boardNoteFiler(hubPath string) func(sheddriver.ArbiterNote) error {
-	return func(note sheddriver.ArbiterNote) error {
-		board, err := boardengine.OpenHub(hubPath)
-		if err != nil {
-			return err
-		}
-		_, err = board.UpsertTask(map[string]any{"slug": note.Slug, "title": note.Title, "kind": boardengine.KindNote, "labels": []string{arbiterNoteLabel}, "body": note.Body})
-		return err
-	}
-}
-
-// handBackNotify returns the driver's hand-back notice seam for the run in the pair at location.
-// It posts each line to the nearest live orch, stamped with the run's autonomy.
-func handBackNotify(location *lymcwd.Location) func(_ sheddriver.Stop, line string) (bool, error) {
-	return func(_ sheddriver.Stop, line string) (bool, error) {
-		return orchcli.NotifyParentHalt(location, loomProgram, line)
-	}
-}
-
-// tacklerPrompt returns what the tackler's prompt is told about the run the pre-run armed.
-func (c *loomCLI) tacklerPrompt() sheddriver.TacklerPromptInput {
-	return sheddriver.TacklerPromptInput{
-		Slug:       seedSlug(c.location.WorktreeName),
-		ParentName: c.parentName,
-		Worktree:   c.location.WorktreePath(),
-		TraceDir:   logger.TraceDir(),
-		DriverLog:  loomengine.LoomDriverLog(c.location),
-	}
 }
 
 // goDriverDepsFor assembles the Go driver's seams for the run the pre-run armed.
@@ -216,14 +170,6 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	if err != nil {
 		return sheddriver.Deps{}, fmt.Errorf("loom: drive: resolve the lym executable: %w", err)
 	}
-	fabricConfig, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(c.location))
-	if err != nil {
-		return sheddriver.Deps{}, err
-	}
-	timing, timingWarnings := fabricConfig.PushTiming()
-	for _, warning := range timingWarnings {
-		logger.Warn("loom: drive: " + warning)
-	}
 
 	location := c.location
 	runID := shedrun.ResolveRunID(location, c.runID)
@@ -233,7 +179,6 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 	gotoGuard := c.settledGuard()
 	pauseGeometry := func() (pauserecord.Geometry, error) { return hubgeom.PauseGeometry(location) }
 	arbiterSeam := loomArbiterSeam(arbiterDeps, runID)
-	arbiterSeam.FileNote = boardNoteFiler(location.HubPath)
 
 	tacklerDeps := sheddriver.TacklerDeps{
 		Closed: func(key sheddriver.StopKey, spawned time.Time) (bool, error) {
@@ -269,10 +214,15 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		Recipe:         tacklerRecipe,
 		GotoRoutedFrom: true,
 		GotoGuard:      gotoGuard,
-		Prompt:         c.tacklerPrompt(),
-		StencilsDir:    c.runDeps.Geom.StencilsDir,
-		Shuttle:        sheddriver.RunnerShuttle{Runner: c.runner},
-		Now:            time.Now,
+		Prompt: sheddriver.TacklerPromptInput{
+			Slug:      seedSlug(location.WorktreeName),
+			Worktree:  location.WorktreePath(),
+			TraceDir:  logger.TraceDir(),
+			DriverLog: loomengine.LoomDriverLog(location),
+		},
+		StencilsDir: c.runDeps.Geom.StencilsDir,
+		Shuttle:     sheddriver.RunnerShuttle{Runner: c.runner},
+		Now:         time.Now,
 	}
 
 	deps := sheddriver.Deps{
@@ -288,10 +238,8 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 			}
 			return path, os.WriteFile(path, raw, 0o644)
 		},
-		SettlePath:         settlePath,
-		NetworkWaitCeiling: timing.Ceiling,
-		WaitRecordPath:     shedrun.DriveWaitRecord(location, c.runID),
-		FrictionDir:        loomengine.LoomFrictionDir(location),
+		SettlePath:  settlePath,
+		FrictionDir: loomengine.LoomFrictionDir(location),
 		Pause: func(now time.Time) (pauserecord.Coverage, error) {
 			geometry, err := pauseGeometry()
 			if err != nil {
@@ -308,7 +256,9 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		},
 		NewReportPath: func() string { return driverReportPath(location, c.runID, time.Now, reportRand) },
 		HandBack: sheddriver.HandBackDeps{
-			Notify:       handBackNotify(location),
+			Notify: func(_ sheddriver.Stop, line string) (bool, error) {
+				return orchcli.NotifyParent(location, loomProgram, line)
+			},
 			OrchRecorded: func() (bool, error) { return orchcli.ParentOrchRecorded(location) },
 			Park:         loomPark(loomCommitStatusDeps(location, c.runID), shedrun.ParkMarker(location, runID)),
 			Now:          time.Now,
@@ -329,7 +279,15 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 			return call.Settle()
 		},
 		ConsumeTackler: func(attemptDir string) error {
-			return sheddriver.ConsumeTacklerAttempt(attemptDir, c.relaunchRequest(runID, gotoGuard))
+			return sheddriver.ConsumeTacklerAttempt(attemptDir, shedengine.RelaunchRequest{
+				StatusPath:              c.shedPaths.StatusPath,
+				LockPath:                c.shedPaths.LockPath,
+				StatusLockPath:          c.shedPaths.StatusLockPath,
+				Producers:               c.routing.Producers,
+				RunID:                   runID,
+				MissingStatusWayForward: c.shedPaths.MissingStatusWayForward,
+				Guard:                   c.gotoGuardEndingFixers(gotoGuard),
+			})
 		},
 		OpenAttempts: func(key sheddriver.StopKey) (string, string, bool, error) {
 			return newestAttemptsFor(shedrun.TacklerDir(location, c.runID), shedrun.ArbiterDir(location, c.runID), key)
@@ -345,6 +303,7 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 			BuildChanged: func(onDisk buildvcs.Identity) bool {
 				return shedverbs.LastStepBuildChanged(c.spec.StepsDir, onDisk)
 			},
+			DirtyPaths:  func() ([]string, error) { return dirtyPathsOutsideRecords(location, c.runID) },
 			ReleaseLock: release,
 			Executable:  executable,
 			SpawnSuccessor: func(executable string) error {
@@ -361,16 +320,6 @@ func (c *loomCLI) goDriverDepsFor(release func() error) (sheddriver.Deps, error)
 		},
 		StartCheck: c.finalizeGuard(),
 		HandsBack:  arbiterstop.HandsBack,
-		// The shed loom drives restores the task branch before any row, and a failed restore halts with the history unchanged.
-		PreconditionHaltsLeaveNoEntry: true,
-		StopRecord:                    sheddriver.StopRecordPaths{Path: shedrun.StopRecordFile(location, c.runID), LockPath: shedrun.StopRecordLock(location, c.runID)},
-		Autonomy: func() stopclass.Level {
-			return stopclass.Level(hubgeom.Autonomy(location, location.WorktreeName))
-		},
-		RecordHalt: func(index int, row string, facts shedengine.HaltFacts) error {
-			_, err := shedengine.RecordHaltFacts(c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, index, row, facts)
-			return err
-		},
 	}
 	// A beam run's Beam-Await stamps each wake it completes;
 	// the stamp restarts the repair count of an interrupted stop at the row.
@@ -437,6 +386,24 @@ func writeDrivePausedNote(frictionDir, runID string, stop sheddriver.Stop) error
 		return fmt.Errorf("loom: write go-driver-paused note %s: %w", path, err)
 	}
 	return nil
+}
+
+// dirtyPathsOutsideRecords lists the pair's uncommitted or untracked paths outside the run's own records directories.
+// Both sides join onto the task worktree, since the records side reaches it through the `_lym` junction.
+func dirtyPathsOutsideRecords(location *lymcwd.Location, runID string) ([]string, error) {
+	fab, err := fabricengine.Open(location)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := fab.Status()
+	if err != nil {
+		return nil, err
+	}
+	paths := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		paths = append(paths, filepath.Join(location.WorktreePath(), filepath.FromSlash(entry.Path)))
+	}
+	return loomengine.PathsOutsideRunRecords(location, runID, paths), nil
 }
 
 // newestAttemptsFor names the newest tackler and arbiter attempt directories recorded for key.

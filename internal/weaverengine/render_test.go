@@ -17,35 +17,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
 
-// batchTestGate returns a gate config holding the `card` list a batch prompt renders.
+// batchTestGate returns a gate config holding the `card` and `batch` lists a batch prompt renders.
 func batchTestGate() gateslot.Config {
 	return gateslot.Config{
 		Tiers: map[string]gateslot.Tier{"tier0": {About: "unit"}, "tier1": {About: "integration"}},
 		Gates: map[string]gateslot.GateKey{
-			"card": {Tiers: []int{0}, Scope: "card"},
+			"card":  {Tiers: []int{0}, Scope: "card"},
+			"batch": {Tiers: []int{0, 1}, Scope: "card"},
 		},
 	}
 }
 
 // batchTestCards returns the two cards of the batch the prompt tests render.
-// Card 2 cites decision D2 and uses the target of card 4, which is in no batch the tests render.
 func batchTestCards() []planparser.Card {
 	return []planparser.Card{
-		{Number: 1, Slug: "one", Summary: "add the parser", SourcePath: "_lym/plan/01-one.md", Text: "# Card 1 — one\n\n**Create:**\n- `internal/x/parse.go`\n", Targets: []string{"internal/x/parse.go"}},
-		{Number: 2, Slug: "two", Summary: "wire the parser", SourcePath: "_lym/plan/02-two.md", Text: "# Card 2 — two\n\nPer D2.\n", Uses: []string{"internal/y/y.go", "internal/x/parse.go"}},
-	}
-}
-
-// batchTestPlan returns the plan the batch's cards belong to.
-func batchTestPlan() *planparser.Plan {
-	cards := batchTestCards()
-	return &planparser.Plan{
-		SharedDecisions: "### Decision: envelope\n\n- **Decision:** reuse the envelope.",
-		RenameMechanic:  "gopls rename, then grep.",
-		Cards: append(cards,
-			planparser.Card{Number: 3, Slug: "three", Summary: "unrelated", Targets: []string{"internal/z/z.go"}},
-			planparser.Card{Number: 4, Slug: "four", Summary: "add y", Targets: []string{"internal/y/y.go"}},
-		),
+		{Number: 1, Slug: "one", SourcePath: "_lym/plan/01-one.md"},
+		{Number: 2, Slug: "two", SourcePath: "_lym/plan/02-two.md"},
 	}
 }
 
@@ -54,18 +41,6 @@ func TestRenderBatchPrompt(t *testing.T) {
 	t.Parallel()
 
 	stencilsDir := stencilkit.Seed(t)
-	recordsDir := t.TempDir()
-	recordPath := filepath.Join(recordsDir, "decision-record.md")
-	record := "## Decisions\n\n### D1 — uncited\n\nnot for this batch.\n\n### D2 — cited\n\nthe parser returns rows.\n\n" +
-		"### Added after Discussion (orch, 2026-11-29): narrower scope\n\ndrop the flag.\n\n## Constraints\n\nnone.\n"
-	journalPath := filepath.Join(recordsDir, "journal.md")
-	journal := "## Batch 03-three, attempt 1\n\nkept the helper\n\nReads:\n- `internal/z/z.go` lines 1-9: the entry point\n"
-	blankJournalPath := filepath.Join(recordsDir, "blank-journal.md")
-	for path, content := range map[string]string{recordPath: record, journalPath: journal, blankJournalPath: "\n"} {
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	tests := []struct {
 		name string
@@ -74,55 +49,19 @@ func TestRenderBatchPrompt(t *testing.T) {
 		deny []string
 	}{
 		{
-			name: "FirstAttemptNamesTheBatchAndCarriesItsCards",
+			name: "FirstAttemptNamesTheBatchAndReadsNone",
 			edit: func(in *weaverengine.BatchPromptInputs) {},
 			want: []string{
-				"- `_lym/plan/01-one.md`:\n  - `lym gate test --gate card --card 1-one`\n\nCard Index entry: `1 — one — add the parser`\n\n" +
-					"````markdown\n# Card 1 — one\n\n**Create:**\n- `internal/x/parse.go`\n````",
+				"- `_lym/plan/01-one.md`:\n  - `lym gate test --gate card --card 1-one`",
 				"- `_lym/plan/02-two.md`:\n  - `lym gate test --gate card --card 2-two`",
-				"## The batch gate — once, after the last card\n\n- `lym gate test --gate card --card 1-one --card 2-two`\n",
-				"### The run journal\n\nnone\n",
-				"### Decisions your cards cite\n\nnone\n",
+				"- `lym gate test --gate batch --card 1-one --card 2-two`",
+				"`/run/journal.md`",
 				"`/run/decision.md`",
 				"`/run/reports/01-one-a1.yaml`",
 				"## Why this attempt exists\n\nnone\n",
 				"## What the worktree holds\n\nnone\n",
 			},
-			deny: []string{"--main-packages", "--gate batch", "lym webster", "lym weaver"},
-		},
-		{
-			name: "CarriesTheSliceOfThePlanAndRecordsItsCardsNeed",
-			edit: func(in *weaverengine.BatchPromptInputs) {
-				in.DecisionRecordPath = recordPath
-				in.JournalPath = journalPath
-			},
-			want: []string{
-				"### The run journal\n\n````markdown\n" + strings.TrimRight(journal, "\n") + "\n````\n",
-				"### Shared Decisions\n\n### Decision: envelope\n\n- **Decision:** reuse the envelope.\n",
-				"### Rename mechanic\n\ngopls rename, then grep.\n",
-				"### The cards your cards use\n\n- `4 — four — add y`\n",
-				"### Decisions your cards cite\n\n### D2 — cited\n\nthe parser returns rows.\n\n" +
-					"### Added after Discussion (orch, 2026-11-29): narrower scope\n\ndrop the flag.\n",
-			},
-			deny: []string{"### D1 — uncited", "3 — three — unrelated", "- `1 — one — add the parser`"},
-		},
-		{
-			name: "CitedDecisionsRenderOnceInFirstCitedOrderAndSkipUnknownIDs",
-			edit: func(in *weaverengine.BatchPromptInputs) {
-				in.DecisionRecordPath = recordPath
-				in.Cards[0].Text = "# Card 1 — one\n\nPer D2 and D7.\n"
-				in.Cards[1].Text = "# Card 2 — two\n\nPer D2, then D1.\n"
-			},
-			want: []string{
-				"### Decisions your cards cite\n\n### D2 — cited\n\nthe parser returns rows.\n\n" +
-					"### D1 — uncited\n\nnot for this batch.\n\n" +
-					"### Added after Discussion (orch, 2026-11-29): narrower scope\n\ndrop the flag.\n",
-			},
-		},
-		{
-			name: "BlankJournalRendersNone",
-			edit: func(in *weaverengine.BatchPromptInputs) { in.JournalPath = blankJournalPath },
-			want: []string{"### The run journal\n\nnone\n"},
+			deny: []string{"--card 2-two --main-packages", "lym webster", "lym weaver"},
 		},
 		{
 			name: "RetryCarriesTheDigestAndTheUncommittedPaths",
@@ -138,7 +77,12 @@ func TestRenderBatchPrompt(t *testing.T) {
 		{
 			name: "CodexLaunchCarriesTheCodexEditDirective",
 			edit: func(in *weaverengine.BatchPromptInputs) { in.Engine = "codex" },
-			want: []string{"`/run/decision.md`"},
+			want: []string{"`/run/journal.md`"},
+		},
+		{
+			name: "LastBatchRendersTheMainPackages",
+			edit: func(in *weaverengine.BatchPromptInputs) { in.LastBatch = true },
+			want: []string{"- `lym gate test --gate batch --card 1-one --card 2-two --main-packages`"},
 		},
 	}
 	for _, tt := range tests {
@@ -152,7 +96,6 @@ func TestRenderBatchPrompt(t *testing.T) {
 				PromptsDir:         promptsDir,
 				Label:              "01-one",
 				Attempt:            1,
-				Plan:               batchTestPlan(),
 				Cards:              batchTestCards(),
 				PlanDirDisplay:     "_lym/plan",
 				Gate:               batchTestGate(),
@@ -194,17 +137,17 @@ func TestRenderBatchPrompt(t *testing.T) {
 		})
 	}
 
-	t.Run("GateConfigWithoutCardListRefuses", func(t *testing.T) {
+	t.Run("GateConfigWithoutBatchListRefuses", func(t *testing.T) {
 		t.Parallel()
 
 		gate := batchTestGate()
-		delete(gate.Gates, "card")
+		delete(gate.Gates, "batch")
 		_, err := weaverengine.RenderBatchPrompt(weaverengine.BatchPromptInputs{
 			StencilsDir: stencilsDir, Engine: "claude", PromptsDir: t.TempDir(), Label: "01-one", Attempt: 1,
-			Plan: batchTestPlan(), Cards: batchTestCards(), PlanDirDisplay: "_lym/plan", Gate: gate, RepoRoot: t.TempDir(),
+			Cards: batchTestCards(), PlanDirDisplay: "_lym/plan", Gate: gate, RepoRoot: t.TempDir(),
 		})
-		if err == nil || !strings.Contains(err.Error(), `gates holds no key "card"`) {
-			t.Errorf("RenderBatchPrompt() error = %v; want one naming the missing card key", err)
+		if err == nil || !strings.Contains(err.Error(), `gates holds no key "batch"`) {
+			t.Errorf("RenderBatchPrompt() error = %v; want one naming the missing batch key", err)
 		}
 	})
 }

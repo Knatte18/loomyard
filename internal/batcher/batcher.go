@@ -22,9 +22,7 @@ type Batch struct {
 
 // Batcher groups a plan's flat card list into Batches.
 type Batcher interface {
-	// Batch groups cards, given in plan card order, into an ordered list of Batches.
-	// No card runs in an earlier batch than a card it depends on, and each batch keeps card order.
-	// A batchifier that groups only adjacent cards also returns its batches in card order.
+	// Batch groups cards, a contiguous run of plan.Cards, into an ordered list of Batches in card order.
 	// plan carries the glyph language the estimator maps refs to files with.
 	// sizes reads the worktree facts it weighs.
 	// before is the number of batches the run executes ahead of cards[0],

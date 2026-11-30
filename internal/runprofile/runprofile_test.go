@@ -45,20 +45,20 @@ func TestLoad(t *testing.T) {
 		{
 			name:         "no file reads the template's ladder, docs and defaults",
 			wantNames:    []string{"docs", "light", "solid", "speed", "wide"},
-			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "jacquard": "solid", "darn": "light", "raddle": "light"},
+			wantDefaults: map[string]string{"tapestry": "solid", "motif": "solid", "darn": "light", "pawl": "light", "raddle": "light", "arras": "solid"},
 		},
 		{
 			name:         "a removed starting profile stays removed",
-			contents:     new("light:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\nbroad:\n  darn:\n    loom: {code: {max_bounces: 2}}\n"),
+			contents:     new("light:\n  tapestry:\n    loom: {plan_max_bounces: 1}\nbroad:\n  darn:\n    loom: {code_max_bounces: 2}\n"),
 			wantNames:    []string{"broad", "light"},
 			wantDefaults: map[string]string{},
 		},
 		{name: "a comments-only file holds no profile", contents: new("# no profiles\n"), wantNames: []string{}, wantDefaults: map[string]string{}},
 		{name: "a profile that is not a mapping is refused", contents: new("light: 3\n"), wantRefusal: []string{`profile "light"`, "mapping of recipe name", "way forward"}},
 		{name: "a recipe block that is not a mapping is refused", contents: new("light:\n  tapestry: 3\n"), wantRefusal: []string{`profile "light"`, `recipe "tapestry"`}},
-		{name: "a profile in the old module-to-keys shape is refused", contents: new("light:\n  tapestry: {max_bounces: 1}\n"), wantRefusal: []string{`profile "light"`, `recipe "tapestry"`, `module "max_bounces"`, "lym config profiles"}},
+		{name: "a profile in the old module-to-keys shape is refused", contents: new("light:\n  tapestry: {plan_max_bounces: 1}\n"), wantRefusal: []string{`profile "light"`, `recipe "tapestry"`, `module "plan_max_bounces"`, "lym config profiles"}},
 		{name: "defaults that are not a mapping are refused", contents: new("defaults: solid\n"), wantRefusal: []string{"defaults must be a mapping", "way forward"}},
-		{name: "a profile named defaults is refused", contents: new("defaults:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\n"), wantRefusal: []string{`recipe "tapestry" must name a profile`}},
+		{name: "a profile named defaults is refused", contents: new("defaults:\n  tapestry:\n    loom: {plan_max_bounces: 1}\n"), wantRefusal: []string{`recipe "tapestry" must name a profile`}},
 		{name: "a default naming an unknown profile is refused", contents: new("defaults: {tapestry: heavy}\n"), wantRefusal: []string{`recipe "tapestry"`, `unknown profile "heavy"`}},
 		{name: "a default naming a profile without its recipe's block is refused", contents: new("defaults: {tapestry: docs}\ndocs:\n  darn:\n    darn: {writer: opus}\n"), wantRefusal: []string{`recipe "tapestry"`, `profile "docs"`, "no tapestry block"}},
 	}
@@ -100,11 +100,9 @@ func TestLoad(t *testing.T) {
 // sampler.code_review is on from light up, and sampler has no default profile.
 // Only the darn block sets the Code-Review reviewer, to opus[medium].
 // Each profile's motif block holds its tapestry block's Discussion perch and nothing else.
-// Each profile's jacquard block holds its tapestry block's Plan and Code perches and no Discussion perch.
-// No profile holds an arras block, since the arras recipe is not offered,
-// and no profile or default covers pawl, whose rows hold no review perch.
+// Each profile's arras block holds that Discussion perch's rounds and the split perch's alike, with a hard cap one above.
 //
-//testtiming:keep pins the template's per-block loom.code.reviewer_model values, which the lookup tests over a fixture file cannot see
+//testtiming:keep pins the template's per-block code_reviewer_model values, which the lookup tests over a fixture file cannot see
 func TestTemplateLadder(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -115,8 +113,8 @@ func TestTemplateLadder(t *testing.T) {
 	perch := func(rounds int) map[string]int {
 		return map[string]int{"max": rounds, "hard": rounds + 1}
 	}
-	if got, err := profiles.Default("pawl"); got != "" || err != nil {
-		t.Errorf("Default(pawl) = %q, %v; want none, so a pawl run naming no profile runs on the hub's config", got, err)
+	if got, err := profiles.Default("pawl"); got != "light" || err != nil {
+		t.Errorf("Default(pawl) = %q, %v; want light", got, err)
 	}
 	if got, err := profiles.Default("motif"); got != "solid" || err != nil {
 		t.Errorf("Default(motif) = %q, %v; want solid", got, err)
@@ -130,7 +128,7 @@ func TestTemplateLadder(t *testing.T) {
 		darnCode               int
 		solo                   []string
 	}{
-		{"speed", 0, 0, 1, 0, []string{"tapestry", "jacquard"}},
+		{"speed", 0, 0, 1, 0, []string{"tapestry"}},
 		{"light", 1, 1, 1, 1, nil},
 		{"solid", 2, 2, 1, 2, nil},
 		{"wide", 3, 2, 1, 3, nil},
@@ -149,33 +147,25 @@ func TestTemplateLadder(t *testing.T) {
 			got := map[string]map[string]int{}
 			want := map[string]map[string]int{"discussion": perch(tt.discussion), "plan": perch(tt.plan), "code": perch(tt.code), "darn code": perch(tt.darnCode)}
 			for _, segment := range []string{"discussion", "plan", "code"} {
-				module := "loom"
-				if segment == "plan" {
-					module = "tapestry"
-				}
-				got[segment] = areaRounds(tapestry[module], segment)
+				keys := tapestry["loom"].(map[string]any)
+				got[segment] = map[string]int{"max": keys[segment+"_max_bounces"].(int), "hard": keys[segment+"_hard_max_bounces"].(int)}
 			}
 			darnKeys := darn["loom"].(map[string]any)
-			got["darn code"] = areaRounds(darnKeys, "code")
+			got["darn code"] = map[string]int{"max": darnKeys["code_max_bounces"].(int), "hard": darnKeys["code_hard_max_bounces"].(int)}
+			pawl, err := profiles.Settings(tt.profile, "pawl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pawlKeys := pawl["loom"].(map[string]any)
+			got["pawl code"] = map[string]int{"max": pawlKeys["code_max_bounces"].(int), "hard": pawlKeys["code_hard_max_bounces"].(int)}
+			want["pawl code"] = perch(tt.darnCode)
 			sampler, err := profiles.Settings(tt.profile, "sampler")
 			if err != nil {
 				t.Fatal(err)
 			}
 			samplerLoom := sampler["loom"].(map[string]any)
-			got["sampler code"] = areaRounds(samplerLoom, "code")
+			got["sampler code"] = map[string]int{"max": samplerLoom["code_max_bounces"].(int), "hard": samplerLoom["code_hard_max_bounces"].(int)}
 			want["sampler code"] = perch(tt.darnCode)
-			jacquard, err := profiles.Settings(tt.profile, "jacquard")
-			if err != nil {
-				t.Fatal(err)
-			}
-			jacquardLoom := jacquard["loom"].(map[string]any)
-			got["jacquard code"] = areaRounds(jacquardLoom, "code")
-			got["jacquard plan"] = areaRounds(jacquard["tapestry"], "plan")
-			want["jacquard code"] = perch(tt.code)
-			want["jacquard plan"] = perch(tt.plan)
-			if _, held := jacquardLoom["discussion"]; held || len(jacquard) != 2 {
-				t.Errorf("Settings(%s, jacquard) = %v; want the loom and tapestry modules only, with no loom.discussion", tt.profile, jacquard)
-			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Settings(%s) rounds = %v; want %v", tt.profile, got, want)
 			}
@@ -183,17 +173,20 @@ func TestTemplateLadder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			caps := func() map[string]any {
-				return map[string]any{"max_bounces": tt.discussion, "hard_max_bounces": tt.discussion + 1}
-			}
-			wantMotif := map[string]any{"loom": map[string]any{"discussion": caps()}}
+			wantMotif := map[string]any{"loom": map[string]any{"discussion_max_bounces": tt.discussion, "discussion_hard_max_bounces": tt.discussion + 1}}
 			if !reflect.DeepEqual(motif, wantMotif) {
 				t.Errorf("Settings(%s, motif) = %v; want %v", tt.profile, motif, wantMotif)
 			}
-			for _, uncovered := range []string{"arras", "pawl"} {
-				if block, err := profiles.Settings(tt.profile, uncovered); err == nil {
-					t.Errorf("Settings(%s, %s) = %v, nil; want the refusal for a profile holding no %s block", tt.profile, uncovered, block, uncovered)
-				}
+			arras, err := profiles.Settings(tt.profile, "arras")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantArras := map[string]any{"loom": map[string]any{
+				"discussion_max_bounces": tt.discussion, "discussion_hard_max_bounces": tt.discussion + 1,
+				"split_max_bounces": tt.discussion, "split_hard_max_bounces": tt.discussion + 1,
+			}}
+			if !reflect.DeepEqual(arras, wantArras) {
+				t.Errorf("Settings(%s, arras) = %v; want %v", tt.profile, arras, wantArras)
 			}
 			wantReview := tt.profile != "speed"
 			samplerKeys, _ := sampler["sampler"].(map[string]any)
@@ -203,34 +196,26 @@ func TestTemplateLadder(t *testing.T) {
 			if !wantReview && sampler["sampler"] != nil {
 				t.Errorf("Settings(%s, sampler) sampler = %v; want no sampler key, leaving code_review false", tt.profile, sampler["sampler"])
 			}
-			blockKeys := map[string]map[string]any{"tapestry": tapestry["loom"].(map[string]any), "jacquard": jacquardLoom, "darn": darnKeys, "sampler": samplerLoom}
+			blockKeys := map[string]map[string]any{"tapestry": tapestry["loom"].(map[string]any), "darn": darnKeys, "pawl": pawlKeys, "sampler": samplerLoom}
 			for block, keys := range blockKeys {
-				code := keys["code"].(map[string]any)
-				fan, present := code["reviewer_fan"]
+				fan, present := keys["code_reviewer_fan"]
 				if wantSolo := slices.Contains(tt.solo, block); present != wantSolo || (present && fan != "") {
-					t.Errorf("Settings(%s, %s) code.reviewer_fan = %v, present %v; want %q present %v", tt.profile, block, fan, present, "", wantSolo)
+					t.Errorf("Settings(%s, %s) code_reviewer_fan = %v, present %v; want %q present %v", tt.profile, block, fan, present, "", wantSolo)
 				}
-				model, present := code["reviewer_model"]
+				model, present := keys["code_reviewer_model"]
 				if wantOpus := block == "darn"; present != wantOpus || (present && model != "opus[medium]") {
-					t.Errorf("Settings(%s, %s) code.reviewer_model = %v, present %v; want %q present %v", tt.profile, block, model, present, "opus[medium]", wantOpus)
+					t.Errorf("Settings(%s, %s) code_reviewer_model = %v, present %v; want %q present %v", tt.profile, block, model, present, "opus[medium]", wantOpus)
 				}
 			}
 		})
 	}
 }
 
-// areaRounds returns the bounce budget and hard cap that the area of a block's module settings holds.
-func areaRounds(settings any, area string) map[string]int {
-	keys := settings.(map[string]any)[area].(map[string]any)
-	return map[string]int{"max": keys["max_bounces"].(int), "hard": keys["hard_max_bounces"].(int)}
-}
-
 // TestTemplateDocsProfile pins the template's darn-only docs profile:
-// a Sonnet medium writer that commits its report under docs/research.
-// It has one solo Code round with its hard cap and an Opus medium reviewer, and drift scope off.
+// a Sonnet medium writer, one solo Code round with its hard cap and an Opus medium reviewer, and drift scope off.
 // Drift scope is off since a docs task changes no captured value.
 //
-//testtiming:keep pins the docs darn block's full settings map, including its loom.code.reviewer_model, which the lookup tests over a fixture file cannot see
+//testtiming:keep pins the docs darn block's full settings map, including its code_reviewer_model, which the lookup tests over a fixture file cannot see
 func TestTemplateDocsProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -243,44 +228,15 @@ func TestTemplateDocsProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"darn":  map[string]any{"writer": "sonnet[medium]", "report_dir": "docs/research"},
+		"darn":  map[string]any{"writer": "sonnet[medium]"},
 		"drift": map[string]any{"scope": "off"},
-		"loom":  map[string]any{"code": map[string]any{"max_bounces": 1, "hard_max_bounces": 2, "reviewer_fan": "", "reviewer_model": "opus[medium]"}},
+		"loom":  map[string]any{"code_max_bounces": 1, "code_hard_max_bounces": 2, "code_reviewer_fan": "", "code_reviewer_model": "opus[medium]"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Settings(docs, darn) = %v; want %v", got, want)
 	}
 	if _, err := profiles.Settings("docs", "tapestry"); err == nil {
 		t.Error("Settings(docs, tapestry) error = nil; want a refusal for the missing tapestry block")
-	}
-}
-
-// TestFormerRecipeNameRefusal pins that Settings and Default refuse a recipe held only under its former name.
-// A profile or the defaults may hold such a recipe; the refusal names the hand rename as the way forward.
-func TestFormerRecipeNameRefusal(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	profiles, err := runprofile.Load(configengine.Dirs{Board: boardWithProfiles(t, "defaults: {loom: light}\nlight:\n  loom:\n    tapestry: {plan: {max_bounces: 1}}\n")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	const wayForward = `lym config profiles`
-
-	_, err = profiles.Settings("light", "tapestry")
-	for _, want := range []string{`"light"`, "no tapestry block but a loom block", wayForward} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("Settings(light, tapestry) error = %v; want it to name %q", err, want)
-		}
-	}
-
-	name, err := profiles.Default("tapestry")
-	for _, want := range []string{"no tapestry entry but a loom entry", wayForward} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("Default(tapestry) = %q, %v; want an error naming %q", name, err, want)
-		}
-	}
-	if name, err := profiles.Default("darn"); name != "" || err != nil {
-		t.Errorf("Default(darn) = %q, %v; want empty and no error for a recipe with no default under any name", name, err)
 	}
 }
 

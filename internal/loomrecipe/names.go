@@ -1,6 +1,6 @@
 // names.go derives facts from the embedded recipes.
-// It gives the engine set, and the row names and rows in file order.
-// It also gives the amendment target, the entry number of each row and whether a row follows the plan's approval.
+// It gives the engine set, the row names and rows in file order, and the retired row names.
+// It also gives the amendment target and the entry number of each row.
 
 package loomrecipe
 
@@ -14,10 +14,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
-// RecipeEngines returns the sorted engine set of the loom module's recipes.
+// RecipeEngines returns the sorted engine set of the tapestry, darn, pawl, sampler, motif, raddle and arras recipes.
 // It parses each recipe, expands its blocks, and collects each row's engine name, without duplicates.
 // The recipes are the loom module's, so the set is their union.
-// It holds the Block engine of the tapestry recipe's Motif and Jacquard block rows.
+// It holds the Block engine of the tapestry recipe's Motif block row.
 // Deriving the set from the recipes, rather than writing it down, keeps every union of consumer engine sets honest.
 // It needs no second hand-maintained table alongside the recipes.
 //
@@ -27,7 +27,7 @@ import (
 func RecipeEngines() []string {
 	seen := map[string]bool{}
 	var engines []string
-	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeJacquard, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeMotif, shedrun.RecipeRaddle, shedrun.RecipeArras, shedrun.RecipeHardener} {
+	for _, name := range []string{shedrun.RecipeTapestry, shedrun.RecipeDarn, shedrun.RecipePawl, shedrun.RecipeSampler, shedrun.RecipeMotif, shedrun.RecipeRaddle, shedrun.RecipeArras} {
 		recipe, err := parseEmbeddedRecipe(name)
 		if err != nil {
 			panic(fmt.Sprintf("loomrecipe: RecipeEngines: %v", err))
@@ -102,42 +102,22 @@ func Rows(recipe string) ([]RecipeRow, error) {
 	return rows, nil
 }
 
-// planApproveSeam is the approve_seam value of the one row that knows the plan passed review.
-const planApproveSeam = "plan"
-
-// PastPlanApproval reports whether row follows the plan's approval in the named recipe.
-// It does when a walk from the on_done of the row whose approve_seam is plan reaches row,
-// so a run standing at row has an approved plan behind it.
-// The walk follows on_done and on_stuck but never on_reroute, so the plan's own review ring is never on it.
-// A recipe with no such row, and a row the walk does not reach, report false.
+// RetiredRowNames returns the sorted row names the named recipe's `retired` map declares:
+// the rows a run of an earlier version of the recipe may still stand at.
+// It reads only the recipe's `retired` map, not the arm-time renames.
+// It is empty for a recipe that retires none.
 // The recipe names are the shedrun.Recipe* constants; any other name is refused with an error naming it.
-func PastPlanApproval(recipe, row string) (bool, error) {
+func RetiredRowNames(recipe string) ([]string, error) {
 	parsed, err := parseEmbeddedRecipe(recipe)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	edges := make(map[string][]string, len(parsed.Producers))
-	var pending []string
-	for _, producer := range parsed.Producers {
-		edges[producer.Name] = []string{producer.OnDone, producer.OnStuck}
-		if seam, _ := producer.Config["approve_seam"].(string); seam == planApproveSeam {
-			pending = []string{producer.OnDone}
-		}
+	names := make([]string, 0, len(parsed.Retired))
+	for name := range parsed.Retired {
+		names = append(names, name)
 	}
-	seen := map[string]bool{}
-	for len(pending) > 0 {
-		name := pending[0]
-		pending = pending[1:]
-		if name == "" || seen[name] {
-			continue
-		}
-		if name == row {
-			return true, nil
-		}
-		seen[name] = true
-		pending = append(pending, edges[name]...)
-	}
-	return false, nil
+	sort.Strings(names)
+	return names, nil
 }
 
 // AmendmentTarget returns the optional `amendment_target` of the named recipe:
@@ -154,7 +134,6 @@ func AmendmentTarget(recipe string) (string, error) {
 // embeddedRecipes is the one table from recipe name to embedded recipe bytes.
 var embeddedRecipes = map[string][]byte{
 	shedrun.RecipeTapestry: recipes.TapestryRecipe,
-	shedrun.RecipeJacquard: recipes.JacquardRecipe,
 	shedrun.RecipeDarn:     recipes.DarnRecipe,
 	shedrun.RecipeBatten:   recipes.BattenRecipe,
 	shedrun.RecipePawl:     recipes.PawlRecipe,
@@ -162,7 +141,6 @@ var embeddedRecipes = map[string][]byte{
 	shedrun.RecipeMotif:    recipes.MotifRecipe,
 	shedrun.RecipeRaddle:   recipes.RaddleRecipe,
 	shedrun.RecipeArras:    recipes.ArrasRecipe,
-	shedrun.RecipeHardener: recipes.HardenerRecipe,
 }
 
 // embeddedRecipeSource returns the source of the embedded recipe the name selects, refusing a name that selects none.

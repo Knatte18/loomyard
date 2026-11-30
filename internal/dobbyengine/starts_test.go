@@ -35,7 +35,6 @@ func TestReadyToStart(t *testing.T) {
 		{"CoveringPauseDoesNotStart", nil, true, false},
 		{"OwnedElsewhereDoesNotStart", func(task *TaskView) { task.OwnedElsewhere = true }, false, false},
 		{"AStartRefusalDoesNotStart", func(task *TaskView) { task.StartRefusal = "already completed" }, false, false},
-		{"AnAdoptHoldDoesNotStart", func(task *TaskView) { task.HeldBy = "oslo" }, false, false},
 		{"AnotherBeamsTaskDoesNotStart", func(task *TaskView) { task.Parent = "other-beam" }, false, false},
 		{"AProjectDoesNotStart", func(task *TaskView) { task.Kind = "project" }, false, false},
 	}
@@ -77,104 +76,6 @@ func TestNextStartTry(t *testing.T) {
 func readyTask(slug string) TaskView {
 	empty := ""
 	return TaskView{Slug: slug, Kind: "task", Status: &empty, Parent: "prime", Fingerprint: slug + "-v1"}
-}
-
-func TestStartReady_HubMaxRuns(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	front := readyTask("fix")
-	front.Front = true
-
-	tests := []struct {
-		name  string
-		hub   HubSlots
-		runs  []RunView
-		tasks []TaskView
-		// hubErr fails the hub read.
-		hubErr error
-		// wantStarted are the tasks whose first pass the tick spawns.
-		wantStarted []string
-		// wantReads is the number of hub reads the tick makes.
-		wantReads int
-		// wantLog, when set, is a line the tick must log.
-		wantLog string
-	}{
-		{
-			name: "TheHubsOtherRunsLeaveRoomForFewerStartsThanMaxRuns", hub: HubSlots{MaxRuns: 4, OtherRuns: 2},
-			tasks: []TaskView{readyTask("a"), readyTask("b"), readyTask("c")}, wantStarted: []string{"a", "b"},
-			wantReads: 1, wantLog: "hold starts: 4 runs in flight across the hub, at beam.hub_max_runs 4",
-		},
-		{
-			name: "TheDobbysOwnRunsCountTowardTheHubCap", hub: HubSlots{MaxRuns: 3, OtherRuns: 1}, runs: []RunView{runningRun("r")},
-			tasks: []TaskView{readyTask("a"), readyTask("b")}, wantStarted: []string{"a"}, wantReads: 1,
-		},
-		{
-			name: "AHubFullOfOtherRunsStartsNothing", hub: HubSlots{MaxRuns: 2, OtherRuns: 2},
-			tasks: []TaskView{readyTask("a")}, wantReads: 1,
-		},
-		{
-			name: "AHubMaxRunsOfZeroStartsNothing", hub: HubSlots{MaxRuns: 0},
-			tasks: []TaskView{readyTask("a")}, wantReads: 1,
-		},
-		{
-			name: "AnOpenFrontTaskStartsPastAFullHub", hub: HubSlots{MaxRuns: 1, OtherRuns: 1},
-			tasks: []TaskView{front, readyTask("a")}, wantStarted: []string{"fix"},
-		},
-		{name: "ATickWithNoReadyTaskNeverReadsTheHub", hub: HubSlots{MaxRuns: 4}},
-		{
-			name: "AFailedHubReadStartsNothingAndFailsNoTick", hubErr: errors.New("beam.yaml unreadable"),
-			tasks: []TaskView{readyTask("a"), readyTask("b")}, wantReads: 1,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			h := newPassHarness(t, tt.runs...)
-			lines := h.recordLog()
-			h.fake.tasks = tt.tasks
-			reads := 0
-			h.d.deps.HubSlots = func() (HubSlots, error) {
-				reads++
-				return tt.hub, tt.hubErr
-			}
-
-			h.tick(true)
-
-			if reads != tt.wantReads {
-				t.Errorf("hub reads = %d; want %d", reads, tt.wantReads)
-			}
-			var started []string
-			for _, task := range tt.tasks {
-				if len(h.fake.spawnsOf(task.Slug)) > 0 {
-					started = append(started, task.Slug)
-				}
-			}
-			if !slices.Equal(started, tt.wantStarted) {
-				t.Errorf("tasks started = %q; want %q", started, tt.wantStarted)
-			}
-			if tt.wantLog != "" && !slices.Contains(*lines, tt.wantLog) {
-				t.Errorf("log lines = %q; want them to hold %q", *lines, tt.wantLog)
-			}
-		})
-	}
-
-	t.Run("AHubThatFreesUpLogsTheResume", func(t *testing.T) {
-		t.Parallel()
-		h := newPassHarness(t)
-		lines := h.recordLog()
-		h.fake.tasks = []TaskView{readyTask("a")}
-		hub := HubSlots{MaxRuns: 4, OtherRuns: 4}
-		h.d.deps.HubSlots = func() (HubSlots, error) { return hub, nil }
-		h.tick(true)
-
-		hub.OtherRuns = 2
-		h.tick(true)
-
-		const resume = "starts resume: 2 runs in flight across the hub, under beam.hub_max_runs 4"
-		if !slices.Contains(*lines, resume) {
-			t.Errorf("log lines = %q; want them to hold %q", *lines, resume)
-		}
-	})
 }
 
 func TestStartReady_RefusalsAndBackoff(t *testing.T) {
@@ -302,122 +203,15 @@ func TestStartReady_RefusalsAndBackoff(t *testing.T) {
 		}
 	})
 
-	t.Run("an origin-wait first pass is no refused start: it owes the catch-up and starts again once that succeeds", func(t *testing.T) {
-		t.Parallel()
-		h := newPassHarness(t)
-		h.fake.tasks = []TaskView{readyTask("a")}
-		h.fake.exits = []PassExit{{Code: PassExitOriginWait, Error: "batten run: origin is unreachable, so the catch-up acted on no run"}}
-		originDown := true
-		h.d.deps.CatchUp = fakeCatchUpDeps(func() error {
-			if originDown {
-				return ErrOriginUnreachable
-			}
-			return nil
-		})
-
-		for range 4 {
-			h.tick(true)
-		}
-		if len(h.fake.spawned) != 1 || len(h.fake.notices) != 0 {
-			t.Fatalf("passes, notices while origin is down = %d, %q; want 1 pass and no notice", len(h.fake.spawned), h.fake.notices)
-		}
-		if got, found := h.stateRecord().Starts["a"]; found {
-			t.Errorf("start record while origin is down = %+v; want none", got)
-		}
-		if got := h.stateRecord().CatchUp; got == nil || got.Reason != CatchUpWaitOrigin {
-			t.Errorf("catch-up wait while origin is down = %+v; want reason %q", got, CatchUpWaitOrigin)
-		}
-
-		originDown = false
-		h.tick(true)
-		if len(h.fake.spawned) != 2 || len(h.fake.notices) != 0 {
-			t.Errorf("passes, notices once origin answers = %d, %q; want the second start and no notice", len(h.fake.spawned), h.fake.notices)
-		}
-	})
-
-	t.Run("a first pass stopped by origin again after a catch-up succeeded is a refused start with one notice and a backoff", func(t *testing.T) {
-		t.Parallel()
-		h := newPassHarness(t)
-		h.fake.tasks = []TaskView{readyTask("a")}
-		stopped := PassExit{Code: PassExitOriginWait, Error: "origin is unreachable"}
-		h.fake.exits = []PassExit{stopped, stopped, stopped}
-		h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return nil })
-
-		for range 4 {
-			h.tick(true)
-		}
-		if len(h.fake.spawned) != 2 || len(h.fake.notices) != 1 {
-			t.Fatalf("passes, notices after the second stop = %d, %q; want 2 passes and one notice", len(h.fake.spawned), h.fake.notices)
-		}
-		if got := h.stateRecord().Starts["a"]; !got.NextTry.After(h.clock.now()) {
-			t.Errorf("start record = %+v; want a backoff that has not run out", got)
-		}
-
-		for range 3 {
-			h.tick(true)
-		}
-		if got := h.stateRecord().Starts["a"]; len(h.fake.spawned) != 3 || len(h.fake.notices) != 1 || got.Interval != 20*time.Second {
-			t.Errorf("passes, notices, start record after the retry = %d, %q, %+v; want 3 passes, the one notice and a doubled backoff", len(h.fake.spawned), h.fake.notices, got)
-		}
-	})
-
-	t.Run("another exit between two origin stops forgets the first", func(t *testing.T) {
-		t.Parallel()
-		h := newPassHarness(t)
-		h.fake.tasks = []TaskView{readyTask("a")}
-		stopped := PassExit{Code: PassExitOriginWait}
-		h.fake.exits = []PassExit{stopped, {Code: PassExitCovered}, stopped}
-		h.d.deps.CatchUp = fakeCatchUpDeps(func() error { return nil })
-
-		for range 5 {
-			h.tick(true)
-		}
-
-		if len(h.fake.spawned) != 3 || len(h.fake.notices) != 0 {
-			t.Errorf("passes, notices = %d, %q; want 3 passes and no notice", len(h.fake.spawned), h.fake.notices)
-		}
-	})
-
-	t.Run("a first pass its catch-up stopped that no catch-up of the dobby answers is a refused start", func(t *testing.T) {
-		t.Parallel()
-		tests := []struct {
-			name    string
-			code    int
-			catchUp CatchUpDeps
-		}{
-			{"OriginWaitWithNoCatchUp", PassExitOriginWait, CatchUpDeps{}},
-			{"CatchUpRefused", PassExitCatchUpRefused, fakeCatchUpDeps(func() error { return nil })},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				h := newPassHarness(t)
-				h.fake.tasks = []TaskView{readyTask("a")}
-				h.fake.exits = []PassExit{{Code: tt.code, Error: "the catch-up failed"}}
-				h.d.deps.CatchUp = tt.catchUp
-
-				h.tick(true)
-				h.tick(true)
-
-				if len(h.fake.spawned) != 1 || len(h.fake.notices) != 1 {
-					t.Errorf("passes, notices = %d, %q; want 1 pass and one notice", len(h.fake.spawned), h.fake.notices)
-				}
-				if got := h.stateRecord().Starts["a"]; got.NextTry.IsZero() || got.Refusal != "the catch-up failed" {
-					t.Errorf("start record = %+v; want the refusal with a backoff", got)
-				}
-			})
-		}
-	})
-
-	t.Run("an owned-elsewhere first pass with no status file is a refused start with one notice", func(t *testing.T) {
+	t.Run("an owned-elsewhere first pass with no status file is a refused start with one notice and no pause", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t)
 		h.fake.tasks = []TaskView{readyTask("a")}
 		h.fake.exits = []PassExit{{Code: PassExitOwnedElsewhere, Error: "owned by m2"}}
 		h.tick(true)
 		h.tick(true)
-		if len(h.fake.notices) != 1 {
-			t.Errorf("notices = %d; want 1", len(h.fake.notices))
+		if len(h.fake.notices) != 1 || h.fake.pauses != 0 {
+			t.Errorf("notices, pauses = %d, %d; want 1, 0", len(h.fake.notices), h.fake.pauses)
 		}
 	})
 
@@ -707,7 +501,7 @@ func TestStartReady_TaskLimitHold(t *testing.T) {
 		if starts := h.stateRecord().Starts; len(starts) != 0 {
 			t.Errorf("start records under the hold = %+v; want none", starts)
 		}
-		want := []string{"hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below beam.task_headroom 500"}
+		want := []string{"hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below task_headroom 500"}
 		if !slices.Equal(*lines, want) {
 			t.Fatalf("log lines under the hold = %q; want %q", *lines, want)
 		}
@@ -733,7 +527,7 @@ func TestStartReady_TaskLimitHold(t *testing.T) {
 		h.tick(true)
 		h.fake.taskHeadroom = 0
 		h.tick(true)
-		want := []string{"hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below beam.task_headroom 500", "starts resume: no task limit applies", "start a"}
+		want := []string{"hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below task_headroom 500", "starts resume: no task limit applies", "start a"}
 		if !slices.Equal(*lines, want) {
 			t.Errorf("log lines = %q; want %q", *lines, want)
 		}
@@ -758,7 +552,7 @@ func TestStartReady_TaskLimitHold(t *testing.T) {
 		if got := h.fake.spawned; len(got) != 1 || got[0].slug != "a" {
 			t.Errorf("first passes = %+v; want only the first task", got)
 		}
-		want := []string{"start a", "hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below beam.task_headroom 500"}
+		want := []string{"start a", "hold starts: 2997 of 3000 tasks in /user.slice/user-1000.slice, below task_headroom 500"}
 		if !slices.Equal(*lines, want) {
 			t.Errorf("log lines = %q; want %q", *lines, want)
 		}

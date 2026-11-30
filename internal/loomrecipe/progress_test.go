@@ -17,8 +17,6 @@ import (
 // A Burler row reports its segment's step name.
 // Friction-Reflect is the last main-line step.
 // The rows after Webster follow the recipe's tail order and reroute edges.
-//
-//testtiming:keep pins the exact reroute table of the tapestry tail, which the covering tests do not assert
 func TestRouting_ProgressAt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -102,23 +100,20 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("Motif, Discussion-Write, Discussion-Review, Jacquard, Preflight, Ahead-Check and Ahead-Await come before Drift-Baseline", func(t *testing.T) {
+	t.Run("Preflight, Motif, Discussion-Write and Discussion-Review come before Drift-Baseline", func(t *testing.T) {
 		t.Parallel()
 		for _, want := range []struct {
 			row  string
 			step int
 			name string
 		}{
-			{loomshed.NameMotif, 1, loomshed.NameMotif},
-			{loomshed.NameDiscussionWrite, 2, loomshed.NameDiscussionWrite},
-			{loomshed.NameDiscussionBouncer, 3, "Discussion-Review"},
-			{loomshed.NameDiscussionBurlerFix, 3, "Discussion-Review"},
+			{loomshed.NamePreflight, 1, loomshed.NamePreflight},
+			{loomshed.NameMotif, 2, loomshed.NameMotif},
+			{loomshed.NameDiscussionWrite, 3, loomshed.NameDiscussionWrite},
+			{loomshed.NameDiscussionBouncer, 4, "Discussion-Review"},
+			{loomshed.NameDiscussionBurlerFix, 4, "Discussion-Review"},
 			// The step a pass-over of Motif moves to.
-			{loomshed.NameJacquard, 4, loomshed.NameJacquard},
-			{loomshed.NamePreflight, 5, loomshed.NamePreflight},
-			{loomshed.NameAheadCheck, 7, loomshed.NameAheadCheck},
-			{loomshed.NameAheadAwait, 8, loomshed.NameAheadAwait},
-			{loomshed.NameDriftBaseline, 9, loomshed.NameDriftBaseline},
+			{loomshed.NameDriftBaseline, 5, loomshed.NameDriftBaseline},
 		} {
 			if got := routing.ProgressAt(want.row); got.Step != want.step || got.Name != want.name {
 				t.Errorf("ProgressAt(%q) = step %d %q; want step %d %q", want.row, got.Step, got.Name, want.step, want.name)

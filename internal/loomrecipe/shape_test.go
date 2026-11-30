@@ -57,11 +57,9 @@ var (
 	driftAwaitType    = reflect.TypeOf(&driftengine.DriftAwait{})
 	driftExpectType   = reflect.TypeOf(&driftengine.DriftExpect{})
 	driftVerifyType   = reflect.TypeOf(&driftengine.DriftVerify{})
-
-	dependencyAwaitType = reflect.TypeOf(loomshed.NewDependencyAwait("", "", loomshed.DependencyAwaitDeps{}))
 )
 
-// blockProducerType returns the concrete type of the Block engine's producer for the Motif and Jacquard rows.
+// blockProducerType returns the concrete type of the Block engine's producer for the Motif row.
 // shedrecipe does not export that type, so the test builds the producer and reads its type.
 func blockProducerType() reflect.Type {
 	construct, err := shedrecipe.Lookup(shedrecipe.EngineBlock)
@@ -85,16 +83,12 @@ func frictionReflectProducerType() reflect.Type {
 }
 
 var wantProducerTable = []wantProducerRow{
+	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
 	{loomshed.NameMotif, shedrecipe.EngineBlock, blockProducerType()},
 	{loomshed.NameDiscussionWrite, "DiscussionWrite", reflect.TypeOf(loomshed.NewDiscussionWrite("", nil, nil))},
 	{loomshed.NameDiscussionBouncer, "Bouncer", bouncerType},
 	{loomshed.NameDiscussionBurlerReview, "BurlerReview", burlerReviewType},
 	{loomshed.NameDiscussionBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameJacquard, shedrecipe.EngineBlock, blockProducerType()},
-	{loomshed.NamePreflight, "Preflight", reflect.TypeOf(preflightshed.NewPreflightWithChecks("", "", preflightshed.Checks{}))},
-	{loomshed.NameRecordSeed, shedrecipe.LoomSeedEngine, reflect.TypeOf(loomshed.NewRecordSeed("", loomshed.RecordSeedDeps{}))},
-	{loomshed.NameAheadCheck, "AheadCheck", reflect.TypeOf(loomshed.NewAheadCheck("", nil, loomshed.AheadCheckDeps{}))},
-	{loomshed.NameAheadAwait, "DependencyAwait", dependencyAwaitType},
 	{loomshed.NameDriftBaseline, "DriftBaseline", driftBaselineType},
 	{loomshed.NamePartsWrite, "PartsWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
 	{loomshed.NamePartsPlanWrite, "PartsPlanWrite", reflect.TypeOf(loomshed.NewPlanWrite("", nil, nil))},
@@ -102,7 +96,6 @@ var wantProducerTable = []wantProducerRow{
 	{loomshed.NamePlanBouncer, "Bouncer", bouncerType},
 	{loomshed.NamePlanBurlerReview, "BurlerReview", burlerReviewType},
 	{loomshed.NamePlanBurlerFix, "BurlerFix", burlerFixType},
-	{loomshed.NameDependencyAwait, "DependencyAwait", dependencyAwaitType},
 	{loomshed.NameDriftAwait, "DriftAwait", driftAwaitType},
 	{loomshed.NameDriftExpect, "DriftExpect", driftExpectType},
 	{loomshed.NameWebster, "Implementer", reflect.TypeOf(loomshed.NewWebsterProducer("", configengine.Dirs{}, nil, websterengine.RunDeps{}, nil, weaverengine.ActiveDeps{}))},
@@ -278,7 +271,7 @@ func TestNew_RoutingGraphIsClean(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 
-	findings := shedcheckkit.Check(shed.Producers, loomshed.NameMotif, []string{loomshed.NameFrictionReflect})
+	findings := shedcheckkit.Check(shed.Producers, loomshed.NamePreflight, []string{loomshed.NameFrictionReflect})
 	for _, f := range findings {
 		t.Errorf("%s", f.String())
 	}

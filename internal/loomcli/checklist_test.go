@@ -205,8 +205,6 @@ func TestRenderChecklist(t *testing.T) {
 	awaitingPlanBouncer := checklistStatus(shedengine.StateAwaiting, "Plan-Bouncer")
 	awaitingPlanBouncer.Status.ParentNotice = "the plan needs a decision"
 	awaitingPlanBouncer = withActivityWait(awaitingPlanBouncer, "waiting for the parent")
-	pausedReview := checklistStatus(shedengine.StatePaused, "Review", doneEntry("Plan", 5))
-	pausedReview.Status.PauseReason = "operator pause"
 	longReason := "halted: " + strings.Repeat("a reason longer than any terminal is wide ", 8)
 
 	darnRows, err := loomrecipe.Rows(shedrun.RecipeDarn)
@@ -220,8 +218,6 @@ func TestRenderChecklist(t *testing.T) {
 		rowsErr error
 		poll    statuspane.StatusPoll
 		wait    string
-		waitErr error
-		drive   *sheddriver.DriveWait
 		nowMin  int
 		arbiter []checklistArbiter
 		paused  []pauserecord.Interval
@@ -237,7 +233,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[x] 2. Review 9m00s", "  10:05 9m00s done",
 				"[>] 3. Build 2m", "  10:20 2m running",
-				"loom running | now working", "running Build, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -250,7 +246,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[>] 2. Review 3m", "  10:05 3m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -263,7 +259,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[>] 2. Review 3m", "  10:05 3m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -276,7 +272,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 0s", "  10:00 0s done",
 				"[>] 2. Review 0m", "  10:05 0m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -294,47 +290,6 @@ func TestRenderChecklist(t *testing.T) {
 			},
 		},
 		{
-			name:    "a running run whose wait read fails names its row and the failure",
-			rows:    recipe,
-			poll:    checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
-			waitErr: errors.New("read gate waits: permission denied"),
-			nowMin:  12,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[>] 2. Review 7m", "  10:05 7m running",
-				"[ ] 3. Build",
-				"loom running | now working",
-				"running Review, wait unreadable: read gate waits: permission denied",
-			},
-		},
-		{
-			name:    "a wait read error that spans lines stays on the one wait line",
-			rows:    recipe,
-			poll:    checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
-			waitErr: errors.New("decode marker: yaml: unmarshal errors:\n  line 1: cannot unmarshal"),
-			nowMin:  12,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[>] 2. Review 7m", "  10:05 7m running",
-				"[ ] 3. Build",
-				"loom running | now working",
-				"running Review, wait unreadable: decode marker: yaml: unmarshal errors: line 1: cannot unmarshal",
-			},
-		},
-		{
-			name:   "a paused run's wait line names its pause reason",
-			rows:   recipe,
-			poll:   pausedReview,
-			nowMin: 7,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[=] 2. Review 2m", "  10:05 2m running",
-				"[ ] 3. Build",
-				"loom paused | now working",
-				"paused, waiting on a resume: operator pause",
-			},
-		},
-		{
 			name:   "a running run shows done, running and not reached rows in recipe order",
 			rows:   recipe,
 			poll:   checklistStatus(shedengine.StateRunning, "Review", doneEntry("Plan", 5)),
@@ -343,7 +298,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -357,7 +312,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 2. Review 5m00s", "  10:05 5m00s done",
 				"[>] 3. Build 2m", "  10:10 2m running",
 				"[ ] 4. Publish",
-				"loom running | now working", "running Build, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -370,7 +325,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 12m00s x2", "  10:00 5m00s done", "  10:08 7m00s done",
 				"[>] 2. Review 8m x2", "  10:05 3m00s stuck", "  10:15 5m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -421,7 +376,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[x] 2. Review 55m00s", "  10:05 55m00s done",
 				"[>] 3. Build 3m", "  11:00 3m running",
-				"loom running | now working", "running Build, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -434,7 +389,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 1. Plan 9m x2", "  10:00 5m00s done", "  12:00 4m running",
 				"[x] 2. Review 5m00s", "  10:05 5m00s stuck",
 				"[ ] 3. Build",
-				"loom running | now working", "running Plan, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -447,7 +402,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[ ] 1. Plan",
 				"[>] 2. Review 10m x3", "  10:00 5m00s bounced", "  10:05 3m00s stuck", "  10:08 2m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -471,7 +426,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[=] 2. Review 30m", "  10:05 30m running",
 				"[ ] 3. Build",
-				"loom blocked | now working", "blocked at Review, waiting on a resume",
+				"loom blocked | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -518,21 +473,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[!] 2. Review 4m", "  10:05 4m running",
 				"[ ] 3. Build",
-				"loom failed | now working", "failed at Review, waiting on a resume",
-			},
-		},
-		{
-			name:   "a failed run whose driver waits out a network failure names that wait",
-			rows:   recipe,
-			poll:   withActivityWait(checklistStatus(shedengine.StateFailed, "Review", doneEntry("Plan", 5)), "failed: git push timed out"),
-			drive:  &sheddriver.DriveWait{Producer: "Review", Class: "git-transport", Since: checklistClock.Add(6 * time.Minute)},
-			nowMin: 9,
-			want: []string{
-				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
-				"[!] 2. Review 4m", "  10:05 4m running",
-				"[ ] 3. Build",
-				"loom failed | now working",
-				"waiting Review: the driver waits out a git-transport failure 3m, then steps again",
+				"loom failed | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -546,7 +487,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:00 5m00s done gate attempts 2",
 				"  10:05 15m00s stuck x3",
 				"  10:20 5m running",
-				"loom running | now working", "running Build, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -580,7 +521,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 8. Code-Review 2m rounds 0",
 				"  10:10 2m Code-Bouncer running",
 				"[ ] 9. Drift-Recheck", "[ ] 10. Describe", "[ ] 11. PR-Review", "[ ] 12. Finalize", "[ ] 13. Friction-Reflect",
-				"loom running | now working", "running Code-Bouncer, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -600,7 +541,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:03 gate lint 10s",
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -616,7 +557,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:00 gate plan 4m00s",
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -635,7 +576,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    --:-- gate lost 0s",
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -651,7 +592,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[>] 2. Review 7m", "  10:05 7m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -670,7 +611,7 @@ func TestRenderChecklist(t *testing.T) {
 				"      10:00 gate rev 9s",
 				"    10:10 2m Rev-Fix running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Fix, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -684,7 +625,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:00 5m00s Plan done",
 				"    10:00 gate plan 7s",
 				"  10:05 2m Plan running",
-				"loom running | now working", "running Plan, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -700,7 +641,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 3. Publish 3m00s", "  10:05 3m00s done",
 				"[>] 4. PR-Review 9m x2 rework 8m00s", "  10:08 4m00s bounced", "  10:20 5m running",
 				"[x] 5. PR-Rework 8m00s", "  10:12 8m00s done rework for PR-Review",
-				"loom running | now working", "running PR-Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -732,7 +673,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[ ] 3. Publish",
 				"[x] 4. PR-Review 7m00s rework 3m", "  10:05 7m00s bounced",
 				"[>] 5. PR-Rework 3m", "  10:12 3m running rework for PR-Review",
-				"loom running | now working", "running PR-Rework, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -749,7 +690,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 3. Publish 5m00s x2", "  10:09 3m00s done", "  10:14 2m00s done",
 				"[>] 4. PR-Review 9m x3", "  10:05 3m00s bounced", "  10:12 2m00s bounced", "  10:16 4m running",
 				"[ ] 5. PR-Rework",
-				"loom running | now working", "running PR-Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -764,7 +705,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 3. Publish 2m", "  10:08 2m running",
 				"[x] 4. PR-Review 3m00s", "  10:05 3m00s bounced",
 				"[ ] 5. PR-Rework",
-				"loom running | now working", "running Publish, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -804,7 +745,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[ ] 2. Review",
 				"[ ] 3. Build",
 				"[x] Retired 5m00s (not in recipe)", "  10:00 5m00s done",
-				"loom running | now working", "running Plan, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -816,7 +757,7 @@ func TestRenderChecklist(t *testing.T) {
 			want: []string{
 				"recipe unreadable",
 				"  10:00 5m00s Plan done", "  10:05 3m00s Review bounced", "  10:08 2m Plan running",
-				"loom running | now working", "running Plan, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -842,7 +783,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:25 1m00s Rev-Bouncer done",
 				"[>] 3. Publish 4m", "  10:26 4m running",
 				"[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Publish, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -863,7 +804,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:12 2m00s Rev-Review stuck",
 				"    10:14 2m Rev-Fix running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Fix, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -886,7 +827,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:16 4m00s Rev-Review done",
 				"    10:20 2m Rev-Fix running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Fix, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -910,7 +851,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:16 4m00s Rev-Review done",
 				"    10:20 2m Rev-Fix running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Fix, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -925,7 +866,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:06 0s Rev-Bouncer goto",
 				"  10:06 2m Rev-Bouncer running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Bouncer, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -947,7 +888,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:15 1m00s Rev-Bouncer bounced",
 				"    10:16 2m Rev-Review running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -983,7 +924,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[ ] 3. Publish",
 				"[x] 4. PR-Review 3m00s", "  10:05 3m00s done",
 				"[>] 5. PR-Rework 2m", "  10:08 2m running",
-				"loom running | now working", "running PR-Rework, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -997,7 +938,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[-] 2. Rev",
 				"[>] 3. Publish 2m", "  10:05 2m running",
 				"[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Publish, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1012,7 +953,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:05 1m00s Rev-Bouncer done",
 				"[>] 3. Publish 2m", "  10:06 2m running",
 				"[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Publish, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1025,7 +966,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1038,7 +979,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[!] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
-				"loom failed | now working", "failed at Review, waiting on a resume",
+				"loom failed | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1051,7 +992,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done",
 				"[=] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
-				"loom paused | now working", "paused, waiting on a resume",
+				"loom paused | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1086,7 +1027,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:15 2m00s Rev-Review done",
 				"    10:17 2m Rev-Fix running",
 				"[ ] 3. Publish", "[ ] 4. PR-Review", "[ ] 5. PR-Rework",
-				"loom running | now working", "running Rev-Fix, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1099,7 +1040,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[x] 1. Plan 5m00s", "  10:00 5m00s done", "  10:05 arbiter attempt 1 hand-on (died)",
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1116,7 +1057,7 @@ func TestRenderChecklist(t *testing.T) {
 				"  10:05 arbiter attempt 1 running", "  10:06 arbiter attempt 2 no verdict",
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1130,7 +1071,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
 				"10:06 arbiter attempt 1 resume",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1147,7 +1088,7 @@ func TestRenderChecklist(t *testing.T) {
 				"[>] 2. Review 2m", "  10:05 2m running",
 				"[ ] 3. Build",
 				"arbiter attempt unreadable (attempt-2)",
-				"loom running | now working", "running Review, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1159,7 +1100,7 @@ func TestRenderChecklist(t *testing.T) {
 			want: []string{
 				"recipe unreadable",
 				"  10:00 5m00s Plan done", "  10:05 arbiter attempt 1 resume", "  10:05 2m Plan running",
-				"loom running | now working", "running Plan, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1184,7 +1125,7 @@ func TestRenderChecklist(t *testing.T) {
 				"    10:10 5m00s Discussion-Burler-Fix in Motif done",
 				"  10:15 1m00s Discussion-Bouncer in Motif done",
 				"[>] 5. Drift-Baseline 4m", "  10:16 4m running",
-				"loom running | now working", "running Drift-Baseline, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1196,7 +1137,7 @@ func TestRenderChecklist(t *testing.T) {
 			want: []string{
 				"recipe unreadable",
 				"  10:00 1m00s Motif done", "  10:01 4m00s Discussion-Write in Motif done", "  10:05 2m Drift-Baseline running",
-				"loom running | now working", "running Drift-Baseline, no wait recorded",
+				"loom running | now working", "waiting on nothing",
 			},
 		},
 		{
@@ -1212,7 +1153,7 @@ func TestRenderChecklist(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			now := checklistClock.Add(time.Duration(tt.nowMin) * time.Minute)
-			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitNote: tt.wait, waitErr: tt.waitErr, driveWait: tt.drive, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
+			got := renderChecklist(checklistInput{rows: tt.rows, rowsErr: tt.rowsErr, poll: tt.poll, waitNote: tt.wait, startedAt: minuteMark(0), arbiters: tt.arbiter, paused: tt.paused}, now)
 			if diff := cmp.Diff(tt.want, got.Lines); diff != "" {
 				t.Errorf("renderChecklist lines mismatch (-want +got):\n%s", diff)
 			}
@@ -1323,56 +1264,18 @@ func TestRenderChecklist(t *testing.T) {
 
 // TestChecklistPoll_WaitLineKeepsTheNoteText asserts the pane's wait line carries the Waiting hook's text.
 // The line keeps the elapsed time and never shows the steady form.
-// It also asserts that a failed hook call is named on the line and that a settled run waits on nothing.
-// A failed run's line names the Go driver's recorded network wait only while that driver is live and the record reads.
+// It also asserts that a settled run waits on nothing.
 func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	writeRecord := func(t *testing.T, location *lymcwd.Location, body []byte) {
-		t.Helper()
-		record := shedrun.DriveWaitRecord(location, shedrun.SelfRunID)
-		if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
-			t.Fatalf("mkdir wait record dir: %v", err)
-		}
-		if err := os.WriteFile(record, body, 0o644); err != nil {
-			t.Fatalf("write wait record: %v", err)
-		}
-	}
-	// The wait began far enough back that its rendered elapsed time holds for the length of the test.
-	standingWait := func(t *testing.T, location *lymcwd.Location) {
-		t.Helper()
-		body, err := json.Marshal(sheddriver.DriveWait{Producer: "Build", Class: "git-transport", Since: time.Now().Add(-(2*time.Hour + 5*time.Minute + 30*time.Second))})
-		if err != nil {
-			t.Fatalf("marshal wait record: %v", err)
-		}
-		writeRecord(t, location, body)
-	}
-	liveDriver := func(t *testing.T, location *lymcwd.Location) {
-		t.Helper()
-		holdTestLock(t, shedrun.DriverLock(location, shedrun.SelfRunID))
-	}
-	const resumeLine = "failed at Build, waiting on a resume"
-
 	tests := []struct {
 		name  string
 		state shedengine.State
-		err   error
-		drive func(t *testing.T, location *lymcwd.Location)
 		want  string
 	}{
-		{"Running", shedengine.StateRunning, nil, nil, "waiting Build: verify running 6m"},
-		{"RunningHookFails", shedengine.StateRunning, errors.New("verify marker unreadable"), nil, "running Build, wait unreadable: verify marker unreadable"},
-		{"Done", shedengine.StateDone, nil, nil, "waiting on nothing"},
-		{"FailedWithALiveDriverWaiting", shedengine.StateFailed, nil, func(t *testing.T, location *lymcwd.Location) {
-			standingWait(t, location)
-			liveDriver(t, location)
-		}, "waiting Build: the driver waits out a git-transport failure 2h5m, then steps again"},
-		{"FailedWithAGoneDriversRecord", shedengine.StateFailed, nil, standingWait, resumeLine},
-		{"FailedWithAnUnreadableRecord", shedengine.StateFailed, nil, func(t *testing.T, location *lymcwd.Location) {
-			writeRecord(t, location, []byte("{"))
-			liveDriver(t, location)
-		}, resumeLine},
+		{"Running", shedengine.StateRunning, "waiting Build: verify running 6m"},
+		{"Done", shedengine.StateDone, "waiting on nothing"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1391,13 +1294,7 @@ func TestChecklistPoll_WaitLineKeepsTheNoteText(t *testing.T) {
 				t.Fatalf("write status: %v", err)
 			}
 			waiting := func(shedengine.Status) (shedverbs.WaitNote, error) {
-				if tt.err != nil {
-					return shedverbs.WaitNote{}, tt.err
-				}
 				return shedverbs.WaitNote{Text: "Build: verify running 6m", Steady: "Build: verify running <elapsed>"}, nil
-			}
-			if tt.drive != nil {
-				tt.drive(t, location)
 			}
 
 			frame := (&loomCLI{}).checklistPoll(location, waiting)()

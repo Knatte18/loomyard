@@ -1,4 +1,4 @@
-// status.go implements `lym gate status`, a read-only view of the hub's gate-slot pool and farm listener.
+// status.go implements `lym gate status`, a read-only view of the hub's gate-slot pool.
 // It shows which slots are held, by which run and tier, and since when.
 
 package gatecli
@@ -24,7 +24,6 @@ func statusCmd() *cobra.Command {
 		Short:       "show which gate slots are held, by which run and tier, and since when",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `status shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, the holding worktree, site and tier, its pid and when it took the slot.
-Its farm object holds the farm listener's address, whether a listener is live, bind_cause when it could not bind, and each connected farm's machine, slots and build_id.
 It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,
@@ -78,9 +77,5 @@ func runStatus(ctx context.Context, out io.Writer) int {
 			"started":  holder.Started.Format(time.RFC3339),
 		}
 	}
-	farm, err := farmStatus(location)
-	if err != nil {
-		return output.Err(out, fmt.Sprintf("gate status: read the farm listener's state: %v; way forward: re-run the same command", err))
-	}
-	return output.Ok(out, map[string]any{"in_hub": true, "slots": limits.Slots, "draining": draining, "held": held, "farm": farm})
+	return output.Ok(out, map[string]any{"in_hub": true, "slots": limits.Slots, "draining": draining, "held": held})
 }

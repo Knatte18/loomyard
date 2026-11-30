@@ -14,8 +14,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -44,9 +42,6 @@ type ErrRemoteLeftover struct {
 	RemoteTip string
 
 	kind leftoverKind
-	// originRef is the full origin ref name of a leftover weft branch.
-	// A delete by the short name cannot reach it in a namespaced store.
-	originRef string
 }
 
 // Error implements the error interface, naming the branch, its remote tip and the remedies for the kind.
@@ -55,7 +50,7 @@ func (e *ErrRemoteLeftover) Error() string {
 	case leftoverDivergedAdoptedWeft:
 		return fmt.Sprintf(
 			"weft branch %q on origin (at %s) diverges from the local %q this add would adopt; delete it with \"git push origin --delete %s\" once its content is disposable, or use a different slug",
-			e.Branch, e.RemoteTip, e.Branch, e.originRef)
+			e.Branch, e.RemoteTip, e.Branch, e.Branch)
 	default:
 		return fmt.Sprintf(
 			"warp branch %q already exists on origin at %s and is not an ancestor of this worktree's HEAD; delete it with \"git push origin --delete %s\" once its work is landed, or use a different slug",
@@ -86,7 +81,7 @@ type weftLeftover struct {
 // under opts.SkipGit or opts.SkipPush nothing is probed and the branch reads not live.
 // A failed origin read is returned as the error.
 func (t *Topology) RecordsBranchLive(l *lymcwd.Location, slug string, opts AddOptions) (bool, error) {
-	weftBranch := fabriclayout.RecordsBranchName(t.cfg.BranchPrefix + slug)
+	weftBranch := RecordsBranchName(t.cfg.BranchPrefix + slug)
 	if weftBranchExists(l, weftBranch) {
 		return true, nil
 	}
@@ -123,7 +118,7 @@ func probeWeftLeftover(l *lymcwd.Location, slug, weftBranch string, localExists 
 		return weftLeftover{}, err
 	}
 	if tip == "" {
-		return weftLeftoverOf(fabriccore.JudgeWeftLeftover(fabriccore.WeftLeftoverFacts{LocalExists: localExists})), nil
+		return weftLeftover{live: localExists, originAbsent: true}, nil
 	}
 
 	if localExists {
@@ -134,87 +129,61 @@ func probeWeftLeftover(l *lymcwd.Location, slug, weftBranch string, localExists 
 	if err != nil {
 		return weftLeftover{}, err
 	}
-	facts := fabriccore.WeftLeftoverFacts{OriginTip: tip, Tags: tags, TagCovers: map[string]*bool{}}
-	fetched := false
-	for {
-		verdict := fabriccore.JudgeWeftLeftover(facts)
-		if verdict.Next == "" {
-			return weftLeftoverOf(verdict), nil
+	for name, target := range tags {
+		if target == tip {
+			return weftLeftover{tip: tip, tag: name}, nil
 		}
-		if !fetched {
-			ns, err := originNamespaceAt(weftRoot)
-			if err != nil {
-				return weftLeftover{}, err
-			}
-			// FETCH_HEAD only: no local branch, remote-tracking ref or tag is created.
-			args := []string{"fetch", "--no-tags", "--refmap=", originRemoteName, ns.Branch(weftBranch)}
-			for name := range tags {
-				args = append(args, ns.Tag(name))
-			}
-			if _, err := gitexec.Run(args, weftRoot); err != nil {
-				return weftLeftover{}, fmt.Errorf("fetch weft branch %q and its archive tags from %q: %w", weftBranch, originRemoteName, err)
-			}
-			fetched = true
-		}
-		covers, err := isAncestorOrEqual(weftRoot, tip, tags[verdict.NextTag])
+	}
+	if len(tags) == 0 {
+		return weftLeftover{live: true}, nil
+	}
+
+	// FETCH_HEAD only: no local branch, remote-tracking ref or tag is created.
+	args := []string{"fetch", "--no-tags", "--refmap=", originRemoteName, "refs/heads/" + weftBranch}
+	for name := range tags {
+		args = append(args, "refs/tags/"+name)
+	}
+	if _, err := gitexec.Run(args, weftRoot); err != nil {
+		return weftLeftover{}, fmt.Errorf("fetch weft branch %q and its archive tags from %q: %w", weftBranch, originRemoteName, err)
+	}
+	for name, target := range tags {
+		ok, err := isAncestorOrEqual(weftRoot, tip, target)
 		if err != nil {
 			return weftLeftover{}, err
 		}
-		facts.TagCovers[verdict.NextTag] = &covers
+		if ok {
+			return weftLeftover{tip: tip, tag: name}, nil
+		}
 	}
+	return weftLeftover{live: true}, nil
 }
 
 // probeLiveLocalWeft decides what a live pair's existing local weftBranch needs given the origin tip it found there.
 // The origin tip is fetched into FETCH_HEAD only when it is not already an ancestor of the local tip.
 func probeLiveLocalWeft(weftRoot, slug, weftBranch, originTip string) (weftLeftover, error) {
-	facts := fabriccore.WeftLeftoverFacts{LocalExists: true, OriginTip: originTip}
-	originRef := ""
-	for {
-		verdict := fabriccore.JudgeWeftLeftover(facts)
-		switch verdict.Next {
-		case fabriccore.WeftFactOriginBehindLocal:
-			behind, err := isAncestorOrEqual(weftRoot, originTip, "refs/heads/"+weftBranch)
-			if err != nil {
-				return weftLeftover{}, err
-			}
-			facts.OriginBehindLocal = &behind
-		case fabriccore.WeftFactLocalBehindOrigin:
-			ns, err := originNamespaceAt(weftRoot)
-			if err != nil {
-				return weftLeftover{}, err
-			}
-			originRef = ns.Branch(weftBranch)
-			if _, err := gitexec.Run([]string{"fetch", "--no-tags", "--refmap=", originRemoteName, originRef}, weftRoot); err != nil {
-				return weftLeftover{}, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
-			}
-			localTip, err := gitrepo.New(weftRoot).RefSHA("refs/heads/" + weftBranch)
-			if err != nil {
-				return weftLeftover{}, fmt.Errorf("resolve local weft branch %q: %w", weftBranch, err)
-			}
-			behind, err := isAncestorOrEqual(weftRoot, localTip, originTip)
-			if err != nil {
-				return weftLeftover{}, err
-			}
-			facts.LocalBehindOrigin = &behind
-		default:
-			// A divergence is only judged after the origin ref was resolved for the fetch.
-			if verdict.Diverged {
-				return weftLeftover{}, &ErrRemoteLeftover{Slug: slug, Branch: weftBranch, RemoteTip: originTip, kind: leftoverDivergedAdoptedWeft, originRef: originRef}
-			}
-			return weftLeftoverOf(verdict), nil
-		}
+	behindOrEqual, err := isAncestorOrEqual(weftRoot, originTip, "refs/heads/"+weftBranch)
+	if err != nil {
+		return weftLeftover{}, err
 	}
-}
+	if behindOrEqual {
+		return weftLeftover{live: true}, nil
+	}
 
-// weftLeftoverOf is the probe's answer for a final verdict that refuses nothing.
-func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
-	return weftLeftover{
-		live:          verdict.Live,
-		fastForwardTo: verdict.FastForwardTo,
-		tip:           verdict.Tip,
-		tag:           verdict.Tag,
-		originAbsent:  verdict.OriginAbsent,
+	if _, err := gitexec.Run([]string{"fetch", "--no-tags", "--refmap=", originRemoteName, "refs/heads/" + weftBranch}, weftRoot); err != nil {
+		return weftLeftover{}, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
 	}
+	localTip, err := gitrepo.New(weftRoot).RefSHA("refs/heads/" + weftBranch)
+	if err != nil {
+		return weftLeftover{}, fmt.Errorf("resolve local weft branch %q: %w", weftBranch, err)
+	}
+	ahead, err := isAncestorOrEqual(weftRoot, localTip, originTip)
+	if err != nil {
+		return weftLeftover{}, err
+	}
+	if ahead {
+		return weftLeftover{live: true, fastForwardTo: originTip}, nil
+	}
+	return weftLeftover{}, &ErrRemoteLeftover{Slug: slug, Branch: weftBranch, RemoteTip: originTip, kind: leftoverDivergedAdoptedWeft}
 }
 
 // judgeWarpLeftover judges tip, the origin tip of warpBranch as the caller read it; "" means origin lacks the branch.
@@ -224,18 +193,18 @@ func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
 // otherwise it refuses.
 // It touches no remote.
 func judgeWarpLeftover(l *lymcwd.Location, slug, warpBranch, tip string, live bool) (adoptTip string, onOrigin bool, err error) {
-	ancestorOfHead := false
-	if tip != "" && !live {
-		ancestorOfHead, err = isAncestorOrEqual(l.WorktreePath(), tip, "HEAD")
-		if err != nil {
-			return "", true, err
-		}
+	dir := l.WorktreePath()
+	if tip == "" {
+		return "", false, nil
 	}
-	adoptTip, onOrigin, refused := fabriccore.JudgeWarpLeftover(tip, live, ancestorOfHead)
-	if refused {
-		return "", onOrigin, &ErrRemoteLeftover{Slug: slug, Branch: warpBranch, RemoteTip: tip, kind: leftoverDivergedWarp}
+	if live {
+		return tip, true, nil
 	}
-	return adoptTip, onOrigin, nil
+	ok, err := isAncestorOrEqual(dir, tip, "HEAD")
+	if err != nil || ok {
+		return "", true, err
+	}
+	return "", true, &ErrRemoteLeftover{Slug: slug, Branch: warpBranch, RemoteTip: tip, kind: leftoverDivergedWarp}
 }
 
 // dropStaleOriginTracking drops the remote-tracking ref and upstream setting of the weft branch when weftAbsent;
@@ -264,18 +233,13 @@ func dropStaleOriginTracking(l *lymcwd.Location, weftBranch string, weftAbsent b
 
 // remoteHeadTip returns the SHA of branch on originRemoteName as seen from dir, or "" when it is absent.
 func remoteHeadTip(dir, branch string) (string, error) {
-	ns, err := originNamespaceAt(dir)
-	if err != nil {
-		return "", err
-	}
-	wanted := ns.Branch(branch)
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, wanted}, dir)
+	out, err := gitexec.Run([]string{"ls-remote", "--heads", originRemoteName, "refs/heads/" + branch}, dir)
 	if err != nil {
 		return "", fmt.Errorf("look up branch %q on %q: %w", branch, originRemoteName, err)
 	}
 	for _, line := range strings.Split(out, "\n") {
 		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if ok && ref == wanted {
+		if ok && ref == "refs/heads/"+branch {
 			return sha, nil
 		}
 	}
@@ -284,25 +248,18 @@ func remoteHeadTip(dir, branch string) (string, error) {
 
 // remoteArchiveTags maps each archive/<slug>/* tag name on origin to its commit target, preferring a peeled ^{} line.
 func remoteArchiveTags(weftRoot, slug string) (map[string]string, error) {
-	tags, err := remoteTagsUnder(weftRoot, fabriclayout.ArchiveTagPrefix+slug+"/")
+	tags, err := remoteTagsUnder(weftRoot, ArchiveTagPrefix+slug+"/")
 	if err != nil {
 		return nil, fmt.Errorf("list archive tags of %q on %q: %w", slug, originRemoteName, err)
 	}
 	return tags, nil
 }
 
-// remoteTagsUnder maps each archive tag on dir's origin whose name starts with namePrefix to its commit.
-// It reads the store's own archive prefix on origin:
-// a one-repository hub gives each of its stores one below the records namespace root;
-// any other repository reads refs/tags/.
+// remoteTagsUnder maps each tag on dir's origin whose name starts with namePrefix to its commit.
 // It prefers a peeled ^{} line, so an annotated tag maps to the commit it names.
 func remoteTagsUnder(dir, namePrefix string) (map[string]string, error) {
-	ns, err := archiveTagNamespaceAt(dir)
-	if err != nil {
-		return nil, err
-	}
-	localPrefix := "refs/tags/" + namePrefix
-	out, err := gitexec.Run([]string{"ls-remote", originRemoteName, ns.Tag(namePrefix) + "*"}, dir)
+	prefix := "refs/tags/" + namePrefix
+	out, err := gitexec.Run([]string{"ls-remote", "--tags", originRemoteName, prefix + "*"}, dir)
 	if err != nil {
 		return nil, err
 	}
@@ -310,18 +267,13 @@ func remoteTagsUnder(dir, namePrefix string) (map[string]string, error) {
 	peeled := map[string]string{}
 	for _, line := range strings.Split(out, "\n") {
 		sha, ref, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok {
+		if !ok || !strings.HasPrefix(ref, prefix) {
 			continue
 		}
-		name, isPeeled := strings.CutSuffix(ref, "^{}")
-		local, mapped := ns.LocalRef(name)
-		if !mapped || !strings.HasPrefix(local, localPrefix) {
-			continue
-		}
-		if isPeeled {
-			peeled[strings.TrimPrefix(local, "refs/tags/")] = sha
+		if name, isPeeled := strings.CutSuffix(ref, "^{}"); isPeeled {
+			peeled[strings.TrimPrefix(name, "refs/tags/")] = sha
 		} else {
-			plain[strings.TrimPrefix(local, "refs/tags/")] = sha
+			plain[strings.TrimPrefix(ref, "refs/tags/")] = sha
 		}
 	}
 	for name, sha := range peeled {

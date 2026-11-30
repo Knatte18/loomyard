@@ -54,22 +54,6 @@ const (
 // anything else means MergeStaged.
 // A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
 func (r *Repo) MergeStart(ref string, squash bool) (MergeOutcome, error) {
-	if squash {
-		return r.mergeWithoutCommit(ref, "--squash")
-	}
-	return r.mergeWithoutCommit(ref, "--ff", "--no-commit")
-}
-
-// MergeStartNoFastForward merges ref into the repo without committing and never fast-forwards,
-// so a ref that descends from HEAD still stages a merge to conclude with a message of the caller's.
-// It runs `git merge --no-ff --no-commit <ref>` and classifies the resulting state as MergeStart does.
-// A ref with a leading '-' is rejected as ErrInvalidSHA before git runs.
-func (r *Repo) MergeStartNoFastForward(ref string) (MergeOutcome, error) {
-	return r.mergeWithoutCommit(ref, "--no-ff", "--no-commit")
-}
-
-// mergeWithoutCommit runs `git merge <flags> <ref>`, flags being ones that commit nothing, and classifies the state.
-func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, error) {
 	if strings.HasPrefix(ref, "-") {
 		return MergeStaged, ErrInvalidSHA
 	}
@@ -79,8 +63,12 @@ func (r *Repo) mergeWithoutCommit(ref string, flags ...string) (MergeOutcome, er
 		return MergeStaged, err
 	}
 
-	args := append(append([]string{"merge"}, flags...), ref)
-	_, mergeErr := r.runChecked(args...)
+	var mergeErr error
+	if squash {
+		_, mergeErr = r.runChecked("merge", "--squash", ref)
+	} else {
+		_, mergeErr = r.runChecked("merge", "--ff", "--no-commit", ref)
+	}
 
 	if mergeErr != nil {
 		var gitErr *gitexec.GitError
@@ -357,27 +345,4 @@ func (r *Repo) MergeTree(ours, theirs string) (tree string, clean bool, err erro
 	default:
 		return "", false, fmt.Errorf("gitrepo: merge-tree %s %s in %s: %w", ours, theirs, r.path, err)
 	}
-}
-
-// WriteCommitTree writes a commit holding tree and returns the new commit's SHA.
-// The commit takes parents, in order, as its parents and message as its message.
-// It moves no ref and touches neither the index nor the working tree.
-// tree and every parent are validated before git runs, and an invalid one returns ErrInvalidSHA.
-func (r *Repo) WriteCommitTree(tree string, parents []string, message string) (string, error) {
-	if !validSHA(tree) {
-		return "", ErrInvalidSHA
-	}
-	args := []string{"commit-tree", tree}
-	for _, parent := range parents {
-		if !validSHA(parent) {
-			return "", ErrInvalidSHA
-		}
-		args = append(args, "-p", parent)
-	}
-
-	stdout, err := r.runChecked(append(args, "-m", message)...)
-	if err != nil {
-		return "", fmt.Errorf("gitrepo: commit-tree %s in %s: %w", tree, r.path, err)
-	}
-	return strings.TrimSpace(stdout), nil
 }

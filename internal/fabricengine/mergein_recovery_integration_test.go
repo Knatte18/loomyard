@@ -1,6 +1,7 @@
 // mergein_recovery_integration_test.go covers MergeIn's crash recovery and its guards.
-// It tests a fresh Fabric handle resuming a mid-merge record,
+// It tests a fresh Fabric handle resuming a mid-merge record, both conflicted and crashed after clean staging,
 // and a conclude-phase partial failure with its idempotent retry.
+// It tests refusal of foreign git merge state without touching it.
 // It tests the freshness rule's source-resolution outcomes.
 // It reuses newMergePairFixture and its sibling helpers from mergein_integration_test.go.
 // Both files share package fabricengine_test.
@@ -12,11 +13,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -84,6 +85,66 @@ func pushDetachedContentAsRemoteBranch(t *testing.T, dir, branch, filename, cont
 	gitkit.MustRun(t, dir, "git", "checkout", "-q", original)
 }
 
+// TestMergeContinue_FreshHandle_RecoversCrashedAfterCleanStaging covers the crash after clean staging.
+// Both sides are staged via the gitrepo.Repo.MergeStart seam, never a conflict.
+// A record is saved by hand, and nothing is concluded.
+// A fresh Fabric handle's MergeContinue then concludes both sides.
+func TestMergeContinue_FreshHandle_RecoversCrashedAfterCleanStaging(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, f, _, _, _, _ := newMergePairFixture(t, ".")
+
+	warpStart := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	weftStart := fabricengine.CurrentSHAForTest(t, h.PrimeRecords())
+
+	setupCleanNonFastForward(t, h.PrimeWorktree(), "feature", "warp-branch.txt", "warp-current.txt")
+	setupCleanNonFastForward(t, h.PrimeRecords(), "feature-weft", "weft-branch.txt", "weft-current.txt")
+
+	warpRepo := fabricengine.WarpForTest(f)
+	weftRepo := fabricengine.WeftForTest(f)
+
+	warpSourceSHA, err := warpRepo.ResolveSHA("feature")
+	if err != nil {
+		t.Fatalf("ResolveSHA(feature) error = %v", err)
+	}
+	weftSourceSHA, err := weftRepo.ResolveSHA("feature-weft")
+	if err != nil {
+		t.Fatalf("ResolveSHA(feature-weft) error = %v", err)
+	}
+
+	if _, err := warpRepo.MergeStart(warpSourceSHA, false); err != nil {
+		t.Fatalf("warp MergeStart(%s) error = %v", warpSourceSHA, err)
+	}
+	if _, err := weftRepo.MergeStart(weftSourceSHA, false); err != nil {
+		t.Fatalf("weft MergeStart(%s) error = %v", weftSourceSHA, err)
+	}
+
+	if err := fabricengine.SaveMergeStateForTest(f, fabricengine.MergeStateForTest{
+		Verb:        "merge-in",
+		Source:      "feature",
+		WarpStart:   warpStart,
+		WeftStart:   weftStart,
+		WarpOutcome: "staged",
+		WeftOutcome: "staged",
+		StartedAt:   time.Now(),
+	}); err != nil {
+		t.Fatalf("SaveMergeStateForTest() error = %v", err)
+	}
+
+	fresh := openFreshFabric(t, h.PrimeWorktree())
+	res, err := fresh.MergeContinue("")
+	if err != nil {
+		t.Fatalf("fresh handle MergeContinue() error = %v", err)
+	}
+	if !res.Committed {
+		t.Errorf("fresh handle MergeContinue().Committed = false; want true")
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(f); err != nil || exists {
+		t.Errorf("MergeRecordExistsForTest() after recovery = (%v, %v); want (false, nil)", exists, err)
+	}
+}
+
 // TestMergeContinue_ConcludeFailureThenRetryConcludes covers a conclude-phase failure on the warp side.
 // The conclude-commit is sabotaged to fail, so MergeIn returns *ErrMergeIncomplete,
 // and the record stays retained with no WarpCommitted recorded.
@@ -94,7 +155,7 @@ func TestMergeContinue_ConcludeFailureThenRetryConcludes(t *testing.T) {
 
 	// The layer forks the branch off the pre-divergence HEAD and advances current separately.
 	// The target is a genuine non-fast-forward merge, so it lands a real conclude commit.
-	// A fast-forward would make the conclude actions of the core's rule skip the conclude commit.
+	// A fast-forward would make concludeMergeSides skip the conclude commit.
 	h, f, _, _, _, _ := newMergeLayerFixture(t, &nonFastForwardLayer)
 
 	installFailingPreCommitHook(t, h.PrimeWorktree())
@@ -130,8 +191,47 @@ func TestMergeContinue_ConcludeFailureThenRetryConcludes(t *testing.T) {
 	}
 }
 
-// TestMergeIn_Freshness_SourceOnlyRemote covers the fetch and the remote-tracking read:
-// a source branch existing only on the remote (no local ref at all) merges cleanly once fetched.
+// TestMergeIn_Freshness_LocalBehindRemote covers the freshness rule's first branch: a local source
+// branch behind its remote-tracking ref merges the remote-tracking SHA, not the stale local one.
+func TestMergeIn_Freshness_LocalBehindRemote(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, f, _, _, _, _ := newMergePairFixture(t, ".")
+
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "feature")
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "push", "origin", "feature")
+	gitkit.MustRun(t, h.PrimeRecords(), "git", "branch", "feature-weft")
+	gitkit.MustRun(t, h.PrimeRecords(), "git", "push", "origin", "feature-weft")
+
+	// Advance origin's copy of "feature" past the local branch, via a separate clone,
+	// so the local "feature" ref itself never moves.
+	remoteClone := t.TempDir()
+	gitkit.MustRun(t, t.TempDir(), "git", "clone", h.CodeBare, remoteClone)
+	gitkit.Git(t, remoteClone, "config", "user.email", "test@test.com")
+	gitkit.Git(t, remoteClone, "config", "user.name", "Test")
+	gitkit.MustRun(t, remoteClone, "git", "checkout", "feature")
+	gitkit.CommitFile(t, remoteClone, "remote-tip.txt", "remote tip content\n", "advance origin/feature")
+	gitkit.MustRun(t, remoteClone, "git", "push", "origin", "feature")
+
+	res, err := f.MergeIn("feature")
+	if err != nil {
+		t.Fatalf("MergeIn(feature) error = %v", err)
+	}
+	// Both sides fast-forward onto the remote-tracking tip, so no conclude-commit is fabricated and
+	// Committed is false.
+	// The merge landing is asserted by the merged content below, not by the Committed flag.
+	if res.Committed {
+		t.Fatalf("MergeIn(feature).Committed = true; want false — a fast-forward fabricates no commit")
+	}
+
+	if _, err := os.Stat(filepath.Join(h.PrimeWorktree(), "remote-tip.txt")); err != nil {
+		t.Errorf("remote-tip.txt not present in warp worktree after merge: %v; want the remote-tracking tip's content merged", err)
+	}
+}
+
+// TestMergeIn_Freshness_SourceOnlyRemote covers the freshness rule's second branch: a source branch
+// existing only on the remote (no local ref at all) merges cleanly once fetched.
 func TestMergeIn_Freshness_SourceOnlyRemote(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -158,7 +258,186 @@ func TestMergeIn_Freshness_SourceOnlyRemote(t *testing.T) {
 	}
 }
 
-// setupWarpStagedPendingConclude builds a pair whose merge is staged and not yet concluded.
+// TestMergeIn_NoWeftCounterpart_NothingMutated covers a source branch with no "-weft" counterpart, locally or remotely.
+// The merge resolves the weft counterpart's SHA best-effort;
+// an unresolvable one leaves that field empty rather than blocking the merge.
+// This fixture's "feature" branch is created at the current HEAD, so nothing mutates:
+// the call reaches the AlreadyUpToDate case.
+func TestMergeIn_NoWeftCounterpart_NothingMutated(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, f, _, _, _, _ := newMergePairFixture(t, ".")
+
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "feature")
+
+	warpBefore := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	weftBefore := fabricengine.CurrentSHAForTest(t, h.PrimeRecords())
+
+	res, err := f.MergeIn("feature")
+	if err != nil {
+		t.Fatalf("MergeIn(feature) error = %v; want nil — a source with no weft counterpart must no longer refuse", err)
+	}
+	if !res.AlreadyUpToDate {
+		t.Errorf("MergeIn(feature).AlreadyUpToDate = false; want true — feature was branched at the current HEAD")
+	}
+
+	if got := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree()); got != warpBefore {
+		t.Errorf("warp HEAD changed to %q; want unchanged %q", got, warpBefore)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, h.PrimeRecords()); got != weftBefore {
+		t.Errorf("weft HEAD changed to %q; want unchanged %q", got, weftBefore)
+	}
+}
+
+// TestMergeContinue_InvisibleLandedConclude_AdoptsInsteadOfSticking covers an invisible landed conclude.
+// The warp side's conclude commit has landed, but the record holds no SHA for it.
+// A crash between `git commit` and the record re-save leaves this state behind.
+// The test reproduces it by resolving a conflicted MergeIn and committing the warp side with plain git.
+// The record still says committed:"" at that point.
+// MergeContinue must adopt the landed commit off HEAD, creating no new commit.
+// It reports Committed true, records a KindMergeCommitted carrying the adopted SHA, and deletes the record.
+func TestMergeContinue_InvisibleLandedConclude_AdoptsInsteadOfSticking(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, f, _, _, _, _ := newMergeLayerFixture(t, &clashLayer)
+
+	res, err := f.MergeIn("feature")
+	if err != nil {
+		t.Fatalf("MergeIn(feature) error = %v", err)
+	}
+	if len(res.Conflicts) != 1 {
+		t.Fatalf("MergeIn(feature).Conflicts = %v; want the warp-side conflict", res.Conflicts)
+	}
+
+	// Resolve, then land the conclude with plain git.
+	// The on-disk state is now byte-identical to a crash between concludeMergeSides' `git commit` and its record re-save.
+	if err := os.WriteFile(filepath.Join(h.PrimeWorktree(), "clash.txt"), []byte("resolved\n"), 0o644); err != nil {
+		t.Fatalf("write resolved clash.txt: %v", err)
+	}
+	gitkit.Git(t, h.PrimeWorktree(), "add", "clash.txt")
+	gitkit.Git(t, h.PrimeWorktree(), "commit", "--no-edit")
+
+	st, found, err := fabricengine.LoadMergeStateForTest(f)
+	if err != nil || !found {
+		t.Fatalf("LoadMergeStateForTest() = (_, %v, %v); want found", found, err)
+	}
+	if st.WarpCommitted != "" {
+		t.Fatalf("recorded warp conclude SHA = %q; want empty — the invisible shape", st.WarpCommitted)
+	}
+
+	// MergeAbort must refuse this state, leaving MergeContinue as the recovery.
+	fresh := openFreshFabric(t, h.PrimeWorktree())
+	if _, err := fresh.MergeAbort(); err == nil {
+		t.Fatalf("MergeAbort() on invisible landed conclude: error = nil; want conclude-landed guard refusal")
+	}
+
+	warpHEADBefore := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+
+	contRes, err := fresh.MergeContinue("")
+	if err != nil {
+		t.Fatalf("MergeContinue() on invisible landed conclude: error = %v; want adoption to finish the merge", err)
+	}
+	if !contRes.Committed {
+		t.Errorf("MergeContinue().Committed = false; want true — the pair carries this merge's conclude-commit")
+	}
+
+	if got := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree()); got != warpHEADBefore {
+		t.Errorf("warp HEAD after adoption = %q; want unchanged %q — adoption must not create a commit", got, warpHEADBefore)
+	}
+
+	adopted := false
+	for _, entry := range contRes.Mutated().Entries() {
+		if entry.Kind == fabricengine.KindMergeCommitted && entry.Detail == warpHEADBefore {
+			adopted = true
+		}
+	}
+	if !adopted {
+		t.Errorf("MergeContinue() mutations = %v; want a KindMergeCommitted carrying the adopted SHA %q", contRes.Mutated().Entries(), warpHEADBefore)
+	}
+
+	if exists, err := fabricengine.MergeRecordExistsForTest(fresh); err != nil || exists {
+		t.Errorf("MergeRecordExistsForTest() after adoption = (%v, %v); want (false, nil)", exists, err)
+	}
+}
+
+// rootCommitForTest returns the oldest root commit of dir.
+// A branch created there is outside the history of the recorded start;
+// git therefore keeps the recorded start as a parent of an octopus merge instead of discarding it as redundant.
+func rootCommitForTest(t *testing.T, dir string) string {
+	t.Helper()
+
+	lines := strings.Fields(gitkit.Git(t, dir, "rev-list", "--max-parents=0", "HEAD"))
+	if len(lines) == 0 {
+		t.Fatalf("git rev-list --max-parents=0 HEAD in %s returned nothing", dir)
+	}
+	return lines[len(lines)-1]
+}
+
+// TestMergeContinue_OctopusMergeCarryingTheSource_IsNeverAdopted checks that adoption requires exactly two parents.
+// The operator discards the staged merge and then merges the recorded source with an unrelated branch.
+// That is an ordinary action, and git builds the commit without complaint.
+// Adopting that commit would report committed true, record correspondence, and delete the record.
+// The checkout would then carry the unrelated branch's content, which no side of this merge brought in;
+// no merge_staged entry accounts for it.
+// Fabric never produces an octopus.
+// It starts each non-squash merge with a single `git merge --ff --no-commit <sourceSHA>`,
+// so its conclude has exactly two parents.
+func TestMergeContinue_OctopusMergeCarryingTheSource_IsNeverAdopted(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, st := setupWarpStagedPendingConclude(t)
+
+	// The operator discards the staged merge and merges the recorded source alongside an unrelated
+	// branch. The decoy is rooted outside the recorded start's history, or git would drop the start as
+	// a redundant parent and build a two-parent commit instead of the octopus this test needs.
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "merge", "--abort")
+	decoyBase := rootCommitForTest(t, h.PrimeWorktree())
+	warpBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", "-b", "decoy", decoyBase)
+	gitkit.CommitFile(t, h.PrimeWorktree(), "decoy.txt", "content nobody asked this merge for\n", "decoy: unrelated work")
+	decoySHA := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", warpBranch)
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "merge", "--no-edit", st.WarpSource, decoySHA)
+	octopusSHA := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+
+	// Precondition, asserted rather than assumed: a three-parent commit whose first parent is the
+	// recorded start and whose second is the recorded source.
+	// Every adoption clause holds for it except the exact-arity check, so only that check refuses it.
+	parents := commitParentsForTest(t, h.PrimeWorktree(), octopusSHA)
+	if len(parents) != 3 {
+		t.Fatalf("hand-landed commit has %d parents (%v); want the 3-parent octopus this test is about", len(parents), parents)
+	}
+	if parents[0] != st.WarpStart || parents[1] != st.WarpSource || parents[2] != decoySHA {
+		t.Fatalf("octopus parents = %v; want [%s %s %s]", parents, st.WarpStart, st.WarpSource, decoySHA)
+	}
+
+	fresh := openFreshFabric(t, h.PrimeWorktree())
+	contRes, err := fresh.MergeContinue("")
+
+	var incompleteErr *fabricengine.ErrMergeIncomplete
+	if !errors.As(err, &incompleteErr) {
+		t.Fatalf("MergeContinue() over an octopus carrying the source: (committed %v, error %v (%T)); want *fabricengine.ErrMergeIncomplete and no adoption", contRes.Committed, err, err)
+	}
+	if contRes.Committed {
+		t.Errorf("MergeContinue().Committed = true; want false — fabric never produced this commit")
+	}
+	for _, entry := range contRes.Mutated().Entries() {
+		if entry.Kind == fabricengine.KindMergeCommitted {
+			t.Errorf("MergeContinue() recorded %v; want no KindMergeCommitted — an octopus is not a conclude fabric can make", entry)
+		}
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(fresh); err != nil || !exists {
+		t.Errorf("MergeRecordExistsForTest() after the refusal = (%v, %v); want (true, nil)", exists, err)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree()); got != octopusSHA {
+		t.Errorf("warp HEAD after the refusal = %q; want the operator's own octopus %q left untouched", got, octopusSHA)
+	}
+}
+
+// setupWarpStagedPendingConclude builds the fixture several conclude-evidence tests share.
 // The warp side merges cleanly: a real non-fast-forward merge, outcome staged, MERGE_HEAD live.
 // No conclude has landed yet.
 // The merge-state record on disk reflects that: WarpOutcome "staged" and WarpCommitted empty.
@@ -200,11 +479,11 @@ func setupWarpStagedPendingConclude(t *testing.T) (*hubforge.Hub, fabricengine.M
 	return h, st
 }
 
-// assertConcludeRefusedWithoutCommitting asserts the disposition of a refused conclude.
+// assertConcludeRefusedWithoutCommitting asserts the disposition the conclude-evidence tests expect.
 // The conclude is refused with the aggregated guard error naming the recorded-merge-gone reason.
 // No conclude commit is recorded or landed.
 // The record stays on disk, and the operator's own warp state is left exactly as it was.
-func assertConcludeRefusedWithoutCommitting(t *testing.T, h *hubforge.Hub, warpHEADBefore string, res fabriclayout.MergeResult, err error) {
+func assertConcludeRefusedWithoutCommitting(t *testing.T, h *hubforge.Hub, warpHEADBefore string, res fabricengine.MergeResult, err error) {
 	t.Helper()
 
 	var guardErr *fabricengine.MergeGuardError
@@ -218,12 +497,66 @@ func assertConcludeRefusedWithoutCommitting(t *testing.T, h *hubforge.Hub, warpH
 		t.Error("MergeContinue().Committed = true; want false — nothing was concluded")
 	}
 	for _, entry := range res.Mutated().Entries() {
-		if entry.Kind == fabriclayout.KindMergeCommitted {
+		if entry.Kind == fabricengine.KindMergeCommitted {
 			t.Errorf("MergeContinue() recorded %v; want no KindMergeCommitted — fabric must not claim a merge it did not start", entry)
 		}
 	}
 	if got := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree()); got != warpHEADBefore {
 		t.Errorf("warp HEAD after the refusal = %q; want %q — the operator's own merge must be left uncommitted and untouched", got, warpHEADBefore)
+	}
+}
+
+// TestMergeContinue_DifferentMergeLiveAtConcludeTime_IsNeverCommitted checks the commit side of a merge.
+// The commit arm must refuse a MERGE_HEAD that is not this merge's.
+//
+// concludeMergeSides finishes a pending side by running `git commit`, which commits whatever MERGE_HEAD names.
+// The adoption arm demands exact parentage before it claims a landed commit as this merge's conclude.
+// The Fabric Git Invariant permits an operator to discard the staged warp merge with plain `git merge --abort`.
+// The operator may then start an unrelated merge instead.
+// Committing that merge would record it as this merge's conclude and pair it in the correspondence index.
+// The record would then be erased, leaving a permanently non-corresponding pair.
+// The commit arm must refuse it: the record stays on disk, and MergeAbort stays available.
+//
+// The adoption arm never sees this shape, because the operator did not commit.
+// HEAD stays on the recorded start and MERGE_HEAD is live.
+// So sideConcludeAlreadyLanded reports the side as not landed, and the commit runs.
+func TestMergeContinue_DifferentMergeLiveAtConcludeTime_IsNeverCommitted(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, st := setupWarpStagedPendingConclude(t)
+
+	// The operator discards fabric's staged merge and starts an unrelated one, leaving it uncommitted.
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "merge", "--abort")
+	warpBranch := gitkit.CurrentBranch(t, h.PrimeWorktree())
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", "-b", "other", st.WarpStart)
+	gitkit.CommitFile(t, h.PrimeWorktree(), "other.txt", "work that has nothing to do with feature\n", "other: unrelated work")
+	otherSHA := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", warpBranch)
+	gitkit.MustRun(t, h.PrimeWorktree(), "git", "merge", "--no-commit", "--no-ff", otherSHA)
+
+	// Preconditions, asserted rather than assumed: HEAD is back on the recorded start, so the adoption arm cannot fire,
+	// and the live merge is a different one.
+	warpHEADBefore := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	if warpHEADBefore != st.WarpStart {
+		t.Fatalf("warp HEAD = %q; want the recorded start %q, or this test is exercising the adoption arm instead", warpHEADBefore, st.WarpStart)
+	}
+	if otherSHA == st.WarpSource {
+		t.Fatalf("the planted merge head equals the recorded source %q; the fixture must plant a DIFFERENT merge", st.WarpSource)
+	}
+
+	fresh := openFreshFabric(t, h.PrimeWorktree())
+	res, err := fresh.MergeContinue("")
+	assertConcludeRefusedWithoutCommitting(t, h, warpHEADBefore, res, err)
+
+	if exists, err := fabricengine.MergeRecordExistsForTest(fresh); err != nil || !exists {
+		t.Errorf("MergeRecordExistsForTest() after the refusal = (%v, %v); want (true, nil) — the record is the only evidence left", exists, err)
+	}
+
+	// The refusal must not wedge the pair: MergeAbort is still the documented way out of this state, and
+	// it restores both sides from the recorded pre-merge SHAs.
+	if _, err := fresh.MergeAbort(); err != nil {
+		t.Errorf("MergeAbort() after the refusal error = %v; want the abort route to stay open", err)
 	}
 }
 
@@ -287,4 +620,259 @@ func stagedContentPresentForTest(t *testing.T, dir string) bool {
 		t.Fatalf("git diff --cached --quiet in %s: %v", dir, err)
 	}
 	return true
+}
+
+// commitParentsForTest reads sha's parent SHAs in dir via plain git, first parent first.
+// It reads them without fabric, so the adoption tests check their fixture's parentage independently.
+func commitParentsForTest(t *testing.T, dir, sha string) []string {
+	t.Helper()
+
+	cmd := exec.Command("git", "rev-list", "--parents", "-n", "1", sha)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git rev-list --parents -n 1 %s in %s: %v", sha, dir, err)
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 || fields[0] != sha {
+		t.Fatalf("git rev-list --parents -n 1 %s in %s = %q; want the commit itself first", sha, dir, out)
+	}
+	return fields[1:]
+}
+
+// TestMergeContinue_SquashConcludeLandedByHand_IsNeverAdopted runs the squash shape of the adoption question.
+// `git merge --squash` writes no MERGE_HEAD, and its conclude is an ordinary one-parent commit.
+// A non-squash conclude carries a first parent (the pre-merge start) and a second (the merge source).
+// A squash conclude has no such parentage.
+// Nothing tells a hand-landed squash conclude apart from any other commit.
+// Adoption must therefore refuse rather than inherit the non-squash predicate.
+// The refusal is not lossy: the record is retained and *ErrMergeIncomplete comes back.
+// That is the behaviour from before an adoption arm existed.
+func TestMergeContinue_SquashConcludeLandedByHand_IsNeverAdopted(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, f, _, _, _, _ := newMergeLayerFixture(t, &nonFastForwardLayer)
+
+	// Sabotage the warp conclude so Merge stops with the record retained and warp_outcome staged —
+	// the state a crash between `git merge --squash` and the conclude commit leaves.
+	installFailingPreCommitHook(t, h.PrimeWorktree())
+	_, err := f.Merge("feature", fabricengine.MergeOptions{Squash: true})
+	var incompleteErr *fabricengine.ErrMergeIncomplete
+	if !errors.As(err, &incompleteErr) {
+		t.Fatalf("Merge(feature, squash) with the warp conclude sabotaged: error = %v (%T); want *fabricengine.ErrMergeIncomplete", err, err)
+	}
+	removePreCommitHook(t, h.PrimeWorktree())
+
+	st, found, err := fabricengine.LoadMergeStateForTest(f)
+	if err != nil || !found {
+		t.Fatalf("LoadMergeStateForTest() = (_, %v, %v); want found", found, err)
+	}
+	if !st.Squash {
+		t.Fatalf("merge state Squash = false; the squash shape this test names was not recorded")
+	}
+	if st.WarpCommitted != "" {
+		t.Fatalf("merge state WarpCommitted = %q; want empty — the warp conclude must not have landed yet", st.WarpCommitted)
+	}
+	warpStart := st.WarpStart
+
+	// The operator finishes the squash by hand, exactly as doc.go's plain-git last resort describes.
+	gitkit.Git(t, h.PrimeWorktree(), "commit", "-q", "-m", "hand-landed squash conclude")
+	handLandedSHA := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
+	if handLandedSHA == warpStart {
+		t.Fatalf("warp HEAD did not move; the hand-landed squash conclude this test needs is not present")
+	}
+
+	fresh := openFreshFabric(t, h.PrimeWorktree())
+	contRes, err := fresh.MergeContinue("")
+	if !errors.As(err, &incompleteErr) {
+		t.Fatalf("MergeContinue() over a hand-landed squash conclude: (committed %v, error %v (%T)); want *fabricengine.ErrMergeIncomplete — a squash carries no evidence to adopt on", contRes.Committed, err, err)
+	}
+	if contRes.Committed {
+		t.Errorf("MergeContinue().Committed = true; want false")
+	}
+	for _, entry := range contRes.Mutated().Entries() {
+		if entry.Kind == fabricengine.KindMergeCommitted {
+			t.Errorf("MergeContinue() recorded %v; want no KindMergeCommitted — a squash conclude is never adopted", entry)
+		}
+	}
+	if exists, err := fabricengine.MergeRecordExistsForTest(fresh); err != nil || !exists {
+		t.Errorf("MergeRecordExistsForTest() after the refusal = (%v, %v); want (true, nil)", exists, err)
+	}
+	if got := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree()); got != handLandedSHA {
+		t.Errorf("warp HEAD after the refusal = %q; want the operator's hand-landed commit %q left untouched", got, handLandedSHA)
+	}
+}
+
+// gitMergeHeadRaw reads dir's MERGE_HEAD file, reporting absence as ("", false) rather than an error,
+// so a test can assert either presence or absence and compare the exact bytes afterwards.
+// A linked worktree keeps MERGE_HEAD in its own gitdir, so the path is resolved via
+// `git rev-parse --git-path MERGE_HEAD` rather than assumed to be <dir>/.git/MERGE_HEAD.
+func gitMergeHeadRaw(t *testing.T, dir string) (string, bool) {
+	t.Helper()
+
+	cmd := exec.Command("git", "rev-parse", "--git-path", "MERGE_HEAD")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git rev-parse --git-path MERGE_HEAD in %s: %v", dir, err)
+	}
+	mergeHeadPath := strings.TrimSpace(string(out))
+	if !filepath.IsAbs(mergeHeadPath) {
+		mergeHeadPath = filepath.Join(dir, mergeHeadPath)
+	}
+
+	content, err := os.ReadFile(mergeHeadPath)
+	if os.IsNotExist(err) {
+		return "", false
+	}
+	if err != nil {
+		t.Fatalf("read %s: %v", mergeHeadPath, err)
+	}
+	return string(content), true
+}
+
+// gitUnmergedPaths lists dir's unmerged index entries: the paths git reports as conflicted.
+func gitUnmergedPaths(t *testing.T, dir string) []string {
+	t.Helper()
+
+	cmd := exec.Command("git", "diff", "--name-only", "--diff-filter=U")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git diff --name-only --diff-filter=U in %s: %v", dir, err)
+	}
+	return strings.Fields(strings.TrimSpace(string(out)))
+}
+
+// foreignShape names one of three git-level merge states that fabric did not start.
+// Each state is seen by a different subset of the probes that detect a foreign merge:
+// the MERGE_HEAD file and the unmerged index entries.
+// The states shapeMergeHeadOnly and shapeConflictedIndexOnly are each seen by one probe alone,
+// so they are what make each probe load-bearing.
+type foreignShape int
+
+const (
+	// shapeConflictedAndMergeHead is an ordinary conflicted `git merge`: MERGE_HEAD live and unmerged index entries.
+	// Either probe alone sees it, which is why it cannot pin either one.
+	shapeConflictedAndMergeHead foreignShape = iota
+	// shapeMergeHeadOnly is a foreign merge resolved but not concluded: MERGE_HEAD live, no unmerged entries.
+	// Only the MERGE_HEAD probe sees it.
+	// It is the most dangerous shape, because nothing about the worktree looks wrong.
+	shapeMergeHeadOnly
+	// shapeConflictedIndexOnly is a conflicted `git merge --squash`: unmerged index entries, no MERGE_HEAD.
+	// --squash writes no MERGE_HEAD, so only the conflicted-index probe sees it.
+	// Plain cherry-pick and `checkout -m` conflicts land in this same shape.
+	shapeConflictedIndexOnly
+)
+
+// TestMergeVerbs_ForeignMergeState_EverySideAndShapeRefuses checks that every merge verb refuses foreign merge state.
+// It does so on either checkout, in each of three shapes.
+// The shapes separate the two probe kinds.
+// The sides matter: the weft checkout is the hidden half an operator is told never to touch.
+// Foreign state there is the state nobody watches for.
+// Every helper on this path is per-side.
+//
+// One conflicted plain-git merge in the warp checkout sets `warpMergeHead` and `warpConflicted` together.
+// So either warp probe alone passes the assertion, and no single-side fixture exercises the weft probes.
+// Each row asserts its own shape with t.Fatal before asserting any refusal,
+// so a fixture that stops producing the state under test fails on its precondition instead of passing vacuously.
+func TestMergeVerbs_ForeignMergeState_EverySideAndShapeRefuses(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// onWeft selects which checkout carries the foreign state.
+		onWeft bool
+		shape  foreignShape
+	}{
+		{name: "WarpConflictedIndexAndMergeHead", onWeft: false, shape: shapeConflictedAndMergeHead},
+		{name: "WarpMergeHeadOnlyResolvedNotConcluded", onWeft: false, shape: shapeMergeHeadOnly},
+		{name: "WarpConflictedIndexOnlyFromSquash", onWeft: false, shape: shapeConflictedIndexOnly},
+		{name: "WeftConflictedIndexAndMergeHead", onWeft: true, shape: shapeConflictedAndMergeHead},
+		{name: "WeftMergeHeadOnlyResolvedNotConcluded", onWeft: true, shape: shapeMergeHeadOnly},
+		{name: "WeftConflictedIndexOnlyFromSquash", onWeft: true, shape: shapeConflictedIndexOnly},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h, f, _, _, _, _ := newMergePairFixture(t, ".")
+
+			dir := h.PrimeWorktree()
+			branch, conflictPath := "other", "plain-conflict.txt"
+			if tt.onWeft {
+				dir = h.PrimeRecords()
+				branch, conflictPath = "other-weft", "_lym/plain-conflict.txt"
+			}
+
+			setupConflictingDivergence(t, dir, branch, conflictPath)
+			if tt.shape == shapeConflictedIndexOnly {
+				gitMergeSquashAllowConflict(t, dir, branch)
+			} else {
+				gitMergeAllowConflict(t, dir, branch)
+			}
+			if tt.shape == shapeMergeHeadOnly {
+				gitkit.MustRun(t, dir, "git", "add", "--", conflictPath)
+			}
+
+			// Precondition: the checkout is in exactly this row's shape, so the row rests on the probe it pins.
+			mergeHeadBefore, mergeHeadPresent := gitMergeHeadRaw(t, dir)
+			unmergedBefore := gitUnmergedPaths(t, dir)
+			wantMergeHead := tt.shape != shapeConflictedIndexOnly
+			wantUnmerged := tt.shape != shapeMergeHeadOnly
+			if mergeHeadPresent != wantMergeHead {
+				t.Fatalf("MERGE_HEAD present in %s = %v; want %v for this shape", dir, mergeHeadPresent, wantMergeHead)
+			}
+			if (len(unmergedBefore) > 0) != wantUnmerged {
+				t.Fatalf("unmerged entries in %s = %v; want non-empty = %v for this shape", dir, unmergedBefore, wantUnmerged)
+			}
+			statusBefore := gitkit.GitStatusPorcelain(t, dir)
+
+			// A read-only probe reports fabric's own state.
+			// Foreign plain-git state does not make that state true, on either side and in every shape.
+			if inProgress, err := f.MergeInProgress(); err != nil || inProgress {
+				t.Errorf("MergeInProgress() with foreign state = (%v, %v); want (false, nil)", inProgress, err)
+			}
+
+			assertForeign := func(name string, err error) {
+				t.Helper()
+				var foreignErr *fabricengine.ErrForeignMergeState
+				if !errors.As(err, &foreignErr) {
+					t.Errorf("%s error = %v (%T); want *fabricengine.ErrForeignMergeState", name, err, err)
+				}
+			}
+
+			_, err := f.MergeIn("feature")
+			assertForeign("MergeIn", err)
+			_, err = f.Merge("feature", fabricengine.MergeOptions{})
+			assertForeign("Merge", err)
+			_, err = f.MergeContinue("")
+			assertForeign("MergeContinue", err)
+			_, err = f.MergeAbort()
+			assertForeign("MergeAbort", err)
+			_, err = f.MergeStageResolved([]string{conflictPath})
+			assertForeign("MergeStageResolved", err)
+
+			mergeHeadAfter, stillPresent := gitMergeHeadRaw(t, dir)
+			if stillPresent != mergeHeadPresent || mergeHeadAfter != mergeHeadBefore {
+				t.Errorf("MERGE_HEAD in %s: before = (%q, present %v), after = (%q, present %v); want untouched", dir, mergeHeadBefore, mergeHeadPresent, mergeHeadAfter, stillPresent)
+			}
+			if got := gitkit.GitStatusPorcelain(t, dir); got != statusBefore {
+				t.Errorf("git status in %s changed: before = %q, after = %q; want untouched", dir, statusBefore, got)
+			}
+		})
+	}
+}
+
+// gitMergeSquashAllowConflict runs a plain `git merge --squash ref` in dir.
+// It ignores the nonzero exit that a conflicted squash returns.
+// The result is a conflicted index with no MERGE_HEAD, because --squash writes none.
+// Only the conflicted-index probe sees that state.
+func gitMergeSquashAllowConflict(t *testing.T, dir, ref string) {
+	t.Helper()
+
+	cmd := exec.Command("git", "merge", "--squash", ref)
+	cmd.Dir = dir
+	_ = cmd.Run()
 }

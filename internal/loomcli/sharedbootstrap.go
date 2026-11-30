@@ -1,27 +1,22 @@
-// sharedbootstrap.go holds the bootstrap helpers that `start`, `step` and `resume` share.
+// sharedbootstrap.go holds the bootstrap steps that `start` and `step` share.
 // Every helper here is lock-agnostic: none acquires or releases loomengine.LoomBootstrapLock.
-// Each verb wraps its own lock window around these calls, so no helper may assume any one window.
+// Each verb wraps its own lock window around these calls, so no helper may assume either window.
 // `start` holds the lock across the strand work, the driver spawn, and the run-lock handshake.
 // `step` holds it around reed Up alone and releases it before it calls the producer.
-// `resume` holds it across its status-pane restore and the driver wake or spawn.
-// ensureStatusStrand is called by `start` and by `resume`'s status-pane restore.
-// `step` never calls it, because `step` touches no strand.
+// ensureStatusStrand is `start`'s alone, because `step` touches no strand.
 
 package loomcli
 
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
-	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -51,7 +46,6 @@ const (
 	// bootstrapStageSeed means the failure occurred while writing loom's shedrun.Seed or while seeding the status file.
 	// An existing seed or status file that already agrees with this run is not a failure.
 	// A seed that disagrees with an existing one fails here, as does any other write error.
-	// A first start also fails here, before the status file is seeded, when its stored-record check fails or refuses it.
 	bootstrapStageSeed
 	// bootstrapStageOwnership means the failure occurred while verifying the seeded status file's owner.
 	// The status file must belong to this task's own slug.
@@ -73,13 +67,10 @@ const (
 //
 // The effective driver is read from any already-recorded seed.
 // It is never taken from a flag, since the verbs declare no driver flag of their own.
-// It falls back to the shed.driver_kind the loaded config resolves to (llm by default) only when no seed exists yet.
+// It falls back to the driver_kind the loaded config resolves to (llm by default) only when no seed exists yet.
 // An operator who wants a driver on one run pre-seeds it with "lym shed seed self --recipe tapestry --driver go".
 // Without this read-through, a run already seeded for the llm driver would be refused here.
 // WriteSeed rejects a disagreeing existing seed.
-// Some recipes build only from a stored decision record.
-// With no status file yet, such a recipe refuses an entry that holds none.
-// That refusal comes at bootstrapStageSeed and before the status file is seeded.
 func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, string, bootstrapStage, error) {
 	// Step 1: resolve the recorded parent branch, writing the provenance record only for a legacy
 	// worktree created before it existed.
@@ -95,7 +86,7 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 		// The Mutation Record Invariant covers fabric verb outcomes, not loom's own result.
 		// The recorder is therefore discarded rather than surfaced in the envelope.
 		originRec := fabricengine.NewMutations("")
-		if err := fabricengine.WriteOrigin(originRec, c.location, slug, fabriclayout.Origin{ParentBranch: parent}); err != nil {
+		if err := fabricengine.WriteOrigin(originRec, c.location, slug, fabricengine.Origin{ParentBranch: parent}); err != nil {
 			return "", "", bootstrapStageOrigin, err
 		}
 	}
@@ -106,7 +97,7 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 	// WriteSeed is already idempotent against a byte-identical seed, so a re-run needs no sentinel handling of its own.
 	// A disagreeing seed's refusal propagates as a returned error here, at bootstrapStageSeed.
 	// The parent in this seed is the run's recorded startup choice, not the durable record.
-	// fabriclayout.Origin.ParentBranch, written above, stays the durable record.
+	// fabricengine.Origin.ParentBranch, written above, stays the durable record.
 	// resolveParentBranch refuses a disagreeing value.
 	existingSeed, seedFound, err := shedrun.ReadSeed(c.location, shedrun.SelfRunID)
 	if err != nil {
@@ -123,13 +114,6 @@ func (c *loomCLI) seedAndCommitBootstrap(slug, parentFlag string) (string, strin
 		if errors.Is(err, shedrun.ErrDisagreeingSeed) {
 			err = disagreeingSeedRefusal(shedrun.SeedFile(c.location, shedrun.SelfRunID), existingSeed, parent)
 		}
-		return "", "", bootstrapStageSeed, err
-	}
-
-	// Step 1c: a first start of a recipe that builds only from a stored decision record refuses an entry that holds none.
-	// The stat of the status file judges this check alone: seeding still goes through loomshed.Seed's lock below,
-	// and a refused start writes no status file.
-	if err := c.refuseMissingStoredRecord(slug, seedRecipe, driver, parent); err != nil {
 		return "", "", bootstrapStageSeed, err
 	}
 
@@ -265,64 +249,13 @@ func runUsageRecord(recipe string, entry boardengine.Task, found bool, defaultPr
 // Its way forward clears the one file and re-seeds with the existing recipe, driver and recorded parent.
 // Following it therefore cannot loop on the same refusal.
 func disagreeingSeedRefusal(seedPath string, existing shedrun.Seed, parent string) error {
-	return fmt.Errorf("%w: loom: the seed at %s records recipe %q, driver %q and params %v, which disagree with the recorded parent branch %q; way forward: rm '%s', then lym shed seed self --recipe %s --driver %s --param %s=%s",
-		shedrun.ErrDisagreeingSeed, seedPath, existing.Recipe, existing.Driver, existing.Params, parent, seedPath, existing.Recipe, existing.Driver, loomshed.SeedParentParam, parent)
-}
-
-// refuseMissingStoredRecord refuses the first start of the run of slug when a needed stored record is missing.
-// It is missing when the recipe builds only from a stored decision record and the board entry holds none.
-// An entry the board lacks holds none, so it is refused too.
-// A run with a status file passes, since its Record-Seed row guards an entry that lost its record later.
-// A recipe that writes a record of its own passes too.
-// driver and parent are the run's recorded driver and parent branch, which the re-seed of the way forward keeps.
-func (c *loomCLI) refuseMissingStoredRecord(slug, recipe, driver, parent string) error {
-	const wayForward = "way forward: fix the cause it names, then run the verb again"
-	if _, err := os.Stat(c.shedPaths.StatusPath); !errors.Is(err, fs.ErrNotExist) {
-		if err != nil {
-			return fmt.Errorf("loom: probe the run's status file: %w; %s", err, wayForward)
-		}
-		return nil
-	}
-	needs, err := loomrecipe.NeedsStoredRecord(recipe)
-	if err != nil || !needs {
-		return err
-	}
-	board, err := boardengine.OpenHub(c.location.HubPath)
-	if err != nil {
-		return fmt.Errorf("loom: open the board to read the entry's stored decision record: %w; %s", err, wayForward)
-	}
-	_, found, err := board.DecisionRecord(slug)
-	if err != nil {
-		return fmt.Errorf("loom: read the entry's stored decision record: %w; %s", err, wayForward)
-	}
-	if found {
-		return nil
-	}
-	return noStoredRecordStartRefusal(slug, shedrun.SeedFile(c.location, shedrun.SelfRunID), driver, parent)
-}
-
-// noStoredRecordStartRefusal renders the refusal of a first start that lacks a stored record.
-// The recipe needs that record and the entry slug holds none.
-// The run's recipe comes from the seed at seedPath, which a board edit does not change,
-// so the way forward runs the task as tapestry in both of its cases:
-// a pair batten made is cancelled and run again from the prime with its entry's recipe set to tapestry;
-// any other pair re-seeds as tapestry, keeping its driver and parent, and starts again.
-func noStoredRecordStartRefusal(slug, seedPath, driver, parent string) error {
-	return fmt.Errorf("loom: %s; way forward: run the task as %s, which discusses it first. "+
-		"For a pair batten made, from the hub's prime worktree: \"lym batten cancel %s --remove\", "+
-		"\"lym board upsert '{\"slug\":\"%s\",\"recipe\":\"%s\"}'\", "+
-		"\"lym board set-status '{\"slug\":\"%s\",\"status\":null}'\", then \"lym batten run %s\". "+
-		"For any other pair, from its task worktree: \"rm '%s'\", "+
-		"\"lym shed seed self --recipe %s --driver %s --param %s=%s\", then \"lym loom start\"",
-		loomrecipe.NoStoredRecordRefusal(slug), shedrun.RecipeTapestry,
-		slug, slug, shedrun.RecipeTapestry, slug, slug,
-		seedPath, shedrun.RecipeTapestry, driver, loomshed.SeedParentParam, parent)
+	return fmt.Errorf("%w: loom: the seed at %s records recipe %q, driver %q and params %v, which disagree with the recorded parent branch %q; way forward: rm %s, then lym shed seed self --recipe %s --driver %s --param parent=%s",
+		shedrun.ErrDisagreeingSeed, seedPath, existing.Recipe, existing.Driver, existing.Params, parent, seedPath, existing.Recipe, existing.Driver, parent)
 }
 
 // resolveSeedDriver returns the driver a run records when it is seeded.
 // It is the already-recorded seed's own Driver when one exists.
-// It is kind only when no seed has been written yet.
-// Kind is the shed.driver_kind the loaded config resolves to, llm by default.
+// It is kind, the driver_kind the loaded config resolves to (llm by default), only when no seed has been written yet.
 // It is a pure function, so a Tier 1 test can pin its cases with no real fabric behind it.
 //
 // A recorded driver always wins over kind: editing the config after seeding has no effect on that run.
@@ -353,7 +286,7 @@ func loomSeedFor(recipe, parent, driver string) shedrun.Seed {
 	return shedrun.Seed{
 		Recipe: recipe,
 		Driver: driver,
-		Params: map[string]string{loomshed.SeedParentParam: parent},
+		Params: map[string]string{"parent": parent},
 	}
 }
 
@@ -367,7 +300,7 @@ func loomSeedFor(recipe, parent, driver string) shedrun.Seed {
 // and the pins record is added only when its file exists.
 // It only stats that one file, so a Tier 1 test can pin the pathspec's exact shape without a real fabric behind it.
 func bootstrapCommitPaths(location *lymcwd.Location, withFriction bool) []string {
-	paths := []string{shedrun.StatusRel(location, shedrun.SelfRunID), shedrun.SeedRel(location, shedrun.SelfRunID), fabriclayout.OriginRecordRel()}
+	paths := []string{shedrun.StatusRel(location, shedrun.SelfRunID), shedrun.SeedRel(location, shedrun.SelfRunID), fabricengine.OriginRecordRel()}
 	if withFriction {
 		paths = append(paths, loomengine.LoomFrictionDirRel())
 	}
@@ -398,17 +331,13 @@ func ensureFrictionDirAfterSeed(frictionDir string, seedErr error) {
 	friction.EnsureDir(frictionDir)
 }
 
-// errStatusStrandNotReplaced marks a failed replace of the status strand.
-// It costs the operator the status pane, not the run.
-var errStatusStrandNotReplaced = errors.New("could not replace the status strand")
-
-// ensureStatusStrand keeps, replaces or adds the worktree's status strand.
-// The caller has brought reed up and holds the bootstrap lock, which this function neither acquires nor releases.
+// ensureStatusStrand is `start`'s status-strand work: it keeps, replaces or adds the worktree's status strand.
+// Only `start` calls it, after it has brought reed up.
+// It runs after the bootstrap-lock acquisition and ends before the run-lock probe.
 //
-// It returns nil on success.
-// A failed replace returns an error wrapping errStatusStrandNotReplaced and the cause.
-// A caller treats that error as non-fatal.
-// Any other failure is returned unwrapped.
+// It returns the first error encountered, unwrapped, and nil on success.
+// The caller owns the bootstrap lock: this function must neither acquire nor release it.
+// The lock's position differs between the verbs that run the bootstrap.
 func (c *loomCLI) ensureStatusStrand() error {
 	statusResult, err := c.reed.Status()
 	if err != nil {
@@ -432,9 +361,12 @@ func (c *loomCLI) ensureStatusStrand() error {
 	var strand reedengine.Strand
 	if strandAction == statusStrandReplace {
 		// A replace goes through ReplaceStrand so the status strand keeps its top slot.
+		// A failure is not fatal to the bootstrap;
+		// it costs the operator the status pane for this run, not the run itself.
 		strand, err = c.reed.ReplaceStrand(staleGUID, addSpec)
 		if err != nil {
-			return fmt.Errorf("%w %s: %w", errStatusStrandNotReplaced, staleGUID, err)
+			logger.Warn("loom: could not replace the status strand; the status pane will be missing this run", "guid", staleGUID, "cause", err)
+			return nil
 		}
 	} else {
 		strand, err = c.reed.AddStrand(addSpec)
@@ -444,7 +376,7 @@ func (c *loomCLI) ensureStatusStrand() error {
 	}
 	if buildErr == nil {
 		if err := statuspane.WriteSidecar(sidecarPath, strand.GUID, build); err != nil {
-			logger.Warn("loom: could not record the status strand's build; the next status-pane restore will replace it", "cause", err)
+			logger.Warn("loom: could not record the status strand's build; the next start will replace it", "cause", err)
 		}
 	}
 	return nil
@@ -468,7 +400,6 @@ func statusWindowTitle(location *lymcwd.Location, recipe string) string {
 
 // wireLanding assembles Env.Landing.
 // It opens the fabric, reads the landing branches, and passes the hub's language skills on.
-// It arms a detached task worktree too, so a run's resume reaches the restore of it.
 // It then sets the fixer's seat runner to the seat engine wire built.
 func (c *loomCLI) wireLanding() error {
 	handle, err := fabricengine.Open(c.location)
@@ -499,17 +430,17 @@ func (c *loomCLI) wireLanding() error {
 	// The PR-Review session's liveness and process registration read reed's strand table.
 	slug := seedSlug(c.location.WorktreeName)
 	registerPane := func(pid int) error {
-		return runproc.Register(fabriclayout.RunProcDir(c.location.HubPath), slug, runproc.ChildRecord(pid, runproc.RoleSession, nil))
+		return runproc.Register(fabricengine.RunProcDir(c.location.HubPath), slug, runproc.ChildRecord(pid, runproc.RoleSession, nil))
 	}
-	c.env.Landing.PullRequest.SessionLive = reedengine.SessionLiveness(c.reed.Status)
-	c.env.Landing.PullRequest.RegisterSession = reedengine.SessionRegistrar(c.reed.Status, registerPane)
-	// The sampler run's session is checked for liveness and registered the same way,
-	// and its row wakes on its record's file event.
+	c.env.Landing.PullRequest.SessionLive = sessionLiveness(c.reed.Status)
+	c.env.Landing.PullRequest.RegisterSession = sessionRegistrar(c.reed.Status, registerPane)
+	// The sampler run's session is checked for liveness and registered, and its row wakes on its record's file event.
 	// The building paths pass through here; status and pause never do.
+	// So the watch opens only for a run that drives the row.
 	if recipeHasEngine(c.recipe, samplerSessionEngine) {
 		c.env.Sampler.Sessions = c.runner
-		c.env.Sampler.SessionLive = reedengine.SessionLiveness(c.reed.Status)
-		c.env.Sampler.RegisterSession = reedengine.SessionRegistrar(c.reed.Status, registerPane)
+		c.env.Sampler.SessionLive = sessionLiveness(c.reed.Status)
+		c.env.Sampler.RegisterSession = sessionRegistrar(c.reed.Status, registerPane)
 		c.env.Sampler.Watch = openRecordWatch(shedrun.SamplerRecord(c.location, c.runID))
 	}
 	// The fixer runs on the seat engine wire already built, so no second engine is constructed.

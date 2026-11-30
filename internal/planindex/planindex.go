@@ -77,17 +77,6 @@ type Rename struct {
 	New string
 }
 
-// Progress receives the name of each stage of a plan check as the stage starts,
-// so a caller can tell a slow check, or one waiting on a lock or a subprocess, from a hung one.
-type Progress func(stage string)
-
-// Report passes stage to p; a nil Progress drops it.
-func (p Progress) Report(stage string) {
-	if p != nil {
-		p(stage)
-	}
-}
-
 // Index is the code index a plan gate calls.
 // An infrastructure failure of the index is an error wrapping ErrQuarryUnavailable, distinct from any finding.
 type Index interface {

@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -70,10 +69,8 @@ func DobbyRunNotices(prime *lymcwd.Location, pauseRecordPath string, quiet time.
 }
 
 // readNoticeChild reads the child of slug for the run notices: its status and the status file's modification time.
-// It also reports the task worktree's directory, whether batten's Run-Shed row has reached its respawn cap,
-// and the halt facts of the child's current halt.
+// It also reports the task worktree's directory and whether batten's Run-Shed row has reached its respawn cap.
 // An absent task worktree or child status reads as not found.
-// A present worktree with no child status still reports its directory.
 func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*lymcwd.Location, error)) (dobbyengine.ChildReading, bool, error) {
 	present, err := taskWorktreePresent(prime, slug)
 	if err != nil || !present {
@@ -83,11 +80,10 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 	if err != nil {
 		return dobbyengine.ChildReading{}, false, err
 	}
-	noStatus := dobbyengine.ChildReading{PairDir: taskLocation.WorktreePath()}
 	statusPath := shedrun.StatusFile(taskLocation, shedrun.SelfRunID)
 	info, err := os.Stat(statusPath)
 	if os.IsNotExist(err) {
-		return noStatus, false, nil
+		return dobbyengine.ChildReading{}, false, nil
 	}
 	if err != nil {
 		return dobbyengine.ChildReading{}, false, err
@@ -97,17 +93,14 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 		return dobbyengine.ChildReading{}, false, err
 	}
 	status, found, err := state.ReadJSON[shedengine.Status](statusPath, statusLockPath)
-	if err != nil {
+	if err != nil || !found {
 		return dobbyengine.ChildReading{}, false, err
 	}
-	if !found {
-		return noStatus, false, nil
-	}
-	// An unreadable respawn memory or progress record reads as not capped.
+	// An unreadable respawn memory reads as not capped.
 	// The cap only words a driver-dead notice, so it must not hide the run's conditions.
-	capped, err := noticeRespawnCapped(prime, slug, taskLocation, info.ModTime())
+	capped, err := battenshed.RespawnCapReached(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, info.ModTime())
 	if err != nil {
-		logger.Debug("battencli: the run's respawn state is unreadable; the child reads as not capped", "slug", slug, "error", err)
+		logger.Debug("battencli: the run's respawn memory is unreadable; the child reads as not capped", "slug", slug, "error", err)
 		capped = false
 	}
 	child := dobbyengine.ChildReading{
@@ -115,7 +108,6 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 		CurrentProducer: status.CurrentProducer,
 		Error:           status.Error,
 		HistoryLen:      len(status.History),
-		LastRepeats:     lastRepeats(status.History),
 		Modified:        info.ModTime(),
 		PairDir:         taskLocation.WorktreePath(),
 	}
@@ -127,64 +119,7 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 			child.NewestHistory = at
 		}
 	}
-	child.Halt, child.HaltUnread = childHalt(slug, taskLocation, status)
 	return child, true, nil
-}
-
-// noticeRespawnCapped reports whether the child of slug is at the respawn limit.
-// statusModified is the modification time of its status file.
-// A later write to its progress record is progress, as a status write is.
-func noticeRespawnCapped(prime *lymcwd.Location, slug string, taskLocation *lymcwd.Location, statusModified time.Time) (bool, error) {
-	progressModified, err := planAheadModTime(taskLocation)
-	if err != nil {
-		return false, err
-	}
-	if statusModified.After(progressModified) {
-		progressModified = statusModified
-	}
-	return battenshed.RespawnCapReached(shedrun.ScratchDir(prime, slug), battenrecipe.NameRunShed, progressModified)
-}
-
-// planAheadModTime returns the modification time of the plan-ahead record in the task worktree at taskLocation.
-// An absent record reads as the zero time.
-func planAheadModTime(taskLocation *lymcwd.Location) (time.Time, error) {
-	info, err := os.Stat(loomengine.PlanAheadRecordPath(taskLocation))
-	if os.IsNotExist(err) {
-		return time.Time{}, nil
-	}
-	if err != nil {
-		return time.Time{}, err
-	}
-	return info.ModTime(), nil
-}
-
-// childHalt reads the halt facts the hand-back of the child's current stop recorded.
-// The driver's stop record names the stop.
-// The facts are read from the halt entry the record names, or from the record when it names none.
-// A running child and a record whose open stop is not the status's current stop read none,
-// so the next transition's entry and the run's next stop supersede the facts.
-// A fold that clears the entry's facts reads none either.
-// unread is true when the stop record does not read.
-func childHalt(slug string, taskLocation *lymcwd.Location, status shedengine.Status) (halt dobbyengine.HaltReading, unread bool) {
-	if status.State == shedengine.StateRunning {
-		return dobbyengine.HaltReading{}, false
-	}
-	record, found, err := state.ReadJSON[shedrun.StopRecord](shedrun.StopRecordFile(taskLocation, shedrun.SelfRunID), shedrun.StopRecordLock(taskLocation, shedrun.SelfRunID))
-	if err != nil {
-		logger.Debug("battencli: the child's stop record is unreadable; the child reads no halt facts", "slug", slug, "error", err)
-		return dobbyengine.HaltReading{}, true
-	}
-	if !found || !record.Open || record.Stop.StopKey != sheddriver.StopKeyOf(status) {
-		return dobbyengine.HaltReading{}, false
-	}
-	facts := record.Stop.Facts
-	if index := record.Stop.HistoryIndex; index != nil {
-		if *index < 0 || *index >= len(status.History) {
-			return dobbyengine.HaltReading{}, false
-		}
-		facts = status.History[*index].HaltFacts
-	}
-	return dobbyengine.HaltReading{Class: facts.Class, Settle: facts.Settle, HaltsAtRow: facts.HaltsAtRow, Key: facts.Halt}, false
 }
 
 // noticeDriverAlive reports whether the child of slug has a live driver:

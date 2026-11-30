@@ -60,14 +60,14 @@ func TestGateParity_PatternHeadroom(t *testing.T) {
 				}},
 			})
 			c := &loomCLI{location: hubLocationAt(t, anchorPath, ""), env: shedrecipe.Env{
-				PlanIndex:       planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+				PlanIndex:       planglyph.NewIndex(fabricengine.NewReferenceRule()),
 				AnchorPath:      anchorPath,
 				WorktreeRoot:    worktreeRoot,
 				VerifyMergeBase: func() (string, error) { return firstCommit, nil },
 			}}
 
 			pc := loomshed.PlanContext{PatternBase: loomshed.PatternBaseReader(c.env.WorktreeRoot, c.env.VerifyMergeBase)}
-			result, err := loomshed.NewPlanGate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.RunScratchDir, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), pc)()
+			result, err := loomshed.NewPlanGate(c.env.AnchorPath, c.env.WorktreeRoot, c.env.RunScratchDir, planglyph.NewIndex(fabricengine.NewReferenceRule()), pc)()
 			pv := producerVerdict(result, err)
 			var out bytes.Buffer
 			clihelp.Execute(c.validatePlanCmd(), &out, nil)

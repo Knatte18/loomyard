@@ -19,18 +19,11 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - dobby's loop in `internal/dobbyengine/loop.go`:
   it wakes on a file event or its timer, at most one tick a second,
   and it doubles the timer from batten's probe interval to a minute while no run is in flight,
-- the board server's watch loop in `internal/boardserve/run.go`:
-  it wakes on an `internal/fswatch` event on `board.json`, never within a second of its previous read, or on its timer,
-  from one second doubling to eight while the board is unchanged,
-  and each wake checks whether the binary was replaced and whether the idle bound passed,
 - batten's Land row land-lock wait in `internal/battenshed/land.go`:
   it polls from one second and doubles to thirty seconds,
 - the parent lock wait in `internal/parentlock/acquire.go`:
   it polls from one second and doubles to thirty seconds;
   an `internal/fswatch` event on the branch's lock record also wakes it, never within a second of an attempt's start,
-- Finalize's batch wait in `internal/landingshed/finalize_gather.go`:
-  it polls from five seconds, doubling to thirty while the set of runs it waits for is unchanged,
-  and ends by `landing.batch_wait_min`,
 - the hibernate request's trigger wait in `internal/hibernateengine/watch.go`, run in the prime's dobby:
   it polls from one second and doubles to thirty seconds while its reading is unchanged,
 - the capture wait in `internal/driftengine/wait.go`:
@@ -38,9 +31,6 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - the current capture's lock wait in `internal/driftengine/capture.go`:
   it polls the capture lock from one second and takes it once free,
   and it doubles to thirty seconds while the lock stays held,
-- the autonomous judge's wait for the parent's answer in `internal/driftengine/verify.go`:
-  it waits from one second and doubles to a minute while the ask record is unchanged,
-  and returns to one second when it changes,
 - the pause hold in `internal/pauserecord/hold.go`:
   it polls from one second and doubles to five seconds while the covering entry is unchanged,
 - shuttle's `Wait`,
@@ -49,17 +39,20 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   between turns it reads the events file and reed's status every `pollInterval`, floored at one second like every poll,
 - webster's long poll,
 - `lym shed status --watch`,
-- the gate test's CPU watchdog in `internal/gaterun/watchdog.go`:
+- the gate test's CPU watchdog in `internal/gatecli/watchdog.go`:
   it samples once per period, 5 seconds in production, for as long as go test runs;
   it spawns nothing,
-- the gate memory guard in `internal/gaterun/memoryguard.go`:
-  it samples once a second for as long as a tier's command runs;
+- the gate memory guard in `internal/gatecli/memoryguard.go`:
+  it samples once a second for as long as a tier's command, `lym gate redundant`, `lym gate testmap`
+  or the redundancy report step of `lym gate test` runs;
   it spawns nothing,
 - the detached gate runner's lease read in `internal/gatecli/detachrun.go`:
   it wakes once a second for as long as the run's lease lasts,
 - the capped gate call's front in `internal/gatecli/detachfront.go`:
   it tries the key directory's lock, looks for the runner's claim and polls the run's exit file once a second each;
   the call's keep-warm cap bounds it,
+- the coverage map's wait in `internal/gatecli/testmapwait.go`:
+  a named call's wait for a map build lock polls from one second and doubles to thirty seconds,
 - the `--until-stop` waiter in `internal/shedverbs/loopwait.go`:
   its event source is `internal/fswatch` on the run's steps directory, and its timer starts at the one-second floor,
 - the PR-Review row's wait in `internal/landingshed/prreview.go`:
@@ -72,9 +65,6 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it wakes at most once a second and backs off to a minute while the child shows no change,
 - the status panes' loop in `internal/statuspane/pane.go`:
   it polls from one second and backs off to eight seconds while the text shows no change,
-- validate-plan's stage reporter in `internal/loomcli/validateprogress.go`:
-  after a three-second quiet period it names the running stage,
-  and it wakes every fifteen seconds while the run lasts and spawns nothing,
 - creel's delivery workers in `internal/creelengine/deliver.go`:
   they probe from one second and double to eight seconds after every wake that delivers nothing,
   and they return to one second on a new post, reply, forward, inject or release and on a wake that delivers,
@@ -93,43 +83,20 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   each retries a transient answer from a one-second base, doubling to a one-minute ceiling,
   and the wait is capped at what is left of the message's hour;
   the worker ends at that hour, and a wake changes nothing during the wait,
-- creel's machine hour loop in `internal/creelengine/machinemail.go`:
-  it wakes at the earliest pending hour of a message to another machine, one hour from its post, and never within a second;
-  with none pending it waits for a wake, and a failed pass is retried from one second, doubling to a minute,
 - creel's daemon poll in `internal/creelengine/server.go`:
   it asks once a second whether its binary was replaced and whether the UTC day changed,
 - creel's waiting verbs in `internal/creelengine/client.go` and `server.go`:
   `post --wait-reply`, `inject --wait`, `read --wait` and `hook-wait` wait on their connection;
   they reconnect from one second;
   the client's connect wait after a spawn also ends when the daemon it started exits, except a lost start race,
-- the pusher's interval wait in `internal/runpusher/run.go`:
-  it waits from `fabric.push_interval_s`, doubling to `fabric.push_ceiling_s` while the push stays owed,
-  and an `internal/fswatch` event on a push-now mark wakes it, never within a second of the wait's start,
-- the Go driver's network wait in `internal/sheddriver/drive.go`:
-  it waits from 15 seconds, doubling to `fabric.push_ceiling_s` while the stop stays a network failure,
+- the `lym adopt` follow in `internal/adoptcli/follow.go`:
+  it reads the adopt record from one second, doubling to eight seconds while the record is unchanged,
+  and it returns to one second on a change;
+  an agent session's keep-warm cap bounds it, and a plain shell follows until the worker ends,
 - the Slack relay's loops:
   the outbound read in `internal/slackengine/relay.go`, with the binary check and the retried work after it, from five seconds doubling to sixty;
-  the bridge poll in `internal/slackengine/bridgepoll.go`, from five seconds doubling to sixty and never within a second of the previous round's start;
   the holder in `internal/slackengine/holder.go`, its lock wait blocking without waking, its 30-second ping spawning nothing and its reconnect from one second doubling to sixty;
-  and the inbox and forwarding-file watch in `internal/slackengine/relay.go`, never within a second of the previous wake's start, with its on-disk fallback from one second to sixty,
-- the window placement's wait for the parent window's place in `internal/kwinplace/parentwait.go`:
-  it re-reads the places file from one second, doubling to eight seconds while the file is unchanged,
-  and returns to one second when it changes,
-- the window watch's wait for a placed window to close in `internal/kwinplace/watch.go`:
-  it looks at the window's process from one second, doubling to eight seconds while the process lives,
-- the park wait of `lym loom start` and `lym loom resume` in `internal/loomcli/parkwait.go`:
-  it waits from one second, doubling to eight seconds, until the keep-warm cap of the caller's role,
-  and gives up the bootstrap lock while it waits,
-- the farm connection's heartbeat and silence wait in `internal/farmwire/heartbeat.go`:
-  it wakes once per heartbeat period, 5 seconds in production, while the connection lives;
-  it spawns nothing,
-- the farm server's dial loop in `internal/farmserve/dial.go`:
-  while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
-  and at least 1 second separates a lost connection's dial from the redial after it;
-  it spawns nothing,
-- the farm listener's accept loop in `internal/farmlisten/accept.go`:
-  it blocks on accept with no timed wake;
-  it spawns nothing.
+  and the inbox and forwarding-file watch in `internal/slackengine/relay.go`, never within a second of the previous wake's start, with its on-disk fallback from one second to sixty.
 
 A bounded wait that ends within a minute is outside the rule.
 

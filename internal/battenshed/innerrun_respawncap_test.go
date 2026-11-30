@@ -1,21 +1,16 @@
 // innerrun_respawncap_test.go covers the cap on respawning a running child whose driver keeps dying.
 // The count runs across passes, and a reader outside the row reads the cap from the memory record.
-// A write to the child's progress record counts as progress.
-// A child waiting on a bounded condition is therefore respawned past the cap.
 
 package battenshed
 
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -68,41 +63,12 @@ func (h *respawnHarness) pass() {
 	}
 }
 
-// progressModTime returns a ChildProgress seam that reads the modification time of the file at path.
-// The time is zero while the file is absent.
-func progressModTime(path string) func() (time.Time, error) {
-	return func() (time.Time, error) {
-		info, err := os.Stat(path)
-		if os.IsNotExist(err) {
-			return time.Time{}, nil
-		}
-		if err != nil {
-			return time.Time{}, err
-		}
-		return info.ModTime(), nil
-	}
-}
-
-// writeProgress rewrites the file at path and sets its modification time to at.
-// Two writes therefore never share a time, whatever the filesystem's resolution.
-func writeProgress(t *testing.T, path string, at time.Time) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(path, at, at); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestInnerRun_RespawnCapStopsWithoutProgress asserts a running child with no driver at work stops at the respawn cap.
 // The child is respawned respawnCap times with no status write between.
 // It asserts the pass after spawns nothing and sends no notice.
 // It asserts RespawnCapReached reads the cap from the memory record.
 // It asserts a live driver strand between two respawns does not reset the count.
 // It asserts a rewrite of the status file starts the count again.
-// It asserts a rewrite of the progress record between passes starts the count again, with the status file never written.
-// It asserts a rewrite of the progress record while the spawn runs does the same.
 func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -164,124 +130,4 @@ func TestInnerRun_RespawnCapStopsWithoutProgress(t *testing.T) {
 			t.Errorf("spawns = %d; want %d: the cap, then one more after the status write", *h.spawns, respawnCap+1)
 		}
 	})
-
-	t.Run("ARewriteOfTheProgressRecordBetweenPassesKeepsTheChildRespawned", func(t *testing.T) {
-		t.Parallel()
-		h := newRespawnHarness(t)
-		progressPath := filepath.Join(h.scratchDir, "progress.json")
-		h.deps.ChildProgress = progressModTime(progressPath)
-		h.deps.Spawn = func(context.Context) error {
-			*h.spawns++
-			return nil
-		}
-		start := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
-		passes := respawnCap + 3
-		for pass := 0; pass < passes; pass++ {
-			h.pass()
-			writeProgress(t, progressPath, start.Add(time.Duration(pass)*time.Minute))
-		}
-
-		if *h.spawns != passes {
-			t.Errorf("spawns = %d; want %d: every pass respawns while the progress record is rewritten between passes", *h.spawns, passes)
-		}
-	})
-
-	t.Run("ARewriteOfTheProgressRecordDuringTheSpawnKeepsTheChildRespawned", func(t *testing.T) {
-		t.Parallel()
-		h := newRespawnHarness(t)
-		progressPath := filepath.Join(h.scratchDir, "progress.json")
-		h.deps.ChildProgress = progressModTime(progressPath)
-		start := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
-		h.deps.Spawn = func(context.Context) error {
-			*h.spawns++
-			writeProgress(t, progressPath, start.Add(time.Duration(*h.spawns)*time.Minute))
-			return nil
-		}
-		passes := respawnCap + 3
-		for pass := 0; pass < passes; pass++ {
-			h.pass()
-		}
-
-		if *h.spawns != passes {
-			t.Errorf("spawns = %d; want %d: every pass respawns while each spawn's child rewrites the progress record", *h.spawns, passes)
-		}
-	})
-}
-
-// aheadPlanUnapproved returns the files of a one-card plan that is not approved.
-func aheadPlanUnapproved() map[string][]byte {
-	return plankit.Render(plankit.Plan{Approved: false, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
-		Number: 1, Slug: "only", ImpactSummary: "impact", Groups: []plankit.Group{{Label: "Prosa", Targets: []string{"README.md"}}},
-	}}})
-}
-
-// TestInnerRun_RespawnCapPassedUntilAheadCheckGivesItsWaitVerdict covers a real Ahead-Check as the child's row.
-// It asserts the row respawns it past the cap.
-// The check waits on a dependency whose snapshot plan stays unapproved, and each pass rewrites its plan-ahead record.
-// It asserts the spawns outnumber the cap and the check ends with the verdict wait and the reason not approved.
-// Each check pass runs after the spawn that started it returned, as a child's own row runs after its bootstrap.
-func TestInnerRun_RespawnCapPassedUntilAheadCheckGivesItsWaitVerdict(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	h := newRespawnHarness(t)
-	root := t.TempDir()
-	aheadNow := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
-	checkDeps := loomshed.AheadCheckDeps{
-		RecordPath:     filepath.Join(root, "plan-ahead.json"),
-		RecordLockPath: filepath.Join(root, "locks", "plan-ahead.json.lock"),
-		SnapshotsDir:   filepath.Join(root, "ahead"),
-		VerdictPath:    filepath.Join(root, "ahead-verdict.yaml"),
-		Dependencies: func() ([]loomshed.AheadDependency, error) {
-			return []loomshed.AheadDependency{{Slug: "dep", Planned: true}}, nil
-		},
-		Snapshot: func(string) (loomshed.AheadSnapshot, error) {
-			return loomshed.AheadSnapshot{Tip: "tip", Plan: aheadPlanUnapproved()}, nil
-		},
-		SetAheadOf:   func([]string) error { return nil },
-		SnapshotWait: func() (time.Duration, error) { return 60 * time.Minute, nil },
-		Now:          func() time.Time { return aheadNow },
-	}
-	sessionReached := false
-	session := producerFunc(func(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error) {
-		sessionReached = true
-		return shedengine.Done, shedengine.OutputPointer{}, nil
-	})
-	check := loomshed.NewAheadCheck(loomshed.NameAheadCheck, session, checkDeps)
-
-	h.deps.ChildProgress = progressModTime(checkDeps.RecordPath)
-	h.deps.Spawn = func(context.Context) error {
-		*h.spawns++
-		aheadNow = aheadNow.Add(20 * time.Minute)
-		return nil
-	}
-	maxPasses := respawnCap + 3
-	for pass := 0; pass < maxPasses; pass++ {
-		h.pass()
-		if _, _, err := check.Call(context.Background()); err != nil {
-			t.Fatalf("Ahead-Check Call() error = %v", err)
-		}
-		if err := os.Chtimes(checkDeps.RecordPath, aheadNow, aheadNow); err != nil {
-			t.Fatal(err)
-		}
-		if record, _, err := loomshed.ReadPlanAhead(checkDeps.RecordPath, checkDeps.RecordLockPath); err == nil && record.Verdict != "" {
-			break
-		}
-	}
-
-	if *h.spawns <= respawnCap {
-		t.Errorf("spawns = %d; want more than the cap of %d while the check keeps rewriting its record", *h.spawns, respawnCap)
-	}
-	record, found, err := loomshed.ReadPlanAhead(checkDeps.RecordPath, checkDeps.RecordLockPath)
-	if err != nil || !found {
-		t.Fatalf("ReadPlanAhead() = %v, %v; want the record", found, err)
-	}
-	if record.Verdict != loomshed.AheadVerdictWait {
-		t.Errorf("verdict = %q; want %q", record.Verdict, loomshed.AheadVerdictWait)
-	}
-	if len(record.Dependencies) != 1 || record.Dependencies[0].Reason != loomshed.AheadReasonNotApproved {
-		t.Errorf("dependencies = %+v; want one with the reason %q", record.Dependencies, loomshed.AheadReasonNotApproved)
-	}
-	if sessionReached {
-		t.Error("the check session was reached; want the wait verdict given without it")
-	}
 }

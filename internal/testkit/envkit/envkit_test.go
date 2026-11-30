@@ -32,21 +32,15 @@ import (
 //lym:seam internal/configengine#Dirs
 //lym:seam internal/driftengine#Deps
 //lym:seam internal/driftengine#Paths
-//lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Config
 //lym:seam internal/landingshed#Deps
-//lym:seam internal/landingshed#DetachDeps
-//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
-//lym:seam internal/loomshed#AheadCheckDeps
-//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
 //lym:seam internal/loomshed#RaddleWriteDeps
 //lym:seam internal/loomshed#RecordWriteDeps
-//lym:seam internal/loomshed#RecordSeedDeps
 //lym:seam internal/loomshed#PRReworkDeps
 //lym:seam internal/loomshed#SamplerDeps
 //lym:seam internal/loomshed#VerifyBudget
@@ -70,17 +64,17 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 	}
 
 	t.Run("TemplateSetting_AnswersATemplateKey", func(t *testing.T) {
-		got, err := TemplateSetting("tapestry", "plan.auto_accept")
+		got, err := TemplateSetting("tapestry", "plan_auto_accept")
 		if err != nil {
-			t.Fatalf("TemplateSetting(tapestry, plan.auto_accept): %v", err)
+			t.Fatalf("TemplateSetting(tapestry, plan_auto_accept): %v", err)
 		}
 		if got != false {
-			t.Errorf("TemplateSetting(tapestry, plan.auto_accept) = %v; want false", got)
+			t.Errorf("TemplateSetting(tapestry, plan_auto_accept) = %v; want false", got)
 		}
 	})
 
 	t.Run("TemplateSetting_RefusesUnknownModuleAndKey", func(t *testing.T) {
-		if _, err := TemplateSetting("no-such-module", "plan.auto_accept"); err == nil || !strings.Contains(err.Error(), "no-such-module") {
+		if _, err := TemplateSetting("no-such-module", "plan_auto_accept"); err == nil || !strings.Contains(err.Error(), "no-such-module") {
 			t.Errorf("TemplateSetting(no-such-module, ...) error = %v; want one naming the module", err)
 		}
 		if _, err := TemplateSetting("loom", "no_such_key"); err == nil || !strings.Contains(err.Error(), "no_such_key") {
@@ -90,7 +84,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 
 	t.Run("Segments_HoldEveryReviewSegmentOfTheEmbeddedRecipes", func(t *testing.T) {
 		segments := FullEnv(t).Segments
-		for name, data := range map[string][]byte{"motif": recipes.MotifRecipe, "jacquard": recipes.JacquardRecipe, "darn": recipes.DarnRecipe, "hardener": recipes.HardenerRecipe} {
+		for name, data := range map[string][]byte{"tapestry": recipes.TapestryRecipe, "darn": recipes.DarnRecipe} {
 			recipe, err := shedbuild.Parse(data)
 			if err != nil {
 				t.Fatalf("parse the %s recipe: %v", name, err)
@@ -117,21 +111,15 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 //lym:seam internal/configengine#Dirs
 //lym:seam internal/driftengine#Deps
 //lym:seam internal/driftengine#Paths
-//lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Config
 //lym:seam internal/landingshed#Deps
-//lym:seam internal/landingshed#DetachDeps
-//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
-//lym:seam internal/loomshed#AheadCheckDeps
-//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
 //lym:seam internal/loomshed#RaddleWriteDeps
 //lym:seam internal/loomshed#RecordWriteDeps
-//lym:seam internal/loomshed#RecordSeedDeps
 //lym:seam internal/loomshed#PRReworkDeps
 //lym:seam internal/loomshed#SamplerDeps
 //lym:seam internal/loomshed#VerifyBudget
@@ -175,21 +163,15 @@ func TestNilSeams_ReportsExactPaths(t *testing.T) {
 //lym:seam internal/configengine#Dirs
 //lym:seam internal/driftengine#Deps
 //lym:seam internal/driftengine#Paths
-//lym:seam internal/landingqueue#BackstopSeams
 //lym:seam internal/landingshed#Config
 //lym:seam internal/landingshed#Deps
-//lym:seam internal/landingshed#DetachDeps
-//lym:seam internal/landingshed#GatherDeps
 //lym:seam internal/landingshed#ParentLockDeps
 //lym:seam internal/landingshed#PullRequestDeps
-//lym:seam internal/loomshed#AheadCheckDeps
-//lym:seam internal/loomshed#DependencyAwaitDeps
 //lym:seam internal/loomshed#DarnDeps
 //lym:seam internal/loomshed#RaddleCheck
 //lym:seam internal/loomshed#RaddleFileDeps
 //lym:seam internal/loomshed#RaddleWriteDeps
 //lym:seam internal/loomshed#RecordWriteDeps
-//lym:seam internal/loomshed#RecordSeedDeps
 //lym:seam internal/loomshed#PRReworkDeps
 //lym:seam internal/loomshed#SamplerDeps
 //lym:seam internal/loomshed#VerifyBudget

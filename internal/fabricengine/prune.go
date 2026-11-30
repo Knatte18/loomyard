@@ -14,13 +14,13 @@
 // The same rule governs removeWarpWorktreeDir on the warp side:
 // a refusal by `git worktree remove` is not permission to delete the path.
 //
-// Prune also reports each hub directory named as a valid pair slug that no worktree registration covers.
+// A third pass reports each hub directory named as a valid pair slug that no worktree registration covers.
 // Such a directory may be a task worktree path that a late writer refilled after a removal.
 // It blocks a new pair of its slug.
 // Nothing shows fabric created it, so it is reported Unowned in both modes and never removed.
 //
 // Prune removes weft worktrees only and deletes no weft branch: orphaned branches are left to Cleanup.
-// So it has no archive step; the teardown child's archive belongs to the verbs that delete a branch.
+// So it has no archive step; archiveWeftTip belongs to the verbs that delete a branch.
 //
 // The verdict is the same in both modes, so a dry run's Protected and Unowned flags match what --apply would do.
 
@@ -33,20 +33,45 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
+
+// PruneEntry describes one stale or orphaned pair that Prune has identified.
+type PruneEntry struct {
+	// CodeWorktree is the absolute path to the (missing or absent) warp worktree.
+	CodeWorktree string `json:"code_worktree"`
+	// RecordsWorktree is the absolute path to the weft worktree sibling.
+	RecordsWorktree string `json:"records_worktree"`
+	// Reason describes why this pair was flagged for pruning.
+	Reason string `json:"reason"`
+	// Removed reports whether the weft worktree was actually deleted.
+	// It is false on a dry run and true only when apply is true and removal succeeded.
+	Removed bool `json:"removed"`
+	// Protected reports whether this entry's weft worktree has uncommitted tracked changes
+	// that force was not given to discard.
+	// It is computed in both modes, so a dry run reports what --apply would act on.
+	Protected bool `json:"protected,omitempty"`
+	// Unowned reports that the enumerated path is not a linked worktree of this hub's weft repo.
+	// Fabric never removes it, force included.
+	// The orphan pass matches on directory name alone.
+	// So an ordinary user directory or an unrelated git clone with a weft-suffixed name is reported here, not deleted.
+	// A directory at a pair's task worktree path that no registration covers is reported the same way.
+	// Like Protected, it is computed in both modes.
+	Unowned bool `json:"unowned,omitempty"`
+	// Error is non-empty when an entry was not removed and the operator needs to know why.
+	// It covers a failed removal, a protected entry, and an unowned path fabric refuses to touch.
+	Error string `json:"error,omitempty"`
+}
 
 // PruneResult is the result of Prune.
 // It lists every stale or orphaned pair, whether or not it was removed.
 // The embedded MutationRecord holds the mutations recorded over the call.
 type PruneResult struct {
-	fabriclayout.MutationRecord
+	MutationRecord
 	// Entries lists the pairs that were identified, with Removed set on those actually deleted.
 	// It is never nil, so the CLI envelope renders `"entries":[]` rather than `"entries":null` when nothing was stale.
-	Entries []fabriclayout.PruneEntry `json:"entries"`
+	Entries []PruneEntry `json:"entries"`
 }
 
 // Prune identifies stale or orphaned warp↔weft pairs.
@@ -60,150 +85,193 @@ func (t *Topology) Prune(l *lymcwd.Location, apply, force bool) (res PruneResult
 	rec := NewMutations(l.HubPath)
 	defer func() { res.Mutations = rec.Snapshot() }()
 
-	worktrees, err := List(l.WorktreePath())
+	entries, err := List(l.WorktreePath())
 	if err != nil {
 		return PruneResult{}, fmt.Errorf("list worktrees: %w", err)
 	}
+
 	// A dry run changes nothing, so only an applying Prune rewrites the hub workspace file.
-	// It is rewritten even when the read of the hub directory below fails.
 	if apply {
 		defer regenerateAfterVerb(rec, l, "prune")
 	}
 
-	run, err := t.readPrune(rec, l, worktrees, apply, force)
-	if err != nil {
-		return PruneResult{}, err
-	}
-	snapshot, err := run.sweep(run.runners())
-	if err != nil {
-		return PruneResult{}, err
-	}
-	return PruneResult{Entries: fabriccore.PruneEntries(snapshot.Prune)}, nil
-}
+	liveWarpSlugs := make(map[string]bool)
 
-// pruneRun holds the snapshot of one prune and runs its removals.
-type pruneRun struct {
-	rec      *Mutations
-	location *lymcwd.Location
-	facts    fabriccore.PruneFacts
-}
+	// The warp-missing loop records its slugs here so the orphan pass does not report the same weft twice.
+	pass1Slugs := make(map[string]bool)
 
-// readPrune reads the listed worktrees, the hub's directories and what is known of each candidate.
-func (t *Topology) readPrune(rec *Mutations, l *lymcwd.Location, entries []fabriclayout.WorktreeEntry, apply, force bool) (*pruneRun, error) {
-	facts := fabriccore.PruneFacts{
-		Apply: apply, Force: force, HubPath: l.HubPath,
-		Candidates: map[string]fabriccore.PruneCandidate{},
-		PairSlugs:  map[string]string{},
-	}
+	// Seeded non-nil, because a nil Entries marshals to `"entries":null` rather than an empty array.
+	result := PruneResult{Entries: []PruneEntry{}}
 	for _, entry := range entries {
-		path := filepath.Clean(filepath.FromSlash(entry.Path))
-		_, statErr := os.Stat(path)
-		facts.Worktrees = append(facts.Worktrees, fabriccore.PruneWorktree{Path: path, Missing: statErr != nil})
-	}
+		warpPath := filepath.FromSlash(entry.Path)
+		warpPath = filepath.Clean(warpPath)
+		slug := filepath.Base(warpPath)
 
-	// A missing or unreadable hub is fatal: the orphans cannot be scanned for.
+		weftPath := RecordsWorktreePath(l, slug)
+
+		_, warpStatErr := os.Stat(warpPath)
+		warpMissing := warpStatErr != nil
+
+		if warpMissing {
+			pe := PruneEntry{
+				CodeWorktree:    filepath.ToSlash(warpPath),
+				RecordsWorktree: filepath.ToSlash(weftPath),
+				Reason:          "warp worktree directory missing",
+			}
+
+			applyStalePairOwnership(l, weftPath, &pe)
+			applyStalePairProtection(weftPath, force, &pe)
+			if apply && !pe.Protected && !pe.Unowned {
+				pe.Removed = removeStalePair(rec, l, slug, weftPath, &pe)
+			}
+
+			pass1Slugs[slug] = true
+			result.Entries = append(result.Entries, pe)
+		} else {
+			liveWarpSlugs[slug] = true
+		}
+	}
 	hubEntries, err := os.ReadDir(l.HubPath)
 	if err != nil {
-		return nil, fmt.Errorf("read hub directory: %w", err)
+		// A missing or unreadable hub is a fatal error; we cannot scan for orphans.
+		return PruneResult{}, fmt.Errorf("read hub directory: %w", err)
 	}
+
 	for _, dirEntry := range hubEntries {
 		if !dirEntry.IsDir() {
 			continue
 		}
+
 		name := dirEntry.Name()
-		facts.HubDirs = append(facts.HubDirs, name)
-		if validateWorktreeSlug(name, t.cfg.Dirs()) == nil {
-			facts.PairSlugs[name] = RecordsWorktreePath(l, name)
+
+		warpSlug, ok := WeftWarpSlug(name)
+		if !ok {
+			continue
 		}
+
+		if liveWarpSlugs[warpSlug] || pass1Slugs[warpSlug] {
+			continue
+		}
+
+		weftPath := filepath.Join(l.HubPath, name)
+		warpPath := filepath.Join(l.HubPath, warpSlug)
+
+		pe := PruneEntry{
+			CodeWorktree:    filepath.ToSlash(warpPath),
+			RecordsWorktree: filepath.ToSlash(weftPath),
+			Reason:          "weft worktree has no warp sibling",
+		}
+
+		applyStalePairOwnership(l, weftPath, &pe)
+		applyStalePairProtection(weftPath, force, &pe)
+		if apply && !pe.Protected && !pe.Unowned {
+			pe.Removed = removeStalePair(rec, l, warpSlug, weftPath, &pe)
+		}
+
+		result.Entries = append(result.Entries, pe)
 	}
 
-	for _, slug := range fabriccore.PruneCandidateSlugs(facts) {
-		candidate := fabriccore.PruneCandidate{RecordsPath: RecordsWorktreePath(l, slug)}
-		applyStalePairOwnership(l, &candidate)
-		applyStalePairProtection(force, &candidate)
-		facts.Candidates[slug] = candidate
+	// No pair slug starts with a dot, and a hidden hub directory is tooling's, not a pair's.
+	for _, dirEntry := range hubEntries {
+		name := dirEntry.Name()
+		if !dirEntry.IsDir() || liveWarpSlugs[name] || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if validateWorktreeSlug(name, t.cfg.Dirs()) != nil {
+			continue
+		}
+		strayPath := filepath.Join(l.HubPath, name)
+		result.Entries = append(result.Entries, PruneEntry{
+			CodeWorktree:    filepath.ToSlash(strayPath),
+			RecordsWorktree: filepath.ToSlash(RecordsWorktreePath(l, name)),
+			Reason:          "directory at a pair's task worktree path is not a worktree",
+			Unowned:         true,
+			Error: fmt.Sprintf(
+				"%q is not a worktree of this hub's repository, so fabric will not remove it, and it blocks a new pair of %q: save anything worth keeping from it, then delete it",
+				strayPath, name),
+		})
 	}
-	return &pruneRun{rec: rec, location: l, facts: facts}, nil
+
+	return result, nil
 }
 
-// sweep runs the prune's rule with runners and returns the snapshot it ended on.
-func (r *pruneRun) sweep(runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
-	read := func(_ fabriccore.Phase, _ []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-		snapshot.Prune = r.facts
-		return nil
-	}
-	return runRule(fabriccore.Prune, fabriccore.Prune(fabriccore.Snapshot{}), read, nil, runners, nil)
-}
-
-// runners returns the runner of a removal.
-// A failed removal is kept on its candidate and is no failure of the action, so it never stops the sweep.
-func (r *pruneRun) runners() map[fabriccore.ActionKind]actionRunner {
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionWorktreeRemove: func(action fabriccore.Action) error {
-			for slug, candidate := range r.facts.Candidates {
-				if candidate.RecordsPath == action.Path {
-					candidate.Removed = removeStalePair(r.rec, r.location, slug, &candidate)
-					r.facts.Candidates[slug] = candidate
-				}
-			}
-			return nil
-		},
-	}
-}
-
-// applyStalePairOwnership reads whether something is at the candidate's records worktree path.
-// It also reads whether the hub's weft repo registers that path as a linked worktree.
-func applyStalePairOwnership(l *lymcwd.Location, candidate *fabriccore.PruneCandidate) {
-	if _, statErr := os.Stat(candidate.RecordsPath); os.IsNotExist(statErr) {
+// applyStalePairOwnership marks pe unowned unless weftPath is registered as a linked worktree of the hub's weft repo.
+//
+// It runs in both modes, and force does not bypass it.
+// It does not answer whether there is work worth keeping; it answers whether fabric may delete the path at all.
+// No flag can make a directory fabric never created fabric's.
+// The orphan pass chooses paths by directory name alone (WeftWarpSlug over every hub child).
+// A `<hub>/notes-weft/` holding an operator's notes looks like a stale pair until this check separates it.
+// So does a separate git clone at `<hub>/proj-weft/`.
+//
+// An absent path is not unowned: there is nothing to delete.
+// removeStalePair still clears worktree-registration debris for a pair whose weft worktree is gone.
+func applyStalePairOwnership(l *lymcwd.Location, weftPath string, pe *PruneEntry) {
+	if _, statErr := os.Stat(weftPath); os.IsNotExist(statErr) {
 		return
 	}
-	candidate.Exists = true
 
-	root, err := RecordsRepoRoot(l)
+	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
-		candidate.RootError = err.Error()
+		pe.Unowned = true
+		pe.Error = fmt.Sprintf("cannot resolve this hub's weft repo to confirm %q is one of its worktrees (%v); refusing to remove it", weftPath, err)
 		return
 	}
-	candidate.RecordsRoot = root
-	candidate.Registered = isRegisteredLinkedWorktreeIn(root, candidate.RecordsPath)
+
+	if isRegisteredLinkedWorktreeIn(weftRepoRoot, weftPath) {
+		return
+	}
+
+	pe.Unowned = true
+	pe.Error = fmt.Sprintf(
+		"%q is not a linked worktree of this hub's weft repo at %s; its name merely ends in the weft suffix, so fabric will not remove it — delete it yourself if it really is debris",
+		weftPath, weftRepoRoot)
 }
 
-// applyStalePairProtection reads whether the candidate's records worktree is dirty, when force is unset.
+// applyStalePairProtection marks pe protected when force is unset and the weft worktree is dirty.
 //
 // The probe checks tracked files only.
-// `git worktree remove --force` discards tracked modifications silently.
+// `git worktree remove --force` discards tracked modifications silently; this gate stops that loss.
 // Untracked files are the ordinary residue of an abandoned pair.
 // Refusing on them would protect nothing and make prune useless on the debris it exists to clear.
-// A probe that cannot run reads not dirty.
+// A probe that cannot run leaves the entry unprotected.
 // Git cannot read such a worktree, so it has no tracked work to lose.
-func applyStalePairProtection(force bool, candidate *fabriccore.PruneCandidate) {
+func applyStalePairProtection(weftPath string, force bool, pe *PruneEntry) {
 	if force {
 		return
 	}
-	if _, statErr := os.Stat(candidate.RecordsPath); statErr != nil {
+	if _, statErr := os.Stat(weftPath); statErr != nil {
 		return
 	}
-	dirty, _, err := worktreeDirty(scopeTracked, candidate.RecordsPath)
-	candidate.Dirty = err == nil && dirty
+
+	dirty, _, err := worktreeDirty(scopeTracked, weftPath)
+	if err != nil {
+		return
+	}
+	if !dirty {
+		return
+	}
+
+	pe.Protected = true
+	pe.Error = "weft worktree has uncommitted changes; commit them or re-run with --force to discard them"
 }
 
-// removeStalePair removes the candidate's records worktree when it exists.
+// removeStalePair removes the stale weft worktree at weftPath when it exists.
 // It prunes administrative state in both repos.
-// Errors are recorded in candidate.RemoveError.
+// Errors are recorded in pe.Error.
 // It returns true only when a weft worktree existed and was removed without error.
 //
-// It is reached only for a candidate that is neither unowned nor protected.
-// So the path is either absent or a registered linked worktree of the hub's weft repo.
+// It is reached only for an entry that applyStalePairOwnership has already cleared.
+// So weftPath is either absent or a registered linked worktree of the hub's weft repo.
 // The directory-removal fallback below relies on that.
 // It runs only after git declines to remove a path that git still registers as a worktree.
 // That is recoverable bookkeeping, not data loss.
 // The same rule and justification apply to removeWarpWorktreeDir's fallback.
 // rec is the calling verb's own recorder, threaded through every gate call this helper makes.
-func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate *fabriccore.PruneCandidate) bool {
-	weftPath := candidate.RecordsPath
+func removeStalePair(rec *Mutations, l *lymcwd.Location, slug, weftPath string, pe *PruneEntry) bool {
 	weftRepoRoot, weftRepoRootErr := RecordsRepoRoot(l)
 	if weftRepoRootErr != nil {
-		candidate.RemoveError = fmt.Sprintf("resolve weft repo root: %v", weftRepoRootErr)
+		pe.Error = fmt.Sprintf("resolve weft repo root: %v", weftRepoRootErr)
 		return false
 	}
 
@@ -223,21 +291,22 @@ func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate 
 			var gitErr *gitexec.GitError
 			if !errors.As(err, &gitErr) {
 				// git never ran, or the gate refused before it could: destroy nothing.
-				candidate.RemoveError = fmt.Sprintf("git worktree remove: %v", err)
+				pe.Error = fmt.Sprintf("git worktree remove: %v", err)
 				return false
 			}
 
 			if !isRegisteredLinkedWorktreeIn(weftRepoRoot, weftPath) {
-				// The registration vanished between the ownership read and here (a concurrent
+				// The registration vanished between the ownership gate and here (a concurrent
 				// prune, an external `git worktree prune`). Report git's own reason and delete
 				// nothing: an unregistered path is never fabric's to remove.
-				candidate.RemoveError = fmt.Sprintf(
+				pe.Error = fmt.Sprintf(
 					"git refused to remove weft worktree %q (git exit %d): %s; it is no longer a linked worktree of %s, so fabric will not delete the directory itself",
 					weftPath, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), weftRepoRoot)
 				return false
 			}
 			// force: true mirrors the primary request above.
-			// A candidate that is tracked-dirty and reaches here is one the operator asked to discard.
+			// applyStalePairProtection has already run and respects force.
+			// A tracked-dirty weft worktree that reaches here is one the operator asked to discard.
 			// Refusing it would demand --force from an operator who already passed it, and leave the pair half torn down.
 			fallbackReq := pathRequest{
 				what:      "remove weft worktree",
@@ -249,7 +318,7 @@ func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate 
 			}
 			if removeErr := removePath(rec, fallbackReq); removeErr != nil {
 				// The %d is this worktree-remove call's exit code; the %v is the removePath fallback's own failure.
-				candidate.RemoveError = fmt.Sprintf("remove weft worktree %q failed (git exit %d); fallback cleanup also failed: %v", weftPath, gitErr.ExitCode, removeErr)
+				pe.Error = fmt.Sprintf("remove weft worktree %q failed (git exit %d); fallback cleanup also failed: %v", weftPath, gitErr.ExitCode, removeErr)
 				return false
 			}
 		}
@@ -273,7 +342,7 @@ func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate 
 
 	if warpAdminWasRegistered {
 		if _, statErr := os.Lstat(warpAdminPath); os.IsNotExist(statErr) {
-			rec.Append(fabriclayout.KindWorktreeRemoved, filepath.Join(l.HubPath, slug), "git worktree prune")
+			rec.Append(KindWorktreeRemoved, filepath.Join(l.HubPath, slug), "git worktree prune")
 		}
 	}
 

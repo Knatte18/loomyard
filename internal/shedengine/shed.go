@@ -74,15 +74,23 @@ type Shed struct {
 	// The error's own trailing "way forward:" clause stays last after the wrap.
 	// The caller supplies it; nil means no check.
 	LockedCheck func() error
-	// Restore puts the run's worktree back in a state its producers can work in.
-	// Run and Step call it once they hold the run lock and LockedCheck passed, before any producer, unless the run is done.
-	// A non-nil error halts the run blocked at its current row, for an unmet precondition, and calls no producer.
-	// The error's own trailing "way forward:" clause stays last.
-	// The caller supplies it; nil means nothing to restore.
-	Restore func() error
 	// Machine is the name of the machine driving this run, stamped on every history entry the shed appends.
 	// The caller supplies it and this package never reads it; the empty string stamps nothing.
 	Machine string
+	// Retired maps each row name the recipe dropped to the row a run on it moves to.
+	// A step whose status names a key of it, and no row of Producers, moves the run onto the target and pauses it.
+	// A current row that is a row of Producers never consults it.
+	// The caller supplies it; nil means no row is retired.
+	Retired map[string]string
+	// RetiredWayForward is the way-forward command that a move off a retired row names in its pause reason and error.
+	// The caller supplies it;
+	// the empty string falls back to the run verb that resumes the run.
+	RetiredWayForward string
+	// RetiredMove is the recipe wiring's side effects of a move off a retired row.
+	// It is called with the retired row, its target, and whether the status was not running.
+	// A non-nil error refuses the move and persists nothing, so the next step calls it again;
+	// it must be idempotent. The caller supplies it; nil does nothing.
+	RetiredMove func(from, to string, resumed bool) error
 }
 
 // RunOutcome is the whole run's terminal classification.

@@ -169,10 +169,8 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // Known is the sorted known set.
 // Merged is nil when Unknown is non-empty.
 // A scalar leaf outside a scalar-or-list open-map path takes its template leaf's tag.
-// A value spelling a null (`~`, `null`, `Null`, `NULL`) takes the tag its own text resolves to.
-// So does a value on a template leaf holding a null.
-// A value that tag cannot decode is written as text, unless it resolves to another scalar type, when it keeps the tag.
-// A YAML 1.1 boolean spelling such as `yes` or `off` over a boolean tag keeps the tag too.
+// The exception is a value spelling a null (`~`, `null`, `Null`, `NULL`), or a template leaf holding a null:
+// the leaf takes the tag its own text resolves to.
 // An open map that shapes maps to a shape takes a key at any path the shape reaches.
 // A path the shape does not reach is an error naming the key.
 // A whole-map value holding a mapping or list where the shape takes a string is an error naming the key.
@@ -186,8 +184,7 @@ func (rule unitRule) stripMapping(lower, upper *yaml.Node, path string, topLevel
 // under a mapping of mappings it is a YAML flow mapping.
 // A per-name map of mappings also knows P.<name>.<rest> for any name.
 // Here rest is a scalar or list path that some template entry holds:
-// the pair writes that key into the mapping at P.<name>, creating the mapping when absent.
-// The key is written under the tag a set over the template entry's leaf takes, or as a flow list.
+// the pair writes that key into the mapping at P.<name>, creating it under the template entry's tag or as a flow list.
 // A value at P that is neither a mapping nor null is an error naming P and its shape, and nothing is written.
 func SetSparse(template, existing []byte, pairs []KV, perNameMaps []string, shapes map[string]*Shape, openMaps ...string) (SetResult, error) {
 	var templateNode yaml.Node
@@ -448,59 +445,6 @@ func Prune(template, existing []byte, perNameMaps []string, openMaps ...string) 
 		return nil, nil, nil, fmt.Errorf("marshal pruned YAML: %w", err)
 	}
 	return pruned, removed, kept, nil
-}
-
-// RemoveKeys removes the value at each dotted key from existing, whatever the template holds, and returns the result.
-// A mapping the removal leaves empty is removed with its key, and an existing left with nothing returns empty bytes.
-// A key existing does not hold is an error naming it, and nothing is removed.
-// A key named more than once is removed once.
-func RemoveKeys(existing []byte, keys []string) ([]byte, error) {
-	doc, root, err := parseMappingRoot(existing, "existing")
-	if err != nil {
-		return nil, err
-	}
-	var missing []string
-	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if root == nil || !removeKey(root, strings.Split(key, ".")) {
-			missing = append(missing, key)
-		}
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("no key %s in the file", strings.Join(missing, ", "))
-	}
-	if len(root.Content) == 0 {
-		return []byte{}, nil
-	}
-	removed, err := yaml.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("marshal YAML: %w", err)
-	}
-	return removed, nil
-}
-
-// removeKey removes the entry at the path of segments under mapping and reports whether the mapping held it.
-// A mapping on the path left empty is removed with its key.
-func removeKey(mapping *yaml.Node, segments []string) bool {
-	at := mappingIndex(mapping, segments[0])
-	if at < 0 {
-		return false
-	}
-	if len(segments) > 1 {
-		child := mapping.Content[at+1]
-		if child.Kind != yaml.MappingNode || !removeKey(child, segments[1:]) {
-			return false
-		}
-		if len(child.Content) > 0 {
-			return true
-		}
-	}
-	mapping.Content = slices.Delete(mapping.Content, at, at+2)
-	return true
 }
 
 // pruneMapping removes in place, from the existing mapping, every unit the template mapping does not know.

@@ -25,14 +25,6 @@ import (
 // the lead's includes seat-directive-chair.
 func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName string) map[string]map[string]any {
 	return map[string]map[string]any{
-		"AheadCheck": {
-			"model_setting":          "tapestry.plan_ahead.check_model",
-			"fallback_model_setting": "tapestry.plan.reviewer_model",
-			"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
-		},
-		"DependencyAwait": {
-			"phase": "after-plan",
-		},
 		"Bouncer": {
 			"run_subdir":     "review-segment",
 			"artifact_paths": []string{"out/artifact.md"},
@@ -49,11 +41,6 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 		},
 		"Command": {
 			"command": "batten.open_window_command",
-		},
-		"HardenFix": {
-			"run_subdir": "review-segment",
-			"review_row": "Row-Burler-Review",
-			"profile":    map[string]any{"fix-scope": "source"},
 		},
 		"DriftBaseline": {
 			"subject": "decision-record",
@@ -108,8 +95,8 @@ func TestBuild_EveryRegisteredEngineBuilds(t *testing.T) {
 
 	configByEngine := engineMinimalConfig(advisorStencil, multiLLMLeadStencil, bouncerRubricStencil)
 
-	// The review engines read their segment's settings, which FullEnv wires for Plan-Review and Harden-Review.
-	reviewSegments := map[string]string{"Bouncer": "Plan-Review", "BurlerReview": "Plan-Review", "BurlerFix": "Plan-Review", "HardenFix": "Harden-Review"}
+	// The three review engines read their segment's settings, which FullEnv wires for Plan-Review.
+	reviewSegments := map[string]string{"Bouncer": "Plan-Review", "BurlerReview": "Plan-Review", "BurlerFix": "Plan-Review"}
 
 	for _, name := range shedrecipe.Names() {
 		name := name

@@ -3,10 +3,7 @@
 package runplan
 
 import (
-	"slices"
 	"strings"
-
-	"github.com/Knatte18/loomyard/internal/gateslot"
 )
 
 // The three legal VerifyFailure.Kind values.
@@ -26,7 +23,6 @@ type VerifyFailure struct {
 	// It is empty for an opaque identity.
 	Package string `yaml:"package,omitempty"`
 	// Tail is the last lines of the identity's output.
-	// For an identity a failure report names, it is instead the lines the report holds, which are the first ones.
 	Tail string `yaml:"tail"`
 }
 
@@ -58,18 +54,12 @@ func ParseVerifyFailures(output string) []VerifyFailure {
 
 // ParseVerifyRun returns the failure identities in output, in first-seen order and deduplicated by id.
 // It returns nil when passed is true.
-// Output holding a gate failure report takes its identities and their tails from that report.
-// The report stays correct when concurrent test binaries interleave their output.
-// Output with no report is read as go test prints it, one package after another.
-// Output whose report may leave a failure out is read that way too.
-// Beside a report, that read adds no test above a reported subtest and no package identity for a reported package.
 // A test identity is "<package>.<test path>", naming the deepest failing test or subtest as go test prints it.
 // So a failing TestX/a and a failing TestX/b are distinct identities.
 // A package identity is "<package>" and marks a failure no named test explains.
 // That covers a build or setup failure and a failing package with no failing test.
 // It also covers a test binary that crashed (a panic, a fatal error, a timeout) or exited before reporting its result.
 // Such a binary hides every test it never ran.
-// A report names no package beside its failed tests, so a crash there can leave the test identities alone.
 // Each test and package identity carries its import path in Package.
 // The opaque identity has none.
 // When neither is found, one opaque identity (OpaqueFailureID) carries the output tail.
@@ -91,37 +81,6 @@ func ParseVerifyRun(output string, passed bool) []VerifyFailure {
 		failures = append(failures, f)
 	}
 
-	reported, complete := gateslot.ReportedFailures(output)
-	for _, r := range reported {
-		f := VerifyFailure{ID: r.Package, Kind: FailureKindPackage, Package: r.Package, Tail: capTail(r.Lines)}
-		if r.Test != "" {
-			f.ID, f.Kind = r.Package+"."+r.Test, FailureKindTest
-		}
-		add(f)
-	}
-	if complete && len(failures) > 0 {
-		return failures
-	}
-	named := slices.Clone(failures)
-	for _, f := range parseGoTestOutput(lines) {
-		covered := slices.ContainsFunc(named, func(n VerifyFailure) bool {
-			return n.Package == f.Package && (f.Kind == FailureKindPackage || strings.HasPrefix(n.ID, f.ID+"/"))
-		})
-		if !covered {
-			add(f)
-		}
-	}
-
-	if len(failures) == 0 {
-		return []VerifyFailure{{ID: OpaqueFailureID, Kind: FailureKindOpaque, Tail: outputTail(lines)}}
-	}
-	return failures
-}
-
-// parseGoTestOutput returns the test and package identities of go test output that prints one package after another.
-// An identity may come more than once.
-func parseGoTestOutput(lines []string) []VerifyFailure {
-	var failures []VerifyFailure
 	var block packageBlock
 	blockStart := 0
 	for i, line := range lines {
@@ -142,10 +101,10 @@ func parseGoTestOutput(lines []string) []VerifyFailure {
 			}
 			pkg := fields[0]
 			for _, t := range block.leaves() {
-				failures = append(failures, VerifyFailure{ID: pkg + "." + t.name, Kind: FailureKindTest, Package: pkg, Tail: capTail(t.tail)})
+				add(VerifyFailure{ID: pkg + "." + t.name, Kind: FailureKindTest, Package: pkg, Tail: capTail(t.tail)})
 			}
 			if len(block.tests) == 0 || block.crashed || !block.summarized {
-				failures = append(failures, VerifyFailure{ID: pkg, Kind: FailureKindPackage, Package: pkg, Tail: outputTail(lines[blockStart : i+1])})
+				add(VerifyFailure{ID: pkg, Kind: FailureKindPackage, Package: pkg, Tail: outputTail(lines[blockStart : i+1])})
 			}
 			block = packageBlock{}
 			blockStart = i + 1
@@ -153,6 +112,10 @@ func parseGoTestOutput(lines []string) []VerifyFailure {
 			block = packageBlock{}
 			blockStart = i + 1
 		}
+	}
+
+	if len(failures) == 0 {
+		return []VerifyFailure{{ID: OpaqueFailureID, Kind: FailureKindOpaque, Tail: outputTail(lines)}}
 	}
 	return failures
 }

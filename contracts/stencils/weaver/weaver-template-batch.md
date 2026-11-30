@@ -1,11 +1,9 @@
 <!-- This is the whole prompt of one Weaver batch attempt, a cold strand with no master session behind it.
      RenderBatchPrompt (internal/weaverengine/render.go) reads it through stencilstore and fills it from the batch.
      The strand inherits nothing: no plan framing, no constraints, no code, and no earlier attempt's context.
-     Go renders into it the slice of the plan and the run's records the batch's cards need, so the strand reads no whole file of them.
-     Its required markers are {{.cards}}, {{.batch_gate}}, {{.journal}}, {{.shared_decisions}}, {{.rename_mechanic}},
-     {{.used_cards}}, {{.decisions}}, {{.decision_record}}, {{.report_path}}, {{.failure_digest}}, {{.uncommitted_paths}},
-     {{.gate_tiers}}, {{.rename_tools}} and edit_directive.
-     Every required marker but the paths renders as `none` when it has nothing to say.
+     Its required markers are {{.cards}}, {{.batch_gate}}, {{.decision_record}}, {{.journal}}, {{.report_path}},
+     {{.failure_digest}}, {{.uncommitted_paths}}, {{.gate_tiers}}, {{.rename_tools}} and edit_directive.
+     failure_digest and uncommitted_paths render as `none` on a first attempt and a clean tree.
      parent_directive, pattern_directive and friction_directive are optional and render as nothing when inactive.
      There are no {{if}} or {{range}} conditionals in this file. -->
 
@@ -20,41 +18,14 @@ Your job is to implement the cards below, commit your work on the task branch an
 {{.edit_directive}}
 {{.pattern_directive}}
 {{.friction_directive}}
-## What this prompt already carries
+## Orient yourself before you touch anything
 
-Weaver rendered into this prompt what your cards need from the plan and the run's records:
-the run journal, the plan's Shared Decisions and Rename mechanic, the Card Index entries of the cards yours use,
-the decisions your cards cite, and each card's own text further down.
-Never read `_lym/plan/00-overview.md`, a card file or the run journal yourself: what you need of them is here.
-Read the decision record at `{{.decision_record}}` only when a card and a decision below seem to conflict;
-where it differs from a card, the decision wins inside your cards' targets.
-Read a `pattern/` background file the constraints section above points at only when your cards change what it governs.
-
-### The run journal
-
-{{.journal}}
-
-It holds what earlier batches and earlier attempts of this batch struggled with and what later batches must keep in mind.
-Its `Reads:` lists name the files and spans earlier batches found their cards needed and what each holds:
-read a listed span directly instead of searching for it.
-
-### Shared Decisions
-
-{{.shared_decisions}}
-
-### Rename mechanic
-
-{{.rename_mechanic}}
-
-### The cards your cards use
-
-{{.used_cards}}
-
-These are earlier or later cards whose targets your cards list under `**Uses:**`, as the Card Index names them.
-
-### Decisions your cards cite
-
-{{.decisions}}
+1. Read the run journal at `{{.journal}}` in full, when it exists.
+   It holds what earlier batches and earlier attempts of this batch struggled with and what later batches must keep in mind.
+2. Read `_lym/plan/00-overview.md` in full: the task framing, the Card Index, `## Shared Decisions` and `## Rename mechanic`.
+3. Read the `pattern/` background files the constraints section above points at, when that section is present, choosing those that touch what your cards change.
+4. Read the decision record at `{{.decision_record}}`, when it exists.
+   Where it differs from a card, the decision wins inside your cards' targets.
 
 The code your cards need you read per card, as the steps below say, not as an up-front step.
 
@@ -79,11 +50,10 @@ Leave no uncommitted path behind when you finish.
 
 For each card above, in the order listed:
 
-1. Read the card's text, fenced under its pointer.
+1. Read the card file.
    It is your whole instruction for that card.
-   When its `**Intent:**` field is empty, fall back to the one-line intent of its Card Index entry.
-2. Read every file the card's target list and its `**Uses:**` list name, before you edit anything,
-   starting from a span the journal's `Reads:` lists names.
+   When its `**Intent:**` field is empty, fall back to that card's one-line intent in the Card Index of `_lym/plan/00-overview.md`.
+2. Read every file the card's target list and its `**Uses:**` list name, before you edit anything.
    A card names its targets under type labels and what it reads under `**Uses:**`.
 3. Make exactly the changes the card describes, in exactly the targets its type labels name.
    The plan's glyph names are the contract: keep every name a card gives a symbol and rename nothing the plan does not declare.
@@ -93,19 +63,12 @@ For each card above, in the order listed:
 {{.rename_tools}}
 
 4. Run each step of the card's gate above as its own foreground Bash call, in order, and fix every failure before you go on.
-   When the card carries a `**Verify:**` line, run `lym gate card-verify <card id>` once, as its own foreground Bash call,
-   with the card id its card gate's `--card` names, and fix what it reports;
-   the call runs the line itself, so never run the line as a Bash call of your own.
 5. Commit the card with normal git from your working directory, one commit per card, with the subject `N: <name>`, the card's own number and heading name.
    Never commit a path under `_lym`.
 6. A fix you make after a card's commit lands as a new commit on top, with the card's subject followed by ` (fix)`.
    Never amend, squash, rebase or reset a commit already made.
 
 A card that departs from its own text because a PATTERN entry forbids the card's way records the departure as a `Pattern-Departure:` trailer in that card's commit.
-
-{{template "loom-fragment-loosened-check"}}
-
-{{template "loom-fragment-tooling-names"}}
 
 ## Where and how you run commands
 
@@ -122,17 +85,9 @@ The hub's tiers and gate lists follow:
 {{.batch_gate}}
 
 Run it once after the last card's commit, as a foreground Bash call, and fix what it reports.
-It runs every card's own packages together, so a later card's change that breaks an earlier card's tests shows there.
+A call that ends with `--main-packages` also runs the module's main packages, which the plan-level verify runs next.
 A failure in them is yours to fix even when an earlier batch caused it.
-The packages that depend on your cards' packages, the repository's guard tests and the main packages are not yours to run:
-the plan-level verify runs them once, after the last batch.
 A gate call that exits with code `75` and answers `done: false` is not a failure: run the same command again.
-
-## External tools and processes
-
-Learn how an external tool such as tmux behaves from a test in the repository, in the tier the hub runs that tool's tests in, never from processes you start in the shell.
-Run that one test through `lym gate test --tier <that tier>` with its package and, after `--`, a filter that selects it, and check that the gate's report shows the test ran, not skipped.
-Never start a background or detached process from the shell: such a process outlives your command and runs outside every memory cap lym sets.
 
 ## Never touch Weaver's own records
 
@@ -154,18 +109,11 @@ renames:
     reason: <one line: the symbol the planned name collides with, or the language or lint rule it breaks>
 journal: |
   <what this batch struggled with, and what later batches must keep in mind>
-reads:
-  - path: <a worktree-relative file your cards needed>
-    lines: <the span, such as 120-180; omitted for the whole file>
-    holds: <one line on what the span holds>
 ```
 
 - `status` is `OK` when every card is committed and every gate call, the batch gate included, passed.
   It is `FAILED` when a gate still fails after your own fixes, and `NEEDS_PARENT` when you stopped on a step only your parent can take.
 - `renames` lists every rename the plan does not declare, and is omitted when you made none.
 - `journal` is read by the batches after yours, so keep it short and concrete, and omit it when there is nothing to carry forward.
-- `reads` lists the files and spans your cards needed, each with what it holds, so a later batch reads the span directly
-  instead of searching and reading whole files again.
-  Name the span you used, not every file you opened, and omit `reads` when your cards needed no existing code.
 
 Writing the report ends your work: end your turn right after it.

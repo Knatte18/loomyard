@@ -142,21 +142,6 @@ func ExcludeLines(tb testing.TB, dir string) []string {
 	return nonBlankLines(string(data))
 }
 
-// RemoveLooseObject deletes the loose object file of sha from the object store of the repository holding dir.
-// The store is located through git, so a linked worktree resolves to its common gitdir.
-// An object that is not loose fails the test, since a packed object cannot be removed alone.
-func RemoveLooseObject(tb testing.TB, dir, sha string) {
-	tb.Helper()
-
-	objects := Git(tb, dir, "rev-parse", "--git-path", "objects")
-	if !filepath.IsAbs(objects) {
-		objects = filepath.Join(dir, objects)
-	}
-	if err := os.Remove(filepath.Join(objects, sha[:2], sha[2:])); err != nil {
-		tb.Fatalf("remove the loose object %s in %s: %v", sha, dir, err)
-	}
-}
-
 // CommitFile writes rel under dir with content, stages it alone, commits it with msg and returns the new HEAD SHA.
 // Parent directories of rel are created.
 func CommitFile(tb testing.TB, dir, rel, content, msg string) string {

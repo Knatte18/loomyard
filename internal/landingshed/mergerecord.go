@@ -31,7 +31,6 @@ type Overlap struct {
 }
 
 // MergeRecord is one merge of the parent into the task.
-// A record written anew for a merge whose own record was lost holds only the parent branch and the two tips.
 type MergeRecord struct {
 	// ParentBranch is the branch merged in.
 	ParentBranch string `yaml:"parent_branch"`

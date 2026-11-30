@@ -16,13 +16,12 @@ import (
 )
 
 // settledGuard returns the run's goto guard.
-// It checks the Finalize arm first and the Ahead-Check arm second.
-// The settled-segment arm over the run's review segments comes last.
+// It checks the Finalize arm first, then the settled-segment arm over the run's review segments.
 // It needs a known location.
 func (c *loomCLI) settledGuard() shedengine.GotoGuard {
 	location := c.location
 	readStatus := circlingStatusReader(shedrun.StatusFile(location, c.runID), shedrun.StatusLock(location, c.runID))
-	return composeGotoGuards(c.finalizeGuard(), aheadCheckGotoGuard(codeBranchHoldsOwnCommit(location)), settledSegmentGuard(c.routing.Producers, loomengine.LoomReviewsDir(location), func() (loomshed.AmendmentRecord, bool, error) {
+	return composeGotoGuards(c.finalizeGuard(), settledSegmentGuard(c.routing.Producers, loomengine.LoomReviewsDir(location), func() (loomshed.AmendmentRecord, bool, error) {
 		return loomshed.ReadAmendment(loomengine.LoomAmendmentRecord(location))
 	}, func() ([]shedengine.HistoryEntry, error) {
 		status, _, err := readStatus()

@@ -1,13 +1,10 @@
 // typesload.go gives the reference computation caller-uncovered and delete-before-reference share its type information: the loader seam, its real go list implementation, and the walk that turns loaded packages into resolved reference lines.
 // A load that fails or times out is logged and answered by the import-path scan, never by an error.
-// A load whose gate slot is not held within its bound is answered the same way.
 
 package planglyph
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"go/ast"
 	"go/types"
 	"os"
@@ -20,7 +17,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"golang.org/x/tools/go/packages"
 )
@@ -33,34 +29,19 @@ type typesLoader interface {
 // typesLoadTimeout bounds one go list load, counted from the moment its slot is held.
 const typesLoadTimeout = 3 * time.Minute
 
-// typesSlotWait bounds the wait for a gate slot before a slotted load.
-// Gate test runs can hold every slot for many minutes on a busy machine,
-// and the import-path scan answers caller-uncovered in the meantime.
-const typesSlotWait = time.Minute
-
 // typesLoadSite names the load in its slot holder record and its wait record.
 const typesLoadSite = "plan gate caller-uncovered"
 
 // goListLoader is the typesLoader that runs go list through go/packages, offline and bounded by timeout.
-// With a slot pool it waits up to slotWait for a slot before the load and notes the wait in waitDir.
-// It then runs the load under the flags of gateslot.HolderEnv.
-// Without a pool it loads at once.
-// It names each stage, the slot wait and the go list subprocess included, to progress.
+// With a slot pool it waits for a slot before the load, noting the wait in waitDir, and runs the load under the flags of gateslot.HolderEnv; without one it loads at once.
 type goListLoader struct {
-	timeout  time.Duration
-	slots    *gateslot.Pool
-	waitDir  string
-	slotWait time.Duration
-	progress planindex.Progress
+	timeout time.Duration
+	slots   *gateslot.Pool
+	waitDir string
 }
 
-// referenceChecksStage names the reference walk over the packages a load returned.
-const referenceChecksStage = "caller-uncovered and delete-before-reference checks over the loaded packages"
-
-// scanStage names the import-path scan that answers caller-uncovered after the type load failed with err.
-func scanStage(err error) string {
-	return "caller-uncovered and delete-before-reference checks by import-path scan, the type load having failed: " + err.Error()
-}
+// defaultTypesLoader is the loader the exported plan gate entry points use.
+var defaultTypesLoader typesLoader = goListLoader{timeout: typesLoadTimeout}
 
 // load runs packages.Load over dirs from root, test variants and the tier0 through tier3 build tags included.
 // Imports come from compiler export data, so only the packages of dirs are type-checked from source.
@@ -73,12 +54,10 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 
 	var lease *gateslot.Lease
 	if l.slots != nil {
-		l.progress.Report(fmt.Sprintf("caller-uncovered type load: waiting up to %s for a gate slot", l.slotWait))
 		var err error
 		lease, err = l.acquireSlot(root)
 		if err != nil {
 			logger.Warn("planglyph: gate slot for caller-uncovered not acquired", "worktree_root", root, "error", err)
-			l.progress.Report(scanStage(err))
 			return nil, err
 		}
 		defer func() {
@@ -90,7 +69,6 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 	env, err := l.loadEnv(lease)
 	if err != nil {
 		logger.Warn("planglyph: gate limits for caller-uncovered not read", "worktree_root", root, "error", err)
-		l.progress.Report(scanStage(err))
 		return nil, err
 	}
 
@@ -107,7 +85,6 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 	}
 
 	logger.Info("planglyph: spawning go list for caller-uncovered", "worktree_root", root, "dirs", len(dirs), "timeout", l.timeout)
-	l.progress.Report(fmt.Sprintf("caller-uncovered type load: go list subprocess over %d package directories, bounded at %s", len(dirs), l.timeout))
 	started := time.Now()
 	loaded, err := packages.Load(config, patterns...)
 	if err == nil {
@@ -115,11 +92,9 @@ func (l goListLoader) load(root string, dirs []string) ([]*packages.Package, err
 	}
 	if err != nil {
 		logger.Warn("planglyph: go list for caller-uncovered failed", "worktree_root", root, "elapsed", time.Since(started), "error", err)
-		l.progress.Report(scanStage(err))
 		return nil, err
 	}
 	logger.Info("planglyph: go list for caller-uncovered finished", "worktree_root", root, "packages", len(loaded), "elapsed", time.Since(started))
-	l.progress.Report(referenceChecksStage)
 	return loaded, nil
 }
 
@@ -139,9 +114,7 @@ func (l goListLoader) loadEnv(lease *gateslot.Lease) ([]string, error) {
 	return gateslot.HolderEnv(env, lease, limits.Tier0Parallel), nil
 }
 
-// acquireSlot waits up to the loader's slotWait for a slot for a load over root.
-// It keeps a wait record in the loader's waitDir until the acquire returns, held or failed.
-// A wait past the bound is an error naming it.
+// acquireSlot waits for a slot for a load over root and keeps a wait record in the loader's waitDir until the acquire returns, held or failed.
 // A wait record that cannot be written is logged and skipped, since it only feeds the status display.
 func (l goListLoader) acquireSlot(root string) (*gateslot.Lease, error) {
 	if l.waitDir != "" {
@@ -152,16 +125,7 @@ func (l goListLoader) acquireSlot(root string) (*gateslot.Lease, error) {
 			defer os.Remove(waitPath)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), l.slotWait)
-	defer cancel()
-	lease, err := l.slots.Acquire(ctx, gateslot.Holder{Worktree: root, Site: typesLoadSite})
-	if errors.Is(err, context.DeadlineExceeded) {
-		return nil, fmt.Errorf("no gate slot held within %s: %w", l.slotWait, err)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("acquire a gate slot: %w", err)
-	}
-	return lease, nil
+	return l.slots.Acquire(context.Background(), gateslot.Holder{Worktree: root, Site: typesLoadSite})
 }
 
 // loadTypedReferences loads the packages that can hold a subject's references and returns, from them, the checked files and the typed and unresolved references per subject.

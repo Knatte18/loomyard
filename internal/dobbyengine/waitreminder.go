@@ -1,7 +1,6 @@
 // waitreminder.go implements the wait reminders.
 // It keeps the start of each child's wait on the operator in the state record.
 // It also posts one reminder line per interval to the hub's Slack program while the operator is away.
-// Each wait gets one, and so does each severe post the state record holds open.
 
 package dobbyengine
 
@@ -61,23 +60,7 @@ func (d *daemon) waitReminders(ctx context.Context, now time.Time) {
 	d.waitFailures.Recover("|state", "dobbyengine: the state record reads again for the wait check")
 	waits, unread := d.readWaits(now, current.Runs)
 	d.recordWaits(current.Runs, waits, unread)
-	d.remindOfWaits(ctx, now, waits, openSeverePosts(current.Runs))
-}
-
-// openSeverePosts returns the severe posts the recorded runs hold open, by slug.
-func openSeverePosts(recorded map[string]RunState) map[string][]SeverePost {
-	posts := map[string][]SeverePost{}
-	for slug, run := range recorded {
-		if len(run.Severe.Posts) > 0 {
-			posts[slug] = run.Severe.Posts
-		}
-	}
-	return posts
-}
-
-// postReminderKey is the key of an open severe post's last reminder: its slug and its key.
-func postReminderKey(slug, key string) string {
-	return slug + "|" + key
+	d.remindOfWaits(ctx, now, waits)
 }
 
 // readWaits returns the wait of each run whose batten state is running with no cancel under way, by slug.
@@ -177,21 +160,12 @@ func (d *daemon) recordWaits(recorded map[string]RunState, waits map[string]Oper
 	}
 }
 
-// remindOfWaits posts one line for each wait at least an interval old while the operator is away.
-// It also posts one for each severe post of posts at least an interval old.
-// A wait or post is reminded of only if it has no reminder or its last reminder is an interval old.
+// remindOfWaits, while the operator is away, posts one line for each wait at least an interval old.
+// A wait is posted only if it has no reminder or its last reminder is an interval old.
 // A presence other than away forgets every last reminder, so a return reminds at once of a wait past the interval.
 // A post that fails is logged at Warn and tried at the next check.
-func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[string]OperatorWaitState, posts map[string][]SeverePost) {
+func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[string]OperatorWaitState) {
 	seams := d.deps.WaitReminders
-	maps.DeleteFunc(d.lastPostReminders, func(key string, _ time.Time) bool {
-		for slug, open := range posts {
-			if slices.ContainsFunc(open, func(post SeverePost) bool { return postReminderKey(slug, post.Key) == key }) {
-				return false
-			}
-		}
-		return true
-	})
 	away, err := seams.Away()
 	if err != nil {
 		d.waitFailures.Fail("|presence", "dobbyengine: the presence is unreadable; no wait reminder", "error", err)
@@ -200,10 +174,9 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 	d.waitFailures.Recover("|presence", "dobbyengine: the presence reads again")
 	if !away {
 		clear(d.lastReminders)
-		clear(d.lastPostReminders)
 		return
 	}
-	if len(waits) == 0 && len(posts) == 0 {
+	if len(waits) == 0 {
 		return
 	}
 	interval, err := seams.Interval()
@@ -228,31 +201,5 @@ func (d *daemon) remindOfWaits(ctx context.Context, now time.Time, waits map[str
 			d.lastReminders = map[string]time.Time{}
 		}
 		d.lastReminders[slug] = now
-	}
-	d.remindOfSeverePosts(ctx, now, posts, interval)
-}
-
-// remindOfSeverePosts posts one line for each open severe post at least an interval old.
-// A post whose last reminder is less than an interval old is skipped.
-// The line names the post's key and carries no prefix the Slack relay mentions the operator on.
-// A post that fails is logged at Warn and tried at the next check.
-func (d *daemon) remindOfSeverePosts(ctx context.Context, now time.Time, posts map[string][]SeverePost, interval time.Duration) {
-	for _, slug := range slices.Sorted(maps.Keys(posts)) {
-		for _, post := range posts[slug] {
-			key := postReminderKey(slug, post.Key)
-			last, reminded := d.lastPostReminders[key]
-			if now.Sub(post.At) < interval || (reminded && now.Sub(last) < interval) {
-				continue
-			}
-			line := fmt.Sprintf("%s: severe halt %s open for %d minutes", slug, post.Key, int(now.Sub(post.At).Minutes()))
-			if err := d.deps.WaitReminders.Post(ctx, line); err != nil {
-				logger.Warn("dobbyengine: a severe post reminder was not posted; the next check tries again", "slug", slug, "key", post.Key, "error", err)
-				continue
-			}
-			if d.lastPostReminders == nil {
-				d.lastPostReminders = map[string]time.Time{}
-			}
-			d.lastPostReminders[key] = now
-		}
 	}
 }

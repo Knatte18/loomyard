@@ -30,9 +30,6 @@ func minimalEntries() map[string]minimalEntry {
 		"DarnWrite":       {darnTestEnv, emptyConfig},
 		"SamplerSession":  {newTestEnv, emptyConfig},
 		"RecordWrite":     {newTestEnv, emptyConfig},
-		"RecordSeed":      {newTestEnv, emptyConfig},
-		"AheadCheck":      {aheadCheckTestEnv, func(*testing.T, Env) Config { return aheadCheckTestConfig() }},
-		"DependencyAwait": {withLanding, func(*testing.T, Env) Config { return Config{"phase": "after-plan"} }},
 		"RaddleWrite":     {newTestEnv, func(*testing.T, Env) Config { return gatesCfg("raddle", 3) }},
 		"RaddleFile":      {newTestEnv, emptyConfig},
 		"Finalize":        {withLanding, emptyConfig},
@@ -70,10 +67,6 @@ func minimalEntries() map[string]minimalEntry {
 		},
 		"BurlerFix": {
 			env: newTestEnv,
-			cfg: func(*testing.T, Env) Config { return minimalFixConfig() },
-		},
-		"HardenFix": {
-			env: hardenTestEnv,
 			cfg: func(*testing.T, Env) Config { return minimalFixConfig() },
 		},
 		"MultiLLM": {

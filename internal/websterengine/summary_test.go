@@ -9,9 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/batcher"
-	"github.com/Knatte18/loomyard/internal/planparser"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -40,24 +37,6 @@ func readSummaryFile(t *testing.T, dir string) string {
 }
 
 const triageSectionHead = "\n\n## Integration suite triage\n\nThe `final` gate failed, but webster's triage did not attribute the failure to this run.\n"
-
-const batchGateSectionHead = "\n\n## Batch gates red on unrelated failures\n\nAn attempt of each batch below judged that its cards did not cause these failures of its batch gate.\n\n"
-
-// gateBatches are three batches in an execution order that is not their number order.
-var gateBatches = []batcher.Batch{
-	{Cards: []planparser.Card{{Number: 3, Slug: "third"}}},
-	{Cards: []planparser.Card{{Number: 1, Slug: "first"}}},
-	{Cards: []planparser.Card{{Number: 2, Slug: "second"}}},
-}
-
-// gateState returns run state whose batches 1 to 3 record the given batch gate results, nil meaning none.
-func gateState(gates map[int]*websterengine.ReportBatchGate) *websterengine.State {
-	batches := map[int]*websterengine.BatchState{}
-	for number, gate := range gates {
-		batches[number] = &websterengine.BatchState{Terminal: true, Status: websterengine.DigestStatusDone, Digest: &websterengine.Digest{Status: websterengine.DigestStatusDone, BatchGate: gate}}
-	}
-	return &websterengine.State{State: runplan.State{Batches: batches}}
-}
 
 const fixCommitsSectionHead = "\n\n## Verify gate fix commits\n\nThe verify-gate fixers' commits above the pre-fix head, and the PATTERN departures their messages declare.\n\n"
 
@@ -99,56 +78,16 @@ func TestAppendSummarySections(t *testing.T) {
 			want: "# S\n\n\n## Background shells at the run's end\n\nMaster's run ended while these background shells were still outstanding, and the run never read their results.\n\n- `first` (payload signal, outstanding 2m0s)\n- `second` (transcript signal, outstanding 1m30s)\n",
 		},
 		{
-			name: "batch gate failures: no batch gate red on unrelated failures is a no-op",
-			append: func(dir string) error {
-				return websterengine.AppendBatchGateFailures(dir, gateBatches, gateState(map[int]*websterengine.ReportBatchGate{
-					1: {Result: websterengine.BatchGateResultPassed},
-					2: nil,
-					3: {Result: websterengine.BatchGateResultFailed},
-				}))
-			},
-			want: "# S\n",
-		},
-		{
-			name: "batch gate failures: each red gate's unrelated failures follow the existing content in execution order",
-			append: func(dir string) error {
-				return websterengine.AppendBatchGateFailures(dir, gateBatches, gateState(map[int]*websterengine.ReportBatchGate{
-					1: {Result: websterengine.BatchGateResultFailed, Unrelated: []string{"cmd/lym TestPins: a pin\nno card moved"}},
-					2: {Result: websterengine.BatchGateResultPassed},
-					3: {Result: websterengine.BatchGateResultFailed, Unrelated: []string{"internal/gitkit TestClone: a clone timeout", "guard step: a stale allowlist"}},
-				}))
-			},
-			want: "# S\n" + batchGateSectionHead + "- `03-third`: internal/gitkit TestClone: a clone timeout; guard step: a stale allowlist\n- `01-first`: cmd/lym TestPins: a pin no card moved\n",
-		},
-		{
-			name: "batch gate failures: a stuck batch lists its earlier attempts' gates before its own",
-			append: func(dir string) error {
-				st := gateState(map[int]*websterengine.ReportBatchGate{1: {Result: websterengine.BatchGateResultFailed, Unrelated: []string{"last attempt"}}})
-				st.Batches[1].Status = websterengine.DigestStatusStuck
-				st.Batches[1].EarlierBatchGates = []websterengine.ReportBatchGate{{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"first attempt"}}}
-				return websterengine.AppendBatchGateFailures(dir, gateBatches, st)
-			},
-			want: "# S\n" + batchGateSectionHead + "- `01-first`: first attempt\n- `01-first`: last attempt\n",
-		},
-		{
 			name:   "integration triage: empty is a no-op",
-			append: func(dir string) error { return websterengine.AppendIntegrationTriage(dir, nil, nil) },
+			append: func(dir string) error { return websterengine.AppendIntegrationTriage(dir, nil) },
 			want:   "# S\n",
 		},
 		{
 			name: "integration triage: flaky tests are listed by identity",
 			append: func(dir string) error {
-				return websterengine.AppendIntegrationTriage(dir, []string{"TestF1", "TestF2"}, nil)
+				return websterengine.AppendIntegrationTriage(dir, []string{"TestF1", "TestF2"})
 			},
 			want: "# S\n" + triageSectionHead + "\nFlaky (passed on rerun):\n\n- `TestF1`\n- `TestF2`\n",
-		},
-		{
-			name: "integration triage: a verify command failure is listed apart by its first run's log",
-			append: func(dir string) error {
-				return websterengine.AppendIntegrationTriage(dir, []string{"TestF1"}, []string{"/v/1.log"})
-			},
-			want: "# S\n" + triageSectionHead + "\nFlaky (passed on rerun):\n\n- `TestF1`\n" +
-				"\nVerify command failed naming no failing test (passed on rerun), first run's log:\n\n- `/v/1.log`\n",
 		},
 		{
 			name: "fix commits: each fix commit and departure line follows the existing content",

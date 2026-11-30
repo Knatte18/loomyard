@@ -84,20 +84,6 @@ func procSession(pid int) (int, bool) {
 	return session, true
 }
 
-// procStartTicks reads pid's start time in clock ticks since boot, field 22 of /proc/<pid>/stat.
-// The bool is false when the process is gone or its stat cannot be parsed.
-func procStartTicks(pid int) (uint64, bool) {
-	fields, ok := procStatFields(pid)
-	if !ok || len(fields) < 20 {
-		return 0, false
-	}
-	ticks, err := strconv.ParseUint(fields[19], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return ticks, true
-}
-
 // ProcPPID reads pid's parent pid, field 4 of /proc/<pid>/stat.
 // The bool is false when the process is gone or its stat cannot be parsed.
 func ProcPPID(pid int) (int, bool) {

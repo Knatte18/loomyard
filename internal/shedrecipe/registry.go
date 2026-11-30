@@ -21,63 +21,51 @@ import (
 // init() self-registration was rejected: the entries live in packages this one imports directly.
 // Registering them from init would depend on link-time blank imports, an indirection with no benefit here.
 var registry = map[string]Constructor{
-	"Preflight":           preflightEntry,
-	"ParentAlign":         parentAlignEntry,
-	"DarnWrite":           darnWriteEntry,
-	"SamplerSession":      samplerSessionEntry,
-	LoomRecordWriteEngine: recordWriteEntry,
-	LoomSeedEngine:        recordSeedEntry,
-	"AheadCheck":          aheadCheckEntry,
-	"DependencyAwait":     dependencyAwaitEntry,
-	"Finalize":            finalizeEntry,
-	"FrictionReflect":     frictionReflectEntry,
-	"Implementer":         implementerEntry,
-	"DiscussionWrite":     discussionWriteEntry,
-	"Describe":            describeEntry,
-	"BeamUp":              beamUpEntry,
-	"BeamAwait":           beamAwaitEntry,
-	"BeamDown":            beamDownEntry,
-	EngineBlock:           blockEntry,
-	"PlanWrite":           planWriteEntry,
-	"PartsWrite":          partsWriteEntry,
-	"PartsPlanWrite":      partsPlanWriteEntry,
-	"Stub":                stubEntry,
-	"MultiLLM":            multiLLMEntry,
-	"Bouncer":             bouncerEntry,
-	"BurlerReview":        burlerReviewEntry,
-	"BurlerFix":           burlerFixEntry,
-	"HardenFix":           hardenFixEntry,
-	"WorktreeCreate":      worktreeCreateEntry,
-	"InnerRun":            innerRunEntry,
-	"SeedChild":           seedChildEntry,
-	"WorktreeTeardown":    worktreeTeardownEntry,
-	"Land":                landEntry,
-	"Command":             commandEntry,
-	"PRReview":            prReviewEntry,
-	"DriftBaseline":       driftBaselineEntry,
-	"DriftExpect":         driftExpectEntry,
-	"DriftAwait":          driftAwaitEntry,
-	"DriftVerify":         driftVerifyEntry,
-	"RaddleWrite":         raddleWriteEntry,
-	"RaddleFile":          raddleFileEntry,
+	"Preflight":        preflightEntry,
+	"ParentAlign":      parentAlignEntry,
+	"DarnWrite":        darnWriteEntry,
+	"SamplerSession":   samplerSessionEntry,
+	"RecordWrite":      recordWriteEntry,
+	"Finalize":         finalizeEntry,
+	"FrictionReflect":  frictionReflectEntry,
+	"Implementer":      implementerEntry,
+	"DiscussionWrite":  discussionWriteEntry,
+	"Describe":         describeEntry,
+	"BeamUp":           beamUpEntry,
+	"BeamAwait":        beamAwaitEntry,
+	"BeamDown":         beamDownEntry,
+	EngineBlock:        blockEntry,
+	"PlanWrite":        planWriteEntry,
+	"PartsWrite":       partsWriteEntry,
+	"PartsPlanWrite":   partsPlanWriteEntry,
+	"Stub":             stubEntry,
+	"MultiLLM":         multiLLMEntry,
+	"Bouncer":          bouncerEntry,
+	"BurlerReview":     burlerReviewEntry,
+	"BurlerFix":        burlerFixEntry,
+	"WorktreeCreate":   worktreeCreateEntry,
+	"InnerRun":         innerRunEntry,
+	"SeedChild":        seedChildEntry,
+	"WorktreeTeardown": worktreeTeardownEntry,
+	"Land":             landEntry,
+	"Command":          commandEntry,
+	"PRReview":         prReviewEntry,
+	"DriftBaseline":    driftBaselineEntry,
+	"DriftExpect":      driftExpectEntry,
+	"DriftAwait":       driftAwaitEntry,
+	"DriftVerify":      driftVerifyEntry,
+	"RaddleWrite":      raddleWriteEntry,
+	"RaddleFile":       raddleFileEntry,
 }
 
 // LoomRecordEngines are the engines whose row is a loom recipe's record row.
 // That row writes the decision record before the build segment.
-var LoomRecordEngines = []string{"DiscussionWrite", LoomRecordWriteEngine}
-
-// LoomRecordWriteEngine is the engine of a loom recipe's Record-Write row.
-const LoomRecordWriteEngine = "RecordWrite"
-
-// LoomSeedEngine is the engine whose row is a loom recipe's seed row.
-// That row writes a missing decision record from the board entry's stored record, beside or in place of the record row.
-const LoomSeedEngine = "RecordSeed"
+var LoomRecordEngines = []string{"DiscussionWrite", "RecordWrite"}
 
 // LoomBuildEngines are the engines whose row is a loom recipe's build row.
 // That row is the one in the build segment that turns the record into the change.
 // A beam's BeamAwait row is one: the members' runs make the change while it holds the run.
-// A hardener recipe's HardenFix row is one: it sits in the segment ring its Bouncer row gates.
-var LoomBuildEngines = []string{"Implementer", "DarnWrite", "BeamAwait", "SamplerSession", "HardenFix"}
+var LoomBuildEngines = []string{"Implementer", "DarnWrite", "BeamAwait", "SamplerSession"}
 
 // LoomFinalizeEngine is the engine whose row lands a loom recipe's change and ends its on_done path.
 const LoomFinalizeEngine = "Finalize"

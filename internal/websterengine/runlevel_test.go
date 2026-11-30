@@ -252,7 +252,7 @@ func roleEngineRefusalCase(name string, fresh bool, roleKey, engineQuoted string
 			return nil
 		},
 		msgContains: []string{engineQuoted},
-		wayForward:  []string{"set webster." + roleKey + " in webster.yaml", "audits forks"},
+		wayForward:  []string{"set " + roleKey + " in webster.yaml", "audits forks"},
 		check: func(t *testing.T, fx *runFixture, _ error) {
 			stateAfter, outcomeAfter, dirAfter := snapshotWebsterDir(t, fx)
 			if !bytes.Equal(stateAfter, stateBefore) {
@@ -315,7 +315,7 @@ func TestRun_RefusesBeforeSpawn(t *testing.T) {
 			},
 			errIs:       shuttleengine.ErrRequirementsUnmet,
 			msgContains: []string{`engine "fake"`, "master", "lym config webster"},
-			wayForward:  []string{"set webster.master in webster.yaml", "lym config webster"},
+			wayForward:  []string{"set master in webster.yaml", "lym config webster"},
 			check: func(t *testing.T, fx *runFixture, err error) {
 				if strings.Contains(err.Error(), "transient") {
 					t.Errorf("Run() error = %q; want no transient clause on a requirements refusal", err)
@@ -533,9 +533,6 @@ func TestRun_RefusesBeforeSpawn(t *testing.T) {
 		},
 		deadEndRefusalCase("a dead recovery that earns no retry", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusDead, Recoveries: 1},
 			"batch 01-batch1 is dead and its recovery earns no retry"),
-		deadEndRefusalCase("a dead recovery quotes its strand's last message", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusDead, Recoveries: 1,
-			Digest: &websterengine.Digest{Status: websterengine.DigestStatusDead, DeadReason: websterengine.DeadReasonAsking, LastMessage: "Keep the old flag?"}},
-			"batch 01-batch1 is dead and its recovery earns no retry (its last message: Keep the old flag?)"),
 		deadEndRefusalCase("a stuck batch whose recoveries are spent", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusStuck, Recoveries: 2},
 			"batch 01-batch1 is stuck and has had its 2 recoveries"),
 		{
@@ -1342,7 +1339,7 @@ func TestRun_EntryHousekeeping(t *testing.T) {
 						t.Errorf("live state.json still carries the stale fingerprint; want it reinitialized fresh")
 					}
 					if got := loadRunState(t, fx).Partition; len(got) != 1 || !slices.Equal(got[0].Cards, []string{"01-batch1"}) || got[0].Profile != "identity" {
-						t.Errorf("reinitialized State.Partition = %+v; want the told batchifier's partition recorded by the --fresh init", got)
+						t.Errorf("reinitialized State.Partition = %+v; want the active batchifier's partition recorded by the --fresh init", got)
 					}
 
 					if _, statErr := os.Stat(reportPath); !os.IsNotExist(statErr) {
@@ -1662,26 +1659,7 @@ func TestRun_MasterSpawn(t *testing.T) {
 			},
 		},
 		{
-			// The parent audit and accept-audit read both after the spawn.
-			name:  "the friction note path and the records side's base are persisted",
-			cards: 1,
-			prepare: func(t *testing.T, fx *runFixture) {
-				fx.Deps.FrictionDir = t.TempDir()
-				writeWorktreeFile(t, fx.Worktree, "_lym/kept.txt", "records")
-			},
-			check: func(t *testing.T, fx *runFixture) {
-				st := loadRunState(t, fx)
-				note := filepath.Join(fx.Deps.FrictionDir, "webster-master.md")
-				if !slices.Equal(st.MasterNotePaths, []string{note}) || !strings.Contains(fx.Starter.startCalls[0].Prompt, note) {
-					t.Errorf("State.MasterNotePaths = %q; want [%q], the note the prompt names", st.MasterNotePaths, note)
-				}
-				if st.MasterRecordsBase != fx.Git.head {
-					t.Errorf("State.MasterRecordsBase = %q; want the records side's HEAD %q", st.MasterRecordsBase, fx.Git.head)
-				}
-			},
-		},
-		{
-			// The partition is formed once by the told batchifier and recorded before the spawn.
+			// The partition is formed once by the active batchifier and recorded before the spawn.
 			name:  "a first init under a grouping batcher records the partition with each batch's profile and estimate",
 			cards: 2,
 			prepare: func(t *testing.T, fx *runFixture) {
@@ -1919,44 +1897,6 @@ func TestRun_DoneOutcome(t *testing.T) {
 	const fabricCommand = "cat FABRICREF/webster/state.json"
 	passingGate := &shuttleengine.GateOutcome{Passed: true, Attempts: 1, Entries: []shuttleengine.GateEntryOutcome{{Name: "verify", Attempts: 1, State: shuttleengine.GateEntryPassed}}}
 	failingGate := &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Reason: "the verify command failed twice", Entries: []shuttleengine.GateEntryOutcome{{Name: "verify", Attempts: 2, State: shuttleengine.GateEntryFailed}}}
-	// Each of these states is the record of a run whose earlier Master was given a friction note.
-	// The prepare of the row that uses one names the note.
-	noteState := func() *websterengine.State {
-		return &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-			1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-		}}}
-	}
-	resumedNoteState, legacyKeyState, unwrittenNoteState, notesOffState := noteState(), noteState(), noteState(), noteState()
-	// writeEarlierNote turns friction notes on and writes the earlier Master's note, returning its path.
-	writeEarlierNote := func(t *testing.T, fx *runFixture) string {
-		t.Helper()
-		fx.Deps.FrictionDir = t.TempDir()
-		earlier := filepath.Join(fx.Deps.FrictionDir, "webster-master.md")
-		if err := os.WriteFile(earlier, []byte("earlier Master's note\n"), 0o644); err != nil {
-			t.Fatalf("write the earlier Master's note: %v", err)
-		}
-		return earlier
-	}
-	auditBothNotes := func(fx *runFixture) shuttleengine.ForkAudit {
-		earlier := filepath.Join(fx.Deps.FrictionDir, "webster-master.md")
-		latest := filepath.Join(fx.Deps.FrictionDir, "webster-master-2.md")
-		return shuttleengine.ForkAudit{ParentWrites: []string{earlier, latest}, Forks: forkReports(1)}
-	}
-	// checkNotes asserts a done run with no parent-write finding whose state lists exactly want.
-	checkNotes := func(t *testing.T, fx *runFixture, result websterengine.RunResult, want ...string) {
-		t.Helper()
-		if result.Outcome != "done" || warningsContain(result.Warnings, "parent-write") {
-			t.Errorf("RunResult = outcome %q, warnings %v; want done with no parent-write finding", result.Outcome, result.Warnings)
-		}
-		if got := loadRunState(t, fx).MasterNotePaths; !slices.Equal(got, want) {
-			t.Errorf("State.MasterNotePaths = %q; want %q", got, want)
-		}
-	}
-	checkBothNotes := func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-		t.Helper()
-		checkNotes(t, fx, result, filepath.Join(fx.Deps.FrictionDir, "webster-master.md"), filepath.Join(fx.Deps.FrictionDir, "webster-master-2.md"))
-	}
-	var notesOffNote string
 	cases := []struct {
 		name    string
 		cards   int
@@ -2051,99 +1991,7 @@ func TestRun_DoneOutcome(t *testing.T) {
 			},
 		},
 		{
-			name:    "Master's write to the friction note its prompt names leaves the run done",
-			cards:   1,
-			session: "master-session-note",
-			prepare: func(t *testing.T, fx *runFixture) { fx.Deps.FrictionDir = t.TempDir() },
-			state: &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-				1: {Slug: "batch1", Kind: "fork", Terminal: true, Status: "done"},
-			}}},
-			audit: func(fx *runFixture) shuttleengine.ForkAudit {
-				note := filepath.Join(fx.Deps.FrictionDir, "webster-master.md")
-				return shuttleengine.ForkAudit{ParentWrites: []string{note}, Forks: forkReports(1)}
-			},
-			batchesDone: 1,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				if result.Outcome != "done" || warningsContain(result.Warnings, "parent-write") {
-					t.Errorf("RunResult = outcome %q, warnings %v; want done with no parent-write finding", result.Outcome, result.Warnings)
-				}
-			},
-		},
-		{
-			// The earlier note exists, so the resumed Master's prompt names webster-master-2.md.
-			name:    "a resumed Master's write to the note an earlier Master's prompt named leaves the run done",
-			cards:   1,
-			session: "master-session-resumed-note",
-			prepare: func(t *testing.T, fx *runFixture) {
-				resumedNoteState.MasterNotePaths = []string{writeEarlierNote(t, fx)}
-			},
-			state:       resumedNoteState,
-			audit:       auditBothNotes,
-			batchesDone: 1,
-			check:       checkBothNotes,
-		},
-		{
-			name:    "a note recorded under the single-path key stays Master's own on resume",
-			cards:   1,
-			session: "master-session-legacy-note",
-			prepare: func(t *testing.T, fx *runFixture) {
-				legacyKeyState.MasterNotePath = writeEarlierNote(t, fx)
-			},
-			state:       legacyKeyState,
-			audit:       auditBothNotes,
-			batchesDone: 1,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				checkBothNotes(t, fx, result)
-				saved, err := os.ReadFile(filepath.Join(fx.Deps.Geom.WebsterDir, "state.json"))
-				if err != nil {
-					t.Fatalf("read saved state.json: %v", err)
-				}
-				if strings.Contains(string(saved), `"masterNotePath"`) {
-					t.Errorf("state.json = %s; want the single-path key dropped", saved)
-				}
-			},
-		},
-		{
-			// No file exists at the listed path, so the resumed Master's prompt names it again.
-			name:    "a note path an earlier Master never wrote is listed once",
-			cards:   1,
-			session: "master-session-unwritten-note",
-			prepare: func(t *testing.T, fx *runFixture) {
-				fx.Deps.FrictionDir = t.TempDir()
-				unwrittenNoteState.MasterNotePaths = []string{filepath.Join(fx.Deps.FrictionDir, "webster-master.md")}
-				// The single-path key repeats the listed path.
-				unwrittenNoteState.MasterNotePath = unwrittenNoteState.MasterNotePaths[0]
-			},
-			state: unwrittenNoteState,
-			audit: func(fx *runFixture) shuttleengine.ForkAudit {
-				note := filepath.Join(fx.Deps.FrictionDir, "webster-master.md")
-				return shuttleengine.ForkAudit{ParentWrites: []string{note}, Forks: forkReports(1)}
-			},
-			batchesDone: 1,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				checkNotes(t, fx, result, filepath.Join(fx.Deps.FrictionDir, "webster-master.md"))
-			},
-		},
-		{
-			name:    "a resume with friction notes off keeps the earlier note and records no empty path",
-			cards:   1,
-			session: "master-session-notes-off",
-			prepare: func(t *testing.T, fx *runFixture) {
-				notesOffNote = writeEarlierNote(t, fx)
-				notesOffState.MasterNotePaths = []string{notesOffNote}
-				fx.Deps.FrictionDir = ""
-			},
-			state: notesOffState,
-			audit: func(*runFixture) shuttleengine.ForkAudit {
-				return shuttleengine.ForkAudit{ParentWrites: []string{notesOffNote}, Forks: forkReports(1)}
-			},
-			batchesDone: 1,
-			check: func(t *testing.T, fx *runFixture, result websterengine.RunResult) {
-				checkNotes(t, fx, result, notesOffNote)
-			},
-		},
-		{
-			name:    "run end writes each recorded summary section once and warns no earlier finding again",
+			name:    "a finding an earlier record-batch warned on is not warned again",
 			cards:   3,
 			session: "master-session-spawn",
 			state: &websterengine.State{
@@ -2155,11 +2003,7 @@ func TestRun_DoneOutcome(t *testing.T) {
 						batch.AuditWarnings = []websterengine.AuditWarning{{Identity: "master-session-spawn/parent:named-spawn:1", Class: "named-spawn", Detail: "master spawned a named agent"}}
 						return batch
 					}(),
-					3: func() *websterengine.BatchState {
-						batch := doneBatch("batch3", "master-session-spawn")
-						batch.Digest = &websterengine.Digest{Status: websterengine.DigestStatusDone, BatchGate: &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}}
-						return batch
-					}(),
+					3: doneBatch("batch3", "master-session-spawn"),
 				}},
 			},
 			audit: func(*runFixture) shuttleengine.ForkAudit {
@@ -2182,12 +2026,6 @@ func TestRun_DoneOutcome(t *testing.T) {
 				}
 				if n := strings.Count(summary, "master spawned a named agent"); n != 1 {
 					t.Errorf("summary.md carries the batch 2 warning %d times; want once:\n%s", n, summary)
-				}
-				if n := strings.Count(summary, "## Batch gates red on unrelated failures"); n != 1 {
-					t.Errorf("summary.md carries %d batch gate section(s); want 1:\n%s", n, summary)
-				}
-				if !strings.Contains(summary, "- `03-batch3`: pkg TestX: a timeout\n") {
-					t.Errorf("summary.md lacks batch 3's batch gate bullet:\n%s", summary)
 				}
 			},
 		},

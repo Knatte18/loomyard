@@ -1,10 +1,7 @@
 // memorycap_linux_test.go covers what a memory-capped run does on Linux alone.
 // A scope reports the kernel's kill, and a host with no user manager fails the child's own allocation.
 // A kill at the cap, of the child or of one of its children, ends what is left in the scope.
-// The holder that keeps the scope ends with the run and is never a child of the command.
-// A scope that never starts, ignores the cap or lacks setsid is an error,
-// and a cancel still ends a capped run through its process group.
-// A scoped run's scope holds the low CPU weight, and one with no cap of its own keeps its caller's.
+// A scope that never starts is an error, and a cancel still ends a capped run through its process group.
 
 package proc_test
 
@@ -16,7 +13,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -107,148 +103,33 @@ func TestRunMemoryCapped_AKillOfAChildLeavesTheCommandRunningAndEndsItsScope(t *
 	requireProcessGone(t, pid)
 }
 
-func TestRunScopedVia_TheScopeHoldsALowCPUWeightAndItsMemoryLimit(t *testing.T) {
+func TestRunMemoryCappedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	if !proc.MemoryCapCoversTree() {
 		t.Skip("this host has no systemd user manager that caps a scope's memory")
 	}
 
-	ownMax, err := os.ReadFile(filepath.Join(proc.CgroupMount, cgroupOf(t, proc.SelfCgroupFile), "memory.max"))
-	if err != nil {
-		t.Fatalf("read this process's memory.max: %v", err)
-	}
-	// A host that does not account swap has no memory.swap.max to read.
-	ownSwap := "none"
-	if data, err := os.ReadFile(filepath.Join(proc.CgroupMount, cgroupOf(t, proc.SelfCgroupFile), "memory.swap.max")); err == nil {
-		ownSwap = strings.TrimSpace(string(data))
-	}
-	cappedSwap := "0"
-	if ownSwap == "none" {
-		cappedSwap = "none"
-	}
-	// A caller with no memory limit has none to keep, so its scope sets no swap limit either.
-	keptSwap := ownSwap
-	if strings.TrimSpace(string(ownMax)) == "max" && ownSwap != "none" {
-		keptSwap = "max"
-	}
-	tests := []struct {
-		name  string
-		limit int64
-		// wantMax and wantSwap are the memory.max and memory.swap.max the scope holds.
-		wantMax  string
-		wantSwap string
-	}{
-		{"ACappedRunHoldsItsCap", testMemoryCap, strconv.Itoa(testMemoryCap), cappedSwap},
-		{"ARunWithNoCapKeepsTheCallersCgroupLimit", 0, strings.TrimSpace(string(ownMax)), keptSwap},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			// The shell prints its cgroup and that cgroup's memory.max and memory.swap.max.
-			// It then prints the cgroup's cpu.weight, or none where the cpu controller does not reach it.
-			script := `while IFS= read -r l; do case $l in 0::*) c=${l#0::};; esac; done < ` + proc.SelfCgroupFile + `; ` +
-				`d=` + proc.CgroupMount + `$c; echo "$c"; cat "$d/memory.max"; cat "$d/memory.swap.max" 2>/dev/null || echo none; ` +
-				`cat "$d/cpu.weight" 2>/dev/null || echo none`
-			cmd := exec.Command("sh", "-c", script)
-			var out bytes.Buffer
-			cmd.Stdout = &out
-			if _, err := proc.RunScopedVia(cmd, tt.limit, func(cmd *exec.Cmd) (func() error, error) {
-				if err := cmd.Start(); err != nil {
-					return nil, err
-				}
-				return cmd.Wait, nil
-			}); err != nil {
-				t.Fatalf("RunScopedVia(limit %d) = %v, output %q; want no error", tt.limit, err, out.String())
-			}
-			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
-			if len(lines) != 4 {
-				t.Fatalf("the scoped shell printed %q; want its cgroup, memory.max, memory.swap.max and cpu.weight", out.String())
-			}
-			if own := cgroupOf(t, proc.SelfCgroupFile); lines[0] == own {
-				t.Errorf("the scoped shell's cgroup = %q; want a scope of its own, not this process's", lines[0])
-			}
-			if lines[1] != tt.wantMax {
-				t.Errorf("the scope's memory.max = %q; want %q", lines[1], tt.wantMax)
-			}
-			if lines[2] != tt.wantSwap {
-				t.Errorf("the scope's memory.swap.max = %q; want %q", lines[2], tt.wantSwap)
-			}
-			if lines[3] == "none" {
-				t.Skip("this user manager does not hand the cpu controller to its scopes")
-			}
-			if lines[3] != "1" {
-				t.Errorf("the scope's cpu.weight = %q; want 1", lines[3])
-			}
-		})
-	}
-}
-
-// cgroupOf returns the cgroup v2 path the cgroup file at path names.
-func cgroupOf(t *testing.T, path string) string {
-	t.Helper()
-	listing, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	for _, line := range strings.Split(string(listing), "\n") {
-		if cgroup, found := strings.CutPrefix(line, "0::"); found {
-			return cgroup
+	// The shell runs the hog the cap kills as a plain child and exits 0, so only the tree saw a kill.
+	hog := memoryHog(t, hogOverCap)
+	cmd := exec.Command("sh", "-c", `"$0"; echo survived`, hog.Path)
+	cmd.Env = hog.Env
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	starts := 0
+	treeKilled, err := proc.RunMemoryCappedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
+		starts++
+		if err := cmd.Start(); err != nil {
+			return nil, err
 		}
-	}
-	t.Fatalf("%s holds no cgroup v2 path: %q", path, listing)
-	return ""
-}
-
-func TestRunScopedVia_StartsThroughItsStartAndReportsAChildKilledAtTheCap(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	if !proc.MemoryCapCoversTree() {
-		t.Skip("this host has no systemd user manager that caps a scope's memory")
-	}
-
-	tests := []struct {
-		name  string
-		start proc.StartFunc
-	}{
-		{"AStartThatReturnsAtOnce", func(cmd *exec.Cmd) (func() error, error) {
-			if err := cmd.Start(); err != nil {
-				return nil, err
-			}
-			return cmd.Wait, nil
-		}},
-		// A start that returns only once the command has ended stands in for a caller slow to read the scope.
-		// The kill must still be seen after the command's own processes are gone.
-		{"AStartThatReturnsOnceTheCommandHasEnded", func(cmd *exec.Cmd) (func() error, error) {
-			if err := cmd.Start(); err != nil {
-				return nil, err
-			}
-			err := cmd.Wait()
-			return func() error { return err }, nil
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			// The shell runs the hog the cap kills as a plain child and exits 0, so only the tree saw a kill.
-			hog := memoryHog(t, hogOverCap)
-			cmd := exec.Command("sh", "-c", `"$0"; echo survived`, hog.Path)
-			cmd.Env = hog.Env
-			var out bytes.Buffer
-			cmd.Stdout = &out
-			starts := 0
-			treeKilled, err := proc.RunScopedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
-				starts++
-				return tt.start(cmd)
-			})
-			if !treeKilled || err != nil || starts != 1 || out.String() != "survived\n" {
-				t.Errorf("RunScopedVia of a shell whose child keeps %d MB under %d = tree killed %v, %v, %d starts, output %q; want a tree kill, no error, one start and survived", hogOverCap, testMemoryCap, treeKilled, err, starts, out.String())
-			}
-		})
+		return cmd.Wait, nil
+	})
+	if !treeKilled || err != nil || starts != 1 || out.String() != "survived\n" {
+		t.Errorf("RunMemoryCappedVia of a shell whose child keeps %d MB under %d = tree killed %v, %v, %d starts, output %q; want a tree kill, no error, one start and survived", hogOverCap, testMemoryCap, treeKilled, err, starts, out.String())
 	}
 }
 
-func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
+func TestRunMemoryCappedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	if !proc.MemoryCapCoversTree() {
@@ -257,7 +138,7 @@ func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 
 	// The shell kills itself with SIGKILL, as a process cap or an operator does, so the kernel's cap kills nothing.
 	cmd := exec.Command("sh", "-c", "kill -9 $$")
-	treeKilled, err := proc.RunScopedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
+	treeKilled, err := proc.RunMemoryCappedVia(cmd, testMemoryCap, func(cmd *exec.Cmd) (func() error, error) {
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -265,62 +146,7 @@ func TestRunScopedVia_ASigkillFromOutsideIsNoKillAtTheCap(t *testing.T) {
 	})
 	var exitErr *exec.ExitError
 	if treeKilled || !errors.As(err, &exitErr) {
-		t.Errorf("RunScopedVia of a shell that kills itself = tree killed %v, %v; want no tree kill and the shell's *exec.ExitError", treeKilled, err)
-	}
-}
-
-//testtiming:keep pins that the scope is removed once a capped run with no kill returns, which no covering test checks
-func TestRunMemoryCapped_TheHolderEndsOnceACappedRunWithNoKillReturns(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	if !proc.MemoryCapCoversTree() {
-		t.Skip("this host has no systemd user manager that caps a scope's memory")
-	}
-
-	cmd := exec.Command("cat", proc.SelfCgroupFile)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if killed, err := proc.RunMemoryCapped(cmd, testMemoryCap); killed || err != nil {
-		t.Fatalf("capped run of cat = killed %v, %v; want no kill and no error", killed, err)
-	}
-	var scopeDir string
-	for _, line := range strings.Split(out.String(), "\n") {
-		if cgroup, found := strings.CutPrefix(line, "0::"); found {
-			scopeDir = filepath.Join(proc.CgroupMount, cgroup)
-		}
-	}
-	if scopeDir == "" {
-		t.Fatalf("the capped cat printed %q; want a line for its cgroup v2 path", out.String())
-	}
-	// The scope is removed once its last process, the holder, has ended.
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(scopeDir); errors.Is(err, os.ErrNotExist) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the scope %s still existed a minute after the capped run returned", scopeDir)
-		}
-	}
-}
-
-func TestRunMemoryCapped_TheHolderIsNeverAChildOfTheCommand(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	if !proc.MemoryCapCoversTree() {
-		t.Skip("this host has no systemd user manager that caps a scope's memory")
-	}
-
-	if children, _ := filepath.Glob("/proc/self/task/*/children"); len(children) == 0 {
-		t.Skip("this kernel does not list a process's children in /proc")
-	}
-
-	// The shell becomes cat, which lists the children of its own pid.
-	cmd := exec.Command("sh", "-c", "exec cat /proc/self/task/*/children")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	killed, err := proc.RunMemoryCapped(cmd, testMemoryCap)
-	if killed || err != nil || out.Len() != 0 {
-		t.Errorf("capped run of a command listing its children = killed %v, %v, output %q; want no kill, no error and no children", killed, err, out.String())
+		t.Errorf("RunMemoryCappedVia of a shell that kills itself = tree killed %v, %v; want no tree kill and the shell's *exec.ExitError", treeKilled, err)
 	}
 }
 
@@ -337,59 +163,15 @@ func requireProcessGone(t *testing.T, pid int) {
 	}
 }
 
-func TestRunMemoryCapped_AScopeNotHeldToTheCapIsAnErrorAndNeverRunsTheCommand(t *testing.T) {
-	tiergate.Require(t, 1)
-	// The stand-in that ignores the cap drops systemd-run's options and runs the rest in the test's own cgroup.
-	// That cgroup's memory.max is not the cap, as with a user manager that ignores MemoryMax.
-	// It is written before the test goes parallel:
-	// a parallel test's fork could otherwise inherit the open write and fail its exec with ETXTBSY.
-	ignoringStarter := filepath.Join(t.TempDir(), "systemd-run")
-	script := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"
-	if err := os.WriteFile(ignoringStarter, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// starter is the path of the program that stands in for systemd-run.
-		starter string
-	}{
-		// /bin/false stands in for a systemd-run that cannot create the scope: it exits 1 before it runs the command.
-		{"AScopeThatNeverStarts", "/bin/false"},
-		{"AScopeThatIgnoresTheCap", ignoringStarter},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			cmd := exec.Command("echo", "ran")
-			var out bytes.Buffer
-			cmd.Stdout = &out
-			killed, err := proc.RunMemoryCappedWithStarter(cmd, testMemoryCap, tt.starter)
-			var exitErr *exec.ExitError
-			if !errors.Is(err, proc.ErrMemoryCap) || errors.As(err, &exitErr) || killed || out.Len() != 0 {
-				t.Errorf("RunMemoryCapped in a scope not held to the cap = killed %v, %v, output %q; want no kill, no output and an error wrapping proc.ErrMemoryCap, never an *exec.ExitError", killed, err, out.String())
-			}
-		})
-	}
-}
-
-//testtiming:keep pins the ErrMemoryCap refusal of a scope held to the cap whose PATH has no setsid, a shell branch coverage cannot see
-func TestRunMemoryCapped_AScopeWithoutSetsidIsAnErrorAndNeverRunsTheCommand(t *testing.T) {
+func TestRunMemoryCapped_AScopeThatNeverStartsIsAnErrorAndNotTheCommandsExit(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	if !proc.MemoryCapCoversTree() {
-		t.Skip("this host has no systemd user manager that caps a scope's memory")
-	}
 
-	cmd := exec.Command("echo", "ran")
-	cmd.Env = append(os.Environ(), "PATH="+t.TempDir())
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	killed, err := proc.RunMemoryCapped(cmd, testMemoryCap)
+	// /bin/false stands in for a systemd-run that cannot create the scope: it exits 1 before it runs the command.
+	killed, err := proc.RunMemoryCappedWithStarter(exec.Command("echo", "never runs"), testMemoryCap, "/bin/false")
 	var exitErr *exec.ExitError
-	if !errors.Is(err, proc.ErrMemoryCap) || errors.As(err, &exitErr) || killed || out.Len() != 0 {
-		t.Errorf("RunMemoryCapped in a scope with no setsid = killed %v, %v, output %q; want no kill, no output and an error wrapping proc.ErrMemoryCap, never an *exec.ExitError", killed, err, out.String())
+	if !errors.Is(err, proc.ErrMemoryCap) || errors.As(err, &exitErr) || killed {
+		t.Errorf("RunMemoryCapped with a starter that fails at once = killed %v, %v; want no kill and an error wrapping proc.ErrMemoryCap, never an *exec.ExitError", killed, err)
 	}
 }
 

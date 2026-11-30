@@ -79,21 +79,7 @@ type OutputPointer struct {
 	// That verdict is recorded as counted, never halts on the budget, and restarts the episode count.
 	// Only a producer that starts a generation sets it, once per generation.
 	GenerationStart bool
-	// StuckCause names why a Stuck verdict stopped, for a rule outside the producer that settles that cause.
-	// The engine copies it onto the Stuck's history entry, never routes on it, and ignores it on every other outcome.
-	StuckCause StuckCause
 }
-
-// StuckCause names why a producer's Stuck verdict stopped, where a rule outside the producer settles that cause.
-// The set is closed at the constants below, and the empty cause names none.
-type StuckCause string
-
-const (
-	// StuckGateAttempts is a Stuck after the call's gate ran out of attempts with a check still failing.
-	StuckGateAttempts StuckCause = "gate-attempts"
-	// StuckSessionTimeout is a Stuck after the call's agent session started and ran past its time limit.
-	StuckSessionTimeout StuckCause = "session-timeout"
-)
 
 // ShedProducer is the seam Shed drives once per iteration.
 // Call runs one producer to a verdict and reports it, an optional output pointer, and a hard error.

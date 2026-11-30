@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -630,10 +629,6 @@ func TestCheckDecisionIDs(t *testing.T) {
 			},
 		},
 		{
-			name:   "IDOnUnindentedContinuationLineIsCovered",
-			record: record(twoDecisions, accept("- D1 holds,\nand so does D2.\n")),
-		},
-		{
 			name:   "IDInsideNonBulletProseIsNotCovered",
 			record: record("### D1 — x\n\nDecision: a.\n", accept("D1 is prose, not a bullet.\n")),
 			want:   []want{{"decision-not-in-acceptance", []string{"D1 "}}},
@@ -667,67 +662,6 @@ func TestCheckDecisionIDs(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDecisionTexts(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		name   string
-		record string
-		want   map[string]string
-	}{
-		{
-			"EachDecisionRunsToTheNextH3",
-			"## Decisions\n\n### D1 — a\n\nx.\n\n#### Detail\n\ny.\n\n### D2 — b\n\nz.\n\n## Constraints\n\nc.\n",
-			map[string]string{"D1": "### D1 — a\n\nx.\n\n#### Detail\n\ny.", "D2": "### D2 — b\n\nz."},
-		},
-		{
-			"AddedEntryAndMalformedHeadingEndTheDecisionBeforeThem",
-			"## Decisions\n\n### D1 — a\n\nx.\n\n### Added after Discussion (orch, 2026-10-28): t\n\nadded.\n\n### D2 — b\n\ny.\n\n### Some decision\n\nloose.\n",
-			map[string]string{"D1": "### D1 — a\n\nx.", "D2": "### D2 — b\n\ny."},
-		},
-		{
-			"FencedHeadingStaysInTheDecision",
-			"## Decisions\n\n### D1 — a\n\n```\n### D9 — x\n```\n",
-			map[string]string{"D1": "### D1 — a\n\n```\n### D9 — x\n```"},
-		},
-		{"RepeatedIDKeepsItsFirstText", "## Decisions\n\n### D1 — a\n\nfirst.\n\n### D1 — b\n\nsecond.\n", map[string]string{"D1": "### D1 — a\n\nfirst."}},
-		{"NoDecisionsSection", "# Record\n\n## Goal\n\nbody.\n", nil},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			path := filepath.Join(t.TempDir(), "decision-record.md")
-			if err := os.WriteFile(path, []byte(tt.record), 0o644); err != nil {
-				t.Fatalf("write record: %v", err)
-			}
-			got, err := DecisionTexts(path)
-			if err != nil {
-				t.Fatalf("DecisionTexts() error = %v; want nil", err)
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("DecisionTexts() = %q; want %q", got, tt.want)
-			}
-		})
-	}
-
-	t.Run("MissingRecord", func(t *testing.T) {
-		t.Parallel()
-		got, err := DecisionTexts(filepath.Join(t.TempDir(), "absent.md"))
-		if got != nil || err != nil {
-			t.Errorf("DecisionTexts(absent) = %v, %v; want nil, nil", got, err)
-		}
-	})
-
-	t.Run("EmptyRecordPath", func(t *testing.T) {
-		t.Parallel()
-		got, err := DecisionTexts("")
-		if got != nil || err != nil {
-			t.Errorf("DecisionTexts(\"\") = %v, %v; want nil, nil", got, err)
-		}
-	})
 }
 
 func TestDecisionIDs(t *testing.T) {

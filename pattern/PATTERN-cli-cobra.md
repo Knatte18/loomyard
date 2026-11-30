@@ -1,6 +1,6 @@
 # PATTERN-cli-cobra
 
-Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`; the farm server `cmd/lymfarm` (new) is the one other program.
+Adding or wiring a CLI module: a cobra subtree under one root in `cmd/lym/main.go`; standalone wiring only through `internal/cliwire`.
 
 ## Cobra subtree
 
@@ -38,11 +38,6 @@ Every lym CLI module is a cobra subtree assembled under one root in `cmd/lym/mai
   Without it, an operator verb on a terminal prints its readable summary.
   A command's own local `--envelope` flag, such as `lym creel read`, shadows it.
 
-`cmd/lymfarm` is the farm server's own program.
-It parses its own flags and mounts no cobra tree,
-so `newRoot`'s checks do not walk it and `cmd/lym/registration_test.go` names no package of it.
-The rule's set of programs is held by review; no test enforces it.
-
 ### Interactive-handoff exception
 
 Narrow and per-command, covering:
@@ -66,8 +61,7 @@ Deviations:
   It calls the cleanup functions of `battencli`, `boardengine`, `orchengine`, `logger` and `lymtemp`.
 - `adoptcli` calls the functions of `fabricengine`, `pairteardown`, `boardengine`, `tenderengine`, `tendercli`, `battencli`, `battenshed`, `buildvcs` and `landingshed`, with no engine package of its own.
 - `beamcli` calls the functions of `fabricengine`, `boardengine`, `hubgeom` and `battencli`, with no engine package of its own.
-- `machinecli` calls the functions of `machinename`, `beamcli`, `boardengine`, `fabricengine`, `hubregistry`, `hubgeom` and `pairteardown`, with no engine package of its own.
-- `hardencli` calls the functions of `hardenshed`, `loomcli`, `fabriccli`, `fabricengine`, `configengine`, `shedrun`, `buildvcs` and `selfexec`, with no engine package of its own.
+- `machinecli` calls the functions of `machinename`, `boardengine`, `fabricengine` and `hubregistry`, with no engine package of its own.
 
 ## Sole wiring
 

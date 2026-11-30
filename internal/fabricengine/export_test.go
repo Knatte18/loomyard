@@ -1,4 +1,4 @@
-// export_test.go exposes the warp and weft fields.
+// export_test.go exposes newPaired and the warp and weft fields.
 // It also exposes the destructive gate's unexported executors and ownership predicates.
 // Files in package fabricengine_test drive them directly, not through an application-level verb;
 // that verb's own higher-level checks would short-circuit before the gate is reached.
@@ -16,20 +16,12 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
-
-// PushClassifiedSnapshotForTest runs the push of one side at path and returns the snapshot its phases read.
-func PushClassifiedSnapshotForTest(hubPath, side, path string, opts SyncOptions) (fabriccore.Snapshot, error) {
-	job := &pushJob{rec: NewMutations(hubPath), hubPath: hubPath, side: side, path: path, opts: opts, repo: gitrepo.New(path)}
-	return job.run(nil)
-}
 
 // SetGCAutoThresholdForTest sets the loose-object estimate above which t's removal gc packs a store.
 // It sets the threshold on the one Topology, so parallel tests inject per instance.
@@ -49,15 +41,6 @@ func SetScratchBeforeLinkHookForTest(t *testing.T, hook func()) {
 
 	scratchBeforeLinkHook = hook
 	t.Cleanup(func() { scratchBeforeLinkHook = nil })
-}
-
-// SetSeedPushHookForTest sets seedPushHook until the test ends.
-// The hook receives the origin ref about to be pushed, so a test can move origin before either seed push.
-// It changes process-global state, so the calling test must not be parallel.
-func SetSeedPushHookForTest(t *testing.T, hook func(ref string)) {
-	t.Helper()
-	seedPushHook = hook
-	t.Cleanup(func() { seedPushHook = nil })
 }
 
 // SetAnchorFailHookForTest makes every anchor change t begins afterwards call hook around its weft commit or branch move.
@@ -84,26 +67,11 @@ func SetScratchPathTrackedForTest(t *testing.T, fn func(worktreeDir, relPath str
 	t.Cleanup(func() { scratchPathTracked = PathTracked })
 }
 
-// RunStatusFileForTest returns the path of slug's status record at prime, as the installed run-records seam names it.
-func RunStatusFileForTest(prime *lymcwd.Location, slug string) string {
-	return installedRunRecordPaths.Load().StatusFile(prime, slug)
-}
-
-// ReadSnapshotForTest reads one phase of a fresh snapshot with a reader over hub and stores.
-func ReadSnapshotForTest(hub string, stores map[fabriccore.Store]string, phase fabriccore.Phase, fields []fabriccore.Field) (fabriccore.Snapshot, error) {
-	var snapshot fabriccore.Snapshot
-	err := snapshotReader{hub: hub, stores: stores}.read(phase, fields, &snapshot)
-	return snapshot, err
-}
-
-// WritePendingTeardownForTest writes record as a pending teardown of hub; its way forward is not written.
-func WritePendingTeardownForTest(hub string, record fabriclayout.PendingTeardown) error {
-	job := fabriccore.TeardownJob{
-		Kind: fabriccore.TeardownKind(record.Kind), Slug: record.Slug, Worktree: record.Worktree,
-		WeftTip: record.WeftTip, TaskTip: record.TaskTip, Rerun: record.Rerun,
-	}
-	return writePendingTeardown(hub, job, record.HandedAt)
-}
+// NewPairedFromPathsForTest exposes newPaired to the unit tests of the constructor itself.
+// Such a test passes two empty directories and checks that the warp and weft fields come back non-nil.
+// It is a constructor seam only and must never assemble a test fixture's warp/weft pair.
+// A test that needs a real pair takes one from internal/hubforge instead.
+var NewPairedFromPathsForTest = newPaired
 
 // WarpForTest returns the warp-side gitrepo.Repo of f.
 // It gives tests in package fabricengine_test direct access to that repository.
@@ -225,7 +193,7 @@ func CheckRemoteBranchRequestForTest(l *lymcwd.Location, repoDir, remote, branch
 // DeleteArchivedWeftBranchForTest runs the remote-branch deletion for an archived weft branch.
 // It uses pair-weft ownership and archived-on-remote dirtiness, and returns the recorded mutations.
 // Package fabricengine_test integration tests use it, since they cannot build a remoteBranchRequest themselves.
-func DeleteArchivedWeftBranchForTest(l *lymcwd.Location, repoDir, warpBranch, branch, archiveTag, leaseSHA string) (fabriclayout.Mutations, error) {
+func DeleteArchivedWeftBranchForTest(l *lymcwd.Location, repoDir, warpBranch, branch, archiveTag, leaseSHA string) (Mutations, error) {
 	req := remoteBranchRequest{
 		what:      "test delete archived weft branch",
 		repoDir:   repoDir,
@@ -265,10 +233,10 @@ func DeleteRemoteWithArchivedTipForTest(repoDir, warpBranch, archiveTag, leaseSH
 // It takes a caller-chosen lease SHA and returns the recorded mutations.
 // Package fabricengine_test tests use it to present a lease that is stale against origin.
 // `ResetPairCode` fetches and updates with no window between them, so a stale lease cannot arise there.
-func UpdateRemoteBranchWithLeaseForTest(f *Fabric, sha, parentBranch, leaseSHA string) (fabriclayout.Mutations, error) {
+func UpdateRemoteBranchWithLeaseForTest(f *Fabric, sha, parentBranch, leaseSHA string) (Mutations, error) {
 	branch, err := f.code.CurrentBranch()
 	if err != nil {
-		return fabriclayout.Mutations{}, err
+		return Mutations{}, err
 	}
 	rec := NewMutations("")
 	err = updateRemoteBranch(rec, remoteBranchUpdateRequest{
@@ -318,7 +286,7 @@ var SeedFabricConfigForTest = seedFabricConfig
 func seedFabricConfig(t *testing.T, warpPath string) {
 	t.Helper()
 
-	boardDir := fabriclayout.BoardDir(filepath.Dir(warpPath))
+	boardDir := BoardDir(filepath.Dir(warpPath))
 	if err := os.MkdirAll(configengine.ConfigDir(boardDir), 0o755); err != nil {
 		t.Fatalf("mkdir repo-wide config dir: %v", err)
 	}
@@ -364,7 +332,7 @@ type pushRecorder struct {
 	Err error
 }
 
-func (r *pushRecorder) record(req fabriclayout.PushSpawn) {
+func (r *pushRecorder) record(req PushSpawn) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, pushCall{
@@ -391,12 +359,6 @@ func (r *pushRecorder) Calls() []pushCall {
 	return append([]pushCall(nil), r.calls...)
 }
 
-// PushSpawnCommandForTest returns the command line the detached push child of a recorded call would run.
-func PushSpawnCommandForTest(call pushCall) []string {
-	args, _, _ := pushSpawnCommand(fabriclayout.PushSpawn{WarpPath: call.WarpPath, WeftPath: call.WeftPath, WorkDir: call.WorkDir})
-	return args
-}
-
 // SwapPushRecorderForTest re-exports swapPushRecorder to tests outside package fabricengine.
 var SwapPushRecorderForTest = swapPushRecorder
 
@@ -408,7 +370,7 @@ func swapPushRecorder(t *testing.T) *pushRecorder {
 
 	recorder := &pushRecorder{}
 	original := spawnDetachedPushFn
-	spawnDetachedPushFn = func(req fabriclayout.PushSpawn) error {
+	spawnDetachedPushFn = func(req PushSpawn) error {
 		recorder.record(req)
 		recorder.mu.Lock()
 		defer recorder.mu.Unlock()
@@ -471,28 +433,7 @@ func CommitWeftForTest(f *Fabric, pathspec []string, message string, opts SyncOp
 	}
 	defer func() { _ = l.Release() }()
 
-	return f.commitWeftLocked(pathspec, message, nil, opts, snapshotTags...)
-}
-
-// CommitWeftWithTrailersForTest stages the pathspec in f's weft and commits it with trailers.
-// It holds the weft write lock.
-// Tests call it to reach the weft commit's trailer handling without the warp-side classification in front of it.
-func CommitWeftWithTrailersForTest(f *Fabric, pathspec []string, message string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
-	if opts.SkipGit {
-		return "", false, nil
-	}
-
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return "", false, err
-	}
-	l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = l.Release() }()
-
-	return f.commitWeftLocked(pathspec, message, trailers, opts)
+	return f.commitWeftLocked(pathspec, message, opts, snapshotTags...)
 }
 
 // SnapshotWarpSHAForTest returns the warp SHA recorded under tag by the newest weft commit on f's current branch.
@@ -536,9 +477,9 @@ var AppendSnapshotTrailersForTest = appendSnapshotTrailers
 // Tests use it to assert on the trailer of a landed commit.
 var ParseWarpSHATrailerForTest = parseWarpSHATrailer
 
-// WeftLockDirNameForTest is the name of the lock directory that git excludes.
+// WeftLockDirNameForTest exposes weftLockDirName, the name of the lock directory that git excludes.
 // Tests use it to assert that Status never reports that directory.
-const WeftLockDirNameForTest = fabriclayout.RecordsLockDirName
+const WeftLockDirNameForTest = weftLockDirName
 
 // CorrIndexForTest is an alias of corrIndex, for tests that load and inspect the correspondence index directly.
 type CorrIndexForTest = corrIndex
@@ -582,8 +523,8 @@ const HookSentinelForTest = hookSentinel
 // The fallback calls `lymcwd.ResolveWorktree`, which spawns a process.
 var WarpLayoutForForTest = warpLayoutFor
 
-// MergeStateForTest mirrors the fields of `fabriccore.MergeRecord`.
-// Tests round-trip this mirror through the on-disk record.
+// MergeStateForTest mirrors the fields of the unexported `mergeState` record.
+// Tests round-trip this exported mirror, since the record type itself stays unexported.
 type MergeStateForTest struct {
 	Verb          string
 	Source        string
@@ -600,9 +541,9 @@ type MergeStateForTest struct {
 	StartedAt     time.Time
 }
 
-// toMergeState converts m into the merge record, so the package can save it.
-func (m MergeStateForTest) toMergeState() *fabriccore.MergeRecord {
-	return &fabriccore.MergeRecord{
+// toMergeState converts m into the unexported `mergeState` record, so the package can save it.
+func (m MergeStateForTest) toMergeState() *mergeState {
+	return &mergeState{
 		Verb:          m.Verb,
 		Source:        m.Source,
 		Squash:        m.Squash,
@@ -620,7 +561,7 @@ func (m MergeStateForTest) toMergeState() *fabriccore.MergeRecord {
 }
 
 // fromMergeState converts st into a MergeStateForTest, and reports whether st is non-nil.
-func fromMergeState(st *fabriccore.MergeRecord) (MergeStateForTest, bool) {
+func fromMergeState(st *mergeState) (MergeStateForTest, bool) {
 	if st == nil {
 		return MergeStateForTest{}, false
 	}
@@ -641,8 +582,8 @@ func fromMergeState(st *fabriccore.MergeRecord) (MergeStateForTest, bool) {
 	}, true
 }
 
-// SaveMergeStateForTest exposes `f.saveMergeState`, taking the MergeStateForTest mirror.
-// Callers need not build a `fabriccore.MergeRecord`.
+// SaveMergeStateForTest exposes `f.saveMergeState`, taking the exported MergeStateForTest mirror.
+// Callers need not name the unexported `mergeState` record.
 func SaveMergeStateForTest(f *Fabric, st MergeStateForTest) error {
 	return f.saveMergeState(st.toMergeState())
 }
@@ -679,138 +620,18 @@ func MergeStatePathForTest(f *Fabric) (string, error) {
 	return f.mergeStatePath()
 }
 
-// ForgetOriginNamespaceForTest drops the cached origin layout of the store at dir, as a new process starts without it.
-// A test that rewrites a store's origin config after a verb read it calls it, so the next verb reads the config again.
-func ForgetOriginNamespaceForTest(dir string) {
-	namespaceAnswers.Delete(filepath.Clean(dir))
+// ResetMergeSidesForTest exposes `f.resetMergeSides`.
+// It lets a test drive the gated warp-only merge-abort reset directly, without going through a merge verb.
+func ResetMergeSidesForTest(f *Fabric, rec *Mutations, warpSHA string) error {
+	return f.resetMergeSides(rec, warpSHA)
 }
 
-// RemoteTeardownSnapshotForTest reads job's snapshot from l as the teardown child does and returns it.
-// Every action the rule lists succeeds without running, so nothing is changed.
-func RemoteTeardownSnapshotForTest(l *lymcwd.Location, job fabriccore.TeardownJob) (fabriccore.Snapshot, error) {
-	run := newTeardownRun(NewMutations(l.HubPath), l, job, nil)
-	return runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.read, nil, succeedingRunners(), nil)
-}
-
-// succeedingRunners returns a runner for every action kind a teardown rule lists, each succeeding without running,
-// so a snapshot read through them changes nothing.
-func succeedingRunners() map[fabriccore.ActionKind]actionRunner {
-	done := func(fabriccore.Action) error { return nil }
-	return map[fabriccore.ActionKind]actionRunner{
-		fabriccore.ActionCommit: done, fabriccore.ActionPush: done, fabriccore.ActionTag: done, fabriccore.ActionTagPush: done,
-		fabriccore.ActionWorktreeRemove: done, fabriccore.ActionRefDelete: done, fabriccore.ActionSeamCall: done,
-	}
-}
-
-// RunRemoteTeardownForTest runs job's remote steps from l, with no lock taken and no notice or record written.
-// It returns the error that stopped them.
-func RunRemoteTeardownForTest(l *lymcwd.Location, job fabriccore.TeardownJob) error {
-	return runRemoteTeardown(NewMutations(l.HubPath), l, job, nil).err
-}
-
-// PushOwedTagsForTest pushes from l the archive tags of job's slug that origin lacks, with no lock taken.
-// It returns the error that stopped the pushes.
-func PushOwedTagsForTest(l *lymcwd.Location, job fabriccore.TeardownJob) error {
-	return pushOwedTagsByRule(NewMutations(l.HubPath), l, job, nil)
-}
-
-// RemoveSnapshotForTest reads the snapshot of a removal of slug as the removal does, with no lock taken.
-// The snapshot's phases are those of the refusals followed by those of the removal.
-func RemoveSnapshotForTest(t *Topology, l *lymcwd.Location, slug string, force, remote bool) (fabriccore.Snapshot, error) {
-	run, err := t.refuseRemoval(l, slug, force, remote, false)
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	refused, err := run.refusals()
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	snapshot, err := runRule(fabriccore.Removal, fabriccore.Removal(fabriccore.Snapshot{}), run.read, nil, succeedingRunners(), nil)
-	snapshot.Phases = append(refused.Phases, snapshot.Phases...)
-	return snapshot, err
-}
-
-// CleanupSnapshotForTest reads a sweep of the orphan records branches as Cleanup does, with no lock taken.
-// The snapshot is that of the last orphan swept.
-func CleanupSnapshotForTest(t *Topology, l *lymcwd.Location, apply, remote bool) (snapshot fabriccore.Snapshot, err error) {
-	run, err := t.readCleanup(NewMutations(l.HubPath), l, apply, remote)
-	if err != nil {
-		return snapshot, err
-	}
-	for _, i := range run.candidates() {
-		if snapshot, err = run.sweep(i, succeedingRunners()); err != nil {
-			return snapshot, err
-		}
-	}
-	return snapshot, nil
-}
-
-// RemoteWarpSnapshotForTest reads a sweep of origin's task branches as CleanupRemoteWarp does, with no lock taken.
-// The snapshot is that of the last candidate swept.
-func RemoteWarpSnapshotForTest(t *Topology, l *lymcwd.Location, apply bool, openPRHeads map[string]bool) (snapshot fabriccore.Snapshot, err error) {
-	run, err := t.readRemoteWarp(NewMutations(l.HubPath), l, apply, openPRHeads)
-	if err != nil {
-		return snapshot, err
-	}
-	for _, branch := range run.candidates() {
-		if snapshot, err = run.sweep(branch, succeedingRunners()); err != nil {
-			return snapshot, err
-		}
-	}
-	return snapshot, nil
-}
-
-// PruneSnapshotForTest reads a prune as Prune does.
-func PruneSnapshotForTest(t *Topology, l *lymcwd.Location, apply, force bool) (fabriccore.Snapshot, error) {
-	worktrees, err := List(l.WorktreePath())
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	run, err := t.readPrune(NewMutations(l.HubPath), l, worktrees, apply, force)
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	return run.sweep(succeedingRunners())
-}
-
-// SetTeardownChildReadHookForTest sets the hook that runs just before a teardown job's snapshot is read.
-// It returns the function that restores the previous hook.
-// It changes process-global state, so the calling test must not be parallel.
-func SetTeardownChildReadHookForTest(hook func()) (restore func()) {
-	previous := teardownChildReadHook
-	teardownChildReadHook = hook
-	return func() { teardownChildReadHook = previous }
-}
-
-// MergeSnapshotForTest merges source as the verb does, MergeIn or Merge.
-// It returns the snapshot the flow ended on beside the result.
-func MergeSnapshotForTest(f *Fabric, verb, source string, opts fabriclayout.MergeOptions) (fabriccore.Snapshot, fabriclayout.MergeResult, error) {
-	return f.runMerge(verb, source, "", opts)
-}
-
-// MergeLifecycleSnapshotForTest runs the lifecycle verb as the verb does, with msg and paths as what it was told.
-// It returns the snapshot the flow ended on and the mutations the run recorded.
-func MergeLifecycleSnapshotForTest(f *Fabric, verb, msg string, paths []string) (fabriccore.Snapshot, fabriclayout.Mutations, error) {
-	rec := NewMutations(filepath.Dir(f.warpPath))
-	snapshot, _, err := f.runLifecycle(rec, verb, msg, paths)
-	return snapshot, rec.Snapshot(), err
-}
-
-// TakeOverSnapshotForTest takes the run over as TakeOverRun does.
-// It returns the snapshot the flow ended on and the snapshot of each landing beside the result.
-func TakeOverSnapshotForTest(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapshot, []fabriccore.Snapshot, fabriclayout.TakeOverResult, error) {
-	return runTakeOver(prime, req)
-}
-
-// DiscardSnapshotForTest discards the task branch as DiscardTaskBranch does and returns both halves' snapshots.
-// In a test binary the half on origin runs in process.
-func DiscardSnapshotForTest(t *Topology, l *lymcwd.Location, slug, rerun string) (local, origin fabriccore.Snapshot, res fabriclayout.DiscardResult, err error) {
-	return t.discardTaskBranch(l, slug, rerun)
-}
-
-// HandOverSnapshotForTest hands the run over as HandOverTips does and returns the snapshot the flow ended on.
-func HandOverSnapshotForTest(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapshot, HandOverResult, error) {
-	return runHandOver(prime, req)
+// ArchiveWeftTipForTest runs `archiveWeftTip` without a branch push or a sleep seam.
+// It returns the local tip's tag, the skipped reason and the error.
+// Tests in the external test package use it, since they cannot read the unexported fields of `weftArchive`.
+func ArchiveWeftTipForTest(rec *Mutations, l *lymcwd.Location, slug, weftBranch string) (tag, skippedReason string, err error) {
+	archive, skippedReason, err := archiveWeftTip(rec, l, slug, weftBranch, "", false, nil)
+	return archive.localTag, skippedReason, err
 }
 
 // SetArchiveTagPushHookForTest sets `archiveTagPushHook` to hook and restores nil in t.Cleanup.
@@ -820,24 +641,6 @@ func SetArchiveTagPushHookForTest(t testing.TB, hook func(tagRef string) error) 
 
 	archiveTagPushHook = hook
 	t.Cleanup(func() { archiveTagPushHook = nil })
-}
-
-// SetOwedTipPushedHookForTest sets `owedTipPushedHook` to hook and restores nil in t.Cleanup.
-// It mutates a package variable, so only a non-parallel test may call it.
-func SetOwedTipPushedHookForTest(t testing.TB, hook func()) {
-	t.Helper()
-
-	owedTipPushedHook = hook
-	t.Cleanup(func() { owedTipPushedHook = nil })
-}
-
-// SetTakeoverBeforePushHookForTest sets `takeoverBeforePushHook` to hook and restores nil in t.Cleanup.
-// It mutates a package variable, so only a non-parallel test may call it.
-func SetTakeoverBeforePushHookForTest(t testing.TB, hook func(attempt int)) {
-	t.Helper()
-
-	takeoverBeforePushHook = hook
-	t.Cleanup(func() { takeoverBeforePushHook = nil })
 }
 
 // SetArchiveSleepForTest replaces the real sleep between t's archive-tag push attempts with sleep.
@@ -883,7 +686,7 @@ func CommitPendingRecordsForTest(l *lymcwd.Location, slug, warpBranch string) (c
 
 // CleanupRemoteWarpWithHookForTest runs the cleanup and calls afterEnumerate between enumeration and the first deletion,
 // so an integration test can move a branch tip after it was observed and prove the lease holds.
-func CleanupRemoteWarpWithHookForTest(t *Topology, l *lymcwd.Location, apply bool, openPRHeads map[string]bool, afterEnumerate func()) (fabriclayout.RemoteWarpCleanupResult, error) {
+func CleanupRemoteWarpWithHookForTest(t *Topology, l *lymcwd.Location, apply bool, openPRHeads map[string]bool, afterEnumerate func()) (RemoteWarpCleanupResult, error) {
 	return t.cleanupRemoteWarp(l, apply, openPRHeads, afterEnumerate)
 }
 
@@ -907,14 +710,6 @@ func SetLeftoverRefillForTest(t *Topology, refill func(target string)) {
 // It sets the wait on the one Topology, so parallel tests inject per instance.
 func SetTeardownWaitForTest(t *Topology, wait time.Duration) {
 	t.teardownWait = wait
-}
-
-// SetTeardownChildEndsForTest makes t's teardowns leave their remote half as a detached child that ended early does.
-// The job is recorded as a pending teardown and none of its remote steps runs.
-// Passing false restores the in-process run.
-// It sets the seam on the one Topology, so parallel tests inject per instance.
-func SetTeardownChildEndsForTest(t *Topology, ends bool) {
-	t.teardownChildEnds = ends
 }
 
 // SetCleanupAfterEnumerateForTest makes t's Cleanup call hook once per orphan.
@@ -980,16 +775,16 @@ func WireJunctions(l *lymcwd.Location, slug string, names []string) error {
 	return WireJunctionsWith(nil, l, slug, names)
 }
 
-// lockWaitWaiters maps a lock path to the channel its test waits on.
+// lockWaitWaiters maps a weft write lock path to the channel its test waits on.
 var lockWaitWaiters sync.Map
 
 // installLockWaitDispatch installs the lock-wait hook once for the process.
 var installLockWaitDispatch sync.Once
 
-// AwaitLockWaitForTest registers lockPath and returns a channel.
-// The channel closes when a merge verb, a pull or a replay is about to wait for the lock at that path.
+// AwaitWeftLockWaitForTest registers lockPath and returns a channel.
+// The channel closes when a merge verb is about to wait for the weft write lock at that path.
 // Only the registered path is signalled, so parallel tests each wait for their own verb.
-func AwaitLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
+func AwaitWeftLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
 	t.Helper()
 
 	installLockWaitDispatch.Do(func() {
@@ -1067,6 +862,15 @@ var PushStepForTest = pushStep
 // That function produces the way-forward line a rewound task branch names, so a test can assert its exact text.
 var RewoundWayForwardForTest = rewoundWayForward
 
+// CodeDivergedWayForwardForTest is codeDivergedWayForward.
+// That function produces the way-forward line a diverged code branch names, so a test can assert its exact text.
+var CodeDivergedWayForwardForTest = codeDivergedWayForward
+
+// StopWayForwardForTest is BranchOutcome.stopWayForward, the repair step a stopped branch names.
+func StopWayForwardForTest(b BranchOutcome) string {
+	return b.stopWayForward()
+}
+
 // WeftDirtyStopForTest is weftDirtyStop for a Fabric holding only warpPath and weftPath.
 func WeftDirtyStopForTest(warpPath, weftPath, branch string, paths []string) *WeftStopError {
 	return (&Fabric{warpPath: warpPath, weftPath: weftPath}).weftDirtyStop(branch, paths, errors.New("dirty"))
@@ -1077,11 +881,12 @@ func WeftConflictStopForTest(warpPath, weftPath, branch string, paths, ahead []s
 	return (&Fabric{warpPath: warpPath, weftPath: weftPath}).weftConflictStop(branch, paths, ahead, ErrReplayConflict)
 }
 
-// ReconcileJudgeSnapshotForTest judges the scope's branches against origin and returns the snapshot its phases read.
-func ReconcileJudgeSnapshotForTest(l *lymcwd.Location, scope fabriclayout.ReconcileScope, opts ReconcileOptions) (fabriccore.Snapshot, error) {
-	_, snapshot, err := judgeAgainstOrigin(l, scope, opts)
-	return snapshot, err
-}
+// EntryFactsForTest is entryFacts, the facts an entry is classified from, including OwnedElsewhere.
+type EntryFactsForTest = entryFacts
+
+// ClassifyEntryForTest is classifyEntry, which judges an entry from its facts.
+// A test drives its precedence as table rows.
+var ClassifyEntryForTest = classifyEntry
 
 // RecordPushFailureNotifyingForTest exposes recordPushFailure.
 // It writes a failed-push record and mails it through the notifier the test passes, never the installed one.
@@ -1107,109 +912,6 @@ func HoldHubPauseForTest(t *testing.T, slug string) {
 		Notify:   func(string) {},
 		Sleep:    func(context.Context, time.Duration) error { return errors.New("the test's pause is never lifted") },
 	}))
-}
-
-// PauseGateForTest installs a gate over a temp pause record that holds no live entry.
-// cover adds one live hub entry.
-// Each time the gate sleeps it counts one wait, runs atWait when it is not nil, and then lifts the entry.
-// The gate stays installed until the test ends.
-// It changes process-global state, so the calling test must not be parallel.
-func PauseGateForTest(t *testing.T, atWait func()) (cover func(), waits *int) {
-	t.Helper()
-
-	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-	pausedAt := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	setLive := func(live ...pauserecord.Entry) {
-		t.Helper()
-		if _, err := pauserecord.Update(recordPath, pausedAt, func(r *pauserecord.Record) error {
-			r.Live = live
-			return nil
-		}); err != nil {
-			t.Errorf("pauserecord.Update: %v", err)
-		}
-	}
-	setLive()
-	waits = new(int)
-	t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
-		Geometry: pauserecord.Geometry{RecordPath: recordPath, Slug: "held-pair"},
-		Notify:   func(string) {},
-		Sleep: func(context.Context, time.Duration) error {
-			*waits++
-			if atWait != nil {
-				atWait()
-			}
-			setLive()
-			return nil
-		},
-	}))
-	return func() { setLive(pauserecord.Entry{Scope: pauserecord.ScopeHub, PausedAt: pausedAt}) }, waits
-}
-
-// PassingPauseGateForTest installs a gate over a temp pause record that holds one live hub entry for the whole test.
-// Each wait the gate makes counts once and runs atWait, and then the call goes through with the entry still live.
-// atWait therefore runs at every point where a call would be held, until a call admits the process.
-// The gate stays installed until the test ends.
-// It changes process-global state, so the calling test must not be parallel.
-func PassingPauseGateForTest(t *testing.T, atWait func()) (waits *int) {
-	t.Helper()
-
-	recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-	pausedAt := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := pauserecord.Update(recordPath, pausedAt, func(r *pauserecord.Record) error {
-		r.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: pausedAt}}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	waits = new(int)
-	t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
-		Geometry: pauserecord.Geometry{RecordPath: recordPath, Slug: "held-pair"},
-		Notify:   func(string) {},
-		Sleep: func(context.Context, time.Duration) error {
-			*waits++
-			atWait()
-			return errors.New("the test's pause lets the call through")
-		},
-	}))
-	return waits
-}
-
-// Lock file names in a records worktree's lock directory.
-const (
-	WeftPushLockFileForTest  = weftPushLockFile
-	WeftWriteLockFileForTest = weftWriteLockFile
-)
-
-// LockFreeForTest reports whether another holder could take the lock at path now.
-// It creates the lock's directory when it is missing, takes the lock by one try and releases it at once.
-func LockFreeForTest(t *testing.T, path string) bool {
-	t.Helper()
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Errorf("MkdirAll(%s): %v", filepath.Dir(path), err)
-		return false
-	}
-	held, acquired, err := lock.TryAcquireWriteLock(path)
-	if err != nil {
-		t.Errorf("TryAcquireWriteLock(%s) error = %v", path, err)
-		return false
-	}
-	if acquired {
-		_ = held.Release()
-	}
-	return acquired
-}
-
-// PushWarpRebaseFreeAt runs one classified push of the code side at warpPath, with no records side and no push lock,
-// so a test drives the code side's failure classes alone.
-func PushWarpRebaseFreeAt(warpPath string, opts SyncOptions) (fabriclayout.PushResult, error) {
-	hubPath := filepath.Dir(warpPath)
-	return fabriclayout.PushResult{}, pushClassified(NewMutations(hubPath), hubPath, fabriclayout.RepoCode, warpPath, opts, nil)
-}
-
-// PushBranch is PushWarpRebaseFreeAt over the code side of f.
-func (f *Fabric) PushBranch(opts SyncOptions) (fabriclayout.PushResult, error) {
-	return PushWarpRebaseFreeAt(f.warpPath, opts)
 }
 
 // SetBeforeWireForTest makes the Add call on t run hook once the new pair's weft worktree exists.

@@ -1,15 +1,15 @@
 // config.go — configuration for the batcher module.
 //
-// Loads batcher.yaml through the layer stack and builds the batchifier a named profile describes.
+// Loads batcher.yaml through the layer stack and builds the batchifier its active profile names.
+// Also defines MigrateConfig, the pure rewrite that removes a batcher.yaml's retired keys.
 
 package batcher
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
+	"sort"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"gopkg.in/yaml.v3"
@@ -19,12 +19,13 @@ import (
 // It is a constant rather than a parameter, since loading always reads batcher's own config file.
 const moduleName = "batcher"
 
-// config represents the resolved batcher.yaml configuration: the named profiles.
+// config represents the resolved batcher.yaml configuration: the name of the active profile and the named profiles.
 type config struct {
+	Active   string             `yaml:"active"`
 	Profiles map[string]profile `yaml:"profiles"`
 }
 
-// profile is one named entry under the batcher.profiles key.
+// profile is one named entry under batcher.yaml's profiles: key.
 // The cost parameters are pointers so a missing key is told apart from a zero.
 // AloneAbove is a retired cost parameter;
 // it is read only so a profile still carrying it is refused, not silently ignored.
@@ -41,59 +42,24 @@ type profile struct {
 	layer configengine.Layer
 }
 
-// ErrRetiredKey marks a batcher.yaml key the module no longer reads, such as a cost parameter the model dropped;
+// ErrRetiredKey marks a batcher.yaml profile that carries a retired key, one the cost model does not use;
 // such an error is also marked configengine.ErrInvalid.
 var ErrRetiredKey = errors.New("retired key")
 
-// retiredKeyError builds the refusal for a layer file that sets the retired key name, naming that file.
+// retiredKeyError builds the refusal for a profile that carries a retired key, naming the layer file holding it.
 // It wraps ErrRetiredKey, is marked configengine.ErrInvalid, and ends in the way forward that layer calls for:
-// delete the key by hand, or, when reconcileRemoves says a reconcile drops it, run that layer's reconcile.
-// Only a reconcile of the default layer rewrites the repo default.
-// Its way forward is to delete the key by hand.
-// It is also to run lym config reconcile --layer default --apply from the hub's prime worktree.
+// lym config reconcile --apply for a worktree or local file.
+// For the repo default, which only the hub-wide reconcile rewrites, the way forward is lym fabric reconcile.
 // A session lym refuses that verb and reports status: FAILED, so the orch runs it.
-// A non-empty instead opens the way forward with where the setting lives now.
-func retiredKeyError(file string, layer configengine.Layer, name string, reconcileRemoves bool, instead string) error {
+func retiredKeyError(file string, layer configengine.Layer, profileName, key string) error {
 	if file == "" {
 		file = moduleName + ".yaml"
 	}
-	wayForward := fmt.Sprintf("delete %s by hand", name)
-	if reconcileRemoves {
-		if layer == configengine.LayerDefault {
-			wayForward = fmt.Sprintf(`%s, or run "lym config reconcile --layer default --apply" from the hub's prime worktree, which removes a key the template lacks; a session lym refuses the verb from reports status: FAILED and the orch runs it`, wayForward)
-		} else {
-			wayForward = fmt.Sprintf(`%s, or run "lym config reconcile --apply", which removes a key the template lacks`, wayForward)
-		}
+	wayForward := `run "lym config reconcile --apply"`
+	if layer == configengine.LayerDefault {
+		wayForward = `run "lym fabric reconcile"; a session lym refuses the verb from reports status: FAILED and the orch runs it`
 	}
-	if instead != "" {
-		wayForward = instead + "; then " + wayForward
-	}
-	return configengine.MarkInvalid(fmt.Errorf("%s sets %s, which no longer exists (%w); way forward: %s", file, name, ErrRetiredKey, wayForward))
-}
-
-// retiredProfileKeyError builds the refusal for a profile that carries the retired key below it.
-// A reconcile removes the key only from a profile the template names;
-// it keeps a profile of the operator's own whole, so that profile's way forward is the hand delete alone.
-func retiredProfileKeyError(file string, layer configengine.Layer, profileName, key string) error {
-	return retiredKeyError(file, layer, profileKeyName(profileName, key), templateNamesProfile(profileName), "")
-}
-
-// retiredActiveError builds the refusal for a layer file that still sets the retired top-level active key.
-// Each implementer now names its own profile, so the way forward opens with those keys.
-func retiredActiveError(file string, layer configengine.Layer) error {
-	return retiredKeyError(file, layer, keyName(retiredActiveKey), true, activeInstead())
-}
-
-// templateNamesProfile reports whether the shipped template holds a profile of the given name.
-func templateNamesProfile(profileName string) bool {
-	var template struct {
-		Profiles map[string]any `yaml:"profiles"`
-	}
-	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &template); err != nil {
-		return false
-	}
-	_, named := template.Profiles[profileName]
-	return named
+	return configengine.MarkInvalid(fmt.Errorf("%s profile %q carries %s, which no longer exists (%w); way forward: %s", file, profileName, key, ErrRetiredKey, wayForward))
 }
 
 // ConfigPerNameMaps returns the batcher.yaml keys whose entries are named by the operator:
@@ -104,50 +70,38 @@ func ConfigPerNameMaps() []string {
 }
 
 // ConfigSpec returns batcher's layered-load spec.
-// The profiles per-name map only shapes batching and meets no category, so the local layer may hold it.
-// The retired active key held no category either, so a local file holding it reaches the load's own refusal,
-// and its way forward names the keys that choose a profile now;
-// a task's run settings that set it are refused with the same keys as the way forward.
+// Both keys, the active profile name and the profiles per-name map, only shape batching and meet no category,
+// so the local layer may hold either.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
 		Name:        moduleName,
 		Template:    []byte(ConfigTemplate()),
 		PerNameMaps: ConfigPerNameMaps(),
 		Categories: map[string]configengine.Category{
-			profilesKey: configengine.CategoryNone,
-		},
-		RetiredKeys: map[string]configengine.Category{
-			retiredActiveKey: configengine.CategoryNone,
-		},
-		RetiredWayForward: map[string]string{
-			retiredActiveKey: activeInstead(),
+			"active":   configengine.CategoryNone,
+			"profiles": configengine.CategoryNone,
 		},
 	}
 }
 
-// activeInstead names where the profile choice the retired active key held is set now.
-func activeInstead() string {
-	return "name each implementer's profile in its own config instead, " + strings.Join(ChoiceKeyNames(), " and ")
-}
-
-// Named loads batcher.yaml through the layer stack under dirs and builds the batchifier the profile named name describes.
-// chooser is the full name of the config key that chose name, which a refusal of the name cites.
-// An empty name and identity both resolve to the identity batchifier, even with no profile of that name;
+// Active loads batcher.yaml through the layer stack under dirs and builds the batchifier its active: profile names.
+// An empty active: and active: identity both resolve to the identity batchifier, even with no profile of that name;
 // a configured profile named identity wins over that default.
 // An absent base layer resolves the embedded ConfigTemplate() instead of erroring,
 // but a layer file that exists and is invalid still errors.
-// A name naming no profile is an error, as is a profile of an unknown batchifier kind.
+// An active: naming no profile is an error, as is a profile of an unknown batchifier kind.
 // A cost profile with a missing or invalid parameter is an error too.
-// A retired active, alone_above, master_base or startup_context in any layer is an error as well.
+// A retired alone_above, master_base or startup_context in any layer is an error as well.
 // Each such error is marked configengine.ErrInvalid.
 // A retired-key error names the layer file that carries the key and the way forward that file calls for.
-// The caller must resolve dirs first; Named never resolves the working directory itself.
-func Named(dirs configengine.Dirs, name, chooser string) (Batcher, error) {
+// The caller must resolve dirs first; Active never resolves the working directory itself.
+func Active(dirs configengine.Dirs) (Batcher, error) {
 	cfg, err := loadConfig(dirs)
 	if err != nil {
 		return nil, err
 	}
 
+	name := cfg.Active
 	if name == "" {
 		name = DefaultName
 	}
@@ -156,42 +110,17 @@ func Named(dirs configengine.Dirs, name, chooser string) (Batcher, error) {
 		if name == DefaultName {
 			return Identity(), nil
 		}
-		return nil, configengine.MarkInvalid(fmt.Errorf("batcher.yaml: %s %q names no profile under %s", chooser, name, keyName(profilesKey)))
+		return nil, configengine.MarkInvalid(fmt.Errorf("batcher.yaml: active %q names no profile under profiles:", name))
 	}
-	return buildProfile(name, prof)
-}
-
-// LoadProfiles loads batcher.yaml through the layer stack under dirs and builds every profile it holds, keyed by name.
-// It refuses what Named refuses of the file and of any one profile.
-// A check of the file therefore passes only when every profile an implementer could name builds.
-func LoadProfiles(dirs configengine.Dirs) (map[string]Batcher, error) {
-	cfg, err := loadConfig(dirs)
-	if err != nil {
-		return nil, err
-	}
-	built := make(map[string]Batcher, len(cfg.Profiles))
-	for _, name := range slices.Sorted(maps.Keys(cfg.Profiles)) {
-		batchifier, err := buildProfile(name, cfg.Profiles[name])
-		if err != nil {
-			return nil, err
-		}
-		built[name] = batchifier
-	}
-	return built, nil
-}
-
-// buildProfile builds the batchifier of the profile named name through the registry.
-func buildProfile(name string, prof profile) (Batcher, error) {
 	construct, ok := constructors[prof.Batchifier]
 	if !ok {
-		return nil, configengine.MarkInvalid(fmt.Errorf("batcher.yaml: %s names an unknown batchifier %q", profileKeyName(name, batchifierLeaf), prof.Batchifier))
+		return nil, configengine.MarkInvalid(fmt.Errorf("batcher.yaml profile %q has unknown batchifier %q", name, prof.Batchifier))
 	}
 	return construct(name, prof)
 }
 
 // loadConfig loads and unmarshals batcher.yaml through the layer stack under dirs.
 // It degrades to the embedded template on proven absence.
-// It refuses a layer that still sets the retired active key, naming the highest such layer.
 // Each profile records the highest layer file holding it.
 func loadConfig(dirs configengine.Dirs) (config, error) {
 	spec := ConfigSpec()
@@ -203,20 +132,20 @@ func loadConfig(dirs configengine.Dirs) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
+	if len(cfg.Profiles) == 0 {
+		return cfg, nil
+	}
 
 	stack, err := configengine.StackLayers(dirs, spec)
 	if err != nil {
 		return config{}, err
 	}
-	origins, err := layerOrigins(stack.Layers)
+	origins, err := profileOrigins(stack.Layers)
 	if err != nil {
 		return config{}, err
 	}
-	if origins.active != nil {
-		return config{}, retiredActiveError(origins.active.Path, origins.active.Layer)
-	}
 	for name, prof := range cfg.Profiles {
-		if origin, held := origins.profiles[name]; held {
+		if origin, held := origins[name]; held {
 			prof.file, prof.layer = origin.Path, origin.Layer
 			cfg.Profiles[name] = prof
 		}
@@ -224,35 +153,22 @@ func loadConfig(dirs configengine.Dirs) (config, error) {
 	return cfg, nil
 }
 
-// origins records the highest layer holding each batcher.yaml unit a refusal names.
-type origins struct {
-	// profiles maps each profile name a layer holds under profiles: to the highest layer holding it.
-	profiles map[string]configengine.LayerDoc
-	// active is the highest layer that sets the retired active key; nil when none does.
-	active *configengine.LayerDoc
-}
-
-// layerOrigins finds, across layers in stack order, the highest layer holding each profile and the retired active key.
+// profileOrigins maps each profile name a layer file holds under profiles: to the highest layer holding it.
 // A layer whose profiles: is no mapping is an error marked configengine.ErrInvalid.
-func layerOrigins(layers []configengine.LayerDoc) (origins, error) {
-	found := origins{profiles: map[string]configengine.LayerDoc{}}
+func profileOrigins(layers []configengine.LayerDoc) (map[string]configengine.LayerDoc, error) {
+	origins := map[string]configengine.LayerDoc{}
 	for _, layer := range layers {
 		var document struct {
-			// A value, not a pointer: yaml.v3 hands the raw node only to a yaml.Node itself.
-			Active   yaml.Node            `yaml:"active"`
 			Profiles map[string]yaml.Node `yaml:"profiles"`
 		}
 		if err := yaml.Unmarshal(layer.Bytes, &document); err != nil {
-			return origins{}, configengine.MarkInvalid(fmt.Errorf("unmarshal batcher config %s: %w", layer.Path, err))
-		}
-		if !document.Active.IsZero() {
-			found.active = &layer
+			return nil, configengine.MarkInvalid(fmt.Errorf("unmarshal batcher config %s: %w", layer.Path, err))
 		}
 		for name := range document.Profiles {
-			found.profiles[name] = layer
+			origins[name] = layer
 		}
 	}
-	return found, nil
+	return origins, nil
 }
 
 // unmarshalConfig decodes batcher.yaml's bytes, marking a failure configengine.ErrInvalid.
@@ -262,4 +178,120 @@ func unmarshalConfig(data []byte) (config, error) {
 		return config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal batcher config: %w", err))
 	}
 	return cfg, nil
+}
+
+// MigrateConfig rewrites a batcher.yaml document so no profile under profiles: carries a retired key.
+// It returns the rewritten document and one sorted, human-readable line per change.
+// Each line reads like "profiles.<name>.alone_above: removed".
+// The rewrite drops each profile's alone_above, weights.startup_context and weights.master_base;
+// it also adds weights.orientation to a profile that carried either weights key and has no orientation of its own.
+// Its value is the orientation of the template's cautious profile, and an existing orientation is kept.
+// Everything else, inside and outside profiles:, is carried through yaml node editing with its comments.
+// A document with no retired key, or an empty one, comes back unchanged with no rewrites.
+// A document that does not parse returns an error marked configengine.ErrInvalid.
+// The loader never calls it; the migration runs only from lym config reconcile.
+func MigrateConfig(existing []byte) ([]byte, []string, error) {
+	if _, err := unmarshalConfig(existing); err != nil {
+		return nil, nil, err
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, configengine.MarkInvalid(fmt.Errorf("unmarshal batcher config: %w", err))
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return existing, nil, nil
+	}
+	profiles := mappingValue(document.Content[0], "profiles")
+	if profiles == nil || profiles.Kind != yaml.MappingNode {
+		return existing, nil, nil
+	}
+	orientation, err := templateOrientation()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var rewrites []string
+	for i := 0; i+1 < len(profiles.Content); i += 2 {
+		name, entry := profiles.Content[i].Value, profiles.Content[i+1]
+		if entry.Kind != yaml.MappingNode {
+			continue
+		}
+		if _, removed := dropKey(entry, "alone_above"); removed {
+			rewrites = append(rewrites, "profiles."+name+".alone_above: removed")
+		}
+		weights := mappingValue(entry, "weights")
+		if weights == nil || weights.Kind != yaml.MappingNode {
+			continue
+		}
+		// The lowest index across the drops is the one the second drop leaves valid.
+		insertAt := -1
+		for _, retired := range []string{"master_base", "startup_context"} {
+			if index, removed := dropKey(weights, retired); removed {
+				rewrites = append(rewrites, "profiles."+name+".weights."+retired+": removed")
+				if insertAt < 0 || index < insertAt {
+					insertAt = index
+				}
+			}
+		}
+		if insertAt >= 0 && mappingValue(weights, "orientation") == nil {
+			key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "orientation"}
+			weights.Content = append(weights.Content[:insertAt], append([]*yaml.Node{key, orientation}, weights.Content[insertAt:]...)...)
+			rewrites = append(rewrites, "profiles."+name+".weights.orientation: added "+orientation.Value)
+		}
+	}
+	if len(rewrites) == 0 {
+		return existing, nil, nil
+	}
+	sort.Strings(rewrites)
+
+	var out bytes.Buffer
+	encoder := yaml.NewEncoder(&out)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&document); err != nil {
+		return nil, nil, fmt.Errorf("encode migrated batcher config: %w", err)
+	}
+	if err := encoder.Close(); err != nil {
+		return nil, nil, fmt.Errorf("encode migrated batcher config: %w", err)
+	}
+	return out.Bytes(), rewrites, nil
+}
+
+// templateOrientation returns the orientation scalar of the template's cautious profile.
+func templateOrientation() (*yaml.Node, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &document); err != nil {
+		return nil, fmt.Errorf("unmarshal batcher template: %w", err)
+	}
+	profiles := mappingValue(document.Content[0], "profiles")
+	cautious := mappingValue(profiles, "cautious")
+	orientation := mappingValue(mappingValue(cautious, "weights"), "orientation")
+	if orientation == nil {
+		return nil, errors.New("batcher template: cautious profile has no weights.orientation")
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: orientation.Tag, Value: orientation.Value}, nil
+}
+
+// mappingValue returns the value node stored under key in mapping.
+// It returns nil when mapping is nil, is not a mapping, or lacks the key.
+func mappingValue(mapping *yaml.Node, key string) *yaml.Node {
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// dropKey removes key and its value from mapping, reporting the index its pair held in mapping.Content.
+func dropKey(mapping *yaml.Node, key string) (index int, removed bool) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			mapping.Content = append(mapping.Content[:i], mapping.Content[i+2:]...)
+			return i, true
+		}
+	}
+	return 0, false
 }

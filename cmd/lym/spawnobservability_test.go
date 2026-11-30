@@ -64,14 +64,8 @@ var spawnObservabilityAllowedSpawners = []scankit.Entry{
 	{
 		Key: "internal/proc/memorycap_linux.go",
 		Why: "structurally barred: internal/logger imports internal/proc, so importing logger here would " +
-			"close an import cycle; the callers of RunMemoryCapped and RunScopedVia log the command and its end, " +
-			"and the systemd-run spawns of the one-time probe and of the scope check ahead of an uncapped command go unlogged, " +
-			"since a caller sees only their outcome",
-	},
-	{
-		Key: "internal/proc/processscope_linux.go",
-		Why: "structurally barred: internal/logger imports internal/proc, so importing logger here would " +
-			"close an import cycle; the callers of CapProcessMemory and OOMKillsInCgroup log the busctl and journalctl spawns",
+			"close an import cycle; the callers of RunMemoryCapped log the command and its end, " +
+			"and the one-time probe's systemd-run spawn goes unlogged, since a caller sees only its outcome",
 	},
 	{
 		Key: "internal/hubforge/hub.go",
@@ -108,7 +102,6 @@ const spawnObservabilityMinScannedFiles = 200
 // A file listed in spawnObservabilityAllowedSpawners is exempt.
 //
 //lym:guard
-//lym:only parent-align finalize
 func TestSpawnObservability_ProductionSpawnsAreLogged(t *testing.T) {
 	tiergate.Require(t, 0)
 	allow := scankit.NewAllowlist(spawnObservabilityAllowedSpawners)

@@ -17,47 +17,30 @@ var (
 	_ planindex.Delta = batchDelta{}
 )
 
-// NewSlottedIndex returns the real code index, each method forwarding to the gate of the same name in this package.
-// matcher is the fabric-reference rule behind planparser's card-fabric-reference check.
-// The index's format and rework validations run that check;
-// dispatch validation does not run it.
-// The index's caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
-// The wait is bounded.
-// A slot not held within the bound leaves caller-uncovered to the import-path scan, as a failed load does.
-// A nil slots loads without a slot.
-// progress receives the name of each stage of the plan gates as it starts; nil drops them.
-func NewSlottedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string, progress planindex.Progress) planindex.Index {
-	loader := goListLoader{timeout: typesLoadTimeout, progress: progress}
-	if slots != nil {
-		loader.slots = slots
-		loader.waitDir = waitDir
-		loader.slotWait = typesSlotWait
-	}
-	return index{matcher: matcher, loader: loader, progress: progress}
+// NewIndex returns the real code index, each method forwarding to the gate of the same name in this package.
+// matcher is the fabric-reference rule the index's format and rework validations run as planparser's card-fabric-reference check; dispatch validation does not run it.
+// Its type load is unslotted.
+func NewIndex(matcher planparser.FabricReferenceMatcher) planindex.Index {
+	return index{matcher: matcher, loader: defaultTypesLoader}
 }
 
-// Stages the index names to its progress callback.
-const (
-	// formatChecksStage covers the pure checks, the quarry resolve pass and the plan-gate pass.
-	formatChecksStage = "plan format and quarry resolve checks"
-	// fabricChecksStage covers card-fabric-reference and fabric-vocabulary-name.
-	fabricChecksStage = "card-fabric-reference and fabric-vocabulary-name checks"
-	// editTestFileStage covers edit-test-file, which lists each Edit test file through quarry.
-	editTestFileStage = "edit-test-file check through quarry's file listing"
-)
+// NewSlottedIndex is NewIndex whose caller-uncovered type load waits for a slot of slots first, noting the wait in waitDir.
+// A nil slots makes it NewIndex.
+func NewSlottedIndex(matcher planparser.FabricReferenceMatcher, slots *gateslot.Pool, waitDir string) planindex.Index {
+	if slots == nil {
+		return NewIndex(matcher)
+	}
+	return index{matcher: matcher, loader: goListLoader{timeout: typesLoadTimeout, slots: slots, waitDir: waitDir}}
+}
 
-// index forwards every planindex.Index method to this package's function.
-// It holds the matcher the plan-gate check needs and the loader its type load runs through.
-// It also holds the callback it names its stages to.
+// index forwards every planindex.Index method to this package's function, and holds the matcher the plan-gate check needs and the loader its type load runs through.
 type index struct {
-	matcher  planparser.FabricReferenceMatcher
-	loader   typesLoader
-	progress planindex.Progress
+	matcher planparser.FabricReferenceMatcher
+	loader  typesLoader
 }
 
 // Validate runs the plan gate with the plan-unapproved approval check, its type load run through the index's loader.
 func (i index) Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, error) {
-	i.progress.Report(formatChecksStage)
 	return validate(plan, worktreeRoot, i.loader)
 }
 
@@ -66,24 +49,18 @@ func (i index) Validate(plan *planparser.Plan, worktreeRoot string) ([]Finding, 
 // Those sit outside planparser's entry points.
 // edit-test-file skips the done cards, and admits a test file quarry lists with no symbol.
 func (i index) ValidateFormat(plan *planparser.Plan, worktreeRoot string, done []planparser.Card) ([]Finding, error) {
-	i.progress.Report(formatChecksStage)
 	findings, err := validateFormatAfter(plan, worktreeRoot, done, i.loader)
-	i.progress.Report(fabricChecksStage)
 	findings = append(findings, convertAll(planparser.CheckCardFabricReference(plan, i.matcher))...)
 	findings = append(findings, convertAll(planparser.CheckFabricVocabularyName(plan))...)
-	i.progress.Report(editTestFileStage)
 	return append(findings, convertAll(planparser.CheckEditTestFile(plan, done, glyphlessFile(worktreeRoot)))...), err
 }
 
 // ValidateRework is the rework gate plus the card-fabric-reference, fabric-vocabulary-name and edit-test-file findings.
 // A rework generation is a fresh plan whose prior cards are archived, so edit-test-file skips no card; it admits a test file quarry lists with no symbol.
 func (i index) ValidateRework(plan *planparser.Plan, worktreeRoot string, told int) ([]Finding, error) {
-	i.progress.Report(formatChecksStage)
 	findings, err := validateRework(plan, worktreeRoot, told, i.loader)
-	i.progress.Report(fabricChecksStage)
 	findings = append(findings, convertAll(planparser.CheckCardFabricReference(plan, i.matcher))...)
 	findings = append(findings, convertAll(planparser.CheckFabricVocabularyName(plan))...)
-	i.progress.Report(editTestFileStage)
 	return append(findings, convertAll(planparser.CheckEditTestFile(plan, nil, glyphlessFile(worktreeRoot)))...), err
 }
 

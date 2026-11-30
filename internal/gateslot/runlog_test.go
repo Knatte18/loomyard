@@ -8,13 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -31,7 +28,7 @@ func TestWriteRunRecord(t *testing.T) {
 		want := RunRecord{
 			Worktree: "/hub/slug", Slug: "slug", TierList: []int{0, 1}, GateKey: "parent-align", Tier: 1,
 			Command: "go test ./...", RunDir: "/hub/slug/internal/x", ScopeForm: "--all", Slots: 2,
-			WaitStart: now.Add(-time.Minute), SlotsHeld: now.Add(-40 * time.Second), Start: now.Add(-30 * time.Second), End: now, WallSec: 30,
+			WaitStart: now.Add(-time.Minute), Start: now.Add(-30 * time.Second), End: now, WallSec: 30,
 			ExitCode: 1, TimedOut: false, Outcome: "failed", GuardStep: true, Carried: true,
 			Discovered: 9, Passed: 7, Failed: 1, Skipped: 1,
 			Launches: []PackageLaunch{{Package: "example.com/p", LaunchSeconds: 0.25, ElapsedSeconds: 1.5}},
@@ -122,22 +119,32 @@ func TestWriteRunRecord(t *testing.T) {
 		}
 	})
 
-	t.Run("PrunesRecordsPastTwoWeeksAndLogsPastThreeDays", func(t *testing.T) {
+	t.Run("PrunesOnlyFilesOlderThanFourteenDays", func(t *testing.T) {
 		t.Parallel()
 
 		dir := RunLogDir(t.TempDir())
-		day := 24 * time.Hour
-		files := map[string]time.Duration{
-			"old.json": 15 * day, "recent.json": 13 * day,
-			"old.log": 4 * day, "recent.log": 2 * day,
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
 		}
-		seedRunLog(t, dir, now, files, 1)
+		files := map[string]time.Duration{
+			"old.json": 15 * 24 * time.Hour, "old.log": 15 * 24 * time.Hour,
+			"recent.json": 13 * 24 * time.Hour, "recent.log": 13 * 24 * time.Hour,
+		}
+		for name, age := range files {
+			path := filepath.Join(dir, name)
+			if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if _, err := WriteRunRecord(dir, RunRecord{Tier: 0}, nil, now); err != nil {
 			t.Fatalf("WriteRunRecord() error = %v", err)
 		}
-		for name := range files {
+		for name, age := range files {
 			_, err := os.Stat(filepath.Join(dir, name))
-			wantGone := strings.HasPrefix(name, "old.")
+			wantGone := age > 14*24*time.Hour
 			if gone := os.IsNotExist(err); gone != wantGone {
 				t.Errorf("%s removed = %v; want %v", name, gone, wantGone)
 			}
@@ -148,91 +155,6 @@ func TestWriteRunRecord(t *testing.T) {
 		t.Parallel()
 
 		testFailedTier(t)
-	})
-}
-
-// seedRunLog writes each named file in dir with size bytes, last modified its age before now.
-func seedRunLog(t *testing.T, dir string, now time.Time, files map[string]time.Duration, size int) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for name, age := range files {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(strings.Repeat("x", size)), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chtimes(path, now.Add(-age), now.Add(-age)); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// TestSweepRunLog pins that a sweep keeps the newest logs within the size cap.
-// A dry run lists what an apply removes and removes nothing.
-// An apply lists no file it failed to remove.
-func TestSweepRunLog(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
-	// The cap holds exactly the two newest 10-byte logs.
-	bounds := runLogBounds{recordMaxAge: 10 * time.Hour, outputMaxAge: 5 * time.Hour, outputMaxBytes: 20}
-	files := map[string]time.Duration{
-		"newest.log": time.Hour, "middle.log": 2 * time.Hour, "oldest.log": 3 * time.Hour,
-		"aged.log": 6 * time.Hour, "aged.json": 11 * time.Hour, "young.json": 9 * time.Hour,
-		"notes.txt": 20 * time.Hour,
-	}
-	wantRemoved := []string{"aged.json", "aged.log", "oldest.log"}
-
-	for _, apply := range []bool{false, true} {
-		dir := t.TempDir()
-		seedRunLog(t, dir, now, files, 10)
-		removed, err := sweepRunLog(dir, bounds, now, apply)
-		var names []string
-		for _, path := range removed {
-			names = append(names, filepath.Base(path))
-		}
-		if err != nil || !reflect.DeepEqual(names, wantRemoved) {
-			t.Errorf("sweepRunLog(apply %v) = %v, %v; want %v, nil", apply, names, err, wantRemoved)
-		}
-		for name := range files {
-			_, statErr := os.Stat(filepath.Join(dir, name))
-			wantGone := apply && slices.Contains(wantRemoved, name)
-			if gone := os.IsNotExist(statErr); gone != wantGone {
-				t.Errorf("apply %v: %s removed = %v; want %v", apply, name, gone, wantGone)
-			}
-		}
-	}
-
-	if removed, err := SweepRunLog(filepath.Join(t.TempDir(), "absent"), now, true); err != nil || len(removed) != 0 {
-		t.Errorf("SweepRunLog(absent dir) = %v, %v; want nothing and no error", removed, err)
-	}
-
-	notADir := filepath.Join(t.TempDir(), "file")
-	if err := os.WriteFile(notADir, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if removed, err := SweepRunLog(notADir, now, true); err == nil || len(removed) != 0 {
-		t.Errorf("SweepRunLog(a file) = %v, %v; want nothing and the listing error", removed, err)
-	}
-
-	t.Run("AnApplyLeavesOutAFileItCouldNotRemove", func(t *testing.T) {
-		t.Parallel()
-		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-			t.Skip("a read-only directory does not block writes on Windows or for root")
-		}
-
-		readOnly := t.TempDir()
-		seedRunLog(t, readOnly, now, map[string]time.Duration{"aged.log": 6 * time.Hour}, 10)
-		permkit.Chmod(t, readOnly, 0o555)
-		kept := filepath.Join(readOnly, "aged.log")
-		if removed, err := sweepRunLog(readOnly, bounds, now, true); err == nil || slices.Contains(removed, kept) {
-			t.Errorf("sweepRunLog(read-only dir) = %v, %v; want an error and the file left out", removed, err)
-		}
-		if _, err := os.Stat(kept); err != nil {
-			t.Errorf("the log of the read-only directory is gone: %v", err)
-		}
 	})
 }
 
@@ -265,7 +187,6 @@ func testFailedTier(t *testing.T) {
 		{"a failing build line first", build(1, 1) + "\n", 1, true, true},
 		{"a passing build line then a failing tier line", build(0, 0) + "\n" + line(2, 1) + "\n", 2, false, true},
 		{"a failing build line after a failing tier line", line(1, 1) + "\n" + build(2, 1) + "\n", 1, false, true},
-		{"a failing line with no wait field", "gate test: tier1 diff discovered 3 passed 2 failed 1 skipped 0 wall 1.5s exit 1 log x\n", 1, false, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -274,79 +195,6 @@ func testFailedTier(t *testing.T) {
 			tier, isBuild, ok := FailedTier(tt.log)
 			if tier != tt.wantTier || isBuild != tt.wantBuild || ok != tt.wantOK {
 				t.Errorf("FailedTier() = %d, %v, %v; want %d, %v, %v", tier, isBuild, ok, tt.wantTier, tt.wantBuild, tt.wantOK)
-			}
-		})
-	}
-}
-
-// TestTierDiscovered pins that the discovered counts of a log's tier summary lines are added up.
-// A build summary line counts none.
-func TestTierDiscovered(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	line := func(tier, discovered, exit int) string {
-		return TierSummaryLine(RunRecord{Tier: tier, ScopeForm: "--base main", Discovered: discovered, WallSec: 1.5, ExitCode: exit}, "/runs/x.log")
-	}
-	build := BuildSummaryLine(RunRecord{Tier: 0, Build: true, ScopeForm: "build", WallSec: 2.5}, "/runs/b.log")
-	tests := []struct {
-		name      string
-		log       string
-		want      int
-		wantFound bool
-	}{
-		{"one tier line", line(0, 4, 0) + "\n", 4, true},
-		{"a tier line that discovered none is found", line(0, 0, 0) + "\n", 0, true},
-		{"tier lines add up", line(0, 2, 0) + "\n" + line(1, 3, 1) + "\n", 5, true},
-		{"a line with no wait field is read", "gate test: tier1 diff discovered 3 passed 2 failed 1 skipped 0 wall 1.5s exit 1 log x\n", 3, true},
-		{"a build line and other text are no tier line", build + "\nPassed!\n", 0, false},
-		{"no summary line", "FAIL\n", 0, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			got, found := TierDiscovered(tt.log)
-			if got != tt.want || found != tt.wantFound {
-				t.Errorf("TierDiscovered() = %d, %v; want %d, %v", got, found, tt.want, tt.wantFound)
-			}
-		})
-	}
-}
-
-// TestTierSummaryLine pins that a tier's summary line shows its slot wait and its run's wall time apart.
-func TestTierSummaryLine(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	start := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name   string
-		record RunRecord
-		want   string
-	}{
-		{
-			"WaitAndWallApart",
-			RunRecord{Tier: 1, ScopeForm: "diff", Discovered: 3, Passed: 2, Failed: 1, WaitStart: start.Add(-300 * time.Second), Start: start, WallSec: 12.5, ExitCode: 1},
-			"gate test: tier1 diff wait 300.0s discovered 3 passed 2 failed 1 skipped 0 wall 12.5s exit 1 log /runs/x.log",
-		},
-		{
-			"WaitEndsWhereTheSlotsWereHeld",
-			RunRecord{Tier: 1, ScopeForm: "diff", WaitStart: start.Add(-300 * time.Second), SlotsHeld: start.Add(-100 * time.Second), Start: start},
-			"gate test: tier1 diff wait 200.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
-		},
-		{
-			"NoWaitStartWaitedNone",
-			RunRecord{Tier: 0, ScopeForm: "all", Carried: true, Start: start},
-			"gate test: tier0 all carried wait 0.0s discovered 0 passed 0 failed 0 skipped 0 wall 0.0s exit 0 log /runs/x.log",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			if got := TierSummaryLine(tt.record, "/runs/x.log"); got != tt.want {
-				t.Errorf("TierSummaryLine() = %q; want %q", got, tt.want)
 			}
 		})
 	}

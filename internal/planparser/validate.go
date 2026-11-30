@@ -233,12 +233,6 @@ var knownNonCardFiles = map[string]bool{
 	LensReviewFileName: true,
 }
 
-// IsNonCardFileName reports whether name is the base name of a plan-directory file that holds no card:
-// the overview, the amendment log, the lens review or a lens report.
-func IsNonCardFileName(name string) bool {
-	return knownNonCardFiles[name] || IsLensReportFileName(name)
-}
-
 // checkIndexFileConsistency implements index-file-mismatch.
 // Every *.md file on disk must be named by a parsed card, except the plan-level and lens report files it exempts.
 // Card numbers must run consecutively from first_card, which defaults to 1, with no gaps or duplicates.
@@ -273,7 +267,7 @@ func checkIndexFileConsistency(plan *Plan) []ValidationError {
 	default:
 		var onDisk []string
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || IsNonCardFileName(e.Name()) {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") || knownNonCardFiles[e.Name()] || IsLensReportFileName(e.Name()) {
 				continue
 			}
 			if !indexed[e.Name()] {
@@ -911,7 +905,7 @@ func checkRenameLeavesTest(plan *Plan) []ValidationError {
 							continue
 						}
 						test, err := ParseRef(plan, ref)
-						if err != nil || GoPackageDir(test.Unit) != GoPackageDir(old.Unit) || len(test.Owner) != 0 || !namesTestOf(test.Name, base) {
+						if err != nil || goPackageDir(test.Unit) != goPackageDir(old.Unit) || len(test.Owner) != 0 || !namesTestOf(test.Name, base) {
 							continue
 						}
 						findings = append(findings, ValidationError{
@@ -1255,8 +1249,7 @@ func renameTargetsUnion(plan *Plan) map[string]bool {
 // checkPathMissing reports each path that a card names and that is missing on disk.
 // Every card's Uses entries are checked, as are the refs of its Edit, Extends, Delete, Move and Prosa groups.
 // The Old side of each pair in a Rename group is checked too; Create and Custom refs are not.
-// A path is also satisfied by a Create target or Rename destination of any card.
-// So is a path the part scope lists or the ahead scope creates.
+// A path is also satisfied by a Create target or Rename destination of any card, or by one the part scope lists.
 // A ref that resolves to no disk path is skipped.
 func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	var findings []ValidationError
@@ -1265,7 +1258,7 @@ func checkPathMissing(plan *Plan, worktreeRoot string) []ValidationError {
 	renames := renameTargetsUnion(plan)
 
 	satisfied := func(p string) bool {
-		return pathExistsOnDisk(worktreeRoot, p) || creates[p] || renames[p] || (plan.Part != nil && slices.Contains(plan.Part.Paths, p)) || plan.Ahead.CreatesPath(p)
+		return pathExistsOnDisk(worktreeRoot, p) || creates[p] || renames[p] || (plan.Part != nil && slices.Contains(plan.Part.Paths, p))
 	}
 
 	checkRef := func(c Card, raw string) {

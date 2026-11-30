@@ -6,7 +6,6 @@ package battencli
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -40,7 +39,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 		// marker is what the Marker seam reads; nil reads absent.
 		marker *cancelMarkerReading
 		dirty  []string
-		parts  fabriclayout.PairParts
+		parts  fabricengine.PairParts
 		// found, producer and taskPresent describe the run's status file and task worktree.
 		found       bool
 		producer    string
@@ -68,8 +67,6 @@ func TestStartGuard_Refuse(t *testing.T) {
 		unreleasedErr error
 		// raddle is the Raddle seam; nil leaves it unset.
 		raddle func() error
-		// storedRecord is the StoredRecord seam; nil leaves it unset.
-		storedRecord func() error
 		// noSeams leaves every seam nil.
 		noSeams bool
 		// wantExact is the refusal's whole text, "{verb}" standing for the verb under test.
@@ -98,7 +95,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:    []string{"status", "pause"},
 			marker:   markerAlive,
 			dirty:    []string{"a.txt"},
-			parts:    fabriclayout.PairParts{TaskWorktree: true},
+			parts:    fabricengine.PairParts{TaskWorktree: true},
 			found:    false,
 			producer: "",
 		},
@@ -134,7 +131,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 		{
 			name:       "LeftPartsStillRefuseABeamMembersStart",
 			verbs:      []string{"run", "step"},
-			parts:      fabriclayout.PairParts{TaskWorktree: true},
+			parts:      fabricengine.PairParts{TaskWorktree: true},
 			parentBeam: "b",
 			wantErrors: []string{"some-slug left a pair from an earlier run (task worktree)"},
 		},
@@ -169,7 +166,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 		{
 			name:       "LeftTaskWorktreeRefusesAStart",
 			verbs:      []string{"run", "step"},
-			parts:      fabriclayout.PairParts{TaskWorktree: true},
+			parts:      fabricengine.PairParts{TaskWorktree: true},
 			wantErrors: []string{"some-slug left a pair from an earlier run (task worktree)", `run "lym batten cancel some-slug --remove" from the prime`, `then "lym board set-status '{"slug":"some-slug","status":null}'" and "lym batten {verb} some-slug"`},
 		},
 		{
@@ -177,6 +174,12 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:      []string{"run", "step"},
 			unreleased: boardengine.StatusDraft,
 			wantExact:  "some-slug is a draft task, which no run starts; way forward: run `lym board set-status '{\"slug\":\"some-slug\",\"status\":null}'` to release it, then `lym batten {verb} some-slug`",
+		},
+		{
+			name:       "DiscussedTaskRefusesAFreshStartNamingTheRelease",
+			verbs:      []string{"run", "step"},
+			unreleased: boardengine.LegacyStatusDiscussed,
+			wantExact:  "some-slug is a discussed task, which no run starts; way forward: run `lym board set-status '{\"slug\":\"some-slug\",\"status\":null}'` to release it, then `lym batten {verb} some-slug`",
 		},
 		{
 			name:       "UnreleasedTaskWithARunStatusFileResumes",
@@ -194,24 +197,24 @@ func TestStartGuard_Refuse(t *testing.T) {
 		{
 			name:       "LeftRecordsWorktreeRefusesAStart",
 			verbs:      []string{"run", "step"},
-			parts:      fabriclayout.PairParts{RecordsWorktree: true},
+			parts:      fabricengine.PairParts{RecordsWorktree: true},
 			wantErrors: []string{"(records worktree)", "lym batten cancel some-slug --remove"},
 		},
 		{
 			name:       "LeftRecordsBranchRefusesAStart",
 			verbs:      []string{"run", "step"},
-			parts:      fabriclayout.PairParts{RecordsBranch: true},
+			parts:      fabricengine.PairParts{RecordsBranch: true},
 			wantErrors: []string{"(records branch)", "lym batten cancel some-slug --remove"},
 		},
 		{
 			name:  "LeftTaskBranchAlonePasses",
 			verbs: []string{"run", "step"},
-			parts: fabriclayout.PairParts{TaskBranch: true},
+			parts: fabricengine.PairParts{TaskBranch: true},
 		},
 		{
 			name:     "LeftPartsDoNotRefuseAResume",
 			verbs:    []string{"run", "step"},
-			parts:    fabriclayout.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
+			parts:    fabricengine.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
 			found:    true,
 			producer: battenrecipe.NameRunShed,
 		},
@@ -296,7 +299,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			found:    true,
 			producer: battenrecipe.NameRunShed,
 			dirty:    []string{"a.txt"},
-			parts:    fabriclayout.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
+			parts:    fabricengine.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
 		},
 		{
 			name:       "UnfiledRunOfAGroupingProjectIsRefused",
@@ -342,7 +345,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:      []string{"run", "step"},
 			project:    true,
 			beam:       true,
-			parts:      fabriclayout.PairParts{RecordsWorktree: true},
+			parts:      fabricengine.PairParts{RecordsWorktree: true},
 			wantErrors: []string{"some-slug left a pair from an earlier run (records worktree)"},
 		},
 		{
@@ -357,7 +360,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:      []string{"run", "step"},
 			project:    true,
 			beam:       true,
-			parts:      fabriclayout.PairParts{TaskWorktree: true},
+			parts:      fabricengine.PairParts{TaskWorktree: true},
 			wantErrors: []string{"some-slug left a pair from an earlier run (task worktree)"},
 		},
 		{
@@ -366,7 +369,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			project:    true,
 			beam:       true,
 			unreadable: true,
-			parts:      fabriclayout.PairParts{TaskWorktree: true},
+			parts:      fabricengine.PairParts{TaskWorktree: true},
 			wantErrors: []string{"no readable origin record", `"lym fabric reconcile"`},
 		},
 		{
@@ -375,7 +378,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 			project: true,
 			beam:    true,
 			marked:  true,
-			parts:   fabriclayout.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
+			parts:   fabricengine.PairParts{TaskWorktree: true, RecordsWorktree: true, RecordsBranch: true},
 			dirty:   []string{"a.txt"},
 		},
 		{
@@ -396,13 +399,13 @@ func TestStartGuard_Refuse(t *testing.T) {
 		{
 			name:      "RaddleRefusalOfAFreshStartIsReturnedAsItStands",
 			verbs:     []string{"run", "step"},
-			raddle:    func() error { return startRefusal{"some-slug holds no record"} },
+			raddle:    func() error { return raddleRefusal{"some-slug holds no record"} },
 			wantExact: "some-slug holds no record",
 		},
 		{
 			name:     "RaddleRefusalIsNotJudgedForAResume",
 			verbs:    []string{"run", "step"},
-			raddle:   func() error { return startRefusal{"some-slug holds no record"} },
+			raddle:   func() error { return raddleRefusal{"some-slug holds no record"} },
 			found:    true,
 			producer: battenrecipe.NameRunShed,
 		},
@@ -411,25 +414,6 @@ func TestStartGuard_Refuse(t *testing.T) {
 			verbs:      []string{"run", "step"},
 			raddle:     func() error { return errors.New("store unreadable") },
 			wantErrors: []string{"the raddle entry's start", "store unreadable", `run "lym batten {verb} some-slug" again`},
-		},
-		{
-			name:         "StoredRecordRefusalOfAFreshStartIsReturnedAsItStands",
-			verbs:        []string{"run", "step"},
-			storedRecord: func() error { return startRefusal{"some-slug holds no stored record"} },
-			wantExact:    "some-slug holds no stored record",
-		},
-		{
-			name:         "StoredRecordRefusalIsNotJudgedForAResume",
-			verbs:        []string{"run", "step"},
-			storedRecord: func() error { return startRefusal{"some-slug holds no stored record"} },
-			found:        true,
-			producer:     battenrecipe.NameRunShed,
-		},
-		{
-			name:         "StoredRecordProbeErrorRefusesNamingTheProbeAndTheRerun",
-			verbs:        []string{"run", "step"},
-			storedRecord: func() error { return errors.New("board unreadable") },
-			wantErrors:   []string{"the entry's stored decision record", "board unreadable", `run "lym batten {verb} some-slug" again`},
 		},
 		{
 			name:    "NilSeamsCheckNothing",
@@ -452,7 +436,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 							return *tt.marker, tt.markerErr
 						},
 						SourceDirty: func() ([]string, error) { return tt.dirty, tt.dirtyErr },
-						PairParts:   func() (fabriclayout.PairParts, error) { return tt.parts, tt.partsErr },
+						PairParts:   func() (fabricengine.PairParts, error) { return tt.parts, tt.partsErr },
 						ParentBeam:  func() (string, error) { return tt.parentBeam, tt.beamErr },
 						Promoted:    func() (bool, error) { return tt.promoted, tt.promotedErr },
 						ReachedParent: func(shedengine.Status, bool) (bool, error) {
@@ -463,7 +447,6 @@ func TestStartGuard_Refuse(t *testing.T) {
 						PairMark:     func() (bool, bool, error) { return tt.marked, !tt.unreadable, nil },
 						Unreleased:   func() (string, error) { return tt.unreleased, tt.unreleasedErr },
 						Raddle:       tt.raddle,
-						StoredRecord: tt.storedRecord,
 					}
 				}
 
@@ -500,7 +483,7 @@ func TestStartGuard_Refuse(t *testing.T) {
 // It also writes the Bolt checkout's board config, which names defaultRecipe when that is not empty.
 func writeBoardHub(t *testing.T, location *lymcwd.Location, defaultRecipe, boardJSON string) {
 	t.Helper()
-	boltDir := fabriclayout.BoltDir(location.HubPath)
+	boltDir := fabricengine.BoltDir(location.HubPath)
 	if err := os.MkdirAll(configengine.ConfigDir(boltDir), 0o755); err != nil {
 		t.Fatalf("create the config directory: %v", err)
 	}
@@ -511,7 +494,7 @@ func writeBoardHub(t *testing.T, location *lymcwd.Location, defaultRecipe, board
 	if err := os.WriteFile(configengine.ConfigFile(boltDir, "board"), []byte(config), 0o644); err != nil {
 		t.Fatalf("write the board config: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(fabriclayout.BoardDir(location.HubPath), "board.json"), []byte(boardJSON), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fabricengine.BoardDir(location.HubPath), "board.json"), []byte(boardJSON), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
 	}
 }
@@ -523,7 +506,7 @@ func TestRefuseAtStart_JudgesADoneMotifRunAsTheFreshStartItsClearMakes(t *testin
 	tiergate.Require(t, 0)
 	t.Parallel()
 	clearsErr := errors.New("child recipe unreadable")
-	refusal := startRefusal{"some-slug holds no record"}
+	refusal := raddleRefusal{"some-slug holds no record"}
 	tests := []struct {
 		name         string
 		verb         string
@@ -834,79 +817,6 @@ func TestRaddleStartRefusal(t *testing.T) {
 				if !strings.Contains(got.Error(), want) {
 					t.Errorf("raddleStartRefusal = %q; want it to carry %q", got.Error(), want)
 				}
-			}
-		})
-	}
-}
-
-// Over a fixture board, readStoredRecordStartRefusal refuses a jacquard entry that holds no stored record.
-// The recipe may be the entry's own or the board's default.
-// The refusal names the upsert to tapestry and the re-run.
-// An entry flagged discussed with its record file passes.
-// A tapestry entry, an absent entry and a recipe no task worktree runs pass too.
-// A board that does not read is a probe error.
-func TestReadStoredRecordStartRefusal(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	const slug = "some-slug"
-	entryOf := func(name, recipe string, discussed bool) string {
-		return fmt.Sprintf(`{"id":0,"slug":%q,"title":"J","kind":"task","labels":["bug"],"recipe":%q,"discussed":%v}`, name, recipe, discussed)
-	}
-	refusal := "some-slug runs the jacquard recipe, which builds from a stored decision record, and it holds none; " +
-		"way forward: run its Discussion first as tapestry: " +
-		"`lym board upsert '{\"slug\":\"some-slug\",\"recipe\":\"tapestry\"}'`, then `lym batten run some-slug`"
-	tests := []struct {
-		name string
-		// board is the entry list of board.json, or the whole file when rawBoard is set.
-		board         string
-		rawBoard      bool
-		defaultRecipe string
-		// recordFile writes the slug's decision record file into the board directory.
-		recordFile  bool
-		wantRefusal bool
-		wantErr     bool
-	}{
-		{name: "AJacquardEntryWithNoStoredRecordIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, false), wantRefusal: true},
-		{name: "AFlaggedJacquardEntryWithNoRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, true), wantRefusal: true},
-		{name: "AnEntryWithNoRecipeUnderAJacquardDefaultIsRefused", board: entryOf(slug, "", false), defaultRecipe: shedrun.RecipeJacquard, wantRefusal: true},
-		{name: "AnUnflaggedJacquardEntryWithAStaleRecordFileIsRefused", board: entryOf(slug, shedrun.RecipeJacquard, false), recordFile: true, wantRefusal: true},
-		{name: "AJacquardEntryWithAStoredRecordPasses", board: entryOf(slug, shedrun.RecipeJacquard, true), recordFile: true},
-		{name: "AnUndiscussedTapestryEntryPasses", board: entryOf(slug, shedrun.RecipeTapestry, false)},
-		{name: "ASlugTheBoardLacksPasses", board: entryOf("other-slug", shedrun.RecipeJacquard, false)},
-		{name: "ARecipeNoTaskWorktreeRunsIsLeftToTheChildSeed", board: entryOf(slug, "no-such-recipe", false)},
-		{name: "ABoardThatDoesNotReadIsAnError", board: "{not json", rawBoard: true, wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
-			board := tt.board
-			if !tt.rawBoard {
-				board = `{"version":1,"entries":[` + board + `]}`
-			}
-			writeBoardHub(t, location, tt.defaultRecipe, board)
-			if tt.recordFile {
-				path := filepath.Join(fabriclayout.BoardDir(location.HubPath), boardengine.DecisionFileName(slug))
-				if err := os.WriteFile(path, []byte("# Record\n"), 0o644); err != nil {
-					t.Fatalf("write the stored record: %v", err)
-				}
-			}
-
-			err := readStoredRecordStartRefusal(location, slug)
-
-			var refused startRefusal
-			switch {
-			case tt.wantRefusal:
-				if !errors.As(err, &refused) || err.Error() != refusal {
-					t.Errorf("readStoredRecordStartRefusal() = %v; want the start refusal %q", err, refusal)
-				}
-			case tt.wantErr:
-				if err == nil || errors.As(err, &refused) {
-					t.Errorf("readStoredRecordStartRefusal() = %v; want a probe error", err)
-				}
-			case err != nil:
-				t.Errorf("readStoredRecordStartRefusal() = %v; want nil", err)
 			}
 		})
 	}

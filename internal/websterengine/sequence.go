@@ -1,6 +1,6 @@
 // sequence.go checks that a batch list runs in dependency order.
 // Dependencies come from card-level Targets and Uses ref matching.
-// internal/batcher owns grouping and order, and no batch it returns runs before a batch it depends on.
+// internal/batcher owns grouping and order, and batches come back in plan card order.
 // This file asserts the order rather than deriving it: no batch may depend on one that runs after it.
 
 package websterengine

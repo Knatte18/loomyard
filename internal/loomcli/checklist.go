@@ -24,7 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
@@ -42,8 +41,6 @@ const (
 	checklistBoxSkipped    = "[-]"
 	checklistBoxNotReached = "[ ]"
 	checklistWaitNothing   = "waiting on nothing"
-	checklistNoWaitNoted   = "no wait recorded"
-	checklistWaitResume    = "waiting on a resume"
 	checklistOpenOutcome   = "running"
 	checklistUnknownStart  = "--:--"
 	checklistBouncedWord   = "bounced"
@@ -54,15 +51,11 @@ const (
 // checklistInput is the input one checklist frame is drawn from.
 // rows is the recipe's rows, and rowsErr is set when the recipe could not be read.
 // paused is the pause record's coverage of the pair's slug, whose time no visit counts.
-// waitNote is what a running run waits on, and waitErr is set when reading it failed.
-// driveWait is the network failure the run's live Go driver waits out before it steps again, nil when it waits on none.
 type checklistInput struct {
 	rows      []loomrecipe.RecipeRow
 	rowsErr   error
 	poll      statuspane.StatusPoll
 	waitNote  string
-	waitErr   error
-	driveWait *sheddriver.DriveWait
 	startedAt string
 	arbiters  []checklistArbiter
 	paused    []pauserecord.Interval
@@ -110,13 +103,9 @@ func (c *loomCLI) checklistCmd() *cobra.Command {
 one line per recipe row in recipe order with its box, the time spent in it and
 its visit count, each visited row's visit lines under it with no output path
 and each gate line opening with its UTC start, then the state line, and last
-the wait line with the full reason the run waits, or the row a running run
-runs when no wait is recorded. The wait line also names a failed wait read, and
-says that a paused run waits on a resume, as does a blocked or failed run with
-no wait text. A blocked or failed run whose driver waits out a network failure
-names that wait, since the driver steps again by itself. Every line is drawn uncut, so a short terminal scrolls the top
-away and keeps the state and wait lines in view. The loom-status strand runs
-it. It reads files only.`,
+the wait line with the full reason the run waits. Every line is drawn
+uncut, so a short terminal scrolls the top away and keeps the state and wait
+lines in view. The loom-status strand runs it. It reads files only.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -147,10 +136,8 @@ it. It reads files only.`,
 
 // checklistPoll returns the pane's poll for the worktree at location.
 // The self run's seed is read until one read succeeds, and its recipe's rows once after that.
-// Every frame reads the run's arbiter attempts and the pause record's coverage of the pair from disk.
-// Every frame reads the Go driver's network wait record from disk too.
-// While the run is running, the wait line carries the full text of the note waiting reports, elapsed time included,
-// and a failed call names its error.
+// The run's arbiter attempts and the pause record's coverage of the pair are read from disk on every frame.
+// While the run is running, the wait line carries the full text of the note waiting reports, elapsed time included.
 // A nil waiting reports none.
 func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shedengine.Status) (shedverbs.WaitNote, error)) func() statuspane.Frame {
 	var (
@@ -162,8 +149,6 @@ func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shede
 	cache := statuspane.NewStatusCache()
 	statusFile := shedrun.StatusFile(location, shedrun.SelfRunID)
 	arbiterDir := shedrun.ArbiterDir(location, shedrun.SelfRunID)
-	driveWaitRecord := shedrun.DriveWaitRecord(location, shedrun.SelfRunID)
-	driverLock := shedrun.DriverLock(location, shedrun.SelfRunID)
 	pauseGeometry, pauseErr := hubgeom.PauseGeometry(location)
 
 	return func() statuspane.Frame {
@@ -181,39 +166,20 @@ func (c *loomCLI) checklistPoll(location *lymcwd.Location, waiting func(st shede
 			}
 		}
 		poll := cache.Poll(statusFile)
-		var (
-			waitNote string
-			waitErr  error
-		)
-		// The hook runs only for a running run, as status runs it; a hook error is drawn, never the frame's end.
+		var waitNote string
+		// A hook error drops the note rather than the frame; a settled run waits on nothing.
 		if waiting != nil && poll.Found && poll.Status.State == shedengine.StateRunning {
-			var note shedverbs.WaitNote
-			note, waitErr = waiting(poll.Status)
-			waitNote = note.Text
+			if note, err := waiting(poll.Status); err == nil {
+				waitNote = note.Text
+			}
 		}
 		now := time.Now()
 		var paused []pauserecord.Interval
 		if pauseErr == nil {
 			paused = readChecklistPaused(pauseGeometry.RecordPath, pauseGeometry.Slug, now)
 		}
-		return renderChecklist(checklistInput{
-			rows: rows, rowsErr: rowsErr, poll: poll, waitNote: waitNote, waitErr: waitErr,
-			driveWait: readChecklistDriveWait(driveWaitRecord, driverLock),
-			startedAt: startedAt, arbiters: readChecklistArbiters(arbiterDir), paused: paused,
-		}, now)
+		return renderChecklist(checklistInput{rows: rows, rowsErr: rowsErr, poll: poll, waitNote: waitNote, startedAt: startedAt, arbiters: readChecklistArbiters(arbiterDir), paused: paused}, now)
 	}
-}
-
-// readChecklistDriveWait returns the Go driver's network wait recorded at recordPath.
-// The wait counts only while the driver holds the lock at driverLockPath.
-// It returns nil when no record stands, when its driver is gone, and when the record or lock cannot be read,
-// so the frame never breaks on it.
-func readChecklistDriveWait(recordPath, driverLockPath string) *sheddriver.DriveWait {
-	wait, standing, driverGone, err := sheddriver.ReadDriveWait(recordPath, driverLockPath)
-	if err != nil || !standing || driverGone {
-		return nil
-	}
-	return &wait
 }
 
 // readChecklistPaused returns the intervals the pause record at recordPath covers for slug, live entries running to now.
@@ -253,7 +219,7 @@ func renderChecklist(in checklistInput, now time.Time) statuspane.Frame {
 		quiet.Activity.Wait = ""
 		stateLine = shedverbs.RenderStatusLine(checklistLabel, quiet)
 	}
-	waitLine := checklistWaitLine(in.poll, in.waitNote, in.waitErr, in.driveWait, now)
+	waitLine := checklistWaitLine(in.poll, in.waitNote)
 
 	var status shedengine.Status
 	if in.poll.Found {
@@ -824,39 +790,21 @@ func checklistGateLines(spans []shedengine.GateSpan, paused []pauserecord.Interv
 	return lines
 }
 
-// checklistWaitLine is the frame's last line.
-// It says what the run waits on, or the row it runs when no wait is recorded.
-// A running run with a waitNote waits on it, the note being the text `lym loom status` reports under waiting.
-// A running run with no note names its current row and says no wait is recorded.
-// That does not rule out work, or a wait that records nothing.
-// With waitErr set, the line names the row and the failed read instead, the error collapsed onto one line.
+// checklistWaitLine is the frame's last line: the full reason the run waits, as `lym loom status` gives it.
+// A running run with a waitNote waits on it.
 // An awaiting run has handed off to its parent.
-// A paused run waits on a resume, naming its pause reason when it has one.
-// A blocked or failed run whose Go driver waits out driveWait names that wait, elapsed to now.
-// The driver steps again by itself once that wait ends.
-// Otherwise it waits on its activity's wait, or on a resume at its current row when that wait is empty.
-// Only a done or cancelled run, or an unreadable status, waits on nothing.
-func checklistWaitLine(poll statuspane.StatusPoll, waitNote string, waitErr error, driveWait *sheddriver.DriveWait, now time.Time) string {
+// A blocked or failed run waits on its activity's wait.
+// Every other case, an unreadable status included, waits on nothing.
+func checklistWaitLine(poll statuspane.StatusPoll, waitNote string) string {
 	if !poll.Found {
 		return checklistWaitNothing
 	}
 	status := poll.Status
 	switch status.State {
 	case shedengine.StateRunning:
-		switch {
-		case waitNote != "":
+		if waitNote != "" {
 			return "waiting " + waitNote
-		case waitErr != nil:
-			// A decode error can span lines, and the wait line is one line of the frame.
-			return "running " + status.CurrentProducer + ", wait unreadable: " + strings.Join(strings.Fields(waitErr.Error()), " ")
 		}
-		return "running " + status.CurrentProducer + ", " + checklistNoWaitNoted
-	case shedengine.StatePaused:
-		line := "paused, " + checklistWaitResume
-		if status.PauseReason != "" {
-			line += ": " + status.PauseReason
-		}
-		return line
 	case shedengine.StateAwaiting:
 		var line strings.Builder
 		line.WriteString("waiting on the parent: escalation from " + status.CurrentProducer)
@@ -868,14 +816,9 @@ func checklistWaitLine(poll statuspane.StatusPoll, waitNote string, waitErr erro
 		}
 		return line.String()
 	case shedengine.StateBlocked, shedengine.StateFailed:
-		if driveWait != nil {
-			return fmt.Sprintf("waiting %s: the driver waits out a %s failure %s, then steps again",
-				driveWait.Producer, driveWait.Class, formatElapsed(now.Sub(driveWait.Since)))
-		}
 		if status.Activity.Wait != "" {
 			return "wait " + status.Activity.Wait
 		}
-		return fmt.Sprintf("%s at %s, %s", status.State, status.CurrentProducer, checklistWaitResume)
 	}
 	return checklistWaitNothing
 }

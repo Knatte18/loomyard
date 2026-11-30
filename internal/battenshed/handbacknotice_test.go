@@ -61,7 +61,7 @@ func TestHandBackNotice(t *testing.T) {
 			}
 
 			for range tt.calls {
-				HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "", "line")
+				HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "line")
 			}
 			if notifies != tt.wantNotifies {
 				t.Errorf("Notify calls = %d; want %d", notifies, tt.wantNotifies)
@@ -89,11 +89,11 @@ func TestHandBackNotice(t *testing.T) {
 			OrchStrandRecorded: func() (bool, error) { return recorded, nil },
 		}
 		scratchDir := t.TempDir()
-		if HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "", "line") {
+		if HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "line") {
 			t.Fatal("HandBackNotice() = true with no orch strand recorded; want false")
 		}
 		recorded = true
-		if !HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "", "line") || notifies != 1 {
+		if !HandBackNotice(context.Background(), deps, "a-slug", scratchDir, "Run-Shed", historyLen, "line") || notifies != 1 {
 			t.Errorf("HandBackNotice() after the strand was recorded queued %d lines; want it to send once", notifies)
 		}
 	})
@@ -120,7 +120,7 @@ func TestRowStopNotice(t *testing.T) {
 		t.Parallel()
 
 		var lines []string
-		if !RowStopNotice(context.Background(), newDeps(&lines), "a-slug", t.TempDir(), "Land", "pull failed:\nboom", reportPath, 5, "", "") {
+		if !RowStopNotice(context.Background(), newDeps(&lines), "a-slug", t.TempDir(), "Land", "pull failed:\nboom", reportPath, 5) {
 			t.Fatal("RowStopNotice() = false; want it posted")
 		}
 		want := noticePrefix + " a-slug: Land failed: pull failed: boom; report " + reportPath + "; way forward: fix the cause, then run \"lym batten run a-slug\""
@@ -134,36 +134,19 @@ func TestRowStopNotice(t *testing.T) {
 
 		var lines []string
 		deps, scratchDir := newDeps(&lines), t.TempDir()
-		RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 5, "", "")
-		if RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 5, "", "") || len(lines) != 1 {
+		RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 5)
+		if RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 5) || len(lines) != 1 {
 			t.Errorf("a repeated stop posted again; notices = %q", lines)
 		}
-		if !RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 7, "", "") || len(lines) != 2 {
+		if !RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 7) || len(lines) != 2 {
 			t.Errorf("a later stop was not posted; notices = %q", lines)
-		}
-	})
-
-	t.Run("two stops at one history length are told apart by their halt keys", func(t *testing.T) {
-		t.Parallel()
-
-		var lines []string
-		deps, scratchDir := newDeps(&lines), t.TempDir()
-		var posted []bool
-		for _, haltKey := range []string{"Land/s-1", "Land/s-1", "Land/s-2"} {
-			posted = append(posted, RowStopNotice(context.Background(), deps, "a-slug", scratchDir, "Land", "boom", reportPath, 5, haltKey, "; halt: "+haltKey))
-		}
-		if want := []bool{true, false, true}; !slices.Equal(posted, want) {
-			t.Errorf("posted = %v; want %v", posted, want)
-		}
-		if len(lines) != 2 || !strings.HasSuffix(lines[1], "; halt: Land/s-2") {
-			t.Errorf("notices = %q; want two, the second ending in its halt stamp", lines)
 		}
 	})
 
 	t.Run("a nil Notify posts nothing", func(t *testing.T) {
 		t.Parallel()
 
-		if RowStopNotice(context.Background(), RowNoticeDeps{}, "a-slug", t.TempDir(), "Land", "boom", reportPath, 5, "", "") {
+		if RowStopNotice(context.Background(), RowNoticeDeps{}, "a-slug", t.TempDir(), "Land", "boom", reportPath, 5) {
 			t.Error("RowStopNotice() = true with a nil Notify; want false")
 		}
 	})

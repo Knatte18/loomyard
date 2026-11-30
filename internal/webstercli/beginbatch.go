@@ -22,8 +22,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// fabricSyncWayForward is the trailing clause of a refusal raised because the fabric sync failed.
-// A run handed over to another machine takes a different clause, since nothing more is pushed for it.
+// fabricSyncWayForward is the trailing clause of every refusal raised because the fabric sync failed.
 // The state is already saved locally, and fabricSync only commits the scoped _lym pathspec and never pushes.
 const fabricSyncWayForward = "way forward: the state is saved locally; `lym fabric commit` commits it, or the next bracket verb's own sync carries it; a session lym refuses the verb from reports status: FAILED and the orch runs it"
 
@@ -61,7 +60,7 @@ func (c *websterCLI) beginDeps(plan *planparser.Plan, batches []batcher.Batch, s
 // cardFixerOn reports whether a failed card gate call goes through a cold fixer first:
 // the pair has a slug and the gate config's `card` key carries a non-empty `fixer`.
 func cardFixerOn(gate gateslot.Config, slug string) bool {
-	key, found := gate.Gates[gateslot.CardGateKey]
+	key, found := gate.Gates["card"]
 	return slug != "" && found && key.Fixer != ""
 }
 
@@ -73,7 +72,7 @@ func (c *websterCLI) loadGateConfig() (gateslot.Config, error) {
 	if err != nil {
 		return gateslot.Config{}, err
 	}
-	for _, name := range []string{gateslot.CardGateKey, gateslot.BatchGateKey} {
+	for _, name := range []string{"card", "batch"} {
 		if _, err := gate.TierList(name); err != nil {
 			return gateslot.Config{}, err
 		}
@@ -227,7 +226,7 @@ Example:
 
 			// The sync commits the scoped _lym pathspec, which holds the reports directory,
 			// so an archived report's rename is committed with the state.
-			if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("begin-batch %s", result.BatchName)); syncErr != nil {
+			if _, syncErr := fabricSync(c.openFabric, c.anchorRel, fmt.Sprintf("begin-batch %s", result.BatchName)); syncErr != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: batch %s begun but the fabric sync failed: %v; %s", result.BatchName, syncErr, fabricSyncWayForward)))
 				return nil
 			}

@@ -21,7 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/planparser"
@@ -37,19 +37,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
-
-// setRowProducer replaces the producer of shed's row named name with producer.
-// It fails the test when no row has that name.
-func setRowProducer(t *testing.T, shed *shedengine.Shed, name string, producer shedengine.ShedProducer) {
-	t.Helper()
-	for i := range shed.Producers {
-		if shed.Producers[i].Name == name {
-			shed.Producers[i].Producer = producer
-			return
-		}
-	}
-	t.Fatalf("the built recipe has no row named %q", name)
-}
 
 // fakeAlwaysDoneProducer is a minimal shedengine.ShedProducer fake that always reports Done.
 // It substitutes the built row 1 (Preflight) without spawning git.
@@ -320,13 +307,13 @@ func writeLoomOutputs(planDir string, writeOutputs bool, role string, outputs []
 		return nil
 
 	case "describe":
-		// A valid change description has a "# title" heading, a body with a Merge danger section, and no trailer line.
+		// A valid change description has a "# title" heading and a non-empty body, and no trailer line.
 		// The description gate accepts it.
 		for _, path := range outputs {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
 			}
-			if err := os.WriteFile(path, []byte("# Fixture change\n\nFixture description body.\n\n## Merge danger\n\n**Door:** two-way\n**Blast radius:** fixture\n"), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte("# Fixture change\n\nFixture description body.\n"), 0o644); err != nil {
 				return fmt.Errorf("write description %s: %w", path, err)
 			}
 		}
@@ -376,7 +363,7 @@ func writeBouncerJudge(spec shuttleengine.Spec, verdict string) (shuttleengine.R
 		return shuttleengine.Result{}, fmt.Errorf("loom shuttle: write bouncer ledger %s: %w", spec.OutputFiles[1], err)
 	}
 
-	// The focus file targets round+1, the path shedadapters.FocusPath(runDir, round+1) names.
+	// The focus file targets round+1, the path shedadapters.focusPath(runDir, round+1) names.
 	// Bouncer.settle never reads it on a CONVERGED verdict,
 	// so this write matters only when the verdict scripts a CONTINUE round.
 	focusContent := fmt.Sprintf("---\nround: %d\nexclude_lenses: []\nfocus: []\n---\n", round+1)
@@ -466,13 +453,12 @@ func writeBatcherConfig(t *testing.T, anchorPath, content string) {
 // Its shape matches the files under internal/planparser/testdata/goodplan.
 // It is seeded unapproved, because both gate sites run planglyph.ValidateFormat, which never demands the approval flag.
 // An approved seed would show a state the real Plan-Write producer never writes.
-// No batcher.yaml is written, so batcher.Named resolves its profile from the embedded template.
+// No batcher.yaml is written, so batcher.Active resolves the embedded template.
 //
 // The status file is seeded through the production loomshed.Seed, never by hand-writing JSON.
 // A regression in Seed therefore shows up here.
-// Preflight is not injected here: New builds it from env.Cwd via preflightEntry.
-// A caller that drives Run replaces its producer after New through setRowProducer.
-// Record-Seed reads the fixture's discussion pair, so it finds the record and writes nothing.
+// Row 1 is not injected here: New builds it from env.Cwd via preflightEntry.
+// A caller that drives Run replaces shed.Producers[0].Producer after New.
 // WebsterRun is a fake run that reports Webster's own done outcome.
 // WebsterDeps keeps the placeholder seams of envkit.FullEnv.
 // LockPath and StatusLockPath get two distinct paths, because shedengine rejects a pair that names one file.
@@ -547,12 +533,12 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 		t.Fatalf("Seed(): %v", err)
 	}
 
-	landing := envkit.LandingDeps(t, dir)
+	landing := envkit.LandingDeps(dir)
 	landing.Config.DeployBranches = []string{landing.ParentBranch}
 	// The origin reconcile reports the run's entry stopped, so Merge-In halts before it merges anything.
-	landing.Reconcile = func() (fabriclayout.OriginReport, error) {
-		return fabriclayout.OriginReport{
-			Entries: []fabriclayout.EntryOutcome{{State: fabriclayout.EntryStopped, WayForward: "resolve the fixture's stop"}},
+	landing.Reconcile = func() (fabricengine.OriginReport, error) {
+		return fabricengine.OriginReport{
+			Entries: []fabricengine.EntryOutcome{{State: fabricengine.EntryStopped, WayForward: "resolve the fixture's stop"}},
 		}, nil
 	}
 
@@ -584,9 +570,6 @@ func buildSequenceFixture(t *testing.T) (anchorPath string, env shedrecipe.Env, 
 	env.StatusLockPath = statusLockPath
 	env.DecisionRecordPath = decisionRecordPath
 	env.SupportLogPath = supportLogPath
-	env.RecordSeed.RecordPath = decisionRecordPath
-	env.RecordSeed.SupportLogPath = supportLogPath
-	env.RecordSeed.DiscussionDir = discussionDir
 	env.WebsterRun = (&fakeWebsterRun{}).run
 	env.ImplementerSeam.AnchorRoot = dir
 	env.Landing = landing

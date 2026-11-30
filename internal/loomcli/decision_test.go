@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -53,13 +52,7 @@ type decisionFake struct {
 	// strandName is the caller's exported strand name, empty for an unnamed shell.
 	strandName string
 	parent     hubgeom.Parent
-	// parentErr is returned by both the parent and the orch chain resolvers.
-	parentErr error
-	// chainErr, when set, fails the orch chain resolver alone.
-	chainErr error
-	// orchChain, when set, is the run's beam chain.
-	// Otherwise the chain holds the parent alone, or nothing for a nameless one.
-	orchChain []hubgeom.Parent
+	parentErr  error
 	// arbiterName is the one strand name the run's arbiter check accepts.
 	arbiterName string
 	// samplerName is the one strand name the sampler session check accepts; samplerErr is returned instead of its answer.
@@ -75,8 +68,6 @@ type decisionFake struct {
 	// noPlan makes the has-a-Plan-Write-row seam answer false; recordRow makes the record-written seam answer true.
 	noPlan    bool
 	recordRow bool
-	// recordRowName is the row the record-written seam names, Record-Write when empty.
-	recordRowName string
 	// recipeErr is the error both recipe seams return.
 	recipeErr error
 	// readRecordErr, when set, is what the record's working-copy read returns in place of the file.
@@ -169,12 +160,6 @@ type decisionFake struct {
 	// implementerRows reports, per row, whether the run stands in its Webster span; implementerErr makes the read fail.
 	implementerRows map[string]bool
 	implementerErr  error
-	// closedRows reports, per row, whether the run's scope is closed there; closedErr makes the read fail.
-	closedRows map[string]bool
-	closedErr  error
-	// labels are the labels of the run's board entry, and labelsErr makes their read fail.
-	labels    []string
-	labelsErr error
 	// boardStored is whether the run's board entry carries a stored record; boardStoredErr makes the read fail.
 	boardStored    bool
 	boardStoredErr error
@@ -205,9 +190,6 @@ type decisionFake struct {
 	recordWrites int
 	// writeFirstErr makes only the first record write fail; writeAllErr makes every record write fail.
 	writeFirstErr, writeAllErr error
-	// judgeOpen makes the drift judge session read as open, and judgeOpenErr makes the read fail.
-	judgeOpen    bool
-	judgeOpenErr error
 }
 
 // decisionPost is one notice the verb posted.
@@ -282,18 +264,9 @@ func newDarnDecisionFake(t *testing.T) *decisionFake {
 
 func (f *decisionFake) deps() decisionDeps {
 	return decisionDeps{
-		strandName:  f.strandName,
-		programName: func() (string, error) { return "hub:LOOM", f.programNameErr },
-		parent:      func() (hubgeom.Parent, error) { return f.parent, f.parentErr },
-		orchChain: func() ([]hubgeom.Parent, error) {
-			if f.chainErr != nil {
-				return nil, f.chainErr
-			}
-			if f.orchChain != nil || f.parent.Name == "" {
-				return f.orchChain, f.parentErr
-			}
-			return []hubgeom.Parent{f.parent}, f.parentErr
-		},
+		strandName:     f.strandName,
+		programName:    func() (string, error) { return "hub:LOOM", f.programNameErr },
+		parent:         func() (hubgeom.Parent, error) { return f.parent, f.parentErr },
 		arbiterStrand:  func(name string) bool { return name == f.arbiterName },
 		samplerStrand:  func(name string) (bool, error) { return f.samplerName != "" && name == f.samplerName, f.samplerErr },
 		readStatus:     func() (shedengine.Status, bool, error) { return f.status, f.found, f.statusErr },
@@ -347,9 +320,9 @@ func (f *decisionFake) deps() decisionDeps {
 			f.darnCalls++
 			return !f.noPlan, f.recipeErr
 		},
-		recordRow: func() (string, bool, error) {
+		rowWritten: func() (bool, error) {
 			f.darnCalls++
-			return cmp.Or(f.recordRowName, loomshed.NameRecordWrite), f.recordRow, f.recipeErr
+			return f.recordRow, f.recipeErr
 		},
 		readRecord: func() ([]byte, error) {
 			f.darnCalls++
@@ -436,8 +409,7 @@ func (f *decisionFake) deps() decisionDeps {
 		raddleBoardFiling: func() ([]string, bool, error) {
 			return f.boardFilingParts, f.boardFilingHeld, nil
 		},
-		judgeSessionOpen: func() (bool, error) { return f.judgeOpen, f.judgeOpenErr },
-		recordRel:        "_lym/discussion/decision-record.md",
+		recordRel: "_lym/discussion/decision-record.md",
 		lockRecord: func() (func() error, error) {
 			if f.lockOverride != nil {
 				return f.lockOverride()
@@ -458,7 +430,7 @@ func (f *decisionFake) deps() decisionDeps {
 			}
 			return os.WriteFile(f.path, data, 0o644)
 		},
-		commitReplace: func(_ string, trailers []fabriclayout.Trailer) (bool, error) {
+		commitReplace: func(_ string, trailers []fabricengine.Trailer) (bool, error) {
 			f.replaceCommits++
 			if f.commitEntered != nil {
 				close(f.commitEntered)
@@ -486,7 +458,7 @@ func (f *decisionFake) deps() decisionDeps {
 			f.committedCopy, f.committedFound, f.headTrailer = data, true, trailers[0].Value
 			return true, nil
 		},
-		commitEmpty: func(_ string, trailers []fabriclayout.Trailer) error {
+		commitEmpty: func(_ string, trailers []fabricengine.Trailer) error {
 			f.emptyCommits++
 			if f.emptyErr != nil {
 				return f.emptyErr
@@ -501,8 +473,6 @@ func (f *decisionFake) deps() decisionDeps {
 			return f.headTrailer == value, nil
 		},
 		implementerSpan:   func(row string) (bool, error) { return f.implementerRows[row], f.implementerErr },
-		scopeClosed:       func(row string) (bool, error) { return f.closedRows[row], f.closedErr },
-		entryLabels:       func() ([]string, error) { return f.labels, f.labelsErr },
 		boardRecordStored: func() (bool, error) { return f.boardStored, f.boardStoredErr },
 	}
 }
@@ -561,12 +531,8 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		parentName  string
 		arbiterName string
 		samplerName string
-		// beamOrch, when set, puts that orch on the run's beam chain below the parent.
-		beamOrch string
 		// samplerErr makes the read of the run's sampler record fail.
 		samplerErr error
-		// chainErr makes the read of the run's beam chain fail while the parent still resolves.
-		chainErr error
 		// recordRow runs the case on a Record-Write record that is committed and unchanged.
 		recordRow bool
 		// pattern sets the three PATTERN-change flags.
@@ -583,13 +549,7 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		perchAtRaddleWrite bool
 		// perchWithoutFileRow runs a perch-mode raddle state over a recipe with no RaddleFile row.
 		perchWithoutFileRow bool
-		// judgeOpen makes the run's drift judge session read as open.
-		judgeOpen bool
-		// dropsCreate sets the --drops-create targets.
-		dropsCreate []string
 	}{
-		{name: "parent label dropping two Create targets", by: "parent", dropsCreate: []string{"a.go", "b.go"}},
-		{name: "a plain entry while a drift judge session is open", by: "parent", judgeOpen: true},
 		{name: "a raddle run outside perch mode at its Raddle-File row", by: "parent", atRaddleFile: true},
 		{name: "a perch-mode raddle run at its Raddle-Write row", by: "parent", perchAtRaddleWrite: true},
 		{name: "a perch-mode raddle state over a recipe with no Raddle-File row", by: "parent", perchWithoutFileRow: true},
@@ -604,8 +564,6 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 		{name: "program name unresolvable", by: "parent", programNameFails: true},
 		{name: "recorded parent's own name", by: "parent", strandName: "hub:orch", parentName: "hub:orch"},
 		{name: "slug-bearing recorded parent's own name", by: "parent", strandName: "hub:other:orch", parentName: "hub:other:orch"},
-		{name: "a beam's orch on the run's chain while the prime's orch resolves as the parent", by: "parent", strandName: "hub:beam-b:orch", parentName: "hub:orch", beamOrch: "hub:beam-b:orch"},
-		{name: "the resolved parent while the beam chain cannot be read", by: "parent", strandName: "hub:orch", parentName: "hub:orch", chainErr: errors.New("origin record unreadable")},
 		{name: "the run's arbiter strand with the arbiter label", by: "arbiter", strandName: "hub:slug:arbiter", parentName: "hub:orch", arbiterName: "hub:slug:arbiter"},
 		{name: "the run's sampler session with the operator label on a Record-Write record", by: "operator", strandName: "hub:slug:sampler", parentName: "hub:orch", samplerName: "hub:slug:sampler", recordRow: true},
 		{name: "the recorded parent with an unreadable sampler record", by: "parent", strandName: "hub:orch", parentName: "hub:orch", samplerErr: errors.New("record boom")},
@@ -621,8 +579,6 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 			f.arbiterName = tc.arbiterName
 			f.samplerName = tc.samplerName
 			f.samplerErr = tc.samplerErr
-			f.chainErr = tc.chainErr
-			f.judgeOpen = tc.judgeOpen
 			if tc.programNameFails {
 				f.programNameErr = errors.New("geometry boom")
 			}
@@ -636,12 +592,8 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 				f.raddlePerch = true
 			}
 			f.parent = hubgeom.Parent{Name: tc.parentName}
-			if tc.beamOrch != "" {
-				f.orchChain = []hubgeom.Parent{{Name: tc.beamOrch, Worktree: "beam-b"}, f.parent}
-			}
 			input := goodDecisionInput()
 			input.by = by
-			input.dropsCreate = tc.dropsCreate
 			if tc.pattern {
 				input.patternEntry, input.patternAction, input.patternText = "PATTERN-x", "adds", "New rule."
 			}
@@ -657,9 +609,6 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 			}
 
 			data := envelope.RequireOK(t, out.String()).Raw
-			if !slices.Equal(f.lastAdded.DroppedCreates, tc.dropsCreate) {
-				t.Errorf("appended DroppedCreates = %q; want %q", f.lastAdded.DroppedCreates, tc.dropsCreate)
-			}
 			if tc.withdraw {
 				if f.lastAdded.WithdrawnPattern != "PATTERN-x" {
 					t.Errorf("appended WithdrawnPattern = %q; want PATTERN-x", f.lastAdded.WithdrawnPattern)
@@ -702,36 +651,6 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 	}
 }
 
-// TestEntryRecordRow pins the row the decision verbs read as the one that writes the record from the board entry.
-// Darn's Record-Write row and jacquard's Record-Seed row write it; tapestry's and motif's Discussion writes it instead.
-func TestEntryRecordRow(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	tests := []struct {
-		recipe      string
-		wantRow     string
-		wantWritten bool
-	}{
-		{shedrun.RecipeDarn, loomshed.NameRecordWrite, true},
-		{shedrun.RecipeJacquard, loomshed.NameRecordSeed, true},
-		{shedrun.RecipeTapestry, "", false},
-		{shedrun.RecipeMotif, "", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.recipe, func(t *testing.T) {
-			t.Parallel()
-			row, written, err := entryRecordRow(tt.recipe)
-			if err != nil || row != tt.wantRow || written != tt.wantWritten {
-				t.Errorf("entryRecordRow(%q) = %q, %v, %v; want %q, %v, nil", tt.recipe, row, written, err, tt.wantRow, tt.wantWritten)
-			}
-		})
-	}
-	if _, _, err := entryRecordRow("nope"); err == nil {
-		t.Errorf("entryRecordRow(%q) error = nil; want a refusal of the unknown recipe", "nope")
-	}
-}
-
 func TestDecisionVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
 	type refusalCase struct {
@@ -750,19 +669,6 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 		afterCommit bool
 	}
 	tests := []refusalCase{
-		{
-			name:         "--drops-create on a call recording several entries",
-			from:         decisionBatchJSON,
-			setup:        func(_ *decisionFake, in *decisionInput) { in.dropsCreate = []string{"a.go"} },
-			inputRefusal: true,
-			want:         []string{"--drops-create applies to one entry", "way forward: record the dropping decision as its own call"},
-		},
-		{
-			name:         "--drops-create target holding a backtick",
-			setup:        func(_ *decisionFake, in *decisionInput) { in.dropsCreate = []string{"a`b.go"} },
-			inputRefusal: true,
-			want:         []string{"--drops-create target", "way forward:", "without backticks"},
-		},
 		{
 			name:    "no decision record",
 			setup:   func(f *decisionFake, _ *decisionInput) { f.appendErr = fmt.Errorf("read: %w", fs.ErrNotExist) },
@@ -789,28 +695,6 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			},
 			inputRefusal: true,
 			want:         []string{"not committed at HEAD", "way forward:", `"lym loom goto --to Record-Write", then "lym loom resume"`, "without overwriting them"},
-		},
-		{
-			name: "Record-Seed record not committed at HEAD with the current row Drift-Baseline",
-			setup: func(f *decisionFake, _ *decisionInput) {
-				f.recordRow, f.recordRowName = true, loomshed.NameRecordSeed
-				f.committedFound = false
-				f.found, f.status = true, shedengine.Status{CurrentProducer: loomshed.NameDriftBaseline}
-			},
-			inputRefusal: true,
-			want:         []string{"not committed at HEAD", "way forward:", `"lym loom goto --to Record-Seed", then "lym loom resume"`, "without overwriting them"},
-			notWant:      []string{loomshed.NameRecordWrite},
-		},
-		{
-			name: "Record-Seed record not committed at HEAD with the current row Record-Seed",
-			setup: func(f *decisionFake, _ *decisionInput) {
-				f.recordRow, f.recordRowName = true, loomshed.NameRecordSeed
-				f.committedFound = false
-				f.found, f.status = true, shedengine.Status{CurrentProducer: loomshed.NameRecordSeed}
-			},
-			inputRefusal: true,
-			want:         []string{"not committed at HEAD", "way forward:", `run "lym loom resume", which commits the record and support log`},
-			notWant:      []string{"goto"},
 		},
 		{
 			name: "Record-Write record with a working copy differing by an appended entry whose commit failed",
@@ -1091,24 +975,6 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want: []string{"discussion check flags the record", "sections: missing ## Scope", "way forward:", "the record is restored"},
 		},
 		{
-			name: "PATTERN change while a judge session is open",
-			setup: func(f *decisionFake, in *decisionInput) {
-				in.patternEntry, in.patternAction, in.patternText = "PATTERN-x", "adds", "New rule."
-				f.judgeOpen = true
-			},
-			inputRefusal: true,
-			want:         []string{"a Drift-Verify judge session is open", "PATTERN change", "way forward:", "once Drift-Verify has ended its judge session", "nothing was written"},
-		},
-		{
-			name: "judge session read failure with a PATTERN change",
-			setup: func(f *decisionFake, in *decisionInput) {
-				in.patternEntry, in.patternAction, in.patternText = "PATTERN-x", "adds", "New rule."
-				f.judgeOpenErr = errors.New("scope boom")
-			},
-			inputRefusal: true,
-			want:         []string{"scope boom", "way forward:", "nothing is appended"},
-		},
-		{
 			name:         "pattern action without an entry",
 			setup:        func(_ *decisionFake, in *decisionInput) { in.patternAction = "adds" },
 			inputRefusal: true,
@@ -1278,12 +1144,10 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			want:        []string{"no entry under \"Added after Discussion (parent, 2026-03-04): Drop the flag\"", "way forward:", `re-run "lym loom decision add"`},
 		},
 	}
-	// A row with recordRowName set is a run whose Record-Seed row seeds the record, which no refusal names as Record-Write.
 	missingRecord := []struct {
-		name, row     string
-		recordRowName string
-		committed     bool
-		want          []string
+		name, row string
+		committed bool
+		want      []string
 	}{
 		{name: "no status file", want: []string{`run "lym loom start"`, "once the run passed Record-Write"}},
 		{name: "Preflight", row: loomshed.NamePreflight, want: []string{`run "lym loom resume"`}},
@@ -1292,21 +1156,12 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 		{name: "Drift-Await", row: "Drift-Await", want: []string{`"lym loom goto --to Record-Write", then "lym loom resume"`}},
 		{name: "Darn-Write", row: loomshed.NameDarnWrite, want: []string{`"lym loom goto --to Record-Write", then "lym loom resume"`}},
 		{name: "Darn-Write with a committed record at HEAD", row: loomshed.NameDarnWrite, committed: true, want: []string{"git -C _lym checkout HEAD -- discussion/decision-record.md"}},
-		{name: "no status file before Record-Seed", recordRowName: loomshed.NameRecordSeed, want: []string{`run "lym loom start"`, "once the run passed Record-Seed"}},
-		{name: "Preflight before Record-Seed", row: loomshed.NamePreflight, recordRowName: loomshed.NameRecordSeed, want: []string{"once Record-Seed has run", `run "lym loom resume"`}},
-		{name: "Record-Seed", row: loomshed.NameRecordSeed, recordRowName: loomshed.NameRecordSeed, want: []string{"once Record-Seed has run", `run "lym loom resume"`}},
-		{name: "Plan-Write past Record-Seed", row: loomshed.NamePlanWrite, recordRowName: loomshed.NameRecordSeed, want: []string{`"lym loom goto --to Record-Seed", then "lym loom resume"`}},
 	}
 	for _, mr := range missingRecord {
-		var notWant []string
-		if mr.recordRowName != "" {
-			notWant = []string{loomshed.NameRecordWrite}
-		}
 		tests = append(tests, refusalCase{
-			name:    "record row's record missing with " + mr.name,
-			notWant: notWant,
+			name: "Record-Write record missing with " + mr.name,
 			setup: func(f *decisionFake, _ *decisionInput) {
-				f.recordRow, f.recordRowName = true, mr.recordRowName
+				f.recordRow = true
 				f.readRecordErr = fmt.Errorf("read: %w", fs.ErrNotExist)
 				if mr.row != "" {
 					f.found, f.status = true, shedengine.Status{CurrentProducer: mr.row}
@@ -1909,13 +1764,6 @@ func TestDecisionStoreVerb(t *testing.T) {
 				reachStore(f).strandName, f.parent = "hub:orch", hubgeom.Parent{Name: "hub:orch"}
 			},
 		},
-		{
-			name: "BeamOrchOnTheChain_StoresWhileThePrimeResolvesAsTheParent",
-			setup: func(f *decisionFake) {
-				reachStore(f).strandName, f.parent = "hub:beam-b:orch", hubgeom.Parent{Name: "hub:orch"}
-				f.orchChain = []hubgeom.Parent{{Name: "hub:beam-b:orch", Worktree: "beam-b"}, f.parent}
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2116,11 +1964,6 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 			name:  "UnapprovedPlan_Refused",
 			setup: func(_ *testing.T, f *decisionFake) { f.planApproved = false },
 			want:  []string{"no approved plan to amend", "way forward:", "without --amends-plan", "Plan-Write and Plan-Review read the decision record"},
-		},
-		{
-			name:  "JudgeSessionOpen_Refused",
-			setup: func(_ *testing.T, f *decisionFake) { f.judgeOpen = true },
-			want:  []string{"a Drift-Verify judge session is open", "--amends-plan", "way forward:", "once Drift-Verify has ended its judge session"},
 		},
 		{
 			name:  "PlanReadError_RefusedWithRetry",

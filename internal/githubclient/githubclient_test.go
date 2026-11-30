@@ -23,7 +23,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -627,21 +626,13 @@ func TestAuthRT_WaitsWhileAPauseCoversTheProcess(t *testing.T) {
 	}
 }
 
-// roundTripFunc is an http.RoundTripper that answers through a function.
-type roundTripFunc func(*http.Request) (*http.Response, error)
+// pauseHoldDuration is a top-level constant so the untagged-test sleep guard can resolve it.
+const pauseHoldDuration = 150 * time.Millisecond
 
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
-
-// TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease pins the deadline a request goes out under around a pause hold.
-// A held call goes out with its caller deadline moved later by the held time.
-// The move applies even when that deadline passed during the hold.
-// A held call whose own deadline passed during the hold is ended only by the moved deadline.
-// A held call's client timeout runs from the release.
+// TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease pins the transport's deadlines around a pause hold.
+// A held call gets its caller deadline moved later by the held time, and its client timeout runs from the release.
 // An unheld call and a call admitted before the pause keep their deadlines.
-// A cancellation ends a held call, both during the hold and after the release.
-// Where a request reaches a server, the gate's clock reports every hold as a minute and the client timeout is an hour,
-// so a held request has a minute after the release to get there however loaded the machine is.
-// The subtest that waits out a moved deadline runs on a fake clock and reaches no server.
+// A cancellation ends a held call unless the caller's own deadline had already passed.
 // It is not parallel: the pause network gate is process-wide state.
 func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -649,44 +640,18 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 	t.Setenv("GH_TOKEN", "test-token")
 	t.Setenv("GITHUB_TOKEN", "")
 
-	const (
-		heldFor          = time.Minute
-		transportTimeout = time.Hour
-	)
+	const budget = 50 * time.Millisecond
 
 	type env struct {
-		caller  context.Context
 		cancel  context.CancelFunc
 		setLive func(live bool)
-		// release ends the hold: it records the release time, moves the gate's clock heldFor on and lifts the pause.
-		release  func()
-		released time.Time
 	}
 	type result struct {
 		err    error
 		sleeps int32
 		hits   int32
-		// callerDeadline is the caller context's deadline, and sent the deadline the request went out under.
-		callerDeadline time.Time
-		sent           time.Time
-		released       time.Time
-		returned       time.Time
 	}
-	// writeRecord makes the record at recordPath hold one live hub entry, or none.
-	writeRecord := func(t *testing.T, recordPath string, live bool) {
-		t.Helper()
-		if _, err := pauserecord.Update(recordPath, time.Now(), func(r *pauserecord.Record) error {
-			r.Live = nil
-			if live {
-				r.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: time.Now()}}
-			}
-			return nil
-		}); err != nil {
-			t.Fatalf("update the pause record: %v", err)
-		}
-	}
-	// run sends one request through an authRT with an hour's timeout, under a caller deadline of callerTimeout;
-	// a zero callerTimeout gives the caller no deadline.
+	// run sends one request through an authRT with a 50 ms timeout, under a caller deadline of callerTimeout.
 	// A live hub entry exists from the start when live is set;
 	// sleep is the gate's wait seam, and handler serves the request.
 	run := func(t *testing.T, callerTimeout time.Duration, live bool, sleep func(*env), handler func(*env, http.ResponseWriter, *http.Request)) result {
@@ -695,17 +660,17 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 		e := &env{}
 		e.setLive = func(live bool) {
 			t.Helper()
-			writeRecord(t, recordPath, live)
+			if _, err := pauserecord.Update(recordPath, time.Now(), func(r *pauserecord.Record) error {
+				r.Live = nil
+				if live {
+					r.Live = []pauserecord.Entry{{Scope: pauserecord.ScopeHub, PausedAt: time.Now()}}
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("update the pause record: %v", err)
+			}
 		}
 		e.setLive(live)
-
-		clockStart := time.Now()
-		var clockMoved atomic.Bool
-		e.release = func() {
-			e.released = time.Now()
-			clockMoved.Store(true)
-			e.setLive(false)
-		}
 
 		var sleeps, hits atomic.Int32
 		t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
@@ -716,12 +681,6 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 				sleep(e)
 				return nil
 			},
-			Now: func() time.Time {
-				if clockMoved.Load() {
-					return clockStart.Add(heldFor)
-				}
-				return clockStart
-			},
 		}))
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			hits.Add(1)
@@ -729,138 +688,58 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 		}))
 		t.Cleanup(server.Close)
 
-		var sent time.Time
-		recordDeadline := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			sent, _ = req.Context().Deadline()
-			return http.DefaultTransport.RoundTrip(req)
-		})
-
-		ctx, cancel := context.WithCancel(t.Context())
-		if callerTimeout > 0 {
-			ctx, cancel = context.WithTimeout(t.Context(), callerTimeout)
-		}
+		ctx, cancel := context.WithTimeout(t.Context(), callerTimeout)
 		defer cancel()
-		e.caller, e.cancel = ctx, cancel
-		callerDeadline, _ := ctx.Deadline()
+		e.cancel = cancel
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := (&http.Client{Transport: &authRT{transport: recordDeadline, timeout: transportTimeout}}).Do(req)
-		returned := time.Now()
+		resp, err := (&http.Client{Transport: &authRT{timeout: budget}}).Do(req)
 		if resp != nil {
 			resp.Body.Close()
 		}
-		return result{
-			err:            err,
-			sleeps:         sleeps.Load(),
-			hits:           hits.Load(),
-			callerDeadline: callerDeadline,
-			sent:           sent,
-			released:       e.released,
-			returned:       returned,
-		}
+		return result{err: err, sleeps: sleeps.Load(), hits: hits.Load()}
 	}
 	answerAtOnce := func(*env, http.ResponseWriter, *http.Request) {}
+	liftAfterHold := func(e *env) {
+		time.Sleep(pauseHoldDuration)
+		e.setLive(false)
+	}
 	neverSleeps := func(*env) {}
+	blockUntilGone := func(e *env, w http.ResponseWriter, r *http.Request) {
+		e.cancel()
+		<-r.Context().Done()
+	}
 
-	t.Run("a call whose deadline passed during the hold goes out with it moved by the hold", func(t *testing.T) {
-		got := run(t, time.Millisecond, true, func(e *env) {
-			<-e.caller.Done()
-			e.release()
-		}, answerAtOnce)
+	t.Run("a held call succeeds after release", func(t *testing.T) {
+		got := run(t, budget, true, liftAfterHold, answerAtOnce)
 		if got.err != nil || got.sleeps == 0 || got.hits != 1 {
 			t.Fatalf("err = %v, sleeps = %d, hits = %d; want success after a hold and one hit", got.err, got.sleeps, got.hits)
-		}
-		if want := got.callerDeadline.Add(heldFor); !got.sent.Equal(want) {
-			t.Errorf("request deadline = %v; want the caller's %v moved by the %v hold, %v", got.sent, got.callerDeadline, heldFor, want)
-		}
-	})
-
-	t.Run("a held call whose caller deadline passed during the hold is ended only by the moved deadline", func(t *testing.T) {
-		// The fake clock moves only once every goroutine is blocked.
-		// Anything the passed deadline sets off to end the call therefore runs before the moved deadline is reached.
-		synctest.Test(t, func(t *testing.T) {
-			recordPath := filepath.Join(t.TempDir(), pauserecord.RecordFileName)
-			writeRecord(t, recordPath, true)
-			caller, cancel := context.WithTimeout(t.Context(), time.Millisecond)
-			defer cancel()
-
-			held := false
-			t.Cleanup(pauserecord.InstallGate(pauserecord.Gate{
-				Geometry: pauserecord.Geometry{RecordPath: recordPath},
-				Notify:   func(string) {},
-				Sleep: func(context.Context, time.Duration) error {
-					held = true
-					<-caller.Done()
-					writeRecord(t, recordPath, false)
-					return nil
-				},
-			}))
-			waitForEnd := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				<-req.Context().Done()
-				return nil, req.Context().Err()
-			})
-
-			req, err := http.NewRequestWithContext(caller, http.MethodGet, "http://github.invalid", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp, err := (&authRT{transport: waitForEnd, timeout: transportTimeout}).RoundTrip(req)
-			ended := time.Now()
-			if resp != nil {
-				resp.Body.Close()
-			}
-			if !held || !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("held = %v, err = %v; want a held call ended by context.DeadlineExceeded", held, err)
-			}
-			// The hold lasts the millisecond up to the caller's deadline, so the moved deadline is one millisecond past it.
-			callerDeadline, _ := caller.Deadline()
-			if want := callerDeadline.Add(time.Millisecond); !ended.Equal(want) {
-				t.Errorf("call ended at %v; want the moved deadline, %v", ended, want)
-			}
-		})
-	})
-
-	t.Run("a held call's client timeout runs from the release", func(t *testing.T) {
-		got := run(t, 0, true, func(e *env) { e.release() }, answerAtOnce)
-		if got.err != nil || got.sleeps == 0 {
-			t.Fatalf("err = %v, sleeps = %d; want success after a hold", got.err, got.sleeps)
-		}
-		if earliest := got.released.Add(transportTimeout); got.sent.Before(earliest) {
-			t.Errorf("request deadline = %v; want no earlier than the release plus the client timeout, %v", got.sent, earliest)
-		}
-		if latest := got.returned.Add(transportTimeout); got.sent.After(latest) {
-			t.Errorf("request deadline = %v; want no later than the call's return plus the client timeout, %v", got.sent, latest)
 		}
 	})
 
 	t.Run("an unheld call keeps its deadline", func(t *testing.T) {
-		got := run(t, time.Minute, false, neverSleeps, answerAtOnce)
-		if got.err != nil || got.sleeps != 0 {
-			t.Fatalf("err = %v, sleeps = %d; want success and no hold", got.err, got.sleeps)
-		}
-		if !got.sent.Equal(got.callerDeadline) {
-			t.Errorf("request deadline = %v; want the caller's %v", got.sent, got.callerDeadline)
+		got := run(t, budget, false, neverSleeps, func(*env, http.ResponseWriter, *http.Request) { time.Sleep(pauseHoldDuration) })
+		if !errors.Is(got.err, context.DeadlineExceeded) || got.sleeps != 0 {
+			t.Fatalf("err = %v, sleeps = %d; want a deadline error and no hold", got.err, got.sleeps)
 		}
 	})
 
 	t.Run("a call admitted before the pause is neither held nor extended", func(t *testing.T) {
-		got := run(t, time.Minute, false, neverSleeps, func(e *env, w http.ResponseWriter, r *http.Request) {
+		got := run(t, budget, false, neverSleeps, func(e *env, w http.ResponseWriter, r *http.Request) {
 			e.setLive(true)
+			time.Sleep(pauseHoldDuration)
 		})
-		if got.err != nil || got.sleeps != 0 {
-			t.Fatalf("err = %v, sleeps = %d; want success and no hold", got.err, got.sleeps)
-		}
-		if !got.sent.Equal(got.callerDeadline) {
-			t.Errorf("request deadline = %v; want the caller's %v", got.sent, got.callerDeadline)
+		if !errors.Is(got.err, context.DeadlineExceeded) || got.sleeps != 0 {
+			t.Fatalf("err = %v, sleeps = %d; want a deadline error and no hold", got.err, got.sleeps)
 		}
 	})
 
 	t.Run("cancelled during the hold sends nothing", func(t *testing.T) {
-		got := run(t, time.Minute, true, func(e *env) {
+		got := run(t, 10*time.Second, true, func(e *env) {
 			e.cancel()
-			e.release()
+			e.setLive(false)
 		}, answerAtOnce)
 		if !errors.Is(got.err, context.Canceled) || got.hits != 0 {
 			t.Fatalf("err = %v, hits = %d; want context.Canceled and nothing sent", got.err, got.hits)
@@ -869,12 +748,16 @@ func TestAuthRT_HeldCallGetsItsFullDeadlineAfterRelease(t *testing.T) {
 
 	t.Run("cancelled after release ends the call", func(t *testing.T) {
 		// A call that waited out its deadline would end with context.DeadlineExceeded instead.
-		got := run(t, time.Minute, true, func(e *env) { e.release() }, func(e *env, w http.ResponseWriter, r *http.Request) {
-			e.cancel()
-			<-r.Context().Done()
-		})
+		got := run(t, 10*time.Second, true, func(e *env) { e.setLive(false) }, blockUntilGone)
 		if !errors.Is(got.err, context.Canceled) {
 			t.Fatalf("err = %v; want context.Canceled, not the deadline", got.err)
+		}
+	})
+
+	t.Run("cancelled after its own deadline passed during the hold waits for the moved deadline", func(t *testing.T) {
+		got := run(t, budget, true, liftAfterHold, blockUntilGone)
+		if !errors.Is(got.err, context.DeadlineExceeded) || got.hits != 1 {
+			t.Fatalf("err = %v, hits = %d; want a deadline error after the request went out", got.err, got.hits)
 		}
 	})
 }

@@ -69,16 +69,6 @@ func Git(tb testing.TB, dir string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-// AllowHTTPTransport lets every git command in the repository holding dir use the http transport.
-// The hermetic git environment otherwise refuses that transport.
-// A test calls it before it points an origin of that repository at a refused loopback http port.
-// git then reports the refused connection rather than the refused transport.
-// The key lands in the repository's shared config, so it reaches every worktree of that repository.
-func AllowHTTPTransport(tb testing.TB, dir string) {
-	tb.Helper()
-	Git(tb, dir, "config", "protocol.http.allow", "always")
-}
-
 // gitExit runs `git <args>` in dir and returns its stdout and exit code.
 // A non-zero exit is reported through the code, not err; err is set only when git could not be run.
 func gitExit(dir string, args ...string) (stdout string, code int, err error) {
@@ -94,19 +84,6 @@ func gitExit(dir string, args ...string) (stdout string, code int, err error) {
 		return string(out) + string(exitErr.Stderr), exitErr.ExitCode(), nil
 	}
 	return "", -1, runErr
-}
-
-// CommitOnBare commits content at rel on branch of the bare repository bare from a second clone and pushes it.
-// It stands for another machine working on the same remote.
-// It returns the branch's new tip and calls tb.Fatalf on failure.
-func CommitOnBare(tb testing.TB, bare, branch, rel, content, message string) string {
-	tb.Helper()
-
-	other := filepath.Join(tb.TempDir(), "other")
-	Git(tb, filepath.Dir(other), "clone", "--branch", branch, bare, other)
-	sha := CommitFile(tb, other, rel, content, message)
-	Git(tb, other, "push", "origin", branch)
-	return sha
 }
 
 // SeedConfig seeds real configuration into a git repository.

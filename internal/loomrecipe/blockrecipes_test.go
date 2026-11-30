@@ -1,5 +1,5 @@
-// blockrecipes_test.go checks the tapestry recipe's Motif and Jacquard blocks against its pre-block rows in testdata;
-// and checks that the motif and jacquard recipes build and run alone.
+// blockrecipes_test.go checks the tapestry recipe's Motif block against its pre-block rows in testdata;
+// and checks that the motif recipe builds and runs alone.
 
 package loomrecipe
 
@@ -18,19 +18,16 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// tapestryBeforeMotifFile names the testdata file holding the tapestry recipe rows that precede its blocks.
+// tapestryBeforeMotifFile names the testdata file holding the tapestry recipe rows that precede the Motif block.
 const tapestryBeforeMotifFile = "tapestry-rows-before-motif.yaml"
 
 // motifRowNames are the motif recipe's rows, in file order.
 var motifRowNames = []string{loomshed.NameDiscussionWrite, loomshed.NameDiscussionBouncer, loomshed.NameDiscussionBurlerReview, loomshed.NameDiscussionBurlerFix}
 
-// TestTapestryBlocks asserts the expanded tapestry recipe is the Motif block's rows followed by the Jacquard block's.
-// Each row is as the pre-block recipe held it, config included, but for the edges the blocks add:
-// Motif enters Discussion-Write and Discussion-Bouncer exits to Jacquard.
-// Jacquard enters Preflight, whose Done enters Record-Seed, then Ahead-Check and Ahead-Await ahead of Drift-Baseline.
-// Plan-Bouncer's Done enters Dependency-Await ahead of Drift-Await.
-// The top-level keys match the pre-block recipe's but for the entry, and jacquard's but for the entry equal tapestry's.
-func TestTapestryBlocks(t *testing.T) {
+// TestTapestryMotifBlock asserts the expanded tapestry recipe matches its pre-block recipe, config included:
+// the rows match, with the Motif block row after Preflight and the Discussion rows inside the block;
+// the top-level keys match too.
+func TestTapestryMotifBlock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -49,65 +46,27 @@ func TestTapestryBlocks(t *testing.T) {
 
 	t.Run("rows", func(t *testing.T) {
 		t.Parallel()
-		want := []shedbuild.Row{{
-			Name:      loomshed.NameMotif,
-			Engine:    shedrecipe.EngineBlock,
-			OnDone:    loomshed.NameDiscussionWrite,
-			SkipTo:    loomshed.NameJacquard,
-			Block:     shedrun.RecipeMotif,
-			BlockGate: shedrecipe.BlockGateUndiscussed,
-		}}
-		var preflight shedbuild.Row
-		var jacquardRows []shedbuild.Row
+		var want []shedbuild.Row
 		for _, row := range before.Producers {
-			switch {
-			case row.Name == loomshed.NamePreflight:
-				preflight = row
-			case slices.Contains(motifRowNames, row.Name):
-				if row.Name == loomshed.NameDiscussionBouncer {
-					row.OnDone = loomshed.NameJacquard
-				}
-				row.BlockPath = loomshed.NameMotif
-				want = append(want, row)
-			default:
-				row.BlockPath = loomshed.NameJacquard
-				if row.Name == loomshed.NamePlanBouncer {
-					row.OnDone = loomshed.NameDependencyAwait
-				}
-				if row.Name == loomshed.NameDriftAwait {
-					jacquardRows = append(jacquardRows, shedbuild.Row{
-						Name: loomshed.NameDependencyAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftAwait,
-						OnReroute: loomshed.NamePlanBurlerReview, BlockPath: loomshed.NameJacquard, Config: map[string]any{"phase": "after-plan"},
-					})
-				}
-				jacquardRows = append(jacquardRows, row)
+			if row.Name == loomshed.NamePreflight {
+				row.OnDone = loomshed.NameMotif
+				want = append(want, row, shedbuild.Row{
+					Name:      loomshed.NameMotif,
+					Engine:    shedrecipe.EngineBlock,
+					OnDone:    loomshed.NameDiscussionWrite,
+					SkipTo:    loomshed.NameDriftBaseline,
+					Block:     shedrun.RecipeMotif,
+					BlockGate: shedrecipe.BlockGateUndiscussed,
+				})
+				continue
 			}
+			if slices.Contains(motifRowNames, row.Name) {
+				row.BlockPath = loomshed.NameMotif
+			}
+			want = append(want, row)
 		}
-		preflight.OnDone = loomshed.NameRecordSeed
-		preflight.BlockPath = loomshed.NameJacquard
-		want = append(want,
-			shedbuild.Row{
-				Name:      loomshed.NameJacquard,
-				Engine:    shedrecipe.EngineBlock,
-				OnDone:    loomshed.NamePreflight,
-				Block:     shedrun.RecipeJacquard,
-				BlockGate: shedrecipe.BlockGateAlways,
-			},
-			preflight,
-			shedbuild.Row{Name: loomshed.NameRecordSeed, Engine: shedrecipe.LoomSeedEngine, OnDone: loomshed.NameAheadCheck, BlockPath: loomshed.NameJacquard},
-			shedbuild.Row{Name: loomshed.NameAheadCheck, Engine: "AheadCheck", OnDone: loomshed.NameAheadAwait, BlockPath: loomshed.NameJacquard, Config: map[string]any{
-				"model_setting":          "tapestry.plan_ahead.check_model",
-				"fallback_model_setting": "tapestry.plan.reviewer_model",
-				"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
-			}},
-			shedbuild.Row{Name: loomshed.NameAheadAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftBaseline, BlockPath: loomshed.NameJacquard, Config: map[string]any{
-				"phase": "before-plan",
-			}},
-		)
-		want = append(want, jacquardRows...)
-
 		if !reflect.DeepEqual(expanded.Producers, want) {
-			t.Errorf("tapestry rows = %+v; want the Motif block's rows then the Jacquard block's %+v", expanded.Producers, want)
+			t.Errorf("tapestry rows = %+v; want its rows before the Motif block, with the block row %+v", expanded.Producers, want)
 		}
 	})
 
@@ -115,21 +74,8 @@ func TestTapestryBlocks(t *testing.T) {
 		t.Parallel()
 		got, want := expanded, before
 		got.Producers, want.Producers = nil, nil
-		want.Entry = loomshed.NameMotif
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("tapestry top-level keys = %+v; want %+v", got, want)
-		}
-
-		jacquard, err := parseEmbeddedRecipe(shedrun.RecipeJacquard)
-		if err != nil {
-			t.Fatalf("parseEmbeddedRecipe(jacquard) = _, %v; want nil", err)
-		}
-		if jacquard.Entry != loomshed.NamePreflight {
-			t.Errorf("jacquard entry = %q; want %q", jacquard.Entry, loomshed.NamePreflight)
-		}
-		jacquard.Producers, jacquard.Entry = nil, got.Entry
-		if !reflect.DeepEqual(jacquard, got) {
-			t.Errorf("jacquard top-level keys but entry = %+v; want tapestry's %+v", jacquard, got)
 		}
 	})
 }
@@ -158,32 +104,5 @@ func TestMotifRecipeRunsAlone(t *testing.T) {
 	}
 	if bouncer.OnDone != "" {
 		t.Errorf("motif %s OnDone = %q; want empty, which ends the run", loomshed.NameDiscussionBouncer, bouncer.OnDone)
-	}
-}
-
-// TestJacquardRecipeRunsAlone asserts the jacquard recipe builds under the loom contract as a run of its own.
-// It holds the tapestry rows from Preflight on and no Discussion row, and its run ends on Friction-Reflect's Done.
-func TestJacquardRecipeRunsAlone(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-	env, paths := testEnv(t)
-
-	shed, err := New(shedrun.RecipeJacquard, env, paths)
-	if err != nil {
-		t.Fatalf("New(jacquard) = _, %v; want nil", err)
-	}
-	var want []string
-	for _, row := range wantProducerTable[slices.IndexFunc(wantProducerTable, func(row wantProducerRow) bool { return row.name == loomshed.NamePreflight }):] {
-		want = append(want, row.name)
-	}
-	names := make([]string, 0, len(shed.Producers))
-	for _, def := range shed.Producers {
-		names = append(names, def.Name)
-	}
-	if !slices.Equal(names, want) {
-		t.Errorf("New(jacquard) rows = %v; want %v", names, want)
-	}
-	if last := shed.Producers[len(shed.Producers)-1]; last.Name != loomshed.NameFrictionReflect || last.OnDone != "" {
-		t.Errorf("jacquard last row = %q with OnDone %q; want %q with an empty OnDone, which ends the run", last.Name, last.OnDone, loomshed.NameFrictionReflect)
 	}
 }

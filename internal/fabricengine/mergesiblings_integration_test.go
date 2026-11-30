@@ -3,6 +3,7 @@
 // The refusal is typed (*ErrMergeInProgress) and side-free.
 // Commit also refuses foreign git-level merge state with no record.
 // It does so before git's own "cannot do a partial commit during a merge" error can surface.
+// Cleanup needs no guard, because its structure already protects a mid-merge pair.
 // PushWeft and the read-only verbs stay unaffected.
 // Every guarded verb works again once MergeAbort clears the record.
 //
@@ -19,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -51,6 +51,7 @@ func newMergeSiblingsFixture(t *testing.T) (h *hubforge.Hub, f *fabricengine.Fab
 // TestMergeSiblings_Dispositions establishes a live recorded merge with a real conflicted MergeIn on a non-prime pair.
 // It then asserts the sibling-verb disposition table in sequence.
 // Every mutating verb refuses with *ErrMergeInProgress and mutates nothing.
+// Cleanup succeeds in every apply/force combination and never touches the pair's own weft branch.
 // PushWeft and every read-only verb succeed unaffected.
 // Every guarded verb works again once MergeAbort clears the record.
 func TestMergeSiblings_Dispositions(t *testing.T) {
@@ -62,14 +63,14 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 	weftDir := h.PairRecordsSibling(slug)
 
 	// The pair's own branches are captured before MergeIn runs.
-	// Every guarded verb must leave them untouched.
+	// Cleanup's liveWarpBranches skips them, and every other guarded verb must leave them untouched.
 	// The "feature" and "feature-weft" merge-source branches are not these.
 	pairWarpBranch := gitkit.CurrentBranch(t, warpDir)
 	pairWeftBranch := gitkit.CurrentBranch(t, weftDir)
 
 	forkSHA := fabricengine.CurrentSHAForTest(t, warpDir)
 	setupConflictingDivergence(t, warpDir, "feature", "conflict.txt")
-	branchAtCurrentHEAD(t, weftDir, fabriclayout.RecordsBranchName("feature"))
+	branchAtCurrentHEAD(t, weftDir, fabricengine.RecordsBranchName("feature"))
 
 	preWarpSHA := fabricengine.CurrentSHAForTest(t, warpDir)
 	preWeftSHA := fabricengine.CurrentSHAForTest(t, weftDir)
@@ -135,7 +136,7 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 	})
 
 	t.Run("RemoveWithoutForce", func(t *testing.T) {
-		_, err := h.Topology.Remove(l, slug, false, false, "")
+		_, err := h.Topology.Remove(l, slug, false, false)
 		var refused *fabricengine.ErrMergeInProgress
 		if !errors.As(err, &refused) {
 			t.Fatalf("Remove(force=false) error = %v (%T); want *ErrMergeInProgress", err, err)
@@ -145,6 +146,61 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 		}
 		if _, statErr := os.Stat(weftDir); statErr != nil {
 			t.Errorf("weft worktree %s missing after refused Remove: %v", weftDir, statErr)
+		}
+	})
+
+	t.Run("RemoveWithForce", func(t *testing.T) {
+		// force answers dirtiness only, never a live merge record.
+		_, err := h.Topology.Remove(l, slug, true, false)
+		var refused *fabricengine.ErrMergeInProgress
+		if !errors.As(err, &refused) {
+			t.Fatalf("Remove(force=true) error = %v (%T); want *ErrMergeInProgress even with --force", err, err)
+		}
+		if _, statErr := os.Stat(warpDir); statErr != nil {
+			t.Errorf("warp worktree %s missing after refused Remove --force: %v", warpDir, statErr)
+		}
+		if _, statErr := os.Stat(weftDir); statErr != nil {
+			t.Errorf("weft worktree %s missing after refused Remove --force: %v", weftDir, statErr)
+		}
+	})
+
+	t.Run("Cleanup", func(t *testing.T) {
+		for _, tt := range []struct {
+			name  string
+			apply bool
+			force bool
+		}{
+			{"DryRun", false, false},
+			{"DryRunForce", false, true},
+			{"Apply", true, false},
+			{"ApplyForce", true, true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				cleanupRes, err := h.Topology.Cleanup(l, tt.apply, tt.force, false)
+				if err != nil {
+					t.Fatalf("Cleanup(apply=%v, force=%v) error = %v", tt.apply, tt.force, err)
+				}
+				for _, entry := range cleanupRes.Entries {
+					if entry.Branch == pairWeftBranch {
+						t.Errorf("Cleanup(apply=%v, force=%v) entries = %+v; the mid-merge pair's own weft branch %q must never appear (it is live, skipped before entry construction)", tt.apply, tt.force, cleanupRes.Entries, pairWeftBranch)
+					}
+				}
+				if _, statErr := os.Stat(warpDir); statErr != nil {
+					t.Errorf("warp worktree %s missing after Cleanup(apply=%v, force=%v): %v", warpDir, tt.apply, tt.force, statErr)
+				}
+				if _, statErr := os.Stat(weftDir); statErr != nil {
+					t.Errorf("weft worktree %s missing after Cleanup(apply=%v, force=%v): %v", weftDir, tt.apply, tt.force, statErr)
+				}
+				if got := gitkit.CurrentBranch(t, warpDir); got != pairWarpBranch {
+					t.Errorf("warp branch after Cleanup(apply=%v, force=%v) = %q; want unchanged %q", tt.apply, tt.force, got, pairWarpBranch)
+				}
+				if got := gitkit.CurrentBranch(t, weftDir); got != pairWeftBranch {
+					t.Errorf("weft branch after Cleanup(apply=%v, force=%v) = %q; want unchanged %q", tt.apply, tt.force, got, pairWeftBranch)
+				}
+				if exists, err := fabricengine.MergeRecordExistsForTest(f); err != nil || !exists {
+					t.Errorf("MergeRecordExistsForTest() after Cleanup(apply=%v, force=%v) = (%v, %v); want (true, nil)", tt.apply, tt.force, exists, err)
+				}
+			})
 		}
 	})
 

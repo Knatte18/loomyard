@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/batcher"
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
@@ -45,18 +43,15 @@ func ArchiveStaleSummary(websterDir string, now func() time.Time) (archivedTo st
 	return target, nil
 }
 
-// AppendIntegrationTriage appends a section listing what the verify gate passed on rerun.
-// flaky holds the failing test and package identities;
-// commandLogs holds the first-run logs of verify command failures that named no failing test.
-// It is a no-op when both are empty.
-func AppendIntegrationTriage(websterDir string, flaky, commandLogs []string) error {
-	if len(flaky) == 0 && len(commandLogs) == 0 {
+// AppendIntegrationTriage appends a section listing the flaky identities the verify gate passed on rerun.
+// It lists identities only, and is a no-op when flaky is empty.
+func AppendIntegrationTriage(websterDir string, flaky []string) error {
+	if len(flaky) == 0 {
 		return nil
 	}
 	var b strings.Builder
 	b.WriteString("\n\n## Integration suite triage\n\nThe `final` gate failed, but webster's triage did not attribute the failure to this run.\n")
 	writeTriageList(&b, "Flaky (passed on rerun)", flaky)
-	writeTriageList(&b, "Verify command failed naming no failing test (passed on rerun), first run's log", commandLogs)
 	return appendToSummary(websterDir, "integration triage", b.String())
 }
 
@@ -73,27 +68,6 @@ func AppendAuditWarnings(websterDir string, warnings []string) error {
 		fmt.Fprintf(&b, "- %s\n", w)
 	}
 	return appendToSummary(websterDir, "audit warnings", b.String())
-}
-
-// AppendBatchGateFailures appends a "Batch gates red on unrelated failures" section.
-// It lists every batch gate red on unrelated failures that any attempt of a batch reported, whatever the batch's status.
-// Each gate is one bullet, in the order of batches and then oldest first.
-// Unrelated failures are those an attempt judged its cards did not cause, and the section names each one.
-// An attempt can end done over such a gate, so the section keeps it visible in the run's summary.
-// It is a no-op when no batch has one.
-func AppendBatchGateFailures(websterDir string, batches []batcher.Batch, st *State) error {
-	var b strings.Builder
-	for _, batch := range batches {
-		number, slug := runplan.BatchIdentity(batch)
-		for _, gate := range recordedBatchGates(st.Batches[number]) {
-			fmt.Fprintf(&b, "- `%02d-%s`: %s\n", number, slug, unrelatedFailuresText(gate.Unrelated))
-		}
-	}
-	if b.Len() == 0 {
-		return nil
-	}
-	section := "\n\n## Batch gates red on unrelated failures\n\nAn attempt of each batch below judged that its cards did not cause these failures of its batch gate.\n\n" + b.String()
-	return appendToSummary(websterDir, "batch gate failures", section)
 }
 
 // AppendBackgroundShells appends a "Background shells at the run's end" section.

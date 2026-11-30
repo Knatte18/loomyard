@@ -16,8 +16,7 @@ var ErrMemoryCap = errors.New("the memory cap could not be set")
 
 // RunMemoryCapped runs cmd as cmd.Run does, with a cap of limit bytes on the memory cmd and the processes it starts hold.
 // It exists so a runaway command is ended alone, before it takes the memory of everything beside it.
-// On Linux, cmd runs in a transient scope of the systemd user manager.
-// The scope's memory limit is limit, with no swap.
+// On Linux, cmd runs in a transient scope of the systemd user manager whose memory limit is limit, with no swap.
 // The kernel kills a command that passes the limit, and killed reports that kill.
 // After a SIGKILL of cmd or a kill at the cap, every process left in the scope is killed too,
 // and the kill raises no desktop low-memory notice.
@@ -33,26 +32,14 @@ func RunMemoryCapped(cmd *exec.Cmd, limit int64) (killed bool, err error) {
 	return killed, err
 }
 
-// RunScopedVia runs cmd in a scope of its own at a low CPU weight.
-// It starts cmd through start and waits through the wait start returns.
-// It exists so a heavy command, such as a test run, yields the CPU to other cgroups' programs, a desktop's included.
-// It lets a caller that ties its children to its own life, or watches them once started, keep doing so in the scope.
-// A limit above 0 caps the memory of cmd's tree at limit bytes, by the means RunMemoryCapped uses.
-// A limit of 0 keeps the cap of the cgroup cmd leaves:
-// on Linux the scope's memory limit is the `memory.max` of the calling process's own cgroup, or none when that is max.
-// Beside such a limit the scope's swap limit is that cgroup's `memory.swap.max`.
-// A limit of 0 starts cmd in place, outside any scope, on Windows.
-// It does so too on a Linux host whose user manager cannot cap a scope's memory.
-// It also does so when cmd's environment names neither `DBUS_SESSION_BUS_ADDRESS` nor `XDG_RUNTIME_DIR`.
-// systemd-run reaches the user manager through those.
-// So it does when there is no cap to keep and no scope starts with cmd's environment.
-// treeKilled reports that the kernel killed a process of cmd's tree at the scope's memory limit.
-// That process may be cmd itself or one it started.
+// RunMemoryCappedVia runs cmd under the cap RunMemoryCapped sets, starting it through start and waiting through its wait.
+// It lets a caller that ties its children to its own life, or watches them once started, keep doing so under the cap.
+// treeKilled reports that the kernel killed a process of cmd's tree at the cap, cmd itself or one it started.
 // It stays false where the cap fails an allocation instead of killing.
-// The error is the wait's, or wraps ErrMemoryCap for a scope or cap that could not be set.
-// A scope that never ran cmd is one such case.
-func RunScopedVia(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
-	return runScopedPlatform(cmd, limit, start)
+// The error is the wait's, or wraps ErrMemoryCap for a cap that could not be set, a scope that never ran cmd included.
+func RunMemoryCappedVia(cmd *exec.Cmd, limit int64, start StartFunc) (treeKilled bool, err error) {
+	_, treeKilled, err = runMemoryCappedPlatform(cmd, limit, start)
+	return treeKilled, err
 }
 
 // startDirect starts cmd with cmd.Start and returns cmd.Wait.
@@ -61,15 +48,6 @@ func startDirect(cmd *exec.Cmd) (func() error, error) {
 		return nil, err
 	}
 	return cmd.Wait, nil
-}
-
-// startAndWait starts cmd through start and returns the error of the wait start returned.
-func startAndWait(cmd *exec.Cmd, start StartFunc) error {
-	wait, err := start(cmd)
-	if err != nil {
-		return err
-	}
-	return wait()
 }
 
 // MemoryCapCoversTree reports whether a memory cap bounds a command's whole process tree as one.

@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -22,20 +22,90 @@ import (
 // The correspondence index uses the same gitdir placement.
 const mergeStateFileName = "fabric-merge.json"
 
-// mergeOutcomeString maps a gitrepo.MergeOutcome to the fixed outcome string the merge record holds.
+// mergeState is the on-disk record a merge verb writes before it mutates anything.
+// MergeAbort, MergeContinue and MergeInProgress read it back to recover a crashed or
+// resolving-in-progress merge.
+//
+// WarpSource/WeftSource are the resolved per-side SHAs the attempt merges, recorded alongside the
+// caller's branch name in Source because only the SHAs are usable as evidence later.
+// A branch name can be re-pointed between the crash and the resume.
+// The SHA fabric handed to `git merge` is what git wrote into MERGE_HEAD,
+// so it is exactly what a genuine conclude-commit carries as its second parent.
+// sideConcludeAlreadyLanded consumes them.
+// A record without them, written by an older binary, reads them as empty.
+// Every consumer treats empty as "no evidence available" and refuses to make a positive claim;
+// none treats it as "evidence satisfied".
+//
+// The weft is not a merge participant; its four fields record it as unmoved.
+// WeftStart is the weft HEAD at record time.
+// WeftSource is the best-effort resolved weft counterpart SHA, legitimately empty when no counterpart resolves.
+// WeftOutcome is written as mergeOutcomeAlreadyUpToDate before any MergeStart call runs.
+// WeftCommitted stays empty on every path this binary produces.
+// The fields are kept for two reasons.
+// mergeAttemptIncompleteReason refuses a resume on an empty WeftOutcome.
+// Keeping them also leaves the persisted JSON schema byte-compatible in both directions across the binary change.
+type mergeState struct {
+	Verb          string    `json:"verb"`   // "merge-in" | "merge"
+	Source        string    `json:"source"` // caller-supplied branch
+	Squash        bool      `json:"squash"`
+	Message       string    `json:"message"`
+	WarpStart     string    `json:"warp_start"` // pre-merge HEAD SHAs
+	WeftStart     string    `json:"weft_start"`
+	WarpSource    string    `json:"warp_source"` // the resolved SHA each side actually merges
+	WeftSource    string    `json:"weft_source"`
+	WarpOutcome   string    `json:"warp_outcome"` // staged|conflicted|fast_forwarded|up_to_date
+	WeftOutcome   string    `json:"weft_outcome"`
+	WarpCommitted string    `json:"warp_committed"` // conclude SHAs, set as each lands
+	WeftCommitted string    `json:"weft_committed"`
+	StartedAt     time.Time `json:"started_at"`
+}
+
+// The mergeState outcome strings a gitrepo.MergeOutcome maps onto, recorded in WarpOutcome and
+// WeftOutcome.
+const (
+	mergeOutcomeStaged          = "staged"
+	mergeOutcomeConflicted      = "conflicted"
+	mergeOutcomeFastForwarded   = "fast_forwarded"
+	mergeOutcomeAlreadyUpToDate = "up_to_date"
+)
+
+// mergeOutcomeString maps a gitrepo.MergeOutcome to the fixed on-disk outcome string mergeState
+// records.
 func mergeOutcomeString(outcome gitrepo.MergeOutcome) string {
 	switch outcome {
 	case gitrepo.MergeStaged:
-		return fabriccore.MergeOutcomeStaged
+		return mergeOutcomeStaged
 	case gitrepo.MergeConflicted:
-		return fabriccore.MergeOutcomeConflicted
+		return mergeOutcomeConflicted
 	case gitrepo.MergeFastForwarded:
-		return fabriccore.MergeOutcomeFastForwarded
+		return mergeOutcomeFastForwarded
 	case gitrepo.MergeAlreadyUpToDate:
-		return fabriccore.MergeOutcomeAlreadyUpToDate
+		return mergeOutcomeAlreadyUpToDate
 	default:
 		return ""
 	}
+}
+
+// landedConcludeCommit reports whether the conclude phase has put a commit on either side of this merge.
+// It reads the record's own conclude-SHA fields, which concludeMergeSides writes as each side lands.
+// The flag answers whether the pair carries this merge's conclude-commit.
+// It does not answer whether control reached the end of the happy path.
+// A merge that fast-forwarded both sides fabricates no commit and reports false.
+// A resumed MergeContinue whose sides both landed on an earlier call reports true, since the pair does carry them.
+func (st *mergeState) landedConcludeCommit() bool {
+	return st.WarpCommitted != "" || st.WeftCommitted != ""
+}
+
+// bothSidesAlreadyUpToDate reports whether the attempt found both sides already carrying the resolved source.
+// This is the degenerate no-op, observed after the write lock is taken rather than by the pre-lock probe.
+// The two answers differ only when another process lands the same merge in between.
+// The lock does not close that race, since the pre-lock probe runs unlocked by design.
+// Deriving the result from here makes the loser of that race report what a sequential run would report.
+// The weft conjunct always holds.
+// WeftOutcome is written as mergeOutcomeAlreadyUpToDate before any weft MergeStart call runs.
+// So the result answers about the warp side alone.
+func (st *mergeState) bothSidesAlreadyUpToDate() bool {
+	return st.WarpOutcome == mergeOutcomeAlreadyUpToDate && st.WeftOutcome == mergeOutcomeAlreadyUpToDate
 }
 
 // mergeStatePath returns the merge-state record's on-disk path: the fixed mergeStateFileName
@@ -58,13 +128,13 @@ func (f *Fabric) mergeStatePath() (string, error) {
 // Their truncate-then-write leaves a window where a concurrent reader observes a torn or empty file.
 // Such a reader is the sibling verbs' guards, which read this record from other processes without a shared lock.
 // It then hits the corrupt-file error spuriously.
-func (f *Fabric) loadMergeState() (*fabriccore.MergeRecord, error) {
+func (f *Fabric) loadMergeState() (*mergeState, error) {
 	path, err := f.mergeStatePath()
 	if err != nil {
 		return nil, err
 	}
 
-	st, found, err := state.ReadJSON[fabriccore.MergeRecord](path, path+".lock")
+	st, found, err := state.ReadJSON[mergeState](path, path+".lock")
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: read merge state %s: %w", path, err)
 	}
@@ -76,7 +146,7 @@ func (f *Fabric) loadMergeState() (*fabriccore.MergeRecord, error) {
 
 // saveMergeState writes st as the merge-state record, atomically and under lock, via
 // state.WriteJSON.
-func (f *Fabric) saveMergeState(st *fabriccore.MergeRecord) error {
+func (f *Fabric) saveMergeState(st *mergeState) error {
 	path, err := f.mergeStatePath()
 	if err != nil {
 		return err
@@ -155,7 +225,7 @@ func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
 	}
 
 	for _, path := range append([]string{primeRecord}, linkedRecords...) {
-		st, found, err := state.ReadJSON[fabriccore.MergeRecord](path, path+".lock")
+		st, found, err := state.ReadJSON[mergeState](path, path+".lock")
 		if err != nil {
 			return false, fmt.Errorf("fabricengine: read merge state %s: %w", path, err)
 		}
@@ -166,26 +236,45 @@ func mergeSourceInFlight(l *lymcwd.Location, warpBranch string) (bool, error) {
 	return false, nil
 }
 
+// foreignProbeReadings holds the four raw git-level readings:
+// whether MERGE_HEAD is live on each side, and each side's conflicted-path list.
+type foreignProbeReadings struct {
+	warpMergeHead  bool
+	warpConflicted []string
+	weftMergeHead  bool
+	weftConflicted []string
+}
+
 // readForeignProbes runs the four git-level merge-state probes: MERGE_HEAD and conflicted files on each side.
 // It evaluates all four unconditionally rather than short-circuiting on the first true result,
 // so no evaluation-order timing difference leaks which side (if either) carries the state.
 //
+// The two probe kinds are not redundant, and neither implies the other.
+// An ordinary conflicted `git merge` sets both at once, so that shape cannot prove either one.
+// Two states separate them, and both are reachable:
+//   - MERGE_HEAD live with an empty unmerged set: a foreign merge resolved but not concluded.
+//     Only the MERGE_HEAD probe sees it.
+//     It is the most dangerous shape, because nothing about the worktree looks wrong.
+//   - Unmerged entries with no MERGE_HEAD: a conflicted `git merge --squash`, which writes none.
+//     A conflicted cherry-pick or `checkout -m` also writes none.
+//     Only the conflicted-index probe sees these.
+//
 // The weft probes stay even though the weft takes no part in a merge.
 // They are the one weft-side guard, and they refuse a mutating merge verb while weft carries foreign merge state.
-func (f *Fabric) readForeignProbes() (fabriccore.ForeignProbes, error) {
-	var r fabriccore.ForeignProbes
+func (f *Fabric) readForeignProbes() (foreignProbeReadings, error) {
+	var r foreignProbeReadings
 	var err error
-	if r.CodeMergeHead, err = f.code.MergeHeadPresent(); err != nil {
-		return fabriccore.ForeignProbes{}, fmt.Errorf("fabricengine: check merge head: %w", err)
+	if r.warpMergeHead, err = f.code.MergeHeadPresent(); err != nil {
+		return foreignProbeReadings{}, fmt.Errorf("fabricengine: check merge head: %w", err)
 	}
-	if r.CodeConflicted, err = f.code.ConflictedFiles(); err != nil {
-		return fabriccore.ForeignProbes{}, fmt.Errorf("fabricengine: check conflicted files: %w", err)
+	if r.warpConflicted, err = f.code.ConflictedFiles(); err != nil {
+		return foreignProbeReadings{}, fmt.Errorf("fabricengine: check conflicted files: %w", err)
 	}
-	if r.RecordsMergeHead, err = f.records.MergeHeadPresent(); err != nil {
-		return fabriccore.ForeignProbes{}, fmt.Errorf("fabricengine: check merge head: %w", err)
+	if r.weftMergeHead, err = f.records.MergeHeadPresent(); err != nil {
+		return foreignProbeReadings{}, fmt.Errorf("fabricengine: check merge head: %w", err)
 	}
-	if r.RecordsConflicted, err = f.records.ConflictedFiles(); err != nil {
-		return fabriccore.ForeignProbes{}, fmt.Errorf("fabricengine: check conflicted files: %w", err)
+	if r.weftConflicted, err = f.records.ConflictedFiles(); err != nil {
+		return foreignProbeReadings{}, fmt.Errorf("fabricengine: check conflicted files: %w", err)
 	}
 	return r, nil
 }
@@ -197,7 +286,7 @@ func (f *Fabric) foreignMergeStatePresent() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return r.Present(), nil
+	return r.warpMergeHead || len(r.warpConflicted) > 0 || r.weftMergeHead || len(r.weftConflicted) > 0, nil
 }
 
 // MergeBlocked reports whether a fabric merge record exists.
@@ -210,9 +299,5 @@ func (f *Fabric) MergeBlocked() (bool, error) {
 	if recordExists {
 		return true, nil
 	}
-	probes, err := f.readForeignProbes()
-	if err != nil {
-		return false, err
-	}
-	return probes.Present(), nil
+	return f.foreignMergeStatePresent()
 }

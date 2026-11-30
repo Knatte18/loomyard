@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/impactset"
 	"github.com/Knatte18/loomyard/internal/planindex"
@@ -25,7 +24,7 @@ const renameToolMissingCheck = "rename-tool-missing"
 // patternChangesMismatchCheck names the finding for a PATTERN change declared by only one of plan and record.
 const patternChangesMismatchCheck = "pattern-changes-mismatch"
 
-// verifyRawCommandCheck names the finding for a card Verify command that the hub's gate.refuse_raw list names.
+// verifyRawCommandCheck names the finding for a card Verify command that the hub's refuse_raw list names.
 const verifyRawCommandCheck = "verify-raw-command"
 
 // verifyGateNoWaitCheck names the finding for a `lym gate test` call in a card Verify line without `--wait`.
@@ -38,13 +37,13 @@ const planVerifyRetiredCheck = "plan-verify-retired"
 // The zero value compares no record and refuses no Verify command.
 // An empty RenameTools reports every symbol Rename pair as missing a rename tool.
 type PlanContext struct {
-	// RenameTools is the hub's language.rename_tools list.
+	// RenameTools is the hub's language.yaml rename_tools list.
 	// A symbol Rename pair needs it non-empty.
 	RenameTools []string
-	// RefuseRaw is the hub's gate.refuse_raw list.
+	// RefuseRaw is the hub's gate.yaml refuse_raw list.
 	// A card Verify command opening with an entry is refused.
 	RefuseRaw []string
-	// TierTags is the hub's gate.tiers keys, each a test build tag.
+	// TierTags is the hub's gate.yaml tier keys, each a test build tag.
 	// Nil skips the test-tier-unstated check, which is the state with no gate.yaml.
 	TierTags []string
 	// SeamTests returns the tests marked `//lym:seam` in the worktree, called once per plan check.
@@ -57,22 +56,7 @@ type PlanContext struct {
 	// its merge base with the parent, or at HEAD when no parent is recorded; nil bytes mean the file is absent there.
 	// Nil skips the PATTERN checks.
 	PatternBase func() ([]byte, error)
-	// SkipAheadSnapshots sets aside the exemption for what the dependencies' snapshot plans create,
-	// so the plan is checked against the tree alone while the plan-ahead record still stands unmerged.
-	SkipAheadSnapshots bool
-	// Progress receives the name of each stage of the plan checks as it starts; nil drops them.
-	Progress planindex.Progress
 }
-
-// Stages the plan checks name to PlanContext.Progress.
-const (
-	runRecordStage  = "read the implementer's run record"
-	doneCardStage   = "done-card and overview-frame checks"
-	reworkHeadStage = "read the plan committed at HEAD"
-	patternStage    = "PATTERN checks against the decision record and the base PATTERN.md, read through git"
-	seamTestStage   = "seam-test check over the worktree's seam-marked tests"
-	docGoStage      = "doc.go check"
-)
 
 // planContextFindings returns the findings of the context checks over cards and plan, in the order they are appended.
 // The PATTERN findings of patternPlanFindings follow the mismatch findings; they read worktreeRoot's PATTERN.md.
@@ -89,14 +73,13 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 				findings = append(findings, planindex.Finding{
 					Check:    renameToolMissingCheck,
 					Card:     card.ID(),
-					Detail:   fmt.Sprintf("the symbol rename %s -> %s needs the hub's structure-aware rename tool, and %s lists none; way forward: set it with \"lym config language\" from the prime, or recast the card", pair.Old, pair.New, configengine.KeyName("language", "rename_tools")),
+					Detail:   fmt.Sprintf("the symbol rename %s -> %s needs the hub's structure-aware rename tool, and language.yaml lists none; way forward: set rename_tools with \"lym config language\" from the prime, or recast the card", pair.Old, pair.New),
 					Severity: planindex.SeverityBlocking,
 				})
 			}
 		}
 	}
 
-	pc.Progress.Report(patternStage)
 	mismatches, err := patternChangeMismatches(plan, pc.DecisionRecordPath)
 	if err != nil {
 		return nil, err
@@ -110,7 +93,6 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 	findings = append(findings, verifyLineFindings(cards, pc.RefuseRaw)...)
 	findings = append(findings, testTierFindings(plan, cards, pc.TierTags)...)
 	if plan.GoToolchain() && pc.SeamTests != nil {
-		pc.Progress.Report(seamTestStage)
 		seams, err := pc.SeamTests()
 		if err != nil {
 			return nil, err
@@ -122,7 +104,6 @@ func planContextFindings(plan *planparser.Plan, cards []planparser.Card, worktre
 		findings = append(findings, seamFindings...)
 	}
 	if plan.GoToolchain() {
-		pc.Progress.Report(docGoStage)
 		docGoFound, err := docGoFindings(plan, cards, worktreeRoot, index)
 		if err != nil {
 			return nil, err
@@ -157,7 +138,7 @@ func verifyLineFindings(cards []planparser.Card, refuseRaw []string) []planindex
 					findings = append(findings, planindex.Finding{
 						Check:    verifyRawCommandCheck,
 						Card:     card.ID(),
-						Detail:   fmt.Sprintf("card %d Verify: `%s` runs a command the hub's %s lists, and Go re-runs this line outside any agent hook; way forward: replace it with a `lym gate test --wait` call naming a tier list and a scope form, such as `lym gate test --wait --tier 1 --card <card id>`", card.Number, command, configengine.KeyName("gate", "refuse_raw")),
+						Detail:   fmt.Sprintf("card %d Verify: `%s` runs a command the hub's gate.yaml refuse_raw lists, and Go re-runs this line outside any agent hook; way forward: replace it with a `lym gate test --wait` call naming a tier list and a scope form, such as `lym gate test --wait --tier 1 --card <card id>`", card.Number, command),
 						Severity: planindex.SeverityBlocking,
 					})
 					break

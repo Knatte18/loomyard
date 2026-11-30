@@ -10,9 +10,6 @@
 // The refusal is read from proc's spawn-refusal record.
 // A death with no refusal in that window stays a hard failure.
 //
-// Some failures are read from the named error their own package raises, never from the error's text.
-// They are a never-ready agent start, a lost strand, a fixer whose spawn failed and a refused board claim push.
-//
-// Import allowlist: stdlib, shedengine, shuttleengine, websterengine, boardengine, gitexec, githubclient and proc.
-// Nothing else is imported; seam_enforcement_test.go enforces the list.
+// Import allowlist: stdlib, shedengine, shuttleengine, gitexec, githubclient and proc, and nothing else;
+// seam_enforcement_test.go enforces it.
 package shedtransient

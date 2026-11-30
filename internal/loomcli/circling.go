@@ -8,10 +8,6 @@
 //
 // The verbs check no caller identity: any shell addressing the run can record a decision.
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
-// The full autonomy level narrows `accept`.
-// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
-// It also refuses a Finalize halt whose fix reviews left findings open.
-// A level that does not read counts as full.
 
 package loomcli
 
@@ -22,14 +18,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
@@ -49,21 +40,14 @@ const (
 	circlingGroup        = "circling"
 	circlingWayNoRun     = `way forward: "lym loom start" in the task worktree begins the run; an escalation exists only once a review segment's Bouncer has escalated a round`
 	circlingWayNotAtHalt = `way forward: "lym loom status <slug>" shows where the run is; the verbs apply only while the run is awaiting at a review segment's Bouncer row after an escalation, and accept also while the run is halted at Finalize after its fix reviews ran out of rounds`
-	circlingWayNot       = `way forward: "lym loom status <slug>" shows the run's state; the verbs apply only to a round the Bouncer escalated (a circling, hard-cap, budget, decision or stalemate escalation), and a plain CONTINUE round below the budget needs no decision`
+	circlingWayNot       = `way forward: "lym loom status <slug>" shows the run's state; the verbs apply only to a round the Bouncer escalated (a circling, hard-cap, budget or decision escalation), and a plain CONTINUE round below the budget needs no decision`
 	circlingWayHardCap   = `way forward: fix the file or key the message names, then re-run "lym loom circling continue %s" in place of any "lym loom resume" it names`
 	circlingWayMalformed = `way forward: fix or delete the named escalation file, then run "lym loom start", which re-escalates the round, and re-run the verb`
 	circlingWayDecided   = `way forward: the decision for this round is recorded and stays; run "lym loom resume" in the task worktree to resume the run`
 	circlingWayRetry     = `way forward: re-run the verb; if the failure persists, fix the file or directory the message names`
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
-	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation only; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
-	// circlingWayFull and circlingWayFinalizeFull take the slug or the autonomy key's name as their verbs need.
-	circlingWayFull         = `way forward: run "lym loom circling continue %s" for another round below the perch's hard cap; at or past it the round waits for the operator, and an accept passes only once %s reads as a level other than full for the task`
-	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; an accept passes only once %s reads as a level other than full for the task`
 )
-
-// autonomyKeyName is the full name of the autonomy level's config key, as the refusals name it.
-var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
 
 // circlingDeps holds every side effect of a circling verb, injected so tests can supply fakes.
 type circlingDeps struct {
@@ -72,8 +56,7 @@ type circlingDeps struct {
 	// bouncerSubdir reports the run subdirectory of the named recipe row when that row is a Bouncer.
 	bouncerSubdir func(row string) (subdir string, isBouncer bool, err error)
 	// record writes decision for the latest round at subdir, and returns that round and its escalation cause.
-	// inScope names the decision findings a continue rules in scope, none for a plain decision.
-	record func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (round int, cause shedadapters.EscalationCause, err error)
+	record func(subdir string, decision shedadapters.CirclingDecision) (round int, cause shedadapters.EscalationCause, err error)
 	// latestRound returns the latest round of the Bouncer run directory named by subdir.
 	latestRound func(subdir string) (int, error)
 	// escalationPending reports whether the latest round at subdir carries an escalation no decision has answered.
@@ -82,29 +65,19 @@ type circlingDeps struct {
 	hardCap func(row string) (hardCap int, raise string, err error)
 	// acceptFinalize records the fixer change as accepted from history index entry on, and commits the change description.
 	acceptFinalize func(entry int) error
-	// autonomy reads the run's beam.autonomy level.
-	autonomy func() dobbyengine.AutonomyLevel
-	// escalationFacts reads the facts of the latest escalated round of the Bouncer run directory named by subdir.
-	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
-	// fixReviewFindings returns the findings Finalize's fix reviews left open at history index entry.
-	fixReviewFindings func(entry int) ([]string, error)
 }
 
 // circlingVerb records decision for the escalated round of the run, or refuses with a way forward.
 // `accept` ends the review loop on the current round and lets the run proceed; `continue` runs another round.
 // It refuses unless the run awaits at a Bouncer row and the latest round carries an escalation the Bouncer wrote.
-// The escalation is one of the circling, hard-cap, budget, decision or stalemate kinds, and a round takes one decision.
+// The escalation is one of the circling, hard-cap, budget or decision kinds, and a round takes one decision.
 // `continue` also refuses a round at or past its perch's hard cap, whoever asks; `accept` is never refused by the cap.
-// The full autonomy level narrows `accept`, whoever asks.
-// There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
 // It checks no caller identity:
 // any shell that addresses the run can record a decision, an agent's tmux session in the task worktree included.
 // That reach is limited only by what names the verbs:
 // the Bouncer escalation brief, the arbiter stencil and Finalize's halt at its fix review round cap.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
-// inScope, set only on `continue`, names the round's decision-class findings the task's record already asks for.
-// The next round carries them as fixer work; a round whose cause is not decision, or an id that names none, is refused.
-func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, inScope []string) int {
+func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision) int {
 	verb := string(decision)
 	refuse := func(format string, args ...any) int {
 		return output.Err(out, fmt.Sprintf("loom: %s %s: ", circlingGroup, verb)+fmt.Sprintf(format, args...))
@@ -131,20 +104,6 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		return refuse("the run is awaiting at %s, which is not a review segment's Bouncer row; %s", st.CurrentProducer, circlingWayNotAtHalt)
 	}
 
-	if decision == shedadapters.CirclingAccept && deps.autonomy() == dobbyengine.AutonomyFull {
-		facts, found, err := deps.escalationFacts(subdir)
-		if err != nil && !errors.Is(err, shedadapters.ErrEscalationMalformed) {
-			return refuse("%s; %s", err, circlingWayRetry)
-		}
-		// A round with no escalation, or a malformed one, falls through to record, whose refusal names the way forward.
-		if found && err == nil {
-			if held := fullAutonomyAcceptHold(facts); held != "" {
-				return refuse("round %d at %s %s, and the run's %s is full or does not read, where no accept passes such a round; %s",
-					facts.Round, st.CurrentProducer, held, autonomyKeyName, fmt.Sprintf(circlingWayFull, slug, autonomyKeyName))
-			}
-		}
-	}
-
 	if decision == shedadapters.CirclingContinue {
 		latest, err := deps.latestRound(subdir)
 		if err != nil {
@@ -166,10 +125,8 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 		}
 	}
 
-	round, cause, err := deps.record(subdir, decision, inScope)
+	round, cause, err := deps.record(subdir, decision)
 	switch {
-	case errors.Is(err, shedadapters.ErrInScopeCause), errors.Is(err, shedadapters.ErrInScopeFinding):
-		return refuse("%s; %s", err, fmt.Sprintf(circlingWayInScope, slug))
 	case errors.Is(err, shedadapters.ErrNotEscalated):
 		return refuse("the latest judged round at %s is not escalated; %s", st.CurrentProducer, circlingWayNot)
 	case errors.Is(err, shedadapters.ErrCirclingDecided):
@@ -179,43 +136,25 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	case err != nil:
 		return refuse("%s; %s", err, circlingWayRetry)
 	}
-	result := map[string]any{
+	return output.Ok(out, map[string]any{
 		"slug":     slug,
 		"decision": verb,
 		"round":    round,
 		"cause":    string(cause),
 		"resume":   "lym loom resume",
-	}
-	if len(inScope) > 0 {
-		result["in_scope"] = inScope
-	}
-	return output.Ok(out, result)
+	})
 }
 
 // finalizeCirclingVerb settles a run halted at Finalize after its fix reviews ran out of rounds.
 // accept marks the fixer's change accepted in Finalize's attempt record;
 // it commits the change description with the open findings appended, and the resume lands the change as it stands.
 // continue is refused, since a resume already runs the fix reviews afresh.
-// A rejecting fix review's findings block the change.
-// Under the full autonomy level accept is therefore refused while the fix reviews left findings open.
 // A halt at Finalize on any other cause refuses both verbs.
 func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decision shedadapters.CirclingDecision, st shedengine.Status, refuse func(format string, args ...any) int) int {
 	if decision != shedadapters.CirclingAccept {
 		return refuse("the run is halted at %s, where only accept settles fix reviews that ran out of rounds; %s", st.CurrentProducer, fmt.Sprintf(circlingWayFinalize, slug))
 	}
-	entry := rowEntry(st.History, st.CurrentProducer)
-	var err error
-	if deps.autonomy() == dobbyengine.AutonomyFull {
-		var findings []string
-		findings, err = deps.fixReviewFindings(entry)
-		if err == nil && len(findings) > 0 {
-			return refuse("the fix reviews at %s left findings open (%s), and the run's %s is full or does not read, where no accept lands them; %s",
-				st.CurrentProducer, strings.Join(findings, "; "), autonomyKeyName, fmt.Sprintf(circlingWayFinalizeFull, autonomyKeyName))
-		}
-	}
-	if err == nil {
-		err = deps.acceptFinalize(entry)
-	}
+	err := deps.acceptFinalize(rowEntry(st.History, st.CurrentProducer))
 	switch {
 	case errors.Is(err, landingshed.ErrNoFixReviewHalt):
 		return refuse("the run is halted at %s, but not after its fix reviews ran out of rounds; %s", st.CurrentProducer, circlingWayNotAtHalt)
@@ -230,39 +169,10 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	})
 }
 
-// fullAutonomyAcceptHold returns what in an escalated round no accept of a run at full autonomy passes.
-// That is an open BLOCKING finding, a red live gate or an input that could not be read.
-// It returns "" when the round holds none of them.
-func fullAutonomyAcceptHold(facts shedadapters.EscalationFacts) string {
-	var held []string
-	if len(facts.OpenBlocking) > 0 {
-		held = append(held, fmt.Sprintf("holds open BLOCKING findings (%s)", strings.Join(facts.OpenBlocking, ", ")))
-	}
-	if facts.LiveRed {
-		held = append(held, "has a red live gate")
-	}
-	if facts.Unreadable != "" {
-		held = append(held, fmt.Sprintf("has an input that could not be read (%s)", facts.Unreadable))
-	}
-	return strings.Join(held, " and ")
-}
-
 // circlingState holds the task slug and the dependencies the circling verbs use to settle an escalation.
 type circlingState struct {
 	deps circlingDeps
 	slug string
-}
-
-// recordCircling returns the recorder of a circling decision into a segment's run directory under reviewsDir.
-// A decision that names findings to rule in scope is recorded as a continue carrying that ruling.
-func recordCircling(reviewsDir string) func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (int, shedadapters.EscalationCause, error) {
-	return func(subdir string, decision shedadapters.CirclingDecision, inScope []string) (int, shedadapters.EscalationCause, error) {
-		if len(inScope) == 0 {
-			return shedadapters.RecordCirclingDecision(filepath.Join(reviewsDir, subdir), decision)
-		}
-		round, err := shedadapters.RecordInScopeContinue(filepath.Join(reviewsDir, subdir), inScope)
-		return round, shedadapters.EscalationDecision, err
-	}
 }
 
 // preRun resolves the review target of the invoked verb and wires the dependencies that the verb runs against.
@@ -302,7 +212,9 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 	s.deps = circlingDeps{
 		readStatus:    circlingStatusReader(statusPath, statusLock),
 		bouncerSubdir: loomrecipe.BouncerRunSubdir,
-		record:        recordCircling(reviewsDir),
+		record: func(subdir string, decision shedadapters.CirclingDecision) (int, shedadapters.EscalationCause, error) {
+			return shedadapters.RecordCirclingDecision(filepath.Join(reviewsDir, subdir), decision)
+		},
 		latestRound: func(subdir string) (int, error) {
 			return shedadapters.LatestRound(filepath.Join(reviewsDir, subdir))
 		},
@@ -328,34 +240,16 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			_, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), target, []string{description}, fmt.Sprintf("loom: accept the fixer change Finalize's fix reviews did not approve, for %s", seedSlug(target.WorktreeName)), fabricengine.EnvSyncOptions())
 			return err
 		},
-		autonomy: func() dobbyengine.AutonomyLevel {
-			// The full level bounds the accept, so a level that does not read counts as full: the bound fails closed.
-			level, _, read := hubgeom.AutonomyWithRefusal(target, target.WorktreeName)
-			if !read {
-				return dobbyengine.AutonomyFull
-			}
-			return level
-		},
-		escalationFacts: func(subdir string) (shedadapters.EscalationFacts, bool, error) {
-			return shedadapters.ReadEscalationFacts(filepath.Join(reviewsDir, subdir))
-		},
-		fixReviewFindings: func(entry int) ([]string, error) {
-			return landingshed.FixReviewOpenFindings(loomengine.LoomDurableDir(target), entry)
-		},
 	}
 	return nil
 }
 
 // perchHardCap returns the hard cap of the Bouncer row's perch and the way forward that raises it.
 // Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan perch's.
-// The plan perch's cap is tapestry.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
+// The plan perch's cap is tapestry.yaml's plan_hard_max_bounces, or loom.yaml's review_hard_max_bounces while that is 0.
 // The way forward is routed through the module that owns the key the cap resolves from,
 // and a load failure of either file is returned as is.
-// The Harden-Bouncer row's cap is hardener.hard_max_bounces, raised through the hardener module.
 func perchHardCap(location *lymcwd.Location, row string) (int, string, error) {
-	if row == loomshed.NameHardenBouncer {
-		return hardenHardCap(location)
-	}
 	dirs := fabricengine.ConfigDirs(location)
 	perch, ok := loomPerches[row]
 	if !ok {
@@ -413,9 +307,7 @@ that escalated a round, because its judge found the rounds circling (a circling
 escalation), because a design-wrong finding is still open at the perch's hard
 cap (a hard-cap escalation), or because the review budget was spent and the
 soft-cap rule could not settle the round (a budget escalation), or because a
-review finding the review cannot settle itself is open (a decision escalation),
-or because the review target stayed unchanged for the configured number of
-rounds in a row (a stalemate escalation).
+review finding the review cannot settle itself is open (a decision escalation).
 
 Each verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. A verb records the
@@ -431,7 +323,6 @@ Example:
 		PersistentPreRunE: st.preRun,
 	}
 
-	var inScope []string
 	verb := func(decision shedadapters.CirclingDecision, short, long string) *cobra.Command {
 		return &cobra.Command{
 			Use:         string(decision) + " [<slug>]",
@@ -443,19 +334,16 @@ Example:
 				if clihelp.ShouldAbort(cmd.Context()) {
 					return nil
 				}
-				clihelp.SetExit(cmd.Context(), circlingVerb(cmd.OutOrStdout(), st.slug, st.deps, decision, inScope))
+				clihelp.SetExit(cmd.Context(), circlingVerb(cmd.OutOrStdout(), st.slug, st.deps, decision))
 				return nil
 			},
 		}
 	}
 
 	accept := verb(shedadapters.CirclingAccept, "accept the escalated review loop as it stands and let the run proceed", `accept records the operator's acceptance of the round the Bouncer escalated,
-whether a circling, hard-cap, budget, decision or stalemate escalation. On resume the Bouncer
+whether a circling, hard-cap, budget or decision escalation. On resume the Bouncer
 settles the segment as approved and the run proceeds to the next row. The
-perch's hard cap never refuses it. When the task's beam.autonomy is
-full, or cannot be read, it refuses a round that holds an open BLOCKING
-finding, a red live gate or an input that could not be read, and a Finalize
-halt whose fix reviews left findings open. It resumes nothing itself: run
+perch's hard cap never refuses it. It resumes nothing itself: run
 "lym loom resume" in the task worktree.
 
 accept also settles a run halted at Finalize after its fix reviews ran out
@@ -466,22 +354,14 @@ Example:
   lym loom circling accept <slug>`)
 
 	cont := verb(shedadapters.CirclingContinue, "run another review round after an escalation", `continue records the operator's decision to keep reviewing after the Bouncer
-escalated a round, whether a circling, hard-cap, budget, decision or stalemate
-escalation. On resume the Bouncer sends the segment back for another round. It runs one more
+escalated a round, whether a circling, hard-cap, budget or decision escalation. On
+resume the Bouncer sends the segment back for another round. It runs one more
 round only below the perch's hard cap and is refused at or past it, where
 "accept" or raising the hard cap is the way forward. It resumes nothing
 itself: run "lym loom resume" in the task worktree.
 
---in-scope <finding-id> (repeatable) answers a decision escalation by ruling
-that decision-class finding of the round's review in scope: the task's record
-already asks for it, so the next round carries it as fixer work. It is
-refused on any other cause and for an id the review holds no such finding
-under.
-
 Example:
-  lym loom circling continue <slug>
-  lym loom circling continue <slug> --in-scope f2`)
-	cont.Flags().StringArrayVar(&inScope, "in-scope", nil, "a decision-class finding of the escalated round that the task's record already asks for, which the next round's fixer takes")
+  lym loom circling continue <slug>`)
 
 	group.AddCommand(accept, cont)
 	return group

@@ -173,15 +173,14 @@ type innerRunProducer struct {
 	// ownerCovered is whether the previous check's pause coverage covered the slug.
 	ownerDue     bool
 	ownerCovered bool
-	// respawns is how many times the running child was respawned with no write to its status file or progress record between.
-	// respawnStatusTime is the later of two modification times of the last respawn:
-	// the status file's after the spawn returned, and the progress record's before the spawn started.
+	// respawns is how many times the running child was respawned with no write to its status file between.
+	// respawnStatusTime is the status file's modification time taken after the last respawn returned.
 	respawns          int
 	respawnStatusTime time.Time
 }
 
 // respawnCap is how many times a running child with no driver at work is respawned before the producer leaves it to the operator.
-// A write to the child's status file or progress record, or a change of its state, starts the count again.
+// A write to the child's status file, or a change of its state, starts the count again.
 const respawnCap = 3
 
 var _ shedengine.ShedProducer = (*innerRunProducer)(nil)
@@ -241,7 +240,6 @@ func logAttempt(first bool, msg string, args ...any) {
 // A nil deps.StopReport resolves to reporting no stop report.
 // A nil deps.DriverStrand resolves to reporting no driver strand.
 // A nil deps.ChildRunLockHeld or deps.ChildDriverLockHeld resolves to reporting no held lock.
-// A nil deps.ChildProgress resolves to reporting no progress record.
 // A nil deps.ReviveStrands resolves to a revive that fails as not wired.
 // A nil deps.TacklerInFlight resolves to reporting no tackler.
 // A nil deps.ChildBuildChanged or deps.ChildDirtyPaths switches the binary re-step off.
@@ -252,6 +250,7 @@ func logAttempt(first bool, msg string, args ...any) {
 // A nil deps.ArbiterStop resolves to a reading that is not eligible.
 // A nil deps.ParentLock switches the parent lock step off.
 // A nil deps.OwnerCheck switches the owner check off.
+// A nil deps.PauseOwned resolves to a no-op.
 // A nil deps.ParentHoldsTaskWork or deps.Restepped resolves to reporting false.
 // A nil deps.HandBack resolves to marking no status.
 func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duration, scratchDir string, driverExitGrace time.Duration) shedengine.ShedProducer {
@@ -299,14 +298,14 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 	if deps.ChildDriverLockHeld == nil {
 		deps.ChildDriverLockHeld = func() (bool, error) { return false, nil }
 	}
-	if deps.ChildProgress == nil {
-		deps.ChildProgress = func() (time.Time, error) { return time.Time{}, nil }
-	}
 	if deps.TacklerInFlight == nil {
 		deps.TacklerInFlight = func(context.Context) (ChildArbiter, bool, error) { return ChildArbiter{}, false, nil }
 	}
 	if deps.ReviveStrands == nil {
 		deps.ReviveStrands = func(context.Context) error { return errors.New("no strand revive wired") }
+	}
+	if deps.PauseOwned == nil {
+		deps.PauseOwned = func(context.Context, string) error { return nil }
 	}
 	if deps.ParentHoldsTaskWork == nil {
 		deps.ParentHoldsTaskWork = func() (bool, error) { return false, nil }
@@ -340,7 +339,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // so a bootstrap that failed or was killed after seeding leaves a running status with no driver behind it.
 // The confirmation is a marker under scratchDir (SpawnConfirmedFile) holding the pid of the process that wrote it.
 // The marker is cleared before every spawn attempt and written only once deps.Spawn returns success.
-// A marker naming another pid reads as unconfirmed.
+// A marker naming another pid, or one in the old layout, reads as unconfirmed.
 // Batten's own run lock means a pid other than this process's belongs to an earlier, dead batten process.
 // An unconfirmed running child is adopted, not spawned, when deps.DriverStrand reports a live or retiring driver.
 // It is also adopted when deps.ChildRunLockHeld reports a held run lock.
@@ -348,10 +347,8 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // Re-spawning a running child with neither is safe, because the bootstrap it runs is idempotent against a live driver.
 // It never stacks a second driver.
 // A running child with no driver at work gets at most respawnCap respawns while its status file is unwritten.
-// A write to the child's progress record (deps.ChildProgress) counts as a status write.
-// That holds for a write made while the spawn runs too.
 // The count lives in the memory record.
-// After that nothing is spawned until either is written or the child's state changes.
+// After that nothing is spawned until the file is written or the child's state changes.
 // The dobby's driver-dead notice names the cap.
 // A halted or done child is never re-spawned, marker or not.
 // The outer run watches the child's own run and never restarts it.
@@ -472,17 +469,12 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 			logger.Info("battenshed: adopting the running inner shed run; its driver is already at work", "producer", p.name, "slug", p.slug)
 			recordSpawnConfirmed(p.name, p.slug, p.scratchDir, confirmedPath)
 		} else {
-			// A later write to the status file or the progress record is progress.
-			// A live driver strand or a held lock alone is not.
-			progress, err := p.progressTime(baseline)
-			if err != nil {
-				return "", shedengine.OutputPointer{}, err
-			}
-			if progress.After(p.respawnStatusTime) {
+			// A later write to the status file is progress, a live driver strand or a held lock alone is not.
+			if baseline.After(p.respawnStatusTime) {
 				p.respawns = 0
 			}
 			if p.respawns >= respawnCap {
-				logger.Debug("battenshed: not respawning the running inner shed run; it was respawned the cap of times with no status or progress write between", "producer", p.name, "slug", p.slug, "respawns", p.respawns)
+				logger.Debug("battenshed: not respawning the running inner shed run; it was respawned the cap of times with no status write between", "producer", p.name, "slug", p.slug, "respawns", p.respawns)
 			} else {
 				mustSpawn = true
 				respawning = true
@@ -492,13 +484,6 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 	if mustSpawn {
 		if end := p.holdSpawnWhileCovered(ctx); end != nil {
 			return end.results()
-		}
-		// Read before the spawn: the child's own writes can land before the spawn returns, and they are progress.
-		var recordBefore time.Time
-		if respawning {
-			if recordBefore, err = p.progressTime(time.Time{}); err != nil {
-				return "", shedengine.OutputPointer{}, err
-			}
 		}
 		if err := os.Remove(confirmedPath); err != nil && !os.IsNotExist(err) {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("battenshed: %s: clear spawn confirmation: %w", p.name, err)
@@ -524,9 +509,6 @@ func (p *innerRunProducer) Call(ctx context.Context) (shedengine.Outcome, sheden
 		if respawning {
 			p.respawns++
 			p.respawnStatusTime = baseline
-			if recordBefore.After(baseline) {
-				p.respawnStatusTime = recordBefore
-			}
 		}
 		status, found, err = p.deps.ReadStatus(statusPath, statusLockPath)
 		if err != nil {
@@ -609,20 +591,6 @@ func statusModTime(path string) time.Time {
 		return time.Time{}
 	}
 	return info.ModTime()
-}
-
-// progressTime returns the later of statusTime and the modification time of the child's progress record.
-// A zero statusTime reads the progress record's time alone.
-// A read error of the progress record is returned as a hard error, and the next Call retries.
-func (p *innerRunProducer) progressTime(statusTime time.Time) (time.Time, error) {
-	progress, err := p.deps.ChildProgress()
-	if err != nil {
-		return time.Time{}, fmt.Errorf("battenshed: %s: read the child's progress record: %w", p.name, err)
-	}
-	if progress.After(statusTime) {
-		return progress, nil
-	}
-	return statusTime, nil
 }
 
 // driverAtWork reports whether the child already has a driver at work:

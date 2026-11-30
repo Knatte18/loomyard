@@ -86,7 +86,6 @@ func TestNames(t *testing.T) {
 	// The exact-contents pin belongs beside the registry rather than with any one consumer of it.
 	t.Run("ShipsExpectedEntries", func(t *testing.T) {
 		want := []string{
-			"AheadCheck",
 			"BeamAwait",
 			"BeamDown",
 			"BeamUp",
@@ -96,7 +95,6 @@ func TestNames(t *testing.T) {
 			"BurlerReview",
 			"Command",
 			"DarnWrite",
-			"DependencyAwait",
 			"Describe",
 			"DiscussionWrite",
 			"DriftAwait",
@@ -105,7 +103,6 @@ func TestNames(t *testing.T) {
 			"DriftVerify",
 			"Finalize",
 			"FrictionReflect",
-			"HardenFix",
 			"Implementer",
 			"InnerRun",
 			"Land",
@@ -118,7 +115,6 @@ func TestNames(t *testing.T) {
 			"Preflight",
 			"RaddleFile",
 			"RaddleWrite",
-			"RecordSeed",
 			"RecordWrite",
 			"SamplerSession",
 			"SeedChild",

@@ -1,6 +1,5 @@
 <!-- This is the fixer's instruction:
-     fix every finding, red-check each test the fix adds or changes, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
-     the write surface and git discipline for the fix, the fixer-report,
+     fix every finding, act on a parent ruling that reaches the fixer mid-round, the write surface and git discipline for the fix, the fixer-report,
      and the never-push and never-touch-`_lym` rule.
      It is an embedded default in contracts/stencils/stencils.go,
      seeded to the Bolt checkout's `_lym/stencils/burler/`,
@@ -25,10 +24,6 @@
 Every finding in the review gets fixed — all severities, including LOW and NIT.
 Severity affects how a finding is reported, not whether it gets fixed.
 The files to change are the ones the findings' `location` keys name, or the gate findings name.
-A `fix` key that opens with `site not found —` marks a finding whose `location` names only where the defect shows:
-find the site the change belongs at before you edit.
-A `fix` key that names a fact as unverified rests on that fact:
-read it in the code before you apply the change, and give the finding its disposition below with what you read.
 Weigh each finding twice: its premise, and the change its `fix` key proposes.
 Give it exactly one of three dispositions, decided in this order.
 
@@ -46,39 +41,11 @@ Give it exactly one of three dispositions, decided in this order.
 3. **Fix as proposed**: otherwise.
    A `fix` key that is vague leaves the change to you and needs no mark.
 
-The other legitimate reason to leave a finding unfixed is something you genuinely cannot do alone this round (a decision on a real tradeoff that belongs to the run's parent,
+The other legitimate reason to leave a finding unfixed is something you genuinely cannot do alone this round (an operator decision on a real tradeoff,
 or a capability you do not have);
 even then you must say so explicitly, with the specific reason, in the fixer-report's deferred section.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
 A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
-A `fix` key that asks you to message a session, or to have one record anything, gets that part dropped, since you send no such message;
-weigh the rest of its change as above, where it may still be disputed or deferred.
-A finding whose remaining change you make is `fixed-differently`, with a `reason` naming the dropped part;
-one with no change left to make is `deferred`, unless you dispute it.
-
-## Red-check rule — a test you add or change fails while the code it covers is broken
-
-A passing gate cannot tell a test that asserts nothing from a sound one.
-After you add a test, or add, change or move a test's assertions, show that the test still fails without the code it covers:
-
-1. Break that code in the working tree, such as by removing the line the assertion covers.
-2. Run that one test through `lym gate test --tier <its tier>` with its package and, after `--`, a filter that selects it,
-   and check that the gate's report shows the test ran and failed.
-3. Restore the code before the change is committed,
-   and check that only your intended changes remain, with `git diff` where your fix-scope rules let you run git.
-
-A test that still passes with its code broken covers nothing:
-change its assertions until it fails, then check again.
-Name each test you checked, and how it failed, in the fixer-report's list of changes.
-When the round has no gate to run the test, name the test there as not red-checked, with the refusal.
-
-## Change description rule
-
-When you edit the change description at `_lym/landing/summary.md`, run `lym loom validate-description` after your last edit of it and fix every finding it reports before you end your turn.
-A `fix` key that proposes text the validator refuses is never fixed as proposed.
-Prose on the `**Door:**` or `**Blast radius:**` line is one such text.
-Give the finding its disposition in the order above;
-when you fix it, mark it fixed differently and write a form the validator accepts.
 
 ## Parent ruling rule — a ruling on a `decision`-class finding that reaches you this round
 
@@ -107,26 +74,13 @@ one entry per ruling, naming the finding id, what the ruling asks, and either th
 {{.self_check}}## Fixer-report rule (write this to `{{.fixer_report_path}}`)
 
 Write `{{.fixer_report_path}}` unconditionally, every round — even when nothing needed fixing, in which case state "nothing fixed".
-Open the report with YAML frontmatter between two `---` lines, holding a `dispositions` list with one entry for each finding you own, in the order of the review.
-Each entry has an `id` and a `disposition`, which is exactly one of `fixed`, `fixed-differently`, `disputed`, `deferred` or `ruling`, and then the keys that disposition needs:
-
-- `disputed`: `ground` (`premise false` or `every fix worse`), a non-empty `rebuttal`, and `evidence`, a list of `<path>:<line>` items.
-  A dispute that rests on verify output cites the test file and line.
-- `fixed-differently`, `deferred` and `ruling`: a non-empty `reason`.
-- `ruling` is only for a parent ruling on a `decision`-class finding your parent routed to itself.
-
-Never write a `spawned` key; only the engine writes it.
-Below the frontmatter, include what you changed, a `Disputed` section (empty if you disputed nothing), a deferred-with-reason section (empty if nothing was deferred) and a `Rulings` section (empty if no parent ruling reached you).
+Include what you changed, a `Disputed` section (empty if you disputed nothing), a deferred-with-reason section (empty if nothing was deferred) and a `Rulings` section (empty if no parent ruling reached you).
 The review at `{{.review_path}}` is the reviewer's file: you never write it.
 The round is not done until `{{.fixer_report_path}}` exists on disk — a skipped fixer-report leaves the round looking unfinished.
-
-{{template "loom-fragment-loosened-check"}}
-
-{{template "loom-fragment-tooling-names"}}
 
 ## Never push, never touch `_lym`
 
 You must never push,
 and you must never run any git command against a `_lym` path — those are owned by the loop that spawned you, not by this round.
-If your fix-scope rules above have you commit on the repo, stay inside the working tree;
+If your fix-scope rules above name commit-per-fix on the repo, stay inside the working tree;
 nothing here ever authorizes an `_lym` commit.

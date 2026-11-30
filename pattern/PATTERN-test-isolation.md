@@ -7,15 +7,6 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - `TestMain` calls `gitkit.HermeticGitEnv()` before `m.Run()`, or the package is allowlisted (`internal/proc`).
 - A package is git-spawning when a test file references a gitkit spawn, by the same definition `PATTERN-test-speed` uses.
 - Enforced by `cmd/lym/hermeticenv_test.go`.
-- `HermeticGitEnv` also lets git use only the file transport,
-  and it refuses every credential prompt git or an askpass helper makes.
-  It does so in every test binary whose `TestMain` calls it, which the first bullet requires of git-spawning packages:
-  a test that wires a real push to a network origin fails at once and sets none of those variables itself.
-- A test widens the transports for its own git alone, never process-wide.
-  A repository whose origin is a refused loopback http port takes `protocol.http.allow`,
-  which `gitkit.AllowHTTPTransport` sets;
-  an `ext::` origin takes `protocol.ext.allow`.
-  Either key goes in that repository's config or on one command's `git -c`.
 
 ## tmux isolation
 
@@ -76,8 +67,6 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   `Main` also points `XDG_STATE_HOME`, and on Windows `LOCALAPPDATA`, at that directory,
   so a test, or a `lym creel daemon` it spawns, never writes the operator's per-user state directory;
   a test that sets the variable itself wins.
-  `Main` also points `XDG_DESKTOP_DIR` at that directory on every platform,
-  so no dobby a test starts writes a launcher on the operator's desktop.
   A test binary re-executed as a helper inherits that directory,
   and its own run directory is made beside it by the temp package's beside-the-parent rule rather than inside it,
   so nesting never pushes a socket path past the `sun_path` limit.
@@ -92,13 +81,9 @@ A test package never reaches the operator's global gitconfig or default tmux soc
   which registers the restore that lets the test's temp tree be removed.
 - After the run `Main` sweeps the servers.
   On Linux it then scans `/proc` for any process whose cwd, executable or an argv element references that directory.
-  It waits up to two seconds for such a process of this run to exit on its own.
+  It waits up to two seconds for such a process to exit on its own.
   A leftover is killed and fails the package with exit 1, naming its pid, cwd and argv on stderr;
   a `lym reed watchdog` daemon is killed without failing the package, because it idles out on its own schedule.
-  A process that started before the test binary is killed and reported as a machine finding without failing the package,
-  and so is a descendant of it that the scan finds through an unbroken chain of found parents:
-  an earlier binary whose run directory had the same name left it, killed before its own sweep,
-  and a later start's sweep of `internal/lymtemp` removed that directory.
   Off Linux the scan is skipped.
 - The probes behind the scan are kit exports: `Pids`, `ProcArgv`, `ProcCwd`, `ProcExe` and `IsWatchdog`.
   They read files only and start nothing.
@@ -115,21 +100,13 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 - Bound: the check misses a test that points `TMUX_TMPDIR` elsewhere and a server started by a binary other than tmux.
   It also misses a server that reed tore down itself within the run, since reed removes its server's socket file.
   That holds in every tier.
-- `Main` checks for a `.git` that appears during its run in one of two places:
+- After the run `Main` fails the package with exit 1 for a `.git` that appeared during its run in one of two places:
   directly in the lym temp root, or directly in the system temp directory above it.
   Both are shared by every test binary on the machine,
   so such an entry makes go's VCS stamping and git's discovery read everything below it as one repository.
   A test writes only under its own `t.TempDir`; the finding names the path.
-  `Main` watches both directories through `internal/fswatch` during the run.
-  On Linux, the moment such an entry appears, it reads `/proc` for the other test binaries running,
-  leaving out its own descendants, and for every process working in that directory.
-  It fails the package with exit 1 only when its own binary or a descendant of it was working in that directory then.
-  Otherwise it reports a machine finding that names the other test binaries and keeps the exit code:
-  the binaries named are candidates running at that moment, not the writer.
   `Main` removes the entry when it is an empty directory and asks for its removal by hand otherwise.
-  Bound: off Linux, when the process table does not hold the binary itself, or when no watch saw the entry appear,
-  the finding never fails the package.
-  A writer that exits before the snapshot, or is no test binary, such as a daemon a finished test left, fails no package.
+  Bound: a concurrently running package fails for the same entry, since the check cannot tell which binary wrote it.
   An entry present before the run is no finding.
 - Bound: a test binary killed by a panic or timeout skips the post-run check.
 
@@ -143,7 +120,7 @@ A test package never reaches the operator's global gitconfig or default tmux soc
     so the operator's rc files still run and the login profile does not.
   - `exit-empty off`, so the server outlives having no session.
   - `@lym_test_server on`.
-- A server reed starts sources the file `reed.tmux_conf` names.
+- A server reed starts sources the file `tmux_conf` names.
   `tmuxkit.Main` empties that setting by unsetting `LYM_REED_TMUX_CONF`,
   so a test that exercises it sets `LYM_REED_TMUX_CONF` to a file it wrote and registers its key after reed's first boot.
 - The pre-start applies the environment hygiene reed's own server spawn applies:
@@ -177,10 +154,8 @@ A test package never reaches the operator's global gitconfig or default tmux soc
 ## Testkit
 
 Test support used by two or more packages lives in one kit package under `internal/testkit/<kit>/`.
-Such support covers builders, fixtures, the scan harness and stand-ins for things outside the repository.
-It is never duplicated per package, and a stand-in is never placed under the package whose seam it fills.
-[PATTERN-test-stand-ins](PATTERN-test-stand-ins.md) bars a stand-in for a repository module.
-The kits that hold one, such as `shedfake`, predate it and last until a sweep removes them.
+Such support covers fakes, builders, fixtures and the scan harness.
+It is never duplicated per package and never placed under the package it fakes.
 
 - No non-test file outside `internal/testkit/` imports a path under it, so every kit is reachable only from tests.
   Files under `internal/testkit/` are exempt, so a kit may build on another kit.
@@ -188,12 +163,9 @@ The kits that hold one, such as `shedfake`, predate it and last until a sweep re
 - No non-test file under `internal/testkit/` imports `os/exec`, `internal/gitexec` or `internal/gitkit`.
   None imports `internal/hubforge`, `internal/testkit/lymbin`, `internal/testkit/tmuxkit` or `internal/testkit/llmkit`.
   - `internal/testkit/lymbin` is exempt from the `os/exec` ban alone.
-    The exemption covers `go build` of `./cmd/lym` and of `./cmd/lymfarm`, running the built `lym` under group kill,
-    and starting a built `lymfarm` or its start script in an unprivileged user and mount namespace, ended at cleanup.
-    It builds `lym` at most once per test binary and per ldflags, or returns the binary `gateslot.PrebuiltLymEnv` names.
-    It builds `lymfarm` at most once per test binary.
-    A gate run builds the `lym` binary once for every package of a tagged run.
-    A test starts a farm server process, a built `lymfarm` or its start script, only through `lymbin.StartFarm`.
+    The exemption covers `go build` of `./cmd/lym` and running that binary under group kill.
+    It builds at most once per test binary and per ldflags, or returns the binary `gateslot.PrebuiltLymEnv` names.
+    A gate run builds that binary once for every package of a tagged run.
     Banning its import keeps the kit-on-kit exemption from handing another kit a transitive `go build`.
   - `internal/testkit/tmuxkit` is also exempt from the `os/exec` ban alone, bounded to these uses:
     running the `tmux` binary against sockets under its own directory or its own fixture keys;

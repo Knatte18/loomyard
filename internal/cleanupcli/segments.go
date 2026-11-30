@@ -4,7 +4,6 @@
 package cleanupcli
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -12,11 +11,8 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
-	"github.com/Knatte18/loomyard/internal/buildcache"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loggerconfig"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -68,13 +64,12 @@ func battenListed(report battencli.CleanupReport) map[string]any {
 
 // primeSegments returns the cleanup segments of the hub prime at location and of the handoffs of every orch of the hub.
 // The verb runs them in the order they are listed here.
-func primeSegments(ctx context.Context, location *lymcwd.Location) []segment {
-	return segmentsOver(ctx, location, orchcli.HubOrchs)
+func primeSegments(location *lymcwd.Location) []segment {
+	return segmentsOver(location, orchcli.HubOrchs)
 }
 
 // segmentsOver returns the cleanup segments for location, with hubOrchs listing the orch worktrees to clean.
-// ctx bounds the processes a segment starts.
-func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(*lymcwd.Location) ([]*lymcwd.Location, error)) []segment {
+func segmentsOver(location *lymcwd.Location, hubOrchs func(*lymcwd.Location) ([]*lymcwd.Location, error)) []segment {
 	openBoard := func() (*boardengine.Board, error) {
 		return boardengine.OpenHub(location.HubPath)
 	}
@@ -134,23 +129,14 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 		}},
 		{name: "logs", run: func(apply bool) (any, error) {
 			removed := []string{}
-			for _, dirs := range []configengine.Dirs{fabricengine.ConfigDirs(location), {Anchor: fabriclayout.BoltDir(location.HubPath)}} {
+			for _, dirs := range []configengine.Dirs{fabricengine.ConfigDirs(location), {Anchor: fabricengine.BoltDir(location.HubPath)}} {
 				paths, err := logger.SweepDir(logger.LogsDirAt(dirs.Anchor), loggerconfig.LoadOrDefault(dirs), apply)
 				if err != nil {
 					return nil, err
 				}
 				removed = append(removed, paths...)
 			}
-			paths, err := gateslot.SweepRunLog(gateslot.RunLogDir(gateslot.Dir(fabriclayout.BoltDir(location.HubPath))), time.Now(), apply)
-			removed = append(removed, paths...)
-			return map[string]any{"removed": removed}, err
-		}},
-		{name: "buildcache", run: func(apply bool) (any, error) {
-			cfg, err := gateslot.LoadConfig(fabricengine.ConfigDirs(location))
-			if err != nil {
-				return nil, err
-			}
-			return buildcache.Trim(ctx, cfg.Scoper, time.Now(), apply)
+			return map[string]any{"removed": removed}, nil
 		}},
 		{name: "temp", run: func(apply bool) (any, error) {
 			root, err := lymtemp.ProcessRoot()
@@ -171,6 +157,10 @@ func segmentsOver(ctx context.Context, location *lymcwd.Location, hubOrchs func(
 				return listed, fmt.Errorf("cleanup: %d temp entries could not be swept", len(failures))
 			}
 			return listed, nil
+		}},
+		{name: "launchers", run: func(apply bool) (any, error) {
+			sweep, err := fabricengine.SweepRetiredLaunchers(fabricengine.NewMutations(location.HubPath), location.HubPath, apply)
+			return map[string]any{"removed": sweep.Removed, "kept": sweep.Kept}, err
 		}},
 	}
 }

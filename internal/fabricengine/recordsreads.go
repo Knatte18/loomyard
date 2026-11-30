@@ -1,6 +1,5 @@
-// recordsreads.go holds the read-only reads of another pair's records:
-// the slug's archive and set-aside tags with their files, one file of a records branch, a branch's upstream,
-// and a snapshot of a live pair's records branch at its tip.
+// recordsreads.go holds the read-only reads that restore a pair's records after the pair is gone:
+// the slug's archive and set-aside tags with their files, one file of a records branch, and a branch's upstream.
 // None of them writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
 
 package fabricengine
@@ -8,11 +7,10 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"sort"
+	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -21,106 +19,22 @@ import (
 // configKeyNotSetExit is the exit code `git config --get` answers for a key that is not set.
 const configKeyNotSetExit = 1
 
-// ErrRecordsTipUnreadable marks a pair whose records branch tip cannot be read.
-// The branch is absent where the read looks, or origin cannot be asked or fetched from.
-// A standing pair whose task branch cannot be read is marked too.
-// PairRecordsSnapshot returns an error wrapping it.
-var ErrRecordsTipUnreadable = errors.New("fabricengine: the records branch tip cannot be read")
-
-// RecordsSnapshot is the content of a pair's records branch at one tip.
-type RecordsSnapshot struct {
-	// Branch is the records branch read.
-	Branch string
-	// Tip is the commit the files were read at.
-	Tip string
-	// FromOrigin reports that the tip is origin's, read because the pair stands on no worktree here.
-	FromOrigin bool
-	// Files holds each file read, keyed by its slash path relative to the anchor the branch records.
+// RecordsTag is one tag of a slug's records history:
+// an archive tag a teardown pushed, or a set-aside tag a local removal kept.
+type RecordsTag struct {
+	// Name is the tag's short name.
+	Name string
+	// Commit is the full hex object name of the commit the tag names, an annotated tag peeled.
+	Commit string
+	// OnOrigin is true when origin holds the tag.
+	OnOrigin bool
+	// OriginOnly is true when only origin holds the tag.
+	OriginOnly bool
+	// CommitterTime is the committer time of Commit.
+	CommitterTime time.Time
+	// Files holds the content of each requested path found at Commit, keyed by the requested path;
+	// a path absent there is left out.
 	Files map[string][]byte
-}
-
-// PairRecordsSnapshot reads files and whole directories of slug's records branch at one tip.
-// It reads the local branch's tip when slug's pair stands on a worktree here, and origin's tip otherwise;
-// an origin tip the records repository lacks is fetched by its SHA, writing no branch, tag or remote-tracking ref.
-// files and dirs are slash paths relative to the anchor the branch records at that tip.
-// A file the tip lacks is left out, and a directory contributes every regular file under it.
-// A tip that cannot be read, locally or at origin, is an error wrapping ErrRecordsTipUnreadable.
-func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, dirs []string) (RecordsSnapshot, error) {
-	recordsRoot, err := RecordsRepoRoot(l)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("resolve the records repository: %w", err)
-	}
-	repo := gitrepo.New(recordsRoot)
-
-	snapshot, err := t.pairRecordsTip(l, repo, recordsRoot, slug)
-	if err != nil {
-		return RecordsSnapshot{}, err
-	}
-
-	names, err := RepoWiredNames(l)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("load the fabric config: %w", err)
-	}
-	anchor, err := treeAnchor(recordsRoot, snapshot.Tip, names, l.AnchorRel)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("read the anchor of the records branch %q: %w", snapshot.Branch, err)
-	}
-	rels := append([]string(nil), files...)
-	for _, dir := range dirs {
-		under, err := repo.FilesUnderDirAtRevision(snapshot.Tip, path.Join(filepath.ToSlash(anchor), dir))
-		if err != nil {
-			return RecordsSnapshot{}, fmt.Errorf("list %s of the records branch %q at %s: %w", dir, snapshot.Branch, snapshot.Tip, err)
-		}
-		for _, rel := range under {
-			rels = append(rels, path.Join(dir, rel))
-		}
-	}
-	if snapshot.Files, err = recordsFilesAt(recordsRoot, snapshot.Tip, anchor, rels); err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("read the records branch %q: %w", snapshot.Branch, err)
-	}
-	return snapshot, nil
-}
-
-// pairRecordsTip returns the records branch of slug's pair and the tip PairRecordsSnapshot reads it at.
-// A pair on a worktree here gives its local branch's tip; any other pair gives origin's tip, fetched by SHA when absent.
-func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, slug string) (RecordsSnapshot, error) {
-	if pathPresent(WorktreePath(l, slug)) {
-		warp, _, err := t.pairTaskBranchLocal(l, slug)
-		if err != nil {
-			return RecordsSnapshot{}, fmt.Errorf("%w: read the task branch of the pair %q: %v", ErrRecordsTipUnreadable, slug, err)
-		}
-		branch := fabriclayout.RecordsBranchName(warp)
-		tip, err := repo.RefSHA("refs/heads/" + branch)
-		if err != nil {
-			return RecordsSnapshot{}, fmt.Errorf("%w: the local records branch %q of the pair %q: %v", ErrRecordsTipUnreadable, branch, slug, err)
-		}
-		return RecordsSnapshot{Branch: branch, Tip: tip}, nil
-	}
-
-	if _, err := repo.RemoteURL(originRemoteName); err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("%w: the pair %q stands on no worktree here and the records repository has no origin", ErrRecordsTipUnreadable, slug)
-	}
-	warp, err := t.originPairBranch(l, slug)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("%w: look up the pair %q on origin: %v", ErrRecordsTipUnreadable, slug, err)
-	}
-	if warp == "" {
-		return RecordsSnapshot{}, fmt.Errorf("%w: origin holds no records branch of the pair %q", ErrRecordsTipUnreadable, slug)
-	}
-	branch := fabriclayout.RecordsBranchName(warp)
-	tip, err := remoteHeadTip(recordsRoot, branch)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("%w: %v", ErrRecordsTipUnreadable, err)
-	}
-	if tip == "" {
-		return RecordsSnapshot{}, fmt.Errorf("%w: origin holds no records branch %q", ErrRecordsTipUnreadable, branch)
-	}
-	if !repo.SHAExists(tip) {
-		if _, err := repo.FetchWithArgs(originRemoteName, tip); err != nil {
-			return RecordsSnapshot{}, fmt.Errorf("%w: fetch the tip %s of the records branch %q from origin: %v", ErrRecordsTipUnreadable, tip, branch, err)
-		}
-	}
-	return RecordsSnapshot{Branch: branch, Tip: tip, FromOrigin: true}, nil
 }
 
 // SlugRecordsTags lists the tags that keep slug's records:
@@ -130,23 +44,23 @@ func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, record
 // it writes no branch, tag or remote-tracking ref.
 // A records repository with no origin lists local tags only; a failed ls-remote or fetch is returned.
 // The tags are ordered by committer time, then by name.
-func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]fabriclayout.RecordsTag, error) {
+func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]RecordsTag, error) {
 	recordsRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return nil, fmt.Errorf("resolve the records repository: %w", err)
 	}
 	repo := gitrepo.New(recordsRoot)
 
-	var tags []fabriclayout.RecordsTag
+	var tags []RecordsTag
 	local := map[string]bool{}
-	for _, prefix := range []string{fabriclayout.ArchiveTagPrefix + slug + "/", setAsideTagPrefix + slug + "/"} {
+	for _, prefix := range []string{ArchiveTagPrefix + slug + "/", setAsideTagPrefix + slug + "/"} {
 		refs, err := repo.TagRefs(prefix)
 		if err != nil {
 			return nil, fmt.Errorf("list the local tags %q: %w", prefix+"*", err)
 		}
 		for _, ref := range refs {
 			local[ref.Name] = true
-			tags = append(tags, fabriclayout.RecordsTag{Name: ref.Name, Commit: ref.Commit, CommitterTime: ref.Committed})
+			tags = append(tags, RecordsTag{Name: ref.Name, Commit: ref.Commit, CommitterTime: ref.Committed})
 		}
 	}
 
@@ -177,7 +91,7 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 		if err != nil || len(commits) == 0 {
 			return nil, fmt.Errorf("read the commit %s of the archive tag %q: %v", commit, name, err)
 		}
-		tags = append(tags, fabriclayout.RecordsTag{Name: name, Commit: commit, OnOrigin: true, OriginOnly: true, CommitterTime: commits[0].Committed})
+		tags = append(tags, RecordsTag{Name: name, Commit: commit, OnOrigin: true, OriginOnly: true, CommitterTime: commits[0].Committed})
 	}
 	sort.SliceStable(tags, func(i, j int) bool {
 		if !tags[i].CommitterTime.Equal(tags[j].CommitterTime) {

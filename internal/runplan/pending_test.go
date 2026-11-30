@@ -4,9 +4,7 @@
 package runplan
 
 import (
-	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -84,30 +82,6 @@ func TestPendingPartition(t *testing.T) {
 			}
 			if len(tt.wantFresh) > 0 && before != tt.wantDone {
 				t.Errorf("PendingPartition() told the batcher %d batches ran before; want %d", before, tt.wantDone)
-			}
-		})
-	}
-
-	dependent := &planparser.Plan{Dir: "plan", Cards: []planparser.Card{
-		{Number: 1, Slug: "one"},
-		{Number: 2, Slug: "two", Targets: []string{"internal/a/a.go#Foo"}},
-		{Number: 3, Slug: "three", Uses: []string{"internal/a/a.go#Foo"}},
-	}}
-	refused := []struct {
-		name  string
-		begun []string
-		want  string
-	}{
-		{"a begun batch naming a card the plan lacks is refused", []string{"01-one", "02-gone"}, "of which 02-gone are not cards of the plan"},
-		{"a begun card depending on an unbuilt card outside the batch is refused", []string{"01-one", "03-three"}, "card 03-three now depends on card 02-two"},
-	}
-	for _, tt := range refused {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			_, _, err := PendingPartitionKeepingBegun(dependent, &State{}, tt.begun, onePerCardBatcher{new(int)}, nil, "put it back")
-			if !errors.Is(err, ErrPartitionMismatch) || !strings.Contains(err.Error(), tt.want) {
-				t.Errorf("PendingPartitionKeepingBegun() error = %v; want ErrPartitionMismatch naming %q", err, tt.want)
 			}
 		})
 	}

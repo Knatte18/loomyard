@@ -1,7 +1,6 @@
 // dirs.go declares the names of lym's directories.
 // They are the two worktree-level directories and the Bolt checkout;
 // the subdirectories under a worktree's `.lym` and under a hub's `.lym` are declared here too.
-// The gate farm's directories and files on the calling machine and on the farm machine are declared here as well.
 // internal/lymdirs is the sole declarer of the worktree-level and Bolt literals;
 // TestEnforcement_GeometryLiterals in internal/lymcwd/enforcement_test.go enforces it.
 
@@ -28,11 +27,6 @@ const HibernateDirName = "hibernate"
 // CreelDirName is the directory under the hub's board-level `.lym` that holds creel's journal and the daemon lock.
 const CreelDirName = "creel"
 
-// BoardServeDirName is the directory under the hub's board-level `.lym`.
-// It holds the board server's state, lock, launcher page and log.
-// It holds the server's bearer token, so it is never tracked.
-const BoardServeDirName = "board-serve"
-
 // SlackDirName is the directory under the hub's board-level `.lym` that holds the Slack setup file and channel map.
 // It also holds the inbox, outbound record, relay state, relay lock and relay log.
 const SlackDirName = "slack"
@@ -44,21 +38,11 @@ const FailedPushDirName = "failed-push"
 // RunProcDirName is the directory under the hub's board-level `.lym` that holds the owner record of a run's processes.
 const RunProcDirName = "runproc"
 
-// AdoptDirName is the directory under the hub's board-level `.lym` for the adopt.
-// It holds each subject's adopt check files and fix scratch, and no record, lock or worker output.
+// AdoptDirName is the directory under the hub's board-level `.lym` for the adopt worker.
+// It holds the adopt record, its lock and the worker's output.
+// It sits beside the adopt check's record, output and lock.
 // It also holds the log of the test suite that an adopt starts.
 const AdoptDirName = "adopt"
-
-// ClaudeAccountsDirName is the directory under the hub's board-level `.lym`.
-// It holds the Claude account file and usage records.
-const ClaudeAccountsDirName = "claude"
-
-// ClaudeAccountsFileName is the name of the Claude account file under that directory.
-// It maps each worktree to its account and holds the pick counters.
-const ClaudeAccountsFileName = "accounts.json"
-
-// ClaudeUsageDirName is the directory under the Claude accounts directory that holds one usage record per account.
-const ClaudeUsageDirName = "usage"
 
 // FrontTaskDirName is the directory under the hub's board-level `.lym` that holds the front-task record and its lock.
 // It also holds the output of the actions it runs.
@@ -68,34 +52,10 @@ const FrontTaskDirName = "fronttask"
 // Each task's snapshot of its checkouts is taken before the drift judge runs.
 const DriftJudgeDirName = "drift-judge"
 
-// HandOverDirName is the directory under the hub's board-level `.lym` that holds this machine's hand-over marks.
-// It holds one mark per slug.
-// A pair removal does not take it, since it sits under the hub's `.lym` and never in a pair.
-const HandOverDirName = "hand-over"
-
-// PusherDirName is the directory under the hub's board-level `.lym` that holds the pusher locks.
-// It holds one lock per push target, which the target's one background pusher holds while it runs.
-const PusherDirName = "pusher"
-
-// PushLedgerDirName is the directory under the hub's board-level `.lym` that holds the ledger of owed pushes.
-// It holds one entry per push target, the ledger lock and the time the hub last had nothing owed.
-const PushLedgerDirName = "push-ledger"
-
-// IgnoreCheckDirName is the directory under the hub's board-level `.lym` that holds scratch repositories.
-// Ignore rules are checked in them, each in its own, removed after use.
-const IgnoreCheckDirName = "ignore-check"
-
-// OrphanDirName is the directory under the hub's board-level `.lym` that holds the dobby's record of orphan pairs.
-// The record keeps when each orphan was first noticed, so a dobby restart neither resets nor skips its grace.
-const OrphanDirName = "orphan"
-
-// LandingQueueDirName is the directory under the hub's board-level `.lym` that holds the landing queue.
-// It holds one directory per parent branch, with one entry per queued run and at most one move mark.
-const LandingQueueDirName = "landing-queue"
-
-// DetachMarkerName is the file under a worktree's `.lym` that names the task branch the worktree is detached from.
-// It is a never-tracked cache, and an absent one reads as none.
-const DetachMarkerName = "detach-marker"
+// TestCoverDirName is the directory under a `.lym` that holds per-package coverage maps.
+// Under the hub's board-level `.lym` it holds the maps every worktree of the hub on the machine shares;
+// under a worktree's `.lym` it holds the maps that worktree builds for itself.
+const TestCoverDirName = "testcover"
 
 // BeamDirName is the directory under a worktree's `.lym` that holds dobby's lock, state record and markers.
 const BeamDirName = "beam"
@@ -114,11 +74,6 @@ const ImplementerDirName = "implementer"
 // HeddleDirName is the directory under a worktree's `.lym` that holds heddle's render lock.
 const HeddleDirName = "heddle"
 
-// ReviewSnapshotDirName is the directory under a worktree's `.lym` that holds the review target snapshots.
-// It holds one copy of the overlay target files per snapshot id.
-// It is a never-tracked cache, and an absent one reads as empty.
-const ReviewSnapshotDirName = "review-snapshot"
-
 // UsageDirName is the directory under a worktree's `_lym` that holds a run's usage records.
 // It holds one file per agent session, plus the run's identity and its landed diff size.
 const UsageDirName = "usage"
@@ -132,74 +87,5 @@ const RaddleDirName = "raddle"
 // the durable state, reports, journal and outcome under `_lym`, and the prompts and locks under `.lym`.
 const WeaverDirName = "weaver"
 
-// WindowPlacesDirName is the directory under the hub's board-level `.lym` for the remembered window places.
-// It holds the places and their lock.
-// It is a never-tracked cache, and an absent one reads as empty.
-const WindowPlacesDirName = "window-places"
-
 // LocksDirName is the directory under a checkout's `.lym` that holds the lock files for the checkout's tracked files.
 const LocksDirName = "locks"
-
-// HardenSandboxDirName is the directory under a worktree's `.lym` that holds a run's throwaway sandbox hubs.
-// It is a never-tracked cache that goes with the worktree, and an absent one reads as empty.
-const HardenSandboxDirName = "harden-sandbox"
-
-// HardenDirName is the directory under a worktree's `_lym` that holds a Hardener campaign's archived rounds.
-// It also holds the campaign's final bouncer ledger.
-const HardenDirName = "harden"
-
-// FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
-// It holds the hub's farm token, the kept farm server binaries and the listener's state record, lock, log and socket.
-const FarmDirName = "farm"
-
-// FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
-// The token is this machine's alone and the file has mode 0600.
-const FarmTokenFileName = "token"
-
-// FarmServerBinDirName is the directory under the farm directory that holds the kept farm server binaries.
-// It sits on the calling machine, and each binary is named by its SHA-256.
-const FarmServerBinDirName = "lymfarm-bin"
-
-// FarmListenerStateName is the file under the farm directory that holds the farm listener's state record.
-// It sits on the calling machine.
-const FarmListenerStateName = "listener.json"
-
-// FarmListenerLockName is the file under the farm directory that the farm listener holds locked while it runs.
-// It sits on the calling machine.
-const FarmListenerLockName = "listener.lock"
-
-// FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
-const FarmListenerLogName = "listener.log"
-
-// FarmListenerSocketName is the unix socket under the farm directory that the farm listener serves.
-// It sits on the calling machine.
-const FarmListenerSocketName = "listener.sock"
-
-// FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
-// It holds the installed farm server and that server's lock, pid file and handoff socket.
-// It also holds the stored pairings and each hub's start script.
-const FarmInstallDir = "/var/lib/lymfarm"
-
-// FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
-// The lock keeps a second server from starting beside it.
-const FarmServerLockName = "lymfarm.lock"
-
-// FarmServerPidName is the file under the farm's install directory that holds the pid of the farm server's lock holder.
-const FarmServerPidName = "lymfarm.pid"
-
-// FarmHandoffSocketName is the unix socket under the farm's install directory.
-// A newly started farm server reaches the running one over it.
-const FarmHandoffSocketName = "handoff.sock"
-
-// FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
-const FarmPairingsDirName = "pairings"
-
-// FarmStartScriptPrefix opens the name of each hub's start script under the farm's install directory;
-// the hub's short name follows it.
-const FarmStartScriptPrefix = "start-"
-
-// FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
-const FarmRAMRootDir = "/run/lymfarm"
-
-// FarmGoDirName is the name of the Go directory on the farm machine, which holds the Go installation a run uses.
-const FarmGoDirName = "go"

@@ -96,7 +96,7 @@ var _ planindex.Index = (*fakeIndex)(nil)
 
 // newFakeIndex returns a fakeIndex over the real index.
 func newFakeIndex() *fakeIndex {
-	return &fakeIndex{Index: planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)}
+	return &fakeIndex{Index: planglyph.NewIndex(fabricengine.NewReferenceRule())}
 }
 
 func (i *fakeIndex) Delta(_, fromSHA, toSHA string) (planindex.Delta, error) {
@@ -114,7 +114,7 @@ func (i *fakeIndex) DoneChecks(plan *planparser.Plan, cards []planparser.Card, w
 // indexOver returns the index a fixture over git runs on: a fakeIndex, returned twice so the caller can steer it, when git is a fake, and the real index, with a nil fakeIndex, when git is nil and the repository on disk answers.
 func indexOver(git websterengine.Git) (*fakeIndex, planindex.Index) {
 	if git == nil {
-		return nil, planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil)
+		return nil, planglyph.NewIndex(fabricengine.NewReferenceRule())
 	}
 	fake := newFakeIndex()
 	return fake, fake
@@ -346,17 +346,6 @@ func (g *fakeGit) CommitLog(_, base, head string) ([]websterengine.CommitLogEntr
 }
 
 func (g *fakeGit) IgnoredPath(_, path string) (bool, error) { return g.ignored[path], nil }
-
-// EnclosingCommit answers HEAD with the fake's head and a registered commit with itself.
-func (g *fakeGit) EnclosingCommit(_, rev string) (string, error) {
-	if rev == "HEAD" {
-		return g.head, nil
-	}
-	if g.SHAExists("", rev) {
-		return rev, nil
-	}
-	return "", nil
-}
 
 func (g *fakeGit) OtherWorktrees(string) ([]string, error) { return g.others, nil }
 

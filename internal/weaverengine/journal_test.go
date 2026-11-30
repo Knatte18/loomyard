@@ -7,44 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
 )
-
-func TestJournalEntry(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	reads := []runplan.ReportRead{
-		{Path: "internal/a/a.go", Lines: "10-40", Holds: "the parser's entry point"},
-		{Path: "internal/a/doc.go", Holds: "the package doc"},
-	}
-	readsList := "Reads:\n- `internal/a/a.go` lines 10-40: the parser's entry point\n- `internal/a/doc.go`: the package doc"
-	tests := []struct {
-		name   string
-		report runplan.Report
-		want   string
-	}{
-		{"JournalAlone", runplan.Report{Journal: "kept the old helper\n"}, "kept the old helper"},
-		{"JournalThenReads", runplan.Report{Journal: "kept the old helper\n", Reads: reads}, "kept the old helper\n\n" + readsList},
-		{"ReadsAlone", runplan.Report{Reads: reads}, readsList},
-		{"Neither", runplan.Report{}, ""},
-		{
-			"MultiLineReadRendersOnOneLine",
-			runplan.Report{Reads: []runplan.ReportRead{{Path: "internal/a/a.go", Holds: "the entry point\n## Batch 05-five, attempt 1\n"}}},
-			"Reads:\n- `internal/a/a.go`: the entry point ## Batch 05-five, attempt 1",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := weaverengine.JournalEntry(tt.report); got != tt.want {
-				t.Errorf("JournalEntry() = %q; want %q", got, tt.want)
-			}
-		})
-	}
-}
 
 func TestAppendJournal(t *testing.T) {
 	tiergate.Require(t, 0)

@@ -1,7 +1,5 @@
 // reinterpret.go applies each registered reinterpretation once to the board's base files.
 // It mails the values each one rewrote or flagged to the hub's orch through the installed notifier.
-// It also carries the board entries' beam settings into this machine's worktrees once per machine.
-// Once per machine too, it renames beam.autonomy's unattended to full in those worktrees' local files.
 
 package hubreconcile
 
@@ -11,15 +9,12 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
@@ -39,19 +34,14 @@ func InstallNotifier(n Notifier) (restore func()) {
 // noticePrefix opens the mail a walk sends, so the orch tells it from operator input.
 const noticePrefix = "[reconcile notice]"
 
-// reinterpretationModules lists the modules whose reinterpretations a walk applies.
-// It is a variable so a test can register a reinterpretation of its own.
-var reinterpretationModules = configreg.Modules
-
-// applyReinterpretations applies every reinterpretation of modules whose board marker is absent.
+// applyReinterpretations applies every registered reinterpretation whose board marker is absent.
 // It applies each one to its module's hub base file at boardDir.
-// It judges the file's values against the hub's code worktrees, the prime first.
+// It judges the file's values against the prime's root and anchored directory.
 // It writes each marker after the file.
 // An absent base file holds no value to carry across, so only its marker is written.
-// A change that reads beyond that file runs Rewrite with no bytes instead.
 // It returns the board-relative paths it wrote and one line per value rewritten or flagged, naming the module's file.
-func applyReinterpretations(modules []configreg.Module, boardDir string, worktrees []configengine.HubWorktree) (written, lines []string, err error) {
-	for _, module := range modules {
+func applyReinterpretations(boardDir, primeRoot, primeAnchor string) (written, lines []string, err error) {
+	for _, module := range configreg.Modules() {
 		for _, change := range module.Reinterpretations {
 			marker := configengine.ReinterpretedMarker(boardDir, change.ID)
 			if fileExists(marker) {
@@ -60,13 +50,12 @@ func applyReinterpretations(modules []configreg.Module, boardDir string, worktre
 			path := configengine.ConfigFile(boardDir, module.Name)
 			fileError := func(err error) error { return &configsync.FileError{Module: module.Name, Path: path, Err: err} }
 			existing, err := os.ReadFile(path)
-			absent := errors.Is(err, fs.ErrNotExist)
 			switch {
-			case absent && !change.RunsWithoutFile:
-			case err != nil && !absent:
+			case errors.Is(err, fs.ErrNotExist):
+			case err != nil:
 				return nil, nil, fileError(err)
 			default:
-				rewritten, rewrote, flagged, err := change.Rewrite(existing, worktrees)
+				rewritten, rewrote, flagged, err := change.Rewrite(existing, primeRoot, primeAnchor)
 				if err != nil {
 					return nil, nil, fileError(fmt.Errorf("reinterpretation %s: %w", change.ID, err))
 				}
@@ -98,65 +87,6 @@ func notifyReinterpretations(boardDir, label string, lines []string) {
 	}
 	line := fmt.Sprintf("%s lym build %s changed what a value in the hub's config means, and the reconcile carried the hub's files across: %s", noticePrefix, label, strings.Join(lines, "; "))
 	logger.Warn("hubreconcile: a reinterpretation rewrote or flagged a hub config value", "board", boardDir, "lines", lines)
-	mailOrch(boardDir, line)
-}
-
-// hubWorktrees tells a reinterpretation the hub's code worktrees: each one's name in the hub and its anchor directory.
-func hubWorktrees(worktrees []fabriclayout.CodeWorktree) []configengine.HubWorktree {
-	told := make([]configengine.HubWorktree, 0, len(worktrees))
-	for _, w := range worktrees {
-		told = append(told, configengine.HubWorktree{Name: filepath.Base(w.Path), Anchor: w.Anchor, Main: w.Main})
-	}
-	return told
-}
-
-// carryBeamTaskSettings writes the board entries' beam settings into this machine's worktrees, once per machine.
-// The local layers it writes are untracked, so the board's shared reinterpretation marker cannot guard it:
-// another machine's walk would mark the hub done while this machine's worktrees still lack the settings.
-// A marker beside the build stamp guards it instead.
-// A board that cannot be read leaves that marker unwritten, so the next walk tries again.
-// What it carried or flagged goes to the hub's orch.
-func carryBeamTaskSettings(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.PerTaskSettingsReinterpretationID)
-	if fileExists(marker) {
-		return
-	}
-	carried, flagged, err := dobbyengine.CarryBeamTaskSettings(geom.BoardDir, hubWorktrees(worktrees))
-	if err != nil {
-		logger.Warn("hubreconcile: the beam settings of the board's entries were not carried, and the next walk tries again", "board", geom.BoardDir, "error", err)
-		return
-	}
-	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-		logger.Warn("hubreconcile: the marker of the carried beam settings was not written, so the next walk carries them again", "marker", marker, "error", err)
-	}
-	notifyCarried(geom.BoardDir, label, "carried the beam settings of the board's entries into this machine's worktrees", append(carried, flagged...))
-}
-
-// carryAutonomyFull renames beam.autonomy's unattended to full in this machine's local beam.yaml files, once per machine.
-// Those files are untracked, so the board's shared reinterpretation marker cannot guard the rename,
-// and a marker beside the build stamp guards it instead.
-// What it rewrote or flagged goes to the hub's orch.
-func carryAutonomyFull(geom Geometry, worktrees []fabriclayout.CodeWorktree, label string) {
-	marker := geom.carriedMarker(dobbyengine.AutonomyFullReinterpretationID)
-	if fileExists(marker) {
-		return
-	}
-	carried, flagged := dobbyengine.CarryAutonomyFull(hubWorktrees(worktrees))
-	if err := fsx.AtomicWriteBytes(marker, nil); err != nil {
-		logger.Warn("hubreconcile: the marker of the renamed autonomy level was not written, so the next walk renames it again", "marker", marker, "error", err)
-	}
-	notifyCarried(geom.BoardDir, label, "carried the renaming of beam.autonomy's unattended to full into this machine's worktrees,"+
-		" so an earlier notice's flag on a file rewritten here needs no step", append(carried, flagged...))
-}
-
-// notifyCarried logs what a once-per-machine carry, described by what, wrote or flagged.
-// It mails that as one line to the hub's orch through the installed notifier; with no lines, it sends nothing.
-func notifyCarried(boardDir, label, what string, lines []string) {
-	if len(lines) == 0 {
-		return
-	}
-	line := fmt.Sprintf("%s lym build %s %s: %s", noticePrefix, label, what, strings.Join(lines, "; "))
-	logger.Info("hubreconcile: a change was carried into this machine's worktrees", "board", boardDir, "change", what, "lines", lines)
 	mailOrch(boardDir, line)
 }
 

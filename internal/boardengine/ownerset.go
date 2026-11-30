@@ -1,4 +1,4 @@
-// ownerset.go holds the owner write, which alone records a beam project's owner machine and the hub's prime owner.
+// ownerset.go holds the owner write, the only writer of a beam project's owner machine and of the hub's prime owner.
 //
 // SetOwners records a machine as the owner of named beam projects in one pull-first Bolt commit and pushes it;
 // ReadOwners reads the owners a board directory's local board.json records;
@@ -17,9 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
-	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
@@ -32,11 +30,6 @@ const ownerPushRetryWait = time.Second
 // ErrOwnerOriginUnreachable is returned, wrapped, by an owner write that needs origin and found it unreachable.
 // Callers match it with errors.Is.
 var ErrOwnerOriginUnreachable = errors.New("board: origin is unreachable, so the owner write was not pushed")
-
-// ErrClaimPushRefused is returned, wrapped, by a claim write committed locally and not pushed.
-// Origin refused the push over a moved ref, or the push stayed deferred, as under a held board lock.
-// A sync of the board and a retry of the claim can clear it; callers match it with errors.Is.
-var ErrClaimPushRefused = errors.New("board: the claim was committed and its push was refused")
 
 // PullBolt brings the Bolt at boardDir level with its upstream through a pull-first write of nothing.
 // BOARD_SKIP_GIT and BOARD_SKIP_PUSH skip the pull, as they skip the owner write's.
@@ -55,7 +48,7 @@ func PullBolt(boardDir string) error {
 	switch result.Skipped {
 	case "":
 		return nil
-	case fabriclayout.BoltSkipFetchFailed:
+	case fabricengine.BoltSkipFetchFailed:
 		return fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
 	default:
 		return fmt.Errorf("the board could not be brought up to date: %s", result.SkipDetail)
@@ -68,11 +61,6 @@ func PullBolt(boardDir string) error {
 type OwnerRequest struct {
 	// Machine is the owner to record, this machine's name; empty is refused.
 	Machine string
-	// Identity is this machine's identity.
-	// When its ID is set, the write registers the machine in the same commit, after a check against the registry it pulled.
-	// Its Name must equal Machine.
-	// A request with no Identity registers nothing.
-	Identity machinename.Identity
 	// Slugs names the entries to write; an absent, done or note entry is left alone.
 	// Only a beam project records an owner, so a task or grouping project named without Claim or Beam is not written.
 	Slugs []string
@@ -99,8 +87,6 @@ type OwnerRequest struct {
 	ParentOf func(slug string) (string, error)
 	// Sleep waits out the retry delay after a held lock deferred the push; nil sleeps.
 	Sleep func(time.Duration)
-	// BackoffSleep sleeps one delay of the push backoff between the retries of the push to origin; nil sleeps.
-	BackoffSleep func(time.Duration)
 	// BeforePush runs once between the commit and the first push; nil in production.
 	BeforePush func()
 }
@@ -120,22 +106,15 @@ type OwnerWrite struct {
 // The commit is made after the board is brought up to date with its upstream, so a stale copy is never written over.
 // Without req.Takeover, a named entry whose effective owner is another machine is neither written nor claimed,
 // and it is reported in Lost; req.Replace selects only entries whose recorded owner it names.
-// With req.Identity it also registers the machine in the same commit and push,
-// and a registration the registry refuses returns that refusal with nothing written.
 // A competing write that origin already holds wins over the replay of this one,
 // and the re-read after the push reports what stands.
 // An unreachable origin returns ErrOwnerOriginUnreachable, wrapped with its detail.
 // A pull that cannot bring the board up to date is refused with an error naming the way forward.
 // A push that stays deferred is refused the same way.
-// A claim push that origin refuses over a moved ref, or that a held lock keeps deferred, returns ErrClaimPushRefused.
-// That error is wrapped with the push's error.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	if req.Machine == "" {
 		return OwnerWrite{}, errors.New("board: the owner write names no machine: take this machine's name from internal/machinename.Name, which fails when the name cannot be read")
-	}
-	if req.Identity.Name != "" && req.Identity.Name != req.Machine {
-		return OwnerWrite{}, fmt.Errorf("board: the owner write names the machine %q and the identity %q: pass the identity's name as the machine", req.Machine, req.Identity.Name)
 	}
 	if req.Claim != "" && len(req.Slugs) != 1 {
 		return OwnerWrite{}, fmt.Errorf("board: a claim status goes with exactly one slug, and the owner write names %d", len(req.Slugs))
@@ -146,7 +125,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 	}
 
 	cfg := ApplySkipEnv(Config{Path: boardDir})
-	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush, BackoffSleep: req.BackoffSleep}
+	opts := fabricengine.SyncOptions{SkipGit: cfg.SkipGit, SkipPush: cfg.SkipPush}
 	bolt := fabricengine.NewBolt(boardDir)
 
 	var written []string
@@ -179,7 +158,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		}
 		switch result.Skipped {
 		case "":
-		case fabriclayout.BoltSkipFetchFailed:
+		case fabricengine.BoltSkipFetchFailed:
 			return OwnerWrite{}, fmt.Errorf("%w: %s", ErrOwnerOriginUnreachable, result.SkipDetail)
 		default:
 			return OwnerWrite{}, fmt.Errorf("board: the owner write was refused, since the board could not be brought up to date: %s", result.SkipDetail)
@@ -191,7 +170,7 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 		if sleep == nil {
 			sleep = time.Sleep
 		}
-		if err := pushOwnerCommit(bolt, opts, rec, sleep, req.Claim != ""); err != nil {
+		if err := pushOwnerCommit(bolt, opts, rec, sleep); err != nil {
 			return OwnerWrite{}, err
 		}
 	}
@@ -231,8 +210,6 @@ func SetOwners(boardDir string, req OwnerRequest) (OwnerWrite, error) {
 // The owners include those its replace set selects.
 // It returns the names it wrote, OwnerWritePrime among them, and the board-relative paths it changed.
 // An entry left alone for an owner elsewhere is added to lost with that owner.
-// A request with an identity is checked against the registry before any owner is touched.
-// It registers the machine in the same save.
 // The caller holds the board write lock.
 func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (written, paths []string, err error) {
 	store := NewStore(boardDir)
@@ -240,20 +217,9 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 	if err := store.Load(); err != nil {
 		return nil, nil, err
 	}
-	registration := Registration{Identity: req.Identity}
-	registers := req.Identity.ID != ""
-	if registers {
-		if err := store.machines.Check(registration); err != nil {
-			return nil, nil, err
-		}
-	}
-	here := req.Identity
-	if here.Name == "" {
-		here = machinename.Identity{Name: req.Machine}
-	}
 
 	if req.Prime {
-		if !req.Takeover && OwnedElsewhere(store.primeOwner, store.machines, here) {
+		if !req.Takeover && OwnedElsewhere(store.primeOwner, req.Machine) {
 			lost[OwnerWritePrime] = store.primeOwner
 		} else {
 			store.primeOwner = req.Machine
@@ -269,7 +235,7 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 		if err != nil {
 			return nil, nil, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
 		}
-		if !req.Takeover && OwnedElsewhere(effective, store.machines, here) {
+		if !req.Takeover && OwnedElsewhere(effective, req.Machine) {
 			lost[slug] = effective
 			continue
 		}
@@ -311,40 +277,35 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 			written = append(written, entry.Slug)
 		}
 	}
-	registered := false
-	if registers {
-		store.machines, registered = store.machines.apply(registration)
-	}
-	if len(written) == 0 && !registered {
+	if len(written) == 0 {
 		return nil, nil, nil
 	}
 	if err := store.Save(); err != nil {
 		return nil, nil, fmt.Errorf("save store: %w", err)
 	}
-	rendered, err := renderOwnerWrite(boardDir, store)
+	rendered, err := renderOwnerWrite(boardDir, store.Tasks(), store.primeOwner)
 	if err != nil {
 		return nil, nil, err
 	}
 	return written, append([]string{boardFile}, rendered...), nil
 }
 
-// renderOwnerWrite renders the board's output files from store when its config loads.
+// renderOwnerWrite renders the board's output files when its config loads.
 // It returns the paths the render wrote or removed.
 // A board whose config does not load is left unrendered, and the next write renders it.
-func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
-	tasks, primeOwner, holds := store.Tasks(), store.primeOwner, store.holds
+func renderOwnerWrite(boardDir string, tasks []Task, primeOwner string) ([]string, error) {
 	cfg, err := LoadConfig(configengine.Dirs{Board: boardDir}, "board")
 	if err != nil {
 		logger.Warn("boardengine: the owner write is not rendered, since the board config did not load", "path", boardDir, "error", err)
 		return nil, nil
 	}
 	now := time.Now()
-	files, err := Render(tasks, primeOwner, holds, cfg.Outputs(), now)
+	files, err := Render(tasks, primeOwner, cfg.Outputs(), now)
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	previous := readRenderManifest(boardDir)
-	if err := RenderToDisk(boardDir, tasks, primeOwner, holds, cfg.Outputs(), now); err != nil {
+	if err := RenderToDisk(boardDir, tasks, primeOwner, cfg.Outputs(), now); err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	var paths []string
@@ -360,24 +321,18 @@ func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
 	return paths, nil
 }
 
-// pushOwnerCommit pushes the committed board write, an owner, a claim or a status.
+// pushOwnerCommit pushes the committed owner write.
 // When a held lock deferred the first push, it pushes once more after sleep.
 // An unreachable origin is ErrOwnerOriginUnreachable wrapped with the push's error,
 // and any other failed push is returned wrapped with its way forward.
-// For a claim, a push rejected over a moved ref and one still deferred also wrap ErrClaimPushRefused.
-func pushOwnerCommit(bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration), claim bool) error {
+func pushOwnerCommit(bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec *fabricengine.Mutations, sleep func(time.Duration)) error {
 	for attempt := 1; ; attempt++ {
 		if err := bolt.PushRecorded(opts, rec); err != nil {
 			var failed *fabricengine.PushFailedError
-			classified := errors.As(err, &failed)
-			if classified && failed.Record.Class == fabriclayout.PushFailureTransport {
+			if errors.As(err, &failed) && failed.Record.Class == fabricengine.PushFailureTransport {
 				return fmt.Errorf("%w: %w", ErrOwnerOriginUnreachable, err)
 			}
-			kept := fmt.Errorf("board: the commit was kept locally and not pushed: %w", err)
-			if claim && classified && failed.Record.Class == fabriclayout.PushFailureNotFastForward {
-				return fmt.Errorf("%w: %w", ErrClaimPushRefused, kept)
-			}
-			return kept
+			return fmt.Errorf("board: the owner commit was kept locally and not pushed: %w", err)
 		}
 		ahead, err := bolt.HasUnpushed()
 		if err != nil {
@@ -387,11 +342,7 @@ func pushOwnerCommit(bolt *fabricengine.Bolt, opts fabricengine.SyncOptions, rec
 			return nil
 		}
 		if attempt == 2 {
-			deferred := errors.New("board: a held board lock deferred the push of the commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
-			if claim {
-				return fmt.Errorf("%w: %w", ErrClaimPushRefused, deferred)
-			}
-			return deferred
+			return errors.New("board: a held board lock deferred the push of the owner commit, and the board is still ahead of origin: run `lym board sync`, then re-run the verb")
 		}
 		sleep(ownerPushRetryWait)
 	}

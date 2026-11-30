@@ -11,14 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/arbiterstop"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/hubreconcile"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -27,7 +27,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
-	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedtransient"
@@ -66,7 +65,7 @@ func genericShedVerb(verb string) bool {
 func (c *loomCLI) resolveRunID(location *lymcwd.Location, verb string, args []string) error {
 	runID := shedrun.SelfRunID
 	// insert-card's and remove-card's first positional is a card position.
-	// fmt's arguments are the Go files to format, not a run-id.
+	// fmt's arguments are the Go files to format, and none is a run-id.
 	if len(args) > 0 && verb != "insert-card" && verb != "remove-card" && verb != "fmt" {
 		runID = args[0]
 	}
@@ -93,7 +92,7 @@ func (c *loomCLI) resolveRunID(location *lymcwd.Location, verb string, args []st
 	// So only run and step on the self run-id get the seed-without-driver remedy.
 	remedy := `run "lym loom start" first to bootstrap this task`
 	if (verb == "run" || verb == "step") && runID == shedrun.SelfRunID {
-		remedy = `run "lym loom start" first to bootstrap this task, or seed it without a driver with "lym shed seed self --recipe tapestry --driver go --param ` + loomshed.SeedParentParam + `=<parent-branch>" (<parent-branch> is the pair's recorded parent branch) and then run "lym loom step"`
+		remedy = `run "lym loom start" first to bootstrap this task, or seed it without a driver with "lym shed seed self --recipe tapestry --driver go --param parent=<parent-branch>" (<parent-branch> is the pair's recorded parent branch) and then run "lym loom step"`
 	}
 	// Rendered through shedrun.MissingSeedMessage, the renderer every seed refusal shares.
 	// This refusal therefore words identically to the others.
@@ -205,6 +204,7 @@ func refuseVerbOffRecipe(verb, recipe string) error {
 // arm is the entry point of loom's own subtree:
 // the `lym loom` pre-run reaches it for every verb it arms, so cwd is resolved once per invocation.
 // It resolves cwd into a *lymcwd.Location and hands it, with the raw positional args, to armAt.
+// For a start or resume verb, it first reconciles the hub's config.
 func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, error) {
 	location, err := lymcwd.Resolve(cwd)
 	if err != nil {
@@ -212,9 +212,17 @@ func (c *loomCLI) arm(cwd string, verb string, args []string) (shedverbs.Spec, e
 		// pass it through bare rather than doubling that same text on top of it.
 		return shedverbs.Spec{}, err
 	}
-	// Recorded before armAt so a refusal from any later arming stage finds the location set.
+	// Recorded before the reconcile and armAt so a refusal from any later arming stage finds the location set.
 	c.location = location
 	c.loomPath = true
+
+	// A start or resume verb reconciles the hub's config after a binary change before armAt loads any module config.
+	// A strict load of a file still carrying a retired key would refuse the verb before the reconcile removes that key.
+	if verb == "start" || verb == "resume" {
+		if geometry, inHub := hubgeom.ReconcileGeometry(location); inHub {
+			hubreconcile.EnsureOrWarn(geometry, hubreconcile.Options{})
+		}
+	}
 
 	return c.armAt(location, verb, args)
 }
@@ -264,6 +272,10 @@ func (c *loomCLI) armAt(location *lymcwd.Location, verb string, args []string) (
 		return shedverbs.Spec{}, err
 	}
 
+	if err := c.renameRetiredRows(loomrecipe.RetiredRows(c.recipe)); err != nil {
+		return shedverbs.Spec{}, err
+	}
+
 	if err := c.loadRouting(); err != nil {
 		return shedverbs.Spec{}, err
 	}
@@ -298,57 +310,8 @@ func (c *loomCLI) recipeRouting() (shedengine.Routing, error) {
 }
 
 // newShed builds the shed of the run's recipe over c.env and c.shedPaths.
-// The rows loom.notify_parent_on names mail the run's parent when the run reaches them,
-// and a name that is no row of the recipe is refused.
-// Its restore puts a detached task worktree back on its branch before any row runs.
 func (c *loomCLI) newShed() (*shedengine.Shed, error) {
-	shed, err := loomrecipe.New(c.recipe, c.env, c.shedPaths)
-	if err != nil {
-		return shed, err
-	}
-	shed.Restore = resumeRestore(c.location, c.runID)
-	if len(c.cfg.NotifyParentOn) == 0 {
-		return shed, nil
-	}
-	paths := rowNoticePaths{
-		status:     c.shedPaths.StatusPath,
-		statusLock: c.shedPaths.StatusLockPath,
-		record:     shedrun.RowNoticeRecord(c.location, c.runID),
-	}
-	if err := watchRows(shed, c.cfg.NotifyParentOn, c.recipe, paths, c.env.NotifyParent); err != nil {
-		return nil, err
-	}
-	return shed, nil
-}
-
-// resumeRestore returns the restore a resume of the run runID of the worktree l makes before any row.
-// A clean detached task worktree with a detach marker is checked out on the marker's branch.
-// A dirty one, and one with no marker, is an error naming the way forward at every row but Finalize.
-// At Finalize the restore returns nil for them, and that row stops on them itself.
-func resumeRestore(l *lymcwd.Location, runID string) func() error {
-	return func() error {
-		detach, err := fabricengine.RestoreDetached(l)
-		if err != nil {
-			return err
-		}
-		if detach.Restored {
-			logger.Info("loomcli: the detached task worktree is back on its branch", "branch", detach.Branch, "from", detach.Commit)
-		}
-		if !detach.Detached || detach.Restored {
-			return nil
-		}
-		status, _, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(l, runID), shedrun.StatusLock(l, runID))
-		if err != nil {
-			return err
-		}
-		if status.CurrentProducer == loomshed.NameFinalize {
-			return nil
-		}
-		if len(detach.Dirty) > 0 {
-			return fmt.Errorf("the task worktree is detached with uncommitted paths: %s; way forward: clean them in the task worktree, then `lym loom resume`", strings.Join(detach.Dirty, ", "))
-		}
-		return fmt.Errorf("the task worktree is detached at %s with no detach marker; way forward: check the task branch out in the task worktree, then `lym loom resume`", detach.Commit)
-	}
+	return loomrecipe.New(c.recipe, c.env, c.shedPaths)
 }
 
 // The engine names of the recipe rows loomcli's wiring keys on, and the tree-scope verify_source value.
@@ -392,7 +355,7 @@ func recipeIsLoom(recipe string) bool {
 func (c *loomCLI) verifySource() verifySource {
 	source, err := loomrecipe.VerifySource(c.recipe)
 	if err == nil && source == treeScopeVerifySource {
-		return darnVerifySource(c.location, recipeTrees(c.location, c.recipe))
+		return darnVerifySource(c.location)
 	}
 
 	return planVerifySource(c.location)
@@ -404,18 +367,8 @@ func (c *loomCLI) verifySource() verifySource {
 // The lightweight wiring loads no config, so this method reads both files itself.
 // An unreadable loom.yaml or tapestry.yaml degrades to the templates' defaults with a warning;
 // the lightweight verbs (status, pause) must not refuse over a config they otherwise never read.
-// A hardener run's map also holds the Harden-Review budget, hardener.max_bounces.
 func (c *loomCLI) reviewBudget() (map[string]int, error) {
-	budgets, err := c.loomReviewBudget()
-	if err != nil || !recipeHasEngine(c.recipe, hardenFixEngine) {
-		return budgets, err
-	}
-	return withHardenBudget(budgets, c.recipe, fabricengine.ConfigDirs(c.location))
-}
-
-// loomReviewBudget returns the loom review segments' bounce budgets, read as reviewBudget describes.
-func (c *loomCLI) loomReviewBudget() (map[string]int, error) {
-	if c.cfg.Review.HardMaxBounces > 0 {
+	if c.cfg.ReviewHardMaxBounces > 0 {
 		return loomSegmentBudgets(c.cfg), nil
 	}
 
@@ -489,9 +442,7 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		spec.RunID = shedrun.ResolveRunID(c.location, c.runID)
 		spec.Loop = loopSpecFor(c.location, c.runID, c.loopExecutable(), c.stepIdleTimeout, agentActivityFor(c.location, c.runID, c.shuttleCfg))
 		spec.Loop.OnWatchdogKill = watchdogKillNote(c.stopStepRuns, spec.StepsDir)
-		spec.Loop.OnStepOrphaned = orphanedStepNote(c.stopStepRuns, spec.StepsDir)
-		spec.Loop.ReconcileOrphanedSteps = orphanedStepsNote(c.stopOrphanedStepRuns, spec.StepsDir)
-		locks := &parentlock.Store{Dir: parentlock.Dir(fabriclayout.BoltDir(c.location.HubPath))}
+		locks := &parentlock.Store{Dir: parentlock.Dir(fabricengine.BoltDir(c.location.HubPath))}
 		self := selfLockOwner(c.location, c.runID)
 		spec.Loop.OnExit = loopLockExit(locks, self)
 		covered := pauseCovered(c.location)
@@ -503,7 +454,6 @@ func (c *loomCLI) specFor(verb string) shedverbs.Spec {
 		spec.Hooks.AfterInterrupt = c.loomAfterInterrupt
 		spec.Hooks.ConsumeAttempt = c.loomConsumeAttempt
 		spec.GotoGuard = c.gotoGuardEndingFixers(c.settledGuard())
-		spec.GotoAdmitted = c.gotoAdmitted()
 	}
 	if recipeIsLoom(c.recipe) {
 		// A fixer escalate halt goes to the arbiter first on a loom run, so a driver's build re-launch leaves it alone.
@@ -735,7 +685,6 @@ func (c *loomCLI) loomBarePause(st shedengine.Status) error {
 // loomStatusExtras implements the StatusExtras hook for loom's spec: loom's own status keys
 // (pause_requested, slug, parent), decoded from st.Product only when non-empty, and no others.
 // A run that a live pause covers also carries paused_since and paused_by.
-// A run whose live driver waits out a network failure also carries waiting: the row, the failure class and the start.
 func (c *loomCLI) loomStatusExtras(st shedengine.Status) (map[string]any, error) {
 	var product loomengine.Status
 	if len(st.Product) > 0 {
@@ -751,15 +700,6 @@ func (c *loomCLI) loomStatusExtras(st shedengine.Status) (map[string]any, error)
 	}
 	for key, value := range c.pausedExtras() {
 		extras[key] = value
-	}
-	if c.location != nil {
-		wait, standing, driverGone, err := sheddriver.ReadDriveWait(shedrun.DriveWaitRecord(c.location, c.runID), shedrun.DriverLock(c.location, c.runID))
-		switch {
-		case err != nil:
-			logger.Warn("loomcli: the wait record is unreadable, status omits waiting", "cause", err)
-		case standing && !driverGone:
-			extras["waiting"] = wait
-		}
 	}
 	return extras, nil
 }

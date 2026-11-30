@@ -10,11 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/runproc"
-	"github.com/Knatte18/loomyard/internal/shedengine"
-	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shedverbs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -42,7 +40,7 @@ func TestRegisterRunProcess(t *testing.T) {
 
 			tt.register(loc)
 
-			records, err := runproc.List(fabriclayout.RunProcDir(loc.HubPath), "slug-1")
+			records, err := runproc.List(fabricengine.RunProcDir(loc.HubPath), "slug-1")
 			if err != nil {
 				t.Fatalf("List() = %v; want nil", err)
 			}
@@ -53,7 +51,7 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 
 	blocked := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-2", AnchorRel: "."}
-	blockedDir := fabriclayout.RunProcDir(blocked.HubPath)
+	blockedDir := fabricengine.RunProcDir(blocked.HubPath)
 	if err := os.MkdirAll(filepath.Dir(blockedDir), 0o755); err != nil {
 		t.Fatalf("MkdirAll() = %v; want nil", err)
 	}
@@ -72,58 +70,8 @@ func TestRegisterRunProcess(t *testing.T) {
 	}
 }
 
-// TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly pins which transient failures the loop does not re-step.
-// The answer depends on the run's seeded driver.
-func TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly(t *testing.T) {
+func TestWatchdogKillNote_StopsTheKilledStepsRunsAndNamesTheRest(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Parallel()
-	tests := []struct {
-		name   string
-		driver string
-		class  shedengine.TransientClass
-		want   bool
-	}{
-		{name: "a bounded class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientAgentStart, want: true},
-		{name: "another class under the Go driver", driver: shedrun.DriverGo, class: shedengine.TransientGitTransport},
-		{name: "a bounded class under the prompt driver", driver: shedrun.DriverLLM, class: shedengine.TransientAgentStart},
-		{name: "an unseeded run", class: shedengine.TransientAgentStart},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "slug-1", AnchorRel: "."}
-			if tt.driver != "" {
-				if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: tt.driver}); err != nil {
-					t.Fatalf("WriteSeed() = %v; want nil", err)
-				}
-			}
-
-			got := loopSpecFor(loc, shedrun.SelfRunID, "", 0, nil).LeavesToDriver(tt.class)
-
-			if got != tt.want {
-				t.Errorf("LeavesToDriver(%q) = %v; want %v", tt.class, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestStepRunsNote_StopsTheStepsRunsAndNamesTheRest(t *testing.T) {
-	tiergate.Require(t, 0)
-	type stopFunc = func(shuttleengine.StepTie) (shuttleengine.StepStopReport, error)
-	hooks := []struct {
-		name string
-		note func(stop stopFunc) string
-	}{
-		{"WatchdogKill", func(stop stopFunc) string {
-			return watchdogKillNote(stop, "/steps")(shedverbs.WatchdogKill{TraceID: "trace-9"})
-		}},
-		{"OrphanedStep", func(stop stopFunc) string { return orphanedStepNote(stop, "/steps")("trace-9") }},
-		{"OrphanedSteps", func(stop stopFunc) string {
-			return orphanedStepsNote(func(stepsDir string) (shuttleengine.StepStopReport, error) {
-				return stop(shuttleengine.StepTie{StepsDir: stepsDir, TraceID: "trace-9"})
-			}, "/steps")()
-		}},
-	}
 	tests := []struct {
 		name     string
 		report   shuttleengine.StepStopReport
@@ -137,15 +85,6 @@ func TestStepRunsNote_StopsTheStepsRunsAndNamesTheRest(t *testing.T) {
 			wantNote: "stopped shuttle runs: a:1:plan, a:1:review; left live runs naming no step: a:1:driver",
 		},
 		{
-			name: "finished and held runs are named after the stopped ones",
-			report: shuttleengine.StepStopReport{
-				Stopped:  []string{"a:1:plan"},
-				Finished: []string{"a:1:review"},
-				Held:     []string{"a:1:driver"},
-			},
-			wantNote: "stopped shuttle runs: a:1:plan; left runs whose output files all exist: a:1:review; left running the runs a live process may still hold: a:1:driver",
-		},
-		{
 			name:     "a run whose stop failed names its error",
 			report:   shuttleengine.StepStopReport{Failed: []shuttleengine.StepStopFailure{{Strand: "a:1:plan", Error: "strand busy"}}},
 			wantNote: "could not stop the run a:1:plan: strand busy",
@@ -153,27 +92,25 @@ func TestStepRunsNote_StopsTheStepsRunsAndNamesTheRest(t *testing.T) {
 		{
 			name:     "a failing stop renders its error",
 			stopErr:  errors.New("probe reed: no server"),
-			wantNote: "could not stop the runs: probe reed: no server",
+			wantNote: "could not stop the step's runs: probe reed: no server",
 		},
 	}
 	for _, tt := range tests {
-		for _, hook := range hooks {
-			t.Run(tt.name+"/"+hook.name, func(t *testing.T) {
-				var ties []shuttleengine.StepTie
-				stop := func(tie shuttleengine.StepTie) (shuttleengine.StepStopReport, error) {
-					ties = append(ties, tie)
-					return tt.report, tt.stopErr
-				}
+		t.Run(tt.name, func(t *testing.T) {
+			var ties []shuttleengine.StepTie
+			stop := func(tie shuttleengine.StepTie) (shuttleengine.StepStopReport, error) {
+				ties = append(ties, tie)
+				return tt.report, tt.stopErr
+			}
 
-				note := hook.note(stop)
+			note := watchdogKillNote(stop, "/steps")(shedverbs.WatchdogKill{TraceID: "trace-9"})
 
-				if want := []shuttleengine.StepTie{{StepsDir: "/steps", TraceID: "trace-9"}}; !reflect.DeepEqual(ties, want) {
-					t.Errorf("stop ties = %+v; want %+v", ties, want)
-				}
-				if note != tt.wantNote {
-					t.Errorf("note = %q; want %q", note, tt.wantNote)
-				}
-			})
-		}
+			if want := []shuttleengine.StepTie{{StepsDir: "/steps", TraceID: "trace-9"}}; !reflect.DeepEqual(ties, want) {
+				t.Errorf("stop ties = %+v; want %+v", ties, want)
+			}
+			if note != tt.wantNote {
+				t.Errorf("note = %q; want %q", note, tt.wantNote)
+			}
+		})
 	}
 }

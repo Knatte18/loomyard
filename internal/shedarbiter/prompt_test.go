@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/reedengine/render"
@@ -27,10 +26,8 @@ func seededStencils(t *testing.T) string {
 	return dir
 }
 
-// TestPrompt asserts the shipped stencil renders every marker value and the edit directive.
-// It renders the hand-back directive naming the run's parent, or the no-parent one without a parent.
-// The recipe description renders too, and absent inputs and budget facts render as the literal none.
-// The autonomy level renders as given, and an empty one as false.
+// TestPrompt asserts the shipped stencil renders every marker value, the no-parent and edit directives.
+// The recipe description renders too, and absent inputs render as the literal none.
 // No marker stays unfilled, and the verdict example is one the verdict reader accepts.
 //
 //testtiming:keep pins every marker value, absent inputs reading none, the parent and edit directives, and the worktree and Arbiter-Attempt trailer filled into the fix fragment, which TestCall_Edits does not assert
@@ -41,7 +38,6 @@ func TestPrompt(t *testing.T) {
 	const battenRecipe = "This is a batten run; it has no repair verb."
 	in := PromptInput{
 		Recipe:             "This is a tapestry run. Its repair verbs: `lym loom decision add <slug>`.",
-		ParentName:         "tst:beam-b:orch",
 		RunID:              "operator-surface",
 		Slug:               "operator-surface-task",
 		Worktree:           "/hub/wt",
@@ -54,8 +50,6 @@ func TestPrompt(t *testing.T) {
 		VerdictPath:        "/hub/wt/.lym/arbiter/attempt-1/verdict.yaml",
 		AmendmentTarget:    "Plan-Burler-Review",
 		MayEdit:            true,
-		Autonomy:           dobbyengine.AutonomyFull,
-		BudgetFacts:        "- Accept: closed.\n- Continue: open.",
 	}
 	batten := in
 	batten.Recipe = battenRecipe
@@ -79,9 +73,8 @@ func TestPrompt(t *testing.T) {
 			want: []string{
 				in.Recipe, in.RunID, in.Slug, in.Worktree, in.EnvelopePath, in.ReportPath, in.BriefPath, in.CaseBriefPath, in.DecisionRecordPath, in.SupportLogPath, in.VerdictPath,
 				"amendment target `" + in.AmendmentTarget + "`", fixHeading, "committed in `" + in.Worktree + "`", "`Arbiter-Attempt: " + in.RunID + "`",
-				"Your run's parent is `" + in.ParentName + "`", "autonomy level is `full`", "## Budget facts\n\n" + in.BudgetFacts + "\n",
 			},
-			wantNot: []string{noFixHeading, "No parent is recorded"},
+			wantNot: []string{noFixHeading},
 		},
 		{
 			name:    "a batten description fills the recipe marker, and an arbiter that may not edit gets the no-fix rules",
@@ -90,12 +83,12 @@ func TestPrompt(t *testing.T) {
 			wantNot: []string{fixHeading},
 		},
 		{
-			name: "absent recipe, report, brief, case brief, amendment target, decision record and support log read none, and no parent reads the no-parent directive",
+			name: "absent recipe, report, brief, case brief, amendment target, decision record and support log read none",
 			in:   absent,
-			want: []string{"## The run\n\nnone\n", "No parent is recorded for this run."},
+			want: []string{"## The run\n\nnone\n"},
 			absent: []string{
 				"driver's stop or fork report `none`", "escalation brief `none`", "case brief `none`", "amendment target `none`",
-				"decision record `none`", "support log `none`", "autonomy level is `false`", "## Budget facts\n\nnone\n",
+				"decision record `none`", "support log `none`",
 			},
 		},
 		{
@@ -127,12 +120,12 @@ func TestPrompt(t *testing.T) {
 					t.Errorf("Prompt() carries %q; want it absent", unwanted)
 				}
 			}
-			directive, err := parentdirective.HandBack(dir, tc.in.ParentName)
+			directive, err := parentdirective.Directive(dir, "", false)
 			if err != nil {
-				t.Fatalf("parentdirective.HandBack: %v", err)
+				t.Fatalf("parentdirective.Directive: %v", err)
 			}
 			if !strings.Contains(got, directive) {
-				t.Errorf("Prompt() does not carry the parent directive %q", directive)
+				t.Errorf("Prompt() does not carry the no-parent directive %q", directive)
 			}
 			stencilkit.RequireEditDirectiveOf(t, dir, got, engine, otherEngine)
 			if strings.Contains(got, "{{") {

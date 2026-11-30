@@ -25,7 +25,7 @@ func (c *websterCLI) rebaselineCmd() *cobra.Command {
 		Long: `rebaseline accepts the plan on disk as the run's plan after a mid-run edit,
 keeping every batch record.
 Batches up to the last begun one stay as recorded; the cards after them are
-re-batched by the batcher.yaml profile webster.batch_profile names.
+re-batched by the active batcher.yaml profile.
 It refuses, leaving state.json untouched, when the edit changes the cards of a
 batch the run already begun (a begun card's content counts, not only its id),
 or removes such a batch; the way forward then is
@@ -120,7 +120,7 @@ Example:
 			_ = mutateLock.Release()
 			mutateHeld = false
 
-			if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, "rebaseline"); syncErr != nil {
+			if _, syncErr := fabricSync(c.openFabric, c.anchorRel, "rebaseline"); syncErr != nil {
 				clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: plan rebaselined but the fabric sync failed: %v; %s", syncErr, fabricSyncWayForward)))
 				return nil
 			}

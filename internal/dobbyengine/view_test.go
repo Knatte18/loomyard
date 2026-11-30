@@ -143,27 +143,6 @@ func TestBuildView(t *testing.T) {
 			}, Waiting: []WaitingTask{{Slug: "first"}, {Slug: "second", AtMaxRuns: true}}},
 		},
 		{
-			name: "TheHubCapHoldsBackTheTasksPastTheSlotsTheHubLeavesFree",
-			mutate: func(in *ViewInput) {
-				in.Config.MaxRuns = 4
-				in.Hub = &HubSlots{MaxRuns: 3, OtherRuns: 1}
-				in.Runs = []RunView{runningRun("r")}
-				in.Tasks = []TaskView{readyTask("first"), readyTask("second")}
-			},
-			want: View{Alive: true, MaxRuns: 4, HubMaxRuns: new(3), Runs: []ViewRun{{Slug: "r", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{
-				{Slug: "first"},
-				{Slug: "second", AtHubMaxRuns: true},
-			}},
-		},
-		{
-			name: "AnUnreadHubHoldsBackEveryTaskAwaitingATurn",
-			mutate: func(in *ViewInput) {
-				in.HubUnread = true
-				in.Tasks = []TaskView{readyTask("a")}
-			},
-			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "a", HubUnread: true}}},
-		},
-		{
 			name: "OnlyTasksReleasedToThisWorktreeWait",
 			mutate: func(in *ViewInput) {
 				other, drafted, project := readyTask("other"), readyTask("drafted"), readyTask("project")
@@ -175,16 +154,23 @@ func TestBuildView(t *testing.T) {
 			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{}},
 		},
 		{
-			name: "ARunShowsItsRememberedLandNoticeRequest",
+			name: "TheLandNoticeValueAndEachRequestShow",
 			mutate: func(in *ViewInput) {
-				in.Runs = []RunView{runningRun("remembered"), runningRun("plain")}
+				in.Config.LandNotice = LandNoticePerTask
+				onBoard, remembered, plain := runningRun("on-board"), runningRun("remembered"), runningRun("plain")
+				in.Runs = []RunView{onBoard, remembered, plain}
 				in.Record.LandNotices = map[string]LandNoticeState{"remembered": {Requested: true}, "plain": {}}
+				asking := readyTask("asking")
+				asking.NotifyOnLand = true
+				running := "running · Run-Shed"
+				in.Tasks = []TaskView{{Slug: "on-board", Kind: "task", Status: &running, NotifyOnLand: true}, asking}
 				in.Config.MaxRuns = 4
 			},
-			want: View{Alive: true, MaxRuns: 4, Runs: []ViewRun{
+			want: View{Alive: true, MaxRuns: 4, LandNotice: LandNoticePerTask, Runs: []ViewRun{
+				{Slug: "on-board", State: runStateRunning, Producer: producerRunShed, NotifyOnLand: true},
 				{Slug: "plain", State: runStateRunning, Producer: producerRunShed},
-				{Slug: "remembered", State: runStateRunning, Producer: producerRunShed, LandNotice: true},
-			}, Waiting: []WaitingTask{}},
+				{Slug: "remembered", State: runStateRunning, Producer: producerRunShed, NotifyOnLand: true},
+			}, Waiting: []WaitingTask{{Slug: "asking", NotifyOnLand: true}}},
 		},
 		{
 			name: "ATaskUnderAnOpenFrontTaskReadsFrontFirstAndNotReady",
@@ -194,19 +180,6 @@ func TestBuildView(t *testing.T) {
 				in.Tasks = []TaskView{front, readyTask("next")}
 			},
 			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "next", FrontFirst: "fix"}}},
-		},
-		{
-			name: "AnAdoptHoldReadsHeldByAndTakesNoMaxRunsSlot",
-			mutate: func(in *ViewInput) {
-				in.Config.MaxRuns = 1
-				held := readyTask("held")
-				held.HeldBy = "oslo"
-				in.Tasks = []TaskView{held, readyTask("ready")}
-			},
-			want: View{Alive: true, MaxRuns: 1, Runs: []ViewRun{}, Waiting: []WaitingTask{
-				{Slug: "held", HeldBy: "oslo"},
-				{Slug: "ready"},
-			}},
 		},
 		{
 			name: "AReadyHoldInTheRecordHoldsEveryWaitingTaskAndTakesNoSlot",
@@ -219,13 +192,6 @@ func TestBuildView(t *testing.T) {
 				{Slug: "first", ReadyHold: true},
 				{Slug: "second", ReadyHold: true},
 			}},
-		},
-		{
-			name: "ACatchUpWaitInTheRecordShowsInTheView",
-			mutate: func(in *ViewInput) {
-				in.Record.CatchUp = &CatchUpWait{Reason: CatchUpWaitOrigin, Detail: "fetch failed", At: now}
-			},
-			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: &CatchUpWait{Reason: CatchUpWaitOrigin, Detail: "fetch failed", At: now}},
 		},
 		{
 			name:   "ADeadDobbyReadsNotAlive",
@@ -241,14 +207,8 @@ func TestBuildView(t *testing.T) {
 				Covers: func(string) bool { return false }, Now: now,
 			}
 			tt.mutate(&in)
-			got := BuildView(in)
-			if diff := cmp.Diff(tt.want, got); diff != "" {
+			if diff := cmp.Diff(tt.want, BuildView(in)); diff != "" {
 				t.Errorf("BuildView() mismatch (-want +got):\n%s", diff)
-			}
-			for _, waiting := range got.Waiting {
-				if (waiting.AtHubMaxRuns || waiting.HubUnread) && waiting.Ready() {
-					t.Errorf("Ready() of %q = true; want false while the hub holds it", waiting.Slug)
-				}
 			}
 		})
 	}

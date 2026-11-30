@@ -1,6 +1,6 @@
 // failedpush.go holds the failed-push record, one machine-local file per repository side and branch.
 // It also holds the once-per-episode notice to the orch, sent through the push's notifier or the installed one.
-// It reads the directory each way-forward line runs its verbs in.
+// The way-forward line for each side and class is built there too.
 
 package fabricengine
 
@@ -14,17 +14,85 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/fabriccore"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
+// PushFailureClass names why a push did not land.
+type PushFailureClass string
+
+const (
+	// PushFailureNotFastForward means origin holds commits the pushed branch lacks.
+	PushFailureNotFastForward PushFailureClass = "not_fast_forward"
+	// PushFailureTransport means origin could not be reached.
+	PushFailureTransport PushFailureClass = "transport"
+	// PushFailureAuth means origin refused this machine's credentials or permissions.
+	PushFailureAuth PushFailureClass = "auth"
+	// PushFailureGone means origin no longer has the branch.
+	PushFailureGone PushFailureClass = "gone"
+	// PushFailureOther means the push failed for a reason no other class names, so the record carries git's own error.
+	PushFailureOther PushFailureClass = "other"
+	// PushFailureDeferred means the push was held back, not refused, and is retried by the next push of the branch.
+	PushFailureDeferred PushFailureClass = "deferred"
+)
+
+// The repository sides a failed push is recorded against.
+const (
+	failedPushSideCode    = "code"
+	failedPushSideRecords = "records"
+	failedPushSideBolt    = "bolt"
+)
+
+// The repository sides a branch outcome or failed-push record names in its Repo field.
+const (
+	// RepoCode is the Repo of a branch of a pair's code repository.
+	RepoCode = failedPushSideCode
+	// RepoRecords is the Repo of a branch of a pair's records repository.
+	RepoRecords = failedPushSideRecords
+	// RepoBolt is the Repo of a branch of the records repository's board branch.
+	RepoBolt = failedPushSideBolt
+)
+
+// FailedPush is the record of a push origin refused, one per repository side and branch.
+// Repo is "code", "records" or "bolt", the last being the records repository's board branch.
+// CodeWorktree is set for a records record only: the pair's code worktree, where every fabric verb runs.
+// Prime marks a code record of the hub prime's own branch.
+// Paths, Commits and OriginHead are set where the failure has them, such as a replay stop or a rewind.
+// WayForward is set for the anchor-change class only, which carries its own commands.
+type FailedPush struct {
+	Repo         string           `json:"repo"`
+	RepoPath     string           `json:"repo_path"`
+	CodeWorktree string           `json:"code_worktree,omitempty"`
+	Branch       string           `json:"branch"`
+	Prime        bool             `json:"prime,omitempty"`
+	Class        PushFailureClass `json:"class"`
+	Error        string           `json:"error,omitempty"`
+	Paths        []string         `json:"paths,omitempty"`
+	Commits      []string         `json:"commits,omitempty"`
+	OriginHead   string           `json:"origin_head,omitempty"`
+	WayForward   string           `json:"way_forward,omitempty"`
+	FirstSeen    time.Time        `json:"first_seen"`
+	LastSeen     time.Time        `json:"last_seen"`
+	Count        int              `json:"count"`
+	Notified     bool             `json:"notified"`
+}
+
+// PushNotice is the mail a failed push sends the orch.
+type PushNotice struct {
+	// Line names the branch, the class, the error and the way forward.
+	Line string
+	// Topic names the repository side and branch, so a newer notice of the branch replaces one still unread.
+	Topic string
+	// Run is the slug of the pair whose branch failed, empty for the prime's code branch and the board branch.
+	// The pair's teardown drops the notice while it is unread.
+	Run string
+}
+
 // PushNotifier posts notice to the orch of the hub at hubPath and reports whether the mail was posted.
 // A notifier reporting false, because no orch is recorded, leaves the failure to be mailed by a later one.
-type PushNotifier func(hubPath string, notice fabriclayout.PushNotice) (posted bool, err error)
+type PushNotifier func(hubPath string, notice PushNotice) (posted bool, err error)
 
 var installedPushNotifier atomic.Pointer[PushNotifier]
 
@@ -52,7 +120,7 @@ func (o SyncOptions) notifier() PushNotifier {
 }
 
 func failedPushDir(hubPath string) string {
-	return filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.FailedPushDirName)
+	return filepath.Join(HubScratchDir(hubPath), lymdirs.FailedPushDirName)
 }
 
 // failedPushPath returns the record file for a repository side and branch.
@@ -68,45 +136,64 @@ func failedPushLockPath(path string) string {
 // RecordPushFailure writes f as the failed-push record of its repository side and branch under the record's lock.
 // The first failure creates the record.
 // Later failures keep its first-seen time and notified flag, replace the other fields and bump the count.
-// The runs of a later failure are unioned with the record's,
-// so a second run's failure of one branch keeps the first run owed.
 // While the record is not notified and its class is not deferred, the installed notifier is called once.
 // The notice it receives names the branch, the class, the error and the way forward.
 // It carries the side and branch as its topic and the pair's slug as its run.
 // The record is marked notified only when the notifier reports the mail posted.
 // A notifier error is logged and leaves the record unnotified, so the next failure mails again.
-func RecordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time) error {
+func RecordPushFailure(hubPath string, f FailedPush, now time.Time) error {
 	return recordPushFailure(hubPath, f, now, installedNotifier())
 }
 
 // recordPushFailure writes f as the failed-push record of its repository side and branch under the record's lock.
 // It mails a record that is neither notified nor deferred through notify, once per episode; a nil notify mails nothing.
-func recordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time, notify PushNotifier) error {
+func recordPushFailure(hubPath string, f FailedPush, now time.Time, notify PushNotifier) error {
 	path := failedPushPath(hubPath, f.Repo, f.Branch)
-	return state.UpdateJSON(path, failedPushLockPath(path), func(cur fabriclayout.FailedPush, found bool) (fabriclayout.FailedPush, error) {
-		merged, due := fabriccore.MergeFailedPush(cur, found, f, now)
-		if !due || notify == nil {
-			return merged, nil
+	return state.UpdateJSON(path, failedPushLockPath(path), func(cur FailedPush, found bool) (FailedPush, error) {
+		f.FirstSeen = now
+		f.Count = 1
+		if found {
+			f.FirstSeen = cur.FirstSeen
+			f.Count = cur.Count + 1
+			f.Notified = cur.Notified
 		}
-		notice := fabriccore.FailedPushNotice(merged, verbDirsOf(merged.RepoPath, merged.CodeWorktree))
+		f.LastSeen = now
+		if f.Notified || f.Class == PushFailureDeferred {
+			return f, nil
+		}
+		if notify == nil {
+			return f, nil
+		}
+		notice := PushNotice{
+			Line:  fmt.Sprintf("a push of %s branch %s failed (%s): %s; way forward: %s", f.Repo, f.Branch, f.Class, f.Error, FailedPushWayForward(f)),
+			Topic: "push/" + f.Repo + "/" + f.Branch,
+			Run:   f.pairSlug(),
+		}
 		posted, err := notify(hubPath, notice)
 		if err != nil {
-			logger.Warn("fabricengine: failed-push notice not posted", "repo", merged.Repo, "branch", merged.Branch, "error", err)
-			return merged, nil
+			logger.Warn("fabricengine: failed-push notice not posted", "repo", f.Repo, "branch", f.Branch, "error", err)
+			return f, nil
 		}
-		merged.Notified = posted
-		return merged, nil
+		f.Notified = posted
+		return f, nil
 	})
 }
 
-// readFailedPush returns the failed-push record of a repository side and branch, and whether one exists.
-func readFailedPush(hubPath, repo, branch string) (fabriclayout.FailedPush, bool, error) {
-	path := failedPushPath(hubPath, repo, branch)
-	record, found, err := state.ReadJSON[fabriclayout.FailedPush](path, failedPushLockPath(path))
-	if err != nil {
-		return fabriclayout.FailedPush{}, false, fmt.Errorf("read failed-push record %s: %w", filepath.Base(path), err)
+// pairSlug names the pair whose branch f records.
+// It is the base name of the pair's code worktree, which the hub names by its slug.
+// The prime's code branch, the board branch and a records branch with no paired code worktree answer empty.
+// A records branch with a paired code worktree answers that worktree's name.
+// That includes the prime's, since a records record never marks the prime.
+// No pair's teardown shares the prime's name, so none drops that mail.
+func (f FailedPush) pairSlug() string {
+	switch {
+	case f.Repo == failedPushSideRecords && f.CodeWorktree != "":
+		return filepath.Base(f.CodeWorktree)
+	case f.Repo == failedPushSideCode && !f.Prime:
+		return filepath.Base(f.RepoPath)
+	default:
+		return ""
 	}
-	return record, found, nil
 }
 
 // ClearPushFailure removes the failed-push record of a repository side and branch, and does nothing when none exists.
@@ -120,7 +207,7 @@ func ClearPushFailure(hubPath, repo, branch string) error {
 
 // ListFailedPushes returns every failed-push record of the hub sorted by repository side and branch.
 // A hub with no records returns none.
-func ListFailedPushes(hubPath string) ([]fabriclayout.FailedPush, error) {
+func ListFailedPushes(hubPath string) ([]FailedPush, error) {
 	dir := failedPushDir(hubPath)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -129,13 +216,13 @@ func ListFailedPushes(hubPath string) ([]fabriclayout.FailedPush, error) {
 		}
 		return nil, fmt.Errorf("list failed-push records: %w", err)
 	}
-	var records []fabriclayout.FailedPush
+	var records []FailedPush
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
-		record, found, err := state.ReadJSON[fabriclayout.FailedPush](path, failedPushLockPath(path))
+		record, found, err := state.ReadJSON[FailedPush](path, failedPushLockPath(path))
 		if err != nil {
 			return nil, fmt.Errorf("read failed-push record %s: %w", entry.Name(), err)
 		}
@@ -150,18 +237,6 @@ func ListFailedPushes(hubPath string) ([]fabriclayout.FailedPush, error) {
 		return records[i].Branch < records[j].Branch
 	})
 	return records, nil
-}
-
-// FailedPushesOwedBy returns the failed-push records that hold the run slug's push owed, newest last-seen first.
-// A record holds a push owed when its class is transport, deferred or teardown_lock and its Runs name the slug.
-// A record of another class is no owed push, since such a push is no transient failure.
-// A record whose Runs lack the slug is not the run's, even when it records the prime's records branch.
-func FailedPushesOwedBy(hubPath, slug string) ([]fabriclayout.FailedPush, error) {
-	records, err := ListFailedPushes(hubPath)
-	if err != nil {
-		return nil, err
-	}
-	return fabriccore.OwedBy(records, slug), nil
 }
 
 // FailedPushFields renders the hub's failed-push records as the envelope rows a verb prints.
@@ -209,42 +284,87 @@ func lymVerbDir(worktreeRoot string) string {
 	return l.AnchorPath()
 }
 
-// verbDirsOf returns the directory a lym verb of each non-empty code worktree runs in,
-// so a way forward is built from directories already read.
-func verbDirsOf(worktrees ...string) fabriccore.VerbDirs {
-	dirs := fabriccore.VerbDirs{}
-	for _, worktree := range worktrees {
-		if worktree != "" {
-			dirs[worktree] = lymVerbDir(worktree)
-		}
-	}
-	return dirs
-}
-
 // pushStep names the push that retries f, with the directory it runs in.
-func pushStep(f fabriclayout.FailedPush) string {
-	return fabriccore.PushStep(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
+// A bolt record is pushed by the board sync, since the pair push never reaches Bolt.
+// A prime's code branch is pushed by a plain git push, since the prime's pair push is records-only.
+func pushStep(f FailedPush) string {
+	switch {
+	case f.Repo == failedPushSideBolt:
+		return "`lym board sync` from the prime worktree"
+	case f.Repo == failedPushSideCode && f.Prime:
+		return fmt.Sprintf("`git push` in %s", f.RepoPath)
+	case f.Repo == failedPushSideRecords:
+		return fmt.Sprintf("`lym fabric push` in %s", lymVerbDir(f.CodeWorktree))
+	default:
+		return fmt.Sprintf("`lym fabric push` in %s", lymVerbDir(f.RepoPath))
+	}
 }
 
 // FailedPushWayForward returns the runnable way forward for a failed push, by repository side and class.
-func FailedPushWayForward(f fabriclayout.FailedPush) string {
-	return fabriccore.FailedPushWayForward(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
+func FailedPushWayForward(f FailedPush) string {
+	switch f.Class {
+	case PushFailureAuth:
+		return fmt.Sprintf("fix this machine's permission to push %s on origin, then run %s", f.Branch, pushStep(f))
+	case PushFailureNotFastForward:
+		if f.Repo == failedPushSideCode {
+			return codeDivergedWayForward(f.RepoPath, f.Branch, f.Prime)
+		}
+		return recordsConflictWayForward(f.RepoPath, f.Branch, f.Paths, f.Commits, pushStep(f))
+	case PushFailureRewound:
+		return rewoundWayForward(f.RepoPath, f.Branch, f.OriginHead, f.Commits)
+	case PushFailureAnchorChange:
+		return f.WayForward
+	case PushFailureGone:
+		pairWorktree := f.RepoPath
+		if f.Repo == failedPushSideRecords {
+			pairWorktree = f.CodeWorktree
+		}
+		return fmt.Sprintf("origin no longer has branch %s, and its board entry is neither done nor removed on origin, since an ended entry writes no record; "+
+			"decide whether the run ends: `lym fabric remove` of the pair at %s, run from the prime, removes the pair and clears this record; "+
+			"once origin's board shows the entry done or removed, `lym cleanup --apply` tears it down instead",
+			f.Branch, pairWorktree)
+	default:
+		return fmt.Sprintf("run %s to retry the push", pushStep(f))
+	}
 }
 
-// recordsConflictWayForward names a records branch origin moved past and the two ways to settle it in worktree.
+// recordsConflictWayForward names a records branch origin moved past.
+// It names the conflicting paths when a replay stopped on some, the local commits, and the two ways to settle it.
+// The two ways run in worktree, and the second ends with pushVerb, the push step with its directory.
+// It names no machine, since no commit names the machine that wrote it.
 func recordsConflictWayForward(worktree, branch string, paths, commits []string, pushVerb string) string {
-	return fabriccore.RecordsConflictWayForward(worktree, branch, paths, commits, pushVerb)
+	found := fmt.Sprintf("origin/%s holds commits this branch lacks (local commits: %s)", branch, joinOrNone(commits))
+	settle := "settle any conflict"
+	if len(paths) > 0 {
+		found = fmt.Sprintf("origin/%s holds commits that change the same paths as this branch's (paths: %s; local commits: %s)", branch, strings.Join(paths, " "), joinOrNone(commits))
+		settle = "settle the named paths"
+	}
+	return fmt.Sprintf("%s; "+
+		"to keep origin's side, run `git reset --keep origin/%s` in %s, which drops the local commits; "+
+		"to keep this machine's, run `git merge origin/%s` in %s, %s and commit, then run %s, whose push is then a fast-forward and meets no replay",
+		found, branch, worktree, branch, worktree, settle, pushVerb)
 }
 
 // codeDivergedWayForward names the merge that settles a code branch origin moved past.
-// unmade names the commits on origin's branch that this machine did not make.
-func codeDivergedWayForward(worktree, branch string, prime bool, unmade ...string) string {
-	return fabriccore.CodeDivergedWayForward(worktree, branch, prime, verbDirsOf(worktree), unmade...)
+// The merge runs at the worktree root and the push in its anchored directory.
+// A prime's branch is pushed by a plain git push, since the pair push leaves the prime's code branch unpushed.
+func codeDivergedWayForward(worktree, branch string, prime bool) string {
+	push := fmt.Sprintf("`lym fabric push` in %s", lymVerbDir(worktree))
+	if prime {
+		push = fmt.Sprintf("`git push` in %s", worktree)
+	}
+	return fmt.Sprintf("origin/%s holds commits this branch lacks; run `git merge origin/%s` in %s, settle any conflict and commit, then run %s",
+		branch, branch, worktree, push)
 }
 
 // rewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
+// dropped holds the commits the rewind removed from origin.
+// The git steps run at the worktree root and the push in its anchored directory.
 func rewoundWayForward(worktree, branch, originHead string, dropped []string) string {
-	return fabriccore.RewoundWayForward(worktree, branch, originHead, dropped, verbDirsOf(worktree))
+	return fmt.Sprintf("origin rewound %s to %s, dropping %s; "+
+		"to accept the rewind, run `git reset --keep %s` in %s, which drops the local commits past origin's head, then `lym fabric push` in %s; "+
+		"to restore the dropped commits, run `git push origin %s` in %s, a plain fast-forward",
+		branch, originHead, joinOrNone(dropped), originHead, worktree, lymVerbDir(worktree), branch, worktree)
 }
 
 func joinOrNone(items []string) string {

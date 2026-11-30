@@ -1,8 +1,8 @@
 // report_test.go covers Report's round-trip through WriteReport->ParseReport.
-// It covers every status, and a renames list and a batch gate result carried into the digest.
+// It covers every status, both empty and populated deviation lists, and a renames list carried into the digest.
 // It also covers ParseReport's strict-decode rejections.
 // Those cover an unknown key, a missing head_sha, an unrecognized status, and a need missing or misplaced.
-// They also cover a malformed rename, a malformed batch gate, malformed YAML, an empty file and a missing file.
+// They also cover a malformed rename, malformed YAML, an empty file and a missing file.
 // Tier 1: no git, only t.TempDir().
 
 package websterengine
@@ -28,25 +28,29 @@ func TestReport_RoundTrip(t *testing.T) {
 		want     *Report
 	}{
 		{
-			name:     "OK",
+			name:     "OK with empty deviations",
 			number:   1,
 			slug:     "slug",
 			wantFile: "01-slug.yaml",
-			want:     &Report{Status: ReportStatusOK, HeadSHA: "abc123"},
+			want:     &Report{Status: ReportStatusOK, HeadSHA: "abc123", Deviations: nil},
 		},
 		{
-			name:     "FAILED",
+			name:     "FAILED with populated deviations",
 			number:   3,
 			slug:     "some-slug",
 			wantFile: "03-some-slug.yaml",
-			want:     &Report{Status: ReportStatusFailed, HeadSHA: "def456"},
+			want: &Report{
+				Status:     ReportStatusFailed,
+				HeadSHA:    "def456",
+				Deviations: []string{"internal/foo/bar.go", "docs/notes.md"},
+			},
 		},
 		{
 			name:     "NEEDS_PARENT with its need",
 			number:   4,
 			slug:     "needs",
 			wantFile: "04-needs.yaml",
-			want:     &Report{Status: ReportStatusNeedsParent, HeadSHA: "fed789", Need: "raise the hub's tier 2 timeout in gate.yaml", BatchGate: &ReportBatchGate{Result: BatchGateResultFailed}},
+			want:     &Report{Status: ReportStatusNeedsParent, HeadSHA: "fed789", Need: "raise the hub's tier 2 timeout in gate.yaml"},
 		},
 		{
 			name:     "OK with renames",
@@ -58,31 +62,6 @@ func TestReport_RoundTrip(t *testing.T) {
 				HeadSHA: "abc123",
 				Renames: []ReportRename{{Old: "internal/gatecli#runGuardStep", New: "internal/gatecli#guardStepRun", Reason: "runGuardStep collides with an existing method"}},
 			},
-		},
-		{
-			name:     "OK over a batch gate red on unrelated failures",
-			number:   7,
-			slug:     "red-gate",
-			wantFile: "07-red-gate.yaml",
-			want: &Report{
-				Status:    ReportStatusOK,
-				HeadSHA:   "abc123",
-				BatchGate: &ReportBatchGate{Result: BatchGateResultFailed, Unrelated: []string{"internal/gitkit TestClone: a clone timeout in a package no card touches"}},
-			},
-		},
-		{
-			name:     "FAILED with a failed batch gate and no unrelated failure",
-			number:   8,
-			slug:     "own-failure",
-			wantFile: "08-own-failure.yaml",
-			want:     &Report{Status: ReportStatusFailed, HeadSHA: "def456", BatchGate: &ReportBatchGate{Result: BatchGateResultFailed}},
-		},
-		{
-			name:     "OK with a passed batch gate",
-			number:   9,
-			slug:     "green-gate",
-			wantFile: "09-green-gate.yaml",
-			want:     &Report{Status: ReportStatusOK, HeadSHA: "abc123", BatchGate: &ReportBatchGate{Result: BatchGateResultPassed}},
 		},
 	}
 	for _, tt := range tests {
@@ -115,15 +94,8 @@ func TestReport_RoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(got.Renames, tt.want.Renames) {
 				t.Errorf("Renames = %+v; want %+v", got.Renames, tt.want.Renames)
 			}
-			if !reflect.DeepEqual(got.BatchGate, tt.want.BatchGate) {
-				t.Errorf("BatchGate = %+v; want %+v", got.BatchGate, tt.want.BatchGate)
-			}
-			digest := distill(got)
-			if !reflect.DeepEqual(digest.Renames, tt.want.Renames) {
+			if digest := distill(got); !reflect.DeepEqual(digest.Renames, tt.want.Renames) {
 				t.Errorf("distill(report).Renames = %+v; want %+v", digest.Renames, tt.want.Renames)
-			}
-			if !reflect.DeepEqual(digest.BatchGate, tt.want.BatchGate) {
-				t.Errorf("distill(report).BatchGate = %+v; want %+v", digest.BatchGate, tt.want.BatchGate)
 			}
 		})
 	}
@@ -139,19 +111,14 @@ func TestParseReport_Rejects(t *testing.T) {
 		content string
 		missing bool
 	}{
-		{name: "an unknown key", content: "status: OK\nhead_sha: abc123\nextra_field: surprise\n"},
-		{name: "a retired deviations key", content: "status: OK\nhead_sha: abc123\ndeviations: []\n"},
-		{name: "a missing head_sha", content: "status: OK\nhead_sha: \"\"\n"},
-		{name: "an unrecognized status", content: "status: MAYBE\nhead_sha: abc123\n"},
+		{name: "an unknown key", content: "status: OK\nhead_sha: abc123\ndeviations: []\nextra_field: surprise\n"},
+		{name: "a missing head_sha", content: "status: OK\nhead_sha: \"\"\ndeviations: []\n"},
+		{name: "an unrecognized status", content: "status: MAYBE\nhead_sha: abc123\ndeviations: []\n"},
 		{name: "NEEDS_PARENT without a need", content: "status: NEEDS_PARENT\nhead_sha: abc123\nneed: \"  \"\n"},
 		{name: "a need on an OK report", content: "status: OK\nhead_sha: abc123\nneed: change gate.yaml\n"},
 		{name: "a rename with no new glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: sub#Old\n    reason: collides\n"},
 		{name: "a rename with an empty old glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: \" \"\n    new: sub#New\n    reason: collides\n"},
 		{name: "a rename to the same glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: sub#Same\n    new: sub#Same\n    reason: collides\n"},
-		{name: "an unrecognized batch gate result", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: amber\n"},
-		{name: "unrelated failures on a passed batch gate", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: passed\n  unrelated:\n    - TestClone: a timeout\n"},
-		{name: "an OK report over a failed batch gate naming no unrelated failure", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: failed\n"},
-		{name: "an empty unrelated failure", content: "status: FAILED\nhead_sha: abc123\nbatch_gate:\n  result: failed\n  unrelated:\n    - \" \"\n"},
 		{name: "malformed YAML", content: "status: [this is not a mapping\n"},
 		{name: "an empty file", content: ""},
 		{name: "a missing file", missing: true},

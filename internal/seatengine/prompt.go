@@ -127,24 +127,6 @@ func Prompts(geom Geometry, table Table) (map[string]string, error) {
 	return prompts, nil
 }
 
-// Specs returns the shuttle spec every seat of table starts with at a fresh start, keyed by seat name.
-// It starts nothing.
-// Each spec is the one the engine starts the seat with, short of the lead's held-turn notice deferral.
-// Each is rendered for its seat's engine, and the prompts are Prompts' own.
-// It validates table against geom.StencilsDir and geom.DefaultEngine,
-// so a table that would be refused at start is refused here.
-func Specs(geom Geometry, table Table) (map[string]shuttleengine.Spec, error) {
-	prompts, err := Prompts(geom, table)
-	if err != nil {
-		return nil, err
-	}
-	specs := make(map[string]shuttleengine.Spec, len(table.Seats))
-	for _, seat := range table.Seats {
-		specs[seat.Name] = seatSpec(table, seat, prompts[seat.Name], seat.stencilEngine(geom.DefaultEngine))
-	}
-	return specs, nil
-}
-
 // CheckMarkers checks that a value fills every top-level marker of every seat's stencil and of every block it includes.
 // The stencil and its blocks are read from stencilsDir, with the engine block for the seat's engine.
 // defaultEngine is the engine a seat whose model choice names none runs on.
@@ -232,7 +214,6 @@ func composeSeatPrompt(geom Geometry, table Table, seat Seat, values map[string]
 // Only the chair is interactive.
 // Every seat after the lead keeps its pane and holds its turn end quietly unless it is a required advisor.
 // A seat's own Timeout, when non-zero, bounds its run in place of the table's.
-// Only the chair carries the table's DeadlineNotice.
 // Every seat of a table declares the own-window anchor with the table's window group and seat count.
 // The seat's gate rides the start call, not the spec.
 func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine.Spec {
@@ -241,28 +222,23 @@ func seatSpec(table Table, seat Seat, prompt, promptEngine string) shuttleengine
 	if seat.Timeout != 0 {
 		timeout = seat.Timeout
 	}
-	var deadlineNotice shuttleengine.DeadlineNotice
-	if isChair {
-		deadlineNotice = table.DeadlineNotice
-	}
 	return shuttleengine.Spec{
-		Prompt:         prompt,
-		PromptEngine:   promptEngine,
-		OutputFiles:    slices.Clone(seat.Outputs),
-		ModelChoice:    seat.ModelChoice,
-		ForkSubagents:  seat.ForkSubagents,
-		Requires:       slices.Clone(seat.Requires),
-		Interactive:    isChair && table.Interactive,
-		QuietHold:      !isChair && !seat.Required,
-		KeepPane:       !isChair,
-		Segment:        table.Segment,
-		Role:           SeatRole(table.RolePrefix, seat.Name),
-		Round:          table.Round,
-		Timeout:        timeout,
-		DeadlineNotice: deadlineNotice,
-		ConfigRole:     seat.ConfigRole,
-		Skills:         slices.Clone(seat.Skills),
-		Display:        render.Display{Anchor: render.AnchorOwnWindow, Window: tableWindow(table), WindowSize: len(table.Seats)},
+		Prompt:        prompt,
+		PromptEngine:  promptEngine,
+		OutputFiles:   slices.Clone(seat.Outputs),
+		ModelChoice:   seat.ModelChoice,
+		ForkSubagents: seat.ForkSubagents,
+		Requires:      slices.Clone(seat.Requires),
+		Interactive:   isChair && table.Interactive,
+		QuietHold:     !isChair && !seat.Required,
+		KeepPane:      !isChair,
+		Segment:       table.Segment,
+		Role:          SeatRole(table.RolePrefix, seat.Name),
+		Round:         table.Round,
+		Timeout:       timeout,
+		ConfigRole:    seat.ConfigRole,
+		Skills:        slices.Clone(seat.Skills),
+		Display:       render.Display{Anchor: render.AnchorOwnWindow, Window: tableWindow(table), WindowSize: len(table.Seats)},
 	}
 }
 

@@ -34,8 +34,6 @@ const (
 	SettleBusyExit    = "busy-exit"
 	SettleRunningExit = "running-exit"
 	SettleMoved       = "moved"
-	// SettleOpened opens an identity at a stop a driver found with none open, which retried nothing.
-	SettleOpened = "opened"
 )
 
 // SettleRecord is one line of the settle-records file.
@@ -51,12 +49,6 @@ type SettleRecord struct {
 	Build   string    `json:"build,omitempty"`
 	Target  string    `json:"target,omitempty"`
 	Commits []string  `json:"commits,omitempty"`
-	// StopID is the identity of the stop the action was taken at, empty on a record written before stops had one.
-	StopID string `json:"stop_id,omitempty"`
-	// Class is the settlement table's class of that stop, empty for a stop outside the table, such as a network wait.
-	Class string `json:"class,omitempty"`
-	// HistoryIndex is the index of the stop's halt entry in the status history, nil for a stop that left none.
-	HistoryIndex *int `json:"history_index,omitempty"`
 }
 
 // ParseSettleRecords decodes the bytes of a settle-records file into one record per non-blank line, in order.

@@ -51,7 +51,7 @@ func TestDiscussionGate_FailureSurfacesItsFindings(t *testing.T) {
 		SupportLogPath: supportLog,
 		RelevantPath:   filepath.Join(dir, "relevant.md"),
 		WorktreeRoot:   dir,
-		Index:          planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil),
+		Index:          planglyph.NewIndex(fabricengine.NewReferenceRule()),
 		History:        func() ([][]byte, error) { return nil, nil },
 		Citations:      true,
 	})
@@ -104,7 +104,7 @@ func TestPlanGate_FailureSurfacesItsFindings(t *testing.T) {
 	}
 
 	buf := logcapture.Capture(t)
-	gate := NewPlanGate(anchorPath, anchorPath, "", planglyph.NewSlottedIndex(fabricengine.NewReferenceRule(), nil, "", nil), PlanContext{})
+	gate := NewPlanGate(anchorPath, anchorPath, "", planglyph.NewIndex(fabricengine.NewReferenceRule()), PlanContext{})
 
 	result, err := gate()
 	if err != nil {
@@ -128,7 +128,7 @@ func TestPlanGate_FailureSurfacesItsFindings(t *testing.T) {
 
 // TestBatcherRows_StuckSurfacesTheBatcherError checks that a batcher-backed row logs its batcher error.
 // The row carries no OnStuck, so its Stuck halts the run for a human.
-// batcher.Named reports unknown-name, malformed YAML and I/O failure as one bare error with no sentinel,
+// batcher.Active reports unknown-name, malformed YAML and I/O failure as one bare error with no sentinel,
 // so the error text is the only thing that tells an operator which of the three happened.
 // It does not call t.Parallel, because logcapture.Capture redirects the process-global logger output.
 //
@@ -140,12 +140,13 @@ func TestBatcherRows_StuckSurfacesTheBatcherError(t *testing.T) {
 		new  func(anchorPath string) shedengine.ShedProducer
 	}{
 		{"Webster", func(anchorPath string) shedengine.ShedProducer {
-			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, nil, websterengine.RunDeps{Config: websterengine.Config{BatchProfile: "no-such-batcher"}}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
+			return NewWebsterProducer("Webster", configengine.Dirs{Anchor: anchorPath}, nil, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: anchorPath})
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			anchorPath := t.TempDir()
+			writeBatcherConfig(t, anchorPath, `active: "no-such-batcher"`+"\n")
 
 			buf := logcapture.Capture(t)
 			shedfake.RequireOutcome(t, tt.new(anchorPath), shedengine.Stuck)

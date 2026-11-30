@@ -102,11 +102,9 @@ func TestNew_ShapeMatchesRecipe(t *testing.T) {
 // This goes through Parse/Build rather than through New: it needs the parsed Recipe value, which New does not return,
 // so it must not be "simplified" back onto New.
 // The tapestry recipe holds a block row, so its parsed recipe is expanded before it is built.
-//
-//testtiming:keep pins the structural check of every embedded recipe, which TestAmendmentTarget never asserts
 func TestRecipe_StructuralCheckHasNoFindings(t *testing.T) {
 	tiergate.Require(t, 0)
-	for name, source := range map[string][]byte{"tapestry": recipes.TapestryRecipe, "darn": recipes.DarnRecipe, "pawl": recipes.PawlRecipe, "motif": recipes.MotifRecipe, "arras": recipes.ArrasRecipe, "hardener": recipes.HardenerRecipe} {
+	for name, source := range map[string][]byte{"tapestry": recipes.TapestryRecipe, "darn": recipes.DarnRecipe, "pawl": recipes.PawlRecipe, "motif": recipes.MotifRecipe, "arras": recipes.ArrasRecipe} {
 		t.Run(name, func(t *testing.T) {
 			env, _ := testEnv(t)
 
@@ -197,9 +195,9 @@ func TestRecipeEngines_ReportsExactlyLoomsOwnEngineSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	// The literal lists the engines a loom row can reach from other recipes:
 	// the darn recipe's record row and writer, the sampler recipe's session row, and the pawl recipe's rows;
-	// the raddle recipe's writer and file follow, and the hardener recipe's fix row.
+	// the raddle recipe's writer and file follow.
 	// The motif recipe's rows are all tapestry's.
-	want := []string{"DarnWrite", "RecordWrite", "SamplerSession", "BeamUp", "BeamAwait", "BeamDown", "RaddleWrite", "RaddleFile", "HardenFix"}
+	want := []string{"DarnWrite", "RecordWrite", "SamplerSession", "BeamUp", "BeamAwait", "BeamDown", "RaddleWrite", "RaddleFile"}
 	seen := map[string]bool{}
 	for _, engine := range want {
 		seen[engine] = true
@@ -242,7 +240,6 @@ func TestRowNames_FollowEachRecipesRowOrder(t *testing.T) {
 		{shedrun.RecipeMotif, recipes.MotifRecipe},
 		{shedrun.RecipeRaddle, recipes.RaddleRecipe},
 		{shedrun.RecipeArras, recipes.ArrasRecipe},
-		{shedrun.RecipeHardener, recipes.HardenerRecipe},
 	} {
 		t.Run(tt.recipe, func(t *testing.T) {
 			parsed, err := shedbuild.Parse(tt.source)
@@ -295,46 +292,6 @@ func TestRowNames_FollowEachRecipesRowOrder(t *testing.T) {
 	}
 }
 
-// TestPastPlanApproval pins which rows of the shipped recipes follow the plan's approval.
-// Those are the rows after the plan's Bouncer, the code review ring included, never the plan rows or their review ring.
-// A recipe with no plan has none, and an unknown recipe name is refused.
-func TestPastPlanApproval(t *testing.T) {
-	tiergate.Require(t, 0)
-	t.Parallel()
-
-	for _, tt := range []struct {
-		recipe string
-		row    string
-		want   bool
-	}{
-		{shedrun.RecipeJacquard, loomshed.NameWebster, true},
-		{shedrun.RecipeJacquard, loomshed.NameDriftAwait, true},
-		{shedrun.RecipeJacquard, loomshed.NameDependencyAwait, true},
-		{shedrun.RecipeJacquard, loomshed.NameAheadAwait, false},
-		{shedrun.RecipeJacquard, loomshed.NameFinalize, true},
-		{shedrun.RecipeTapestry, loomshed.NameWebster, true},
-		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerReview, true},
-		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerFix, true},
-		{shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, true},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerReview, false},
-		{shedrun.RecipeJacquard, loomshed.NamePreflight, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanWrite, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBouncer, false},
-		{shedrun.RecipeJacquard, loomshed.NamePlanBurlerFix, false},
-		{shedrun.RecipeDarn, loomshed.NameDarnWrite, false},
-		{shedrun.RecipeJacquard, "No-Such-Row", false},
-	} {
-		got, err := PastPlanApproval(tt.recipe, tt.row)
-		if err != nil || got != tt.want {
-			t.Errorf("PastPlanApproval(%q, %q) = %v, %v; want %v, nil", tt.recipe, tt.row, got, err, tt.want)
-		}
-	}
-
-	if _, err := PastPlanApproval("no-such-recipe", loomshed.NameWebster); err == nil || !strings.Contains(err.Error(), "no-such-recipe") {
-		t.Errorf("PastPlanApproval(%q) error = %v; want a refusal naming the recipe", "no-such-recipe", err)
-	}
-}
-
 // TestAmendmentTarget pins that loom's recipe names Plan-Burler-Review and that darn's and batten's name none;
 // an unknown recipe name is refused.
 func TestAmendmentTarget(t *testing.T) {
@@ -383,19 +340,17 @@ func TestEntryNumbers(t *testing.T) {
 		want   map[string]int
 	}{
 		{"loom", shedrun.RecipeTapestry, map[string]int{
-			"Motif": 1, "Discussion-Write": 2,
-			"Discussion-Bouncer": 3, "Discussion-Burler-Review": 3, "Discussion-Burler-Fix": 3,
-			"Jacquard": 4, "Preflight": 5, "Record-Seed": 6, "Ahead-Check": 7, "Ahead-Await": 8,
-			"Drift-Baseline": 9,
-			"Parts-Write":    10, "Parts-Plan-Write": 11,
-			"Plan-Write":   12,
-			"Plan-Bouncer": 13, "Plan-Burler-Review": 13, "Plan-Burler-Fix": 13,
-			"Dependency-Await": 14,
-			"Drift-Await":      15, "Drift-Expect": 16,
-			"Webster": 17, "Parent-Align": 18,
-			"Drift-Verify": 19,
-			"Code-Bouncer": 20, "Code-Burler-Review": 20, "Code-Burler-Fix": 20,
-			"Drift-Recheck": 21, "Describe": 22, "PR-Review": 23, "Finalize": 24, "Friction-Reflect": 25,
+			"Preflight": 1, "Motif": 2, "Discussion-Write": 3,
+			"Discussion-Bouncer": 4, "Discussion-Burler-Review": 4, "Discussion-Burler-Fix": 4,
+			"Drift-Baseline": 5,
+			"Parts-Write":    6, "Parts-Plan-Write": 7,
+			"Plan-Write":   8,
+			"Plan-Bouncer": 9, "Plan-Burler-Review": 9, "Plan-Burler-Fix": 9,
+			"Drift-Await": 10, "Drift-Expect": 11,
+			"Webster": 12, "Parent-Align": 13,
+			"Drift-Verify": 14,
+			"Code-Bouncer": 15, "Code-Burler-Review": 15, "Code-Burler-Fix": 15,
+			"Drift-Recheck": 16, "Describe": 17, "PR-Review": 18, "Finalize": 19, "Friction-Reflect": 20,
 		}},
 		{"motif", shedrun.RecipeMotif, map[string]int{
 			"Discussion-Write": 1, "Discussion-Bouncer": 2, "Discussion-Burler-Review": 2, "Discussion-Burler-Fix": 2,
@@ -463,36 +418,6 @@ func TestRecipe_FinalizeDeclaresNoReroute(t *testing.T) {
 	}
 }
 
-// TestRecipe_PRReviewDeclaresNoReroute pins that the PR-Review row declares no reroute edge.
-// It checks the tapestry, darn and sampler recipes.
-//
-//testtiming:keep pins PR-Review's missing on_reroute edge in the tapestry, darn and sampler recipes, which the covering tests do not assert
-func TestRecipe_PRReviewDeclaresNoReroute(t *testing.T) {
-	tiergate.Require(t, 0)
-	for _, recipe := range []string{shedrun.RecipeTapestry, shedrun.RecipeDarn, shedrun.RecipeSampler} {
-		t.Run(recipe, func(t *testing.T) {
-			env, paths := testEnv(t)
-			shed, err := New(recipe, env, paths)
-			if err != nil {
-				t.Fatalf("New(%q) error = %v; want nil", recipe, err)
-			}
-			found := false
-			for _, p := range shed.Producers {
-				if p.Name != loomshed.NamePRReview {
-					continue
-				}
-				found = true
-				if p.OnReroute != "" {
-					t.Errorf("PR-Review.OnReroute = %q; want none", p.OnReroute)
-				}
-			}
-			if !found {
-				t.Errorf("%s recipe has no %s row", recipe, loomshed.NamePRReview)
-			}
-		})
-	}
-}
-
 // TestRecipe_WebsterReroutesToPlanReview pins the edge a Webster plan conflict travels.
 // The Webster row reroutes to Plan-Burler-Review.
 // Its fasit instructions name the conflict record by the path that websterengine declares.
@@ -509,9 +434,9 @@ func TestRecipe_WebsterReroutesToPlanReview(t *testing.T) {
 		}
 	}
 
-	recipe, err := parseEmbeddedRecipe(shedrun.RecipeTapestry)
+	recipe, err := shedbuild.Parse(recipes.TapestryRecipe)
 	if err != nil {
-		t.Fatalf("parseEmbeddedRecipe(tapestry) error = %v; want nil", err)
+		t.Fatalf("shedbuild.Parse() error = %v; want nil", err)
 	}
 	for _, row := range recipe.Producers {
 		if row.Name != loomshed.NamePlanBurlerReview {

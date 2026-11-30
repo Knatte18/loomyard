@@ -123,7 +123,7 @@ func FixPlanSpawnOrAttach(deps FixPlanDeps, st *State, clk Clock) (*PlanFixerSta
 
 	choice, ok := deps.Roles[RoleMaster]
 	if !ok {
-		return nil, false, fmt.Errorf("webster: no resolved model-spec for role %q; way forward: set %s in webster.yaml with lym config webster, then re-run `%s`", RoleMaster, keyName(string(RoleMaster)), fixPlanCommand)
+		return nil, false, fmt.Errorf("webster: no resolved model-spec for role %q; way forward: set %s in webster.yaml with lym config webster, then re-run `%s`", RoleMaster, RoleMaster, fixPlanCommand)
 	}
 	if err := roleAuditEngine(deps.Engines, RoleMaster, choice); err != nil {
 		return nil, false, err
@@ -169,7 +169,7 @@ func FixPlanSpawnOrAttach(deps FixPlanDeps, st *State, clk Clock) (*PlanFixerSta
 	}
 	run, err := deps.Starter.Start(spec)
 	if err != nil {
-		return nil, false, fixerForkError{err: fmt.Errorf("webster: start the plan fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleMaster)}.Wrap(err), fixPlanCommand)}
+		return nil, false, fmt.Errorf("webster: start the plan fixer: %w; way forward: transient, re-run `%s`", shuttleengine.ModelKey{Module: "webster", Key: string(RoleMaster)}.Wrap(err), fixPlanCommand)
 	}
 	runState, runDir, err := shuttleengine.FindRun(deps.ShuttleCfg, deps.Geom.AnchorRoot, run.StrandGUID())
 	if err != nil {
@@ -196,7 +196,7 @@ func FixPlanSpawnOrAttach(deps FixPlanDeps, st *State, clk Clock) (*PlanFixerSta
 }
 
 // FixPlanAwait blocks up to wait for rec's plan fixer to reach a terminal state.
-// The fixer's timeout is the webster.recovery_timeout_min setting.
+// The fixer's timeout is the recovery_timeout_min setting.
 // On done, the verdict is the reply's first line after "verdict: ",
 // and a reply without a known verdict reads as PlanFixVerdictPlanWriter.
 // A fixed verdict is overruled to PlanFixVerdictPlanWriter when the fixer moved HEAD.
@@ -214,14 +214,7 @@ func FixPlanAwait(deps FixPlanDeps, rec *PlanFixerState, wait time.Duration, clk
 		EventsOffset:  rec.EventsOffset,
 		ReplyPath:     PlanFixReplyPath(deps.Geom.ScratchDir),
 	}
-	waited, err := awaitFixerStrand(gatefixer.Deps{
-		Stopper:    deps.Stopper,
-		Reed:       deps.Reed,
-		Engines:    deps.Engines,
-		ShuttleCfg: deps.ShuttleCfg,
-		AnchorRoot: deps.Geom.AnchorRoot,
-		Clock:      clk,
-	}, strand, "fix-plan", time.Duration(deps.Config.RecoveryTimeoutMin)*time.Minute, wait)
+	waited, err := awaitFixerStrand(deps.Engines, deps.Reed, deps.Stopper, strand, "fix-plan", time.Duration(deps.Config.RecoveryTimeoutMin)*time.Minute, wait, clk)
 	if err != nil {
 		return nil, err
 	}
