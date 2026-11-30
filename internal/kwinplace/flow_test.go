@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -123,12 +125,16 @@ type flowHarness struct {
 	// report answers an apply; its error fails it.
 	report  func(order ApplyOrder) (ApplyReport, error)
 	onAfter func(ctx context.Context)
+	// alive answers whether a process lives; nil answers that none does.
+	alive func(pid int) bool
 
 	events  []string
 	queries []queryCall
 	sleeps  []time.Duration
 	applies []ApplyOrder
 	afters  []context.Context
+	// creates holds what each call to create desktops was told; each created desktop's id is "new<position>".
+	creates [][]NewDesktop
 }
 
 func newFlowHarness(t *testing.T) *flowHarness {
@@ -183,6 +189,14 @@ func newFlowHarness(t *testing.T) *flowHarness {
 			}
 			return movedReport(order)
 		},
+		CreateDesktops: func(_ context.Context, create []NewDesktop) error {
+			h.events = append(h.events, "create")
+			h.creates = append(h.creates, create)
+			for _, desktop := range create {
+				h.desktops = append(h.desktops, Desktop{ID: "new" + strconv.Itoa(desktop.Position), Name: desktop.Name, Order: desktop.Position})
+			}
+			return nil
+		},
 		ReadTilingOutput: func(context.Context) (string, error) { return "DP", nil },
 		afterPlace: func(ctx context.Context) error {
 			h.events = append(h.events, "after")
@@ -200,12 +214,15 @@ func newFlowHarness(t *testing.T) *flowHarness {
 				h.onSleep(len(h.sleeps))
 			}
 		},
+		isAlive:          func(pid int) bool { return h.alive != nil && h.alive(pid) },
 		lockPath:         filepath.Join(t.TempDir(), placementLockFileName),
 		acquireLock:      lock.AcquireWriteLock,
 		windowWait:       defaultWindowWait,
 		parentWait:       defaultParentWait,
 		parentAbsentWait: defaultParentAbsentWait,
 		lockWait:         defaultLockWait,
+		placeAttempts:    defaultPlaceAttempts,
+		retryPause:       defaultRetryPause,
 	}
 	return h
 }
@@ -247,14 +264,14 @@ func (h *flowHarness) place() error {
 	return h.flow.Place(context.Background(), h.req)
 }
 
-// wantEnded checks that the flow settled the window's entry, applied applies times and ran its command once.
-func (h *flowHarness) wantEnded(applies int) {
+// wantEnded checks that the flow settled the window's entry, applied applies times and ran its command commands times.
+func (h *flowHarness) wantEnded(applies, commands int) {
 	h.t.Helper()
 	if entry := ReadPlaces(h.path)["t1"]; !entry.Settled() {
 		h.t.Errorf("entry = %+v; want it settled", entry)
 	}
-	if len(h.applies) != applies || len(h.afters) != 1 {
-		h.t.Errorf("applies, after-place calls = %d, %d; want %d, 1", len(h.applies), len(h.afters), applies)
+	if len(h.applies) != applies || len(h.afters) != commands {
+		h.t.Errorf("applies, after-place calls = %d, %d; want %d, %d", len(h.applies), len(h.afters), applies, commands)
 	}
 }
 
@@ -317,31 +334,31 @@ func TestFlow_Place(t *testing.T) {
 		})
 	}
 
-	run("PlacesRecordsThenRunsTheCommand", func(t *testing.T, h *flowHarness) {
+	run("PlacesAndRecordsRunningNoCommand", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d2")
-		var atCommand Entry
-		h.onAfter = func(context.Context) { atCommand = ReadPlaces(h.path)["t1"] }
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantEnded(1)
+		h.wantEnded(1, 0)
 		want := ApplyOrder{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 1, Zones: []string{"w1"}, Moved: []string{"w1"}}
 		if got := h.applies[0]; fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("apply order = %+v; want %+v", got, want)
 		}
-		if atCommand.Home != "d2" || !atCommand.Settled() {
-			t.Errorf("entry at the command = %+v; want it settled with home d2", atCommand)
+		if home := ReadPlaces(h.path)["t1"].Home; home != "d2" {
+			t.Errorf("home = %q; want d2", home)
 		}
-		if want := []string{"query", "query", "apply", "after"}; !slices.Equal(h.events, want) {
+		if want := []string{"query", "query", "apply"}; !slices.Equal(h.events, want) {
 			t.Errorf("events = %q; want %q", h.events, want)
 		}
 	})
 
 	run("AWindowThatNeverAppears", func(t *testing.T, h *flowHarness) {
+		// One attempt, so the queries show the bound of one wait.
+		h.flow.placeAttempts = 1
 		h.windows = nil
 		h.queryTakes = time.Second / 2
 		wantWarning(t, h.place(), "did not appear")
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
 		for i, call := range h.queries {
 			after := h.start
 			if i > 0 {
@@ -383,13 +400,101 @@ func TestFlow_Place(t *testing.T) {
 		t.Cleanup(func() { _ = holder.Release() })
 		h.flow.lockWait = 50 * time.Millisecond
 		wantWarning(t, h.place(), "placement lock")
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
 		if got := ReadPlaces(h.path)["t1"].LastDesktop; got != "d3" {
 			t.Errorf("last desktop = %q; want d3, where the window was seen", got)
 		}
+		pauses := slices.DeleteFunc(slices.Clone(h.sleeps), func(d time.Duration) bool { return d != defaultRetryPause })
+		if len(pauses) != defaultPlaceAttempts-1 {
+			t.Errorf("sleeps = %v; want a pause of %s between each of %d attempts", h.sleeps, defaultRetryPause, defaultPlaceAttempts)
+		}
+	})
+
+	// A busy script lock is met by the numbered query, or by the apply.
+	busies := []struct {
+		name  string
+		query int
+		apply bool
+	}{
+		{name: "ABusyScriptLockWhileTheWindowIsAwaitedIsTriedAgain", query: 1},
+		{name: "ABusyScriptLockUnderThePlacementLockIsTriedAgain", query: 2},
+		{name: "ABusyScriptLockAtTheApplyIsTriedAgain", apply: true},
+	}
+	for _, tt := range busies {
+		run(tt.name, func(t *testing.T, h *flowHarness) {
+			h.parentOn("d2")
+			query, queries := h.flow.Query, 0
+			h.flow.Query = func(ctx context.Context, tilingOutput string, after time.Time, within time.Duration) (Snapshot, time.Time, error) {
+				queries++
+				if queries == tt.query {
+					return Snapshot{}, time.Time{}, errScriptLockBusy
+				}
+				return query(ctx, tilingOutput, after, within)
+			}
+			h.report = func(order ApplyOrder) (ApplyReport, error) {
+				if tt.apply && len(h.applies) == 1 {
+					return ApplyReport{}, errScriptLockBusy
+				}
+				return movedReport(order)
+			}
+			if err := h.place(); err != nil {
+				t.Fatalf("Place() error = %v", err)
+			}
+			if home := ReadPlaces(h.path)["t1"].Home; home != "d2" {
+				t.Errorf("home = %q; want d2", home)
+			}
+			if want := []time.Duration{defaultRetryPause}; !slices.Equal(h.sleeps, want) {
+				t.Errorf("sleeps = %v; want %v", h.sleeps, want)
+			}
+		})
+	}
+
+	run("ARetryDoesNotWaitForTheParentAgain", func(t *testing.T, h *flowHarness) {
+		h.reopen(parentName, 9)
+		query := h.flow.Query
+		// failedAfter is how many sleeps preceded the one failure, -1 until it happens.
+		failedAfter := -1
+		h.flow.Query = func(ctx context.Context, tilingOutput string, after time.Time, within time.Duration) (Snapshot, time.Time, error) {
+			if failedAfter < 0 && h.now.Sub(h.start) >= defaultParentWait {
+				failedAfter = len(h.sleeps)
+				return Snapshot{}, time.Time{}, errScriptLockBusy
+			}
+			return query(ctx, tilingOutput, after, within)
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantTarget("d1")
+		if want := []time.Duration{defaultRetryPause}; failedAfter < 0 || !slices.Equal(h.sleeps[failedAfter:], want) {
+			t.Errorf("sleeps = %v, failure after %d of them; want only %v after it", h.sleeps, failedAfter, want)
+		}
+	})
+
+	run("DesktopsKWinDidNotCreateLeaveTheWindow", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.parentOn("d3")
+		h.flow.CreateDesktops = func(_ context.Context, create []NewDesktop) error {
+			h.creates = append(h.creates, create)
+			return nil
+		}
+		wantWarning(t, h.place(), "KWin did not create the desktops")
+		h.wantEnded(0, 1)
+		if len(h.creates) != 1 {
+			t.Errorf("creates = %+v; want one", h.creates)
+		}
+	})
+
+	run("AFailedCreateLeavesTheWindow", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.parentOn("d3")
+		h.flow.CreateDesktops = func(context.Context, []NewDesktop) error { return errors.New("create broke") }
+		wantWarning(t, h.place(), "create broke")
+		h.wantEnded(0, 1)
 	})
 
 	run("OneLockBudgetCoversEveryAcquire", func(t *testing.T, h *flowHarness) {
+		// One attempt, since each attempt has a budget of its own.
+		h.flow.placeAttempts = 1
 		h.parentOn("d2")
 		acquires := 0
 		h.flow.acquireLock = func(path string) (*lock.FileLock, error) {
@@ -404,7 +509,7 @@ func TestFlow_Place(t *testing.T) {
 		}
 		h.onSleep = func(int) { h.parentOn("d2") }
 		wantWarning(t, h.place(), "placement lock")
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
 		if acquires != 1 {
 			t.Errorf("acquires = %d; want 1, the budget being spent", acquires)
 		}
@@ -413,14 +518,22 @@ func TestFlow_Place(t *testing.T) {
 	run("AFailedApply", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d2")
 		h.report = func(ApplyOrder) (ApplyReport, error) { return ApplyReport{}, errors.New("apply broke") }
+		h.onAfter = func(context.Context) {
+			held, free, err := lock.TryAcquireWriteLock(h.flow.lockPath)
+			if err != nil || !free {
+				t.Errorf("placement lock free = %v, %v; want it released before the command", free, err)
+				return
+			}
+			_ = held.Release()
+		}
 		wantWarning(t, h.place(), "apply broke")
-		h.wantEnded(1)
+		h.wantEnded(1, 1)
 		if entry := ReadPlaces(h.path)["t1"]; entry.LastDesktop != "d3" || entry.Home != "" {
 			t.Errorf("entry = %+v; want last desktop d3 and no home", entry)
 		}
 	})
 
-	run("AnUnwritablePlacesFileStillRunsTheCommand", func(t *testing.T, h *flowHarness) {
+	run("AFailedRecordRunsNoCommandForAWindowMovedIntoTheGrid", func(t *testing.T, h *flowHarness) {
 		h.req.Prime, h.req.Parent = true, ""
 		dir := filepath.Dir(h.path)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -430,28 +543,35 @@ func TestFlow_Place(t *testing.T) {
 		if err := h.place(); err == nil {
 			t.Error("Place() error = nil; want the failed record")
 		}
-		if len(h.afters) != 1 {
-			t.Errorf("after-place calls = %d; want 1", len(h.afters))
+		if len(h.applies) != 1 || len(h.afters) != 0 {
+			t.Errorf("applies, after-place calls = %d, %d; want 1, 0", len(h.applies), len(h.afters))
 		}
 	})
 
-	run("NoRoomAnywhereReleasesTheLock", func(t *testing.T, h *flowHarness) {
+	run("NoRoomAnywhereCreatesADesktopAndReleasesTheLock", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d1")
 		for i, desktop := range []string{"d1", "d2", "d3"} {
 			for n := range 3 {
-				h.windows = append(h.windows, planWindow(100+3*i+n, desktop))
+				h.windows = append(h.windows, planWindow(10+3*i+n, desktop))
+				h.seed(homed(10+3*i+n, desktop, n))
 			}
 		}
-		h.onAfter = func(context.Context) {
+		h.req.WhenPlaced = func(string) {
 			held, free, err := lock.TryAcquireWriteLock(h.flow.lockPath)
 			if err != nil || !free {
-				t.Errorf("placement lock free = %v, %v; want it released before the command", free, err)
+				t.Errorf("placement lock free = %v, %v; want it released once the window is placed", free, err)
 				return
 			}
 			_ = held.Release()
 		}
-		wantWarning(t, h.place(), "is full")
-		h.wantEnded(0)
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantEnded(1, 0)
+		h.wantTarget("new3")
+		if want := [][]NewDesktop{{{Position: 3}}}; !reflect.DeepEqual(h.creates, want) {
+			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
+		}
 	})
 
 	run("ReopeningUnderAPanelKeepsEveryKey", func(t *testing.T, h *flowHarness) {
@@ -552,10 +672,15 @@ func TestFlow_Place(t *testing.T) {
 				h.windows = []Window{planWindow(1, "d2")}
 			}
 		}
+		var atCommand Entry
+		h.onAfter = func(context.Context) { atCommand = ReadPlaces(h.path)["t1"] }
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
+		if atCommand.Home != "d2" || !atCommand.Settled() {
+			t.Errorf("entry at the command = %+v; want it settled with home d2", atCommand)
+		}
 		entry := ReadPlaces(h.path)["t1"]
 		if entry.LastDesktop != "d2" || entry.Home != "d2" || entry.Output != "DP" {
 			t.Errorf("entry = %+v; want last desktop and home d2 on DP", entry)
@@ -593,7 +718,7 @@ func TestFlow_Place(t *testing.T) {
 	run("AFailedProbeLeavesTheWindow", func(t *testing.T, h *flowHarness) {
 		h.tiled = false
 		wantWarning(t, h.place(), "unsupported")
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
 	})
 
 	run("NoTilingOutputLeavesTheWindow", func(t *testing.T, h *flowHarness) {
@@ -601,7 +726,7 @@ func TestFlow_Place(t *testing.T) {
 			return Snapshot{}, time.Time{}, fmt.Errorf("%w: %q", ErrNoTilingOutput, "DP")
 		}
 		wantWarning(t, h.place(), `"DP"`)
-		h.wantEnded(0)
+		h.wantEnded(0, 1)
 	})
 
 	run("AHomedWindowDoesNotWaitForItsParent", func(t *testing.T, h *flowHarness) {
@@ -701,7 +826,7 @@ func TestFlow_Place(t *testing.T) {
 		if err := h.place(); err != nil {
 			t.Fatalf("Place() error = %v", err)
 		}
-		h.wantEnded(1)
+		h.wantEnded(1, 0)
 		h.wantTarget("d2")
 		if home := ReadPlaces(h.path)["t1"].Home; home != "" {
 			t.Errorf("home = %q; want none", home)
@@ -748,6 +873,106 @@ func TestFlow_Place(t *testing.T) {
 		}
 	})
 
+	run("AWindowShowingLateIsPlacedOnALaterAttempt", func(t *testing.T, h *flowHarness) {
+		h.parentOn("d2")
+		h.windows = nil
+		h.onSleep = func(n int) {
+			if h.sleeps[n-1] == defaultRetryPause {
+				h.windows = []Window{planWindow(1, "d3")}
+			}
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantEnded(1, 0)
+		h.wantTarget("d2")
+		pauses := slices.DeleteFunc(slices.Clone(h.sleeps), func(d time.Duration) bool { return d != defaultRetryPause })
+		if len(pauses) != 1 {
+			t.Errorf("sleeps = %v; want one pause of %s before the second attempt", h.sleeps, defaultRetryPause)
+		}
+	})
+
+	run("AWindowThatNeverAppearsIsTriedEveryAttempt", func(t *testing.T, h *flowHarness) {
+		h.windows = nil
+		wantWarning(t, h.place(), "did not appear")
+		h.wantEnded(0, 1)
+		pauses := slices.DeleteFunc(slices.Clone(h.sleeps), func(d time.Duration) bool { return d != defaultRetryPause })
+		if len(pauses) != defaultPlaceAttempts-1 {
+			t.Errorf("sleeps = %v; want a pause of %s between each of %d attempts", h.sleeps, defaultRetryPause, defaultPlaceAttempts)
+		}
+	})
+
+	run("AHomeOnAGoneDesktopIsCreatedAgain", func(t *testing.T, h *flowHarness) {
+		entry := homed(1, "gone", 0)
+		entry.HomeName, entry.HomeNumber = "B3", 4
+		h.seed(entry)
+		h.reopen(parentName, 9)
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		if want := [][]NewDesktop{{{Position: 3, Name: "B3"}}}; !reflect.DeepEqual(h.creates, want) {
+			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
+		}
+		h.wantTarget("new3")
+		if got := ReadPlaces(h.path)["t1"]; got.Home != "new3" || got.HomeName != "B3" || got.HomeNumber != 4 {
+			t.Errorf("entry = %+v; want it homed on new3, named B3 at position 4", got)
+		}
+		if len(h.sleeps) != 0 {
+			t.Errorf("sleeps = %v; want no wait for the parent", h.sleeps)
+		}
+	})
+
+	run("NextFromTheLastDesktopCreatesTheRunDesktop", func(t *testing.T, h *flowHarness) {
+		h.req.Mode = "next"
+		h.parentOn("d3")
+		acquires := 0
+		h.flow.acquireLock = func(path string) (*lock.FileLock, error) {
+			acquires++
+			return lock.AcquireWriteLock(path)
+		}
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		if acquires != 1 {
+			t.Errorf("acquires = %d; want 1, no other placement running between the create and the apply", acquires)
+		}
+		if want := [][]NewDesktop{{{Position: 3}}}; !reflect.DeepEqual(h.creates, want) {
+			t.Errorf("created desktops = %+v; want %+v", h.creates, want)
+		}
+		h.wantTarget("new3")
+	})
+
+	run("AStandInAnchorIsTheDesktopOfTheParentsShownWindow", func(t *testing.T, h *flowHarness) {
+		h.reopen(parentName, 9)
+		parent := planWindow(9, "d2")
+		parent.Caption = "T! — Konsole"
+		h.windows = append(h.windows, parent)
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		h.wantTarget("d2")
+		if home := ReadPlaces(h.path)["t1"].Home; home != "" {
+			t.Errorf("home = %q; want none for a window placed from a stand-in anchor", home)
+		}
+	})
+
+	run("WhenPlacedRunsForAPlacedWindowOnly", func(t *testing.T, h *flowHarness) {
+		h.parentOn("d2")
+		h.req.WhenPlaced = func(desktop string) { h.events = append(h.events, "placed on "+desktop) }
+		if err := h.place(); err != nil {
+			t.Fatalf("Place() error = %v", err)
+		}
+		if want := []string{"query", "query", "apply", "placed on d2"}; !slices.Equal(h.events, want) {
+			t.Errorf("events = %q; want %q", h.events, want)
+		}
+
+		unplaced := newFlowHarness(t)
+		unplaced.flow.placeAttempts = 1
+		unplaced.windows = nil
+		unplaced.req.WhenPlaced = func(string) { t.Error("WhenPlaced was called for a window that was never placed") }
+		wantWarning(t, unplaced.place(), "did not appear")
+	})
+
 	run("ACancelBeforeTheCommandSkipsIt", func(t *testing.T, h *flowHarness) {
 		h.parentOn("d2")
 		ctx, cancel := context.WithCancel(context.Background())
@@ -765,7 +990,7 @@ func TestFlow_Place(t *testing.T) {
 	})
 
 	run("ACancelDuringTheCommandReachesIt", func(t *testing.T, h *flowHarness) {
-		h.parentOn("d2")
+		h.req.Mode = "off"
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var inCommand error

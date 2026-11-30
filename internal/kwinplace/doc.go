@@ -20,31 +20,50 @@
 // Where each worktree's window belongs is remembered in one places file per hub, a never-tracked cache.
 // Every write is one locked read-modify-write, so concurrent placements keep each other's entries.
 // An absent or undecodable file reads as empty, and the next write replaces an undecodable one.
+// A home is remembered by its desktop's id, name and position.
+// When KWin gives the desktops new ids, as it may across a reboot, the home is found by its name, else by its position,
+// and every placement records the ids, names and positions its query shows.
 //
 // The planner is pure.
 // From a snapshot, the remembered places and the mode, it chooses the desktop, the grid and the window order.
 // A window goes back to its home desktop; one without a home is counted from its parent window's desktop.
-// A home that is no longer a desktop is forgotten once the window is placed,
+// A home that stood past the last desktop, and a desktop next counts to past the last one, are created first.
+// So is a desktop after the last one when every desktop from the window's start on is full.
+// A home that is no longer a desktop otherwise is forgotten once the window is placed,
 // and the window takes the desktop it lands on as its home unless it was placed on a stand-in anchor.
-// A full desktop is never a target, and only the target desktop's windows are rearranged.
+// Only the windows of the hub's entries count on a desktop: the grid holds as many zones as they are.
+// The zones are spread over the fewest rows, and no zone is smaller than the smallest tile.
+// A desktop whose next window would need a smaller zone is full and never a target.
+// Only the target desktop's windows are rearranged.
 //
 // A placement records its window, waits for it to appear, and then waits for its parent window's place.
 // A parent with no entry in the places file is waited for only briefly.
 // A parent whose window was never placed never gets one.
-// A parent wait that gives up logs why, and the window is then counted from the current desktop.
+// A parent wait that gives up logs why, and the window is then counted from a stand-in anchor:
+// the desktop KWin shows the parent's window on, else the parent's home, else the current desktop.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
+// A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.
 // A process holding the placement lock takes the script lock inside it for each run, never the other way round.
 // Both waits happen outside the placement lock, so a placement never holds it while waiting on another.
 // Every way a placement ends settles its window's entry, unless a newer window of the worktree has taken it.
-// All but a cancel run the caller's command afterwards.
+// A placement that did not move the window into a grid runs the caller's command afterwards, unless a cancel ended it.
+// One that moved it there runs none, since the command may move the window off that desktop.
 //
 // A placement runs in a detached process of its own, which Spawn starts,
 // so the verb that opened the window returns at once.
+// A window it put in a grid and recorded there is then watched by another detached process.
+// SpawnWatch starts that process as the hub's own.
+// It starts it through an intermediate that exits at once.
+// Once the window's process ends, the watch builds again, under the placement lock, the grid of the desktop it left.
+// A watch whose worktree's entry has taken a newer window builds that of the desktop the window was placed on.
+// That grid has one zone to each window of the hub still there.
+// A watch's regrid that fails because a lock stayed taken is tried again a few times.
 //
 // A retile, run by hand, puts the hub's open windows back on their home desktops under the same placement lock.
 // It rebuilds each home desktop's grid with the hub's windows homed there first, in order-key order.
-// That desktop's other windows follow as they stand, and a desktop whose grid already stands so is left untouched.
+// The hub's other windows on that desktop follow as they stand, and a window of no entry of the hub takes no zone.
+// A desktop whose grid already stands so is left untouched.
 // It leaves a window where it is while its placement runs or when its worktree's mode is off or cannot be read.
 // It also leaves a window that is minimized, has no home that is still a desktop, or whose home has no zone left for it.
 // A window that did not get to its home may still sit on a desktop whose grid was built.

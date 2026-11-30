@@ -58,6 +58,9 @@ const (
 	RoleBoardServer = "board-server"
 	// RolePlacement is the detached child that places a terminal window opened from inside a task's run.
 	RolePlacement = "placement"
+	// RoleWindowWatch is the detached child that retiles the desktop a placed terminal window left once it closes.
+	// It is registered under HubOwner.
+	RoleWindowWatch = "window-watch"
 )
 
 // Record is one registered process of a run.

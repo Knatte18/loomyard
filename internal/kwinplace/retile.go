@@ -75,12 +75,49 @@ type homedWindow struct {
 	worktree string
 	entry    Entry
 	window   Window
+	// home is the desktop the entry's home is now.
+	home Desktop
+}
+
+// lockPlacements takes the placement lock within the flow's bound, for a run that holds it throughout.
+// The returned release logs a failure to release.
+// A lock not free within the bound is a transientError.
+func (f Flow) lockPlacements(ctx context.Context) (func(), error) {
+	held, taken, err := acquireWithin(ctx, f.lockPath, f.lockWait, f.acquireLock)
+	if err != nil {
+		return nil, fmt.Errorf("kwinplace: placement lock: %w", err)
+	}
+	if !taken {
+		return nil, transientError{fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting", f.lockPath, f.lockWait)}
+	}
+	return func() {
+		if err := held.Release(); err != nil {
+			logger.Warn("kwinplace: placement lock not released", "path", f.lockPath, "error", err)
+		}
+	}, nil
+}
+
+// queryTiling queries KWin for a run that tiles on tilingOutput.
+// It returns the snapshot with the largest grid the screen takes.
+func (f Flow) queryTiling(ctx context.Context, tilingOutput string, minTileWidth, minTileHeight int) (Snapshot, Grid, error) {
+	snap, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
+	if err != nil {
+		return Snapshot{}, Grid{}, err
+	}
+	if !snap.PerDesktopTiling {
+		return Snapshot{}, Grid{}, errors.New("kwinplace: retiling is unsupported: KWin does not tile each desktop on its own")
+	}
+	screen := slices.IndexFunc(snap.Outputs, func(o Output) bool { return o.Name == tilingOutput })
+	if screen < 0 {
+		return Snapshot{}, Grid{}, fmt.Errorf("kwinplace: KWin reports no output %q", tilingOutput)
+	}
+	return snap, Capacity(snap.Outputs[screen].Geometry, minTileWidth, minTileHeight), nil
 }
 
 // Retile puts each open window of the hub back on its home desktop, tiled in its zone in order-key order.
 // It holds the placement lock throughout, so no placement runs between its query and its applies.
-// Each home desktop's grid holds the hub's windows homed there first, then the desktop's other windows as they stand;
-// a window of no hub's entry is never moved off its desktop.
+// Each home desktop's grid holds the hub's windows homed there first, then the hub's other windows there as they stand;
+// a window of no entry of the hub takes no zone and is never moved off its desktop.
 // A desktop whose grid already holds its windows so is left untouched.
 // A window is left where it is when its placement is still running or its worktree's mode is off or cannot be read.
 // It is also left when it is minimized, has no home that is still a desktop, or has a home with no zone left for it.
@@ -92,40 +129,27 @@ type homedWindow struct {
 // A window that did not get to its home may still sit on a desktop whose grid was built.
 // It is put back into that grid after the desktop's other windows.
 // Its reason says so when the grid has no zone for it.
-// The windows put on their home are recorded as last seen there; no home or order key changes.
+// The windows put on their home are recorded as last seen there; no order key changes.
 func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, error) {
 	tilingOutput, err := f.ReadTilingOutput(ctx)
 	if err != nil {
 		return RetileReport{}, fmt.Errorf("kwinplace: read the tiling screen: %w", err)
 	}
-	held, taken, err := acquireWithin(ctx, f.lockPath, f.lockWait, f.acquireLock)
-	if err != nil {
-		return RetileReport{}, fmt.Errorf("kwinplace: placement lock: %w", err)
-	}
-	if !taken {
-		return RetileReport{}, fmt.Errorf("kwinplace: placement lock %s not free within %s of waiting", f.lockPath, f.lockWait)
-	}
-	defer func() {
-		if err := held.Release(); err != nil {
-			logger.Warn("kwinplace: placement lock not released", "path", f.lockPath, "error", err)
-		}
-	}()
-
-	snap, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
+	release, err := f.lockPlacements(ctx)
 	if err != nil {
 		return RetileReport{}, err
 	}
-	if !snap.PerDesktopTiling {
-		return RetileReport{}, errors.New("kwinplace: retiling is unsupported: KWin does not tile each desktop on its own")
+	defer release()
+
+	snap, capacity, err := f.queryTiling(ctx, tilingOutput, req.MinTileWidth, req.MinTileHeight)
+	if err != nil {
+		return RetileReport{}, err
 	}
-	screen := slices.IndexFunc(snap.Outputs, func(o Output) bool { return o.Name == tilingOutput })
-	if screen < 0 {
-		return RetileReport{}, fmt.Errorf("kwinplace: KWin reports no output %q", tilingOutput)
-	}
-	capacity := Capacity(snap.Outputs[screen].Geometry, req.MinTileWidth, req.MinTileHeight)
 
 	path := PlacesPath(req.BoltDir)
-	grids, moving, unplaced := planRetile(snap, ReadPlaces(path), tilingOutput, capacity, req.Mode)
+	places := ReadPlaces(path)
+	hub := hubWindowIDs(snap, places)
+	grids, moving, unplaced := planRetile(snap, places, tilingOutput, capacity, hub, req.Mode)
 	report := RetileReport{Retiled: []RetiledWindow{}, InPlace: []RetiledWindow{}, NotPlaced: unplaced}
 	var landed []homedWindow
 	// Deferred after the lock's release, so it runs before it, however the applies end.
@@ -167,7 +191,7 @@ func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, erro
 	}
 
 	if len(stranded) > 0 && len(applied) > 0 {
-		if err := f.putBack(ctx, snap, tilingOutput, capacity, applied, stranded, moving, report.NotPlaced); err != nil {
+		if err := f.putBack(ctx, snap, tilingOutput, capacity, applied, stranded, moving, hub, report.NotPlaced); err != nil {
 			return report, err
 		}
 	}
@@ -177,8 +201,9 @@ func (f Flow) Retile(ctx context.Context, req RetileRequest) (RetileReport, erro
 // putBack builds again each applied grid whose desktop a stranded window still sits on, with that window in it.
 // It adds to the window's reason in unplaced when the window gets no zone back.
 // The only error it returns is that of an ended ctx.
-// snap is the one the grids were planned from, and moving holds the internal ids of the windows they hold.
-func (f Flow) putBack(ctx context.Context, snap Snapshot, tilingOutput string, capacity Grid, applied []homeGrid, stranded []homedWindow, moving map[string]bool, unplaced []UnplacedWindow) error {
+// snap is the one the grids were planned from.
+// moving holds the internal ids of the windows they hold, and hub holds those of the hub's open windows.
+func (f Flow) putBack(ctx context.Context, snap Snapshot, tilingOutput string, capacity Grid, applied []homeGrid, stranded []homedWindow, moving, hub map[string]bool, unplaced []UnplacedWindow) error {
 	// A failed apply may have moved its windows all the same, so where they sit is read again.
 	fresh, _, err := f.Query(ctx, tilingOutput, f.now(), defaultScriptLockWait)
 	switch {
@@ -214,7 +239,7 @@ func (f Flow) putBack(ctx context.Context, snap Snapshot, tilingOutput string, c
 				moved = append(moved, member.window.InternalID)
 			}
 		}
-		order := gridOrder(snap, grid.desktop.ID, tilingOutput, capacity, moved, moving, givenBack)
+		order := gridOrder(snap, grid.desktop.ID, tilingOutput, capacity, moved, moving, givenBack, hub)
 		applyReport, err := f.Apply(ctx, order)
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -246,14 +271,27 @@ func landedOn(report ApplyReport, id, desktop string) bool {
 	})
 }
 
+// hubWindowIDs returns the internal ids of the open windows that entries of places name.
+func hubWindowIDs(snap Snapshot, places Places) map[string]bool {
+	hub := map[string]bool{}
+	for _, entry := range places {
+		if window, open := windowIn(snap, entry.PID, entry.Title); open {
+			hub[window.InternalID] = true
+		}
+	}
+	return hub
+}
+
 // planRetile returns, in desktop order, the grid of each home desktop that has a window of the hub to hold.
 // It also returns the internal ids of the windows those grids hold.
 // Its last result lists the open windows of the hub that are left where they are.
-func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid, mode func(string) (string, error)) ([]homeGrid, map[string]bool, []UnplacedWindow) {
+// hub holds the internal ids of the hub's open windows.
+func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid, hub map[string]bool, mode func(string) (string, error)) ([]homeGrid, map[string]bool, []UnplacedWindow) {
 	unplaced := []UnplacedWindow{}
 	byHome := map[string][]homedWindow{}
 	// moving holds the internal id of every window of the hub that a grid holds.
 	moving := map[string]bool{}
+	desktops := slices.SortedFunc(slices.Values(snap.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
 	for _, worktree := range slices.Sorted(maps.Keys(places)) {
 		entry := places[worktree]
 		window, open := windowIn(snap, entry.PID, entry.Title)
@@ -264,11 +302,12 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid
 			unplaced = append(unplaced, UnplacedWindow{Worktree: worktree, Reason: reason})
 			continue
 		}
-		byHome[entry.Home] = append(byHome[entry.Home], homedWindow{worktree: worktree, entry: entry, window: window})
+		home := snap.homeOf(entry)
+		desktop := desktops[slices.IndexFunc(desktops, func(d Desktop) bool { return d.ID == home })]
+		byHome[home] = append(byHome[home], homedWindow{worktree: worktree, entry: entry, window: window, home: desktop})
 		moving[window.InternalID] = true
 	}
 
-	desktops := slices.SortedFunc(slices.Values(snap.Desktops), func(a, b Desktop) int { return cmp.Compare(a.Order, b.Order) })
 	for _, members := range byHome {
 		slices.SortFunc(members, func(a, b homedWindow) int {
 			return cmp.Or(cmp.Compare(a.entry.OrderKey, b.entry.OrderKey), cmp.Compare(a.worktree, b.worktree))
@@ -280,7 +319,7 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid
 		trimmed = false
 		for _, desktop := range desktops {
 			members := byHome[desktop.ID]
-			room := max(0, capacity.Rows*capacity.Cols-len(otherWindows(snap, desktop.ID, tilingOutput, moving)))
+			room := max(0, capacity.Rows*capacity.Cols-len(otherWindows(snap, desktop.ID, tilingOutput, moving, hub)))
 			if len(members) <= room {
 				continue
 			}
@@ -304,7 +343,7 @@ func planRetile(snap Snapshot, places Places, tilingOutput string, capacity Grid
 		for _, member := range members {
 			moved = append(moved, member.window.InternalID)
 		}
-		order := gridOrder(snap, desktop.ID, tilingOutput, capacity, moved, moving, nil)
+		order := gridOrder(snap, desktop.ID, tilingOutput, capacity, moved, moving, nil, hub)
 		grids = append(grids, homeGrid{
 			desktop: desktop,
 			order:   order,
@@ -340,24 +379,26 @@ func sitsOn(window Window, desktop, tilingOutput string) bool {
 	return window.Output == tilingOutput && slices.Equal(window.Desktops, []string{desktop})
 }
 
-// otherWindows returns the windows that take up room on desktop beside the ones moving names.
-func otherWindows(snap Snapshot, desktop, tilingOutput string, moving map[string]bool) []Window {
+// otherWindows returns the windows of the hub that take up room on desktop beside the ones moving names.
+// hub holds the internal ids of the hub's open windows.
+func otherWindows(snap Snapshot, desktop, tilingOutput string, moving, hub map[string]bool) []Window {
 	var others []Window
 	for _, window := range snap.Windows {
-		if !moving[window.InternalID] && !window.Minimized && sitsOn(window, desktop, tilingOutput) {
+		if hub[window.InternalID] && !moving[window.InternalID] && !window.Minimized && sitsOn(window, desktop, tilingOutput) {
 			others = append(others, window)
 		}
 	}
 	return others
 }
 
-// gridOrder returns the apply of desktop's grid: the moved windows first, then its other windows as they stand.
+// gridOrder returns the apply of desktop's grid.
+// The moved windows come first, then the hub's other windows there as they stand.
 // The other windows givenBack names come last.
 // The grid has no more zones than capacity, so windows past it get none.
-func gridOrder(snap Snapshot, desktop, tilingOutput string, capacity Grid, moved []string, moving, givenBack map[string]bool) ApplyOrder {
+func gridOrder(snap Snapshot, desktop, tilingOutput string, capacity Grid, moved []string, moving, givenBack, hub map[string]bool) ApplyOrder {
 	zones := slices.Clone(moved)
 	var last []string
-	for _, id := range CurrentOrder(snap.Tiles[desktop], otherWindows(snap, desktop, tilingOutput, moving)) {
+	for _, id := range CurrentOrder(snap.Tiles[desktop], otherWindows(snap, desktop, tilingOutput, moving, hub)) {
 		if givenBack[id] {
 			last = append(last, id)
 			continue
@@ -395,7 +436,7 @@ func leftReason(snap Snapshot, entry Entry, window Window, mode func(string) (st
 		return reasonMinimized
 	case entry.Home == "":
 		return reasonNoHome
-	case !snap.hasDesktop(entry.Home):
+	case snap.homeOf(entry) == "":
 		return reasonHomeGone
 	}
 	return ""
@@ -434,7 +475,8 @@ func retiledWindows(grid homeGrid) []RetiledWindow {
 	return windows
 }
 
-// recordRetiled records each window put on its home as last seen there, on the tiling output.
+// recordRetiled records each window put on its home as last seen there, on the tiling output,
+// and its home as that desktop's id, name and position now.
 // An entry that has since taken a newer window is left unchanged.
 func recordRetiled(path string, landed []homedWindow, tilingOutput string) error {
 	if len(landed) == 0 {
@@ -446,7 +488,8 @@ func recordRetiled(path string, landed []homedWindow, tilingOutput string) error
 			if !found || entry.PID != member.entry.PID {
 				continue
 			}
-			entry.LastDesktop, entry.Output = member.entry.Home, tilingOutput
+			setHome(&entry, member.home.ID, []Desktop{member.home})
+			entry.LastDesktop, entry.Output = member.home.ID, tilingOutput
 			places[member.worktree] = entry
 		}
 		return places

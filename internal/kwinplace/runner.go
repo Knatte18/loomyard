@@ -181,6 +181,16 @@ func (r *Runner) Apply(ctx context.Context, order ApplyOrder) (ApplyReport, erro
 	return ParseApplyReport(lines)
 }
 
+// CreateDesktops has KWin create the desktops of create, in order, each at its position.
+func (r *Runner) CreateDesktops(ctx context.Context, create []NewDesktop) error {
+	lines, err := r.runScript(ctx, func(runID string) string { return DesktopsScript(runID, create) }, r.scriptLockWait)
+	if err != nil {
+		return err
+	}
+	_, err = ParseQueryReport(lines)
+	return err
+}
+
 // ReadTilingOutput returns the name of the screen KDE ranks first.
 func (r *Runner) ReadTilingOutput(ctx context.Context) (string, error) {
 	output, err := r.call(ctx, kscreenProgram, "-j")

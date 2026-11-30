@@ -23,7 +23,9 @@ func TestCapacityAndGrid(t *testing.T) {
 	}{
 		{2560, 1440, 500, 600, Grid{Rows: 2, Cols: 5}},
 		{1536, 960, 500, 600, Grid{Rows: 1, Cols: 3}},
-		{2560, 1440, 1, 1, Grid{Rows: 2, Cols: 5}},
+		{1920, 1080, 500, 600, Grid{Rows: 1, Cols: 3}},
+		{3840, 2160, 500, 600, Grid{Rows: 3, Cols: 7}},
+		{2560, 1440, 100, 100, Grid{Rows: 14, Cols: 25}},
 		{400, 300, 500, 600, Grid{Rows: 1, Cols: 1}},
 	}
 	for _, s := range screens {
@@ -31,9 +33,23 @@ func TestCapacityAndGrid(t *testing.T) {
 			t.Errorf("Capacity(%vx%v at %dx%d) = %+v; want %+v", s.width, s.height, s.minW, s.minH, got, s.want)
 		}
 	}
-	for windows, want := range map[int]Grid{3: {Rows: 1, Cols: 3}, 6: {Rows: 2, Cols: 3}, 7: {Rows: 2, Cols: 4}} {
-		if got := GridFor(windows, Grid{Rows: 2, Cols: 5}); got != want {
-			t.Errorf("GridFor(%d) = %+v; want %+v", windows, got, want)
+	grids := []struct {
+		windows int
+		room    Grid
+		want    Grid
+	}{
+		{1, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 1}},
+		{2, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 2}},
+		{3, Grid{Rows: 2, Cols: 5}, Grid{Rows: 1, Cols: 3}},
+		{6, Grid{Rows: 2, Cols: 5}, Grid{Rows: 2, Cols: 3}},
+		{7, Grid{Rows: 2, Cols: 5}, Grid{Rows: 2, Cols: 4}},
+		{7, Grid{Rows: 3, Cols: 3}, Grid{Rows: 3, Cols: 3}},
+		{11, Grid{Rows: 3, Cols: 7}, Grid{Rows: 2, Cols: 6}},
+		{15, Grid{Rows: 3, Cols: 7}, Grid{Rows: 3, Cols: 5}},
+	}
+	for _, g := range grids {
+		if got := GridFor(g.windows, g.room); got != g.want {
+			t.Errorf("GridFor(%d, %+v) = %+v; want %+v", g.windows, g.room, got, g.want)
 		}
 	}
 }
@@ -64,6 +80,43 @@ func TestAnchor(t *testing.T) {
 			got, known := Anchor(Snapshot{Windows: tt.windows}, tt.places, "parent")
 			if got != tt.want || known != tt.known {
 				t.Errorf("Anchor() = %q, %v; want %q, %v", got, known, tt.want, tt.known)
+			}
+		})
+	}
+}
+
+func TestStandInAnchor(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	unsettled := Entry{Worktree: "parent", PID: 5, Title: "P", Home: "d3"}
+	live := Window{PID: 5, ResourceClass: konsoleResourceClass, Caption: "P — Konsole", Desktops: []string{"d2"}}
+	onEvery := live
+	onEvery.Desktops = []string{"d1", "d2", "d3"}
+	homeless := unsettled
+	homeless.Home = ""
+	tests := []struct {
+		name    string
+		windows []Window
+		places  Places
+		want    string
+	}{
+		{"TheParentsWindowWhereKWinShowsIt", []Window{live}, Places{"parent": unsettled}, "d2"},
+		{"TheParentsHomeWhileItsWindowIsNotShown", nil, Places{"parent": unsettled}, "d3"},
+		{"TheParentsHomeWhileItsWindowIsOnEveryDesktop", []Window{onEvery}, Places{"parent": unsettled}, "d3"},
+		{"TheCurrentDesktopWithNeither", nil, Places{"parent": homeless}, "d1"},
+		{"TheCurrentDesktopWithNoEntry", []Window{live}, Places{}, "d1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			snap := Snapshot{
+				CurrentDesktop: "d1",
+				Desktops:       []Desktop{{ID: "d1", Order: 0}, {ID: "d2", Order: 1}, {ID: "d3", Order: 2}},
+				Windows:        tt.windows,
+			}
+			if got := StandInAnchor(snap, tt.places, "parent"); got != tt.want {
+				t.Errorf("StandInAnchor() = %q; want %q", got, tt.want)
 			}
 		})
 	}
@@ -130,6 +183,9 @@ func homed(n int, home string, key int) Entry {
 	return Entry{Worktree: "t" + strconv.Itoa(n), PID: n, Title: "T" + strconv.Itoa(n) + "!", SettledBy: n, Home: home, OrderKey: key}
 }
 
+// noHubWindow is the first window number TestPlan gives no entry of the hub, so such a window belongs to no hub.
+const noHubWindow = 100
+
 func TestPlan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -146,8 +202,17 @@ func TestPlan(t *testing.T) {
 	otherOutput.Output = "HDMI"
 	minimized := planWindow(3, "d1")
 	minimized.Minimized = true
+	// formerHome is the placed window's home on a desktop whose id KWin has since given up.
+	formerHome := func(name string, number int) Entry {
+		entry := homed(1, "gone", 0)
+		entry.HomeName, entry.HomeNumber = name, number
+		return entry
+	}
+	rememberedName := homed(50, "gone-too", 0)
+	rememberedName.HomeName, rememberedName.HomeNumber = "B3", 4
 
 	// The screen takes one row of three, and the placed window is number 1, still on d3.
+	// Every other window numbered below noHubWindow has an entry of the hub unless the row gives it one.
 	tests := []struct {
 		name     string
 		windows  []Window
@@ -162,11 +227,18 @@ func TestPlan(t *testing.T) {
 		zones      []string
 		overflowed bool
 		homeless   bool
+		create     []NewDesktop
 		warning    string
 	}{
 		{
 			name:    "UncountedWindowsTakeNoRoom",
 			windows: []Window{otherOutput, minimized, planWindow(4, "d1", "d2"), planWindow(5, "d1")},
+			mode:    "same", anchor: "d1",
+			target: "d1", zones: []string{"w5", "w1"},
+		},
+		{
+			name:    "WindowsOfNoHubTakeNoRoom",
+			windows: append(fill("d1", noHubWindow, 3), planWindow(5, "d1")),
 			mode:    "same", anchor: "d1",
 			target: "d1", zones: []string{"w5", "w1"},
 		},
@@ -204,15 +276,15 @@ func TestPlan(t *testing.T) {
 			target: "d3", zones: []string{"w1"},
 		},
 		{
-			name:    "PastTheLastDesktopIsNoTarget",
+			name:    "EveryDesktopFromTheStartFullCreatesOneAfterTheLast",
 			windows: append(fill("d2", 2, 3), fill("d3", 5, 3)...),
 			mode:    "same", anchor: "d2",
-			warning: "every desktop from B1 is full",
+			create: []NewDesktop{{Position: 3}},
 		},
 		{
-			name: "NextFromTheLastDesktopIsNoTarget",
+			name: "NextFromTheLastDesktopCreatesTheNextOne",
 			mode: "next", anchor: "d3",
-			warning: "every desktop from B2 is full",
+			create: []NewDesktop{{Position: 3}},
 		},
 		{
 			name:   "AnAnchorNamingNoDesktopStartsAtTheCurrentOne",
@@ -226,6 +298,24 @@ func TestPlan(t *testing.T) {
 			target: "d2", zones: []string{"w1"},
 		},
 		{
+			name:   "AHomeIsFoundByItsNameOnceItsIDIsGone",
+			places: []Entry{formerHome("B1", 3)},
+			mode:   "next", anchor: "d1",
+			target: "d2", zones: []string{"w1"},
+		},
+		{
+			name:   "AHomeIsFoundByItsPositionOnceItsIDAndNameAreGone",
+			places: []Entry{formerHome("Renamed", 3)},
+			mode:   "same", anchor: "d1",
+			target: "d3", zones: []string{"w1"},
+		},
+		{
+			name:   "AHomePastTheLastDesktopIsCreatedUnderTheRememberedNames",
+			places: []Entry{formerHome("B4", 5), rememberedName},
+			mode:   "same", anchor: "d1",
+			create: []NewDesktop{{Position: 3, Name: "B3"}, {Position: 4, Name: "B4"}},
+		},
+		{
 			name:   "GoneHomeFallsToTheAnchor",
 			places: []Entry{homed(1, "d9", 0)},
 			mode:   "same", anchor: "d2", fallback: true,
@@ -237,6 +327,13 @@ func TestPlan(t *testing.T) {
 			places:  []Entry{homed(1, "d1", 0)},
 			mode:    "same", anchor: "d3",
 			target: "d2", zones: []string{"w1"}, overflowed: true,
+		},
+		{
+			name:    "AHomeFullOfWindowsOfNoHubDoesNotOverflow",
+			windows: fill("d1", noHubWindow, 3),
+			places:  []Entry{homed(1, "d1", 0)},
+			mode:    "same", anchor: "d3",
+			target: "d1", zones: []string{"w1"},
 		},
 		{
 			name:  "PrimeUnderNextStartsAtTheAnchor",
@@ -261,6 +358,12 @@ func TestPlan(t *testing.T) {
 			t.Parallel()
 
 			places := Places{}
+			for _, window := range tt.windows {
+				if window.PID != 1 && window.PID < noHubWindow {
+					entry := homed(window.PID, "", 0)
+					places[entry.Worktree] = entry
+				}
+			}
 			for _, entry := range tt.places {
 				places[entry.Worktree] = entry
 			}
@@ -294,13 +397,16 @@ func TestPlan(t *testing.T) {
 				}
 				return
 			}
-			want := Placement{
-				Target:     tt.target,
-				Placed:     "w1",
-				Grid:       Grid{Rows: 1, Cols: len(tt.zones)},
-				Zones:      tt.zones,
-				Overflowed: tt.overflowed,
-				Homeless:   tt.homeless,
+			want := Placement{Placed: "w1", Create: tt.create}
+			if tt.create == nil {
+				want = Placement{
+					Target:     tt.target,
+					Placed:     "w1",
+					Grid:       Grid{Rows: 1, Cols: len(tt.zones)},
+					Zones:      tt.zones,
+					Overflowed: tt.overflowed,
+					Homeless:   tt.homeless,
+				}
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Plan() = %+v; want %+v", got, want)

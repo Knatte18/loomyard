@@ -24,6 +24,9 @@
 //
 // `window`, `follow` and `button` are run by launchers and tmux bindings, not by hand,
 // and the hidden `place-window` is run by the verbs that open a window, to place it in a process of its own.
+// The hidden `watch-window` is run by `place-window` for a window it placed:
+// it waits for the window to close, then retiles the desktop the window left.
+// `place-window` runs it with `--fork`, as an intermediate that starts the waiting process and exits.
 // `follow` and `button` read no working directory, config or state and skip the root pre-run's stencil-seed pass.
 // A failed `button` exits 0 and shows its message on the clicking client.
 //

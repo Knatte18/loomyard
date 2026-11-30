@@ -5,8 +5,9 @@
 // It then runs desktop.window_command through the platform shell in the window's directory.
 // With desktop.window_command empty, the template default, it waits for nothing and runs nothing.
 // Both keys are machine keys, read from the hub's never-tracked machine override, so each machine names its own command.
-// Under placement, the placement child runs desktop.window_command, with no wait.
-// The one exception is a child ended by SIGTERM, which runs no command.
+// Under placement, the placement child runs desktop.window_command with no wait.
+// It does so only for a window it did not move into a desktop's grid.
+// A child ended by SIGTERM runs no command.
 package desktophook
 
 import (

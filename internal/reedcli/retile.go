@@ -35,39 +35,49 @@ func retileWindowMode(prime *lymcwd.Location, primeName, machineMode string) fun
 	}
 }
 
-// retileHubWindows retiles the open windows of the hub holding location, under the desktop config of its worktree.
-func retileHubWindows(ctx context.Context, location *lymcwd.Location) (kwinplace.RetileReport, error) {
+// retileFlow returns the flow and the request that retile the hub holding location.
+// Both follow the desktop config of the worktree at location.
+func retileFlow(location *lymcwd.Location) (kwinplace.Flow, kwinplace.RetileRequest, error) {
 	dirs := fabricengine.ConfigDirs(location)
 	if dirs.Board == "" {
-		return kwinplace.RetileReport{}, errors.New("the working directory belongs to no hub; way forward: run it from a worktree of the hub whose windows are to be retiled")
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, errors.New("the working directory belongs to no hub; way forward: run it from a worktree of the hub whose windows are to be retiled")
 	}
 	// Every window a placement recorded is a Konsole window, so the session alone is checked.
 	if err := kwinplace.ThisSession().PreLaunch(true); err != nil {
-		return kwinplace.RetileReport{}, fmt.Errorf("this session cannot move windows: %w; way forward: run it from a terminal of the KDE Plasma 6 Wayland session the windows are on", err)
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, fmt.Errorf("this session cannot move windows: %w; way forward: run it from a terminal of the KDE Plasma 6 Wayland session the windows are on", err)
 	}
 	// The load's refusals of a desktop key name the command that sets it.
 	desktop, err := desktophook.LoadConfig(dirs)
 	if err != nil {
-		return kwinplace.RetileReport{}, fmt.Errorf("load the desktop config: %w", err)
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, fmt.Errorf("load the desktop config: %w", err)
 	}
 	primeName, err := fabricengine.PrimeName(location)
 	if err != nil {
-		return kwinplace.RetileReport{}, fmt.Errorf("resolve the prime; way forward: repair the hub's worktrees, then retile again: %w", err)
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, fmt.Errorf("resolve the prime; way forward: repair the hub's worktrees, then retile again: %w", err)
 	}
 	prime, err := lymcwd.NamedWorktree(location.HubPath, primeName)
 	if err != nil {
-		return kwinplace.RetileReport{}, fmt.Errorf("resolve the prime's worktree; way forward: repair it, then retile again: %w", err)
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, fmt.Errorf("resolve the prime's worktree; way forward: repair it, then retile again: %w", err)
 	}
 	runner, err := kwinplace.NewRunner()
 	if err != nil {
-		return kwinplace.RetileReport{}, err
+		return kwinplace.Flow{}, kwinplace.RetileRequest{}, err
 	}
-	return kwinplace.NewFlow(runner, nil).Retile(ctx, kwinplace.RetileRequest{
+	return kwinplace.NewFlow(runner, nil), kwinplace.RetileRequest{
 		BoltDir:       fabriclayout.BoltDir(location.HubPath),
 		MinTileWidth:  desktop.Tiling.MinTileWidth,
 		MinTileHeight: desktop.Tiling.MinTileHeight,
 		Mode:          retileWindowMode(prime, primeName, desktop.WindowPlacement),
-	})
+	}, nil
+}
+
+// retileHubWindows retiles the open windows of the hub holding location, under the desktop config of its worktree.
+func retileHubWindows(ctx context.Context, location *lymcwd.Location) (kwinplace.RetileReport, error) {
+	flow, request, err := retileFlow(location)
+	if err != nil {
+		return kwinplace.RetileReport{}, err
+	}
+	return flow.Retile(ctx, request)
 }
 
 // retileCmd builds the `retile` subcommand.
@@ -81,9 +91,11 @@ remembers back on its home desktop, tiled in its zone, and returns once
 KWin has been told. It takes the lock window placement takes, so it waits
 for a placement that is under way, and no window opens into the grid it
 builds. Each home desktop's grid holds the hub's windows homed there in
-their remembered order, then the desktop's other windows as they stand;
-a window that belongs to no hub is never moved off its desktop. A desktop
-whose grid already stands so is left untouched.
+their remembered order, then the hub's other windows there as they stand,
+one zone each, spread over the fewest rows; a window that belongs to no
+hub takes no zone and is never moved off its desktop. A desktop whose
+grid already stands so is left untouched. A home is found by its
+desktop's name, or else its position, once its desktop's id is gone.
 
 A window is left where it is while its placement still runs, when window
 placement is off for its worktree, when it is minimized, when it has no

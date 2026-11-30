@@ -25,6 +25,13 @@ type Desktop struct {
 	Order int    `json:"order"`
 }
 
+// NewDesktop is a virtual desktop KWin is told to create: its position among the desktops from 0, and its name.
+// An empty name leaves the name to the script that creates it.
+type NewDesktop struct {
+	Position int    `json:"position"`
+	Name     string `json:"name"`
+}
+
 // Output is one screen KWin drives.
 type Output struct {
 	Name     string `json:"name"`
@@ -70,6 +77,17 @@ type Snapshot struct {
 
 func (s Snapshot) hasDesktop(id string) bool {
 	return slices.ContainsFunc(s.Desktops, func(d Desktop) bool { return d.ID == id })
+}
+
+// homeOf returns the id of the snapshot's desktop that the entry's home is, "" when none is.
+func (s Snapshot) homeOf(entry Entry) string {
+	return homeIn(s.Desktops, entry)
+}
+
+// wantsNewHome reports whether the entry's home is no desktop of the snapshot but stood past its last one.
+// Creating desktops up to that position then brings it back.
+func (s Snapshot) wantsNewHome(entry Entry) bool {
+	return entry.Home != "" && s.homeOf(entry) == "" && entry.HomeNumber > len(s.Desktops)
 }
 
 func zoneHolding(tiles []Tile, windowID string) (int, bool) {

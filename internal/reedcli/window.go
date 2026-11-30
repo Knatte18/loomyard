@@ -1,6 +1,7 @@
 // window.go implements the `window` reed verb.
 // It opens one desktop terminal window attached to a told worktree's reed session through internal/termwindow.
-// Under window placement it hands the window to the placement child, which runs the machine's window command.
+// Under window placement it hands the window to the placement child.
+// That child runs the machine's window command only for a window it did not move into a desktop's grid.
 // Otherwise it runs that command itself through internal/desktophook.
 // The command runs with the config of the worktree holding the told directory.
 // It needs no acting location or engine, so the root pre-run skips it.
@@ -107,7 +108,8 @@ launcher process has started, so the window outlives this command. When
 the machine names a window command in desktop.yaml, it runs it next, after
 the configured wait, and a failure of that command only warns. Under
 placement, the placement child runs desktop.window_command, with no wait,
-except when the child is ended by SIGTERM. A
+only for a window it did not move into a grid, and not when the child is
+ended by SIGTERM. A
 checkout that belongs to no hub is not placed, and its window command runs
 as without placement. The
 title defaults to the console title of the worktree holding the

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,6 +33,16 @@ func (h *flowHarness) retileWithin(ctx context.Context, mode func(worktree strin
 		MinTileHeight: h.req.MinTileHeight,
 		Mode:          mode,
 	})
+}
+
+// offFor answers off for the named worktrees and same for every other.
+func offFor(off ...string) func(string) (string, error) {
+	return func(worktree string) (string, error) {
+		if slices.Contains(off, worktree) {
+			return "off", nil
+		}
+		return "same", nil
+	}
 }
 
 // wantReport checks the retile's report and that it ran the applies want names, in order.
@@ -68,16 +79,30 @@ func TestFlow_Retile(t *testing.T) {
 	}
 
 	run("ADriftedWindowGoesBackToItsZone", func(t *testing.T, h *flowHarness) {
-		// Window 1 has left its home d2 for d1; window 100 is no window of the hub.
+		// Window 1 has left its home d2 for d1; window 100 is no window of the hub, so it takes no zone.
 		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d2"), planWindow(100, "d2")}
 		h.seed(homed(1, "d2", 1))
 		h.seed(homed(2, "d2", 0))
 		got, err := h.retile(nil)
 		h.wantReport(got, err,
 			RetileReport{Retiled: []RetiledWindow{{"t2", "B1"}, {"t1", "B1"}}},
-			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w1", "w100"}, Moved: []string{"w2", "w1"}}})
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 2, Zones: []string{"w2", "w1"}, Moved: []string{"w2", "w1"}}})
 		if entry := ReadPlaces(h.path)["t1"]; entry.LastDesktop != "d2" || entry.Output != "DP" || entry.Home != "d2" || entry.OrderKey != 1 {
 			t.Errorf("entry = %+v; want last seen on d2 on DP, still homed on d2 under key 1", entry)
+		}
+	})
+
+	run("AHomeWhoseIDIsGoneIsFoundByNameAndRecordedAnew", func(t *testing.T, h *flowHarness) {
+		h.windows = []Window{planWindow(1, "d1")}
+		entry := homed(1, "gone", 0)
+		entry.HomeName = "B1"
+		h.seed(entry)
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 1, Zones: []string{"w1"}, Moved: []string{"w1"}}})
+		if entry := ReadPlaces(h.path)["t1"]; entry.Home != "d2" || entry.HomeName != "B1" || entry.HomeNumber != 2 {
+			t.Errorf("entry = %+v; want it homed on d2, named B1 at position 2", entry)
 		}
 	})
 
@@ -146,15 +171,29 @@ func TestFlow_Retile(t *testing.T) {
 		}}, nil)
 	})
 
-	run("AFullHomeTakesTheWindowsThatFit", func(t *testing.T, h *flowHarness) {
-		// The screen takes three zones, and two of d2's hold windows of no hub.
-		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(100, "d2"), planWindow(101, "d2")}
+	run("WindowsOfNoHubTakeNoRoom", func(t *testing.T, h *flowHarness) {
+		// The screen takes three zones, and d2 holds two windows of no hub.
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(3, "d1"), planWindow(100, "d2"), planWindow(101, "d2")}
 		h.seed(homed(1, "d2", 0))
 		h.seed(homed(2, "d2", 1))
+		h.seed(homed(3, "d2", 2))
 		got, err := h.retile(nil)
 		h.wantReport(got, err,
-			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}}, NotPlaced: []UnplacedWindow{{"t2", reasonFull}}},
-			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w1", "w100", "w101"}, Moved: []string{"w1"}}})
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}, {"t2", "B1"}, {"t3", "B1"}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w1", "w2", "w3"}, Moved: []string{"w1", "w2", "w3"}}})
+	})
+
+	run("AFullHomeTakesTheWindowsThatFit", func(t *testing.T, h *flowHarness) {
+		// The screen takes three zones, and two windows of the hub homed after the two coming already sit on d2.
+		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(50, "d2"), planWindow(51, "d2")}
+		h.seed(homed(1, "d2", 0))
+		h.seed(homed(2, "d2", 1))
+		h.seed(homed(50, "d2", 2))
+		h.seed(homed(51, "d2", 3))
+		got, err := h.retile(nil)
+		h.wantReport(got, err,
+			RetileReport{Retiled: []RetiledWindow{{"t1", "B1"}, {"t50", "B1"}, {"t51", "B1"}}, NotPlaced: []UnplacedWindow{{"t2", reasonFull}}},
+			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w1", "w50", "w51"}, Moved: []string{"w1", "w50", "w51"}}})
 	})
 
 	run("AFailedApplyLeavesOnlyItsDesktopsWindows", func(t *testing.T, h *flowHarness) {
@@ -180,14 +219,20 @@ func TestFlow_Retile(t *testing.T) {
 		}
 	})
 
+	// Windows 100 and up are of worktrees whose mode is off, so they stay where they sit and take room there.
 	run("AWindowTrimmedFromAFullHomeStaysInItsDesktopsGrid", func(t *testing.T, h *flowHarness) {
-		// d2 is full of windows of no hub; window 1 sits on d1, which gets a grid for window 2.
+		// d2 is full; window 1 sits on d1, which gets a grid for window 2.
 		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d1"), planWindow(100, "d2"), planWindow(101, "d2"), planWindow(102, "d2")}
 		h.seed(homed(1, "d2", 0))
 		h.seed(homed(2, "d1", 0))
-		got, err := h.retile(nil)
+		for i, n := range []int{100, 101, 102} {
+			h.seed(homed(n, "d2", i+1))
+		}
+		got, err := h.retile(offFor("t100", "t101", "t102"))
 		h.wantReport(got, err,
-			RetileReport{Retiled: []RetiledWindow{{"t2", "B0"}}, NotPlaced: []UnplacedWindow{{"t1", reasonFull}}},
+			RetileReport{Retiled: []RetiledWindow{{"t2", "B0"}}, NotPlaced: []UnplacedWindow{
+				{"t100", reasonOff}, {"t101", reasonOff}, {"t102", reasonOff}, {"t1", reasonFull},
+			}},
 			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d1", Rows: 1, Cols: 2, Zones: []string{"w2", "w1"}, Moved: []string{"w2"}}})
 	})
 
@@ -197,17 +242,25 @@ func TestFlow_Retile(t *testing.T) {
 			planWindow(102, "d2"), planWindow(103, "d2"), planWindow(104, "d2")}
 		h.seed(homed(1, "d2", 0))
 		h.seed(homed(2, "d1", 0))
-		got, err := h.retile(nil)
-		h.wantReport(got, err, RetileReport{NotPlaced: []UnplacedWindow{{"t1", reasonFull}, {"t2", reasonFull}}}, nil)
+		for _, window := range h.windows[2:] {
+			h.seed(homed(window.PID, window.Desktops[0], window.PID))
+		}
+		got, err := h.retile(offFor("t100", "t101", "t102", "t103", "t104"))
+		h.wantReport(got, err, RetileReport{NotPlaced: []UnplacedWindow{
+			{"t100", reasonOff}, {"t101", reasonOff}, {"t102", reasonOff}, {"t103", reasonOff}, {"t104", reasonOff},
+			{"t1", reasonFull}, {"t2", reasonFull},
+		}}, nil)
 	})
 
 	run("AFullHomeKeepsTheWindowAlreadyOnIt", func(t *testing.T, h *flowHarness) {
 		h.windows = []Window{planWindow(1, "d1"), planWindow(2, "d2"), planWindow(100, "d2"), planWindow(101, "d2")}
 		h.seed(homed(1, "d2", 0))
 		h.seed(homed(2, "d2", 1))
-		got, err := h.retile(nil)
+		h.seed(homed(100, "d2", 2))
+		h.seed(homed(101, "d2", 3))
+		got, err := h.retile(offFor("t100", "t101"))
 		h.wantReport(got, err,
-			RetileReport{Retiled: []RetiledWindow{{"t2", "B1"}}, NotPlaced: []UnplacedWindow{{"t1", reasonFull}}},
+			RetileReport{Retiled: []RetiledWindow{{"t2", "B1"}}, NotPlaced: []UnplacedWindow{{"t100", reasonOff}, {"t101", reasonOff}, {"t1", reasonFull}}},
 			[]ApplyOrder{{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w100", "w101"}, Moved: []string{"w2"}}})
 	})
 
@@ -293,19 +346,24 @@ func TestFlow_Retile(t *testing.T) {
 		h.windows = []Window{planWindow(1, "d2"), planWindow(2, "d1"), planWindow(100, "d2"), planWindow(101, "d2")}
 		h.seed(homed(1, "d3", 0))
 		h.seed(homed(2, "d2", 0))
+		h.seed(homed(100, "d2", 1))
+		h.seed(homed(101, "d2", 2))
 		h.report = func(order ApplyOrder) (ApplyReport, error) {
 			if order.Desktop == "d3" {
 				return ApplyReport{}, errors.New("apply broke")
 			}
 			return movedReport(order)
 		}
-		got, err := h.retile(nil)
+		got, err := h.retile(offFor("t100", "t101"))
 		// Window 1 stacks below the others, and still it is the one left without a zone.
 		full := ApplyOrder{TilingOutput: "DP", Desktop: "d2", Rows: 1, Cols: 3, Zones: []string{"w2", "w100", "w101"}, Moved: []string{"w2"}}
 		h.wantReport(got, err,
 			RetileReport{
-				Retiled:   []RetiledWindow{{"t2", "B1"}},
-				NotPlaced: []UnplacedWindow{{"t1", "apply broke; the desktop it sits on has no zone left for it"}},
+				Retiled: []RetiledWindow{{"t2", "B1"}},
+				NotPlaced: []UnplacedWindow{
+					{"t100", reasonOff}, {"t101", reasonOff},
+					{"t1", "apply broke; the desktop it sits on has no zone left for it"},
+				},
 			},
 			[]ApplyOrder{
 				full,

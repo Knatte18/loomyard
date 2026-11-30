@@ -5,16 +5,11 @@ package kwinplace
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-)
-
-// The most columns and rows a desktop's grid has, whatever the screen's size.
-const (
-	maxGridCols = 5
-	maxGridRows = 2
 )
 
 // frameTolerance is how far, in logical pixels, a frame's corner may be from a zone's inset corner to start at it.
@@ -27,22 +22,21 @@ type Grid struct {
 }
 
 // Capacity returns the largest grid the screen takes with no zone smaller than the smallest tile.
-// The grid is at least one by one and at most two rows by five columns.
+// The grid is at least one by one.
 // Both tile sizes are positive.
 func Capacity(screen Rect, minTileWidth, minTileHeight int) Grid {
-	fit := func(length float64, smallest, most int) int {
-		return max(1, min(most, int(length)/smallest))
+	fit := func(length float64, smallest int) int {
+		return max(1, int(length)/smallest)
 	}
-	return Grid{Rows: fit(screen.Height, minTileHeight, maxGridRows), Cols: fit(screen.Width, minTileWidth, maxGridCols)}
+	return Grid{Rows: fit(screen.Height, minTileHeight), Cols: fit(screen.Width, minTileWidth)}
 }
 
 // GridFor returns the grid for a desktop holding windows of them, within room:
-// one row while they fit in the room's columns, otherwise two rows.
+// the fewest rows that hold them in no more than the room's columns, the windows spread evenly over them.
+// One window takes the whole screen, and two take half of it each.
 func GridFor(windows int, room Grid) Grid {
-	if windows <= room.Cols {
-		return Grid{Rows: 1, Cols: windows}
-	}
-	return Grid{Rows: 2, Cols: (windows + 1) / 2}
+	rows := max(1, (windows+room.Cols-1)/room.Cols)
+	return Grid{Rows: rows, Cols: (windows + rows - 1) / rows}
 }
 
 // Anchor returns the desktop the parent worktree's window anchors on, and whether its place is known yet.
@@ -59,6 +53,20 @@ func Anchor(snap Snapshot, places Places, parent string) (string, bool) {
 		}
 	}
 	return entry.LastDesktop, true
+}
+
+// StandInAnchor returns the desktop a window counts from while its parent's place is not known:
+// the one desktop the parent's window sits on when KWin shows it, else the parent's home, else the current desktop.
+func StandInAnchor(snap Snapshot, places Places, parent string) string {
+	if entry, found := places[parent]; found {
+		if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) != "" {
+			return desktopOf(window)
+		}
+		if home := snap.homeOf(entry); home != "" {
+			return home
+		}
+	}
+	return snap.CurrentDesktop
 }
 
 // CurrentOrder returns the ids of the windows sitting on one desktop in the order they stand in its zones.
@@ -110,7 +118,7 @@ type PlanInput struct {
 
 // Placement is what a plan decided.
 type Placement struct {
-	// Target is the desktop to place on, "" when the window is left where it is.
+	// Target is the desktop to place on, "" when the window is left where it is or desktops are to be created first.
 	Target string
 	// Placed is the internal id of the placed window.
 	Placed string
@@ -121,15 +129,20 @@ type Placement struct {
 	Overflowed bool
 	// Homeless reports that Target was counted from a fallback anchor, so the window takes no home.
 	Homeless bool
-	// Warning says why the window is left where it is, "" when it is placed.
+	// Create lists the desktops KWin is to create before the window can go where it belongs, in position order.
+	Create []NewDesktop
+	// Warning says why the window is left where it is, "" when it is placed or desktops are to be created.
 	Warning string
 }
 
 // Plan returns where the placed window goes.
 // The window starts at its home while that desktop exists.
-// Otherwise it starts at a desktop counted from the anchor by the mode.
+// A home that stood past the last desktop is to be created first.
+// Otherwise the window starts at a desktop counted from the anchor by the mode.
 // It passes on to later desktops while one is full, so a full desktop is never the target.
-// No other desktop's windows are named in the result.
+// A desktop after the last one is to be created when no desktop is left:
+// the mode counts past the last one, or each desktop from the start on is full.
+// Only the windows of the hub's other worktrees count toward a desktop's grid; no other window is named in the result.
 func Plan(in PlanInput) Placement {
 	var placed Window
 	for _, window := range in.Snapshot.Windows {
@@ -150,20 +163,11 @@ func Plan(in PlanInput) Placement {
 	indexOf := func(id string) int {
 		return slices.IndexFunc(desktops, func(d Desktop) bool { return d.ID == id })
 	}
-	// counted returns the windows that take up room on the desktop, the placed one left out.
-	counted := func(desktop string) []Window {
-		var windows []Window
-		for _, window := range in.Snapshot.Windows {
-			if window.InternalID != placed.InternalID && !window.Minimized && window.Output == in.TilingOutput &&
-				len(window.Desktops) == 1 && window.Desktops[0] == desktop {
-				windows = append(windows, window)
-			}
-		}
-		return windows
-	}
-
 	entry := in.Places[in.Worktree]
-	start := indexOf(entry.Home)
+	if in.Snapshot.wantsNewHome(entry) {
+		return Placement{Placed: placed.InternalID, Create: missingDesktops(len(desktops), entry.HomeNumber-1, in.Places)}
+	}
+	start := indexOf(in.Snapshot.homeOf(entry))
 	fromHome := start >= 0
 	if !fromHome {
 		start = indexOf(in.Anchor)
@@ -177,7 +181,7 @@ func Plan(in PlanInput) Placement {
 
 	for i := start; i < len(desktops); i++ {
 		target := desktops[i].ID
-		windows := counted(target)
+		windows := hubWindowsOn(in, placed, target)
 		if len(windows) >= capacity.Rows*capacity.Cols {
 			continue
 		}
@@ -195,9 +199,44 @@ func Plan(in PlanInput) Placement {
 			Homeless:   !fromHome && in.AnchorFallback,
 		}
 	}
-	// Under next the start may lie past the last desktop, which then is the one to name.
-	name := desktops[min(start, len(desktops)-1)].Name
-	return Placement{Placed: placed.InternalID, Warning: fmt.Sprintf("every desktop from %s is full", name)}
+	return Placement{Placed: placed.InternalID, Create: missingDesktops(len(desktops), len(desktops), in.Places)}
+}
+
+// hubWindowsOn returns the windows of the hub's other worktrees that take up room on desktop, the placed one left out.
+// A window takes up room when it sits on the tiling output, on that desktop alone, and is not minimized.
+func hubWindowsOn(in PlanInput, placed Window, desktop string) []Window {
+	var windows []Window
+	for _, window := range in.Snapshot.Windows {
+		if window.InternalID == placed.InternalID || window.Minimized || window.Output != in.TilingOutput ||
+			len(window.Desktops) != 1 || window.Desktops[0] != desktop {
+			continue
+		}
+		if slices.ContainsFunc(slices.Collect(maps.Keys(in.Places)), func(worktree string) bool {
+			other := in.Places[worktree]
+			return worktree != in.Worktree && window.Matches(other.PID, other.Title)
+		}) {
+			windows = append(windows, window)
+		}
+	}
+	return windows
+}
+
+// missingDesktops returns the desktops to create so that one stands at position, there being count of them now:
+// one at every position from count up to it, each under the name an entry of places remembers for its position.
+func missingDesktops(count, position int, places Places) []NewDesktop {
+	worktrees := slices.Sorted(maps.Keys(places))
+	var create []NewDesktop
+	for at := count; at <= position; at++ {
+		desktop := NewDesktop{Position: at}
+		for _, worktree := range worktrees {
+			if entry := places[worktree]; entry.HomeNumber == at+1 && entry.HomeName != "" {
+				desktop.Name = entry.HomeName
+				break
+			}
+		}
+		create = append(create, desktop)
+	}
+	return create
 }
 
 // targetOrder returns the ids of the target desktop's windows and the placed one in zone order:
@@ -206,14 +245,14 @@ func targetOrder(in PlanInput, target string, entry Entry, placed Window, window
 	// keys holds the order key of each window homed on the target.
 	keys := map[string]int{}
 	for _, window := range windows {
-		for _, other := range in.Places {
-			if other.Home == target && other.Worktree != in.Worktree && window.Matches(other.PID, other.Title) {
+		for worktree, other := range in.Places {
+			if worktree != in.Worktree && in.Snapshot.homeOf(other) == target && window.Matches(other.PID, other.Title) {
 				keys[window.InternalID] = other.OrderKey
 			}
 		}
 	}
 	ids := append(CurrentOrder(in.Snapshot.Tiles[target], windows), placed.InternalID)
-	if entry.Home == target {
+	if in.Snapshot.homeOf(entry) == target {
 		keys[placed.InternalID] = entry.OrderKey
 	}
 	slices.SortStableFunc(ids, func(a, b string) int {

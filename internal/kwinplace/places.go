@@ -30,6 +30,8 @@ type Places map[string]Entry
 // Entry is what is remembered about one worktree's window.
 // PID and Title name the window, and SettledBy is the process id of the window whose placement last finished.
 // Home is the id of the desktop the window goes back to, "" for none.
+// HomeName and HomeNumber are that desktop's name and its position among the desktops from 1, 0 when not known.
+// They find the home again once KWin gives the desktops new ids, as it may across a reboot.
 // OrderKey is the window's position among that desktop's windows.
 // LastDesktop is the desktop it was last placed or seen on.
 type Entry struct {
@@ -38,10 +40,43 @@ type Entry struct {
 	Title       string    `json:"title"`
 	SettledBy   int       `json:"settledBy"`
 	Home        string    `json:"home"`
+	HomeName    string    `json:"homeName"`
+	HomeNumber  int       `json:"homeNumber"`
 	OrderKey    int       `json:"orderKey"`
 	LastDesktop string    `json:"lastDesktop"`
 	Output      string    `json:"output"`
 	RecordedAt  time.Time `json:"recordedAt"`
+}
+
+// homeIn returns the id of the desktop among desktops that the entry's home is, "" when none is or it has no home.
+// It is the desktop of the remembered id while one has it.
+// Failing that it is the one desktop of the remembered name, and failing that the one at the remembered position.
+func homeIn(desktops []Desktop, entry Entry) string {
+	if entry.Home == "" {
+		return ""
+	}
+	if slices.ContainsFunc(desktops, func(d Desktop) bool { return d.ID == entry.Home }) {
+		return entry.Home
+	}
+	if entry.HomeName != "" {
+		named := slices.DeleteFunc(slices.Clone(desktops), func(d Desktop) bool { return d.Name != entry.HomeName })
+		if len(named) == 1 {
+			return named[0].ID
+		}
+	}
+	if i := slices.IndexFunc(desktops, func(d Desktop) bool { return d.Order == entry.HomeNumber-1 }); entry.HomeNumber > 0 && i >= 0 {
+		return desktops[i].ID
+	}
+	return ""
+}
+
+// setHome makes the desktop of id desktop the entry's home, remembering its name and position among desktops.
+// A desktop that desktops does not hold is remembered by its id alone.
+func setHome(entry *Entry, desktop string, desktops []Desktop) {
+	entry.Home, entry.HomeName, entry.HomeNumber = desktop, "", 0
+	if i := slices.IndexFunc(desktops, func(d Desktop) bool { return d.ID == desktop }); i >= 0 {
+		entry.HomeName, entry.HomeNumber = desktops[i].Name, desktops[i].Order+1
+	}
 }
 
 // Settled reports whether the placement of the entry's current window has finished.
@@ -133,6 +168,8 @@ type ReportUpdate struct {
 	// Output is the screen the window is on.
 	Output string
 	Now    time.Time
+	// Desktops are the desktops the report showed, by which every remembered home is found again.
+	Desktops []Desktop
 	// Worktrees lists every worktree the hub has.
 	// It is called while the places are locked for writing, so no entry then present is newer than the list.
 	// When it fails, no entry is dropped.
@@ -200,6 +237,7 @@ func removeUndecodablePlaces(path string) error {
 }
 
 // updatePlaces returns cur as a report leaves it.
+// Every home found among the reported desktops takes that desktop's id, name and position as they are now.
 // The placed window is settled where it landed, and windows moved by hand are rehomed.
 // A home of the placed window that is no longer a desktop is forgotten,
 // so a window placed without taking a home is left with none.
@@ -217,6 +255,12 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 			return !slices.Contains(worktrees, worktree)
 		})
 	}
+	for worktree, entry := range places {
+		if home := homeIn(update.Desktops, entry); home != "" {
+			setHome(&entry, home, update.Desktops)
+			places[worktree] = entry
+		}
+	}
 	// The desktops whose order keys are to be renumbered.
 	disturbed := map[string]bool{}
 
@@ -228,12 +272,12 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 	if placed.PID == update.PID {
 		placed.SettledBy, placed.Output, placed.RecordedAt = update.PID, update.Output, update.Now
 		if update.HomeGone {
-			placed.Home, placed.OrderKey = "", 0
+			placed.Home, placed.HomeName, placed.HomeNumber, placed.OrderKey = "", "", 0, 0
 		}
 		if update.Landed != "" {
 			placed.LastDesktop = update.Landed
 			if placed.Home == "" && !update.Fallback && !update.Overflowed {
-				rehome(places, &placed, update.Landed)
+				rehome(places, &placed, update.Landed, update.Desktops)
 			}
 		}
 		places[update.Worktree] = placed
@@ -255,7 +299,7 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 		}
 		entry.LastDesktop = window.Desktop
 		if entry.Home != window.Desktop {
-			rehome(places, &entry, window.Desktop)
+			rehome(places, &entry, window.Desktop, update.Desktops)
 		}
 		places[window.Worktree] = entry
 		disturbed[window.Desktop] = true
@@ -281,15 +325,17 @@ func updatePlaces(cur Places, update ReportUpdate) Places {
 	return places
 }
 
-// rehome makes desktop the entry's home, ordered after every window already homed there.
-func rehome(places Places, entry *Entry, desktop string) {
+// rehome makes the desktop of id desktop, among desktops, the entry's home.
+// The entry is ordered after every window already homed there.
+func rehome(places Places, entry *Entry, desktop string, desktops []Desktop) {
 	next := 0
 	for worktree, other := range places {
 		if worktree != entry.Worktree && other.Home == desktop {
 			next = max(next, other.OrderKey+1)
 		}
 	}
-	entry.Home, entry.OrderKey = desktop, next
+	setHome(entry, desktop, desktops)
+	entry.OrderKey = next
 }
 
 // renumber numbers the entries homed on desktop from 0.

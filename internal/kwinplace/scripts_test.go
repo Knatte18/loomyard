@@ -1,4 +1,4 @@
-// scripts_test.go pins the input filled into the apply script.
+// scripts_test.go pins the input filled into the apply and desktops scripts.
 
 package kwinplace
 
@@ -24,15 +24,7 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 		Moved:        []string{"{c}", "{a}"},
 	})
 
-	_, rest, found := strings.Cut(script, "const input = ")
-	if !found {
-		t.Fatal("script holds no input line")
-	}
-	line, _, _ := strings.Cut(rest, ";\n")
-	var got map[string]any
-	if err := json.Unmarshal([]byte(line), &got); err != nil {
-		t.Fatalf("input line %q: %v", line, err)
-	}
+	got := scriptInput(t, script)
 	want := map[string]any{
 		"runId":        "run1",
 		"tilingOutput": "DP-2",
@@ -45,4 +37,36 @@ func TestApplyScript_AddressesWindowsByInternalID(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("input = %v; want %v", got, want)
 	}
+}
+
+func TestDesktopsScript_CarriesEachDesktopToCreate(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	got := scriptInput(t, DesktopsScript("run2", []NewDesktop{{Position: 3, Name: "B3"}, {Position: 4}}))
+	want := map[string]any{
+		"runId": "run2",
+		"create": []any{
+			map[string]any{"position": 3.0, "name": "B3"},
+			map[string]any{"position": 4.0, "name": ""},
+		},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("input = %v; want %v", got, want)
+	}
+}
+
+// scriptInput returns the JSON input object filled into script.
+func scriptInput(t *testing.T, script string) map[string]any {
+	t.Helper()
+	_, rest, found := strings.Cut(script, "const input = ")
+	if !found {
+		t.Fatal("script holds no input line")
+	}
+	line, _, _ := strings.Cut(rest, ";\n")
+	var input map[string]any
+	if err := json.Unmarshal([]byte(line), &input); err != nil {
+		t.Fatalf("input line %q: %v", line, err)
+	}
+	return input
 }

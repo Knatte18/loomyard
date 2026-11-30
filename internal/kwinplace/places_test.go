@@ -238,6 +238,50 @@ func TestUpdatePlaces(t *testing.T) {
 	}
 }
 
+func TestUpdatePlaces_HomesFollowTheirDesktops(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	// KWin has given every desktop a new id, and the desktop at the third position a new name.
+	desktops := []Desktop{
+		{ID: "n1", Name: "B1", Order: 0}, {ID: "n2", Name: "B2", Order: 1}, {ID: "n3", Name: "B3", Order: 2},
+		{ID: "n4", Name: "Twin", Order: 3}, {ID: "n5", Name: "Twin", Order: 4},
+	}
+	cur := Places{
+		"sharedName": {Worktree: "sharedName", PID: 6, SettledBy: 6, Home: "o6", HomeName: "Twin", HomeNumber: 1},
+		"byName":     {Worktree: "byName", PID: 2, SettledBy: 2, Home: "o2", HomeName: "B2", HomeNumber: 2, OrderKey: 4},
+		"byNumber":   {Worktree: "byNumber", PID: 3, SettledBy: 3, Home: "o3", HomeName: "Old", HomeNumber: 3},
+		"unnamed":    {Worktree: "unnamed", PID: 4, SettledBy: 4, Home: "n1"},
+		"lost":       {Worktree: "lost", PID: 5, SettledBy: 5, Home: "o9", HomeName: "B9", HomeNumber: 9},
+		"placed":     {Worktree: "placed", PID: 1},
+	}
+	got := updatePlaces(cur, ReportUpdate{
+		Worktree: "placed", PID: 1, Landed: "n3", Desktops: desktops,
+		Worktrees: listing("sharedName", "byName", "byNumber", "unnamed", "lost", "placed"),
+	})
+
+	type home struct {
+		id     string
+		name   string
+		number int
+		key    int
+	}
+	want := map[string]home{
+		"sharedName": {"n1", "B1", 1, 0},
+		"byName":     {"n2", "B2", 2, 4},
+		"byNumber":   {"n3", "B3", 3, 0},
+		"unnamed":    {"n1", "B1", 1, 0},
+		"lost":       {"o9", "B9", 9, 0},
+		"placed":     {"n3", "B3", 3, 1},
+	}
+	for worktree, wantHome := range want {
+		entry := got[worktree]
+		if gotHome := (home{entry.Home, entry.HomeName, entry.HomeNumber, entry.OrderKey}); gotHome != wantHome {
+			t.Errorf("home of %s = %+v; want %+v", worktree, gotHome, wantHome)
+		}
+	}
+}
+
 func TestPlacesFile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

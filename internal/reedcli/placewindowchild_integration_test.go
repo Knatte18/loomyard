@@ -2,7 +2,7 @@
 
 // placewindowchild_integration_test.go runs the detached placement child of a built binary against real hubs.
 // It also resolves a placement request and the retile's mode lookup over a real hub.
-// One test runs the retile verb outside a hub.
+// One test runs the retile verb outside a hub, and two run the window watch.
 // The child's PATH holds no program reaching a desktop.
 // The window command is POSIX shell, so Windows is left out.
 
@@ -31,10 +31,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/kwinplace"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/kdekit"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -89,19 +92,114 @@ func logsHold(hubPath string, wanted ...string) bool {
 	})
 }
 
-func placementRecords(t *testing.T, hubPath, owner string) int {
+// roleRecords returns the live records of role registered under owner in the hub.
+func roleRecords(t *testing.T, hubPath, owner, role string) []runproc.Record {
 	t.Helper()
 	records, err := runproc.List(fabriclayout.RunProcDir(hubPath), owner)
 	if err != nil {
 		t.Fatalf("List(%s) = %v", owner, err)
 	}
-	count := 0
-	for _, record := range records {
-		if record.Role == runproc.RolePlacement {
-			count++
+	return slices.DeleteFunc(records, func(record runproc.Record) bool { return record.Role != role })
+}
+
+// TestWindowWatch starts the watch of a built binary for a live placed window, then closes the window.
+// The watch's session passes the placement checks, and its programs that reach a desktop all fail.
+// It is not parallel: the environment is process-global.
+func TestWindowWatch(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	lym := lymbin.Build(t)
+	tools := map[string]string{}
+	for _, name := range []string{"sh", "git", "sleep", "false"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			t.Skipf("no %s on PATH: %v", name, err)
+		}
+		tools[name] = path
+	}
+	recording, err := kdekit.Embedded(kdekit.PlasmaWayland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubPath := h.Location.HubPath
+
+	window := exec.Command(tools["sleep"], "60")
+	if err := window.Start(); err != nil {
+		t.Fatalf("start the window's process: %v", err)
+	}
+	closeWindow := func() {
+		_ = window.Process.Kill()
+		_ = window.Wait()
+	}
+	t.Cleanup(closeWindow)
+
+	bin := t.TempDir()
+	links := map[string]string{"sh": tools["sh"], "git": tools["git"]}
+	for program := range recording.Programs {
+		links[program] = tools["false"]
+	}
+	for name, target := range links {
+		if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
+			t.Fatalf("link %s: %v", name, err)
 		}
 	}
-	return count
+	t.Setenv("PATH", bin)
+	for key, value := range recording.Env {
+		t.Setenv(key, value)
+	}
+
+	placed := handedWindow{hubPath: hubPath, worktree: "task", pid: window.Process.Pid}
+	watchPlacedWindow(func() (string, error) { return lym, nil }, h.Location, placed, "d1")
+
+	records := roleRecords(t, hubPath, runproc.HubOwner, runproc.RoleWindowWatch)
+	if len(records) != 1 {
+		t.Fatalf("window watch records of the hub = %+v; want one", records)
+	}
+	wantArgv := []string{lym, "reed", "watch-window", "--hub", hubPath, "--prime-worktree", h.Location.WorktreeName,
+		"--worktree", "task", "--pid", strconv.Itoa(window.Process.Pid), "--desktop", "d1"}
+	if !slices.Equal(records[0].Argv, wantArgv) {
+		t.Errorf("watch argv = %q; want %q", records[0].Argv, wantArgv)
+	}
+	watchPID := records[0].PID
+	t.Cleanup(func() {
+		if proc.IsAlive(watchPID) {
+			_ = syscall.Kill(watchPID, syscall.SIGKILL)
+		}
+	})
+	// A watch left below this process would be ended with the run that placed the window.
+	if parent, found := proc.ParentPID(watchPID); !found || parent == os.Getpid() {
+		t.Errorf("parent of the watch = %d, %v; want a process other than the one that spawned it", parent, found)
+	}
+
+	closeWindow()
+	eventually(t, "the failed regrid's warning", func() bool {
+		return logsHold(hubPath, "WARN", "the desktop the window left was not retiled", "read the tiling screen")
+	})
+	eventually(t, "the watch to end", func() bool { return !proc.IsAlive(watchPID) })
+}
+
+// TestWatchWindowVerb_LogsAHubThatCannotBeRetiled is not parallel: it captures the process-wide logger.
+func TestWatchWindowVerb_LogsAHubThatCannotBeRetiled(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	logs := logcapture.Capture(t)
+	t.Cleanup(func() { logger.SetDurableSinkDir("") })
+	var out bytes.Buffer
+
+	code := clihelp.Execute(Command(), &out, []string{kwinplace.WatchVerbName,
+		"--" + kwinplace.ChildHubFlag, t.TempDir(), "--" + kwinplace.WatchPrimeFlag, "noprime",
+		"--" + kwinplace.ChildWorktreeFlag, "task", "--" + kwinplace.ChildPIDFlag, "1", "--" + kwinplace.WatchDesktopFlag, "d1"})
+
+	if code != 0 {
+		t.Errorf("watch-window = exit %d, %q; want exit 0", code, out.String())
+	}
+	got := logs.String()
+	for _, want := range []string{"the desktop the window left was not retiled", "belongs to no hub"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("logs = %q; want them to hold %q", got, want)
+		}
+	}
 }
 
 func settled(hubPath, worktree string) bool {
@@ -327,7 +425,7 @@ func TestPlaceWindowChild(t *testing.T) {
 				owners = append(owners, runproc.HubOwner)
 			}
 			for _, owner := range owners {
-				if got := placementRecords(t, hubPath, owner); got != tt.wantRecords {
+				if got := len(roleRecords(t, hubPath, owner, runproc.RolePlacement)); got != tt.wantRecords {
 					t.Errorf("placement records of %s = %d; want %d", owner, got, tt.wantRecords)
 				}
 			}

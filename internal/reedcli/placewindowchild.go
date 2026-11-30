@@ -1,7 +1,9 @@
 // placewindowchild.go implements the hidden `place-window` reed verb.
 // The verb is the detached process that places one terminal window.
 // It resolves the hub's facts from its flags.
-// It places the window through internal/kwinplace and then runs the machine's window command.
+// It places the window through internal/kwinplace.
+// It runs the machine's window command for a window not moved into a desktop's grid.
+// A window put in a desktop's grid gets the `watch-window` child, which retiles that desktop once the window closes.
 
 package reedcli
 
@@ -26,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/spf13/cobra"
 )
 
@@ -46,7 +49,7 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: fmt.Sprintf("%s --%s <path> --%s <name> --%s <title> --%s <n>",
 			kwinplace.ChildVerbName, kwinplace.ChildHubFlag, kwinplace.ChildWorktreeFlag, kwinplace.ChildTitleFlag, kwinplace.ChildPIDFlag),
-		Short:       "place a just-opened terminal window, then run the machine's window command",
+		Short:       "place a just-opened terminal window, or run the machine's window command for it",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Args:        cobra.NoArgs,
@@ -78,7 +81,8 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 	return cmd
 }
 
-// placeHandedWindow places the window and runs the window command of its worktree, logging whatever fails.
+// placeHandedWindow places the window, logging whatever fails.
+// A window not moved into a desktop's grid gets the window command of its worktree.
 // A window whose placement cannot be resolved is still recorded and settled, so no other window waits on it.
 func placeHandedWindow(ctx context.Context, window handedWindow) {
 	location, err := lymcwd.NamedWorktree(window.hubPath, window.worktree)
@@ -110,8 +114,32 @@ func placeHandedWindow(ctx context.Context, window handedWindow) {
 		return
 	}
 
+	request.WhenPlaced = func(desktop string) { watchPlacedWindow(selfexec.LymBinary, location, window, desktop) }
 	if err := kwinplace.NewFlow(runner, afterPlace).Place(ctx, request); err != nil {
 		logger.Warn("reed place-window: placement or window command failed; the window is open", "worktree", window.worktree, "error", err)
+	}
+}
+
+// watchPlacedWindow starts the watch that retiles the desktop the placed window leaves once it closes.
+// desktop is the one the window was placed on, and lymBinary returns the lym binary that watches.
+// It logs why when the watch does not start.
+func watchPlacedWindow(lymBinary func() (string, error), location *lymcwd.Location, window handedWindow, desktop string) {
+	primeName, err := fabricengine.PrimeName(location)
+	var lymPath string
+	if err == nil {
+		lymPath, err = lymBinary()
+	}
+	if err == nil {
+		err = kwinplace.SpawnWatch(lymPath, kwinplace.WindowWatch{
+			HubPath:       window.hubPath,
+			PrimeWorktree: primeName,
+			Worktree:      window.worktree,
+			PID:           window.pid,
+			Desktop:       desktop,
+		})
+	}
+	if err != nil {
+		logger.Warn("reed place-window: the window's close is not watched, so the desktop it leaves keeps its grid", "worktree", window.worktree, "error", err)
 	}
 }
 
