@@ -1,6 +1,7 @@
 // blobread.go implements the read-only queries that resolve repository state through go-git, without running git.
 // They read file contents and directory listings at a revision, write a revision's files out, and walk commit history.
-// They also check whether HEAD's history holds a commit and resolve the current branch's upstream.
+// They also check whether the history of HEAD or of a named commit holds a commit.
+// They also resolve the current branch's upstream.
 // They also read one commit's message and changed paths.
 
 package gitrepo
@@ -75,6 +76,30 @@ func (r *Repo) HeadContains(sha string) (bool, error) {
 		return false, ErrInvalidSHA
 	}
 
+	head, err := r.CurrentSHA()
+	if errors.Is(err, ErrNoCommits) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return r.CommitContains(head, sha)
+}
+
+// CommitContains reports whether sha names the commit head or one of its ancestors.
+// A sha whose commit is absent from the local object store reports false with no error;
+// an invalid head or sha is ErrInvalidSHA, and a head the walk cannot read is an error.
+// It reads the object store through go-git and never runs git.
+// The walk visits commits newest committer time first.
+// It stops once a commit's committer time is more than 24 hours older than the target's,
+// so a target absent from head's history costs a bounded read.
+// Clock skew can leave a descendant of the target more than 24 hours older than the target's committer time.
+// The walk then stops before it reaches the target, so the answer is false for a commit that head holds.
+func (r *Repo) CommitContains(head, sha string) (bool, error) {
+	if !validSHA(head) || !validSHA(sha) {
+		return false, ErrInvalidSHA
+	}
+
 	target, err := readGoGit(r, func(repo *git.Repository) (*object.Commit, error) {
 		return commitByHash(repo, sha)
 	})
@@ -86,16 +111,9 @@ func (r *Repo) HeadContains(sha string) (bool, error) {
 	}
 
 	return readGoGit(r, func(repo *git.Repository) (bool, error) {
-		head, err := repo.Head()
+		commitIter, err := repo.Log(&git.LogOptions{From: plumbing.NewHash(head), Order: git.LogOrderCommitterTime})
 		if err != nil {
-			if errors.Is(err, plumbing.ErrReferenceNotFound) {
-				return false, nil
-			}
-			return false, fmt.Errorf("gitrepo: read HEAD: %w", err)
-		}
-		commitIter, err := repo.Log(&git.LogOptions{From: head.Hash(), Order: git.LogOrderCommitterTime})
-		if err != nil {
-			return false, fmt.Errorf("gitrepo: log from HEAD: %w", err)
+			return false, fmt.Errorf("gitrepo: log from %s: %w", head, err)
 		}
 		oldestWalked := target.Committer.When.Add(-headContainsCommitterSlack)
 		found := false
@@ -110,7 +128,7 @@ func (r *Repo) HeadContains(sha string) (bool, error) {
 			return nil
 		})
 		if err != nil {
-			return false, fmt.Errorf("gitrepo: walk HEAD's history: %w", err)
+			return false, fmt.Errorf("gitrepo: walk the history of %s: %w", head, err)
 		}
 		return found, nil
 	})

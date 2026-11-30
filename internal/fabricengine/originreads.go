@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"sync"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -93,6 +94,8 @@ func originStatusBytesAtTip(prime *lymcwd.Location, recordsRoot, tip, slug strin
 // It reads origin's fetched code branch for whether that branch holds the tip.
 // A tip this repository lacks counts as missing from origin, and so does an absent code branch.
 // A slug with no records branch on origin reads the zero CodeTipReading, not missing.
+// It keeps its newest reading per slug for the process.
+// It gives that reading again, with no history read, while origin's records branch and code branch tips stay put.
 // It refuses a process with no run-records paths or no status codec installed.
 func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipReading, error) {
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
@@ -119,9 +122,68 @@ func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipRea
 	return fabriclayout.CodeTipReading{}, nil
 }
 
+// codeTipKey names the one code-tip reading kept per slug of one records repository and one code checkout.
+type codeTipKey struct {
+	recordsRoot string
+	codeDir     string
+	slug        string
+}
+
+// keptCodeTip is a code-tip reading with the two tips it was read at.
+type keptCodeTip struct {
+	recordsTip string
+	// originTip is origin's fetched code branch tip, empty when the branch has no remote-tracking ref.
+	originTip string
+	reading   fabriclayout.CodeTipReading
+}
+
+// keptCodeTips holds the newest code-tip reading per key for the life of the process.
+// A reading's tip, time and missing verdict are functions of the commits its two tips name,
+// so they stay true while neither ref moves.
+// Its machine comes from a status record.
+// Without a committed anchor marker, the config's wired names and the prime's anchor locate that record.
+// The key leaves both out, so a change to either shows only once a ref moves.
+var keptCodeTips = struct {
+	sync.Mutex
+	readings map[codeTipKey]keptCodeTip
+}{readings: map[codeTipKey]keptCodeTip{}}
+
 // readCodeTipAt reads the code tip of slug's last transition on the records branch tip recordsTip.
 // branch is the slug's code branch, whose fetched origin ref says whether origin holds the tip.
+// While recordsTip and that ref name the commits of the slug's previous read, it answers that read again,
+// so a caller that polls an unchanged run reads two refs and no history.
 func readCodeTipAt(prime *lymcwd.Location, recordsRoot, recordsTip, branch, slug string) (fabriclayout.CodeTipReading, error) {
+	codeDir := prime.WorktreePath()
+	originTip, err := gitrepo.New(codeDir).RefSHA(originRefPrefix + branch)
+	if errors.Is(err, gitrepo.ErrRefNotFound) {
+		originTip, err = "", nil
+	}
+	if err != nil {
+		return fabriclayout.CodeTipReading{}, err
+	}
+
+	key := codeTipKey{recordsRoot: recordsRoot, codeDir: codeDir, slug: slug}
+	keptCodeTips.Lock()
+	kept, found := keptCodeTips.readings[key]
+	keptCodeTips.Unlock()
+	if found && kept.recordsTip == recordsTip && kept.originTip == originTip {
+		return kept.reading, nil
+	}
+
+	reading, err := readCodeTipFromHistory(prime, recordsRoot, recordsTip, codeDir, originTip, slug)
+	if err != nil {
+		return fabriclayout.CodeTipReading{}, err
+	}
+	keptCodeTips.Lock()
+	keptCodeTips.readings[key] = keptCodeTip{recordsTip: recordsTip, originTip: originTip, reading: reading}
+	keptCodeTips.Unlock()
+	return reading, nil
+}
+
+// readCodeTipFromHistory reads the code tip of slug's last transition from the records history at recordsTip.
+// originTip is origin's fetched code branch tip in the checkout at codeDir, empty when origin has no such branch.
+// The tip is missing when originTip is empty or neither is nor descends from it.
+func readCodeTipFromHistory(prime *lymcwd.Location, recordsRoot, recordsTip, codeDir, originTip, slug string) (fabriclayout.CodeTipReading, error) {
 	commit, found, err := lastTransitionCommit(recordsRoot, recordsTip, slug)
 	if err != nil || !found {
 		return fabriclayout.CodeTipReading{}, err
@@ -143,20 +205,15 @@ func readCodeTipAt(prime *lymcwd.Location, recordsRoot, recordsTip, branch, slug
 		}
 	}
 
-	codeDir := prime.WorktreePath()
-	originTip, err := gitrepo.New(codeDir).RefSHA(originRefPrefix + branch)
-	switch {
-	case errors.Is(err, gitrepo.ErrRefNotFound):
+	if originTip == "" {
 		reading.Missing = true
-	case err != nil:
-		return fabriclayout.CodeTipReading{}, err
-	default:
-		held, err := isAncestorOrEqual(codeDir, tip, originTip)
-		if err != nil {
-			return fabriclayout.CodeTipReading{}, err
-		}
-		reading.Missing = !held
+		return reading, nil
 	}
+	held, err := isAncestorOrEqual(codeDir, tip, originTip)
+	if err != nil {
+		return fabriclayout.CodeTipReading{}, err
+	}
+	reading.Missing = !held
 	return reading, nil
 }
 

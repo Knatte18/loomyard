@@ -469,17 +469,17 @@ func lastTransitionCodeTip(weftPath, ref, slug string) (tip string, err error) {
 
 // lastTransitionCommit returns the newest commit on ref's first-parent line whose Run-Transition trailer is slug.
 // It reports found false when no commit on that line marks a transition of slug.
+// The walk ends at that commit, so it reads only the history since the newest transition.
 func lastTransitionCommit(weftPath, ref, slug string) (commit gitrepo.LogCommit, found bool, err error) {
-	commits, err := gitrepo.New(weftPath).Log(ref, gitrepo.LogQuery{FirstParent: true})
+	marksSlug := func(message string) bool { return trailerValue(message, fabriclayout.TransitionTrailerKey) == slug }
+	commits, err := gitrepo.New(weftPath).Log(ref, gitrepo.LogQuery{FirstParent: true, MessageFilter: marksSlug, Limit: 1})
 	if err != nil {
 		return gitrepo.LogCommit{}, false, fmt.Errorf("read the records history of %q at %s: %w", slug, ref, err)
 	}
-	for _, candidate := range commits {
-		if trailerValue(candidate.Message, fabriclayout.TransitionTrailerKey) == slug {
-			return candidate, true, nil
-		}
+	if len(commits) == 0 {
+		return gitrepo.LogCommit{}, false, nil
 	}
-	return gitrepo.LogCommit{}, false, nil
+	return commits[0], true, nil
 }
 
 // trailerValue returns the value of the last "<key>: <value>" line of message, or "" when it has none.

@@ -7,6 +7,7 @@
 package fabricengine
 
 import (
+	"errors"
 	"sync"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
@@ -54,10 +55,49 @@ func (f *Fabric) MergeBase(ref string) (string, error) {
 	return f.code.MergeBase(head, refSHA)
 }
 
+// keptHeadContains is one worktree's newest HeadContains answer, with the HEAD commit and the sha it was asked for.
+type keptHeadContains struct {
+	head string
+	sha  string
+	held bool
+}
+
+// keptHeadAnswers holds the newest HeadContains answer per worktree path for the life of the process.
+// An answer is a function of the two commits, so it stays true while HEAD does not move.
+var keptHeadAnswers = struct {
+	sync.Mutex
+	answers map[string]keptHeadContains
+}{answers: map[string]keptHeadContains{}}
+
 // HeadContains reports whether sha is the commit at HEAD of the worktree at worktreePath, or one of its ancestors.
 // It takes a path rather than a *Fabric, so a caller in any worktree of a hub, paired or not, can ask.
+// Asked again for the same sha while HEAD names the same commit, it gives the previous answer and walks no history,
+// so a caller that polls an unchanged worktree reads one ref.
 func HeadContains(worktreePath, sha string) (bool, error) {
-	return gitrepo.New(worktreePath).HeadContains(sha)
+	repo := gitrepo.New(worktreePath)
+	head, err := repo.CurrentSHA()
+	if errors.Is(err, gitrepo.ErrNoCommits) {
+		return repo.HeadContains(sha)
+	}
+	if err != nil {
+		return false, err
+	}
+
+	keptHeadAnswers.Lock()
+	kept, found := keptHeadAnswers.answers[worktreePath]
+	keptHeadAnswers.Unlock()
+	if found && kept.head == head && kept.sha == sha {
+		return kept.held, nil
+	}
+
+	held, err := repo.CommitContains(head, sha)
+	if err != nil {
+		return false, err
+	}
+	keptHeadAnswers.Lock()
+	keptHeadAnswers.answers[worktreePath] = keptHeadContains{head: head, sha: sha, held: held}
+	keptHeadAnswers.Unlock()
+	return held, nil
 }
 
 // StencilSource builds the stencil seed pass's Source for worktreePath, given the running binary's identity.

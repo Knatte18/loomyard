@@ -173,6 +173,8 @@ func TestReportReads(t *testing.T) {
 			}
 		}},
 		{"Log walks from a tip as the query shapes it", func(t *testing.T) {
+			// plainCommit accepts every commit but the merge, whose message opens "merge ".
+			plainCommit := func(message string) bool { return strings.HasPrefix(message, "commit ") }
 			tests := []struct {
 				name  string
 				query gitrepo.LogQuery
@@ -184,6 +186,9 @@ func TestReportReads(t *testing.T) {
 				{"every parent since a date", gitrepo.LogQuery{Since: mustParseDate(t, dateS)}, []string{shaM, shaS}},
 				{"path prefix", gitrepo.LogQuery{PathPrefix: "runs"}, []string{shaB, shaA}},
 				{"limit", gitrepo.LogQuery{Limit: 1}, []string{shaM}},
+				{"first parent through a message filter", gitrepo.LogQuery{FirstParent: true, MessageFilter: plainCommit}, []string{shaB, shaA}},
+				{"first parent through a message filter with a limit", gitrepo.LogQuery{FirstParent: true, MessageFilter: plainCommit, Limit: 1}, []string{shaB}},
+				{"message filter with a limit", gitrepo.LogQuery{MessageFilter: plainCommit, Limit: 1}, []string{shaS}},
 			}
 			for _, tt := range tests {
 				got, err := repo.Log(shaM, tt.query)
@@ -193,6 +198,17 @@ func TestReportReads(t *testing.T) {
 				if gotSHAs := logSHAs(got); !reflect.DeepEqual(gotSHAs, tt.want) {
 					t.Errorf("Log(%s) = %v; want %v", tt.name, gotSHAs, tt.want)
 				}
+			}
+
+			// A limited search ends at the commit it keeps, so it succeeds in a copy of the repository that lacks the one before.
+			cut := t.TempDir()
+			if err := os.CopyFS(cut, os.DirFS(dir)); err != nil {
+				t.Fatalf("copy the repository: %v", err)
+			}
+			gitkit.RemoveLooseObject(t, cut, shaA)
+			newest, err := gitrepo.New(cut).Log(shaM, gitrepo.LogQuery{FirstParent: true, MessageFilter: plainCommit, Limit: 1})
+			if err != nil || !reflect.DeepEqual(logSHAs(newest), []string{shaB}) {
+				t.Errorf("Log(limited search with A's object gone) = (%v, %v); want [%s]", logSHAs(newest), err, shaB)
 			}
 
 			byPath, err := repo.Log(shaM, gitrepo.LogQuery{PathPrefix: "runs"})

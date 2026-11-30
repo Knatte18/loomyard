@@ -130,6 +130,10 @@ type LogQuery struct {
 
 	// Limit, when positive, caps the number of commits returned.
 	Limit int
+
+	// MessageFilter, when non-nil, keeps only the commits whose message it accepts.
+	// With a Limit the walk ends at the last commit it keeps, so a search for the newest match reads no further back.
+	MessageFilter func(message string) bool
 }
 
 // LogCommit is one commit from a walk of a commit history.
@@ -214,6 +218,9 @@ func (r *Repo) Log(tip string, q LogQuery) ([]LogCommit, error) {
 
 // logEntry builds the LogCommit for commit and reports whether q keeps it.
 func logEntry(commit *object.Commit, q LogQuery) (LogCommit, bool, error) {
+	if q.MessageFilter != nil && !q.MessageFilter(commit.Message) {
+		return LogCommit{}, false, nil
+	}
 	entry := LogCommit{
 		SHA:       commit.Hash.String(),
 		Tree:      commit.TreeHash.String(),

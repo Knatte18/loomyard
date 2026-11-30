@@ -152,6 +152,12 @@
 // That state is the local refs, the failed-push records and the worktree's detach marker.
 // From it they judge whether a prime or a pair still owes origin a push, with no network call.
 //
+// `OriginCodeTip` keeps its newest reading per slug, and `HeadContains` its newest answer per worktree, for the process.
+// Each is given again, with no history read, while the refs it was read at stay where they were.
+// All of it but a reading's machine is a function of the commits those refs name.
+// The machine also depends on the fabric config, which a kept reading follows only once a ref moves.
+// A status pane or a dobby that asks on every tick then reads only refs for a run that has not moved.
+//
 // **Push classification.** Every push per side goes through `pushClassified`.
 // A branch origin no longer has is not pushed, so a parked push never recreates a branch landed or deleted elsewhere.
 // A task branch origin rewound is not pushed either, because a plain push would restore the dropped commits.
