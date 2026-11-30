@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/heddleengine"
@@ -15,18 +14,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The manifest keys that name no row, skill, passage or file.
-const (
-	promptEngineKey   = "prompt-engine"
-	handWrittenKey    = "hand-written"
-	questionDenyKey   = "question-deny"
-	batchingNudgeItem = "batching-nudge"
-	denyNoticeKey     = "deny-notice"
-	creelTrustKey     = "creel-trust"
-	subagentNoticeKey = "subagent-passage"
-	heddleFilePrefix  = "heddle-file/"
-	sandboxKey        = "sandbox"
-)
+// sandboxKey is the settings item of the sandbox mode.
+const sandboxKey = "sandbox"
 
 // manifestArtifact names the artifact a candidate item must be found in.
 type manifestArtifact int
@@ -120,9 +109,9 @@ func manifestInputsFor(launch preparedLaunch) manifestInputs {
 		add(shuttleengine.ManifestItem{Channel: channel, Key: key, Delivery: shuttleengine.DeliveryDelivered}, artifactLaunchLine, text)
 	}
 
-	promptKey := promptEngineKey
+	promptKey := shuttleengine.PromptEngineKey
 	if spec.HandWrittenPrompt {
-		promptKey = handWrittenKey
+		promptKey = shuttleengine.HandWrittenPromptKey
 	}
 	add(shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPromptEngine, Key: promptKey, Delivery: shuttleengine.DeliveryDelivered}, artifactResolved, "")
 	for _, passage := range launch.standing.Passages {
@@ -135,7 +124,7 @@ func manifestInputsFor(launch preparedLaunch) manifestInputs {
 	}
 	// A CLAUDE.md Codex reads itself is delivered by the fallback filename, and any other by the pointer naming it.
 	fallback := onLine("project_doc_fallback_filenames=" + tomlArray([]string{instructionFallbackFile}))
-	for _, directory := range directoriesDownTo(launch.found.root, launch.workDir) {
+	for _, directory := range shuttleengine.DirectoriesDownTo(launch.found.root, launch.workDir) {
 		file := filepath.Join(directory, instructionFallbackFile)
 		if !fileExists(file) {
 			continue
@@ -149,7 +138,7 @@ func manifestInputsFor(launch preparedLaunch) manifestInputs {
 		delivered(shuttleengine.ChannelInstructionSource, filepath.ToSlash(relative), text)
 	}
 	for _, entry := range launch.standing.FileEntries {
-		add(shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: heddleFilePrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
+		add(shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: shuttleengine.HeddleFileKeyPrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
 			artifactOverrideFile, entry.Text)
 	}
 
@@ -176,18 +165,18 @@ func manifestInputsFor(launch preparedLaunch) manifestInputs {
 		}
 	}
 
-	delivered(shuttleengine.ChannelGuard, questionDenyKey, hookCommand(questionDenyCommand()))
+	delivered(shuttleengine.ChannelGuard, shuttleengine.QuestionDenyKey, hookCommand(questionDenyCommand()))
 	for _, row := range shellguard.Rows(foregroundPhrase, launch.refuseRaw) {
 		delivered(shuttleengine.ChannelGuard, row.Name, hookCommand(guardCommand(row)))
 	}
-	delivered(shuttleengine.ChannelBatchingNudge, batchingNudgeItem, hookCommand(batchingNudgeHookCommand(launch.batchingStatePath)))
+	delivered(shuttleengine.ChannelBatchingNudge, shuttleengine.BatchingNudgeKey, hookCommand(batchingNudgeHookCommand(launch.batchingStatePath)))
 
 	if notice := denyNotice(launch.tools.questionDeny, launch.tools.guards); notice != "" {
-		delivered(shuttleengine.ChannelNotice, denyNoticeKey, inSetting(notice))
+		delivered(shuttleengine.ChannelNotice, shuttleengine.DenyNoticeKey, inSetting(notice))
 	}
-	delivered(shuttleengine.ChannelNotice, creelTrustKey, inSetting(shuttleengine.CreelTrustSentence))
+	delivered(shuttleengine.ChannelNotice, shuttleengine.CreelTrustKey, inSetting(shuttleengine.CreelTrustSentence))
 	if launch.subagentPassage != "" {
-		delivered(shuttleengine.ChannelNotice, subagentNoticeKey, inSetting(launch.subagentPassage))
+		delivered(shuttleengine.ChannelNotice, shuttleengine.SubagentPassageKey, inSetting(launch.subagentPassage))
 	}
 
 	setting := func(key, detail, text string) {
@@ -197,16 +186,4 @@ func manifestInputsFor(launch preparedLaunch) manifestInputs {
 	setting(sandboxKey, launch.sandboxMode, " -s "+launch.sandboxMode)
 	setting(developerInstructionsKey, fmt.Sprintf("%d bytes", len(developerInstructionsSetting(launch.instructions))), developerInstructionsKey+"=")
 	return in
-}
-
-// directoriesDownTo returns root, each directory below it on the way to dir, and dir, outermost first.
-// dir must be root or lie below it.
-func directoriesDownTo(root, dir string) []string {
-	directories := []string{dir}
-	for dir != root && filepath.Dir(dir) != dir {
-		dir = filepath.Dir(dir)
-		directories = append(directories, dir)
-	}
-	slices.Reverse(directories)
-	return directories
 }

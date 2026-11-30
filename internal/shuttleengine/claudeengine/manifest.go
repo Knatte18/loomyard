@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
@@ -18,18 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-)
-
-// The manifest keys that name no row, skill, passage or file.
-const (
-	promptEngineKey   = "prompt-engine"
-	handWrittenKey    = "hand-written"
-	questionDenyKey   = "question-deny"
-	batchingNudgeItem = "batching-nudge"
-	denyNoticeKey     = "deny-notice"
-	creelTrustKey     = "creel-trust"
-	subagentNoticeKey = "subagent-passage"
-	heddleFilePrefix  = "heddle-file/"
 )
 
 // localInstructionFileName is the instruction file of a directory that Claude Code reads beside its CLAUDE.md.
@@ -167,9 +154,9 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 		add(channel, key, "", shuttleengine.DeliveryNative, artifactResolved, "")
 	}
 
-	promptKey := promptEngineKey
+	promptKey := shuttleengine.PromptEngineKey
 	if spec.HandWrittenPrompt {
-		promptKey = handWrittenKey
+		promptKey = shuttleengine.HandWrittenPromptKey
 	}
 	delivered(shuttleengine.ChannelPromptEngine, promptKey, artifactResolved, "")
 	for _, passage := range launch.standing.Passages {
@@ -186,7 +173,7 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 			native(shuttleengine.ChannelInstructionSource, file.Name)
 		}
 	}
-	for _, dir := range directoriesDownTo(root, workDir) {
+	for _, dir := range shuttleengine.DirectoriesDownTo(root, workDir) {
 		file := filepath.Join(dir, instructionFileName)
 		if _, err := os.Stat(file); err != nil {
 			continue
@@ -196,7 +183,7 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 		native(shuttleengine.ChannelInstructionSource, filepath.ToSlash(relative))
 	}
 	for _, entry := range launch.standing.FileEntries {
-		add(shuttleengine.ChannelInstructionSource, heddleFilePrefix+entry.Slug, entry.Engine, shuttleengine.DeliveryNative, artifactLocalFile, entry.Text)
+		add(shuttleengine.ChannelInstructionSource, shuttleengine.HeddleFileKeyPrefix+entry.Slug, entry.Engine, shuttleengine.DeliveryNative, artifactLocalFile, entry.Text)
 	}
 
 	if len(spec.Skills) > 0 {
@@ -217,7 +204,7 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 
 	claudeDenyKeys := map[string]string{
 		steerWebsterForkDeny:     shuttleengine.WebsterForkDenyKey,
-		steerAskUserQuestionDeny: questionDenyKey,
+		steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey,
 	}
 	for _, deny := range claudeDenies() {
 		delivered(shuttleengine.ChannelGuard, claudeDenyKeys[deny.steer], artifactSettings, jsonString(deny.command))
@@ -226,14 +213,14 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 		delivered(shuttleengine.ChannelGuard, row.Name, artifactSettings, jsonString(renderShellGuard(row).command))
 	}
 	statePath := path.Join(path.Dir(launch.eventsPathForHook), batchingNudgeStateFileName)
-	delivered(shuttleengine.ChannelBatchingNudge, batchingNudgeItem, artifactSettings, jsonString(batchingNudgeHookCommand(shQuote(statePath))))
+	delivered(shuttleengine.ChannelBatchingNudge, shuttleengine.BatchingNudgeKey, artifactSettings, jsonString(batchingNudgeHookCommand(shQuote(statePath))))
 
 	if launch.notice != "" {
-		delivered(shuttleengine.ChannelNotice, denyNoticeKey, artifactAppendedPrompt, launch.notice)
+		delivered(shuttleengine.ChannelNotice, shuttleengine.DenyNoticeKey, artifactAppendedPrompt, launch.notice)
 	}
-	delivered(shuttleengine.ChannelNotice, creelTrustKey, artifactAppendedPrompt, shuttleengine.CreelTrustSentence)
+	delivered(shuttleengine.ChannelNotice, shuttleengine.CreelTrustKey, artifactAppendedPrompt, shuttleengine.CreelTrustSentence)
 	if launch.subagentPassage != "" {
-		delivered(shuttleengine.ChannelNotice, subagentNoticeKey, artifactAppendedPrompt, launch.subagentPassage)
+		delivered(shuttleengine.ChannelNotice, shuttleengine.SubagentPassageKey, artifactAppendedPrompt, launch.subagentPassage)
 	}
 
 	in.candidates = append(in.candidates, manifestCandidate{
@@ -247,18 +234,6 @@ func (c *Claude) manifestInputsFor(launch preparedLaunch) (manifestInputs, error
 		artifact: artifactSettings,
 	})
 	return in, nil
-}
-
-// directoriesDownTo returns root, each directory below it on the way to dir, and dir, outermost first.
-// dir must be root or lie below it.
-func directoriesDownTo(root, dir string) []string {
-	directories := []string{dir}
-	for dir != root && filepath.Dir(dir) != dir {
-		dir = filepath.Dir(dir)
-		directories = append(directories, dir)
-	}
-	slices.Reverse(directories)
-	return directories
 }
 
 // jsonString returns s as the JSON string a settings document holds it as.

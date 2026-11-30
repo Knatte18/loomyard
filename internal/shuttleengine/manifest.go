@@ -6,6 +6,7 @@ package shuttleengine
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -20,6 +21,26 @@ const manifestsDirName = "manifests"
 
 // WebsterForkDenyKey is the guard item key of the `lym webster` fork deny.
 const WebsterForkDenyKey = "webster-fork-deny"
+
+// The item keys that name no guard row, skill, passage or file, which every engine spells the same way.
+const (
+	// PromptEngineKey is the prompt-engine item of a prompt rendered for the engine.
+	PromptEngineKey = "prompt-engine"
+	// HandWrittenPromptKey is the prompt-engine item of a prompt marked hand-written.
+	HandWrittenPromptKey = "hand-written"
+	// QuestionDenyKey is the guard item of the question-tool deny.
+	QuestionDenyKey = "question-deny"
+	// BatchingNudgeKey is the item of the batching nudge hook.
+	BatchingNudgeKey = "batching-nudge"
+	// DenyNoticeKey is the notice item that announces the denies.
+	DenyNoticeKey = "deny-notice"
+	// CreelTrustKey is the notice item of the creel trust sentence.
+	CreelTrustKey = "creel-trust"
+	// SubagentPassageKey is the notice item of the subagent passage.
+	SubagentPassageKey = "subagent-passage"
+	// HeddleFileKeyPrefix opens the key of an instruction file entry, followed by the entry's slug.
+	HeddleFileKeyPrefix = "heddle-file/"
+)
 
 // ErrHookUnrun is the error a hook runner returns for a hook it lists without running.
 var ErrHookUnrun = errors.New("shuttle: plugin hook not run")
@@ -132,6 +153,18 @@ func MissingItems(from, in Manifest) []ManifestItem {
 		}
 	}
 	return missing
+}
+
+// DirectoriesDownTo returns root, each directory below it on the way to dir, and dir, outermost first.
+// dir must be root or lie below it.
+func DirectoriesDownTo(root, dir string) []string {
+	directories := []string{dir}
+	for dir != root && filepath.Dir(dir) != dir {
+		dir = filepath.Dir(dir)
+		directories = append(directories, dir)
+	}
+	slices.Reverse(directories)
+	return directories
 }
 
 // copyManifest copies the launch manifest of runDir to `<root>/manifests/<runID>.json`.
