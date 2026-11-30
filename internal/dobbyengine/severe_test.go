@@ -399,6 +399,16 @@ func TestSevereHalts_StallChase(t *testing.T) {
 			},
 		},
 		{
+			name: "AParkedRunIsNeverChased",
+			setup: func(h *passHarness, _ *noticeFake, _ *severeFake) {
+				h.fake.runs = []RunView{parkedRun("task", true)}
+			},
+			act: func(h *passHarness, _ *noticeFake, _ *severeFake) {
+				h.probeAfter(11 * time.Minute)
+				h.probeAfter(time.Hour)
+			},
+		},
+		{
 			name:  "APausedRunIsNeverChased",
 			setup: func(_ *passHarness, f *noticeFake, _ *severeFake) { f.pause.Covered = true },
 			act:   func(h *passHarness, _ *noticeFake, _ *severeFake) { h.probeAfter(time.Hour) },

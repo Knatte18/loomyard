@@ -137,7 +137,8 @@ func BuildView(in ViewInput) View {
 		}
 	}
 
-	taken := slotsTaken(slotRuns, in.Record)
+	// The driver locks the run views carry stand in for the dobby's own passes in flight, which no reader outside it sees.
+	taken := slotsTaken(slotRuns, in.Record, func(string) bool { return false })
 	slots := in.Config.MaxRuns - taken
 	hubSlots := 0
 	if in.Hub != nil {

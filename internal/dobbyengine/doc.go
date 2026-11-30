@@ -110,8 +110,35 @@
 // The slot rule:
 //
 //   - A run whose RunView carries NoSlot takes no slot under `beam.max_runs`.
-//     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members.
+//     NoSlot marks a pawl run whose landing hold does not stand, while it only waits on its members,
+//     and a parked run with a dependency pending.
 //   - A run whose RunView carries EntryEnded takes no slot either, whatever batten's state says.
+//   - A parked run with no dependency pending takes a slot only while a resume of it is in flight
+//     or its batten or child driver lock is held.
+//
+// The parked runs:
+//
+//   - A parked run is one runfsm judges Parked from its committed park mark.
+//     Its verdict waits, so the pass planning gives it no pass at a start, a lift or a probe tick,
+//     and the dobby's start after a hub start, a beam start or a hibernate wake leaves its session and window closed.
+//     The run notices and the stall chase skip it, so it is never reported as a dead driver,
+//     but for the resume cap's notice below.
+//     Its pair stays local and is no leftover.
+//   - While Pending lists a dependency of its entry, the dobby ends its processes, its reed session and with it its window,
+//     once per park, through Deps.CloseParked, which reads the committed park mark itself.
+//     It closes none with a pass in flight, a held batten or child driver lock or a cancel under way,
+//     and a failed close is retried.
+//   - Once nothing is pending, the dobby resumes it before the start step starts any task.
+//     The resume counts under the same beam.max_runs.
+//     It skips a run whose resume is in flight or whose batten or child driver lock is held,
+//     one whose verdict waits on anything but the park, one a cancel is under way for, and one a pause or hold covers.
+//     Each resume spawns the run's pass through Deps.ResumePass and takes a slot before the next is weighed,
+//     so a parked run that finds no free slot is first in line for the next one.
+//     A spawn that fails takes no slot and is a failing pass of the run.
+//   - RunState.Park counts the spawned resumes, and the count resets once the run reads unparked or a dependency pending.
+//     After Deps.ParkResumeCap resumes with the mark still committed the dobby resumes it no more,
+//     and posts one dead-driver notice naming the cap.
+//     Its way forward is `lym loom goto --to <row>` to the run's own row in the task worktree, then `lym loom resume`.
 //
 // The leftover pairs:
 //

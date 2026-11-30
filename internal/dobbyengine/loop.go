@@ -110,6 +110,17 @@ type Deps struct {
 	// It runs in its own process group with the prime's anchor as its working directory, and the spawn is logged at Info.
 	// The pass registers itself in `internal/runproc`, so dobby registers nothing; the channel delivers the exit once.
 	SpawnPass func(slug string, continuePass, noReopen bool) (<-chan PassExit, error)
+	// ResumePass starts the resume pass of the parked run slug.
+	// That is a full pass that reopens the run's window, with the hidden flag that sets the park aside.
+	// It runs and delivers its exit as SpawnPass does.
+	// A nil ResumePass resumes no parked run.
+	ResumePass func(slug string) (<-chan PassExit, error)
+	// ParkResumeCap caps the resumes of a parked run whose park mark stays committed.
+	// At the cap the dobby leaves the run to the orch.
+	ParkResumeCap int
+	// CloseParked ends the processes, the reed session and with it the terminal window of the parked run slug.
+	// It acts only on a run whose committed park mark it reads; a nil CloseParked closes nothing.
+	CloseParked func(ctx context.Context, slug string) error
 	// TearDownLeftovers starts the teardown of the leftover pairs, each by the kind that decides how it goes.
 	// The channel delivers once, mapping each slug to nil when its pair was removed and to the reason otherwise.
 	// A nil TearDownLeftovers tears nothing down.
@@ -422,6 +433,10 @@ type daemon struct {
 	landed []string
 	// doneRunClears guards each failing clear of a done run by its slug.
 	doneRunClears logger.EpisodeSet
+	// parkCloses guards each failing close of a parked run by its slug.
+	parkCloses logger.EpisodeSet
+	// parkCapNotices guards each failing post or record of a parked run's resume-cap notice by its slug.
+	parkCapNotices logger.EpisodeSet
 
 	// tickCtx is the context of the tick in flight, for the seams a pass exit reaches.
 	tickCtx context.Context
@@ -769,6 +784,12 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.runWatch(ctx, now)
 		d.gateHolds(ctx, now)
 		d.settleFronts(ctx)
+		if err := d.settleParkedRuns(ctx, now); err != nil {
+			return err
+		}
+		if err := d.resumeParkedRuns(ctx, now); err != nil {
+			return err
+		}
 		if err := d.startReady(ctx, now); err != nil {
 			return err
 		}

@@ -81,6 +81,8 @@ type fakeSubstrates struct {
 	driverLockHeld bool
 	// battenAlive is whether a registered batten process reads alive.
 	battenAlive bool
+	// parked is whether the run reads parked from its committed park mark.
+	parked bool
 	// driverPID is the pid of the registered driver, when driverFound.
 	driverPID   int
 	driverFound bool
@@ -157,8 +159,12 @@ func (f *fakeSubstrates) teardown() *Teardown {
 			return f.strands, nil
 		},
 		battenAlive: func(string) (bool, error) { return f.battenAlive, nil },
-		driverPID:   func(string) (int, bool) { return f.driverPID, f.driverFound },
-		paused:      func(string) (bool, bool, error) { return f.paused, f.hubEntry, f.pausedErr },
+		parked: func(string) (bool, error) {
+			f.calls = append(f.calls, "parked")
+			return f.parked, nil
+		},
+		driverPID: func(string) (int, bool) { return f.driverPID, f.driverFound },
+		paused:    func(string) (bool, bool, error) { return f.paused, f.hubEntry, f.pausedErr },
 		awaitOrPass: func(_ context.Context, _ string, paused, hubEntry bool, retry string) error {
 			f.calls = append(f.calls, "awaitOrPass")
 			f.awaitSeen = awaitCall{paused: paused, hubEntry: hubEntry, retry: retry}

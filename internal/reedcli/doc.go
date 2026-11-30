@@ -11,7 +11,8 @@
 //
 // In a task pair, `down` first calls `pairteardown.Teardown.EndBeforeSessionDown`, then kills the session.
 // The pre-step reads local state only and never waits at the network gate.
-// A run that is running and unpaused is refused.
+// A run that is running and unpaused is refused, unless it is parked and nothing works on it.
+// Parked is read from the committed park mark.
 // The way forward is `lym tender pause <slug>`, then `lym reed down` again.
 // The session stays live in each refusal.
 // The envelope carries `ended_processes`, the `{pid, role}` of each process ended.

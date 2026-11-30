@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -262,7 +263,12 @@ func InstallFarm(tb testing.TB, bin string) string {
 		tb.Fatal(err)
 	}
 	installed := filepath.Join(tb.TempDir(), filepath.Base(bin))
-	if err := os.WriteFile(installed, data, 0o755); err != nil {
+	// No process forks while the file is open for writing:
+	// a child forked then holds the write until it execs, and a start of the installed file fails with "text file busy".
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(installed, data, 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
 		tb.Fatal(err)
 	}
 	return installed

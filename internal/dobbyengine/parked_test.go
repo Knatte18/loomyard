@@ -1,0 +1,313 @@
+// parked_test.go pins the dobby's handling of a parked run:
+// its slot, its close while a dependency is pending, its resume ahead of new starts and the resume cap.
+
+package dobbyengine
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// parkRow is the row the parked runs of these tests wait at.
+const parkRow = "Dependency-Await"
+
+// parkedRun is a run judged parked at parkRow, whose verdict waits on the park alone.
+// pending says whether a dependency of its entry is pending, which the run listing also marks as NoSlot.
+func parkedRun(slug string, pending bool) RunView {
+	return RunView{
+		Slug: slug, State: runStateRunning, Run: runfsm.Parked, Producer: producerRunShed,
+		Verdict:           runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonParked, State: runfsm.Parked, ParkedAt: parkRow},
+		DependencyPending: pending, NoSlot: pending,
+	}
+}
+
+// parkFake records the parked-run seams the harness's daemon calls.
+type parkFake struct {
+	// resumed holds the slug of each resume pass spawned, in order; hold keeps those passes in flight.
+	resumed []string
+	hold    bool
+	open    map[string]chan PassExit
+	// closed holds the slug of each close, in order; closeErrs answers the closes in turn.
+	closed    []string
+	closeErrs []error
+	// posted holds each run notice posted, a failed post included; postErrs answers the posts in turn.
+	posted   []string
+	postErrs []error
+	// childReads holds each slug the run notices read.
+	childReads []string
+}
+
+// withParkSeams wires the parked-run seams of h's daemon to a fresh parkFake under a resume cap of 3.
+func withParkSeams(h *passHarness) *parkFake {
+	fake := &parkFake{open: map[string]chan PassExit{}}
+	h.d.deps.ParkResumeCap = 3
+	h.d.deps.ResumePass = func(slug string) (<-chan PassExit, error) {
+		fake.resumed = append(fake.resumed, slug)
+		exit := make(chan PassExit, 1)
+		if fake.hold {
+			fake.open[slug] = exit
+			return exit, nil
+		}
+		exit <- PassExit{}
+		return exit, nil
+	}
+	h.d.deps.CloseParked = func(_ context.Context, slug string) error {
+		fake.closed = append(fake.closed, slug)
+		if len(fake.closeErrs) == 0 {
+			return nil
+		}
+		err := fake.closeErrs[0]
+		fake.closeErrs = fake.closeErrs[1:]
+		return err
+	}
+	h.d.deps.RunNotices.Post = func(_ context.Context, _, line string) error {
+		fake.posted = append(fake.posted, line)
+		return failNext(&fake.postErrs)
+	}
+	h.d.deps.RunNotices.ReadChild = func(slug string) (ChildReading, bool, error) {
+		fake.childReads = append(fake.childReads, slug)
+		return ChildReading{}, false, nil
+	}
+	return fake
+}
+
+func TestParkedRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("a parked run with a dependency pending takes no slot, gets no pass or notice and is closed once", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", true))
+		park := withParkSeams(h)
+		h.fake.maxRuns = 1
+		h.fake.tasks = []TaskView{readyTask("a")}
+		// The released task's first pass stays in flight, so the second tick does not start it again.
+		h.fake.hold = true
+		h.d.owesAll = true
+
+		h.tick(true)
+		h.tick(true)
+
+		if got := h.fake.spawnsOf("p"); len(got) != 0 {
+			t.Errorf("passes of the parked run = %+v; want none", got)
+		}
+		if got := h.fake.spawnsOf("a"); len(got) != 1 {
+			t.Errorf("first passes of the released task = %d; want 1, since the parked run takes no slot", len(got))
+		}
+		if !slices.Equal(park.closed, []string{"p"}) || len(park.resumed) != 0 {
+			t.Errorf("closes %q, resumes %q; want the one close and no resume", park.closed, park.resumed)
+		}
+		if slices.Contains(park.childReads, "p") || len(park.posted) != 0 {
+			t.Errorf("run notice reads %q, posts %q; want the parked run read for no notice", park.childReads, park.posted)
+		}
+		if got := h.stateOf("p").Park; got != (ParkState{Closed: true}) {
+			t.Errorf("park memory = %+v; want the close recorded", got)
+		}
+	})
+
+	t.Run("a parked run read unparked before its mark's commit is driven and never closed", func(t *testing.T) {
+		t.Parallel()
+		run := runningRun("p")
+		run.DependencyPending = true
+		h := newPassHarness(t, run)
+		park := withParkSeams(h)
+
+		h.tick(true)
+
+		if len(h.fake.spawnsOf("p")) != 1 || len(park.closed) != 0 || len(park.resumed) != 0 {
+			t.Errorf("passes %+v, closes %q, resumes %q; want the run driven and no close or resume", h.fake.spawned, park.closed, park.resumed)
+		}
+	})
+
+	t.Run("no close goes while a driver lock of the run is held, and a failed close is tried again", func(t *testing.T) {
+		t.Parallel()
+		locked := parkedRun("p", true)
+		locked.DriverLockHeld = true
+		h := newPassHarness(t, locked)
+		park := withParkSeams(h)
+		park.closeErrs = []error{errors.New("tmux refused")}
+
+		h.tick(true)
+		if len(park.closed) != 0 {
+			t.Fatalf("closes with the driver lock held = %q; want none", park.closed)
+		}
+		h.fake.runs[0].DriverLockHeld, h.fake.runs[0].ChildDriverLockHeld = false, true
+		h.tick(true)
+		if len(park.closed) != 0 {
+			t.Fatalf("closes with the child driver lock held = %q; want none", park.closed)
+		}
+		h.fake.runs[0].ChildDriverLockHeld = false
+		h.tick(true)
+		h.tick(true)
+		h.tick(true)
+		if !slices.Equal(park.closed, []string{"p", "p"}) || !h.stateOf("p").Park.Closed {
+			t.Errorf("closes = %q, park memory %+v; want the failed close and its retry, then none", park.closed, h.stateOf("p").Park)
+		}
+	})
+
+	t.Run("no close goes while a resume pass of the run is in flight or a cancel is under way", func(t *testing.T) {
+		t.Parallel()
+		cancelling := parkedRun("c", true)
+		cancelling.CancelMarker = true
+		h := newPassHarness(t, parkedRun("p", false), cancelling)
+		park := withParkSeams(h)
+		park.hold = true
+
+		h.tick(true)
+		h.fake.runs[0] = parkedRun("p", true)
+		h.tick(true)
+
+		if !slices.Equal(park.resumed, []string{"p"}) || len(park.closed) != 0 {
+			t.Errorf("resumes %q, closes %q; want the one resume and no close", park.resumed, park.closed)
+		}
+	})
+
+	t.Run("a run read unparked again drops its park memory", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", true))
+		withParkSeams(h)
+		h.tick(true)
+
+		h.fake.runs[0] = runningRun("p")
+		h.tick(true)
+
+		if got := h.stateOf("p").Park; got != (ParkState{}) {
+			t.Errorf("park memory = %+v; want none", got)
+		}
+	})
+
+	t.Run("a resume pass that fails to spawn is a failing pass and does not count toward the cap", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", false))
+		withParkSeams(h)
+		h.d.deps.ResumePass = func(string) (<-chan PassExit, error) { return nil, errors.New("spawn refused") }
+
+		h.tick(true)
+
+		if got := h.stateOf("p"); got.FailingPassCount != 1 || got.Park != (ParkState{}) {
+			t.Errorf("failing passes %d, park memory %+v; want one failing pass and no resume counted", got.FailingPassCount, got.Park)
+		}
+	})
+
+	t.Run("a parked run with nothing pending resumes before a released task starts", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", false))
+		park := withParkSeams(h)
+		park.hold = true
+		h.fake.maxRuns = 1
+		h.fake.tasks = []TaskView{readyTask("a")}
+
+		h.tick(true)
+
+		if !slices.Equal(park.resumed, []string{"p"}) || len(h.fake.spawnsOf("a")) != 0 || len(park.closed) != 0 {
+			t.Errorf("resumes %q, first passes of the task %d, closes %q; want the resume alone", park.resumed, len(h.fake.spawnsOf("a")), park.closed)
+		}
+	})
+
+	t.Run("a parked run is not resumed while anything but the park holds it or the catch-up is owed", func(t *testing.T) {
+		t.Parallel()
+		heldElsewhere := parkedRun("held", false)
+		heldElsewhere.Verdict.Reason = runfsm.ReasonHeld
+		cancelling := parkedRun("cancelling", false)
+		cancelling.CancelMarker = true
+		h := newPassHarness(t, parkedRun("pending", true), parkedRun("paused", false), heldElsewhere, cancelling, parkedRun("away", false))
+		park := withParkSeams(h)
+		h.fake.covers["paused"] = true
+		if err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+			s.Runs = map[string]RunState{"away": {OwnedElsewhere: true}}
+			return nil
+		}); err != nil {
+			t.Fatalf("UpdateState() = %v; want nil", err)
+		}
+
+		h.tick(true)
+		// A pass exit earlier in a tick can leave the catch-up owed by the time the resume step runs.
+		h.d.catchUpOwed = true
+		h.d.runs = []RunView{parkedRun("free", false)}
+		if err := h.d.resumeParkedRuns(context.Background(), h.clock.now()); err != nil {
+			t.Fatalf("resumeParkedRuns() = %v; want nil", err)
+		}
+
+		if len(park.resumed) != 0 {
+			t.Errorf("resumes = %q; want none", park.resumed)
+		}
+	})
+
+	t.Run("a tick between a resume and the clear of the mark ends nothing, counts the run and resumes it once", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", false))
+		park := withParkSeams(h)
+		park.hold = true
+		h.fake.maxRuns = 1
+		h.fake.tasks = []TaskView{readyTask("a")}
+
+		h.tick(true)
+		h.tick(true)
+		park.open["p"] <- PassExit{}
+		h.fake.runs[0].ChildDriverLockHeld = true
+		h.tick(true)
+
+		if !slices.Equal(park.resumed, []string{"p"}) || len(park.closed) != 0 || len(h.fake.spawnsOf("a")) != 0 {
+			t.Errorf("resumes %q, closes %q, first passes of the task %d; want the one resume, no close and the slot kept",
+				park.resumed, park.closed, len(h.fake.spawnsOf("a")))
+		}
+	})
+
+	t.Run("with more parked runs ready than free slots only as many as are free resume", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("a", false), parkedRun("b", false), parkedRun("c", false))
+		park := withParkSeams(h)
+		park.hold = true
+		h.fake.maxRuns = 2
+
+		h.tick(true)
+
+		if !slices.Equal(park.resumed, []string{"a", "b"}) {
+			t.Errorf("resumes = %q; want the first two", park.resumed)
+		}
+	})
+
+	t.Run("after the cap's resumes with the mark committed it resumes no more and notices until one post goes out", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", false))
+		park := withParkSeams(h)
+		park.postErrs = []error{errors.New("creel down")}
+
+		for range 4 {
+			h.tick(true)
+		}
+		if h.stateOf("p").Park.CapNoticed {
+			t.Fatalf("park memory after the failed post = %+v; want the notice still owed", h.stateOf("p").Park)
+		}
+		for range 3 {
+			h.tick(true)
+		}
+
+		const notice = "[dobby notice] p: parked at Dependency-Await; driver dead: resumed 3 times, the cap of 3, with the park mark still committed; " +
+			"way forward: run `lym loom goto --to Dependency-Await` in the task worktree, which clears the park mark and leaves the run paused, then `lym loom resume`"
+		if len(park.resumed) != 3 || !slices.Equal(park.posted, []string{notice, notice}) || !h.stateOf("p").Park.CapNoticed {
+			t.Errorf("resumes %q, posts %q, park memory %+v; want three resumes, the failed post and its retry of %q, then none",
+				park.resumed, park.posted, h.stateOf("p").Park, notice)
+		}
+	})
+
+	t.Run("a pending dependency resets the resume count", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedRun("p", false))
+		park := withParkSeams(h)
+		h.tick(true)
+		h.tick(true)
+
+		h.fake.runs[0] = parkedRun("p", true)
+		h.tick(true)
+
+		if got := h.stateOf("p").Park; got.Resumes != 0 || len(park.resumed) != 2 {
+			t.Errorf("park memory %+v after %d resumes; want the count reset", got, len(park.resumed))
+		}
+	})
+}

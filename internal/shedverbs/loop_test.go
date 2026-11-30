@@ -1219,11 +1219,13 @@ func TestLoop_RefusalsBeforeAnyStep(t *testing.T) {
 }
 
 // TestLoop_ArbiterAttemptConsumedByTheWaiter pins the one path no refusal covers: a ConsumeAttempt returning nil runs once with the flag's value before the loop is spawned or any child started, and neither the loop nor its children carry the attempt.
+// The loop and its children do carry the armed child flags.
 func TestLoop_ArbiterAttemptConsumedByTheWaiter(t *testing.T) {
 	tiergate.Require(t, 0)
 	w := newWaitWorld(t, halting(shedengine.StateAwaiting, "", 1))
 	w.setStatus("A", shedengine.StateBlocked, 0)
 	w.spec.Caller = "orch"
+	w.spec.Loop.ChildFlags = []string{"--full"}
 	var consumed []string
 	var spawnedBeforeHook, childrenBeforeHook int
 	w.spec.Hooks.ConsumeAttempt = func(_ context.Context, attempt string) error {
@@ -1255,6 +1257,9 @@ func TestLoop_ArbiterAttemptConsumedByTheWaiter(t *testing.T) {
 	for _, argv := range append([][]string{loopArgv}, childArgvs(w.requests)...) {
 		if slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, ArbiterAttemptFlag) }) {
 			t.Errorf("argv %v carries the arbiter attempt; want it dropped", argv)
+		}
+		if !slices.Contains(argv, "--full") {
+			t.Errorf("argv %v lacks the armed child flag --full", argv)
 		}
 	}
 

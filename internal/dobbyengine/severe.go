@@ -179,7 +179,8 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 	for _, run := range d.runs {
 		recorded := current.Runs[run.Slug].Severe
 		next := recorded
-		driven := run.State == runStateRunning && !run.CancelMarker
+		// A parked run has no driver at work by design, so its dead driver is no stall.
+		driven := run.State == runStateRunning && !run.CancelMarker && !parked(run)
 		level, err := seams.Level(run.Slug)
 		if err != nil {
 			d.severeFailures.Fail(run.Slug+"|level", "dobbyengine: the run's autonomy level is unreadable; no severe post or chase", "slug", run.Slug, "error", err)

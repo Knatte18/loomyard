@@ -35,3 +35,4 @@ A term settled that this list lacks is added here, in lym's repository at `inter
 - **pair**: a task's code worktree together with its records worktree.
 - **pusher**: the background process that brings one worktree's run commits to origin in order.
 - **move note**: what a cancelled run learned, written for the fresh run that replaces it. Never: hand-back, handoff.
+- **parked run**: a run held at a dependency wait row until its dependencies land, holding no run place, session or window; a halted run whose live driver waits for the resume line has a parked driver and is not a parked run. Never: sleeping run, suspended run, parked run for a halted run.

@@ -26,6 +26,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/creelcli"
@@ -51,6 +52,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -451,7 +453,19 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		ClearDoneRun: func(slug string) (bool, error) { return battencli.ClearDoneRun(prime, slug) },
 		SpawnPass: func(slug string, continuePass, noReopen bool) (<-chan dobbyengine.PassExit, error) {
-			return spawnPass(geom, slug, continuePass, noReopen)
+			return spawnPass(geom, passArgs(slug, continuePass, noReopen, false))
+		},
+		ResumePass: func(slug string) (<-chan dobbyengine.PassExit, error) {
+			return spawnPass(geom, passArgs(slug, false, false, true))
+		},
+		ParkResumeCap: battenshed.RespawnCap,
+		CloseParked: func(ctx context.Context, slug string) error {
+			pair, err := pairLocation(prime, slug)
+			if err != nil {
+				return err
+			}
+			_, err = reedcli.DownWorktree(ctx, pair)
+			return err
 		},
 		TearDownLeftovers: func(pairs []dobbyengine.LeftoverPair) <-chan map[string]error {
 			return tearDownLeftovers(prime, pairs, fabricengine.RunStartReconcileOptions())
@@ -1258,19 +1272,28 @@ func pairLocation(prime *lymcwd.Location, slug string) (*lymcwd.Location, error)
 	return pair, nil
 }
 
-// spawnPass starts `<lym> batten run <slug>` for geom as its own process, in the prime's anchor.
-// It delivers the process's exit once, which reaps it.
-// The pass registers itself in the run-process registry as the run's batten, so dobby registers nothing.
-func spawnPass(geom dobbyengine.Geometry, slug string, continuePass, noReopen bool) (<-chan dobbyengine.PassExit, error) {
-	if testing.Testing() {
-		return nil, dobbyengine.ErrSpawnUnderTest
-	}
+// passArgs returns the arguments of a `lym batten run <slug>` pass with the hidden flags asked for.
+// resumeParked marks the dobby's resume pass of a parked run, which sets the park aside.
+func passArgs(slug string, continuePass, noReopen, resumeParked bool) []string {
 	args := []string{"batten", "run", slug}
 	if continuePass {
 		args = append(args, "--continue-pass")
 	}
 	if noReopen {
 		args = append(args, "--no-reopen")
+	}
+	if resumeParked {
+		args = append(args, "--"+shedrun.ResumeParkedFlag)
+	}
+	return args
+}
+
+// spawnPass starts `<lym>` with args, a batten pass passArgs built, for geom as its own process, in the prime's anchor.
+// It delivers the process's exit once, which reaps it.
+// The pass registers itself in the run-process registry as the run's batten, so dobby registers nothing.
+func spawnPass(geom dobbyengine.Geometry, args []string) (<-chan dobbyengine.PassExit, error) {
+	if testing.Testing() {
+		return nil, dobbyengine.ErrSpawnUnderTest
 	}
 	output := &tailBuffer{limit: passErrorTailBytes}
 	cmd := exec.Command(geom.LymExecutable, args...)

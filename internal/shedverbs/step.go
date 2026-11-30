@@ -304,7 +304,7 @@ func RunUntilStop(ctx context.Context, spec *Spec, argv []string, attempt, by st
 	if err := shedengine.RecordResumer(spec.StatusPath, spec.StatusLockPath, by); err != nil {
 		logger.Warn("shed: caller label not recorded", "error", err.Error())
 	}
-	return runUntilStop(ctx, spec, argv, out)
+	return runUntilStop(ctx, spec, append(slices.Clone(argv), spec.Loop.ChildFlags...), out)
 }
 
 // DetachedLoopID returns the loop id that cmd's hidden flags carry in the loop's keeper or in the loop process itself.
@@ -353,6 +353,7 @@ func stepCmd(texts VerbTexts, spec *Spec) *cobra.Command {
 						clihelp.SetExit(ctx, output.Err(cmd.OutOrStdout(), "shedverbs: --"+LoopKeeperFlag+" and --"+LoopDetachedFlag+" take the loop id its waiter minted; way forward: run the step with --"+UntilStopFlag+" alone"))
 						return nil
 					}
+					argv = append(argv, spec.Loop.ChildFlags...)
 					if keeper, _ := cmd.Flags().GetString(LoopKeeperFlag); keeper != "" {
 						loopArgv := append(slices.Clone(argv), "--"+UntilStopFlag, "--"+LoopDetachedFlag+"="+loopID)
 						clihelp.SetExit(ctx, keepLoop(spec, loopID, loopArgv, cmd.OutOrStdout()))

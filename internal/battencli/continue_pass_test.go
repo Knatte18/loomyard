@@ -169,6 +169,7 @@ func TestBattenPreRun_ContinuePass(t *testing.T) {
 // A run the parent's dobby state names reads an empty UndrivenReason and passes.
 // A run it does not name, or has no state record for, reads the undriven reason,
 // and the pre-run refuses with the parked refusal before any catch-up.
+// The pre-step of such a run refuses with the same text.
 func TestBattenPreRun_ResumeParked(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -234,6 +235,9 @@ func TestBattenPreRun_ResumeParked(t *testing.T) {
 			}
 			if err == nil || err.Error() != wantRefusal {
 				t.Errorf("battenPreRun() = %v; want %q", err, wantRefusal)
+			}
+			if _, stepErr := c.battenPreStep(context.Background()); stepErr == nil || stepErr.Error() != wantRefusal {
+				t.Errorf("battenPreStep() = %v; want %q", stepErr, wantRefusal)
 			}
 			if catchUps != 0 {
 				t.Errorf("a refused --resume-parked pass ran the catch-up %d times; want none", catchUps)

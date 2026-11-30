@@ -225,7 +225,13 @@
 //
 // EndBeforeSessionDown serves `lym reed down`, which ends a session with no teardown.
 // It reads only local state and makes no network call.
-// A run with a live pause entry, a done board entry, a Finalize Done with no live batten, or not running passes.
+// A run passes when it is not running or has a live pause entry or a done board entry.
+// So does a run with a Finalize Done and no live batten.
+// A run judged parked from its committed park mark is not held by a dobby between passes:
+// It passes when all of these hold.
+// No batten process is registered.
+// No Go-driver lock is held and the loop lock is free.
+// No driver strand without a park marker is live.
 // It then ends the slug's registered processes, sparing the dobby, the orch and teardown children.
 // The dobby is spared because a beam's dobby serves its member runs.
 // A running, unpaused run is refused with an error wrapping ErrRunRunning and nothing ended.

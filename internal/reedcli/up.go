@@ -188,10 +188,13 @@ In a task pair, down first ends the pair's registered processes, its loom
 driver, step loop and batten among them, and lists each {pid, role} in
 ended_processes. It reads local state only and makes no network call. It does
 so when a pause covers the pair, when its board entry reads done, when it
-finished its Finalize and batten is no longer running, or when the run is not
-running. A run that is running and not paused is refused with the way forward
-"lym tender pause <slug>", then "lym reed down" again, and its session is left
-alone. The prime is no pair and is brought down as before.
+finished its Finalize and batten is no longer running, when the run is not
+running, or when it is parked at a dependency wait row. Parked is read from the
+committed park mark, and then no batten process, Go driver, step loop or
+unparked loom driver of the pair may be live. A run that is running and not
+paused is refused with the way forward "lym tender pause <slug>", then "lym
+reed down" again, and its session is left alone. The prime is no pair and is
+brought down as before.
 
 When this worktree's state was recorded against a DIFFERENT session that is
 still running on the hub's server — after the worktree directory was renamed,

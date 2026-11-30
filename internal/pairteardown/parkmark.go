@@ -1,19 +1,53 @@
 // parkmark.go reads and clears a run's park mark, which its plan-ahead record holds.
+// It also judges from the mark whether the run of a present pair is parked.
 // The mark is the row a run waiting on a pending dependency parked at.
 
 package pairteardown
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/state"
 )
+
+// judgedParked reports whether slug's run is judged parked from the park mark committed in its present task worktree.
+// The run's other records are read only when the committed record holds a mark,
+// so a failure of those reads never reaches a run that holds none.
+// A worktree with no records checkout holds no mark,
+// and a record that does not decode reads as holding none, with a warning.
+func (t *Teardown) judgedParked(slug string) (bool, error) {
+	task, err := t.taskLocation(slug)
+	if err != nil {
+		return false, err
+	}
+	if _, err := os.Stat(fabricengine.RecordsWorktree(task)); os.IsNotExist(err) {
+		return false, nil
+	}
+	mark, err := CommittedParkMark(task)
+	if errors.Is(err, state.ErrDecode) {
+		logger.Warn("pairteardown: the plan-ahead record does not decode, so the run is read with no park mark", "slug", slug, "error", err)
+		return false, nil
+	}
+	if err != nil || mark == "" {
+		return false, err
+	}
+	records, inputs, err := ReadRun(t.prime, slug)
+	if err != nil {
+		return false, err
+	}
+	reading, _ := runfsm.Judge(records, inputs, runfsm.Aside{})
+	return reading.State == runfsm.Parked, nil
+}
 
 // CommittedParkMark reads the park mark of the committed plan-ahead record.
 // It reads at HEAD of the task worktree's records checkout.

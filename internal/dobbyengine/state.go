@@ -108,6 +108,8 @@ type RunState struct {
 	// Severe is what the dobby posted to Slack and chased about the run under autonomy.
 	// It also records when a pause last covered and left the run.
 	Severe SevereState `json:"severe,omitzero"`
+	// Park is the memory of the run's park: its close and its resumes, zero while the run is not parked.
+	Park ParkState `json:"park,omitzero"`
 }
 
 // StartState is dobby's record of one task it tries to start.

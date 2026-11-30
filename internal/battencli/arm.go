@@ -461,6 +461,10 @@ func (c *battenCLI) specFor(verb string) shedverbs.Spec {
 	spec.Hooks.ConsumeAttempt = c.battenConsumeAttempt
 	if c.location != nil {
 		spec.Loop = battenLoopSpec(c.location, c.slug)
+		// Each row runs in a step process of its own, which must set the park aside as the pass does.
+		if c.resumeParked {
+			spec.Loop.ChildFlags = []string{"--" + shedrun.ResumeParkedFlag}
+		}
 	}
 
 	return spec
@@ -999,6 +1003,7 @@ func doneSlugRefusal(location *lymcwd.Location, slug string) error {
 // battenPreStep implements the PreStep hook for batten's spec.
 // It probes the run lock first, then asks the act rule, then decodes the status:
 // a done slug is refused, a known state other than done resumes silently, and an absent status is seeded.
+// Under --resume-parked it refuses a run the parent's dobby does not drive before the act rule answers.
 //
 // Without this hook, stepLocked's read gate would hit an absent status and hard-error.
 // shedverbs/step.go reports that as kind: "producer", the one kind the loom driver retries,
@@ -1038,6 +1043,11 @@ func (c *battenCLI) battenPreStepUnmarked(ctx context.Context) (string, error) {
 		return shedverbs.KindBusy, fmt.Errorf("battencli: another batten run already holds the run lock %q", c.shedPaths.LockPath)
 	}
 
+	if c.resumeParked {
+		if err := c.refuseResumeParked(); err != nil {
+			return shedverbs.KindBootstrap, err
+		}
+	}
 	if err := c.refuseByAct(); err != nil {
 		return shedverbs.KindBootstrap, err
 	}

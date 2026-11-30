@@ -147,7 +147,8 @@ type ChildArbiterStop struct {
 // A test replaces the sleep seam to keep the spawn hold's poll interval out of real time.
 type InnerRunDeps struct {
 	// ResumeParked marks the dobby's resume pass of a parked run.
-	// The row's first Call in the process then resets the respawn count.
+	// The row's first Call in each process then resets the respawn count,
+	// so a pass that runs each step in a process of its own resets it in each of them.
 	// A driverless running child is therefore spawned whatever the count says:
 	// a park writes no status file, so a run resumed after several parks would otherwise get no spawn.
 	ResumeParked bool

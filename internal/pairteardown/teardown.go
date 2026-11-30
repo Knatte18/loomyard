@@ -173,6 +173,8 @@ type Teardown struct {
 
 	// landed reports whether the present task worktree's run finished a Finalize.
 	landed func(slug string) (bool, error)
+	// parked reports whether the slug's run is judged parked from its committed park mark.
+	parked func(slug string) (bool, error)
 	// battenRun reports whether batten seeded a run for the slug on the prime, and that run's state.
 	battenRun func(slug string) (seeded bool, state string, err error)
 	// readClaim reads the status of the slug's board entry; found is false when the board holds no such entry.
@@ -251,6 +253,7 @@ func New(prime *lymcwd.Location) (*Teardown, error) {
 		return LandingStands(prime.HubPath, slug, pair)
 	}
 	t.landed = t.childLanded
+	t.parked = t.judgedParked
 	t.battenRun = t.battenRunState
 	t.readClaim = t.readBoardClaim
 	t.writeClaim = t.writeBoardClaim

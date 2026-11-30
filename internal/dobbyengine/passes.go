@@ -57,6 +57,11 @@ type RunView struct {
 	Verdict runfsm.Verdict
 	// DriverLockHeld reports whether the run's driver lock is held, which a pass in flight does.
 	DriverLockHeld bool
+	// ChildDriverLockHeld reports whether the driver lock of the run's child in its task worktree is held.
+	// It is read for a parked run only.
+	ChildDriverLockHeld bool
+	// DependencyPending reports whether the board lists a pending dependency in the run entry's current depends_on.
+	DependencyPending bool
 	// Waiting reports that a live driver of the run, the child's or batten's own, is waiting out a network failure.
 	// WaitDied reports that such a driver died while it waited, so the run is stopped.
 	Waiting  bool
@@ -82,7 +87,8 @@ type RunView struct {
 	// It carries pauserecord.BoltHoldCaller, and the dobby lifts it itself when it has no hold reason.
 	// One carrying a hold reason becomes a hold that only `lym tender resume <slug>` lifts.
 	Held bool
-	// NoSlot reports whether the run takes no slot under beam.max_runs: a pawl run whose landing hold does not stand.
+	// NoSlot reports whether the run takes no slot under beam.max_runs:
+	// a pawl run whose landing hold does not stand, or a parked run whose entry has a dependency pending.
 	NoSlot bool
 	// EntryEnded reports whether the run's board entry is done or gone from the board, whatever batten's state says.
 	// Such a run takes no slot under beam.max_runs.

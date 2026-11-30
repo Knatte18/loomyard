@@ -269,6 +269,9 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 // Whether its child ran the motif recipe is read from the run's child-recipe record.
 // Whether the run takes no slot is judged from its board entry on the local board at geom.BoardDir.
 // Whether that entry ended, done or gone from the board, is judged from the same board.
+// Whether a dependency of it is pending is judged there too, over its current depends_on.
+// A parked run with a dependency pending takes no slot.
+// A parked run also carries whether its child's driver lock is held.
 // Whether its pair is present is read from its task worktree's path.
 // It also carries whether a cancel kept its pair and when that cancel finished.
 // It carries whether the registry reads its owner as another machine and whether a Bolt hold holds it.
@@ -295,6 +298,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 	for _, entry := range entries {
 		entryOf[entry.Slug] = entry
 	}
+	dependencies := boardengine.NewDependencies(entries)
 	now := time.Now()
 	codeTip := hubCodeTipDeps(prime)
 	views := make([]dobbyengine.RunView, 0, len(runs))
@@ -329,6 +333,12 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 		unreadableRunRecords.Recover(slug, "battencli: a run's records and act inputs read again", "slug", slug)
 		reading, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
 		view.Run, view.Verdict = reading.State, verdict
+		if onBoard {
+			view.DependencyPending = len(dependencies.Pending(entry)) > 0
+		}
+		if view.Run == runfsm.Parked && view.DependencyPending {
+			view.NoSlot = true
+		}
 		view.PairKept, view.KeptSince = reading.PairKept, keptSince(reading, records.Batten)
 		view.OwnedElsewhere, view.BoltHeld = inputs.OwnedElsewhere, inputs.Held
 		pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
@@ -347,6 +357,13 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 				return err
 			},
 			func() (err error) { view.DriverLockHeld, err = lockHeld(shedrun.DriverLock(prime, slug)); return },
+			func() (err error) {
+				if view.Run != runfsm.Parked {
+					return nil
+				}
+				view.ChildDriverLockHeld, err = lockHeld(shedrun.DriverLock(pair, shedrun.SelfRunID))
+				return
+			},
 			func() error {
 				recipe, err := shedrun.ReadChildRecipe(prime, slug)
 				view.Motif = recipe == shedrun.RecipeMotif

@@ -354,7 +354,7 @@ func NewInnerRun(name, slug string, deps InnerRunDeps, pollInterval time.Duratio
 // That holds for a write made while the spawn runs too.
 // The count lives in the memory record.
 // After that nothing is spawned until either is written or the child's state changes.
-// The dobby's resume pass of a parked run, deps.ResumeParked, resets the count once in the process.
+// The dobby's resume pass of a parked run, deps.ResumeParked, resets the count once in each process of the pass.
 // That pass therefore spawns whatever the count said.
 // The dobby's driver-dead notice names the cap.
 // A halted or done child is never re-spawned, marker or not.

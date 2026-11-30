@@ -283,7 +283,7 @@ type battenCLI struct {
 	continuePass bool
 	// noReopen carries "run"'s hidden --no-reopen value, which skips only the Open-Window re-run.
 	noReopen bool
-	// resumeParked carries "run"'s hidden --resume-parked value: the dobby's resume pass of a parked run.
+	// resumeParked carries the hidden --resume-parked value of "run" and "step": the dobby's resume pass of a parked run.
 	// It sets the park aside in the act check, and the pass hands it to Run-Shed and the child's start.
 	resumeParked bool
 	// owner carries the seams of the owner checks.
@@ -538,6 +538,8 @@ Example:
 	runVerb.RunE = func(cmd *cobra.Command, args []string) error { return c.driveRun(cmd) }
 	stepVerb.Flags().StringVar(&c.driverFlag, "driver", shedrun.DriverGo, "the run's own driver (batten has no bootstrap verb, so \"llm\" is refused)")
 	stepVerb.Flags().StringVar(&c.childDriverFlag, "child-driver", "", "the driver the task worktree's own inner run uses; unset, "+childDriverFallback())
+	stepVerb.Flags().BoolVar(&c.resumeParked, shedrun.ResumeParkedFlag, false, "run one step of the dobby's resume pass of a parked run, as run's flag does for the whole pass")
+	_ = stepVerb.Flags().MarkHidden(shedrun.ResumeParkedFlag)
 
 	parent.AddCommand(runVerb, stepVerb, statusVerb, pauseVerb, gotoVerb, lockCommand(), c.cleanupCmd(), c.cancelCmd(), c.overviewCmd())
 

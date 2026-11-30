@@ -1,10 +1,11 @@
 // dobbyruns_integration_test.go pins what DobbyRuns reads of a run:
-// its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold and network wait.
-// Each row runs one status, one board and one pause record over its own hubforge hub.
+// its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold, network wait and park.
+// Each case runs its statuses and board over its own hubforge hub.
 
 package battencli
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,8 +16,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -196,6 +200,90 @@ func TestDobbyRuns_ReadsTheKeptCancelTheHandOverMarkTheOwnerAndTheBoltHold(t *te
 				t.Errorf("DobbyRuns() reading = %+v; want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn reads a pending dependency off the entry's current depends_on.
+// It reads no slot for a parked run that waits on one.
+// It reads the child driver lock of a parked run only.
+func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	type reading struct {
+		parked, dependencyPending, noSlot, childDriverLockHeld bool
+	}
+	runs := []struct {
+		slug            string
+		parked          bool
+		childDriverHeld bool
+	}{
+		{slug: "waiting", parked: true, childDriverHeld: true},
+		{slug: "ready", parked: true},
+		{slug: "working", childDriverHeld: true},
+	}
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	// The board holds the dependency as the entry's current depends_on, which the run's own records do not name.
+	writeHubBoard(t, h, `{"version":1,"entries":[`+
+		`{"id":0,"slug":"dep","title":"D","kind":"task","labels":["bug"],"status":"draft"},`+
+		`{"id":1,"slug":"waiting","title":"W","kind":"task","labels":["bug"],"status":"running · Ahead-Await","depends_on":["dep"]},`+
+		`{"id":2,"slug":"ready","title":"R","kind":"task","labels":["bug"],"status":"running · Ahead-Await"},`+
+		`{"id":3,"slug":"working","title":"K","kind":"task","labels":["bug"],"status":"running · Webster"}]}`)
+	for _, run := range runs {
+		hubforge.AddPair(t, h, run.slug)
+		pair, err := lymcwd.NamedWorktree(h.Path, run.slug)
+		if err != nil {
+			t.Fatalf("resolve the pair: %v", err)
+		}
+		for path, content := range map[string]string{
+			shedrun.SeedFile(h.Location, run.slug):      `{"recipe":"batten","driver":"go"}`,
+			shedrun.StatusFile(h.Location, run.slug):    `{"state":"running","current_producer":"Run-Shed"}`,
+			shedrun.StatusFile(pair, shedrun.SelfRunID): `{"state":"running","current_producer":"Ahead-Await"}`,
+		} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("create %s: %v", filepath.Dir(path), err)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatalf("write %s: %v", path, err)
+			}
+		}
+		if run.childDriverHeld {
+			holdLock(t, shedrun.DriverLock(pair, shedrun.SelfRunID))
+		}
+		if !run.parked {
+			continue
+		}
+		err = loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(pair), loomengine.PlanAheadRecordLockPath(pair),
+			func(record loomshed.PlanAheadRecord, _ bool) (loomshed.PlanAheadRecord, error) {
+				record.Parked = loomshed.NameAheadAwait
+				return record, nil
+			})
+		if err != nil {
+			t.Fatalf("write the park mark: %v", err)
+		}
+		rel := loomengine.PlanAheadRecordRel()
+		if _, _, err := fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), pair, []string{rel}, "test: park the run", fabricengine.EnvSyncOptions()); err != nil {
+			t.Fatalf("commit the park mark: %v", err)
+		}
+	}
+	noPusher := func(runpusher.Target) (bool, error) { return false, nil }
+
+	views, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), noPusher)
+
+	if err != nil {
+		t.Fatalf("DobbyRuns() error = %v; want nil", err)
+	}
+	got := map[string]reading{}
+	for _, view := range views {
+		got[view.Slug] = reading{view.Run == runfsm.Parked, view.DependencyPending, view.NoSlot, view.ChildDriverLockHeld}
+	}
+	want := map[string]reading{
+		"waiting": {parked: true, dependencyPending: true, noSlot: true, childDriverLockHeld: true},
+		"ready":   {parked: true},
+		"working": {},
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("DobbyRuns() readings = %+v; want %+v", got, want)
 	}
 }
 

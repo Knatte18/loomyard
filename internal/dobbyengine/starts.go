@@ -93,6 +93,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // It leaves out runs recorded as owned elsewhere.
 // It leaves out pawl runs without their landing hold.
 // It leaves out runs whose board entry is done or gone.
+// It leaves out parked runs with a dependency pending, and parked runs that await their resume.
 // It adds first passes that have not yet left a status file.
 // A task whose backoff has not run out waits, unless its entry changed since the refusal.
 // While the cgroup task limit leaves fewer than beam.task_headroom tasks free, the step starts no task.
@@ -350,7 +351,10 @@ func (d *daemon) runsInFlight(current State) int {
 	for _, run := range d.runs {
 		listed[run.Slug] = true
 	}
-	count := slotsTaken(d.runs, current)
+	count := slotsTaken(d.runs, current, func(slug string) bool {
+		_, inFlight := d.flights[slug]
+		return inFlight
+	})
 	for slug, f := range d.flights {
 		if f.first && !listed[slug] {
 			count++
@@ -359,14 +363,15 @@ func (d *daemon) runsInFlight(current State) int {
 	return count
 }
 
-// slotsTaken counts the runs that take a slot under beam.max_runs:
-// a run takes one unless the record marks it owned elsewhere, it is a pawl run without its landing hold,
-// or its board entry is done or gone.
+// slotsTaken counts the runs that take a slot under beam.max_runs.
+// A run takes none when the record marks it owned elsewhere or its RunView carries NoSlot.
+// Nor does one whose board entry is done or gone, or one that is parked and awaits its resume.
 // A run whose entry ended has nothing left to start, so batten stopping it short of its teardown holds no slot.
-func slotsTaken(runs []RunView, record State) int {
+// inFlight reports whether a pass the dobby spawned for a slug is in flight.
+func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) int {
 	count := 0
 	for _, run := range runs {
-		if !record.Runs[run.Slug].OwnedElsewhere && !run.NoSlot && !run.EntryEnded {
+		if !record.Runs[run.Slug].OwnedElsewhere && !run.NoSlot && !run.EntryEnded && !awaitingResume(run, inFlight(run.Slug)) {
 			count++
 		}
 	}

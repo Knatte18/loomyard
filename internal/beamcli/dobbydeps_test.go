@@ -1,6 +1,7 @@
 // dobbydeps_test.go pins how the dobby reads a hub reconcile's report on the ended runs it asked to tear down.
 // It also pins the gate the describer agent's run carries over its draft, and the findings read of a description.
 // It also pins what the severe posts read of a run's decision record, the Slack reach and the open questions.
+// It also pins the arguments of the batten passes the dobby spawns.
 
 package beamcli
 
@@ -367,6 +368,30 @@ func TestEndedTeardownResults(t *testing.T) {
 			}
 			if gotText != tt.want {
 				t.Errorf("endedTeardownResults()[x] = %q; want %q", gotText, tt.want)
+			}
+		})
+	}
+}
+
+// TestPassArgs pins the batten pass arguments: a resume of a parked run reopens the window and sets the park aside.
+func TestPassArgs(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name                                 string
+		continuePass, noReopen, resumeParked bool
+		want                                 []string
+	}{
+		{"FullPass", false, false, false, []string{"batten", "run", "task"}},
+		{"ContinuePass", true, false, false, []string{"batten", "run", "task", "--continue-pass"}},
+		{"NoReopen", false, true, false, []string{"batten", "run", "task", "--no-reopen"}},
+		{"ResumeOfAParkedRunReopens", false, false, true, []string{"batten", "run", "task", "--resume-parked"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := passArgs("task", tt.continuePass, tt.noReopen, tt.resumeParked); !slices.Equal(got, tt.want) {
+				t.Errorf("passArgs(task, %v, %v, %v) = %q; want %q", tt.continuePass, tt.noReopen, tt.resumeParked, got, tt.want)
 			}
 		})
 	}

@@ -72,6 +72,9 @@ type LoopSpec struct {
 	ReadStatus func(statusPath, statusLockPath string) (shedengine.Status, bool, error)
 	// Executable is the program a child runs, and the program the loop's keeper and the loop process itself are.
 	Executable string
+	// ChildFlags are the step flags every child of the loop carries.
+	// The keeper and the loop process carry them too, so each arms from the same flags.
+	ChildFlags []string
 	// Now is the loop's clock; nil selects time.Now.
 	Now func() time.Time
 	// IdleTimeout is the window after which a child showing no activity is killed; zero disarms the watchdog.
