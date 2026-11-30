@@ -1242,7 +1242,7 @@ func TestRecordBatch_NamedSpawnWarnsOnceAcrossBatches(t *testing.T) {
 
 // TestRecordBatch_ForgedTerminalRecordFails proves a fork's own state.json write is audited before the refusal:
 // the batch fails with its reasons naming fork-state-write.
-// The failed digest keeps the renames the replaced done digest listed.
+// The failed digest keeps the renames and the batch gate the replaced done digest listed.
 // A terminal batch with no new transcript still refuses untouched.
 func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1252,7 +1252,8 @@ func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	fx.Deps.State.Batches[1].Terminal = true
 	fx.Deps.State.Batches[1].Status = websterengine.DigestStatusDone
 	applied := []websterengine.ReportRename{{Old: "internal/foo#Emit", New: "internal/foo#EmitJSON", Reason: "Emit is taken"}}
-	fx.Deps.State.Batches[1].Digest = &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone, HeadSHA: fx.HeadSHA, Renames: applied}
+	gate := &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}
+	fx.Deps.State.Batches[1].Digest = &websterengine.Digest{Batch: "01-json-flag", Status: websterengine.DigestStatusDone, HeadSHA: fx.HeadSHA, Renames: applied, BatchGate: gate}
 
 	// No new transcript: the refusal stands and nothing moves.
 	fx.Deps.State.SeenForkTranscripts = []string{"subagents/f1.jsonl"}
@@ -1294,6 +1295,9 @@ func TestRecordBatch_ForgedTerminalRecordFails(t *testing.T) {
 	}
 	if !slices.Equal(result.Digest.Renames, applied) {
 		t.Errorf("Digest.Renames = %+v; want %+v", result.Digest.Renames, applied)
+	}
+	if result.Digest.BatchGate != gate {
+		t.Errorf("Digest.BatchGate = %+v; want %+v", result.Digest.BatchGate, gate)
 	}
 }
 

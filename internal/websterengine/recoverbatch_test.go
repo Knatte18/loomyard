@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
+	"github.com/Knatte18/loomyard/internal/summaryparser"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
@@ -970,6 +972,52 @@ func TestRecoverBatch_DigestKeepsEarlierAttemptsRenames(t *testing.T) {
 		if !slices.Equal(bs.Digest.Renames, step.wantRenames) {
 			t.Errorf("%s: persisted Digest.Renames = %+v; want %+v", step.name, bs.Digest.Renames, step.wantRenames)
 		}
+	}
+}
+
+// TestRecoverBatch_KeepsEarlierAttemptsBatchGates fails an OK report over a red batch gate, then passes a recovery.
+// The failed digest keeps the red gate, the fresh record carries it, and the run summary still names its failures.
+func TestRecoverBatch_KeepsEarlierAttemptsBatchGates(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	fx := newRecoverFixture(t)
+	clk := &recoverFakeClock{now: time.Unix(0, 0)}
+	fx.Deps.State.Batches[1] = failedRecord("an earlier reason")
+	red := websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}
+
+	spawn := func(report string) {
+		t.Helper()
+		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
+			t.Fatalf("spawn = %+v, %v; want a running spawned recovery", res, err)
+		}
+		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+report)
+	}
+
+	spawn("status: OK\nbatch_gate:\n  result: failed\n  unrelated:\n    - \"pkg TestX: a timeout\"\n")
+	// An amendment accepted while the recovery runs fails its OK report.
+	fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
+	if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); !errors.Is(err, websterengine.ErrBatchFailed) {
+		t.Fatalf("RecoverBatch() error = %v; want ErrBatchFailed", err)
+	}
+	if got := fx.Deps.State.Batches[1].Digest.BatchGate; got == nil || !reflect.DeepEqual(*got, red) {
+		t.Fatalf("failed digest's BatchGate = %+v; want %+v", got, red)
+	}
+
+	spawn("status: OK\nbatch_gate:\n  result: passed\n")
+	if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil {
+		t.Fatalf("passing recovery: error = %v; want nil", err)
+	}
+	if got, want := fx.Deps.State.Batches[1].EarlierBatchGates, []websterengine.ReportBatchGate{red}; !reflect.DeepEqual(got, want) {
+		t.Errorf("EarlierBatchGates = %+v; want %+v", got, want)
+	}
+
+	dir := t.TempDir()
+	writeSummaryFile(t, summaryparser.Path(dir), "# S\n")
+	if err := websterengine.AppendBatchGateFailures(dir, fx.Deps.Batches, fx.Deps.State); err != nil {
+		t.Fatalf("AppendBatchGateFailures() error = %v", err)
+	}
+	if got, want := readSummaryFile(t, dir), "# S\n"+batchGateSectionHead+"- `01-json-flag`: pkg TestX: a timeout\n"; got != want {
+		t.Errorf("summary = %q; want %q", got, want)
 	}
 }
 

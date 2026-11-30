@@ -371,6 +371,7 @@ func countBegunForkBatches(st *State, sessionID string) int {
 // So a red tree re-prompts Merriam's live session, and a gate that never passes ends the run stuck.
 // Every other entry of RunDeps.Gate is wrapped so that its failure writes the verify-gate report and re-prompts as the verify entry does.
 // Every recorded audit warning is appended to summary.md's "Audit warnings" section when that file exists.
+// When it exists, its "Batch gates red on unrelated failures" section lists each batch gate red on unrelated failures.
 // A recorded batch at a dead end refuses the run with ErrBatchDeadEnd before Master is spawned, since Master would only end the run stuck on it.
 // With RunOptions.AutoRebaseline, a changed plan is rebaselined and saved before anything else acts on the run, and the warning naming the accepted cards joins RunResult.Warnings, summary.md's "Plan rebaselined" section and a stuck outcome's reason;
 // every error Run returns after the accepted rebaseline opens with that warning, and each plan refusal that follows it names re-stepping the row and wraps ErrAutoRebaseline.
@@ -928,9 +929,10 @@ func finishMasterDone(deps RunDeps, batches []batcher.Batch, outcomePath, summar
 			return RunResult{}, err
 		}
 	}
-	// Every warning recorded this run, at record-batch or at run exit, reaches summary.md once, whatever the outcome;
-	// a missing summary on a non-done outcome skips the section.
-	if err := appendRecordedAuditWarnings(deps, batches, summaryPath); err != nil {
+	// Every warning recorded this run, at record-batch or at run exit, reaches summary.md once, whatever the outcome.
+	// So does every batch gate red on unrelated failures.
+	// A missing summary on a non-done outcome skips the sections.
+	if err := appendRecordedSections(deps, batches, summaryPath); err != nil {
 		return RunResult{}, err
 	}
 	return runResult, nil
@@ -1436,18 +1438,16 @@ func headBeforeEveryStart(git Git, worktree, head string, starts []string) error
 	return nil
 }
 
-// appendRecordedAuditWarnings reloads state and appends every recorded audit warning to summary.md as its "Audit warnings" section.
-// It is a no-op when nothing was recorded or summary.md does not exist.
-func appendRecordedAuditWarnings(deps RunDeps, batches []batcher.Batch, summaryPath string) error {
+// appendRecordedSections reloads state and appends the summary.md sections built from it:
+// every recorded audit warning as the "Audit warnings" section,
+// and every batch gate that failed on failures its batch judged unrelated.
+// It is a no-op when the state records neither or summary.md does not exist.
+func appendRecordedSections(deps RunDeps, batches []batcher.Batch, summaryPath string) error {
 	st, err := LoadState(deps.Geom.WebsterDir, deps.Geom.ScratchDir)
 	if err != nil {
 		return err
 	}
 	if st == nil {
-		return nil
-	}
-	recorded := RecordedAuditWarnings(st, batches)
-	if len(recorded) == 0 {
 		return nil
 	}
 	if _, err := os.Stat(summaryPath); err != nil {
@@ -1456,7 +1456,10 @@ func appendRecordedAuditWarnings(deps RunDeps, batches []batcher.Batch, summaryP
 		}
 		return fmt.Errorf("webster: stat summary %s: %w", summaryPath, err)
 	}
-	return AppendAuditWarnings(deps.Geom.WebsterDir, recorded)
+	if err := AppendAuditWarnings(deps.Geom.WebsterDir, RecordedAuditWarnings(st, batches)); err != nil {
+		return err
+	}
+	return AppendBatchGateFailures(deps.Geom.WebsterDir, batches, st)
 }
 
 // accumulatedCardSHAs walks batches in execution order and collects the CardSHAs of every terminal batch.

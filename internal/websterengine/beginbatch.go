@@ -174,6 +174,9 @@ func digestSummaryLine(d *Digest) string {
 	if len(d.Departures) > 0 {
 		line += fmt.Sprintf(" pattern departures=%s", strings.Join(d.Departures, "; "))
 	}
+	if d.BatchGate.RedOnUnrelated() {
+		line += " batch gate=failed unrelated=" + unrelatedFailuresText(d.BatchGate.Unrelated)
+	}
 	return line
 }
 
@@ -403,6 +406,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	// The recovery count and its start commit carry over as well,
 	// so a re-begin does not hand a batch a fresh pair of recoveries.
 	// The parent's answers carry over, so a later recovery still renders them.
+	// Batch gates red on unrelated failures carry over, so the run summary still names them.
 	var priorWarnings []AuditWarning
 	var priorTranscripts []string
 	var priorRecoveries int
@@ -421,19 +425,20 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	}
 
 	deps.State.Batches[number] = &BatchState{
-		Slug:             slug,
-		Cards:            runplan.BatchCardIDs(batch),
-		CardHashes:       cardHashes,
-		StartSHA:         startSHA,
-		Kind:             "fork",
-		AuditWarnings:    priorWarnings,
-		ForkTranscripts:  priorTranscripts,
-		Recoveries:       priorRecoveries,
-		RecoverySessions: priorRecoverySessions,
-		RecoveryEngines:  priorRecoveryEngines,
-		RecoveryStartSHA: priorRecoveryStart,
-		ParentAnswers:    priorAnswers,
-		SpawnedAt:        time.Now().UTC().Format(time.RFC3339),
+		Slug:              slug,
+		Cards:             runplan.BatchCardIDs(batch),
+		CardHashes:        cardHashes,
+		StartSHA:          startSHA,
+		Kind:              "fork",
+		AuditWarnings:     priorWarnings,
+		ForkTranscripts:   priorTranscripts,
+		Recoveries:        priorRecoveries,
+		RecoverySessions:  priorRecoverySessions,
+		RecoveryEngines:   priorRecoveryEngines,
+		RecoveryStartSHA:  priorRecoveryStart,
+		ParentAnswers:     priorAnswers,
+		EarlierBatchGates: recordedBatchGates(prior),
+		SpawnedAt:         time.Now().UTC().Format(time.RFC3339),
 		// Stamp the opening Master session.
 		// The run-exit audit cross-check scopes its begun-batch count to that session;
 		// the whole-session audit covers that session's forks.

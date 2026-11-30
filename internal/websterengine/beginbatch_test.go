@@ -382,6 +382,38 @@ func TestBeginBatch_PromptFile(t *testing.T) {
 			want:   []string{"pattern departures=1: json-flag: kept a legacy name; 1: json-flag: skipped a scan"},
 		},
 		{
+			name: "the predecessor digest names a red batch gate's unrelated failures",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				d := done(1, "json-flag", "deadbeef")
+				d.Digest.BatchGate = &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"internal/gitkit TestClone: a clone timeout", "cmd/lym TestPins: a pin no card moved"}}
+				fx.Deps.State.Batches = map[int]*websterengine.BatchState{1: d}
+			},
+			number: 2,
+			want:   []string{"batch gate=failed unrelated=internal/gitkit TestClone: a clone timeout; cmd/lym TestPins: a pin no card moved"},
+		},
+		{
+			name: "a passed batch gate adds nothing to the predecessor digest",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				d := done(1, "json-flag", "deadbeef")
+				d.Digest.BatchGate = &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultPassed}
+				fx.Deps.State.Batches = map[int]*websterengine.BatchState{1: d}
+			},
+			number:  2,
+			want:    []string{"head_sha=deadbeef"},
+			wantNot: []string{"batch gate="},
+		},
+		{
+			name: "a failed batch gate naming no unrelated failure adds nothing to the predecessor digest",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				d := done(1, "json-flag", "deadbeef")
+				d.Digest.BatchGate = &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed}
+				fx.Deps.State.Batches = map[int]*websterengine.BatchState{1: d}
+			},
+			number:  2,
+			want:    []string{"head_sha=deadbeef"},
+			wantNot: []string{"batch gate="},
+		},
+		{
 			name: "reordered execution: the predecessor is the batch that ran before it",
 			prepare: func(t *testing.T, fx *beginFixture) {
 				reordered(t, fx)
@@ -557,6 +589,17 @@ func TestBeginBatch_Record(t *testing.T) {
 			check: func(t *testing.T, fx *beginFixture, bs *websterengine.BatchState) {
 				if bs.Terminal || bs.Status != "" || bs.Digest != nil || bs.Recoveries != 1 {
 					t.Errorf("Batches[1] Terminal, Status, Digest, Recoveries = %v, %q, %v, %d; want false, \"\", nil, 1", bs.Terminal, bs.Status, bs.Digest, bs.Recoveries)
+				}
+			},
+		},
+		{
+			name: "a re-begin carries the waiting attempt's red batch gate",
+			prior: &websterengine.BatchState{Slug: "json-flag", Kind: "fork", StartSHA: recordedStart, Status: websterengine.DigestStatusWaiting,
+				Digest: &websterengine.Digest{Status: websterengine.DigestStatusWaiting, BatchGate: &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}}},
+			wantStart: func(*beginFixture) string { return recordedStart },
+			check: func(t *testing.T, fx *beginFixture, bs *websterengine.BatchState) {
+				if len(bs.EarlierBatchGates) != 1 || !slices.Equal(bs.EarlierBatchGates[0].Unrelated, []string{"pkg TestX: a timeout"}) {
+					t.Errorf("Batches[1].EarlierBatchGates = %+v; want the waiting attempt's gate", bs.EarlierBatchGates)
 				}
 			},
 		},

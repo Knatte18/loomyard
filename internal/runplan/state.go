@@ -170,6 +170,10 @@ type BatchState struct {
 	// The post-batch pass has already applied each to the later cards.
 	// A recovery carries them onto its fresh record, and its done, stuck or dead digest lists them beside its own.
 	EarlierRenames []ReportRename `json:"earlierRenames,omitempty"`
+	// EarlierBatchGates lists, oldest first, each earlier attempt's batch gate that was red on unrelated failures.
+	// Only an implementer that names them in its run summary fills it.
+	// Such an implementer carries them onto each record that replaces the batch's.
+	EarlierBatchGates []ReportBatchGate `json:"earlierBatchGates,omitempty"`
 	// CardSHAs is the ordered per-card commit SHA trail for this batch.
 	// The resume trail and the verify gate's card-hint trail both use it.
 	CardSHAs []string `json:"cardShas,omitempty"`

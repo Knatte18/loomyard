@@ -102,10 +102,11 @@ type Weights struct {
 	// ForkMessages is the messages spent starting a fork, before any card.
 	ForkMessages float64 `json:"fork_messages"`
 
-	// MessageContext is the context one message adds: its tool call and the tool's output.
+	// MessageContext is the context one model call adds:
+	// its tool call and the tool's output, and the session's own output that stays in context.
 	MessageContext float64 `json:"message_context"`
 
-	// TargetMessages is the messages per target a card edits.
+	// TargetMessages is the model calls per target a card names.
 	TargetMessages float64 `json:"target_messages"`
 
 	// TestFileMessages is the messages per test file in a card's target directories.

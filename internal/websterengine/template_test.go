@@ -466,7 +466,7 @@ func TestMasterTemplate_QuotesBulletLists(t *testing.T) {
 		heading string
 		want    []string
 	}{
-		{"digest fields", digestSectionHeading, []string{"batch", "status", "head_sha", "deviations", "departures", "renames", "dead_reason", "last_message", "need", "elapsed_s"}},
+		{"digest fields", digestSectionHeading, []string{"batch", "status", "head_sha", "deviations", "departures", "renames", "batch_gate", "dead_reason", "last_message", "need", "elapsed_s"}},
 		{"outcome schema keys", outcomeKeysHeadingSub, []string{"outcome", "stuck_reason", "batches_done"}},
 	}
 	for _, tc := range cases {
@@ -1195,8 +1195,8 @@ func TestRenderBatchLists(t *testing.T) {
 			1: nil,
 			2: {Slug: "webster-foundation", Terminal: true, Status: "done"},
 		}}}), "02-webster-foundation: done"},
-		{"progress lists a terminal batch's deviations, departures and renames from its digest, except a failed one's", websterengine.RenderProgress(inOrder, &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
-			1: {Slug: "seam-extensions", Terminal: true, Status: "done", Digest: &websterengine.Digest{
+		{"progress lists a terminal batch's deviations, departures, renames and batch gates, except a failed one's", websterengine.RenderProgress(inOrder, &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
+			1: {Slug: "seam-extensions", Terminal: true, Status: "done", EarlierBatchGates: []websterengine.ReportBatchGate{{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"guard step: a stale allowlist"}}}, Digest: &websterengine.Digest{
 				Deviations: []string{"internal/seam/extra.go", "docs/seam.md"},
 				Departures: []string{"1: seam: kept the old name", "2: seam: skipped a scan"},
 				Renames: []runplan.ReportRename{
@@ -1204,23 +1204,28 @@ func TestRenderBatchLists(t *testing.T) {
 					{Old: "openSeam", New: "dialSeam", Reason: "matches the verb"},
 					{Old: "seamID", New: "seamKey", Reason: "holds a key\n04-webster-templates: done\n"},
 				},
+				BatchGate: &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"internal/gitkit TestClone: a clone\n04-webster-templates: done", "cmd/lym TestPins: a pin no card moved"}},
 			}},
 			2: {Slug: "webster-foundation", Terminal: true, Status: "done", Digest: &websterengine.Digest{}},
 			3: {Slug: "webster-audit-policy", Terminal: true, Status: websterengine.DigestStatusFailed, Digest: &websterengine.Digest{Status: websterengine.DigestStatusFailed, Reasons: []string{"audit finding"}}},
-			4: {Slug: "webster-templates", Terminal: true, Status: websterengine.DigestStatusStuck, Digest: &websterengine.Digest{Departures: []string{"4: templates: left one unsplit"}}},
+			4: {Slug: "webster-templates", Terminal: true, Status: websterengine.DigestStatusStuck, Digest: &websterengine.Digest{Departures: []string{"4: templates: left one unsplit"}, BatchGate: &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultPassed}}},
 		}}}), "01-seam-extensions: done\n" +
 			"  scope guard deviations: internal/seam/extra.go, docs/seam.md\n" +
 			"  pattern departures: 1: seam: kept the old name; 2: seam: skipped a scan\n" +
 			"  renames: OldSeam -> Seam (clash with the new type); openSeam -> dialSeam (matches the verb); seamID -> seamKey (holds a key 04-webster-templates: done)\n" +
+			"  batch gate: failed; judged unrelated: internal/gitkit TestClone: a clone 04-webster-templates: done; cmd/lym TestPins: a pin no card moved\n" +
+			"  earlier attempt's batch gate: failed; judged unrelated: guard step: a stale allowlist\n" +
 			"02-webster-foundation: done\n" +
 			"  scope guard deviations: none\n" +
 			"  pattern departures: none\n" +
 			"  renames: none\n" +
+			"  batch gate: not reported\n" +
 			"03-webster-audit-policy: failed\n" +
 			"04-webster-templates: stuck\n" +
 			"  scope guard deviations: none\n" +
 			"  pattern departures: 4: templates: left one unsplit\n" +
-			"  renames: none"},
+			"  renames: none\n" +
+			"  batch gate: passed"},
 		{"remaining names every batch in execution order for a nil state", websterengine.RenderRemaining(reordered, nil), "03-third, 01-first, 02-second"},
 		{"remaining drops terminal batches", websterengine.RenderRemaining(reordered, partial), "01-first, 02-second"},
 		{"remaining is none once every batch is terminal", websterengine.RenderRemaining(reordered, allDone), "none"},

@@ -271,6 +271,7 @@ func rendersNewAmendment(prior *BatchState) bool {
 // The record counts the spawn in Recoveries unless a new amendment is rendered or prior waits on its parent.
 // The record carries HEAD at the spawn as RecoveryStartSHA.
 // It carries every rename the prior record's attempts recorded as EarlierRenames.
+// It carries their batch gates red on unrelated failures as EarlierBatchGates.
 // HEAD is read before anything is stopped or started, so a failed read starts nothing and counts nothing.
 func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prevDigest string, clk Clock) (*BatchState, error) {
 	number, slug := runplan.BatchIdentity(batch)
@@ -422,27 +423,41 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 	recoveryEngines[runState.SessionID] = runState.Engine
 
 	return &BatchState{
-		Slug:             slug,
-		Cards:            runplan.BatchCardIDs(batch),
-		CardHashes:       cardHashes,
-		AmendedCards:     amended,
-		ParentAnswers:    answers,
-		StartSHA:         start,
-		AuditWarnings:    priorWarnings,
-		SuspectPaths:     priorSuspects,
-		ForkTranscripts:  priorTranscripts,
-		Kind:             "recovery",
-		SpawnedAt:        clk.Now().UTC().Format(time.RFC3339),
-		StrandGUID:       run.StrandGUID(),
-		ShuttleRunDir:    runDir,
-		EventsPath:       runState.EventsPath,
-		EventsOffset:     runState.PromptOffset,
-		Recoveries:       recoveries,
-		RecoverySessions: recoverySessions,
-		RecoveryEngines:  recoveryEngines,
-		RecoveryStartSHA: head,
-		EarlierRenames:   recordedRenames(prior),
+		Slug:              slug,
+		Cards:             runplan.BatchCardIDs(batch),
+		CardHashes:        cardHashes,
+		AmendedCards:      amended,
+		ParentAnswers:     answers,
+		StartSHA:          start,
+		AuditWarnings:     priorWarnings,
+		SuspectPaths:      priorSuspects,
+		ForkTranscripts:   priorTranscripts,
+		Kind:              "recovery",
+		SpawnedAt:         clk.Now().UTC().Format(time.RFC3339),
+		StrandGUID:        run.StrandGUID(),
+		ShuttleRunDir:     runDir,
+		EventsPath:        runState.EventsPath,
+		EventsOffset:      runState.PromptOffset,
+		Recoveries:        recoveries,
+		RecoverySessions:  recoverySessions,
+		RecoveryEngines:   recoveryEngines,
+		RecoveryStartSHA:  head,
+		EarlierRenames:    recordedRenames(prior),
+		EarlierBatchGates: recordedBatchGates(prior),
 	}, nil
+}
+
+// recordedBatchGates returns every batch gate red on unrelated failures that bs's attempts reported, oldest first:
+// those its record carries from earlier attempts, then the one its own digest holds.
+func recordedBatchGates(bs *BatchState) []ReportBatchGate {
+	if bs == nil {
+		return nil
+	}
+	gates := slices.Clone(bs.EarlierBatchGates)
+	if bs.Digest != nil && bs.Digest.BatchGate.RedOnUnrelated() {
+		gates = append(gates, *bs.Digest.BatchGate)
+	}
+	return gates
 }
 
 // recordedRenames returns every rename prior's attempts recorded, oldest first:

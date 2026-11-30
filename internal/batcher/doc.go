@@ -99,7 +99,13 @@
 // No card lands in an earlier batch than a card it depends on, and plan order holds inside a batch.
 // A batch of two or more cards keeps to MaxCards and Budget, priced at its own position,
 // and a card over Budget runs alone.
-// Its profile's start coefficients are not measured, since each batch is a cold session that inherits no context.
+// Each batch is a cold session that inherits no context, so its profile's start does not grow with position.
+// The profile's coefficients are fitted to the peaks one Weaver run's batches measured.
+// The coefficient batcher.profiles.dag.weights.orientation is a cold session's start as measured.
+// That start includes the session's skills and the plan and run records it reads.
+// The coefficient batcher.profiles.dag.weights.message_context is the measured mean context a model call adds.
+// That mean includes the session's own output.
+// A batch's calls follow its cards' targets, not their test files or Uses entries.
 //
 // A card that renames or deletes what an earlier, distinct card targets starts a new batch (boundary.go),
 // so a batch's done-check and card gates read a tree that still holds each card's targets.

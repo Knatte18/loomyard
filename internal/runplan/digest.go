@@ -42,6 +42,9 @@ type Digest struct {
 	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
 	// A recovery's done, stuck or dead digest also lists those of the batch's earlier attempts.
 	Renames []ReportRename `json:"renames,omitempty"`
+	// BatchGate is the batch gate result the batch's report gave, nil when it gave none.
+	// A failed gate lists the failures the batch judged its cards did not cause; informational only, never affects Status.
+	BatchGate *ReportBatchGate `json:"batch_gate,omitempty"`
 	// DeadReason is set only when Status is Dead.
 	DeadReason string `json:"dead_reason,omitempty"`
 	// LastMessage is the final message, on one line, of a strand that ended its turn without a report.
@@ -76,15 +79,15 @@ func BatchDepartures(geom Geometry, startSHA, headSHA string) ([]string, error) 
 
 // Distill computes the digest for a batch report.
 // An OK report maps to Done, a FAILED report to Stuck, and a NEEDS_PARENT report to Waiting with its Need.
-// HeadSHA and Renames carry through.
+// HeadSHA, Renames and BatchGate carry through.
 // The caller sets Batch, and the scope guard fills Deviations afterwards.
 func Distill(r *Report) Digest {
 	switch r.Status {
 	case ReportStatusOK:
-		return Digest{Status: DigestStatusDone, HeadSHA: r.HeadSHA, Renames: r.Renames}
+		return Digest{Status: DigestStatusDone, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
 	case ReportStatusNeedsParent:
-		return Digest{Status: DigestStatusWaiting, HeadSHA: r.HeadSHA, Renames: r.Renames, Need: r.Need}
+		return Digest{Status: DigestStatusWaiting, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate, Need: r.Need}
 	default:
-		return Digest{Status: DigestStatusStuck, HeadSHA: r.HeadSHA, Renames: r.Renames}
+		return Digest{Status: DigestStatusStuck, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
 	}
 }

@@ -27,6 +27,7 @@ type (
 	PartitionBatch            = runplan.PartitionBatch
 	Report                    = runplan.Report
 	ReportRename              = runplan.ReportRename
+	ReportBatchGate           = runplan.ReportBatchGate
 	PlanConflictError         = runplan.PlanConflictError
 	ConflictRecord            = runplan.ConflictRecord
 	ConflictRoute             = runplan.ConflictRoute
@@ -46,6 +47,9 @@ const (
 	ReportStatusOK          = runplan.ReportStatusOK
 	ReportStatusFailed      = runplan.ReportStatusFailed
 	ReportStatusNeedsParent = runplan.ReportStatusNeedsParent
+
+	BatchGateResultPassed = runplan.BatchGateResultPassed
+	BatchGateResultFailed = runplan.BatchGateResultFailed
 
 	DigestStatusRunning = runplan.DigestStatusRunning
 	DigestStatusDone    = runplan.DigestStatusDone

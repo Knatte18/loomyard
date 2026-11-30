@@ -7,6 +7,7 @@ package websterengine
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -92,14 +93,20 @@ type failBatchInput struct {
 // failBatch archives the batch's report, records it terminal failed with its reasons, and clears State.CurrentBatch.
 // Every amendment not yet rendered into a recovery prompt adds its own reason and sets CardAmended on the error,
 // so the failure carries it whatever else failed; it is never recorded as uncheckable.
-// A batch failed again after it was recorded terminal keeps the renames its recorded digest lists.
-// The post-batch pass applied them when the batch was recorded.
+// The failed digest keeps the batch gate the archived report gave; an absent or malformed report gives none.
+// A batch failed again after it was recorded terminal keeps the renames and the batch gate its recorded digest lists.
+// The post-batch pass applied those renames when the batch was recorded.
 // The returned error is an I/O failure of the blob probes or of the archive;
 // both run before any mutation, so a failure leaves State untouched.
 func failBatch(in failBatchInput) (*BatchFailedError, error) {
 	blobs, err := runplan.SuspectBlobs(orReal(in.Git), in.PaneCwd, in.WorktreeRoot, in.SuspectPaths)
 	if err != nil {
 		return nil, err
+	}
+	// Read ahead of the archive, which moves the report.
+	var batchGate *ReportBatchGate
+	if report, perr := ParseReport(filepath.Join(in.ReportsDir, ReportFileName(in.Number, in.Slug))); perr == nil {
+		batchGate = report.BatchGate
 	}
 	archived, err := archiveStaleReport(in.ReportsDir, in.Number, in.Slug, in.Now)
 	if err != nil {
@@ -144,15 +151,17 @@ func failBatch(in failBatchInput) (*BatchFailedError, error) {
 	renames := in.Renames
 	if in.Batch.Terminal && in.Batch.Digest != nil {
 		renames = in.Batch.Digest.Renames
+		batchGate = in.Batch.Digest.BatchGate
 	}
 	in.Batch.Terminal = true
 	in.Batch.Status = DigestStatusFailed
 	in.Batch.Digest = &Digest{
-		Batch:   batchName,
-		Status:  DigestStatusFailed,
-		HeadSHA: in.HeadSHA,
-		Reasons: reasons,
-		Renames: renames,
+		Batch:     batchName,
+		Status:    DigestStatusFailed,
+		HeadSHA:   in.HeadSHA,
+		Reasons:   reasons,
+		Renames:   renames,
+		BatchGate: batchGate,
 	}
 	in.State.CurrentBatch = 0
 

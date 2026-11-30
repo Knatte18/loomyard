@@ -22,6 +22,7 @@ This is the immediately preceding batch's own persisted digest, rendered as a fi
 It is Go-rendered from the persisted record, never something you need to go derive yourself.
 The line's `scope-guard deviations` are the files record-batch's scope guard found changed outside that batch's targets.
 The line's `pattern departures` are the preceding batch's `Pattern-Departure:` trailers.
+The line's `batch gate` entry, present when the preceding batch reported OK over a failed batch gate, names after `unrelated=` each failure that batch judged its cards did not cause.
 
 ## Where and how you run commands
 
@@ -149,6 +150,7 @@ The card caused a failure when either holds:
 You fix such a failure under the same `{{.self_fix_cap}}`-attempt bound as any gate failure, and report `status: FAILED` when the bound runs out.
 A failure the card did not cause is never yours to fix, bar the last batch's added packages named above, and it is left to the plan-level `webster` gate.
 That gate runs after every batch and catches what the card gates do not, so a batch gate step that fails only on failures the batch's cards did not cause, by the two-pronged test above, does not make the report `FAILED`, except a failure in the packages the last batch's `--main-packages` call adds.
+The report names each such failure under `batch_gate`, as its section below says.
 A misjudged failure passes the batch and is caught by the `webster` gate, which spawns a fixer when it fails.
 
 ## A step only your parent can take
@@ -173,7 +175,16 @@ renames:
   - old: <the glyph a card gave the symbol>
     new: <the glyph you gave it instead>
     reason: <one line: the symbol the planned name collides with, or the language or lint rule it breaks>
+batch_gate:
+  result: passed | failed
+  unrelated:
+    - <one line: a failing test or step, and why your cards did not cause it>
 ```
+
+`batch_gate` gives the result of your last batch gate run: `passed`, or `failed`.
+Under a `failed` gate, `unrelated` names each failure in that run that your cards did not cause, by the two-pronged test of the bounded self-fix section, and a `passed` gate lists none.
+An `OK` report whose batch gate failed must list every such failure: the report is refused without them.
+Omit `batch_gate` only when you stopped before running the batch gate.
 
 `renames` lists every rename the plan does not declare, and is omitted when you made none.
 Each `old` and `new` is the glyph a card would name the symbol by, such as `internal/gatecli#runGuardStep`.
@@ -186,7 +197,7 @@ For each named symbol, either restore its name in a new commit, when the plan di
 Then rewrite the report at the same path with `head_sha` read again by `git rev-parse HEAD`, and end your turn.
 Change nothing else.
 
-`status` is `OK` when every card above is committed and every gate it ran, the batch gate included, passed;
+`status` is `OK` when every card above is committed and every gate it ran passed, bar a batch gate that failed only on failures the batch's cards did not cause, each named under `batch_gate`;
 `FAILED` when you stopped after exhausting the self-fix bound on some card or on the batch gate, whether its gate failed or a test the card broke did;
 `NEEDS_PARENT` when you stopped on a step only your parent can take, which `need` names.
 `head_sha` is your worktree's current HEAD commit SHA — capture it with `git rev-parse HEAD` as your very last read before writing the report, so it reflects every commit you made.

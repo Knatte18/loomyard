@@ -2143,7 +2143,7 @@ func TestRun_DoneOutcome(t *testing.T) {
 			},
 		},
 		{
-			name:    "a finding an earlier record-batch warned on is not warned again",
+			name:    "run end writes each recorded summary section once and warns no earlier finding again",
 			cards:   3,
 			session: "master-session-spawn",
 			state: &websterengine.State{
@@ -2155,7 +2155,11 @@ func TestRun_DoneOutcome(t *testing.T) {
 						batch.AuditWarnings = []websterengine.AuditWarning{{Identity: "master-session-spawn/parent:named-spawn:1", Class: "named-spawn", Detail: "master spawned a named agent"}}
 						return batch
 					}(),
-					3: doneBatch("batch3", "master-session-spawn"),
+					3: func() *websterengine.BatchState {
+						batch := doneBatch("batch3", "master-session-spawn")
+						batch.Digest = &websterengine.Digest{Status: websterengine.DigestStatusDone, BatchGate: &websterengine.ReportBatchGate{Result: websterengine.BatchGateResultFailed, Unrelated: []string{"pkg TestX: a timeout"}}}
+						return batch
+					}(),
 				}},
 			},
 			audit: func(*runFixture) shuttleengine.ForkAudit {
@@ -2178,6 +2182,12 @@ func TestRun_DoneOutcome(t *testing.T) {
 				}
 				if n := strings.Count(summary, "master spawned a named agent"); n != 1 {
 					t.Errorf("summary.md carries the batch 2 warning %d times; want once:\n%s", n, summary)
+				}
+				if n := strings.Count(summary, "## Batch gates red on unrelated failures"); n != 1 {
+					t.Errorf("summary.md carries %d batch gate section(s); want 1:\n%s", n, summary)
+				}
+				if !strings.Contains(summary, "- `03-batch3`: pkg TestX: a timeout\n") {
+					t.Errorf("summary.md lacks batch 3's batch gate bullet:\n%s", summary)
 				}
 			},
 		},

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/batcher"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/summaryparser"
 )
@@ -71,6 +73,27 @@ func AppendAuditWarnings(websterDir string, warnings []string) error {
 		fmt.Fprintf(&b, "- %s\n", w)
 	}
 	return appendToSummary(websterDir, "audit warnings", b.String())
+}
+
+// AppendBatchGateFailures appends a "Batch gates red on unrelated failures" section.
+// It lists every batch gate red on unrelated failures that any attempt of a batch reported, whatever the batch's status.
+// Each gate is one bullet, in the order of batches and then oldest first.
+// Unrelated failures are those an attempt judged its cards did not cause, and the section names each one.
+// An attempt can end done over such a gate, so the section keeps it visible in the run's summary.
+// It is a no-op when no batch has one.
+func AppendBatchGateFailures(websterDir string, batches []batcher.Batch, st *State) error {
+	var b strings.Builder
+	for _, batch := range batches {
+		number, slug := runplan.BatchIdentity(batch)
+		for _, gate := range recordedBatchGates(st.Batches[number]) {
+			fmt.Fprintf(&b, "- `%02d-%s`: %s\n", number, slug, unrelatedFailuresText(gate.Unrelated))
+		}
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	section := "\n\n## Batch gates red on unrelated failures\n\nAn attempt of each batch below judged that its cards did not cause these failures of its batch gate.\n\n" + b.String()
+	return appendToSummary(websterDir, "batch gate failures", section)
 }
 
 // AppendBackgroundShells appends a "Background shells at the run's end" section.

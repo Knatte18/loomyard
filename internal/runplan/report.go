@@ -1,9 +1,9 @@
 // report.go defines the batch report contract: the minimal YAML a batch's attempt writes as its final action.
 // It also holds the strict parser that reads a report back.
 // A report holds the attempt's status, its head SHA and its glyph renames.
-// It also holds any step it needs its parent to take.
+// It also holds any step it needs its parent to take, and the result of its batch gate.
 // It may hold a journal of what the batch did and a list of the files and spans its cards needed.
-// ParseReport fails only on shape violations of Status, HeadSHA, Need and Renames,
+// ParseReport fails only on shape violations of Status, HeadSHA, Need, Renames and BatchGate,
 // and it drops an incomplete Reads entry.
 
 package runplan
@@ -27,6 +27,12 @@ const (
 	ReportStatusNeedsParent = "NEEDS_PARENT"
 )
 
+// The two legal ReportBatchGate.Result values.
+const (
+	BatchGateResultPassed = "passed"
+	BatchGateResultFailed = "failed"
+)
+
 // Report is a batch's return contract.
 // It is the in-memory form of the per-batch report YAML file the batch's attempt writes as its final action.
 type Report struct {
@@ -38,6 +44,9 @@ type Report struct {
 	Need string `yaml:"need,omitempty"`
 	// Renames lists every glyph the batch renamed, so a later card still naming the old glyph is rewritten to the new one.
 	Renames []ReportRename `yaml:"renames,omitempty"`
+	// BatchGate is the result of the batch gate the attempt ran after its last card;
+	// nil when the attempt reports none, as one that stopped before the gate does.
+	BatchGate *ReportBatchGate `yaml:"batch_gate,omitempty"`
 	// Journal is the attempt's own account of what the batch did, for the run's journal.
 	// It is optional: an implementer that keeps no journal leaves it empty.
 	Journal string `yaml:"journal,omitempty"`
@@ -54,6 +63,22 @@ type ReportRead struct {
 	Lines string `yaml:"lines,omitempty" json:"lines,omitempty"`
 	// Holds is one line on what the span holds.
 	Holds string `yaml:"holds" json:"holds"`
+}
+
+// ReportBatchGate is the result of a batch's own gate run.
+// A batch may report OK over a failed gate when it judged that its cards caused none of the failures,
+// so the failures it judged so are named here, and the run's records keep that batch apart from one whose gate passed.
+type ReportBatchGate struct {
+	// Result is BatchGateResultPassed or BatchGateResultFailed.
+	Result string `yaml:"result" json:"result"`
+	// Unrelated names, one line each, every failure of a failed gate that the attempt judged its cards did not cause.
+	Unrelated []string `yaml:"unrelated,omitempty" json:"unrelated,omitempty"`
+}
+
+// RedOnUnrelated reports whether the gate failed on failures the batch judged its cards did not cause.
+// A nil gate did not.
+func (g *ReportBatchGate) RedOnUnrelated() bool {
+	return g != nil && g.Result == BatchGateResultFailed && len(g.Unrelated) > 0
 }
 
 // ReportRename is one glyph rename a batch reports.
@@ -73,6 +98,8 @@ func ReportFileName(number int, slug string) string {
 // Status must be one of the three legal values; head_sha must be non-empty.
 // need must be non-empty exactly when status is ReportStatusNeedsParent.
 // Each renames entry must name two different, non-empty glyphs.
+// A batch_gate's result must be passed or failed, and each of its unrelated entries non-empty.
+// Only a failed gate lists unrelated failures, and an OK report with a failed gate must list at least one.
 // Each violation is returned as its own distinct wrapped error.
 // A reads entry without a non-empty path and holds is dropped from the result.
 // The list is only advice, so such an entry does not fail the report.
@@ -99,7 +126,7 @@ func ParseReport(path string) (*Report, error) {
 	return &r, nil
 }
 
-// validateReportFields checks the status, head_sha, need and renames fields of a decoded report.
+// validateReportFields checks the status, head_sha, need, renames and batch_gate fields of a decoded report.
 func validateReportFields(path string, r Report) error {
 	switch r.Status {
 	case ReportStatusOK, ReportStatusFailed, ReportStatusNeedsParent:
@@ -128,6 +155,32 @@ func validateReportFields(path string, r Report) error {
 		}
 	}
 
+	if r.BatchGate != nil {
+		return validateBatchGate(path, r.Status, *r.BatchGate)
+	}
+	return nil
+}
+
+// validateBatchGate checks a report's batch_gate against the report's status.
+// An OK report whose gate failed must name the failures its cards did not cause:
+// those are the only failures a batch may report OK over.
+func validateBatchGate(path, status string, gate ReportBatchGate) error {
+	switch gate.Result {
+	case BatchGateResultPassed, BatchGateResultFailed:
+	default:
+		return fmt.Errorf("runplan: report %s: unrecognized %s %q; want %q or %q", path, "batch_gate.result", gate.Result, BatchGateResultPassed, BatchGateResultFailed)
+	}
+	for i, failure := range gate.Unrelated {
+		if strings.TrimSpace(failure) == "" {
+			return fmt.Errorf("runplan: report %s: %s entry %d is empty", path, "batch_gate.unrelated", i+1)
+		}
+	}
+	if gate.Result == BatchGateResultPassed && len(gate.Unrelated) > 0 {
+		return fmt.Errorf("runplan: report %s: %q is allowed only with a %q batch gate", path, "batch_gate.unrelated", BatchGateResultFailed)
+	}
+	if status == ReportStatusOK && gate.Result == BatchGateResultFailed && len(gate.Unrelated) == 0 {
+		return fmt.Errorf("runplan: report %s: status %q with a %q batch gate requires %q naming each failure the batch's cards did not cause", path, status, BatchGateResultFailed, "batch_gate.unrelated")
+	}
 	return nil
 }
 

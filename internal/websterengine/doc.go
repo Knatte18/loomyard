@@ -45,6 +45,13 @@
 // Its `departures` list holds `Pattern-Departure:` trailers.
 // Both are informational, never a failure condition.
 // A fork returns FAILED on a failed card gate, card `**Verify:**` or batch gate, never on deviation alone.
+// It may return OK over a failed batch gate whose failures it judged its cards did not cause;
+// its report's `batch_gate` then names each such failure,
+// and the parser refuses an OK report over a failed gate without them.
+// The digest carries the batch gate result into the next fork's prompt and Master's progress trail,
+// and the run's summary gains a section naming every batch gate that failed that way.
+// A failed digest keeps the batch gate its attempt reported,
+// and a record that replaces a batch's record carries each such red gate in BatchState.EarlierBatchGates.
 // Each card lands as its own commit, and BatchState.CardSHAs records the trail.
 //
 // record-batch and recover-batch cross-check the report's `head_sha` against the worktree's HEAD.
