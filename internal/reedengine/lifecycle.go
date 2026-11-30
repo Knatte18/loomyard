@@ -1002,7 +1002,7 @@ func (e *Engine) Down() (DownResult, error) {
 		// The server's own cwd is not this worktree, so it does not hold the directory busy,
 		// but a lingering server process is still a leak worth reaping.
 		// kill-session and kill-server terminate pane children asynchronously, so force-kill any that outlive the deadline.
-		reapPaneChildren(panePIDs, reapExitTimeout)
+		reapPaneChildren(panePIDs, e.reapTimeout)
 
 		if serverErr != nil {
 			return serverErr
@@ -1108,7 +1108,7 @@ func (e *Engine) paneProcessTreePIDsLocked() []int {
 // (TerminateProcess is asynchronous on Windows; generous for CPU saturation).
 const forceKillExitGrace = 5 * time.Second
 
-// reapExitTimeout bounds pane-child and server reaps before force-killing.
+// reapExitTimeout is the production bound on pane-child and server reaps before force-killing.
 // Generous for CPU saturation; reaps confirm actual exit, not just timer.
 const reapExitTimeout = 15 * time.Second
 
@@ -1120,7 +1120,7 @@ const processExitPoll = 50 * time.Millisecond
 // It waits for asynchronous teardown, then force-reaps any process still on the socket.
 // Once no process remains, it removes that server's socket file, on both the graceful and the force-reap path.
 func (e *Engine) ensureServerGoneLocked(serverPID int) error {
-	_ = waitProcessExit(serverPID, reapExitTimeout)
+	_ = waitProcessExit(serverPID, e.reapTimeout)
 	if len(e.serverProcessesOnSocket()) == 0 {
 		e.removeSocketFile()
 		return nil
@@ -1212,7 +1212,7 @@ func (e *Engine) reapSocketProcesses() error {
 			logger.Debug("reed: best-effort kill of socket holder failed", "socket", e.Socket(), "pid", pid, "err", err)
 		}
 	}
-	return e.waitServerProcessesGone(reapExitTimeout)
+	return e.waitServerProcessesGone(e.reapTimeout)
 }
 
 // waitProcessExit blocks until the process named by pid is no longer running, or errors after timeout.

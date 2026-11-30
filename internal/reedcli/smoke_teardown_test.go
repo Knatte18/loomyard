@@ -6,12 +6,6 @@ package reedcli
 
 import (
 	"bytes"
-	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -22,23 +16,27 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxkit"
 )
 
-// TestSmokeTeardown runs the teardown claims against one hub.
-// Each step brings up its own session on the prime worktree and ends with that session down,
-// so the next step starts from the same cold state.
-// The scenario calls t.Parallel but no step does, because every step shares the one hub and its tmux server.
+// TestSmokeTeardown runs the teardown claims, each step on a hub and tmux server of its own.
+// The steps share no state, so they run in parallel.
 func TestSmokeTeardown(t *testing.T) {
 	tiergate.Require(t, 2)
 	t.Parallel()
 	tmuxPath := tmuxBinaryPath(t)
 
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	prime := h.PrimeWorktree()
-	deferHubRelease(t, prime)
-	tmuxkit.KillOnCleanup(t, tmuxPath, reedengine.ServerName(h.Path))
-	t.Cleanup(func() {
-		var buf bytes.Buffer
-		clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
-	})
+	// newHub copies a hub for one step and returns it with its prime worktree.
+	// Its cleanups take the prime's session down and kill the hub's tmux server.
+	newHub := func(t *testing.T) (*hubforge.Hub, string) {
+		t.Helper()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		prime := h.PrimeWorktree()
+		deferHubRelease(t, prime)
+		tmuxkit.KillOnCleanup(t, tmuxPath, reedengine.ServerName(h.Path))
+		t.Cleanup(func() {
+			var buf bytes.Buffer
+			clihelp.ExecuteIn(Command(), prime, &buf, []string{"down"})
+		})
+		return h, prime
+	}
 
 	// run runs one reed verb in worktree and fails the calling test unless it exits zero.
 	run := func(t *testing.T, worktree string, args ...string) []byte {
@@ -51,7 +49,9 @@ func TestSmokeTeardown(t *testing.T) {
 	}
 
 	// DownReleasesServerBeforeReturning pins that the tmux server is gone when down returns, over several cycles.
-	if !t.Run("DownReleasesServerBeforeReturning", func(t *testing.T) {
+	t.Run("DownReleasesServerBeforeReturning", func(t *testing.T) {
+		t.Parallel()
+		_, prime := newHub(t)
 		run(t, prime, "up")
 		socket, session := socketAndSessionIn(t, prime)
 
@@ -66,12 +66,12 @@ func TestSmokeTeardown(t *testing.T) {
 			addStrandIn(t, prime, launch, "--name", "churn")
 		}
 		run(t, prime, "down")
-	}) {
-		return
-	}
+	})
 
 	// DownReapsPaneChildProcesses pins that every pane descendant is gone when down returns.
-	if !t.Run("DownReapsPaneChildProcesses", func(t *testing.T) {
+	t.Run("DownReapsPaneChildProcesses", func(t *testing.T) {
+		t.Parallel()
+		_, prime := newHub(t)
 		launch := smokeReapLaunchCmd()
 		for cycle := 0; cycle < 3; cycle++ {
 			run(t, prime, "up")
@@ -91,76 +91,16 @@ func TestSmokeTeardown(t *testing.T) {
 				}
 			}
 		}
-	}) {
-		return
-	}
-
-	// DownForceKillsSighupImmunePaneChildren pins that down force-kills a pane child that traps SIGHUP.
-	// The other reap steps cannot tell reed's reap from tmux's, because their payloads die to tmux's SIGHUP cascade.
-	//
-	// This payload runs a descendant that traps SIGHUP, so only reed's explicit force-kill can reap it.
-	// Down must block until that descendant is gone.
-	// The immune descendant also forks a late child, immune too, a few seconds after down's snapshot.
-	// A pane shell does the same when down lands just after a strand's command was typed.
-	// Only the reap of the pane session's remaining members reaches that child, since no snapshot holds it.
-	//
-	// POSIX-only: the payload needs a shell-level SIGHUP trap, which has no Windows equivalent.
-	if runtime.GOOS != "windows" && !t.Run("DownForceKillsSighupImmunePaneChildren", func(t *testing.T) {
-		run(t, prime, "up")
-
-		// `exec` on the outer sleep keeps the immune child's parent pid stable, so
-		// the child stays inside the pane's descendant closure reed snapshots.
-		// The immune child marks itself started and outlives the snapshot in its `sleep 5`.
-		// It then records its late child's pid and waits until reed force-kills it.
-		readyFile := filepath.Join(t.TempDir(), "ready")
-		lateFile := filepath.Join(t.TempDir(), "late.pid")
-		immune := fmt.Sprintf(`bash -c 'bash -c "trap \"\" HUP; : > %s; sleep 5; sleep 300 & echo \$! > %s; wait" & exec sleep 300'`, readyFile, lateFile)
-		addStrandIn(t, prime, immune, "--name", "immune")
-		socket, session := socketAndSessionIn(t, prime)
-		// Without this wait, down can land before the pane shell runs the payload at all,
-		// and the step passes with nothing immune to reap.
-		waitForCondition(t, 10*time.Second, func() bool {
-			_, err := os.Stat(readyFile)
-			return err == nil
-		})
-
-		pids := paneProcessTree(t, tmuxPath, socket, session)
-		if len(pids) == 0 {
-			t.Fatalf("session reported no pane process subtree")
-		}
-		if _, err := os.Stat(lateFile); err == nil {
-			t.Fatalf("late child already forked before down; want it forked after down's snapshot")
-		}
-
-		run(t, prime, "down")
-		// No sleep: down must not return until every snapshotted descendant is gone.
-		// One still running when the graceful window expires is force-killed.
-		for _, pid := range pids {
-			if !processGone(pid) {
-				t.Errorf("pane subtree pid %d still running immediately after down returned; reed's force-kill fallback did not run", pid)
-			}
-		}
-		raw, err := os.ReadFile(lateFile)
-		if err != nil {
-			t.Fatalf("read late child pid: %v; want the immune child to have forked it during down's graceful wait", err)
-		}
-		latePID, err := strconv.Atoi(strings.TrimSpace(string(raw)))
-		if err != nil {
-			t.Fatalf("parse late child pid %q: %v", raw, err)
-		}
-		if !processGone(latePID) {
-			t.Errorf("late pane session member pid %d still running immediately after down returned; reed did not reap the session's members beyond its snapshot", latePID)
-		}
-	}) {
-		return
-	}
+	})
 
 	// DownLeavesNoTmuxOnSocket pins that no tmux process names this worktree's socket once down has torn the server down.
 	// That covers the main server and its __warm__ helper.
 	// The tmux server is spawned with the worktree as its cwd,
 	// so a server that outlives down keeps the worktree directory busy.
 	// Several add and down cycles give the async kill-server a chance to lag.
-	if !t.Run("DownLeavesNoTmuxOnSocket", func(t *testing.T) {
+	t.Run("DownLeavesNoTmuxOnSocket", func(t *testing.T) {
+		t.Parallel()
+		_, prime := newHub(t)
 		launch := smokeReapLaunchCmd()
 		for cycle := 0; cycle < 3; cycle++ {
 			run(t, prime, "up")
@@ -174,9 +114,7 @@ func TestSmokeTeardown(t *testing.T) {
 				t.Fatalf("cycle %d: tmux still on socket %s after down returned: pids=%v", cycle, socket, pids)
 			}
 		}
-	}) {
-		return
-	}
+	})
 
 	// RemoveReapsRemovedPaneChildProcesses pins that remove reaps the removed pane's children.
 	// kill-pane terminates a pane's children asynchronously.
@@ -185,7 +123,9 @@ func TestSmokeTeardown(t *testing.T) {
 	// remove snapshots the removed pane's process subtree before kill-pane.
 	// It waits for that subtree to exit, so once remove returns, every descendant of the removed pane must be gone.
 	// A sibling strand is kept alive throughout so the session survives and the removed pane is never the sole pane.
-	if !t.Run("RemoveReapsRemovedPaneChildProcesses", func(t *testing.T) {
+	t.Run("RemoveReapsRemovedPaneChildProcesses", func(t *testing.T) {
+		t.Parallel()
+		_, prime := newHub(t)
 		launch := smokeReapLaunchCmd()
 		for cycle := 0; cycle < 3; cycle++ {
 			run(t, prime, "up")
@@ -222,9 +162,7 @@ func TestSmokeTeardown(t *testing.T) {
 			}
 			run(t, prime, "down")
 		}
-	}) {
-		return
-	}
+	})
 
 	// DownInOneWorktreeLeavesSiblingSessionAlive pins the cross-worktree scope of down.
 	// The tmux server identity is per hub: the -L socket derives from the hub and is shared by sibling worktrees.
@@ -241,6 +179,8 @@ func TestSmokeTeardown(t *testing.T) {
 	// The core assertion is B's continued liveness after A's down (see `assertSiblingStaysLive`):
 	// an implementation that kills the whole socket's server set fails this step rather than reporting a false green.
 	t.Run("DownInOneWorktreeLeavesSiblingSessionAlive", func(t *testing.T) {
+		t.Parallel()
+		h, prime := newHub(t)
 		// Named "sibling", not "hub-b": tmux's has-session and kill-session fuzzy-match an unambiguous prefix.
 		// With "hub-b" still alive, has-session -t hub keeps succeeding after hub is killed,
 		// so the post-down waitServerGone(sessionA) check would hang for its full timeout.

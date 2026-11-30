@@ -110,12 +110,14 @@ func statusStrandPane(t *testing.T, eng *reedengine.Engine) string {
 // TestSmokeStatusStrandAcrossDriverSeeds drives the step verbs and an llm-seeded start over one pair per driver seed.
 // It then drives a start over a pair whose session holds a runs strand.
 // A run's seed cannot be rewritten to the other driver, so each driver gets its own pair.
-// The steps of one pair share its reed session.
+// Each scenario runs on a hub and pair of its own, so the scenarios run in parallel.
+// The steps of one pair share its reed session and run in order.
 // The step that adds a status strand builds on the reed session that the step before it brought up,
 // and the strand it adds stays for the steps after it.
 func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 
 	requireNoStatusStrandAfter := func(t *testing.T, loc *lymcwd.Location, worktree, verb string, args ...string) {
@@ -135,6 +137,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	}
 
 	t.Run("go driver", func(t *testing.T) {
+		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedGoDriverRun(t, loc)
@@ -206,6 +209,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	})
 
 	t.Run("resume names a status strand it cannot replace and still spawns the driver", func(t *testing.T) {
+		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedGoDriverRun(t, loc)
@@ -245,6 +249,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	// An older build may have left the status strand in a window of its own, with a sidecar naming another build.
 	// A start puts the status strand into the overview window after the runs strand.
 	t.Run("start beside a runs strand puts an own-window status strand into the overview window after it", func(t *testing.T) {
+		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedLLMDriver(t, loc)
@@ -326,6 +331,7 @@ func TestSmokeStatusStrandAcrossDriverSeeds(t *testing.T) {
 	})
 
 	t.Run("llm driver", func(t *testing.T) {
+		t.Parallel()
 		_, loc, worktree, _ := newWiredPairFixture(t)
 		registerBootstrapTeardown(t, loc, worktree)
 		seedLLMDriver(t, loc)

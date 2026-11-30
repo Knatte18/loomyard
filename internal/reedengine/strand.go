@@ -287,7 +287,7 @@ func (e *Engine) reclaimDeadNameLocked(st *ReedState, spec AddSpec, explicitName
 		return err
 	}
 	reapPIDs, _, _ := e.killStrandPanes(st, paneIDs, false)
-	reapPaneChildren(reapPIDs, reapExitTimeout)
+	reapPaneChildren(reapPIDs, e.reapTimeout)
 	logger.Info("reed: reclaimed a dead strand's name", "socket", e.Socket(), "session", e.SessionName(), "name", name, "guid", holder.GUID)
 	return nil
 }
@@ -885,9 +885,9 @@ func (e *Engine) RemoveStrand(guid string, recursive bool) (Removed, error) {
 		// Always reap, even when the repair failed: the panes were already killed above,
 		// so their subtrees are dying either way.
 		// Skipping the reap on a transient apply error would leave a grandchild holding the worktree directory.
-		// The reap confirms each pid is gone within reapExitTimeout rather than trusting a fixed timer.
+		// The reap confirms each pid is gone within the engine's reap timeout rather than trusting a fixed timer.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, reapExitTimeout)
+		reapPaneChildren(reapPIDs, e.reapTimeout)
 		if applyErr != nil {
 			// applyErr alone cannot tell a removal that legitimately emptied the session from a genuine failure.
 			// So the session is re-probed directly rather than string-matching applyErr.

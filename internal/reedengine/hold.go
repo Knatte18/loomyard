@@ -57,7 +57,7 @@ func (e *Engine) EndStrandProcess(guid string) error {
 		// The reap follows the layout repair.
 		// It runs even when the repair failed, since the panes are already killed and their subtrees are dying either way.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, reapExitTimeout)
+		reapPaneChildren(reapPIDs, e.reapTimeout)
 		return applyErr
 	})
 }

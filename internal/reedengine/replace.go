@@ -101,7 +101,7 @@ func (e *Engine) ReplaceStrand(guid string, spec AddSpec) (Strand, error) {
 		// The old pane is already killed: repair the layout and reap even when the add failed, so
 		// the removal is persisted and the dying subtree is never left holding the worktree.
 		_, applyErr := e.reconcileApplyPersistLocked(st)
-		reapPaneChildren(reapPIDs, reapExitTimeout)
+		reapPaneChildren(reapPIDs, e.reapTimeout)
 		// reconcileApplyPersistLocked ends in SaveState.
 		// A nil applyErr therefore means the new strand's record was persisted after all, so its launch script stays.
 		// When the post-add save failed and the tail failed too, no save carrying the new strand ever succeeded,

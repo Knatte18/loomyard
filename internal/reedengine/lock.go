@@ -53,6 +53,9 @@ type Engine struct {
 	scrub EnvScrub
 	// ensureServerGone is a test seam for the wait after kill-server; nil selects the production wait.
 	ensureServerGone func(serverPID int) error
+	// reapTimeout bounds how long a teardown waits for pane children and the server to exit before it force-kills them.
+	// New sets it to reapExitTimeout, and a test of the force-kill sets a short one.
+	reapTimeout time.Duration
 	// paneAge reports the elapsed time of a pane's first process; New sets it to PaneProcessAge and a test sets a stub.
 	paneAge func(pid int) (time.Duration, bool)
 	// capMemory moves a pane's shell into a memory-capped scope of the systemd user manager.
@@ -126,6 +129,7 @@ func NewOver(cfg Config, geom Geometry, scrub EnvScrub, outside Outside) *Engine
 		tmux:  NewTmuxCmd(cfg.Tmux, geom.SocketKey),
 
 		warnOut:        os.Stderr,
+		reapTimeout:    reapExitTimeout,
 		build:          buildvcs.Running(),
 		paneAge:        PaneProcessAge,
 		capMemory:      proc.CapProcessMemory,
