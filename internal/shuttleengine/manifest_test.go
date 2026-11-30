@@ -3,6 +3,7 @@
 package shuttleengine
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -120,14 +121,17 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 		// prepare is what the engine's Prepare leaves in the run directory.
 		prepare func(t *testing.T, runDir string)
 		// blocked puts a regular file where the copies' directory belongs.
-		blocked  bool
-		wantCopy bool
+		blocked bool
+		// strandErr fails the strand's registration, so the start fails after Prepare.
+		strandErr error
+		wantCopy  bool
 		// wantWarn is a fragment the warning must carry beside the failing path's file name; empty for no warning.
 		wantWarn     string
 		wantWarnPath string
 	}{
 		{name: "the copy outlives the run directory", prepare: writeRecord, wantCopy: true},
 		{name: "no record leaves no copies directory", prepare: func(*testing.T, string) {}},
+		{name: "a failed start keeps no copy", prepare: writeRecord, strandErr: errors.New("no pane")},
 		{name: "a failed copy write does not fail the run", prepare: writeRecord, blocked: true, wantWarn: "remove whatever blocks", wantWarnPath: manifestsDirName},
 		{
 			name: "an unreadable record does not fail the run",
@@ -141,7 +145,7 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
+			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}, AddStrandErr: tt.strandErr}
 			engine := readyAgentEngine()
 			fx := newFixture(t, reed, engine, withConfig(fastConfig))
 			readyStart(reed, engine)
@@ -163,6 +167,15 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 
 			buf := logcapture.CaptureVerbose(t)
 			run, err := fx.Runner.Start(Spec{Prompt: "x", OutputFiles: []string{"out.md"}, Role: "reviewer"})
+			if tt.strandErr != nil {
+				if !errors.Is(err, tt.strandErr) {
+					t.Errorf("Start() error = %v; want %v", err, tt.strandErr)
+				}
+				if _, err := os.Stat(copiesPath); !os.IsNotExist(err) {
+					t.Errorf("stat %s error = %v; want no copies directory", copiesPath, err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("Start() error: %v", err)
 			}
