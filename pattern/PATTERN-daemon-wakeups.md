@@ -92,6 +92,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   the client's connect wait after a spawn also ends when the daemon it started exits, except a lost start race,
 - the owed transition push's retry in `internal/statuscommit/statuscommit.go`:
   it waits from one second, doubling to a minute while the push stays owed,
+- the board server's watch loop in `internal/boardserve/run.go`:
+  it wakes on an `internal/fswatch` event on `board.json` or a timer from one second doubling to eight,
+  and it checks for a replaced binary and for the idle bound on each wake,
 - the Slack relay's loops:
   the outbound read in `internal/slackengine/relay.go`, with the binary check and the retried work after it, from five seconds doubling to sixty;
   the bridge poll in `internal/slackengine/bridgepoll.go`, from five seconds doubling to sixty and never within a second of the previous round's start;

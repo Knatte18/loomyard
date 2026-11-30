@@ -11,4 +11,10 @@
 //
 // The package writes the board only through boardengine's exported board methods,
 // so every write runs the checks the board itself makes.
+//
+// At most one server serves a state directory: it holds a lock there for as long as it takes connections.
+// It writes its pid, port and token to a state file that only the user can read, and draws a new token at each start.
+// It watches board.json, so a write from anywhere reaches a waiting page.
+// It exits when its binary is replaced or when no API request has arrived within its idle bound.
+// On exit it releases the lock first and then finishes the requests in flight.
 package boardserve
