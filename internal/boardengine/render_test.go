@@ -1,5 +1,6 @@
-// render_test.go unit-tests what RenderToDisk does on disk and the age format the board files share.
-// It covers rewriting a file in place, the output paths it accepts and refuses,
+// render_test.go unit-tests what RenderToDisk does on disk, the age format the board files share,
+// and the start places they number.
+// For the disk it covers rewriting a file in place, the output paths accepted and refused,
 // and the manifest-based cleanup of outputs a render no longer produces.
 
 package boardengine_test
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +42,7 @@ func TestRenderToDiskRewritesAnExistingFileInPlace(t *testing.T) {
 	dir := t.TempDir()
 	out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 	task := boardengine.Task{ID: 0, Slug: "a", Title: "A", Kind: boardengine.KindTask, Labels: []string{"enhancement"}, Body: "first body"}
-	if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err != nil {
+	if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 		t.Fatalf("first RenderToDisk: %v", err)
 	}
 	designPath := filepath.Join(dir, "proposal-a.md")
@@ -50,7 +52,7 @@ func TestRenderToDiskRewritesAnExistingFileInPlace(t *testing.T) {
 	}
 
 	task.Body = "second body"
-	if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err != nil {
+	if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 		t.Fatalf("second RenderToDisk: %v", err)
 	}
 	after, err := os.Stat(designPath)
@@ -75,7 +77,7 @@ func TestRenderToDiskOutputPaths(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		out := boardengine.Outputs{Readme: "views/Home.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "views", "Home.md")); err != nil {
@@ -86,7 +88,7 @@ func TestRenderToDiskOutputPaths(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		out := boardengine.Outputs{Readme: "../outside.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err == nil {
+		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err == nil {
 			t.Errorf("RenderToDisk with readme %q succeeded; want an error", out.Readme)
 		}
 		if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "outside.md")); !os.IsNotExist(err) {
@@ -117,7 +119,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		}
 		seedManifest(t, dir, []string{"prop-ghost.md"})
 
-		if err := boardengine.RenderToDisk(dir, tasks, "", boardengine.Outputs{Readme: "Home.md", DesignPrefix: "prop-"}, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, boardengine.Outputs{Readme: "Home.md", DesignPrefix: "prop-"}, renderTime); err != nil {
 			t.Fatalf("RenderToDisk: %v", err)
 		}
 
@@ -153,14 +155,14 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 
 		// First render produces Home.md and seeds the manifest with it.
 		out1 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, tasks, "", out1, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out1, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 
 		// Second render uses Index.md; the manifest from the first render lists Home.md,
 		// so it is removed because the new output set does not contain it.
 		out2 := boardengine.Outputs{Readme: "Index.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, tasks, "", out2, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out2, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "Index.md")); err != nil {
@@ -177,7 +179,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 
 		// First render with prefix "proposal-" produces proposal-a.md.
 		out1 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, tasks, "", out1, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out1, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "proposal-a.md")); err != nil {
@@ -187,7 +189,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		// Second render with prefix "task-" produces task-a.md; manifest cleanup
 		// removes proposal-a.md because it is no longer in the output set.
 		out2 := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "task-"}
-		if err := boardengine.RenderToDisk(dir, tasks, "", out2, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out2, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "task-a.md")); err != nil {
@@ -204,7 +206,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 
 		// First render: task has a body → proposal-a.md is produced and recorded in the manifest.
-		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "proposal-a.md")); err != nil {
@@ -214,7 +216,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		// Second render: task loses its body → proposal-a.md is absent from the new
 		// output set but present in the manifest, so the manifest cleanup removes it.
 		task.Body = ""
-		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, []boardengine.Task{task}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "proposal-a.md")); !os.IsNotExist(err) {
@@ -228,7 +230,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 
 		// First render: the project gets its own board file, recorded in the manifest.
-		if err := boardengine.RenderToDisk(dir, []boardengine.Task{project}, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, []boardengine.Task{project}, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "project-group.md")); err != nil {
@@ -236,7 +238,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		}
 
 		// Second render: the project is gone, so the manifest cleanup removes its file.
-		if err := boardengine.RenderToDisk(dir, nil, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, nil, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "project-group.md")); !os.IsNotExist(err) {
@@ -256,11 +258,11 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
 		// First render seeds the manifest with the rendered files (not NOTES.md).
-		if err := boardengine.RenderToDisk(dir, tasks, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("first RenderToDisk: %v", err)
 		}
 		// Second render triggers cleanup; NOTES.md was never in the manifest so it is untouched.
-		if err := boardengine.RenderToDisk(dir, tasks, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("second RenderToDisk: %v", err)
 		}
 		if _, err := os.Stat(readme); err != nil {
@@ -282,7 +284,7 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 
 		// First render with no prior manifest: nothing is removed (graceful degradation),
 		// and the manifest is seeded with the current output set.
-		if err := boardengine.RenderToDisk(dir, tasks, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Fatalf("RenderToDisk should not fail when no manifest exists: %v", err)
 		}
 		if _, err := os.Stat(stale); err != nil {
@@ -304,11 +306,71 @@ func TestRenderToDiskManifestCleanup(t *testing.T) {
 		}
 
 		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
-		if err := boardengine.RenderToDisk(dir, tasks, "", out, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 			t.Errorf("RenderToDisk should not fail with a corrupt manifest: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "Home.md")); err != nil {
 			t.Errorf("Home.md should be written even with corrupt manifest: %v", err)
+		}
+	})
+}
+
+// TestStartPlaces pins which released tasks get a start number, that a task behind a held one moves up,
+// and that the adopt holds given to a render reach the files it writes.
+func TestStartPlaces(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	released := func(slug string, hoursAgo int, dependsOn ...string) boardengine.Task {
+		stamp := renderTime.Add(-time.Duration(hoursAgo) * time.Hour)
+		return boardengine.Task{Slug: slug, Title: slug, Kind: boardengine.KindTask, Released: stamp, DependsOn: dependsOn}
+	}
+	three := []boardengine.Task{released("a", 3), released("b", 2), released("c", 1)}
+	tests := []struct {
+		name  string
+		tasks []boardengine.Task
+		holds []boardengine.Hold
+		want  map[string]int
+	}{
+		{"NoHolds", three, nil, map[string]int{"a": 1, "b": 2, "c": 3}},
+		{"AdoptHold", three, []boardengine.Hold{{Kind: boardengine.HoldKindAdopt}}, map[string]int{}},
+		{
+			"AdoptFixHold_SparesItsFixTask",
+			three,
+			[]boardengine.Hold{{Kind: boardengine.HoldKindAdoptFix, FixTask: "b"}},
+			map[string]int{"b": 1},
+		},
+		{
+			"PendingDependency",
+			[]boardengine.Task{released("a", 2, "b"), released("b", 1)},
+			nil,
+			map[string]int{"b": 1},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := boardengine.StartPlaces(tt.tasks, tt.holds); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("StartPlaces() = %v; want %v", got, tt.want)
+			}
+		})
+	}
+	t.Run("RenderToDiskHandsTheHoldsOn", func(t *testing.T) {
+		t.Parallel()
+		out := boardengine.Outputs{Readme: "Home.md", DesignPrefix: "proposal-"}
+		readme := func(holds []boardengine.Hold) string {
+			dir := t.TempDir()
+			if err := boardengine.RenderToDisk(dir, three, "", holds, out, renderTime); err != nil {
+				t.Fatalf("RenderToDisk: %v", err)
+			}
+			content, err := os.ReadFile(filepath.Join(dir, out.Readme))
+			if err != nil {
+				t.Fatalf("read the README: %v", err)
+			}
+			return string(content)
+		}
+		// Only the difference is asserted, so the README's layout stays free to change.
+		if readme(nil) == readme([]boardengine.Hold{{Kind: boardengine.HoldKindAdopt}}) {
+			t.Errorf("RenderToDisk wrote the same README with and without an adopt hold; want them to differ")
 		}
 	})
 }

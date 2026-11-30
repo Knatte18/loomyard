@@ -321,29 +321,30 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 	if err := store.Save(); err != nil {
 		return nil, nil, fmt.Errorf("save store: %w", err)
 	}
-	rendered, err := renderOwnerWrite(boardDir, store.Tasks(), store.primeOwner)
+	rendered, err := renderOwnerWrite(boardDir, store)
 	if err != nil {
 		return nil, nil, err
 	}
 	return written, append([]string{boardFile}, rendered...), nil
 }
 
-// renderOwnerWrite renders the board's output files when its config loads.
+// renderOwnerWrite renders the board's output files from store when its config loads.
 // It returns the paths the render wrote or removed.
 // A board whose config does not load is left unrendered, and the next write renders it.
-func renderOwnerWrite(boardDir string, tasks []Task, primeOwner string) ([]string, error) {
+func renderOwnerWrite(boardDir string, store *Store) ([]string, error) {
+	tasks, primeOwner, holds := store.Tasks(), store.primeOwner, store.holds
 	cfg, err := LoadConfig(configengine.Dirs{Board: boardDir}, "board")
 	if err != nil {
 		logger.Warn("boardengine: the owner write is not rendered, since the board config did not load", "path", boardDir, "error", err)
 		return nil, nil
 	}
 	now := time.Now()
-	files, err := Render(tasks, primeOwner, cfg.Outputs(), now)
+	files, err := Render(tasks, primeOwner, holds, cfg.Outputs(), now)
 	if err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	previous := readRenderManifest(boardDir)
-	if err := RenderToDisk(boardDir, tasks, primeOwner, cfg.Outputs(), now); err != nil {
+	if err := RenderToDisk(boardDir, tasks, primeOwner, holds, cfg.Outputs(), now); err != nil {
 		return nil, fmt.Errorf("render: %w", err)
 	}
 	var paths []string

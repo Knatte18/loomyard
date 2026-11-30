@@ -31,9 +31,10 @@ const renderManifestFile = fabriclayout.BoardRenderManifestFile
 // An entry flagged discussed whose decision record file is missing from boardPath renders as undiscussed,
 // so no board file links a missing record.
 // The board files carry the beam modes out's reader reads for the hub of boardPath, and none when it has no reader.
-func RenderToDisk(boardPath string, tasks []Task, primeOwner string, out Outputs, now time.Time) error {
+// holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
+func RenderToDisk(boardPath string, tasks []Task, primeOwner string, holds []Hold, out Outputs, now time.Time) error {
 	modes := readBeamModes(boardPath, tasks, out)
-	files, err := renderFiles(tasks, withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, out, now, modes)
+	files, err := renderFiles(tasks, withMissingRecordsUndiscussed(boardPath, tasks), primeOwner, holds, out, now, modes)
 	if err != nil {
 		return err
 	}
@@ -107,25 +108,28 @@ func writeRenderManifest(boardPath string, files map[string]string) {
 
 // Render produces the board output files from the entries, measuring every age as of now.
 // primeOwner is the machine that owns the hub's prime, or "" when none is recorded.
+// holds are the board's adopt holds, and a task one of them holds gets no start number in the board files.
 // Every project, open or done, gets a file named by projectFileName, and the root project gets rootProjectFile.
 // Every entry flagged discussed is linked to its decision record, which Render takes to exist.
 // BoardDataFile holds the board's view projection beside the README, and BoardPageFile the viewer page.
 // The files carry no beam mode line, since Render reads no hub.
-func Render(tasks []Task, primeOwner string, out Outputs, now time.Time) (map[string]string, error) {
-	return renderFiles(tasks, tasks, primeOwner, out, now, nil)
+func Render(tasks []Task, primeOwner string, holds []Hold, out Outputs, now time.Time) (map[string]string, error) {
+	return renderFiles(tasks, tasks, primeOwner, holds, out, now, nil)
 }
 
 // renderFiles renders every board file from rendered, and the view projection's revisions from stored.
 // The two differ only where RenderToDisk clears the discussed flag of an entry whose decision record is missing,
 // so an entry's revision covers its stored copy while its files follow the copy rendered.
+// holds are the board's adopt holds, which the start order counts.
 // modes are the beam modes the files show, nil for none.
-func renderFiles(stored, rendered []Task, primeOwner string, out Outputs, now time.Time, modes *BeamModes) (map[string]string, error) {
+func renderFiles(stored, rendered []Task, primeOwner string, holds []Hold, out Outputs, now time.Time, modes *BeamModes) (map[string]string, error) {
 	ordered, err := RenderOrder(rendered)
 	if err != nil {
 		return nil, err
 	}
 
 	board := newBoardView(ordered, primeOwner, out, now)
+	board.startPlaces = board.startOrder(rendered, holds)
 	board.modes = modes
 	result := map[string]string{
 		out.Readme:      board.renderReadme(),
@@ -364,17 +368,14 @@ type boardView struct {
 	dependencies Dependencies
 	// queue is each released task's place in its parent's release queue, by slug.
 	queue map[string]int
-	// startPlaces is, by slug, a released task's place in start order.
-	// The order counts its parent's released tasks that neither a dependency nor an open front task holds.
-	// A task either one holds has no place.
+	// startPlaces is, by slug, a released task's place in start order, set only for the board files.
+	// The order counts its parent's released tasks that no dependency, adopt hold or open front task holds.
+	// A task one of them holds has no place.
 	startPlaces map[string]int
-	// startHolds is, by slug, what holds a released task with no place:
-	// its pending dependencies, or else its parent's open front task.
-	startHolds map[string][]string
-	primeOwner string
-	ownerOf    func(slug string) string
-	out        Outputs
-	now        time.Time
+	primeOwner  string
+	ownerOf     func(slug string) string
+	out         Outputs
+	now         time.Time
 	// modes are the beam modes the board files show, nil for none.
 	modes *BeamModes
 }
@@ -397,17 +398,18 @@ func newBoardView(ordered []TaskWithLayer, primeOwner string, out Outputs, now t
 		out:          out,
 		now:          now,
 	}
-	board.startPlaces, board.startHolds = board.startOrder(entries)
 	return board
 }
 
 // startOrder judges each released task of entries as its parent's next start would.
-// places holds, by slug, the 1-based start place of each task nothing here holds.
+// It returns, by slug, the 1-based start place of each released task nothing here holds.
 // The places run in release-queue order and are counted within each parent, the beam ParentBeam names or the prime.
-// holds names, by slug, what holds each other released task:
-// its pending dependencies, or else the open front task of its parent.
+// A task has no place while a pending dependency or one of the adopt holds holds it.
+// It has none either while the open front task of its parent holds it.
 // An open front task, released or running, holds its parent's other tasks while it has no place itself.
-func (b boardView) startOrder(entries []Task) (places map[string]int, holds map[string][]string) {
+// A pause entry and another machine's ownership are not read here, so they take no place away.
+func (b boardView) startOrder(entries []Task, holds []Hold) map[string]int {
+	adoptHolds := Owners{Holds: holds}
 	ordered := QueueOrder(entries)
 	// fronts is, by the project a front task is filed in, the first open one in queue order.
 	fronts := map[string]string{}
@@ -417,25 +419,26 @@ func (b boardView) startOrder(entries []Task) (places map[string]int, holds map[
 			fronts[t.Project] = t.Slug
 		}
 	}
-	places, holds = map[string]int{}, map[string][]string{}
+	places := map[string]int{}
 	counted := map[string]int{}
 	for _, t := range ordered {
 		if !Queued(t) {
 			break
 		}
-		if pending := b.dependencies.Pending(t); len(pending) > 0 {
-			holds[t.Slug] = pending
+		if len(b.dependencies.Pending(t)) > 0 {
+			continue
+		}
+		if _, held := adoptHolds.HoldOf(t.Slug); held {
 			continue
 		}
 		parent := ParentBeam(entries, t.Slug)
 		if front, open := fronts[parent]; open && front != t.Slug && places[front] == 0 {
-			holds[t.Slug] = []string{front}
 			continue
 		}
 		counted[parent]++
 		places[t.Slug] = counted[parent]
 	}
-	return places, holds
+	return places
 }
 
 // upLink is a markdown link to the board file that project's file links up to.
@@ -837,21 +840,15 @@ func (b boardView) afterCell(t Task) string {
 	return strings.Join(b.handlesOf(b.unmetDependencies(t)), cellBreak)
 }
 
-// queueAfterPrefix opens the Queue cell of a held released task, ahead of the handles of what holds it.
-const queueAfterPrefix = "after "
-
-// queueCell returns the Queue cell of t.
-// A released task with a start place shows it.
-// A held one shows what holds it instead, since its release place would read as if it starts next.
-// The cell is empty for a task that is not released.
+// queueCell returns the Queue cell of t: its start place, and nothing else.
+// The cell is empty for a task with no start place: one that is not released, or one that something holds.
+// A held task's release place would read as if it starts next.
 func (b boardView) queueCell(t Task) string {
-	if place, startable := b.startPlaces[t.Slug]; startable {
-		return strconv.Itoa(place)
+	place, startable := b.startPlaces[t.Slug]
+	if !startable {
+		return ""
 	}
-	if holds, held := b.startHolds[t.Slug]; held {
-		return queueAfterPrefix + strings.Join(b.handlesOf(holds), ", ")
-	}
-	return ""
+	return strconv.Itoa(place)
 }
 
 // primeOwnerText is a board file's statement of the prime owner: the machine in a code span, or none recorded.

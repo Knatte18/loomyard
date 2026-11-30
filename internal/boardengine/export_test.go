@@ -1,10 +1,23 @@
 // export_test.go exposes the run-lock judgment to the external tests, for the changes no board write can reach.
+// It also exposes the start places the board files number, so a test reads them without reading a file's layout.
 // It also holds the promote entry points that take no recipe, which the tests use to make a task.
 
 package boardengine
 
+import "time"
+
 // CheckRunLocks judges the net change from loaded to after as a board write does.
 var CheckRunLocks = checkRunLocks
+
+// StartPlaces returns the start place of each task the board files number, by slug, under the adopt holds given.
+// It panics when tasks have no render order.
+func StartPlaces(tasks []Task, holds []Hold) map[string]int {
+	ordered, err := RenderOrder(tasks)
+	if err != nil {
+		panic(err)
+	}
+	return newBoardView(ordered, "", Outputs{}, time.Time{}).startOrder(tasks, holds)
+}
 
 // Promote makes the entry identified by idOrSlug a task under the write lock, with no recipe and no depends_on.
 // An entry that is already a task is returned unchanged without a write.

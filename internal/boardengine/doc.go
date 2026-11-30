@@ -252,11 +252,13 @@
 // Only the operator, or the orch on the operator's word, orders the queue.
 // A stamp is no scope, so a move revises no entry, and a payload naming `released` is refused as an unknown field.
 // QueuePositions gives each queued task's place, which `lym board list` and the view show.
-// The board files' Queue cell numbers queued tasks in start order within each parent.
+// The board files' Queue cell holds a queued task's start number within its parent, and nothing else.
 // It leaves out a task a pending dependency holds, where a dependency the board no longer holds is met.
 // The After cell still lists such a dependency by its slug.
-// It also leaves out a task its parent's open front task holds, which one that is running or itself held does.
-// A task left out shows `after` and the handles that hold it, and its release place stays out of sight.
+// It also leaves out a task an adopt hold holds (Owners.HoldOf).
+// A task its parent's open front task holds is left out too; a front task that is running or itself held does so.
+// A pause entry and another machine's ownership do not take a number away, since the render reads neither.
+// A task left out has an empty Queue cell, and its release place stays out of sight.
 //
 // # Run agents file notes, never tasks
 //

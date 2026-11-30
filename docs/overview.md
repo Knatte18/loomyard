@@ -501,8 +501,8 @@ User-facing modules each get one `lym <module>` namespace:
   The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   and the hub's gate slots, default recipe and default run profiles.
-  A released task's Queue cell numbers it in start order unless a dependency or an open front task holds it,
-  and names what holds it otherwise.
+  A released task's Queue cell holds its start number and nothing else,
+  and is empty while a dependency, an adopt hold or an open front task holds it.
   A project file shows its project and the projects under it.
   An entry may carry a priority, `high` or `low`, absent meaning normal.
   The priority orders the entry first or last within its section.

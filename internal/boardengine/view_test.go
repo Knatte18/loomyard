@@ -91,7 +91,7 @@ func TestRenderBoardData(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	tasks := viewFixture()
-	files, err := boardengine.Render(tasks, viewPrimeOwner, viewOutputs, renderTime)
+	files, err := boardengine.Render(tasks, viewPrimeOwner, nil, viewOutputs, renderTime)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
@@ -225,7 +225,7 @@ func TestRenderBoardData(t *testing.T) {
 		dir := t.TempDir()
 		discussed := stored["decided"]
 		given := []boardengine.Task{discussed}
-		if err := boardengine.RenderToDisk(dir, given, viewPrimeOwner, viewOutputs, renderTime); err != nil {
+		if err := boardengine.RenderToDisk(dir, given, viewPrimeOwner, nil, viewOutputs, renderTime); err != nil {
 			t.Fatalf("RenderToDisk: %v", err)
 		}
 		if !given[0].Discussed {

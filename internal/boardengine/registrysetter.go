@@ -146,7 +146,7 @@ func RegisterMachine(boardDir string, reg Registration) (bool, error) {
 		if err := store.Save(); err != nil {
 			return nil, fmt.Errorf("save store: %w", err)
 		}
-		rendered, err := renderOwnerWrite(boardDir, store.Tasks(), store.primeOwner)
+		rendered, err := renderOwnerWrite(boardDir, store)
 		if err != nil {
 			return nil, err
 		}

@@ -587,7 +587,7 @@ func (FabricReplay) Apply(req fabriclayout.ReplayRequest) (fabriclayout.ReplayRe
 			return fabriclayout.ReplayResult{}, fmt.Errorf("save store: %w", err)
 		}
 	}
-	if err := RenderToDisk(req.Dir, store.Tasks(), store.primeOwner, cfg.Outputs(), time.Now()); err != nil {
+	if err := RenderToDisk(req.Dir, store.Tasks(), store.primeOwner, store.holds, cfg.Outputs(), time.Now()); err != nil {
 		return fabriclayout.ReplayResult{}, fmt.Errorf("render: %w", err)
 	}
 	return run.result, nil

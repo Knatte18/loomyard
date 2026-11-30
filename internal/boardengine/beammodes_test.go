@@ -45,7 +45,7 @@ func TestRenderToDisk_ReadsTheInstalledBeamModes(t *testing.T) {
 
 			dir := t.TempDir()
 			out := boardengine.Config{Readme: "README.md", DesignPrefix: "proposal-"}.Outputs()
-			if err := boardengine.RenderToDisk(dir, tasks, "", out, renderTime); err != nil {
+			if err := boardengine.RenderToDisk(dir, tasks, "", nil, out, renderTime); err != nil {
 				t.Fatalf("RenderToDisk() = %v; want nil", err)
 			}
 			if want := []string{"beam-a", "beam-b"}; !slices.Equal(gotBeams, want) {

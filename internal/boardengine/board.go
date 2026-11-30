@@ -214,7 +214,7 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 
 	recordErr := followDecisionRecords(b.boardPath, loaded, store.Tasks(), renamedFrom, renamedTo)
 
-	if err := RenderToDisk(b.boardPath, store.Tasks(), store.primeOwner, b.out, now); err != nil {
+	if err := RenderToDisk(b.boardPath, store.Tasks(), store.primeOwner, store.holds, b.out, now); err != nil {
 		return nil, rolledBack(fmt.Errorf("render: %w", err))
 	}
 
@@ -263,7 +263,7 @@ func (b *Board) SetStatusPushed(slug string, status *string) error {
 		if err := store.Save(); err != nil {
 			return nil, fmt.Errorf("save store: %w", err)
 		}
-		rendered, err := renderOwnerWrite(b.boardPath, store.Tasks(), store.primeOwner)
+		rendered, err := renderOwnerWrite(b.boardPath, store)
 		if err != nil {
 			return nil, err
 		}

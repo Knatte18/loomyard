@@ -20,11 +20,11 @@ func TestViewerPage(t *testing.T) {
 	t.Parallel()
 	page := string(boardengine.ViewerPage())
 
-	empty, err := boardengine.Render(nil, "", viewOutputs, renderTime)
+	empty, err := boardengine.Render(nil, "", nil, viewOutputs, renderTime)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-	changed, err := boardengine.Render(viewFixture(), viewPrimeOwner, viewOutputs, renderTime)
+	changed, err := boardengine.Render(viewFixture(), viewPrimeOwner, nil, viewOutputs, renderTime)
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
