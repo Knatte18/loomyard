@@ -657,7 +657,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	if err != nil {
 		return err
 	}
-	// landing is hub-wide: Publish and Finalize read the hub's file, never a pair's copy.
+	// landing is hub-wide: the landing rows read the hub's file, never a pair's copy.
 	// A pair's local override applies only to the keys that meet no category.
 	landingCfg, err := landingshed.LoadConfig(fabricengine.ConfigDirs(location), "landing")
 	if err != nil {
@@ -1295,7 +1295,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		},
 
 		// Landing is left unfilled here: wireLanding fills Env.Landing separately.
-		// NewPublish and NewFinalize open their fabric pair eagerly at construction.
+		// NewParentAlign and NewFinalize open their fabric pair eagerly at construction.
 		// wire() runs for every verb, status and pause included, so that open must not happen here.
 	}
 

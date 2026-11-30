@@ -2063,10 +2063,10 @@ See [PATTERN-cwd-resolution](../pattern/PATTERN-cwd-resolution.md) for the rule.
   every spawned role's opening stencil renders the parent directive,
   so a role escalates to its parent rather than the operator.
   See [PATTERN-stencil-ownership](../PATTERN.md).
-- **provider-invariant** — `shuttle` runs Claude today through an **engine**;
+- **provider-invariant** — `shuttle` runs each agent through an **engine** from its registry,
+  picked by `shuttle.engine` or per run by a model-spec naming one;
   the verdict/output contract is provider-invariant,
-  so a different model can be swapped in without touching the review machinery.
-  Non-Claude is not a current priority.
+  so the review machinery runs unchanged over any registered engine.
 - **the bootstrap** — `lym loom start` brings up the worktree's tmux session.
   It also spawns the per-hub watchdog daemon (best-effort).
   On either driver it keeps or adds the `lym loom checklist` status strand.

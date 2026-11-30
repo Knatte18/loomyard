@@ -24,7 +24,7 @@ import (
 )
 
 // nilFabricOpener is a landingshed pair-opener closure fake. It returns a typed-nil
-// *fabricengine.Fabric and a nil error, which legally satisfies NewPublish/NewFinalize -- both
+// *fabricengine.Fabric and a nil error, which legally satisfies NewParentAlign/NewFinalize -- both
 // construct their resolver from the interface value the fabric handle is stored behind, and a nil
 // check on an interface holding a typed-nil pointer still passes -- without ever dereferencing the
 // handle.
@@ -166,7 +166,7 @@ type simpleEntryCase struct {
 	registryKey string
 	// entry is the Constructor under test.
 	entry Constructor
-	// buildEnv returns a fully valid Env for this entry. It defaults to newTestEnv(t); Publish and
+	// buildEnv returns a fully valid Env for this entry. It defaults to newTestEnv(t); ParentAlign and
 	// Finalize override it because newTestEnv(t) leaves Env.Landing zero, which their underlying
 	// constructors reject.
 	buildEnv func(t *testing.T) Env

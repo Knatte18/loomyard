@@ -378,9 +378,10 @@ var loomVerbTexts = shedverbs.VerbTexts{
 		Long: `run runs loom's phase machine in the foreground: no status strand and
 no detached driver. It is the escape hatch for debugging and CI.
 
-run is NOT tmux-free. Every LLM row underneath it -- Discussion-Write,
-Plan-Write, Describe, and all three review segments -- spawns its agent through
-shuttle into a reed pane, so a live tmux session is required. run
+run is NOT tmux-free. Every LLM row underneath it -- among them
+Discussion-Write, Plan-Write, Webster, Describe and the review segments --
+spawns its agent through shuttle into a reed pane, so a live tmux session is
+required. run
 ensures that session itself, exactly as "lym loom start" does, rather than
 failing several producers deep once a row first tries to add a strand.
 What run does not do is add the status strand or spawn a detached driver.

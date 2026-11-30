@@ -242,7 +242,7 @@ type Env struct {
 	// ImplementerSeam is the active-implementer seam's deps, handed to the implementer rows' guard.
 	// The guard refuses a zero AnchorRoot when the row runs.
 	ImplementerSeam weaverengine.ActiveDeps
-	// Landing is a whole-struct passthrough handed unchanged to landingshed.NewPublish and NewFinalize.
+	// Landing is the landing rows' whole-struct passthrough: each row's entry hands a copy to its landingshed constructor.
 	// It is not flattened into fields, since landingshed.Deps is one value the caller fills as a unit.
 	// The caller of the registry fills it;
 	// no field of it is read here.

@@ -139,7 +139,8 @@ func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "lym",
 		Short: "drive the loomyard task board, worktrees, agents and runs",
-		Long: `lym is the CLI for the Loomyard task tracker.
+		Long: `lym is the CLI of Loomyard, a multi-agent orchestration system that takes a
+task from a written request to a reviewed change merged into the project.
 
 It assembles every module's cobra command tree under a single root so that
 all modules are discoverable via "lym --help" and every subcommand carries
