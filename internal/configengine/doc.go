@@ -17,9 +17,12 @@
 // [Set] writes dotted key=value pairs into a module's file with no editor and no validation loop.
 // It scaffolds an absent standalone or seed-only base from the template and writes a hub's base sparse.
 // [Unset] removes dotted keys from a module's file the same way, so their values resolve from the layers below.
+// A file whose last key it removes keeps one comment line, so no write leaves a zero-length layer file.
 // [Edit] is the interactive counterpart.
 // An editor that leaves the file empty or whitespace-only aborts the edit with [ErrAborted],
 // so a layer cannot be emptied through the editor.
+// Every file the package writes, the scaffold and a restore included, replaces the old file whole through a rename,
+// so a reader loading the layer never sees it part-written and never fills a truncated file from the template.
 //
 // # Layers
 //

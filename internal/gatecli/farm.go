@@ -14,12 +14,14 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -98,6 +100,10 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
 	}
+	// An empty file loads as the template, which reads as the farm off.
+	if file, empty := emptyGateConfigFile(dirs); empty {
+		return output.Err(out, fmt.Sprintf("gate farm listen: %s is empty, as while it is being written; way forward: re-run the same command, and when it stays empty write a key or a comment line into it", file))
+	}
 	if !cfg.Farm.Enabled {
 		return output.Err(out, fmt.Sprintf("gate farm listen: %s is false; way forward: run `lym config gate --set %s=true` from the prime%s", keyName(gateslot.FarmEnabledKey), gateslot.FarmEnabledKey, roleClause))
 	}
@@ -131,11 +137,7 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	// A config or token that cannot be read, such as one being written, keeps what was last read.
 	latest, latestDigest := cfg, boundDigest
 	draining := func() (bool, string) {
-		if current, err := gateslot.LoadConfig(dirs); err != nil {
-			logger.Debug("gate farm listen: cannot read the gate config again", "err", err)
-		} else {
-			latest = current
-		}
+		latest = rereadListenerConfig(dirs, latest)
 		if current, err := readFarmToken(tokenPath); err != nil {
 			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
 		} else {
@@ -171,6 +173,43 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	return output.Ok(out, map[string]any{"address": cfg.Farm.Listen})
+}
+
+// emptyGateConfigFile returns the first gate config file under dirs that is empty or whitespace-only.
+// ok is false when every file that can be read holds content.
+func emptyGateConfigFile(dirs configengine.Dirs) (file string, ok bool) {
+	for _, file := range gateslot.ConfigFiles(dirs) {
+		if data, err := os.ReadFile(file); err == nil && strings.TrimSpace(string(data)) == "" {
+			return file, true
+		}
+	}
+	return "", false
+}
+
+// rereadListenerConfig returns the gate config under dirs as it reads now, or last when it cannot be read.
+// An empty or whitespace-only config file counts as unreadable:
+// it is what a file being rewritten in place shows,
+// and the load would fill it from the template, which turns the farm off and drains the listener.
+// The files are checked again after the load, which narrows the window of a file truncated between check and load.
+// A writer that replaces a file whole through a rename leaves no such window;
+// one that truncates in place, such as an editor's save, can still land inside it.
+func rereadListenerConfig(dirs configengine.Dirs, last gateslot.Config) gateslot.Config {
+	keep := func(file string) gateslot.Config {
+		logger.Debug("gate farm listen: a gate config file is empty, so the listener keeps the config it last read", "file", file)
+		return last
+	}
+	if file, empty := emptyGateConfigFile(dirs); empty {
+		return keep(file)
+	}
+	current, err := gateslot.LoadConfig(dirs)
+	if err != nil {
+		logger.Debug("gate farm listen: cannot read the gate config again", "err", err)
+		return last
+	}
+	if file, empty := emptyGateConfigFile(dirs); empty {
+		return keep(file)
+	}
+	return current
 }
 
 // listenerDrainCause reports whether a running farm listener must drain, and why.

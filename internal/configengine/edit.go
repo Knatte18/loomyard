@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"gopkg.in/yaml.v3"
 )
@@ -87,7 +88,7 @@ func scaffoldIfMissing(path, configDir, template string) (scaffolded bool, err e
 		return false, fmt.Errorf("create config directory: %w", err)
 	}
 
-	if err := os.WriteFile(path, []byte(template), 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, []byte(template)); err != nil {
 		return false, fmt.Errorf("scaffold config file: %w", err)
 	}
 
@@ -209,7 +210,7 @@ func Edit(dirs Dirs, spec Spec, layer Layer, edit EditorFunc) error {
 		if readErr != nil {
 			_ = os.Remove(path)
 		} else {
-			_ = os.WriteFile(path, previous, 0o644)
+			_ = fsx.AtomicWriteBytes(path, previous)
 		}
 		return refusal
 	}
@@ -269,7 +270,7 @@ func EditPath(path, template string, edit EditorFunc) error {
 			if scaffolded {
 				_ = os.Remove(path)
 			} else {
-				_ = os.WriteFile(path, entryBytes, 0o644)
+				_ = fsx.AtomicWriteBytes(path, entryBytes)
 			}
 			return ErrAborted
 		}

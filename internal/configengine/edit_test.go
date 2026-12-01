@@ -63,6 +63,8 @@ func TestEdit(t *testing.T) {
 		existing string
 		// defaultFile is the hub default file's bytes before the call; empty leaves it absent. It needs board.
 		defaultFile string
+		// restores marks a row whose abort or refusal writes the entry bytes back, which replaces the file whole.
+		restores bool
 	}{
 		{
 			name:    "a hub worktree edit writing the selector into an absent file is refused and leaves no file",
@@ -151,6 +153,7 @@ func TestEdit(t *testing.T) {
 			steps:         []editStep{{write: "key2: bad\n"}},
 			wantErr:       "key2",
 			wantFile:      ptr("key1: mine\n"),
+			restores:      true,
 		},
 		{
 			name:        "missing worktree file under a board is scaffolded empty and an editor that leaves it empty aborts and removes it",
@@ -166,6 +169,7 @@ func TestEdit(t *testing.T) {
 			steps:       []editStep{{write: ""}},
 			wantAborted: true,
 			wantFile:    ptr(original),
+			restores:    true,
 		},
 		{
 			name:        "an invalid write then an empty one restores the entry bytes, not the invalid ones",
@@ -210,6 +214,7 @@ func TestEdit(t *testing.T) {
 			steps:         []editStep{{write: "key2: evil\n"}},
 			wantErr:       "key2",
 			wantFile:      ptr("key1: mine\n"),
+			restores:      true,
 		},
 		{
 			name:     "missing file is scaffolded from the template before the editor runs",
@@ -334,6 +339,7 @@ func TestEdit(t *testing.T) {
 				return os.WriteFile(editPath, []byte(step.write), 0644)
 			}
 
+			before, beforeErr := os.Stat(path)
 			err := configengine.Edit(dirs, spec, layer, editor)
 
 			if aborted := errors.Is(err, configengine.ErrAborted); aborted != tt.wantAborted {
@@ -363,6 +369,10 @@ func TestEdit(t *testing.T) {
 				return
 			}
 			assertFileUnchanged(t, path, *tt.wantFile)
+			// A file restored in place is empty for a moment, and a reader then loads the template's values.
+			if after, err := os.Stat(path); tt.restores && beforeErr == nil && err == nil && os.SameFile(before, after) {
+				t.Errorf("Edit() restored %s in place; want it replaced whole through a rename", path)
+			}
 		})
 	}
 }

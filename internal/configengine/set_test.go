@@ -21,6 +21,7 @@ import (
 // A refused pair removes a file Set scaffolded, or leaves a pre-existing one byte for byte unchanged;
 // a machine write is included.
 // A moved key is refused by a set and removed by an unset.
+// A successful write replaces a pre-existing file whole rather than rewriting it in place.
 func TestSet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -402,6 +403,38 @@ func TestSet(t *testing.T) {
 			categories:  map[string]configengine.Category{"port": configengine.CategoryMachine, "name": configengine.CategoryNone},
 			wantErr:     "name",
 		},
+		{
+			name:        "an entry set over an existing file of a JSON-entries spec merges into it",
+			state:       baseWithFile,
+			existing:    "port: 1\n",
+			template:    "name: x\nport: 1\n",
+			pairs:       []yamlengine.KV{{Key: "name", Value: `{"a": 1}`}},
+			jsonEntries: true,
+			contains:    []string{"port:", "name:"},
+		},
+		{
+			name:          "an unset of a machine file's only key leaves a comment-only file",
+			state:         baseLym,
+			template:      "name: x\nport: 1\n",
+			layer:         configengine.LayerMachine,
+			board:         true,
+			hubWide:       true,
+			categories:    map[string]configengine.Category{"port": configengine.CategoryMachine, "name": configengine.CategoryNone},
+			localExisting: "port: 8\n",
+			unset:         []string{"port"},
+			contains:      []string{"# "},
+			fileLacks:     []string{"port"},
+		},
+		{
+			name:          "an unset of a hub base file's only key leaves the sparse header",
+			state:         baseLym,
+			template:      "key1: value1\nkey2: value2\n",
+			layer:         configengine.LayerDefault,
+			board:         true,
+			localExisting: "key1: mine\n",
+			unset:         []string{"key1"},
+			wantExact:     configengine.SparseBaseHeader,
+		},
 	}
 
 	for _, tt := range tests {
@@ -454,6 +487,7 @@ func TestSet(t *testing.T) {
 				spec.Name = "testmod"
 			}
 
+			before, beforeErr := os.Stat(path)
 			var preserved []string
 			var err error
 			if tt.unset != nil {
@@ -502,6 +536,10 @@ func TestSet(t *testing.T) {
 			}
 			if tt.wantExact != "" && string(data) != tt.wantExact {
 				t.Errorf("Set() file = %q; want exactly %q", data, tt.wantExact)
+			}
+			// A file rewritten in place is empty for a moment, and a reader then loads the template's values.
+			if after, err := os.Stat(path); beforeErr == nil && err == nil && os.SameFile(before, after) {
+				t.Errorf("Set() rewrote %s in place; want it replaced whole through a rename", path)
 			}
 		})
 	}

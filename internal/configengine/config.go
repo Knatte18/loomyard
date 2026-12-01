@@ -111,6 +111,10 @@ func KeyName(module, path string) string {
 // one comment line saying the file holds the hub's tuned values over lym's template.
 const SparseBaseHeader = "# This file holds the hub's tuned values over lym's template.\n"
 
+// emptyLayerComment is the whole content of a layer file whose last key was removed, where no sparse header applies:
+// one comment line, so the file is never zero-length.
+const emptyLayerComment = "# This file holds no key; the layers below and the template supply every value.\n"
+
 // reinterpretedMarkerPrefix opens the name of a board marker that records one applied reinterpretation.
 // The name has no .yaml suffix, so no module reader takes it for a module file.
 const reinterpretedMarkerPrefix = "reinterpreted-"

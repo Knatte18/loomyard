@@ -127,6 +127,52 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 	}
 }
 
+func TestRereadListenerConfig(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
+	tests := []struct {
+		name    string
+		hubFile string
+		// machineFile is the machine layer's file; empty leaves it absent.
+		machineFile string
+		want        gateslot.FarmConfig
+	}{
+		{"AReadableFileIsRead", gateslot.ConfigTemplate(), "", gateslot.FarmConfig{Enabled: false, Listen: ""}},
+		{"AnEmptyFileKeepsTheLast", "", "", last.Farm},
+		{"AWhitespaceFileKeepsTheLast", "\n  \n", "", last.Farm},
+		{"AnUnparseableFileKeepsTheLast", "farm: [\n", "", last.Farm},
+		{"AnEmptyMachineFileKeepsTheLast", gateslot.ConfigTemplate(), "\n", last.Farm},
+		{"ACommentOnlyMachineFileIsRead", gateslot.ConfigTemplate(), "# no key\n", gateslot.FarmConfig{Enabled: false, Listen: ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dirs := configengine.Dirs{Anchor: t.TempDir(), Board: t.TempDir()}
+			hubFile := configengine.ConfigFile(dirs.Board, configModule)
+			if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hubFile, []byte(tt.hubFile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tt.machineFile != "" {
+				machineFile := configengine.MachineFile(dirs.Board, configModule)
+				if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(machineFile, []byte(tt.machineFile), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if got := rereadListenerConfig(dirs, last).Farm; got != tt.want {
+				t.Errorf("rereadListenerConfig().Farm = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestListenerDrainCause(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

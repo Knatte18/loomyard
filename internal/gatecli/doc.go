@@ -404,6 +404,7 @@
 // It drains before it exits: it refuses new leases and ends once its active runs have.
 // A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
 // So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
+// A gate config that is absent, empty, whitespace-only or does not load keeps the config the listener last read.
 //
 // The `farm` object of `lym gate status` holds the listener's `address`, whether it is `live`, and its `farms`.
 // Each farm has its `machine`, `slots` and `build_id`.

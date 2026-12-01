@@ -2,6 +2,7 @@
 // Each writes one layer's file with a single mutation, without opening an editor or looping on validation.
 // A standalone or seed-only base is scaffolded from the template when absent,
 // and a freshly scaffolded file is removed when the write fails.
+// Each write replaces the file whole through a rename, so a reader never sees it part-written.
 // A hub's base and every layer above it are sparse and hold only the keys set.
 // A local write is checked against the local rule, and a machine write against the machine rule.
 // Both checks run before anything is written.
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
@@ -108,7 +110,7 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 		return nil, fmt.Errorf("unknown config key(s): %s (known: %s)", strings.Join(result.Unknown, ", "), strings.Join(result.Known, ", "))
 	}
 
-	if err := os.WriteFile(path, result.Merged, 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, result.Merged); err != nil {
 		removeIfScaffolded()
 		return nil, err
 	}
@@ -121,6 +123,7 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 // It removes a key the template lacks as it removes any other.
 // That includes a retired key and an old name of the spec's MovedKeys.
 // A mapping the removal leaves empty is removed with its key.
+// A file left with no key holds a comment line, never zero bytes.
 // An absent file, or a key the file does not hold, is an error naming the file, and nothing is written.
 func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 	path, owner, err := layerPath(dirs, spec, layer)
@@ -141,7 +144,14 @@ func Unset(dirs Dirs, spec Spec, layer Layer, keys []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w; way forward: \"lym config %s --resolved\" names the layer holding each value", path, err, spec.Name)
 	}
-	return os.WriteFile(path, removed, 0o644)
+	if len(removed) == 0 {
+		// A zero-length layer file is indistinguishable from one being written, so a comment keeps it non-empty.
+		removed = []byte(emptyLayerComment)
+		if layer == BaseLayer(dirs, spec) && sparseBase(dirs, spec) {
+			removed = []byte(SparseBaseHeader)
+		}
+	}
+	return fsx.AtomicWriteBytes(path, removed)
 }
 
 // setEntries writes each pair into the layer file at path:
@@ -166,7 +176,7 @@ func setEntries(spec Spec, layer Layer, path string, base bool, pairs []yamlengi
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("create config directory: %w", err)
 	}
-	return os.WriteFile(path, merged, 0o644)
+	return fsx.AtomicWriteBytes(path, merged)
 }
 
 // validateOverride checks doc against the rule of layer:
@@ -234,7 +244,7 @@ func setSparse(dirs Dirs, spec Spec, layer Layer, path string, pairs []yamlengin
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create config directory: %w", err)
 	}
-	if err := os.WriteFile(path, result.Merged, 0o644); err != nil {
+	if err := fsx.AtomicWriteBytes(path, result.Merged); err != nil {
 		return nil, err
 	}
 	return result.Preserved, nil
