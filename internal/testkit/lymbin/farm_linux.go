@@ -22,41 +22,25 @@ const farmPipeWaitDelay = 10 * time.Second
 // StartFarm starts argv, a built farm server or its start script, with stdin fed to it and its stderr in stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It also runs in an unprivileged user and mount namespace mapped to the test's uid.
-// It holds CAP_SYS_ADMIN and CAP_NET_ADMIN there as ambient capabilities,
-// so it and what it execs can mount in that namespace and make network namespaces whose loopback they bring up.
+// It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities,
+// so it and what it execs can mount in that namespace, make network namespaces whose loopback they bring up,
+// and write that namespace's sysctls, such as user.max_user_namespaces.
 // A host that refuses an unprivileged user namespace fails the test.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
-	tb.Helper()
-	return startFarmIn(tb, argv, stdin, stderr, &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
-		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
-		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
-		// A non-zero uid loses every other capability at its first exec.
-		AmbientCaps: []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_NET_ADMIN},
-	})
-}
-
-// StartFarmAsNamespaceRoot starts argv as StartFarm does, except that the process is uid and gid 0 of its user namespace.
-// It holds every capability there, and may write that namespace's sysctls, such as user.max_user_namespaces.
-func StartFarmAsNamespaceRoot(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
-	tb.Helper()
-	return startFarmIn(tb, argv, stdin, stderr, &syscall.SysProcAttr{
-		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
-		UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
-		GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
-	})
-}
-
-// startFarmIn starts argv in a new session with attributes, and ends it with the test.
-func startFarmIn(tb testing.TB, argv []string, stdin []byte, stderr io.Writer, attributes *syscall.SysProcAttr) *exec.Cmd {
 	tb.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin = bytes.NewReader(stdin)
 	cmd.Stderr = stderr
 	cmd.WaitDelay = farmPipeWaitDelay
-	attributes.Setsid = true
-	cmd.SysProcAttr = attributes
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Setsid:      true,
+		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+		// A non-zero uid loses every other capability at its first exec.
+		AmbientCaps: []uintptr{unix.CAP_SYS_ADMIN, unix.CAP_NET_ADMIN, unix.CAP_SYS_RESOURCE},
+	}
 	if err := cmd.Start(); err != nil {
 		tb.Fatalf("lymbin: start %v; the test needs a host that allows an unprivileged user namespace: %v", argv, err)
 	}

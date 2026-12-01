@@ -452,7 +452,7 @@ func TestRunSession(t *testing.T) {
 			func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
 				// The limit is lowered in the server's own user namespace, so the kernel refuses every one below it.
 				lowered := append([]string{"sh", "-c", `echo 0 >/proc/sys/user/max_user_namespaces && exec "$@"`, "sh"}, argv...)
-				return lymbin.StartFarmAsNamespaceRoot(tb, lowered, stdin, stderr)
+				return lymbin.StartFarm(tb, lowered, stdin, stderr)
 			})
 		lease := leaseOn(t, farm)
 		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
