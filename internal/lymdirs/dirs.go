@@ -235,6 +235,3 @@ const FarmGoCacheDirName = "gocache"
 
 // FarmGoModCacheDirName is the directory under the farm's RAM root that holds the Go module cache every run shares.
 const FarmGoModCacheDirName = "gomodcache"
-
-// FarmGoDirName is the name of the Go directory on the farm machine, which holds the Go installation a run uses.
-const FarmGoDirName = "go"
