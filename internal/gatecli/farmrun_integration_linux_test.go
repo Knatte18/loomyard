@@ -365,12 +365,9 @@ func TestFarmRunStalledClientIsCancelled(t *testing.T) {
 	beside := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done; echo beside; exit 3", &besideOutput)
 	awaitFile(t, started)
 
-	ended := rig.startLeaseRun(t, "echo $$ > '"+pidFile+"'; head -c 16777216 /dev/zero; sleep 600", stalled)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the stalled run's command ends", func() bool { return processGone(pid) })
+	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; head -c 16777216 /dev/zero; sleep 600", stalled)
+	awaitFile(t, pidFile)
+	eventually(t, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	close(stalled.release)
 	if got := <-ended; got.finished {
 		t.Errorf("stalled run = %+v; want no result", got)
@@ -739,11 +736,8 @@ func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
 	marks := t.TempDir()
 	pidFile, treeFile := filepath.Join(marks, "pid"), filepath.Join(marks, "tree")
 
-	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo $$ > '"+pidFile+"'; exec sleep 600", io.Discard)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo up > '"+pidFile+"'; sleep 600", io.Discard)
+	awaitFile(t, pidFile)
 	runDir := filepath.Dir(strings.TrimSpace(string(awaitFile(t, treeFile))))
 	record, _, err := farmlisten.ReadState(rig.paths)
 	if err != nil {
@@ -757,7 +751,7 @@ func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
 	if got := <-ended; got.finished {
 		t.Errorf("run = %+v; want no result", got)
 	}
-	eventually(t, "the run's command ends", func() bool { return processGone(pid) })
+	eventually(t, "the run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	onServer := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", runDir)
 	eventually(t, "the run directory is gone", func() bool {

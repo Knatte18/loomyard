@@ -1,5 +1,5 @@
-// runner_integration_linux_test.go drives the built farm server's runner mode over run directories of its own,
-// started in the namespaces the non-root mode starts a runner in.
+// runner_integration_linux_test.go drives the built farm server's runner mode over run directories of its own.
+// The runner starts in the namespaces the non-root mode starts a runner in.
 
 package farmserve_test
 
@@ -55,8 +55,8 @@ func newRunDirectory(t *testing.T, ramRoot, name string) string {
 	return runDir
 }
 
-// startRunner starts bin's runner mode over runDir, with env on top of the test's environment,
-// in the namespaces the non-root mode starts a runner in.
+// startRunner starts bin's runner mode over runDir, with env on top of the test's environment.
+// The runner starts in the namespaces the non-root mode starts a runner in.
 // Cleanup closes the runner's input, which ends it, and waits for it.
 func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess {
 	t.Helper()
@@ -340,7 +340,7 @@ func TestRunnerMode(t *testing.T) {
 		runner := startRunner(t, bin, runDir)
 		// The sleep runs under a path of its own, by which the test finds it in its process table.
 		runner.send(t, runRequestOf(runDir,
-			`cp "$(command -v sleep)" "$TMPDIR/held" && echo "$TMPDIR/held" && "$TMPDIR/held" 600 & wait`))
+			`cp "$(command -v sh)" "$TMPDIR/held" && echo "$TMPDIR/held" && "$TMPDIR/held" -c 'sleep 600; true' & wait`))
 		stdout := bufio.NewReader(runner.stdout)
 		line, err := stdout.ReadString('\n')
 		if err != nil {

@@ -155,8 +155,8 @@ func scriptRunner(t *testing.T, body string) string {
 	return path
 }
 
-// strayingSleep returns a script piece that starts a sleep with no environment, leading a session of its own,
-// and waits until the sleep has added its pid, as the test's process table numbers it, to pidFile.
+// strayingSleep returns a script piece that starts a sleep with no environment, leading a session of its own.
+// The piece waits until the sleep has added its pid, as the test's process table numbers it, to pidFile.
 // A script runner mounts no /proc of its own, so the /proc it reads is the test's.
 func strayingSleep(pidFile string) string {
 	return `env -i setsid /bin/sh -c 'read -r pid rest </proc/self/stat; echo $pid >>` + pidFile +
@@ -382,8 +382,8 @@ func TestRunSession(t *testing.T) {
 		session.checkCleanedUp(t)
 	})
 
-	// Each row's stray sleep clears its environment and leads a session of its own,
-	// so only the end of the runner's PID namespace reaches it.
+	// Each row's stray sleep clears its environment and leads a session of its own.
+	// Only the end of the runner's PID namespace reaches it.
 	for _, tt := range []struct {
 		name string
 		// script adds the pids of its processes to the file it is given.
@@ -593,16 +593,17 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T, bin string) {
 	}
 }
 
-// heldSleep returns a command piece that runs a sleep in the background, under a path in the run named name,
-// which it writes to marker by a rename once the copy is made.
+// heldSleep returns a command piece that runs a shell sleeping in the background, under a path in the run named name.
+// The shell, not the sleep, is copied: a multicall sleep refuses to run under another name.
+// The piece writes that path to marker by a rename once the copy is made.
 // The runner's /proc is its own, so the path, not a pid, is how the test finds the sleep in its process table.
 func heldSleep(name, marker string) string {
-	return `cp "$(command -v sleep)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
-		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" 600 &`
+	return `cp "$(command -v sh)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
+		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" -c 'sleep 600; true' &`
 }
 
-// checkLostClientsRunEndsBeforeTheNextGrant checks that a run whose gate client's socket closes,
-// as a killed client's does, ends whole before the farm grants its slot again.
+// checkLostClientsRunEndsBeforeTheNextGrant closes a run's gate client socket, as a killed client does.
+// It checks that the run ends whole before the farm grants its slot again.
 // The runner and a process of the run that left the runner's process group are both gone by then.
 func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T, bin string) {
 	t.Helper()
