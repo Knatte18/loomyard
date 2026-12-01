@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -287,6 +288,22 @@ func TestBuildView(t *testing.T) {
 				in.Record.CatchUp = &CatchUpWait{Reason: CatchUpWaitOrigin, Detail: "fetch failed", At: now}
 			},
 			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: &CatchUpWait{Reason: CatchUpWaitOrigin, Detail: "fetch failed", At: now}},
+		},
+		{
+			name: "ARunCarriesTheOwedPushOrCodeTipItsVerdictWaitsOn",
+			mutate: func(in *ViewInput) {
+				push, tip, other := runningRun("push"), runningRun("tip"), runningRun("other")
+				push.Verdict = runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonPushOwed, PushOwedError: "dial tcp: i/o timeout"}
+				tip.Verdict = runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonCodeTip, CodeTip: "0123abcd", CodeTipMachine: "oslo"}
+				// A verdict that waits on anything else carries neither, whatever push error it copied.
+				other.Verdict = runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonPaused, PushOwedError: "stale"}
+				in.Runs = []RunView{push, tip, other}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{
+				{Slug: "other", State: runStateRunning, Producer: producerRunShed},
+				{Slug: "push", State: runStateRunning, Producer: producerRunShed, PushOwed: true, PushOwedError: "dial tcp: i/o timeout"},
+				{Slug: "tip", State: runStateRunning, Producer: producerRunShed, CodeTipOwed: "0123abcd", CodeTipMachine: "oslo"},
+			}, Waiting: []WaitingTask{}},
 		},
 		{
 			name:   "ADeadDobbyReadsNotAlive",

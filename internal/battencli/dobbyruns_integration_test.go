@@ -1,5 +1,7 @@
 // dobbyruns_integration_test.go pins what DobbyRuns reads of a run:
 // its history, reason, kept cancel, hand-over mark, owner, Bolt hold, pause hold, network wait and park.
+// It also pins where DobbyViewReader takes the runs from:
+// a live dobby's listing record while the live dobby wrote it, else the run files.
 // Each case runs its statuses and board over its own hubforge hub.
 
 package battencli
@@ -12,10 +14,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -288,6 +294,7 @@ func TestDobbyRuns_ReadsWhatAParkedRunsSlotRestsOn(t *testing.T) {
 }
 
 // TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns asks for the pusher of an owned run's pair and of no other.
+// A read-only listing lists the owned run and acts on none.
 func TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -299,9 +306,12 @@ func TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns(t *testing.T) {
 		name     string
 		members  string
 		markMade bool
+		// readOnly lists the run through readDobbyRuns, which takes no pusher at all.
+		readOnly bool
 		want     []string
 	}{
 		{name: "RunOwnedHereStartsThePusherOfItsPair", want: []string{"subject/subject"}},
+		{name: "ReadOnlyListingOfARunOwnedHereStartsNone", readOnly: true},
 		{name: "RunOwnedByAnotherMachineStartsNone", members: ownedByRegisteredMachine, markMade: true},
 	}
 	for _, tt := range tests {
@@ -333,14 +343,137 @@ func TestDobbyRuns_StartsThePusherOfOnlyAPairThisMachineOwns(t *testing.T) {
 				return false, nil
 			}
 
-			_, err := DobbyRuns(h.Location, dobbyengine.Geometry{BoardDir: h.BoardDir()}, NewDobbyParents(h.Location), filepath.Join(t.TempDir(), "pause.json"), start)
+			geom, pausePath := dobbyengine.Geometry{BoardDir: h.BoardDir()}, filepath.Join(t.TempDir(), "pause.json")
+
+			var views []dobbyengine.RunView
+			var err error
+			if tt.readOnly {
+				views, err = readDobbyRuns(h.Location, geom, NewDobbyParents(h.Location), pausePath)
+			} else {
+				views, err = DobbyRuns(h.Location, geom, NewDobbyParents(h.Location), pausePath, start)
+			}
 
 			if err != nil {
-				t.Fatalf("DobbyRuns() error = %v; want nil", err)
+				t.Fatalf("listing the runs error = %v; want nil", err)
+			}
+			if len(views) != 1 || views[0].Slug != "subject" {
+				t.Errorf("listed runs = %+v; want the run subject alone", views)
 			}
 			if !slices.Equal(started, tt.want) {
 				t.Errorf("pushers asked for = %q; want %q", started, tt.want)
 			}
 		})
+	}
+}
+
+// TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing reads the prime's dobby's runs over one listing record.
+// The record names a run no run file holds, so only a read that draws from the record shows it,
+// and a read that falls back to the run files shows the one run file the hub holds.
+func TestDobbyViewReader_DrawsALiveDobbysRunsFromItsListing(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const entry = `{"id":0,"slug":"subject","title":"S","kind":"task","labels":["bug"],"status":"draft"}`
+	const dobbyPID, dobbyTicks = 4242, "ticks-1"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	hubforge.AddPair(t, h, "subject")
+	for path, content := range map[string]string{
+		shedrun.SeedFile(h.Location, "subject"):   `{"recipe":"batten","driver":"go"}`,
+		shedrun.StatusFile(h.Location, "subject"): `{"state":"running","current_producer":"Run-Shed"}`,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("create %s: %v", filepath.Dir(path), err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	writeHubBoard(t, h, `{"version":1,"entries":[`+entry+`]}`)
+	geom, err := hubgeom.DobbyGeometry(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("DobbyGeometry() error = %v; want nil", err)
+	}
+	if err := dobbyengine.UpdateState(geom.StatePath, func(s *dobbyengine.State) error {
+		s.PID, s.StartTicks = dobbyPID, dobbyTicks
+		return nil
+	}); err != nil {
+		t.Fatalf("write the state record: %v", err)
+	}
+	listed := dobbyengine.RunView{
+		Slug: "listed-only", State: "running", Producer: "Plan",
+		Verdict: runfsm.Verdict{Answer: runfsm.AnswerWait, Reason: runfsm.ReasonPushOwed, PushOwedError: "dial tcp: i/o timeout"},
+	}
+	writeListing := func(pid int, ticks string) {
+		t.Helper()
+		listing := dobbyengine.Listing{PID: pid, StartTicks: ticks, Runs: []dobbyengine.RunView{listed}}
+		if err := state.WriteJSON(geom.ListingPath, geom.ListingPath+".lock", listing); err != nil {
+			t.Fatalf("write the listing record: %v", err)
+		}
+	}
+	writeListing(dobbyPID, dobbyTicks)
+	reader, err := NewDobbyViewReader(h.Location, h.Location.WorktreeName)
+	if err != nil {
+		t.Fatalf("NewDobbyViewReader() error = %v; want nil", err)
+	}
+	readSlugs := func() []string {
+		t.Helper()
+		view, err := reader.Read(time.Now())
+		if err != nil {
+			t.Fatalf("Read() error = %v; want nil", err)
+		}
+		var slugs []string
+		for _, run := range view.Runs {
+			slugs = append(slugs, run.Slug)
+		}
+		return slugs
+	}
+	wantFromFiles := []string{"subject"}
+
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a dobby that is not live = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+
+	held, err := lock.AcquireWriteLock(geom.LockPath)
+	if err != nil {
+		t.Fatalf("hold the dobby's lock: %v", err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+	driverLockPath := shedrun.DriverLock(h.Location, "listed-only")
+	if err := os.MkdirAll(filepath.Dir(driverLockPath), 0o755); err != nil {
+		t.Fatalf("create %s: %v", filepath.Dir(driverLockPath), err)
+	}
+	driverHeld, err := lock.AcquireWriteLock(driverLockPath)
+	if err != nil {
+		t.Fatalf("hold the driver lock of the listed run: %v", err)
+	}
+	t.Cleanup(func() { _ = driverHeld.Release() })
+	want := []dobbyengine.ViewRun{{Slug: "listed-only", State: "running", Producer: "Plan", PassInFlight: true, PushOwed: true, PushOwedError: "dial tcp: i/o timeout"}}
+	view, err := reader.Read(time.Now())
+	if err != nil {
+		t.Fatalf("Read() error = %v; want nil", err)
+	}
+	if diff := cmp.Diff(want, view.Runs); diff != "" {
+		t.Errorf("Read() runs of a live dobby mismatch (-want +got):\n%s", diff)
+	}
+
+	writeListing(dobbyPID+1, dobbyTicks)
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over a listing another process wrote = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	writeListing(dobbyPID, "ticks-0")
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over a listing an earlier start wrote = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	if err := os.WriteFile(geom.ListingPath, []byte("{not json"), 0o644); err != nil {
+		t.Fatalf("write %s: %v", geom.ListingPath, err)
+	}
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby over an undecodable listing = %q; want %q, read from the run files", got, wantFromFiles)
+	}
+	if err := os.Remove(geom.ListingPath); err != nil {
+		t.Fatalf("remove the listing record: %v", err)
+	}
+	if got := readSlugs(); !slices.Equal(got, wantFromFiles) {
+		t.Errorf("Read() runs of a live dobby with no listing = %q; want %q, read from the run files", got, wantFromFiles)
 	}
 }

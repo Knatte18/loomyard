@@ -447,6 +447,11 @@ type daemon struct {
 	// listingKept reports whether listedRuns holds the listing of the last tick, which then scheduled,
 	// so the next tick may read again only the runs that changed.
 	listingKept bool
+	// writtenListing is the listing the listing record last received, and listingWritten whether that write succeeded.
+	writtenListing []RunView
+	listingWritten bool
+	// listingWrite is the failure episode of the listing record's writes.
+	listingWrite logger.Episode
 	// changed takes what the file watch saw change since its last call; nil while no watch is open.
 	changed func() WatchChanges
 	// landed is the slugs whose landing the tick's landing count read, nil while Deps.Landings is nil.

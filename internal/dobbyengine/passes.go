@@ -225,6 +225,7 @@ type passEnd struct {
 }
 
 // drivePasses reads exited passes, owes full passes, and spawns the pass each listed run's trigger calls for.
+// It records the listing it read in the listing record.
 // A run batten does not read running gets the full pass its lifted pause episode owes, as planLiftPass decides.
 // A listed run whose verdict hands it over while its pair is here owes the catch-up from origin.
 // Right after the listing, the bolt-hold entries of the runs the catch-up covers are synced with the hold.
@@ -240,6 +241,7 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	}
 	d.logRunChanges(now, runs)
 	d.listedRuns = slices.Clone(runs)
+	d.recordListing(d.listedRuns)
 	d.oweHandOverCatchUp(d.listedRuns)
 	d.syncBoltHold(ctx)
 	runs = slices.DeleteFunc(runs, func(run RunView) bool {

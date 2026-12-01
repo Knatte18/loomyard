@@ -104,7 +104,10 @@
 // dobbyreads.go holds the reads of what a worktree's dobby drives.
 // They are exported for the dobby's own wiring and for the overview.
 // `DobbyRuns`, `DobbyLandings` and `DobbyTasks` read over a `DobbyParents` cache.
-// `DobbyViewReader` builds the dobby's view from outside its process.
+// `DobbyRuns` also acts on each run this machine owns: it starts the pair's pusher and settles the run's code tip.
+// `DobbyViewReader` builds the dobby's view from outside its process and acts on no run.
+// It draws a live dobby's runs from the dobby's listing record while that record was written by the live dobby's process.
+// It reads the runs of any other dobby, and of one whose listing record is absent or not its own, from their files.
 //
 // "lym batten run <slug>" is one pass: it runs the run to its next halt or yield and exits.
 // Its parent worktree's dobby starts it, or it is started by hand.

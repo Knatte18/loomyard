@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/runfsm"
 )
 
 // View is one reading of a dobby: whether it is alive, its beam.max_runs and, when read, beam.hub_max_runs.
@@ -51,6 +53,13 @@ type ViewRun struct {
 	FailingPassCount int       `json:"failing_pass_count,omitempty"`
 	// LandNotice reports whether beam.land_notice read on for the run while the dobby saw it ahead of its Land row.
 	LandNotice bool `json:"land_notice,omitempty"`
+	// PushOwed reports whether the run's act rule waits on an owed push, and PushOwedError is that push's last error.
+	PushOwed      bool   `json:"push_owed,omitempty"`
+	PushOwedError string `json:"push_owed_error,omitempty"`
+	// CodeTipOwed is the code tip origin lacks that the run's act rule waits on, empty when it waits on none.
+	// CodeTipMachine is the machine that owes that tip, empty when the record does not say.
+	CodeTipOwed    string `json:"code_tip_owed,omitempty"`
+	CodeTipMachine string `json:"code_tip_machine,omitempty"`
 }
 
 // WaitingTask is one released task a dobby has not started, with everything that holds it back.
@@ -113,6 +122,7 @@ type ViewInput struct {
 
 // BuildView returns the View of the dobby in.
 // The runs are the listed ones that are not done; a done run takes a slot only while its driver lock is held.
+// Each run carries the owed push or the missing code tip its verdict waits on.
 // The kept pairs are those of the listed cancelled runs whose cancel kept a pair that still stands.
 // A task waits while it is released to the worktree and not started.
 // Its reasons are the conditions the dobby's start step checks, in the start step's own order for beam.max_runs.
@@ -133,13 +143,20 @@ func BuildView(in ViewInput) View {
 	slices.SortFunc(runs, func(a, b RunView) int { return strings.Compare(a.Slug, b.Slug) })
 	for _, run := range runs {
 		rs := in.Record.Runs[run.Slug]
-		view.Runs = append(view.Runs, ViewRun{
+		viewRun := ViewRun{
 			Slug: run.Slug, State: run.State, Producer: run.Producer,
 			PassInFlight: run.DriverLockHeld, LastPassExit: rs.LastPassExit,
 			FullPassOwed: rs.FullPassOwed, OwnedElsewhere: rs.OwnedElsewhere,
 			FailingPassError: rs.FailingPassError, FailingPassCount: rs.FailingPassCount,
 			LandNotice: in.Record.LandNotices[run.Slug].Requested,
-		})
+		}
+		switch run.Verdict.Reason {
+		case runfsm.ReasonPushOwed:
+			viewRun.PushOwed, viewRun.PushOwedError = true, run.Verdict.PushOwedError
+		case runfsm.ReasonCodeTip:
+			viewRun.CodeTipOwed, viewRun.CodeTipMachine = run.Verdict.CodeTip, run.Verdict.CodeTipMachine
+		}
+		view.Runs = append(view.Runs, viewRun)
 		if keptPair(run) {
 			view.Kept = append(view.Kept, KeptPair{Slug: run.Slug, Since: run.KeptSince})
 		}

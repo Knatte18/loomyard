@@ -24,6 +24,8 @@ const (
 	LockFileName = "dobby.lock"
 	// StateFileName is the State record's file in the worktree's `.lym/beam/` directory.
 	StateFileName = "state.json"
+	// ListingFileName is the Listing record's file in the worktree's `.lym/beam/` directory.
+	ListingFileName = "listing.json"
 	// TidyDirName is the directory of the board-tidy reports in the worktree's `.lym/beam/` directory.
 	TidyDirName = "tidy"
 	// DescribeDirName is the directory of the describer agent's drafts in the worktree's `.lym/beam/` directory.
@@ -49,6 +51,8 @@ type Geometry struct {
 	LockPath string
 	// StatePath is the State record under the worktree's `.lym/beam/` directory.
 	StatePath string
+	// ListingPath is the Listing record under the worktree's `.lym/beam/` directory.
+	ListingPath string
 	// LogPath is the daemon's log file under the worktree's `.lym/beam/` directory.
 	LogPath string
 	// OutPath is the file under the worktree's `.lym/beam/` directory that the detached dobby's stdout and stderr go to.

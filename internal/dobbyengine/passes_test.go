@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -551,6 +552,61 @@ func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDrivePasses_RecordsTheListingItRead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h := newPassHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+	h.d.geom.ListingPath = filepath.Join(t.TempDir(), ListingFileName)
+	h.d.startTicks = "ticks-1"
+	check := func(read string, want map[string]string) {
+		t.Helper()
+		recorded, found, err := ReadListing(h.d.geom.ListingPath)
+		if err != nil || !found {
+			t.Fatalf("ReadListing() %s = _, %v, %v; want the record", read, found, err)
+		}
+		if recorded.PID != os.Getpid() || recorded.StartTicks != "ticks-1" {
+			t.Errorf("recorded stamp %s = %d, %q; want this process, %d, \"ticks-1\"", read, recorded.PID, recorded.StartTicks, os.Getpid())
+		}
+		got := map[string]string{}
+		for _, run := range recorded.Runs {
+			got[run.Slug] = run.Producer
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("recorded producers %s = %v; want %v", read, got, want)
+		}
+	}
+
+	h.tick(true)
+	check("after the first tick", map[string]string{"a": "Plan", "b": "Plan"})
+
+	h.fake.runs[0].Producer = "Land"
+	h.fake.runs = h.fake.runs[:1]
+	h.tick(true)
+	check("after a tick that read a change", map[string]string{"a": "Land"})
+
+	// A tick whose runs are unchanged writes nothing, so a removed record stays removed.
+	if err := os.Remove(h.d.geom.ListingPath); err != nil {
+		t.Fatalf("remove the listing record: %v", err)
+	}
+	h.tick(true)
+	if _, found, err := ReadListing(h.d.geom.ListingPath); err != nil || found {
+		t.Errorf("ReadListing() after a tick with unchanged runs = _, %v, %v; want not found, as nothing was written", found, err)
+	}
+
+	// A write that fails is retried by the next tick, though the runs did not change since the failed one.
+	goodPath := h.d.geom.ListingPath
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatalf("write %s: %v", blocker, err)
+	}
+	h.d.geom.ListingPath = filepath.Join(blocker, ListingFileName)
+	h.fake.runs[0].Producer = "Plan"
+	h.tick(true)
+	h.d.geom.ListingPath = goodPath
+	h.tick(true)
+	check("after the retry of a failed write", map[string]string{"a": "Plan"})
 }
 
 func runningRun(slug string) RunView {

@@ -59,6 +59,7 @@ func DobbyGeometry(prime *lymcwd.Location, worktree string) (dobbyengine.Geometr
 		Slug:          slug,
 		LockPath:      filepath.Join(beamDir, dobbyengine.LockFileName),
 		StatePath:     filepath.Join(beamDir, dobbyengine.StateFileName),
+		ListingPath:   filepath.Join(beamDir, dobbyengine.ListingFileName),
 		LogPath:       filepath.Join(beamDir, dobbyengine.LogFileName),
 		OutPath:       filepath.Join(beamDir, dobbyengine.OutFileName),
 		PrimeLogPath:  filepath.Join(DobbyBeamDir(prime), dobbyengine.LogFileName),

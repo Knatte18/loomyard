@@ -25,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -208,8 +207,6 @@ type DobbyRunCells struct {
 	childStatus func(slug string) (string, error)
 	// childPair returns the task worktree location of slug; a test replaces it.
 	childPair func(slug string) (*lymcwd.Location, error)
-	// verdict returns the act rule's verdict for slug, judged with nothing set aside; a test replaces it.
-	verdict func(slug string) (runfsm.Verdict, error)
 
 	battenCaches map[string]*statuspane.StatusCache
 	childCaches  map[string]*statuspane.StatusCache
@@ -237,39 +234,26 @@ func NewDobbyRunCells(prime *lymcwd.Location, pauseRecord string) *DobbyRunCells
 	}
 	r.childPair = r.resolveChildPair
 	r.childStatus = r.resolveChildStatus
-	r.verdict = func(slug string) (runfsm.Verdict, error) {
-		records, inputs, err := pairteardown.ReadRun(prime, slug)
-		if err != nil {
-			return runfsm.Verdict{}, err
-		}
-		_, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
-		return verdict, nil
-	}
 	return r
 }
 
-// owes words what the act rule waits on for slug when it is an owed push or a code tip origin lacks.
-// It is empty for any other verdict, and for one that does not read, which logs at Debug.
-func (r *DobbyRunCells) owes(slug string) string {
-	verdict, err := r.verdict(slug)
-	if err != nil {
-		logger.Debug("batten: reading a run's verdict for the overview failed", "slug", slug, "err", err)
-		return ""
-	}
-	switch verdict.Reason {
-	case runfsm.ReasonPushOwed:
-		if verdict.PushOwedError == "" {
+// runOwes words what the act rule of run waits on when the view says it is an owed push or a code tip origin lacks.
+// It is empty when the run waits on neither.
+func runOwes(run dobbyengine.ViewRun) string {
+	switch {
+	case run.PushOwed:
+		if run.PushOwedError == "" {
 			return overviewPushOwed
 		}
-		return overviewPushOwed + ": " + firstLine(verdict.PushOwedError)
-	case runfsm.ReasonCodeTip:
-		tip := verdict.CodeTip
+		return overviewPushOwed + ": " + firstLine(run.PushOwedError)
+	case run.CodeTipOwed != "":
+		tip := run.CodeTipOwed
 		if len(tip) > overviewCodeTipLength {
 			tip = tip[:overviewCodeTipLength]
 		}
 		owes := fmt.Sprintf(overviewCodeTipFormat, tip)
-		if verdict.CodeTipMachine != "" {
-			owes += ", owed by " + verdict.CodeTipMachine
+		if run.CodeTipMachine != "" {
+			owes += ", owed by " + run.CodeTipMachine
 		}
 		return owes
 	}
@@ -279,7 +263,7 @@ func (r *DobbyRunCells) owes(slug string) string {
 // Of returns the RunCells of each of runs at now, by slug.
 // A status that fails to read once keeps the cells of its previous read;
 // a pause record that does not read covers nothing.
-// A run whose cells read also carries what its act rule waits on in Owes.
+// A run whose cells read also carries in Owes what its act rule waits on, as its view run says.
 func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string]RunCells {
 	record, err := pauserecord.Read(r.pauseRecord)
 	if err != nil {
@@ -297,7 +281,7 @@ func (r *DobbyRunCells) Of(runs []dobbyengine.ViewRun, now time.Time) map[string
 			runCells.State = overviewState(run.Batten.Status)
 		}
 		if !runCells.Unreadable {
-			runCells.Owes = r.owes(viewRun.Slug)
+			runCells.Owes = runOwes(viewRun)
 		}
 		cells[viewRun.Slug] = runCells
 	}

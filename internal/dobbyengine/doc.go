@@ -56,6 +56,9 @@
 //     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
 //     It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
 //     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
+//   - Each listing is written to the Listing record at Geometry.ListingPath when it differs from the one last written.
+//     A reader outside the process draws a live dobby's runs from that record instead of judging every run again,
+//     but only while the record's PID and start ticks name the process its state record names.
 //   - A run gets a pass only while batten's state is running and its Verdict is act.
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
 //     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,

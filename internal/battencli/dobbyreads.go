@@ -273,6 +273,23 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 	return DobbyRunsOf(prime, geom, parents, pauseRecord, startPusher, slugs)
 }
 
+// readDobbyRuns builds the RunView of every batten run whose parent worktree is geom's, as DobbyRuns reads it.
+// It starts no pusher and settles no code tip, so it acts on no run.
+func readDobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string) ([]dobbyengine.RunView, error) {
+	slugs, err := shedrun.List(prime)
+	if err != nil {
+		return nil, err
+	}
+	return dobbyRunViews(prime, geom, parents, pauseRecord, nil, slugs)
+}
+
+// runActs is what a run listing does to each run this machine owns with its pair here:
+// it hands the pair to startPusher, then settles the run's code tip through codeTip.
+type runActs struct {
+	startPusher func(runpusher.Target) (bool, error)
+	codeTip     codeTipDeps
+}
+
 // DobbyRunsOf builds the RunView of each batten run among slugs whose parent worktree is geom's.
 // A slug that names no such run is left out.
 // The pause coverage is read from the record at pauseRecord.
@@ -285,6 +302,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 // It then settles its code tip:
 // a tip missing from origin is pushed or, past its grace, given up, and a code branch origin moved past is brought level.
 // A run whose code tip does not settle is left out of the call, with one Warn per episode.
+// A run whose verdict waited on its code tip is judged again once the tip settled, and its view carries that judgment.
 // A run's place against its Land row is read from its status,
 // and a landed run carries the landing commit its landing recorded, empty when none is readable.
 // Whether its child ran the motif recipe is read from the run's child-recipe record.
@@ -304,6 +322,12 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 // That is read from the child's status in the task worktree,
 // and a read that fails leaves the run unreached, with one Warn, so the run stays paused.
 func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error), slugs []string) ([]dobbyengine.RunView, error) {
+	return dobbyRunViews(prime, geom, parents, pauseRecord, &runActs{startPusher: startPusher, codeTip: hubCodeTipDeps(prime)}, slugs)
+}
+
+// dobbyRunViews builds the RunView of each batten run among slugs whose parent worktree is geom's, as DobbyRunsOf does.
+// A nil acts starts no pusher and settles no code tip, and leaves in every run whose records read.
+func dobbyRunViews(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, acts *runActs, slugs []string) ([]dobbyengine.RunView, error) {
 	runs, err := battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent == geom.Slug })
 	if err != nil {
 		return nil, err
@@ -322,7 +346,6 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 	}
 	dependencies := boardengine.NewDependencies(entries)
 	now := time.Now()
-	codeTip := hubCodeTipDeps(prime)
 	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	views := make([]dobbyengine.RunView, 0, len(runs))
 	for _, run := range runs {
@@ -435,13 +458,21 @@ func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dob
 		} else {
 			unreadableRunWait.Recover(slug, "battencli: a run's network wait reads again", "slug", slug)
 		}
-		if !inputs.OwnedElsewhere && view.PairPresent {
-			restartPusher(pair, slug, startPusher)
-			if err := settleCodeTip(codeTip, slug, verdict, now); err != nil {
+		if acts != nil && !inputs.OwnedElsewhere && view.PairPresent {
+			restartPusher(pair, slug, acts.startPusher)
+			if err := settleCodeTip(acts.codeTip, slug, verdict, now); err != nil {
 				unsettledCodeTip.Fail(slug, "battencli: a run's code tip does not settle and the run is left out of this tick", "slug", slug, "error", err)
 				continue
 			}
 			unsettledCodeTip.Recover(slug, "battencli: a run's code tip settles again", "slug", slug)
+			if verdict.Reason == runfsm.ReasonCodeTip {
+				// The settle may have fetched the tip onto origin, so the verdict is judged again from what it left.
+				// A read that fails keeps the first judgment.
+				if records, inputs, err := listing.Read(slug); err == nil {
+					reading, verdict := runfsm.Judge(records, inputs, runfsm.Aside{})
+					view.Run, view.Verdict = reading.State, verdict
+				}
+			}
 		}
 		views = append(views, view)
 	}
@@ -784,7 +815,8 @@ func (r *DobbyViewReader) Label() string {
 // Read builds the dobby's View at now from its liveness, state record, beam.yaml, runs, board and pause record.
 // The view also carries beam.hub_max_runs and counts it against the runs the hub's other dobbies drive.
 // When those do not read, the view omits the hub cap and shows each task awaiting a turn as held on it, with one Warn.
-// It writes nothing; it takes the dobby's lock and each driver lock for an instant to learn whether it is held.
+// It writes nothing and acts on no run;
+// it takes the dobby's lock and each driver lock for an instant to learn whether it is held.
 func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 	alive, err := dobbyengine.Live(r.geom)
 	if err != nil {
@@ -798,7 +830,7 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("load beam.yaml: %w", err)
 	}
-	runs, err := DobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord, runpusher.StartIfAhead)
+	runs, err := r.runs(alive, record)
 	if err != nil {
 		return dobbyengine.View{}, fmt.Errorf("list the runs: %w", err)
 	}
@@ -830,4 +862,29 @@ func (r *DobbyViewReader) Read(now time.Time) (dobbyengine.View, error) {
 		Covers:    func(slug string) bool { return pauses.CoverageOf(slug, now).Covered },
 		Now:       now,
 	}), nil
+}
+
+// runs returns the RunView of every run the dobby drives.
+// alive reports whether the dobby is live, and record is the dobby's state record, which names its process.
+// A live dobby's runs are those its listing record holds when the process record names wrote that record.
+// Each has its driver lock probed again, so no run is read and judged again here.
+// Every other dobby's runs are read from their files without acting on any.
+// That covers a dobby that is not live and a listing record that is absent, undecodable or written by another process.
+func (r *DobbyViewReader) runs(alive bool, record dobbyengine.State) ([]dobbyengine.RunView, error) {
+	if alive {
+		listing, found, err := dobbyengine.ReadListing(r.geom.ListingPath)
+		if err != nil {
+			return nil, fmt.Errorf("read the dobby's listing record: %w", err)
+		}
+		if found && listing.PID == record.PID && listing.StartTicks == record.StartTicks {
+			listed := listing.Runs
+			for i := range listed {
+				if listed[i].DriverLockHeld, err = lockHeld(shedrun.DriverLock(r.prime, listed[i].Slug)); err != nil {
+					return nil, fmt.Errorf("read the driver lock of %s: %w", listed[i].Slug, err)
+				}
+			}
+			return listed, nil
+		}
+	}
+	return readDobbyRuns(r.prime, r.geom, r.parents, r.pauseRecord)
 }
