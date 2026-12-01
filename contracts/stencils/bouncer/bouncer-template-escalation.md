@@ -18,7 +18,9 @@ The cause is `{{.cause}}`:
   and its detail names those findings.
 - `hard-cap`: the round is at or past the perch's hard cap with a design-wrong finding still open, or a continue was recorded there.
 - `decision`: the round's review holds a finding the review cannot settle itself.
-- `stalemate`: the review target stayed unchanged for the configured number of rounds in a row.
+- `stalemate`: the review target stayed unchanged for the configured number of rounds in a row,
+  or the fixer deferred a carried finding in this round and the round before, so another round would defer it again.
+  The detail below, when present, names each such finding and the fixer's reason.
 
 {{.cause_detail}}
 

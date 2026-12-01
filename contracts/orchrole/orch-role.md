@@ -192,9 +192,15 @@ is a board note for a new task like any other late call.
   with `lym loom circling continue <slug> --in-scope <finding-id>`, so the next round's fixer takes it,
   and file every other call as a board note before you accept.
   Then resume.
-- **Cause `stalemate`:** the review target stayed unchanged for the configured rounds in a row.
+- **Cause `stalemate`:** the review target stayed unchanged for the configured rounds in a row,
+  or the fixer deferred a carried finding in two rounds in a row, which the brief's detail names with the fixer's reason.
   The arbiter settles it as it settles `circling`, so it reaches you only as a hand-on.
   Accept when the open findings are judged settled or not worth another round, and continue otherwise.
+  Before you continue over a finding deferred again, record the decision its reason asks for with `lym loom decision add <slug> --by parent`,
+  or the next round's fixer defers it once more.
+  At Code-Review, where the scope is closed, rule each re-deferred finding the board entry and the record already ask for in scope
+  with `lym loom circling continue <slug> --in-scope <finding-id>`,
+  and file every other call as a board note before you accept.
   After a `continue` the Bouncer's count restarts.
 - **A review loop out of rounds:**
   `lym loom circling continue <slug>` grants one more round only below the perch's hard cap.
@@ -362,6 +368,10 @@ Once the task's scope is closed, no call amends the plan: file it as a board not
 The settled plan then takes no goto onto its review, so when the plan itself needs the fix,
 run `lym loom goto --to Plan-Write` (`--to Parts-Plan-Write` for a split plan) and `lym loom resume`,
 which writes the plan again from the record as it stands.
+Creel mail from a run's fixer can hand back a ruling that recasts a plan still under review.
+Record the ruling as an `--amends-plan` decision naming the cards it recasts, each by slug as well as number.
+Then take the same Plan-Write goto and `lym loom resume`, never `--to Plan-Burler-Review`,
+so the plan is written again from the record instead of going back into a fix round.
 Never edit a card yourself.
 A spent Plan-Review bounce budget pauses the judge for `lym loom resume`.
 That bounds your repeats by your own judgment.

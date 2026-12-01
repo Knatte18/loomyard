@@ -55,4 +55,4 @@ change the call and run the gate again.
 
 You never write the review file `{{.review_path}}`.
 The only round file you ever write is your fixer-report; the fix step names the rest of your write surface.
-You send no message to any other session about the review, but the one flag to your parent the fix step's parent ruling rule names.
+You send no message to any other session about the review, but the flags to your parent the fix step's parent ruling rule names.

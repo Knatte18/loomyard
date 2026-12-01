@@ -205,7 +205,8 @@ type Env struct {
 	// The Bouncer entry requires it positive and passes it to shedadapters.BouncerConfig.CirclingCheckpoint.
 	ReviewCirclingCheckpoint int
 	// ReviewStalemateRounds is the run-wide count of unchanged judged rounds in a row that escalate a stalemate.
-	// The Bouncer entry passes it to shedadapters.BouncerConfig.StalemateRounds; 0 turns the check off.
+	// The Bouncer entry passes it to shedadapters.BouncerConfig.StalemateRounds.
+	// 0 turns off that unchanged-rounds check only: a carried finding the fixer defers again still escalates as a stalemate.
 	ReviewStalemateRounds int
 	// ReviewTreeID returns the id of the code checkout's current tree, which names a source-scope review target.
 	// The review entries read it; nil is legal and makes a source-scope round count as changed.

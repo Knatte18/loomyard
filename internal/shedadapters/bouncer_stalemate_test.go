@@ -2,6 +2,7 @@
 // It covers the post-fix target id a judged round records.
 // It covers the count of unchanged rounds in a row and the escalation itself.
 // It also covers how the escalation yields to the soft-cap rule and how its decisions are settled.
+// It covers the stalemate a carried finding raises when the fixer defers it again.
 
 package shedadapters
 
@@ -295,6 +296,82 @@ func TestBouncer_Stalemate(t *testing.T) {
 			}
 			if rec, _, err := readRoundSnapshot(h.cfg.RunDir, round); err != nil || (tt.wantPost != "" && rec.PostFixTargetID != tt.wantPost) || (tt.noPost && rec.PostFixTargetID != "") {
 				t.Errorf("round %d's record = %+v, %v; want post-fix id %q (none: %v)", round, rec, err, tt.wantPost, tt.noPost)
+			}
+		})
+	}
+}
+
+// carriedReviewContent renders a review holding one finding F1 at severity.
+// The review's verdict is BLOCKING when that severity is BLOCKING and APPROVED otherwise.
+// The finding carries carries when it is not empty.
+func carriedReviewContent(severity, carries string) string {
+	verdict := "APPROVED"
+	if severity == "BLOCKING" {
+		verdict = "BLOCKING"
+	}
+	carriesLine := ""
+	if carries != "" {
+		carriesLine = "    carries: " + carries + "\n"
+	}
+	return fmt.Sprintf("---\nverdict: %s\nfindings:\n  - id: F1\n    severity: %s\n    class: design\n    location: plan.md:4\n    summary: question F1 is open\n    fix: settle F1\n%s---\nreview prose\n", verdict, severity, carriesLine)
+}
+
+// deferringFixerReport is a fixer-written report that defers the one finding F1 with a reason naming the parent.
+const deferringFixerReport = "---\ndispositions:\n  - id: F1\n    disposition: deferred\n    reason: the change needs a parent decision\n---\n"
+
+func TestBouncer_CarriedFindingDeferredAgain(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// firstReport is round 1's fixer report; secondSeverity and carries shape round 2's one finding.
+		firstReport    string
+		secondSeverity string
+		carries        string
+		tweak          func(*BouncerConfig)
+		want           shedengine.Outcome
+	}{
+		{name: "MediumCarriedFindingDeferredInBothRoundsEscalates", firstReport: deferringFixerReport, secondSeverity: "MEDIUM", carries: "F1", want: shedengine.Awaiting},
+		{name: "BlockingCarriedFindingDeferredInBothRoundsEscalates", firstReport: deferringFixerReport, secondSeverity: "BLOCKING", carries: "F1", want: shedengine.Awaiting},
+		{name: "FindingFixedInTheRoundBeforeDoesNotEscalate", firstReport: stalemateFixerReport, secondSeverity: "MEDIUM", carries: "F1", want: shedengine.Stuck},
+		{name: "NewFindingDeferredBesideAnEarlierDeferralDoesNotEscalate", firstReport: deferringFixerReport, secondSeverity: "MEDIUM", want: shedengine.Stuck},
+		{name: "LowCarriedFindingDeferredInBothRoundsDoesNotEscalate", firstReport: deferringFixerReport, secondSeverity: "LOW", carries: "F1", want: shedengine.Stuck},
+		{
+			name: "InTheSoftCapWindowTheSoftCapRuleSettlesTheRound", firstReport: deferringFixerReport, secondSeverity: "MEDIUM", carries: "F1", want: shedengine.Done,
+			tweak: func(c *BouncerConfig) { c.Bounces = spentBounces },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			earlier := []stalemateRound{{target: "T0", post: "T1", report: tt.firstReport}}
+			h := newStalemateHarness(t, 0, earlier, "T1", "T1", "CONTINUE", bouncerLedgerContent, tt.tweak)
+			review := carriedReviewContent(tt.secondSeverity, tt.carries)
+			for _, path := range []string{filepath.Join(h.cfg.RunDir, h.cfg.ReportName(2)), roundReviewPath(h.cfg.RunDir, 2)} {
+				if err := os.WriteFile(path, []byte(review), 0o644); err != nil {
+					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
+				}
+			}
+			if err := os.WriteFile(roundFixerReportPath(h.cfg.RunDir, 2), []byte(deferringFixerReport), 0o644); err != nil {
+				t.Fatalf("WriteFile(fixer-report round 2) = %v; want nil", err)
+			}
+
+			shedfake.RequireOutcome(t, h.b, tt.want)
+
+			cause, _, exists := h.escalationOf(t, 2)
+			if wantEscalated := tt.want == shedengine.Awaiting; exists != wantEscalated || (exists && cause != EscalationStalemate) {
+				t.Fatalf("round 2's escalation = %q, %v; want stalemate: %v", cause, exists, wantEscalated)
+			}
+			if !exists {
+				return
+			}
+			brief, err := os.ReadFile(escalationPath(h.cfg.RunDir, 2))
+			if err != nil {
+				t.Fatalf("ReadFile(escalation brief) = %v; want nil", err)
+			}
+			if want := "F1 (question F1 is open), deferred because: the change needs a parent decision"; !strings.Contains(string(brief), want) {
+				t.Errorf("escalation brief = %q; want it to name %q", brief, want)
 			}
 		})
 	}

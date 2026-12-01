@@ -61,9 +61,27 @@ Do not flag any of the following as a finding:
   whether a member is exported or otherwise visible from the package that uses it, and whether a test or seam can reach it from there;
   and which input reaches a branch once every check before it passes.
   A claim the code disproves is a finding that names the code disproving it.
+- **What a card deletes, empties or narrows.**
+  A file or test a card deletes, empties or narrows is read whole, never judged from the card's account of it.
+  A card that deletes or empties a test file lists every test in it and where each one goes;
+  the reviewer compares that list with the file, and a test the list leaves out or drops with no reason is a finding naming the test.
+  A test of an unexported member is such a test when its new location cannot reach the member.
+  A card that narrows a test's setup is read against every check of that test, not only the check the card names;
+  a check that the narrower setup changes is a finding naming the check.
 - **Cards against each other.**
   Each card is read against every other card.
   A card whose rule contradicts another card's, or whose claim another card's change makes false, is a finding that names both cards.
+- **Cards against the overview.**
+  Each card is read against the decisions in `00-overview.md`, its `## Shared Decisions` included.
+  A card whose change breaks one, such as a test removal that leaves a branch the overview keeps tested with no test, is a finding naming the decision.
+- **A size goal the cards cannot reach.**
+  When the decision record sets an aggregate goal, such as a net cut of test lines, the plan states how its cards reach it:
+  the cards that cut, each one's line budget, and the tests the cards name as staying.
+  A goal that no card's budget carries is a finding.
+  So is a goal the staying tests make unreachable, raised as class `decision` with the goal, the staying tests and the reachable figure named, so the parent rules on the goal.
+- **A step a task session is refused.**
+  A card whose change writes a hub-wide config module, one `lym config --help` lists as hub-wide, is a finding of class `decision`:
+  a task session's write there is refused, so the fix names the setting and its value for the hub orch or the operator to apply from the prime worktree.
 - **A repository-wide intent.**
   A card whose `**Intent:**` covers every instance of one kind across the repository needs a search that proves its targets complete.
   It is a finding when its Intent names no repository search that found its targets.
@@ -93,8 +111,9 @@ Do not flag any of the following as a finding:
   It escapes only those two: `bare-symbol-target` and `directory-target` bind a card's flat `Targets`/`Uses` with no group scoping at all, so this round's own gate already blocks a `Custom` card carrying either — do not hunt for one here.
   A `Custom` card whose targets could instead be expressed as a multi-label combination of the other seven is a finding — the format's one-or-more-labels grammar means `Custom` is never the only way to name a mixed target list.
 - **PATTERN fit.**
-  When the repository has a `PATTERN.md`, each card is checked against its entries and against the `pattern/` background files the plan names as relevant to the change;
-  a card that breaks one of their rules is a finding, and the finding names the entry.
+  When the repository has a `PATTERN.md`, each card is checked against its entries and against the `pattern/` background files of the entries that govern the paths the card touches,
+  whether or not the plan names them;
+  a card that breaks one of their rules, or one of the named exceptions they allow, is a finding, and the finding names the entry.
   In a repository without a `PATTERN.md` this check does not apply.
 - **Fidelity to the answer key.**
   Every Decision and every Constraint in `_lym/discussion/decision-record.md` is carried by some card, and no card introduces scope the answer key does not license.

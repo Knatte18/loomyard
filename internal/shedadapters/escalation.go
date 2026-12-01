@@ -17,7 +17,8 @@ import (
 // `hard-cap` is a round at or past its perch's hard cap with a design-wrong finding open, or a recorded continue there.
 // `decision` is a round whose accepted review holds a finding the review cannot settle itself.
 // It needs a call from the arbiter and, when the arbiter hands it on, from the run's parent.
-// `stalemate` is a round whose review target stayed unchanged for the configured number of rounds in a row.
+// `stalemate` is a round whose review target stayed unchanged for the configured number of rounds in a row,
+// or a round whose fixer deferred a carried finding it also deferred in the round before.
 type EscalationCause string
 
 // The five legal EscalationCause spellings.

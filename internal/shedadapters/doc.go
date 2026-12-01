@@ -168,6 +168,10 @@
 //
 // A CONTINUE or CIRCLING round escalates to the run's parent instead of halting for a human.
 // The causes are budget, circling, hard-cap, decision and stalemate; BouncerConfig names the seams that enable each.
+// A stalemate is also a round below the soft-cap window whose fixer deferred a carried finding.
+// The finding is MEDIUM or BLOCKING, and the round before had deferred it too.
+// Another fix round would only defer it again, so the round escalates.
+// That check needs no seam.
 // An escalation writes round-<N>-escalation.md and round-<N>-parent-notice.md and returns Awaiting with the ledger path.
 // A re-call over an existing record rewrites nothing and returns the same Awaiting.
 // A recorded decision is acted on first, whatever the budget.

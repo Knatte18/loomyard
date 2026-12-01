@@ -54,6 +54,14 @@ Ask your parent to record the drop with `lym loom decision add` as an `Added aft
 With no parent recorded, stop and report the step instead of planning on or without it.
 The route admits a drop of an own-entry step only: no other decided step is dropped through it.
 
+A task session's write to a hub-wide config module, one `lym config --help` lists as hub-wide, is refused.
+No card makes such a write: a decision that asks the run for one goes to your parent,
+to record that the hub orch or the operator applies it from the prime worktree.
+
+When the record sets an aggregate goal, such as a net cut of test lines, check it against the tests the record and your cards keep before you write the cards.
+A goal those tests make unreachable goes to your parent, naming the reachable figure, to record a changed goal;
+plan on the changed goal once the record carries it.
+
 No card changes this task's own board entry's body or scope, because the run's board lock refuses such a change.
 The landing's status write, a `run_settings` write, a card that writes another board entry and a card that changes the board module's code stay allowed.
 A follow-up a card files goes on the board as a note, never as a task, and no card promotes a note: only the operator decides what becomes a task, and the board refuses a run's agent that creates or promotes one.

@@ -1,15 +1,56 @@
-// bouncerstalemate.go holds the Bouncer's stalemate check.
+// bouncerstalemate.go holds the Bouncer's stalemate checks.
 // It records the review target's id as a round's fix left it, and judges whether a round left the target unchanged.
 // It counts the unchanged rounds in a row against BouncerConfig.StalemateRounds.
+// It also finds a carried finding that the fixer deferred in two rounds in a row.
 
 package shedadapters
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
+
+// redeferredCarriedDetail returns the stalemate escalation detail of a round whose fixer deferred a carried finding.
+// Such a finding is MEDIUM or BLOCKING in round's review and carries a finding of the round before.
+// The fixer reports of both rounds defer it.
+// A fixer defers what lies outside its write surface, such as a parent's decision, so another round defers it once more.
+// It returns "" when round holds no such finding, or when a review of either round does not read,
+// so the round settles as it would without this check.
+func redeferredCarriedDetail(runDir string, round int) string {
+	if round < 2 {
+		return ""
+	}
+	current, err := deferredReviewFindings(runDir, round)
+	if err != nil || len(current) == 0 {
+		return ""
+	}
+	previous, err := deferredReviewFindings(runDir, round-1)
+	if err != nil {
+		return ""
+	}
+	deferredBefore := make(map[string]bool, len(previous))
+	for _, entry := range previous {
+		deferredBefore[entry.finding.ID] = true
+	}
+	var again []string
+	for _, entry := range current {
+		gating := entry.finding.Severity == burlerengine.SeverityBlocking || entry.finding.Severity == burlerengine.SeverityMedium
+		if gating && entry.finding.Carries != "" && deferredBefore[entry.finding.Carries] {
+			again = append(again, fmt.Sprintf("%s (%s), deferred because: %s", entry.finding.ID, entry.finding.Summary, entry.reason))
+		}
+	}
+	if len(again) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The fixer deferred these findings carried from round %d in both rounds, so another round would defer them again: %s. "+
+		"Record the decision each deferral reason asks for, or take the out-of-surface work it names, before a continue; "+
+		"where the task's scope is closed, rule in scope a finding the record already asks for.",
+		round-1, strings.Join(again, "; "))
+}
 
 // recordPostFixTargetID records the target's id as round's fix left it, when the round's record holds none.
 // The id comes from a copy of the configured Snapshot whose scope and paths are the round record's.

@@ -110,12 +110,37 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 
 // deferredBlockingFindings returns the BLOCKING findings of round's review that round's fixer report marks deferred.
 // A review that does not read or parse is an error.
+// A report that deferredReviewFindings reads as deferring nothing defers nothing.
+func deferredBlockingFindings(runDir string, round int) ([]DeferredFinding, error) {
+	deferred, err := deferredReviewFindings(runDir, round)
+	if err != nil {
+		return nil, err
+	}
+	var blocking []DeferredFinding
+	for _, entry := range deferred {
+		if entry.finding.Severity == burlerengine.SeverityBlocking {
+			blocking = append(blocking, DeferredFinding{ID: entry.finding.ID, Summary: entry.finding.Summary, Reason: entry.reason})
+		}
+	}
+	return blocking, nil
+}
+
+// deferredReviewFinding is one finding of a round's review that the round's fixer report marks deferred.
+// It holds the fixer's reason too.
+type deferredReviewFinding struct {
+	finding burlerengine.Finding
+	reason  string
+}
+
+// deferredReviewFindings returns the findings of round's review that round's fixer report marks deferred.
+// They come in review order.
+// A review that does not read or parse is an error.
 // A missing or unparseable report defers nothing.
 // The same holds for a report last written before the review.
 // It also holds for a report the engine wrote for a fixer it never spawned.
 // The age is the files' modification times, since a report records nothing of the review it answers.
 // A checkout or restore that rewrites both files can therefore make a stale report read as current.
-func deferredBlockingFindings(runDir string, round int) ([]DeferredFinding, error) {
+func deferredReviewFindings(runDir string, round int) ([]deferredReviewFinding, error) {
 	reviewPath := roundReviewPath(runDir, round)
 	raw, err := os.ReadFile(reviewPath)
 	if err != nil {
@@ -151,11 +176,10 @@ func deferredBlockingFindings(runDir string, round int) ([]DeferredFinding, erro
 			reasons[entry.ID] = entry.Reason
 		}
 	}
-	var deferred []DeferredFinding
+	var deferred []deferredReviewFinding
 	for _, finding := range findings {
-		reason, isDeferred := reasons[finding.ID]
-		if isDeferred && finding.Severity == burlerengine.SeverityBlocking {
-			deferred = append(deferred, DeferredFinding{ID: finding.ID, Summary: finding.Summary, Reason: reason})
+		if reason, isDeferred := reasons[finding.ID]; isDeferred {
+			deferred = append(deferred, deferredReviewFinding{finding: finding, reason: reason})
 		}
 	}
 	return deferred, nil

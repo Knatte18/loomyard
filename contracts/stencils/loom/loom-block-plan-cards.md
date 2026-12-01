@@ -58,6 +58,16 @@ who reads or writes a field or value, through every function on the call chain;
 whether a member is exported or otherwise visible from the package that uses it, and whether a test or seam can reach it from there;
 and which input reaches a branch once every check before it passes.
 No card's rule or claim contradicts another card's, or is made false by another card's change.
+No card breaks a decision of `00-overview.md`, or a rule of the PATTERN entries that govern the paths it touches.
+
+A card that deletes or empties a test file lists in its `**Intent:**` every test the file holds and where each one goes:
+a card that moves it, an existing test that already covers it, or dropped, with the reason.
+Read the file whole for that list, never only the rows the card moves.
+A card that narrows a test's setup states in its `**Intent:**` that every check of the test still holds with the narrower setup,
+having read each check, not only the one the card changes.
+
+When the decision record sets an aggregate goal, such as a net cut of test lines,
+the overview's `## Shared Decisions` states how the cards reach it: the cards that cut, each one's line budget, and the tests the cards keep.
 
 A field with no content is omitted entirely — never write a `none` sentinel on any field.
 

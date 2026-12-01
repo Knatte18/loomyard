@@ -1459,6 +1459,9 @@ func (b *Bouncer) acceptRound(round int, ptr shedengine.OutputPointer) (shedengi
 // The round then records an automatic accept and passes through acceptRound.
 // Third, a stalemate escalates with cause stalemate, which the round's own stalemate record always answers again.
 // In an open window a stalemate yields to softCapRule when its ledger holds no design-wrong entry.
+// Outside the window, a fixer may defer a carried finding again in a round with no escalation record.
+// Such a round escalates with cause stalemate too.
+// The detail names each such finding and the fixer's reason.
 // Fourth, an open window or a CIRCLING verdict over a round whose escalation record exists or cannot be read escalates:
 // the escalation returns the recorded Awaiting, or the unreadable-record Stuck.
 // Fifth, an open window runs softCapRule.
@@ -1490,6 +1493,11 @@ func (b *Bouncer) settleUndecided(round int, verdict bouncerVerdict, spawned boo
 	}
 	if b.stalemated(round, windowOpen) {
 		return b.escalate(round, EscalationStalemate, ptr)
+	}
+	if !windowOpen && !escalated && readErr == nil {
+		if detail := redeferredCarriedDetail(b.cfg.RunDir, round); detail != "" {
+			return b.escalateWith(round, EscalationStalemate, detail, false, ptr)
+		}
 	}
 	if (windowOpen || verdict == verdictCircling) && (escalated || readErr != nil) {
 		return b.escalate(round, EscalationBudget, ptr)

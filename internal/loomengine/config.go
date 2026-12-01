@@ -550,7 +550,8 @@ type ReviewConfig struct {
 	AssistReviewerTimeoutMin int `yaml:"assist_reviewer_timeout_min"`
 	TimeoutMin               int `yaml:"timeout_min"`
 	CirclingCheckpoint       int `yaml:"circling_checkpoint"`
-	// StalemateRounds is how many unchanged review rounds in a row escalate a stalemate; 0 turns the check off.
+	// StalemateRounds is how many unchanged review rounds in a row escalate a stalemate.
+	// 0 turns off that check only: a carried finding the fixer defers again still escalates a stalemate.
 	StalemateRounds int `yaml:"stalemate_rounds"`
 
 	// MaxBounces is the budget of every perch with none of its own.

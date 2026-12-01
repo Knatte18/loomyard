@@ -55,6 +55,13 @@ Frontmatter rules, all strict:
   the fixer makes no second checkout, and an installed binary is no build of a known commit.
   A finding that needs such a figure is raised as class `decision`,
   with a `fix` that names the figure, the commit it is taken at and why the target needs it, so the finding reaches the run's parent.
+- A `fix` never asks for a write to a hub-wide config module, one `lym config --help` lists as hub-wide: a task session's write there is refused.
+  A finding that needs one is raised as class `decision`,
+  with a `fix` that names the setting and its value for the hub orch or the operator to apply from the prime worktree.
+- A finding on an aggregate, such as a net count of lines, names in its `fix` the measurable bar that closes it, the count it starts from and the target,
+  and the candidates you read and verified to reach it, each by location.
+  When the candidates you verified do not reach the bar, the finding is class `decision`,
+  with a `fix` that names the reachable figure and offers the two choices: accept it, or keep the bar with what the target must give up to reach it.
 - `severity` is exactly one of `BLOCKING`, `MEDIUM`, `LOW`, `NIT`.
 - `class` is exactly one of `design`, `scope`, `decision`, `consistency`, lowercase.
   - `design`: the design itself is wrong, or a decision is missing or rests on a false premise.

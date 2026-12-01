@@ -1371,6 +1371,8 @@ User-facing modules each get one `lym <module>` namespace:
   The rule reads the judge's per-finding `mechanical` or `design-wrong` fix tags.
   It escalates to the run's parent, also `awaiting`, for a circling design-wrong finding, a stalemate or at the hard cap.
   A stalemate is a review target that the configured number of judged rounds in a row left unchanged.
+  A round whose fixer defers a carried MEDIUM or BLOCKING finding it deferred in the round before is a stalemate too,
+  escalated below the soft cap with a detail naming each such finding and the fixer's reason.
   It escalates likewise when the rule cannot read its inputs.
   The Bouncer writes a brief and a one-line parent notice into its run directory.
   It returns the notice as `parent_notice`;
@@ -1579,7 +1581,8 @@ User-facing modules each get one `lym <module>` namespace:
   that Plan, Discussion-Write and darn writers hand lookups to.
   `loom.review.circling_checkpoint` and `loom.review.max_bounces` are review budget keys too.
   `loom.review.stalemate_rounds` is the number of unchanged review rounds in a row that escalate a stalemate;
-  0 turns the check off.
+  0 turns off that unchanged-rounds check only:
+  a carried finding the fixer defers again still escalates as a stalemate.
   `loom.review.amend_max_bounces` is the amendment allowance
   a review segment re-entered over a changed subject runs under.
   The per-perch `loom.discussion.max_bounces`/`loom.code.max_bounces` take `loom.review.max_bounces` when null.
