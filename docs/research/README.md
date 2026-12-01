@@ -196,6 +196,7 @@ A study's script finds the repository root with `git rev-parse --show-toplevel`,
 - [test-time-measure-2026-11-27](speed/test-time-measure-2026-11-27/report.md) — test and wall time of every package's tier0 and tier1 tests, the packages worth a cut and where build dominates.
 - [gate-fixed-cost-2026-11-27](speed/gate-fixed-cost-2026-11-27/report.md) — what each fixed step of a tier1 gate call costs, and one recommended change per step.
 - [test-speed-effect-2026-11-28](speed/test-speed-effect-2026-11-28/report.md) — wall and test time of the packages the test-speed cuts changed, before and after under the same load.
+- [finalize-time-2026-12-01](speed/finalize-time-2026-12-01/report.md) — where Finalize time went for the runs that landed on 11-30 and 12-01: batch wait, gate run and wait, merge and push, and why the phase read about 45 minutes a run.
 - [gate-slot-count-2026-11-30](speed/gate-slot-count-2026-11-30/report.md) — the hub's gate slot count read from the gate run records: tier1 throughput by runs side by side, and wait and run time per slot period.
 - [gate-test-parallel-2026-11-30](speed/gate-test-parallel-2026-11-30.md) — tier1 gate runs with `-parallel=12` and tier2 runs with and without it: walls, failures and the load beside each run.
 - [fabric-core-remeasure-2026-12-01](speed/fabric-core-remeasure-2026-12-01.md) — fabric's test time, fixtures, test lines and gate scope before and after its rules moved into `internal/fabriccore`.
