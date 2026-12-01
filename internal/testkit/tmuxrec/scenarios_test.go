@@ -6,6 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
@@ -23,10 +26,16 @@ type world struct {
 	wait func()
 }
 
-// reading reads reed's strand table as the scenario's step.
+// reading reads, as the scenario's step, the liveness one server-wide pane listing reports and reed's strand table.
 func reading(w *world, step string) tmuxrec.Reading {
-	status, err := w.session.Reed.Status()
 	got := tmuxrec.Reading{Step: step}
+	listed, err := listedStrands(w)
+	if err != nil {
+		got.Err = err.Error()
+		return got
+	}
+	got.Listed = listed
+	status, err := w.session.Reed.Status()
 	if err != nil {
 		got.Err = err.Error()
 		return got
@@ -35,6 +44,45 @@ func reading(w *world, step string) tmuxrec.Reading {
 		got.Strands = append(got.Strands, tmuxrec.StrandReading{GUID: strand.GUID, Name: strand.Name, Live: strand.Live, Retiring: strand.Retiring})
 	}
 	return got
+}
+
+// listedStrands reads the liveness of the strands of reed's state from one server-wide pane listing.
+func listedStrands(w *world) ([]tmuxrec.ListedStrand, error) {
+	st, err := reedengine.LoadState(w.session.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	listing, err := w.session.Reed.ListServerPanes()
+	if err != nil {
+		return nil, err
+	}
+	var listed []tmuxrec.ListedStrand
+	for _, strand := range listing.SessionStrands(w.session.Reed.SessionName(), st) {
+		listed = append(listed, tmuxrec.ListedStrand{GUID: strand.GUID, Live: strand.Live})
+	}
+	return listed, nil
+}
+
+// checkListingAgrees fails t for each reading whose server listing reads a strand's liveness unlike reed's strand table.
+// A reading that failed holds no strand table and is passed over.
+func checkListingAgrees(t *testing.T, readings []tmuxrec.Reading) {
+	t.Helper()
+	for _, reading := range readings {
+		if reading.Err != "" {
+			continue
+		}
+		status := map[string]bool{}
+		for _, strand := range reading.Strands {
+			status[strand.GUID] = strand.Live
+		}
+		listed := map[string]bool{}
+		for _, strand := range reading.Listed {
+			listed[strand.GUID] = strand.Live
+		}
+		if diff := cmp.Diff(status, listed); diff != "" {
+			t.Errorf("step %s: the server listing's liveness mismatch (-strand table +listing):\n%s", reading.Step, diff)
+		}
+	}
 }
 
 // notStarted is the error a reading records for a start whose provider never came up.

@@ -12,10 +12,12 @@ import (
 )
 
 // writeSessionTranscript writes lines as session sid's transcript under a temp HOME.
+// It clears CLAUDE_CONFIG_DIR, so the caller's own config directory is never the one read.
 // It returns the workdir the transcript belongs to.
 func writeSessionTranscript(t *testing.T, sid string, lines ...string) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv(claudeConfigDirEnv, "")
 	workdir := filepath.Join(t.TempDir(), "work")
 	dir := homeProjectDir(t, workdir)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

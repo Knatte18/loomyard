@@ -74,6 +74,7 @@ func TestRecordings_RealTmux(t *testing.T) {
 			}
 
 			got := scenario.run(t, &world{session: session, endProcess: endProcess, wait: func() { time.Sleep(paneEndPoll) }})
+			checkListingAgrees(t, got)
 
 			rec, err := recorder.Recording(recordCommand, session, got)
 			if err != nil {

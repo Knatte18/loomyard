@@ -67,5 +67,7 @@
 // Shuttle's busy and not-confirmed answers map onto the engine's ErrBusy and ErrNotLanded.
 // ErrBusy means nothing was typed, so a requeue types the line again.
 // Bound: an inject left beside a draft is not retyped; a foreign-text or recordless one is lost rather than typed twice.
+// The strand listing reads every strand's liveness from one listing of the hub's tmux server.
+// It lists no server when no worktree persists a strand.
 // The strand listing skips a worktree that no longer resolves, so its strands get no delivery until it does.
 package creelcli

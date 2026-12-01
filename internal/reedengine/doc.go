@@ -85,6 +85,9 @@
 // Every pane on Windows reads live.
 // An engine that never takes the foreground reads dead, and a shell-only pane younger than the launch grace reads live.
 // StrandStatus.Down names which of these conditions a strand that is not live fails.
+// ListServerPanes lists every pane of every session on the hub's server in one tmux call,
+// and its SessionStrands reads any worktree's strand liveness from that listing as the status read judges it.
+// A caller watching every worktree's strands lists the server once instead of reading each worktree's status.
 //
 // # Revival
 //

@@ -154,10 +154,18 @@ type StrandReading struct {
 	Retiring bool   `json:"retiring,omitempty"`
 }
 
+// ListedStrand is what one server-wide pane listing reported for one strand.
+type ListedStrand struct {
+	GUID string `json:"guid"`
+	Live bool   `json:"live"`
+}
+
 // Reading is what reed reported at one step of a scenario.
 type Reading struct {
 	Step    string          `json:"step"`
 	Strands []StrandReading `json:"strands"`
+	// Listed is what one server-wide pane listing reported for the strands of reed's state.
+	Listed []ListedStrand `json:"listed,omitempty"`
 	// Err is the text of the error the step failed with.
 	Err string `json:"err,omitempty"`
 }

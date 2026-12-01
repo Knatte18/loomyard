@@ -161,7 +161,7 @@ func (r *Recorder) Recording(command string, session *Session, readings []Readin
 	}
 	placeheld := make([]Reading, len(readings))
 	for i, reading := range readings {
-		placeheld[i] = Reading{Step: reading.Step, Err: placehold(bindings.placehold(reading.Err))}
+		placeheld[i] = Reading{Step: reading.Step, Err: placehold(bindings.placehold(reading.Err)), Listed: reading.Listed}
 		for _, strand := range reading.Strands {
 			placeheld[i].Strands = append(placeheld[i].Strands, strand)
 		}

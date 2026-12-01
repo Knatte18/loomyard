@@ -32,6 +32,7 @@ func TestRecordings_Replay(t *testing.T) {
 
 			got := scenario.run(t, &world{session: session, endProcess: func(int) {}, wait: func() {}})
 
+			checkListingAgrees(t, got)
 			if diff := cmp.Diff(rec.Readings, got); diff != "" {
 				t.Errorf("readings over the replay mismatch (-recorded +got):\n%s", diff)
 			}

@@ -81,6 +81,7 @@ type ReedState struct {
 	// A persisted pane id cannot be told apart from a live pane belonging to something else without it.
 	// Tmux pane ids are server-global and restart at %0 on every server rebirth.
 	// See generation.go for the two guards built on it.
+	// The server-wide pane listing also ignores the bindings of another incarnation.
 	// A zero value means the state predates this field or has no bindings yet.
 	// Such a state is adopted rather than treated as a mismatch.
 	PaneGeneration PaneGeneration `json:"paneGeneration"`

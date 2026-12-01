@@ -28,11 +28,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
-// worktreeOps is the five calls made on one worktree:
-// reed's status, and a shuttle runner's idle probe, send, command and interrupt.
+// worktreeOps is the four calls made on one worktree's strand through a shuttle runner:
+// the idle probe, send, command and interrupt.
 type worktreeOps interface {
-	// Status reports the worktree's strands and whether each is live.
-	Status() (reedengine.StatusResult, error)
 	// SessionIdle reports whether the strand with the guid can take typed input.
 	SessionIdle(guid string) (shuttleengine.IdleProbe, error)
 	// Send types text into the strand with the guid and confirms it landed.
@@ -43,12 +41,24 @@ type worktreeOps interface {
 	Interrupt(guid string) error
 }
 
-// hubDelivery is creelengine.Delivery over one hub:
-// the worktrees git lists, each worktree's reed state and a shuttle runner built per call.
+// serverListing is one listing of the hub's tmux server, which reads the liveness of any worktree's strands.
+type serverListing interface {
+	// SessionStrands reports the liveness of each strand of st.
+	// st is the reed state of the worktree whose session is named session.
+	SessionStrands(session string, st *reedengine.ReedState) []reedengine.StrandLiveness
+}
+
+// hubDelivery is creelengine.Delivery over one hub.
+// It reads the worktrees git lists and each worktree's reed state.
+// It takes one listing of the hub's tmux server per strand listing.
+// It builds a shuttle runner per call.
 type hubDelivery struct {
 	hubPath string
 	// wire builds the worktreeOps of a resolved worktree; a test replaces it with a stub.
 	wire func(location *lymcwd.Location) (worktreeOps, error)
+	// listServer lists the tmux server of the hub, reached through the resolved worktree.
+	// A test wraps it to count its calls or to change the worktree before one.
+	listServer func(location *lymcwd.Location) (serverListing, error)
 	// skippedMu guards skipped, since the delivery workers list the strands concurrently.
 	skippedMu sync.Mutex
 	// skipped holds the worktree paths with a logged skip, until the path resolves again or the listing drops it.
@@ -62,6 +72,17 @@ func newHubDelivery(hubPath string, enginesFor func(shuttleengine.Config, config
 		hubPath: hubPath,
 		wire: func(location *lymcwd.Location) (worktreeOps, error) {
 			return wireShuttle(location, enginesFor, outside)
+		},
+		listServer: func(location *lymcwd.Location) (serverListing, error) {
+			reed, _, err := wireReed(location, outside)
+			if err != nil {
+				return nil, err
+			}
+			panes, err := reed.ListServerPanes()
+			if err != nil {
+				return nil, err
+			}
+			return panes, nil
 		},
 	}
 }
@@ -81,19 +102,30 @@ type shuttleOps struct {
 	runner *shuttleengine.Runner
 }
 
+// wireReed builds the reed engine of the worktree at location from its reed config and geometry.
+// It returns that geometry too.
+// The engine reaches what outside sets in place of the real thing.
+func wireReed(location *lymcwd.Location, outside reedengine.Outside) (*reedengine.Engine, reedengine.Geometry, error) {
+	reedCfg, err := reedengine.LoadConfig(fabricengine.ConfigDirs(location), "reed")
+	if err != nil {
+		return nil, reedengine.Geometry{}, err
+	}
+	reedGeom, err := hubgeom.ReedGeometry(location)
+	if err != nil {
+		return nil, reedengine.Geometry{}, err
+	}
+	return reedengine.NewOver(reedCfg, reedGeom, shuttleengines.EnvScrub(), outside), reedGeom, nil
+}
+
 // wireShuttle builds the reed engine and shuttle runner of the worktree at location, from its configs and geometry.
 // The reed engine reaches what outside sets in place of the real thing.
 func wireShuttle(location *lymcwd.Location, enginesFor func(shuttleengine.Config, configengine.Dirs) (shuttleengine.EngineSet, error), outside reedengine.Outside) (shuttleOps, error) {
 	configDirs := fabricengine.ConfigDirs(location)
-	reedCfg, err := reedengine.LoadConfig(configDirs, "reed")
+	reed, reedGeom, err := wireReed(location, outside)
 	if err != nil {
 		return shuttleOps{}, err
 	}
 	shuttleCfg, err := shuttleengine.LoadConfig(configDirs, "shuttle")
-	if err != nil {
-		return shuttleOps{}, err
-	}
-	reedGeom, err := hubgeom.ReedGeometry(location)
 	if err != nil {
 		return shuttleOps{}, err
 	}
@@ -105,14 +137,11 @@ func wireShuttle(location *lymcwd.Location, enginesFor func(shuttleengine.Config
 	if err != nil {
 		return shuttleOps{}, err
 	}
-	reed := reedengine.NewOver(reedCfg, reedGeom, shuttleengines.EnvScrub(), outside)
 	runner := shuttleengine.NewRunner(reed, engines, reedGeom.AnchorPath, reedGeom.WorktreeRoot, shuttleCfg)
 	// The pause record is the hub's, with no slug, so each send judges its target by the target's own strand name.
 	runner.SetPause(pauserecord.Geometry{RecordPath: pauseGeom.RecordPath})
 	return shuttleOps{reed: reed, runner: runner}, nil
 }
-
-func (o shuttleOps) Status() (reedengine.StatusResult, error) { return o.reed.Status() }
 
 func (o shuttleOps) SessionIdle(guid string) (shuttleengine.IdleProbe, error) {
 	return o.runner.SessionIdle(guid)
@@ -200,16 +229,31 @@ var errWorktreeGone = errors.New("creel: the worktree is gone")
 const worktreeGoneMessage = "creel: skipped a worktree that no longer resolves"
 
 // Strands lists every strand reed persists in any worktree of the hub.
+// It reads every strand's liveness from one listing of the hub's tmux server.
+// The listing is taken at the first worktree that persists a strand.
+// No server is listed when no worktree persists one.
 // A worktree that no longer resolves as a worktree is skipped, and its strands get no delivery until it resolves again.
 // That holds when the resolve fails as not a git repository.
-// It also holds when the worktree's directory is gone and the reed state read, the wire or the reed status fails.
+// It also holds when the worktree's directory is gone and the reed state read or the server listing fails.
 // Any other resolve failure fails the call.
-// A state read, wire or status failure with the directory present fails it too, naming the worktree.
+// A state read or listing failure with the directory present fails it too, naming the worktree.
 // So an unreadable strand is never mistaken for an absent one.
 func (d *hubDelivery) Strands() ([]creelengine.Strand, error) {
 	entries, err := fabricengine.List(d.primeWorktree())
 	if err != nil {
 		return nil, err
+	}
+	var listing serverListing
+	listServerOnce := func(location *lymcwd.Location) (serverListing, error) {
+		if listing != nil {
+			return listing, nil
+		}
+		found, err := d.listServer(location)
+		if err != nil {
+			return nil, err
+		}
+		listing = found
+		return listing, nil
 	}
 	var strands []creelengine.Strand
 	listed := make(map[string]bool, len(entries))
@@ -218,7 +262,7 @@ func (d *hubDelivery) Strands() ([]creelengine.Strand, error) {
 			continue
 		}
 		listed[entry.Path] = true
-		found, err := d.worktreeStrands(entry)
+		found, err := d.worktreeStrands(entry, listServerOnce)
 		if errors.Is(err, errWorktreeGone) {
 			d.noteSkippedWorktree(entry.Path, err)
 			continue
@@ -320,8 +364,9 @@ func (d *hubDelivery) primeWorktree() string {
 	return filepath.Join(d.hubPath, strings.TrimSuffix(filepath.Base(d.hubPath), fabriclayout.HubSuffix))
 }
 
-// worktreeStrands reads the strands persisted in one worktree and their liveness from its reed status.
-func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry) ([]creelengine.Strand, error) {
+// worktreeStrands reads the strands persisted in one worktree.
+// It reads their liveness from the server listing listServer returns.
+func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry, listServer func(location *lymcwd.Location) (serverListing, error)) ([]creelengine.Strand, error) {
 	location, err := lymcwd.ResolveWorktree(entry.Path)
 	if errors.Is(err, lymcwd.ErrNotAGitRepo) {
 		return nil, fmt.Errorf("%w: resolve worktree %s: %w", errWorktreeGone, entry.Path, err)
@@ -336,20 +381,13 @@ func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry) ([]creel
 	if reedState == nil || len(reedState.Strands) == 0 {
 		return nil, nil
 	}
-	ops, err := d.wire(location)
+	listing, err := listServer(location)
 	if err != nil {
-		return nil, worktreeStepError(entry.Path, "wire", err)
+		return nil, worktreeStepError(entry.Path, "list the tmux server through", err)
 	}
-	status, err := ops.Status()
-	switch {
-	case errors.Is(err, reedengine.ErrNoSession):
-		status = reedengine.StatusResult{}
-	case err != nil:
-		return nil, worktreeStepError(entry.Path, "read the reed status of", err)
-	}
-	statusByGUID := make(map[string]reedengine.StrandStatus, len(status.Strands))
-	for _, strandStatus := range status.Strands {
-		statusByGUID[strandStatus.GUID] = strandStatus
+	livenessByGUID := make(map[string]reedengine.StrandLiveness, len(reedState.Strands))
+	for _, liveness := range listing.SessionStrands(reedengine.SessionName(location.WorktreePath()), reedState) {
+		livenessByGUID[liveness.GUID] = liveness
 	}
 	var slug string
 	if !entry.Main {
@@ -357,14 +395,14 @@ func (d *hubDelivery) worktreeStrands(entry fabriclayout.WorktreeEntry) ([]creel
 	}
 	strands := make([]creelengine.Strand, 0, len(reedState.Strands))
 	for _, persisted := range reedState.Strands {
-		strandStatus := statusByGUID[persisted.GUID]
+		liveness := livenessByGUID[persisted.GUID]
 		strands = append(strands, creelengine.Strand{
 			Name:       persisted.Name,
 			GUID:       persisted.GUID,
 			Worktree:   entry.Path,
 			Slug:       slug,
-			Live:       strandStatus.Live,
-			PanePID:    strandStatus.PanePID,
+			Live:       liveness.Live,
+			PanePID:    liveness.PanePID,
 			CreelHooks: persisted.CreelHooks,
 		})
 	}

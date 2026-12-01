@@ -1,13 +1,16 @@
 // delivery_test.go covers the hub delivery over a hubforge hub with a pair.
-// It seeds reed states on disk and replaces the worktree wiring with a stub.
+// It seeds reed states on disk, replaces the worktree wiring with a stub and answers tmux from recordings.
 
 package creelcli
 
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -25,19 +28,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/reedengine/render"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
+	"github.com/Knatte18/loomyard/internal/testkit/permkit"
 	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/testkit/tmuxrec"
 )
 
 const pairSlug = hubforge.TemplatePairSlug
 
 // stubOps answers each worktreeOps call as scripted.
 type stubOps struct {
-	status       reedengine.StatusResult
-	statusErr    error
 	idle         bool
 	tooShort     bool
 	draft        bool
@@ -47,18 +51,6 @@ type stubOps struct {
 	sendErr      error
 	commandErr   error
 	interruptErr error
-	// onStatus, when set, runs first in Status, so a test can change the worktree between the resolve and the status step.
-	onStatus func()
-	// onWire, when set, runs when the worktree is wired, and wireErr is what the wiring then answers.
-	onWire  func()
-	wireErr error
-}
-
-func (s *stubOps) Status() (reedengine.StatusResult, error) {
-	if s.onStatus != nil {
-		s.onStatus()
-	}
-	return s.status, s.statusErr
 }
 
 func (s *stubOps) SessionIdle(string) (shuttleengine.IdleProbe, error) {
@@ -205,15 +197,56 @@ func newStubbedDelivery(hub *hubforge.Hub, stubs map[string]*stubOps) *hubDelive
 		if !ok {
 			return nil, fmt.Errorf("no stub for %s", location.WorktreePath())
 		}
-		if stub.onWire != nil {
-			stub.onWire()
-		}
-		if stub.wireErr != nil {
-			return nil, stub.wireErr
-		}
 		return stub, nil
 	}
 	return delivery
+}
+
+// recordedStrandPID is the pane pid a replay answers for the running strand of the recorded listing.
+const recordedStrandPID = 1<<30 + 4
+
+// runningStrand is a strand bound to the pane the recorded listing shows running, in a window of its own.
+func runningStrand(name, guid string) reedengine.Strand {
+	return reedengine.Strand{Name: name, GUID: guid, PaneID: "%2", Display: render.Display{Anchor: render.AnchorOwnWindow}}
+}
+
+// replayRunningStrand returns the Outside whose server-wide pane listing shows a running strand in session.
+// It cuts the session-start-stop recording to its first listing of a started session and the pane age read after it.
+func replayRunningStrand(t *testing.T, session string) reedengine.Outside {
+	t.Helper()
+	const name = "session-start-stop"
+	recording, err := tmuxrec.Embedded(name)
+	if err != nil {
+		t.Fatalf("Embedded(%q) = %v", name, err)
+	}
+	if recording.Source.OS != runtime.GOOS {
+		t.Skipf("no recording %s made on %s", name, runtime.GOOS)
+	}
+	listing := slices.IndexFunc(recording.Calls, func(call tmuxrec.Call) bool {
+		return call.Err == "" && len(call.Args) > 1 && call.Args[0] == "list-panes" && call.Args[1] == "-a"
+	})
+	if listing < 0 {
+		t.Fatalf("recording %s holds no successful server-wide pane listing", name)
+	}
+	recording.Calls = recording.Calls[listing : listing+2]
+	replay := tmuxrec.NewReplay(name, recording, tmuxrec.Bindings{"{session}": session})
+	t.Cleanup(func() {
+		if unanswered := replay.Unanswered(); len(unanswered) > 0 {
+			t.Errorf("recording %s holds no answer to %q", name, unanswered)
+		}
+	})
+	return replay.Outside(nil)
+}
+
+// countListings wraps the delivery's server listing and returns the number of calls made to it so far.
+func countListings(delivery *hubDelivery) *int {
+	listings := new(int)
+	listServer := delivery.listServer
+	delivery.listServer = func(location *lymcwd.Location) (serverListing, error) {
+		*listings++
+		return listServer(location)
+	}
+	return listings
 }
 
 // seedReedState persists the strands (name to guid) in the reed state of the worktree at path.
@@ -276,24 +309,28 @@ func TestHubDelivery(t *testing.T) {
 		return hub, hub.PrimeWorktree(), hub.PairCodeWorktree(pairSlug)
 	}
 
-	t.Run("Strands lists the prime and the pair with slugs, liveness and pane pids", func(t *testing.T) {
+	t.Run("Strands lists the prime and the pair with slugs, liveness and pane pids from one server listing", func(t *testing.T) {
 		t.Parallel()
 		hub, prime, pair := newHub(t)
 		seedReedState(t, prime, map[string]string{"ly:orch": "guid-orch"})
-		seedReedState(t, pair, map[string]string{"ly:pair:impl": "guid-impl", "ly:pair:dormant": "guid-dormant"})
-		delivery := newStubbedDelivery(hub, map[string]*stubOps{
-			prime: {status: reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "guid-orch", Live: true, PanePID: 11}}}},
-			pair:  {status: reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "guid-impl", Live: true, PanePID: 22}, {GUID: "guid-dormant"}}}},
+		seedReedStrands(t, pair, []reedengine.Strand{
+			runningStrand("ly:pair:impl", "guid-impl"),
+			{Name: "ly:pair:dormant", GUID: "guid-dormant"},
 		})
+		delivery := newHubDelivery(hub.Path, nil, replayRunningStrand(t, reedengine.SessionName(pair)))
+		listings := countListings(delivery)
 
 		got, err := delivery.Strands()
 		if err != nil {
 			t.Fatalf("Strands() = %v", err)
 		}
+		if *listings != 1 {
+			t.Errorf("Strands() listed the tmux server %d times; want 1 for both worktrees", *listings)
+		}
 		want := []creelengine.Strand{
-			{Name: "ly:orch", GUID: "guid-orch", Worktree: prime, Live: true, PanePID: 11},
+			{Name: "ly:orch", GUID: "guid-orch", Worktree: prime},
 			{Name: "ly:pair:dormant", GUID: "guid-dormant", Worktree: pair, Slug: pairSlug},
-			{Name: "ly:pair:impl", GUID: "guid-impl", Worktree: pair, Slug: pairSlug, Live: true, PanePID: 22},
+			{Name: "ly:pair:impl", GUID: "guid-impl", Worktree: pair, Slug: pairSlug, Live: true, PanePID: recordedStrandPID},
 		}
 		sortStrands(got)
 		if diff := cmp.Diff(want, got); diff != "" {
@@ -330,7 +367,7 @@ func TestHubDelivery(t *testing.T) {
 			{Name: "ly:hand", GUID: "guid-hand"},
 			{Name: "ly:unmarked", GUID: "guid-unmarked", Provider: "claude"},
 		})
-		delivery := newStubbedDelivery(hub, map[string]*stubOps{prime: {}})
+		delivery := newHubDelivery(hub.Path, nil, tmuxrec.PlayOutside(t, "session-not-started", reedengine.SessionName(prime)))
 
 		got, err := delivery.Strands()
 		if err != nil {
@@ -351,25 +388,36 @@ func TestHubDelivery(t *testing.T) {
 		}
 	})
 
-	t.Run("Strands reads a worktree without a session as dormant and fails on another status error", func(t *testing.T) {
+	t.Run("Strands reads a strand the server listing lacks as dormant and fails on a listing error", func(t *testing.T) {
 		t.Parallel()
-		hub, prime, pair := newHub(t)
+		hub, _, pair := newHub(t)
 		seedReedState(t, pair, map[string]string{"ly:pair:impl": "guid-impl"})
-		stubs := map[string]*stubOps{
-			prime: {},
-			pair:  {statusErr: fmt.Errorf("status: %w", reedengine.ErrNoSession)},
-		}
-		delivery := newStubbedDelivery(hub, stubs)
+		delivery := newHubDelivery(hub.Path, nil, tmuxrec.PlayOutside(t, "session-not-started", reedengine.SessionName(pair)))
 
 		got, err := delivery.Strands()
 		if err != nil || len(got) != 1 || got[0].Live {
-			t.Fatalf("Strands() with no session = (%+v, %v); want one dormant strand", got, err)
+			t.Fatalf("Strands() with no listed pane = (%+v, %v); want one dormant strand", got, err)
 		}
 
-		stubs[pair].statusErr = errors.New("tmux exploded")
+		// The listing loads the reed config, so an unreadable config directory of the hub fails it.
+		permkit.Chmod(t, configengine.ConfigDir(hub.BoardDir()), 0)
 		_, err = delivery.Strands()
-		if err == nil || !strings.Contains(err.Error(), pair) {
-			t.Errorf("Strands() with a failing status error = %v; want one naming %s", err, pair)
+		if !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "list the tmux server through worktree "+pair) {
+			t.Errorf("Strands() with a failing listing = %v; want a permission failure naming %s", err, pair)
+		}
+	})
+
+	t.Run("Strands lists no server when no worktree persists a strand", func(t *testing.T) {
+		t.Parallel()
+		hub, _, _ := newHub(t)
+		delivery := newHubDelivery(hub.Path, nil, reedengine.Outside{})
+		listings := countListings(delivery)
+
+		if got, err := delivery.Strands(); err != nil || len(got) != 0 {
+			t.Errorf("Strands() = (%+v, %v); want no strand and nil", got, err)
+		}
+		if *listings != 0 {
+			t.Errorf("Strands() listed the tmux server %d times; want none", *listings)
 		}
 	})
 
@@ -736,19 +784,16 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// arrange breaks the pair and returns the stubs of the worktrees.
-		arrange      func(t *testing.T, prime, pair string) map[string]*stubOps
+		// arrange breaks the pair.
+		arrange      func(t *testing.T, pair string)
 		wantLevel    string
 		wantInLog    []string
 		wantNotInLog []string
-		// directoryGone marks a row that removes the worktree: git lists it prunable, so the second call never skips.
-		directoryGone bool
 	}{
 		{
 			name: "AnEmptyGitDirectoryWarnsAndNamesTheCauseOnly",
-			arrange: func(t *testing.T, prime, pair string) map[string]*stubOps {
+			arrange: func(t *testing.T, pair string) {
 				replaceGitEntry(t, pair, nil)
-				return map[string]*stubOps{prime: {}, pair: {}}
 			},
 			wantLevel:    "WARN",
 			wantInLog:    []string{".git is a directory, not a worktree link"},
@@ -756,66 +801,27 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 		},
 		{
 			name: "AGitfileNamingAnExistingEmptyDirectoryWarnsAndNamesTheRepairStep",
-			arrange: func(t *testing.T, prime, pair string) map[string]*stubOps {
+			arrange: func(t *testing.T, pair string) {
 				replaceGitEntry(t, pair, gitdirLine(t.TempDir()))
-				return map[string]*stubOps{prime: {}, pair: {}}
 			},
 			wantLevel: "WARN",
 			wantInLog: []string{"git worktree repair PAIR"},
 		},
 		{
 			name: "AGitfileNamingAMissingDirectoryIsATeardownAtInfo",
-			arrange: func(t *testing.T, prime, pair string) map[string]*stubOps {
+			arrange: func(t *testing.T, pair string) {
 				replaceGitEntry(t, pair, gitdirLine(filepath.Join(t.TempDir(), "gone")))
-				return map[string]*stubOps{prime: {}, pair: {}}
 			},
 			wantLevel:    "INFO",
 			wantNotInLog: []string{"git worktree repair"},
-		},
-		{
-			name: "ADirectoryRemovedBetweenTheResolveAndTheStatusIsATeardownAtInfo",
-			arrange: func(t *testing.T, prime, pair string) map[string]*stubOps {
-				seedReedState(t, pair, map[string]string{"ly:pair:impl": "guid-impl"})
-				return map[string]*stubOps{
-					prime: {},
-					pair: {
-						statusErr: errors.New("tmux exploded"),
-						onStatus: func() {
-							if err := os.RemoveAll(pair); err != nil {
-								t.Errorf("RemoveAll(%q) = %v", pair, err)
-							}
-						},
-					},
-				}
-			},
-			wantLevel: "INFO", directoryGone: true,
-		},
-		{
-			name: "ADirectoryRemovedWhileWiringIsATeardownAtInfo",
-			arrange: func(t *testing.T, prime, pair string) map[string]*stubOps {
-				seedReedState(t, pair, map[string]string{"ly:pair:impl": "guid-impl"})
-				return map[string]*stubOps{
-					prime: {},
-					pair: {
-						wireErr: errors.New("wire failed"),
-						onWire: func() {
-							if err := os.RemoveAll(pair); err != nil {
-								t.Errorf("RemoveAll(%q) = %v", pair, err)
-							}
-						},
-					},
-				}
-			},
-			wantLevel: "INFO", directoryGone: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			hub, prime, pair := newHub(t)
-			seedReedState(t, prime, map[string]string{"ly:orch": "guid-orch"})
-			stubs := tt.arrange(t, prime, pair)
-			stubs[prime] = &stubOps{status: reedengine.StatusResult{Strands: []reedengine.StrandStatus{{GUID: "guid-orch", Live: true, PanePID: 11}}}}
-			delivery := newStubbedDelivery(hub, stubs)
+			seedReedStrands(t, prime, []reedengine.Strand{runningStrand("ly:orch", "guid-orch")})
+			tt.arrange(t, pair)
+			delivery := newHubDelivery(hub.Path, nil, replayRunningStrand(t, reedengine.SessionName(prime)))
 			logs := logcapture.CaptureVerbose(t)
 			logger.SetVerbosity(2)
 
@@ -824,7 +830,7 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Strands() call %d = %v; want the skip to leave the call whole", call, err)
 				}
-				want := []creelengine.Strand{{Name: "ly:orch", GUID: "guid-orch", Worktree: prime, Live: true, PanePID: 11}}
+				want := []creelengine.Strand{{Name: "ly:orch", GUID: "guid-orch", Worktree: prime, Live: true, PanePID: recordedStrandPID}}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("Strands() call %d mismatch (-want +got):\n%s", call, diff)
 				}
@@ -840,12 +846,8 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 					t.Errorf("%s skip lines over two calls = %d; want %d\nlog: %s", level, got, wantCount, output)
 				}
 			}
-			wantDebug := 1
-			if tt.directoryGone {
-				wantDebug = 0
-			}
-			if got := countLines(output, "DEBUG"); got != wantDebug {
-				t.Errorf("DEBUG skip lines over two calls = %d; want %d", got, wantDebug)
+			if got := countLines(output, "DEBUG"); got != 1 {
+				t.Errorf("DEBUG skip lines over two calls = %d; want 1", got)
 			}
 			for _, want := range tt.wantInLog {
 				if want = strings.ReplaceAll(want, "PAIR", pair); !strings.Contains(output, want) {
@@ -859,6 +861,35 @@ func TestHubDelivery_SkipsAWorktreeThatNoLongerResolves(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ADirectoryRemovedWhileListingIsATeardownAtInfo", func(t *testing.T) {
+		hub, _, pair := newHub(t)
+		seedReedState(t, pair, map[string]string{"ly:pair:impl": "guid-impl"})
+		delivery := newHubDelivery(hub.Path, nil, reedengine.Outside{})
+		listServer := delivery.listServer
+		delivery.listServer = func(location *lymcwd.Location) (serverListing, error) {
+			if err := os.RemoveAll(pair); err != nil {
+				t.Errorf("RemoveAll(%q) = %v", pair, err)
+			}
+			return listServer(location)
+		}
+		logs := logcapture.CaptureVerbose(t)
+		logger.SetVerbosity(2)
+
+		for call := 1; call <= 2; call++ {
+			if got, err := delivery.Strands(); err != nil || len(got) != 0 {
+				t.Fatalf("Strands() call %d = (%+v, %v); want the skip to leave the call whole", call, got, err)
+			}
+		}
+
+		// Git lists a removed worktree as prunable, so the second call never reaches it.
+		output := logs.String()
+		for level, want := range map[string]int{"WARN": 0, "INFO": 1, "DEBUG": 0} {
+			if got := countLines(output, level); got != want {
+				t.Errorf("%s skip lines over two calls = %d; want %d\nlog: %s", level, got, want, output)
+			}
+		}
+	})
 
 	t.Run("AnUnusableRecordedAnchorFailsTheCall", func(t *testing.T) {
 		hub, prime, pair := newHub(t)

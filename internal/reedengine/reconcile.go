@@ -172,8 +172,8 @@ func clearAllPaneBindings(st *ReedState) {
 // reed's own construction paths keep that true, since every strand pane is created new in a window of its own.
 // A table that breaks the rule is corrupt, not one reed produced:
 // a stale reed.json restored over a newer session, a hand-edited file, or a partially restored backup.
-// Every table reaches this package through LoadState.
-// The repair therefore runs at that one load point, rather than at each place a duplicate would do damage.
+// The repair runs where a table is taken in, rather than at each place a duplicate would do damage:
+// at the state load, and on the copy a server-wide pane listing judges.
 //
 // Two shapes of damage follow from a shared pane id:
 //   - A strand sharing Selvage's pane id makes one pane answer to two owners, so the strand reports
