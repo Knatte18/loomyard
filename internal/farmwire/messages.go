@@ -3,7 +3,7 @@
 package farmwire
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 2
+const ProtocolVersion = 3
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -30,15 +30,29 @@ const (
 	FrameRunCancel    FrameType = 10
 	FrameQueueReport  FrameType = 11
 	FrameRunStart     FrameType = 12
+	// FrameProvision, FrameGoData and FrameGoEnd go from caller to farm, and FrameProvisionState from farm to caller.
+	// They carry no run id.
+	FrameProvision      FrameType = 13
+	FrameGoData         FrameType = 14
+	FrameGoEnd          FrameType = 15
+	FrameProvisionState FrameType = 16
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.
+// A later build may append fields, which an earlier end ignores; it never renames or drops one.
 type Hello struct {
 	// BuildID is the SHA-256 of the farm server's own binary, in hex.
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`
 	Slots    int    `json:"slots"`
 	Machine  string `json:"machine"`
+	// GoVersions are the Go versions the farm holds, as `go env GOVERSION` prints them.
+	GoVersions []string `json:"go_versions"`
+	// Git and Tmux are the lines `git --version` and `tmux -V` print on the farm, empty when the tool does not run.
+	Git  string `json:"git_version"`
+	Tmux string `json:"tmux_version"`
+	// Packages are the OS packages the farm has installed of those its caller named on an earlier connection.
+	Packages []string `json:"packages"`
 }
 
 // Candidates is the list of addresses the farm may dial the caller at.

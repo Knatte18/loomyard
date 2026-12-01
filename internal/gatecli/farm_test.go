@@ -131,6 +131,7 @@ func TestRereadListenerConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
+	template := gateslot.FarmConfig{Enabled: false, Listen: "", Packages: []string{"gcc", "git", "tmux", "jq"}}
 	tests := []struct {
 		name    string
 		hubFile string
@@ -138,12 +139,12 @@ func TestRereadListenerConfig(t *testing.T) {
 		machineFile string
 		want        gateslot.FarmConfig
 	}{
-		{"AReadableFileIsRead", gateslot.ConfigTemplate(), "", gateslot.FarmConfig{Enabled: false, Listen: ""}},
+		{"AReadableFileIsRead", gateslot.ConfigTemplate(), "", template},
 		{"AnEmptyFileKeepsTheLast", "", "", last.Farm},
 		{"AWhitespaceFileKeepsTheLast", "\n  \n", "", last.Farm},
 		{"AnUnparseableFileKeepsTheLast", "farm: [\n", "", last.Farm},
 		{"AnEmptyMachineFileKeepsTheLast", gateslot.ConfigTemplate(), "\n", last.Farm},
-		{"ACommentOnlyMachineFileIsRead", gateslot.ConfigTemplate(), "# no key\n", gateslot.FarmConfig{Enabled: false, Listen: ""}},
+		{"ACommentOnlyMachineFileIsRead", gateslot.ConfigTemplate(), "# no key\n", template},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -166,7 +167,7 @@ func TestRereadListenerConfig(t *testing.T) {
 				}
 			}
 
-			if got := rereadListenerConfig(dirs, last).Farm; got != tt.want {
+			if got := rereadListenerConfig(dirs, last).Farm; !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("rereadListenerConfig().Farm = %+v; want %+v", got, tt.want)
 			}
 		})

@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -112,6 +113,34 @@ func sendsCandidates(token []byte, body string) answer {
 	}
 }
 
+// provisions answers a dial as a caller with token that sends request as its Provision once it has read the farm's Hello.
+// It then waits for the farm's answer to the Provision and closes.
+func provisions(token []byte, request farmwire.Provision) answer {
+	return func(callerEnd net.Conn) {
+		conn, err := farmwire.Handshake(context.Background(), callerEnd, farmwire.RoleCaller, token, rand.Reader, farmwire.DefaultTiming())
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if _, err := conn.Receive(); err != nil {
+			return
+		}
+		body, err := json.Marshal(request)
+		if err != nil {
+			return
+		}
+		if err := conn.Send(farmwire.Frame{Type: farmwire.FrameProvision, Body: body}); err != nil {
+			return
+		}
+		for {
+			frame, err := conn.Receive()
+			if err != nil || frame.Type == farmwire.FrameProvisionState {
+				return
+			}
+		}
+	}
+}
+
 // waitRecorder is an After that records each wait, ends it at once and cancels the run at the wait numbered last.
 type waitRecorder struct {
 	mu     sync.Mutex
@@ -141,10 +170,13 @@ func (r *waitRecorder) recorded() []time.Duration {
 
 // options returns the options of a run over installDir whose clock never advances.
 // The run is in the non-root mode, so it prepares no install directory, Go directory or run user of the host.
+// Its Go directory lies in installDir and is empty, and no git or tmux runs on its machine.
 func options(installDir string, pairing io.Reader) farmserve.Options {
 	return farmserve.Options{
 		InstallDir: installDir, Pairing: pairing, NonRoot: true,
-		BuildID: "build-1", Machine: "septim", Slots: 3,
+		GoDir:     filepath.Join(installDir, "go"),
+		ToolLines: func() (string, string) { return "", "" },
+		BuildID:   "build-1", Machine: "septim", Slots: 3,
 		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
 		Now: func() time.Time { return time.Unix(0, 0) },
 	}
@@ -290,9 +322,12 @@ func TestRun(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- farmserve.Run(ctx, opts) }()
 
-		want := farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim"}
+		want := farmwire.Hello{
+			BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: 3, Machine: "septim",
+			GoVersions: []string{}, Packages: []string{},
+		}
 		for hub, hellos := range map[string]chan farmwire.Hello{"one": hellosOne, "two": hellosTwo} {
-			if got := <-hellos; got != want {
+			if got := <-hellos; !reflect.DeepEqual(got, want) {
 				t.Errorf("hub %s read Hello %+v; want %+v", hub, got, want)
 			}
 		}
@@ -378,6 +413,68 @@ func TestRun(t *testing.T) {
 
 		if err := <-done; err != nil {
 			t.Errorf("Run() error = %v", err)
+		}
+	})
+
+	t.Run("AGoStagingDirectoryAnEarlierServerLeftIsRemoved", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		staging, kept := filepath.Join(dir, "go", ".incoming-x"), filepath.Join(dir, "go", "go1.99.0")
+		for _, made := range []string{staging, kept} {
+			if err := os.MkdirAll(made, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(staging, "go.tar"), []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		if _, err := os.Stat(staging); !os.IsNotExist(err) {
+			t.Errorf("staging directory stat error = %v; want it removed", err)
+		}
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("kept version stat error = %v; want it kept", err)
+		}
+	})
+
+	t.Run("AHelloListsTheKeptGoAndThePackagesTheCallerNamedBefore", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		goBinary := filepath.Join(dir, "go", "go1.99.0", "bin", "go")
+		if err := os.MkdirAll(filepath.Dir(goBinary), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(goBinary, []byte("binary"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		second := make(chan farmwire.Hello, 1)
+		opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+		opts.DpkgStatus = dpkgRecording
+		// No package tool exists, so the install the Provision asks for fails; the packages are remembered all the same.
+		opts.AptGet = filepath.Join(dir, "no-apt-get")
+		opts.Dial = pipeDial(map[string][]answer{"a:1": {
+			provisions(tokenOne, farmwire.Provision{Packages: []string{"gcc", "jq"}}),
+			caller(tokenOne, second, false),
+		}})
+		// Each connection's end waits out the redial floor; the run ends at the second.
+		opts.After = (&waitRecorder{last: 2, cancel: cancel}).after
+
+		if err := farmserve.Run(ctx, opts); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		got := <-second
+		if want := []string{"go1.99.0"}; !slices.Equal(got.GoVersions, want) {
+			t.Errorf("second Hello GoVersions = %q; want %q", got.GoVersions, want)
+		}
+		if want := []string{"gcc"}; !slices.Equal(got.Packages, want) {
+			t.Errorf("second Hello Packages = %q; want %q", got.Packages, want)
 		}
 	})
 

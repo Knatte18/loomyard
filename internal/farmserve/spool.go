@@ -40,12 +40,12 @@ func newSpool(path string) *spool {
 	return s
 }
 
-// receive takes a run's data frame, or the end frame that finishes the spool.
+// receive takes a data frame, or the run's or Go distribution's end frame that finishes the spool.
 func (s *spool) receive(frame farmwire.Frame) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.changed.Broadcast()
-	if frame.Type == farmwire.FrameRunEnd {
+	if frame.Type == farmwire.FrameRunEnd || frame.Type == farmwire.FrameGoEnd {
 		s.complete = true
 		return
 	}

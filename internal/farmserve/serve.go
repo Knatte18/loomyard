@@ -55,6 +55,15 @@ type Options struct {
 	Probes Probes
 	// Probe runs the start probes once the lock is held; nil runs none.
 	Probe func() error
+	// GoDir holds the Go distributions callers send, one directory per version; empty means the farm's Go directory.
+	GoDir string
+	// DpkgStatus is the dpkg status file the installed packages are read from; empty means the distribution's own.
+	DpkgStatus string
+	// AptGet is the package tool the server installs packages with; empty means apt-get on the server's PATH.
+	AptGet string
+	// ToolLines reads the version lines of the machine's git and tmux, empty for a tool that does not run;
+	// nil runs `git --version` and `tmux -V`.
+	ToolLines func() (git, tmux string)
 	// HandshakeVersion is the version of the protocol's frozen part this server speaks; 0 means farmwire.HandshakeVersion.
 	HandshakeVersion int
 	// Notices takes the lines a start that finds another server running prints for the operator; nil discards them.
@@ -101,6 +110,7 @@ func BuildID(path string) (string, error) {
 // It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // Outside the non-root mode it keeps the install directory to root alone.
 // It also makes the runner binary executable for the run user and creates the Go directory, which every user may read.
+// It removes the staging directories an earlier server left in the Go directory.
 // It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
@@ -126,6 +136,18 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	if opts.Notices == nil {
 		opts.Notices = io.Discard
+	}
+	if opts.GoDir == "" {
+		opts.GoDir = lymdirs.FarmGoDir
+	}
+	if opts.DpkgStatus == "" {
+		opts.DpkgStatus = dpkgStatusFile
+	}
+	if opts.AptGet == "" {
+		opts.AptGet = aptGetProgram
+	}
+	if opts.ToolLines == nil {
+		opts.ToolLines = readToolLines
 	}
 
 	lockPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerLockName)
@@ -153,8 +175,9 @@ func Run(ctx context.Context, opts Options) error {
 		}
 	}
 	if !opts.NonRoot {
-		prepareInstallDirs(opts.InstallDir, opts.RunnerBinary)
+		prepareInstallDirs(opts.InstallDir, opts.GoDir, opts.RunnerBinary)
 	}
+	removeGoStaging(opts.GoDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
 	if opts.RAMRoot != "" {
@@ -192,11 +215,12 @@ func readPairingUntilDone(ctx context.Context, opts Options) (farmwire.Pairing, 
 	return readNewPairing(input, opts.HandshakeVersion)
 }
 
-// server is a running farm server's dial loops, with the slots and the RAM root their runs share.
+// server is a running farm server's dial loops, with the slots, the RAM root and the machine their runs share.
 type server struct {
-	opts  Options
-	sched *scheduler
-	root  *ramRoot
+	opts    Options
+	sched   *scheduler
+	root    *ramRoot
+	machine *machine
 	// ctx ends the server, and stop ends ctx.
 	ctx  context.Context
 	stop context.CancelFunc
@@ -223,6 +247,10 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	defer stop()
 	s := &server{
 		opts: opts, sched: newScheduler(opts.Slots, freeMB, opts.Now), root: root,
+		machine: &machine{
+			goDir: opts.GoDir, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
+			installer: &installer{program: opts.AptGet, after: opts.After, now: opts.Now},
+		},
 		ctx: serving, stop: stop, dialers: map[string]*dialer{},
 	}
 	s.mu.Lock()
@@ -245,7 +273,7 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 
 // startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
 func (s *server) startLocked(pairing farmwire.Pairing) {
-	d := newDialer(s.opts, s.sched, s.root, pairing)
+	d := newDialer(s.opts, s.sched, s.root, s.machine, pairing)
 	s.dialers[pairing.Hub] = d
 	s.loops.Go(func() { d.loop(s.ctx) })
 }
@@ -310,10 +338,10 @@ func withLog(root *ramRoot) *ramRoot {
 	return root
 }
 
-// prepareInstallDirs keeps installDir to root alone and creates the Go directory, which every user may read.
+// prepareInstallDirs keeps installDir to root alone and creates the Go directory goDir, which every user may read.
 // It also makes runnerBinary executable for every user, since each run's commands process starts it as the run user.
 // A change that fails is warned about.
-func prepareInstallDirs(installDir, runnerBinary string) {
+func prepareInstallDirs(installDir, goDir, runnerBinary string) {
 	if err := os.Chmod(installDir, 0o700); err != nil {
 		logger.Warn("farmserve: the install directory stays open to other users", "dir", installDir, "err", err)
 	}
@@ -321,8 +349,8 @@ func prepareInstallDirs(installDir, runnerBinary string) {
 		logger.Warn("farmserve: the run user may be unable to start the runner binary", "binary", runnerBinary, "err", err)
 	}
 	// The mode is set again, since MkdirAll applies the umask.
-	if err := errors.Join(os.MkdirAll(lymdirs.FarmGoDir, 0o755), os.Chmod(lymdirs.FarmGoDir, 0o755)); err != nil {
-		logger.Warn("farmserve: the Go directory is not ready", "dir", lymdirs.FarmGoDir, "err", err)
+	if err := errors.Join(os.MkdirAll(goDir, 0o755), os.Chmod(goDir, 0o755)); err != nil {
+		logger.Warn("farmserve: the Go directory is not ready", "dir", goDir, "err", err)
 	}
 }
 

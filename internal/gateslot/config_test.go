@@ -86,6 +86,7 @@ var templateDefaults = Config{
 		"harden-burler-fix": {Tiers: []int{0}, Scope: "diff"},
 	},
 	Scoper: "none",
+	Farm:   FarmConfig{Packages: []string{"gcc", "git", "tmux", "jq"}},
 }
 
 // equateEmpty makes a nil and an empty map or slice equal:

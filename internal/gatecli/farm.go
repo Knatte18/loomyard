@@ -145,9 +145,14 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		}
 		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
 	}
+	goVersion, goRoot, err := farmlisten.CallerGo(ctx)
+	if err != nil {
+		logger.Warn("gate farm listen: the farm's runs use the farm's own go, since this machine's is unknown", "err", err)
+	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
-		Addr:  cfg.Farm.Listen,
-		Token: token,
+		Addr:      cfg.Farm.Listen,
+		Token:     token,
+		Provision: farmlisten.Provision{GoVersion: goVersion, GoRoot: goRoot, Packages: cfg.Farm.Packages},
 		Candidates: func() []string {
 			if len(candidates) > 0 {
 				return candidates

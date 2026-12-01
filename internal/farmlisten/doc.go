@@ -9,6 +9,15 @@
 // A second one that connects meanwhile, of the same machine or another, is closed.
 // A farm that lost its connection is dropped once the connection fails, after which its redial is held.
 //
+// # Provisioning
+//
+// Once a farm is held, the listener sends it a Provision naming this machine's Go version and the hub's packages.
+// When the farm's Hello lacks that Go version, this machine's GOROOT follows as a tar stream.
+// Every symbolic link in it is resolved, so a link's target content travels under the link's name.
+// The farm's answer goes to the state record.
+// A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
+// Each run the listener relays asks for that Go version.
+//
 // # Bootstrap request
 //
 // The listener's address also answers the bootstrap request, through which a farm's start script fetches the server.

@@ -19,6 +19,9 @@ const FarmEnabledKey = "farm.enabled"
 // FarmListenKey is the gate.yaml key of this machine's farm listener address.
 const FarmListenKey = "farm.listen"
 
+// FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
+const FarmPackagesKey = "farm.packages"
+
 // keyName returns the full name of the gate.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(configModule, path)

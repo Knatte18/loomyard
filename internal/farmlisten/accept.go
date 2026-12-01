@@ -114,7 +114,7 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	farm, err := h.greet(conn)
+	farm, hello, err := h.greet(conn)
 	if err != nil {
 		logger.Warn("farmlisten: a farm was closed before it was held", "remote", remote, "err", err)
 		return
@@ -124,16 +124,38 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		return
 	}
 	logger.Info("farmlisten: a farm connected", "machine", farm.Machine, "remote", remote)
+	// The frames are read while the provision is sent, since a Go distribution takes a while.
+	var provisioning sync.WaitGroup
+	provisioning.Go(func() { h.provision(held, hello) })
 	err = held.mux.Serve(func(frame farmwire.Frame) { h.control(held, frame) })
 	h.drop(held)
+	provisioning.Wait()
 	logger.Info("farmlisten: a farm's connection ended", "machine", farm.Machine, "err", err)
 }
 
 // control takes a frame of held that belongs to no run's receiver:
-// a queue report goes to the state record and a lease answer to the lease that waits for it.
+// a queue report and a provision state go to the state record and a lease answer to the lease that waits for it.
 // Any other frame is dropped.
 func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 	switch frame.Type {
+	case farmwire.FrameProvisionState:
+		var state farmwire.ProvisionState
+		if err := json.Unmarshal(frame.Body, &state); err != nil {
+			logger.Warn("farmlisten: a provision state does not decode", "machine", held.farm.Machine, "err", err)
+			return
+		}
+		if state.Down != "" {
+			logger.Warn("farmlisten: the farm takes no run of this hub", "machine", held.farm.Machine, "cause", state.Down)
+		} else {
+			logger.Info("farmlisten: the farm is provisioned", "machine", held.farm.Machine, "installed", state.Installed)
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		held.farm.Provisioned, held.farm.Down = state.Ready, state.Down
+		if h.held == held {
+			h.record.Farms = []Farm{held.farm}
+			h.writeRecord()
+		}
 	case farmwire.FrameQueueReport:
 		var report farmwire.QueueReport
 		if err := json.Unmarshal(frame.Body, &report); err != nil {
@@ -163,28 +185,29 @@ func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
 }
 
 // greet reads the farm's Hello from conn and answers with the candidates.
-func (h *hub) greet(conn *farmwire.Conn) (Farm, error) {
+// It returns the farm and its Hello.
+func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 	frame, err := conn.Receive()
 	if err != nil {
-		return Farm{}, err
+		return Farm{}, farmwire.Hello{}, err
 	}
 	if frame.Type != farmwire.FrameHello {
-		return Farm{}, fmt.Errorf("farmlisten: the first frame has type %d, not Hello", frame.Type)
+		return Farm{}, farmwire.Hello{}, fmt.Errorf("farmlisten: the first frame has type %d, not Hello", frame.Type)
 	}
 	var hello farmwire.Hello
 	if err := json.Unmarshal(frame.Body, &hello); err != nil {
-		return Farm{}, fmt.Errorf("farmlisten: decode the Hello: %w", err)
+		return Farm{}, farmwire.Hello{}, fmt.Errorf("farmlisten: decode the Hello: %w", err)
 	}
 	body, err := json.Marshal(farmwire.Candidates{Addresses: h.opts.Candidates()})
 	if err != nil {
 		panic(err)
 	}
 	if err := conn.Send(farmwire.Frame{Type: farmwire.FrameCandidates, Body: body}); err != nil {
-		return Farm{}, err
+		return Farm{}, farmwire.Hello{}, err
 	}
 	return Farm{
 		Machine: hello.Machine, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Since: time.Now().UTC(),
-	}, nil
+	}, hello, nil
 }
 
 // hold makes farm on conn the held farm.

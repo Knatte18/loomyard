@@ -85,6 +85,8 @@ func (s State) DownReason(live bool) string {
 	case s.Farms[0].Protocol != farmwire.ProtocolVersion:
 		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: paste a fresh `lym gate farm pair` command on the farm",
 			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion)
+	case s.Farms[0].Down != "":
+		return fmt.Sprintf("the farm on %s takes no run of this hub: %s", s.Farms[0].Machine, s.Farms[0].Down)
 	}
 	return ""
 }
@@ -103,6 +105,10 @@ type Farm struct {
 	Slots    int    `json:"slots"`
 	// Since is when the held connection was made.
 	Since time.Time `json:"since"`
+	// Provisioned is set once the farm holds the Go version and packages the hub's runs need.
+	Provisioned bool `json:"provisioned"`
+	// Down says why the farm takes no run of the hub, such as a package it failed to install, with the way forward.
+	Down string `json:"down,omitempty"`
 }
 
 // TokenDigest returns the SHA-256 of a farm token in hex.

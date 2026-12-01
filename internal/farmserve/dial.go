@@ -31,9 +31,13 @@ type dialer struct {
 	token   []byte
 	// proofWarned is set once a failed proof was warned about, until a handshake completes.
 	proofWarned bool
+	// named are the packages the caller named in its last Provision, which the next Hello reports on; mu guards it.
+	named []string
 
 	// sched hands out the farm's slots, which every pairing's runs share.
 	sched *scheduler
+	// machine is the farm machine's provisioning, which every pairing shares.
+	machine *machine
 	// root holds the run directories; nil when the server has none, and then sched grants nothing.
 	root *ramRoot
 	// connections counts the connections served.
@@ -43,8 +47,26 @@ type dialer struct {
 }
 
 // newDialer returns the dial loop state of pairing, whose runs take sched's slots and root's directories.
-func newDialer(opts Options, sched *scheduler, root *ramRoot, pairing farmwire.Pairing) *dialer {
-	return &dialer{opts: opts, hub: pairing.Hub, pairing: pairing, token: pairingToken(pairing), sched: sched, root: root}
+// Its caller's Provisions are met on machine.
+func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, pairing farmwire.Pairing) *dialer {
+	return &dialer{
+		opts: opts, hub: pairing.Hub, pairing: pairing, token: pairingToken(pairing),
+		sched: sched, root: root, machine: machine,
+	}
+}
+
+// rememberPackages keeps named as the packages the next Hello reports on.
+func (d *dialer) rememberPackages(named []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.named = slices.Clone(named)
+}
+
+// namedPackages returns the packages the caller named in its last Provision.
+func (d *dialer) namedPackages() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.named
 }
 
 // pairingToken returns the token of pairing, which the pairing parser has checked is hex.
@@ -150,14 +172,15 @@ func (d *dialer) logFailedHandshake(address string, err error) {
 }
 
 // serve says Hello over conn and serves the caller's runs over it until it ends or ctx does.
+// The Hello names the machine's provisioning, with the packages the caller named before.
 func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
 
-	hello, err := json.Marshal(farmwire.Hello{
-		BuildID: d.opts.BuildID, Protocol: farmwire.ProtocolVersion, Slots: d.opts.Slots, Machine: d.opts.Machine,
-	})
+	state := d.machine.state(d.namedPackages())
+	state.BuildID, state.Protocol, state.Slots, state.Machine = d.opts.BuildID, farmwire.ProtocolVersion, d.opts.Slots, d.opts.Machine
+	hello, err := json.Marshal(state)
 	if err != nil {
 		panic(err)
 	}

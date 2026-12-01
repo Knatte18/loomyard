@@ -107,6 +107,8 @@
 // `gate.farm.listen` is this machine's farm listener address, empty in the template.
 // LoadConfig refuses a non-empty one that is no host:port with a port from 1 to 65535,
 // and its way forward unsets the key.
+// `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
+// It is `[gcc, git, tmux, jq]` in the template, and the farm installs any it lacks before it grants a run.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.

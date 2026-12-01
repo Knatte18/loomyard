@@ -26,10 +26,29 @@ type connection struct {
 	caller string
 	// ctx ends with the connection.
 	ctx context.Context
+	// serverCtx ends with the server; an install runs under it, so a lost connection never cuts one short.
+	serverCtx context.Context
 
-	// mu guards runs and the fields of each.
+	// provisioned is closed once the caller's Provision is met or has failed and no lease waits for it any more;
+	// down then says why it failed.
+	provisioned chan struct{}
+	down        string
+	// provisionSeen and goStream belong to the goroutine that reads the frames:
+	// whether the caller's Provision arrived, and the spool its Go distribution's stream fills.
+	provisionSeen bool
+	goStream      *spool
+
+	// mu guards runs, waiting and the fields of each run.
 	mu   sync.Mutex
 	runs map[uint32]*callerRun
+	// waiting are the lease requests that arrived before provisioned closed and are not yet queued, in arrival order.
+	waiting []waitingLease
+}
+
+// waitingLease is a lease request that waits for the caller's Provision to end, and the run it makes.
+type waitingLease struct {
+	request farmwire.LeaseRequest
+	run     *callerRun
 }
 
 // callerRun is one run of a connection, from its lease request until what it holds is released.
@@ -41,16 +60,19 @@ type callerRun struct {
 }
 
 // serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
+// A lease waits until the caller's Provision is met, and is refused when it failed.
 // It then cancels every run and queued request of the connection, without waiting for the runs to end.
 // It sends the queue report at once and again whenever the scheduler's holders or queue change.
 func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	d.connections++
+	serverCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c := &connection{
-		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx,
-		caller: fmt.Sprintf("%s#%d", d.hub, d.connections),
-		runs:   map[uint32]*callerRun{},
+		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx, serverCtx: serverCtx,
+		caller:      fmt.Sprintf("%s#%d", d.hub, d.connections),
+		provisioned: make(chan struct{}),
+		runs:        map[uint32]*callerRun{},
 	}
 	changed, unwatch := d.sched.watch()
 	defer unwatch()
@@ -91,10 +113,80 @@ func (c *connection) control(frame farmwire.Frame) {
 		c.startRun(frame.RunID, frame.Body)
 	case farmwire.FrameRunCancel:
 		c.cancelRun(frame.RunID)
+	case farmwire.FrameProvision:
+		c.beginProvision(frame.Body)
+	case farmwire.FrameGoData, farmwire.FrameGoEnd:
+		if c.goStream != nil {
+			c.goStream.receive(frame)
+		}
 	}
 }
 
-// requestLease queues the lease request in body.
+// beginProvision starts meeting the caller's Provision in body; a later one on the connection is ignored.
+// The work runs aside, since this runs on the goroutine that reads every frame.
+func (c *connection) beginProvision(body []byte) {
+	if c.provisionSeen {
+		return
+	}
+	c.provisionSeen = true
+	var request farmwire.Provision
+	if err := json.Unmarshal(body, &request); err != nil {
+		c.dialer.running.Go(func() {
+			c.finishProvision(nil, fmt.Sprintf("the caller's provision request does not decode: %v; "+
+				"way forward: paste a fresh `lym gate farm pair` command on the farm", err))
+		})
+		return
+	}
+	c.dialer.rememberPackages(request.Packages)
+	var staging string
+	if request.SendsGo {
+		var err error
+		if staging, c.goStream, err = c.dialer.machine.openGoStream(request.GoVersion); err != nil {
+			c.dialer.running.Go(func() {
+				c.finishProvision(nil, fmt.Sprintf("the farm takes no Go distribution from the caller: %v", err))
+			})
+			return
+		}
+	}
+	stream := c.goStream
+	c.dialer.running.Go(func() {
+		if stream != nil {
+			// A read of the stream waits for frames, which a lost connection never sends.
+			stop := context.AfterFunc(c.ctx, func() { _ = stream.Close() })
+			defer stop()
+		}
+		installed, down := c.dialer.machine.provision(c.serverCtx, request, stream, staging)
+		c.finishProvision(installed, down)
+	})
+}
+
+// finishProvision records how the caller's Provision ended, queues the leases that wait for it and tells the caller.
+// down is empty for a Provision that was met.
+func (c *connection) finishProvision(installed []string, down string) {
+	c.down = down
+	// provisioned closes only once no lease waits, so a lease that arrives meanwhile queues behind the earlier ones.
+	for {
+		c.mu.Lock()
+		waiting := c.waiting
+		c.waiting = nil
+		if len(waiting) == 0 {
+			close(c.provisioned)
+			c.mu.Unlock()
+			break
+		}
+		c.mu.Unlock()
+		for _, lease := range waiting {
+			c.queueLease(lease.request, lease.run)
+		}
+	}
+	if down != "" {
+		logger.Warn("farmserve: the farm takes no run of a caller", "hub", c.dialer.hub, "cause", down)
+	}
+	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Ready: down == "", Installed: installed, Down: down})
+}
+
+// requestLease queues the lease request in body once the caller's Provision has ended.
+// A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -103,12 +195,39 @@ func (c *connection) requestLease(body []byte) {
 	}
 	run := &callerRun{}
 	c.mu.Lock()
-	_, known := c.runs[request.RunID]
-	if !known {
-		c.runs[request.RunID] = run
+	if _, known := c.runs[request.RunID]; known {
+		c.mu.Unlock()
+		return
+	}
+	c.runs[request.RunID] = run
+	provisioned := false
+	select {
+	case <-c.provisioned:
+		provisioned = true
+	default:
+		c.waiting = append(c.waiting, waitingLease{request: request, run: run})
 	}
 	c.mu.Unlock()
-	if known {
+	if provisioned {
+		c.queueLease(request, run)
+	}
+}
+
+// queueLease hands run's request to the scheduler, or refuses it when the farm takes no run of this caller.
+// A run cancelled before the scheduler took its request has what it was granted released.
+func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
+	if c.down != "" {
+		c.mu.Lock()
+		current := c.runs[request.RunID] == run
+		if current {
+			delete(c.runs, request.RunID)
+		}
+		c.mu.Unlock()
+		if current {
+			refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: c.down}
+			// Sent aside, since a send can block on the peer.
+			c.dialer.running.Go(func() { c.send(farmwire.FrameLeaseAnswer, request.RunID, refusal) })
+		}
 		return
 	}
 	c.dialer.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
@@ -119,6 +238,12 @@ func (c *connection) requestLease(body []byte) {
 			c.dialer.running.Go(func() { c.answerLease(run, answer) })
 		}
 	})
+	c.mu.Lock()
+	cancelled := c.runs[request.RunID] != run
+	c.mu.Unlock()
+	if cancelled {
+		c.dialer.sched.cancel(c.caller, request.RunID)
+	}
 }
 
 // answerLease sends the scheduler's answer for run, with a new run directory when it is a grant.
@@ -178,7 +303,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	session := &runSession{
 		dir: run.dir,
 		launch: launch{
-			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner,
+			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner, goDir: c.dialer.opts.GoDir,
 			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
 		output: farmwire.NewRunWriter(c.conn, runID),

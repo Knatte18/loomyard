@@ -105,6 +105,9 @@ func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
 			"way forward: paste a fresh `lym gate farm pair` command on the farm, so it runs this build's `lymfarm`",
 			held.farm.Machine, held.farm.Protocol, farmwire.ProtocolVersion)
 	}
+	if held.farm.Down != "" {
+		return nil, fmt.Errorf("farmlisten: the farm on %s takes no run of this hub: %s", held.farm.Machine, held.farm.Down)
+	}
 	held.lastRunID++
 	relay := &runRelay{
 		hub: h, farm: held, id: held.lastRunID, client: client,

@@ -23,6 +23,16 @@ import (
 // A refused path leaves dir, has a `.git` component, lies below a symlink or names a path already made.
 // A stream from any sender therefore writes only below dir.
 func unpackTar(stream io.Reader, dir string) error {
+	return unpackStream(stream, dir, true)
+}
+
+// unpackFiles is unpackTar for a stream of regular files and directories alone: it refuses a symlink too.
+func unpackFiles(stream io.Reader, dir string) error {
+	return unpackStream(stream, dir, false)
+}
+
+// unpackStream is unpackTar, which takes a symlink only when links is set.
+func unpackStream(stream io.Reader, dir string, links bool) error {
 	reader := tar.NewReader(stream)
 	for {
 		header, err := reader.Next()
@@ -31,6 +41,9 @@ func unpackTar(stream io.Reader, dir string) error {
 		}
 		if err != nil {
 			return fmt.Errorf("farmserve: read the tar stream: %w", err)
+		}
+		if !links && header.Typeflag == tar.TypeSymlink {
+			return fmt.Errorf("farmserve: tar entry %q: a symlink, which this stream may not carry", header.Name)
 		}
 		if err := writeEntry(dir, header, reader); err != nil {
 			return fmt.Errorf("farmserve: tar entry %q: %w", header.Name, err)

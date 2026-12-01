@@ -78,6 +78,9 @@ type RunRequest struct {
 	InfoExclude []string `json:"info_exclude"`
 	// ExcludesFile holds the patterns of the caller's `core.excludesFile`; empty when it is unset.
 	ExcludesFile []string `json:"excludes_file"`
+	// GoVersion is the Go version the run's builds and commands use, from the farm's Go directory;
+	// empty uses the go on the farm server's PATH.
+	GoVersion string `json:"go_version"`
 }
 
 // GuardKill is one kill by the farm's memory guard.

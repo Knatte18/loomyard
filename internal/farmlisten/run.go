@@ -33,6 +33,8 @@ type Options struct {
 	Candidates func() []string
 	// Paths are the listener's files.
 	Paths Paths
+	// Provision is what the hub's runs need on a farm, which every farm that connects is told.
+	Provision Provision
 	// Binaries is the directory that keeps the farm server binaries a pairing of the hub named.
 	// Each is kept under its SHA-256 in hex.
 	// The bootstrap request is answered from it; empty answers none.

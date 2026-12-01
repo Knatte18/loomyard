@@ -185,7 +185,7 @@ func RunInit(opts InitOptions) (int, error) {
 	if opts.Probe {
 		return 0, nil
 	}
-	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir)
+	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir, opts.GoDir)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr
 	cmd.ExtraFiles = []*os.File{opts.Result}
 	if opts.User != nil {

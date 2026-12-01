@@ -51,6 +51,8 @@ func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
 //lym:seam internal/farmwire#QueueHolder
 //lym:seam internal/farmwire#QueueReport
 //lym:seam internal/farmwire#SocketMessage
+//lym:seam internal/farmwire#Provision
+//lym:seam internal/farmwire#ProvisionState
 func TestDecodePairing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -142,9 +144,10 @@ func TestDecodePairing(t *testing.T) {
 			farmwire.FrameHello, farmwire.FrameCandidates, farmwire.FrameHeartbeat, farmwire.FrameUpdateRequest,
 			farmwire.FrameUpdateChunk, farmwire.FrameRunData, farmwire.FrameRunEnd,
 			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
-			farmwire.FrameQueueReport, farmwire.FrameRunStart,
+			farmwire.FrameQueueReport, farmwire.FrameRunStart, farmwire.FrameProvision, farmwire.FrameGoData,
+			farmwire.FrameGoEnd, farmwire.FrameProvisionState,
 		}
-		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}; !slices.Equal(got, want) {
+		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}; !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
 	})
@@ -157,7 +160,11 @@ func TestDecodePairing(t *testing.T) {
 			want    []string
 		}{
 			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates"}},
-			{farmwire.Hello{}, []string{"build_id", "protocol_version", "slots", "machine"}},
+			{farmwire.Hello{}, []string{
+				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages",
+			}},
+			{farmwire.Provision{}, []string{"go_version", "sends_go", "packages"}},
+			{farmwire.ProvisionState{}, []string{"ready", "installed", "down"}},
 			{farmwire.Candidates{}, []string{"addresses"}},
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
@@ -169,7 +176,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.RunRequest{}, []string{
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
-				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file",
+				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "go_version",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure"}},
 			{farmwire.RunResult{}, []string{

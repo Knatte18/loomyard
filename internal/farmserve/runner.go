@@ -46,6 +46,8 @@ type RunnerOptions struct {
 	Home string
 	// Tmp is the directory the process's TMPDIR names.
 	Tmp string
+	// GoDir holds the Go distributions, one directory per version, of which the request names the one it uses.
+	GoDir string
 	// Input yields the run's request; its end afterwards ends the run.
 	Input io.Reader
 	// Output receives the commands' output and the guards' lines.
@@ -55,7 +57,7 @@ type RunnerOptions struct {
 }
 
 // RunRunner runs the one attempt that the request on opts.Input asks for and writes how it ended to opts.Result.
-// An attempt that cannot run, such as one on a machine with no go on PATH, writes a result that names the refusal.
+// An attempt that cannot run, such as one whose Go version the farm lacks, writes a result that names the refusal.
 // Input that ends once the request is read ends the commands' process tree, and no result is written then.
 // It returns an error, with no result written, for a request that does not decode or a run it cannot set up.
 // A read of opts.Input that is still blocked when it returns stays behind.
@@ -90,10 +92,9 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 // The attempt's final override set then gives it the run's settings, the run marker and the run's slot.
 // It also appends runGoFlags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
-	goBinary, err := exec.LookPath("go")
-	if err != nil {
-		return farmwire.RunResult{Refusal: fmt.Sprintf("farm runner: no go binary on PATH %q: %v; "+
-			"way forward: install Go on the farm machine and put it on the farm server's PATH", os.Getenv("PATH"), err)}, nil
+	goBinary, refusal := findGo(opts.GoDir, request.GoVersion)
+	if refusal != "" {
+		return farmwire.RunResult{Refusal: refusal}, nil
 	}
 	temp, err := lymtemp.Dir()
 	if err != nil {
@@ -162,6 +163,29 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		attempt.BuildFlags = buildvcs.StampFlags(buildvcs.Identity{Revision: request.Revision, Modified: request.Modified})
 	}
 	return wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output)), nil
+}
+
+// findGo returns the go binary a run of the Go version version uses.
+// That is the version's distribution in goDir, or the go on PATH for an empty version.
+// It returns a refusal naming the way forward when there is no such binary.
+func findGo(goDir, version string) (string, string) {
+	if version == "" {
+		goBinary, err := exec.LookPath("go")
+		if err != nil {
+			return "", fmt.Sprintf("farm runner: no go binary on PATH %q: %v; "+
+				"way forward: install Go on the farm machine and put it on the farm server's PATH", os.Getenv("PATH"), err)
+		}
+		return goBinary, ""
+	}
+	if !validGoVersion(version) {
+		return "", fmt.Sprintf("farm runner: %q is no Go release the farm keeps; way forward: run the gate with a released Go", version)
+	}
+	goBinary := goBinaryOf(goDir, version)
+	if _, err := os.Stat(goBinary); err != nil {
+		return "", fmt.Sprintf("farm runner: the farm holds no Go %s: %v; "+
+			"way forward: the farm's next connection to its caller sends it", version, err)
+	}
+	return goBinary, ""
 }
 
 // runSettings returns the entries a run sets over every build and command, so none points outside the run:

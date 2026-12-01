@@ -54,6 +54,19 @@
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //
+// # Provisioning
+//
+// The farm's Hello names the Go versions it holds, its git and tmux version lines,
+// and the OS packages it has of those its caller named before.
+// After the candidates the caller sends a Provision naming its Go version and the packages its runs need.
+// When the Hello lacks that Go version, the caller's Go distribution follows as a tar stream of FrameGoData frames.
+// An empty FrameGoEnd frame ends the stream.
+// A caller that cannot send the whole distribution closes the connection and sends no end frame,
+// so an end frame always means a whole stream.
+// A caller sends no Provision to a farm whose Hello names another protocol version.
+// The farm answers with a ProvisionState once it holds what the Provision named, or once it failed to.
+// A run request names the Go version its builds and commands use.
+//
 // # Frozen messages
 //
 // The messages travel as JSON bodies whose field names are fixed.
@@ -71,7 +84,8 @@
 // and its answer is the raw bytes of the farm server binary it names by SHA-256.
 //
 // The handshake, Pairing, Handoff, HandoffAnswer and the start script's part are frozen, as are these messages.
-// Their shape never changes in a later build.
+// Their shape never changes in a later build, but for fields a later build appends to Hello.
+// An earlier end ignores those fields.
 // HandshakeVersion is the version of the frozen part, carried by Pairing and Handoff.
 // Hello carries ProtocolVersion alone,
 // so a protocol bump leaves every stored pairing and every handoff decodable.

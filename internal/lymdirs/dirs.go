@@ -201,6 +201,10 @@ const FarmInstallDir = "/var/lib/lymfarm"
 // Every user may read it, since a run's commands run as the farm's run user.
 const FarmGoDir = "/var/lib/lymfarm-go"
 
+// FarmGoIncomingPattern is the os.MkdirTemp pattern of a staging directory under the farm's Go directory.
+// A Go distribution a caller sends is unpacked there before it takes its version's name.
+const FarmGoIncomingPattern = ".incoming-*"
+
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.
 const FarmServerLockName = "lymfarm.lock"

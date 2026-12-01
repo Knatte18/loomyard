@@ -79,10 +79,11 @@ func TestPrepareInstallDirsKeepsTheInstallDirectoryToRootAndOpensTheBinary(t *te
 		t.Fatal(err)
 	}
 
-	// The Go directory lies outside the test's reach, which the call warns about.
-	prepareInstallDirs(installDir, binary)
+	goDir := filepath.Join(t.TempDir(), "go")
 
-	for path, want := range map[string]os.FileMode{installDir: 0o700, binary: 0o755} {
+	prepareInstallDirs(installDir, goDir, binary)
+
+	for path, want := range map[string]os.FileMode{installDir: 0o700, binary: 0o755, goDir: 0o755} {
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)

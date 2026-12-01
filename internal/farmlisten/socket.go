@@ -211,6 +211,8 @@ func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
 		client.refuse(h.drainRefusal())
 		return
 	}
+	// The run uses the Go version the farm was provisioned with.
+	start.RunRequest.GoVersion = h.opts.Provision.GoVersion
 	err = relay.start(*start.RunRequest, func(tree io.Writer) error {
 		return h.relayTree(ctx, client, messages, tree)
 	})

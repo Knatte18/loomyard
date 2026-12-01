@@ -1,0 +1,11 @@
+# The source of each recording of the dpkg status file the farm server reads its installed packages from.
+# A test may cut a recording to some of its lines; none is edited.
+neve-status:
+  command: cat /var/lib/dpkg/status
+  machine: Neve, a desktop running Ubuntu 26.04.1 LTS
+  date: 2026-12-01
+  version: dpkg-query 1.23.7 (amd64)
+  note: >-
+    Cut to the stanzas of gcc, git and tmux, which are installed,
+    and of linux-image-7.0.0-14-generic, which holds only its config files.
+    The stanza of jq, which Neve has installed, is cut away, so the recording stands for a machine that lacks jq.

@@ -69,6 +69,8 @@ type FarmConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// Listen is this machine's farm listener address as host:port, empty when none is paired.
 	Listen string `yaml:"listen"`
+	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
+	Packages []string `yaml:"packages"`
 }
 
 // The scoper names the gate.scoper key takes.
@@ -165,7 +167,7 @@ func ConfigPerNameMaps() []string {
 // ConfigSpec returns gate's layered-load spec.
 // `gate.slots`, `gate.tier_parallel` and `gate.farm.listen` take a machine override,
 // and every key stays closed to the local layer.
-// `gate.farm.enabled` is a guard key, so only the hub file sets it.
+// `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
@@ -201,6 +203,7 @@ func ConfigSpec() configengine.Spec {
 			"inert_paths":           configengine.CategoryGuard,
 			FarmEnabledKey:          configengine.CategoryGuard,
 			FarmListenKey:           configengine.CategoryMachine,
+			FarmPackagesKey:         configengine.CategoryGuard,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,

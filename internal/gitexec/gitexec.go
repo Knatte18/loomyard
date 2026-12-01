@@ -214,6 +214,12 @@ func probeGitVersion() (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// VersionLine returns the line `git --version` prints, trimmed, or the exec error when git could not run.
+// It probes anew on every call.
+func VersionLine() (string, error) {
+	return probeGitVersion()
+}
+
 // CheckFloor checks the git on PATH against lym's floor, probing once per process.
 // It returns a *toolfloor.FloorError for a git below the floor, and the exec error, uncached, when git could not be run.
 // It is exported so a git spawn outside the exec core checks too.

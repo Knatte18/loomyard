@@ -404,6 +404,8 @@
 // `gate.farm.enabled` is false;
 // `gate.farm.listen` is empty, or the token file is missing or holds no farm token.
 // It registers itself as the hub's farm listener process and runs until SIGINT or SIGTERM.
+// It reads `go env GOVERSION GOROOT` once at start.
+// It sends each held farm that lacks that Go version its Go distribution, and the packages of `gate.farm.packages`.
 // The farm is told to dial this machine's host name and every non-loopback address of its up interfaces.
 // Each address carries the port.
 // The hidden `--candidate` flag replaces that list.
@@ -424,7 +426,8 @@
 // The object's `up` says whether the farm takes runs.
 // A farm that is not up adds `reason`, which names the way forward.
 // The reason is the bind or socket cause when there is one.
-// Otherwise it is no live listener, no connected farm or a farm of another protocol version.
+// Otherwise it is no live listener, no connected farm, a farm of another protocol version,
+// or a farm that takes no run of this hub, with the cause the farm gave.
 // A draining listener is a reason too, given with its cause.
 // A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
 // A farm that is up adds its `slots` and its `holders` from the farm's queue report.

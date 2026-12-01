@@ -25,7 +25,8 @@
 // It runs as the init of the PID namespace the server starts it in.
 // Its flags, which the server writes, name the run user and the mount steps.
 // It takes the mount steps and installs the run's seccomp filter.
-// It then starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
+// It then starts `lymfarm commands <run directory> <Go directory>` to run the attempt, and reaps every orphan.
+// Its `-go-dir` flag names that Go directory, which holds the Go distributions a run may use.
 // With `-probe` in place of the run directory it ends once the filter is installed: the start probes run it so.
 // The commands process reads the request from stdin.
 // It writes the commands' output to stdout and the result as JSON to file descriptor 3.
@@ -37,7 +38,7 @@
 //
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server without root, inside a user and mount namespace of their own.
-// `-test-root <dir>` selects that mode and puts the RAM root at `<dir>/ram`.
+// `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the Go directory at `<dir>/go`.
 // The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
 // Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
@@ -47,6 +48,8 @@
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
+// `-test-apt-get <path>` replaces the package tool the server installs with,
+// and `-test-dpkg-status <path>` the dpkg status file it reads the installed packages from.
 package main
 
 import (
@@ -82,6 +85,9 @@ const (
 // testRAMRootName is the RAM root's directory under the directory the test root flag names.
 const testRAMRootName = "ram"
 
+// testGoDirName is the Go directory under the directory the test root flag names.
+const testGoDirName = "go"
+
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
 
@@ -108,8 +114,8 @@ func main() {
 		probeCommand(args)
 	case len(args) > 1 && args[0] == runMode:
 		initCommand(args)
-	case len(args) == 2 && args[0] == commandsMode:
-		commandsCommand(args[1])
+	case len(args) == 3 && args[0] == commandsMode:
+		commandsCommand(args[1], args[2])
 	default:
 		exitUnknown(args)
 	}
@@ -118,7 +124,7 @@ func main() {
 // exitUnknown ends the program on a command line it does not know.
 func exitUnknown(args []string) {
 	fmt.Fprintf(os.Stderr, "lymfarm: unknown mode %q; way forward: run `lymfarm %s`, `lymfarm %s`, "+
-		"`lymfarm %s <run directory>` or `lymfarm %s <run directory>`\n", args, serveMode, probeMode, runMode, commandsMode)
+		"`lymfarm %s <run directory>` or `lymfarm %s <run directory> <Go directory>`\n", args, serveMode, probeMode, runMode, commandsMode)
 	os.Exit(exitUsage)
 }
 
@@ -196,6 +202,8 @@ func serveOptions(args []string) farmserve.Options {
 	flags.StringVar(&probes.ClosedPort, "test-closed-port", probes.ClosedPort, "")
 	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
+	aptGet := flags.String("test-apt-get", "", "")
+	dpkgStatus := flags.String("test-dpkg-status", "", "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		exitUnknown(args)
 	}
@@ -206,9 +214,12 @@ func serveOptions(args []string) farmserve.Options {
 		Steps:            farmserve.DefaultMountSteps(),
 		Probes:           probes,
 		HandshakeVersion: *handshakeVersion,
+		AptGet:           *aptGet,
+		DpkgStatus:       *dpkgStatus,
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
+		opts.GoDir = filepath.Join(*testRoot, testGoDirName)
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
 		}
@@ -237,18 +248,19 @@ func initCommand(args []string) {
 	os.Exit(code)
 }
 
-// commandsCommand runs the commands mode in the run directory runDir.
-func commandsCommand(runDir string) {
+// commandsCommand runs the commands mode in the run directory runDir, with the Go distributions of goDir.
+func commandsCommand(runDir, goDir string) {
 	// A command would otherwise inherit the descriptor, and so would every process it leaves behind.
 	closeOnExec(resultDescriptor)
-	if err := runAttempt(runDir); err != nil {
+	if err := runAttempt(runDir, goDir); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		os.Exit(exitFailure)
 	}
 }
 
 // runAttempt gives this process the HOME and TMPDIR of the run at runDir and runs the run's attempt.
-func runAttempt(runDir string) error {
+// The attempt takes its Go distribution from goDir.
+func runAttempt(runDir, goDir string) error {
 	home := filepath.Join(runDir, lymdirs.FarmRunHomeName)
 	tmp := filepath.Join(runDir, lymdirs.FarmRunTmpName)
 	// Set before anything asks for a temp directory, since the first such call fixes it for the process.
@@ -259,6 +271,7 @@ func runAttempt(runDir string) error {
 		RunDir: runDir,
 		Home:   home,
 		Tmp:    tmp,
+		GoDir:  goDir,
 		Input:  os.Stdin,
 		Output: os.Stdout,
 		Result: os.NewFile(resultDescriptor, "result"),

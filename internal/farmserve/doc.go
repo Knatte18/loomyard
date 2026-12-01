@@ -84,6 +84,26 @@
 // The Go caches in the root only grow, so a root they fill stays busy until they are removed.
 // Each caller is sent the queue's state when it connects and whenever it changes.
 //
+// # Provisioning
+//
+// The Hello names the Go versions the Go directory holds a distribution of, and the machine's git and tmux version lines.
+// It also names the packages the dpkg status holds as installed of those the caller named on its last connection.
+// A connection grants no lease until the caller's Provision is met.
+// A Go distribution the caller sends is spooled and unpacked in a staging directory under the Go directory.
+// It then takes its version's name there, and a distribution that holds no go binary at `bin/go` is refused.
+// A version directory that holds no go binary is replaced by a distribution sent for that version.
+// Its stream may carry regular files and directories alone, and a version that is no Go release is refused.
+// A start removes the staging directories an earlier server left.
+// Each package the caller names that the machine lacks is installed.
+// So are git and tmux when a line fails lym's floor.
+// A package name must match `[a-z0-9][a-z0-9+.-]*`, and a package comes only from the distribution's configured sources.
+// The install runs `apt-get update` and then `apt-get install` of the packages, both with DEBIAN_FRONTEND=noninteractive.
+// The install waits on the dpkg lock for AptLockBound.
+// An update whose output names a held lock runs again every AptRetryPeriod, within the same bound.
+// One install runs at a time, and a lost connection does not cut it short.
+// A Provision that fails refuses every lease of its connection, and the farm's answer names the packages and the cause.
+// No run starts an install.
+//
 // # Runs
 //
 // A started run's data frames are the tar stream of its tree, ended by an empty run end frame.
@@ -128,6 +148,8 @@
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // A command's environment starts from a PATH of Go's directory and the distribution's program directories.
+// Go's directory is that of the Go version the request names, in the Go directory;
+// a request that names none takes the go on the server's PATH.
 // It then takes the entries the caller sent.
 // Those hold every variable the gate set.
 // Any other entry is there only when the caller's session does not hold it unchanged.
@@ -144,5 +166,6 @@
 // The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,
 // and the run's own slot on the server bounds it.
 // The input's end ends the commands' process tree, and a run ended so has no result.
-// A machine with no go on its PATH refuses every run before anything runs.
+// A run whose Go version the Go directory lacks is refused before anything runs.
+// So is a run that names none on a machine with no go on its PATH.
 package farmserve
