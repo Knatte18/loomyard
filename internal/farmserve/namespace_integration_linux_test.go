@@ -43,6 +43,8 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		`if touch '` + masked + `/made'; then echo mask=writable; fi`,
 		`if touch '` + readOnly + `/made' 2>/dev/null; then echo read-only=writable; else echo read-only=refused; fi`,
 		`if [ -w '` + disk + `' ]; then echo disk=writable; else echo disk=read-only; fi`,
+		// The last entry at / is the one the runner's namespace sees there.
+		`while read -r _ target _ options _; do [ "$target" = / ] && root=$options; done </proc/mounts; echo "root=$root"`,
 		`if touch made; then echo tree=writable; fi`,
 	}, "\n"))
 	request.TimeoutSeconds = 60
@@ -73,6 +75,9 @@ func TestRunnerNamespacesAndMounts(t *testing.T) {
 		if got, found := facts[key]; !found || got != value {
 			t.Errorf("%s = %q (found %v); want %q\n%s", key, got, found, value, output.String())
 		}
+	}
+	if first, _, _ := strings.Cut(facts["root"], ","); first != "ro" {
+		t.Errorf("options of / = %q; want read-only first\n%s", facts["root"], output.String())
 	}
 	for dir, wantNames := range map[string][]string{masked: {"host.sock"}, readOnly: nil} {
 		entries, err := os.ReadDir(dir)

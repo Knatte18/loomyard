@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -187,12 +188,18 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 	}
 	nested := s.launch.nonRoot && !s.launch.sharedUserNamespace
 	cmd, stdin, err := start(nested)
-	if err != nil && nested {
+	if err != nil && nested && refusesUserNamespace(err) {
 		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's",
 			"dir", s.dir.path, "err", err)
 		cmd, stdin, err = start(false)
 	}
 	return cmd, stdin, err
+}
+
+// refusesUserNamespace reports whether err is what starting a process answers when the kernel refuses it a new user namespace:
+// a host policy, an exhausted limit, or a namespace nesting too deep.
+func refusesUserNamespace(err error) bool {
+	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EINVAL)
 }
 
 // endRunner kills the runner, which is the init of its PID namespace, so every process in that namespace ends.

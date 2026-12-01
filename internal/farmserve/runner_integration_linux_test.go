@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -348,7 +349,7 @@ func TestRunnerMode(t *testing.T) {
 		}
 		held := farmserve.StartedAs(strings.TrimSpace(line))
 		runner.stdout = io.NopCloser(stdout)
-		farmserve.WaitUntil(t, "the sleep's start", func() bool { return len(farmserve.ProcessesWhere(t, held)) > 0 })
+		farmserve.WaitUntil(t, "the sleep's start", func() bool { return len(farmkit.ProcessesWhere(t, held)) > 0 })
 
 		runner.stdin.Close()
 		output, result, err := runner.finish(t)
@@ -357,8 +358,25 @@ func TestRunnerMode(t *testing.T) {
 			t.Errorf("runner = %v, result %q; want exit 0 and no result\n%s", err, result, output)
 		}
 		// The runner's end ends its PID namespace, so nothing of the run outlives the wait for it.
-		if pids := farmserve.ProcessesWhere(t, held); len(pids) != 0 {
+		if pids := farmkit.ProcessesWhere(t, held); len(pids) != 0 {
 			t.Errorf("the command's sleep, pids %v, still runs", pids)
+		}
+	})
+
+	t.Run("TheInitReapsAnOrphanOfTheCommand", func(t *testing.T) {
+		t.Parallel()
+		runDir := newRunDirectory(t, t.TempDir(), "ab12")
+		// The subshell ends at once, so the inner shell is an orphan the runner's init adopts.
+		// A zombie keeps its /proc entry, so the entry's end shows the init reaped it.
+		line := `(sh -c 'echo $$ >"$TMPDIR/orphan"' &); until [ -s "$TMPDIR/orphan" ]; do :; done; ` +
+			`pid=$(cat "$TMPDIR/orphan"); tries=0; ` +
+			`while [ -e "/proc/$pid" ] && [ $tries -lt 200 ]; do tries=$((tries + 1)); sleep 0.05; done; ` +
+			`if [ -e "/proc/$pid" ]; then echo orphan=left; else echo orphan=reaped; fi`
+
+		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, line))
+
+		if result.ExitCode != 0 || strings.TrimSpace(output) != "orphan=reaped" {
+			t.Errorf("run = exit %d, output %q; want exit 0 and orphan=reaped", result.ExitCode, output)
 		}
 	})
 

@@ -170,30 +170,6 @@ func ownPID(pidFile string) string {
 	return "read -r pid rest </proc/self/stat; echo $pid >>" + pidFile + "\n"
 }
 
-// processesWhere returns the pids of the processes in the test's process table whose arguments match holds.
-func processesWhere(t testing.TB, holds func(argv []string) bool) []int {
-	t.Helper()
-	files, err := filepath.Glob("/proc/[0-9]*/cmdline")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pids []int
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		// A process that ended since the listing has no arguments left to read.
-		if err != nil || len(data) == 0 {
-			continue
-		}
-		if !holds(strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")) {
-			continue
-		}
-		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(file))); err == nil {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
 // startedAs returns a match of the processes whose first argument is argv0.
 func startedAs(argv0 string) func(argv []string) bool {
 	return func(argv []string) bool { return argv[0] == argv0 }
@@ -470,6 +446,25 @@ func TestRunSession(t *testing.T) {
 		session.checkCleanedUp(t)
 	})
 
+	t.Run("ARunnerWhoseNestedUserNamespaceIsRefusedRunsInTheServers", func(t *testing.T) {
+		t.Parallel()
+		farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1,
+			func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+				// The limit is lowered in the server's own user namespace, so the kernel refuses every one below it.
+				lowered := append([]string{"sh", "-c", `echo 0 >/proc/sys/user/max_user_namespaces && exec "$@"`, "sh"}, argv...)
+				return lymbin.StartFarmAsNamespaceRoot(tb, lowered, stdin, stderr)
+			})
+		lease := leaseOn(t, farm)
+		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
+		defer cancel()
+
+		result, ok, err := lease.Run(ctx, commandRequest(lease.Answer().Tree, "true"), noTree, io.Discard)
+
+		if err != nil || !ok || !result.Started || result.ExitCode != 0 {
+			t.Errorf("Run() = %+v, %v, %v; want a result of a command that ran and exited 0", result, ok, err)
+		}
+	})
+
 	t.Run("AHeldUnpackNeverHoldsBackAnotherRunsCancel", func(t *testing.T) {
 		t.Parallel()
 		checkHeldUnpackLetsACancelThrough(t, bin)
@@ -581,13 +576,13 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T, bin string) {
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
 	returned := runOn(second, request, noTree)
 	sleeping := startedAs(readMarker(t, marker))
-	waitUntil(t, "the second command's start", func() bool { return len(processesWhere(t, sleeping)) > 0 })
+	waitUntil(t, "the second command's start", func() bool { return len(farmkit.ProcessesWhere(t, sleeping)) > 0 })
 
 	if err := second.Release(); err != nil {
 		t.Fatalf("Release() error = %v", err)
 	}
 
-	waitUntil(t, "the second command's end", func() bool { return len(processesWhere(t, sleeping)) == 0 })
+	waitUntil(t, "the second command's end", func() bool { return len(farmkit.ProcessesWhere(t, sleeping)) == 0 })
 	if got := outcomeOf(t, returned); got.ok {
 		t.Errorf("Run() = %+v; want no result", got)
 	}
@@ -615,11 +610,11 @@ func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T, bin string) {
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
 	runOn(lost, request, noTree)
 	stray := startedAs(readMarker(t, marker))
-	waitUntil(t, "the stray's start", func() bool { return len(processesWhere(t, stray)) > 0 })
+	waitUntil(t, "the stray's start", func() bool { return len(farmkit.ProcessesWhere(t, stray)) > 0 })
 	runner := func(argv []string) bool {
 		return len(argv) > 2 && argv[1] == RunnerMode && argv[len(argv)-1] == runDir
 	}
-	if pids := processesWhere(t, runner); len(pids) != 1 {
+	if pids := farmkit.ProcessesWhere(t, runner); len(pids) != 1 {
 		t.Fatalf("runners over %s = %v; want one", runDir, pids)
 	}
 	type granted struct {
@@ -644,10 +639,10 @@ func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T, bin string) {
 		t.Fatalf("RequestFarmLease() error = %v", got.err)
 	}
 	t.Cleanup(func() { _ = got.lease.Release() })
-	if pids := processesWhere(t, stray); len(pids) != 0 {
+	if pids := farmkit.ProcessesWhere(t, stray); len(pids) != 0 {
 		t.Errorf("the stray, pids %v, runs once the slot is granted again", pids)
 	}
-	if pids := processesWhere(t, runner); len(pids) != 0 {
+	if pids := farmkit.ProcessesWhere(t, runner); len(pids) != 0 {
 		t.Errorf("the runner, pids %v, runs once the slot is granted again", pids)
 	}
 }

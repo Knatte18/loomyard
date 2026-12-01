@@ -1,5 +1,5 @@
 // export_linux_test.go exposes to the external tests how the non-root mode starts a runner,
-// and the process table probes the run session tests use.
+// and the process match and wait the run session tests use.
 
 package farmserve
 
@@ -9,7 +9,6 @@ import "syscall"
 func RunnerAttributes() *syscall.SysProcAttr { return runnerAttributes(true, true) }
 
 var (
-	ProcessesWhere = processesWhere
-	StartedAs      = startedAs
-	WaitUntil      = waitUntil
+	StartedAs = startedAs
+	WaitUntil = waitUntil
 )

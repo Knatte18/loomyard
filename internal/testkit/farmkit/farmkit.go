@@ -191,6 +191,16 @@ type Farm[P any] struct {
 // so a test finds a command by a marker it put in the command line, such as the path of a file the command writes.
 func ProcessesNaming(t testing.TB, marker string) []int {
 	t.Helper()
+	return ProcessesWhere(t, func(argv []string) bool {
+		return strings.Contains(strings.Join(argv, "\x00"), marker)
+	})
+}
+
+// ProcessesWhere returns the pids of the live processes whose arguments holds reports true for.
+// The pids are those the test's process table holds.
+// A process that ended since the listing, or has no arguments to read, is left out.
+func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
+	t.Helper()
 	files, err := filepath.Glob("/proc/[0-9]*/cmdline")
 	if err != nil {
 		t.Fatal(err)
@@ -198,8 +208,10 @@ func ProcessesNaming(t testing.TB, marker string) []int {
 	var pids []int
 	for _, file := range files {
 		data, err := os.ReadFile(file)
-		// A process that ended since the listing has no arguments left to read.
-		if err != nil || !strings.Contains(string(data), marker) {
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		if !holds(strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")) {
 			continue
 		}
 		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(file))); err == nil {
