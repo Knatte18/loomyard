@@ -50,7 +50,7 @@ type replayConflict struct {
 }
 
 func (e *replayConflict) Error() string {
-	return fmt.Sprintf("%s: commit %s conflicts on %s", ErrReplayConflict, e.commit, joinOrNone(e.paths))
+	return fmt.Sprintf("%s: commit %s conflicts on %s", ErrReplayConflict, e.commit, fabriccore.JoinOrNone(e.paths))
 }
 
 func (e *replayConflict) Is(target error) bool { return target == ErrReplayConflict }
@@ -63,25 +63,31 @@ func (e *replayConflict) Unwrap() error { return e.cause }
 type EndedSet map[string]string
 
 // SetAsideCommit is a local commit a replay did not re-apply, kept under a local tag.
-type SetAsideCommit struct {
-	Commit string
-	Slug   string
-	Tag    string
-}
+type SetAsideCommit = fabriccore.ReplaySetAside
 
 // ReplayOutcome reports what a records replay did with the local commits origin lacked.
-// Replayed holds the commits re-applied.
-// Dropped holds those that became empty or were seed commits.
-// SetAside holds those kept only under a tag.
-// Conflicts names the paths a stop conflicted on.
-// Lost and Refused hold the changes a by-entry replay did not apply.
-type ReplayOutcome struct {
-	Replayed  []string
-	Dropped   []string
-	SetAside  []SetAsideCommit
-	Conflicts []string
-	Lost      []fabriclayout.ReplayFinding
-	Refused   []fabriclayout.ReplayFinding
+// It names the commits re-applied, dropped and set aside, and the conflicting paths of a stop.
+// It also names the changes a by-entry replay did not apply.
+type ReplayOutcome = fabriccore.ReplayResult
+
+// addLedgerCreatedStamps adds to created the created stamp of each run the ledger holds at head that keep admits.
+// A run with no created time gets none.
+// A run that already has a stamp keeps it unless overwrite is set.
+func addLedgerCreatedStamps(repo *gitrepo.Repo, ledger RunLedger, head string, created map[string]string, overwrite bool, keep func(slug string) bool) error {
+	runs, err := ledgerRunsAt(repo, ledger, head)
+	if err != nil {
+		return fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
+	}
+	for _, run := range runs {
+		if run.Created.IsZero() || !keep(run.Slug) {
+			continue
+		}
+		if _, stamped := created[run.Slug]; stamped && !overwrite {
+			continue
+		}
+		created[run.Slug] = run.Created.UTC().Format(time.RFC3339)
+	}
+	return nil
 }
 
 // ledgerRunsAt reads the runs the ledger's file holds at rev, none when the file is absent there.
@@ -156,30 +162,6 @@ func readEndedStep(repo *gitrepo.Repo, ledger RunLedger, read fabriccore.Field, 
 	return nil
 }
 
-// finalizeEntered reports whether local state shows slug's run past the parent-side merge of its Finalize.
-// That merge writes the done mark, and its landing reaches origin.
-// It reads the pair's loom status, the pair's local parent branch and the prime's batten status of the slug.
-// The run counts as entered when one of these holds:
-// the loom status has a Finalize history row;
-// the current producer is Finalize and the local parent branch already holds the task's work;
-// the batten status is at Land, a later row, or done.
-// A current producer Finalize alone never counts, since it reads Finalize at every Finalize entry, before the merge.
-// A pair status at Raddle-File counts too when how is fabriccore.EndedDone.
-// A raddle run has no Finalize, and that row ends the run's own entry,
-// so an entry origin shows done is the run's own finish, with Land and Worktree-Teardown still to come.
-// An entry origin removed from its board before it ended done is a real end,
-// so it reconciles as ended at Raddle-File.
-// A Raddle-File history row alone never counts, since a return sends the run back to Raddle-Write.
-// A read failure counts as entered, logged at Warn, so a doubt never sets aside this machine's own landing.
-func finalizeEntered(l *lymcwd.Location, slug, how string) bool {
-	entered, err := finalizeEnteredRead(l, slug, how)
-	if err != nil {
-		warnFinalizeUnread(slug, err)
-		return true
-	}
-	return entered
-}
-
 // warnFinalizeUnread logs that slug's Finalize state could not be read.
 func warnFinalizeUnread(slug string, err error) {
 	logger.Warn("fabricengine: the run's Finalize state could not be read, so its landing counts as entered", "slug", slug, "error", err)
@@ -188,29 +170,6 @@ func warnFinalizeUnread(slug string, err error) {
 // logLeftToLanding logs that slug stays out of the ended set because this machine's own landing has reached it.
 func logLeftToLanding(slug string) {
 	logger.Info("fabricengine: a run origin has ended is left to this machine's own landing", "slug", slug)
-}
-
-func finalizeEnteredRead(l *lymcwd.Location, slug, how string) (bool, error) {
-	pairLocation, rows, found, err := pairFinalizeRows(l, slug)
-	if err != nil {
-		return false, err
-	}
-	if found {
-		entered, askParent := fabriccore.FinalizeEnteredByPair(how, rows)
-		if askParent {
-			if entered, err = parentHoldsTaskWork(l, pairLocation, slug); err != nil {
-				return false, err
-			}
-		}
-		if entered {
-			return true, nil
-		}
-	}
-	rows, found, err = primeFinalizeRows(l, slug)
-	if err != nil {
-		return false, err
-	}
-	return found && fabriccore.FinalizeEnteredByPrime(rows), nil
 }
 
 // finalizeRowsAt reads the status record at path, and reports false for an absent file.
@@ -268,11 +227,6 @@ const (
 	originRefPrefix      = "refs/remotes/" + originRemoteName + "/"
 )
 
-// parentHoldsTaskWork reports whether the pair's local parent branch already holds the work of the pair's task branch.
-func parentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWorkAt(l, pairLocation, slug, localParentRefPrefix)
-}
-
 // parentHoldsTaskWorkAt reports whether the pair's parent branch holds the work of the pair's task branch.
 // A pair with a detach marker is judged at the marker's branch, never at its HEAD.
 // The parent branch is read under refPrefix.
@@ -317,7 +271,7 @@ func parentHoldsTaskWorkAt(l, pairLocation *lymcwd.Location, slug, refPrefix str
 // That marks a Finalize already past its parent-side merge.
 // It returns an error when the pair has no origin record naming its parent branch or a branch cannot be read.
 func ParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, error) {
-	return parentHoldsTaskWork(l, pairLocation, slug)
+	return parentHoldsTaskWorkAt(l, pairLocation, slug, localParentRefPrefix)
 }
 
 // withoutFinalizeEntered returns the part of ended whose slugs this machine's own landing has not reached,
@@ -326,25 +280,31 @@ func ParentHoldsTaskWork(l, pairLocation *lymcwd.Location, slug string) (bool, e
 // A set holding any other run needs the run-records paths and the status codec.
 // A process lacking either is refused before any run is read.
 func withoutFinalizeEntered(l *lymcwd.Location, ended EndedSet) (EndedSet, error) {
-	checked := false
-	for _, how := range ended {
-		checked = checked || how != EndedHandedOver
-	}
-	if !checked {
+	run := &replaySteps{l: l, narrowed: fabriccore.NarrowedSlugs(ended), facts: fabriccore.ReplayFacts{Ended: ended}}
+	if len(run.narrowed) == 0 {
 		return ended, nil
 	}
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return nil, err
 	}
-	live := EndedSet{}
-	for slug, how := range ended {
-		if how != EndedHandedOver && finalizeEntered(l, slug, how) {
-			logLeftToLanding(slug)
-			continue
+	for {
+		switch fabriccore.NextFinalizeRead(run.facts) {
+		case fabriccore.FieldFinalizePair:
+			run.readFinalizePair()
+		case fabriccore.FieldFinalizeParent:
+			run.readFinalizeParent()
+		case fabriccore.FieldFinalizePrime:
+			run.readFinalizePrime()
+		default:
+			live := fabriccore.LiveEnded(run.facts)
+			for _, slug := range run.narrowed {
+				if _, stays := live[slug]; !stays {
+					logLeftToLanding(slug)
+				}
+			}
+			return live, nil
 		}
-		live[slug] = how
 	}
-	return live, nil
 }
 
 // sortedSlugs returns the slugs of ended in order.
@@ -402,12 +362,7 @@ func replayRequest(target string, ownership pathOwnership, touched []string) pat
 // replayWeft brings a weft worktree's branch level with upstream when both moved, under its caller's locks.
 // It refuses with ErrReplayDirty, naming the paths, when a tracked change sits on a path the local commits touch,
 // and it leaves the branch unmoved.
-// A local commit that origin lacks is kept under a local set-aside tag instead of replayed.
-// That happens only when every path of the commit lies under an ended run's record directory.
-// The tags are made before the branch moves, so a stop leaves a tag on a commit still on the branch.
-// The other commits are replayed onto upstream oldest first, and a commit that becomes empty is dropped.
 // A conflict returns ErrReplayConflict with the starting tip restored.
-// The ended set is first narrowed to the runs this machine's own landing has not reached.
 func replayWeft(rec *Mutations, l *lymcwd.Location, worktree, upstream string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, worktree, upstream, ended, fabriccore.StoreRecords)
 	return outcome, err
@@ -529,15 +484,9 @@ func localLedgerRuns(repo *gitrepo.Repo, head string, ahead []string) (slugs []s
 		return nil, nil, nil
 	}
 
-	runs, err := ledgerRunsAt(repo, ledger, head)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
-	}
 	created = map[string]string{}
-	for _, run := range runs {
-		if seen[run.Slug] && !run.Created.IsZero() {
-			created[run.Slug] = run.Created.UTC().Format(time.RFC3339)
-		}
+	if err := addLedgerCreatedStamps(repo, ledger, head, created, true, func(slug string) bool { return seen[slug] }); err != nil {
+		return nil, nil, err
 	}
 	return slugs, created, nil
 }
@@ -563,23 +512,10 @@ func hubLocationOfBolt(boltDir string) (*lymcwd.Location, error) {
 }
 
 // replayBolt brings the Bolt checkout level with upstream when both moved, under its caller's locks.
-// A seed commit is dropped.
-// A commit whose every path a registered replayer claims is re-applied by entry onto upstream;
-// the claiming replayers apply it, so a file only one side changed never conflicts,
-// and no entry change stops the replay.
-// A by-entry commit is set aside under a tag when every run the run ledger says it touches is ended.
-// If it also touches a path another replayer claims, only the ledger's part is skipped;
-// its original is tagged, and the other replayers still apply theirs.
-// A commit that lost a value or met a refusal is committed for what was kept,
-// and its original is kept under a set-aside tag.
-// Any other commit is replayed by cherry-pick;
-// its conflict returns ErrReplayConflict with the starting tip restored.
-// The run ledger is read only once some commit is by-entry;
-// when none is registered, it returns ErrReplayerMissing before the branch moves.
-// Every set-aside commit is tagged before the branch moves or as its replay reports it.
+// A conflict returns ErrReplayConflict with the starting tip restored.
+// With a by-entry commit and no run ledger registered, it returns ErrReplayerMissing before the branch moves.
 // A later failure restores the starting tip;
 // a restore git refuses, as over a file the failed replay had already written, is joined into the returned error.
-// The ended set is first narrowed to the runs this machine's own landing has not reached.
 func replayBolt(rec *Mutations, l *lymcwd.Location, boltDir, upstream string, ended EndedSet) (ReplayOutcome, error) {
 	_, outcome, err := runReplay(rec, l, boltDir, upstream, ended, fabriccore.StoreBolt)
 	return outcome, err
@@ -600,7 +536,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 			Store: store, Upstream: upstream, Ended: map[string]string(ended), LedgerName: ledgerName,
 			Tags: map[string]string{}, Applied: map[string][]fabriccore.ReplayApplied{},
 		},
-		narrowed: slices.DeleteFunc(sortedSlugs(ended), func(slug string) bool { return ended[slug] == EndedHandedOver }),
+		narrowed: fabriccore.NarrowedSlugs(ended),
 	}
 	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
 	if err != nil {
@@ -608,13 +544,6 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 	}
 
 	result := fabriccore.ReplayVerdict(snapshot)
-	outcome := ReplayOutcome{
-		Replayed: result.Replayed, Dropped: result.Dropped, Conflicts: result.Conflicts,
-		Lost: result.Lost, Refused: result.Refused,
-	}
-	for _, aside := range result.SetAside {
-		outcome.SetAside = append(outcome.SetAside, SetAsideCommit{Commit: aside.Commit, Slug: aside.Slug, Tag: aside.Tag})
-	}
 	var cause error
 	switch {
 	case result.ReadErr != nil:
@@ -628,7 +557,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 	if cause == nil && store == fabriccore.StoreBolt && result.Moved {
 		rec.Append(fabriclayout.KindRepoAdvanced, dir, run.facts.End)
 	}
-	return snapshot, outcome, cause
+	return snapshot, result, cause
 }
 
 // replaySteps is one run of the replay flow.
@@ -711,7 +640,7 @@ func (s *replaySteps) readFinalizePair() {
 // readFinalizeParent reads whether the parent branch of the run checked last holds its task work.
 func (s *replaySteps) readFinalizeParent() {
 	check := &s.facts.Narrowed[len(s.facts.Narrowed)-1]
-	holds, err := parentHoldsTaskWork(s.l, s.pairLocation, check.Slug)
+	holds, err := parentHoldsTaskWorkAt(s.l, s.pairLocation, check.Slug, localParentRefPrefix)
 	if err != nil {
 		warnFinalizeUnread(check.Slug, err)
 		check.Failed = true

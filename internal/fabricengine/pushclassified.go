@@ -116,14 +116,10 @@ type pushJob struct {
 // a branch gone from origin is not pushed, so a parked push never recreates a branch landed or deleted elsewhere,
 // and an entry origin has ended writes no record.
 // A task branch origin rewound is not pushed either, since a plain push would restore the commits the rewind dropped.
-// A gone branch whose entry is not ended and an unreachable origin are retried by one backoff before they are recorded.
 //
-// A push that fails in transit is pushed again once per delay of the push backoff before it is recorded.
+// A push that fails in transit, and a rejection, are retried over the push backoff before they are recorded.
 // With opts.SingleAttempt neither the push nor the lookup of the branch is retried over a transport failure.
 //
-// A rejection is retried before it is recorded, over the push backoff.
-// Retries continue while each fails with a bare rejection or an unnamed error such as a failed fetch,
-// so a push that lost a race with another push of the branch lands instead of reporting a divergence.
 // A records retry runs retryRecords, which replays the local commits onto origin's and pushes again;
 // a deferral it reports writes a deferred record and returns nil, leaving the commits to the next push.
 // A takeover it reports is returned as it is, with no record and no notice.
@@ -132,10 +128,7 @@ type pushJob struct {
 // the process lacks a seam, so running the push again cannot succeed, and no further retry runs or waits.
 // A code-side retry fetches and pushes again only while origin's tip is contained in the local tip;
 // it reports the rejection at once when origin holds commits the branch lacks.
-// An unsettled rejection records as not_fast_forward when a fresh fetch shows origin holding commits the branch lacks;
-// otherwise it records as other.
-// Every other failure is recorded and returned as a *PushFailedError holding the push's own error;
-// under the "other" class when it matches none.
+// Every failure is recorded and returned as a *PushFailedError holding the push's own error.
 // A code or records side whose origin layout cannot be read is recorded under the other class before origin is read.
 // The layout's error names the config that restores it.
 // A push that lands removes the record of its side and branch.
@@ -309,16 +302,7 @@ func (j *pushJob) readSide(snapshot *fabriccore.Snapshot) {
 		return
 	}
 	_, err = j.repo.UpstreamSHA()
-	switch {
-	case err == nil:
-		facts.Upstream = fabriccore.PushUpstreamTracked
-	case errors.Is(err, gitrepo.ErrNoUpstream):
-		facts.Upstream = fabriccore.PushUpstreamNone
-	case errors.Is(err, gitrepo.ErrRefNotFound):
-		facts.Upstream = fabriccore.PushUpstreamPruned
-	default:
-		facts.UpstreamErr = err
-	}
+	facts.Upstream, facts.UpstreamErr = upstreamStateOf(err)
 }
 
 // push runs the side's rebase-free push, under the namespace of the repository it pushes from.
@@ -611,7 +595,7 @@ func (j *pushJob) record(class fabriclayout.PushFailureClass, cause error, paths
 			f.WayForward = protectedParentWayForward(j.path, j.branch)
 		}
 	}
-	if j.opts.OwedUnrecorded && isOwedClass(class) {
+	if j.opts.OwedUnrecorded && fabriccore.IsOwedClass(class) {
 		return f
 	}
 	if err := recordPushFailure(j.hubPath, f, time.Now(), j.opts.notifier()); err != nil {
@@ -693,7 +677,7 @@ func (j *pushJob) classifyFailure(snapshot fabriccore.Snapshot, verdict fabricco
 	case verdict.Class == fabriclayout.PushFailureGone:
 		cause = fmt.Errorf("%w: %s", ErrBranchGone, j.branch)
 	case verdict.Class == fabriclayout.PushFailureRewound:
-		cause = fmt.Errorf("%w: origin rewound %s to %s, dropping %s", errPushHeldBack, j.branch, verdict.OriginHead, joinOrNone(commits))
+		cause = fmt.Errorf("%w: origin rewound %s to %s, dropping %s", errPushHeldBack, j.branch, verdict.OriginHead, fabriccore.JoinOrNone(commits))
 	case verdict.Class == fabriclayout.PushFailureTransport:
 		cause = j.originErr
 	default:
@@ -717,10 +701,7 @@ func (j *pushJob) failRejection() fabriccore.PushJudgmentFacts {
 	if judgment.Err = j.repo.Fetch(); judgment.Err != nil {
 		return judgment
 	}
-	originTip, err := j.repo.UpstreamSHA()
-	if errors.Is(err, gitrepo.ErrNoUpstream) {
-		originTip, err = j.repo.ResolveSHA("refs/remotes/" + originRemoteName + "/" + j.branch)
-	}
+	originTip, err := j.originTip()
 	if err != nil {
 		judgment.Err = err
 		return judgment
@@ -736,13 +717,19 @@ func (j *pushJob) failRejection() fabriccore.PushJudgmentFacts {
 	return judgment
 }
 
-// unpushedCommits returns the local commits origin's tip, as last fetched, lacks, newest first.
-// Origin's tip is the branch's upstream, or origin's branch of the same name for a branch never given one.
-func (j *pushJob) unpushedCommits() []string {
-	upstream, err := j.repo.UpstreamSHA()
+// originTip returns origin's tip of the job's branch as last fetched.
+// It is the branch's upstream, or origin's branch of the same name for a branch never given one.
+func (j *pushJob) originTip() (string, error) {
+	tip, err := j.repo.UpstreamSHA()
 	if errors.Is(err, gitrepo.ErrNoUpstream) {
-		upstream, err = j.repo.ResolveSHA("refs/remotes/" + originRemoteName + "/" + j.branch)
+		tip, err = j.repo.ResolveSHA("refs/remotes/" + originRemoteName + "/" + j.branch)
 	}
+	return tip, err
+}
+
+// unpushedCommits returns the local commits origin's tip, as last fetched, lacks, newest first.
+func (j *pushJob) unpushedCommits() []string {
+	upstream, err := j.originTip()
 	if err != nil {
 		return nil
 	}

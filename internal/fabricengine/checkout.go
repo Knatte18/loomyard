@@ -235,16 +235,7 @@ func (s *checkoutSteps) runners() map[fabriccore.ActionKind]actionRunner {
 		},
 		fabriccore.ActionRefDelete: s.deleteRecordsBranch,
 	}
-	for kind, run := range runners {
-		runners[kind] = func(action fabriccore.Action) error {
-			err := run(action)
-			if err != nil && s.failure == nil {
-				s.failure = err
-			}
-			return err
-		}
-	}
-	return runners
+	return keepingFirstError(&s.failure, runners)
 }
 
 // switchTo switches the checkout at dir to the existing branch and records the switch.

@@ -126,7 +126,7 @@ func (s *hubPullSteps) runners() map[fabriccore.ActionKind]actionRunner {
 func pullBoardSide(boardDir string, opts SyncOptions, rec *Mutations) fabriccore.HubSidePull {
 	before := rec.Len()
 	skip, detail, err := NewBolt(boardDir).Pull(opts, rec)
-	return fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: movedOrCurrent(rec, before)}
+	return fabriccore.HubSidePull{Skip: skip, SkipDetail: detail, Err: err, Grew: rec.Len() > before}
 }
 
 // pullPairSide pulls the pair under its parent lock, held for this pull alone, extending rec with what moved.
@@ -144,12 +144,7 @@ func pullPairSide(pair *lymcwd.Location, opts SyncOptions, lockPair PairLock, re
 	before := rec.Len()
 	res, err := fab.Pull(opts)
 	rec.Extend(res.Mutated())
-	return fabriccore.HubSidePull{Err: err, WeftPulled: res.WeftPulled, Grew: movedOrCurrent(rec, before), Warning: res.SeamWarning}
-}
-
-// movedOrCurrent reports whether rec grew past the length before a pull, so the side moved and is not merely current.
-func movedOrCurrent(rec *Mutations, before int) bool {
-	return rec.Len() > before
+	return fabriccore.HubSidePull{Err: err, WeftPulled: res.WeftPulled, Grew: rec.Len() > before, Warning: res.SeamWarning}
 }
 
 // beamCandidate is one local beam pair: its location, or the error that kept it from being resolved.

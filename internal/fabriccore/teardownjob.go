@@ -66,8 +66,6 @@ type TeardownOutcome struct {
 	// LocalTag is the archive tag at the records branch's tip, and OriginTag the one at a differing origin tip.
 	LocalTag  string
 	OriginTag string
-	// ArchiveSkipped is why no records archive was attempted.
-	ArchiveSkipped string
 	// KeptOnOrigin says the records branch lives only on origin and was not asked to be deleted.
 	KeptOnOrigin string
 	// WeftRemoteDeleted reports that the records branch was deleted on origin.

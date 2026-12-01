@@ -14,29 +14,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// refuseAdoptLocalCheckedOut refuses an adoption of warpBranch while a worktree holds it.
-// It refuses an adoption of weftBranch while a records worktree holds it.
-// Each refusal is an *ErrAdoptLocalCheckedOut.
-// It names the worktree and the way forward that releases the branch without tearing any pair down.
+// findAdoptLocalCheckedOut returns the worktree that holds warpBranch.
+// When none holds it, it returns the records worktree that holds weftBranch.
+// It returns nil when no worktree holds either, which lets the adoption go on.
 // weftExists is whether weftBranch exists locally; a branch that does not has no worktree holding it.
 // reusedWeft is the records worktree path the add reuses, or empty;
 // that worktree does not count as another records worktree holding the branch.
 // It reads and mutates nothing.
-func refuseAdoptLocalCheckedOut(l *lymcwd.Location, slug, warpBranch, weftBranch string, weftExists bool, reusedWeft string) error {
+func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string, weftExists bool, reusedWeft string) (*fabriccore.AdoptCheckedOut, error) {
 	warpEntries, err := List(l.AnchorPath())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	held := fabriccore.FindAdoptCheckedOut(warpEntries, nil, warpBranch, weftBranch)
 	// The records worktrees are listed only when the code side holds no answer.
 	if held == nil && weftExists {
 		weftRepoRoot, err := RecordsRepoRoot(l)
 		if err != nil {
-			return fmt.Errorf("resolve weft repo root: %w", err)
+			return nil, fmt.Errorf("resolve weft repo root: %w", err)
 		}
 		weftEntries, err := List(weftRepoRoot)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if reusedWeft != "" {
 			weftEntries = slices.DeleteFunc(weftEntries, func(entry fabriclayout.WorktreeEntry) bool {
@@ -45,10 +44,7 @@ func refuseAdoptLocalCheckedOut(l *lymcwd.Location, slug, warpBranch, weftBranch
 		}
 		held = fabriccore.FindAdoptCheckedOut(nil, weftEntries, warpBranch, weftBranch)
 	}
-	if held == nil {
-		return nil
-	}
-	return &ErrAdoptLocalCheckedOut{Branch: held.Branch, Path: held.Path, Records: held.Records, slug: slug}
+	return held, nil
 }
 
 // warpDefaultBranch returns the branch origin's HEAD points at.

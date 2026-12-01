@@ -49,18 +49,12 @@ func messageWithTrailers(l *lymcwd.Location, msg string, trailers []fabriclayout
 	if err != nil {
 		return "", err
 	}
-	message := msg
-	warpSHA, err := f.HeadSHA()
-	switch {
-	case err == nil:
-		message = fabriccore.AppendWarpSHATrailer(message, warpSHA)
-	case !errors.Is(err, gitrepo.ErrNoCommits):
+	warpSHA, unborn, err := f.warpHeadSHA()
+	if err != nil {
 		return "", fmt.Errorf("fabricengine: read the warp HEAD for the trailer block: %w", err)
 	}
-	for _, trailer := range trailers {
-		message = fabriccore.AppendTrailerLine(message, trailer.Key, trailer.Value)
-	}
-	return message, nil
+	message, _, err := fabriccore.CommitWeftMessage(msg, warpSHA, unborn, nil, trailers)
+	return message, err
 }
 
 // recordsFirstParentLine returns the records branch's handle and the SHAs of its first-parent chain from HEAD.

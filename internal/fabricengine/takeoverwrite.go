@@ -110,9 +110,9 @@ func runTakeOver(prime *lymcwd.Location, req TakeOverRequest) (fabriccore.Snapsh
 	defer leaveGate()
 	snapshot, err := runRule(fabriccore.TakeOverRule, fabriccore.TakeOverRule(fabriccore.Snapshot{}), run.read, run.lock,
 		keepingLastError(&run.last, run.runners()), nil)
-	if n := len(snapshot.Outcomes); err == nil && n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+	if err == nil && lastFailed(snapshot) {
 		err = run.last
-		if action := snapshot.Outcomes[n-1].Action; action.Kind == fabriccore.ActionOwnerArchive {
+		if action := snapshot.Outcomes[len(snapshot.Outcomes)-1].Action; action.Kind == fabriccore.ActionOwnerArchive {
 			err = fmt.Errorf("%w: pair %s: %w", ErrArchiveFailed, action.Ref, err)
 		}
 	}
@@ -269,7 +269,7 @@ func (l *takeoverLanding) result(snapshot fabriccore.Snapshot) error {
 				return errors.Join(l.retryErr, l.last)
 			}
 			return errors.Join(fmt.Errorf("%s: %w", stop, l.pushErr), l.last)
-		case snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone:
+		case lastFailed(snapshot):
 			return l.last
 		}
 	}

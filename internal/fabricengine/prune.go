@@ -3,26 +3,13 @@
 // A pair is orphaned when a weft worktree has no warp sibling.
 // Prune works on directory names (`<slug>-weft`), so fabric's branch-naming scheme does not affect this file.
 //
-// Removal uses `git worktree remove --force`; uncommitted tracked changes protect a weft worktree unless force is set.
-// This is the refuse-then-offer-force posture of Remove: uncommitted work is never discarded silently.
-//
-// Ownership is checked before either mode acts, and force does not bypass it.
 // The orphan pass chooses hub children by directory name alone,
-// so an ordinary `<hub>/notes-weft/` directory and an unrelated git clone at `<hub>/proj-weft/` both match.
-// Fabric deletes a path only when the hub's weft repo registers it as a linked worktree.
-// Everything else is reported Unowned and left alone, in both modes.
+// so fabric deletes a path only when the hub's weft repo registers it as a linked worktree, and force does not lift that.
 // The same rule governs removeWarpWorktreeDir on the warp side:
 // a refusal by `git worktree remove` is not permission to delete the path.
 //
-// Prune also reports each hub directory named as a valid pair slug that no worktree registration covers.
-// Such a directory may be a task worktree path that a late writer refilled after a removal.
-// It blocks a new pair of its slug.
-// Nothing shows fabric created it, so it is reported Unowned in both modes and never removed.
-//
 // Prune removes weft worktrees only and deletes no weft branch: orphaned branches are left to Cleanup.
 // So it has no archive step; the teardown child's archive belongs to the verbs that delete a branch.
-//
-// The verdict is the same in both modes, so a dry run's Protected and Unowned flags match what --apply would do.
 
 package fabricengine
 
@@ -236,18 +223,10 @@ func removeStalePair(rec *Mutations, l *lymcwd.Location, slug string, candidate 
 					weftPath, gitErr.ExitCode, strings.TrimSpace(gitErr.Stderr), weftRepoRoot)
 				return false
 			}
-			// force: true mirrors the primary request above.
+			// The fallback reuses the primary request, force included.
 			// A candidate that is tracked-dirty and reaches here is one the operator asked to discard.
 			// Refusing it would demand --force from an operator who already passed it, and leave the pair half torn down.
-			fallbackReq := pathRequest{
-				what:      "remove weft worktree",
-				container: l.HubPath,
-				target:    weftPath,
-				ownership: ownedRegisteredLinkedWorktree(weftRepoRoot),
-				dirtiness: dirtyScopeTracked(),
-				force:     true,
-			}
-			if removeErr := removePath(rec, fallbackReq); removeErr != nil {
+			if removeErr := removePath(rec, req); removeErr != nil {
 				// The %d is this worktree-remove call's exit code; the %v is the removePath fallback's own failure.
 				candidate.RemoveError = fmt.Sprintf("remove weft worktree %q failed (git exit %d); fallback cleanup also failed: %v", weftPath, gitErr.ExitCode, removeErr)
 				return false

@@ -40,22 +40,12 @@ func (f *Fabric) runLifecycle(rec *Mutations, verb, msg string, paths []string) 
 	if err != nil {
 		return snapshot, fabriccore.MergeOutcome{}, err
 	}
-	if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+	if lastFailed(snapshot) {
 		return snapshot, fabriccore.MergeOutcome{}, run.last
 	}
 
 	verdict := fabriccore.MergeVerdict(snapshot)
-	switch verdict.Stop {
-	case fabriccore.MergeStopForeign:
-		err = &ErrForeignMergeState{}
-	case fabriccore.MergeStopNoMerge:
-		err = &ErrNoMergeInProgress{}
-	case fabriccore.MergeStopGuard:
-		err = newMergeGuardError(verdict.Reasons)
-	case fabriccore.MergeStopNotConflicted:
-		err = fmt.Errorf("fabricengine: %s", fabriccore.NotConflictedText(verdict.Path))
-	}
-	return snapshot, verdict, err
+	return snapshot, verdict, f.stopError(verdict, "")
 }
 
 // readConcludeAnswer reads from repo the one answer that a conclude check asked for, into facts.
@@ -108,7 +98,7 @@ func (f *Fabric) unifiedRemainingConflicts(warpConflicts, weftConflicts []string
 		logger.Warn("fabricengine: resolve merge geometry to list remaining conflicts failed", "path", f.warpPath, "error", err)
 		return nil
 	}
-	unified, unmappable := unifyConflictPaths(warpConflicts, weftConflicts, anchorRel, wiredNames)
+	unified, unmappable := fabriccore.UnifyConflictPaths(warpConflicts, weftConflicts, anchorRel, wiredNames, os.PathSeparator)
 	if unmappable {
 		logger.Warn("fabricengine: remaining conflicts include an unmappable path; reporting none",
 			"warp_conflicts", warpConflicts, "weft_conflicts", weftConflicts)

@@ -1,4 +1,4 @@
-// recordsgit.go holds the weft-git content-sync verbs on Fabric: commitWeftLocked, PushWeft and PullWeft.
+// recordsgit.go holds the weft-git content-sync verbs on Fabric: commitWeftLocked and PullWeft.
 // It also holds commitWeftAt, which makes board's commit on weft:main without a warp tether, via Bolt.
 
 package fabricengine
@@ -80,20 +80,7 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 // It cannot untrack files that a prior sync already committed.
 func seedWeftArtifactExcludes(weftPath string) error {
 	_, _, err := mutateGitExclude(weftPath, func(content string) (string, error) {
-		present := map[string]bool{}
-		for _, line := range strings.Split(content, "\n") {
-			present[strings.TrimSpace(line)] = true
-		}
-		for _, entry := range []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/"} {
-			if present[entry] {
-				continue
-			}
-			if content != "" && !strings.HasSuffix(content, "\n") {
-				content += "\n"
-			}
-			content += entry + "\n"
-		}
-		return content, nil
+		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/"}), nil
 	})
 	if err != nil {
 		return fmt.Errorf("fabricengine: seed weft artifact excludes in %s: %w", weftPath, err)
@@ -275,29 +262,6 @@ func appendBranchPushed(rec *Mutations, repo *gitrepo.Repo, side, repoPath strin
 		remote = strings.TrimSpace(out)
 	}
 	rec.AppendRef(fabriclayout.KindBranchPushed, branch, refDetail(side, repoPath, remote))
-}
-
-// PushWeft pushes unpushed weft commits and records the push when it verifiably advanced the branch.
-// It does nothing when opts.SkipGit or opts.SkipPush is set.
-func (f *Fabric) PushWeft(opts SyncOptions) (res fabriclayout.PushResult, err error) {
-	rec := NewMutations(filepath.Dir(f.warpPath))
-	defer func() { res.Mutations = rec.Snapshot() }()
-
-	if opts.SkipGit || opts.SkipPush {
-		return fabriclayout.PushResult{}, nil
-	}
-
-	ns, err := originNamespaceAt(f.weftPath)
-	if err != nil {
-		return fabriclayout.PushResult{}, err
-	}
-	hadUnpushed, hadUnpushedErr := f.records.HasUnpushed()
-	if err := f.records.PushCoalesced(ns); err != nil {
-		return fabriclayout.PushResult{}, err
-	}
-	recordPushIfAdvanced(rec, f.records, "records", f.weftPath, hadUnpushed, hadUnpushedErr)
-
-	return fabriclayout.PushResult{}, nil
 }
 
 // PullWeft fast-forwards the weft worktree from its upstream.

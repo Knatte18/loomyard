@@ -25,13 +25,8 @@ var ErrIntegrateConflict = errors.New("fabricengine: a local weft commit conflic
 
 // IntegrateOutcome reports an integration.
 // Tip is the commit the weft branch now points at.
-// Replayed lists the local commits carried onto the upstream, oldest first.
-// Skipped lists the local commits not carried:
-// those that changed the anchor marker, and those the upstream already holds the change of.
 type IntegrateOutcome struct {
-	Tip      string
-	Replayed []string
-	Skipped  []string
+	Tip string
 }
 
 // integrateWeft rebuilds the weft checked out at weftPath on the upstream ref upstream, anchored at target.
@@ -72,14 +67,8 @@ func integrateWeft(rec *Mutations, weftPath, upstream, target string, names []st
 	}
 	var outcome IntegrateOutcome
 	for _, sha := range local {
-		replayed, err := build.replay(sha, upstreamAnchor, fallback)
-		if err != nil {
+		if err := build.replay(sha, upstreamAnchor, fallback); err != nil {
 			return IntegrateOutcome{}, err
-		}
-		if replayed {
-			outcome.Replayed = append(outcome.Replayed, sha)
-		} else {
-			outcome.Skipped = append(outcome.Skipped, sha)
 		}
 	}
 	if upstreamAnchor != target {
@@ -150,32 +139,32 @@ type treeChange struct {
 }
 
 // replay carries the local commit sha onto the build, with its paths moved from the anchor its parent names to frame.
-// It reports false for a commit that changed the marker or whose change the build already holds.
-func (b *integrateBuild) replay(sha, frame, fallback string) (bool, error) {
+// It builds nothing for a commit that changed the marker or whose change the build already holds.
+func (b *integrateBuild) replay(sha, frame, fallback string) error {
 	repo := gitrepo.New(b.weftPath)
 	detail, err := repo.CommitDetail(sha)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if fabriccore.IntegrateSkipsCommit(detail.Paths, lymcwd.AnchorFileName) {
-		return false, nil
+		return nil
 	}
 	parents, err := repo.CommitParents(sha)
 	if err != nil {
-		return false, err
+		return err
 	}
 	parent, parentAnchor := "", fallback
 	if len(parents) > 0 {
 		parent = parents[0]
 		if parentAnchor, err = treeAnchor(b.weftPath, parent, b.names, fallback); err != nil {
-			return false, err
+			return err
 		}
 	}
 	parentAnchor = filepath.ToSlash(filepath.Clean(parentAnchor))
 
 	changes, err := b.changesOf(parent, sha)
 	if err != nil {
-		return false, err
+		return err
 	}
 	var conflicts []string
 	var apply []treeChange
@@ -184,7 +173,7 @@ func (b *integrateBuild) replay(sha, frame, fallback string) (bool, error) {
 		moved.path = moveUnderAnchor(change.path, parentAnchor, frame, b.names)
 		current, err := b.indexBlob(moved.path)
 		if err != nil {
-			return false, err
+			return err
 		}
 		switch fabriccore.JudgeIntegrateChange(current, change.oldBlob, moved.newBlob) {
 		case fabriccore.IntegrateChangeApply:
@@ -194,26 +183,23 @@ func (b *integrateBuild) replay(sha, frame, fallback string) (bool, error) {
 		}
 	}
 	if len(conflicts) > 0 {
-		return false, fmt.Errorf("%w: %s", ErrIntegrateConflict, fabriccore.IntegrateConflictText(b.weftPath, sha, b.head, b.target, conflicts))
+		return fmt.Errorf("%w: %s", ErrIntegrateConflict, fabriccore.IntegrateConflictText(b.weftPath, sha, b.head, b.target, conflicts))
 	}
 	if len(apply) == 0 {
-		return false, nil
+		return nil
 	}
 	for _, change := range apply {
 		if err := b.set(change.path, change.newMode, change.newBlob); err != nil {
-			return false, err
+			return err
 		}
 	}
 
 	author, err := commitAuthorEnv(b.weftPath, sha)
 	if err != nil {
-		return false, err
+		return err
 	}
 	message := strings.TrimRight(detail.Message, "\r\n")
-	if err := b.commit(message, author); err != nil {
-		return false, err
-	}
-	return true, nil
+	return b.commit(message, author)
 }
 
 // reroot moves every tracked file under a wired name from under the anchor from to under the anchor to.

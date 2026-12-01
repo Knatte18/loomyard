@@ -137,19 +137,11 @@ func unseedScratchExclude(rec *Mutations, l *lymcwd.Location, slug, anchorRel st
 // A worktree list that cannot be read, or a sibling entry that cannot be inspected, answers true.
 // Keeping a dead line costs less than dirtying a live entry.
 func scratchLinkedInSibling(l *lymcwd.Location, slug, anchorRel string) bool {
-	entries, err := List(WorktreePath(l, slug))
-	if err != nil {
-		entries, err = List(l.WorktreePath())
-	}
+	siblings, err := siblingWorktreePaths(l, slug)
 	if err != nil {
 		return true
 	}
-	ownPath := filepath.Clean(WorktreePath(l, slug))
-	for _, entry := range entries {
-		entryPath := filepath.Clean(filepath.FromSlash(entry.Path))
-		if entryPath == ownPath {
-			continue
-		}
+	for _, entryPath := range siblings {
 		if _, err := os.Lstat(filepath.Join(entryPath, anchorRel, scratchDirName)); !errors.Is(err, fs.ErrNotExist) {
 			return true
 		}

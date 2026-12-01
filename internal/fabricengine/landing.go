@@ -60,7 +60,7 @@ func PrimeCodeRefusalStands(prime *lymcwd.Location) (bool, error) {
 	}
 	var refused []string
 	for _, record := range records {
-		if record.Repo == fabriclayout.RepoCode && !isOwedClass(record.Class) {
+		if record.Repo == fabriclayout.RepoCode && !fabriccore.IsOwedClass(record.Class) {
 			refused = append(refused, record.Branch)
 		}
 	}
@@ -96,17 +96,28 @@ func commitsPastUpstream(dir, branch string) (commits []branchCommit, tracked bo
 	if err != nil || !ok {
 		return nil, false, err
 	}
-	out, err := gitexec.Run([]string{"log", "--first-parent", "-z", "--format=%H%n%B", upstream + "..refs/heads/" + branch, "--"}, dir)
+	commits, err = firstParentLog(dir, upstream+"..refs/heads/"+branch)
 	if err != nil {
 		return nil, false, fmt.Errorf("fabricengine: list the commits of %s past its tracking ref in %s: %w", branch, dir, err)
 	}
+	return commits, true, nil
+}
+
+// firstParentLog returns the commits the revision range rev lists along first parents in the repository at dir.
+// The newest commit comes first.
+func firstParentLog(dir, rev string) ([]branchCommit, error) {
+	out, err := gitexec.Run([]string{"log", "--first-parent", "-z", "--format=%H%n%B", rev, "--"}, dir)
+	if err != nil {
+		return nil, err
+	}
+	var commits []branchCommit
 	for _, entry := range strings.Split(out, "\x00") {
 		sha, message, _ := strings.Cut(strings.TrimLeft(entry, "\n"), "\n")
 		if sha != "" {
 			commits = append(commits, branchCommit{sha: sha, message: message})
 		}
 	}
-	return commits, true, nil
+	return commits, nil
 }
 
 // landingCommitsOn returns the landing commits of branch past its tracking ref, keyed by the run each names.

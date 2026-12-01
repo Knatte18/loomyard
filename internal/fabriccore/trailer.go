@@ -172,27 +172,3 @@ func ParseTrailerScanRecord(record string) (weftSHA, warpSHA string, snapshotTag
 
 	return weftSHA, warpSHA, snapshotTags, true
 }
-
-// LoggedCommit is one commit of a history walk: its SHA and its full message.
-type LoggedCommit struct {
-	SHA     string
-	Message string
-}
-
-// TrailerCommitsOf returns each of commits whose message carries key with a non-empty value.
-// commits are a branch's whole first-parent history, newest first, and the result keeps that order.
-// Each result holds the commit's SHA, the key's last value, its Warp-SHA value and its first-parent position.
-// The position counts from the root commit's 0.
-// It returns nil when no commit carries the key.
-func TrailerCommitsOf(commits []LoggedCommit, key string) []fabriclayout.TrailerCommit {
-	var found []fabriclayout.TrailerCommit
-	for i, commit := range commits {
-		value, ok := TrailerValue(commit.Message, key)
-		if !ok {
-			continue
-		}
-		warpSHA, _ := TrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
-		found = append(found, fabriclayout.TrailerCommit{SHA: commit.SHA, Value: value, CodeHead: warpSHA, Position: len(commits) - 1 - i})
-	}
-	return found
-}

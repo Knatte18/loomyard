@@ -22,9 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// originRemote is the remote every reconcile call reads.
-const originRemote = "origin"
-
 // defaultAttemptDeadline bounds one remote call of a reconcile whose options name no deadline.
 const defaultAttemptDeadline = 20 * time.Second
 
@@ -173,7 +170,7 @@ func lsRemoteHeads(side, dir string, opts ReconcileOptions) (map[string]string, 
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"ls-remote", originRemote, ns.Branch("*")}
+	args := []string{"ls-remote", originRemoteName, ns.Branch("*")}
 	opts.callHook(args)
 	out, err := gitexec.RunWithin(args, dir, opts.deadline())
 	if err != nil {
@@ -214,7 +211,7 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 
 	args := []string{"fetch"}
 	if judgeOnly {
-		args = append(args, "--refmap=", "--no-write-fetch-head", originRemote)
+		args = append(args, "--refmap=", "--no-write-fetch-head", originRemoteName)
 		for _, branch := range branches {
 			args = append(args, heads[branch])
 		}
@@ -223,9 +220,9 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 		if err != nil {
 			return err
 		}
-		args = append(args, originRemote)
+		args = append(args, originRemoteName)
 		for _, branch := range branches {
-			args = append(args, fmt.Sprintf("+%s:%s", ns.Branch(branch), trackingRefOf(branch)))
+			args = append(args, fmt.Sprintf("+%s:%s", ns.Branch(branch), originRefPrefix+branch))
 		}
 	}
 	opts.callHook(args)
@@ -233,11 +230,6 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 		return fmt.Errorf("fetch the moved branches %s from origin into %s: %w", strings.Join(branches, " "), dir, err)
 	}
 	return nil
-}
-
-// trackingRefOf returns the remote-tracking ref of a branch on origin.
-func trackingRefOf(branch string) string {
-	return "refs/remotes/" + originRemote + "/" + branch
 }
 
 // judgeBranch reads into facts what the verdict on a branch of repoDir against origin's head needs.
@@ -262,7 +254,7 @@ func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
 	}
 
 	if facts.Repo == fabriclayout.RepoCode {
-		earlier, err := trackingReflog(repoDir, trackingRefOf(facts.Branch))
+		earlier, err := trackingReflog(repoDir, originRefPrefix+facts.Branch)
 		if err != nil {
 			return fail(err)
 		}
@@ -401,7 +393,7 @@ func originTargets(l *lymcwd.Location, scope fabriclayout.ReconcileScope) (targe
 		if target.side != fabriclayout.RepoCode {
 			target.repoDir = recordsDir
 		}
-		sha, err := gitrepo.New(target.repoDir).RefSHA(trackingRefOf(target.branch))
+		sha, err := gitrepo.New(target.repoDir).RefSHA(originRefPrefix + target.branch)
 		if errors.Is(err, gitrepo.ErrRefNotFound) {
 			continue
 		}

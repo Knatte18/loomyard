@@ -238,15 +238,7 @@ func cloneBeforeHubStop(facts CloneFacts) error {
 		case facts.HubErr != nil:
 			return facts.HubErr
 		case !opts.Reset && facts.HubStands:
-			return ExistingHubRefusal(facts.Cwd, facts.HubPath, facts.MoveAside, CloneArgs{
-				SingleRepo:     opts.SingleRepo,
-				Shortname:      opts.Shortname,
-				Subpath:        opts.Subpath,
-				ForceBootstrap: opts.ForceBootstrap,
-				WeftURL:        opts.WeftURL,
-				WarpURL:        opts.WarpURL,
-				DiscardWork:    opts.DiscardWork,
-			}, facts.HubCompleted, facts.HubWork)
+			return ExistingHubRefusal(facts.Cwd, facts.HubPath, facts.MoveAside, opts, facts.HubCompleted, facts.HubWork)
 		}
 		return nil
 	}

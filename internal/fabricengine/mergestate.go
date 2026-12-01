@@ -190,16 +190,6 @@ func (f *Fabric) readForeignProbes() (fabriccore.ForeignProbes, error) {
 	return r, nil
 }
 
-// foreignMergeStatePresent reports whether git-level merge state exists on either side that fabric
-// did not itself start: a live MERGE_HEAD or unmerged index entries, checked on both warp and weft.
-func (f *Fabric) foreignMergeStatePresent() (bool, error) {
-	r, err := f.readForeignProbes()
-	if err != nil {
-		return false, err
-	}
-	return r.Present(), nil
-}
-
 // MergeBlocked reports whether a fabric merge record exists.
 // It also reports true when git-level merge state that fabric did not start sits on either side.
 func (f *Fabric) MergeBlocked() (bool, error) {

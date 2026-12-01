@@ -5,6 +5,7 @@ package fabricengine
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
@@ -77,7 +78,7 @@ func commitReadmeOnMain(bare string) error {
 	if err != nil {
 		return fmt.Errorf("write the seeded README in %s: %w", bare, err)
 	}
-	tree, err := gitexec.RunStdin([]string{"mktree"}, bare, fmt.Sprintf("100644 blob %s\t%s\n", trimNewline(blob), seededReadmeName))
+	tree, err := gitexec.RunStdin([]string{"mktree"}, bare, fmt.Sprintf("100644 blob %s\t%s\n", strings.TrimRight(blob, "\r\n"), seededReadmeName))
 	if err != nil {
 		return fmt.Errorf("write the seeded tree in %s: %w", bare, err)
 	}
@@ -85,20 +86,12 @@ func commitReadmeOnMain(bare string) error {
 		"GIT_AUTHOR_NAME=" + seededCommitAuthor, "GIT_AUTHOR_EMAIL=" + seededCommitEmail,
 		"GIT_COMMITTER_NAME=" + seededCommitAuthor, "GIT_COMMITTER_EMAIL=" + seededCommitEmail,
 	}
-	commit, err := gitexec.RunWithEnv([]string{"commit-tree", trimNewline(tree), "-m", "Seed the local warp"}, bare, identity)
+	commit, err := gitexec.RunWithEnv([]string{"commit-tree", strings.TrimRight(tree, "\r\n"), "-m", "Seed the local warp"}, bare, identity)
 	if err != nil {
 		return fmt.Errorf("commit the seeded tree in %s: %w", bare, err)
 	}
-	if _, err := gitexec.Run([]string{"update-ref", "refs/heads/" + seededBranch, trimNewline(commit)}, bare); err != nil {
+	if _, err := gitexec.Run([]string{"update-ref", "refs/heads/" + seededBranch, strings.TrimRight(commit, "\r\n")}, bare); err != nil {
 		return fmt.Errorf("point %s at the seeded commit in %s: %w", seededBranch, bare, err)
 	}
 	return nil
-}
-
-// trimNewline returns git's one-line output without its trailing newline.
-func trimNewline(output string) string {
-	for len(output) > 0 && (output[len(output)-1] == '\n' || output[len(output)-1] == '\r') {
-		output = output[:len(output)-1]
-	}
-	return output
 }

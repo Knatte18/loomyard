@@ -45,16 +45,6 @@ func (e entryEndedError) Error() string { return e.text }
 // Is reports whether target is ErrEntryEnded.
 func (e entryEndedError) Is(target error) bool { return target == ErrEntryEnded }
 
-// isOwedClass reports whether class is one a caller retries until the push lands: transport, deferred or teardown_lock.
-func isOwedClass(class fabriclayout.PushFailureClass) bool {
-	return fabriccore.IsOwedClass(class)
-}
-
-// IsPushRejected reports whether err carries a remote's non-fast-forward rejection of a push.
-func IsPushRejected(err error) bool {
-	return errors.Is(err, gitrepo.ErrPushRejected)
-}
-
 // IsPushOwed reports whether err is a push that is owed, one a caller retries until it lands.
 // A push is owed when the push lock stayed busy past the wait.
 // It is also owed when every recorded failure it carries is of class transport, deferred or teardown_lock.
@@ -67,7 +57,7 @@ func IsPushOwed(err error) bool {
 	}
 	failures := pushFailuresOf(err)
 	return len(failures) > 0 && !slices.ContainsFunc(failures, func(failed *PushFailedError) bool {
-		return !isOwedClass(failed.Record.Class)
+		return !fabriccore.IsOwedClass(failed.Record.Class)
 	})
 }
 
@@ -191,8 +181,6 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // the note names the branch and says it was left for the operator to push.
 // Otherwise the records side is pushed first, and the code side only once the records side landed.
 // The records side landed when its push returned nil and its worktree then holds nothing unpushed.
-// A records side with unpushed commits is pushed again over the push backoff while origin holds its branch.
-// Commits made during the push, or a tracking ref the push left unmoved, keep it from reading as landed.
 // A side still unpushed once that backoff is spent records a failed push of class PushFailureDeferred,
 // and a failed lookup of the branch on origin that cannot reach origin records one of class PushFailureTransport;
 // each returns its *PushFailedError, which marks the push as owed.
@@ -202,7 +190,6 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // and the code commits go with the next pair push.
 // A deferral returns the *PushFailedError of the deferred record it wrote.
 // A side whose HEAD is unborn is skipped.
-// Each side retries a rejection over the push backoff, after a fetch, while the remote tip is contained in local HEAD.
 // A failing side's error names the side, code or records, in `fabricengine: push <side> side at <path>: %w`.
 // errors.Is(err, gitrepo.ErrPushRejected) holds for a rejected side;
 // push.LockWait bounds only the wait for the push lock:
@@ -229,9 +216,7 @@ func pushLockBusyError(lockDir string, lockWait time.Duration) error {
 // Every other failure is recorded as without it.
 // With push.SingleAttempt a side that cannot reach origin fails after one transport attempt.
 // While a records commit of a pair's run is held, the records side is pushed only up to that commit's first parent.
-// The records side then reads as landed once origin holds that parent.
 // A non-empty push.CodeCeiling likewise caps the code side at that commit.
-// A capped side whose origin already holds its ceiling is not pushed, and a rejected one is never replayed or reset.
 // The prime's records push takes no teardown lock.
 // The code side is sent with SyncOptions.AfterRecords set,
 // so a rejection by an origin tip that no transition of the run names resets that tip.
@@ -437,21 +422,8 @@ func teardownLockOwedError(hubPath, weftPath, slug string, wait time.Duration, o
 		return refusal
 	}
 	refusal = fmt.Errorf("the teardown lock of the pair %q was still held after %s, so nothing was pushed and its commits stay local for the pair's next push: %w", slug, wait, ErrPairPushRunning)
-	record := fabriclayout.FailedPush{
-		Repo:         fabriclayout.RepoRecords,
-		RepoPath:     weftPath,
-		CodeWorktree: pairedCodeWorktree(hubPath, weftPath),
-		Branch:       branch,
-		Class:        fabriclayout.PushFailureTeardownLock,
-		Error:        refusal.Error(),
-		Runs:         []string{slug},
-	}
-	if !opts.OwedUnrecorded {
-		if err := recordPushFailure(hubPath, record, time.Now(), opts.notifier()); err != nil {
-			logger.Warn("fabricengine: failed-push record not written", "side", fabriclayout.RepoRecords, "branch", branch, "error", err)
-		}
-	}
-	return &PushFailedError{Record: record, Err: refusal}
+	opts.RunSlug = slug
+	return recordOwedRecordsPushOnBranch(hubPath, weftPath, branch, fabriclayout.PushFailureTeardownLock, refusal, opts)
 }
 
 // errRecordsUnpushedPastPush is wrapped by the not-landed error of a records branch origin still holds.
@@ -506,6 +478,13 @@ func recordOwedRecordsPush(hubPath, weftPath string, class fabriclayout.PushFail
 	if err != nil {
 		return cause
 	}
+	return recordOwedRecordsPushOnBranch(hubPath, weftPath, branch, class, cause, opts)
+}
+
+// recordOwedRecordsPushOnBranch records a failed push of class for the records branch of the worktree at weftPath.
+// It returns the record as a *PushFailedError wrapping cause, naming opts.RunSlug as the run when it is set.
+// With opts.OwedUnrecorded it writes no record and posts no notice.
+func recordOwedRecordsPushOnBranch(hubPath, weftPath, branch string, class fabriclayout.PushFailureClass, cause error, opts SyncOptions) error {
 	record := fabriclayout.FailedPush{
 		Repo:         fabriclayout.RepoRecords,
 		RepoPath:     weftPath,

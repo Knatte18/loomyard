@@ -38,7 +38,7 @@ func TestNoticeRemoteTeardown(t *testing.T) {
 	tiergate.Require(t, 0)
 	const slug = "pair"
 	job := fabriccore.TeardownJob{Kind: fabriccore.TeardownKindRemove, Slug: slug, Worktree: t.TempDir()}
-	failed := remoteOutcome{taskKept: "ls-remote refused", taskFailed: true}
+	failed := remoteOutcome{teardown: fabriccore.TeardownOutcome{TaskKept: "ls-remote refused", TaskFailed: true}}
 
 	t.Run("PostsOneNoticeOfTheFailedStep", func(t *testing.T) {
 		notices := recordNotices(t)

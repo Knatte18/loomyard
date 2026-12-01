@@ -208,10 +208,10 @@ func (s *cloneSteps) readProbe() {
 		s.facts.ProbeErr = err
 		return
 	}
-	s.facts.RecordedShortname, s.facts.ShortnameFound = probe.RecordedShortname, probe.ShortnameFound
-	s.facts.FreshBind = probe.freshBind()
-	s.facts.LooksLikeRecords = probe.WeftLooksLikeWeft
-	s.facts.Binding, s.facts.WriteBinding, s.facts.BindingErr = resolveEffectiveWarpURL(probe.RecordedWarpURL, probe.Found, opts.WarpURL)
+	s.facts.RecordedShortname, s.facts.ShortnameFound = probe.Shortname, probe.ShortnameFound
+	s.facts.FreshBind = !probe.BindingFound && !probe.AnchorFound
+	s.facts.LooksLikeRecords = probe.LooksLikeRecords
+	s.facts.Binding, s.facts.WriteBinding, s.facts.BindingErr = resolveEffectiveWarpURL(probe.Binding, probe.BindingFound, opts.WarpURL)
 	if s.facts.BindingErr != nil && opts.WarpURL == "" {
 		// The resolver's message does not name the weft URL, so this error names it.
 		s.facts.BindingErr = &sentinelError{
@@ -349,15 +349,7 @@ func (s *cloneSteps) runners() map[fabriccore.ActionKind]actionRunner {
 			return nil
 		},
 	}
-	for kind, run := range runners {
-		runners[kind] = func(action fabriccore.Action) error {
-			err := run(action)
-			if err != nil && s.failure == nil {
-				s.failure = err
-			}
-			return err
-		}
-	}
+	runners = keepingFirstError(&s.failure, runners)
 	runners[fabriccore.ActionHubTeardown] = s.tearDown
 	return runners
 }
@@ -373,7 +365,7 @@ func (s *cloneSteps) createHub(action fabriccore.Action) error {
 		if err != nil {
 			return err
 		}
-		return fabriccore.ExistingHubRefusal(s.facts.Cwd, action.Path, moveAsideWayForward(action.Path), cloneArgs(opts), completed, work)
+		return fabriccore.ExistingHubRefusal(s.facts.Cwd, action.Path, moveAsideWayForward(action.Path), opts, completed, work)
 	}
 	tok, err := createExclusiveDir(s.rec, action.Path)
 	s.hubTok = tok

@@ -208,7 +208,6 @@ func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
 // A weft branch that is not live is refused with *ErrNotLive (Records true).
 // A task branch that is neither local nor on origin is refused with *ErrNotLive too.
 // Both match ErrPairNotLive, and both are refused before any mutation.
-// It checks no source dirt, reads no HEAD, resolves no parent and checks no fork point.
 // An adopted weft with no origin record is written none.
 // The adopted local task branch is never fetched or replaced from origin.
 // A records branch checked out in another records worktree is refused even when the task branch comes from origin.
@@ -216,20 +215,13 @@ func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
 // Add then makes only the task worktree and wires the pair to it.
 // For a behind weft branch, Add fast-forwards the branch inside the reused worktree.
 // A rollback leaves the reused worktree and its branch in place.
-// When the adopted branch is the warp's default branch, the pair is a root pair.
-// Its origin record names neither a parent branch nor a parent worktree.
 // With opts.Parent naming a pair of the hub, the warp branch forks from that pair's last commit.
 // The weft branch forks from that pair's records branch, and the origin record names the parent's branch and slug.
 // Add does not check the tracked dirt of either worktree,
 // and a parent that cannot be forked from is refused before any mutation.
-// A forked pair takes the anchor of its fork point through the marker its weft branch inherits.
-// The fork point is the named parent, or else the acting worktree.
-// The pair's junctions, scratch link and origin record sit at that anchor.
-// A fork point whose own marker is present but empty is refused before any mutation.
-// With opts.Anchor naming another directory, the pair takes that anchor instead.
-// Add validates the anchor against the fork point's warp checkout before any mutation.
-// It then moves the forked weft's content and marker there in one commit under a move record,
-// and it removes that record once the pair is wired at the anchor.
+// With opts.Anchor naming another directory, the forked weft's content and marker move there.
+// They move in one commit under a move record.
+// Add removes that record once the pair is wired at the anchor.
 // A failure anywhere rolls the whole pair back, the record with it.
 // An adopted weft branch that already has an origin record keeps its parent fields.
 // With opts.Beam, the record gains the beam mark in an origin commit.
@@ -550,12 +542,8 @@ func (s *addSteps) readStores() error {
 		if s.facts.RecordsReused {
 			reused = weftPath
 		}
-		err := refuseAdoptLocalCheckedOut(l, s.facts.Slug, s.facts.CodeBranch, s.facts.RecordsBranch, s.facts.RecordsBranchExists, reused)
-		var held *ErrAdoptLocalCheckedOut
-		if errors.As(err, &held) {
-			s.facts.Held = &fabriccore.AdoptCheckedOut{Branch: held.Branch, Path: held.Path, Records: held.Records}
-			return nil
-		}
+		var err error
+		s.facts.Held, err = findAdoptLocalCheckedOut(l, s.facts.CodeBranch, s.facts.RecordsBranch, s.facts.RecordsBranchExists, reused)
 		return err
 	}
 	return nil
@@ -639,16 +627,7 @@ func (s *addSteps) runners() map[fabriccore.ActionKind]actionRunner {
 		fabriccore.ActionWorktreePrune:       s.pruneCodeWorktrees,
 		fabriccore.ActionWorkspaceRegenerate: s.regenerateWorkspace,
 	}
-	for kind, run := range runners {
-		runners[kind] = func(action fabriccore.Action) error {
-			err := run(action)
-			if err != nil && s.failure == nil {
-				s.failure = err
-			}
-			return err
-		}
-	}
-	return runners
+	return keepingFirstError(&s.failure, runners)
 }
 
 // switchStoreGCOff switches both stores' auto gc off; a failure is logged and never fails the add.
@@ -946,8 +925,7 @@ func (s *addSteps) callWorktreeSeam(fabriccore.Action) error {
 // and on an adopted branch its commit stays, since reverting it would destroy pre-existing history.
 // Nothing is deleted on origin: the add pushes nothing.
 func (s *addSteps) undoRecordsWorktree(action fabriccore.Action) error {
-	_, err := removeWeftWorktree(s.rec, s.pairAt, s.facts.Slug, s.facts.RecordsBranch, true, action.Ref != "", false, "", s.t.leftover)
-	return err
+	return removeWeftWorktree(s.rec, s.pairAt, s.facts.Slug, s.facts.RecordsBranch, true, action.Ref != "", s.t.leftover)
 }
 
 // unwireJunctions removes the junctions of the new pair.

@@ -70,12 +70,6 @@ func archiveOwnerPair(rec *Mutations, hubPath string, pair OwnerArchivePair) ([]
 	}
 	defer func() { _ = held.Release() }()
 
-	return archiveOwnerSides(rec, pair)
-}
-
-// archiveOwnerSides archives the code and records tips of pair, for a caller that holds its slug's teardown lock.
-// It returns the tags it pushed.
-func archiveOwnerSides(rec *Mutations, pair OwnerArchivePair) ([]string, error) {
 	var tags []string
 	for _, side := range []struct{ name, dir string }{
 		{"code", pair.Pair.WorktreePath()},

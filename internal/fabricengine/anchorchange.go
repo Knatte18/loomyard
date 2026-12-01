@@ -73,27 +73,11 @@ func (c *AnchorChange) locationAt(anchor string) *lymcwd.Location {
 	return &at
 }
 
-// rerun returns the verb that finishes this change after a stop, for a way forward.
-func (c *AnchorChange) rerun() string {
-	return fmt.Sprintf("`lym fabric anchor %s --set %s`", c.pair.WorktreeName, c.to)
-}
-
-// movesLymDir reports whether the change relocates the weft's `.lym` directory.
-func (c *AnchorChange) movesLymDir() bool {
-	return filepath.Clean(c.from) != filepath.Clean(c.to)
-}
-
 // BeginAnchorChange validates the change of the worktree pair to the directory target.
 // It refuses what cannot be settled, and it holds the move lock for it.
+// Nothing is moved before every refusal has been judged, and each refusal names its next step.
 //
-// Nothing is moved before every refusal has been judged:
-// an empty own marker; a target the warp checkout cannot hold; a held move lock;
-// with a standing record from a killed run, a target other than the record's;
-// and with no record, a weft with no committed marker or with uncommitted changes under its anchor.
-// Each refusal names its next step.
-//
-// The kind is integrate when the fetched upstream has commits the tip lacks and the two tips carry different anchors.
-// Otherwise the kind is move when target differs from the pair's anchor, and none when it does not.
+// The kind is integrate, move or none, as the core's rules settle it.
 // A change of kind none takes no lock.
 // A change of any other kind writes the move record with this process's pid and start time.
 // It keeps the standing record's other fields.
@@ -173,7 +157,7 @@ func heldMoveRefusal(slug, weftPath, target string) error {
 			return errors.New(wayForward)
 		}
 	}
-	return fmt.Errorf("%s, then run `lym fabric anchor %s --set %s`", fabriccore.StartingMoveStop(slug), slug, target)
+	return fmt.Errorf("%s, then run %s", fabriccore.StartingMoveStop(slug), fabriccore.AnchorChangeFacts{Slug: slug, To: target}.Rerun())
 }
 
 // start judges a change with no record standing: it needs a committed marker and a clean tree, and settles the kind.
@@ -199,7 +183,7 @@ func (c *AnchorChange) start() error {
 	if integrate {
 		c.upstream, c.facts.Upstream = upstream, upstream
 	}
-	if c.NoOp() || !c.movesLymDir() {
+	if c.NoOp() || !c.facts.MovesLymDir() {
 		return nil
 	}
 	if c.facts.NewLym, err = lymDirPresent(c.weftPath, c.to); err != nil {
@@ -291,7 +275,7 @@ func (c *AnchorChange) changeLanded() (bool, error) {
 // It refuses a weft holding a `.lym` directory under both anchors before touching anything;
 // only the operator can merge them.
 func (c *AnchorChange) recoverUnlanded() error {
-	if !c.movesLymDir() {
+	if !c.facts.MovesLymDir() {
 		return restoreMovePathsToHead(c.recovered, c.weftPath, c.movePathspecs())
 	}
 	c.recordLymDirs()
@@ -372,6 +356,11 @@ func (c *AnchorChange) writeRecord(standing fabriclayout.MoveRecord, hadRecord b
 	if hadRecord {
 		record = standing
 	}
+	return c.writeStampedRecord(record)
+}
+
+// writeStampedRecord writes record as the move record with this process's pid and start time.
+func (c *AnchorChange) writeStampedRecord(record fabriclayout.MoveRecord) error {
 	record.PID = os.Getpid()
 	record.StartTime = ownStartTime()
 	return writeMoveRecordFile(c.weftPath, record)
@@ -430,12 +419,12 @@ func (c *AnchorChange) Apply(rec *Mutations) (landed bool, err error) {
 
 // afterLanding wraps err with the re-run that finishes a change whose weft already carries it.
 func (c *AnchorChange) afterLanding(err error) error {
-	return fmt.Errorf("%w; the weft already carries the change, so the record stands: run %s to finish it", err, c.rerun())
+	return fmt.Errorf("%w; the weft already carries the change, so the record stands: run %s to finish it", err, c.facts.Rerun())
 }
 
 // settleLymDirAfterLanding moves `.lym` to the new anchor for a re-run of a change that landed, when only the old anchor still holds it.
 func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
-	if !c.movesLymDir() {
+	if !c.facts.MovesLymDir() {
 		return nil
 	}
 	c.recordLymDirs()
@@ -578,8 +567,7 @@ func (c *AnchorChange) runners(rec *Mutations) map[fabriccore.ActionKind]actionR
 // writeIntegrationRecord writes the upstream tip into the record before the branch moves,
 // so a killed run's re-run can tell whether the integration landed.
 func (c *AnchorChange) writeIntegrationRecord() error {
-	record := fabriclayout.MoveRecord{A: c.from, B: c.to, Kind: c.kind, U: c.upstream, PID: os.Getpid(), StartTime: ownStartTime()}
-	return writeMoveRecordFile(c.weftPath, record)
+	return c.writeStampedRecord(fabriclayout.MoveRecord{A: c.from, B: c.to, Kind: c.kind, U: c.upstream})
 }
 
 // integrate rebuilds the weft on the commit upstream, anchored at the new anchor.
@@ -638,7 +626,7 @@ func undoOutcomes(snapshot fabriccore.Snapshot) []fabriccore.Outcome {
 func (c *AnchorChange) undoError(cause error, undo []fabriccore.Outcome) error {
 	for _, outcome := range undo {
 		if outcome.Class != fabriccore.OutcomeDone {
-			return fmt.Errorf("%w; undoing the change failed: %s; the record stands, run %s to recover it", cause, outcome.Detail, c.rerun())
+			return fmt.Errorf("%w; undoing the change failed: %s; the record stands, run %s to recover it", cause, outcome.Detail, c.facts.Rerun())
 		}
 	}
 	return cause

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -14,7 +15,7 @@ func TestCloneRules(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	args := fabriccore.CloneArgs{WeftURL: "weft-url", WarpURL: "code-url"}
+	args := fabriclayout.CloneOptions{WeftURL: "weft-url", WarpURL: "code-url"}
 	const reset = "lym fabric clone weft-url code-url --into /w --reset"
 	const moveAside = "move it aside"
 	inUse := fabriccore.HubWork{InUse: []string{"the pair worktree /w/hub/pt"}, Stores: []string{"a stash in /w/hub/r"}}
@@ -39,7 +40,7 @@ func TestCloneRules(t *testing.T) {
 		got, want any
 	}{
 		{"ResetCommand", fabriccore.CloneResetCommand("/w", args), reset},
-		{"ResetCommandWithEveryFlag", fabriccore.CloneResetCommand("/w", fabriccore.CloneArgs{
+		{"ResetCommandWithEveryFlag", fabriccore.CloneResetCommand("/w", fabriclayout.CloneOptions{
 			SingleRepo: true, Shortname: "lx", Subpath: "sub", ForceBootstrap: true, WeftURL: "code-url", DiscardWork: true,
 		}), "lym fabric clone --single-repo --shortname lx --subpath sub --force-bootstrap code-url --into /w --reset --discard-work"},
 

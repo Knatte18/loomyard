@@ -48,42 +48,14 @@ const (
 type remoteOutcome struct {
 	ran       bool
 	handedOff bool
-	// archive holds the tags of the weft archive of a removal or a cleanup, and archiveSkipped why there is none.
-	archive        struct{ localTag, originTag string }
-	archiveSkipped string
-	// weft carries the outcome of the weft branch's delete on origin.
-	weft fabriclayout.CleanupBranchEntry
-	// weftKeptOnOrigin is set when the weft branch lives only on origin and the job did not ask for its delete.
-	weftKeptOnOrigin string
-	taskDeleted      bool
-	// taskKept is why the task branch on origin was left in place;
-	// taskFailed marks it as a failed lookup, fetch or delete, not a refusal or a moved tip.
-	taskKept   string
-	taskFailed bool
+	// teardown is what the job's remote steps reported: the archive tags, the deletes on origin and what was kept.
+	// Its error texts are the core's reading of err.
+	teardown fabriccore.TeardownOutcome
 	// discard carries the archive tags and the origin delete of a discard, and discardSnapshot what its flow ended on.
 	discard         fabriclayout.DiscardResult
 	discardSnapshot fabriccore.Snapshot
 	// err is the failure that stopped the steps.
 	err error
-	// weftRootErr is the failure to find the records repository after the archive succeeded;
-	// it is also err, and it tells the notice the archive itself did not fail.
-	weftRootErr error
-}
-
-// teardownOutcome returns the facts of out that the wording of a failed step reads.
-func (out remoteOutcome) teardownOutcome() fabriccore.TeardownOutcome {
-	facts := fabriccore.TeardownOutcome{
-		WeftRemoteError: out.weft.RemoteError,
-		TaskKept:        out.taskKept,
-		TaskFailed:      out.taskFailed,
-	}
-	if out.err != nil {
-		facts.ArchiveError = out.err.Error()
-	}
-	if out.weftRootErr != nil {
-		facts.RecordsRootError = out.weftRootErr.Error()
-	}
-	return facts
 }
 
 // teardownChildReadHook, nil in production, runs inside runRemoteTeardown just before the job's snapshot is read.
@@ -93,7 +65,7 @@ var teardownChildReadHook func()
 // The sleep function is called between archive-tag push attempts.
 // The steps are the core rule's, over a snapshot read here, under the teardown lock the caller holds.
 func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) remoteOutcome {
-	out := remoteOutcome{ran: true, weft: fabriclayout.CleanupBranchEntry{Branch: job.WeftBranch}}
+	out := remoteOutcome{ran: true}
 	if teardownChildReadHook != nil {
 		teardownChildReadHook()
 	}
@@ -104,21 +76,17 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 		return out
 	}
 
-	result := fabriccore.TeardownResult(snapshot)
-	out.archive.localTag, out.archive.originTag = result.LocalTag, result.OriginTag
-	out.archiveSkipped, out.weftKeptOnOrigin = result.ArchiveSkipped, result.KeptOnOrigin
-	out.weft.RemoteDeleted, out.weft.RemoteKeptReason, out.weft.RemoteError = result.WeftRemoteDeleted, result.WeftRemoteKeptReason, result.WeftRemoteError
-	out.taskDeleted, out.taskKept, out.taskFailed = result.TaskDeleted, result.TaskKept, result.TaskFailed
+	out.teardown = fabriccore.TeardownResult(snapshot)
 	out.discard, out.discardSnapshot = run.discard, run.discardSnapshot
 	switch {
 	case run.failed != nil:
 		out.err = run.failed
-	case result.ArchiveError != "":
+	case out.teardown.ArchiveError != "":
 		// With no failed action, the archive error is a failed read's, returned with its chain.
 		out.err = fmt.Errorf("%w: %w", ErrArchiveFailed, run.readErr)
 	}
-	if result.RecordsRootError != "" {
-		out.weftRootErr = out.err
+	if out.teardown.RecordsRootError != "" {
+		out.teardown.RecordsRootError = out.err.Error()
 	}
 	return out
 }
@@ -145,11 +113,7 @@ func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.Teard
 
 // archiveReadError returns the error of a read that ended a job as an archive failure, without the field it was read for.
 func archiveReadError(err error) error {
-	var fieldErr *fieldReadError
-	if errors.As(err, &fieldErr) {
-		err = fieldErr.Err
-	}
-	return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
+	return fmt.Errorf("%w: %w", ErrArchiveFailed, readError(err))
 }
 
 // teardownRun reads the snapshot of one teardown job and runs its actions.
@@ -462,9 +426,13 @@ func noticeRemoteTeardown(hubPath string, job fabriccore.TeardownJob, out remote
 			push = archiveTagPushOf(weftRoot, job.Slug, job.WeftTip)
 		}
 	}
-	failures := fabriccore.FailedTeardownSteps(job, out.teardownOutcome(), push)
+	outcome := out.teardown
+	if out.err != nil {
+		outcome.ArchiveError = out.err.Error()
+	}
+	failures := fabriccore.FailedTeardownSteps(job, outcome, push)
 	if len(failures) == 0 {
-		logger.Info("fabricengine: remote teardown done", "slug", job.Slug, "kind", job.Kind, "weft_kept", out.weft.RemoteKeptReason, "task_kept", out.taskKept)
+		logger.Info("fabricengine: remote teardown done", "slug", job.Slug, "kind", job.Kind, "weft_kept", out.teardown.WeftRemoteKeptReason, "task_kept", out.teardown.TaskKept)
 		return nil
 	}
 	postRemoteTeardownNotice(hubPath, job.Slug, fabriccore.TeardownNotice(job.Slug, failures))

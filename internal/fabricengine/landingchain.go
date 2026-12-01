@@ -5,10 +5,8 @@ package fabricengine
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -165,14 +163,13 @@ func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 // The boolean reports whether such a commit was found.
 // It reads the repository of the worktree l, commits origin holds included.
 func NewestLandingOf(l *lymcwd.Location, branch, slug string) (string, bool, error) {
-	out, err := gitexec.Run([]string{"log", "--first-parent", "-z", "--format=%H%n%B", "refs/heads/" + branch, "--"}, l.WorktreePath())
+	commits, err := firstParentLog(l.WorktreePath(), "refs/heads/"+branch)
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: find the landing of %s on %s: %w", slug, branch, err)
 	}
-	for _, entry := range strings.Split(out, "\x00") {
-		sha, message, _ := strings.Cut(strings.TrimLeft(entry, "\n"), "\n")
-		if sha != "" && trailerValue(message, fabriclayout.LandingTrailerKey) == slug {
-			return sha, true, nil
+	for _, commit := range commits {
+		if trailerValue(commit.message, fabriclayout.LandingTrailerKey) == slug {
+			return commit.sha, true, nil
 		}
 	}
 	return "", false, nil

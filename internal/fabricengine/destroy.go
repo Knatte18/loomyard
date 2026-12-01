@@ -861,7 +861,7 @@ func resolveManagedBranch(l *lymcwd.Location, branch string) (bool, string) {
 		return false, fmt.Sprintf("cannot enumerate weft branches: %v", err)
 	}
 	for _, b := range branches {
-		if b.Branch == branch && b.WorktreePath != "" {
+		if b.Name == branch && b.WorktreePath != "" {
 			return false, fmt.Sprintf("%s is checked out at %s", branch, b.WorktreePath)
 		}
 	}
@@ -1164,7 +1164,7 @@ func checkedOutBranchDirtiness(l *lymcwd.Location, what, branch string) error {
 		return &destructiveRefusal{Check: CheckDirtiness, What: what, Target: branch, Reason: err.Error()}
 	}
 	for _, b := range branches {
-		if b.Branch == branch && b.WorktreePath != "" {
+		if b.Name == branch && b.WorktreePath != "" {
 			return &destructiveRefusal{Check: CheckDirtiness, What: what, Target: branch, Reason: fmt.Sprintf("branch is checked out at %s", b.WorktreePath)}
 		}
 	}

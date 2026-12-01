@@ -1,6 +1,5 @@
-// junctionnames_test.go — unit tests for junctionNames and ConfigDirs.
+// junctionnames_test.go — unit tests for WiredNames and ConfigDirs.
 //
-// Package fabricengine, not fabricengine_test, so it can call the unexported junctionNames.
 // Hermetic: no git spawn, so this stays a Tier-1 unit test although other files in the package spawn git.
 
 package fabricengine
@@ -15,20 +14,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestJunctionNames_NoFallbackOnLoadFailure asserts the no-fallback rule:
+// TestWiredNames_NoFallbackOnLoadFailure asserts the no-fallback rule:
 // a config-load failure at baseDir yields a non-nil error and a nil name slice, never a default of `_lym`.
 //
 //testtiming:keep a config-load failure surfacing as an error and a nil name slice instead of defaulting to _lym; coverage of its blocks by other tests does not show an assertion of this
-func TestJunctionNames_NoFallbackOnLoadFailure(t *testing.T) {
+func TestWiredNames_NoFallbackOnLoadFailure(t *testing.T) {
 	tiergate.Require(t, 0)
 	baseDir := t.TempDir() // no _lym/, so LoadConfig cannot find fabric.yaml
 
-	names, err := junctionNames(configengine.Dirs{Board: baseDir})
+	names, err := WiredNames(configengine.Dirs{Board: baseDir})
 	if err == nil {
-		t.Fatalf("junctionNames(%q) error = nil; want a config-load error", baseDir)
+		t.Fatalf("WiredNames(%q) error = nil; want a config-load error", baseDir)
 	}
 	if names != nil {
-		t.Errorf("junctionNames(%q) names = %v; want nil on error (no fallback default)", baseDir, names)
+		t.Errorf("WiredNames(%q) names = %v; want nil on error (no fallback default)", baseDir, names)
 	}
 }
 

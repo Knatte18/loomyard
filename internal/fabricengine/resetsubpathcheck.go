@@ -104,19 +104,19 @@ func readAnchorMarkerAt(weftURL, dir, ref string) ([]byte, bool, error) {
 			return nil, false, nil
 		}
 		if err != nil {
-			return nil, false, wrapProbeError(weftURL, "rev-parse HEAD", err)
+			return nil, false, wrapProbeError(weftURL, err)
 		}
 	}
 	listed, err := gitexec.Run([]string{"ls-tree", ref, "--name-only", "--", lymcwd.AnchorFileName}, dir)
 	if err != nil {
-		return nil, false, wrapProbeError(weftURL, "ls-tree", err)
+		return nil, false, wrapProbeError(weftURL, err)
 	}
 	if strings.TrimSpace(listed) == "" {
 		return nil, false, nil
 	}
 	content, err := gitexec.Run([]string{"show", ref + ":" + lymcwd.AnchorFileName}, dir)
 	if err != nil {
-		return nil, false, wrapProbeError(weftURL, "show", err)
+		return nil, false, wrapProbeError(weftURL, err)
 	}
 	return []byte(content), true, nil
 }

@@ -102,7 +102,7 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 		keepingLastError(&run.last, run.runners()), nil)
 	verdict := fabriccore.HandOverVerdict(snapshot)
 	result := HandOverResult{Tags: verdict.Tags, TipPushed: verdict.TipPushed}
-	if n := len(snapshot.Outcomes); err == nil && n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+	if err == nil && lastFailed(snapshot) {
 		err = handOverError(verdict, run.last)
 	}
 	return snapshot, result, err
@@ -419,19 +419,7 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 			return nil, "", false, err
 		}
 	}
-	recordsWorktree := RecordsWorktree(location)
-	if err := gitrepo.New(recordsWorktree).Fetch(); err != nil {
-		return nil, "", false, fmt.Errorf("fabricengine: fetch the records branch of the parent %q: %w", parent, err)
-	}
-	upstream, hasUpstream, err := upstreamSHAAt(recordsWorktree)
-	if err != nil || !hasUpstream {
-		return nil, "", false, err
-	}
-	status, statusPath, found, err := originStatusBytesAtTip(location, recordsWorktree, upstream, slug)
-	if err != nil || !found {
-		return nil, "", false, err
-	}
-	return status, fmt.Sprintf("%s at %s in %s", statusPath, upstream, recordsWorktree), true, nil
+	return originRecordRunStatus(location, slug, fmt.Sprintf("fetch the records branch of the parent %q", parent))
 }
 
 // OriginBattenStatus reads the batten run record of slug at the tip of the prime's records branch on origin.
@@ -440,15 +428,22 @@ func OriginParentRunStatus(prime *lymcwd.Location, slug, parent string) (status 
 // at names the record's place as "<path> at <tip> in <records worktree>", for the caller's parse error.
 // found is false when the branch has no upstream or the tip holds no record.
 func OriginBattenStatus(prime *lymcwd.Location, slug string) (status []byte, at string, found bool, err error) {
-	recordsWorktree := RecordsWorktree(prime)
+	return originRecordRunStatus(prime, slug, "fetch the prime's records branch")
+}
+
+// originRecordRunStatus reads the run record of slug at the upstream tip of the records branch of location.
+// It fetches that branch first; a failed fetch is an error that starts "fabricengine: <fetchFailure>".
+// The results are those of OriginParentRunStatus.
+func originRecordRunStatus(location *lymcwd.Location, slug, fetchFailure string) (status []byte, at string, found bool, err error) {
+	recordsWorktree := RecordsWorktree(location)
 	if err := gitrepo.New(recordsWorktree).Fetch(); err != nil {
-		return nil, "", false, fmt.Errorf("fabricengine: fetch the prime's records branch: %w", err)
+		return nil, "", false, fmt.Errorf("fabricengine: %s: %w", fetchFailure, err)
 	}
 	upstream, hasUpstream, err := upstreamSHAAt(recordsWorktree)
 	if err != nil || !hasUpstream {
 		return nil, "", false, err
 	}
-	status, statusPath, found, err := originStatusBytesAtTip(prime, recordsWorktree, upstream, slug)
+	status, statusPath, found, err := originStatusBytesAtTip(location, recordsWorktree, upstream, slug)
 	if err != nil || !found {
 		return nil, "", false, err
 	}

@@ -92,7 +92,7 @@ func TestPushPairAnchored_PrimeDivergedWeftRemote_ReturnsErrPushRejected(t *test
 	if err == nil {
 		t.Fatal("PushPairAnchored() against a diverged weft remote error = nil; want gitrepo.ErrPushRejected")
 	}
-	if !errors.Is(err, gitrepo.ErrPushRejected) || !fabricengine.IsPushRejected(err) {
+	if !errors.Is(err, gitrepo.ErrPushRejected) {
 		t.Errorf("PushPairAnchored() error = %v; want it to satisfy errors.Is(err, gitrepo.ErrPushRejected)", err)
 	}
 	var failed *fabricengine.PushFailedError
@@ -249,7 +249,7 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 	gitkit.MustRun(t, p.warpPath, "git", "config", "remote.origin.pushurl", warpFetchURL)
 	gitkit.MustRun(t, p.warpPath, "git", "config", "remote.origin.url", t.TempDir())
 	_, err = fabricengine.PushPairAnchored(p.location, noSleep, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
-	if !fabricengine.IsPushRejected(err) {
+	if !errors.Is(err, gitrepo.ErrPushRejected) {
 		t.Errorf("PushPairAnchored() with a rejected push and a failing fetch error = %v; want the bare rejection", err)
 	}
 	if got := fabricengine.BareBranchSHAForTest(t, p.hub.CodeBare, p.warpBranch); got != warpBareBeforeFetchFailure {
@@ -284,8 +284,8 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 	if err == nil {
 		t.Fatal("PushPairAnchored() against a diverged code side error = nil; want gitrepo.ErrPushRejected")
 	}
-	if !errors.Is(err, gitrepo.ErrPushRejected) || !fabricengine.IsPushRejected(err) {
-		t.Errorf("PushPairAnchored() error = %v; want it to satisfy errors.Is(err, gitrepo.ErrPushRejected) and IsPushRejected", err)
+	if !errors.Is(err, gitrepo.ErrPushRejected) {
+		t.Errorf("PushPairAnchored() error = %v; want it to satisfy errors.Is(err, gitrepo.ErrPushRejected)", err)
 	}
 	if want := "push code side at " + p.warpPath; !strings.Contains(err.Error(), want) {
 		t.Errorf("PushPairAnchored() error = %q; want it to contain %q", err, want)
@@ -420,7 +420,7 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 
 			_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(func(time.Duration) {}), push)
 
-			if !fabricengine.IsPushRejected(err) {
+			if !errors.Is(err, gitrepo.ErrPushRejected) {
 				t.Errorf("PushPairAnchored() error = %v; want a rejected push", err)
 			}
 			if got := bareBranchTip(t, bare, branch); got != moved {
@@ -574,7 +574,7 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 
 			err := tt.push(p)
 
-			if !fabricengine.IsPushRejected(err) {
+			if !errors.Is(err, gitrepo.ErrPushRejected) {
 				t.Errorf("push error = %v; want the rejection kept", err)
 			}
 			if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != otherMachinesTip {

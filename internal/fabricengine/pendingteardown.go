@@ -91,11 +91,10 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 				facts.RecordPath = pendingTeardownPath(l.HubPath, slug)
 				facts.RecordPresent = pathPresent(facts.RecordPath)
 			case fabriccore.FieldSettle:
-				pair, err := t.inspectPair(l, slug)
-				if err != nil {
+				var err error
+				if facts.Pair, err = t.inspectPair(l, slug); err != nil {
 					return err
 				}
-				facts.Pair = pair.facts()
 				// A pair with a part left costs no network call.
 				if !facts.Pair.Remains() {
 					if facts.OnOrigin, err = t.originPairBranch(l, slug); err != nil {

@@ -63,7 +63,8 @@ func finalizeMergeResult(res *fabriclayout.MergeResult, rec *Mutations) {
 // A call that produces conflicts returns (MergeResult{Conflicts: […]}, nil) and leaves the pair mid-merge.
 // The caller resolves that merge with MergeContinue or MergeAbort. MergeIn never squashes.
 func (f *Fabric) MergeIn(source string) (res fabriclayout.MergeResult, err error) {
-	return f.mergeIn(source, "")
+	_, res, err = f.runMerge(fabriclayout.MergeVerbMergeIn, source, "", fabriclayout.MergeOptions{})
+	return res, err
 }
 
 // MergeInAt merges the commit warpSHA into f's current pair's warp checkout.
@@ -72,15 +73,8 @@ func (f *Fabric) MergeIn(source string) (res fabriclayout.MergeResult, err error
 // So MergeContinue and MergeAbort treat the call as a merge-in of source.
 // A warpSHA that names no commit in the pair's code repository fails the source-not-found guard.
 // Nothing is merged in that case.
-func (f *Fabric) MergeInAt(source, warpSHA string) (res fabriclayout.MergeResult, err error) {
-	return f.mergeIn(source, warpSHA)
-}
-
-// mergeIn is the body of MergeIn and MergeInAt.
-// An empty warpSHA resolves the code side from source through the freshness rule.
-// A set warpSHA replaces that pick after checking it resolves to a commit.
 // The records side and every other guard still resolve from source.
-func (f *Fabric) mergeIn(source, warpSHA string) (res fabriclayout.MergeResult, err error) {
+func (f *Fabric) MergeInAt(source, warpSHA string) (res fabriclayout.MergeResult, err error) {
 	_, res, err = f.runMerge(fabriclayout.MergeVerbMergeIn, source, warpSHA, fabriclayout.MergeOptions{})
 	return res, err
 }
@@ -134,7 +128,7 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	}
 	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), run.read, run.lock, keepingLastError(&run.last, run.runners()), nil)
 	if err == nil {
-		if n := len(snapshot.Outcomes); n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
+		if lastFailed(snapshot) {
 			err = run.last
 		} else if run.startErr != nil {
 			// The error is the same whichever side failed; only the wrapped git cause varies.
@@ -146,19 +140,38 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	}
 
 	verdict := fabriccore.MergeVerdict(snapshot)
-	switch verdict.Stop {
-	case fabriccore.MergeStopForeign:
-		return snapshot, fabriclayout.MergeResult{}, &ErrForeignMergeState{}
-	case fabriccore.MergeStopGuard:
-		return snapshot, fabriclayout.MergeResult{}, newMergeGuardError(verdict.Reasons).withDirt(f.warpPath, verdict.DirtyPaths)
-	case fabriccore.MergeStopMergeInRequired:
-		return snapshot, fabriclayout.MergeResult{}, &ErrMergeInRequired{Source: source}
+	if err := f.stopError(verdict, source); err != nil {
+		return snapshot, fabriclayout.MergeResult{}, err
 	}
 	return snapshot, fabriclayout.MergeResult{
 		AlreadyUpToDate: verdict.AlreadyUpToDate,
 		Conflicts:       verdict.Conflicts,
 		Committed:       verdict.Committed,
 	}, nil
+}
+
+// lastFailed reports whether the last action of snapshot's flow did not finish done.
+func lastFailed(snapshot fabriccore.Snapshot) bool {
+	n := len(snapshot.Outcomes)
+	return n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone
+}
+
+// stopError returns the error a merge verdict that stopped on a refusal stands for, or nil when it did not stop.
+// source names the branch a merge-in-required stop asks the caller to merge in.
+func (f *Fabric) stopError(verdict fabriccore.MergeOutcome, source string) error {
+	switch verdict.Stop {
+	case fabriccore.MergeStopForeign:
+		return &ErrForeignMergeState{}
+	case fabriccore.MergeStopNoMerge:
+		return &ErrNoMergeInProgress{}
+	case fabriccore.MergeStopGuard:
+		return newMergeGuardError(verdict.Reasons).withDirt(f.warpPath, verdict.DirtyPaths)
+	case fabriccore.MergeStopMergeInRequired:
+		return &ErrMergeInRequired{Source: source}
+	case fabriccore.MergeStopNotConflicted:
+		return fmt.Errorf("fabricengine: %s", fabriccore.NotConflictedText(verdict.Path))
+	}
+	return nil
 }
 
 // lock takes the weft write lock for the phase under lock.
@@ -341,18 +354,18 @@ func (m *mergeRun) readGuards() error {
 		return err
 	}
 	if m.facts.Verb == fabriclayout.MergeVerbMerge {
-		notSynced, err := syncedToUpstreamReason(f)
+		notSynced, err := sideNotSyncedToUpstream(f.code, f.warpPath)
 		if err != nil {
 			return err
 		}
-		m.facts.NotSynced = len(notSynced) > 0
+		m.facts.NotSynced = notSynced
 	}
-	sources, notFound, err := resolveMergeSources(f, m.facts.Source)
+	sources, sourceFound, err := resolveMergeSources(f, m.facts.Source)
 	if err != nil {
 		return err
 	}
 	m.facts.GuardsRead, m.facts.Detached = true, len(detached) > 0
-	m.facts.SourceFound = len(notFound) == 0
+	m.facts.SourceFound = sourceFound
 	m.facts.CodeSource, m.facts.RecordsSource = sources.warpSHA, sources.weftSHA
 	if told := m.facts.ToldSHA; told != "" {
 		if _, err := f.code.CommitTree(told); err == nil {

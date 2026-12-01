@@ -322,7 +322,6 @@ func TeardownResult(snapshot Snapshot) TeardownOutcome {
 	}
 
 	if !records.HasOrigin {
-		out.ArchiveSkipped = fmt.Sprintf("no archive tag pushed: the weft repo has no %q remote configured: %s", facts.OriginRemote, records.OriginError)
 		return out
 	}
 	for _, outcome := range snapshot.Outcomes {

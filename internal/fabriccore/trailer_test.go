@@ -159,21 +159,4 @@ func TestTrailerRules(t *testing.T) {
 			})
 		}
 	})
-
-	t.Run("CommitsCarryingAKey", func(t *testing.T) {
-		t.Parallel()
-		commits := []fabriccore.LoggedCommit{
-			{SHA: "c4", Message: "newest\n\nWarp-SHA: w4\nDrift-Seal: seal-2"},
-			{SHA: "c3", Message: "unmarked\n\nWarp-SHA: w3"},
-			{SHA: "c2", Message: "empty value\n\nDrift-Seal: "},
-			{SHA: "c1", Message: "root\n\nDrift-Seal: seal-1"},
-		}
-		want := []fabriclayout.TrailerCommit{
-			{SHA: "c4", Value: "seal-2", CodeHead: "w4", Position: 3},
-			{SHA: "c1", Value: "seal-1", CodeHead: "", Position: 0},
-		}
-		if got := fabriccore.TrailerCommitsOf(commits, "Drift-Seal"); !reflect.DeepEqual(got, want) {
-			t.Errorf("TrailerCommitsOf(Drift-Seal) = %+v; want %+v", got, want)
-		}
-	})
 }

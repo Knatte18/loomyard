@@ -76,8 +76,6 @@
 //
 // The judging is the core rule `fabriccore.OriginJudge`, run by `runRule`.
 // It refuses an uninstalled required seam before any lock or remote call.
-// Its origin phase is the one that takes the remote-refs locks,
-// and the verdicts on branches and entries are the core's, over what that run read.
 //
 // The order of the moves and each branch's verdict are the core's, `fabriccore.MoveOrder` and `fabriccore.MoveVerdict`.
 // The engine takes the locks and asks the live-pair seam just before the move it guards.
@@ -145,7 +143,7 @@
 // `PushPairAnchored` is the synchronous form.
 // It pushes the records side first and sends no code side unless the records side landed.
 // `fabriclayout.PairPush.LockWait` bounds the wait for the push lock, and an expiry wraps `ErrPushLockBusy`.
-// `IsPushRejected` and `IsPushOwed` classify a failed push for callers outside this package.
+// `IsPushOwed` classifies a failed push for callers outside this package.
 // `fabriclayout.PairPush.OwedUnrecorded` is the mode of a caller that retries an owed push itself:
 // a failure of an owed class returns its `*PushFailedError` with no failed-push record,
 // and every other class is recorded.
@@ -168,15 +166,12 @@
 // Those are `CommitExistsAt`, `IsAncestorAt`, `PathRevisions` and `FileAtRevision`.
 //
 // `SlugRecordsTags`, `SnapshotUncommitted` and `AnchoredFileFirstParentHistory` read git and apply core rules.
-// Which tags are read from origin and the order of a slug's tags are rules of `internal/fabriccore`.
-// So are the paths a snapshot holds, its tag's name and the first-parent positions.
 //
 // **Push classification.** Every push per side goes through `pushClassified`.
 // A branch origin no longer has is not pushed, so a parked push never recreates a branch landed or deleted elsewhere.
 // A task branch origin rewound is not pushed either, because a plain push would restore the dropped commits.
 // A rejection runs the side's retry, a bounded replay over backoff, before anything is recorded.
 // A failure that remains is recorded as a `FailedPush`.
-// Its class is `not_fast_forward`, `auth`, `transport`, `gone`, `rewound`, `deferred` or `other`.
 // The push then returns a `*PushFailedError` carrying the record and a way forward.
 // A held lock or an uncommitted change on a replayed path is a deferral that mails nothing.
 // Every other record mails the hub's orch once per episode.
@@ -230,7 +225,7 @@
 // A marker that is present but blank is refused by `Reconcile` (`refuseEmptyOwnMarker`) for that pair alone.
 // `lymcwd`'s fallback to `"."` would otherwise wire a second junction set.
 // A weft with no committed marker gets one from `Reconcile`, by `treeAnchor`'s rule.
-// Which directory of the tree that rule picks is `fabriccore.ShallowestHolder`'s.
+// That rule is `fabriccore.ShallowestHolder`'s.
 // `lym fabric unwire` leaves every marker.
 //
 // The warp binding `.lym-warp` and the hub shortname `.lym-shortname` are repo-wide records at the board root.
@@ -318,11 +313,7 @@
 // `Close` ends every path.
 // A change leaves a move record, `anchor-move.json`, in the weft's lock directory before the weft is touched.
 // It is removed when the change finishes or is undone, and `MoveInProgress` reads it for every weft writer.
-// The core's anchor rules decide its answer.
-// They also decide what a requested anchor and the source of a move are refused for.
-// The core's flow of an anchor change settles its kind and refusals, and lists its steps and their undo.
-// The core's rules of the content move say which names move, which occupied destination refuses it,
-// and what its commit spans and says.
+// Its kind, refusals, steps and undo, and the content move's names and commit, are the core's rules.
 // A failure before the commit is undone.
 // A failure after it leaves the record, and the error names the re-run that finishes the wiring.
 // A target the warp checkout lacks costs a code commit on the checked-out branch, shared by every machine.
@@ -747,15 +738,7 @@
 // `snapshotReader` is the loop's read.
 // A rule's request names a phase (before any lock, under the lock, or origin) and the fields to read in it,
 // and the reader reads those alone.
-// The fields are:
-//
-//   - the code store's worktrees;
-//   - each store's local refs;
-//   - each store's origin heads;
-//   - each records worktree's committed anchor;
-//   - the records store's presence and layout;
-//   - the pending teardowns;
-//   - which required seams are installed.
+// The fields are the `fabriccore.Field` constants.
 //
 // Each store's ref storage is probed in process before its local refs are read:
 // a `files` store is read in process, and any other through `git for-each-ref`.

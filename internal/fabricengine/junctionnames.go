@@ -1,6 +1,6 @@
 // junctionnames.go turns the repo-wide fabric.yaml pathspec into the wired name set the junction primitives use.
 // It applies the hub-reserved-name guard and folds in the two structural directory sets, which never come from config.
-// Wiring callers take names only from junctionNames, WiredNames or RepoWiredNames,
+// Wiring callers take names only from WiredNames or RepoWiredNames,
 // so the guard cannot be skipped at a call site.
 // reconcile and status callers read the name set from the repo-wide `weft:main` base:
 // the board directory ConfigDirs reports, not each pair's own weft base.
@@ -82,7 +82,7 @@ func existingDirOrLog(path, warning string) string {
 	return ""
 }
 
-// junctionNames loads the fabric config under dirs and returns its wired name-set.
+// WiredNames loads the fabric config under dirs and returns its wired name-set.
 // The set is the structural directories plus the pathspec directory names.
 // The wiring guard filters only the pathspec names:
 // a structural name is never filtered, which is why `.lym` must stay out of the reserved names.
@@ -90,22 +90,16 @@ func existingDirOrLog(path, warning string) string {
 // The difference is the structural never-committed directories:
 // they are junctioned and excluded, but never named in a git invocation.
 //
+// Fabric health reports a worktree as unhealthy while its `.lym` junction is missing.
+// It stays unhealthy until `lym fabric reconcile` runs.
+//
 // It returns a nil set and the error when the config fails to load, with no fallback default.
-func junctionNames(dirs configengine.Dirs) ([]string, error) {
+func WiredNames(dirs configengine.Dirs) ([]string, error) {
 	cfg, err := LoadConfig(dirs)
 	if err != nil {
 		return nil, err
 	}
 	return fabriccore.JunctionNames(cfg.Dirs()), nil
-}
-
-// WiredNames returns the wired name-set of the fabric config under dirs, for callers outside this package.
-// It applies the wiring guard to the config's names, so out-of-package callers get the same filtered set.
-//
-// Fabric health reports a worktree as unhealthy while its `.lym` junction is missing.
-// It stays unhealthy until `lym fabric reconcile` runs.
-func WiredNames(dirs configengine.Dirs) ([]string, error) {
-	return junctionNames(dirs)
 }
 
 // RepoWiredNames returns the wired name-set of the repo-wide fabric config, read through the given location.

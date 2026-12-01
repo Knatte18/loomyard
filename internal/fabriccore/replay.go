@@ -230,7 +230,7 @@ func ClaimedAsideSlug(ledgerName, replayerName, entry string) string {
 
 // ClassifyReplay says how the replay treats each commit facts holds, and which part of the ended set is live.
 func ClassifyReplay(facts ReplayFacts) ReplayClasses {
-	classes := ReplayClasses{Live: liveEnded(facts)}
+	classes := ReplayClasses{Live: LiveEnded(facts)}
 	for _, commit := range facts.Commits {
 		switch {
 		case facts.Store == StoreRecords:
@@ -255,8 +255,9 @@ func ClassifyReplay(facts ReplayFacts) ReplayClasses {
 	return classes
 }
 
-// narrowedSlugs returns, sorted, the ended runs whose Finalize state decides whether they stay in the set.
-func narrowedSlugs(ended map[string]string) []string {
+// NarrowedSlugs returns, sorted, the ended runs whose Finalize state decides whether they stay in the set.
+// A run marked EndedHandedOver is not among them.
+func NarrowedSlugs(ended map[string]string) []string {
 	var slugs []string
 	for slug, how := range ended {
 		if how != EndedHandedOver {
@@ -290,9 +291,9 @@ func finalizeCheck(how string, check ReplayFinalizeCheck) (entered bool, next Fi
 	return check.PrimeFound && FinalizeEnteredByPrime(check.PrimeRows), ""
 }
 
-// nextFinalizeRead returns the read that narrowing the ended set needs next, empty once every run was judged.
-func nextFinalizeRead(facts ReplayFacts) Field {
-	for i, slug := range narrowedSlugs(facts.Ended) {
+// NextFinalizeRead returns the read that narrowing the ended set needs next, empty once every run was judged.
+func NextFinalizeRead(facts ReplayFacts) Field {
+	for i, slug := range NarrowedSlugs(facts.Ended) {
 		if i >= len(facts.Narrowed) {
 			return FieldFinalizePair
 		}
@@ -303,8 +304,8 @@ func nextFinalizeRead(facts ReplayFacts) Field {
 	return ""
 }
 
-// liveEnded returns the ended set without the runs whose check shows them past their Finalize merge.
-func liveEnded(facts ReplayFacts) map[string]string {
+// LiveEnded returns the ended set without the runs whose check shows them past their Finalize merge.
+func LiveEnded(facts ReplayFacts) map[string]string {
 	live := map[string]string{}
 	for slug, how := range facts.Ended {
 		live[slug] = how
@@ -330,14 +331,14 @@ func ReplayRule(snapshot Snapshot) Answer {
 	if len(facts.Ahead) == 0 {
 		return Answer{}
 	}
-	if len(narrowedSlugs(facts.Ended)) > 0 {
+	if len(NarrowedSlugs(facts.Ended)) > 0 {
 		if snapshot.Seams == nil {
 			return ask(FieldSeams)
 		}
 		if refusal := RefuseUnsupplied(snapshot, SeamRunRecordPaths, SeamStatusCodec); refusal != nil {
 			return Answer{Refusal: refusal}
 		}
-		if next := nextFinalizeRead(facts); next != "" {
+		if next := NextFinalizeRead(facts); next != "" {
 			return ask(next)
 		}
 	}

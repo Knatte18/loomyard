@@ -18,11 +18,11 @@ func (t *Topology) PairParts(l *lymcwd.Location, slug string) (fabriclayout.Pair
 		return fabriclayout.PairParts{}, err
 	}
 	return fabriclayout.PairParts{
-		TaskWorktree:    state.taskWorktree,
-		RecordsWorktree: state.siblingWorktree,
-		RecordsBranch:   state.siblingBranch,
-		TaskBranch:      state.taskBranch,
-		StrayPath:       state.strayPath,
+		TaskWorktree:    state.TaskWorktree,
+		RecordsWorktree: state.SiblingWorktree,
+		RecordsBranch:   state.SiblingBranch,
+		TaskBranch:      state.TaskBranch,
+		StrayPath:       state.StrayPath,
 	}, nil
 }
 

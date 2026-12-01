@@ -16,16 +16,19 @@ import (
 //
 // The conversion logic itself is covered at runtime; only this argument needs a source scan.
 //
-//testtiming:keep unifyConflictPaths passing os.PathSeparator to the core's UnifyConflictPaths, by source inspection; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep the calls of the core's UnifyConflictPaths passing os.PathSeparator, by source inspection; coverage of its blocks by other tests does not show an assertion of this
 func TestMergePaths_WeftPathVisibleUsesTheOSSeparator(t *testing.T) {
 	tiergate.Require(t, 0)
-	source, err := os.ReadFile("mergepaths.go")
-	if err != nil {
-		t.Fatalf("ReadFile(mergepaths.go) error = %v", err)
-	}
-
-	const wiring = "return fabriccore.UnifyConflictPaths(warpConflicts, weftConflicts, anchorRel, wiredNames, os.PathSeparator)"
-	if !strings.Contains(string(source), wiring) {
-		t.Errorf("mergepaths.go does not contain %q; the call to the core's UnifyConflictPaths must pass os.PathSeparator, never a hardcoded separator — a hardcoded '/' is indistinguishable from the correct wiring at runtime on this host", wiring)
+	for file, wiring := range map[string]string{
+		"mergelifecycle.go": "fabriccore.UnifyConflictPaths(warpConflicts, weftConflicts, anchorRel, wiredNames, os.PathSeparator)",
+		"midmerge.go":       "fabriccore.UnifyConflictPaths(r.CodeConflicted, r.RecordsConflicted, anchorRel, wiredNames, os.PathSeparator)",
+	} {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("ReadFile(%s) error = %v", file, err)
+		}
+		if !strings.Contains(string(source), wiring) {
+			t.Errorf("%s does not contain %q; the call to the core's UnifyConflictPaths must pass os.PathSeparator, never a hardcoded separator — a hardcoded '/' is indistinguishable from the correct wiring at runtime on this host", file, wiring)
+		}
 	}
 }

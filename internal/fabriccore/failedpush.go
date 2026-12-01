@@ -127,10 +127,10 @@ func FailedPushWayForward(f fabriclayout.FailedPush, dirs VerbDirs) string {
 // The two ways run in worktree, and the second ends with pushVerb, the push step with its directory.
 // It names no machine, since no commit names the machine that wrote it.
 func RecordsConflictWayForward(worktree, branch string, paths, commits []string, pushVerb string) string {
-	found := fmt.Sprintf("origin/%s holds commits this branch lacks (local commits: %s)", branch, joinOrNone(commits))
+	found := fmt.Sprintf("origin/%s holds commits this branch lacks (local commits: %s)", branch, JoinOrNone(commits))
 	settle := "settle any conflict"
 	if len(paths) > 0 {
-		found = fmt.Sprintf("origin/%s holds commits that change the same paths as this branch's (paths: %s; local commits: %s)", branch, strings.Join(paths, " "), joinOrNone(commits))
+		found = fmt.Sprintf("origin/%s holds commits that change the same paths as this branch's (paths: %s; local commits: %s)", branch, strings.Join(paths, " "), JoinOrNone(commits))
 		settle = "settle the named paths"
 	}
 	return fmt.Sprintf("%s; "+
@@ -163,10 +163,11 @@ func RewoundWayForward(worktree, branch, originHead string, dropped []string, di
 	return fmt.Sprintf("origin rewound %s to %s, dropping %s; "+
 		"to accept the rewind, run `git reset --keep %s` in %s, which drops the local commits past origin's head, then `lym fabric push` in %s; "+
 		"to restore the dropped commits, run `git push origin %s` in %s, a plain fast-forward",
-		branch, originHead, joinOrNone(dropped), originHead, worktree, dirs.of(worktree), branch, worktree)
+		branch, originHead, JoinOrNone(dropped), originHead, worktree, dirs.of(worktree), branch, worktree)
 }
 
-func joinOrNone(items []string) string {
+// JoinOrNone joins items with single spaces, or returns "none" for no items.
+func JoinOrNone(items []string) string {
 	if len(items) == 0 {
 		return "none"
 	}

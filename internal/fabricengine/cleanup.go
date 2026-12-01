@@ -1,41 +1,10 @@
 // cleanup.go implements the Cleanup verb.
-// It finds weft branches with no warp worktree sibling and deletes them according to a flag matrix.
+// It finds weft branches with no warp worktree sibling and reports, or archives and deletes, them.
+// The rules in fabriccore decide which branches are protected and in what order an orphan's steps run.
 //
-// Flag matrix:
-//   - apply == false: dry run; nothing is deleted.
-//   - apply == true: deletes every orphan weft branch that is fabric-managed, is not the primary weft branch,
-//     and is not checked out at a worktree.
-//     Its slug's teardown lock is taken by one try, and the branch is deleted only when its pair is not found
-//     live under that lock.
-//   - remote is independent of force and requires apply to delete anything; with apply false it is a dry run.
-//     When true, every orphan weft branch deleted locally is also deleted on the weft repo's origin remote,
-//     leased on the origin tip its archive read.
-//     A branch that origin moved since is kept and reported on the entry's RemoteKeptReason.
-//     A weft repo with no origin remote reports that once per verb, on the result's RemoteSkippedReason.
-//
-// force is reserved; no gate in this verb consults it.
-//
-// A weft branch's warp sibling is recovered by WeftWarpSlug, which inverts RecordsBranchName's suffix.
-// WeftWarpSlug rejects a branch without the suffix (ok is false).
-// Such a branch is not fabric-managed: it is reported but never deleted, as Reconcile treats unmanaged branches.
-//
-// Liveness is judged in branch space, not against worktree directory names.
-// A weft branch <warpBranch>-weft is a live pair when some warp worktree is checked out on <warpBranch>.
-// A weft branch checked out at a worktree is always protected, whatever the liveness verdict:
-// git branch -D cannot delete a checked-out branch.
-// Such a branch means the pair is still on disk, for example when its warp worktree sits on a detached HEAD.
-// Branch-space liveness cannot see that case.
-// Directory names are not compared, because the primary pair's worktree directory is the repo name:
-// its branch is the default branch.
-//
-// primaryWeftBranch names the primary weft branch and protects it explicitly.
-// A two-repository hub's is the board's branch plus "-weft".
-// A one-repository hub's is the value of the records store's lym.primeRecordsBranch.
-// Branch-space liveness protects it only while the prime warp worktree sits on the default branch,
-// and `lym fabric checkout` can move that worktree, which would let the sweep delete the durable weft line.
-//
-// The board's weft:main branch is the unsuffixed default branch, so it is never a candidate:
-// Cleanup walks only suffixed weft branches.
+// Liveness is judged in branch space, not against worktree directory names:
+// the primary pair's worktree directory is the repo name, and its branch is the default branch.
+// Cleanup walks only suffixed weft branches, so the unsuffixed default branch is never a candidate.
 
 package fabricengine
 
@@ -148,13 +117,12 @@ func (t *Topology) readCleanup(rec *Mutations, l *lymcwd.Location, apply, remote
 	if err != nil {
 		return nil, fmt.Errorf("list weft branches: %w", err)
 	}
-	for _, branch := range branches {
-		listed := fabriccore.CleanupBranchFacts{Name: branch.Branch, WorktreePath: branch.WorktreePath}
-		if warpBranch, ok := fabriclayout.WeftWarpSlug(branch.Branch); ok {
-			listed.Orphan.Slug = slugOfBranch(t.cfg, warpBranch)
+	for i := range branches {
+		if warpBranch, ok := fabriclayout.WeftWarpSlug(branches[i].Name); ok {
+			branches[i].Orphan.Slug = slugOfBranch(t.cfg, warpBranch)
 		}
-		facts.Branches = append(facts.Branches, listed)
 	}
+	facts.Branches = branches
 	return &cleanupRun{topology: t, rec: rec, location: l, facts: facts}, nil
 }
 
@@ -259,8 +227,8 @@ func (r *cleanupRun) runners() map[fabriccore.ActionKind]actionRunner {
 				facts.RemoteFailure = out.err.Error()
 				return nil
 			}
-			facts.LocalTag, facts.OriginTag = out.archive.localTag, out.archive.originTag
-			facts.RemoteDeleted, facts.RemoteError, facts.RemoteKeptReason = out.weft.RemoteDeleted, out.weft.RemoteError, out.weft.RemoteKeptReason
+			facts.LocalTag, facts.OriginTag = out.teardown.LocalTag, out.teardown.OriginTag
+			facts.RemoteDeleted, facts.RemoteError, facts.RemoteKeptReason = out.teardown.WeftRemoteDeleted, out.teardown.WeftRemoteError, out.teardown.WeftRemoteKeptReason
 			return nil
 		},
 	}
@@ -370,14 +338,8 @@ func readPrimaryWeftFacts(l *lymcwd.Location) (facts fabriccore.PrimaryWeftFacts
 	return facts
 }
 
-// weftBranchCheckout pairs a weft branch name with its checked-out worktree path if any.
-type weftBranchCheckout struct {
-	Branch       string
-	WorktreePath string
-}
-
 // listWeftBranches returns every branch in the weft repo with its checked-out worktree path if any.
-func listWeftBranches(l *lymcwd.Location) ([]weftBranchCheckout, error) {
+func listWeftBranches(l *lymcwd.Location) ([]fabriccore.CleanupBranchFacts, error) {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return nil, fmt.Errorf("resolve weft repo root: %w", err)
@@ -395,14 +357,14 @@ func listWeftBranches(l *lymcwd.Location) ([]weftBranchCheckout, error) {
 		return nil, nil
 	}
 
-	var branches []weftBranchCheckout
+	var branches []fabriccore.CleanupBranchFacts
 	for _, line := range strings.Split(raw, "\n") {
 		name, worktreePath, _ := strings.Cut(strings.TrimSpace(line), "\x1f")
 		if name == "" {
 			continue
 		}
-		branches = append(branches, weftBranchCheckout{
-			Branch:       name,
+		branches = append(branches, fabriccore.CleanupBranchFacts{
+			Name:         name,
 			WorktreePath: strings.TrimSpace(worktreePath),
 		})
 	}

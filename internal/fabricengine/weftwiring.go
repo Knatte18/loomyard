@@ -152,38 +152,18 @@ func removeJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 	return errors.Join(errs...)
 }
 
-// weftTeardownResult carries the remote outcome of deleting the weft branch on origin.
-// It travels beside the error return, so a remote outcome never changes what that error means.
-type weftTeardownResult struct {
-	// remoteBranchDeleted reports whether the weft branch's copy on the remote was observably
-	// removed.
-	remoteBranchDeleted bool
-	// remoteBranchError is non-empty when the remote deletion was attempted and did not succeed.
-	remoteBranchError string
-	// remoteSkippedReason is non-empty when no remote deletion was attempted at all;
-	// it gives the cause.
-	remoteSkippedReason string
-	// remoteBranchKeptReason is non-empty when origin moved the branch after its tip was read; the lease kept it.
-	remoteBranchKeptReason string
-}
-
-// removeWeftWorktree tears down the weft worktree, optionally its branch, and prunes stale worktree entries.
-// It returns the remote outcome with the first error among worktree removal, local branch deletion and prune.
-// The error is nil when all three succeed, and a remote deletion failure never enters it.
-// leaseSHA is the origin tip that the remote deletion is leased on, the tip the caller's archive read.
-// With an origin configured, an empty leaseSHA means origin held no copy of the branch, and nothing is deleted there.
-// A branch that origin has moved since is kept and reported in the result, not as a failure.
+// removeWeftWorktree tears down the weft worktree, optionally its local branch, and prunes stale worktree entries.
+// It returns the first error among worktree removal, local branch deletion and prune.
 // rec is the calling verb's own recorder, passed on to every removal this function makes.
 // A worktree directory that git deregistered but left on disk is finished by the leftover seam.
-func removeWeftWorktree(rec *Mutations, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch, remote bool, leaseSHA string, leftover leftoverSeam) (weftTeardownResult, error) {
+func removeWeftWorktree(rec *Mutations, l *lymcwd.Location, slug, branch string, force, alsoDeleteBranch bool, leftover leftoverSeam) error {
 	weftPath := RecordsWorktreePath(l, slug)
 	weftRoot, err := RecordsRepoRoot(l)
 	if err != nil {
-		return weftTeardownResult{}, fmt.Errorf("resolve weft repo root: %w", err)
+		return fmt.Errorf("resolve weft repo root: %w", err)
 	}
 
 	var firstErr error
-	var result weftTeardownResult
 
 	req := pathRequest{
 		what:      "remove weft worktree",
@@ -207,23 +187,8 @@ func removeWeftWorktree(rec *Mutations, l *lymcwd.Location, slug, branch string,
 			dirtiness: dirtyCheckedOutBranch(),
 			force:     false,
 		}
-		deleteErr := deleteBranch(rec, branchReq)
-		if deleteErr != nil && firstErr == nil {
+		if deleteErr := deleteBranch(rec, branchReq); deleteErr != nil && firstErr == nil {
 			firstErr = deleteErr
-		}
-
-		if deleteErr == nil && remote {
-			if _, urlErr := gitrepo.New(weftRoot).RemoteURL(originRemoteName); urlErr != nil {
-				result.remoteSkippedReason = fmt.Sprintf(
-					"no remote deletion attempted: the weft repo has no %q remote configured: %v",
-					originRemoteName, urlErr)
-			} else {
-				entry := fabriclayout.CleanupBranchEntry{Branch: branch}
-				deleteWeftBranchOnRemote(rec, l, branch, weftRoot, leaseSHA, &entry)
-				result.remoteBranchDeleted = entry.RemoteDeleted
-				result.remoteBranchError = entry.RemoteError
-				result.remoteBranchKeptReason = entry.RemoteKeptReason
-			}
 		}
 	}
 
@@ -233,5 +198,5 @@ func removeWeftWorktree(rec *Mutations, l *lymcwd.Location, slug, branch string,
 		}
 	}
 
-	return result, firstErr
+	return firstErr
 }

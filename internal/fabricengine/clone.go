@@ -44,22 +44,9 @@ const movedHubSuffix = ".old"
 // DiscardWorkFlag is the clone flag that lets --reset remove a hub whose stores hold work origin lacks.
 const DiscardWorkFlag = fabriccore.CloneDiscardWorkFlag
 
-// cloneArgs is the part of opts that a way forward spells.
-func cloneArgs(opts fabriclayout.CloneOptions) fabriccore.CloneArgs {
-	return fabriccore.CloneArgs{
-		SingleRepo:     opts.SingleRepo,
-		Shortname:      opts.Shortname,
-		Subpath:        opts.Subpath,
-		ForceBootstrap: opts.ForceBootstrap,
-		WeftURL:        opts.WeftURL,
-		WarpURL:        opts.WarpURL,
-		DiscardWork:    opts.DiscardWork,
-	}
-}
-
 // hubWorkWayForward spells the way forward of a refused clone into the hub at hubPath, which holds work.
 func hubWorkWayForward(cwd, hubPath string, opts fabriclayout.CloneOptions, work fabriccore.HubWork) string {
-	return fabriccore.HubWorkWayForward(cwd, moveAsideWayForward(hubPath), cloneArgs(opts), work)
+	return fabriccore.HubWorkWayForward(cwd, moveAsideWayForward(hubPath), opts, work)
 }
 
 // hubCloneCompleted reports whether the hub at hubPath holds what a clone makes after its two repositories:
@@ -127,12 +114,6 @@ func moveAsideWayForward(hubPath string) string {
 	return fmt.Sprintf("move it aside with `%s`, choosing another name than %s when that one exists, and run the same clone again", command, moved)
 }
 
-// cloneResetCommand spells the clone opts asks for into the directory cwd, with --reset added.
-// It adds --discard-work when opts carries it.
-func cloneResetCommand(cwd string, opts fabriclayout.CloneOptions) string {
-	return fabriccore.CloneResetCommand(cwd, cloneArgs(opts))
-}
-
 // RefuseHubWithoutBolt refuses the hub of l when its Bolt checkout holds no repository.
 // A clone killed after it made the records store and before the Bolt checkout leaves such a hub,
 // and every pull or write of the board fails on it with a raw git error.
@@ -176,7 +157,7 @@ func RefuseHubWithoutBolt(l *lymcwd.Location) error {
 	parent := filepath.Dir(l.HubPath)
 	resetClone := func(opts fabriclayout.CloneOptions) string {
 		opts.DiscardWork = discardsWork
-		return "`" + cloneResetCommand(parent, opts) + "`"
+		return "`" + fabriccore.CloneResetCommand(parent, opts) + "`"
 	}
 	replacement := resetClone(fabriclayout.CloneOptions{WeftURL: recordsURL, WarpURL: codeURL})
 	if oneRepository {
@@ -273,28 +254,9 @@ type cloneSeed struct {
 // It checks an explicit subpath against staged clones of both remotes.
 // A refused argument therefore leaves the existing hub untouched.
 //
-// After that resolution, the operation proceeds as follows:
-//  1. Create the hub directory; on failure, return the wrapped error (no teardown yet).
-//  2. Clone the warp repo to <Hub>/<name>; on failure, tear down and return the error.
-//  3. Clone the weft repo to <Hub>/<name>-weft; on failure, tear down and return the error.
-//     3b. Read the weft primary's checked-out branch and check out its "-weft"-suffixed pairing at
-//     the same HEAD, capturing the warp branch name it read; on failure, tear down and return the error.
-//  4. Materialize the Bolt checkout as a second weft worktree via ensureBoardWorktree, adopting the
-//     captured warp branch if it already exists locally from step 3, or freshly orphan-creating it otherwise;
-//     on failure, tear down and return the error.
-//  5. Resolve the lym-anchor subpath, adopt or create. Adopt reads the marker committed at the root of the
-//     prime's weft worktree and writes nothing. Create validates
-//     that the subpath exists in the warp worktree, then commits the marker on the prime's weft branch.
-//     Then write the warp-binding record when it is new, and return the resolved CloneResult.
-//
 // A one-URL clone first reads origin's layout with one ls-remote.
 // That read comes before the hub-exists check, --reset and anything created.
-// An origin left by the earlier one-repository layout is refused.
-// Without opts.SingleRepo, so is an origin holding records branches and no board, which a seed that stopped leaves.
-// With opts.SingleRepo, an origin that already holds a board is refused too.
-// So is one whose default branch is a records repository.
-// So is one whose default branch tracks the earlier layout's directories.
-// Otherwise the URL is the code repository of a one-repository hub:
+// Unless the layout refuses the origin, the URL is the code repository of a one-repository hub:
 // an origin holding the board is joined, and one holding none is seeded under opts.SingleRepo.
 // The records store of such a hub is a git init of its own, fetching only the records namespace.
 // A seeded clone sets CloneResult's seed mark, and PushCloneBoard then pushes it.

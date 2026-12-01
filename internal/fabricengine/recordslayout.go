@@ -112,37 +112,32 @@ func OriginRefNamesAt(dir, branch, tag string) (branchRef, tagRef string, err er
 // A clone reads it only to recognise the layout and refuse it.
 const legacyBoltBranch = "lym-bolt"
 
-// originLayout is what a one-URL clone reads from origin before it creates anything.
-type originLayout struct {
-	fabriccore.OriginLayout
-}
-
 // readOriginLayout reads origin's default branch, its records-namespace branches and the earlier layout's board branch.
 // It runs one ls-remote against url from cwd, so a clone learns the layout before it creates anything.
 // An unreachable origin fails with the probe error prefix, and an unborn origin reads as an empty layout.
-func readOriginLayout(cwd, url string) (originLayout, error) {
+func readOriginLayout(cwd, url string) (fabriccore.OriginLayout, error) {
 	ns := oneRepositoryNamespace()
 	legacyRef := "refs/heads/" + legacyBoltBranch
 	out, err := gitexec.Run([]string{"ls-remote", "--symref", filepath.ToSlash(url), "HEAD", ns.Branch("*"), legacyRef}, cwd)
 	if err != nil {
-		return originLayout{}, wrapProbeError(url, "ls-remote", err)
+		return fabriccore.OriginLayout{}, wrapProbeError(url, err)
 	}
 
-	layout := originLayout{fabriccore.ParseOriginLayout(out, legacyRef)}
+	layout := fabriccore.ParseOriginLayout(out, legacyRef)
 	layout.AnchorFile, layout.LymDir = lymcwd.AnchorFileName, lymdirs.LymDirName
 	return layout, nil
 }
 
 // refuseOneURLClone refuses a one-URL clone that origin's layout rules out, each refusal naming its way forward.
 // When the decision rests on the default branch's root, it is read through a throwaway shallow clone under cwd.
-func refuseOneURLClone(cwd string, layout originLayout, opts fabriclayout.CloneOptions) error {
-	refusal, needProbe := fabriccore.OneURLCloneRefusal(layout.OriginLayout, opts, nil)
+func refuseOneURLClone(cwd string, layout fabriccore.OriginLayout, opts fabriclayout.CloneOptions) error {
+	refusal, needProbe := fabriccore.OneURLCloneRefusal(layout, opts, nil)
 	if needProbe {
 		bindingFound, recordsFound, err := probeCodeOriginRoot(cwd, opts.WeftURL)
 		if err != nil {
 			return err
 		}
-		refusal, _ = fabriccore.OneURLCloneRefusal(layout.OriginLayout, opts, &fabriccore.CodeRootProbe{BindingFound: bindingFound, RecordsFound: recordsFound})
+		refusal, _ = fabriccore.OneURLCloneRefusal(layout, opts, &fabriccore.CodeRootProbe{BindingFound: bindingFound, RecordsFound: recordsFound})
 	}
 	if refusal != "" {
 		return errors.New(refusal)

@@ -58,13 +58,9 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 		return RecordsSnapshot{}, err
 	}
 
-	names, err := RepoWiredNames(l)
+	anchor, err := recordsAnchorAt(l, recordsRoot, snapshot.Tip, fmt.Sprintf("the records branch %q", snapshot.Branch))
 	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("load the fabric config: %w", err)
-	}
-	anchor, err := treeAnchor(recordsRoot, snapshot.Tip, names, l.AnchorRel)
-	if err != nil {
-		return RecordsSnapshot{}, fmt.Errorf("read the anchor of the records branch %q: %w", snapshot.Branch, err)
+		return RecordsSnapshot{}, err
 	}
 	rels := append([]string(nil), files...)
 	for _, dir := range dirs {
@@ -116,12 +112,35 @@ func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, record
 	if tip == "" {
 		return RecordsSnapshot{}, fmt.Errorf("%w: origin holds no records branch %q", ErrRecordsTipUnreadable, branch)
 	}
-	if !repo.SHAExists(tip) {
-		if _, err := repo.FetchWithArgs(originRemoteName, tip); err != nil {
-			return RecordsSnapshot{}, fmt.Errorf("%w: fetch the tip %s of the records branch %q from origin: %v", ErrRecordsTipUnreadable, tip, branch, err)
-		}
+	if err := fetchSHAIfMissing(repo, tip); err != nil {
+		return RecordsSnapshot{}, fmt.Errorf("%w: fetch the tip %s of the records branch %q from origin: %v", ErrRecordsTipUnreadable, tip, branch, err)
 	}
 	return RecordsSnapshot{Branch: branch, Tip: tip, FromOrigin: true}, nil
+}
+
+// fetchSHAIfMissing fetches sha from origin into repo when repo lacks it.
+// The fetch writes no branch, tag or remote-tracking ref.
+func fetchSHAIfMissing(repo *gitrepo.Repo, sha string) error {
+	if repo.SHAExists(sha) {
+		return nil
+	}
+	_, err := repo.FetchWithArgs(originRemoteName, sha)
+	return err
+}
+
+// recordsAnchorAt returns the anchor of the records tree at rev in the repository at recordsRoot.
+// It reads that anchor under the repo-wide wired names.
+// what names the tree in the error of a failed anchor read.
+func recordsAnchorAt(l *lymcwd.Location, recordsRoot, rev, what string) (string, error) {
+	names, err := RepoWiredNames(l)
+	if err != nil {
+		return "", fmt.Errorf("load the fabric config: %w", err)
+	}
+	anchor, err := treeAnchor(recordsRoot, rev, names, l.AnchorRel)
+	if err != nil {
+		return "", fmt.Errorf("read the anchor of %s: %w", what, err)
+	}
+	return anchor, nil
 }
 
 // SlugRecordsTags lists the tags that keep slug's records:
@@ -158,10 +177,8 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 	originTimes := map[string]time.Time{}
 	for _, name := range fabriccore.OriginOnlyTags(local, origin) {
 		commit := origin[name]
-		if !repo.SHAExists(commit) {
-			if _, err := repo.FetchWithArgs(originRemoteName, commit); err != nil {
-				return nil, fmt.Errorf("fetch the commit %s of the archive tag %q from origin: %w", commit, name, err)
-			}
+		if err := fetchSHAIfMissing(repo, commit); err != nil {
+			return nil, fmt.Errorf("fetch the commit %s of the archive tag %q from origin: %w", commit, name, err)
 		}
 		commits, err := repo.Log(commit, gitrepo.LogQuery{Limit: 1})
 		if err != nil || len(commits) == 0 {
@@ -214,20 +231,14 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 		if rev, err = remoteHeadTip(recordsRoot, branch); err != nil || rev == "" {
 			return nil, false, err
 		}
-		if !repo.SHAExists(rev) {
-			if _, err := repo.FetchWithArgs(originRemoteName, rev); err != nil {
-				return nil, false, fmt.Errorf("fetch the tip %s of the records branch %q from origin: %w", rev, branch, err)
-			}
+		if err := fetchSHAIfMissing(repo, rev); err != nil {
+			return nil, false, fmt.Errorf("fetch the tip %s of the records branch %q from origin: %w", rev, branch, err)
 		}
 	}
 
-	names, err := RepoWiredNames(l)
+	anchor, err := recordsAnchorAt(l, recordsRoot, rev, fmt.Sprintf("the records branch %q", branch))
 	if err != nil {
-		return nil, false, fmt.Errorf("load the fabric config: %w", err)
-	}
-	anchor, err := treeAnchor(recordsRoot, rev, names, l.AnchorRel)
-	if err != nil {
-		return nil, false, fmt.Errorf("read the anchor of the records branch %q: %w", branch, err)
+		return nil, false, err
 	}
 	files, err := recordsFilesAt(recordsRoot, rev, anchor, []string{anchoredRel})
 	if err != nil {

@@ -5,6 +5,7 @@ package fabricengine
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -39,7 +40,7 @@ func MidMerge(l *lymcwd.Location) (fabriclayout.MidMergeState, error) {
 		if err != nil {
 			return fabriclayout.MidMergeState{}, fmt.Errorf("fabricengine: mid-merge probe: resolve conflict-path geometry: %w", err)
 		}
-		unified, unmappable = unifyConflictPaths(r.CodeConflicted, r.RecordsConflicted, anchorRel, wiredNames)
+		unified, unmappable = fabriccore.UnifyConflictPaths(r.CodeConflicted, r.RecordsConflicted, anchorRel, wiredNames, os.PathSeparator)
 	}
 	state, ok := fabriccore.JudgeMidMerge(record, r, unified, unmappable)
 	if !ok {

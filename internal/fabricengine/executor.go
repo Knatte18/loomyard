@@ -34,6 +34,21 @@ func keepingLastError(last *error, runners map[fabriccore.ActionKind]actionRunne
 	return runners
 }
 
+// keepingFirstError returns runners that also store in first the error of the first action that failed.
+// An action that succeeds, or fails once first holds an error, leaves it as it is.
+func keepingFirstError(first *error, runners map[fabriccore.ActionKind]actionRunner) map[fabriccore.ActionKind]actionRunner {
+	for kind, run := range runners {
+		runners[kind] = func(action fabriccore.Action) error {
+			err := run(action)
+			if err != nil && *first == nil {
+				*first = err
+			}
+			return err
+		}
+	}
+	return runners
+}
+
 // fieldReadError is the failure of one field's read in one store.
 type fieldReadError struct {
 	Field fabriccore.Field

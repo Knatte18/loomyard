@@ -102,13 +102,7 @@ func pushSideDetached(rec *Mutations, hubPath, side, path string, opts SyncOptio
 // It blocks until the lock is free,
 // and it marks the sides it pushes pending.
 func CoalescePushBothAt(warpPath, weftPath string, opts SyncOptions) (res fabriclayout.PushResult, err error) {
-	return coalescePushSides(fabriclayout.PushSpawn{WarpPath: warpPath, WeftPath: weftPath}, opts, fabriclayout.MachineNames{}, "CoalescePushBothAt", func(lockPath string) (*lock.FileLock, bool, error) {
-		held, err := lock.AcquireWriteLock(lockPath)
-		if err != nil {
-			return nil, false, fmt.Errorf("fabricengine: acquire push lock: %w", err)
-		}
-		return held, true, nil
-	})
+	return coalescePushSides(fabriclayout.PushSpawn{WarpPath: warpPath, WeftPath: weftPath}, opts, fabriclayout.MachineNames{}, "CoalescePushBothAt", acquirePushLock(fabriclayout.LockWaitUnbounded))
 }
 
 // CoalescePushRequest pushes the sides req carries under fabric.push.lock.

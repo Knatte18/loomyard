@@ -105,11 +105,8 @@ func unreadableTips(dir string) ([]string, error) {
 
 // ReturnToPreviousTransition gives up the code tip the last transition of slug names.
 // It fetches the pair's records branch.
-// On origin's ref it finds the newest commit whose Run-Transition names slug, and the previous such commit.
-// It skips the records commits that mark no transition.
-// It commits, in the pair's records worktree, the run's status as that previous transition left it.
+// It commits, in the pair's records worktree, the run's status as the previous transition of slug on origin left it.
 // The commit's Warp-SHA is the previous transition's, never the pair's code HEAD.
-// The commit carries a Run-Transition trailer.
 // It reports false, committing nothing, when origin's records branch holds fewer than two transitions of slug:
 // the first transition names the tip the pair was made at, so nothing earlier can stand in.
 // It pushes nothing.

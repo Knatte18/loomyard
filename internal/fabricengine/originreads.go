@@ -35,13 +35,25 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths); err != nil {
 		return nil, false, err
 	}
-	cfg, err := LoadConfig(ConfigDirs(prime))
-	if err != nil {
+	recordsRoot, _, tip, held, err := originRecordsTip(prime, slug)
+	if err != nil || !held {
 		return nil, false, err
 	}
-	recordsRoot, err := RecordsRepoRoot(prime)
+	status, _, found, err = originStatusBytesAtTip(prime, recordsRoot, tip, slug)
+	return status, found, err
+}
+
+// originRecordsTip finds the first of the pair branch names of slug whose records branch origin holds, as last fetched.
+// It returns the records repository's root, that branch name and the tip of its remote-tracking ref.
+// found is false when no such branch has a remote-tracking ref.
+func originRecordsTip(prime *lymcwd.Location, slug string) (recordsRoot, branch, tip string, found bool, err error) {
+	cfg, err := LoadConfig(ConfigDirs(prime))
 	if err != nil {
-		return nil, false, fmt.Errorf("resolve the records repository: %w", err)
+		return "", "", "", false, err
+	}
+	recordsRoot, err = RecordsRepoRoot(prime)
+	if err != nil {
+		return "", "", "", false, fmt.Errorf("resolve the records repository: %w", err)
 	}
 	repo := gitrepo.New(recordsRoot)
 	for _, name := range pairBranchNames(cfg, slug) {
@@ -50,12 +62,11 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 			continue
 		}
 		if err != nil {
-			return nil, false, err
+			return "", "", "", false, err
 		}
-		status, _, found, err = originStatusBytesAtTip(prime, recordsRoot, tip, slug)
-		return status, found, err
+		return recordsRoot, name, tip, true, nil
 	}
-	return nil, false, nil
+	return "", "", "", false, nil
 }
 
 // OriginRunRecordsFile reads the anchor-relative file rel from the tree of slug's records branch's remote-tracking ref.
@@ -64,39 +75,24 @@ func OriginRunStatus(prime *lymcwd.Location, slug string) (status []byte, found 
 // found is false when the ref or the file is absent.
 // The file is read under the anchor the branch records.
 func OriginRunRecordsFile(prime *lymcwd.Location, slug, rel string) (data []byte, found bool, err error) {
-	cfg, err := LoadConfig(ConfigDirs(prime))
+	recordsRoot, _, tip, held, err := originRecordsTip(prime, slug)
+	if err != nil || !held {
+		return nil, false, err
+	}
+	names, err := RepoWiredNames(prime)
+	if err != nil {
+		return nil, false, fmt.Errorf("load the fabric config: %w", err)
+	}
+	anchor, err := treeAnchor(recordsRoot, tip, names, prime.AnchorRel)
 	if err != nil {
 		return nil, false, err
 	}
-	recordsRoot, err := RecordsRepoRoot(prime)
+	filePath := path.Join(filepath.ToSlash(anchor), filepath.ToSlash(rel))
+	data, err = showFile(recordsRoot, tip, filePath)
 	if err != nil {
-		return nil, false, fmt.Errorf("resolve the records repository: %w", err)
+		return nil, false, fmt.Errorf("read %s at %s in %s: %w", filePath, tip, recordsRoot, err)
 	}
-	repo := gitrepo.New(recordsRoot)
-	for _, name := range pairBranchNames(cfg, slug) {
-		tip, err := repo.RefSHA(originRefPrefix + fabriclayout.RecordsBranchName(name))
-		if errors.Is(err, gitrepo.ErrRefNotFound) {
-			continue
-		}
-		if err != nil {
-			return nil, false, err
-		}
-		names, err := RepoWiredNames(prime)
-		if err != nil {
-			return nil, false, fmt.Errorf("load the fabric config: %w", err)
-		}
-		anchor, err := treeAnchor(recordsRoot, tip, names, prime.AnchorRel)
-		if err != nil {
-			return nil, false, err
-		}
-		filePath := path.Join(filepath.ToSlash(anchor), filepath.ToSlash(rel))
-		data, err = showFile(recordsRoot, tip, filePath)
-		if err != nil {
-			return nil, false, fmt.Errorf("read %s at %s in %s: %w", filePath, tip, recordsRoot, err)
-		}
-		return data, data != nil, nil
-	}
-	return nil, false, nil
+	return data, data != nil, nil
 }
 
 // originStatusBytesAtTip reads the bytes of slug's child run record in the records repository at recordsRoot.
@@ -142,25 +138,11 @@ func OriginCodeTip(prime *lymcwd.Location, slug string) (fabriclayout.CodeTipRea
 	if err := refuseUnsuppliedSeams(fabriccore.SeamRunRecordPaths, fabriccore.SeamStatusCodec); err != nil {
 		return fabriclayout.CodeTipReading{}, err
 	}
-	cfg, err := LoadConfig(ConfigDirs(prime))
-	if err != nil {
+	recordsRoot, branch, recordsTip, held, err := originRecordsTip(prime, slug)
+	if err != nil || !held {
 		return fabriclayout.CodeTipReading{}, err
 	}
-	recordsRoot, err := RecordsRepoRoot(prime)
-	if err != nil {
-		return fabriclayout.CodeTipReading{}, fmt.Errorf("resolve the records repository: %w", err)
-	}
-	for _, name := range pairBranchNames(cfg, slug) {
-		recordsTip, err := gitrepo.New(recordsRoot).RefSHA(originRefPrefix + fabriclayout.RecordsBranchName(name))
-		if errors.Is(err, gitrepo.ErrRefNotFound) {
-			continue
-		}
-		if err != nil {
-			return fabriclayout.CodeTipReading{}, err
-		}
-		return readCodeTipAt(prime, recordsRoot, recordsTip, name, slug)
-	}
-	return fabriclayout.CodeTipReading{}, nil
+	return readCodeTipAt(prime, recordsRoot, recordsTip, branch, slug)
 }
 
 // codeTipKey names the one code-tip reading kept per slug of one records repository and one code checkout.

@@ -32,40 +32,28 @@ var earlierLayoutLockFiles = []string{
 	"settle-record.patch.lock",
 }
 
-// CloneArgs is the part of a clone's request that a way forward spells.
-type CloneArgs struct {
-	SingleRepo     bool
-	Shortname      string
-	Subpath        string
-	ForceBootstrap bool
-	// WeftURL is the first URL, and WarpURL the second, empty for a one-URL clone.
-	WeftURL string
-	WarpURL string
-	// DiscardWork spells the flag that accepts the loss of the work a hub's stores hold.
-	DiscardWork bool
-}
-
-// CloneResetCommand spells the clone args asks for into the directory cwd, with --reset added.
-func CloneResetCommand(cwd string, args CloneArgs) string {
+// CloneResetCommand spells the clone opts asks for into the directory cwd, with --reset added.
+// It adds --discard-work when opts carries it.
+func CloneResetCommand(cwd string, opts fabriclayout.CloneOptions) string {
 	words := []string{"lym", "fabric", "clone"}
-	if args.SingleRepo {
+	if opts.SingleRepo {
 		words = append(words, "--single-repo")
 	}
-	if args.Shortname != "" {
-		words = append(words, "--shortname", args.Shortname)
+	if opts.Shortname != "" {
+		words = append(words, "--shortname", opts.Shortname)
 	}
-	if args.Subpath != "" {
-		words = append(words, "--subpath", args.Subpath)
+	if opts.Subpath != "" {
+		words = append(words, "--subpath", opts.Subpath)
 	}
-	if args.ForceBootstrap {
+	if opts.ForceBootstrap {
 		words = append(words, "--force-bootstrap")
 	}
-	words = append(words, args.WeftURL)
-	if args.WarpURL != "" {
-		words = append(words, args.WarpURL)
+	words = append(words, opts.WeftURL)
+	if opts.WarpURL != "" {
+		words = append(words, opts.WarpURL)
 	}
 	words = append(words, "--into", cwd, "--reset")
-	if args.DiscardWork {
+	if opts.DiscardWork {
 		words = append(words, "--"+CloneDiscardWorkFlag)
 	}
 	return strings.Join(words, " ")
@@ -87,15 +75,15 @@ func (w HubWork) All() []string {
 // HubWorkWayForward spells the way forward of a refused clone into a hub that holds work.
 // A hub a pair or a teardown uses keeps its work by landing or removing it, or by moving the hub aside.
 // Work only in the hub's stores is kept by pushing, committing or removing it, or by moving the hub aside.
-// It is lost to the clone args asks for into cwd, with --reset and the discard flag.
+// It is lost to the clone opts asks for into cwd, with --reset and the discard flag.
 // moveAside spells the move of the hub out of the clone's way.
-func HubWorkWayForward(cwd, moveAside string, args CloneArgs, work HubWork) string {
+func HubWorkWayForward(cwd, moveAside string, opts fabriclayout.CloneOptions, work HubWork) string {
 	if len(work.InUse) > 0 {
 		return "land or remove that work, or " + moveAside
 	}
-	args.DiscardWork = true
+	opts.DiscardWork = true
 	return fmt.Sprintf("push or commit that work, or remove it yourself; or %s; or replace the hub and lose that work with `%s`",
-		moveAside, CloneResetCommand(cwd, args))
+		moveAside, CloneResetCommand(cwd, opts))
 }
 
 // ExistingHubRefusal refuses a clone into hubPath, which already exists and whose work was read.
@@ -103,7 +91,7 @@ func HubWorkWayForward(cwd, moveAside string, args CloneArgs, work HubWork) stri
 // Any other hub is what a stopped clone left.
 // Its way forward is the same clone with --reset, unless it holds work origin lacks;
 // then the refusal names that work and the ways to keep it.
-func ExistingHubRefusal(cwd, hubPath, moveAside string, args CloneArgs, completed bool, work HubWork) *Refusal {
+func ExistingHubRefusal(cwd, hubPath, moveAside string, opts fabriclayout.CloneOptions, completed bool, work HubWork) *Refusal {
 	if completed {
 		return &Refusal{
 			Reason:     fmt.Sprintf("hub already exists at %s and is whole", hubPath),
@@ -113,12 +101,12 @@ func ExistingHubRefusal(cwd, hubPath, moveAside string, args CloneArgs, complete
 	if lost := work.All(); len(lost) > 0 {
 		return &Refusal{
 			Reason:     fmt.Sprintf("hub already exists at %s and holds work origin lacks: %s", hubPath, strings.Join(lost, "; ")),
-			WayForward: "way forward: " + HubWorkWayForward(cwd, moveAside, args, work),
+			WayForward: "way forward: " + HubWorkWayForward(cwd, moveAside, opts, work),
 		}
 	}
 	return &Refusal{
 		Reason:     fmt.Sprintf("hub already exists at %s", hubPath),
-		WayForward: fmt.Sprintf("way forward: replace it with `%s`", CloneResetCommand(cwd, args)),
+		WayForward: fmt.Sprintf("way forward: replace it with `%s`", CloneResetCommand(cwd, opts)),
 	}
 }
 

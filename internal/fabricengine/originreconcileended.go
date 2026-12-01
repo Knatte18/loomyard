@@ -50,17 +50,22 @@ func recordedRuns(l *lymcwd.Location, scope fabriclayout.ReconcileScope) ([]stri
 		}
 	}
 
-	var runs []string
+	return recordedAmong(prime, candidates)
+}
+
+// recordedAmong returns the slugs of candidates the prime holds a run status record of, in order.
+func recordedAmong(prime *lymcwd.Location, candidates []string) ([]string, error) {
+	var recorded []string
 	for _, slug := range candidates {
 		found, err := runRecorded(prime, slug)
 		if err != nil {
 			return nil, err
 		}
 		if found {
-			runs = append(runs, slug)
+			recorded = append(recorded, slug)
 		}
 	}
-	return runs, nil
+	return recorded, nil
 }
 
 // runRecorded reports whether the prime holds a run status record of slug.

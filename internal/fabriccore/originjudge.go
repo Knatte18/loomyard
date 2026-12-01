@@ -291,7 +291,7 @@ func branchAnchorStopWayForward(b fabriclayout.BranchOutcome, dirs VerbDirs, emp
 // The records sibling itself refuses every fabric verb.
 // Any path, including one outside that pathspec, is committed or restored by git in the branch's worktree.
 func branchDirtyWayForward(b fabriclayout.BranchOutcome, dirs VerbDirs) string {
-	paths := joinOrNone(b.Paths)
+	paths := JoinOrNone(b.Paths)
 	git := fmt.Sprintf("`git commit` or `git checkout -- <path>` in %s", b.Worktree)
 	if b.Repo == fabriclayout.RepoRecords {
 		return fmt.Sprintf("commit the uncommitted paths (%s) with `lym fabric commit` in %s, or any of them with %s", paths, dirs.of(b.CodeWorktree), git)

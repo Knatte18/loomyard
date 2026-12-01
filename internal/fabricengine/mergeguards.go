@@ -25,30 +25,17 @@ type mergeSources struct {
 }
 
 // resolveMergeSources resolves the SHA each side of f merges, applying the freshness rule independently per side.
-// The warp side resolves source itself.
-// The weft side resolves RecordsBranchName(source), the sole "-weft" composition (branchname.go).
+// The warp side resolves source itself, and the weft side resolves RecordsBranchName(source).
 // It first reads the records store's origin layout, and a layout it cannot read is the returned error:
 // a records store that lost its fetch refspecs fetches no tracking ref, so its weft SHA would come from stale ones.
-// Both sides run a best-effort Fetch first; a fetch failure is logged via logger.Warn and is never fatal.
-// Each side then resolves its local branch and its origin/<branch> remote-tracking ref via gitrepo.ResolveSHA.
-// A warp source resolvable on neither local nor remote appends the source-not-found reason.
-// That is the only reason this function returns.
-//
-// The weft SHA is still resolved and returned, best-effort and possibly empty.
-// The record's WeftSource needs a value even then.
-// This function never refuses on the weft's behalf.
-// An unresolvable weft counterpart leaves weftSHA empty and appends no reason.
-// It never appends the not-fabric-managed reason.
-// Its constant stays only because TestMergeReasons pins the closed reason set.
-//
-// Every reason is collected rather than returned early, so each guard runs regardless of an earlier failure.
-// newMergeGuardError deduplicates, so a source missing on both sides reports one source-not-found reason.
-// It does not disclose that both sides were checked.
-func resolveMergeSources(f *Fabric, source string) (mergeSources, []string, error) {
+// Both sides run a best-effort Fetch first; a fetch failure is logged and is never fatal.
+// sourceFound is false when the warp source resolves on neither its local branch nor its remote-tracking ref.
+// The weft SHA is resolved best-effort and may be empty, since the record's WeftSource needs a value even then;
+// an unresolvable weft counterpart never refuses the merge.
+func resolveMergeSources(f *Fabric, source string) (sources mergeSources, sourceFound bool, err error) {
 	if _, err := originNamespaceAt(f.weftPath); err != nil {
-		return mergeSources{}, nil, err
+		return mergeSources{}, false, err
 	}
-	var reasons []string
 	weftBranch := fabriclayout.RecordsBranchName(source)
 
 	if err := f.code.Fetch(); err != nil {
@@ -57,9 +44,6 @@ func resolveMergeSources(f *Fabric, source string) (mergeSources, []string, erro
 	warpLocalSHA, warpLocalErr := f.code.ResolveSHA(source)
 	warpRemoteSHA, warpRemoteErr := f.code.ResolveSHA("origin/" + source)
 	warpSHA, warpFound := pickMergeSourceSHA(f.code, warpLocalSHA, warpLocalErr == nil, warpRemoteSHA, warpRemoteErr == nil)
-	if !warpFound {
-		reasons = append(reasons, fabriccore.MergeReasonSourceNotFound)
-	}
 
 	if err := f.records.Fetch(); err != nil {
 		logger.Warn("fabricengine: best-effort fetch before merge source resolution failed", "side", "weft", "error", err)
@@ -68,7 +52,7 @@ func resolveMergeSources(f *Fabric, source string) (mergeSources, []string, erro
 	weftRemoteSHA, weftRemoteErr := f.records.ResolveSHA("origin/" + weftBranch)
 	weftSHA, _ := pickMergeSourceSHA(f.records, weftLocalSHA, weftLocalErr == nil, weftRemoteSHA, weftRemoteErr == nil)
 
-	return mergeSources{warpSHA: warpSHA, weftSHA: weftSHA}, reasons, nil
+	return mergeSources{warpSHA: warpSHA, weftSHA: weftSHA}, warpFound, nil
 }
 
 // pickMergeSourceSHA picks one side's source commit by the freshness rule, reading the ancestry when the rule asks.
@@ -162,36 +146,13 @@ func detachedHeadReason(f *Fabric) ([]string, error) {
 	return nil, nil
 }
 
-// syncedToUpstreamReason reports the not-synced reason when f's warp side is diverged from its own upstream.
-// A checkout with no upstream passes.
-// An upstream passes when the tip is not diverged from it.
-// An upstream that is an ancestor of HEAD (in sync or ahead) passes.
-// So does HEAD being an ancestor of the upstream (behind), since the pre-merge sync step advances it.
-// Only a divergence, where neither is an ancestor of the other, fails.
-// The weft side is not evaluated.
-// Per-transition status pushes warn and continue on a rejected push, so a locally diverged weft is routine.
-// Refusing on it would block every later landing.
-//
-// This is a pre-fetch fast path, not the whole not-synced precondition.
-// Every helper in this file reads @{u} from remote-tracking state the checkout already carries.
-// Nothing before this runs fetches.
-// A divergence someone else pushed, which this checkout has not fetched, therefore reads as ahead and passes.
-// fabriccore.MergeRule's post-fetch sync read re-decides the same predicate after a fetch.
-// It refuses with the same reason, so the promise holds even when this fast path cannot see the divergence.
-// Anything that must hold post-fetch belongs there too.
-func syncedToUpstreamReason(f *Fabric) ([]string, error) {
-	warpNotSynced, err := sideNotSyncedToUpstream(f.code, f.warpPath)
-	if err != nil {
-		return nil, err
-	}
-	if warpNotSynced {
-		return []string{fabriccore.MergeReasonNotSynced}, nil
-	}
-	return nil, nil
-}
-
 // sideNotSyncedToUpstream reports whether dir's HEAD has diverged from its upstream, as the checkout knows it.
 // A side with no upstream, or one level with, ahead of or behind it, has not.
+// Behind passes because the pre-merge sync step advances it; only a divergence fails.
+// It reads the upstream from remote-tracking state the checkout already carries and fetches nothing,
+// so a divergence pushed by someone else and not yet fetched reads as ahead and passes.
+// Only the code side is judged: per-transition status pushes warn and continue on a rejection,
+// so a locally diverged weft is routine and refusing on it would block every later landing.
 func sideNotSyncedToUpstream(repo *gitrepo.Repo, dir string) (bool, error) {
 	upstreamSHA, hasUpstream, err := upstreamSHAAt(dir)
 	if err != nil {

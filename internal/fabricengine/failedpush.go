@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -66,13 +65,8 @@ func failedPushLockPath(path string) string {
 }
 
 // RecordPushFailure writes f as the failed-push record of its repository side and branch under the record's lock.
-// The first failure creates the record.
-// Later failures keep its first-seen time and notified flag, replace the other fields and bump the count.
-// The runs of a later failure are unioned with the record's,
-// so a second run's failure of one branch keeps the first run owed.
+// The first failure creates the record, and a later one merges into it.
 // While the record is not notified and its class is not deferred, the installed notifier is called once.
-// The notice it receives names the branch, the class, the error and the way forward.
-// It carries the side and branch as its topic and the pair's slug as its run.
 // The record is marked notified only when the notifier reports the mail posted.
 // A notifier error is logged and leaves the record unnotified, so the next failure mails again.
 func RecordPushFailure(hubPath string, f fabriclayout.FailedPush, now time.Time) error {
@@ -153,9 +147,6 @@ func ListFailedPushes(hubPath string) ([]fabriclayout.FailedPush, error) {
 }
 
 // FailedPushesOwedBy returns the failed-push records that hold the run slug's push owed, newest last-seen first.
-// A record holds a push owed when its class is transport, deferred or teardown_lock and its Runs name the slug.
-// A record of another class is no owed push, since such a push is no transient failure.
-// A record whose Runs lack the slug is not the run's, even when it records the prime's records branch.
 func FailedPushesOwedBy(hubPath, slug string) ([]fabriclayout.FailedPush, error) {
 	records, err := ListFailedPushes(hubPath)
 	if err != nil {
@@ -221,19 +212,9 @@ func verbDirsOf(worktrees ...string) fabriccore.VerbDirs {
 	return dirs
 }
 
-// pushStep names the push that retries f, with the directory it runs in.
-func pushStep(f fabriclayout.FailedPush) string {
-	return fabriccore.PushStep(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
-}
-
 // FailedPushWayForward returns the runnable way forward for a failed push, by repository side and class.
 func FailedPushWayForward(f fabriclayout.FailedPush) string {
 	return fabriccore.FailedPushWayForward(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
-}
-
-// recordsConflictWayForward names a records branch origin moved past and the two ways to settle it in worktree.
-func recordsConflictWayForward(worktree, branch string, paths, commits []string, pushVerb string) string {
-	return fabriccore.RecordsConflictWayForward(worktree, branch, paths, commits, pushVerb)
 }
 
 // codeDivergedWayForward names the merge that settles a code branch origin moved past.
@@ -245,11 +226,4 @@ func codeDivergedWayForward(worktree, branch string, prime bool, unmade ...strin
 // rewoundWayForward names the two ways to settle a task branch origin rewound to originHead.
 func rewoundWayForward(worktree, branch, originHead string, dropped []string) string {
 	return fabriccore.RewoundWayForward(worktree, branch, originHead, dropped, verbDirsOf(worktree))
-}
-
-func joinOrNone(items []string) string {
-	if len(items) == 0 {
-		return "none"
-	}
-	return strings.Join(items, " ")
 }

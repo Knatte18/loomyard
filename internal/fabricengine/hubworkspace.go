@@ -51,14 +51,8 @@ func HubWorkspaceLockPath(hubPath string) string {
 // RegenerateHubWorkspace rewrites the hub workspace file and a workspace file per beam.
 // The installed workspace builder builds each file from the hub's current worktrees and the pairs' origin records.
 // It returns the hub file's path.
-// Each file carries a title naming its workspace.
-// The hub file lists the prime, the board as Bolt and every pair of the hub.
-// The pairs under each beam are included, so one window shows all of the repository's code.
-// A pair's folder there takes the name the installed PairFolderNamer gives its slug, else the slug itself.
-// A beam's file, BeamWorkspacePath, lists the beam, its parent, Bolt and every pair whose parent is the beam.
-// Each pair there is named by its slug.
+// A pair's folder in the hub file takes the name the installed PairFolderNamer gives its slug, else the slug itself.
 // A file of a beam that is gone is removed when it carries the generated mark.
-// A pair with no readable origin record is a pair of the prime, in no beam's file.
 // Each file is rewritten only when its bytes change; a write or removal is recorded in rec.
 // Every file's bytes are built before any is written.
 // With no workspace builder installed, no workspace file is written or removed.

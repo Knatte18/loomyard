@@ -129,10 +129,7 @@ func wireJunctionSet(rec *Mutations, l *lymcwd.Location, slug string, names []st
 func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []string) error {
 	junctions := WarpJunctions(l, slug, names)
 	container := WorktreePath(l, slug)
-	links := make([]string, len(junctions))
-	for i, j := range junctions {
-		links[i] = j.Link
-	}
+	links := junctionLinks(junctions)
 
 	for _, j := range junctions {
 		link := j.Link
@@ -143,30 +140,11 @@ func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []st
 			return fmt.Errorf("materialise weft target %s: %w", target, err)
 		}
 
-		facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target, DotLym: j.Name == lymdirs.DotLymDirName}
-		if _, err := os.Lstat(link); err == nil {
-			facts.LinkPresent = true
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("lstat %s: %w", link, err)
+		facts, err := readJunctionFacts(j, false)
+		if err != nil {
+			return err
 		}
-		if facts.LinkPresent {
-			if resolved, err := filepath.EvalSymlinks(target); err == nil {
-				facts.TargetResolves, facts.ResolvedTarget = true, resolved
-			}
-		}
-		if facts.TargetResolves {
-			isLink, err := fslink.IsLink(link)
-			if err != nil {
-				return fmt.Errorf("islink %s: %w", link, err)
-			}
-			facts.IsLink = isLink
-		}
-		if facts.IsLink {
-			// A link that cannot be resolved is a dangling one, which is re-pointed like any drifted link.
-			if resolved, err := fslink.PointsTo(link); err == nil {
-				facts.ResolvedLink = resolved
-			}
-		}
+		facts.DotLym = j.Name == lymdirs.DotLymDirName
 
 		step, stop := fabriccore.JudgeJunction(facts)
 		if stop != "" {
@@ -193,6 +171,50 @@ func seedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []st
 	}
 
 	return nil
+}
+
+// junctionLinks returns the warp-side link path of each junction, in order.
+func junctionLinks(junctions []WarpJunction) []string {
+	links := make([]string, len(junctions))
+	for i, j := range junctions {
+		links[i] = j.Link
+	}
+	return links
+}
+
+// readJunctionFacts reads what stands at junction j's link and weft target, as the junction rules take it.
+// A link whose destination cannot be read is an error when strict;
+// otherwise it reads as dangling, which the rules re-point like any drifted link.
+func readJunctionFacts(j WarpJunction, strict bool) (fabriccore.JunctionFacts, error) {
+	link, target := j.Link, j.Target
+	facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target}
+	if _, err := os.Lstat(link); err == nil {
+		facts.LinkPresent = true
+	} else if !os.IsNotExist(err) {
+		return fabriccore.JunctionFacts{}, fmt.Errorf("lstat %s: %w", link, err)
+	}
+	if facts.LinkPresent {
+		if resolved, err := filepath.EvalSymlinks(target); err == nil {
+			facts.TargetResolves, facts.ResolvedTarget = true, resolved
+		}
+	}
+	if facts.TargetResolves {
+		isLink, err := fslink.IsLink(link)
+		if err != nil {
+			return fabriccore.JunctionFacts{}, fmt.Errorf("islink %s: %w", link, err)
+		}
+		facts.IsLink = isLink
+	}
+	if facts.IsLink {
+		resolved, err := fslink.PointsTo(link)
+		if err != nil && strict {
+			return fabriccore.JunctionFacts{}, fmt.Errorf("resolve link target %s: %w", link, err)
+		}
+		if err == nil {
+			facts.ResolvedLink = resolved
+		}
+	}
+	return facts, nil
 }
 
 // adoptDotLymContent merges every entry of the warp-side real directory at link into target.
@@ -423,39 +445,14 @@ func unseedLymJunction(rec *Mutations, l *lymcwd.Location, slug string, names []
 // The caller passes the worktree path.
 // rec is the calling verb's own recorder, passed to removeLink for each junction.
 func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJunction) (removed []string, err error) {
-	links := make([]string, len(junctions))
-	for i, j := range junctions {
-		links[i] = j.Link
-	}
+	links := junctionLinks(junctions)
 
 	for _, j := range junctions {
 		link := j.Link
-		target := j.Target
 
-		facts := fabriccore.JunctionFacts{Name: j.Name, Link: link, Target: target}
-		if _, err := os.Lstat(link); err == nil {
-			facts.LinkPresent = true
-		} else if !os.IsNotExist(err) {
-			return removed, fmt.Errorf("lstat %s: %w", link, err)
-		}
-		if facts.LinkPresent {
-			if resolved, err := filepath.EvalSymlinks(target); err == nil {
-				facts.TargetResolves, facts.ResolvedTarget = true, resolved
-			}
-		}
-		if facts.TargetResolves {
-			isLink, err := fslink.IsLink(link)
-			if err != nil {
-				return removed, fmt.Errorf("islink %s: %w", link, err)
-			}
-			facts.IsLink = isLink
-		}
-		if facts.IsLink {
-			resolved, err := fslink.PointsTo(link)
-			if err != nil {
-				return removed, fmt.Errorf("resolve link target %s: %w", link, err)
-			}
-			facts.ResolvedLink = resolved
+		facts, err := readJunctionFacts(j, true)
+		if err != nil {
+			return removed, err
 		}
 
 		step, stop := fabriccore.JudgeJunctionRemoval(facts)
@@ -485,22 +482,15 @@ func unseedJunctionRecords(rec *Mutations, container string, junctions []WarpJun
 }
 
 // unseedGitExclude removes the junction-name lines from the warp worktree's .git/info/exclude file.
-//
-// It resolves the exclude path with `git rev-parse --git-path info/exclude`.
-// The worktree path is joined to it when the resolved path is relative.
 // For each junction, it removes each line that trims to its anchored exclude pattern.
-// The match is line-exact, the same comparison used to detect presence.
-// The remaining lines keep their original order.
 //
 // A line that another warp worktree in the same hub still needs is kept.
-// That holds even when this worktree no longer wires the name:
-// the line stays while another worktree has the name linked at the same anchored path.
-// git resolves info/exclude to the repo's common gitdir, so the repo has one exclude file, not one per worktree.
-// Removing a line a sibling still needs would show its live junctions as untracked dirt in git status.
-// That would trip the no-force dirty gate on worktrees the caller never touched.
+// That holds even when this worktree no longer wires the name.
+// The repo has one exclude file, so removing such a line would show a sibling's live junctions as untracked dirt.
+// That dirt would trip the no-force dirty gate on worktrees the caller never touched.
 //
-// Returns (false, nil) without touching the file if the exclude file does not
-// exist, or if no matching line was found; both are no-ops, not errors.
+// Returns (false, nil) without touching the file if the exclude file does not exist or no matching line was found;
+// both are no-ops, not errors.
 // With dryRun set, the exclude file is not written and nothing is appended to rec.
 // The stripped content is still computed under the exclude lock.
 // The changed result reports whether it differs from the original.
@@ -556,21 +546,13 @@ func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []strin
 		}
 	}
 
-	entries, err := List(WorktreePath(l, slug))
-	if err != nil {
-		entries, err = List(l.WorktreePath())
-	}
+	siblings, err := siblingWorktreePaths(l, slug)
 	if err != nil {
 		markAllWired()
 		return wired
 	}
 
-	ownPath := filepath.Clean(WorktreePath(l, slug))
-	for _, entry := range entries {
-		entryPath := filepath.Clean(filepath.FromSlash(entry.Path))
-		if entryPath == ownPath {
-			continue
-		}
+	for _, entryPath := range siblings {
 		sibling, err := lymcwd.NamedWorktree(l.HubPath, filepath.Base(entryPath))
 		if err != nil {
 			markAllWired()
@@ -587,6 +569,27 @@ func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []strin
 		}
 	}
 	return wired
+}
+
+// siblingWorktreePaths returns the cleaned path of every worktree of the repo other than slug's own.
+// It lists from slug's worktree and falls back to the current worktree when that listing fails.
+func siblingWorktreePaths(l *lymcwd.Location, slug string) ([]string, error) {
+	entries, err := List(WorktreePath(l, slug))
+	if err != nil {
+		entries, err = List(l.WorktreePath())
+	}
+	if err != nil {
+		return nil, err
+	}
+	ownPath := filepath.Clean(WorktreePath(l, slug))
+	var siblings []string
+	for _, entry := range entries {
+		entryPath := filepath.Clean(filepath.FromSlash(entry.Path))
+		if entryPath != ownPath {
+			siblings = append(siblings, entryPath)
+		}
+	}
+	return siblings, nil
 }
 
 // seedGitExclude adds junction names to the warp worktree's .git/info/exclude file if not already present.

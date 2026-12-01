@@ -3,7 +3,7 @@
 // The refusal is typed (*ErrMergeInProgress) and side-free.
 // Commit also refuses foreign git-level merge state with no record.
 // It does so before git's own "cannot do a partial commit during a merge" error can surface.
-// PushWeft and the read-only verbs stay unaffected.
+// The read-only verbs stay unaffected.
 // Every guarded verb works again once MergeAbort clears the record.
 //
 // Reuses newMergePairFixture and its sibling helpers from mergein_integration_test.go.
@@ -51,7 +51,7 @@ func newMergeSiblingsFixture(t *testing.T) (h *hubforge.Hub, f *fabricengine.Fab
 // TestMergeSiblings_Dispositions establishes a live recorded merge with a real conflicted MergeIn on a non-prime pair.
 // It then asserts the sibling-verb disposition table in sequence.
 // Every mutating verb refuses with *ErrMergeInProgress and mutates nothing.
-// PushWeft and every read-only verb succeed unaffected.
+// Every read-only verb succeeds unaffected.
 // Every guarded verb works again once MergeAbort clears the record.
 func TestMergeSiblings_Dispositions(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -145,12 +145,6 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 		}
 		if _, statErr := os.Stat(weftDir); statErr != nil {
 			t.Errorf("weft worktree %s missing after refused Remove: %v", weftDir, statErr)
-		}
-	})
-
-	t.Run("PushWeftUnaffected", func(t *testing.T) {
-		if _, err := f.PushWeft(fabricengine.SyncOptions{}); err != nil {
-			t.Errorf("PushWeft() error = %v; want nil during a live merge record", err)
 		}
 	})
 

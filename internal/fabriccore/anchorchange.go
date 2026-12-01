@@ -74,8 +74,8 @@ type AnchorChangeFacts struct {
 	Committed bool
 }
 
-// movesLymDir reports whether the change relocates the never-tracked directory.
-func (f AnchorChangeFacts) movesLymDir() bool {
+// MovesLymDir reports whether the change relocates the never-tracked directory.
+func (f AnchorChangeFacts) MovesLymDir() bool {
 	return filepath.Clean(f.From) != filepath.Clean(f.To)
 }
 
@@ -87,8 +87,8 @@ func (f AnchorChangeFacts) kind() string {
 	return AnchorChangeKind(f)
 }
 
-// rerun names the verb that finishes the change.
-func (f AnchorChangeFacts) rerun() string {
+// Rerun names the verb that finishes the change, as a way forward: it needs only Slug and To.
+func (f AnchorChangeFacts) Rerun() string {
 	return fmt.Sprintf("`lym fabric anchor %s --set %s`", f.Slug, f.To)
 }
 
@@ -100,7 +100,7 @@ func AnchorChangeKind(facts AnchorChangeFacts) string {
 	switch {
 	case facts.UpstreamAdds && filepath.Clean(facts.HeadAnchor) != filepath.Clean(facts.UpstreamAnchor):
 		return fabriclayout.MoveKindIntegrate
-	case facts.movesLymDir():
+	case facts.MovesLymDir():
 		return fabriclayout.MoveKindMove
 	}
 	return ""
@@ -132,7 +132,7 @@ func AnchorChangeRefusal(facts AnchorChangeFacts) string {
 	case !facts.MarkerFound || facts.Marker == "":
 		return fmt.Sprintf("the weft of %s has no committed %s, so its anchor is not recorded; run `lym fabric reconcile` to record it, then run the verb again",
 			facts.Slug, facts.MarkerName)
-	case facts.movesLymDir() && facts.NewLym:
+	case facts.MovesLymDir() && facts.NewLym:
 		return fmt.Sprintf("the weft of %s already holds %s; move it out of the way, then run the verb again",
 			facts.Slug, filepath.Join(facts.To, facts.LymDirName))
 	}
@@ -149,7 +149,7 @@ func AnchorRecoveryRefusal(facts AnchorChangeFacts) string {
 	}
 	return fmt.Sprintf("the weft of %s holds both %s and %s; merge %s into %s by hand and remove it, then run %s again",
 		facts.Slug, filepath.Join(facts.WeftPath, facts.From, facts.LymDirName), filepath.Join(facts.WeftPath, facts.To, facts.LymDirName),
-		filepath.Join(facts.To, facts.LymDirName), filepath.Join(facts.From, facts.LymDirName), facts.rerun())
+		filepath.Join(facts.To, facts.LymDirName), filepath.Join(facts.From, facts.LymDirName), facts.Rerun())
 }
 
 // AnchorApplyRule lists the records steps of a change.
@@ -161,7 +161,7 @@ func AnchorApplyRule(snapshot Snapshot) Answer {
 	facts := snapshot.AnchorChange
 	_, lymMoved := ranAmong(snapshot.Outcomes, ActionLymDirMove)
 	// A failed look lists the move too, so that running it reports the failure.
-	settle := facts.movesLymDir() && !lymMoved && (facts.LymErr != nil || (facts.OldLym && !facts.NewLym))
+	settle := facts.MovesLymDir() && !lymMoved && (facts.LymErr != nil || (facts.OldLym && !facts.NewLym))
 	settleAnswer := Answer{}
 	if settle {
 		settleAnswer.Actions = []Action{{Kind: ActionLymDirMove, Paths: []string{facts.From, facts.To}}}
@@ -239,7 +239,7 @@ func AnchorWireRule(snapshot Snapshot) Answer {
 func AnchorRollback(snapshot Snapshot) []Action {
 	facts := snapshot.AnchorChange
 	actions := []Action{{Kind: ActionMovePathsRestore}}
-	if facts.movesLymDir() && (facts.NewLym || facts.NewLymErr != nil) {
+	if facts.MovesLymDir() && (facts.NewLym || facts.NewLymErr != nil) {
 		actions = append(actions, Action{Kind: ActionLymDirMove, Paths: []string{facts.To, facts.From}})
 	}
 	return append(actions,

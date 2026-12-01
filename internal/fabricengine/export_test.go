@@ -25,6 +25,30 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 )
 
+// PushWeft pushes unpushed records commits into the origin namespace, with no push lock, retry or failure record.
+// It records the push when it advanced the branch.
+// It does nothing when opts.SkipGit or opts.SkipPush is set.
+func (f *Fabric) PushWeft(opts SyncOptions) (res fabriclayout.PushResult, err error) {
+	rec := NewMutations(filepath.Dir(f.warpPath))
+	defer func() { res.Mutations = rec.Snapshot() }()
+
+	if opts.SkipGit || opts.SkipPush {
+		return fabriclayout.PushResult{}, nil
+	}
+
+	ns, err := originNamespaceAt(f.weftPath)
+	if err != nil {
+		return fabriclayout.PushResult{}, err
+	}
+	hadUnpushed, hadUnpushedErr := f.records.HasUnpushed()
+	if err := f.records.PushCoalesced(ns); err != nil {
+		return fabriclayout.PushResult{}, err
+	}
+	recordPushIfAdvanced(rec, f.records, "records", f.weftPath, hadUnpushed, hadUnpushedErr)
+
+	return fabriclayout.PushResult{}, nil
+}
+
 // PushClassifiedSnapshotForTest runs the push of one side at path and returns the snapshot its phases read.
 func PushClassifiedSnapshotForTest(hubPath, side, path string, opts SyncOptions) (fabriccore.Snapshot, error) {
 	job := &pushJob{rec: NewMutations(hubPath), hubPath: hubPath, side: side, path: path, opts: opts, repo: gitrepo.New(path)}
@@ -708,9 +732,10 @@ func MergeRecordExistsForTest(f *Fabric) (bool, error) {
 	return f.mergeRecordExists()
 }
 
-// ForeignMergeStatePresentForTest exposes `f.foreignMergeStatePresent` to tests.
+// ForeignMergeStatePresentForTest reports whether `f.readForeignProbes` finds git-level merge state on either side.
 func ForeignMergeStatePresentForTest(f *Fabric) (bool, error) {
-	return f.foreignMergeStatePresent()
+	probes, err := f.readForeignProbes()
+	return probes.Present(), err
 }
 
 // MergeStatePathForTest exposes `f.mergeStatePath`.
@@ -1170,12 +1195,14 @@ func ReadEndedSetForTest(recordsRoot, boltRef string, slugs []string, localCreat
 	return map[string]string(ended), err
 }
 
-// RecordsConflictWayForwardForTest is recordsConflictWayForward.
+// RecordsConflictWayForwardForTest is fabriccore.RecordsConflictWayForward.
 // That function produces the way-forward line a records conflict names, so a test can assert its exact text.
-var RecordsConflictWayForwardForTest = recordsConflictWayForward
+var RecordsConflictWayForwardForTest = fabriccore.RecordsConflictWayForward
 
-// PushStepForTest is pushStep, the push step a way-forward line ends with.
-var PushStepForTest = pushStep
+// PushStepForTest names the push that retries f, the push step a way-forward line ends with.
+func PushStepForTest(f fabriclayout.FailedPush) string {
+	return fabriccore.PushStep(f, verbDirsOf(f.RepoPath, f.CodeWorktree))
+}
 
 // RewoundWayForwardForTest is rewoundWayForward.
 // That function produces the way-forward line a rewound task branch names, so a test can assert its exact text.

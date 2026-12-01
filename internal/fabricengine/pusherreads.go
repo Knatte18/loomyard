@@ -72,16 +72,15 @@ func readLocalBranch(path string, question branchQuestion, ceiling string) (loca
 	} else {
 		upstreamTip, err = branch.repo.UpstreamSHA()
 	}
-	switch {
-	case errors.Is(err, gitrepo.ErrNoUpstream):
-		return branch, nil
-	case errors.Is(err, gitrepo.ErrRefNotFound):
-		branch.Upstream = fabriccore.PushUpstreamPruned
-		return branch, nil
-	case err != nil:
-		return localBranch{}, fmt.Errorf("fabricengine: read the upstream of %s: %w", path, err)
+	var upstreamErr error
+	branch.Upstream, upstreamErr = upstreamStateOf(err)
+	if upstreamErr != nil {
+		return localBranch{}, fmt.Errorf("fabricengine: read the upstream of %s: %w", path, upstreamErr)
 	}
-	branch.Upstream, branch.upstreamTip = fabriccore.PushUpstreamTracked, upstreamTip
+	if branch.Upstream != fabriccore.PushUpstreamTracked {
+		return branch, nil
+	}
+	branch.upstreamTip = upstreamTip
 
 	switch question {
 	case askAhead:
@@ -101,6 +100,22 @@ func readLocalBranch(path string, question branchQuestion, ceiling string) (loca
 	return branch, nil
 }
 
+// upstreamStateOf maps the error of reading a branch's upstream tip to the upstream's state.
+// A nil error is tracked, a missing upstream setting none and a missing tracking ref pruned.
+// Any other error is returned as readErr, with no state.
+func upstreamStateOf(err error) (state fabriccore.PushUpstream, readErr error) {
+	switch {
+	case err == nil:
+		return fabriccore.PushUpstreamTracked, nil
+	case errors.Is(err, gitrepo.ErrNoUpstream):
+		return fabriccore.PushUpstreamNone, nil
+	case errors.Is(err, gitrepo.ErrRefNotFound):
+		return fabriccore.PushUpstreamPruned, nil
+	default:
+		return "", err
+	}
+}
+
 // heldCeiling returns the first parent of the held commit hold in the repository at path.
 // It is the newest commit a push may send while hold is held.
 func heldCeiling(path, hold string) (string, error) {
@@ -116,8 +131,6 @@ func heldCeiling(path, hold string) (string, error) {
 
 // RunCommitsAhead reports whether the worktree l holds commits origin lacks, reading local refs only.
 // l is the hub's prime or a task pair's code worktree, and its records worktree is the one RecordsWorktree names.
-// A branch is ahead when it holds a commit its tracking ref lacks, or has no upstream and holds a commit.
-// A branch whose upstream is set and whose tracking ref is absent reads level: origin ended it.
 // The prime is ahead when its records branch is, since its code branch is the operator's.
 // A pair is ahead when either of its branches is.
 // A records commit of the pair's run may be held back from every push.
@@ -158,7 +171,6 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 
 // RefusedPushStands reports whether a refused-push record stands for a branch of l.
 // The branches are its records branch and, for a pair, its code branch.
-// A refused-push record is a failed-push record of a class other than transport, deferred and teardown_lock.
 // Records are keyed by repo side and branch.
 // So a refused push of the prime's records branch stands for every run whose commits that branch carries.
 func RefusedPushStands(l *lymcwd.Location) (bool, error) {
@@ -192,8 +204,7 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 
 // TipsOnOrigin reports whether origin's tracking refs hold the local records tip of l.
 // For a pair they must also hold its local code tip.
-// A tracking ref holds a tip when it is that tip or a descendant of it, read from local refs with no network call.
-// A branch with no upstream fails it.
+// It reads local refs with no network call.
 // A branch whose upstream is set and whose tracking ref is absent reads held: origin ended it, so it has nothing to push.
 func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
 	records, err := readLocalBranch(RecordsWorktree(l), askHeld, "")

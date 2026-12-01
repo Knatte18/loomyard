@@ -271,18 +271,8 @@ func (f *Fabric) runPull(rec *Mutations, opts SyncOptions) (fabriccore.Snapshot,
 	case outcome.MergeInProgress:
 		return snapshot, fabriclayout.PullResult{}, &ErrMergeInProgress{}
 	}
-	result := fabriclayout.PullResult{
-		WeftPulled:      outcome.WeftPulled,
-		WarpFetched:     outcome.WarpFetched,
-		WarpAdvanced:    outcome.WarpAdvanced,
-		NewWarpHEAD:     outcome.NewWarpHEAD,
-		RewriteDetected: outcome.RewriteDetected,
-		Reconciled:      outcome.Reconciled,
-		AnchorWarpSHA:   outcome.AnchorWarpSHA,
-		AnchorWeftSHA:   outcome.AnchorWeftSHA,
-		ReanchorWeftSHA: outcome.ReanchorWeftSHA,
-		SeamWarning:     snapshot.Pull.SeamWarning,
-	}
+	result := outcome.PullResult
+	result.SeamWarning = snapshot.Pull.SeamWarning
 	if outcome.WeftErr != nil {
 		return snapshot, result, outcome.WeftErr
 	}
@@ -490,7 +480,7 @@ func (s *pullSteps) readWeftBranch() {
 // A failure after such a refusal is joined with it.
 func (s *pullSteps) readWeftDirty() {
 	s.facts.DirtyRead = true
-	paths, err := s.f.weftDirtyPaths()
+	paths, err := dirtyTrackedPaths(s.f.weftPath)
 	s.releaseReplayLocks()
 	if err != nil && s.facts.ReplayErr != nil {
 		err = errors.Join(s.facts.ReplayErr, err)
@@ -708,7 +698,7 @@ func (f *Fabric) weftDirtyStop(branch string, paths []string, cause error) *Weft
 		Branch: branch,
 		Paths:  paths,
 		WayForward: fmt.Sprintf("commit the uncommitted paths in %s (%s) with `lym fabric commit` in %s, then re-run `lym fabric pull`",
-			f.weftPath, joinOrNone(paths), lymVerbDir(f.warpPath)),
+			f.weftPath, fabriccore.JoinOrNone(paths), lymVerbDir(f.warpPath)),
 		Err: cause,
 	}
 }
@@ -719,26 +709,9 @@ func (f *Fabric) weftConflictStop(branch string, paths, ahead []string, cause er
 	return &WeftStopError{
 		Branch:     branch,
 		Paths:      paths,
-		WayForward: recordsConflictWayForward(f.weftPath, branch, paths, ahead, fmt.Sprintf("`lym fabric push` in %s", lymVerbDir(f.warpPath))),
+		WayForward: fabriccore.RecordsConflictWayForward(f.weftPath, branch, paths, ahead, fmt.Sprintf("`lym fabric push` in %s", lymVerbDir(f.warpPath))),
 		Err:        cause,
 	}
-}
-
-// weftDirtyPaths returns the weft worktree's tracked uncommitted paths, relative to it, with slash separators.
-func (f *Fabric) weftDirtyPaths() ([]string, error) {
-	absolute, err := trackedDirtyPaths(f.weftPath)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(absolute))
-	for _, path := range absolute {
-		rel, err := filepath.Rel(f.weftPath, path)
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, filepath.ToSlash(rel))
-	}
-	return paths, nil
 }
 
 // hubLocation resolves the location of the warp worktree paired with f's weft, from the weft sibling's own name.
@@ -865,15 +838,9 @@ func (f *Fabric) weftEndedCandidates(l *lymcwd.Location, ahead []string) (endedC
 	if err != nil {
 		return none, err
 	}
-	runs, err := ledgerRunsAt(boardRepo, ledger, head)
-	if err != nil {
-		return none, fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
-	}
 	created := map[string]string{}
-	for _, run := range runs {
-		if slices.Contains(slugs, run.Slug) && !run.Created.IsZero() {
-			created[run.Slug] = run.Created.UTC().Format(time.RFC3339)
-		}
+	if err := addLedgerCreatedStamps(boardRepo, ledger, head, created, true, func(slug string) bool { return slices.Contains(slugs, slug) }); err != nil {
+		return none, err
 	}
 	return endedCandidates{boardDir: boardDir, boltTip: boltTip, slugs: slugs, created: created}, nil
 }

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -185,23 +186,28 @@ func TestPullFlow(t *testing.T) {
 		{"ReplayDirty", at(steps(ended, dirty("d"), func(f *fabriccore.PullFacts) { f.ReplayErr = failure }), replayRan(fabriccore.OutcomeReplayDirty)...),
 			fabriccore.PullOutcome{WeftStop: fabriccore.PullStopDirty, StopPaths: []string{"d"}, StopCause: failure}},
 		{"ReplayFailed", at(steps(ended, func(f *fabriccore.PullFacts) { f.ReplayErr = failure }), replayRan(fabriccore.OutcomeFailed)...), fabriccore.PullOutcome{WeftErr: failure}},
-		{"FetchStage", at(steps(level, func(f *fabriccore.PullFacts) { f.WarpFetchRead, f.FetchErr = true, failure })), fabriccore.PullOutcome{WeftPulled: true, WarpStage: "fetch", WarpErr: failure}},
+		{"FetchStage", at(steps(level, func(f *fabriccore.PullFacts) { f.WarpFetchRead, f.FetchErr = true, failure })), fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{WeftPulled: true}, WarpStage: "fetch", WarpErr: failure}},
 		{"ResolveStage", at(steps(warp, func(f *fabriccore.PullFacts) { f.ResolveErr = failure })), stage("resolve")},
 		{"OwedStage", at(steps(warp, func(f *fabriccore.PullFacts) { f.OwedRead, f.OwedErr = true, failure })), stage("classify")},
 		{"DirtyCheckStage", at(steps(notOwed, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirtyErr = true, failure })), stage("dirty-check")},
 		{"FastForwardStage", at(steps(clean, func(f *fabriccore.PullFacts) { f.FastForwardRead, f.FastForwardErr = true, failure })), stage("classify")},
 		{"DirtyWarp", at(steps(notOwed, func(f *fabriccore.PullFacts) { f.WarpDirtyRead, f.WarpDirty = true, true })), fetchedWarp(fabriccore.PullOutcome{WarpRefused: fabriccore.PullRefusalDirty})},
-		{"FastForwarded", at(forward, resetDone), fetchedWarp(fabriccore.PullOutcome{WarpAdvanced: true, NewWarpHEAD: "up"})},
+		{"FastForwarded", at(forward, resetDone), fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{WarpAdvanced: true, NewWarpHEAD: "up"}})},
 		{"ResetStage", at(steps(forward, func(f *fabriccore.PullFacts) { f.ResetErr = failure }), ran(fabriccore.OutcomeFailed, resetAction)), stage("reset")},
 		{"ReflogStage", at(steps(rewritten, func(f *fabriccore.PullFacts) { f.RewriteRead, f.RewriteErr = true, failure })), rewrittenStage("reflog")},
-		{"Rewound", at(steps(notPrime, func(f *fabriccore.PullFacts) { f.WarpBranchRead = true })), fetchedWarp(fabriccore.PullOutcome{RewriteDetected: true, WarpRefused: fabriccore.PullRefusalRewound})},
-		{"Unreached", at(steps(judged, func(f *fabriccore.PullFacts) { f.UnreachedRead, f.Unreached = true, "l" })), fetchedWarp(fabriccore.PullOutcome{RewriteDetected: true, WarpRefused: fabriccore.PullRefusalUnreached})},
+		{"Rewound", at(steps(notPrime, func(f *fabriccore.PullFacts) { f.WarpBranchRead = true })), fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{RewriteDetected: true}, WarpRefused: fabriccore.PullRefusalRewound})},
+		{"Unreached", at(steps(judged, func(f *fabriccore.PullFacts) { f.UnreachedRead, f.Unreached = true, "l" })), fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{RewriteDetected: true}, WarpRefused: fabriccore.PullRefusalUnreached})},
 		{"LoadIndexStage", at(steps(reached, func(f *fabriccore.PullFacts) { f.IndexErr = failure }), ran(fabriccore.OutcomeFailed, rebuildAction)), rewrittenStage("load-index")},
 		{"AnchorWalkStage", at(steps(indexed(1), func(f *fabriccore.PullFacts) { f.AnchorRead, f.AnchorErr = true, failure }), rebuilt), rewrittenStage("anchor-walk")},
-		{"NoSurvivingAnchor", at(steps(indexed(1), func(f *fabriccore.PullFacts) { f.AnchorRead = true }), rebuilt), fetchedWarp(fabriccore.PullOutcome{RewriteDetected: true, WarpRefused: fabriccore.PullRefusalNoAnchor})},
+		{"NoSurvivingAnchor", at(steps(indexed(1), func(f *fabriccore.PullFacts) { f.AnchorRead = true }), rebuilt), fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{RewriteDetected: true}, WarpRefused: fabriccore.PullRefusalNoAnchor})},
 		{"ReanchorStage", at(steps(anchored, func(f *fabriccore.PullFacts) { f.ReanchorCommitErr = failure }), rebuilt, resetDone, ran(fabriccore.OutcomeFailed, reanchorAction)),
-			fetchedWarp(fabriccore.PullOutcome{RewriteDetected: true, WarpAdvanced: true, NewWarpHEAD: "up", AnchorWarpSHA: "aw", AnchorWeftSHA: "ar", WarpStage: "reanchor", WarpErr: failure})},
+			fetchedWarp(fabriccore.PullOutcome{
+				PullResult: fabriclayout.PullResult{RewriteDetected: true, WarpAdvanced: true, NewWarpHEAD: "up", AnchorWarpSHA: "aw", AnchorWeftSHA: "ar"},
+				WarpStage:  "reanchor", WarpErr: failure,
+			})},
 		{"Reconciled", at(steps(anchored, func(f *fabriccore.PullFacts) { f.ReanchorSHA = "re" }), rebuilt, resetDone, ran(fabriccore.OutcomeDone, reanchorAction)),
-			fetchedWarp(fabriccore.PullOutcome{RewriteDetected: true, WarpAdvanced: true, NewWarpHEAD: "up", AnchorWarpSHA: "aw", AnchorWeftSHA: "ar", Reconciled: true, ReanchorWeftSHA: "re"})},
+			fetchedWarp(fabriccore.PullOutcome{PullResult: fabriclayout.PullResult{
+				RewriteDetected: true, WarpAdvanced: true, NewWarpHEAD: "up", AnchorWarpSHA: "aw", AnchorWeftSHA: "ar", Reconciled: true, ReanchorWeftSHA: "re",
+			}})},
 	})
 }

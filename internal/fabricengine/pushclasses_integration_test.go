@@ -301,8 +301,8 @@ func TestPushFailureClasses(t *testing.T) {
 
 		_, err := hubforge.OpenFabric(t, f.hub).PushBranch(fake.options(countingBackoff(&sleeps, nil)))
 
-		if !fabricengine.IsPushRejected(err) {
-			t.Errorf("push error = %v; want IsPushRejected", err)
+		if !errors.Is(err, gitrepo.ErrPushRejected) {
+			t.Errorf("push error = %v; want gitrepo.ErrPushRejected", err)
 		}
 		record := requireOneFailedPush(t, f.hub.Location.HubPath, "code", fabriclayout.PushFailureOther)
 		if want := "(pre-receive hook declined)"; !strings.Contains(record.Error, want) {

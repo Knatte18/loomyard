@@ -3,6 +3,8 @@
 
 package fabriccore
 
+import "github.com/Knatte18/loomyard/internal/fabriclayout"
+
 const (
 	// FieldPullOpening is whether a merge record stands.
 	FieldPullOpening Field = "pull_opening"
@@ -191,11 +193,12 @@ const (
 )
 
 // PullOutcome is what a pull did with each side and what stopped it.
+// It embeds the result the pull reports, which the verdict fills but for the seam warning and the mutation record.
 type PullOutcome struct {
+	fabriclayout.PullResult
 	MergeInProgress bool
 	OpeningErr      error
 
-	WeftPulled bool
 	// WeftWarned is a failed fast-forward the pull goes past.
 	WeftWarned error
 	// WeftErr is a records failure that ends the pull before the code side.
@@ -204,15 +207,6 @@ type PullOutcome struct {
 	StopPaths []string
 	// StopCause is the failure behind a dirty or conflict stop.
 	StopCause error
-
-	WarpFetched     bool
-	WarpAdvanced    bool
-	NewWarpHEAD     string
-	RewriteDetected bool
-	AnchorWarpSHA   string
-	AnchorWeftSHA   string
-	ReanchorWeftSHA string
-	Reconciled      bool
 
 	WarpRefused PullRefusal
 	// WarpStage names the code step that failed, and WarpErr is its failure.

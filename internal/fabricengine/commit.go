@@ -53,19 +53,8 @@ var spawnDetachedPushFn = SpawnDetachedPush
 // It commits each side under one combined write lock, taken whenever a commit is about to land, warp-only included.
 // The lock is released before the push is spawned.
 //
-// Commit hard-errors, before taking any lock, when the never-committed bucket is non-empty.
-// The error names the first such path.
-// A caller passing a path under a never-committed directory has a bug that must surface:
-// dropping the path would hide it, and committing it would break the never-committed contract.
-// Because the check precedes the lock, a rejected call mutates nothing and spawns no push.
-//
-// Commit also refuses, before any lock, a call that would add a secret file on either side.
-// A secret file is a new path the side's file list reaches, untracked or staged as added.
-// It matches a pattern lym ships or one fabric.secret_paths adds.
-// The error names every such path with its pattern; a tracked file is never refused.
-//
-// The weft side is taken when there are weft files or snapshot tags, unless opts.SkipGit is set.
-// Snapshot tags force a weft commit: an empty one carries the tags when there is nothing else to commit.
+// A never-committed path or a secret file is refused before any lock,
+// so a rejected call mutates nothing and spawns no push.
 // Commit(nil, msg, tags, opts) is a supported call: it records a baseline under those tags without weft content.
 //
 // Commit spawns the async, fire-and-forget push of whatever landed via spawnDetachedPushFn.
@@ -122,11 +111,11 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	if recordExists {
 		return fabriclayout.CommitResult{}, &ErrMergeInProgress{}
 	}
-	foreignState, err := f.foreignMergeStatePresent()
+	foreignProbes, err := f.readForeignProbes()
 	if err != nil {
 		return fabriclayout.CommitResult{}, err
 	}
-	if foreignState {
+	if foreignProbes.Present() {
 		return fabriclayout.CommitResult{}, &ErrForeignMergeState{}
 	}
 

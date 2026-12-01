@@ -201,13 +201,8 @@ func ffWorktree(rec *Mutations, worktree, originHead string) (state fabriclayout
 // reconcileRecordsBranch brings the records branch checked out at worktree up to originHead.
 // It takes its write lock and then its push lock through waitRecordsLocks, which waits on the push lock for opts' bound.
 // bolt names the board checkout, replayed by entry; any other records branch is a weft, replayed by commit.
-// A lock still held returns BranchBusy naming it, and nothing moves.
-// A branch behind origin is fast-forwarded.
 // A branch both sides moved has its local commits replayed onto origin's, with ended told to the replay.
-// A replay that stops on a conflict returns BranchDiverged naming the conflicting paths and the local commits.
-// A replay that an uncommitted change blocks returns BranchDirty.
-// A branch the locks found already level or ahead is returned as that, unmoved.
-// A moved branch returns BranchLevel, or BranchAhead when replayed commits sit on origin's head, with Moved set.
+// A lock still held returns BranchBusy naming it, and nothing moves.
 func reconcileRecordsBranch(rec *Mutations, l *lymcwd.Location, worktree, originHead string, ended EndedSet, bolt bool, opts ReconcileOptions) (fabriclayout.BranchOutcome, error) {
 	var outcome fabriclayout.BranchOutcome
 	var facts fabriccore.RecordsMoveFacts
@@ -518,17 +513,7 @@ func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var recorded []string
-	for _, slug := range pairs {
-		found, err := runRecorded(prime, slug)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			recorded = append(recorded, slug)
-		}
-	}
-	return recorded, nil
+	return recordedAmong(prime, pairs)
 }
 
 // readOriginEnded reads which runs origin has ended, from origin's Bolt tip and its history, before any replay.
@@ -618,15 +603,5 @@ func addLocalCreatedStamps(board *gitrepo.Repo, slugs []string, created map[stri
 	if err != nil {
 		return err
 	}
-	runs, err := ledgerRunsAt(board, ledger, head)
-	if err != nil {
-		return fmt.Errorf("%s at %s: %w", ledger.File(), head, err)
-	}
-	for _, run := range runs {
-		if _, stamped := created[run.Slug]; stamped || run.Created.IsZero() || !slices.Contains(slugs, run.Slug) {
-			continue
-		}
-		created[run.Slug] = run.Created.UTC().Format(time.RFC3339)
-	}
-	return nil
+	return addLedgerCreatedStamps(board, ledger, head, created, false, func(slug string) bool { return slices.Contains(slugs, slug) })
 }
