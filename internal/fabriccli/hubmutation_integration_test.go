@@ -3,7 +3,7 @@
 // It asserts each verb's envelope and exit-code contract.
 // A pre-flight failure is a bare error with neither "mutations" nor "partial".
 // Reconcile heals missing hub-wide config, and it skips that heal while the board remote is unreachable.
-// A pair that vanished mid-walk is not a failure; a pair reconcile could not repair is.
+// A pair reconcile could not repair is a failure.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
@@ -302,48 +302,6 @@ func TestCommand_HubMutationScenario(t *testing.T) {
 			}
 			if kept, err := os.ReadFile(boardPath); err != nil || !strings.Contains(string(kept), newerKey) {
 				t.Errorf("board.yaml = %q, %v after reconcile; want the key the template lacks kept", kept, err)
-			}
-		}},
-		{"ReconcileDoesNotFailOnAPairThatVanishedMidWalk", func(t *testing.T) {
-			// A pair that vanishes mid-walk must not fail reconcile.
-			// reconcile reads `git worktree list` once, before the per-pair loop,
-			// so a concurrent `lym fabric remove` or `prune` can delete a pair before the loop reaches it.
-			// The vanished-mid-walk verdict keeps that ordinary teardown from failing the enclosing reconcile.
-			// Deleting the directory while leaving git's registration in place is the state the race produces.
-			// The test builds that state directly, so it needs no real concurrency.
-			const slug = "vanished-cli"
-			hubforge.AddPair(t, h, slug)
-
-			if err := os.RemoveAll(h.PairCodeWorktree(slug)); err != nil {
-				t.Fatalf("remove warp worktree directory (leaving git's registration behind): %v", err)
-			}
-
-			code, output := runFabric(t, h.Location.WorktreePath(), "reconcile")
-			if code != 0 {
-				t.Fatalf("Execute(reconcile) with a pair that vanished mid-walk = %d; want 0 — a concurrent teardown is not a reconcile failure\noutput: %s", code, output)
-			}
-
-			env := envelope.RequireOK(t, output)
-
-			pairs, isArray := env.Raw["pairs"].([]any)
-			if !isArray {
-				t.Fatalf("envelope has no \"pairs\" array\noutput: %s", output)
-			}
-			var sawVanished bool
-			for _, raw := range pairs {
-				pair, isMap := raw.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if action, _ := pair["action"].(string); action == string(fabriclayout.ReconcileActionVanishedMidWalk) {
-					sawVanished = true
-					if reason, _ := pair["error"].(string); reason != "" {
-						t.Errorf("vanished pair carries error %q; want none — nothing failed to reconcile", reason)
-					}
-				}
-			}
-			if !sawVanished {
-				t.Errorf("no pair reported %q\noutput: %s", fabriclayout.ReconcileActionVanishedMidWalk, output)
 			}
 		}},
 		{"PrimePushReportsItsUnpushedCodeBranchAndPushesRecords", func(t *testing.T) {

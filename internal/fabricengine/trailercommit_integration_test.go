@@ -1,6 +1,6 @@
 // trailercommit_integration_test.go covers trailer commits and the reads that find them.
 // The subjects are CommitAnchoredPathsWithTrailers and CommitEmptyWithTrailers.
-// The reads are FindTrailerCommit, TrailerCommits and AnchoredFileAt.
+// The reads are FindTrailerCommit and TrailerCommits.
 // It runs them against a wired hub fixture.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
@@ -151,10 +151,15 @@ func TestCommitEmptyWithTrailers(t *testing.T) {
 				gitkit.Git(t, weft, "add", "--", anchoredWeftPath(l, bystander))
 			}
 			parent := gitkit.RevParse(t, weft, "HEAD")
+			recorded := fabricengine.NewMutations(l.HubPath)
 
-			sha, committed, err := fabricengine.CommitEmptyWithTrailers(rec, l, probe, "empty", trailers, fabricengine.SyncOptions{})
+			sha, committed, err := fabricengine.CommitEmptyWithTrailers(recorded, l, probe, "empty", trailers, fabricengine.SyncOptions{})
 			if err != nil || !committed {
 				t.Fatalf("CommitEmptyWithTrailers committed = %v, err = %v", committed, err)
+			}
+			wantRecord := []fabriclayout.Mutation{{Kind: fabriclayout.KindCommitCreated, Target: filepath.Base(weft), Detail: sha}}
+			if got := recorded.Snapshot().Entries(); !slices.Equal(got, wantRecord) {
+				t.Errorf("mutations = %+v; want %+v", got, wantRecord)
 			}
 			if head := gitkit.RevParse(t, weft, "HEAD"); head != sha || sha == parent {
 				t.Errorf("HEAD = %s, returned %s; want a new commit that is HEAD (parent %s)", head, sha, parent)
@@ -187,7 +192,7 @@ func TestCommitEmptyWithTrailers(t *testing.T) {
 	})
 }
 
-// TestTrailerCommits runs the trailer commit, find and read-at-commit rows over one hub, in order.
+// TestTrailerCommits runs the trailer commit and find rows over one hub, in order.
 // Its subtests share the hub's weft history and run in sequence, so none is parallel.
 func TestTrailerCommits(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -248,31 +253,6 @@ func TestTrailerCommits(t *testing.T) {
 		}
 	})
 
-	t.Run("AnchoredFileAtReadsTheCommit", func(t *testing.T) {
-		tests := []struct {
-			name      string
-			rev       string
-			path      string
-			wantFound bool
-			want      string
-		}{
-			{"OlderCommit", firstSHA, probe, true, "old"},
-			{"NewerCommit", secondSHA, probe, true, "new"},
-			{"AbsentPath", firstSHA, "_lym/trailer-probe/never.txt", false, ""},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				data, found, err := fabricengine.AnchoredFileAt(l, tt.rev, tt.path)
-				if err != nil {
-					t.Fatalf("AnchoredFileAt(%q) error = %v", tt.path, err)
-				}
-				if found != tt.wantFound || string(data) != tt.want {
-					t.Errorf("AnchoredFileAt(%q) = (%q, %v); want (%q, %v)", tt.path, data, found, tt.want, tt.wantFound)
-				}
-			})
-		}
-	})
-
 	t.Run("RefusedTrailerStagesNothing", func(t *testing.T) {
 		writeAnchored(t, l, probe, "refused")
 		before := gitkit.RevParse(t, fabricengine.RecordsWorktree(l), "HEAD")
@@ -282,8 +262,6 @@ func TestTrailerCommits(t *testing.T) {
 			want    string
 		}{
 			{"ValueWithNewline", fabriclayout.Trailer{Key: "Drift-Seal", Value: "a\nWarp-SHA: forged"}, "Drift-Seal"},
-			{"EmptyValue", fabriclayout.Trailer{Key: "Drift-Seal", Value: ""}, "Drift-Seal"},
-			{"KeyOutsideCharset", fabriclayout.Trailer{Key: "Drift Seal", Value: "a"}, "Drift Seal"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

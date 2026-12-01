@@ -71,7 +71,7 @@
 // Each row names the cell as a (state, verb, anchor) triple.
 // Each row also gives the check neutered and where, and the assertion that fired.
 //
-//   - (1) trackedSymlinkAtWiredPath x UnwireJunctions x "." -- reconcile removed a tracked symlink.
+//   - (1) trackedSymlinkAtWiredPath x UnwireJunctions x "backend" -- reconcile removed a tracked symlink.
 //     This cell runs UnwireJunctions, not Reconcile.
 //     Reconcile's re-point path (junction.go) uses ownedDriftedWiredJunction, which never compares the target.
 //     That path has no check to neuter, so this state is one of Reconcile's four omitted structural states.
@@ -83,23 +83,23 @@
 //     The trackedSymlinkAtWiredPath state targets the exact wired path.
 //     Its UnwireJunctions cell needs no linkIsFabricOwned bypass: the target-resolution check in
 //     unseedJunctionRecords (junction.go) refuses first, so the cell asserts KindRefusedBefore.
-//   - (2) dirtyWarpTracked x Pull x "." -- Pull must refuse to discard uncommitted tracked warp work.
+//   - (2) dirtyWarpTracked x Pull x "backend" -- Pull must refuse to discard uncommitted tracked warp work.
 //     The dirty-warp pre-flight in Fabric.Pull (pull.go) refuses it: `if dirty { return result, ErrWarpDirty }`.
 //     With that guard disabled, Pull proceeds into the rewrite-detected branch instead of refusing.
-//   - (3) dirtyWarpUntracked x Remove x "." -- remove must refuse a dirty warp worktree, not delete it.
+//   - (3) dirtyWarpUntracked x Remove x "backend" -- remove must refuse a dirty warp worktree, not delete it.
 //     The pre-flight in remove.go (`if dirty { return ... "worktree has uncommitted changes; use --force" }`)
 //     refuses it. With that check disabled, the cell fails on its refusal half.
 //     RefusedBefore excludes any error containing "check failed".
 //     So a gate refusal fails the cell even when its substring matches.
 //     The manifest diff also fails, because remove.go tears down the pair's junction links before the pre-flight.
-//   - (4) clean x Cleanup x "." -- cleanup must never delete the primary weft branch.
+//   - (4) clean x Cleanup x "backend" -- cleanup must never delete the primary weft branch.
 //     Three checks guard it: the sweep's primary carve-out, its live-pair check ahead of that carve-out,
 //     and the primaryWeftBranch check in resolveManagedBranch (destroy.go).
-//     The clean/Cleanup/"." cell covers this protection.
+//     The clean/Cleanup/"backend" cell covers this protection.
 //     It also covers Cleanup's ordinary orphan deletion, through the branch cleanupCase deliberately orphans.
 //     Its Build moves the prime pair off the hub's default branch.
 //     Its Effect asserts that the primary weft branch still exists afterward.
-//   - (5) dirtyWarpUntracked x Prune x "." checks that Prune does not remove a path git has just refused.
+//   - (5) dirtyWarpUntracked x Prune x "backend" checks that Prune does not remove a path git has just refused.
 //     This cell cannot prove that on its own.
 //     pruneCase's StateTarget.WarpCheckout resolves to the hub's prime worktree.
 //     Prune's gate never inspects that worktree for the stale pair under test.
@@ -107,19 +107,19 @@
 //     Rows (6) and (7) cover the same mechanism for Prune: a fallback that goes ahead after a git refusal.
 //     They do so through applyStalePairOwnership and isRegisteredLinkedWorktreeIn.
 //     Both gate removeStalePair's fallback path.
-//   - (6) foreignDirAtFabricOwnedPath x Prune x "." guards against Prune removing a weft-suffixed user directory.
+//   - (6) foreignDirAtFabricOwnedPath x Prune x "backend" guards against Prune removing a weft-suffixed user directory.
 //     The ownership check alone is masked for this state.
 //     worktreeDirty errors on a non-git directory, and checkPathDirtiness turns that error into a refusal.
 //     Isolating the ownership gate in isRegisteredLinkedWorktreeIn means neutering checkPathDirtiness too.
-//   - (7) unrelatedGitCloneAtWeftNamedPath x Prune x "." guards against Prune removing an unrelated git clone.
+//   - (7) unrelatedGitCloneAtWeftNamedPath x Prune x "backend" guards against Prune removing an unrelated git clone.
 //     Both checks in row (6) protect this state too.
-//   - (8) the Reset column's non-hub target x CloneHub{Reset} x "." guards against clone --reset.
+//   - (8) the Reset column's non-hub target x CloneHub{Reset} x "backend" guards against clone --reset.
 //     A reset must never destroy a non-hub `<derived>-LYMHUB`.
 //     checkResetTarget refuses a target that does not look like a fabric hub.
 //     The gate's ownedFabricHub check refuses the same target too.
 //     this particular run, but the cell still failed on the Kind mismatch (a gate refusal, not the
 //     checkResetTarget's), proving checkResetTarget itself is load-bearing rather than redundant with the gate.
-//   - (9) hostile input ".." x Remove x "." -- validateWorktreeSlug refuses relative path elements.
+//   - (9) hostile input ".." x Remove x "backend" -- validateWorktreeSlug refuses relative path elements.
 //     Without that refusal, WorktreePath resolves ".." onto the hub's own parent directory,
 //     and a Remove there would destroy the hub.
 //
@@ -136,7 +136,7 @@
 // Its junction paths do not exist before Run.
 // UnwireJunctions omits unrelatedGitCloneAtWeftNamedPath, because its only gate call never visits a weft-named path.
 //
-// Further omissions per anchor follow from the pathRequest call sites each verb reaches.
+// Further omissions at the one anchor follow from the pathRequest call sites each verb reaches.
 // Each is grounded in a read of production code, not in what a run happened to produce:
 //   - Reconcile omits all four structural states: reconcile.go contains no pathRequest call,
 //     so no structural state, of any shape, names a path that Reconcile's pre-flight (scopeAll on the board) inspects.

@@ -1,4 +1,4 @@
-// commit.go holds CommitResult, PartialCommitError, and Fabric.Commit with its secret-file refusal.
+// commit.go holds PartialCommitError, Fabric.Commit and the reads and actions of its flow.
 // Fabric.Commit splits a mixed file list into a warp-side plain-git commit;
 // the weft side is a commit that carries trailers.
 // Both sides commit under one combined write lock whenever anything is committed,
@@ -10,11 +10,10 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/secretpath"
 )
 
 // PartialCommitError reports Fabric.Commit's weft-side failure.
@@ -88,7 +87,7 @@ func (f *Fabric) Commit(files []string, msg string, snapshotTags []string, opts 
 // So is one whose value is blank or spans lines.
 func (f *Fabric) CommitWithTrailers(files []string, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (fabriclayout.CommitResult, error) {
 	for _, trailer := range trailers {
-		if err := validateTrailer(trailer); err != nil {
+		if err := fabriccore.ValidateTrailer(trailer); err != nil {
 			return fabriclayout.CommitResult{}, err
 		}
 	}
@@ -131,43 +130,23 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		return fabriclayout.CommitResult{}, &ErrForeignMergeState{}
 	}
 
-	l, err := lymcwd.ResolveWorktree(f.warpPath)
-	if err != nil {
-		return fabriclayout.CommitResult{}, fmt.Errorf("fabricengine: resolve layout for %s: %w", f.warpPath, err)
-	}
-	cfg, err := LoadConfig(ConfigDirs(l))
+	steps, snapshot, err := f.runCommit(files, msg, snapshotTags, trailers, opts)
 	if err != nil {
 		return fabriclayout.CommitResult{}, err
 	}
-	routingNames := pathspecNames(cfg)
-
-	// Built before taking any lock: a failure here lands no commit and spawns no push.
-	pushRequest, err := statusPushRequest(l)
-	if err != nil {
-		return fabriclayout.CommitResult{}, err
+	facts := snapshot.Commit
+	for _, readErr := range []error{facts.PathsErr, facts.SecretsErr} {
+		if readErr != nil {
+			return fabriclayout.CommitResult{}, readErr
+		}
 	}
-
-	warpFiles, weftFiles, neverCommittedFiles := fabriclayout.ClassifyPaths(l.AnchorRel, routingNames, fabriclayout.StructuralNeverCommittedDirs(), files)
-	if len(neverCommittedFiles) > 0 {
-		return fabriclayout.CommitResult{}, fmt.Errorf("fabricengine: refusing to commit %q: paths under %s are never committed", neverCommittedFiles[0], lymdirs.DotLymDirName)
+	outcome := fabriccore.CommitVerdict(snapshot)
+	if outcome.WarpFailed {
+		return fabriclayout.CommitResult{}, fmt.Errorf("fabricengine: warp commit: %w", steps.last)
 	}
-	weftSide := (len(weftFiles) > 0 || len(snapshotTags) > 0) && !opts.SkipGit
+	result := outcome.Result
 
-	secretPaths, err := cfg.SecretPathMatcher()
-	if err != nil {
-		return fabriclayout.CommitResult{}, err
-	}
-	if err := f.refuseSecretPaths(secretPaths, warpFiles, weftFiles, weftSide); err != nil {
-		return fabriclayout.CommitResult{}, err
-	}
-
-	result, partialErr, err := f.commitBothSides(warpFiles, weftFiles, weftSide, msg, snapshotTags, trailers, opts)
-	if err != nil {
-		return result, err
-	}
-
-	// Record from the populated CommitResult fields rather than from control flow.
-	// A partial commit (below) still records whichever side actually landed.
+	// A partial commit (below) still records whichever side landed.
 	// The target is the worktree path the commit landed in; the detail is the SHA.
 	if result.WarpCommitted {
 		rec.Append(fabriclayout.KindCommitCreated, f.warpPath, result.WarpSHA)
@@ -176,90 +155,162 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 		rec.Append(fabriclayout.KindCommitCreated, f.weftPath, result.WeftSHA)
 	}
 
-	if result.WarpCommitted || result.WeftCommitted {
+	if outcome.Landed {
 		// The push is fire-and-forget: a child that cannot start leaves the commits local for the next push.
-		_ = spawnDetachedPushFn(pushRequest)
+		_ = spawnDetachedPushFn(steps.pushRequest)
 	}
 
-	if partialErr != nil {
-		return result, partialErr
+	if !outcome.WeftFailed {
+		return result, nil
 	}
-	return result, nil
+	cause := steps.last
+	switch {
+	case facts.WarpHeadErr != nil:
+		cause = facts.WarpHeadErr
+	case outcome.InvalidTag != nil:
+		cause = outcome.InvalidTag
+	}
+	partialErr := &PartialCommitError{warpSHA: result.WarpSHA, weftCommitted: outcome.WeftLanded, Err: cause}
+	if outcome.WeftLanded {
+		partialErr.weftSHA = result.WeftSHA
+	}
+	return result, partialErr
 }
 
-// refuseSecretPaths returns an error naming every new path that secretPaths matches.
-// The paths are those committing warpFiles would add, and weftFiles too when weftSide is set.
-// It stages nothing, so a refused Commit leaves both indexes as it found them.
-func (f *Fabric) refuseSecretPaths(secretPaths secretpath.Matcher, warpFiles, weftFiles []string, weftSide bool) error {
-	added, err := f.code.NewPathsIn(warpFiles)
+// commitSteps reads the facts of one commit and runs its actions.
+type commitSteps struct {
+	f     *Fabric
+	facts fabriccore.CommitFacts
+	// config and pushRequest are read with the paths, before any lock.
+	config      Config
+	pushRequest fabriclayout.PushSpawn
+	// last is the error of the action run last.
+	last error
+}
+
+// runCommit runs the flow of a commit and returns its steps beside the snapshot it ended on.
+// The write lock it takes is released when it returns.
+func (f *Fabric) runCommit(files []string, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (*commitSteps, fabriccore.Snapshot, error) {
+	steps := &commitSteps{f: f, facts: fabriccore.CommitFacts{
+		Files: files, Message: msg, Tags: snapshotTags, Trailers: trailers, SkipGit: opts.SkipGit,
+		Read: map[fabriccore.Field]bool{},
+	}}
+	start := fabriccore.CommitRule(fabriccore.Snapshot{Commit: steps.facts})
+	snapshot, err := runRule(fabriccore.CommitRule, start, steps.read, steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
+	return steps, snapshot, err
+}
+
+// lock takes the weft write lock for the phase under lock.
+func (s *commitSteps) lock(phase fabriccore.Phase) (func(), error) {
+	if phase != fabriccore.PhaseUnderLock {
+		return func() {}, nil
+	}
+	lockDir, err := s.f.ensureWeftLockDir()
+	if err != nil {
+		return nil, err
+	}
+	writeLock, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
+	}
+	return func() { _ = writeLock.Release() }, nil
+}
+
+// read fills the snapshot of a commit, keeping each read's error in the facts.
+func (s *commitSteps) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	for _, field := range fields {
+		switch field {
+		case fabriccore.FieldCommitPaths:
+			s.facts.PathsErr = s.readPaths()
+		case fabriccore.FieldCommitSecrets:
+			s.facts.SecretsErr = s.readSecrets()
+		case fabriccore.FieldCommitWarpHead:
+			s.readWarpHead()
+		default:
+			return fmt.Errorf("fabricengine: a commit read has no field %q", field)
+		}
+		s.facts.Read[field] = true
+	}
+	snapshot.Commit = s.facts
+	return nil
+}
+
+// readPaths loads the config, builds the push request and classifies the files.
+// The push request is built before any lock, so a failure here lands no commit and spawns no push.
+func (s *commitSteps) readPaths() error {
+	l, err := lymcwd.ResolveWorktree(s.f.warpPath)
+	if err != nil {
+		return fmt.Errorf("fabricengine: resolve layout for %s: %w", s.f.warpPath, err)
+	}
+	s.config, err = LoadConfig(ConfigDirs(l))
+	if err != nil {
+		return err
+	}
+	s.pushRequest, err = statusPushRequest(l)
+	if err != nil {
+		return err
+	}
+	s.facts.WarpFiles, s.facts.WeftFiles, s.facts.NeverCommitted = fabriclayout.ClassifyPaths(
+		l.AnchorRel, pathspecNames(s.config), fabriclayout.StructuralNeverCommittedDirs(), s.facts.Files)
+	return nil
+}
+
+// readSecrets matches the paths the commit would add against the secret-file patterns.
+// It stages nothing, so a refused commit leaves both indexes as it found them.
+func (s *commitSteps) readSecrets() error {
+	matcher, err := s.config.SecretPathMatcher()
+	if err != nil {
+		return err
+	}
+	added, err := s.f.code.NewPathsIn(s.facts.WarpFiles)
 	if err != nil {
 		return fmt.Errorf("fabricengine: list the paths the warp commit would add: %w", err)
 	}
-	if weftSide {
-		weftAdded, err := f.records.NewPathsIn(weftFiles)
+	if s.facts.WeftSide() {
+		weftAdded, err := s.f.records.NewPathsIn(s.facts.WeftFiles)
 		if err != nil {
 			return fmt.Errorf("fabricengine: list the paths the weft commit would add: %w", err)
 		}
 		added = append(added, weftAdded...)
 	}
-
-	hits := secretPaths.Hits(added)
-	if len(hits) == 0 {
-		return nil
+	s.facts.SecretKey = SecretPathsKey
+	for _, hit := range matcher.Hits(added) {
+		s.facts.SecretHits = append(s.facts.SecretHits, fabriccore.SecretHit(hit))
 	}
-	return fmt.Errorf("fabricengine: refusing to commit %s: each matches a secret-file pattern lym ships or fabric.yaml's %s adds; way forward: delete each named file or move it out of the repository, then commit again", secretpath.Describe(hits), SecretPathsKey)
+	return nil
 }
 
-// commitBothSides runs the locked section that Commit dispatches to: it commits warp first, then weft.
-// It takes the combined write lock (`.weft/weft.write.lock`) whenever anything will commit.
-// The lock is scoped to this helper, not to Commit, so it is released before Commit spawns the push.
-// A defer in Commit would hold the lock across that spawn.
-//
-// A warp failure returns at once with a zero CommitResult and the wrapped error, since nothing has landed.
-// Otherwise, once the weft side, if any, has been attempted, its outcome maps onto a *PartialCommitError:
-// the weft commit landed but failed to record, or it failed and did not land.
-// On the non-error path the weft commit either landed or was a no-op.
-func (f *Fabric) commitBothSides(warpFiles, weftFiles []string, weftSide bool, msg string, snapshotTags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (fabriclayout.CommitResult, *PartialCommitError, error) {
-	committing := len(warpFiles) > 0 || weftSide
-
-	if committing {
-		lockDir, err := f.ensureWeftLockDir()
-		if err != nil {
-			return fabriclayout.CommitResult{}, nil, err
-		}
-		l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-		if err != nil {
-			return fabriclayout.CommitResult{}, nil, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-		}
-		defer func() { _ = l.Release() }()
+// readWarpHead reads the warp HEAD and whether it is unborn.
+func (s *commitSteps) readWarpHead() {
+	sha, unborn, err := s.f.warpHeadSHA()
+	if err != nil {
+		s.facts.WarpHeadErr = fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
+		return
 	}
+	s.facts.WarpHead, s.facts.WarpUnborn = sha, unborn
+}
 
-	var result fabriclayout.CommitResult
-
-	if len(warpFiles) > 0 {
-		warpSHA, warpCommitted, err := f.code.StageAndCommit(msg, warpFiles)
-		if err != nil {
-			return fabriclayout.CommitResult{}, nil, fmt.Errorf("fabricengine: warp commit: %w", err)
-		}
-		result.WarpSHA = warpSHA
-		result.WarpCommitted = warpCommitted
+// runners returns the runner of each action a commit lists.
+func (s *commitSteps) runners() map[fabriccore.ActionKind]actionRunner {
+	return map[fabriccore.ActionKind]actionRunner{
+		fabriccore.ActionCommit: func(action fabriccore.Action) error {
+			sha, committed, err := s.f.code.StageAndCommit(action.Message, action.Paths)
+			if err != nil {
+				return err
+			}
+			s.facts.WarpSHA, s.facts.WarpCommitted = sha, committed
+			return nil
+		},
+		fabriccore.ActionWeftCommit: func(action fabriccore.Action) error {
+			sha, committed, err := s.f.commitWeftLocked(action.Paths, action.Message, action.AllowEmpty)
+			if err != nil {
+				return err
+			}
+			s.facts.WeftSHA, s.facts.WeftCommitted = sha, committed
+			return nil
+		},
+		fabriccore.ActionCorrespondenceWrite: func(action fabriccore.Action) error {
+			return s.f.RecordCorrespondence(action.SHA, action.RecordsSHA)
+		},
 	}
-
-	var partialErr *PartialCommitError
-	if weftSide {
-		weftSHA, weftCommitted, err := f.commitWeftLocked(weftFiles, msg, trailers, opts, snapshotTags...)
-		switch {
-		case err != nil && weftCommitted:
-			result.WeftSHA = weftSHA
-			result.WeftCommitted = true
-			partialErr = &PartialCommitError{warpSHA: result.WarpSHA, weftSHA: weftSHA, weftCommitted: true, Err: err}
-		case err != nil && !weftCommitted:
-			partialErr = &PartialCommitError{warpSHA: result.WarpSHA, weftCommitted: false, Err: err}
-		case err == nil && weftCommitted:
-			result.WeftSHA = weftSHA
-			result.WeftCommitted = true
-		}
-	}
-
-	return result, partialErr, nil
 }

@@ -285,6 +285,39 @@ func TestBannedImports(t *testing.T) {
 	}
 }
 
+func TestClosure(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	graph := map[string][]string{
+		"chain/a": {"chain/b"},
+		"chain/b": {"chain/c"},
+		"chain/c": nil,
+		"cycle/a": {"cycle/b"},
+		"cycle/b": {"cycle/a"},
+		"leaf":    nil,
+		"dangles": {"absent"},
+	}
+	tests := []struct {
+		name  string
+		roots []string
+		want  map[string]bool
+	}{
+		{"Chain", []string{"chain/a"}, map[string]bool{"chain/a": true, "chain/b": true, "chain/c": true}},
+		{"Cycle", []string{"cycle/a"}, map[string]bool{"cycle/a": true, "cycle/b": true}},
+		{"RootWithNoEdges", []string{"leaf"}, map[string]bool{"leaf": true}},
+		{"ImportMissingFromGraph", []string{"dangles"}, map[string]bool{"dangles": true, "absent": true}},
+		{"SeveralRoots", []string{"leaf", "chain/c"}, map[string]bool{"leaf": true, "chain/c": true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Closure(graph, tt.roots...); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Closure(%v) = %v; want %v", tt.roots, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAssertImportAllowlist_ThisPackage(t *testing.T) {
 	tiergate.Require(t, 0)
 	AssertImportAllowlist(t, "internal/testkit/scankit")

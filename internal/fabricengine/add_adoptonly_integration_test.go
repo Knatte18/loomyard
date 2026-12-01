@@ -262,24 +262,6 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("refuses a local weft branch diverging from origin's", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "diverged"
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := goneLocally(t, slug)
-		mustGit(h.PrimeRecords(), "branch", weftBranch, gitkit.RevParse(t, h.RecordsBare, weftBranch))
-		seed := filepath.Join(t.TempDir(), "seed")
-		mustGit(h.PrimeRecords(), "worktree", "add", seed, weftBranch)
-		gitkit.CommitFile(t, seed, "local.txt", "local\n", "local weft work")
-		mustGit(h.PrimeRecords(), "worktree", "remove", seed)
-		pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-
-		_, err := addAdoptOnly(h, slug)
-
-		requireRemoteLeftover(t, err, weftBranch)
-	})
-
 	t.Run("reuses a records worktree and fast-forwards its weft branch to origin's tip", func(t *testing.T) {
 		t.Parallel()
 

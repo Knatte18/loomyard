@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -30,7 +29,6 @@ func landOn(t *testing.T, dir, run string) string {
 // hubWithPushedPrimeCode returns a hub whose prime code branch is on origin with an upstream, and that branch.
 func hubWithPushedPrimeCode(t *testing.T) (*hubforge.Hub, string) {
 	t.Helper()
-	boardkit.InstallReplay(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	gitkit.Git(t, h.PrimeWorktree(), "push", "-q", "-u", "origin", "HEAD")
 	return h, gitkit.CurrentBranch(t, h.PrimeWorktree())

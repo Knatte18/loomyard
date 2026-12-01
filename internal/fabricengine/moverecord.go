@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -64,31 +65,19 @@ func MoveInProgress(slug, weftPath string) (wayForward string, standing bool, er
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: probe the move lock in %s: %w", weftPath, err)
 	}
-	rerun := fmt.Sprintf("`lym fabric anchor %s --set %s`", slug, record.B)
-	if !acquired {
-		if !recordNamesLiveHolder(record) {
-			return startingMoveStop(slug) + ", then run the verb again", true, nil
+	if acquired {
+		if err := moveLock.Release(); err != nil {
+			return "", false, fmt.Errorf("fabricengine: release the move lock probe in %s: %w", weftPath, err)
 		}
-		return fmt.Sprintf("a change of the anchor of %s from %s to %s is in progress in process %d; wait for it to end, then run %s",
-			slug, record.A, record.B, record.PID, rerun), true, nil
 	}
-	if err := moveLock.Release(); err != nil {
-		return "", false, fmt.Errorf("fabricengine: release the move lock probe in %s: %w", weftPath, err)
-	}
-	return fmt.Sprintf("a change of the anchor of %s from %s to %s was interrupted; run %s to finish it",
-		slug, record.A, record.B, rerun), true, nil
+	holderLive := !acquired && recordNamesLiveHolder(record)
+	return fabriccore.MoveRecordWayForward(slug, record, !acquired, holderLive), true, nil
 }
 
 // recordNamesLiveHolder reports whether the process and start time in record are a live process, the one that holds the move lock.
 // A record left by a killed run, or not yet rewritten by the run that now holds the lock, names none.
 func recordNamesLiveHolder(record fabriclayout.MoveRecord) bool {
 	return parentlock.ProcessAlive(record.PID, record.StartTime)
-}
-
-// startingMoveStop words the stop for a move lock held by a change that has not yet written its record.
-// The holder's target is unknown to a reader of the stale record, so the stop names no re-run.
-func startingMoveStop(slug string) string {
-	return fmt.Sprintf("a change of the anchor of %s is starting in another process; wait for it to end", slug)
 }
 
 // moveRecordStop returns the stop for a weft worktree that carries a move record, and nil when it does not.

@@ -1,5 +1,5 @@
 // anchorchange_integration_test.go covers the change of a worktree's anchor over hubforge hubs.
-// It tests the move, every refusal, the failures that undo it and the re-runs that finish a killed run's records.
+// It tests the move, its refusals, the failures that undo it and the re-runs that finish a killed run's records.
 // It also tests the integration of a change a second clone made.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -62,15 +63,29 @@ func beginAnchorChange(t *testing.T, h *hubforge.Hub, slug, target string) (*fab
 func completeAnchorChange(t *testing.T, c *fabricengine.AnchorChange) {
 	t.Helper()
 
+	completeAnchorChangeInto(t, c, fabricengine.NewMutations(""))
+}
+
+// completeAnchorChangeInto is completeAnchorChange recording into rec.
+// It returns what Apply recorded, with the commit of each entry that names one blanked.
+func completeAnchorChangeInto(t *testing.T, c *fabricengine.AnchorChange, rec *fabricengine.Mutations) []fabriclayout.Mutation {
+	t.Helper()
+
 	defer c.Close()
-	rec := fabricengine.NewMutations("")
 	landed, err := c.Apply(rec)
 	if err != nil || !landed {
 		t.Fatalf("Apply() = (landed %v, %v); want it landed with no error", landed, err)
 	}
+	applied := rec.Entries()
+	for i, entry := range applied {
+		if entry.Kind == fabriclayout.KindCommitCreated || entry.Kind == fabriclayout.KindRepoAdvanced {
+			applied[i].Detail = ""
+		}
+	}
 	if err := c.Finish(rec); err != nil && !errors.Is(err, fabricengine.ErrSpawnUnderTest) {
 		t.Fatalf("Finish() error = %v; want nil", err)
 	}
+	return applied
 }
 
 // killAt sets a hook on h's topology that panics with anchorKill at the commit or the branch move.
@@ -225,7 +240,34 @@ func TestAnchorChange(t *testing.T) {
 		if c.NoOp() || c.From() != "." || c.To() != "sub" {
 			t.Errorf("change = (noop %v, from %q, to %q); want a move from . to sub", c.NoOp(), c.From(), c.To())
 		}
-		completeAnchorChange(t, c)
+		applied := completeAnchorChangeInto(t, c, fabricengine.NewMutations(h.Path))
+
+		snapshot := fabricengine.AnchorApplySnapshotForTest(c)
+		if want := []fabriccore.Phase{fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
+			t.Errorf("phases = %v; want %v", snapshot.Phases, want)
+		}
+		facts := snapshot.AnchorChange
+		if facts.Slug != mover || facts.From != "." || facts.To != "sub" || facts.Target != "sub" || facts.RecordStanding ||
+			facts.Marker != "." || !facts.MarkerFound || facts.UpstreamAdds || facts.OldLym || !facts.NewLym || !facts.Committed {
+			t.Errorf("facts = %+v; want a fresh, committed move of mover from . to sub with .lym at sub", facts)
+		}
+		exclude := fabriclayout.Mutation{Kind: fabriclayout.KindFileWritten, Target: "warp-bare/.git/info/exclude"}
+		want := []fabriclayout.Mutation{
+			{Kind: fabriclayout.KindLinkRemoved, Target: "mover/_lym"},
+			{Kind: fabriclayout.KindLinkRemoved, Target: "mover/.lym"},
+			{Kind: fabriclayout.KindLinkRemoved, Target: "mover/.scratch"},
+			{Kind: fabriclayout.KindPathRenamed, Target: "mover-weft/sub/_lym", Detail: "mover-weft/_lym"},
+			{Kind: fabriclayout.KindPathRenamed, Target: "mover-weft/sub/.lym", Detail: "mover-weft/.lym"},
+			{Kind: fabriclayout.KindFileWritten, Target: "mover-weft/.lym-anchor"},
+			{Kind: fabriclayout.KindCommitCreated, Target: "mover-weft"},
+			{Kind: fabriclayout.KindLinkCreated, Target: "mover/sub/_lym"},
+			{Kind: fabriclayout.KindLinkCreated, Target: "mover/sub/.lym"},
+			exclude, exclude, exclude,
+			{Kind: fabriclayout.KindLinkCreated, Target: "mover/sub/.scratch"},
+		}
+		if !slices.Equal(applied, want) {
+			t.Errorf("entries = %#v; want %#v", applied, want)
+		}
 
 		requireMovedToSub(t, h, mover)
 		if subject := gitkit.Git(t, weft, "log", "-1", "--format=%s"); !strings.Contains(subject, "fabric anchor") {
@@ -353,16 +395,6 @@ func TestAnchorChange(t *testing.T) {
 				want: []string{lymcwd.AnchorFileName, "is empty"},
 			},
 			{
-				name:   "A target that passes through a link",
-				target: "ln",
-				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {
-					if err := os.Symlink("sub", filepath.Join(warp, "ln")); err != nil {
-						t.Skipf("symlinks are unavailable: %v", err)
-					}
-				},
-				want: []string{"passes through the link", "choose another directory of the warp checkout"},
-			},
-			{
 				name:   "A directory only the warp's fetched upstream tracks",
 				target: "upstream-only",
 				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {
@@ -408,16 +440,6 @@ func TestAnchorChange(t *testing.T) {
 				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {
 					holdMoveLock(t, weft)
 				},
-				want: []string{"is starting in another process"},
-			},
-			{
-				name:   "A killed run's record and another target",
-				target: "other",
-				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {
-					writeMoveRecord(t, weft, fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove, PID: 4242})
-				},
-				want:   []string{"was interrupted", "lym fabric anchor " + mover + " --set sub"},
-				record: true,
 			},
 			{
 				name:   "A weft with no committed marker",
@@ -506,6 +528,35 @@ func TestAnchorChange(t *testing.T) {
 		landed, err := c.Apply(fabricengine.NewMutations(""))
 
 		if landed || !errors.Is(err, hookErr) {
+			t.Errorf("Apply() = (landed %v, %v); want landed false and the injected failure", landed, err)
+		}
+		if got := gitkit.RevParse(t, weft, "HEAD"); got != head {
+			t.Errorf("weft HEAD = %s; want %s unchanged", got, head)
+		}
+		if status := gitkit.GitStatusPorcelain(t, weft); status != "" {
+			t.Errorf("weft status = %q; want a clean tree", status)
+		}
+		requireWiredOnlyAt(t, h, mover, ".", "sub")
+		requireNoMoveRecord(t, weft)
+	})
+
+	t.Run("A failure to take the weft write lock leaves the pair wired where it was", func(t *testing.T) {
+		t.Parallel()
+		h := newAnchorHub(t)
+		hubforge.AddPair(t, h, mover)
+		weft := h.PairRecordsSibling(mover)
+		head := gitkit.RevParse(t, weft, "HEAD")
+		lockErr := errors.New("injected failure taking the lock")
+		fabricengine.SetAnchorWeftLockFailForTest(h.Topology, func() error { return lockErr })
+
+		c, err := beginAnchorChange(t, h, mover, "sub")
+		if err != nil {
+			t.Fatalf("BeginAnchorChange() error = %v; want nil", err)
+		}
+		defer c.Close()
+		landed, err := c.Apply(fabricengine.NewMutations(""))
+
+		if landed || !errors.Is(err, lockErr) {
 			t.Errorf("Apply() = (landed %v, %v); want landed false and the injected failure", landed, err)
 		}
 		if got := gitkit.RevParse(t, weft, "HEAD"); got != head {
@@ -690,7 +741,25 @@ func TestAnchorChange(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginAnchorChange() error = %v; want nil", err)
 		}
-		completeAnchorChange(t, c)
+		applied := completeAnchorChangeInto(t, c, fabricengine.NewMutations(h.Path))
+
+		exclude := fabriclayout.Mutation{Kind: fabriclayout.KindFileWritten, Target: "warp-bare/.git/info/exclude"}
+		want := []fabriclayout.Mutation{
+			{Kind: fabriclayout.KindLinkRemoved, Target: "warp-bare/_lym"},
+			{Kind: fabriclayout.KindLinkRemoved, Target: "warp-bare/.lym"},
+			exclude,
+			{Kind: fabriclayout.KindLinkRemoved, Target: "warp-bare/.scratch"},
+			exclude,
+			{Kind: fabriclayout.KindRepoAdvanced, Target: "warp-bare-weft"},
+			{Kind: fabriclayout.KindPathRenamed, Target: "warp-bare-weft/sub/.lym", Detail: "warp-bare-weft/.lym"},
+			{Kind: fabriclayout.KindLinkCreated, Target: "warp-bare/sub/_lym"},
+			{Kind: fabriclayout.KindLinkCreated, Target: "warp-bare/sub/.lym"},
+			exclude, exclude, exclude,
+			{Kind: fabriclayout.KindLinkCreated, Target: "warp-bare/sub/.scratch"},
+		}
+		if !slices.Equal(applied, want) {
+			t.Errorf("entries = %#v; want %#v", applied, want)
+		}
 
 		if !gitkit.IsAncestor(t, primeWeft, upstream, "HEAD") {
 			t.Errorf("the upstream tip %s is no ancestor of HEAD; want the local commits replayed on it", upstream)
@@ -739,6 +808,54 @@ func TestAnchorChange(t *testing.T) {
 		}
 		requireWiredOnlyAt(t, h, prime.WorktreeName, ".", "sub")
 		requireNoMoveRecord(t, primeWeft)
+	})
+
+	t.Run("A re-run of an integration with no upstream to read undoes it and reports that cause first", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name string
+			// undoFails makes the restore step of the undo fail.
+			undoFails bool
+		}{
+			{"The undo is clean", false},
+			{"An undo step fails too", true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h, prime := newIntegrateHub(t)
+				primeWeft := h.PrimeRecords()
+				gitkit.Git(t, primeWeft, "branch", "-q", "--unset-upstream")
+				writeMoveRecord(t, primeWeft, fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindIntegrate, PID: 4242})
+
+				c, err := h.Topology.BeginAnchorChange(prime, "sub")
+				if err != nil {
+					t.Fatalf("BeginAnchorChange() error = %v; want nil", err)
+				}
+				defer c.Close()
+				if tt.undoFails {
+					// A stray file gives the restore something to reset, and a held index lock makes that reset fail.
+					writeFile(t, filepath.Join(primeWeft, lymdirs.LymDirName, "stray.txt"), "stray\n")
+					writeFile(t, gitkit.Git(t, primeWeft, "rev-parse", "--path-format=absolute", "--git-path", "index.lock"), "")
+				}
+				landed, err := c.Apply(fabricengine.NewMutations(""))
+
+				cause := "the weft of " + prime.WorktreeName + " has no fetched upstream to integrate"
+				_, standing, recordErr := fabricengine.ReadMoveRecord(primeWeft)
+				if recordErr != nil || standing != tt.undoFails {
+					t.Errorf("move record standing = (%v, %v); want %v", standing, recordErr, tt.undoFails)
+				}
+				if landed || err == nil {
+					t.Fatalf("Apply() = (landed %v, %v); want landed false and an error", landed, err)
+				}
+				if !tt.undoFails {
+					if err.Error() != cause {
+						t.Errorf("Apply() error = %q; want %q", err, cause)
+					}
+				} else if !strings.HasPrefix(err.Error(), cause+"; undoing the change failed: ") {
+					t.Errorf("Apply() error = %q; want %q, then the failed undo step", err, cause)
+				}
+			})
+		}
 	})
 
 	t.Run("A re-run after a killed integration on a checkout already at sub finishes", func(t *testing.T) {

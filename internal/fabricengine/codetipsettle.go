@@ -242,7 +242,7 @@ func (s *codeTipSettleSteps) runners() map[fabriccore.ActionKind]actionRunner {
 			return nil
 		},
 		fabriccore.ActionCommit: func(action fabriccore.Action) error {
-			message := appendTrailerLine(appendWarpSHATrailer(slug+": return to the previous transition", action.SHA), fabriclayout.TransitionTrailerKey, slug)
+			message := fabriccore.AppendTrailerLine(fabriccore.AppendWarpSHATrailer(slug+": return to the previous transition", action.SHA), fabriclayout.TransitionTrailerKey, slug)
 			_, committed, err := CommitAnchoredPaths(NewMutations(s.pair.HubPath), s.pair, action.Paths, message, SyncOptions{})
 			if err != nil {
 				return fmt.Errorf("commit the return of %q to its previous transition: %w", slug, err)

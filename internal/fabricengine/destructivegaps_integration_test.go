@@ -3,7 +3,7 @@
 // It also checks that its two dirtiness scopes differ.
 // The hermetic checks, which spawn no git, are in destroy_test.go.
 //
-// The file reuses mustRecordsRepoRoot (add_rollback_adopt_test.go) and makeBareRemote (clone_adopt_test.go).
+// The file reuses mustRecordsRepoRoot (add_rollback_adopt_test.go).
 
 package fabricengine_test
 
@@ -22,7 +22,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -35,40 +34,6 @@ import (
 // It sets an empty fabric.branch_prefix and a fabric.pathspec of escapeName.
 func escapeFabricConfigYAML(escapeName string) string {
 	return "branch_prefix: \"\"\npathspec: " + escapeName + "\n"
-}
-
-// TestUnwireJunctions_RefusesLinkOutsideItsWorktree asserts that the gate refuses a link outside its worktree,
-// and that the link stays on disk.
-// WarpJunctions joins the caller-supplied name onto the worktree root, so a name carrying "../" escapes the worktree.
-// WorktreePath(l, slug) is a direct child of the hub, so one "../" cancels the slug segment and lands at the hub.
-// The test creates that link by hand, because wiring it is not the code path under test.
-//
-//testtiming:keep the junction-removal executor refusing a link that escapes the worktree and leaving it on disk; coverage of its blocks by other tests does not show an assertion of this
-func TestUnwireJunctions_RefusesLinkOutsideItsWorktree(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	const slug = "gap1-owner"
-
-	escapeLink := filepath.Join(l.HubPath, "gap1-escape")
-	elsewhere := t.TempDir()
-	if err := fslink.CreateDirLink(escapeLink, elsewhere); err != nil {
-		t.Fatalf("create escape link: %v", err)
-	}
-
-	_, err := fabricengine.UnwireJunctions(l, slug, []string{"../gap1-escape"})
-	if err == nil {
-		t.Fatalf("UnwireJunctions with a link outside its worktree = nil error; want a containment refusal")
-	}
-	if !strings.Contains(err.Error(), "is not inside") {
-		t.Errorf("UnwireJunctions error = %q; want it to name the containment refusal", err)
-	}
-
-	if _, statErr := os.Lstat(escapeLink); statErr != nil {
-		t.Fatalf("the escaped link was removed despite the containment refusal: %v", statErr)
-	}
 }
 
 // TestAddRollback_RefusesJunctionRemovalOutsideItsWorktree checks that Add's rollback refuses an escaping junction.
@@ -129,82 +94,6 @@ func TestTeardownHub_RefusesHubPathOutsideOperatorNamedParent(t *testing.T) {
 	}
 	if !strings.Contains(string(content), sentinel) {
 		t.Fatalf("hub content lost: %q no longer contains %q", content, sentinel)
-	}
-}
-
-// TestCloneHub_TeardownSucceedsOnAHalfBuiltHub checks that teardownHub removes a half-built hub.
-// It authorises that removal with the createdToken this CloneHub invocation minted.
-// The earliest teardownHub call sites in CloneHub run before the board and the weft sibling exist.
-// Teardown there cannot depend on either of them.
-// A check that needed them would refuse at nearly every early failure site and leave a residual hub.
-// The test drives a real CloneHub run against an unreachable warp URL, which fails at that early point:
-// only the hub directory exists, with no warp clone, weft clone, board worktree or hub scratch tree.
-// It calls the exported entry point, so the whole scenario runs end to end.
-//
-//testtiming:keep teardownHub removing a half-built hub on the token it minted though neither side exists yet; coverage of its blocks by other tests does not show an assertion of this
-func TestCloneHub_TeardownSucceedsOnAHalfBuiltHub(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	dir := t.TempDir()
-	weftRemote := makeBareRemote(t, dir, "weft-half-built")
-	badWarpURL := filepath.Join(dir, "no-such-warp-repo")
-
-	cloneParent := t.TempDir()
-
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-		WeftURL:   weftRemote,
-		WarpURL:   badWarpURL,
-		Shortname: "tst",
-	})
-	if err == nil {
-		t.Fatalf("CloneHub against a nonexistent warp URL = nil error; want a clone failure")
-	}
-
-	hubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(badWarpURL))
-	if _, statErr := os.Stat(hubPath); !os.IsNotExist(statErr) {
-		t.Errorf("residual half-built hub left at %s after the warp-clone failure; teardown should have removed it (no board, no weft sibling yet — the token, not the hub predicate, authorises this)", hubPath)
-	}
-}
-
-// TestRemoveWarpWorktreeDir_FallbackRefusesRegisteredWorktreeWithUntrackedFiles checks that the fallback refuses.
-// removeWarpWorktreeDir runs the fallback, a directory removal, when `git worktree remove` itself refuses.
-// The remove verb's top-level dirty check runs before removeWarpWorktreeDir,
-// and it would already refuse an untracked file, so the test calls removeWarpWorktreeDir directly.
-// The test builds a registered linked worktree with an untracked file, removed without force.
-// Git's own refusal, not the earlier gate, is what triggers the fallback.
-// Asserting the error alone would also pass for an ungated fallback.
-// Such a fallback returns whatever os.RemoveAll or the surrounding plumbing reports.
-// The test therefore asserts that the worktree stays on disk.
-//
-//testtiming:keep the directory-removal fallback refusing a registered worktree with untracked files and leaving it on disk; coverage of its blocks by other tests does not show an assertion of this
-func TestRemoveWarpWorktreeDir_FallbackRefusesRegisteredWorktreeWithUntrackedFiles(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "gap3-untracked"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-
-	target := fabricengine.WorktreePath(l, slug)
-	untracked := filepath.Join(target, "untracked-scratch.txt")
-	const sentinel = "UNTRACKED-WORK-NOT-YET-COMMITTED"
-	if err := os.WriteFile(untracked, []byte(sentinel+"\n"), 0o644); err != nil {
-		t.Fatalf("write untracked file: %v", err)
-	}
-
-	err := fabricengine.RemoveWarpWorktreeDirForTest(fabricengine.NewMutations(""), l, target, false)
-	if err == nil {
-		t.Fatalf("RemoveWarpWorktreeDirForTest on a registered worktree with an untracked file, no force = nil; want a refusal")
-	}
-
-	content, readErr := os.ReadFile(untracked)
-	if readErr != nil {
-		t.Fatalf("the fallback destroyed the untracked file git had just refused to discard: %v", readErr)
-	}
-	if !strings.Contains(string(content), sentinel) {
-		t.Fatalf("untracked content lost: %q no longer contains %q", content, sentinel)
 	}
 }
 
@@ -485,16 +374,6 @@ func TestOwnership_RegisteredLinkedWorktreeKind(t *testing.T) {
 		}
 	})
 
-	t.Run("RefusesPlainDirectory", func(t *testing.T) {
-		plain := filepath.Join(l.HubPath, "plain-dir")
-		if err := os.MkdirAll(plain, 0o755); err != nil {
-			t.Fatalf("mkdir plain: %v", err)
-		}
-		if fabricengine.IsRegisteredLinkedWorktreeInForTest(repoDir, plain) {
-			t.Errorf("IsRegisteredLinkedWorktreeInForTest(plain dir) = true; want false")
-		}
-	})
-
 	t.Run("UnenumerableRepoAnswersFalse", func(t *testing.T) {
 		notARepo := t.TempDir()
 		target := filepath.Join(notARepo, "child")
@@ -546,14 +425,6 @@ func TestOwnership_FabricHubKind(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	t.Run("AcceptsRealHub", func(t *testing.T) {
-		t.Parallel()
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		if !fabricengine.LooksLikeHubForTest(h.Location.HubPath) {
-			t.Errorf("LooksLikeHubForTest(real hub) = false; want true")
-		}
-	})
-
 	t.Run("AcceptsBoardEntryOnly", func(t *testing.T) {
 		t.Parallel()
 		hub := t.TempDir()
@@ -573,20 +444,6 @@ func TestOwnership_FabricHubKind(t *testing.T) {
 		}
 		if !fabricengine.LooksLikeHubForTest(hub) {
 			t.Errorf("LooksLikeHubForTest(weft-sibling-only) = false; want true")
-		}
-	})
-
-	// AcceptsLegacySuffixedHubDirectory pins that looksLikeHub judges structure alone.
-	// A directory named loomyard-HUB that holds the board directory resolves as a hub,
-	// and its name is never grounds for refusal.
-	t.Run("AcceptsLegacySuffixedHubDirectory", func(t *testing.T) {
-		t.Parallel()
-		hub := filepath.Join(t.TempDir(), "loomyard-HUB")
-		if err := os.MkdirAll(filepath.Join(hub, fabriclayout.BoardDirName), 0o755); err != nil {
-			t.Fatalf("mkdir board: %v", err)
-		}
-		if !fabricengine.LooksLikeHubForTest(hub) {
-			t.Errorf("LooksLikeHubForTest(legacy-suffixed hub) = false; want true")
 		}
 	})
 

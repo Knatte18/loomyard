@@ -2,6 +2,7 @@
 // It locates the module root and walks source files under the shared skip set.
 // It matches findings against allowlists that report their own stale entries.
 // It guards a scan against running vacuously and checks a package's imports.
+// ImportGraph and TestFileImports read the module's own import edges, and Closure follows them.
 // It imports the standard library only.
 package scankit
 
@@ -11,7 +12,9 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -284,6 +287,85 @@ func RequireFloor(t testing.TB, scanned, min int, what string) {
 	if err := floorError(scanned, min, what); err != nil {
 		t.Error(err)
 	}
+}
+
+// ImportGraph maps each package directory under internal/ and cmd/ to the module's packages its production files import.
+// Packages are named by slash paths relative to the module root.
+// Build constraints are not evaluated, so a package's imports are the union over its files.
+func ImportGraph(t testing.TB) map[string][]string {
+	t.Helper()
+	prefix := modulePrefix(t)
+	sets := map[string]map[string]bool{}
+	Walk(t, Options{Roots: []string{"internal", "cmd"}}, func(f *File) {
+		pkg := path.Dir(f.Rel)
+		if sets[pkg] == nil {
+			sets[pkg] = map[string]bool{}
+		}
+		for _, imported := range moduleImports(t, f, prefix) {
+			sets[pkg][imported] = true
+		}
+	})
+	graph := map[string][]string{}
+	for pkg, set := range sets {
+		graph[pkg] = slices.Sorted(maps.Keys(set))
+	}
+	return graph
+}
+
+// TestFileImports maps each `_test.go` file of the package in pkgDir to the module's packages it imports.
+// pkgDir, the files and the packages are slash paths relative to the module root.
+func TestFileImports(t testing.TB, pkgDir string) map[string][]string {
+	t.Helper()
+	prefix := modulePrefix(t)
+	imports := map[string][]string{}
+	Walk(t, Options{Roots: []string{pkgDir}, Filter: Test, Shallow: true}, func(f *File) {
+		imports[f.Rel] = moduleImports(t, f, prefix)
+	})
+	return imports
+}
+
+// Closure returns the roots and every package graph reaches from them.
+func Closure(graph map[string][]string, roots ...string) map[string]bool {
+	reached := map[string]bool{}
+	pending := slices.Clone(roots)
+	for len(pending) > 0 {
+		pkg := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if reached[pkg] {
+			continue
+		}
+		reached[pkg] = true
+		pending = append(pending, graph[pkg]...)
+	}
+	return reached
+}
+
+// modulePrefix returns the module path go.mod declares, with the slash that precedes a package's directory.
+func modulePrefix(t testing.TB) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(Root(t), "go.mod"))
+	if err != nil {
+		t.Fatalf("scankit: %v", err)
+	}
+	for line := range strings.Lines(string(data)) {
+		if module, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(module) + "/"
+		}
+	}
+	t.Fatalf("scankit: go.mod declares no module path")
+	return ""
+}
+
+// moduleImports returns the imports of f that start with prefix, with prefix trimmed.
+func moduleImports(t testing.TB, f *File, prefix string) []string {
+	t.Helper()
+	var imports []string
+	for _, spec := range f.AST(t, parser.ImportsOnly).Imports {
+		if rel, ok := strings.CutPrefix(strings.Trim(spec.Path.Value, `"`), prefix); ok {
+			imports = append(imports, rel)
+		}
+	}
+	return imports
 }
 
 // importReport is what an import scan of one package directory found.

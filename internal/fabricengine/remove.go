@@ -851,7 +851,7 @@ func commitPendingRecords(rec *Mutations, l *lymcwd.Location, slug, warpBranch s
 	}
 	msg := fabriclayout.DefaultCommitMessage
 	if warpSHA != "" {
-		msg = appendWarpSHATrailer(msg, warpSHA)
+		msg = fabriccore.AppendWarpSHATrailer(msg, warpSHA)
 	}
 	if try {
 		committed, err = commitRecordsPathsTry(rec, weftTarget, anchorRel, present, msg)
@@ -939,7 +939,7 @@ func recordTrailerSHA(l *lymcwd.Location, slug, warpBranch, weftTarget string) (
 		return "", fmt.Errorf("read the sibling branch's log: %w", err)
 	}
 	for _, message := range strings.Split(log, "\x00") {
-		if sha, ok := parseWarpSHATrailer(message); ok {
+		if sha, ok := fabriccore.TrailerValue(message, fabriclayout.WarpSHATrailerKey); ok {
 			return sha, nil
 		}
 	}

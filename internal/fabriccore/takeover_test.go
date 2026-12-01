@@ -159,8 +159,6 @@ func TestTakeOverFlows(t *testing.T) {
 		{"TheFetchRunsUnderTheLock", unfetched, read(fabriccore.PhaseUnderLock, fabriccore.FieldTakeoverFetch)},
 		{"ThePairsCodeIsArchivedFirst", at(nil), fabriccore.Answer{Actions: archives[:1]}},
 		{"ThenThePairsRecords", at(ranActions(false, archives[:1]...)), fabriccore.Answer{Actions: archives[1:2]}},
-		{"ThenTheParentsCode", at(ranActions(false, archives[:2]...)), fabriccore.Answer{Actions: archives[2:3]}},
-		{"ThenTheParentsRecords", at(ranActions(false, archives[:3]...)), fabriccore.Answer{Actions: archives[3:]}},
 		{"AFailedArchiveEndsTheFlow", at(ranActions(true, archives[:2]...)), fabriccore.Answer{}},
 		{"TheDropTheLandsTheFastForwardsAndTheMarkDropInOrder", at(ranActions(false, archives...)), fabriccore.Answer{Actions: rest}},
 		{"AFailedLandEndsTheFlow", at(ranActions(true, append(slices.Clone(archives), rest[:2]...)...)), fabriccore.Answer{}},

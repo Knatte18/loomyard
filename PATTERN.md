@@ -19,7 +19,8 @@
 
 ## Fabric and git
 
-- `PATTERN-fabric-boundary` — Changing fabric or running git on warp or weft: only `internal/fabricengine`, called "fabric", which learns nothing of IDEs, shuttle, the board or heddle. (test) — [background](pattern/PATTERN-fabric-boundary.md)
+- `PATTERN-fabric-boundary` — Changing fabric or running git on warp or weft: fabric is `fabricengine`, `fabriccore`, `fabriclayout` and `fabriccli`; only `fabricengine` runs git; all but `fabriccli` import nothing above fabric; fabric learns nothing of IDEs, shuttle, shed, the board or heddle. (test) — [background](pattern/PATTERN-fabric-boundary.md)
+- `PATTERN-fabric-core` — Deciding a fabric verb: rules only in `fabriccore`, from a phased snapshot to an action list, no git or I/O, tested at tier0; `fabricengine` reads and runs them under the verb's locks; fabric's tests import no module above fabric; seams speak fabric's vocabulary. — [background](pattern/PATTERN-fabric-core.md)
 - `PATTERN-single-repo-hub` — Running a hub as one repository: a code store and a records store of one origin, records and the board under origin's `refs/lym/`, mapped by the records store's refspecs; only fabric reads the layout. — [background](pattern/PATTERN-single-repo-hub.md)
 - `PATTERN-gitrepo-client-boundary` — Running git or writing remote-tracking refs: through `gitexec` and `gitrepo`, raw only at pinned sites; fetch, pull and push under the remote-refs lock. (test) — [background](pattern/PATTERN-gitrepo-client-boundary.md)
 - `PATTERN-pair-remote` — Detached pushes of lym's branches: one background pusher per target, records before code, owed pushes retried quietly; a push whose result its caller reads stays synchronous; a pair's remote steps hold the slug's teardown lock; teardown only via `internal/pairteardown`. (test) — [background](pattern/PATTERN-pair-remote.md)

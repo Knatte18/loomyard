@@ -1,6 +1,6 @@
 # PATTERN-fabric-boundary
 
-Changing fabric or running git on warp or weft goes only through `internal/fabricengine`, called "fabric", which learns nothing of IDEs, shuttle, the board or heddle.
+Changing fabric or running git on warp or weft: fabric is `fabricengine`, `fabriccore`, `fabriclayout` and `fabriccli`; only `fabricengine` runs git; all but `fabriccli` import nothing above fabric; fabric learns nothing of IDEs, shuttle, shed, the board or heddle.
 
 ## Fabric vocabulary
 
@@ -155,17 +155,27 @@ Only `internal/fabricengine/housekeeping.go` runs `gc` on them or writes their `
 
 ## Fabric isolation
 
-Rule: Changing fabric: it learns nothing of IDEs, shuttle, the board or heddle; a module reaches fabric through a general seam, never one tailored to it.
+Rule: Changing fabric: it learns nothing of IDEs, shuttle, shed, the board or heddle; a module reaches fabric through a general seam, never one tailored to it.
 
-Held by review alone; no test enforces it.
-
-Fabric is `internal/fabricengine` and `internal/fabriccli`: the paired worktrees, their branches and their git.
+Fabric is `internal/fabricengine`, `internal/fabriccore`, `internal/fabriclayout` and `internal/fabriccli`:
+the paired worktrees, their branches and their git.
 It serves every module the same way and knows none of them.
 
+- `internal/fabricengine`, `internal/fabriccore` and `internal/fabriclayout` import nothing above fabric.
+  A package is above fabric when it is one of `internal/shedengine`, `internal/shedrun`, `internal/stencilstore`
+  and `internal/vscode`,
+  or when it lies outside those three fabric packages and its dependency closure holds `internal/fabricengine`
+  or one of those four modules.
+- Their test files import nothing above fabric either, other than `internal/hubforge`
+  and the kits under `internal/testkit` none of whose imports is above fabric save `internal/hubforge`.
+- `TestFabricProduction_ImportsNothingAboveFabric` enforces the rule over the production imports,
+  and `TestFabricTests_ImportNothingAboveFabric` over the test files.
+- Knowing nothing of IDEs, shuttle, shed, the board or heddle beyond imports is held by review alone.
 - A seam fabric offers is general:
   a path, an event or a hook any module can take, never a call, field or type shaped for one consumer.
   A seam only one module could use belongs in that module, which drives fabric through its general verbs.
-- Fabric learns nothing new of IDEs, shuttle, the board or heddle:
+- Fabric learns nothing new of IDEs, shuttle, shed, the board or heddle:
   it gains no import of their packages and no knowledge of their files or records.
-- An import fabric already holds of such a module is debt.
-  A change that touches it moves the knowledge out to the module, and never extends it.
+- `internal/fabriccli` is fabric's command layer, and its imports of modules above fabric are debt.
+  A change that touches one moves the knowledge out to the module, and never extends it.
+  The one extension is the seam installer's imports of the adapters it installs.

@@ -140,8 +140,8 @@ func (s *cloneSteps) readLayout() {
 		err = refuseOneURLClone(s.facts.Cwd, layout, s.facts.Options)
 	}
 	s.facts.LayoutErr = err
-	s.facts.OriginHoldsBoard = layout.boardTip != ""
-	s.facts.OriginHeads = layout.heads
+	s.facts.OriginHoldsBoard = layout.BoardTip != ""
+	s.facts.OriginHeads = layout.Heads
 }
 
 // readHub names the hub and reads what stands at its path.

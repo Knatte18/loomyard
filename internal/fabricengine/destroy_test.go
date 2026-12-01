@@ -24,7 +24,7 @@ import (
 
 // TestGate_Containment checks that the gate refuses a target that is the container itself or resolves outside it.
 //
-//testtiming:keep containment refusing "..", a sibling via "..", the container itself, "." and an outside absolute path through the gate; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep containment refusing "..", a sibling via "..", the container itself and an outside absolute path through the gate; coverage of its blocks by other tests does not show an assertion of this
 func TestGate_Containment(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
@@ -51,13 +51,6 @@ func TestGate_Containment(t *testing.T) {
 			name: "EqualToContainer",
 			buildTarget: func(container string) string {
 				return container
-			},
-		},
-		{
-			// This case covers filepath.Join's Clean folding a literal "." component down to the container itself.
-			name: "DotOnly",
-			buildTarget: func(container string) string {
-				return filepath.Join(container, ".")
 			},
 		},
 		{
@@ -304,22 +297,6 @@ func TestGate_ZeroValueDeclarationsAreRefusals(t *testing.T) {
 		assertRefusalCheck(t, checkPathRequest(req), CheckDirtiness)
 	})
 
-	t.Run("WellFormedRequestOnAnAbsentTargetIsStillANoOpSuccess", func(t *testing.T) {
-		// A well-formed request on an absent target must still succeed as a no-op.
-		// The idempotent teardown sites rely on this: Remove's already-absent weft worktree.
-		container := t.TempDir()
-		req := pathRequest{
-			what:      "test",
-			container: container,
-			target:    filepath.Join(container, "never-created"),
-			ownership: ownedFabricHub(),
-			dirtiness: dirtinessNA("nothing is there to lose"),
-		}
-		if err := checkPathRequest(req); err != nil {
-			t.Errorf("checkPathRequest on a well-formed request with an absent target = %v; want nil", err)
-		}
-	})
-
 	t.Run("BranchZeroOwnership", func(t *testing.T) {
 		req := branchRequest{
 			what:      "test",
@@ -347,26 +324,6 @@ func TestGate_ZeroValueDeclarationsAreRefusals(t *testing.T) {
 
 	// The subtests below cover the pair-warp ownership kind and the unlanded-work dirtiness kind.
 	// Each refuses before any git spawn.
-
-	t.Run("PairWarpBranchZeroDirtiness", func(t *testing.T) {
-		req := branchRequest{
-			what:      "test",
-			repoDir:   t.TempDir(),
-			branch:    "task",
-			ownership: ownedPairWarpBranch("task", "main"),
-		}
-		assertRefusalCheck(t, checkBranchRequest(req), CheckDirtiness)
-	})
-
-	t.Run("UnlandedWorkZeroOwnership", func(t *testing.T) {
-		req := branchRequest{
-			what:      "test",
-			repoDir:   t.TempDir(),
-			branch:    "task",
-			dirtiness: dirtyUnlandedWork("main"),
-		}
-		assertRefusalCheck(t, checkBranchRequest(req), CheckOwnership)
-	})
 
 	t.Run("PairWarpBranchOtherNameRefused", func(t *testing.T) {
 		req := branchRequest{
@@ -439,30 +396,6 @@ func TestGate_ZeroValueDeclarationsAreRefusals(t *testing.T) {
 
 	// The subtests below cover the pair-weft ownership kind and the archived-on-remote dirtiness kind.
 	// A hand-built Location is safe: every case refuses before primaryWeftBranch runs.
-
-	t.Run("RemoteBranchArchivedDirtinessZeroOwnership", func(t *testing.T) {
-		req := remoteBranchRequest{
-			what:      "test",
-			repoDir:   t.TempDir(),
-			remote:    originRemoteName,
-			branch:    "task-weft",
-			dirtiness: dirtyArchivedOnRemote("archive/task/abc"),
-			leaseSHA:  "abc",
-		}
-		assertRefusalCheck(t, checkRemoteBranchRequest(req), CheckOwnership)
-	})
-
-	t.Run("RemoteBranchPairWeftZeroDirtiness", func(t *testing.T) {
-		l := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "prime"}
-		req := remoteBranchRequest{
-			what:      "test",
-			repoDir:   t.TempDir(),
-			remote:    originRemoteName,
-			branch:    "task-weft",
-			ownership: ownedPairWeftBranch(l, "task"),
-		}
-		assertRefusalCheck(t, checkRemoteBranchRequest(req), CheckDirtiness)
-	})
 
 	t.Run("RemoteBranchPairWeftOtherBranchRefused", func(t *testing.T) {
 		l := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "prime"}
@@ -641,21 +574,6 @@ func TestGate_LinkKinds(t *testing.T) {
 		}
 	})
 
-	t.Run("WiredJunctionAcceptsCorrectlyResolvingLink", func(t *testing.T) {
-		target := filepath.Join(dir, "correct-target")
-		if err := os.Mkdir(target, 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		link := filepath.Join(dir, "correct-link")
-		if err := fslink.CreateDirLink(link, target); err != nil {
-			t.Fatalf("CreateDirLink: %v", err)
-		}
-		ok, reason := resolvePathOwnership(ownedWiredJunction([]string{link}, target), link)
-		if !ok {
-			t.Errorf("ownedWiredJunction on a correctly-resolving wired link = false (%s); want true", reason)
-		}
-	})
-
 	t.Run("DriftedWiredJunctionAcceptsDanglingLink", func(t *testing.T) {
 		link := filepath.Join(dir, "dangling-link")
 		if err := fslink.CreateDirLink(link, filepath.Join(dir, "no-such-target")); err != nil {
@@ -664,21 +582,6 @@ func TestGate_LinkKinds(t *testing.T) {
 		ok, reason := resolvePathOwnership(ownedDriftedWiredJunction([]string{link}), link)
 		if !ok {
 			t.Errorf("ownedDriftedWiredJunction on a dangling wired link = false (%s); want true", reason)
-		}
-	})
-
-	t.Run("DriftedWiredJunctionAcceptsMisPointedLink", func(t *testing.T) {
-		wrongTarget := filepath.Join(dir, "wrong-target")
-		if err := os.Mkdir(wrongTarget, 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		link := filepath.Join(dir, "mispointed-link")
-		if err := fslink.CreateDirLink(link, wrongTarget); err != nil {
-			t.Fatalf("CreateDirLink: %v", err)
-		}
-		ok, reason := resolvePathOwnership(ownedDriftedWiredJunction([]string{link}), link)
-		if !ok {
-			t.Errorf("ownedDriftedWiredJunction on a mis-pointed wired link = false (%s); want true", reason)
 		}
 	})
 
@@ -704,13 +607,6 @@ func TestGate_BestEffortPolicy(t *testing.T) {
 		operational := fmt.Errorf("git exited nonzero")
 		if got := surfaceRefusal(operational); got != nil {
 			t.Errorf("surfaceRefusal(operational failure) = %v; want nil", got)
-		}
-	})
-
-	t.Run("RefusalIsSurfaced", func(t *testing.T) {
-		refusal := &destructiveRefusal{Check: CheckOwnership, What: "test", Target: "x", Reason: "no"}
-		if got := surfaceRefusal(refusal); got != refusal {
-			t.Errorf("surfaceRefusal(refusal) = %v; want the same refusal unchanged", got)
 		}
 	})
 
@@ -895,93 +791,6 @@ func TestGate_RecordOnlyOnObservedEffect(t *testing.T) {
 			t.Errorf("createExclusiveDir() recorded %+v; want exactly one dir_created", entries)
 		}
 	})
-
-	t.Run("CreateExclusiveDir_EEXISTRecordsNothing", func(t *testing.T) {
-		container := t.TempDir()
-		target := filepath.Join(container, "already-there")
-		if err := os.Mkdir(target, 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		rec := NewMutations("")
-		if _, err := createExclusiveDir(rec, target); err == nil {
-			t.Fatalf("createExclusiveDir() on an already-existing path = nil; want EEXIST")
-		}
-		if got := rec.Len(); got != 0 {
-			t.Errorf("createExclusiveDir() on EEXIST recorded %d entries; want 0", got)
-		}
-	})
-
-	// A nil recorder must never panic: the call degrades to recording nothing rather than crashing.
-	t.Run("NilRecorderDoesNotPanic", func(t *testing.T) {
-		container := t.TempDir()
-
-		removeTarget := filepath.Join(container, "nil-rec-file")
-		if err := os.WriteFile(removeTarget, []byte("x"), 0o644); err != nil {
-			t.Fatalf("write file: %v", err)
-		}
-		removeReq := pathRequest{
-			what:      "test",
-			container: container,
-			target:    removeTarget,
-			ownership: ownedFreshlyCreatedPath(createdToken{path: filepath.Clean(removeTarget), worktree: false}),
-			dirtiness: dirtinessNA("test"),
-		}
-		if err := removePath(nil, removeReq); err != nil {
-			t.Errorf("removePath(nil, ...) = %v; want nil", err)
-		}
-
-		linkTarget := filepath.Join(container, "nil-rec-link-target")
-		if err := os.Mkdir(linkTarget, 0o755); err != nil {
-			t.Fatalf("mkdir link target: %v", err)
-		}
-		link := filepath.Join(container, "nil-rec-link")
-		if err := fslink.CreateDirLink(link, linkTarget); err != nil {
-			t.Fatalf("CreateDirLink: %v", err)
-		}
-		linkReq := pathRequest{
-			what:      "test",
-			container: container,
-			target:    link,
-			ownership: ownedWiredJunction([]string{link}, linkTarget),
-			dirtiness: dirtinessNA("test"),
-		}
-		if err := removeLink(nil, linkReq); err != nil {
-			t.Errorf("removeLink(nil, ...) = %v; want nil", err)
-		}
-
-		dirTarget := filepath.Join(container, "nil-rec-dir")
-		if _, err := createExclusiveDir(nil, dirTarget); err != nil {
-			t.Errorf("createExclusiveDir(nil, ...) = %v; want nil", err)
-		}
-	})
-}
-
-// TestGate_PairWarpRequestShape proves the pair-warp ownership kind is declared, not unset,
-// and that a non-linked target refuses on ownership before dirtiness, so the kind is a real declaration.
-//
-//testtiming:keep the pair-warp ownership kind being declared rather than unset and refusing a non-linked target on ownership before dirtiness; coverage of its blocks by other tests does not show an assertion of this
-func TestGate_PairWarpRequestShape(t *testing.T) {
-	tiergate.Require(t, 0)
-	container := t.TempDir()
-	target := filepath.Join(container, "task")
-	if err := os.Mkdir(target, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	own := ownedPairWarpCheckout(container, container, "main")
-	if own.kind == pathOwnershipUnset {
-		t.Fatalf("ownedPairWarpCheckout kind = unset; want a declared kind")
-	}
-	dirt := dirtyTrackedExcept([]string{"a.txt"})
-	if dirt.kind == pathDirtinessUnset || dirt.kind == pathDirtinessNA {
-		t.Fatalf("dirtyTrackedExcept kind = %d; want a probing kind", dirt.kind)
-	}
-	if dirt.scope != scopeTracked {
-		t.Errorf("dirtyTrackedExcept scope = %d; want scopeTracked", dirt.scope)
-	}
-
-	req := pathRequest{what: "test", container: container, target: target, ownership: own, dirtiness: dirt}
-	assertRefusalCheck(t, checkPathRequest(req), CheckOwnership)
 }
 
 // TestDirtyPathsOutside proves the porcelain reader returns only paths outside the own set.

@@ -1,7 +1,5 @@
 // recordsgit.go holds the weft-git content-sync verbs on Fabric: commitWeftLocked, PushWeft and PullWeft.
 // It also holds commitWeftAt, which makes board's commit on weft:main without a warp tether, via Bolt.
-// A commitWeftLocked commit carries a Warp-SHA trailer and records the correspondence at once.
-// On an unborn warp HEAD, both are skipped for that one commit.
 
 package fabricengine
 
@@ -13,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -175,7 +174,7 @@ func (f *Fabric) commitEmptySnapshot(commitMessage, warpSHA string) (sha string,
 // opts.SkipGit returns ("", false, nil).
 func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	for _, trailer := range trailers {
-		if err := validateTrailer(trailer); err != nil {
+		if err := fabriccore.ValidateTrailer(trailer); err != nil {
 			return "", false, err
 		}
 	}
@@ -199,7 +198,7 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	}
 	defer func() { _ = writeLock.Release() }()
 
-	sha, err = gitrepo.New(weftPath).CommitPathAllowEmpty(message, weftCommitPathspec(l.AnchorRel, []string{relPath})[0])
+	sha, err = gitrepo.New(weftPath).CommitPathAllowEmpty(message, fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
 	if err != nil {
 		return "", false, err
 	}
@@ -207,68 +206,39 @@ func CommitEmptyWithTrailers(rec *Mutations, l *lymcwd.Location, relPath, msg st
 	return sha, true, nil
 }
 
-// commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree.
+// commitWeftLocked stages and commits pathspec-scoped changes in the weft worktree under message.
 // The weft write lock must already be held.
-// When warp has a HEAD, the commit carries a Warp-SHA trailer and Snapshot trailers.
-// On an unborn warp, with zero commits, the tags are dropped.
-// With snapshotTags or trailers set and warp past its first commit, a no-op commit still lands, empty,
-// so the tags and the trailers have a commit to sit on.
-// The already-validated trailers end the message, one line each in order, on a born and an unborn warp alike.
-func (f *Fabric) commitWeftLocked(pathspec []string, message string, trailers []fabriclayout.Trailer, opts SyncOptions, snapshotTags ...string) (sha string, committed bool, err error) {
-	warpSHA, unborn, err := f.warpHeadSHA()
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
-	}
-
-	commitMessage := message
-	if !unborn {
-		commitMessage = appendWarpSHATrailer(message, warpSHA)
-		commitMessage, err = appendSnapshotTrailers(commitMessage, snapshotTags)
+// With allowEmpty, an empty commit lands when there is nothing to commit.
+func (f *Fabric) commitWeftLocked(pathspec []string, message string, allowEmpty bool) (sha string, committed bool, err error) {
+	nothingStaged := func() (string, bool, error) {
+		if !allowEmpty {
+			return "", false, nil
+		}
+		sha, err := f.records.CommitEmpty(message)
 		if err != nil {
 			return "", false, err
 		}
+		return sha, true, nil
 	}
-	for _, trailer := range trailers {
-		commitMessage = appendTrailerLine(commitMessage, trailer.Key, trailer.Value)
-	}
-
-	forceEmptyCommit := (len(snapshotTags) > 0 || len(trailers) > 0) && !unborn
 
 	filteredPathspec, positive, err := weftPathspecFilter(f.weftPath, pathspec)
 	if err != nil {
 		return "", false, err
 	}
 	if !positive {
-		if forceEmptyCommit {
-			return f.commitEmptySnapshot(commitMessage, warpSHA)
-		}
-		return "", false, nil
+		return nothingStaged()
 	}
 
-	sha, committed, err = f.records.StageAndCommit(commitMessage, filteredPathspec)
+	sha, committed, err = f.records.StageAndCommit(message, filteredPathspec)
 	if err != nil {
 		if strings.Contains(err.Error(), "did not match any files") {
-			if forceEmptyCommit {
-				return f.commitEmptySnapshot(commitMessage, warpSHA)
-			}
-			return "", false, nil
+			return nothingStaged()
 		}
 		return "", false, err
 	}
 	if !committed {
-		if forceEmptyCommit {
-			return f.commitEmptySnapshot(commitMessage, warpSHA)
-		}
-		return "", false, nil
+		return nothingStaged()
 	}
-	if unborn {
-		return sha, true, nil
-	}
-
-	if err := f.RecordCorrespondence(warpSHA, sha); err != nil {
-		return sha, true, err
-	}
-
 	return sha, true, nil
 }
 

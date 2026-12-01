@@ -6,12 +6,13 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -33,12 +34,8 @@ func refuseEmptyOwnMarker(weftPath string) error {
 	}
 
 	committed, showErr := gitexec.Run([]string{"show", "HEAD:" + lymcwd.AnchorFileName}, weftPath)
-	if showErr == nil && strings.TrimSpace(committed) != "" {
-		return fmt.Errorf("%s at %s is empty, so its anchor is unreadable; run `git -C %s restore %s` to bring back the committed anchor, then re-run this verb",
-			lymcwd.AnchorFileName, markerPath, weftPath, lymcwd.AnchorFileName)
-	}
-	return fmt.Errorf("%s at %s is empty, so its anchor is unreadable; write the anchor (or \".\" for the repo root) into it and commit it there with `git -C %s`, then re-run this verb",
-		lymcwd.AnchorFileName, markerPath, weftPath)
+	holdsAnchor := showErr == nil && strings.TrimSpace(committed) != ""
+	return errors.New(fabriccore.EmptyMarkerMessage(lymcwd.AnchorFileName, markerPath, weftPath, holdsAnchor))
 }
 
 // commitAnchorMarker writes anchor plus a newline into the marker file at the root of the weft worktree at weftPath.
@@ -117,24 +114,8 @@ func treeAnchor(repoDir, rev string, names []string, fallback string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("list the directories of %s in %s: %w", rev, repoDir, err)
 	}
-	wired := make(map[string]bool, len(names))
-	for _, name := range names {
-		wired[name] = true
-	}
-	holder, holderDepth := "", -1
-	for _, dir := range strings.Split(listed, "\x00") {
-		if dir == "" || !wired[path.Base(dir)] {
-			continue
-		}
-		parent, depth := path.Dir(dir), 0
-		if parent != "." {
-			depth = strings.Count(parent, "/") + 1
-		}
-		if holderDepth < 0 || depth < holderDepth || (depth == holderDepth && parent < holder) {
-			holder, holderDepth = parent, depth
-		}
-	}
-	if holderDepth < 0 {
+	holder, held := fabriccore.ShallowestHolder(strings.Split(listed, "\x00"), names)
+	if !held {
 		return fallback, nil
 	}
 	return filepath.FromSlash(holder), nil

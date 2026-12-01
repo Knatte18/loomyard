@@ -48,16 +48,6 @@ func TestOkWithRecord_SuccessShape(t *testing.T) {
 				"links_removed": 2,
 			},
 		},
-		{
-			name: "NonEmptyRecord_CloneShapedFields",
-			rec:  populatedMutations("/hub"),
-			fields: map[string]any{
-				"hub":                   "/hub",
-				"anchor":                ".",
-				"warp":                  "https://example.com/warp.git",
-				"warp_binding_recorded": true,
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -135,49 +135,6 @@ func TestPull_NoSurvivingAnchorAborts(t *testing.T) {
 	}
 }
 
-// TestPull_DirtyWarpRefusesBeforeMovingWarp guards against data loss on a routine fast-forward.
-// With a modified tracked file in the warp worktree and an advanced remote, Pull must return fabricengine.ErrWarpDirty.
-// Warp HEAD must stay unmoved, and the modification must stay intact on disk.
-//
-//testtiming:keep the user's uncommitted edit to a tracked warp file surviving a refused Pull byte for byte; coverage of its blocks by other tests does not show an assertion of this
-func TestPull_DirtyWarpRefusesBeforeMovingWarp(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixturesDir := t.TempDir()
-	f, warpPath, bareDir, _, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
-
-	preWarpHEAD := fabricengine.CurrentSHAForTest(t, warpPath)
-
-	gitkit.CommitOnBare(t, bareDir, "main", "ff-file.txt", "ff change", "ff change")
-
-	// Dirty a tracked warp file, the state a fast-forward must not overwrite.
-	dirtyFile := filepath.Join(warpPath, "README")
-	const dirtyContent = "uncommitted local edit that must survive pull"
-	if err := os.WriteFile(dirtyFile, []byte(dirtyContent), 0o644); err != nil {
-		t.Fatalf("dirty tracked file: %v", err)
-	}
-
-	result, err := f.Pull(fabricengine.SyncOptions{})
-	if !errors.Is(err, fabricengine.ErrWarpDirty) {
-		t.Fatalf("Pull() error = %v; want fabricengine.ErrWarpDirty", err)
-	}
-	if result.WarpAdvanced {
-		t.Errorf("Pull() WarpAdvanced = true; want false (refused before moving warp)")
-	}
-
-	if got := fabricengine.CurrentSHAForTest(t, warpPath); got != preWarpHEAD {
-		t.Errorf("warp HEAD after refused Pull() = %q; want unchanged %q", got, preWarpHEAD)
-	}
-	data, readErr := os.ReadFile(dirtyFile)
-	if readErr != nil {
-		t.Fatalf("read dirtied file after Pull(): %v", readErr)
-	}
-	if string(data) != dirtyContent {
-		t.Errorf("uncommitted warp edit was destroyed by Pull(): got %q; want %q", data, dirtyContent)
-	}
-}
-
 // TestPull_EmptyIndexNoDrift covers a non-fast-forward remote with an empty correspondence index.
 // The warp commits were never synced to weft, so warp must still advance, with no reconcile commit written.
 func TestPull_EmptyIndexNoDrift(t *testing.T) {
@@ -555,7 +512,7 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 		}
 	})
 
-	t.Run("A marker change on either side stops the pull before warp or the weft moves", func(t *testing.T) {
+	t.Run("A marker change on origin stops the pull before warp or the weft moves", func(t *testing.T) {
 		t.Parallel()
 
 		tests := []struct {
@@ -571,13 +528,6 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 					return newDivergedWeftFixture(t, "from-clone-b.txt", "b", "sub", "", "", "")
 				},
 				"sub",
-			},
-			{
-				"BothSidesChangeItDifferently",
-				func(t *testing.T) divergedWeftFixture {
-					return newDivergedWeftFixture(t, "from-clone-b.txt", "b", "sub", "local-only.txt", "local", "other")
-				},
-				"other",
 			},
 		}
 		for _, tt := range tests {

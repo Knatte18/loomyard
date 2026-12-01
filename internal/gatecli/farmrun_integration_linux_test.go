@@ -872,6 +872,9 @@ func TestDir(t *testing.T) {
 		t.Fatalf("local logs = %q; want the failing test's line and the missing tag's", localLogs)
 	}
 
+	// The subtest's tier is declared before the farm connects:
+	// the listener can read a config file half rewritten as one with the farm off, and drain.
+	rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
 	rig.startFarm(t)
 	for i, tt := range tiers {
 		log, record := outcome(tt.tier, tt.code, rig.machine)
@@ -926,7 +929,6 @@ func main() {
 	fmt.Printf("identity %s %t\n", id.Revision, id.Modified)
 }
 `)
-		rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
 		head := strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "HEAD"))
 
 		out := rig.mustGate(t, 0, "--tier", "6")
@@ -940,7 +942,7 @@ func main() {
 			t.Errorf("log = %q; want %q", log, want)
 		}
 		if records := rig.records(t); records[len(records)-1].Host != rig.machine {
-			t.Errorf("tier6 record = %+v; want a run on %s", records[len(records)-1], rig.machine)
+			t.Errorf("tier6 record = %+v; want a run on %s, output %s", records[len(records)-1], rig.machine, out)
 		}
 	})
 }

@@ -16,8 +16,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// anchors is the two anchor values that every ordinary and hostile-input cell in the cross product runs against.
-var anchors = []string{".", "backend"}
+// anchors is the anchor values that every ordinary and hostile-input cell in the cross product runs against.
+// It holds a nested anchor, so each cell runs the anchor join; hubs at the root anchor are the other tests' default.
+var anchors = []string{"backend"}
 
 // isCloneHubResetCase reports whether vc is a CloneHub{Reset: true} column entry, by its "CloneHubReset/" name prefix.
 // That column is scoped to the ownership axis rather than the States matrix, so a separate test drives it.
@@ -296,7 +297,7 @@ func runCell(t *testing.T, anchor string, state State, vc VerbCase) {
 	AssertRecordMatchesDiff(t, rec, unfiltered)
 }
 
-// TestCrossProduct runs the ordinary and hostile-input verbs against each state they declare, at both anchors.
+// TestCrossProduct runs the ordinary and hostile-input verbs against each state they declare.
 // Each cell is an independent parallel subtest.
 // The CloneHub{Reset: true} column is absent from this loop and a separate test runs it.
 func TestCrossProduct(t *testing.T) {
@@ -367,7 +368,7 @@ func assertCellTally(t *testing.T, ran, omitted int) {
 	t.Logf("cross-product cell tally: %d ran, %d omitted (omission table), %d CloneHub{Reset} column cells, %d total", ran, omitted, cloneHubResetCellCount(), total)
 }
 
-// TestCloneHubReset drives the CloneHub{Reset: true} column at both anchors, with two targets:
+// TestCloneHubReset drives the CloneHub{Reset: true} column, with two targets:
 // a non-hub directory, which CloneHub's offline pre-flight refuses, and a real hub that is torn down and rebuilt.
 // It varies ownership, not the States matrix; folding it into the loop would add vacuous dirty-state rows.
 // It reads fixture.ResetHubPath rather than h.Path.

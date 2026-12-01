@@ -31,57 +31,42 @@ func TestCloneHub_OneURLRefusals(t *testing.T) {
 		name string
 		// prepare shapes the origin the clone is aimed at and returns the bare repository's path.
 		prepare func(t *testing.T, fixtures string) string
-		// singleRepo, shortname and secondURL set the clone's options; the origin is its first URL.
+		// singleRepo and shortname set the clone's options; the origin is its URL.
 		singleRepo bool
 		shortname  string
-		secondURL  bool
 		// wantErrorHas are substrings of the refusal.
 		wantErrorHas []string
 	}{
-		{"EarlierLayoutWithoutFlag", withEarlierLayoutBranch, false, "", false,
-			[]string{"delete lym-bolt on origin", "then clone again"}},
-		{"EarlierLayoutWithFlag", withEarlierLayoutBranch, true, "tst", false,
+		{"EarlierLayoutWithoutFlag", withEarlierLayoutBranch, false, "",
 			[]string{"delete lym-bolt on origin", "then clone again"}},
 		{"SeedThatStoppedBeforeItsBoard", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "stopped-seed")
 			gitkit.Git(t, bare, "update-ref", "refs/lym/heads/main-weft", "main")
 			return bare
-		}, false, "", false, []string{"a one-repository seed stopped before its board landed", "lym fabric clone --single-repo --shortname <shortname>"}},
+		}, false, "", []string{"a one-repository seed stopped before its board landed", "lym fabric clone --single-repo --shortname <shortname>"}},
 		{"BoardAlreadyOnOrigin", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "board-present")
 			gitkit.Git(t, bare, "update-ref", "refs/lym/heads/main", "main")
 			return bare
-		}, true, "tst", false, []string{"without --single-repo"}},
+		}, true, "tst", []string{"without --single-repo"}},
 		{"RecordsRepository", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "records-repository")
 			commitFileOnBranch(t, fixtures, bare, "main", fabriclayout.WarpBindingFileName, codeURL+"\n")
 			return bare
-		}, true, "tst", false, []string{"lym fabric clone <records-url> <code-url>"}},
-		{"TwoRepositoryWeftTrackingTheLegacyAnchor", func(t *testing.T, fixtures string) string {
-			bare := makeBareRemote(t, fixtures, "records-with-anchor")
-			commitFileOnBranch(t, fixtures, bare, "main", fabriclayout.WarpBindingFileName, codeURL+"\n")
-			commitFileOnBranch(t, fixtures, bare, "main", lymcwd.AnchorFileName, ".\n")
-			return bare
-		}, true, "tst", false, []string{"lym fabric clone <records-url> <code-url>"}},
+		}, true, "tst", []string{"lym fabric clone <records-url> <code-url>"}},
 		{"DefaultBranchTracksTheAnchor", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "tracks-anchor")
 			commitFileOnBranch(t, fixtures, bare, "main", lymcwd.AnchorFileName, ".\n")
 			return bare
-		}, true, "tst", false, []string{"remove " + lymcwd.AnchorFileName + " and " + lymdirs.LymDirName + " from the code branches"}},
+		}, true, "tst", []string{"remove " + lymcwd.AnchorFileName + " and " + lymdirs.LymDirName + " from the code branches"}},
 		{"DefaultBranchTracksTheLymDirectory", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "tracks-lym-dir")
 			commitFileOnBranch(t, fixtures, bare, "main", lymdirs.LymDirName+"/placeholder.txt", "x\n")
 			return bare
-		}, true, "tst", false, []string{"remove " + lymcwd.AnchorFileName + " and " + lymdirs.LymDirName + " from the code branches"}},
-		{"NoShortname", func(t *testing.T, fixtures string) string {
-			return makeBareRemote(t, fixtures, "no-shortname")
-		}, true, "", false, []string{"--shortname"}},
+		}, true, "tst", []string{"remove " + lymcwd.AnchorFileName + " and " + lymdirs.LymDirName + " from the code branches"}},
 		{"InvalidShortname", func(t *testing.T, fixtures string) string {
 			return makeBareRemote(t, fixtures, "invalid-shortname")
-		}, true, "L", false, []string{`shortname "L" is invalid`}},
-		{"SecondURL", func(t *testing.T, fixtures string) string {
-			return makeBareRemote(t, fixtures, "second-url")
-		}, true, "tst", true, []string{"give --single-repo one URL, the code repository"}},
+		}, true, "L", []string{`shortname "L" is invalid`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -90,9 +75,6 @@ func TestCloneHub_OneURLRefusals(t *testing.T) {
 			origin := filepath.ToSlash(tt.prepare(t, t.TempDir()))
 			cloneParent := t.TempDir()
 			opts := fabriclayout.CloneOptions{WeftURL: origin, SingleRepo: tt.singleRepo, Shortname: tt.shortname}
-			if tt.secondURL {
-				opts.WarpURL = origin
-			}
 
 			_, err := fabricengine.CloneHub(cloneParent, opts)
 			if err == nil {

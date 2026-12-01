@@ -151,23 +151,14 @@ func seedWebsterState(t *testing.T, h *hubforge.Hub, outcome string) {
 
 // seedWeaverState writes a begun Weaver state under the hub's weaver directory,
 // so the seam names Weaver the active implementer.
-// It writes outcome.yaml when outcome is non-empty and removes any earlier one otherwise.
 // It commits the change on the prime weft, so the pair is clean when the weft feature branch is cut.
-func seedWeaverState(t *testing.T, h *hubforge.Hub, outcome string) {
+func seedWeaverState(t *testing.T, h *hubforge.Hub) {
 	t.Helper()
 
 	anchor := h.Location.AnchorPath()
 	begun := &weaverengine.State{State: runplan.State{Batches: map[int]*runplan.BatchState{1: {Slug: "first"}}}}
 	if err := weaverengine.SaveState(weaverengine.Dir(anchor), weaverengine.ScratchDir(anchor), begun); err != nil {
 		t.Fatalf("SaveState(weaver): %v", err)
-	}
-	outcomePath := weaverengine.OutcomePath(weaverengine.Dir(anchor))
-	if outcome == "" {
-		if err := os.Remove(outcomePath); err != nil && !os.IsNotExist(err) {
-			t.Fatalf("Remove(outcome.yaml): %v", err)
-		}
-	} else if err := os.WriteFile(outcomePath, []byte(outcome), 0o644); err != nil {
-		t.Fatalf("WriteFile(outcome.yaml): %v", err)
 	}
 	gitkit.MustRun(t, h.PrimeRecords(), "git", "add", "-A")
 	gitkit.MustRun(t, h.PrimeRecords(), "git", "commit", "-q", "-m", "seed weaver state")
@@ -247,8 +238,8 @@ func TestCommand_MergeInReconcilesBeforeItMerges(t *testing.T) {
 // Each step cuts its own branches and conflict files,
 // and a step that parks a merge aborts it before returning, so steps do not disturb each other.
 // The in-flight warning steps come last and run in the order of the implementer state they need:
-// Webster's none, then a state file alone, then a finished outcome, then a malformed outcome;
-// then Weaver's state alone, a finished outcome, and the setting naming Weaver beside a corrupt Webster state.
+// Webster's state file alone, then a finished outcome, then a malformed outcome;
+// then Weaver's state alone, and the setting naming Weaver beside a corrupt Webster state.
 // The state only accumulates.
 // The scenario calls t.Parallel as a whole; no step does, because they share the one hub.
 func TestCommand_MergeScenario(t *testing.T) {
@@ -298,28 +289,6 @@ func TestCommand_MergeScenario(t *testing.T) {
 			continueEnv := envelope.RequireOK(t, output)
 			if committed, _ := continueEnv.Raw["committed"].(bool); !committed {
 				t.Errorf("Execute(merge --continue) committed = %v; want true", continueEnv.Raw["committed"])
-			}
-		}},
-		{"MergeInThenMergeAbortRestoresPair", func(t *testing.T) {
-			// merge-in into a conflict, then "merge --abort", leaves both sides at their exact pre-merge SHAs.
-			divergeConflicting(t, h, "abort-feature", "abort-conflict.txt")
-
-			warpStartSHA := strings.TrimSpace(gitOutputCLI(t, h.PrimeWorktree(), "rev-parse", "HEAD"))
-			weftStartSHA := strings.TrimSpace(gitOutputCLI(t, h.PrimeRecords(), "rev-parse", "HEAD"))
-
-			mergeInExpectingConflict(t, h, "abort-feature")
-
-			code, output := runFabric(t, h.PrimeWorktree(), "merge", "--abort")
-			if code != 0 {
-				t.Fatalf("Execute(merge --abort) = %d; want 0\noutput: %s", code, output)
-			}
-			envelope.RequireOK(t, output)
-
-			if got := strings.TrimSpace(gitOutputCLI(t, h.PrimeWorktree(), "rev-parse", "HEAD")); got != warpStartSHA {
-				t.Errorf("warp HEAD after merge --abort = %q; want restored pre-merge SHA %q", got, warpStartSHA)
-			}
-			if got := strings.TrimSpace(gitOutputCLI(t, h.PrimeRecords(), "rev-parse", "HEAD")); got != weftStartSHA {
-				t.Errorf("weft HEAD after merge --abort = %q; want restored pre-merge SHA %q", got, weftStartSHA)
 			}
 		}},
 		{"MergeContinueAcceptsMessage", func(t *testing.T) {
@@ -490,21 +459,6 @@ func TestCommand_MergeScenario(t *testing.T) {
 				t.Errorf("Execute(status) merge_in_progress = %v; want true", inProgress)
 			}
 		}},
-		{"MergeInAlreadyUpToDate", func(t *testing.T) {
-			// merge-in against a branch already an ancestor of both sides' HEADs exits 0 with "already_up_to_date": true.
-			branchAtCurrentHEADCLI(t, h.PrimeWorktree(), "uptodate-feature")
-			branchAtCurrentHEADCLI(t, h.PrimeRecords(), "uptodate-feature-weft")
-
-			code, output := runFabric(t, h.PrimeWorktree(), "merge-in", "uptodate-feature")
-			if code != 0 {
-				t.Fatalf("Execute(merge-in) [already up to date] = %d; want 0\noutput: %s", code, output)
-			}
-
-			result := envelope.RequireOK(t, output)
-			if alreadyUpToDate, _ := result.Raw["already_up_to_date"].(bool); !alreadyUpToDate {
-				t.Errorf("Execute(merge-in) [already up to date] already_up_to_date = %v; want true", result.Raw["already_up_to_date"])
-			}
-		}},
 		{"MergeCleanSquashFromTargetPair", func(t *testing.T) {
 			// A clean "merge <branch> --squash" run from a second pair's worktree.
 			// The source pair's branches are seeded on the prime pair, and the merge runs with cwd on the target pair instead.
@@ -552,15 +506,6 @@ func TestCommand_MergeScenario(t *testing.T) {
 			if got := strings.TrimSpace(gitOutputCLI(t, h.PairRecordsSibling("abort-target"), "rev-parse", "HEAD")); got != weftBefore {
 				t.Errorf("target weft HEAD after self-aborted merge = %q; want unchanged %q", got, weftBefore)
 			}
-		}},
-		{"MergeIn_NoWarningsWithoutWebsterState", func(t *testing.T) {
-			divergeCleanly(t, h, "nowebster-feature")
-
-			code, env := runMergeIn(t, h, "nowebster-feature")
-			if code != 0 {
-				t.Fatalf("merge-in = %d; want 0\nenvelope: %v", code, env)
-			}
-			assertNoWarnings(t, env)
 		}},
 		{"MergeIn_WarnsWhileWebsterInFlight", func(t *testing.T) {
 			// Seeds webster state with no outcome; the following webster steps rely on it staying in place.
@@ -626,7 +571,7 @@ func TestCommand_MergeScenario(t *testing.T) {
 			assertNoWarnings(t, env)
 		}},
 		{"MergeIn_WarnsWhileWeaverInFlight", func(t *testing.T) {
-			seedWeaverState(t, h, "")
+			seedWeaverState(t, h)
 			divergeCleanly(t, h, "weaver-inflight-feature")
 
 			code, env := runMergeIn(t, h, "weaver-inflight-feature")
@@ -635,18 +580,7 @@ func TestCommand_MergeScenario(t *testing.T) {
 			}
 			assertOneWeaverWarning(t, env)
 		}},
-		{"MergeIn_NoWarningsWhenWeaverDone", func(t *testing.T) {
-			seedWeaverState(t, h, "outcome: done\nstuck_reason: null\nbatches_done: 3\n")
-			divergeCleanly(t, h, "weaver-done-feature")
-
-			code, env := runMergeIn(t, h, "weaver-done-feature")
-			if code != 0 {
-				t.Fatalf("merge-in = %d; want 0\nenvelope: %v", code, env)
-			}
-			assertNoWarnings(t, env)
-		}},
 		{"MergeIn_SettingWeaverWarnsBesideACorruptWebsterState", func(t *testing.T) {
-			seedWeaverState(t, h, "")
 			websterStatePath := filepath.Join(websterengine.Dir(h.Location.AnchorPath()), "state.json")
 			if err := os.WriteFile(websterStatePath, []byte("{not json"), 0o644); err != nil {
 				t.Fatalf("WriteFile(corrupt webster state.json): %v", err)

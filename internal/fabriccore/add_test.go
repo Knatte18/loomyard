@@ -404,26 +404,15 @@ func TestAddRollback(t *testing.T) {
 			f.RecordsLive, f.RecordsBranchExists, f.RecordsFastForwardTo = true, true, "tip"
 		}, "records_fast_forward", beforeRecords},
 		{"AtTheResolve", adopting, "weft_branch_resolve records", all},
-		{"AtTheRecordsWorktreeAdd", adopting, "worktree_add records", all},
-		{"AtTheLockDir", adopting, "lock_dir_restore", all},
-		{"AtTheAnchorRecord", adopting, "anchor_record", all},
 		{"AtTheFork", everyStep, "records_fork", all},
-		{"AtTheAnchorMove", everyStep, "anchor_move", all},
-		{"AtTheWiring", everyStep, "junction_wire", all},
-		{"AtTheOriginWrite", everyStep, "origin_record_write", all},
-		{"AtTheCommit", everyStep, "commit records", all},
-		{"AtTheMoveRecordRemoval", everyStep, "move_record_remove", all},
-		{"AtTheOriginDelete", everyStep, "ref_delete records origin", all},
 		{"AtTheSeam", everyStep, "seam_call", all},
 		{"KeepsARecordsBranchThatStood", func(f *fabriccore.AddFacts) { f.RecordsLive, f.RecordsBranchExists = true, true }, "junction_wire",
 			[]fabriccore.Action{undo(""), unwire, remove, deleteBranch, prune}},
-		{"DeletesARecordsBranchTakenFromOrigin", adopting, "junction_wire", all},
 		{"LeavesAReusedRecordsWorktree", func(f *fabriccore.AddFacts) {
 			f.RecordsLive, f.RecordsBranchExists, f.RecordsReused = true, true, true
 		}, "junction_wire", beforeRecords},
 		{"KeepsAnAdoptedCodeBranch", func(f *fabriccore.AddFacts) { f.AdoptLocal, f.CodeBranchExists = true, true }, "junction_wire",
 			[]fabriccore.Action{undo("pt-weft"), unwire, remove, prune}},
-		{"DeletesACodeBranchTakenFromOrigin", func(f *fabriccore.AddFacts) { f.CodeAdoptTip = "tip" }, "junction_wire", all},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

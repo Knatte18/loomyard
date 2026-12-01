@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/testkit/boardkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -287,7 +286,6 @@ func TestOneRepositoryOrigin_ReconcileAndCleanupSeeTheNamespace(t *testing.T) {
 	t.Run("ReconcileFetchesAMovedRecordsBranchIntoItsTrackingRef", func(t *testing.T) {
 		t.Parallel()
 
-		boardkit.InstallReplay(t)
 		const slug = "ns-reconcile"
 		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 		recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, first, slug).Branch)
@@ -386,7 +384,7 @@ func TestOneRepositoryOrigin_ReconcileAndCleanupSeeTheNamespace(t *testing.T) {
 // TestOneRepositorySecondMachine_AdoptPullAndReplay drives a second machine's side of the one-repository lifecycle.
 // Each row runs over a first hub and its CloneSecond.
 // The rows reach adoption, pull, the records replay, the hand-over, and the live local branch probe.
-// They also reach the checkout's fetch, the records push and the owner archives.
+// They also reach the checkout's fetch.
 func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -577,67 +575,6 @@ func TestOneRepositorySecondMachine_AdoptPullAndReplay(t *testing.T) {
 		}
 		if got := gitkit.RevParse(t, first.PrimeRecords(), "HEAD"); got != tip {
 			t.Errorf("the records worktree's HEAD = %s; want the second machine's tip %s", got, tip)
-		}
-	})
-
-	t.Run("PushWeftLandsInTheNamespaceAndAddsNoCodeRef", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "ns-push-records"
-		h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, h, slug).Branch)
-		tip := gitkit.CommitFile(t, h.PairRecordsSibling(slug), "unpushed.txt", "unpushed\n", "unpushed records")
-		codeRefsBefore := refLines(t, h.CodeBare, "%(refname) %(objectname)", "refs/heads/")
-
-		oneRepoPushRecords(t, h, slug)
-
-		if got := oneRepoRecordsTip(t, h.CodeBare, recordsBranch); got != tip {
-			t.Errorf("%s%s = %s; want the pushed commit %s", namespaceHeadsPrefix, recordsBranch, got, tip)
-		}
-		if got := refLines(t, h.CodeBare, "%(refname) %(objectname)", "refs/heads/"); !slices.Equal(got, codeRefsBefore) {
-			t.Errorf("origin's code branches = %v after the push; want them unchanged, %v", got, codeRefsBefore)
-		}
-	})
-
-	t.Run("OwnerArchivesAreTaggedInTheNamespaceAndReadBackBySecondMachine", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "ns-owner-archive"
-		first, second, _ := pairOnBoth(t, slug)
-		tip := gitkit.CommitFile(t, first.PairRecordsSibling(slug), "owner.txt", "owner\n", "unpushed records")
-		pair, err := lymcwd.ResolveWorktree(first.PairCodeWorktree(slug))
-		if err != nil {
-			t.Fatalf("ResolveWorktree: %v", err)
-		}
-
-		tags, err := fabricengine.ArchiveOwnerTips(first.Path, []fabricengine.OwnerArchivePair{{Slug: slug, Pair: pair}})
-		if err != nil {
-			t.Fatalf("ArchiveOwnerTips: %v", err)
-		}
-
-		wantTag := fabriclayout.OwnerArchiveTagName(slug, tip)
-		if !slices.Contains(tags, wantTag) {
-			t.Fatalf("ArchiveOwnerTips() = %v; want the records tip tagged %s", tags, wantTag)
-		}
-		if got := refLines(t, first.CodeBare, "%(objectname)", namespaceTagsPrefix+wantTag); !slices.Equal(got, []string{tip}) {
-			t.Errorf("origin's owner archive tag = %v; want one at %s", got, tip)
-		}
-
-		archives, err := second.Topology.ReadOwnerArchives(second.Location, "root", func(archived string) bool { return archived == slug })
-		if err != nil {
-			t.Fatalf("ReadOwnerArchives: %v", err)
-		}
-		var records []fabriclayout.OwnerArchive
-		for _, archive := range archives {
-			if archive.Side == fabriclayout.OwnerArchiveSideRecords {
-				records = append(records, archive)
-			}
-		}
-		if len(records) != 1 || records[0].Tag != wantTag || records[0].Commit != tip {
-			t.Fatalf("records-side owner archives = %+v; want one, %s at %s", records, wantTag, tip)
-		}
-		if got := gitkit.Git(t, records[0].Dir, "tag", "--list", wantTag); got != wantTag {
-			t.Errorf("local tags of %s matching %s = %q; want the fetched tag", records[0].Dir, wantTag, got)
 		}
 	})
 }

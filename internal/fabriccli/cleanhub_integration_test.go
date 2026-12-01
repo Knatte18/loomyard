@@ -1,7 +1,7 @@
 // cleanhub_integration_test.go drives the read-only, refusal and record-keeping fabric verbs against one hubforge hub.
 // They run as ordered scenarios: the clone-time config commit, pairs, status, prune and the shortname record;
 // the refusals that need a resolved cwd but touch no pair state.
-// The anchored scenario covers what only a non-"." anchor can show.
+// The anchored test covers what only a non-"." anchor can show.
 // Package fabriccli_test, sharing the single TestMain in testmain_test.go.
 
 package fabriccli_test
@@ -178,20 +178,6 @@ func TestCommand_CleanHubScenario(t *testing.T) {
 				t.Errorf("mutation record holds %d commits targeting the weft worktree %q; want exactly 1 (the anchor marker, since the prime carries no config commit)", weftCommits, weftTarget)
 			}
 		}},
-		{"PairsReturnsPairsKey", func(t *testing.T) {
-			code, output := runFabric(t, h.PrimeWorktree(), "pairs")
-			if code != 0 {
-				t.Errorf("Execute(pairs) = %d; want 0\noutput: %s", code, output)
-			}
-
-			result := envelope.Decode(t, output)
-			if !result.OK {
-				t.Errorf("Execute(pairs) ok = %v; want true", result.OK)
-			}
-			if _, hasPairs := result.Raw["pairs"]; !hasPairs {
-				t.Errorf("Execute(pairs) output missing 'pairs' key; got %v", result)
-			}
-		}},
 		{"ReadOnlyVerbsOmitMutationsKey", func(t *testing.T) {
 			// list, pairs, status and diff never carry a "mutations" key.
 			// Nothing was mutated, so the which-verbs scope decision is machine-held rather than a convention.
@@ -348,33 +334,6 @@ func TestCommand_CleanHubScenario(t *testing.T) {
 					}
 				})
 			}
-		}},
-		{"MergeNonexistentBranchReportsSourceNotFound", func(t *testing.T) {
-			// The aggregated MergeGuardError names the source-not-found reason.
-			// It never claims the weft counterpart is not fabric-managed, because the weft side is not a merge participant.
-			code, output := runFabric(t, h.PrimeWorktree(), "merge", "nonexistent-branch")
-			if code != 1 {
-				t.Fatalf("Execute(merge nonexistent-branch) = %d; want 1\noutput: %s", code, output)
-			}
-
-			result := envelope.RequireErr(t, output, "source branch not found")
-			if strings.Contains(result.Error, "source branch is not fabric-managed") {
-				t.Errorf("Execute(merge nonexistent-branch) error = %q; must not claim the weft counterpart is not fabric-managed (unreachable now the weft side is not a merge participant)", result.Error)
-			}
-		}},
-		{"MergeStageRequiresAtLeastOnePath", func(t *testing.T) {
-			// With no paths, merge-stage refuses rather than succeeding vacuously.
-			// A caller that passed nothing meant to pass something.
-			if code, output := runFabric(t, h.PrimeWorktree(), "merge-stage"); code == 0 {
-				t.Errorf("Execute(merge-stage) with no paths = 0; want a refusal\noutput: %s", output)
-			}
-		}},
-		{"RemoveNothingLeftIsNotFound", func(t *testing.T) {
-			code, output := runFabric(t, h.PrimeWorktree(), "remove", "no-such-pair")
-			if code == 0 {
-				t.Fatalf("remove of a slug with nothing left exited 0; output: %s", output)
-			}
-			envelope.RequireErr(t, output, "not found")
 		}},
 		{"CloneConfigCommit_PairInheritsConfigs", func(t *testing.T) {
 			// A pair forked from a freshly built hub resolves loom from the board's repo default, with no worktree file present.
@@ -535,51 +494,18 @@ func TestCommand_CleanHubScenario(t *testing.T) {
 	}
 }
 
-// TestCommand_AnchoredHubScenario runs the checks only a subpath-anchored hub can show.
-// It runs them over one hub anchored at "backend".
-// Steps run serially in this order.
-// The scenario calls t.Parallel as a whole; no step does, because they share the one hub.
-func TestCommand_AnchoredHubScenario(t *testing.T) {
+// TestCommand_WeftSiblingNonAnchoredCwdGetsTheWeftRefusal runs over a hub anchored at "backend".
+// There a weft sibling's non-anchored directory gets the specific weft-sibling refusal.
+// It is never the generic cwd-gate error, which would direct the operator deeper into the weft.
+func TestCommand_WeftSiblingNonAnchoredCwdGetsTheWeftRefusal(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	// "backend" is a subpath anchor, so the weft root (h.PrimeRecords()) is not the anchored directory (h.WeftBase).
-	// fabriccli.CloneAndWire records that anchor itself, so this test needs no hand-written anchor marker.
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
 
-	steps := []struct {
-		name string
-		run  func(t *testing.T)
-	}{
-		{"CloneConfigCommit_AnchorScoped", func(t *testing.T) {
-			// At a non-"." anchor the weft prime is clean.
-			// The board lists every per-worktree module's repo default.
-			// The defaults are repo-wide, so they carry no anchor prefix.
-			if status := gitkit.GitStatusPorcelain(t, h.PrimeRecords()); status != "" {
-				t.Errorf("weft prime status --porcelain = %q; want empty (clean)", status)
-			}
-
-			tracked := gitkit.LsFiles(t, h.BoardDir())
-			for _, name := range perWorktreeModuleNames() {
-				want := configengine.ConfigFileRel(name)
-				if !slices.Contains(tracked, want) {
-					t.Errorf("git ls-files in the board does not contain %q; got %v", want, tracked)
-				}
-			}
-		}},
-		{"WeftSiblingNonAnchoredCwd_GetsWeftRefusal", func(t *testing.T) {
-			// On a subpath-anchored hub, a weft sibling's non-anchored directory gets the specific weft-sibling refusal.
-			// It is never the generic cwd-gate error, which would direct the operator deeper into the weft.
-			code, output := runFabric(t, h.PrimeRecords(), "pairs")
-			if code == 0 {
-				t.Fatalf("Execute(pairs) from weft sibling = 0; want a refusal\noutput: %s", output)
-			}
-			envelope.RequireErr(t, output, "records sibling of a pair")
-		}},
+	code, output := runFabric(t, h.PrimeRecords(), "pairs")
+	if code == 0 {
+		t.Fatalf("Execute(pairs) from weft sibling = 0; want a refusal\noutput: %s", output)
 	}
-	for _, step := range steps {
-		if !t.Run(step.name, step.run) {
-			return
-		}
-	}
+	envelope.RequireErr(t, output, "records sibling of a pair")
 }

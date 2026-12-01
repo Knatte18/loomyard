@@ -10,8 +10,9 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
-	"sort"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -137,16 +138,14 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 	}
 	repo := gitrepo.New(recordsRoot)
 
-	var tags []fabriclayout.RecordsTag
-	local := map[string]bool{}
+	var local []fabriclayout.RecordsTag
 	for _, prefix := range []string{fabriclayout.ArchiveTagPrefix + slug + "/", setAsideTagPrefix + slug + "/"} {
 		refs, err := repo.TagRefs(prefix)
 		if err != nil {
 			return nil, fmt.Errorf("list the local tags %q: %w", prefix+"*", err)
 		}
 		for _, ref := range refs {
-			local[ref.Name] = true
-			tags = append(tags, fabriclayout.RecordsTag{Name: ref.Name, Commit: ref.Commit, CommitterTime: ref.Committed})
+			local = append(local, fabriclayout.RecordsTag{Name: ref.Name, Commit: ref.Commit, CommitterTime: ref.Committed})
 		}
 	}
 
@@ -156,17 +155,8 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 			return nil, fmt.Errorf("read the archive tags of %q from origin with git ls-remote: %w", slug, err)
 		}
 	}
-	for i := range tags {
-		_, tags[i].OnOrigin = origin[tags[i].Name]
-	}
-	originNames := make([]string, 0, len(origin))
-	for name := range origin {
-		if !local[name] {
-			originNames = append(originNames, name)
-		}
-	}
-	sort.Strings(originNames)
-	for _, name := range originNames {
+	originTimes := map[string]time.Time{}
+	for _, name := range fabriccore.OriginOnlyTags(local, origin) {
 		commit := origin[name]
 		if !repo.SHAExists(commit) {
 			if _, err := repo.FetchWithArgs(originRemoteName, commit); err != nil {
@@ -177,14 +167,9 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 		if err != nil || len(commits) == 0 {
 			return nil, fmt.Errorf("read the commit %s of the archive tag %q: %v", commit, name, err)
 		}
-		tags = append(tags, fabriclayout.RecordsTag{Name: name, Commit: commit, OnOrigin: true, OriginOnly: true, CommitterTime: commits[0].Committed})
+		originTimes[name] = commits[0].Committed
 	}
-	sort.SliceStable(tags, func(i, j int) bool {
-		if !tags[i].CommitterTime.Equal(tags[j].CommitterTime) {
-			return tags[i].CommitterTime.Before(tags[j].CommitterTime)
-		}
-		return tags[i].Name < tags[j].Name
-	})
+	tags := fabriccore.RecordsTagOrder(local, origin, originTimes)
 
 	if len(anchoredRels) == 0 {
 		return tags, nil

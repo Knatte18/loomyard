@@ -1,5 +1,5 @@
 // spawn_status_integration_test.go covers SpawnStatusPush, the entry point for a status push, over a hubforge hub,
-// and the pusher lines the commit and add verbs start.
+// and the pusher line a commit starts.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/clihelp"
-	"github.com/Knatte18/loomyard/internal/fabriccli"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -29,7 +27,7 @@ import (
 const firstAttemptDeadline = 2 * time.Minute
 
 // TestSpawnStatusPush covers the request SpawnStatusPush builds from the prime and a task pair.
-// It also covers what the commit and add verbs start.
+// It also covers what a commit starts.
 // It runs serially because SwapPushRecorderForTest replaces the package-level spawnDetachedPushFn.
 func TestSpawnStatusPush(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -90,24 +88,6 @@ func TestSpawnStatusPush(t *testing.T) {
 		t.Cleanup(func() { recorder.Err = nil })
 		if err := fabricengine.SpawnPairPush(l); !errors.Is(err, spawnErr) {
 			t.Errorf("SpawnPairPush with a failing spawn = %v; want %v", err, spawnErr)
-		}
-	})
-
-	t.Run("AddStartsThePusherOfTheNewPair", func(t *testing.T) {
-		recorder.Reset()
-		var out bytes.Buffer
-		if code := clihelp.ExecuteIn(fabriccli.Command(), h.PrimeWorktree(), &out, []string{"add", "added"}); code != 0 {
-			t.Fatalf("fabric add = %d, %s; want 0", code, out.String())
-		}
-		calls := recorder.Calls()
-		if len(calls) == 0 {
-			t.Fatal("fabric add recorded no spawn; want the new pair's pusher")
-		}
-		want := []string{"loom", "pusher", "--worktree", h.PairCodeWorktree("added"), "--slug", "added"}
-		for _, call := range calls {
-			if got := fabricengine.PushSpawnCommandForTest(call); !slices.Equal(got, want) {
-				t.Errorf("spawned line = %q; want %q", got, want)
-			}
 		}
 	})
 

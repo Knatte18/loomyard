@@ -12,13 +12,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// weftCommitPathspec returns the pathspec entries for relPaths, scoped under anchorRel.
-// It is the single place the anchor join happens.
-// Callers therefore never join AnchorRel or name the durable lym directory in a pathspec themselves.
-func weftCommitPathspec(anchorRel string, relPaths []string) []string {
-	return fabriclayout.ScopedPathspec(anchorRel, relPaths)
-}
-
 // CommitRecordsPaths stages and commits exactly relPaths, scoped under anchorRel, in the weft
 // worktree at weftPath. It takes the weft write lock itself and never pushes.
 //
@@ -64,7 +57,7 @@ func CommitRecordsPaths(rec *Mutations, weftPath, anchorRel string, relPaths []s
 // It takes no lock, so a caller that try-acquired the lock never blocks on a second acquisition of the same lock file.
 // It expects non-empty relPaths and a caller that has already honoured opts.SkipGit; opts is not read here.
 func commitRecordsPathsHeld(rec *Mutations, weftPath, anchorRel string, relPaths []string, msg string, opts SyncOptions) (sha string, committed bool, err error) {
-	sha, committed, err = gitrepo.New(weftPath).StageAndCommit(msg, weftCommitPathspec(anchorRel, relPaths))
+	sha, committed, err = gitrepo.New(weftPath).StageAndCommit(msg, fabriclayout.ScopedPathspec(anchorRel, relPaths))
 	if err != nil {
 		return "", false, err
 	}
@@ -88,5 +81,5 @@ func CommitAnchoredPaths(rec *Mutations, l *lymcwd.Location, relPaths []string, 
 // so a caller checks this before committing a directory that may be empty and untracked.
 // A tracked file deleted from disk still matches, so its deletion can be committed.
 func AnchoredPathHasContent(l *lymcwd.Location, relPath string) (bool, error) {
-	return entryMatchesWeft(RecordsWorktree(l), weftCommitPathspec(l.AnchorRel, []string{relPath})[0])
+	return entryMatchesWeft(RecordsWorktree(l), fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
 }

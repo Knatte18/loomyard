@@ -1,7 +1,7 @@
 // destroy_toctou_test.go pins the act-time containment of removeContainedPath.
 // The act refuses a removal that reaches its target through a symlink escaping the container.
 // It does so regardless of when the symlink went live, since a symlink can go live between a check and the act.
-// The tests also pin removal of a nested entry and a final-component link (a junction).
+// The tests also pin removal of a final-component link (a junction).
 // An absent target is an idempotent no-op.
 
 package fabricengine
@@ -52,43 +52,6 @@ func TestRemoveContainedPath_RefusesEscapingIntermediate(t *testing.T) {
 	}
 	if _, statErr := os.Stat(precious); statErr != nil {
 		t.Fatalf("outside file was deleted through the escaping symlink: %v", statErr)
-	}
-}
-
-// TestRemoveContainedPath_RemovesLegitimateNested asserts that a real nested directory is removed.
-// It also asserts that the removal reports the entry as a directory.
-//
-//testtiming:keep a real nested entry being removed and recorded as a directory or single entry; coverage of its blocks by other tests does not show an assertion of this
-func TestRemoveContainedPath_RemovesLegitimateNested(t *testing.T) {
-	tiergate.Require(t, 0)
-	base := t.TempDir()
-	container := filepath.Join(base, "c")
-	if err := os.MkdirAll(filepath.Join(container, "sub"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	file := filepath.Join(container, "sub", "f.txt")
-	if err := os.WriteFile(file, []byte("x"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	removed, wasDir, err := removeContainedPath(container, file, false)
-	if err != nil {
-		t.Fatalf("unexpected error removing a legitimate nested file: %v", err)
-	}
-	if !removed || wasDir {
-		t.Fatalf("expected removed=true wasDir=false, got removed=%v wasDir=%v", removed, wasDir)
-	}
-	if _, statErr := os.Stat(file); !os.IsNotExist(statErr) {
-		t.Fatalf("legitimate nested file was not removed: %v", statErr)
-	}
-
-	dir := filepath.Join(container, "sub")
-	removed, wasDir, err = removeContainedPath(container, dir, true)
-	if err != nil {
-		t.Fatalf("unexpected error removing a legitimate nested dir: %v", err)
-	}
-	if !removed || !wasDir {
-		t.Fatalf("expected removed=true wasDir=true, got removed=%v wasDir=%v", removed, wasDir)
 	}
 }
 

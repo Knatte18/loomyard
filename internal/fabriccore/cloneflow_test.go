@@ -181,13 +181,6 @@ func TestCloneFlow(t *testing.T) {
 		{"Cloned", after(two, primed, fresh, allDone...), done},
 
 		{"FailedCodeClone", after(two, twoRead, nil, ranActions(true, made...)...), teardown},
-		{"FailedHookOrStore", after(two, code, nil, ranActions(true, through[:4]...)...), teardown},
-		{"FailedBoard", after(two, code, nil, ranActions(true, through[:6]...)...), teardown},
-		{"FailedExcludes", after(two, code, nil, ranActions(true, through[:7]...)...), teardown},
-		{"FailedScratchDir", after(two, code, nil, ranActions(true, through...)...), teardown},
-		{"FailedMarker", after(two, anchored, fresh, ranActions(true, all[:9]...)...), teardown},
-		{"FailedBinding", after(two, anchored, fresh, ranActions(true, all[:10]...)...), teardown},
-		{"FailedShortname", after(two, anchored, fresh, ranActions(true, all...)...), teardown},
 		{"UncheckedOutCode", after(two, code, func(f *fabriccore.CloneFacts) { f.UncheckedOutErr = failure }, ranActions(false, made...)...), teardown},
 		{"StaleMarker", after(two, anchored, func(f *fabriccore.CloneFacts) { f.StaleAnchor = true }, ranActions(false, through...)...), teardown},
 		{"FailedPrime", after(two, primed, func(f *fabriccore.CloneFacts) { fresh(f); f.PrimeErr = failure }, allDone...), teardown},

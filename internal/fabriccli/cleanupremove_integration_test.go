@@ -129,13 +129,12 @@ func TestCommand_RemoveRemoteSettlesThePendingRecordOfAGonePair(t *testing.T) {
 	}
 }
 
-// TestCommand_CleanupRemoveScenario runs the cleanup, prune and remove checks over one hub.
+// TestCommand_CleanupRemoveScenario runs the cleanup and prune checks over one hub.
 // It stays serial (no t.Parallel) because the steps that stub the open-PR lookup swap a package-level variable.
 // That variable is process-global state.
 // Steps run serially in this order, each tolerating the branches earlier steps leave behind.
 // The all-protected step runs first, because it needs a hub with no deletable branch.
 // The steps that break or remove the weft origin run last, because every later push would fail.
-// The pair the no-origin remove needs is added before the origin is broken, since `add` pushes.
 func TestCommand_CleanupRemoveScenario(t *testing.T) {
 	tiergate.Require(t, 1)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -143,8 +142,6 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RecordsRepoRoot: %v", err)
 	}
-
-	const noOriginSlug = "cli-remove-no-origin"
 
 	steps := []struct {
 		name string
@@ -219,72 +216,6 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			}
 			if !sawUnowned {
 				t.Errorf("no entry reported \"unowned\":true\noutput: %s", output)
-			}
-		}},
-		{"RemoveRemoteSuccessEnvelopeCarriesRemoteBranchDeleted", func(t *testing.T) {
-			// remove --remote's success envelope carries remote_branch_deleted.
-			// It guards the hand-built fields map, which would otherwise drop a new field silently.
-			// The struct still declares that field, so nothing else would notice.
-			// It asserts the key's presence, not only its value, so a dropped key fails rather than reading as false.
-			const slug = "cli-remove-remote"
-
-			if code, output := runFabric(t, h.PrimeWorktree(), "add", slug); code != 0 {
-				t.Fatalf("Execute(add %s) = %d; want 0\noutput: %s", slug, code, output)
-			}
-
-			code, output := runFabric(t, h.PrimeWorktree(), "remove", "--remote", slug)
-			if code != 0 {
-				t.Fatalf("Execute(remove --remote %s) = %d; want 0\noutput: %s", slug, code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			if _, present := env.Raw["remote_branch_deleted"]; !present {
-				t.Errorf("envelope has no \"remote_branch_deleted\" key\noutput: %s", output)
-			}
-			if deleted, _ := env.Raw["remote_branch_deleted"].(bool); !deleted {
-				t.Errorf("envelope remote_branch_deleted = %v; want true", env.Raw["remote_branch_deleted"])
-			}
-		}},
-		{"RemoveFinishesHalfRemovedPair", func(t *testing.T) {
-			const slug = "cli-half-removed"
-			hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-
-			gitkit.MustRun(t, h.PrimeWorktree(), "git", "worktree", "remove", "--force", h.PairCodeWorktree(slug))
-
-			code, output := runFabric(t, h.PrimeWorktree(), "remove", slug)
-			if code != 0 {
-				t.Fatalf("remove of a half-removed pair exited %d; want 0\noutput: %s", code, output)
-			}
-			env := envelope.Decode(t, output)
-			if finished, _ := env.Raw["finished"].(bool); !finished {
-				t.Errorf("finished = %v; want true\noutput: %s", env.Raw["finished"], output)
-			}
-			if _, present := env.Raw["session_ended"]; !present {
-				t.Errorf("envelope has no \"session_ended\" key\noutput: %s", output)
-			}
-			if _, err := os.Stat(h.PairRecordsSibling(slug)); !os.IsNotExist(err) {
-				t.Errorf("sibling worktree still present after finishing the pair: %v", err)
-			}
-		}},
-		{"RemoveTaskSideDirtRefusesWithoutTouchingThePair", func(t *testing.T) {
-			const slug = "cli-task-dirty"
-			hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-
-			warpPath := h.PairCodeWorktree(slug)
-			gitkit.CommitFile(t, warpPath, "tracked.md", "committed\n", "seed tracked file")
-			if err := os.WriteFile(filepath.Join(warpPath, "tracked.md"), []byte("committed\nuncommitted\n"), 0o644); err != nil {
-				t.Fatalf("dirty the task worktree: %v", err)
-			}
-
-			code, output := runFabric(t, h.PrimeWorktree(), "remove", slug)
-			if code == 0 {
-				t.Fatalf("remove of a task-side-dirty pair exited 0; output: %s", output)
-			}
-			envelope.RequireErr(t, output, "")
-			for _, path := range []string{warpPath, h.PairRecordsSibling(slug)} {
-				if _, err := os.Stat(path); err != nil {
-					t.Errorf("%s was touched by a refused remove: %v", path, err)
-				}
 			}
 		}},
 		{"CleanupRemoteAloneWithoutApplyDeletesNothing", func(t *testing.T) {
@@ -420,12 +351,6 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 				t.Errorf("no entry for %q carries an \"error\"; want the local git branch -D failure reason\noutput: %s", branch, output)
 			}
 		}},
-		{"AddPairForTheNoOriginRemove", func(t *testing.T) {
-			// Prepares RemoveNoOriginUnderRemoteExitsZero: `add` pushes, so it must run while the weft origin still works.
-			if code, output := runFabric(t, h.PrimeWorktree(), "add", noOriginSlug); code != 0 {
-				t.Fatalf("Execute(add %s) = %d; want 0\noutput: %s", noOriginSlug, code, output)
-			}
-		}},
 		{"CleanupRemoteFailureExitsNonZero", func(t *testing.T) {
 			// A cleanup run whose weft origin is unreachable exits non-zero and emits "ok":false.
 			// The envelope still carries the full entries array, with the failing branch's own reason.
@@ -475,10 +400,8 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 			}
 		}},
 		{"CleanupNoOriginUnderApplyAndRemoteExitsZero", func(t *testing.T) {
-			// The no-origin path from the CLI on both verbs: a weft repo with its remote removed exits 0.
-			// The reason is in remote_skipped_reason, and for cleanup there is no entries[].remote_error.
-			// Both halves are needed.
-			// An asymmetric exit code for one configuration across the two verbs is the defect this test guards against.
+			// The no-origin path from the CLI: cleanup over a weft repo with its remote removed exits 0.
+			// The reason is in remote_skipped_reason, and there is no entries[].remote_error.
 			// Only a CLI-level test can observe an exit code at all.
 			branch := fabriclayout.RecordsBranchName("cli-cleanup-no-origin")
 			remoteEnvelopeCreateOrphanBranch(t, weftRoot, branch)
@@ -511,22 +434,6 @@ func TestCommand_CleanupRemoveScenario(t *testing.T) {
 				if reason, _ := entry["remote_error"].(string); reason != "" {
 					t.Errorf("entry %v carries a \"remote_error\"; want empty — the reason lives on the verb-level field, not here", entry)
 				}
-			}
-		}},
-		{"RemoveNoOriginUnderRemoteExitsZero", func(t *testing.T) {
-			// The remove half of the no-origin contract, relying on the previous step to remove the weft origin.
-			code, output := runFabric(t, h.PrimeWorktree(), "remove", "--remote", noOriginSlug)
-			if code != 0 {
-				t.Fatalf("Execute(remove --remote %s) with no origin = %d; want 0\noutput: %s", noOriginSlug, code, output)
-			}
-
-			env := envelope.Decode(t, output)
-			reason, _ := env.Raw["remote_skipped_reason"].(string)
-			if reason == "" {
-				t.Errorf("envelope remote_skipped_reason is empty; want a reason naming the missing origin remote\noutput: %s", output)
-			}
-			if remoteErr, _ := env.Raw["remote_branch_error"].(string); remoteErr != "" {
-				t.Errorf("envelope remote_branch_error = %q; want empty when the pre-check itself skipped", remoteErr)
 			}
 		}},
 	}

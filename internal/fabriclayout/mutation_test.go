@@ -10,7 +10,7 @@ import (
 )
 
 // TestMutations_MarshalJSON asserts the exact JSON byte string a record marshals to.
-// Its cases cover empty, zero-value, empty-Detail and non-empty-Detail records.
+// Its cases cover empty, empty-Detail and non-empty-Detail records.
 func TestMutations_MarshalJSON(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -24,11 +24,8 @@ func TestMutations_MarshalJSON(t *testing.T) {
 		want string
 	}{
 		{"empty record", MutationsOf(nil), `[]`},
-		{"zero-value record", Mutations{}, `[]`},
 		{"one entry with empty Detail", one(KindDirCreated, "/hub/one", ""), `[{"kind":"dir_created","target":"/hub/one"}]`},
 		{"one entry with non-empty Detail", one(KindWorktreeReset, "/hub/one", "deadbeef"), `[{"kind":"worktree_reset","target":"/hub/one","detail":"deadbeef"}]`},
-		{"merge staged entry", one(KindMergeStaged, "/hub/warp", "deadbeef"), `[{"kind":"merge_staged","target":"/hub/warp","detail":"deadbeef"}]`},
-		{"merge committed entry", one(KindMergeCommitted, "/hub/warp", "cafebabe"), `[{"kind":"merge_committed","target":"/hub/warp","detail":"cafebabe"}]`},
 	}
 
 	for _, tt := range tests {

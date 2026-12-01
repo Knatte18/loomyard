@@ -7,57 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
-	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
-
-// trailerKeyPattern is the charset of a trailer key a caller may write: a letter, then letters, digits and hyphens.
-var trailerKeyPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
-
-// validateTrailer returns an error naming t when its key is outside the trailer key charset.
-// It does the same when its value is blank or spans lines.
-func validateTrailer(t fabriclayout.Trailer) error {
-	if !trailerKeyPattern.MatchString(t.Key) {
-		return fmt.Errorf("fabricengine: invalid trailer key %q: must match %s", t.Key, trailerKeyPattern.String())
-	}
-	if strings.TrimSpace(t.Value) == "" || strings.ContainsAny(t.Value, "\r\n") {
-		return fmt.Errorf("fabricengine: invalid value %q for trailer %q: must be non-empty and hold no line break", t.Value, t.Key)
-	}
-	return nil
-}
-
-// appendTrailerLine returns message with a "<key>: <value>" trailer line appended.
-// It joins an existing trailer block directly or starts one after a blank line.
-func appendTrailerLine(message, key, value string) string {
-	trimmed := strings.TrimRight(message, "\n")
-	line := fmt.Sprintf("%s: %s", key, value)
-	if endsInTrailerBlock(trimmed) {
-		return trimmed + "\n" + line
-	}
-	return trimmed + "\n\n" + line
-}
-
-// parseTrailerValue extracts the last value of the trailer key from a full commit message.
-// It reports ok=false when no line carries the key with a non-empty value.
-func parseTrailerValue(message, key string) (value string, ok bool) {
-	prefix := key + ":"
-	for _, line := range strings.Split(message, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, prefix) {
-			continue
-		}
-		found := strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
-		if found == "" {
-			continue
-		}
-		value, ok = found, true
-	}
-	return value, ok
-}
 
 // CommitAnchoredPathsWithTrailers commits the anchor-relative relPaths on the weft.
 // The message is msg followed by a trailer block.
@@ -70,7 +25,7 @@ func parseTrailerValue(message, key string) (value string, ok bool) {
 // With nothing staged, committed is false.
 func CommitAnchoredPathsWithTrailers(rec *Mutations, l *lymcwd.Location, relPaths []string, msg string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	for _, trailer := range trailers {
-		if err := validateTrailer(trailer); err != nil {
+		if err := fabriccore.ValidateTrailer(trailer); err != nil {
 			return "", false, err
 		}
 	}
@@ -98,12 +53,12 @@ func messageWithTrailers(l *lymcwd.Location, msg string, trailers []fabriclayout
 	warpSHA, err := f.HeadSHA()
 	switch {
 	case err == nil:
-		message = appendWarpSHATrailer(message, warpSHA)
+		message = fabriccore.AppendWarpSHATrailer(message, warpSHA)
 	case !errors.Is(err, gitrepo.ErrNoCommits):
 		return "", fmt.Errorf("fabricengine: read the warp HEAD for the trailer block: %w", err)
 	}
 	for _, trailer := range trailers {
-		message = appendTrailerLine(message, trailer.Key, trailer.Value)
+		message = fabriccore.AppendTrailerLine(message, trailer.Key, trailer.Value)
 	}
 	return message, nil
 }
@@ -127,15 +82,6 @@ func recordsFirstParentLine(l *lymcwd.Location) (*gitrepo.Repo, []string, error)
 	return repo, line, nil
 }
 
-// firstParentPositions maps each SHA of a first-parent chain, newest first, to its first-parent steps from the root.
-func firstParentPositions(line []string) map[string]int {
-	positions := make(map[string]int, len(line))
-	for i, sha := range line {
-		positions[sha] = len(line) - 1 - i
-	}
-	return positions
-}
-
 // TrailerCommits returns every first-parent commit of the records branch whose message carries key.
 // The key's value must be non-empty.
 // The commits come newest first.
@@ -155,14 +101,14 @@ func TrailerCommits(l *lymcwd.Location, key string) ([]fabriclayout.TrailerCommi
 		return nil, fmt.Errorf("fabricengine: list commits for trailer %q: %w", key, err)
 	}
 
-	positions := firstParentPositions(line)
+	positions := fabriccore.FirstParentPositions(line)
 	var found []fabriclayout.TrailerCommit
 	for _, commit := range carriers {
-		value, ok := parseTrailerValue(commit.Message, key)
+		value, ok := fabriccore.TrailerValue(commit.Message, key)
 		if !ok {
 			continue
 		}
-		warpSHA, _ := parseTrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
+		warpSHA, _ := fabriccore.TrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
 		found = append(found, fabriclayout.TrailerCommit{SHA: commit.SHA, Value: value, CodeHead: warpSHA, Position: positions[commit.SHA]})
 	}
 	return found, nil

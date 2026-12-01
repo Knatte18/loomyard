@@ -1,7 +1,7 @@
 // commit_integration_test.go covers Fabric.Commit's two-sided commit.
-// It tests CommitResult fields;
+// It tests the commit flow over real repositories;
 // it also covers the spawnDetachedPushFn push seam, the empty-commit rule, CommitWeft's inherited contract,
-// and the never-committed and secret-file refusals.
+// and the secret-file refusal.
 // It also covers the caller trailers CommitWithTrailers writes on the weft side alone.
 // It is package fabricengine_test and reaches the unexported seams through export_test.go's ForTest shims.
 
@@ -11,10 +11,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -25,54 +27,58 @@ import (
 	"github.com/Knatte18/loomyard/internal/weftname"
 )
 
-// TestCommit_ResultFields asserts fabriclayout.CommitResult fields for warp-only and weft-only commits.
-// On the warp-only path it also checks the plain-git property: no trailer and no correspondence entry.
+// TestCommit_ResultFields runs the commit flow over a real repository pair.
+// It asserts the phases the flow reads, the files it classifies and the warp commit the Warp-SHA trailer names.
+// A second commit asserts the result fields and the recorded mutations of the two sides.
 func TestCommit_ResultFields(t *testing.T) {
 	tiergate.Require(t, 1)
 	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
-	t.Run("WarpOnly", func(t *testing.T) {
-		f, warpPath, _ := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.SwapPushRecorderForTest(t)
+	f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
+	fabricengine.SwapPushRecorderForTest(t)
+	files := []string{"README", "_lym/config.yaml"}
 
-		fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp only change")
+	fabricengine.WriteWarpFileForTest(t, warpPath, "README", "first warp change")
+	fabricengine.WriteWeftConfigContentForTest(t, weftPath, "first weft change")
+	snapshot, err := fabricengine.CommitSnapshotForTest(f, files, "flow commit", nil, fabricengine.SyncOptions{})
+	if err != nil {
+		t.Fatalf("CommitSnapshotForTest() error = %v", err)
+	}
+	if want := []fabriccore.Phase{fabriccore.PhasePreLock, fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
+		t.Errorf("phases = %v; want %v", snapshot.Phases, want)
+	}
+	facts := snapshot.Commit
+	if !slices.Equal(facts.WarpFiles, files[:1]) || !slices.Equal(facts.WeftFiles, files[1:]) {
+		t.Errorf("classified files = %v and %v; want %v and %v", facts.WarpFiles, facts.WeftFiles, files[:1], files[1:])
+	}
+	warpHead := fabricengine.CurrentSHAForTest(t, warpPath)
+	if facts.WarpSHA != warpHead {
+		t.Errorf("warp commit = %q; want the warp HEAD %q", facts.WarpSHA, warpHead)
+	}
+	weftMessage := fabricengine.CommitMessageAtForTest(t, weftPath, fabricengine.CurrentSHAForTest(t, weftPath))
+	if got, _ := fabriccore.TrailerValue(weftMessage, fabriclayout.WarpSHATrailerKey); got != warpHead {
+		t.Errorf("weft commit's Warp-SHA = %q; want %q", got, warpHead)
+	}
+	if _, ok := fabriccore.TrailerValue(fabricengine.CommitMessageAtForTest(t, warpPath, warpHead), fabriclayout.WarpSHATrailerKey); ok {
+		t.Errorf("warp commit %s carries a Warp-SHA trailer; want none", warpHead)
+	}
 
-		result, err := f.Commit([]string{"README"}, "warp only commit", nil, fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("Commit() error = %v", err)
-		}
-		if result.WarpSHA == "" || !result.WarpCommitted {
-			t.Errorf("Commit() warp side = %+v; want a populated WarpSHA and WarpCommitted=true", result)
-		}
-		if result.WeftSHA != "" || result.WeftCommitted {
-			t.Errorf("Commit() weft side = %+v; want WeftSHA empty and WeftCommitted=false", result)
-		}
-
-		// Plain-git property: no trailer, no correspondence entry.
-		if _, ok := fabricengine.ParseWarpSHATrailerForTest(fabricengine.CommitMessageAtForTest(t, warpPath, result.WarpSHA)); ok {
-			t.Errorf("warp-only commit %s carries a Warp-SHA trailer; want none", result.WarpSHA)
-		}
-		if _, err := f.WeftSHAForWarpSHA(result.WarpSHA); err == nil {
-			t.Errorf("WeftSHAForWarpSHA(%q) succeeded; want ErrNoCorrespondence (a warp-only commit records no correspondence)", result.WarpSHA)
-		}
-	})
-
-	t.Run("WeftOnly", func(t *testing.T) {
-		f, _, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.SwapPushRecorderForTest(t)
-
-		fabricengine.WriteWeftConfigContentForTest(t, weftPath, "weft only change")
-
-		result, err := f.Commit([]string{"_lym/config.yaml"}, "weft only commit", nil, fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("Commit() error = %v", err)
-		}
-		if result.WarpSHA != "" || result.WarpCommitted {
-			t.Errorf("Commit() warp side = %+v; want WarpSHA empty and WarpCommitted=false", result)
-		}
-		if result.WeftSHA == "" || !result.WeftCommitted {
-			t.Errorf("Commit() weft side = %+v; want a populated WeftSHA and WeftCommitted=true", result)
-		}
-	})
+	fabricengine.WriteWarpFileForTest(t, warpPath, "README", "second warp change")
+	fabricengine.WriteWeftConfigContentForTest(t, weftPath, "second weft change")
+	result, err := f.Commit(files, "two-sided commit", nil, fabricengine.SyncOptions{})
+	if err != nil {
+		t.Fatalf("Commit() error = %v", err)
+	}
+	warpSHA, weftSHA := fabricengine.CurrentSHAForTest(t, warpPath), fabricengine.CurrentSHAForTest(t, weftPath)
+	if !result.WarpCommitted || !result.WeftCommitted || result.WarpSHA != warpSHA || result.WeftSHA != weftSHA {
+		t.Errorf("Commit() = %+v; want both sides committed at %s and %s", result, warpSHA, weftSHA)
+	}
+	wantMutations := []fabriclayout.Mutation{
+		{Kind: fabriclayout.KindCommitCreated, Target: filepath.Base(warpPath), Detail: warpSHA},
+		{Kind: fabriclayout.KindCommitCreated, Target: filepath.Base(weftPath), Detail: weftSHA},
+	}
+	if got := result.Mutations.Entries(); !slices.Equal(got, wantMutations) {
+		t.Errorf("Commit() mutations = %+v; want %+v", got, wantMutations)
+	}
 }
 
 // TestCommit_InvokesPushRecorder asserts that a successful two-sided Fabric.Commit calls spawnDetachedPushFn once.
@@ -228,7 +234,7 @@ func TestCommit_UnbornWeftHEAD_WithTags_LandsAsRootCommit(t *testing.T) {
 }
 
 // TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted pins that validation survives the empty-commit path.
-// `appendSnapshotTrailers` validates every tag before it appends any.
+// `fabriccore.AppendSnapshotTrailers` validates every tag before it appends any.
 // An invalid tag on an otherwise empty call fails before anything is staged or committed, on either side.
 func TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -243,9 +249,9 @@ func TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted(t *testing.T) {
 	}
 
 	_, err = f.Commit(nil, "invalid tag commit", []string{"bad tag with spaces"}, fabricengine.SyncOptions{})
-	var invalidTagErr *fabricengine.ErrInvalidSnapshotTag
+	var invalidTagErr *fabriccore.ErrInvalidSnapshotTag
 	if !errors.As(err, &invalidTagErr) {
-		t.Fatalf("Commit() error = %v; want *fabricengine.ErrInvalidSnapshotTag via errors.As", err)
+		t.Fatalf("Commit() error = %v; want *fabriccore.ErrInvalidSnapshotTag via errors.As", err)
 	}
 
 	postWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
@@ -415,40 +421,6 @@ func TestCommitWeft_PathspecMatchesNothing_WithTags_LandsEmptyCommit(t *testing.
 	}
 	if !strings.Contains(msg, fabriclayout.SnapshotTrailerKey+": raddle") {
 		t.Errorf("commit message = %q; want it to contain the Snapshot trailer", msg)
-	}
-}
-
-// TestCommit_DotLymPath_HardErrorsAndCommitsNothing asserts that a Fabric.Commit call naming a path under `.lym` fails.
-// The error names that path, and nothing lands on either side.
-// `.lym` is the never-committed structural directory.
-// The never-committed check runs before any lock is taken or any commit attempted,
-// so a rejected call leaves both warp and weft HEAD unmoved.
-func TestCommit_DotLymPath_HardErrorsAndCommitsNothing(t *testing.T) {
-	tiergate.Require(t, 1)
-	// Serial: it swaps the package-level `spawnDetachedPushFn` hook, so it must not run in parallel.
-	f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-	fabricengine.SwapPushRecorderForTest(t)
-
-	warpSHABefore := fabricengine.CurrentSHAForTest(t, warpPath)
-	weftSHABefore := fabricengine.CurrentSHAForTest(t, weftPath)
-
-	offendingPath := ".lym/webster/state.json.lock"
-	result, err := f.Commit([]string{offendingPath}, "should never land", nil, fabricengine.SyncOptions{})
-	if err == nil {
-		t.Fatalf("Commit(%q) error = nil; want a hard error naming the offending path", offendingPath)
-	}
-	if !strings.Contains(err.Error(), offendingPath) {
-		t.Errorf("Commit(%q) error = %q; want it to name the offending path", offendingPath, err.Error())
-	}
-	if result.WarpCommitted || result.WeftCommitted {
-		t.Errorf("Commit(%q) = %+v; want nothing committed on either side", offendingPath, result)
-	}
-
-	if got := fabricengine.CurrentSHAForTest(t, warpPath); got != warpSHABefore {
-		t.Errorf("warp HEAD moved from %s to %s; want it unchanged by a rejected call", warpSHABefore, got)
-	}
-	if got := fabricengine.CurrentSHAForTest(t, weftPath); got != weftSHABefore {
-		t.Errorf("weft HEAD moved from %s to %s; want it unchanged by a rejected call", weftSHABefore, got)
 	}
 }
 

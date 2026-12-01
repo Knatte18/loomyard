@@ -45,7 +45,7 @@ var testSupportPackages = []scankit.Entry{
 // A kit cannot hold it because it reads its package's own state or writes a record its package alone writes.
 // The reason names the tests that use it.
 // A second, temporary kind of entry is a function that only tests reach so far.
-// It belongs to a fabric-core chain part or to a farm part: farm-core-connect, farm-tier-run or farm-pair-bootstrap.
+// It belongs to a farm part: farm-core-connect, farm-tier-run or farm-pair-bootstrap.
 // A named later part adds its first production caller.
 // Its reason names that part's slug, and that part removes the entry in the change that adds the caller.
 var testOnlyCodeAllowed = []scankit.Entry{

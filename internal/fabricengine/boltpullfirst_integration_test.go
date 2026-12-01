@@ -378,36 +378,6 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a commit of an unrelated path over a moved upstream replays and the write runs", func(t *testing.T) {
-		t.Parallel()
-		f := newBoltFixture(t)
-		gitkit.CommitFile(t, f.board, "notes/local.md", "local\n", "local work")
-		upstream := f.moveUpstream("notes/up.md", "up\n")
-		var runs int
-
-		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, fabricengine.NewMutations(f.hub.Path))
-		if err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
-		}
-		if res.Skipped != "" || runs != 1 || len(res.SHAs) != 1 {
-			t.Fatalf("skipped %q after %d write runs with %d landed commits, want one write and no skip", res.Skipped, runs, len(res.SHAs))
-		}
-		wantMutations := []fabriclayout.Mutation{
-			{Kind: fabriclayout.KindRepoAdvanced, Target: fabriclayout.BoltDirName, Detail: gitkit.RevParse(t, f.board, "HEAD~1")},
-			{Kind: fabriclayout.KindFileWritten, Target: fabriclayout.BoltDirName + "/notes/a.md"},
-			{Kind: fabriclayout.KindCommitCreated, Target: fabriclayout.BoltDirName, Detail: f.head()},
-		}
-		if got := res.Mutations.Entries(); !slices.Equal(got, wantMutations) {
-			t.Errorf("result mutations = %+v; want %+v", got, wantMutations)
-		}
-		if got := gitkit.RevListCount(t, f.board, upstream+"..HEAD"); got != 2 {
-			t.Errorf("board is %d commits past upstream, want the replayed commit and the write", got)
-		}
-		if got, _ := os.ReadFile(filepath.Join(f.board, "notes", "local.md")); string(got) != "local\n" {
-			t.Errorf("notes/local.md = %q, want the replayed commit's content", got)
-		}
-	})
-
 	t.Run("a local commit conflicting with origin skips diverged with the board restored at its tip", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {

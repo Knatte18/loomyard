@@ -6,7 +6,6 @@
 package fabricengine_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -65,59 +63,6 @@ func requireClean(t *testing.T, dir string) {
 func tagsOf(t *testing.T, dir, pattern string) []string {
 	t.Helper()
 	return strings.Fields(gitkit.Git(t, dir, "tag", "--list", pattern))
-}
-
-// boardEntry builds a board entry with the type label bug, the options applied after the defaults.
-func boardEntry(slug string, options ...func(*boardengine.Task)) boardengine.Task {
-	task := boardengine.Task{Slug: slug, Title: slug, Kind: boardengine.KindTask, Labels: []string{"bug"}, Issues: []int{}, DependsOn: []string{}}
-	for _, option := range options {
-		option(&task)
-	}
-	return task
-}
-
-func withBoardTitle(title string) func(*boardengine.Task) {
-	return func(task *boardengine.Task) { task.Title = title }
-}
-
-func withBoardStatus(status string) func(*boardengine.Task) {
-	return func(task *boardengine.Task) { task.Status = &status }
-}
-
-// boardFileOf encodes entries as a board.json, numbering them by position.
-func boardFileOf(tb testing.TB, entries ...boardengine.Task) string {
-	tb.Helper()
-	for i := range entries {
-		entries[i].ID = i
-	}
-	data, err := json.Marshal(struct {
-		Version int                `json:"version"`
-		Entries []boardengine.Task `json:"entries"`
-	}{1, entries})
-	if err != nil {
-		tb.Fatalf("marshal board.json: %v", err)
-	}
-	return string(data)
-}
-
-// boardTitles reads the board.json in dir as a slug to title map.
-func boardTitles(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "board.json"))
-	if err != nil {
-		t.Fatalf("read board.json: %v", err)
-	}
-	var file struct {
-		Entries []boardengine.Task `json:"entries"`
-	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		t.Fatalf("decode board.json: %v", err)
-	}
-	titles := map[string]string{}
-	for _, entry := range file.Entries {
-		titles[entry.Slug] = entry.Title
-	}
-	return titles
 }
 
 func TestRecordsReplay(t *testing.T) {

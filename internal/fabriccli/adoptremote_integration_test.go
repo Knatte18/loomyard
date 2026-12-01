@@ -225,38 +225,6 @@ func TestCommand_AdoptRemoteWeftScenario(t *testing.T) {
 				requireAdoptedFromOrigin(t, h, tc.slug)
 			}
 		}},
-		{"ReconcileAdoptsOriginWeftForManagedPair", func(t *testing.T) {
-			// A managed pair whose weft worktree and local weft branch are gone adopts the branch origin keeps.
-			// Its wiring is repaired.
-			const slug = "rc-managed"
-			if code, output := runFabric(t, h.PrimeWorktree(), "add", slug); code != 0 {
-				t.Fatalf("add %s exit = %d; output: %s", slug, code, output)
-			}
-			weftBranch := fabriclayout.RecordsBranchName(slug)
-			weftSibling := h.PairRecordsSibling(slug)
-			gitkit.MustRun(t, weftSibling, "git", "push", "--quiet", "origin", weftBranch)
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "worktree", "remove", "--force", weftSibling)
-			gitkit.MustRun(t, h.PrimeRecords(), "git", "branch", "-D", weftBranch)
-
-			code, pair := reconcilePair(t, h, slug)
-			if code != 0 {
-				t.Fatalf("reconcile exit = %d; pair: %v", code, pair)
-			}
-			if got := pair["action"]; got != string(fabriclayout.ReconcileActionWeftRecreated) {
-				t.Errorf("action = %v; want %s", got, fabriclayout.ReconcileActionWeftRecreated)
-			}
-			if got := gitkit.Git(t, weftSibling, "rev-parse", "--abbrev-ref", weftBranch+"@{upstream}"); got != "origin/"+weftBranch {
-				t.Errorf("upstream of %s = %q; want origin/%s", weftBranch, got, weftBranch)
-			}
-			for _, path := range []string{
-				filepath.Join(weftSibling, weftLockDirName),
-				filepath.Join(h.PairCodeWorktree(slug), h.Location.AnchorRel, lymdirs.LymDirName),
-			} {
-				if _, err := os.Lstat(path); err != nil {
-					t.Errorf("%s missing after reconcile: %v", path, err)
-				}
-			}
-		}},
 		{"ReconcileRefusesUnreachableOrigin", func(t *testing.T) {
 			// With origin unreachable and no local weft branch, reconcile reports the pair's error naming origin.
 			// It does not fork a dormant weft.

@@ -173,6 +173,42 @@
 // It refuses its arguments before anything is fetched, and reads origin only when a refusal or the hub's name needs it.
 // It makes the hub, and tears down a half-built hub on a failure.
 //
+// So are the rules of the commit trailers.
+// They validate and append them, and read the last value of a key.
+// They also parse the records of the trailer scan and list the commits that carry a key.
+//
+// So are the rules of the correspondence index.
+// They rebuild its entries from the scanned trailers and walk them to the newest one still reachable.
+//
+// So is the flow of a commit.
+// It refuses a never-committed path or a secret file before any lock, then commits the warp side before the weft side.
+// It composes the weft message and records the correspondence of a weft commit made on a born warp.
+//
+// So are the rules of the anchor.
+// They word the refusal of a blank marker and pick the directory a tree's anchor is read from.
+// They decide whether taking an upstream in would cross an anchor change, naming the next read it needs.
+// They also judge a requested anchor and the uncommitted changes a move would start from.
+// They word the way forward of a standing move record.
+//
+// So are the rules of a move of records content between anchors.
+// They say which wired names move and which only stay in the commit.
+// They refuse an occupied destination and give the commit its paths and message.
+//
+// So is the flow of an anchor change.
+// It settles the change's kind, whether the records already carry it, and the refusals made before anything moves.
+// It lists the unwiring and the move or integration under the weft write lock, then the wiring with no lock.
+// A failure before the records commit or branch move lists the undo, and a later one leaves the move record.
+//
+// So are the rules of the one-repository layout and of the probes a clone makes before any hub exists.
+// They read the records namespace from refspecs, name what marks a records store and word an unreadable layout.
+// They parse origin's layout and refuse a one-URL clone it rules out.
+// They judge whether a records candidate is bound, naming each read that judgment needs next.
+//
+// So are the rules of reading another pair's records tags and of setting uncommitted paths aside.
+// They name the tags only origin holds and order a slug's records tags.
+// They parse the uncommitted paths to set aside and name the set-aside tag.
+// They also give each commit of a first-parent list its position.
+//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.

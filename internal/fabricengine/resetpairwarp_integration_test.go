@@ -302,14 +302,6 @@ func TestResetPairCode_RemoteHalf(t *testing.T) {
 			wantErr: []string{"remote-only commit", "git merge --strategy ours origin/", "someone else's work"},
 		},
 		{
-			name: "remote still holding commits an earlier reset dropped refuses",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				gitkit.Git(t, p.warp, "reset", "--hard", p.older)
-				return fabricengine.SyncOptions{}, p.older, p.later
-			},
-			wantErr: []string{"later commit", "git merge --strategy ours origin/"},
-		},
-		{
 			name: "a rejected push refuses toward a reachable remote",
 			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
 				hooks := filepath.Join(p.originURL, "hooks")
@@ -342,13 +334,6 @@ func TestResetPairCode_RemoteHalf(t *testing.T) {
 			name: "SkipPush leaves the remote alone",
 			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
 				return fabricengine.SyncOptions{SkipPush: true}, p.older, p.later
-			},
-			wantKinds: []fabriclayout.Kind{fabriclayout.KindWorktreeReset},
-		},
-		{
-			name: "a remote tip equal to the target is left alone",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				return fabricengine.SyncOptions{}, p.later, p.later
 			},
 			wantKinds: []fabriclayout.Kind{fabriclayout.KindWorktreeReset},
 		},

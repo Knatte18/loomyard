@@ -113,7 +113,9 @@ type Action struct {
 	Record            *MergeRecord
 	// NoFastForward asks a merge start for a merge commit where a fast-forward would do.
 	NoFastForward bool
-	RecordsSHA    string
+	// AllowEmpty asks a weft commit for an empty commit when nothing is staged.
+	AllowEmpty bool
+	RecordsSHA string
 }
 
 // lastFailed reports whether the action run last did not succeed.

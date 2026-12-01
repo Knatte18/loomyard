@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -70,7 +71,7 @@ func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabri
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits that changed %s: %w", relPath, err)
 	}
-	positions := firstParentPositions(line)
+	positions := fabriccore.FirstParentPositions(line)
 	for _, sha := range changed {
 		data, err := repo.FileAtRevision(sha, scoped)
 		if err != nil {

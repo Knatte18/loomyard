@@ -587,7 +587,11 @@ func (s *pullSteps) readWarpIndex() error {
 // readWarpAnchor walks the correspondence entries to the newest whose warp commit the upstream holds.
 func (s *pullSteps) readWarpAnchor() {
 	s.facts.AnchorRead = true
-	anchor, found, err := reachableAnchor(s.entries, func(sha string) (bool, error) {
+	entries := make([]fabriccore.CorrespondenceEntry, len(s.entries))
+	for i, e := range s.entries {
+		entries[i] = fabriccore.CorrespondenceEntry(e)
+	}
+	anchor, found, err := fabriccore.ReachableAnchor(entries, func(sha string) (bool, error) {
 		return s.f.code.IsAncestor(sha, s.facts.WarpUpstream)
 	})
 	s.facts.AnchorFound, s.facts.AnchorErr = found, err
@@ -690,7 +694,7 @@ func (s *pullSteps) reanchor(action fabriccore.Action) error {
 		}
 		defer func() { _ = l.Release() }()
 
-		message := appendWarpSHATrailer("fabric: re-anchor weft after warp rebase", action.SHA)
+		message := fabriccore.AppendWarpSHATrailer("fabric: re-anchor weft after warp rebase", action.SHA)
 		s.facts.ReanchorSHA, _, err = s.f.commitEmptySnapshot(message, action.SHA)
 		return err
 	}()

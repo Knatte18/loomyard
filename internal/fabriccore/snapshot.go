@@ -120,10 +120,14 @@ type Snapshot struct {
 	Add AddFacts
 	// Checkout is what is read for switching a pair to another branch.
 	Checkout CheckoutFacts
+	// Commit is what is handed and read for one commit.
+	Commit CommitFacts
 	// Clone is what is read for cloning one hub.
 	Clone CloneFacts
 	// Merge is what is read for one merge-in or merge.
 	Merge MergeFacts
+	// AnchorChange is what is read for one change of a worktree's anchor.
+	AnchorChange AnchorChangeFacts
 	// CodeTipSettle is what is read for returning a run to its previous transition.
 	CodeTipSettle CodeTipSettleFacts
 	// EndedSet is what is read for deciding which runs origin has ended.

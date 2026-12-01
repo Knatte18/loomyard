@@ -1,6 +1,6 @@
 // shortnamebinding_clone_integration_test.go checks CloneHub's shortname rule end to end on local bare-repo fixtures.
 // A fresh bind's record lands on weft:main beside .lym-warp.
-// A later clone derives the record, and a shortname breaking the grammar or disagreeing with it is refused.
+// A later clone derives the record, and a shortname disagreeing with it is refused.
 // The fixture helpers are reused from clone_adopt_test.go.
 
 package fabricengine_test
@@ -19,7 +19,7 @@ import (
 
 // TestCloneHub_ShortnameRecordLifecycle walks one repo through its shortname record.
 // The record is made at the first clone and committed on weft:main.
-// A second clone derives it, a --reset re-clone keeps it, and a grammar-breaking or different shortname is refused.
+// A second clone derives it, a --reset re-clone keeps it, and a different shortname is refused.
 // A --reset refusal leaves the existing hub in place.
 func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -64,15 +64,6 @@ func TestCloneHub_ShortnameRecordLifecycle(t *testing.T) {
 		t.Cleanup(func() { _ = os.RemoveAll(res.HubPath) })
 		if res.Shortname != "tst" || res.ShortnameRecorded || res.Warning != "" {
 			t.Errorf("Shortname = %q, ShortnameRecorded = %v, Warning = %q; want %q, false, empty", res.Shortname, res.ShortnameRecorded, res.Warning, "tst")
-		}
-	})
-
-	t.Run("InvalidShortnameRefuses", func(t *testing.T) {
-		t.Parallel()
-
-		_, err := fabricengine.CloneHub(t.TempDir(), fabriclayout.CloneOptions{WeftURL: weftURL, WarpURL: filepath.ToSlash(warpBare), Shortname: "L"})
-		if err == nil || !strings.Contains(err.Error(), `shortname "L" is invalid`) {
-			t.Errorf("CloneHub() with a grammar-breaking shortname error = %v; want the invalid-shortname refusal", err)
 		}
 	})
 

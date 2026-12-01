@@ -5,12 +5,14 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -46,11 +48,8 @@ func validateAnchorTarget(pair *lymcwd.Location, target string, names []string) 
 			if err != nil {
 				return fmt.Errorf("inspect %s: %w", prefix, err)
 			}
-			switch {
-			case slices.Contains(reserved, segment):
-				return fmt.Errorf("the anchor %s has the segment %q, which fabric reserves; choose another directory of the warp checkout", anchor, segment)
-			case isLink:
-				return fmt.Errorf("the anchor %s passes through the link %s; choose another directory of the warp checkout", anchor, prefix)
+			if refusal := fabriccore.AnchorSegmentRefusal(anchor, segment, prefix, reserved, isLink); refusal != "" {
+				return errors.New(refusal)
 			}
 		}
 		if err := requireTrackedAnchorDir(warp, anchor); err != nil {
@@ -125,30 +124,9 @@ func refuseUnsettledMoveSource(weftPath, slug, anchor string, names []string) er
 	if err != nil {
 		return fmt.Errorf("list the uncommitted changes of %s: %w", weftPath, err)
 	}
-	var contentPaths []string
-	markerChanged := false
-	records := strings.Split(listing, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 {
-			continue
-		}
-		if strings.ContainsAny(record[:2], "RC") {
-			i++
-		}
-		if record[3:] == lymcwd.AnchorFileName {
-			markerChanged = true
-			continue
-		}
-		contentPaths = append(contentPaths, record[3:])
-	}
-	switch {
-	case len(contentPaths) > 0:
-		return fmt.Errorf("the weft of %s holds uncommitted or untracked changes under %s (%s); commit them with `lym fabric commit` or remove the files, then run the verb again",
-			slug, anchor, strings.Join(contentPaths, ", "))
-	case markerChanged:
-		return fmt.Errorf("the weft of %s holds an uncommitted change of %s; drop it with `git -C %s restore %s`, then run the verb again",
-			slug, lymcwd.AnchorFileName, weftPath, lymcwd.AnchorFileName)
+	contentPaths, markerChanged := fabriccore.UnsettledMoveSource(listing, lymcwd.AnchorFileName)
+	if refusal := fabriccore.UnsettledMoveSourceMessage(slug, anchor, weftPath, lymcwd.AnchorFileName, contentPaths, markerChanged); refusal != "" {
+		return errors.New(refusal)
 	}
 	return nil
 }

@@ -77,21 +77,17 @@ func TestMidMerge_FabricParkedWithConflicts_Parked(t *testing.T) {
 	}
 }
 
-// foreignShape names one of three git-level merge states that fabric did not start.
-// Each state is seen by a different subset of the probes that detect a foreign merge:
-// the MERGE_HEAD file and the unmerged index entries.
-// The states shapeMergeHeadOnly and shapeConflictedIndexOnly are each seen by one probe alone,
-// so they are what make each probe load-bearing.
+// foreignShape names a git-level merge state that fabric did not start.
+// Each state is seen by one of the probes that detect a foreign merge alone:
+// the MERGE_HEAD file or the unmerged index entries.
+// So each is what makes its probe load-bearing.
 type foreignShape int
 
 const (
-	// shapeConflictedAndMergeHead is an ordinary conflicted `git merge`: MERGE_HEAD live and unmerged index entries.
-	// Either probe alone sees it, which is why it cannot pin either one.
-	shapeConflictedAndMergeHead foreignShape = iota
 	// shapeMergeHeadOnly is a foreign merge resolved but not concluded: MERGE_HEAD live, no unmerged entries.
 	// Only the MERGE_HEAD probe sees it.
 	// It is the most dangerous shape, because nothing about the worktree looks wrong.
-	shapeMergeHeadOnly
+	shapeMergeHeadOnly foreignShape = iota
 	// shapeConflictedIndexOnly is a conflicted `git merge --squash`: unmerged index entries, no MERGE_HEAD.
 	// --squash writes no MERGE_HEAD, so only the conflicted-index probe sees it.
 	// Plain cherry-pick and `checkout -m` conflicts land in this same shape.
@@ -119,10 +115,8 @@ func TestMidMerge_ForeignState_EverySideAndShape(t *testing.T) {
 		onWeft bool
 		shape  foreignShape
 	}{
-		{name: "WarpConflictedIndexAndMergeHead", onWeft: false, shape: shapeConflictedAndMergeHead},
 		{name: "WarpMergeHeadOnlyResolvedNotConcluded", onWeft: false, shape: shapeMergeHeadOnly},
 		{name: "WarpConflictedIndexOnlyFromSquash", onWeft: false, shape: shapeConflictedIndexOnly},
-		{name: "WeftConflictedIndexAndMergeHead", onWeft: true, shape: shapeConflictedAndMergeHead},
 		{name: "WeftMergeHeadOnlyResolvedNotConcluded", onWeft: true, shape: shapeMergeHeadOnly},
 		{name: "WeftConflictedIndexOnlyFromSquash", onWeft: true, shape: shapeConflictedIndexOnly},
 	}

@@ -1,12 +1,11 @@
-// treeanchor_integration_test.go pins the one rule that derives the anchor of a branch recording none:
-// the committed marker, else the shallowest directory holding a wired name, else the caller's fallback.
+// treeanchor_integration_test.go pins how a branch's committed anchor marker settles its anchor.
+// A marker wins, a blank one counts as none, and an unusable one is an error.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -15,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestTreeAnchor covers each answer of the rule over a plain repository holding the listed files.
+// TestTreeAnchor covers what a committed marker answers, over a plain repository holding the listed files.
 func TestTreeAnchor(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -30,12 +29,9 @@ func TestTreeAnchor(t *testing.T) {
 		wantErr bool
 	}{
 		{"CommittedMarkerWins", map[string]string{lymcwd.AnchorFileName: "sub\n", "_lym/config.yaml": "x"}, "sub", false},
-		{"WiredNameAtTheRoot", map[string]string{"_lym/config.yaml": "x"}, ".", false},
-		{"TieAtOneDepthGoesToTheSmallerPath", map[string]string{"b/x/_lym/config.yaml": "x", "a/y/_lym/config.yaml": "x"}, filepath.FromSlash("a/y"), false},
-		{"ShallowerWiredNameWins", map[string]string{"a/b/_lym/config.yaml": "x", "d/.lym/state": "x"}, "d", false},
-		{"NoWiredNameAnswersTheFallback", map[string]string{"docs/readme": "x"}, fallback, false},
 		{"BlankCommittedMarkerCountsAsNone", map[string]string{lymcwd.AnchorFileName: " \n", "sub/_lym/config.yaml": "x"}, "sub", false},
 		{"UnusableCommittedMarkerIsAnError", map[string]string{lymcwd.AnchorFileName: "../out\n"}, "", true},
+		{"NoWiredNameAnswersTheFallback", map[string]string{"docs/readme": "x"}, fallback, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

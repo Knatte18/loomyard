@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -54,7 +55,7 @@ func exemptPathspec(anchorRel string, exempt []string) []string {
 		return nil
 	}
 	pathspec := []string{"."}
-	for _, path := range weftCommitPathspec(anchorRel, exempt) {
+	for _, path := range fabriclayout.ScopedPathspec(anchorRel, exempt) {
 		pathspec = append(pathspec, ":(exclude)"+filepath.ToSlash(path))
 	}
 	return pathspec

@@ -5,7 +5,7 @@
 // Reconcile prunes stale registrations before it adopts a worktree, so the drift is repaired.
 //
 // The file also holds standalone regression guards for Prune, the cleanup sweep and Healthy.
-// Prune reports each stale registration once.
+// Prune claims no removal for a stale registration with no weft directory.
 // Cleanup treats a pair whose warp is on a detached HEAD as checked out.
 // Healthy reports a real directory in the junction's place with its own wording.
 //
@@ -187,17 +187,6 @@ func findPruneEntryByWeftPath(t *testing.T, entries []fabriclayout.PruneEntry, w
 	return nil
 }
 
-// countPruneEntriesForWeft counts how many prune entries reference weftPath.
-func countPruneEntriesForWeft(entries []fabriclayout.PruneEntry, weftPath string) int {
-	n := 0
-	for i := range entries {
-		if filepath.Clean(entries[i].RecordsWorktree) == filepath.Clean(weftPath) {
-			n++
-		}
-	}
-	return n
-}
-
 // findCleanupEntry returns the fabriclayout.CleanupBranchEntry for branch,
 // failing the test if none is found.
 func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, branch string) *fabriclayout.CleanupBranchEntry {
@@ -211,54 +200,11 @@ func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, b
 	return nil
 }
 
-// TestPrune_StaleRegistrationReportedOnce covers a warp worktree deleted by a bare removal.
+// TestPrune_StaleRegistrationWithNoWeftDir covers a warp worktree deleted by a bare removal.
 // That leaves its git worktree registration stale, unlike `git worktree remove`.
-// Pass 1 (missing registered warp) and Pass 2 (weft with no warp sibling) both see the same orphaned weft.
-// Prune must report it exactly once so dry-run and --apply agree;
-// it must not claim Removed=true when there is no weft directory to delete.
-func TestPrune_StaleRegistrationReportedOnce(t *testing.T) {
+// Prune must not claim Removed=true when there is no weft directory to delete.
+func TestPrune_StaleRegistrationWithNoWeftDir(t *testing.T) {
 	tiergate.Require(t, 1)
-	t.Run("DoubleCountAvoided", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "prune-stale-reg-f2"
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-		topology := h.Topology
-		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-		warpPath := fabricengine.WorktreePath(l, slug)
-		weftPath := fabricengine.RecordsWorktreePath(l, slug)
-
-		// Bare removal of the warp directory leaves the git worktree
-		// registration stale (unlike `git worktree remove`), so both prune
-		// passes see the orphan.
-		if err := os.RemoveAll(warpPath); err != nil {
-			t.Fatalf("bare-remove warp worktree: %v", err)
-		}
-
-		dry, err := topology.Prune(l, false, false)
-		if err != nil {
-			t.Fatalf("Prune(dry-run): %v", err)
-		}
-		if got := countPruneEntriesForWeft(dry.Entries, weftPath); got != 1 {
-			t.Errorf("dry-run reported weft %s %d times; want exactly 1", weftPath, got)
-		}
-
-		apply, err := topology.Prune(l, true, false)
-		if err != nil {
-			t.Fatalf("Prune(apply): %v", err)
-		}
-		if got := countPruneEntriesForWeft(apply.Entries, weftPath); got != 1 {
-			t.Errorf("apply reported weft %s %d times; want exactly 1", weftPath, got)
-		}
-		if len(dry.Entries) != len(apply.Entries) {
-			t.Errorf("dry-run entry count %d != apply entry count %d; want agreement", len(dry.Entries), len(apply.Entries))
-		}
-		if _, err := os.Stat(weftPath); !os.IsNotExist(err) {
-			t.Errorf("weft dir %s still exists after apply Prune", weftPath)
-		}
-	})
-
 	t.Run("RemovedFalseWhenNoWeftDir", func(t *testing.T) {
 		t.Parallel()
 

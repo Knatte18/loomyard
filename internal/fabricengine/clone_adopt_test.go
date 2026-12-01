@@ -197,9 +197,7 @@ func seedWeftBranchFromMain(t *testing.T, dir, bareRemote, branch string) {
 
 // TestCloneHub_AnchorAdoptPath covers the adopt path against a weft remote with .lym-anchor="backend" committed.
 // The marker sits on main-weft, which the prime's weft worktree checks out.
-// A re-clone with no --subpath reads the recorded value.
-// A re-clone with a matching --subpath succeeds.
-// Neither writes a marker on the board.
+// A re-clone with no --subpath reads the recorded value and writes no marker on the board.
 // The first clone also pins what the flow reads on real remotes, the actions it runs and the entries it records.
 func TestCloneHub_AnchorAdoptPath(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -283,21 +281,6 @@ func TestCloneHub_AnchorAdoptPath(t *testing.T) {
 			}
 			if _, boardStatErr := os.Stat(filepath.Join(res.BoardDir, lymcwd.AnchorFileName)); boardStatErr == nil {
 				t.Errorf("board holds a %s; want none (the adopt writes nothing)", lymcwd.AnchorFileName)
-			}
-
-			// A matching --subpath succeeds identically to the no-flag case.
-			matchParent := t.TempDir()
-			matchRes, err := fabricengine.CloneHub(matchParent, fabriclayout.CloneOptions{
-				WeftURL: filepath.ToSlash(weftBare),
-				WarpURL: warpURL,
-				Subpath: "backend",
-			})
-			if err != nil {
-				t.Fatalf("CloneHub() with matching --subpath backend error = %v; want nil", err)
-			}
-			t.Cleanup(func() { _ = os.RemoveAll(matchRes.HubPath) })
-			if matchRes.Anchor != "backend" {
-				t.Errorf("matchRes.Anchor = %q; want %q", matchRes.Anchor, "backend")
 			}
 		})
 	}

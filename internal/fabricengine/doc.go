@@ -16,6 +16,8 @@
 // That trailer history is the sole source of truth;
 // the correspondence index on top of it is a rebuildable performance cache, never authoritative on its own.
 // The one exception is a commit made while warp's HEAD is unborn, which carries no trailer and no index entry.
+// The rules for validating, appending and reading a trailer are in `internal/fabriccore`.
+// So are the rules for rebuilding and walking the index.
 //
 // # Pull
 //
@@ -44,6 +46,8 @@
 // and the failed-push record has class `anchor_change`.
 // `Checkout` and `DropLocal` refuse with an error wrapping `ErrAnchorChange` before they move anything.
 // Each refusal names its way forward, which is `lym fabric anchor <slug> --set <anchor>` unless the marker is empty.
+// When a weft stops and how each refusal reads are the core's anchor rules (`internal/fabriccore`);
+// this package reads what they ask for.
 //
 // `Fabric.RemoteOnlyCommits` reads the warp origin's branch of the checkout's own name.
 // It returns that remote tip and the commits on it that HEAD lacks, newest first.
@@ -100,6 +104,8 @@
 // There is no cross-repo transaction and no rollback:
 // a landed warp commit is never unwound if the weft side then fails, and `*PartialCommitError` reports it.
 // A weft commit that landed but whose correspondence entry failed to persist is recoverable only by `RebuildIndex`.
+// The commit runs as the core flow `fabriccore.CommitRule`, driven by `runRule`:
+// its refusals, order of steps, weft message and verdict are in `internal/fabriccore`.
 // `Commit` refuses, before any lock, a new secret file on either side, as `internal/secretpath` matches it.
 // It takes the combined write lock (`.weft/weft.write.lock`) for any committing call and never holds it across the push.
 // Whenever anything landed it starts the worktree's background pusher, detached, through `SpawnDetachedPush`.
@@ -110,7 +116,7 @@
 //
 // `Commit(nil, msg, tags, opts)`, snapshot tags with zero files, is a supported call shape:
 // it records a baseline (a warp SHA under a tag) with no weft content of its own.
-// When `snapshotTags` is non-empty, `commitWeftLocked` lands an empty weft commit even when nothing else changed.
+// When `snapshotTags` is non-empty, an empty weft commit lands even when nothing else changed.
 // That commit carries the `Warp-SHA` and `Snapshot:` trailers,
 // so a regeneration confirmed against an unchanged warp SHA still advances the correspondence baseline.
 // An unborn warp HEAD drops the tags.
@@ -160,6 +166,10 @@
 //
 // A package above fabric reads git through the path-taking reads.
 // Those are `CommitExistsAt`, `IsAncestorAt`, `PathRevisions` and `FileAtRevision`.
+//
+// `SlugRecordsTags`, `SnapshotUncommitted` and `AnchoredFileFirstParentHistory` read git and apply core rules.
+// Which tags are read from origin and the order of a slug's tags are rules of `internal/fabriccore`.
+// So are the paths a snapshot holds, its tag's name and the first-parent positions.
 //
 // **Push classification.** Every push per side goes through `pushClassified`.
 // A branch origin no longer has is not pushed, so a parked push never recreates a branch landed or deleted elsewhere.
@@ -220,6 +230,7 @@
 // A marker that is present but blank is refused by `Reconcile` (`refuseEmptyOwnMarker`) for that pair alone.
 // `lymcwd`'s fallback to `"."` would otherwise wire a second junction set.
 // A weft with no committed marker gets one from `Reconcile`, by `treeAnchor`'s rule.
+// Which directory of the tree that rule picks is `fabriccore.ShallowestHolder`'s.
 // `lym fabric unwire` leaves every marker.
 //
 // The warp binding `.lym-warp` and the hub shortname `.lym-shortname` are repo-wide records at the board root.
@@ -307,6 +318,11 @@
 // `Close` ends every path.
 // A change leaves a move record, `anchor-move.json`, in the weft's lock directory before the weft is touched.
 // It is removed when the change finishes or is undone, and `MoveInProgress` reads it for every weft writer.
+// The core's anchor rules decide its answer.
+// They also decide what a requested anchor and the source of a move are refused for.
+// The core's flow of an anchor change settles its kind and refusals, and lists its steps and their undo.
+// The core's rules of the content move say which names move, which occupied destination refuses it,
+// and what its commit spans and says.
 // A failure before the commit is undone.
 // A failure after it leaves the record, and the error names the re-run that finishes the wiring.
 // A target the warp checkout lacks costs a code commit on the checked-out branch, shared by every machine.
@@ -602,6 +618,7 @@
 // A one-repository hub keeps its records store's branches and tags on the code store's origin, under `refs/lym/`.
 // Its only spelling is `fabriclayout`'s constants whose names open with `RecordsNamespace`.
 // The layout is the records store's origin fetch refspec, read per repository by `originNamespaceAt(dir)`.
+// The rules that judge the layout, a one-URL clone's refusals and the pre-hub weft probe are `internal/fabriccore`'s.
 // A store whose prime key, push refspecs or a branch's merge setting names the namespace is a records store.
 // Its layout read fails when no fetch refspec maps the namespace or when it has no origin.
 // The error names the refspecs to restore and matches `ErrRecordsLayout`;

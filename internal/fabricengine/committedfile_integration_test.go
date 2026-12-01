@@ -1,5 +1,5 @@
 // committedfile_integration_test.go covers committed anchored-file reads and their histories.
-// The subjects are CommittedAnchoredFile and AnchoredFileFirstParentHistory.
+// The subjects are CommittedAnchoredFile, AnchoredFileFirstParentHistory and AnchoredFileAt.
 // The tests run against a wired hub fixture.
 //
 // It is in package fabricengine_test and shares the single TestMain in testmain_test.go.
@@ -107,7 +107,7 @@ func TestAnchoredFileFirstParentHistory(t *testing.T) {
 	})
 }
 
-// TestCommittedAnchoredFile runs the single-revision outcomes over one hub.
+// TestCommittedAnchoredFile runs the single-revision outcomes and the read at a commit over one hub.
 // The steps run in order and touch disjoint paths.
 func TestCommittedAnchoredFile(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -149,6 +149,31 @@ func TestCommittedAnchoredFile(t *testing.T) {
 		}
 		if !found || string(data) != "committed" {
 			t.Errorf("CommittedAnchoredFile = (%q, %v); want (\"committed\", true)", data, found)
+		}
+	})
+
+	// The read at an older commit returns that commit's bytes, and a path absent there is not found.
+	t.Run("AnchoredFileAtReadsOlderCommit", func(t *testing.T) {
+		const rel = "_lym/committedfile-at-probe.txt"
+		onDisk := filepath.Join(fabricengine.RecordsWorktree(l), l.AnchorRel, rel)
+
+		var shas []string
+		for _, content := range []string{"first", "second"} {
+			if err := os.WriteFile(onDisk, []byte(content), 0o644); err != nil {
+				t.Fatalf("WriteFile: %v", err)
+			}
+			rec := fabricengine.NewMutations(l.HubPath)
+			sha, committed, err := fabricengine.CommitAnchoredPaths(rec, l, []string{rel}, "history probe "+content, fabricengine.SyncOptions{})
+			if err != nil || !committed {
+				t.Fatalf("CommitAnchoredPaths(%q) committed = %v, err = %v", content, committed, err)
+			}
+			shas = append(shas, sha)
+		}
+		if data, found, err := fabricengine.AnchoredFileAt(l, shas[0], rel); err != nil || !found || string(data) != "first" {
+			t.Errorf("AnchoredFileAt(older commit) = (%q, %v, %v); want (\"first\", true, nil)", data, found, err)
+		}
+		if data, found, err := fabricengine.AnchoredFileAt(l, shas[0], "_lym/never.txt"); err != nil || found {
+			t.Errorf("AnchoredFileAt(absent path) = (%q, %v, %v); want not found and no error", data, found, err)
 		}
 	})
 }

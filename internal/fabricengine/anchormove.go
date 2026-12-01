@@ -9,8 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -26,6 +26,8 @@ type anchorSeams struct {
 	fail func(afterCommit bool) error
 	// weftHead reads the commit the weft worktree at weftPath is on; nil reads it from git.
 	weftHead func(weftPath string) (string, error)
+	// weftLockFail is called in place of taking the weft write lock when set, and its error is that failure.
+	weftLockFail func() error
 }
 
 // runFail calls fail when one is set.
@@ -62,30 +64,32 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 	defer func() { _ = root.Close() }()
 
 	fromSlash, toSlash := filepath.ToSlash(from), filepath.ToSlash(to)
-	var moved, stagedOnly []string
-	for _, name := range names {
-		if name == lymdirs.DotLymDirName {
-			continue
-		}
-		tracked, err := PathTracked(weftPath, anchorJoin(fromSlash, name))
-		if err != nil {
+	var renamings []fabriccore.AnchorMoveRenaming
+	var stagedOnly []string
+	for _, name := range fabriccore.AnchorMoveNames(names, lymdirs.DotLymDirName) {
+		src, dst := anchorJoin(fromSlash, name), anchorJoin(toSlash, name)
+		var source fabriccore.AnchorMoveSource
+		if source.Tracked, err = PathTracked(weftPath, src); err != nil {
 			return false, err
 		}
-		if !tracked {
-			// A name whose last tracked files the caller staged for deletion still belongs to this commit.
-			staged, err := gitexec.Run([]string{"diff", "--cached", "--name-only", "--", anchorJoin(fromSlash, name)}, weftPath)
+		step := fabriccore.NextAnchorMoveStep(source)
+		if step == fabriccore.AnchorMoveReadStaged {
+			source.Staged, err = gitexec.Run([]string{"diff", "--cached", "--name-only", "--", src}, weftPath)
 			if err != nil {
-				return false, fmt.Errorf("fabricengine: read the staged paths under %s in %s: %w", anchorJoin(fromSlash, name), weftPath, err)
+				return false, fmt.Errorf("fabricengine: read the staged paths under %s in %s: %w", src, weftPath, err)
 			}
-			if strings.TrimSpace(staged) != "" {
-				stagedOnly = append(stagedOnly, anchorJoin(fromSlash, name))
+			source.StagedRead = true
+			step = fabriccore.NextAnchorMoveStep(source)
+		}
+		switch step {
+		case fabriccore.AnchorMoveRename:
+			if err := requireAbsent(root, dst); err != nil {
+				return false, err
 			}
-			continue
+			renamings = append(renamings, fabriccore.AnchorMoveRenaming{Source: src, Destination: dst})
+		case fabriccore.AnchorMoveCommitOnly:
+			stagedOnly = append(stagedOnly, src)
 		}
-		if err := requireAbsent(root, anchorJoin(toSlash, name)); err != nil {
-			return false, err
-		}
-		moved = append(moved, name)
 	}
 	lymFrom, lymTo := anchorJoin(fromSlash, lymdirs.DotLymDirName), anchorJoin(toSlash, lymdirs.DotLymDirName)
 	lymPresent := true
@@ -105,14 +109,12 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 			return false, fmt.Errorf("fabricengine: create %s in %s: %w", toSlash, weftPath, err)
 		}
 	}
-	specs := append([]string{lymcwd.AnchorFileName}, stagedOnly...)
-	for _, name := range moved {
-		src, dst := anchorJoin(fromSlash, name), anchorJoin(toSlash, name)
+	for _, renaming := range renamings {
+		src, dst := renaming.Source, renaming.Destination
 		if _, err := gitexec.Run([]string{"mv", "--", src, dst}, weftPath); err != nil {
 			return false, fmt.Errorf("fabricengine: move %s to %s in %s: %w", src, dst, weftPath, err)
 		}
 		rec.Append(fabriclayout.KindPathRenamed, filepath.Join(weftPath, filepath.FromSlash(dst)), renamedFrom(weftPath, src))
-		specs = append(specs, src, dst)
 	}
 	if lymPresent {
 		if err := root.Rename(lymFrom, lymTo); err != nil {
@@ -128,7 +130,8 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 	if err := seams.runFail(false); err != nil {
 		return false, err
 	}
-	commitArgs := append([]string{"commit", "-q", "-m", fmt.Sprintf("fabric anchor: move the weft from %s to %s", from, to), "--"}, specs...)
+	specs := fabriccore.AnchorMoveCommitPaths(lymcwd.AnchorFileName, stagedOnly, renamings)
+	commitArgs := append([]string{"commit", "-q", "-m", fabriccore.AnchorMoveCommitMessage(from, to), "--"}, specs...)
 	if _, err := gitexec.RunWithEnv(commitArgs, weftPath, []string{"GIT_LITERAL_PATHSPECS=1"}); err != nil {
 		return false, fmt.Errorf("fabricengine: commit the move of the weft from %s to %s: %w", from, to, err)
 	}
@@ -143,12 +146,11 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 // requireAbsent returns an error unless nothing stands at rel in the weft root, naming the path.
 func requireAbsent(root *os.Root, rel string) error {
 	_, err := root.Lstat(rel)
-	switch {
-	case err == nil:
-		return fmt.Errorf("fabricengine: %s already exists in the weft, so the content cannot move there; move it out of the way and run the verb again", rel)
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	default:
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("fabricengine: inspect %s in the weft: %w", rel, err)
 	}
+	if refusal := fabriccore.AnchorMoveDestinationRefusal(rel, err == nil); refusal != "" {
+		return errors.New(refusal)
+	}
+	return nil
 }

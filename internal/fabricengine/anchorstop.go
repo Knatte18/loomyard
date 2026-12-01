@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -73,32 +74,30 @@ func weftAnchorStop(weftPath, head, upstream string, names []string, fallback st
 	if err != nil {
 		return "", false, err
 	}
-	if headAnchor == upstreamAnchor {
-		return "", false, nil
-	}
-	if reset {
-		return upstreamAnchor, true, nil
-	}
 
-	taken, err := repo.CommitsNotIn(upstreamSHA, headSHA)
-	if err != nil {
-		return "", false, err
+	facts := fabriccore.AnchorStopFacts{HeadAnchor: headAnchor, UpstreamAnchor: upstreamAnchor, Reset: reset}
+	for {
+		want, stop, next := fabriccore.WeftAnchorStop(facts)
+		switch next {
+		case fabriccore.FieldAnchorTaken:
+			taken, err := repo.CommitsNotIn(upstreamSHA, headSHA)
+			if err != nil {
+				return "", false, err
+			}
+			facts.TakenRead, facts.Taken = true, len(taken)
+		case fabriccore.FieldAnchorBase:
+			baseSHA, err := repo.MergeBase(headSHA, upstreamSHA)
+			if err != nil {
+				return "", false, err
+			}
+			if facts.BaseAnchor, err = treeAnchor(weftPath, baseSHA, names, fallback); err != nil {
+				return "", false, err
+			}
+			facts.BaseRead = true
+		default:
+			return want, stop, nil
+		}
 	}
-	if len(taken) == 0 {
-		return "", false, nil
-	}
-	baseSHA, err := repo.MergeBase(headSHA, upstreamSHA)
-	if err != nil {
-		return "", false, err
-	}
-	baseAnchor, err := treeAnchor(weftPath, baseSHA, names, fallback)
-	if err != nil {
-		return "", false, err
-	}
-	if headAnchor == baseAnchor {
-		return upstreamAnchor, true, nil
-	}
-	return headAnchor, true, nil
 }
 
 // emptyMarkerStop returns the stop for a weft worktree whose marker file is present but blank, and nil when it is not.
@@ -137,8 +136,7 @@ func refuseDropLocalAnchorChange(l *lymcwd.Location, slug, weftPath, tracking st
 	if err != nil || !stop {
 		return err
 	}
-	return fmt.Errorf("%w: the weft of %s and origin's tip carry different anchors, origin's being %q, so moving it to origin's tip would cross an anchor change; run `lym fabric anchor %s --set %s`, then re-run the same `lym adopt`",
-		ErrAnchorChange, slug, want, slug, want)
+	return fmt.Errorf("%w: %s", ErrAnchorChange, fabriccore.DropLocalAnchorChangeMessage(slug, want))
 }
 
 // upstreamAnchorStop compares the weft worktree at weftPath, as checked out, with the upstream tip upstream.
@@ -162,9 +160,6 @@ func upstreamAnchorStop(weftPath, codeWorktree, upstream string) (*AnchorStopErr
 	if err != nil || !stop {
 		return nil, err
 	}
-	return &AnchorStopError{
-		Reason: "origin's weft branch carries another anchor marker than this checkout, so its commits cannot be taken in without crossing an anchor change",
-		WayForward: fmt.Sprintf("run `lym fabric anchor %s --set %s` in %s, which integrates the other marker, then re-run this command",
-			slug, want, lymVerbDir(codeWorktree)),
-	}, nil
+	reason, wayForward := fabriccore.UpstreamAnchorStopWords(slug, want, lymVerbDir(codeWorktree))
+	return &AnchorStopError{Reason: reason, WayForward: wayForward}, nil
 }

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -55,8 +56,7 @@ func (p warpProbeResult) freshBind() bool { return !p.Found && !p.AnchorFound }
 
 // probeWeftBinding shallow-clones weftURL into a throwaway directory under cwd.
 // It reads the warp-binding and anchor evidence in the clone's HEAD commit, then removes the clone before returning.
-// It checks, in order, for an unborn HEAD (a genuinely empty weft remote) and for the recorded warp binding.
-// Only when the binding is absent does it check for the anchor marker and the superseded marker.
+// It reads only what the judgment of the candidate asks for next.
 //
 // The probe lives in cwd, never os.TempDir(): cwd is writable because the hub is about to be created there,
 // and this avoids system-temp variance across platforms.
@@ -79,75 +79,71 @@ func probeWeftBinding(cwd, weftURL string) (warpProbeResult, error) {
 		return warpProbeResult{}, wrapProbeError(weftURL, "clone", err)
 	}
 
-	// Unborn-HEAD check: ErrNoCommits means the weft candidate has no commits at all, a genuinely empty weft remote.
-	// Any other error is a real failure that must be wrapped and propagated.
-	_, err = gitrepo.New(probeDir).CurrentSHA()
-	if errors.Is(err, gitrepo.ErrNoCommits) {
-		return warpProbeResult{Found: false, WeftLooksLikeWeft: true}, nil
-	}
-	if err != nil {
-		return warpProbeResult{}, wrapProbeError(weftURL, "rev-parse HEAD", err)
-	}
-
-	shortnamePresent, err := probeTreeHasPath(weftURL, probeDir, fabriclayout.ShortnameFileName)
-	if err != nil {
-		return warpProbeResult{}, err
-	}
-	var recordedShortname string
-	var shortnameFound bool
-	if shortnamePresent {
-		stdout, err := gitexec.Run([]string{"show", "HEAD:" + fabriclayout.ShortnameFileName}, probeDir)
-		if err != nil {
-			return warpProbeResult{}, wrapProbeError(weftURL, "show", err)
+	var facts fabriccore.WeftProbeFacts
+	for {
+		verdict, next := fabriccore.WeftProbeVerdict(facts)
+		if next == "" {
+			return warpProbeResult{
+				RecordedWarpURL: verdict.Binding, Found: verdict.BindingFound, WeftLooksLikeWeft: verdict.LooksLikeRecords,
+				RecordedShortname: verdict.Shortname, ShortnameFound: verdict.ShortnameFound, AnchorFound: verdict.AnchorFound,
+			}, nil
 		}
-		recordedShortname, shortnameFound = usableShortname(stdout, weftURL)
-	}
-
-	anchorPresent, err := probeTreeHasPath(weftURL, probeDir, lymcwd.AnchorFileName)
-	if err != nil {
-		return warpProbeResult{}, err
-	}
-	if !anchorPresent {
-		anchorPresent, err = probeMainWeftHasPath(weftURL, probeDir, lymcwd.AnchorFileName)
-		if err != nil {
+		if err := readWeftProbeField(weftURL, probeDir, next, &facts); err != nil {
 			return warpProbeResult{}, err
 		}
 	}
+}
 
-	bindingPresent, err := probeTreeHasPath(weftURL, probeDir, fabriclayout.WarpBindingFileName)
-	if err != nil {
-		return warpProbeResult{}, err
-	}
-
-	if bindingPresent {
-		stdout, err := gitexec.Run([]string{"show", "HEAD:" + fabriclayout.WarpBindingFileName}, probeDir)
-		if err != nil {
-			return warpProbeResult{}, wrapProbeError(weftURL, "show", err)
+// readWeftProbeField reads one field of the facts from the probe clone at probeDir.
+func readWeftProbeField(weftURL, probeDir string, field fabriccore.Field, facts *fabriccore.WeftProbeFacts) (err error) {
+	switch field {
+	case fabriccore.FieldProbeUnborn:
+		// ErrNoCommits means the weft candidate has no commits at all, a genuinely empty weft remote.
+		_, err = gitrepo.New(probeDir).CurrentSHA()
+		facts.UnbornRead, facts.Unborn = true, errors.Is(err, gitrepo.ErrNoCommits)
+		if err != nil && !facts.Unborn {
+			return wrapProbeError(weftURL, "rev-parse HEAD", err)
 		}
-		recorded := strings.TrimSpace(stdout)
-		if recorded != "" {
-			return warpProbeResult{
-				RecordedWarpURL: recorded, Found: true,
-				RecordedShortname: recordedShortname, ShortnameFound: shortnameFound, AnchorFound: anchorPresent,
-			}, nil
+		return nil
+	case fabriccore.FieldProbeShortname:
+		facts.ShortnameRead = true
+		value, present, err := probeFileAtHead(weftURL, probeDir, fabriclayout.ShortnameFileName)
+		if present {
+			facts.Shortname, facts.ShortnameFound = usableShortname(value, weftURL)
 		}
-		// A value that is empty after trimming counts as absent, so the probe falls through to the anchor checks.
+		return err
+	case fabriccore.FieldProbeAnchor:
+		facts.AnchorRead = true
+		facts.AnchorAtHead, err = probeTreeHasPath(weftURL, probeDir, lymcwd.AnchorFileName)
+		return err
+	case fabriccore.FieldProbeMainAnchor:
+		facts.MainAnchorRead = true
+		facts.AnchorOnMain, err = probeMainWeftHasPath(weftURL, probeDir, lymcwd.AnchorFileName)
+		return err
+	case fabriccore.FieldProbeBinding:
+		facts.BindingRead = true
+		facts.Binding, _, err = probeFileAtHead(weftURL, probeDir, fabriclayout.WarpBindingFileName)
+		return err
+	case fabriccore.FieldProbeSuperseded:
+		// Recognising the superseded marker keeps the stale-marker refusal, which names the marker rename, reachable.
+		facts.SupersededRead = true
+		facts.Superseded, err = probeTreeHasPath(weftURL, probeDir, staleFabricAnchorName)
+		return err
 	}
+	return fmt.Errorf("fabricengine: a weft probe has no field %q", field)
+}
 
-	if anchorPresent {
-		return warpProbeResult{WeftLooksLikeWeft: true, RecordedShortname: recordedShortname, ShortnameFound: shortnameFound, AnchorFound: true}, nil
+// probeFileAtHead returns the content of path in the HEAD commit of the clone at probeDir, when the commit holds it.
+func probeFileAtHead(weftURL, probeDir, path string) (content string, present bool, err error) {
+	present, err = probeTreeHasPath(weftURL, probeDir, path)
+	if err != nil || !present {
+		return "", false, err
 	}
-
-	// A weft carrying only the superseded anchor marker is unambiguously a weft.
-	// Recognising it here keeps the stale-marker error in clone.go reachable.
-	// That error names the marker rename as the remedy.
-	// Without this probe, a generic refusal would fire first and replace that specific, actionable message.
-	stalePresent, err := probeTreeHasPath(weftURL, probeDir, staleFabricAnchorName)
+	content, err = gitexec.Run([]string{"show", "HEAD:" + path}, probeDir)
 	if err != nil {
-		return warpProbeResult{}, err
+		return "", false, wrapProbeError(weftURL, "show", err)
 	}
-	// The superseded marker also counts as a bound weft, so its refusal is reached, not a fresh-bind refusal.
-	return warpProbeResult{WeftLooksLikeWeft: stalePresent, RecordedShortname: recordedShortname, ShortnameFound: shortnameFound, AnchorFound: stalePresent}, nil
+	return content, true, nil
 }
 
 // probeTreeHasPath reports whether path is present in the HEAD commit of the clone at probeDir.

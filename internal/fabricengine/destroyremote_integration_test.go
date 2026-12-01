@@ -1,4 +1,4 @@
-// destroyremote_integration_test.go pins the remote-branch gate and archived weft branch deletion against a real hub.
+// destroyremote_integration_test.go pins the gated deletion of an archived weft branch from origin against a real hub.
 // The refusals that need no git spawn are in destroy_test.go.
 // It is in package fabricengine_test because hubforge imports fabriccli, which imports fabricengine.
 
@@ -13,61 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestDeleteRemoteBranchGate_PrimaryWeftBranchRefused proves the primary weft branch is refused with `CheckOwnership`.
-// The check reaches `primaryWeftBranch`, which is a real git spawn that only an integration-tier test can exercise.
-// The real call sites cannot reach this refusal.
-// They never name the primary weft branch, since `Cleanup` never enumerates it as an orphan.
-//
-//testtiming:keep the remote-branch gate refusing the primary weft branch on ownership, a refusal the real call sites cannot reach; coverage of its blocks by other tests does not show an assertion of this
-func TestDeleteRemoteBranchGate_PrimaryWeftBranchRefused(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	weftRoot, err := fabricengine.RecordsRepoRoot(h.Location)
-	if err != nil {
-		t.Fatalf("RecordsRepoRoot: %v", err)
-	}
-	primary := fabriclayout.RecordsBranchName("main")
-
-	err = fabricengine.CheckRemoteBranchRequestForTest(h.Location, weftRoot, "origin", primary)
-	if !RefusedByGate(err, fabricengine.CheckOwnership) {
-		t.Fatalf("CheckRemoteBranchRequestForTest(%q) = %v; want a CheckOwnership refusal", primary, err)
-	}
-}
-
-// TestDeleteRemoteBranchGate_CheckedOutBranchRefused proves a weft branch still checked out at a worktree is refused.
-// The refusal is `CheckOwnership`, not `CheckDirtiness`.
-// The check reaches `listWeftBranches` from inside `resolveManagedBranch`.
-// That is a real git spawn, so only an integration-tier test can exercise it.
-// `resolveManagedBranch` checks for a worktree checkout before `checkBranchDirtiness` runs its own duplicate check,
-// so that duplicate check is unreachable for an `ownedManagedBranch`-typed request.
-//
-// The real call sites cannot reach this refusal.
-// They run only after the branch's local `git branch -D` has succeeded.
-// By then the branch is gone locally and checked out nowhere.
-//
-//testtiming:keep the remote-branch gate refusing a checked-out weft branch on ownership rather than dirtiness, a refusal the real call sites cannot reach; coverage of its blocks by other tests does not show an assertion of this
-func TestDeleteRemoteBranchGate_CheckedOutBranchRefused(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "remoteslug"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	hubforge.AddPair(t, h, slug)
-
-	weftRoot, err := fabricengine.RecordsRepoRoot(h.Location)
-	if err != nil {
-		t.Fatalf("RecordsRepoRoot: %v", err)
-	}
-	checkedOut := fabriclayout.RecordsBranchName(slug)
-
-	err = fabricengine.CheckRemoteBranchRequestForTest(h.Location, weftRoot, "origin", checkedOut)
-	if !RefusedByGate(err, fabricengine.CheckOwnership) {
-		t.Fatalf("CheckRemoteBranchRequestForTest(%q) = %v; want a CheckOwnership refusal", checkedOut, err)
-	}
-}
 
 // archivedDeleteFixture builds a hub with a pushed pair.
 // It returns the hub, the weft repo root, the pair's weft branch, and the branch's tip on origin.

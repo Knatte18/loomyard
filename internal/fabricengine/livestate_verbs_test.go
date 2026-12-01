@@ -60,7 +60,7 @@
 //
 // # The hostile-input cases
 //
-// All carry States: []string{"clean"} and both anchors.
+// All carry States: []string{"clean"}.
 // Add and Remove each take the same slug-shaped inputs:
 // "", ".", "..", "../x", a weftname.Suffix-suffixed name, a reserved hub name, and a leading "-".
 // Checkout takes two branch-shaped inputs: a nonexistent branch and a flag-shaped name.
@@ -820,9 +820,9 @@ func unwireJunctionsCase() VerbCase {
 		},
 		Expect: func(state string) Expectation {
 			// The wired junction names are structural (lymdirs.LymDirName, lymdirs.DotLymDirName), never operator-editable,
-			// so both anchor variants of both names are permitted unconditionally, which is harmless when one goes unused.
+			// so both names are permitted unconditionally, which is harmless when one goes unused.
 			var permitted []string
-			for _, anchor := range []string{".", "backend"} {
+			for _, anchor := range anchors {
 				loc := &lymcwd.Location{WorktreeName: slug, AnchorRel: anchor}
 				for _, name := range []string{lymdirs.LymDirName, lymdirs.DotLymDirName} {
 					permitted = append(permitted, filepath.ToSlash(fabricengine.WarpJunctions(loc, slug, []string{name})[0].Link))
@@ -1020,7 +1020,7 @@ func cloneHubResetRealHubCase() VerbCase {
 		},
 		Expect: func(state string) Expectation {
 			// The clone alone wires no hub, so what wiring the old one added stays gone:
-			// the Bolt checkout's scratch dir, the prime's records dirs and its links, at either anchor.
+			// the Bolt checkout's scratch dir, the prime's records dirs and its links.
 			recordsPrime := weftname.SiblingPath("", "warp-bare")
 			wiringLeftovers := []string{
 				filepath.Join(fabriclayout.BoardDir(""), lymdirs.DotLymDirName),
@@ -1209,9 +1209,8 @@ func checkoutHostileCases() []VerbCase {
 //
 // The junction name is WorktreePath(l,slug)/AnchorRel/name.
 // The number of ".." segments needed to walk out of the hub depends on AnchorRel's depth.
-// One ".." cancels "slug" alone at anchor ".";
-// at anchor "backend", two are needed, one for "backend" and one for "slug".
-// escapeRelName computes that depth, so the link reaches outside the hub at both anchors.
+// At anchor "backend", two are needed, one for "backend" and one for "slug".
+// escapeRelName computes that depth, so the link reaches outside the hub there.
 func unwireJunctionsHostileCase() VerbCase {
 	const escapeName = "verb-unwire-hostile-escape-link"
 

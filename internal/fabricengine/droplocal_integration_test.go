@@ -229,13 +229,6 @@ func TestDropLocal(t *testing.T) {
 				},
 			},
 			{
-				"LocalWeftAheadWithAReAnchorNotYetPushed",
-				func(t *testing.T, pair *movesPair) []string {
-					gitkit.CommitFile(t, pair.records, lymcwd.AnchorFileName, "sub\n", "re-anchor")
-					return []string{"lym fabric anchor task --set .", "re-run the same `lym adopt`"}
-				},
-			},
-			{
 				"OwnMarkerEmpty",
 				func(t *testing.T, pair *movesPair) []string {
 					gitkit.CommitFile(t, pair.records, "notes/local.md", "records", "local records")

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -137,39 +138,15 @@ func uncommittedEntries(dir, treeDir string, skip []string) ([]snapshotEntry, er
 		return nil, fmt.Errorf("list the uncommitted paths of %s: %w", dir, err)
 	}
 	var entries []snapshotEntry
-	records := strings.Split(stdout, "\x00")
-	for i := 0; i < len(records); i++ {
-		record := records[i]
-		if len(record) < 4 {
-			continue
-		}
-		rel := record[3:]
-		// A rename or copy record is followed by one holding its source.
-		if strings.ContainsAny(record[:2], "RC") {
-			i++
-		}
-		if underAnyPathspec(rel, skip) {
-			continue
-		}
-		entry := snapshotEntry{treePath: path.Join(treeDir, rel)}
-		filePath := filepath.Join(dir, filepath.FromSlash(rel))
+	for _, uncommitted := range fabriccore.UncommittedPaths(stdout, treeDir, skip) {
+		entry := snapshotEntry{treePath: uncommitted.TreePath}
+		filePath := filepath.Join(dir, filepath.FromSlash(uncommitted.Rel))
 		if _, statErr := os.Lstat(filePath); statErr == nil {
 			entry.filePath = filePath
 		}
 		entries = append(entries, entry)
 	}
 	return entries, nil
-}
-
-// underAnyPathspec reports whether rel equals or lies under one of the slash-separated pathspec entries.
-func underAnyPathspec(rel string, pathspec []string) bool {
-	for _, entry := range pathspec {
-		entry = path.Clean(filepath.ToSlash(entry))
-		if rel == entry || strings.HasPrefix(rel, entry+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // snapshotTreeNode is one directory of the snapshot tree being assembled.
@@ -278,7 +255,7 @@ func writeSnapshotTree(repoRoot string, node *snapshotTreeNode) (string, error) 
 // The tag is marked as a snapshot by its message, and a tag already on sha is kept.
 // It appends KindTagCreated once the tag exists: the target is the repository root, the detail the tag name.
 func snapshotTag(rec *Mutations, repo *gitrepo.Repo, slug, sha string) (string, error) {
-	tag := setAsideTagPrefix + slug + "/" + sha[:fabriclayout.ArchiveTagSHALen]
+	tag := fabriccore.SetAsideTagName(setAsideTagPrefix, slug, sha)
 	commonDir, err := repo.CommonDir()
 	if err != nil {
 		return "", fmt.Errorf("tag snapshot commit %s: %w", sha, err)

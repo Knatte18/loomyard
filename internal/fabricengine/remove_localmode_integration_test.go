@@ -299,7 +299,7 @@ func TestSnapshotUncommitted(t *testing.T) {
 		writeFile(t, filepath.Join(scratchRoot, "note.txt"), "scratch\n")
 		codeStatus, weftStatus := gitkit.GitStatusPorcelain(t, code), gitkit.GitStatusPorcelain(t, weft)
 		codeTip, weftTip := gitkit.RevParse(t, code, "HEAD"), gitkit.RevParse(t, weft, "HEAD")
-		rec := fabricengine.NewMutations("")
+		rec := fabricengine.NewMutations(h.Path)
 
 		tag, paths, err := h.Topology.SnapshotUncommitted(rec, h.Location, slug)
 		if err != nil {
@@ -330,11 +330,9 @@ func TestSnapshotUncommitted(t *testing.T) {
 		if got := gitkit.RevParse(t, weft, "HEAD"); got != weftTip {
 			t.Errorf("weft branch tip = %s; want %s", got, weftTip)
 		}
-		if got := countKind(rec, fabriclayout.KindTagCreated); got != 1 {
-			t.Errorf("tag_created mutations = %d; want 1", got)
-		}
-		if got := countKind(rec, fabriclayout.KindCommitCreated); got != 1 {
-			t.Errorf("commit_created mutations = %d; want 1", got)
+		wantMutations := []string{"commit_created warp-bare-weft", "tag_created warp-bare-weft"}
+		if got := mutationLines(rec.Snapshot()); !slices.Equal(got, wantMutations) {
+			t.Errorf("mutations = %q; want %q", got, wantMutations)
 		}
 		if tagged, err := fabricengine.SnapshotTagged(h.Location, slug); err != nil || !tagged {
 			t.Errorf("SnapshotTagged after = %v, %v; want true", tagged, err)

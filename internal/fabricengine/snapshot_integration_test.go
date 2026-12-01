@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -67,10 +68,10 @@ func commitWeftTaggedWithDate(t *testing.T, f *fabricengine.Fabric, warpPath, we
 	}
 	gitkit.Git(t, weftPath, "add", ".")
 
-	msg := fabricengine.AppendWarpSHATrailerForTest(fabriclayout.DefaultCommitMessage, warpSHA)
-	msg, err := fabricengine.AppendSnapshotTrailersForTest(msg, tags)
+	msg := fabriccore.AppendWarpSHATrailer(fabriclayout.DefaultCommitMessage, warpSHA)
+	msg, err := fabriccore.AppendSnapshotTrailers(msg, tags)
 	if err != nil {
-		t.Fatalf("appendSnapshotTrailers() error = %v", err)
+		t.Fatalf("AppendSnapshotTrailers() error = %v", err)
 	}
 
 	cmd := exec.Command("git", "commit", "-q", "-m", msg)

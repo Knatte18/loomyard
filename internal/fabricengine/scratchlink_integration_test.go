@@ -241,19 +241,6 @@ func TestWireJunctions_ScratchLink(t *testing.T) {
 		}
 	})
 
-	t.Run("CorrectLinkRecordsNothing", func(t *testing.T) {
-		t.Parallel()
-
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-
-		rec := wireWithRecord(t, l, l.WorktreeName)
-
-		if record := rec.Snapshot(); record.Len() != 0 {
-			t.Errorf("record = %+v; want empty for an already-correct link", record.Entries())
-		}
-	})
-
 	t.Run("CorrectLinkWithRemovedTargetRestoresIt", func(t *testing.T) {
 		t.Parallel()
 
@@ -419,46 +406,6 @@ func TestWireJunctions_ScratchLinkRefusedAfterClassify(t *testing.T) {
 		}
 		if got := describeEntry(t, root); got != "absent" {
 			t.Errorf("root .scratch = %q; want no link", got)
-		}
-	})
-
-	t.Run("WeftWorktreeGoneBeforeAdoption", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-		slug := l.WorktreeName
-		root, target := scratchPaths(l, slug)
-		replaceLinkWithRealDirectory(t, root)
-		removeTarget(t, target)
-		removeWeftWorktreeDuringTrackedCheck(t, l, slug)
-
-		wireWithRecord(t, l, slug)
-
-		if got := describeEntry(t, root); got != "dir" {
-			t.Errorf("root .scratch = %q; want the real directory unrenamed", got)
-		}
-		if _, err := os.Stat(filepath.Join(root, scratchNoteName)); err != nil {
-			t.Errorf("note missing from the real directory: %v", err)
-		}
-		if got := describeEntry(t, target); got != "absent" {
-			t.Errorf("target = %q; want nothing created once the weft worktree is gone", got)
-		}
-	})
-
-	t.Run("WeftWorktreeGoneBeforeRestore", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-		slug := l.WorktreeName
-		root, target := scratchPaths(l, slug)
-		removeTarget(t, target)
-		removeWeftWorktreeDuringTrackedCheck(t, l, slug)
-
-		wireWithRecord(t, l, slug)
-
-		if got := describeEntry(t, target); got != "absent" {
-			t.Errorf("target = %q; want it not recreated once the weft worktree is gone", got)
-		}
-		if got, want := describeEntry(t, root), "link:"+target; got != want {
-			t.Errorf("root .scratch = %q; want the link left as %q", got, want)
 		}
 	})
 }

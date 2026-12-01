@@ -30,7 +30,7 @@ func TestOriginCodeTip(t *testing.T) {
 			"ATipOriginsCodeBranchHoldsIsNotMissing",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-				plantRunTransition(t, p, slug, held, "oslo")
+				plantRunTransition(t, p, slug, held)
 				return fabriclayout.CodeTipReading{Tip: held}
 			},
 			slug,
@@ -39,7 +39,7 @@ func TestOriginCodeTip(t *testing.T) {
 			"ATipOriginsCodeBranchLacksIsMissing",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				lacked := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "unpushed code")
-				plantRunTransition(t, p, slug, lacked, "oslo")
+				plantRunTransition(t, p, slug, lacked)
 				return fabriclayout.CodeTipReading{Tip: lacked, Missing: true}
 			},
 			slug,
@@ -48,7 +48,7 @@ func TestOriginCodeTip(t *testing.T) {
 			"ALaterFabricCommitWithoutTheTransitionTrailerDoesNotMoveTheTip",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				lacked := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "unpushed code")
-				plantRunTransition(t, p, slug, lacked, "oslo")
+				plantRunTransition(t, p, slug, lacked)
 				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
 				p.originCommit(p.weftBranch, "fabric-note.txt", "note\n", "fabric commit\n\n"+fabriclayout.WarpSHATrailerKey+": "+held)
 				return fabriclayout.CodeTipReading{Tip: lacked, Missing: true}
@@ -59,7 +59,7 @@ func TestOriginCodeTip(t *testing.T) {
 			"ATipWithNoCodeBranchRefFromOriginIsMissing",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-				plantRunTransition(t, p, slug, held, "oslo")
+				plantRunTransition(t, p, slug, held)
 				gitkit.Git(t, p.warpPath, "update-ref", "-d", "refs/remotes/origin/"+p.warpBranch)
 				return fabriclayout.CodeTipReading{Tip: held, Missing: true}
 			},
@@ -90,8 +90,6 @@ func TestOriginCodeTip(t *testing.T) {
 				t.Errorf("OriginCodeTip(%q) time = %v; want a commit time exactly when a tip is named", tt.slug, got.At)
 			}
 			got.At = time.Time{}
-			// The machine is the status codec's verdict, which this test takes as given.
-			got.Machine = ""
 			if got != want {
 				t.Errorf("OriginCodeTip(%q) = %+v; want %+v", tt.slug, got, want)
 			}
@@ -109,7 +107,7 @@ func TestOriginCodeTipAnswersUnmovedRefsWithoutReadingHistory(t *testing.T) {
 	const slug = "tipkept"
 	p := newPairFixture(t, slug)
 	held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-	plantRunTransition(t, p, slug, held, "oslo")
+	plantRunTransition(t, p, slug, held)
 	first, err := fabricengine.OriginCodeTip(p.hub.Location, slug)
 	if err != nil || first.Tip != held || first.Missing {
 		t.Fatalf("OriginCodeTip(%q) = (%+v, %v); want tip %s held by origin", slug, first, err, held)
@@ -140,12 +138,12 @@ func TestOriginCodeTipReadsAgainOnceARefMoves(t *testing.T) {
 			"MovedRecordsTip",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-				plantRunTransition(t, p, slug, held, "oslo")
+				plantRunTransition(t, p, slug, held)
 				return fabriclayout.CodeTipReading{Tip: held}
 			},
 			func(t *testing.T, p *pairFixture, _ fabriclayout.CodeTipReading) fabriclayout.CodeTipReading {
 				next := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "unpushed code")
-				plantRunTransition(t, p, slug, next, "bergen")
+				plantRunTransition(t, p, slug, next)
 				return fabriclayout.CodeTipReading{Tip: next, Missing: true}
 			},
 		},
@@ -153,7 +151,7 @@ func TestOriginCodeTipReadsAgainOnceARefMoves(t *testing.T) {
 			"MovedOriginCodeTip",
 			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
 				lacked := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "unpushed code")
-				plantRunTransition(t, p, slug, lacked, "oslo")
+				plantRunTransition(t, p, slug, lacked)
 				return fabriclayout.CodeTipReading{Tip: lacked, Missing: true}
 			},
 			func(t *testing.T, p *pairFixture, first fabriclayout.CodeTipReading) fabriclayout.CodeTipReading {

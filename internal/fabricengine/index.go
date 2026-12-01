@@ -12,10 +12,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -191,66 +191,13 @@ func (f *Fabric) scanWarpSHATrailers() ([]warpSHATrailerCommit, error) {
 
 	var commits []warpSHATrailerCommit
 	for _, record := range strings.Split(stdout, warpSHATrailerFormatRecordSep) {
-		weftSHA, warpSHA, snapshotTags, ok := parseTrailerScanRecord(record)
+		weftSHA, warpSHA, snapshotTags, ok := fabriccore.ParseTrailerScanRecord(record)
 		if !ok {
 			continue
 		}
 		commits = append(commits, warpSHATrailerCommit{weftSHA: weftSHA, warpSHA: warpSHA, snapshotTags: snapshotTags})
 	}
 	return commits, nil
-}
-
-// parseTrailerScanRecord parses one record of the git-log output that scanWarpSHATrailers reads.
-// The record's fields are separated by warpSHATrailerFormatUnitSep.
-// They are the commit's own SHA, its Warp-SHA trailer value, and its Snapshot trailer value(s).
-// It does no I/O and spawns no git, so a unit test can cover it without a repository.
-//
-// The record is trimmed of surrounding newlines first.
-// git's own per-entry formatting inserts one.
-// The trailers placeholder inserts more whenever a trailer value itself spans lines.
-// The trimmed record is then split into at most three fields on warpSHATrailerFormatUnitSep:
-// strings.SplitN(record, sep, 3).
-// A record with fewer than three fields parses whichever fields it has.
-// It does not panic on a missing slice index.
-//
-// A commit carrying more than one "Snapshot:" trailer renders as a multi-line value for that placeholder.
-// The snapshot field is split on "\n" into individual tags.
-// Each tag is trimmed of surrounding whitespace, and empty lines are dropped.
-//
-// ok reports false for an empty record or one whose Warp-SHA field is empty.
-// In that case weftSHA, warpSHA and snapshotTags are left at their zero values.
-// A record with no warp SHA is unusable to every consumer of the scan, so this check lives here, once.
-func parseTrailerScanRecord(record string) (weftSHA, warpSHA string, snapshotTags []string, ok bool) {
-	record = strings.Trim(record, "\n")
-	if record == "" {
-		return "", "", nil, false
-	}
-
-	parts := strings.SplitN(record, warpSHATrailerFormatUnitSep, 3)
-	weftSHA = strings.TrimSpace(parts[0])
-	if weftSHA == "" {
-		return "", "", nil, false
-	}
-
-	if len(parts) > 1 {
-		warpSHA = strings.TrimSpace(parts[1])
-	}
-	if warpSHA == "" {
-		// Not every weft commit carries a Warp-SHA trailer: history predating fabric and manual commits have none.
-		// Such a commit is skipped, not treated as an error.
-		return "", "", nil, false
-	}
-
-	if len(parts) > 2 {
-		for _, line := range strings.Split(parts[2], "\n") {
-			tag := strings.TrimSpace(line)
-			if tag != "" {
-				snapshotTags = append(snapshotTags, tag)
-			}
-		}
-	}
-
-	return weftSHA, warpSHA, snapshotTags, true
 }
 
 // refreshCorrIndexAfterSwitch discards and rebuilds the pair's correspondence index after a coordinated branch switch.
@@ -290,45 +237,25 @@ func (f *Fabric) RebuildIndex() error {
 		return err
 	}
 
-	// scanWarpSHATrailers returns commits in topological order, newest first.
-	// Walking them oldest to newest leaves a warp SHA recorded by more than one weft commit on the newest one.
-	// That is the same last-recorded-wins rule as corrIndex.record's upsert.
-	//
-	// A warp SHA is often recorded by more than one weft commit.
-	// The warp SHA does not change for a later tags-only or unchanged-content commit at the same warp HEAD.
-	// The empty commit's record therefore routinely overwrites the entry of the content commit before it.
-	// That is accepted: an empty commit's tree equals its parent's,
-	// so a diff anchored at the empty commit reaches the same weft tree as the content commit.
-	// The index must agree with the trailer scan, so the empty commit is recorded like any other.
-	//
-	// The dedup keeps the last assignment in the reversed walk:
-	// the newest commit in topological order wins for a warp SHA.
-	// sort.SliceStable keeps insertion order among entries with equal WarpSeq:
-	// the seq 0 sentinel entries and side-branch commits at equal first-parent depth.
-	// Both rules keep the index in agreement with its readers over one trailer history.
-	byWarpSHA := make(map[string]corrEntry, len(commits))
-	var order []string
-	for i := len(commits) - 1; i >= 0; i-- {
-		c := commits[i]
-		if _, seen := byWarpSHA[c.warpSHA]; !seen {
-			order = append(order, c.warpSHA)
+	scanned := make([]fabriccore.ScannedTrailer, len(commits))
+	seqs := make(map[string]int, len(commits))
+	for i, c := range commits {
+		scanned[i] = fabriccore.ScannedTrailer{WeftSHA: c.weftSHA, WarpSHA: c.warpSHA}
+		if _, counted := seqs[c.warpSHA]; counted {
+			continue
 		}
-
-		seq, err := f.warpSeq(c.warpSHA)
-		if err != nil {
-			// The trailer names a warp SHA that no longer exists, after a history rewrite.
-			// The entry is recorded anyway, with an unknown-position sentinel (seq 0), rather than dropped.
-			// Lookups check it with f.code.SHAExists before trusting it, so the imprecise position only orders the broken entry.
-			seq = 0
+		// A count fails for a trailer naming a warp SHA that a history rewrite removed.
+		// Such a SHA is left out of seqs, and the rebuild records it with an unknown position.
+		if seq, err := f.warpSeq(c.warpSHA); err == nil {
+			seqs[c.warpSHA] = seq
 		}
-		byWarpSHA[c.warpSHA] = corrEntry{WarpSHA: c.warpSHA, WeftSHA: c.weftSHA, WarpSeq: seq}
 	}
 
-	entries := make([]corrEntry, 0, len(order))
-	for _, warpSHA := range order {
-		entries = append(entries, byWarpSHA[warpSHA])
+	rebuilt := fabriccore.RebuiltCorrespondence(scanned, seqs)
+	entries := make([]corrEntry, len(rebuilt))
+	for i, e := range rebuilt {
+		entries[i] = corrEntry(e)
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].WarpSeq < entries[j].WarpSeq })
 
 	// Write the freshly scanned entry set directly, not by replaying it through corrIndex.record one entry at a time:
 	// the rebuild is then one atomic file replace, so a concurrent reader never sees a partially rebuilt index.

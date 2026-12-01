@@ -1,62 +1,14 @@
-// commitweftpaths_test.go tests weftCommitPathspec and the git-free early returns of CommitRecordsPaths.
+// commitweftpaths_test.go tests the git-free early returns of CommitRecordsPaths.
 // Every test here builds its inputs by hand and spawns no git, per the Test Tier Purity Invariant.
 
 package fabricengine
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestWeftCommitPathspec covers anchorRel == "." (entries returned with no added segment).
-// It also covers anchorRel == "backend" (each entry prefixed).
-// The result is positive-only: no entry begins with a ":(exclude)" marker.
-//
-//testtiming:keep weftCommitPathspec staying positive-only and prefixing each entry by the anchor; coverage of its blocks by other tests does not show an assertion of this
-func TestWeftCommitPathspec(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name      string
-		anchorRel string
-		relPaths  []string
-		want      []string
-	}{
-		{
-			name:      "root anchor",
-			anchorRel: ".",
-			relPaths:  []string{"_lym/fabric/origin.json"},
-			want:      []string{filepath.Join(".", "_lym/fabric/origin.json")},
-		},
-		{
-			name:      "subpath anchor",
-			anchorRel: "backend",
-			relPaths:  []string{"_lym/fabric/origin.json", "_lym/other.json"},
-			want: []string{
-				filepath.Join("backend", "_lym/fabric/origin.json"),
-				filepath.Join("backend", "_lym/other.json"),
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := weftCommitPathspec(tt.anchorRel, tt.relPaths)
-			if len(got) != len(tt.want) {
-				t.Fatalf("weftCommitPathspec(%q, %v) = %v; want %v", tt.anchorRel, tt.relPaths, got, tt.want)
-			}
-			for i := range got {
-				if got[i] != tt.want[i] {
-					t.Errorf("weftCommitPathspec(%q, %v)[%d] = %q; want %q", tt.anchorRel, tt.relPaths, i, got[i], tt.want[i])
-				}
-				if strings.HasPrefix(got[i], ":(exclude)") {
-					t.Errorf("weftCommitPathspec(%q, %v)[%d] = %q; want positive-only, no exclude marker", tt.anchorRel, tt.relPaths, i, got[i])
-				}
-			}
-		})
-	}
-}
 
 // TestCommitRecordsPaths_SkipGit asserts CommitRecordsPaths returns ("", false, nil) for SyncOptions{SkipGit: true}.
 // With a path that does not exist, it takes no lock and creates no directory; the recorder's snapshot stays empty.

@@ -190,18 +190,6 @@ func newPairFixtureAt(t *testing.T, anchor, slug string) *pairFixture {
 	return p
 }
 
-// boardBranch returns the branch the hub's board is checked out on.
-func (f *recordsFixture) boardBranch() string {
-	f.t.Helper()
-	return gitkit.CurrentBranch(f.t, f.hub.BoardDir())
-}
-
-// endEntryOnOrigin marks the board entry slug done on origin's Bolt branch, from the other machine.
-func (f *recordsFixture) endEntryOnOrigin(slug string) {
-	f.t.Helper()
-	f.originCommit(f.boardBranch(), "board.json", boardFileOf(f.t, boardEntry(slug, withBoardStatus("done"))), slug+" done")
-}
-
 // requireRewoundHoldBack fails the test unless err holds back the push of p's code branch, which origin rewound.
 // err must be a rewound *PushFailedError naming originHead and the dropped commit, and end in its way forward;
 // origin's tip stays at originHead, and the hub holds one rewound record and one mail.

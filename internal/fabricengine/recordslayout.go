@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -62,33 +63,15 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 		return gitrepo.RefNamespace{}, fmt.Errorf("fabricengine: read the layout of the repository at %s: %w", key, err)
 	}
 
-	ns := oneRepositoryNamespace()
-	answer := gitrepo.RefNamespace{}
-	for _, refspec := range refspecs {
-		source, _, _ := strings.Cut(strings.TrimPrefix(refspec, "+"), ":")
-		if strings.HasPrefix(source, ns.Heads) {
-			answer = ns
-			break
-		}
-	}
-	if answer == (gitrepo.RefNamespace{}) {
+	heads, tags, namespaced := fabriccore.RecordsNamespaceOf(refspecs)
+	answer := gitrepo.RefNamespace{Heads: heads, Tags: tags}
+	if !namespaced {
 		claim, err := recordsStoreClaim(key)
 		if err != nil {
 			return gitrepo.RefNamespace{}, fmt.Errorf("fabricengine: read the layout of the repository at %s: %w", key, err)
 		}
 		if claim != "" {
-			restoreFetch := fmt.Sprintf("`git -C %s config --replace-all remote.%s.fetch '+%s*:refs/remotes/%s/*'` and `git -C %s config --add remote.%s.fetch '+%s*:refs/tags/*'`",
-				key, originRemoteName, ns.Heads, originRemoteName, key, originRemoteName, ns.Tags)
-			layoutMessage := fmt.Sprintf("fabricengine: the repository at %s holds %s, so it is a one-repository records store, "+
-				"but no %s fetch refspec maps %s; way forward: restore its fetch refspecs with %s",
-				key, claim, originRemoteName, ns.Heads, restoreFetch)
-			if originMissing {
-				layoutMessage = fmt.Sprintf("fabricengine: the repository at %s holds %s, so it is a one-repository records store, but it has no %s remote; "+
-					"way forward: add it with `git -C %s remote add --no-tags %s <code-url>`, restore its fetch refspecs with %s, "+
-					"and its push refspecs `refs/heads/*:%s*` and `refs/tags/*:%s*`",
-					key, claim, originRemoteName, key, originRemoteName, restoreFetch, ns.Heads, ns.Tags)
-			}
-			return gitrepo.RefNamespace{}, &sentinelError{sentinel: ErrRecordsLayout, msg: layoutMessage}
+			return gitrepo.RefNamespace{}, &sentinelError{sentinel: ErrRecordsLayout, msg: fabriccore.RecordsLayoutMessage(key, claim, originRemoteName, originMissing)}
 		}
 	}
 	namespaceAnswers.Store(key, answer)
@@ -97,8 +80,6 @@ func originNamespaceAt(dir string) (gitrepo.RefNamespace, error) {
 
 // recordsStoreClaim names the setting that marks the repository at dir a one-repository records store.
 // It returns empty when no setting does.
-// A non-empty prime's records branch key marks it, and so does an origin push refspec into the records namespace.
-// A branch whose merge setting names a ref under that namespace marks it too.
 func recordsStoreClaim(dir string) (string, error) {
 	pushKey := "remote." + originRemoteName + ".push"
 	pattern := "^(" + strings.ReplaceAll(pushKey, ".", `\.`) + "|" + strings.ReplaceAll(strings.ToLower(fabriclayout.PrimeRecordsBranchKey), ".", `\.`) + `|branch\..+\.merge)$`
@@ -111,19 +92,7 @@ func recordsStoreClaim(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(listing, "\n") {
-		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
-		value = strings.TrimSpace(value)
-		switch {
-		case name == strings.ToLower(fabriclayout.PrimeRecordsBranchKey) && value != "":
-			return fmt.Sprintf("%s %s", fabriclayout.PrimeRecordsBranchKey, value), nil
-		case name == pushKey && strings.Contains(value, fabriclayout.RecordsNamespaceRoot):
-			return fmt.Sprintf("the push refspec %s", value), nil
-		case strings.HasPrefix(name, "branch.") && strings.HasSuffix(name, ".merge") && strings.HasPrefix(value, fabriclayout.RecordsNamespaceRoot):
-			return fmt.Sprintf("the upstream setting %s %s", name, value), nil
-		}
-	}
-	return "", nil
+	return fabriccore.RecordsStoreClaim(listing, pushKey), nil
 }
 
 // OriginRefNamesAt returns the origin ref names of branch and of the tag under the layout of the repository at dir.
@@ -145,14 +114,7 @@ const legacyBoltBranch = "lym-bolt"
 
 // originLayout is what a one-URL clone reads from origin before it creates anything.
 type originLayout struct {
-	// defaultBranch is the branch origin's HEAD names, empty when origin reports none.
-	defaultBranch string
-	// boardTip is the tip of the board's branch under the records namespace, empty when origin holds none.
-	boardTip string
-	// heads maps each branch under the records namespace, by its local name, to its tip.
-	heads map[string]string
-	// legacyBolt reports whether origin holds the board branch of the earlier one-repository layout.
-	legacyBolt bool
+	fabriccore.OriginLayout
 }
 
 // readOriginLayout reads origin's default branch, its records-namespace branches and the earlier layout's board branch.
@@ -166,70 +128,24 @@ func readOriginLayout(cwd, url string) (originLayout, error) {
 		return originLayout{}, wrapProbeError(url, "ls-remote", err)
 	}
 
-	layout := originLayout{heads: map[string]string{}}
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if target, isSymref := strings.CutPrefix(line, "ref: refs/heads/"); isSymref {
-			layout.defaultBranch, _, _ = strings.Cut(target, "\t")
-			continue
-		}
-		sha, ref, found := strings.Cut(line, "\t")
-		if !found {
-			continue
-		}
-		if ref == legacyRef {
-			layout.legacyBolt = true
-			continue
-		}
-		local, mapped := ns.LocalRef(ref)
-		name, isBranch := strings.CutPrefix(local, "refs/heads/")
-		if mapped && isBranch {
-			layout.heads[name] = sha
-		}
-	}
-	layout.boardTip = layout.heads[fabriclayout.OneRepositoryBoardBranch]
+	layout := originLayout{fabriccore.ParseOriginLayout(out, legacyRef)}
+	layout.AnchorFile, layout.LymDir = lymcwd.AnchorFileName, lymdirs.LymDirName
 	return layout, nil
 }
 
 // refuseOneURLClone refuses a one-URL clone that origin's layout rules out, each refusal naming its way forward.
-// A board branch of the earlier one-repository layout is refused with or without opts.SingleRepo.
-// Without opts.SingleRepo it refuses an origin that holds records branches and no board:
-// a seed that stopped before its board landed leaves that, and the way forward is the seed.
-// With opts.SingleRepo it also refuses an origin that already holds a board.
-// It refuses one whose default branch is a records repository.
-// It refuses one whose default branch tracks the earlier layout's directories.
-// The default branch's root is read through a throwaway shallow clone under cwd.
+// When the decision rests on the default branch's root, it is read through a throwaway shallow clone under cwd.
 func refuseOneURLClone(cwd string, layout originLayout, opts fabriclayout.CloneOptions) error {
-	legacyRefusal := fmt.Errorf("%s holds the branch %s, the layout of an earlier one-repository hub; "+
-		"way forward: delete %s on origin and remove %s and %s from the code branches, then clone again",
-		opts.WeftURL, legacyBoltBranch, legacyBoltBranch, lymcwd.AnchorFileName, lymdirs.LymDirName)
-	if layout.legacyBolt {
-		return legacyRefusal
-	}
-	if !opts.SingleRepo {
-		if len(layout.heads) > 0 && layout.boardTip == "" {
-			return fmt.Errorf("%s holds records under %s and no board, so a one-repository seed stopped before its board landed; "+
-				"way forward: run `lym fabric clone --single-repo --shortname <shortname> %s` to seed it",
-				opts.WeftURL, fabriclayout.RecordsNamespaceRoot, opts.WeftURL)
+	refusal, needProbe := fabriccore.OneURLCloneRefusal(layout.OriginLayout, opts, nil)
+	if needProbe {
+		bindingFound, recordsFound, err := probeCodeOriginRoot(cwd, opts.WeftURL)
+		if err != nil {
+			return err
 		}
-		return nil
+		refusal, _ = fabriccore.OneURLCloneRefusal(layout.OriginLayout, opts, &fabriccore.CodeRootProbe{BindingFound: bindingFound, RecordsFound: recordsFound})
 	}
-	if layout.boardTip != "" {
-		return fmt.Errorf("%s already holds a one-repository hub's board under %s; way forward: run the same clone without --single-repo to join it",
-			opts.WeftURL, fabriclayout.RecordsNamespaceRoot)
-	}
-
-	bindingFound, recordsFound, err := probeCodeOriginRoot(cwd, opts.WeftURL)
-	if err != nil {
-		return err
-	}
-	if bindingFound {
-		return fmt.Errorf("%s holds %s on its default branch %s, so it is a records repository; "+
-			"way forward: make a two-repository hub with `lym fabric clone <records-url> <code-url>`",
-			opts.WeftURL, fabriclayout.WarpBindingFileName, layout.defaultBranch)
-	}
-	if recordsFound {
-		return legacyRefusal
+	if refusal != "" {
+		return errors.New(refusal)
 	}
 	return nil
 }

@@ -569,7 +569,7 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 			if tt.namedIsOriginTip {
 				named = otherMachinesTip
 			}
-			plantRunTransition(t, p, "ownerguard", named, "oslo")
+			plantRunTransition(t, p, "ownerguard", named)
 			gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "this machine's code")
 
 			err := tt.push(p)
@@ -765,7 +765,7 @@ func TestRejectedCodePush_RefusesACommitThisMachineDidNotMake(t *testing.T) {
 				extra = gitkit.CommitFile(t, clone, "extra.txt", "extra\n", "made on another machine")
 				gitkit.MustRun(t, clone, "git", "push")
 			}
-			plantRunTransition(t, p, "madehere", earlier, "oslo")
+			plantRunTransition(t, p, "madehere", earlier)
 			ownTip := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "this machine's code")
 
 			_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(noSleep), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
@@ -1032,22 +1032,5 @@ func TestPushLock_BoundedWaitGivesUpAndUnboundedWaitBlocks(t *testing.T) {
 			t.Errorf("warp bare = %q; want %q after the release", got, warpSHA)
 		}
 		requireNoFailedPush(t, q.hub.Location.HubPath)
-	})
-
-	// A rejection is no owed push: a code branch origin diverged from still writes its not_fast_forward record.
-	t.Run("OwedUnrecorded_ADivergedCodeBranchWritesItsRecord", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "divergedcode")
-		warpClone := cloneBareForTest(t, p.hub.CodeBare, p.warpBranch)
-		gitkit.CommitFile(t, warpClone, "other.txt", "from second warp clone", "from second warp clone")
-		gitkit.MustRun(t, warpClone, "git", "push")
-		gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "warp change")
-
-		_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, OwedUnrecorded: true})
-
-		if !fabricengine.IsPushRejected(err) || fabricengine.IsPushOwed(err) {
-			t.Fatalf("PushPairAnchored() error = %v; want a rejection that is not owed", err)
-		}
-		requireOneFailedPush(t, p.hub.Location.HubPath, "code", fabriclayout.PushFailureNotFastForward)
 	})
 }

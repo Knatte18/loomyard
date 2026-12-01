@@ -1,4 +1,4 @@
-// archive_integration_test.go holds the helpers that read an archive tag in a repository and count mutation entries.
+// archive_integration_test.go holds the shared archive tag read and the shared view of a mutation record.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -26,15 +26,4 @@ func tagTargetAt(t *testing.T, repoRoot, tag string) string {
 // recordEntries is what a recorder and a record value share.
 type recordEntries interface {
 	Entries() []fabriclayout.Mutation
-}
-
-// countKind counts the entries of kind in rec's record.
-func countKind(rec recordEntries, kind fabriclayout.Kind) int {
-	n := 0
-	for _, m := range rec.Entries() {
-		if m.Kind == kind {
-			n++
-		}
-	}
-	return n
 }

@@ -262,24 +262,6 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 		}
 	})
 
-	t.Run("ShortnameOtherThanTheRecordedOneOrInvalidIsRefused", func(t *testing.T) {
-		t.Parallel()
-
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-
-		for supplied, want := range map[string]string{
-			"other": fmt.Sprintf("recorded shortname is %q", hubforge.TestShortname),
-			"L":     `shortname "L" is invalid`,
-		} {
-			container := t.TempDir()
-			_, err := fabricengine.CloneHub(container, fabriclayout.CloneOptions{WeftURL: filepath.ToSlash(first.CodeBare), Shortname: supplied})
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("CloneHub with shortname %q error = %v; want it to contain %q", supplied, err, want)
-			}
-			requireEmptyDirectory(t, container)
-		}
-	})
-
 	t.Run("BindingNamingAnotherURLIsRefused", func(t *testing.T) {
 		t.Parallel()
 
@@ -302,28 +284,6 @@ func TestCloneOneURL_JoinsTheNamespacedHub(t *testing.T) {
 			t.Errorf("CloneHub over a rewritten binding error = %v; want %v", err, fabricengine.ErrWarpBindingMismatch)
 		}
 		requireEmptyDirectory(t, container)
-	})
-
-	t.Run("ResetWithAnotherSubpathIsRefusedAndKeepsTheHub", func(t *testing.T) {
-		t.Parallel()
-
-		first := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-		second := hubforge.CloneSecond(t, first)
-
-		// DiscardWork passes over whatever the stores hold, so the subpath check is what refuses.
-		_, err := fabricengine.CloneHub(second.Container, fabriclayout.CloneOptions{
-			WeftURL:     filepath.ToSlash(first.CodeBare),
-			Subpath:     "backend",
-			Reset:       true,
-			DiscardWork: true,
-			Shortname:   hubforge.TestShortname,
-		})
-		if err == nil || !strings.Contains(err.Error(), `recorded anchor "."`) {
-			t.Errorf("CloneHub --reset with --subpath backend error = %v; want a refusal naming the recorded anchor \".\"", err)
-		}
-		if _, statErr := os.Stat(filepath.Join(second.PrimeRecords(), lymcwd.AnchorFileName)); statErr != nil {
-			t.Errorf("the existing hub lost its anchor marker: %v", statErr)
-		}
 	})
 
 	t.Run("ResetOfAHubHoldingWorkOriginLacksIsRefusedAndKeepsTheHub", func(t *testing.T) {

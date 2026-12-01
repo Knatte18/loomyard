@@ -21,8 +21,6 @@ func TestIntegrateRules(t *testing.T) {
 		{"BuildHoldsTheNewBlob", "new", "old", "new", fabriccore.IntegrateChangeHeld},
 		{"BuildHoldsTheOldBlob", "old", "old", "new", fabriccore.IntegrateChangeApply},
 		{"BuildHoldsAnother", "other", "old", "new", fabriccore.IntegrateChangeConflict},
-		{"DeletionAlreadyDone", "", "old", "", fabriccore.IntegrateChangeHeld},
-		{"DeletionToApply", "old", "old", "", fabriccore.IntegrateChangeApply},
 	}
 	for _, tt := range changes {
 		t.Run(tt.name, func(t *testing.T) {

@@ -121,6 +121,19 @@ func SetAnchorFailHookForTest(t *Topology, hook func(afterCommit bool) error) {
 	t.anchor.fail = hook
 }
 
+// SetAnchorWeftLockFailForTest replaces the taking of the weft write lock with a call of fail.
+// It applies to every anchor change t begins afterwards.
+// An error it returns is the failure to take the lock, and a nil fail restores production.
+// It sets the hook on the one Topology, so parallel tests inject per instance.
+func SetAnchorWeftLockFailForTest(t *Topology, fail func() error) {
+	t.anchor.weftLockFail = fail
+}
+
+// AnchorApplySnapshotForTest returns the snapshot the run of c's records steps ended on.
+func AnchorApplySnapshotForTest(c *AnchorChange) fabriccore.Snapshot {
+	return c.applySnapshot
+}
+
 // SetWeftHeadSHAForTest makes every anchor change t begins afterwards read the weft's commit after its move through fn.
 // It sets the lookup on the one Topology, so parallel tests inject per instance.
 func SetWeftHeadSHAForTest(t *Topology, fn func(weftPath string) (string, error)) {
@@ -252,26 +265,6 @@ func DeleteBranchForTest(l *lymcwd.Location, repoDir, branch string, force bool)
 		force:     force,
 	}
 	return deleteBranch(NewMutations(""), req)
-}
-
-// CheckRemoteBranchRequestForTest runs the remote-branch gate check for branch on remote.
-// Integration tests in package fabricengine_test call it against a real hub.
-// They cannot build a remoteBranchRequest themselves, since that type is unexported.
-// An internal test file cannot import hubforge either.
-// hubforge imports fabriccli, which imports fabricengine, so the import would close an import cycle.
-// This seam lets the tests reach the gate.
-// They still build their real-hub fixture through hubforge's factory function.
-func CheckRemoteBranchRequestForTest(l *lymcwd.Location, repoDir, remote, branch string) error {
-	req := remoteBranchRequest{
-		what:      "test delete remote branch",
-		repoDir:   repoDir,
-		remote:    remote,
-		branch:    branch,
-		ownership: ownedManagedBranch(l),
-		dirtiness: dirtyCheckedOutBranch(),
-		force:     false,
-	}
-	return checkRemoteBranchRequest(req)
 }
 
 // DeleteArchivedWeftBranchForTest runs the remote-branch deletion for an archived weft branch.
@@ -509,27 +502,19 @@ func CorrIndexPathForTest(f *Fabric) (string, error) {
 // Returns ("", false, nil) when opts.SkipGit is true.
 // Snapshot tags force an empty commit when nothing is staged, so the tags are still recorded.
 func CommitWeftForTest(f *Fabric, pathspec []string, message string, opts SyncOptions, snapshotTags ...string) (sha string, committed bool, err error) {
-	if opts.SkipGit {
-		return "", false, nil
-	}
-
-	lockDir, err := f.ensureWeftLockDir()
-	if err != nil {
-		return "", false, err
-	}
-	l, err := lock.AcquireWriteLock(filepath.Join(lockDir, weftWriteLockFile))
-	if err != nil {
-		return "", false, fmt.Errorf("fabricengine: acquire weft write lock: %w", err)
-	}
-	defer func() { _ = l.Release() }()
-
-	return f.commitWeftLocked(pathspec, message, nil, opts, snapshotTags...)
+	return commitWeftOnlyForTest(f, pathspec, message, snapshotTags, nil, opts)
 }
 
 // CommitWeftWithTrailersForTest stages the pathspec in f's weft and commits it with trailers.
 // It holds the weft write lock.
 // Tests call it to reach the weft commit's trailer handling without the warp-side classification in front of it.
 func CommitWeftWithTrailersForTest(f *Fabric, pathspec []string, message string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
+	return commitWeftOnlyForTest(f, pathspec, message, nil, trailers, opts)
+}
+
+// commitWeftOnlyForTest makes the weft side of a commit under the weft write lock.
+// It composes the message and records the correspondence as the commit flow does.
+func commitWeftOnlyForTest(f *Fabric, pathspec []string, message string, tags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
 	if opts.SkipGit {
 		return "", false, nil
 	}
@@ -544,7 +529,26 @@ func CommitWeftWithTrailersForTest(f *Fabric, pathspec []string, message string,
 	}
 	defer func() { _ = l.Release() }()
 
-	return f.commitWeftLocked(pathspec, message, trailers, opts)
+	warpSHA, unborn, err := f.warpHeadSHA()
+	if err != nil {
+		return "", false, fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
+	}
+	composed, allowEmpty, err := fabriccore.CommitWeftMessage(message, warpSHA, unborn, tags, trailers)
+	if err != nil {
+		return "", false, err
+	}
+	sha, committed, err = f.commitWeftLocked(pathspec, composed, allowEmpty)
+	if err != nil || !committed || unborn {
+		return sha, committed, err
+	}
+	return sha, true, f.RecordCorrespondence(warpSHA, sha)
+}
+
+// CommitSnapshotForTest runs the flow of a commit as Commit does and returns the snapshot it ended on.
+// It records no mutation and spawns no push.
+func CommitSnapshotForTest(f *Fabric, files []string, msg string, tags []string, opts SyncOptions) (fabriccore.Snapshot, error) {
+	_, snapshot, err := f.runCommit(files, msg, tags, nil, opts)
+	return snapshot, err
 }
 
 // SnapshotWarpSHAForTest returns the warp SHA recorded under tag by the newest weft commit on f's current branch.
@@ -575,25 +579,9 @@ func WarpPathForTest(f *Fabric) string {
 	return f.warpPath
 }
 
-// AppendWarpSHATrailerForTest exposes appendWarpSHATrailer, which appends a Warp-SHA trailer to a commit message.
-// Tests use it to hand-craft such a commit message, bypassing the normal commit path.
-var AppendWarpSHATrailerForTest = appendWarpSHATrailer
-
-// AppendSnapshotTrailersForTest exposes appendSnapshotTrailers, which appends snapshot trailers to a commit message.
-// Tests use it to build a back-dated commit fixture.
-// The normal commit path cannot take a caller-supplied GIT_COMMITTER_DATE, which the fixture needs.
-var AppendSnapshotTrailersForTest = appendSnapshotTrailers
-
-// ParseWarpSHATrailerForTest exposes parseWarpSHATrailer, which reads the Warp-SHA trailer of a commit message.
-// Tests use it to assert on the trailer of a landed commit.
-var ParseWarpSHATrailerForTest = parseWarpSHATrailer
-
 // WeftLockDirNameForTest is the name of the lock directory that git excludes.
 // Tests use it to assert that Status never reports that directory.
 const WeftLockDirNameForTest = fabriclayout.RecordsLockDirName
-
-// CorrIndexForTest is an alias of corrIndex, for tests that load and inspect the correspondence index directly.
-type CorrIndexForTest = corrIndex
 
 // LoadCorrIndexForTest exposes loadCorrIndex, which loads the correspondence index.
 // Tests use it to load the index directly, without going through a Fabric method.
@@ -603,13 +591,13 @@ var LoadCorrIndexForTest = loadCorrIndex
 // It lets a test compare an incrementally built index with one rebuilt by RebuildIndex.
 // The result is a []corrEntry. Its element type stays unexported.
 // Tests use it through type inference, since corrEntry's fields are exported.
-func CorrIndexEntriesForTest(ix *CorrIndexForTest) []corrEntry {
+func CorrIndexEntriesForTest(ix *corrIndex) []corrEntry {
 	return ix.entries()
 }
 
 // CorrIndexExactForTest exposes `ix.exact` to tests.
 // It lets a test assert on the correspondence entry recorded for a warp SHA.
-func CorrIndexExactForTest(ix *CorrIndexForTest, warpSHA string) (corrEntry, bool) {
+func CorrIndexExactForTest(ix *corrIndex, warpSHA string) (corrEntry, bool) {
 	return ix.exact(warpSHA)
 }
 
