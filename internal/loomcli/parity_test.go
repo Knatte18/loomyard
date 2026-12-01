@@ -51,6 +51,7 @@ type discussionParityCase struct {
 // (stuck), and a decision-record-is-a-directory fixture (error).
 func TestGateParity_DiscussionGate(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	cases := []discussionParityCase{
 		{
 			name: "Clean",
@@ -385,6 +386,7 @@ func testTierPlanFixture(t *testing.T, anchorPath, worktreeRoot string) *loomCLI
 // so an unapproved plan is a clean pre-review pass on both sides.
 func TestGateParity_PlanGate(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	cases := []planParityCase{
 		{
 			name: "CleanApproved",
@@ -732,6 +734,7 @@ func TestGateParity_PlanGate(t *testing.T) {
 //testtiming:keep pins run, step, status, pause and goto each accepting zero or one positional run-id and refusing two; its covering test builds the tree without asserting argument counts
 func TestGenericVerbs_AcceptOptionalRunIDPositional(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	root := Command()
 
 	for _, name := range []string{"run", "step", "status", "pause", "goto"} {
@@ -763,6 +766,7 @@ func TestGenericVerbs_AcceptOptionalRunIDPositional(t *testing.T) {
 // A directory at the description path, a read failure other than not-exist, maps to error.
 func TestGateParity_DescriptionGate(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	cases := []discussionParityCase{
 		{
 			name: "Clean",

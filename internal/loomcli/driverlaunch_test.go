@@ -24,6 +24,7 @@ var (
 // recursive form is never the right one.
 func TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	var gotRecursive bool
 	probe := reedDriverPaneProbe{
 		remove: func(guid string, recursive bool) (reedengine.Removed, error) {
@@ -44,6 +45,7 @@ func TestReedDriverPaneProbe_RemoveDriverStrand_PassesFalseCascade(t *testing.T)
 // Status and returns its strand slice.
 func TestReedDriverPaneProbe_Strands_ReturnsStatusStrands(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	want := []reedengine.StrandStatus{{GUID: "g0", Name: driverStrandDisplayName, Live: true}}
 	probe := reedDriverPaneProbe{
 		status: func() (reedengine.StatusResult, error) {

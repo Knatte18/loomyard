@@ -13,6 +13,7 @@ import (
 // goto writes paused, never running, so with the run lock free the entry observation carries no crash-resume signature.
 func TestObserveEntry_GotoIsNotACrashResume(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	dir := t.TempDir()
 	statusPath := filepath.Join(dir, "status.json")
 	statusLockPath := filepath.Join(dir, "status.json.lock")

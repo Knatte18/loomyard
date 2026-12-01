@@ -49,6 +49,7 @@ func reedAttachedClients(t *testing.T, tmuxPath string, eng *reedengine.Engine) 
 func TestSmokeStart_NeverAttachesAndAddsNoOperatorStrand(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxPath := tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 
 	// A stub provider lets the llm-driven start's driver launch reach readiness,
@@ -71,9 +72,11 @@ func TestSmokeStart_NeverAttachesAndAddsNoOperatorStrand(t *testing.T) {
 	}
 	registerBootstrapTeardown(t, loc, worktree)
 
-	startOK := func(label string, args ...string) {
+	// startOK runs `lym loom start` with extraEnv added to the push-skipping environment.
+	startOK := func(label string, extraEnv ...string) {
 		t.Helper()
-		stdout, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, append([]string{"loom", "start"}, args...)...)
+		env := append(append([]string{}, skipWalkPush...), extraEnv...)
+		stdout, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, env, 30*time.Second, "loom", "start")
 		if err != nil {
 			t.Fatalf("%s: %v; output: %s", label, err, stdout)
 		}
@@ -98,8 +101,8 @@ func TestSmokeStart_NeverAttachesAndAddsNoOperatorStrand(t *testing.T) {
 		t.Fatalf("read reed's server identity: %v", err)
 	}
 	clientsBefore := reedAttachedClients(t, tmuxPath, eng)
-	t.Setenv("TMUX", strings.TrimSpace(string(tmuxEnv)))
-	startOK("loom start inside reed's tmux server")
+	// The subprocess alone gets the variable, so the test stays parallel.
+	startOK("loom start inside reed's tmux server", "TMUX="+strings.TrimSpace(string(tmuxEnv)))
 
 	if clientsAfter := reedAttachedClients(t, tmuxPath, eng); strings.Join(clientsAfter, ",") != strings.Join(clientsBefore, ",") {
 		t.Errorf("reed session's attached clients = %v after start inside its server; want %v unchanged", clientsAfter, clientsBefore)
@@ -114,6 +117,7 @@ func TestSmokeStart_NeverAttachesAndAddsNoOperatorStrand(t *testing.T) {
 func TestSmokeWatchdog_StartSpawnsTheDaemon(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)

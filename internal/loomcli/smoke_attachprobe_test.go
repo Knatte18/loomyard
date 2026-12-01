@@ -152,6 +152,7 @@ func (r probingHalfRunner) probe(outputPath string) (burlerengine.LiveHalf, erro
 func TestSmokeBurlerReview_AttachesToALiveReviewerInsteadOfRespawning(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)
 
@@ -295,6 +296,7 @@ func newLeadSeatProducer(t *testing.T, reedGeom reedengine.Geometry, runner *shu
 func TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)
 
@@ -390,6 +392,7 @@ func TestSmokeLeadSeat_HarvestsAFinishedRunWithReedStateGone(t *testing.T) {
 func TestSmokeLeadSeat_RerunRemovesTheSupersededStrand(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)
 

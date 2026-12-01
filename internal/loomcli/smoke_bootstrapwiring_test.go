@@ -52,6 +52,7 @@ func plantFrictionNote(t *testing.T, loc *lymcwd.Location, name string) string {
 // only a test through the real bootstrap tells the two states apart.
 func TestSmokeStepBootstrapWiring(t *testing.T) {
 	tiergate.Require(t, 2)
+	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)

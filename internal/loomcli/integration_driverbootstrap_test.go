@@ -118,6 +118,7 @@ func waitForDriveReport(t *testing.T, dir string, timeout time.Duration) string 
 // It never lands in the ephemeral scratch directory.
 func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.T) {
 	tiergate.Require(t, 2)
+	t.Parallel()
 	releasePath := filepath.Join(t.TempDir(), "release-driver")
 	stubPath := integrationWriteStubDriverScript(t, releasePath)
 

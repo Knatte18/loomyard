@@ -32,6 +32,7 @@ import (
 //testtiming:keep pins next_interrupt_policy against the interrupt-policy table over a reinvoke row, the handback row and an empty next; the covering step tests assert other envelope keys
 func TestStepEnvelope_NextInterruptPolicyMatchesTable(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name string
 		next string
@@ -58,6 +59,7 @@ func TestStepEnvelope_NextInterruptPolicyMatchesTable(t *testing.T) {
 // Every other stage maps to stepKindBootstrap: bootstrapStageOrigin, bootstrapStageCommit and bootstrapStageNone.
 func TestStepKindForBootstrapStage(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name  string
 		stage bootstrapStage
@@ -90,6 +92,7 @@ func TestStepKindForBootstrapStage(t *testing.T) {
 // so an observation taken before the probe would consume that voucher and write a crash-resume note.
 func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "run.lock")
 

@@ -31,6 +31,7 @@ import (
 // The policy is "handback" for NameWebster, "reinvoke" for another row, or empty for a current_producer naming none.
 func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name            string
 		currentProducer string

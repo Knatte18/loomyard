@@ -32,6 +32,7 @@ import (
 // over a non-git cwd an arm would write an error envelope and abort, so silence proves the skip.
 func TestResolvePersistentPreRun_SkipsSlugGroups(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	parent := Command()
 	for _, child := range parent.Commands() {
 		if child.Name() == "review" {
@@ -107,6 +108,7 @@ func TestCommand_GroupGuard_NoGitRepoNeeded(t *testing.T) {
 //testtiming:keep pins newLoomCLI setting spawnWatchdog, midMerge, recordedParentBranch, parkWait and suppressWatchdogSpawn, fields the constructor's callers do not expose; its covering tests build the CLI without asserting them
 func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	c := newLoomCLI()
 
 	if c.spawnWatchdog == nil {
@@ -135,6 +137,7 @@ func TestNewLoomCLI_SetsInjectedSeams(t *testing.T) {
 //testtiming:keep scans the package's production files for a loomCLI composite literal outside newLoomCLI's file, a source-shape guard no behavior test reaches
 func TestProductionFiles_LoomCLILiteralOnlyInFactory(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	matches, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatalf("glob *.go: %v", err)
@@ -213,6 +216,7 @@ func TestLoomVerbHelp_NamesBothSeedingRoutes(t *testing.T) {
 // so each verb's refusal fires on exactly the precondition it owns.
 func TestVerbRefusals(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name       string
 		verb       string
@@ -294,6 +298,7 @@ func TestVerbRefusals(t *testing.T) {
 //testtiming:keep pins specFor's scratch directory from the location and run-id, the friction directory passed through, and a nil location giving no scratch directory; its covering tests run specFor without asserting those fields
 func TestSpecFor_ScratchAndFrictionDir(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 
 	t.Run("ScratchDirFromLocationAndRunID", func(t *testing.T) {

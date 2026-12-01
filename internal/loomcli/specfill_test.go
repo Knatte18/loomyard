@@ -23,6 +23,7 @@ import (
 // It also checks that StepsDir sits under the slug's .lym scratch directory and that Routing holds the loom entry.
 func TestSpecFor_FillsRunIdentityForSelf(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "wt", AnchorRel: "."}
 	c := &loomCLI{
 		location:  loc,

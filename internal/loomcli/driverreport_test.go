@@ -84,6 +84,7 @@ func TestDriverReportPath(t *testing.T) {
 //testtiming:keep pins the production random source returning four lowercase hex characters; its covering test passes a stub source instead
 func TestNewDriverReportRand_ProducesFourHexChars(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	got := newDriverReportRand()()
 	if len(got) != 4 {
 		t.Errorf("newDriverReportRand()() = %q; want 4 characters", got)

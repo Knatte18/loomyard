@@ -26,6 +26,7 @@ import (
 func TestLoomResumeReconcilesThenRefusesWithoutLiveDriver(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, slug := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)

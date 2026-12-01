@@ -25,6 +25,7 @@ import (
 // the stub replaces the call entirely, rather than the suppress flag gating it, so the real seam is never reached.
 func TestStartCmd_ReachesSpawnWatchdogWithHubAndTmuxPath(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	c := newLoomCLI()
 	// A fictional location and a pure-constructed engine, per this file's own doc comment: both are
 	// value composition (reedengine.New performs no I/O), never a live tmux server.

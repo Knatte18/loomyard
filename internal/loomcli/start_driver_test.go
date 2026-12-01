@@ -35,6 +35,7 @@ import (
 //testtiming:keep pins the go and empty driver values selecting the detached-spawn arm and the llm value the strand launch; its covering test runs the llm arm without asserting the switch
 func TestMustUseLLMDriverArm(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name   string
 		driver string
@@ -136,6 +137,7 @@ func newTestLLMArmReceiver(t *testing.T, starter driverStarter, probe driverPane
 //testtiming:keep pins the llm arm composing the started spec and addressing the run by slug, removing a dead corpse before the start, and propagating a starter or corpse-removal error without reaching the starter; the covering tests drive the arm through the whole bootstrap without asserting the spec
 func TestStartLLMDriverArm(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	// With no corpse to remove (driverStrandNone), the started spec carries the composed prompt:
 	// the report path and the driver strand's own name.
 	// The literal "self" never reaches the prompt.
@@ -379,6 +381,7 @@ func noopLockHeld() (bool, error) { return false, nil }
 // so each site is checked individually.
 func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	deadStrand := func() ([]reedengine.StrandStatus, error) {
 		return []reedengine.StrandStatus{{GUID: "g-dead", Name: driverStrandDisplayName, Live: false}}, nil
 	}
@@ -508,6 +511,7 @@ func TestRunDriverSpawnAndWait_LLMArm_ReleasesLockOnFailure(t *testing.T) {
 // It removes the strand by guid before a fresh driver starts, rather than adopting it.
 func TestRunDriverSpawnAndWait_LiveRetiringDriverIsRemovedThenReplaced(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	var order []string
 	retiring := func() ([]reedengine.StrandStatus, error) {
 		return []reedengine.StrandStatus{{GUID: "g-retiring", Name: driverStrandDisplayName, PaneID: "%0", Live: true, Retiring: true}}, nil
@@ -539,6 +543,7 @@ func TestRunDriverSpawnAndWait_LiveRetiringDriverIsRemovedThenReplaced(t *testin
 //testtiming:keep pins the llm arm never consulting the go arm's run-lock handshake, the deliberate asymmetry between the arms that a later unifying refactor would break; the covering test counts no handshake calls
 func TestRunDriverSpawnAndWait_LLMArm_NeverConsultsTheRunLockHandshake(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-run", runDir: "/run/dir"}}
 	probe := &fakeDriverPaneProbeFull{strandsFn: noStrands}
 	c, bootstrapLockPath := newTestSpawnAndWaitReceiver(t, starter, probe)
@@ -600,6 +605,7 @@ func voucherOnDisk(t *testing.T, c *loomCLI) (handoffVoucher, bool) {
 
 func TestRunDriverSpawnAndWait_SpawnVouchesForTheResume(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name        string
 		tierTwoOn   bool
@@ -646,6 +652,7 @@ func TestRunDriverSpawnAndWait_SpawnVouchesForTheResume(t *testing.T) {
 //testtiming:keep pins a live parked driver being resumed with one line, its marker removed, no handoff voucher written and no refusal recorded, without spawning; the covering tests assert the refusal and spawn paths
 func TestRunDriverSpawnAndWait_LiveParkedDriverIsResumedNotSpawned(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	starter := &fakeDriverStarter{}
 	sender := &fakeDriverSender{}
 	c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
@@ -694,6 +701,7 @@ func writeTestRunState(t *testing.T, c *loomCLI, st shedengine.State) {
 // over a run handed back to the driver it refuses retryably until the driver parks.
 func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	notParked := []string{"not parked yet", "lym loom start"}
 	tests := []struct {
 		name string
@@ -804,6 +812,7 @@ func TestRunDriverSpawnAndWait_LiveDriverWithoutParkMarker(t *testing.T) {
 // A spawn that fails refuses and releases the bootstrap lock.
 func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name     string
 		spawnErr error
@@ -858,6 +867,7 @@ func TestRunDriverSpawnAndWait_GoArm(t *testing.T) {
 //testtiming:keep pins a dead driver strand with a stale park marker removing the marker and spawning a fresh driver with no resume line sent; the covering tests neither park a marker nor assert its removal
 func TestRunDriverSpawnAndWait_DeadDriverWithStaleMarkerRemovesItAndSpawns(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	starter := &fakeDriverStarter{handle: stubDriverHandle{guid: "g-new", runDir: "/run/dir"}}
 	sender := &fakeDriverSender{}
 	c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(false)}, sender)
@@ -886,6 +896,7 @@ func TestRunDriverSpawnAndWait_DeadDriverWithStaleMarkerRemovesItAndSpawns(t *te
 
 func TestRunDriverSpawnAndWait_ResumeNeverReadyRefusesAndKeepsMarker(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	starter := &fakeDriverStarter{}
 	sender := &fakeDriverSender{repeatErr: notReady()}
 	c, lockPath, marker := newResumeBranchReceiver(t, starter, &fakeDriverPaneProbeFull{strandsFn: parkedStrands(true)}, sender)
@@ -911,6 +922,7 @@ func TestRunDriverSpawnAndWait_ResumeNeverReadyRefusesAndKeepsMarker(t *testing.
 
 func TestRunDriverSpawnAndWait_ARefusedResumeLineCarriesItsKindAndKeepsMarker(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sendErr  error

@@ -35,6 +35,7 @@ func stubRecordsDeps(active bool, probeErr, commitErr error, pusherStarts bool) 
 // A mid-merge tree commits and starts nothing and reports a skipped reason.
 func TestCommitRecordsVerb_Success(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name                    string
 		midMerge                bool
@@ -67,6 +68,7 @@ func TestCommitRecordsVerb_Success(t *testing.T) {
 
 func TestCommitRecordsVerb_ErrorEnvelopes(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	boom := errors.New("boom")
 	tests := []struct {
 		name                string

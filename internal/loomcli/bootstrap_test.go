@@ -37,6 +37,7 @@ import (
 //testtiming:keep pins the spawn predicate over the run lock, the driver lock and the live driver strand, including the mixed rows a lock-only predicate fails; its covering tests run the predicate without asserting its table
 func TestMustSpawnDriver(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name             string
 		runLockHeld      bool
@@ -66,6 +67,7 @@ func TestMustSpawnDriver(t *testing.T) {
 //testtiming:keep pins the driver strand action over every strand shape: none, status-only, live, dead, retiring and full-name; its covering tests resolve it without asserting each arm
 func TestResolveDriverStrandAction(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name     string
 		strands  []reedengine.StrandStatus
@@ -157,6 +159,7 @@ func countingWait(count *int) func() {
 // only an alive child that never takes the lock while the machine keeps running reaches the deadline.
 func TestAwaitRunLock(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name string
 		// lockHeldOnCall is the poll on which the lock reads held; zero never.
@@ -229,6 +232,7 @@ func TestAwaitRunLock(t *testing.T) {
 //testtiming:keep pins the status strand lookup by exact name and by full agent name, and a name that is only a prefix not matching; its covering tests resolve the strand action without asserting the lookup
 func TestFindStatusStrand(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	strands := []reedengine.StrandStatus{
 		{GUID: "g1", Name: "loom-status-extra", PaneID: "%1"},
 		{GUID: "g2", Name: statusStrandDisplayName, PaneID: "%2"},
@@ -266,6 +270,7 @@ func TestFindStatusStrand(t *testing.T) {
 
 func TestStatusStrandCmd(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name string
 		sh   shell.Shell
@@ -312,6 +317,7 @@ func containsSubstring(s, substr string) bool {
 // it holds the lock free, and it must not be refused either.
 func TestDispositionForHandshake(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name   string
 		result awaitRunLockResult
@@ -339,6 +345,7 @@ func TestDispositionForHandshake(t *testing.T) {
 // It never brings the status pane back.
 func TestResolveStatusStrandAction(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	cur := statuspane.BuildIdentity{Path: "/bin/lym", Size: 10, ModTime: 100}
 	matching := &statuspane.Sidecar{GUID: "g0", Build: cur}
 	tests := []struct {
@@ -584,6 +591,7 @@ var driverFieldReadCarveOuts = []scankit.Entry{
 //lym:guard
 func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	found, scanned := scanRepoForDriverFieldReads(t)
 	scankit.RequireFloor(t, scanned, driverScanMinFiles, "driver-field-read scan")
 
@@ -621,6 +629,7 @@ func TestDriverChoiceSingleSiteInvariant_OnlyLoomcliReadsTheSeedDriverField(t *t
 //testtiming:keep pins the driver-field scan telling two readers in one file apart by enclosing function, which the carve-out key relies on; the repo-wide scan asserts only that no reader sits outside
 func TestScanFileForDriverFieldReads_StampsTheEnclosingFunction(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "two_readers.go")
 	src := `package fixture
 

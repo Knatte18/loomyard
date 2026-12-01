@@ -33,6 +33,7 @@ func seedRunID(t *testing.T, loc *lymcwd.Location, runID string) {
 // arm never reaches wireLightweight or wire on this path.
 func TestResolveRunID(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name        string
 		verb        string
@@ -109,6 +110,7 @@ func TestResolveRunID(t *testing.T) {
 // The addressed run-id itself has no seed in this case.
 func TestResolveRunID_RefusalNamesEveryExistingRunID(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 	seedRunID(t, loc, "alpha")
 	seedRunID(t, loc, "bravo")
@@ -133,6 +135,7 @@ func TestResolveRunID_RefusalNamesEveryExistingRunID(t *testing.T) {
 // for example, a worktree left by an earlier lym.
 func TestResolveRunID_StatusFilePresentWithNoSeedTakesTheSameRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	loc := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}
 	statusPath := shedrun.StatusFile(loc, shedrun.SelfRunID)
 	if err := os.MkdirAll(filepath.Dir(statusPath), 0o755); err != nil {
@@ -153,6 +156,7 @@ func TestResolveRunID_StatusFilePresentWithNoSeedTakesTheSameRefusal(t *testing.
 // it records loom when the run has no seed, and it leaves the seed unwritten.
 func TestResolveRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name   string
 		seed   *shedrun.Seed

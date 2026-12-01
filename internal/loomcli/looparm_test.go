@@ -109,6 +109,7 @@ func TestLoopSpec_LeavesBoundedClassesToAGoDriverOnly(t *testing.T) {
 
 func TestStepRunsNote_StopsTheStepsRunsAndNamesTheRest(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	type stopFunc = func(shuttleengine.StepTie) (shuttleengine.StepStopReport, error)
 	hooks := []struct {
 		name string

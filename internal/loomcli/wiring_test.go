@@ -835,6 +835,7 @@ func TestWire_DiscussionTableEvaluatesToExpectedShape(t *testing.T) {
 // So, like status and pause, they must not depend on an unrelated module's config health.
 func TestVerbUsesLightweightWiring(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name string
 		verb string
@@ -878,6 +879,7 @@ func TestVerbUsesLightweightWiring(t *testing.T) {
 //testtiming:keep pins the lightweight wiring filling the status, lock and plan-validation paths and the commit-status seam with no config loaded and no engine built; the covering test runs the wiring without asserting its fields
 func TestWireLightweight_FillsThePathsWithoutLoadingAnyConfig(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	// This location's anchor has no _lym/config directory at all, so
 	// a path that loaded any module config could not succeed here.
 	location := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "pair", AnchorRel: "."}

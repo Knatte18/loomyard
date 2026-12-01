@@ -10,6 +10,7 @@ import (
 
 func TestResolveParentBranch(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name        string
 		recorded    fabriclayout.Origin
@@ -109,6 +110,7 @@ func TestResolveParentBranch(t *testing.T) {
 
 func TestResolveLandingParent(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name        string
 		recorded    fabriclayout.Origin
@@ -172,6 +174,7 @@ func TestResolveLandingParent(t *testing.T) {
 //testtiming:keep pins seedSlug returning the worktree name unchanged and empty for an empty name; the covering test reaches it without asserting the result
 func TestSeedSlug(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name         string
 		worktreeName string

@@ -15,6 +15,7 @@ import "github.com/Knatte18/loomyard/internal/testkit/tiergate"
 //testtiming:keep pins BootstrapVerb being exactly start and equal to the Use of the command startCmd builds, so a rename cannot leave the constant behind; the covering test never reads the constant
 func TestBootstrapVerb(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	if BootstrapVerb != "start" {
 		t.Errorf("BootstrapVerb = %q; want %q", BootstrapVerb, "start")
 	}

@@ -159,6 +159,7 @@ func waitDriverStrandDead(t *testing.T, eng *reedengine.Engine, timeout time.Dur
 func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxPath := tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 
 	stubPath := writeStubDriverScript(t)

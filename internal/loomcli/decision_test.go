@@ -554,6 +554,7 @@ func readDecisionRecord(t *testing.T, path string) string {
 // It must follow the prior record, which stays byte-identical, and be committed once with no status file.
 func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name        string
 		by          string
@@ -734,6 +735,7 @@ func TestEntryRecordRow(t *testing.T) {
 
 func TestDecisionVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	type refusalCase struct {
 		name string
 		// from, when set, is the content of a --from file the call passes in place of the per-entry flags; setup runs after.

@@ -225,6 +225,7 @@ func writeWaitingVerifyMarker(t *testing.T, pid int) string {
 // Every note's steady form is its text with the elapsed time replaced by the placeholder.
 func TestVerifyWaiting(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name   string
 		marker func(t *testing.T) string
@@ -623,6 +624,7 @@ func TestAgentActivity_LiveLockWaitReadsAsActivity(t *testing.T) {
 //testtiming:keep pins the status spec carrying no waiting hook when the CLI has no location; its covering tests build the spec without asserting its hooks
 func TestSpecFor_WaitingHookNilWithoutLocation(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	c := &loomCLI{}
 	if got := c.specFor("status").Hooks.Waiting; got != nil {
 		t.Errorf("Waiting set with no location")

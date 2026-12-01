@@ -121,6 +121,7 @@ func (e *gateRepromptReadEngine) ComposeSend(text string) []shuttleengine.PaneIn
 func TestSmokeGate_RepromptsThroughARealPaneAndFixesTheArtifact(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)
 

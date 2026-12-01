@@ -196,6 +196,7 @@ func ptr(s string) *string { return &s }
 // The marker it writes holds the report path.
 func TestWriteParkMarker_CreatesDirAndHoldsReportPath(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "shed", "run", "driver-parked")
 	if err := writeParkMarker(marker, "/hub/wt/report.md"); err != nil {
 		t.Fatalf("writeParkMarker() error = %v; want nil", err)

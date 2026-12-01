@@ -100,6 +100,7 @@ func awaitingAt(row string) shedengine.Status {
 
 func TestCirclingVerb_Records(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	escalated := func(round int, cause shedadapters.EscalationCause) circlingFake {
 		return circlingFake{status: awaitingAt(loomshed.NamePlanBouncer), found: true, round: round, cause: cause}
 	}
@@ -211,6 +212,7 @@ func blockedAtFinalize() shedengine.Status {
 // Open fix review findings stop it only under the full autonomy level.
 func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name string
 		fake circlingFake
@@ -241,6 +243,7 @@ func TestCirclingVerb_AcceptsFinalizeFixReviewHalt(t *testing.T) {
 
 func TestCirclingVerb_Refusals(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	const loomRaise = `run "lym config loom --set review.hard_max_bounces=<n>" in the task worktree`
 	const localRaise = `run "lym config loom --layer local --set review.hard_max_bounces=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too, so a later Seed-Child writes the same value`
 	atPlanBouncer := awaitingAt(loomshed.NamePlanBouncer)
@@ -483,6 +486,7 @@ func TestPerchHardCap(t *testing.T) {
 
 func TestCirclingStatusReader(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	t.Run("no status file", func(t *testing.T) {
 		dir := t.TempDir()
 		_, found, err := circlingStatusReader(filepath.Join(dir, "status.json"), filepath.Join(dir, "scratch", "status.json.lock"))()

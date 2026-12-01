@@ -30,6 +30,7 @@ import (
 //testtiming:keep pins the bootstrap stage constants being distinct with bootstrapStageNone the zero value; no behavior test asserts the enumeration
 func TestBootstrapStage_ConstantsAreDistinctAndZeroValued(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	if bootstrapStageNone != 0 {
 		t.Errorf("bootstrapStageNone = %d; want 0 (the zero value)", bootstrapStageNone)
 	}
@@ -57,6 +58,7 @@ func TestBootstrapStage_ConstantsAreDistinctAndZeroValued(t *testing.T) {
 // This untagged suite must not spawn one, so that deeper coverage belongs to a tagged suite.
 func TestSeedAndCommitBootstrap_SecondCallDoesNotDivergeOnErrSeedExists(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	dir := t.TempDir()
 	loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
 	c := &loomCLI{
@@ -110,6 +112,7 @@ func TestNoStoredRecordStartRefusal(t *testing.T) {
 // That idempotency is what makes a crashed-and-resumed bootstrap safe to re-run.
 func TestLoomSeedFor_WriteSeedIsIdempotent(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	dir := t.TempDir()
 	loc := &lymcwd.Location{HubPath: dir, WorktreeName: "pair", AnchorRel: "."}
 
@@ -143,6 +146,7 @@ func TestLoomSeedFor_WriteSeedIsIdempotent(t *testing.T) {
 // and a recorded seed's driver wins over it.
 func TestResolveSeedDriver(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name     string
 		existing shedrun.Seed
@@ -175,6 +179,7 @@ func TestResolveSeedDriver(t *testing.T) {
 // The read-through keeps `lym loom start` from writing a recipe over an existing seed.
 func TestResolveSeedRecipe(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	tests := []struct {
 		name     string
 		existing shedrun.Seed

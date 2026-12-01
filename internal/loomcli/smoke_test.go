@@ -355,6 +355,7 @@ func countStrands(t *testing.T, eng *reedengine.Engine, accept func(strandName s
 func TestSmokeRunStandalone(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, _ := newWiredPairFixture(t)
 	// "tapestry run" calls reed.Up() before the phase machine runs, so the second step brings a real tmux
@@ -499,6 +500,7 @@ func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
 func TestSmokeBootstrapLifecycle(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxBinaryPath(t)
+	t.Parallel()
 	exe := lymbin.Build(t)
 	_, loc, worktree, slug := newWiredPairFixture(t)
 	registerBootstrapTeardown(t, loc, worktree)

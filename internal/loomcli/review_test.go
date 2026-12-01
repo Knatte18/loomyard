@@ -31,6 +31,7 @@ func fakeReviewTarget(prime string, existing map[string]string) reviewTargetDeps
 
 func TestResolveReviewTarget(t *testing.T) {
 	tiergate.Require(t, 0)
+	t.Parallel()
 	hub := filepath.Join(t.TempDir(), "repo-LYMHUB")
 	atPrime := &lymcwd.Location{HubPath: hub, WorktreeName: "repo"}
 	atTask := &lymcwd.Location{HubPath: hub, WorktreeName: "task-a"}
