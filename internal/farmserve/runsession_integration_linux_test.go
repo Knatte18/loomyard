@@ -59,7 +59,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
 		runSession: &runSession{
-			dir: dir, runner: runner, output: io.Discard, freeMB: plentiful, after: atOnce,
+			dir: dir, launch: launch{binary: runner, nonRoot: true}, output: io.Discard, freeMB: plentiful, after: atOnce,
 			release: func() { sched.release("hub", 1) },
 		},
 		sched: sched,
@@ -155,13 +155,63 @@ func scriptRunner(t *testing.T, body string) string {
 	return path
 }
 
-// strayingSleep is a script piece that starts a sleep and waits until it leads a process group of its own.
-const strayingSleep = `setsid sleep 600 &
-until [ "$(cut -d' ' -f5 /proc/$!/stat)" = "$!" ]; do :; done
+// strayingSleep returns a script piece that starts a sleep with no environment, leading a session of its own,
+// and waits until the sleep has added its pid, as the test's process table numbers it, to pidFile.
+// A script runner mounts no /proc of its own, so the /proc it reads is the test's.
+func strayingSleep(pidFile string) string {
+	return `env -i setsid /bin/sh -c 'read -r pid rest </proc/self/stat; echo $pid >>` + pidFile +
+		`; exec sleep 600' >/dev/null 2>&1 &
+until [ -s ` + pidFile + ` ]; do :; done
 `
+}
+
+// ownPID returns a script piece that adds the script's pid, as the test's process table numbers it, to pidFile.
+func ownPID(pidFile string) string {
+	return "read -r pid rest </proc/self/stat; echo $pid >>" + pidFile + "\n"
+}
+
+// processesWhere returns the pids of the processes in the test's process table whose arguments match holds.
+func processesWhere(t testing.TB, holds func(argv []string) bool) []int {
+	t.Helper()
+	files, err := filepath.Glob("/proc/[0-9]*/cmdline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pids []int
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		// A process that ended since the listing has no arguments left to read.
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		if !holds(strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")) {
+			continue
+		}
+		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(file))); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// startedAs returns a match of the processes whose first argument is argv0.
+func startedAs(argv0 string) func(argv []string) bool {
+	return func(argv []string) bool { return argv[0] == argv0 }
+}
+
+// readMarker waits for the file at path, which a command writes whole by a rename, and returns its first line.
+func readMarker(t *testing.T, path string) string {
+	t.Helper()
+	waitUntil(t, "the marker "+path, func() bool { return exists(path) })
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
 
 // waitUntil polls done until it holds, failing the test past the session deadline.
-func waitUntil(t *testing.T, what string, done func() bool) {
+func waitUntil(t testing.TB, what string, done func() bool) {
 	t.Helper()
 	deadline := time.After(sessionDeadline)
 	tick := time.NewTicker(5 * time.Millisecond)
@@ -175,7 +225,7 @@ func waitUntil(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// checkGone waits for each process whose pid the file lists to be gone.
+// checkGone checks that each process whose pid the file lists has ended.
 func checkGone(t *testing.T, pidFile string, want int) {
 	t.Helper()
 	data, err := os.ReadFile(pidFile)
@@ -191,7 +241,9 @@ func checkGone(t *testing.T, pidFile string, want int) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		waitUntil(t, "the end of process "+field, func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+		if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+			t.Errorf("signal 0 to process %d = %v; want it ended", pid, err)
+		}
 	}
 }
 
@@ -290,32 +342,6 @@ func TestRunSession(t *testing.T) {
 		session.checkCleanedUp(t)
 	})
 
-	t.Run("AnEscapedProcessHoldingTheResultPipeDoesNotHoldTheRun", func(t *testing.T) {
-		t.Parallel()
-		pidFile := filepath.Join(t.TempDir(), "pid")
-		// The sleep clears its environment and leads a group of its own, so neither kill reaches it.
-		session := newLeasedSession(t, scriptRunner(t, `env -i setsid sleep 600 >/dev/null 2>&1 &
-until [ "$(cut -d' ' -f5 /proc/$!/stat)" = "$!" ]; do :; done
-echo $! >`+pidFile+`
-printf '{"started":true}' >&3`))
-		t.Cleanup(func() {
-			data, err := os.ReadFile(pidFile)
-			if err != nil {
-				return
-			}
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
-		})
-
-		got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("true"), tarOf(t))
-
-		if !got.ok || !got.result.Started {
-			t.Errorf("run = %+v; want the result the runner wrote", got)
-		}
-		session.checkCleanedUp(t)
-	})
-
 	t.Run("AnOversizedResultEndsTheRunWithNoResult", func(t *testing.T) {
 		t.Parallel()
 		checkOversizedResultIsDropped(t, bin)
@@ -356,18 +382,24 @@ printf '{"started":true}' >&3`))
 		session.checkCleanedUp(t)
 	})
 
+	// Each row's stray sleep clears its environment and leads a session of its own,
+	// so only the end of the runner's PID namespace reaches it.
 	for _, tt := range []struct {
 		name string
-		// script writes the pids of its processes to the file it is given.
-		script func(pidFile string) string
-		pids   int
+		// script adds the pids of its processes to the file it is given.
+		script     func(pidFile string) string
+		pids       int
+		wantResult bool
 	}{
 		{"AnOverdueRunnerThatIgnoresItsEndIsKilled", func(pidFile string) string {
-			return "trap '' TERM\n" + strayingSleep + "echo $! $$ >" + pidFile + "\nexec sleep 600"
-		}, 2},
-		{"ACrashedRunnersStrayProcessIsKilled", func(pidFile string) string {
-			return strayingSleep + "echo $! >" + pidFile + "\nkill -9 $$"
-		}, 1},
+			return "trap '' TERM\n" + strayingSleep(pidFile) + ownPID(pidFile) + "exec sleep 600"
+		}, 2, false},
+		{"ARunnerThatEndsWithNoResultLeavesNoProcess", func(pidFile string) string {
+			return strayingSleep(pidFile) + "exit 3"
+		}, 1, false},
+		{"AProcessThatLeftTheRunnersGroupEndsWithTheRun", func(pidFile string) string {
+			return strayingSleep(pidFile) + `printf '{"started":true}' >&3`
+		}, 1, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -376,8 +408,8 @@ printf '{"started":true}' >&3`))
 
 			got := session.runWithin(t, context.Background(), sessionDeadline, session.requestOf("true"), tarOf(t))
 
-			if got.ok {
-				t.Errorf("run = %+v; want no result", got)
+			if got.ok != tt.wantResult || got.result.Started != tt.wantResult {
+				t.Errorf("run = %+v; want a result %v", got, tt.wantResult)
 			}
 			checkGone(t, pidFile, tt.pids)
 			session.checkCleanedUp(t)
@@ -408,12 +440,12 @@ printf '{"started":true}' >&3`))
 		})
 	}
 
-	t.Run("ACancelClosesTheRunnersInput", func(t *testing.T) {
+	t.Run("ACancelEndsTheRunner", func(t *testing.T) {
 		t.Parallel()
 		marker := filepath.Join(t.TempDir(), "marker")
 		session := newLeasedSession(t, bin)
 		request := session.requestOf("touch " + marker + "; sleep 600")
-		// The grace outlasts the deadline below, so only the closed input can end the runner in time.
+		// The grace outlasts the deadline below, so only the cancel can end the runner in time.
 		request.TimeoutSeconds, request.GraceSeconds = 60, 60
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -441,6 +473,11 @@ printf '{"started":true}' >&3`))
 	t.Run("AHeldUnpackNeverHoldsBackAnotherRunsCancel", func(t *testing.T) {
 		t.Parallel()
 		checkHeldUnpackLetsACancelThrough(t, bin)
+	})
+
+	t.Run("ALostClientsRunEndsWholeBeforeItsSlotIsGrantedAgain", func(t *testing.T) {
+		t.Parallel()
+		checkLostClientsRunEndsBeforeTheNextGrant(t, bin)
 	})
 }
 
@@ -539,21 +576,77 @@ func checkHeldUnpackLetsACancelThrough(t *testing.T, bin string) {
 		t.Fatal("the first run's tree never started")
 	}
 	second := leaseOn(t, farm)
-	pidFile := filepath.Join(t.TempDir(), "pid")
-	request := commandRequest(second.Answer().Tree, "echo $$ > '"+pidFile+"'; exec sleep 600")
+	marker := filepath.Join(t.TempDir(), "held")
+	request := commandRequest(second.Answer().Tree, heldSleep("held", marker)+` wait`)
 	request.TimeoutSeconds, request.GraceSeconds = 600, 600
 	returned := runOn(second, request, noTree)
-	waitUntil(t, "the second command's start", func() bool {
-		data, err := os.ReadFile(pidFile)
-		return err == nil && bytes.HasSuffix(data, []byte("\n"))
-	})
+	sleeping := startedAs(readMarker(t, marker))
+	waitUntil(t, "the second command's start", func() bool { return len(processesWhere(t, sleeping)) > 0 })
 
 	if err := second.Release(); err != nil {
 		t.Fatalf("Release() error = %v", err)
 	}
 
-	checkGone(t, pidFile, 1)
+	waitUntil(t, "the second command's end", func() bool { return len(processesWhere(t, sleeping)) == 0 })
 	if got := outcomeOf(t, returned); got.ok {
 		t.Errorf("Run() = %+v; want no result", got)
+	}
+}
+
+// heldSleep returns a command piece that runs a sleep in the background, under a path in the run named name,
+// which it writes to marker by a rename once the copy is made.
+// The runner's /proc is its own, so the path, not a pid, is how the test finds the sleep in its process table.
+func heldSleep(name, marker string) string {
+	return `cp "$(command -v sleep)" "$TMPDIR/` + name + `" && echo "$TMPDIR/` + name + `" >'` + marker + `.part' && ` +
+		`mv '` + marker + `.part' '` + marker + `' && setsid "$TMPDIR/` + name + `" 600 &`
+}
+
+// checkLostClientsRunEndsBeforeTheNextGrant checks that a run whose gate client's socket closes,
+// as a killed client's does, ends whole before the farm grants its slot again.
+// The runner and a process of the run that left the runner's process group are both gone by then.
+func checkLostClientsRunEndsBeforeTheNextGrant(t *testing.T, bin string) {
+	t.Helper()
+	farm := connectedServer(t, bin, 1)
+	lost := leaseOn(t, farm)
+	runDir := filepath.Dir(lost.Answer().Tree)
+	marker := filepath.Join(t.TempDir(), "stray")
+	request := commandRequest(lost.Answer().Tree, heldSleep("stray", marker)+` wait`)
+	request.TimeoutSeconds, request.GraceSeconds = 600, 600
+	runOn(lost, request, noTree)
+	stray := startedAs(readMarker(t, marker))
+	waitUntil(t, "the stray's start", func() bool { return len(processesWhere(t, stray)) > 0 })
+	runner := func(argv []string) bool {
+		return len(argv) > 2 && argv[1] == RunnerMode && argv[len(argv)-1] == runDir
+	}
+	if pids := processesWhere(t, runner); len(pids) != 1 {
+		t.Fatalf("runners over %s = %v; want one", runDir, pids)
+	}
+	type granted struct {
+		lease *gateslot.FarmLease
+		err   error
+	}
+	next := make(chan granted, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
+		defer cancel()
+		lease, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+		next <- granted{lease, err}
+	}()
+	farmkit.WaitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && len(s.Queue.Queued) == 1 })
+
+	if err := lost.Release(); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+
+	got := <-next
+	if got.err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", got.err)
+	}
+	t.Cleanup(func() { _ = got.lease.Release() })
+	if pids := processesWhere(t, stray); len(pids) != 0 {
+		t.Errorf("the stray, pids %v, runs once the slot is granted again", pids)
+	}
+	if pids := processesWhere(t, runner); len(pids) != 0 {
+		t.Errorf("the runner, pids %v, runs once the slot is granted again", pids)
 	}
 }

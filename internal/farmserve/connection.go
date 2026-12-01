@@ -176,8 +176,11 @@ func (c *connection) startRun(runID uint32, body []byte) {
 	// Registered before control returns, so the run's first data frame finds its receiver.
 	c.mux.Register(runID, tree.receive)
 	session := &runSession{
-		dir:    run.dir,
-		runner: c.dialer.opts.RunnerBinary,
+		dir: run.dir,
+		launch: launch{
+			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner,
+			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps,
+		},
 		output: farmwire.NewRunWriter(c.conn, runID),
 		freeMB: c.dialer.sched.freeMB,
 		after:  c.dialer.opts.After,

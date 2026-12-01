@@ -183,7 +183,12 @@ const FarmListenerSocketName = "listener.sock"
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
 // It also holds the stored pairings and each hub's start script.
+// A server run as root keeps it readable by root alone.
 const FarmInstallDir = "/var/lib/lymfarm"
+
+// FarmGoDir is the absolute directory on the farm machine, inside its Linux file system, that holds its Go distributions.
+// Every user may read it, since a run's commands run as the farm's run user.
+const FarmGoDir = "/var/lib/lymfarm-go"
 
 // FarmServerLockName is the file under the farm's install directory that the running farm server holds locked.
 // The lock keeps a second server from starting beside it.

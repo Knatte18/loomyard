@@ -18,17 +18,19 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
-	"github.com/Knatte18/loomyard/internal/proc"
 )
 
-// RunnerMode is the argument that starts the runner binary on one run directory.
+// RunnerMode is the argument that starts the runner binary on one run directory, as its PID namespace's init.
 const RunnerMode = "run"
+
+// CommandsMode is the argument with which a runner's init starts the process that runs the run's commands.
+const CommandsMode = "commands"
 
 // runSession is one run in its run directory. It is used for one call of run.
 type runSession struct {
 	dir runDir
-	// runner is the binary whose runner mode runs the commands.
-	runner string
+	// launch is how the runner is started.
+	launch launch
 	// output takes what the runner writes to its stdout.
 	output io.Writer
 	// freeMB yields the free space of the directory the run works in.
@@ -57,6 +59,10 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 
 	started := time.Now()
 	err := s.layOutTree(ctx, request, tree)
+	if err == nil && s.launch.user != nil {
+		// The server laid the tree out, so the run user is given the whole run directory before the runner starts.
+		err = s.dir.own(*s.launch.user)
+	}
 	if ctx.Err() != nil {
 		return farmwire.RunResult{}, false
 	}
@@ -102,22 +108,10 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	}
 	defer resultReader.Close()
 
-	entry := runEnvKey + "=" + filepath.Base(s.dir.path)
-	// The context never ends; it is what lets the command lead a process group of its own.
-	cmd := exec.CommandContext(context.Background(), s.runner, RunnerMode, s.dir.path)
-	proc.ConfigureGroupKill(cmd, func(int, error) {})
-	cmd.Env = append(os.Environ(), entry)
-	cmd.Stdout = s.output
-	cmd.Stderr = os.Stderr
-	cmd.ExtraFiles = []*os.File{resultWriter}
-	cmd.WaitDelay = request.PipeWaitDelay
-	stdin, err := cmd.StdinPipe()
-	if err == nil {
-		err = cmd.Start()
-	}
+	cmd, stdin, err := s.startRunner(request, resultWriter)
 	resultWriter.Close()
 	if err != nil {
-		logger.Warn("farmserve: a run's runner did not start", "runner", s.runner, "err", err)
+		logger.Warn("farmserve: a run's runner did not start", "runner", s.launch.binary, "err", err)
 		return farmwire.RunResult{}, false
 	}
 	logger.Info("farmserve: started a run's runner", "dir", s.dir.path, "pid", cmd.Process.Pid)
@@ -149,30 +143,13 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	}
 	grace := time.Duration(request.GraceSeconds) * time.Second
 	var waitErr error
-	waited := false
 	select {
 	case waitErr = <-exited:
-		waited = true
 	case <-ctx.Done():
+		waitErr = endRunner(cmd, exited)
 	case <-overdueAfter(time.Duration(request.TimeoutSeconds)*time.Second + 2*grace):
 		logger.Warn("farmserve: a run's runner is overdue and is ended", "dir", s.dir.path)
-	}
-	if !waited {
-		stdin.Close()
-		select {
-		case waitErr = <-exited:
-			waited = true
-		case <-time.After(grace):
-		}
-	}
-
-	killRunProcesses(cmd.Process.Pid, entry)
-	// A process that escaped the kill can hold the pipe open, so its read is bounded.
-	if err := resultReader.SetReadDeadline(time.Now().Add(request.PipeWaitDelay)); err != nil {
-		resultReader.Close()
-	}
-	if !waited {
-		waitErr = <-exited
+		waitErr = endRunner(cmd, exited)
 	}
 	data := <-encoded
 	close(stopSampling)
@@ -191,21 +168,39 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	return result, true
 }
 
-// killRunProcesses kills the runner's process group and every process whose environment holds entry.
-// The second reaches the commands, each of which runs in a process group of its own.
-func killRunProcesses(group int, entry string) {
-	if err := proc.SignalGroup(group, true); err != nil {
-		logger.Debug("farmserve: the runner's process group was not killed", "group", group, "err", err)
-	}
-	pids, err := proc.PIDsWithEnv(entry)
-	if err != nil {
-		logger.Warn("farmserve: could not look for the run's processes", "entry", entry, "err", err)
-		return
-	}
-	for _, pid := range pids {
-		logger.Info("farmserve: killing a process the run left", "pid", pid, "entry", entry)
-		if err := proc.SignalProcess(pid, true); err != nil {
-			logger.Debug("farmserve: a process of the run was not killed", "pid", pid, "err", err)
+// startRunner starts the runner over the run directory in its namespaces, with resultWriter as its descriptor 3,
+// and returns it with its input.
+// A non-root runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
+func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
+	start := func(nested bool) (*exec.Cmd, io.WriteCloser, error) {
+		cmd := exec.Command(s.launch.binary, s.launch.args(s.dir.path)...)
+		cmd.SysProcAttr = runnerAttributes(s.launch.nonRoot, nested)
+		cmd.Stdout = s.output
+		cmd.Stderr = os.Stderr
+		cmd.ExtraFiles = []*os.File{resultWriter}
+		cmd.WaitDelay = request.PipeWaitDelay
+		stdin, err := cmd.StdinPipe()
+		if err == nil {
+			err = cmd.Start()
 		}
+		return cmd, stdin, err
 	}
+	cmd, stdin, err := start(s.launch.nonRoot)
+	if err != nil && s.launch.nonRoot {
+		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's",
+			"dir", s.dir.path, "err", err)
+		cmd, stdin, err = start(false)
+	}
+	return cmd, stdin, err
+}
+
+// endRunner kills the runner, the init of its PID namespace, which ends every process in that namespace,
+// and returns what waiting for it returned, once exited yields it.
+// The kernel finishes the init's exit only once every other process of the namespace is gone,
+// so the namespace is empty when it returns.
+func endRunner(cmd *exec.Cmd, exited <-chan error) error {
+	if err := cmd.Process.Kill(); err != nil {
+		logger.Debug("farmserve: a runner was not killed", "pid", cmd.Process.Pid, "err", err)
+	}
+	return <-exited
 }

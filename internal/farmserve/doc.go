@@ -20,6 +20,14 @@
 // Each run has a directory of its own in the root, deleted whole when the run is over.
 // A server that cannot mount the root, such as one not run as root, serves without it.
 //
+// # Run user
+//
+// A server run as root creates an unprivileged run user once, and every run's commands run as that user.
+// It owns each run's directory, of mode 0700, and the directories the runs share in the root.
+// The install directory is root's alone, and the Go directory beside it is readable by every user.
+// A server that cannot make the run user serves without a root.
+// The non-root mode, which tests run, makes no run user, and the commands keep the server's identity.
+//
 // # Pairing store
 //
 // A start reads one pairing and stores it as `<hub>.json` in the pairings directory under the install directory.
@@ -54,15 +62,26 @@
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
-// A cancel, a lost connection or an overdue runner closes the runner's input and gives it the grace to exit.
-// However the runner ended, its process group is killed, as is every process that carries the run's environment entry.
-// A process that clears its environment and leaves the group escapes that.
-// Only then are the run directory removed and the slots released.
+// A cancel, a lost connection or an overdue runner kills the runner, the init of its PID namespace,
+// which ends every process in that namespace, whatever group or environment it has.
+// The runner's end is waited for, and the kernel ends it only once its namespace is empty;
+// only then are the run directory removed and the slots released.
 //
 // # Runner
 //
 // A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
-// It reads one run request from its input and runs the request's commands in the run's tree.
+// The server starts it in new network, PID and mount namespaces, with no user namespace in production.
+// Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
+// As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds:
+// a fresh /proc, an empty tmpfs over each masked path, read-only bind remounts of / and of every disk mount,
+// and loopback up.
+// It then starts the commands' process, dropped to the run user with no supplementary group,
+// and reaps every orphan of the namespace.
+// A step that fails ends the runner before any command.
+// In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid,
+// or in the server's own when the kernel refuses one,
+// and each read-only path the test names is first bound onto itself, standing in for a disk mount.
+// The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // It replaces each command's HOME, TMPDIR, PATH, Go caches and run markers, so none points outside the run.
 // The Go build and module caches sit in the RAM root, so every run shares them.

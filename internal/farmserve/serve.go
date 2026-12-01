@@ -45,6 +45,12 @@ type Options struct {
 	Slots   int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
+	// NonRoot selects the mode tests run the server in, as a user other than root.
+	// It creates no run user, so the runs' commands keep the server's identity,
+	// and it starts each runner in a user namespace of its own when the kernel allows one.
+	NonRoot bool
+	// Steps are the mount steps of every runner.
+	Steps MountSteps
 	// Dial opens a connection to a candidate address; nil dials over the network.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// Timing is the timing of every connection.
@@ -83,7 +89,9 @@ func BuildID(path string) (string, error) {
 // It takes the install directory's lock, and then mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
-// A RAM root it cannot create or mount is warned about, and it serves without one.
+// Outside the non-root mode it makes the run user, keeps the install directory to root alone,
+// and creates the Go directory, which every user may read.
+// A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
@@ -111,7 +119,7 @@ func Run(ctx context.Context, opts Options) error {
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
 	if opts.RAMRoot != "" {
-		root = prepareRAMRoot(opts.RAMRoot, opts.RAMRootSize)
+		root = prepareRAMRoot(opts)
 	}
 	if err := fsx.AtomicWriteBytes(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		return fmt.Errorf("farmserve: write the pid file: %w", err)
@@ -142,19 +150,45 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
-// prepareRAMRoot mounts the RAM root at dir and removes what an earlier server left in it.
-// A mount that fails is warned about and yields nil, so the server still serves.
-func prepareRAMRoot(dir, size string) *ramRoot {
-	root, err := openRAMRoot(dir, size)
+// prepareRAMRoot mounts the RAM root opts names and removes what an earlier server left in it.
+// Outside the non-root mode it then makes the run user, gives it the root's shared directories,
+// and prepares the install and Go directories.
+// A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
+func prepareRAMRoot(opts Options) *ramRoot {
+	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize)
+	if err == nil {
+		if err := root.sweep(); err != nil {
+			logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
+		}
+		if opts.NonRoot {
+			return root
+		}
+		var owner RunUser
+		owner, err = ensureRunUser()
+		if err == nil {
+			root.owner = &owner
+			err = root.ownSharedDirs()
+		}
+	}
 	if err != nil {
 		logger.Warn("farmserve: serving with no RAM root; way forward: start the farm from its shortcut, "+
 			"which runs the server as root", "err", err)
 		return nil
 	}
-	if err := root.sweep(); err != nil {
-		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
-	}
+	prepareInstallDirs(opts.InstallDir)
 	return root
+}
+
+// prepareInstallDirs keeps installDir to root alone and creates the Go directory, which every user may read.
+// A change that fails is warned about.
+func prepareInstallDirs(installDir string) {
+	if err := os.Chmod(installDir, 0o700); err != nil {
+		logger.Warn("farmserve: the install directory stays open to other users", "dir", installDir, "err", err)
+	}
+	// The mode is set again, since MkdirAll applies the umask.
+	if err := errors.Join(os.MkdirAll(lymdirs.FarmGoDir, 0o755), os.Chmod(lymdirs.FarmGoDir, 0o755)); err != nil {
+		logger.Warn("farmserve: the Go directory is not ready", "dir", lymdirs.FarmGoDir, "err", err)
+	}
 }
 
 // readerUntilDone returns a reader of r whose reads fail with ctx's error once ctx ends,

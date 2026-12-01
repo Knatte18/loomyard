@@ -5,17 +5,25 @@
 // The directory of its own executable is its install directory.
 // It exits 3 when another server already serves that directory, and 1 on any other failure.
 //
-// `lymfarm run <run directory>` runs one attempt in that directory.
-// It reads the request from stdin, writes the commands' output to stdout and the result as JSON to file descriptor 3.
+// `lymfarm run [flags] <run directory>` runs one attempt in that directory,
+// as the init of the PID namespace the server starts it in.
+// Its flags, which the server writes, name the run user and the mount steps.
+// It takes the mount steps, starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
+// The commands process reads the request from stdin,
+// and writes the commands' output to stdout and the result as JSON to file descriptor 3.
 // Stdin that ends once the request is read ends the run, which then writes no result.
-// It exits 0 once the run is over, a failing command's run included, and 1 when it cannot run the request.
+// Both modes exit 0 once the run is over, a failing command's run included, and 1 when they cannot run the request;
+// `run` also exits 1 when a mount step fails.
 //
-// Either mode exits 2 on a command line it does not know.
+// Every mode exits 2 on a command line it does not know.
 //
 // The serve mode's `-test-` flags exist for tests alone.
 // Tests run the server without root, inside a user and mount namespace of their own.
-// `-test-root <dir>` puts the RAM root at `<dir>/ram`.
+// `-test-root <dir>` selects that mode and puts the RAM root at `<dir>/ram`.
+// The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
 // Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
+// `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
+// `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
 package main
 
 import (
@@ -40,14 +48,15 @@ import (
 
 // The modes of the program.
 const (
-	serveMode = "serve"
-	runMode   = farmserve.RunnerMode
+	serveMode    = "serve"
+	runMode      = farmserve.RunnerMode
+	commandsMode = farmserve.CommandsMode
 )
 
 // testRAMRootName is the RAM root's directory under the directory the test root flag names.
 const testRAMRootName = "ram"
 
-// resultDescriptor is the file descriptor the run mode writes its result to.
+// resultDescriptor is the file descriptor the run and commands modes write their result to.
 const resultDescriptor = 3
 
 // The exit codes of the program past success.
@@ -62,8 +71,10 @@ func main() {
 	switch {
 	case len(args) > 0 && args[0] == serveMode:
 		serveCommand(args)
-	case len(args) == 2 && args[0] == runMode:
-		runCommand(args[1])
+	case len(args) > 1 && args[0] == runMode:
+		initCommand(args)
+	case len(args) == 2 && args[0] == commandsMode:
+		commandsCommand(args[1])
 	default:
 		exitUnknown(args)
 	}
@@ -71,8 +82,8 @@ func main() {
 
 // exitUnknown ends the program on a command line it does not know.
 func exitUnknown(args []string) {
-	fmt.Fprintf(os.Stderr, "lymfarm: unknown mode %q; way forward: run `lymfarm %s` or `lymfarm %s <run directory>`\n",
-		args, serveMode, runMode)
+	fmt.Fprintf(os.Stderr, "lymfarm: unknown mode %q; way forward: run `lymfarm %s`, `lymfarm %s <run directory>` "+
+		"or `lymfarm %s <run directory>`\n", args, serveMode, runMode, commandsMode)
 	os.Exit(exitUsage)
 }
 
@@ -84,21 +95,34 @@ func serveCommand(args []string) {
 	testRoot := flags.String("test-root", "", "")
 	testSize := flags.String("test-size", "", "")
 	testSlots := flags.Int("test-slots", 0, "")
+	var testSteps farmserve.MountSteps
+	flags.Func("test-mask", "", func(path string) error {
+		testSteps.Masks = append(testSteps.Masks, path)
+		return nil
+	})
+	flags.Func("test-read-only", "", func(path string) error {
+		testSteps.ReadOnly = append(testSteps.ReadOnly, path)
+		return nil
+	})
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		exitUnknown(args)
 	}
-	ramRoot, ramRootSize := lymdirs.FarmRAMRootDir, lymdirs.FarmRAMRootSize
-	slots := farmserve.DefaultSlots(runtime.NumCPU())
+	opts := farmserve.Options{
+		RAMRoot:     lymdirs.FarmRAMRootDir,
+		RAMRootSize: lymdirs.FarmRAMRootSize,
+		Slots:       farmserve.DefaultSlots(runtime.NumCPU()),
+		Steps:       farmserve.DefaultMountSteps(),
+	}
 	if *testRoot != "" {
-		ramRoot = filepath.Join(*testRoot, testRAMRootName)
+		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
 		if *testSize != "" {
-			ramRootSize = *testSize
+			opts.RAMRootSize = *testSize
 		}
 		if *testSlots > 0 {
-			slots = *testSlots
+			opts.Slots = *testSlots
 		}
 	}
-	if err := serve(ramRoot, ramRootSize, slots); err != nil {
+	if err := serve(opts); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		if errors.Is(err, farmserve.ErrRunning) {
 			holdWindow()
@@ -108,8 +132,26 @@ func serveCommand(args []string) {
 	}
 }
 
-// runCommand runs the run mode in the run directory runDir.
-func runCommand(runDir string) {
+// initCommand runs the run mode over args, whose first element is the mode word.
+func initCommand(args []string) {
+	opts, err := farmserve.ParseRunnerArgs(args[1:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		exitUnknown(args)
+	}
+	// Only the commands process, which gets it as its own descriptor 3, is to hold the descriptor.
+	closeOnExec(resultDescriptor)
+	opts.Input, opts.Output, opts.Result = os.Stdin, os.Stdout, os.NewFile(resultDescriptor, "result")
+	code, err := farmserve.RunInit(opts)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		os.Exit(exitFailure)
+	}
+	os.Exit(code)
+}
+
+// commandsCommand runs the commands mode in the run directory runDir.
+func commandsCommand(runDir string) {
 	// A command would otherwise inherit the descriptor, and so would every process it leaves behind.
 	closeOnExec(resultDescriptor)
 	if err := runAttempt(runDir); err != nil {
@@ -136,10 +178,9 @@ func runAttempt(runDir string) error {
 	})
 }
 
-// serve runs the serve mode from the directory of this executable.
-// Its RAM root of ramRootSize is at ramRoot, and it has slots run slots.
+// serve runs the serve mode of opts from the directory of this executable, which serves as its runner too.
 // It runs until a signal ends it.
-func serve(ramRoot, ramRootSize string, slots int) error {
+func serve(opts farmserve.Options) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("find the executable: %w", err)
@@ -154,18 +195,14 @@ func serve(ramRoot, ramRootSize string, slots int) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return farmserve.Run(ctx, farmserve.Options{
-		InstallDir:   filepath.Dir(executable),
-		RAMRoot:      ramRoot,
-		RAMRootSize:  ramRootSize,
-		Pairing:      os.Stdin,
-		BuildID:      buildID,
-		Machine:      machine,
-		Slots:        slots,
-		RunnerBinary: executable,
-		Timing:       farmwire.DefaultTiming(),
-		Backoff:      farmserve.DefaultBackoff(),
-	})
+	opts.InstallDir = filepath.Dir(executable)
+	opts.Pairing = os.Stdin
+	opts.BuildID = buildID
+	opts.Machine = machine
+	opts.RunnerBinary = executable
+	opts.Timing = farmwire.DefaultTiming()
+	opts.Backoff = farmserve.DefaultBackoff()
+	return farmserve.Run(ctx, opts)
 }
 
 // holdWindow waits for a key on the controlling terminal, so a window opened for this program stays readable.

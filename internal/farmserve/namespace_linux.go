@@ -1,0 +1,255 @@
+// namespace_linux.go holds a runner's side of its namespaces: the mount steps, loopback and the init that reaps.
+
+package farmserve
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+const (
+	// selfExecutable names the running binary from any mount namespace, one that masks its directory included.
+	selfExecutable = "/proc/self/exe"
+	// procDir is where the fresh /proc of the runner's PID namespace is mounted.
+	procDir = "/proc"
+	// mountTable is the mount table of the reading process's mount namespace.
+	mountTable = "/proc/mounts"
+	// maskSize is the size of each empty tmpfs laid over a masked path, in the form the tmpfs mount option takes.
+	maskSize = "256m"
+	// loopbackName is the loopback interface of a network namespace.
+	loopbackName = "lo"
+)
+
+// memoryFileSystems are the file system types that hold no disk's data.
+// The mount steps leave their mounts writable, the RAM root and the masks among them.
+var memoryFileSystems = map[string]bool{
+	"tmpfs": true, "ramfs": true, "proc": true, "sysfs": true, "devtmpfs": true, "devpts": true, "mqueue": true,
+	"cgroup": true, "cgroup2": true, "securityfs": true, "debugfs": true, "tracefs": true, "bpf": true,
+	"configfs": true, "fusectl": true, "hugetlbfs": true, "binfmt_misc": true, "autofs": true, "nsfs": true,
+}
+
+// PrepareRunNamespace takes the mount steps of a runner started in new network, PID and mount namespaces,
+// and brings loopback up; a runner does this before any command.
+// It mounts a fresh /proc and lays an empty tmpfs of 256 MB over each path of steps.Masks that exists.
+// It then remounts / read-only with a bind remount, which changes that one mount, in this namespace's view alone.
+// Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags,
+// when it holds a disk's data or steps.ReadOnly names it.
+// A mount the namespace no longer reaches is left alone:
+// one at or below /proc or a masked path, and one a later mount covers at its mount point or a parent directory.
+// It returns an error naming the step that failed.
+func PrepareRunNamespace(steps MountSteps) error {
+	if err := syscall.Mount("proc", procDir, "proc", syscall.MS_NOSUID|syscall.MS_NODEV|syscall.MS_NOEXEC, ""); err != nil {
+		return fmt.Errorf("farmserve: mount a fresh %s: %w", procDir, err)
+	}
+	for _, path := range steps.Masks {
+		_, err := os.Stat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			err = syscall.Mount(tmpfsType, path, tmpfsType, syscall.MS_NOSUID|syscall.MS_NODEV, "size="+maskSize)
+		}
+		if err != nil {
+			return fmt.Errorf("farmserve: mask %s: %w", path, err)
+		}
+	}
+	table, err := os.ReadFile(mountTable)
+	if err != nil {
+		return fmt.Errorf("farmserve: read the mount table: %w", err)
+	}
+	entries := parseMountTable(string(table))
+	// The last mount at / is the one the namespace sees there.
+	var root *mountEntry
+	for i := range entries {
+		if entries[i].target == "/" {
+			root = &entries[i]
+		}
+	}
+	if root == nil {
+		return fmt.Errorf("farmserve: the mount table lists no mount at /")
+	}
+	remounts := append([]mountEntry{*root}, readOnlyRemounts(entries, steps)...)
+	for _, entry := range remounts {
+		if err := syscall.Mount("", entry.target, "", remountFlags(entry.options), ""); err != nil {
+			return fmt.Errorf("farmserve: remount %s read-only: %w", entry.target, err)
+		}
+	}
+	return bringLoopbackUp()
+}
+
+// mountEntry is one line of a mount table.
+type mountEntry struct {
+	target  string
+	fsType  string
+	options []string
+}
+
+// parseMountTable returns the entries of the mount table text table, in its order.
+func parseMountTable(table string) []mountEntry {
+	var entries []mountEntry
+	for line := range strings.Lines(table) {
+		// The fields are the source, the mount point, the type and the options, then two numbers.
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		entries = append(entries, mountEntry{
+			target: unescapeMountField(fields[1]), fsType: fields[2], options: strings.Split(fields[3], ","),
+		})
+	}
+	return entries
+}
+
+// unescapeMountField undoes the octal escapes the kernel writes in a mount table field for a space, tab,
+// newline or backslash.
+func unescapeMountField(field string) string {
+	var unescaped strings.Builder
+	for i := 0; i < len(field); i++ {
+		if field[i] == '\\' && i+4 <= len(field) {
+			if value, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
+				unescaped.WriteByte(byte(value))
+				i += 3
+				continue
+			}
+		}
+		unescaped.WriteByte(field[i])
+	}
+	return unescaped.String()
+}
+
+// readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
+// It leaves out an entry already read-only, one of a memory file system that steps.ReadOnly does not name,
+// and one the namespace no longer reaches.
+func readOnlyRemounts(entries []mountEntry, steps MountSteps) []mountEntry {
+	var remounts []mountEntry
+	for i, entry := range entries {
+		masked := slices.ContainsFunc(steps.Masks, func(mask string) bool { return atOrBelow(entry.target, mask) })
+		covered := slices.ContainsFunc(entries[i+1:], func(later mountEntry) bool {
+			return atOrBelow(entry.target, later.target)
+		})
+		switch {
+		case entry.target == "/", slices.Contains(entry.options, "ro"):
+		case memoryFileSystems[entry.fsType] && !slices.Contains(steps.ReadOnly, entry.target):
+		case atOrBelow(entry.target, procDir), masked, covered:
+		default:
+			remounts = append(remounts, entry)
+		}
+	}
+	return remounts
+}
+
+// atOrBelow reports whether path is dir or lies below it.
+func atOrBelow(path, dir string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
+}
+
+// remountFlags returns the flags of a bind remount that makes a mount with options read-only
+// and keeps its other flags, which a mount copied into a user namespace may hold locked.
+func remountFlags(options []string) uintptr {
+	kept := map[string]uintptr{
+		"nosuid": syscall.MS_NOSUID, "nodev": syscall.MS_NODEV, "noexec": syscall.MS_NOEXEC,
+		"nodiratime": syscall.MS_NODIRATIME,
+	}
+	flags := uintptr(syscall.MS_REMOUNT | syscall.MS_BIND | syscall.MS_RDONLY)
+	// The table names noatime and relatime; a mount with neither updates every access time.
+	atime := uintptr(syscall.MS_STRICTATIME)
+	for _, option := range options {
+		flags |= kept[option]
+		switch option {
+		case "noatime":
+			atime = syscall.MS_NOATIME
+		case "relatime":
+			atime = syscall.MS_RELATIME
+		}
+	}
+	return flags | atime
+}
+
+// bringLoopbackUp sets the loopback interface of this network namespace up.
+func bringLoopbackUp() error {
+	socket, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("farmserve: open a socket to bring loopback up: %w", err)
+	}
+	defer unix.Close(socket)
+	request, err := unix.NewIfreq(loopbackName)
+	if err != nil {
+		return fmt.Errorf("farmserve: name the loopback interface: %w", err)
+	}
+	if err := unix.IoctlIfreq(socket, unix.SIOCGIFFLAGS, request); err != nil {
+		return fmt.Errorf("farmserve: read the loopback interface's flags: %w", err)
+	}
+	request.SetUint16(request.Uint16() | unix.IFF_UP)
+	if err := unix.IoctlIfreq(socket, unix.SIOCSIFFLAGS, request); err != nil {
+		return fmt.Errorf("farmserve: bring loopback up: %w", err)
+	}
+	return nil
+}
+
+// RunInit is a runner's first process, the init of the PID namespace the server starts it in.
+// It binds the stand-ins opts asks for and takes the namespace steps.
+// It then starts the commands' process of the run in opts.RunDir,
+// as opts.User with no supplementary group when one is given.
+// It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
+// its own exit then ends every process left in the namespace.
+// It returns an error, with no command run, for a step that fails.
+func RunInit(opts InitOptions) (int, error) {
+	if opts.StandIns {
+		for _, path := range opts.Steps.ReadOnly {
+			if err := syscall.Mount(path, path, "", syscall.MS_BIND, ""); err != nil {
+				return 0, fmt.Errorf("farmserve: bind %s onto itself: %w", path, err)
+			}
+		}
+	}
+	if err := PrepareRunNamespace(opts.Steps); err != nil {
+		return 0, err
+	}
+	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr
+	cmd.ExtraFiles = []*os.File{opts.Result}
+	if opts.User != nil {
+		// An empty group list makes the start drop every supplementary group.
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{Uid: opts.User.UID, Gid: opts.User.GID, Groups: []uint32{}},
+		}
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, fmt.Errorf("farmserve: start the run's commands: %w", err)
+	}
+	logger.Info("farmserve: started the run's commands", "dir", opts.RunDir, "pid", cmd.Process.Pid)
+	return reapUntil(cmd.Process.Pid)
+}
+
+// reapUntil reaps every child of this process, the orphans its namespace hands it included, until the process pid ends.
+// It returns that process's exit code, and an error when a signal ended it.
+func reapUntil(pid int) (int, error) {
+	for {
+		var status syscall.WaitStatus
+		reaped, err := syscall.Wait4(-1, &status, 0, nil)
+		if errors.Is(err, syscall.EINTR) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("farmserve: wait for the run's commands: %w", err)
+		}
+		if reaped != pid {
+			continue
+		}
+		logger.Info("farmserve: the run's commands ended", "pid", pid, "status", status)
+		if !status.Exited() {
+			return 0, fmt.Errorf("farmserve: the run's commands ended on %v", status.Signal())
+		}
+		return status.ExitStatus(), nil
+	}
+}

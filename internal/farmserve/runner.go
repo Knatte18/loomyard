@@ -24,10 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
-// runEnvKey names the environment variable that every process of one run carries with one value,
-// so the processes of a run can be told from all others.
-const runEnvKey = "LYMFARM_RUN"
-
 // RunnerOptions is what one runner works with.
 type RunnerOptions struct {
 	// RunDir is the run's directory, whose parent is the RAM root.
@@ -116,9 +112,8 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 		"GOENV=off",
 		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
 		"GOMODCACHE=" + filepath.Join(root, lymdirs.FarmGoModCacheDirName),
-		runEnvKey + "=" + os.Getenv(runEnvKey),
 	}
-	// The runner's pid marks the processes of this run alone for the process cap.
+	// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
 	commandEntries := append(slices.Clone(buildEnv), gaterun.EnclosingGateEnv+"="+strconv.Itoa(os.Getpid()))
 
 	commands := make([]gaterun.Command, len(request.Commands))
