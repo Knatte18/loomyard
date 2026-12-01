@@ -4,6 +4,7 @@ package pairteardown
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/pushledger"
@@ -364,6 +366,43 @@ func TestRemovePair_ClearStray(t *testing.T) {
 				t.Errorf("RemovePair dropped run mail for %v; want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestRemovePair_DropsTheRemovedPairsAccountRow pins that a removal drops its own pair's account row and no other.
+func TestRemovePair_DropsTheRemovedPairsAccountRow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	hub := t.TempDir()
+	td := (&fakeSubstrates{}).teardown()
+	td.prime = &lymcwd.Location{HubPath: hub, WorktreeName: "prime", AnchorRel: "."}
+	accountsDir := fabriclayout.ClaudeAccountsDir(hub)
+	if err := os.MkdirAll(accountsDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", accountsDir, err)
+	}
+	accountFile := filepath.Join(accountsDir, lymdirs.ClaudeAccountsFileName)
+	seed := `{"rows":{"slug":{"value":"1","account":"1"},"other":{"value":"2","account":"2"}}}`
+	if err := os.WriteFile(accountFile, []byte(seed), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", accountFile, err)
+	}
+
+	if _, err := td.RemovePair(Request{Slug: "slug", Landed: true}); err != nil {
+		t.Fatalf("RemovePair error = %v; want nil", err)
+	}
+
+	data, err := os.ReadFile(accountFile)
+	if err != nil {
+		t.Fatalf("ReadFile(%q) = %v; want nil", accountFile, err)
+	}
+	var file struct {
+		Rows map[string]map[string]string `json:"rows"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("decode the account file: %v", err)
+	}
+	if _, held := file.Rows["slug"]; held || len(file.Rows) != 1 || file.Rows["other"]["account"] != "2" {
+		t.Errorf("rows after the removal = %v; want the row of other alone", file.Rows)
 	}
 }
 

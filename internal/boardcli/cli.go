@@ -548,7 +548,15 @@ Examples:
 		}),
 	}
 
-	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive)...)
+	// accountCells resolves the listing's account column from the worktree PersistentPreRunE resolved.
+	// Under --board-path no worktree resolves, so the listing has no account column there.
+	accountCells := func(listed []boardengine.BriefTask) map[string]string {
+		if location == nil {
+			return nil
+		}
+		return listedAccountCells(location, config.Path, listed)
+	}
+	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive, accountCells)...)
 	cmd.AddCommand(
 		labelsCmd,
 		profilesCmd,
@@ -706,7 +714,9 @@ var mergePayload = payloadKeys{
 // storeVerbs builds the store verbs over the one store board returns.
 // The upsert paths judge a task's run_settings, profile and account against checks.
 // upsert --record-file asks recordsBranchLive whether the entry's records branch is live before it writes.
-func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, recordsBranchLive func(slug string) (bool, error)) []*cobra.Command {
+// list --text asks accountCells for the account cell of each listed entry by slug, and shows none when it returns nil.
+func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, recordsBranchLive func(slug string) (bool, error),
+	accountCells func(listed []boardengine.BriefTask) map[string]string) []*cobra.Command {
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
@@ -1055,8 +1065,11 @@ beside "prime_owner", the machine that owns the hub's prime ("" when none is rec
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
-"after <slugs>" naming the dependencies not yet met, "q<n>" for a released task's place in its release queue, [status])
-instead of JSON; errors stay JSON.
+the account, "after <slugs>" naming the dependencies not yet met,
+"q<n>" for a released task's place in its release queue, [status]) instead of JSON; errors stay JSON.
+The account column reads "account <value>", marked "(inherited)" when set above the entry,
+and ", runs on <n>" when its worktree here runs under another account or under "auto";
+a lookup that does not resolve says so there.
 A released task's "queue" is its 1-based place in its parent's release queue, the order its parent starts tasks in;
 "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included.
@@ -1097,7 +1110,7 @@ Examples:
 					tasks = withRootProjectRow(tasks)
 				}
 			}
-			if _, err := io.WriteString(out, primeOwnerLine(primeOwner)+RenderCompact(tasks, time.Now())); err != nil {
+			if _, err := io.WriteString(out, primeOwnerLine(primeOwner)+RenderCompact(tasks, accountCells(tasks), time.Now())); err != nil {
 				return outputError(out, err.Error())
 			}
 			return 0
@@ -1336,7 +1349,7 @@ func writeListing(out io.Writer, tasks []boardengine.BriefTask, text bool) int {
 	if !text {
 		return outputListBrief(out, tasks)
 	}
-	if _, err := io.WriteString(out, RenderCompact(tasks, time.Now())); err != nil {
+	if _, err := io.WriteString(out, RenderCompact(tasks, nil, time.Now())); err != nil {
 		return outputError(out, err.Error())
 	}
 	return 0

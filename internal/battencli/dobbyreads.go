@@ -633,7 +633,7 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		return nil, err
 	}
 	dependencies := boardengine.NewDependencies(tasks)
-	ahead := &planAheadReader{prime: prime, entryOf: make(map[string]boardengine.Task, len(tasks))}
+	ahead := &planAheadReader{prime: prime, tasks: tasks, entryOf: make(map[string]boardengine.Task, len(tasks))}
 	for _, task := range tasks {
 		ahead.entryOf[task.Slug] = task
 	}
@@ -706,7 +706,9 @@ func endPlanAheadEpisode(slug string) {
 // planAheadReader judges from one board reading whether a released task may start ahead of its pending dependencies.
 // It opens the hub's board, for the recipe each entry runs, only at its first recipe read.
 type planAheadReader struct {
-	prime   *lymcwd.Location
+	prime *lymcwd.Location
+	// tasks is the board reading, which each task's settings chain is built from.
+	tasks   []boardengine.Task
 	entryOf map[string]boardengine.Task
 	board   *boardengine.Board
 }
@@ -736,11 +738,11 @@ func (r *planAheadReader) judge(task boardengine.Task, pending []string) (bool, 
 			return false, err
 		}
 	}
-	chain, err := hubgeom.TaskSettingChain(r.prime, task.Slug)
+	chain, err := hubgeom.TaskSettingChainFromBoard(r.prime, r.tasks, task.Slug)
 	if err != nil {
 		return false, err
 	}
-	return dobbyengine.LookupPlanAhead(chain, task.RunSettings)
+	return dobbyengine.LookupPlanAhead(chain)
 }
 
 // planned reports whether the dependency slug counts as planned.

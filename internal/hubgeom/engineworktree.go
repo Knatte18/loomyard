@@ -31,9 +31,11 @@ func EngineWorktree(l *lymcwd.Location) shuttleengine.Worktree {
 }
 
 // worktreeAccount reads beam.account for the worktree at l of the told kind, with the place that set it.
-// The prime reads its own chain, and a beam or a task reads the chain from its own worktree up.
-// A task's own worktree files never set the value.
+// The prime reads its own chain, and a beam or a task reads the chain up the board's project links.
+// A task's own worktree files never set the value; its board entry's account does.
+// A beam's own worktree files do set it, also for a beam the board lacks.
 // A prime that does not place, a chain that does not read and a value the key does not take are errors naming the key.
+// So is a chain that reaches a beam whose worktree is not on this machine.
 func worktreeAccount(l *lymcwd.Location, kind shuttleengine.WorktreeKind) (shuttleengine.WorktreeAccount, error) {
 	key := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.AccountKey)
 	prime, err := PrimeWithoutGit(l)
@@ -48,11 +50,11 @@ func worktreeAccount(l *lymcwd.Location, kind shuttleengine.WorktreeKind) (shutt
 	if err != nil {
 		return shuttleengine.WorktreeAccount{}, fmt.Errorf("hubgeom: read %s of %q: %w", key, l.WorktreeName, err)
 	}
-	task := ""
-	if kind == shuttleengine.WorktreeTask {
-		task = slug
+	// A chain built for a slug the board lacks takes its head for a task, which a beam is not.
+	if kind == shuttleengine.WorktreeBeam {
+		chain.Places[0].Entry = false
 	}
-	value, place, err := dobbyengine.LookupAccount(chain, task)
+	value, place, err := dobbyengine.LookupAccount(chain)
 	if err != nil {
 		return shuttleengine.WorktreeAccount{}, fmt.Errorf("hubgeom: read %s of %q: %w", key, l.WorktreeName, err)
 	}

@@ -147,6 +147,7 @@ func TestCLI(t *testing.T) {
 		{"LabelsListShapedPrintsNamesWithEmptyDescriptions", stepLabelsListShapedPrintsNamesWithEmptyDescriptions},
 		{"RunSettings", stepRunSettings},
 		{"Account", stepAccount},
+		{"ProjectRunSettings", stepProjectRunSettings},
 		{"Profiles", stepProfiles},
 		{"SiblingWarning", stepSiblingWarning},
 		{"Projects", stepProjects},

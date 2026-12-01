@@ -148,7 +148,9 @@ func requirePosted(posted bool, err error) error {
 type runAutonomyStamps struct {
 	worktree *lymcwd.Location
 	post     func(line string) error
-	mu       sync.Mutex
+	// tick holds the board reading the tick's reads of a run's level share.
+	tick *tickBoard
+	mu   sync.Mutex
 	// told holds, for each run with an open episode, the refusal mail that episode has sent or is sending.
 	told map[string]*string
 	// failedPosts keeps one failure episode per run whose refusal does not post.
@@ -170,6 +172,22 @@ func (s *runAutonomyStamps) level(slug string) dobbyengine.AutonomyLevel {
 // A failed read answers the level that asks the operator, which is not the run's own.
 func (s *runAutonomyStamps) readLevel(slug string) (dobbyengine.AutonomyLevel, bool) {
 	level, refusal, read := hubgeom.AutonomyWithRefusal(s.worktree, slug)
+	s.tellRefusal(slug, refusal, read)
+	return level, read
+}
+
+// levelInTick reads the autonomy level of the run slug as level does, from the tick's board reading.
+// The tick's board reading is dropped at each tick's start, so a level read between ticks may be one tick old.
+func (s *runAutonomyStamps) levelInTick(slug string) dobbyengine.AutonomyLevel {
+	level, _ := s.readLevelInTick(slug)
+	return level
+}
+
+// readLevelInTick returns what levelInTick returns and whether the read succeeded.
+func (s *runAutonomyStamps) readLevelInTick(slug string) (dobbyengine.AutonomyLevel, bool) {
+	level, refusal, read := hubgeom.AutonomyWithRefusalFromBoard(s.worktree, slug, func() ([]boardengine.Task, error) {
+		return s.tick.readTasks(slug)
+	})
 	s.tellRefusal(slug, refusal, read)
 	return level, read
 }
@@ -209,6 +227,47 @@ func (s *runAutonomyStamps) tellRefusal(slug string, refusal error, read bool) {
 		return
 	}
 	s.failedPosts.Recover(slug, "beamcli: a refused "+autonomyName()+" value posts to the orch again", "run", slug)
+}
+
+// tickBoard builds the setting chains of the runs a dobby judges from one board reading per tick.
+// It is safe for concurrent use.
+type tickBoard struct {
+	prime    *lymcwd.Location
+	boardDir string
+	mu       sync.Mutex
+	tasks    []boardengine.Task
+	read     bool
+}
+
+// forget drops the board reading, so the next chain reads the board again.
+func (b *tickBoard) forget() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tasks, b.read = nil, false
+}
+
+// readTasks returns the tick's reading of the board's entries, for the beam settings of the run slug.
+// It reads the board only when it holds no reading, and a failed read holds none.
+func (b *tickBoard) readTasks(slug string) ([]boardengine.Task, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.read {
+		tasks, err := boardengine.ReadTasks(b.boardDir)
+		if err != nil {
+			return nil, fmt.Errorf("read the board for the beam settings of %q: %w", slug, err)
+		}
+		b.tasks, b.read = tasks, true
+	}
+	return b.tasks, nil
+}
+
+// taskSettingChain returns the chain the per-task beam settings of the run slug are looked up through.
+func (b *tickBoard) taskSettingChain(slug string) (dobbyengine.TaskSettingChain, error) {
+	tasks, err := b.readTasks(slug)
+	if err != nil {
+		return dobbyengine.TaskSettingChain{}, err
+	}
+	return hubgeom.TaskSettingChainFromBoard(b.prime, tasks, slug)
 }
 
 // registerDobby records this process as the dobby of geom in the run-process registry under runProcDir.
@@ -402,7 +461,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		return battencli.DobbyPairSlugs(prime, geom, parents)
 	})
 	underHold := orchcli.UnderOwnHold(prime)
-	autonomy := &runAutonomyStamps{worktree: worktree, post: func(line string) error {
+	settings := &tickBoard{prime: prime, boardDir: boardDir}
+	autonomy := &runAutonomyStamps{worktree: worktree, tick: settings, post: func(line string) error {
 		return requirePosted(orchcli.NotifyFromScoped(worktree, geom.Slug, dobbyProgram, line))
 	}}
 	runNotices := battencli.DobbyRunNotices(prime, pause.RecordPath, quiet)
@@ -411,9 +471,10 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		return requirePosted(orchcli.NotifyRunFrom(worktree, geom.Slug, dobbyProgram, runNoticeTags(slug), stamped))
 	}
 	deps := dobbyengine.Deps{
-		Now:   time.Now,
-		Awake: pauserecord.MonotonicAwake(),
-		Sleep: sleepContext,
+		Now:        time.Now,
+		Awake:      pauserecord.MonotonicAwake(),
+		Sleep:      sleepContext,
+		TickStarts: settings.forget,
 		Watch: func() (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},
@@ -447,14 +508,14 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Runs: func() ([]dobbyengine.RunView, error) {
 			runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
 			for _, run := range runs {
-				autonomy.level(run.Slug)
+				autonomy.levelInTick(run.Slug)
 			}
 			return runs, err
 		},
 		RunsOf: func(slugs []string) ([]dobbyengine.RunView, error) {
 			runs, err := battencli.DobbyRunsOf(prime, geom, parents, pause.RecordPath, startPusher, slugs)
 			for _, run := range runs {
-				autonomy.level(run.Slug)
+				autonomy.levelInTick(run.Slug)
 			}
 			return runs, err
 		},
@@ -506,7 +567,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		WaitReminders: waitReminderDeps(prime, worktree, geom.Slug, pause.RecordPath, dirs),
 		Severe:        severeDeps(prime, worktree, geom.Slug, autonomy),
 		LandNotice: func(slug string) (bool, error) {
-			chain, err := hubgeom.TaskSettingChain(prime, slug)
+			chain, err := settings.taskSettingChain(slug)
 			if err != nil {
 				return false, err
 			}
@@ -514,7 +575,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		},
 		RunWatch: dobbyengine.RunWatchDeps{
 			Level: func(slug string) (string, error) {
-				chain, err := hubgeom.TaskSettingChain(prime, slug)
+				chain, err := settings.taskSettingChain(slug)
 				if err != nil {
 					return "", err
 				}
@@ -1059,7 +1120,7 @@ func slackProgramPost(prime, worktree *lymcwd.Location, slug string) func(contex
 func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAutonomyStamps) dobbyengine.SevereDeps {
 	return dobbyengine.SevereDeps{
 		Level: func(run string) (dobbyengine.AutonomyLevel, error) {
-			level, read := autonomy.readLevel(run)
+			level, read := autonomy.readLevelInTick(run)
 			if !read {
 				return level, fmt.Errorf("the %s of run %s does not read", autonomyName(), run)
 			}

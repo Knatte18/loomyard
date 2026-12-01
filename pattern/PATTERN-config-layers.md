@@ -1,6 +1,6 @@
 # PATTERN-config-layers
 
-Loading, writing or changing config: layers only through `configengine`; a hub base file holds only tuned units; a meaning change ships a reinterpretation, a key move a move table, both run by `hubreconcile`; a per-task beam setting is read only via `dobbyengine`'s one lookup.
+Changing config: layers only via `configengine`; a hub base file holds only tuned units; a meaning change ships a reinterpretation, a key move a move table, both run by `hubreconcile`; a per-task setting is read only by `dobbyengine`'s one lookup up the board's project chain.
 
 ## Layers
 
@@ -122,19 +122,32 @@ a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
 ## Per-task beam settings
 
-Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead` or `beam.account`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` tells it.
+Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead` or `beam.account`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` builds from the board's project links.
 
-- The value the task's own worktree sets applies.
-  A task sets it through its board `run_settings`, which batten copies into the worktree's local layer.
-- `beam.account` is the one exception: a task's own worktree files never set it,
-  so `dobbyengine.LookupAccount` skips the task's own anchors, and the beams above it and the prime decide.
-- `beam.plan_ahead` is read before the task has a worktree, so its lookup reads the entry's `run_settings` first.
-- A worktree that does not set it takes its parent worktree's value, up through the beams to the prime.
-- With no worktree in the chain setting it, the template applies.
-  The prime's value is the hub's: the hub's default `beam.yaml` takes no part.
-- "Sets" means written in that worktree's own files, its worktree file or its local file, read through `configengine.TopLevelValue`.
+- The chain runs from the entry through its project and on up to the root, then P0, the prime.
+  The nearest place that sets the key decides, in both directions; absence means the next place up.
+- A task with a worktree on this machine reads that worktree's own files first, for every key but `beam.account`:
+  its worktree file and its local file, through `configengine.TopLevelValue`.
   A merged value never counts.
-- A value set lower down overrides the one above in both directions; absence means the parent's value.
+- A task then reads its entry's values: `run_settings` `beam.<key>`, or the `account` field for `beam.account`.
+  A note or a plain project reads its entry's values.
+- A beam, open or done, reads its worktree's own files when the worktree is on this machine and is passed over otherwise.
+  Its entry's values are never read.
+  `beam.account` is the exception to the pass:
+  a beam whose worktree is not on this machine stops the resolution with an error naming the beam.
+  Its way forward is to set `account` on the task's own entry or to make the beam's worktree on this machine.
+  A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
+- P0 reads the prime's worktree files.
+- With no place setting the key, the template applies.
+  The hub's default `beam.yaml` takes no part.
+- A slug the board lacks keeps the old walk through `hubgeom.ParentOf` over the worktrees on this machine.
+- A loop among project links ends at P0.
+- A task moved to another project reads the new project's chain, while `hubgeom.ParentOf` still lands it on its recorded parent.
+- The chain is built from one board read per chain.
+- A plain project's entry may carry `run_settings` holding only the per-task beam keys, `beam.account` excepted:
+  that value is the `account` field.
+  Anything else is refused.
+- Every value is checked by the same check wherever it is read from.
 - The hub's default `beam.yaml` takes none of these keys, which `configreg`'s `DefaultDenied` names for the module.
   `lym config beam --layer default` refuses to set one, naming the prime's worktree file,
   and a seed of that file from the prime leaves them out.
@@ -146,9 +159,8 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
   a reinterpretation rewrites only the hub base file behind a once-per-hub marker, and this step must commit the prime first.
 - `beam.max_runs` and the other worktree-wide keys still stack the hub's default file under each worktree's own file.
   The prime's file reaches no beam's stack, so the default file is the one place that sets every worktree's value at once.
-- No board field carries a per-task beam setting.
-- The board files show the root's and each beam's value, and the worktree that set it, through the same lookup:
-  `hubgeom.BeamModes` reads them with `LookupWithSource`.
+- The board files show the root's and each beam's value, and the place that set it, through the same lookup:
+  `hubgeom.BeamModes` reads them with `LookupWithSource`, `beam.account` included.
   A beam whose worktree is not on the rendering machine shows no value.
 
 ## Sparse hub base

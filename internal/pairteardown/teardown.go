@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/selfexec"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
@@ -539,10 +540,24 @@ func (t *Teardown) RemovePair(req Request) (fabriclayout.RemoveResult, error) {
 	}
 	t.dropRunMail(req.Slug)
 	t.dropPairLedgerEntry(req.Slug)
+	t.dropAccountRow(req.Slug)
 	if landedKnown {
 		t.settleBoardClaim(req.Slug, landed)
 	}
 	return res, nil
+}
+
+// dropAccountRow removes the removed pair slug's Claude account row from the hub's machine-local account file.
+// A failed drop never fails the teardown: it is logged at Warn, and a new worktree of the slug resolves its row afresh.
+func (t *Teardown) dropAccountRow(slug string) {
+	worktree := shuttleengine.Worktree{Name: slug, Kind: shuttleengine.WorktreeTask, AccountDir: fabriclayout.ClaudeAccountsDir(t.prime.HubPath)}
+	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(t.prime), worktree)
+	if !ok {
+		return
+	}
+	if err := keeper.DropAccount(); err != nil {
+		logger.Warn("pairteardown: dropping the removed pair's Claude account row failed", "slug", slug, "error", err)
+	}
 }
 
 // clearWorktreeSandbox runs `lym harden sandbox clear` in the slug's task worktree when it holds a sandbox root,

@@ -1,39 +1,24 @@
 # Claude accounts on one machine
 
-lym can spread Claude usage over the accounts registered for a hub on one machine.
+lym can spread Claude usage over the accounts a hub registers on one machine.
 Each worktree runs its Claude sessions under one account, which `beam.account` decides.
 Which account runs a worktree is machine-local: it is never committed, and no other machine reads it.
 
-## The account setting
+## Accounts and the setting
 
-`beam.account` takes `default`, `auto` or a registered account number.
-The prime's and each beam's `beam.yaml` set it, and the hub's default `beam.yaml` never does.
-A task takes the value of the beams above it and the prime; its own `beam.yaml` never sets it.
-
-Each worktree holds a row in the hub's machine-local account file: the value and the account it runs under.
-For `auto` that account is the registered account with the most quota left, picked when the row is written.
-A task worktree resolves its row when it is made, or at its first launch when it has none, and keeps it.
-The prime and a beam follow their value at each launch:
-a changed number rewrites the row, and `auto` keeps its account while the hub still registers it.
-
-Every launch checks the row's account.
-A fixed number the hub no longer registers refuses the launch, naming the ways forward;
-an `auto` row on such a number takes a new pick.
-A number whose directory holds no login refuses the launch, naming the directory.
-No launch falls back to `default` or to another number.
-
-At a usage limit only an `auto` worktree switches, to the best other registered account.
-A fixed worktree waits for the limit's reset.
-
-## Numbered accounts
-
-An account is a number.
-Account `<n>` is the login in `~/.claude-account<n>`, derived from the number and never configured.
+An account on a machine is `default` or a number.
 `default` is the machine's own login in `~/.claude`, run with no `CLAUDE_CONFIG_DIR`.
+Account `<n>` is the login in `~/.claude-account<n>`, derived from the number and never configured.
 
-## The registration key
+`beam.account` takes one of three values: `default`, `auto` or an account number.
+`auto` picks among the hub's registered accounts that hold a login.
+A number the hub has not registered is refused, naming `lym config claude --layer machine` as the way to register it.
+The refusal comes at the board write where this machine owns the entry,
+at worktree creation at the latest, and at every launch.
 
-`claude.registered_accounts` maps each account number registered for the hub to its `windows`.
+## Registering accounts for a hub
+
+`claude.registered_accounts` maps each account number the hub may use to its `windows`.
 It lives only in the machine layer, which is per hub, so set it with `lym config claude --layer machine`, never in a tracked file.
 `windows` gives, per `five_hour` and `seven_day`, the used percentage from 1 to 100 at or above which the pick passes the account over.
 
@@ -51,9 +36,40 @@ registered_accounts:
 `lym config claude --layer machine --set registered_accounts.2.windows.five_hour=90` registers 2 with one threshold,
 and `--set 'registered_accounts.1={}'` registers 1 with none.
 
-The retired keys `claude.accounts` and `claude.account_pins` read as absent.
-A machine file that still holds them loads, and lym warns once per process, naming the `--unset` that removes them,
-such as `lym config claude --layer machine --unset accounts --unset account_pins`.
+## Where an entry's account comes from
+
+`beam.account` resolves up the board's project chain, nearest first:
+
+1. The entry's own top-level `account` field, on a task, a note or a plain project.
+2. Its project's `account`, then that project's project, up to the root.
+   A beam on the way contributes the `account` in its worktree's `beam.yaml`,
+   set with `lym config beam --set account=<value>` in the beam's worktree.
+3. The prime's `beam.yaml`, which is the root's value.
+4. With nothing set, the template's `default`.
+
+A task's own worktree files never set it.
+A beam whose worktree is not on this machine stops the resolution with an error naming the beam.
+The way forward is to set `account` on the task's own entry or to make the beam's worktree on this machine.
+A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
+
+## Rows
+
+Each worktree holds a row in the hub's machine-local account file: the resolved value and the account it runs under.
+For `auto` the account is the registered account with the most quota left, picked when the row is written.
+
+- A task worktree takes its account when it is made, and the row holds for the worktree's life.
+- A rebuild keeps the row.
+  A new worktree under a reused name resolves afresh, and removing the pair drops the row.
+- `lym claude account set <default|auto|number>` in a task worktree moves it.
+- A worktree that a machine takes over resolves its account afresh there, since rows are machine-local.
+- The prime and a beam resolve their value at each launch:
+  a changed number rewrites the row, and `auto` keeps its account while the hub still registers it.
+
+Every launch checks the row's account.
+A fixed number the hub does not register refuses the launch, naming the ways forward;
+an `auto` row on such a number takes a new pick.
+A number whose directory holds no login refuses the launch, naming the directory.
+No launch falls back to `default` or to another number.
 
 ## The pick
 
@@ -63,7 +79,35 @@ Each remaining account's use is its highest used percentage over its unexpired w
 an account with no reading counts as unused.
 The pick takes the lowest use, a tie going to the lower number.
 When every candidate is passed over, the pick for an `auto` row takes the one whose block ends first.
-A switch at a usage limit takes no fallback and excludes the account that hit the limit.
+
+## At a usage limit
+
+The limit is recorded against the account the run launched under.
+An `auto` row switches to the best other registered account that holds a login and has headroom, and stays `auto`.
+A fixed row waits out the limit's reset, as does an `auto` row with no other candidate.
+Neither falls back to `default` or to an unregistered number.
+
+## What the views show
+
+- `lym board list --text` shows each entry's resolved account, marked `(inherited)` when it comes from a place above.
+  For a task with a row on this machine, it adds the account the row runs under when that differs or the row says auto,
+  such as `account auto (inherited), runs on 1`.
+- The board README's entry tables hold each entry's own `account` in their Account column.
+  An open plain project has no row, so its facts line names its account.
+  Its Settings table shows the root's and each beam's value in the Account column.
+- `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
+  and for each registered account its directory, headroom, quota use, the time a usage limit blocks it until, and each usage window.
+- Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
+  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`, or `default: ...` for the default login.
+
+`lym claude account set` takes effect at the worktree's next Claude launch,
+which carries the session's transcript into the new account's directory.
+A running session keeps its account.
+It refuses the prime and a beam, whose account follows their `beam.yaml`,
+and a session of the task's own run: run it as the operator, for example with `env -C <worktree>`.
+
+No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:
+`default` unsets it and a number sets it.
 
 ## Wiring a second account
 
@@ -81,17 +125,3 @@ The operator owns this work; lym only reads the result.
 
 Logging in, preparing the directories, and whether the use is within the accounts' and the organisation's terms
 are the operator's to settle.
-
-## Checking and changing the account
-
-- `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the file that set it,
-  and for each registered account its directory, headroom, quota use, the time a usage limit blocks it until, and each usage window.
-- `lym claude account set <default|auto|number>` rewrites a task worktree's row for its next Claude launch,
-  which carries the session's transcript into the new account's directory.
-  A running session keeps its account.
-  It refuses the prime and a beam, whose account follows their `beam.yaml`,
-  and a session of the task's own run: run it as the operator, for example with `env -C <worktree>`.
-- Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
-  It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`, or `default: ...` for the default login.
-- No `CLAUDE_CONFIG_DIR` of the operator's own or of the `env` module reaches a Claude session lym starts:
-  `default` unsets it and a number sets it.

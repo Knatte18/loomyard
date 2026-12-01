@@ -529,7 +529,7 @@ type PullRequestDeps struct {
 	// The row calls it after every successful write or removal of the record, and returns its error.
 	CommitRecord func() error
 	// Mode reads `beam.pull_request` for the landing run through the per-task lookup.
-	// The run's own worktree's files apply first, then the nearest parent worktree's value.
+	// The run's own worktree files and entry values apply first, then the board's project chain up to the prime.
 	// After those comes the template.
 	// A returned error is a lookup that failed, and it names the file to fix.
 	Mode func() (string, error)

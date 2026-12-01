@@ -705,8 +705,8 @@ func watchFileChanges(path, waiter string) (<-chan struct{}, func()) {
 }
 
 // pullRequestModeSeam returns the seam that reads beam.pull_request for the run of l, at call time.
-// The lookup starts at the run's own worktree, whose beam.yaml files and run_settings apply first.
-// Then come the nearest parent worktree's own value up to the prime and the template.
+// The lookup runs up the board's project chain from the run's entry to the prime, then the template.
+// The run's own worktree's beam.yaml files and entry values apply first.
 // A failed lookup's error names the file to fix.
 func pullRequestModeSeam(l *lymcwd.Location) func() (string, error) {
 	return func() (string, error) {

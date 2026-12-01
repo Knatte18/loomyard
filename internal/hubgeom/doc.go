@@ -64,10 +64,17 @@
 // AutonomyWithRefusal also hands back a refused value's refusal, for a caller that tells the orch of it.
 // It reports whether the read succeeded too.
 //
+// TaskSettingChain builds the chain the per-task lookup reads, from one read of the board:
+// up the board's project links from the entry to the root, then the prime.
+// A task, note or plain project is a place of its entry's values and of its worktree on this machine;
+// a beam is a place of its worktree's own files, marked absent when that worktree is not on this machine.
+// A slug the board lacks keeps the walk through ParentOf, and a loop among the project links ends at the prime.
+// TaskSettingChainFromBoard builds it from entries a caller already read.
+//
 // BeamModes is the board's settings reader.
-// It reads beam.autonomy, beam.pull_request and beam.window_placement for the root and each beam.
+// It reads beam.autonomy, beam.pull_request, beam.window_placement and beam.account for the root and each beam.
 // It reads them the way their runs do.
-// That read goes through TaskSettingChain and the per-task lookup, and each value carries the worktree that set it.
+// That read goes through TaskSettingChain and the per-task lookup, and each value carries the place that set it.
 // A window placement of "" reads as this machine's desktop.window_placement.
 // beam.max_runs is read through each worktree's own config stack.
 // It adds a beam's parent branch from its origin record and its pull request from its landing record.
@@ -88,8 +95,8 @@
 // A failed prime read is taken as the prime and a failed beam read as a task, each logged at Warn.
 //
 // EngineWorktree tells an engine its worktree, with a closure that reads `beam.account` through the per-task lookup.
-// The prime reads its own chain and a beam its chain from its own worktree up.
-// A task reads the beams above it and the prime, never its own worktree files.
+// The prime reads its own chain and a beam or a task its chain up the board's project links.
+// A task's entry sets it through its account field, and a task's own worktree files never do.
 //
 // Standalone CLIs do not call hubgeom:
 // they have no Location to convert, and resolve their own geometry from CLI flags and local paths instead.

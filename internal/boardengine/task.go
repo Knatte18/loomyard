@@ -321,7 +321,8 @@ func CheckAccount(value string) error {
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
 // Only a project carries order or beam, and a task's recipe is never the project recipe.
-// A project carries none of depends_on, profile, run_settings or priority.
+// A project carries none of depends_on, profile or priority, and a beam project carries no run_settings.
+// A plain project's run_settings hold only the per-task beam keys other than account.
 // An account takes one of its forms, and a beam project carries none.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
@@ -376,10 +377,17 @@ func clearEndedRunFacts(t *Task) {
 
 // checkProjectFields refuses a project that carries a field only a task carries, naming the field to drop.
 // A project's recipe is accepted only when it is empty or the project recipe.
-// A beam project carries no account, since a beam keeps its account in its beam.yaml.
+// A beam project carries no account or run_settings, since a beam keeps its settings in its beam.yaml.
+// A plain project's run_settings hold only per-task beam keys, which its member tasks inherit.
 func checkProjectFields(t Task) error {
 	if t.Beam && t.Account != "" {
 		return fmt.Errorf("beam project %q has account, and a beam keeps its account in its beam.yaml: drop the account field, and set it with `lym config beam --set account=<value>` in the beam's worktree", t.Slug)
+	}
+	if t.Beam && len(t.RunSettings) > 0 {
+		return fmt.Errorf("beam project %q has run_settings, and a beam keeps its settings in its beam.yaml: drop the run_settings field, and set them with `lym config beam --set <key>=<value>` in the beam's worktree", t.Slug)
+	}
+	if err := checkProjectRunSettings(t); err != nil {
+		return err
 	}
 	if t.Recipe != "" && t.Recipe != ProjectRecipe {
 		return fmt.Errorf("project %q has recipe %q, and a project's recipe is %s: set the recipe to %q, or drop the recipe field", t.Slug, t.Recipe, ProjectRecipe, ProjectRecipe)
@@ -390,12 +398,31 @@ func checkProjectFields(t Task) error {
 	}{
 		{"depends_on", len(t.DependsOn) > 0},
 		{"profile", t.Profile != ""},
-		{"run_settings", len(t.RunSettings) > 0},
 		{"priority", t.Priority != ""},
 	}
 	for _, c := range carried {
 		if c.present {
 			return fmt.Errorf("project %q has %s, and a project carries no %s: drop the %s field", t.Slug, c.field, c.field, c.field)
+		}
+	}
+	return nil
+}
+
+// checkProjectRunSettings refuses run_settings on a plain project that hold anything but per-task beam keys.
+// The account is no such key: a project keeps it in its account field.
+func checkProjectRunSettings(t Task) error {
+	perTaskKeys := slices.DeleteFunc(slices.Clone(beamsetting.TaskKeys()), func(key string) bool { return key == beamsetting.AccountKey })
+	for _, module := range slices.Sorted(maps.Keys(t.RunSettings)) {
+		keys, isObject := t.RunSettings[module].(map[string]any)
+		if module != beamsetting.Module || !isObject {
+			return fmt.Errorf("project %q has run_settings for %q, and a project's run_settings hold only the %s module's per-task keys %s; way forward: drop it, or set it on the project's member tasks",
+				t.Slug, module, beamsetting.Module, strings.Join(perTaskKeys, ", "))
+		}
+		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			if !slices.Contains(perTaskKeys, key) {
+				return fmt.Errorf("project %q has run_settings %s.%s, and a project's run_settings hold only the per-task keys %s; way forward: drop it, or set it on the project's member tasks",
+					t.Slug, module, key, strings.Join(perTaskKeys, ", "))
+			}
 		}
 	}
 	return nil

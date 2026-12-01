@@ -12,8 +12,11 @@
 // Promote refuses a project, which is made a beam with `lym beam create`.
 //
 // A project groups entries.
-// It carries a type label, and no depends_on, profile, run_settings or priority; its only recipe is `pawl`.
-// A write giving it any of those fields, or another recipe, is refused naming the entry and the field to drop.
+// It carries a type label, and no depends_on, profile or priority; its only recipe is `pawl`.
+// A plain project may carry run_settings holding the `beam` module's per-task keys other than account.
+// Its member tasks inherit them, and a beam project carries none.
+// A write is refused when it gives a project another of those fields, another run_settings key or another recipe.
+// The refusal names the entry and the field to drop.
 // A task or a note may depend on any other entry: a task, a note or a project.
 // Dependencies judges a dependency met once that entry is done:
 // a task or a beam when its status is done, and a plain project when its status is done or every landing member is done.
@@ -156,13 +159,15 @@
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
+// The Account column of each entry table holds the entry's own account, empty when it names none.
+// An open plain project has no row, so its facts line names its own account.
 //
 // RenderToDisk reads the beam modes through the BeamModeReader its Outputs carry.
 // Config.Outputs takes that reader from InstallBeamModeReader;
 // the lym root installs it, and a test binary installs none.
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
-// A row shows autonomy, the pull-request setting, the window mode in force, max runs and the hub's max runs.
+// A row shows autonomy, the pull-request setting, the window mode in force, max runs, the account and the hub's max runs.
 // A line under it names the gate slots, the default recipe and each recipe's default run profile.
 // The hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.

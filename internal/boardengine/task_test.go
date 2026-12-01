@@ -279,6 +279,46 @@ func TestNewTask(t *testing.T) {
 	})
 }
 
+// TestNewTask_PlainProjectRunSettings pins which run_settings a plain project takes: the per-task beam keys alone.
+// A refusal of any other key names the project, the key and the per-task keys.
+func TestNewTask_PlainProjectRunSettings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	perTaskKeys := []string{"pull_request", "land_notice", "autonomy", "run_watch", "window_placement", "plan_ahead"}
+	tests := []struct {
+		name     string
+		settings map[string]any
+		// offending is the text naming what is refused, empty for settings the project takes.
+		offending string
+	}{
+		{"APerTaskBeamKeyIsTaken", map[string]any{"beam": map[string]any{"autonomy": true}}, ""},
+		{"ABeamKeyThatIsNoPerTaskKeyIsRefused", map[string]any{"beam": map[string]any{"max_runs": 2}}, "beam.max_runs"},
+		{"AnotherModuleIsRefused", map[string]any{"loom": map[string]any{"autonomy": true}}, `for "loom"`},
+		{"TheAccountIsRefused", map[string]any{"beam": map[string]any{"account": "2"}}, "beam.account"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fields := map[string]any{"slug": "grp", "kind": boardengine.KindProject, "run_settings": tt.settings}
+			_, err := boardengine.NewTask(fields, 1)
+			if tt.offending == "" {
+				if err != nil {
+					t.Errorf("NewTask(%v) error = %v; want nil", tt.settings, err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("NewTask(%v) error = nil; want a refusal", tt.settings)
+			}
+			for _, want := range append([]string{`"grp"`, tt.offending}, perTaskKeys...) {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("NewTask(%v) error = %q; want it to contain %q", tt.settings, err, want)
+				}
+			}
+		})
+	}
+}
+
 func TestShortNameOrSlug(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("falls back to Slug when ShortName is empty", func(t *testing.T) {

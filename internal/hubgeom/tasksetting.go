@@ -1,4 +1,5 @@
-// tasksetting.go tells dobbyengine's per-task lookup the chain of worktrees a task's beam setting is read through.
+// tasksetting.go tells dobbyengine's per-task lookup the chain of places a task's beam setting is read through:
+// the board's project links up from the entry, then the prime.
 
 package hubgeom
 
@@ -8,41 +9,127 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
-// TaskSettingChain returns the chain the per-task beam settings of the worktree slug are looked up through.
-// It lists the anchor of slug's worktree, then each parent's that ParentOf names, ending with the prime's;
-// an empty slug names the prime alone.
-// Each anchor's worktree name stands beside it, "" for the prime.
-// A worktree with no directory in the hub on this machine is left out, so its parent's value applies.
-// A cycle among the parents ends the walk at the prime.
-// A parent that does not read, or a worktree whose anchor does not resolve, is an error naming it.
+// TaskSettingChain returns the chain the per-task beam settings of slug are looked up through.
+// It builds the chain from one read of the board.
+// An empty slug names the prime alone.
+// The board's read or the chain's build failing is an error naming slug.
 func TaskSettingChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
+	if slug == "" {
+		return primeOnlyChain(prime), nil
+	}
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(prime.HubPath))
+	if err != nil {
+		return dobbyengine.TaskSettingChain{}, fmt.Errorf("hubgeom: read the board for the beam settings of %q: %w", slug, err)
+	}
+	return TaskSettingChainFromBoard(prime, tasks, slug)
+}
+
+// TaskSettingChainFromBoard returns the chain the per-task beam settings of slug are looked up through.
+// It serves a caller that already read the board's entries, passed as tasks.
+// The chain runs up the board's project links, nearest first:
+// the entry itself, then its project, then that project's project up to the root, and then the prime.
+// A task, note or plain project is a place of its board entry's values, and of its worktree's own files on this machine.
+// A beam, open or done, is a place of its worktree's own files, marked absent when its worktree is not on this machine.
+// A project link to a slug the board lacks, or a loop among the links, ends the walk at the prime.
+// A slug the board lacks keeps the walk through ParentOf, its worktree and each parent's on this machine;
+// a worktree absent here is left out of that walk.
+// An empty slug names the prime alone.
+// A present worktree whose anchor does not resolve, or a parent that does not read, is an error naming it.
+func TaskSettingChainFromBoard(prime *lymcwd.Location, tasks []boardengine.Task, slug string) (dobbyengine.TaskSettingChain, error) {
+	if slug == "" {
+		return primeOnlyChain(prime), nil
+	}
+	entries := make(map[string]boardengine.Task, len(tasks))
+	for _, task := range tasks {
+		entries[task.Slug] = task
+	}
+	if _, onBoard := entries[slug]; !onBoard {
+		return parentOfChain(prime, slug)
+	}
 	var chain dobbyengine.TaskSettingChain
 	seen := map[string]bool{}
+	for {
+		entry, onBoard := entries[slug]
+		if !onBoard || seen[slug] {
+			break
+		}
+		seen[slug] = true
+		anchor, present, err := worktreeAnchor(prime, slug)
+		if err != nil {
+			return dobbyengine.TaskSettingChain{}, err
+		}
+		place := dobbyengine.TaskSettingPlace{Name: slug, Anchor: anchor}
+		if entry.Kind == boardengine.KindProject && entry.Beam {
+			place.Absent = !present
+		} else {
+			place.Entry = true
+			place.RunSettings = entry.RunSettings
+			place.Account = entry.Account
+		}
+		chain.Places = append(chain.Places, place)
+		slug = entry.Project
+	}
+	chain.Places = append(chain.Places, primePlace(prime))
+	return chain, nil
+}
+
+// parentOfChain returns the chain of slug, which the board lacks, walked through ParentOf.
+// The head is a place with no entry values, so its worktree's own files never set beam.account,
+// and each parent's worktree on this machine follows it, then the prime.
+// A cycle among the parents ends the walk at the prime.
+func parentOfChain(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
+	var chain dobbyengine.TaskSettingChain
+	seen := map[string]bool{}
+	head := true
 	for slug != "" && !seen[slug] {
 		seen[slug] = true
-		root := fabricengine.WorktreePath(prime, slug)
-		_, err := os.Stat(root)
-		switch {
-		case err == nil:
-			worktree, err := lymcwd.NamedWorktree(prime.HubPath, slug)
-			if err != nil {
-				return dobbyengine.TaskSettingChain{}, fmt.Errorf("hubgeom: resolve the worktree of %q for its beam settings: %w", slug, err)
-			}
-			chain.Anchors = append(chain.Anchors, worktree.AnchorPath())
-			chain.Names = append(chain.Names, slug)
-		case !errors.Is(err, fs.ErrNotExist):
-			return dobbyengine.TaskSettingChain{}, fmt.Errorf("hubgeom: stat the worktree of %q for its beam settings: %w", slug, err)
+		anchor, present, err := worktreeAnchor(prime, slug)
+		if err != nil {
+			return dobbyengine.TaskSettingChain{}, err
 		}
+		if present || head {
+			chain.Places = append(chain.Places, dobbyengine.TaskSettingPlace{Name: slug, Anchor: anchor, Entry: head})
+		}
+		head = false
 		if slug, err = ParentOf(prime, slug); err != nil {
 			return dobbyengine.TaskSettingChain{}, err
 		}
 	}
-	chain.Anchors = append(chain.Anchors, prime.AnchorPath())
-	chain.Names = append(chain.Names, "")
+	chain.Places = append(chain.Places, primePlace(prime))
 	return chain, nil
+}
+
+// worktreeAnchor returns the anchor of the worktree slug on this machine, and whether it is here.
+// A worktree with no directory in the hub is absent, with an empty anchor.
+// A directory whose anchor does not resolve is an error naming slug.
+func worktreeAnchor(prime *lymcwd.Location, slug string) (anchor string, present bool, err error) {
+	_, err = os.Stat(fabricengine.WorktreePath(prime, slug))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("hubgeom: stat the worktree of %q for its beam settings: %w", slug, err)
+	}
+	worktree, err := lymcwd.NamedWorktree(prime.HubPath, slug)
+	if err != nil {
+		return "", false, fmt.Errorf("hubgeom: resolve the worktree of %q for its beam settings: %w", slug, err)
+	}
+	return worktree.AnchorPath(), true, nil
+}
+
+// primeOnlyChain is the chain of the prime alone.
+func primeOnlyChain(prime *lymcwd.Location) dobbyengine.TaskSettingChain {
+	return dobbyengine.TaskSettingChain{Places: []dobbyengine.TaskSettingPlace{primePlace(prime)}}
+}
+
+// primePlace is the prime's place, read from the prime's worktree files.
+func primePlace(prime *lymcwd.Location) dobbyengine.TaskSettingPlace {
+	return dobbyengine.TaskSettingPlace{Anchor: prime.AnchorPath()}
 }

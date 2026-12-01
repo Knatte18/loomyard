@@ -16,6 +16,28 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
+// TestTickStartsRunsBeforeATickReadsARunsSettings pins that every tick calls TickStarts ahead of its setting reads.
+func TestTickStartsRunsBeforeATickReadsARunsSettings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	h := newPassHarness(t)
+	var calls []string
+	h.d.deps.TickStarts = func() { calls = append(calls, "tick starts") }
+	h.d.deps.LandNotice = func(string) (bool, error) {
+		calls = append(calls, "land notice")
+		return false, nil
+	}
+	h.fake.runs = []RunView{{Slug: "task", State: runStateRunning, Producer: producerRunShed}}
+
+	h.tick(false)
+	h.tick(false)
+
+	if want := []string{"tick starts", "land notice", "tick starts", "land notice"}; !slices.Equal(calls, want) {
+		t.Errorf("calls over two ticks = %q; want %q", calls, want)
+	}
+}
+
 func TestLandNotices(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

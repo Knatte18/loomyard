@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -106,12 +107,14 @@ func TestBeamModes(t *testing.T) {
 			PullRequest:     boardengine.SettingValue{Value: "review"},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
+			Account:         boardengine.SettingValue{Value: "default"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
 			Autonomy:          boardengine.SettingValue{Value: "full", SetBy: beam},
 			PullRequest:       boardengine.SettingValue{Value: "trail", SetBy: beam},
 			WindowPlacement:   boardengine.SettingValue{Value: "next", SetBy: boardengine.MachineSubject},
 			MaxRuns:           boardengine.SettingValue{Value: "2", SetBy: beam},
+			Account:           boardengine.SettingValue{Value: "default"},
 			ParentBranch:      primeBranch,
 			PullRequestNumber: 12,
 			PullRequestURL:    pullRequestURL,
@@ -124,6 +127,42 @@ func TestBeamModes(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// TestBeamModes_AnAccountReachingAnAbsentBeamIsNotRead pins a beam under a beam whose worktree is not on this machine.
+// Its account is marked unread with an info line and no failed-read warning, and its other settings still read.
+// It captures the process-global logger, so it is not parallel.
+func TestBeamModes_AnAccountReachingAnAbsentBeamIsNotRead(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	l := h.Location
+	const beam = "bm-beam"
+	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
+	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
+	if err != nil {
+		t.Fatalf("lymcwd.Resolve(beam pair): %v", err)
+	}
+	writeBeamFile(t, beamLocation.AnchorPath(), "autonomy: full\n")
+	writeFile(t, filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
+		`{"id":0,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
+		`{"id":1,"slug":"`+beam+`","title":"Beam","kind":"project","labels":["bug"],"beam":true,"project":"far-beam"}]}`)
+	logs := logcapture.CaptureVerbose(t)
+
+	got, err := hubgeom.BeamModes(h.BoardDir(), []string{beam})
+	if err != nil {
+		t.Fatalf("BeamModes() error = %v; want nil", err)
+	}
+	mode := got.Beams[beam]
+	if want := (boardengine.SettingValue{Unread: true}); mode.Account != want {
+		t.Errorf("BeamModes() account = %+v; want %+v", mode.Account, want)
+	}
+	if want := (boardengine.SettingValue{Value: "full", SetBy: beam}); mode.Autonomy != want {
+		t.Errorf("BeamModes() autonomy = %+v; want %+v", mode.Autonomy, want)
+	}
+	if !strings.Contains(logs.String(), "the account reaches a beam not on this machine") || strings.Contains(logs.String(), "a beam setting did not read") {
+		t.Errorf("log lacks the absent-beam line, or warns of a failed read:\n%s", logs.String())
 	}
 }
 
@@ -186,12 +225,14 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			PullRequest:     boardengine.SettingValue{Value: "review"},
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
+			Account:         boardengine.SettingValue{Value: "default"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
 			Autonomy:        unread,
 			PullRequest:     boardengine.SettingValue{Value: "trail", SetBy: beam},
 			WindowPlacement: unread,
 			MaxRuns:         unread,
+			Account:         boardengine.SettingValue{Value: "default"},
 			ParentBranch:    primeBranch,
 		}},
 		Hub: boardengine.HubSettings{GateSlots: unread, MaxRuns: boardengine.SettingValue{Value: "8"}, DefaultProfilesUnread: true},

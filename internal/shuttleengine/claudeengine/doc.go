@@ -80,7 +80,8 @@
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
 // no path falls back to `default` or to another number.
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
-// PickAccount resolves a new worktree's row, and DropAccount removes the row of a worktree that goes.
+// PickAccount resolves the row of a worktree being made or taken over.
+// HeldAccount reads a worktree's row, and DropAccount removes the row of a worktree that goes.
 // A pick takes, among the logged-in registered accounts with headroom, the one with the most quota left.
 // An account's use is its highest used percentage over its unexpired windows, every window weighed,
 // and an unread account counts as unused; a tie goes to the lower number.

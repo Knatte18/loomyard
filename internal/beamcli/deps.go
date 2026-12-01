@@ -413,7 +413,8 @@ func hubLandDeps(prime *lymcwd.Location) landDeps {
 			}
 			return pair.HeadSHA()
 		},
-		// The beam's own worktree's beam.yaml files apply first and its parents' after, as for a run landing the beam.
+		// The lookup runs up the board's project chain from the beam to the prime, as for a run landing the beam.
+		// The beam's own worktree's beam.yaml files apply first.
 		PullRequestMode: func(slug string) (string, bool, error) {
 			chain, err := hubgeom.TaskSettingChain(prime, slug)
 			if err != nil {

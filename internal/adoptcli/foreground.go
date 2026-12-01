@@ -125,7 +125,9 @@ func runForeground(deps adoptDeps, req request, steps io.Writer) (outcome, error
 			return finish(stopWith("re-run `"+rerun+"`", "lym adopt: add the pair of %s: %s", slug, addError(slug, rerun, err)))
 		}
 		outcomes[slug].PairAdded = true
-		deps.PickAccount(slug)
+		if err := deps.ResolveAccount(slug); err != nil {
+			return finish(stopWith("fix what the refusal names, then re-run `"+rerun+"`", "lym adopt: the pair of %s holds no Claude account: %w", slug, err))
+		}
 	}
 	printStep(steps, "pairs")
 
@@ -298,7 +300,10 @@ func movedRun(hold boardengine.Hold, registry boardengine.Registry, identity mac
 // The runs are the open runs under the adopted beams, and under root when rootAdopted, judged by `movedRun` over hold.
 // A run whose pair this machine lacks gets it from origin first.
 // A beam under an adopted root that keeps its own owner on another machine is reported as owned elsewhere and left.
-// A refused pair add or a failed takeover ends the adopt, naming the run, the error and the hold's re-run.
+// A task it takes over has its Claude account resolved afresh first, whether or not its pair was already here.
+// So has a beam whose pair it adds; a beam whose pair was here resolves its account at its next launch.
+// A refused pair add, a refused account or a failed takeover ends the adopt.
+// The error names the run, the cause and the hold's re-run.
 func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owners, identity machinename.Identity, adopted []string, rootAdopted bool, outcomes map[string]*slugOutcome) error {
 	rerun := rerunOf(holdSubjectNames(hold))
 	open, err := movedRuns(deps, owners, adopted, rootAdopted, deps.OriginRun)
@@ -323,12 +328,19 @@ func takeOverRuns(deps adoptDeps, hold boardengine.Hold, owners boardengine.Owne
 		if !movedRun(hold, owners.Registry, identity, subject, run.Slug, run.Takeover) {
 			continue
 		}
-		if !deps.LocalPair(run.Slug) {
+		adding := !deps.LocalPair(run.Slug)
+		if adding {
 			if _, err := deps.AddPair(run.Slug); err != nil {
 				return stopWith("re-run `"+rerun+"`", "lym adopt: add the pair of the moved run %s: %s", run.Slug, addError(run.Slug, rerun, err))
 			}
 			out.PairAdded = true
-			deps.PickAccount(run.Slug)
+		}
+		// A task's launch keeps the row it finds, so a task is resolved here.
+		// A local beam pair's own files may be behind origin until the takeover, and its launch resolves them anyway.
+		if adding || !(entry.IsProject && entry.Beam) {
+			if err := deps.ResolveAccount(run.Slug); err != nil {
+				return stopWith("fix what the refusal names, then re-run `"+rerun+"`", "lym adopt: the pair of the moved run %s holds no Claude account, so it was not taken over: %w", run.Slug, err)
+			}
 		}
 		if _, err := deps.TakeOver(run.Slug, subject); err != nil {
 			return stopWith("re-run `"+rerun+"`", "lym adopt: the takeover of run %s failed: %w", run.Slug, err)

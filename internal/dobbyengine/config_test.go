@@ -180,7 +180,7 @@ func TestAutonomyLevels_EveryCheckingPathTakesTheThreeLevels(t *testing.T) {
 			writeBeamLayer(t, board, ConfigTemplate())
 			writeBeamLayer(t, anchor, tt.document)
 
-			got, lookupErr := LookupAutonomy(TaskSettingChain{Anchors: []string{anchor}})
+			got, lookupErr := LookupAutonomy(anchorChain(anchor))
 			if got != tt.want || got.On() != tt.wantOn {
 				t.Errorf("LookupAutonomy() = %q with On %v; want %q with On %v", got, got.On(), tt.want, tt.wantOn)
 			}

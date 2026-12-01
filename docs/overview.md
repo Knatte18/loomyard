@@ -1426,7 +1426,8 @@ User-facing modules each get one `lym <module>` namespace:
   The fixer settles a conflict or a failing tree and aligns the task to what the parent brought in.
   It writes the merge record with the aligned tip, and the Code-Perch then reviews the task's code against that.
   `PR-Review` lands the task through a GitHub pull request when the resolver says so.
-  The resolver decides from the landing run's `beam.pull_request`, which the per-task lookup reads from the run's worktree up,
+  The resolver decides from the landing run's `beam.pull_request`,
+  which the per-task lookup reads up the board's project chain from the run's entry,
   and from GitHub's rules for the parent branch.
   The row pushes the task branch and opens or finds the pull request.
   A re-entry whose record holds another gated head than the task head leaves that push to the wait, behind its gate.

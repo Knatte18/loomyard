@@ -51,6 +51,15 @@
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
+// It also shows each entry's resolved account after the labels, as `account <value>`.
+// The cell is marked `(inherited)` when a place above the entry sets the value.
+// A task's cell may end in `, runs on <n>`, for a task whose worktree is on this machine.
+// It does so when that worktree runs under another account than the value, or under `auto`.
+// A beam whose worktree is on another machine stops the lookup,
+// and the cell reads `account unresolved (beam <slug> not on this machine)`.
+// A lookup that fails reads `account not read`.
+// `find --text` and a run under `--board-path` show no account column.
+// A plain project's `run_settings` hold only the `beam` module's per-task keys other than account.
 // A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe raddle.
 // `set-status` with a null status on a draft project releases its draft member tasks in the same write.
 //

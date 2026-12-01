@@ -25,6 +25,8 @@ const sketchesHeading = "sketches:"
 // An entry that waits on a dependency not yet met then shows "after" and those dependencies' slugs, joined by commas;
 // the column is left out when no entry waits.
 // A released task then shows "q" and its place in its release queue, a column left out when no entry is queued.
+// An entry that has a cell in accounts, by slug, then shows it in an account column after the labels;
+// the column is left out when accounts holds no cell for any entry, and nil holds none.
 // Each column is padded to its widest value, and a line ends with "[<status>]" when the entry's status is set.
 // The Sketches follow every other entry, in the order given, under a sketches: line.
 // The handle column is left out when no entry has a handle.
@@ -32,8 +34,8 @@ const sketchesHeading = "sketches:"
 // and it is left out when every entry is normal.
 // The ages are as of now, blank for an unknown date, and each age column is left out when no entry has that date.
 // Empty input renders as the empty string.
-func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
-	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, afterWidth, queueWidth int
+func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, now time.Time) string {
+	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, accountWidth, afterWidth, queueWidth int
 	for _, t := range tasks {
 		handleWidth = max(handleWidth, utf8.RuneCountInString(t.Handle))
 		kindWidth = max(kindWidth, utf8.RuneCountInString(t.Kind))
@@ -43,6 +45,7 @@ func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
 		slugWidth = max(slugWidth, utf8.RuneCountInString(t.Slug))
 		titleWidth = max(titleWidth, utf8.RuneCountInString(t.Title))
 		labelsWidth = max(labelsWidth, utf8.RuneCountInString(strings.Join(t.Labels, ",")))
+		accountWidth = max(accountWidth, utf8.RuneCountInString(accounts[t.Slug]))
 		afterWidth = max(afterWidth, utf8.RuneCountInString(afterText(t)))
 		queueWidth = max(queueWidth, len(queueText(t)))
 	}
@@ -66,6 +69,9 @@ func RenderCompact(tasks []boardengine.BriefTask, now time.Time) string {
 		line += pad(t.Slug, slugWidth) + columnGap +
 			pad(t.Title, titleWidth) + columnGap +
 			pad(strings.Join(t.Labels, ","), labelsWidth)
+		if accountWidth > 0 {
+			line += columnGap + pad(accounts[t.Slug], accountWidth)
+		}
 		if afterWidth > 0 {
 			line += columnGap + pad(afterText(t), afterWidth)
 		}

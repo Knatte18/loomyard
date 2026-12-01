@@ -136,8 +136,8 @@ type outcome struct {
 // With noOrch set it starts the dobby and leaves the orch down.
 // LandingHeld reports whether the pawl run of the beam slug holds the beam's landing hold.
 // The hold keeps the beam's steps from running; nil reads as no hold.
-// PickAccount picks the Claude account of a worktree the adopt added a pair for;
-// a failed pick is logged by the seam and never fails the adopt.
+// ResolveAccount resolves afresh the Claude account of a worktree the adopt added a pair for or takes a task over in.
+// It picks among this machine's registered accounts, and its refusal stops the adopt.
 // PrimeName is the prime worktree's directory name.
 // Now reads the clock the hold is stamped with.
 type adoptDeps struct {
@@ -150,7 +150,7 @@ type adoptDeps struct {
 	OriginRun      func(slug, parent string) (shedengine.Status, bool, error)
 	LocalPair      func(slug string) bool
 	AddPair        func(slug string) (fabriclayout.AddResult, error)
-	PickAccount    func(slug string)
+	ResolveAccount func(slug string) error
 	WriteAdopt     func(req boardengine.AdoptRequest) (boardengine.AdoptWrite, error)
 	TakeOver       func(slug, subject string) (fabriclayout.TakeOverResult, error)
 	CatchUp        func() error

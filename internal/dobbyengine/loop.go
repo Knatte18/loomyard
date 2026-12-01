@@ -107,6 +107,9 @@ type Deps struct {
 	Locked func() error
 	// ProbeInterval is batten's `notice_probe_s`; a value below one second is floored to it with one Warn.
 	ProbeInterval time.Duration
+	// TickStarts runs at the head of each tick, before the tick calls another seam,
+	// so a seam can drop what it read for the last tick; nil does nothing.
+	TickStarts func()
 	// Tick is an extra per-tick hook that runs after the scheduling steps.
 	// It reports whether anything it drives is in flight for the loop's backoff; a nil Tick does nothing.
 	Tick func(ctx context.Context, in TickInput) (inFlight bool, err error)
@@ -214,7 +217,7 @@ type Deps struct {
 	// BeamDescribe are the seams of the beam's description rewrite after a member landing; a nil Record rewrites nothing.
 	BeamDescribe BeamDescribeDeps
 	// LandNotice reports whether beam.land_notice is on for the run slug.
-	// It reads through the per-task lookup from the run's worktree up.
+	// It reads through the per-task lookup up the board's project chain from the run's entry.
 	// A nil LandNotice reads every run as off.
 	LandNotice func(slug string) (bool, error)
 	// SettleFronts settles the front tasks of this dobby's worktree, running the land action of each one that landed.
@@ -762,6 +765,9 @@ func (d *daemon) standingMove() string {
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
 // The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
 func (d *daemon) tick(ctx context.Context, now time.Time) error {
+	if d.deps.TickStarts != nil {
+		d.deps.TickStarts()
+	}
 	d.sleepWatch.Observe(now, d.deps.Awake())
 	seen := d.sleepWatch.Sleeps()
 	err := UpdateState(d.geom.StatePath, func(s *State) error {

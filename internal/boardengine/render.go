@@ -223,6 +223,7 @@ const (
 	columnOwner      = "Owner"
 	columnAfter      = "After"
 	columnQueue      = "Queue"
+	columnAccount    = "Account"
 	columnAgeRevised = "Age" + cellBreak + "Revised"
 	columnLabels     = "Labels"
 )
@@ -596,6 +597,7 @@ func atxHeading(line string) (level int, rest string) {
 // projectFacts is the line naming project's slug, its age as of the render time and its effective owner.
 // The slug links to its design doc when the project has a body.
 // The age is left out when the created date is unknown.
+// A plain project's own account follows the age when it sets one; a beam keeps its account in its beam.yaml.
 // The root's line names only the prime owner, since the root has no board entry to give it a slug or an age.
 func (b boardView) projectFacts(project Task) string {
 	if project.Slug == "" {
@@ -604,6 +606,9 @@ func (b boardView) projectFacts(project Task) string {
 	parts := []string{slugCell(project, b.out.DesignPrefix)}
 	if age := FormatAge(project.Created, b.now); age != "" {
 		parts = append(parts, "Age "+age)
+	}
+	if project.Account != "" {
+		parts = append(parts, accountLabel+" "+codeSpan(project.Account))
 	}
 	return strings.Join(append(parts, "Owner "+primeOwnerText(b.ownerOf(project.Slug))), " · ")
 }
@@ -697,7 +702,7 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 		lead = append(lead, columnPriority)
 	}
 	// The slug goes second among the middle columns, right after the entry.
-	header := append(append(lead, slices.Insert(slices.Clone(table.columns), 1, columnSlug)...), columnAgeRevised, columnLabels)
+	header := append(append(lead, slices.Insert(slices.Clone(table.columns), 1, columnSlug)...), columnAccount, columnAgeRevised, columnLabels)
 	lines := []string{tableRow(header), tableRow(slices.Repeat([]string{"---"}, len(header)))}
 	for _, twl := range entries {
 		row := []string{cellText(twl.Handle)}
@@ -705,7 +710,7 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 			row = append(row, priorityCell(twl.Priority))
 		}
 		row = append(row, slices.Insert(table.cells(twl.Task), 1, slugColumnCell(twl.Task, b.out.DesignPrefix))...)
-		row = append(row, ageCell(twl.Task, b.now), labelsCell(twl.Task, b.out.Types))
+		row = append(row, accountCell(twl.Task), ageCell(twl.Task, b.now), labelsCell(twl.Task, b.out.Types))
 		lines = append(lines, tableRow(row))
 	}
 	return append(lines, "")
@@ -985,6 +990,14 @@ func runFieldLines(t Task) []string {
 		lines = append(lines, onLandKey+": "+t.OnLand)
 	}
 	return lines
+}
+
+// accountCell is the account the entry itself names, as a code span, empty when it names none.
+func accountCell(t Task) string {
+	if t.Account == "" {
+		return ""
+	}
+	return codeSpan(t.Account)
 }
 
 // settingLines is one `<module>: <key path> <value>` line per leaf of a task's run settings.

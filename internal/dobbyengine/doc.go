@@ -260,14 +260,16 @@
 //   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`
 //     and `beam.plan_ahead` are per-task settings, read only through LookupPullRequest, LookupLandNotice,
 //     LookupAutonomy, LookupRunWatch, LookupWindowPlacement, LookupPlanAhead and LookupWithSource.
-//     LookupPlanAhead reads the task's board run_settings first, since it is read before the task has a worktree.
-//     LookupWithSource also names the worktree of the chain whose own files set the value, or TemplateSource.
-//     A task's value is the one its own worktree's files set, else each parent worktree's own value up to the prime,
-//     else the template's.
+//     LookupWithSource also names the place of the chain that set the value, or TemplateSource.
+//     The chain's places run up the board's project links, nearest first, and the first that sets the key decides.
+//     A board entry's place reads its worktree's own files on this machine, then its run_settings' beam key.
+//     A beam's place and the prime's read their worktree's own files; a beam not on this machine is passed over.
+//     With no place setting it, the template's value applies.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
 //   - `beam.account` is a per-task setting read only through LookupAccount.
-//     A task's own worktree files never set it, so a task takes the value of the beams above it and the prime's.
-//     LookupAccount also names the file that set the value, or the template.
+//     A board entry's place sets it through the entry's account field, never through its worktree's files.
+//     A beam not on this machine stops its lookup with an AccountBeamAbsentError naming the beam and the ways forward.
+//     LookupAccount also names the place that set the value: a file, a board entry, or the template.
 //   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
 //     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
 //     and drop it from the default file.

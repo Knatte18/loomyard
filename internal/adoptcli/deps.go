@@ -84,7 +84,7 @@ func hubDepsAs(prime *lymcwd.Location, machine func() (string, error)) (adoptDep
 		AddPair: func(slug string) (fabriclayout.AddResult, error) {
 			return topology.Add(prime, slug, fabricengine.AddOptions{})
 		},
-		PickAccount: func(slug string) { battencli.PickWorktreeAccount(prime, slug, false) },
+		ResolveAccount: func(slug string) error { return battencli.ResolveWorktreeAccount(prime, slug, false) },
 		WriteAdopt: func(req boardengine.AdoptRequest) (boardengine.AdoptWrite, error) {
 			own, err := boardengine.EnsureIdentity()
 			if err != nil {

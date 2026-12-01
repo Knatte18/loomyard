@@ -333,7 +333,7 @@ func rollBack(path string, snap fileSnapshot, cause error) error {
 // defaultDeniedError words the refusal of a write of key, which module's board file never takes.
 // The way forward is the prime's own worktree file, whose value every worktree below the prime inherits.
 func defaultDeniedError(module configreg.Module, key string) error {
-	return fmt.Errorf("%s takes no value from the hub's default file: a task's value comes from its own worktree up to the prime, and the prime's own value is the hub's; way forward: run \"lym config %s --set %s=<value>\" from the hub's prime worktree",
+	return fmt.Errorf("%s takes no value from the hub's default file: a task's value is read up the board's project chain to the prime, and the prime's own value is the hub's; way forward: run \"lym config %s --set %s=<value>\" from the hub's prime worktree",
 		configengine.KeyName(module.Name, key), module.Name, key)
 }
 

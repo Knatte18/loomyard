@@ -19,7 +19,7 @@ import (
 type BeamModes struct {
 	// Machine names the machine the settings were read on, empty when its name did not read.
 	Machine string
-	// Root holds the root's settings, read from the prime's worktree up; its landing facts stay empty.
+	// Root holds the root's settings, read from the prime's worktree; its landing facts stay empty.
 	Root BeamMode
 	// Beams holds each beam's settings and landing facts by slug.
 	// A beam whose worktree is not on this machine, or could not be looked up, is absent.
@@ -40,6 +40,8 @@ type BeamMode struct {
 	WindowPlacement SettingValue
 	// MaxRuns is beam.max_runs, the most runs the worktree drives at once, as the worktree's own config resolves it.
 	MaxRuns SettingValue
+	// Account is beam.account as it resolves for the root or the beam itself: default, auto or an account number.
+	Account SettingValue
 	// ParentBranch is the branch the beam lands on.
 	// It is empty when the beam's origin record is not on this machine or did not read.
 	ParentBranch string
@@ -51,7 +53,7 @@ type BeamMode struct {
 
 // settings returns the mode's settings in the order the board files show them, the order of settingLabels.
 func (m BeamMode) settings() []SettingValue {
-	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns}
+	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account}
 }
 
 // HubSettings are the settings the hub holds once for every beam, as read on this machine.
@@ -129,6 +131,7 @@ const (
 	pullRequestLabel     = "PR setting"
 	windowLabel          = "Window"
 	maxRunsLabel         = "Max runs"
+	accountLabel         = "Account"
 	parentBranchLabel    = "Parent branch"
 	beamPRLabel          = "Beam PR"
 	gateSlotsLabel       = "Gate slots"
@@ -138,7 +141,7 @@ const (
 )
 
 // settingLabels label a BeamMode's settings, in the order its settings method returns them.
-var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel}
+var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel, accountLabel}
 
 // settingsHeading is the heading of the README's Settings section.
 const settingsHeading = "Settings"

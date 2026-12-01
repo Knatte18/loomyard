@@ -982,6 +982,43 @@ func TestDobbyGateHolders(t *testing.T) {
 	}
 }
 
+// TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick pins how long the run settings seams keep a board reading.
+// They keep it until the next tick starts.
+func TestHubDobbyDeps_RunSettingsReadTheBoardOncePerTick(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h, deps := landingHub(t)
+	if on, err := deps.LandNotice("b"); on || err != nil {
+		t.Fatalf("LandNotice(b) with no place setting it = %v, %v; want false, nil", on, err)
+	}
+	board := `{"version":1,"entries":[` +
+		`{"id":0,"slug":"p","title":"p","kind":"project","labels":["bug"],"run_settings":{"beam":{"land_notice":"on","run_watch":"rows","autonomy":"full"}}},` +
+		`{"id":1,"slug":"b","title":"b","kind":"project","labels":["bug"],"beam":true,"project":"p"}]}`
+	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
+		t.Fatalf("write board.json: %v", err)
+	}
+	if level, err := deps.RunWatch.Level("b"); level != "stops" || err != nil {
+		t.Errorf("RunWatch.Level(b) within the tick that read the board = %q, %v; want stops, nil", level, err)
+	}
+	if level, err := deps.Severe.Level("b"); level != dobbyengine.AutonomyOff || err != nil {
+		t.Errorf("Severe.Level(b) within the tick that read the board = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyOff)
+	}
+
+	deps.TickStarts()
+
+	if level, err := deps.Severe.Level("b"); level != dobbyengine.AutonomyFull || err != nil {
+		t.Errorf("Severe.Level(b) in the next tick = %q, %v; want %q, nil", level, err, dobbyengine.AutonomyFull)
+	}
+
+	if on, err := deps.LandNotice("b"); !on || err != nil {
+		t.Errorf("LandNotice(b) in the next tick = %v, %v; want true, nil", on, err)
+	}
+	if level, err := deps.RunWatch.Level("b"); level != "rows" || err != nil {
+		t.Errorf("RunWatch.Level(b) in the next tick = %q, %v; want rows, nil", level, err)
+	}
+}
+
 func TestHubDobbyDeps_LandNoticeReadsTheRunsWorktreeLayer(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

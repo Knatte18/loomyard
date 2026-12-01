@@ -42,7 +42,7 @@ func BoardSettingKeys() map[string][]string {
 	return map[string][]string{
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
-			dobbyengine.HubMaxRunsKey,
+			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey},
@@ -110,26 +110,26 @@ func primeOfBoard(boardDir string) (*lymcwd.Location, error) {
 	return prime, nil
 }
 
-// readRootMode reads the root's settings from the prime's worktree up.
+// readRootMode reads the root's settings, its per-task ones from the prime's worktree alone.
 func readRootMode(prime *lymcwd.Location, desktop boardengine.SettingValue) boardengine.BeamMode {
 	mode := readTaskSettings(prime, "", desktop)
 	mode.MaxRuns = readMaxRuns(prime, boardengine.RootSubject)
 	return mode
 }
 
-// readTaskSettings reads the per-task settings from the worktree of the beam slug up, the prime's for an empty slug.
+// readTaskSettings reads the per-task settings of the beam slug up its project chain, the prime's for an empty slug.
 // A chain that does not build marks each of them unread with a warning.
 func readTaskSettings(prime *lymcwd.Location, slug string, desktop boardengine.SettingValue) boardengine.BeamMode {
 	chain, err := TaskSettingChain(prime, slug)
 	if err != nil {
 		logger.Warn("hubgeom: the beam settings did not read, the board files show them as not read", "beam", slug, "error", err)
 		unread := boardengine.SettingValue{Unread: true}
-		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread}
+		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread, Account: unread}
 	}
 	return readBeamSettings(chain, desktop)
 }
 
-// readBeamMode reads the beam slug's settings from its worktree up.
+// readBeamMode reads the beam slug's settings, its per-task ones up its project chain.
 // It also reads the parent branch its origin record names and the pull request its landing record names.
 // A read that fails costs only the values it feeds, with a warning.
 // A beam whose worktree is not on this machine is errBeamWorktreeAbsent.
@@ -165,8 +165,8 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 	return mode, nil
 }
 
-// readBeamSettings reads beam.autonomy, beam.pull_request and beam.window_placement over chain.
-// Each value carries the worktree whose own files set it.
+// readBeamSettings reads beam.autonomy, beam.pull_request, beam.window_placement and beam.account over chain.
+// Each value carries the place that set it.
 // Autonomy reads as off, on or full.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
 func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.SettingValue) boardengine.BeamMode {
@@ -182,22 +182,29 @@ func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.Se
 		Autonomy:        autonomy,
 		PullRequest:     readBeamSetting(chain, dobbyengine.PullRequestKey),
 		WindowPlacement: window,
+		Account:         readBeamSetting(chain, dobbyengine.AccountKey),
 	}
 }
 
 // readBeamSetting reads the per-task key over chain.
-// The value's SetBy is the slug of the worktree that set it, and the root's subject stands for the prime.
+// The value's SetBy is the slug of the place that set it, and the root's subject stands for the prime.
 // SetBy is empty when the template decides.
 // A failed read is marked unread with a warning.
+// A beam.account read may reach a beam whose worktree is not on this machine.
+// It is marked unread with an info line, since a hub that spans machines expects it.
 func readBeamSetting(chain dobbyengine.TaskSettingChain, key string) boardengine.SettingValue {
-	value, anchor, err := dobbyengine.LookupWithSource(chain, key)
+	value, source, err := dobbyengine.LookupWithSource(chain, key)
+	if beam, absent := dobbyengine.IsAccountBeamAbsent(err); absent {
+		logger.Info("hubgeom: the account reaches a beam not on this machine, the board files show it as not read", "beam", beam)
+		return boardengine.SettingValue{Unread: true}
+	}
 	if err != nil {
 		logger.Warn("hubgeom: a beam setting did not read, the board files show it as not read", "key", configengine.KeyName(dobbyengine.ConfigSpec().Name, key), "error", err)
 		return boardengine.SettingValue{Unread: true}
 	}
 	setting := boardengine.SettingValue{Value: value}
-	if anchor != dobbyengine.TemplateSource {
-		setting.SetBy = chain.Names[anchor]
+	if source != dobbyengine.TemplateSource {
+		setting.SetBy = chain.Places[source].Name
 		if setting.SetBy == "" {
 			setting.SetBy = boardengine.RootSubject
 		}

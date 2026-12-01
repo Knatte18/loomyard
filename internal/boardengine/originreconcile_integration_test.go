@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -246,11 +247,12 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		publishBoard(t, h, boardkit.BoardFile(entryJSON("ghost", "")))
 		originBoard(t, h, entryJSON("ghost", done))
 		recorder := &teardownRecorder{}
-		lsRemotes := 0
+		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
+		var lsRemotes atomic.Int32
 
 		report := reconcileHub(t, h, fabriclayout.ReconcileScope{}, recorder.seams(t, h), fabricengine.ReconcileOptions{CallHook: func(args []string) {
 			if args[0] == "ls-remote" {
-				lsRemotes++
+				lsRemotes.Add(1)
 			}
 		}})
 
@@ -261,8 +263,8 @@ func TestReconcileOrigin_EndedRuns(t *testing.T) {
 		if outcome.State != fabriclayout.EntryEnded || outcome.Local || outcome.Removed || outcome.Busy || outcome.Error != "" {
 			t.Errorf("entry = %+v; want ended with nothing local, nothing removed and no error", outcome)
 		}
-		if lsRemotes != 2 {
-			t.Errorf("ls-remote calls = %d; want 2", lsRemotes)
+		if got := lsRemotes.Load(); got != 2 {
+			t.Errorf("ls-remote calls = %d; want 2", got)
 		}
 		if strings.Contains(report.Summary(), "ghost") {
 			t.Errorf("Summary = %q; want an entry with no local pair left out", report.Summary())
@@ -759,11 +761,12 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		running := boardkit.BoardFile(entryJSON("neve", fmt.Sprintf(`,"status":%q`, boardengine.RunStatus("running", "Implementer"))))
 		local := gitkit.CommitFile(t, board, boardengine.BoardFileRel(), running, "neve runs")
 		originHead := gitkit.CommitOnBare(t, h.RecordsBare, branch, boardengine.BoardFileRel(), boardkit.BoardFile(entryJSON("neve", `,"status":"done"`)), "neve done")
-		lsRemotes := 0
+		// The two ls-remote calls run in goroutines of their own, so the counter is atomic.
+		var lsRemotes atomic.Int32
 
 		report, err := fabricengine.ReconcileOrigin(h.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{CallHook: func(args []string) {
 			if args[0] == "ls-remote" {
-				lsRemotes++
+				lsRemotes.Add(1)
 			}
 		}})
 
@@ -785,8 +788,8 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		if tagged != 1 {
 			t.Errorf("tag_created entries = %d; want one per set-aside tag", tagged)
 		}
-		if lsRemotes != 2 {
-			t.Errorf("ls-remote calls = %d; want 2", lsRemotes)
+		if got := lsRemotes.Load(); got != 2 {
+			t.Errorf("ls-remote calls = %d; want 2", got)
 		}
 	})
 

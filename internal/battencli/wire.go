@@ -1167,8 +1167,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 				if err := c.refuseHeldMember(ctx, location, slug, holdPrime); err != nil {
 					return err
 				}
-				// A row re-entered after a crash between Add and the pick gets its account here, and one with an entry keeps it.
-				c.pickAccount(location, slug, true)
+				// This row is re-entered over a complete pair by a rebuild, or by a resume after a crash or a refusal.
+				// It keeps the account row the pair holds, and resolves one only for a pair that holds none.
+				if err := c.resolveAccount(location, slug, true); err != nil {
+					return err
+				}
 				return reconcileTaskPair(location, slug)
 			}
 			cfg, err := fabricengine.LoadConfig(fabricengine.ConfigDirs(location))
@@ -1215,6 +1218,11 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 					return err
 				}
 			}
+			// The slug's old row goes before the add:
+			// after a refusal or a crash past the add, the re-entry over the complete pair keeps whatever row the slug holds.
+			if err := c.dropAccountRow(location, slug); err != nil {
+				return err
+			}
 			_, err = top.Add(location, slug, fabricengine.AddOptions{Parent: parent, Anchor: anchor, Hold: holdPrime, BackoffSleep: c.backoffSleep})
 			logger.Info("battencli: create worktree", "slug", slug)
 			if err != nil {
@@ -1228,7 +1236,9 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 			if err := reconcileTaskPair(location, slug); err != nil {
 				return err
 			}
-			c.pickAccount(location, slug, false)
+			if err := c.resolveAccount(location, slug, false); err != nil {
+				return err
+			}
 			// Add pushes nothing; the new pair goes out through a detached push the run never waits on.
 			// A failed spawn leaves the branches local for the pair's next detached push, so it only warns.
 			if taskLocation, err := locateTask(); err != nil {
@@ -1753,7 +1763,8 @@ func (c *battenCLI) wire(location *lymcwd.Location, slug string) error {
 	env.Command = c.commandDeps(location, slug, executable, locateTask)
 
 	c.beam = hubLandingSeams(location, slug)
-	c.pickAccount = PickWorktreeAccount
+	c.resolveAccount = ResolveWorktreeAccount
+	c.dropAccountRow = dropWorktreeAccountRow
 	c.clientAttached = func() (bool, error) {
 		taskLocation, err := locateTask()
 		if err != nil {

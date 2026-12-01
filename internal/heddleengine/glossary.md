@@ -5,6 +5,7 @@ Use these terms with the operator, on the board and in records.
 When someone uses a word a line rules out, or a term in another sense than its line gives, name the term and its line.
 A term settled that this list lacks is added here, in lym's repository at `internal/heddleengine/glossary.md`.
 
+- **account**: one Claude login on a machine: `default`, the login in `~/.claude`, or a number `<n>`, the login in `~/.claude-account<n>`; a board entry names one, or `auto`. Never: profile, plan.
 - **board**: the hub's list of entries. Never: backlog, tracker.
 - **entry**: one item on the board, a task, a note or a project. Never: card, kort, ticket, issue.
 - **task**: an entry a run works; only the operator makes or promotes one. Never: card, job.

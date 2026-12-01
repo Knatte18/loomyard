@@ -4,6 +4,8 @@
 package claudeengine
 
 import (
+	"fmt"
+
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -33,6 +35,24 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 	}
 	_, err = c.settleRow(claude, mode, c.accountSetting)
 	return err
+}
+
+// HeldAccount implements shuttleengine.AccountKeeper.
+// It reads the told worktree's row from the account file; a row that is not usable counts as none.
+// An account file that does not read is an error.
+func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
+	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
+		return shuttleengine.HeldAccount{}, false, nil
+	}
+	file, err := readAccountFile(c.worktree.AccountDir)
+	if err != nil {
+		return shuttleengine.HeldAccount{}, false, fmt.Errorf("claudeengine: read the Claude account file: %w", err)
+	}
+	row, held := file.Rows[c.worktree.Name]
+	if !held || !row.usable() {
+		return shuttleengine.HeldAccount{}, false, nil
+	}
+	return shuttleengine.HeldAccount{Value: row.Value, Account: row.Account}, true, nil
 }
 
 // DropAccount implements shuttleengine.AccountKeeper.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/dotgit"
@@ -38,6 +39,27 @@ func Autonomy(location *lymcwd.Location, slug string) dobbyengine.AutonomyLevel 
 // Every other failure comes back with a nil refusal.
 // read reports that the read succeeded, which a caller needs to tell a good value from a failure with no refusal.
 func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+	return autonomyWithRefusal(location, slug, TaskSettingChain)
+}
+
+// AutonomyWithRefusalFromBoard returns what AutonomyWithRefusal returns, with the board's entries from readTasks.
+// It serves a caller that keeps one reading of the board across many reads.
+// readTasks is called only for a worktree that is not the prime, and its failure reads as a failed read.
+func AutonomyWithRefusalFromBoard(location *lymcwd.Location, slug string, readTasks func() ([]boardengine.Task, error)) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
+	return autonomyWithRefusal(location, slug, func(prime *lymcwd.Location, slug string) (dobbyengine.TaskSettingChain, error) {
+		if slug == "" {
+			return primeOnlyChain(prime), nil
+		}
+		tasks, err := readTasks()
+		if err != nil {
+			return dobbyengine.TaskSettingChain{}, err
+		}
+		return TaskSettingChainFromBoard(prime, tasks, slug)
+	})
+}
+
+// autonomyWithRefusal reads the level of slug through the chain chainOf builds, as AutonomyWithRefusal describes.
+func autonomyWithRefusal(location *lymcwd.Location, slug string, chainOf func(*lymcwd.Location, string) (dobbyengine.TaskSettingChain, error)) (level dobbyengine.AutonomyLevel, refusal error, read bool) {
 	name := slug
 	if name == "" {
 		name = location.WorktreeName
@@ -52,7 +74,7 @@ func AutonomyWithRefusal(location *lymcwd.Location, slug string) (level dobbyeng
 	if slug == "" {
 		name = prime.WorktreeName
 	}
-	chain, err := TaskSettingChain(prime, slug)
+	chain, err := chainOf(prime, slug)
 	if err != nil {
 		return autonomyReadFailed(name, err), nil, false
 	}

@@ -74,8 +74,9 @@ type world struct {
 	deployStateErr error
 	deployErr      error
 	deployed       []string
-	// picked lists the slugs whose Claude account the adopt picked, in order.
-	picked []string
+	// picked lists the slugs whose Claude account the adopt picked, in order, and resolveErr refuses its slug's pick.
+	picked     []string
+	resolveErr map[string]error
 }
 
 // newWorld returns a hub this machine owns the prime of.
@@ -91,17 +92,18 @@ func newWorld() *world {
 			"done1": {IsTask: true, Done: true},
 			"note1": {},
 		}},
-		pairs:     map[string]bool{"alpha": true, "beta": true},
-		parents:   map[string]string{},
-		addErr:    map[string]error{},
-		local:     map[string]shedengine.Status{"alpha": running, "beta": running},
-		origin:    map[string]shedengine.Status{"alpha": running, "beta": running},
-		moving:    map[string]string{},
-		takeErr:   map[string]error{},
-		takenFor:  map[string]string{},
-		beamUpErr: map[string]error{},
-		held:      map[string]bool{},
-		heldErr:   map[string]error{},
+		pairs:      map[string]bool{"alpha": true, "beta": true},
+		parents:    map[string]string{},
+		addErr:     map[string]error{},
+		local:      map[string]shedengine.Status{"alpha": running, "beta": running},
+		origin:     map[string]shedengine.Status{"alpha": running, "beta": running},
+		moving:     map[string]string{},
+		takeErr:    map[string]error{},
+		takenFor:   map[string]string{},
+		beamUpErr:  map[string]error{},
+		held:       map[string]bool{},
+		heldErr:    map[string]error{},
+		resolveErr: map[string]error{},
 	}
 }
 
@@ -154,8 +156,11 @@ func (w *world) deps() adoptDeps {
 			w.pairs[slug] = true
 			return fabriclayout.AddResult{Slug: slug}, nil
 		},
-		PickAccount: func(slug string) { w.picked = append(w.picked, slug) },
-		WriteAdopt:  w.writeAdopt,
+		ResolveAccount: func(slug string) error {
+			w.picked = append(w.picked, slug)
+			return w.resolveErr[slug]
+		},
+		WriteAdopt: w.writeAdopt,
 		TakeOver: func(slug, subject string) (fabriclayout.TakeOverResult, error) {
 			w.order = append(w.order, "takeover:"+slug)
 			if err := w.takeErr[slug]; err != nil {
@@ -489,8 +494,8 @@ func TestAdopt(t *testing.T) {
 			}
 		}},
 		{name: "ARunWhosePriorOwnerIsThisMachineIsNotMoved", req: request{Slugs: []string{"alpha"}}, setup: func(w *world) { w.hold = holdOver(here, "alpha") }, check: func(t *testing.T, w *world, _ outcome, _ error) {
-			if w.called("takeover:alpha") || !w.called("catchup") {
-				t.Errorf("calls = %v; want no takeover of a run whose prior owner is this machine, and the catch-up", w.order)
+			if w.called("takeover:alpha") || !w.called("catchup") || len(w.picked) != 0 {
+				t.Errorf("calls = %v, accounts picked for %v; want no takeover or account pick of a run whose prior owner is this machine, and the catch-up", w.order, w.picked)
 			}
 		}},
 		{name: "ARunWhoseOriginRecordNamesAnotherMachinesTakeoverIsMoved", req: request{Slugs: []string{"alpha"}}, setup: func(w *world) {
@@ -756,9 +761,25 @@ func TestAdopt(t *testing.T) {
 				t.Errorf("accounts picked for %v; want %v, the beam's pair then its moved run's pair", w.picked, want)
 			}
 		}},
-		{name: "ALocalPairAndRootGetNoAccountPicked", req: request{Slugs: []string{"alpha", "root"}}, check: func(t *testing.T, w *world, _ outcome, _ error) {
-			if len(w.picked) != 0 {
-				t.Errorf("accounts picked for %v; want none for a pair already local and for root", w.picked)
+		{name: "ATakenOverTasksLocalPairHasItsAccountPickedAndALocalBeamPairAndRootNone", req: request{Slugs: []string{"alpha", "root"}}, setup: withFixTask, check: func(t *testing.T, w *world, _ outcome, _ error) {
+			if want := []string{"fix1"}; !slices.Equal(w.picked, want) || !w.called("takeover:alpha") {
+				t.Errorf("accounts picked for %v, calls = %v; want %v, the moved task's local pair alone, and alpha taken over", w.picked, w.order, want)
+			}
+		}},
+		{name: "ARefusedAccountOfAnAddedPairEndsNamingTheRerun", req: request{Slugs: []string{"alpha"}}, wantErr: "account 3 is not registered; fix what the refusal names, then re-run `lym adopt alpha`", setup: func(w *world) {
+			w.pairs["alpha"] = false
+			w.resolveErr["alpha"] = errors.New("account 3 is not registered")
+		}, check: func(t *testing.T, w *world, _ outcome, _ error) {
+			if w.calledWithPrefix("takeover:") || w.called("catchup") {
+				t.Errorf("calls = %v; want nothing after the refused account", w.order)
+			}
+		}},
+		{name: "ARefusedAccountOfAMovedRunStopsBeforeItsTakeover", req: request{Slugs: []string{"payments"}}, wantErr: "so it was not taken over: account 3 is not registered; fix what the refusal names, then re-run `lym adopt payments`", setup: func(w *world) {
+			withBeam(w)
+			w.resolveErr["t1"] = errors.New("account 3 is not registered")
+		}, check: func(t *testing.T, w *world, _ outcome, _ error) {
+			if w.called("takeover:t1") || w.called("catchup") {
+				t.Errorf("calls = %v; want no takeover of t1 and nothing after it", w.order)
 			}
 		}},
 	}
