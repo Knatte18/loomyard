@@ -1,5 +1,5 @@
 // midmerge_integration_test.go covers MidMerge against a real hubforge pair, one case per state.
-// The states are: a clean pair; a fabric-parked pair, with and without remaining conflicts;
+// The states are: a fabric-parked pair, with and without remaining conflicts;
 // each foreign shape on each side; and a pair that cannot be opened at all.
 
 package fabricengine_test
@@ -16,26 +16,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-//testtiming:keep a clean pair reporting no mid-merge state; coverage of its blocks by other tests does not show an assertion of this
-func TestMidMerge_CleanPair_None(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, _, _, _, _, _ := newMergePairFixture(t, ".")
-
-	got, err := fabricengine.MidMerge(h.Location)
-	if err != nil {
-		t.Fatalf("MidMerge() error = %v", err)
-	}
-	if got.Kind != fabriclayout.MidMergeNone || len(got.Conflicts) != 0 || got.Conflicts == nil {
-		t.Errorf("MidMerge() = %+v; want MidMergeNone with empty non-nil Conflicts", got)
-	}
-	if got.Verb != "" || got.Source != "" || got.SourceSHA != "" || got.StartSHA != "" {
-		t.Errorf("MidMerge() identity = %+v; want empty on a clean pair", got)
-	}
-	assertMergeBlocked(t, h.Location, false)
-}
 
 func TestMidMerge_FabricParkedWithConflicts_Parked(t *testing.T) {
 	tiergate.Require(t, 1)

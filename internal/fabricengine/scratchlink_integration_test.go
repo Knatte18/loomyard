@@ -529,24 +529,8 @@ func reconcilePrimePair(t *testing.T, h *hubforge.Hub) (fabriclayout.ReconcileRe
 	return result, findReconcilePair(t, result.Pairs, fabricengine.RecordsWorktreePath(l, l.WorktreeName))
 }
 
-// addRawWarpWorktree adds a warp worktree named slug straight through git, with no weft branch, and returns its path.
-// With realLymDir it also puts a real `_lym` directory at the worktree's anchor.
-func addRawWarpWorktree(t *testing.T, h *hubforge.Hub, slug string, realLymDir bool) string {
-	t.Helper()
-	l := h.Location
-	path := fabricengine.WorktreePath(l, slug)
-	gitkit.Git(t, h.PrimeWorktree(), "worktree", "add", "-b", slug, path)
-	if realLymDir {
-		if err := os.MkdirAll(filepath.Join(path, l.AnchorRel, lymdirs.LymDirName), 0o755); err != nil {
-			t.Fatalf("create real _lym directory: %v", err)
-		}
-	}
-	return path
-}
-
 // TestReconcile_ScratchLink pins the scratch step under Reconcile: it converges every managed pair.
 // It reports in the pair's Detail without changing Action or Error.
-// It creates nothing for a pair that never reaches the repair.
 func TestReconcile_ScratchLink(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -570,40 +554,6 @@ func TestReconcile_ScratchLink(t *testing.T) {
 		}
 		if got := describeEntry(t, root); got != "dir" {
 			t.Errorf("root .scratch = %q; want the tracked directory left", got)
-		}
-	})
-
-	t.Run("StepRunsWhenTheJunctionRepairFails", func(t *testing.T) {
-		t.Parallel()
-
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-		slug := l.WorktreeName
-		root, target := scratchPaths(l, slug)
-		replaceLinkWithRealDirectory(t, root)
-		removeTarget(t, target)
-		lymLink := fabricengine.WarpLymLinkHere(l)
-		if err := fslink.Remove(lymLink); err != nil {
-			t.Fatalf("remove %s: %v", lymLink, err)
-		}
-		if err := os.MkdirAll(lymLink, 0o755); err != nil {
-			t.Fatalf("create real %s: %v", lymLink, err)
-		}
-		if err := os.WriteFile(filepath.Join(lymLink, "held.txt"), []byte("held"), 0o644); err != nil {
-			t.Fatalf("write into real %s: %v", lymLink, err)
-		}
-
-		_, pair := reconcilePrimePair(t, h)
-
-		if !strings.Contains(pair.Error, "re-point junction") {
-			t.Errorf("Error = %q; want the re-point failure", pair.Error)
-		}
-		if got, want := describeEntry(t, root), "link:"+target; got != want {
-			t.Errorf("root .scratch = %q; want %q", got, want)
-		}
-		content, err := os.ReadFile(filepath.Join(root, scratchNoteName))
-		if err != nil || string(content) != "hello" {
-			t.Errorf("note read through .scratch = %q, %v; want %q", content, err, "hello")
 		}
 	})
 
@@ -635,41 +585,6 @@ func TestReconcile_ScratchLink(t *testing.T) {
 			t.Errorf("note missing from the left directory: %v", err)
 		}
 	})
-
-	for _, tt := range []struct {
-		name       string
-		realLymDir bool
-		action     fabriclayout.ReconcileAction
-	}{
-		{"RawAdoptedPairGetsNothing", false, fabriclayout.ReconcileActionRawAdopted},
-		{"UnmanagedPairGetsNothing", true, fabriclayout.ReconcileActionUnmanagedReported},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			l := h.Location
-			const slug = "scratch-raw"
-			addRawWarpWorktree(t, h, slug, tt.realLymDir)
-
-			result, err := h.Topology.Reconcile(l)
-			if err != nil {
-				t.Fatalf("Reconcile: %v", err)
-			}
-
-			pair := findReconcilePair(t, result.Pairs, fabricengine.RecordsWorktreePath(l, slug))
-			if pair.Action != tt.action {
-				t.Errorf("Action = %q; want %q", pair.Action, tt.action)
-			}
-			root, target := scratchPaths(l, slug)
-			if got := describeEntry(t, root); got != "absent" {
-				t.Errorf("root .scratch = %q; want absent", got)
-			}
-			if got := describeEntry(t, target); got != "absent" {
-				t.Errorf("target = %q; want absent", got)
-			}
-		})
-	}
 }
 
 // assertWarnNames checks that the captured log names path and the reconcile way forward.

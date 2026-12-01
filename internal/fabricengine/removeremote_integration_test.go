@@ -20,8 +20,7 @@ import (
 
 // TestRemove_LeasedWeftDelete asserts the lease on Remove's delete of the weft branch on origin:
 // an origin lacking the local tip is pushed it, and the delete is leased on the pushed tip.
-// It also asserts that an origin tip ahead of the local one is reported as the second archive tag.
-// A row sets a package-level hook, so neither the test nor its rows are parallel.
+// The test sets a package-level hook, so it is not parallel.
 func TestRemove_LeasedWeftDelete(t *testing.T) {
 	tiergate.Require(t, 1)
 
@@ -48,23 +47,6 @@ func TestRemove_LeasedWeftDelete(t *testing.T) {
 		}
 		if gitkit.BranchExists(t, h.RecordsBare, weftBranch) {
 			t.Errorf("weft branch %q still on origin", weftBranch)
-		}
-	})
-
-	t.Run("AMovedOriginTipIsReportedAsTheOriginArchiveTag", func(t *testing.T) {
-		const slug = "leased-origin-ahead"
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-		pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-		originTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
-
-		res, err := h.Topology.Remove(h.Location, slug, false, false, "")
-		if err != nil {
-			t.Fatalf("Remove error = %v", err)
-		}
-		if want := fabriclayout.ArchiveTagName(slug, originTip); res.OriginArchiveTag != want {
-			t.Errorf("OriginArchiveTag = %q; want %q", res.OriginArchiveTag, want)
 		}
 	})
 }

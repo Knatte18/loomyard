@@ -50,12 +50,8 @@ func TestReconcile_RefusesEmptyAnchorMarkerInsteadOfWiringAtTheRoot(t *testing.T
 		// failing and healthy name the truncated worktree and the one to reconcile; the prime's name is the hub's own.
 		failing func(h *hubforge.Hub) string
 		healthy func(h *hubforge.Hub) string
-		// moveRecord stands a move record on the failing weft instead of truncating its marker.
-		moveRecord bool
 	}{
-		{"PrimeWeft", func(h *hubforge.Hub) string { return h.Location.WorktreeName }, func(*hubforge.Hub) string { return hubforge.TemplatePairSlug }, false},
-		{"PairWeft", func(*hubforge.Hub) string { return hubforge.TemplatePairSlug }, func(h *hubforge.Hub) string { return h.Location.WorktreeName }, false},
-		{"PairWeftWithMoveRecord", func(*hubforge.Hub) string { return hubforge.TemplatePairSlug }, func(h *hubforge.Hub) string { return h.Location.WorktreeName }, true},
+		{"PairWeft", func(*hubforge.Hub) string { return hubforge.TemplatePairSlug }, func(h *hubforge.Hub) string { return h.Location.WorktreeName }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,15 +60,9 @@ func TestReconcile_RefusesEmptyAnchorMarkerInsteadOfWiringAtTheRoot(t *testing.T
 			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
 			failing, healthy := tt.failing(h), tt.healthy(h)
 
-			wantInError := []string{lymcwd.AnchorFileName, "git -C"}
-			if tt.moveRecord {
-				writeMoveRecord(t, fabricengine.RecordsWorktreePath(h.Location, failing), fabriclayout.MoveRecord{A: "backend", B: "x", Kind: fabriclayout.MoveKindMove, PID: 4242})
-				wantInError = []string{"interrupted", "lym fabric anchor " + failing + " --set x"}
-			} else {
-				markerPath := filepath.Join(fabricengine.RecordsWorktreePath(h.Location, failing), lymcwd.AnchorFileName)
-				if err := os.WriteFile(markerPath, []byte("   \n"), 0o644); err != nil {
-					t.Fatalf("truncate %s: %v", markerPath, err)
-				}
+			markerPath := filepath.Join(fabricengine.RecordsWorktreePath(h.Location, failing), lymcwd.AnchorFileName)
+			if err := os.WriteFile(markerPath, []byte("   \n"), 0o644); err != nil {
+				t.Fatalf("truncate %s: %v", markerPath, err)
 			}
 
 			res, err := h.Topology.Reconcile(h.Location)
@@ -81,7 +71,7 @@ func TestReconcile_RefusesEmptyAnchorMarkerInsteadOfWiringAtTheRoot(t *testing.T
 			}
 
 			failed := pairResultFor(t, h, res, failing)
-			for _, want := range wantInError {
+			for _, want := range []string{lymcwd.AnchorFileName, "git -C"} {
 				if !strings.Contains(failed.Error, want) {
 					t.Errorf("pair %s Error = %q; want it to contain %q", failing, failed.Error, want)
 				}

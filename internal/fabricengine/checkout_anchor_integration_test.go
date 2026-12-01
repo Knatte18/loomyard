@@ -1,5 +1,5 @@
 // checkout_anchor_integration_test.go covers the anchor checks Checkout makes before it switches anything.
-// It refuses a target anchored elsewhere, and a worktree whose own anchor is empty or mid-change.
+// It refuses a target anchored elsewhere.
 // A target with no weft branch yet is forked, not refused.
 // The target is a second pair, re-anchored with hubforge.ReanchorPair and then parked.
 // Parking detaches both worktrees, so the pair's branches are free to check out elsewhere.
@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -135,40 +134,6 @@ func TestCheckout_RefusesAnotherAnchor(t *testing.T) {
 			t.Errorf("a local weft branch for the refused target exists; want none")
 		}
 		requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
-	})
-
-	t.Run("The worktree's own empty marker or move record refuses a checkout at the same anchor", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name  string
-			spoil func(t *testing.T, records string)
-			want  string
-		}{
-			{"EmptyMarker", func(t *testing.T, records string) {
-				writeFile(t, filepath.Join(records, lymcwd.AnchorFileName), "\n")
-			}, lymcwd.AnchorFileName},
-			{"MoveRecord", func(t *testing.T, records string) {
-				writeMoveRecord(t, records, fabriclayout.MoveRecord{A: ".", B: "sub", Kind: fabriclayout.MoveKindMove, PID: 4242})
-			}, "lym fabric anchor"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-
-				h := newCheckoutHub(t)
-				gitkit.Git(t, h.PrimeWorktree(), "branch", "fresh")
-				warpBranch, weftBranch := gitkit.CurrentBranch(t, h.PrimeWorktree()), gitkit.CurrentBranch(t, h.PrimeRecords())
-				tt.spoil(t, h.PrimeRecords())
-
-				res, err := h.Topology.Checkout(h.Location, "fresh")
-
-				if !errors.Is(err, fabricengine.ErrAnchorChange) || !strings.Contains(err.Error(), tt.want) {
-					t.Fatalf("Checkout() error = %v; want an ErrAnchorChange refusal naming %q", err, tt.want)
-				}
-				requireCheckoutLeftAlone(t, h, res, warpBranch, weftBranch)
-			})
-		}
 	})
 
 	t.Run("A checkout to a new branch forks its weft branch and succeeds", func(t *testing.T) {

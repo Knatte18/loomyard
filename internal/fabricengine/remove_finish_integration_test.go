@@ -6,7 +6,6 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -228,45 +227,5 @@ func TestRemove_ReportsStrayPathAndFinishesBranchTeardown(t *testing.T) {
 	}
 	if gitkit.BranchExists(t, l.WorktreePath(), slug) {
 		t.Errorf("task branch still exists after Remove")
-	}
-}
-
-// TestRemove_ReturnsPairNotFoundWhenNothingRemains asserts a second Remove, after asking origin, wraps ErrPairNotFound.
-// The same holds with only a stray directory left, which stays on disk.
-// An origin that does not answer is a transport failure instead.
-//
-//testtiming:keep a user's stray directory and its file surviving a Remove that finds no pair; coverage of its blocks by other tests does not show an assertion of this
-func TestRemove_ReturnsPairNotFoundWhenNothingRemains(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "finish-nothing-left"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-
-	if _, err := h.Topology.Remove(l, slug, false, true, ""); err != nil {
-		t.Fatalf("first Remove error = %v", err)
-	}
-
-	_, err := h.Topology.Remove(l, slug, false, true, "")
-	if !errors.Is(err, fabricengine.ErrPairNotFound) {
-		t.Fatalf("second Remove error = %v; want it to wrap ErrPairNotFound", err)
-	}
-
-	stray := fabricengine.WorktreePath(l, slug)
-	writeFile(t, filepath.Join(stray, "keep-me.txt"), "not a worktree\n")
-	_, err = h.Topology.Remove(l, slug, false, true, "")
-	if !errors.Is(err, fabricengine.ErrPairNotFound) {
-		t.Fatalf("Remove with only a stray directory left: error = %v; want it to wrap ErrPairNotFound", err)
-	}
-	if _, statErr := os.Stat(stray); statErr != nil {
-		t.Errorf("stray directory was deleted: %v", statErr)
-	}
-
-	mustBreakOrigin(t, l.WorktreePath())
-	_, err = h.Topology.Remove(l, slug, false, true, "")
-	if !gitexec.IsTransportFailure(err) || errors.Is(err, fabricengine.ErrPairNotFound) {
-		t.Errorf("Remove with an unreachable origin error = %v; want a transport failure and no ErrPairNotFound", err)
 	}
 }

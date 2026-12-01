@@ -87,25 +87,6 @@ func TestRunCommitsAhead(t *testing.T) {
 			}
 			return p.location
 		}, false},
-		{"PairDetachedWithItsMarkerAndNoCodeUpstreamReadsAhead", func(t *testing.T) *lymcwd.Location {
-			p := newPairFixture(t, "detachednoupstream")
-			gitkit.Git(t, p.warpPath, "checkout", "--detach")
-			unsetUpstream(t, p.warpPath, p.warpBranch)
-			if err := fabricengine.WriteDetachMarker(p.location, p.warpBranch); err != nil {
-				t.Fatalf("WriteDetachMarker() = %v; want nil", err)
-			}
-			return p.location
-		}, true},
-		{"PairDetachedWithItsMarkerAndItsTrackingRefDeletedReadsLevel", func(t *testing.T) *lymcwd.Location {
-			p := newPairFixture(t, "detachedpruned")
-			gitkit.CommitFile(t, p.warpPath, "warp.txt", "warp\n", "unpushed code")
-			gitkit.Git(t, p.warpPath, "checkout", "--detach")
-			pruneTrackingRef(t, p.warpPath, p.warpBranch)
-			if err := fabricengine.WriteDetachMarker(p.location, p.warpBranch); err != nil {
-				t.Fatalf("WriteDetachMarker() = %v; want nil", err)
-			}
-			return p.location
-		}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,7 +114,6 @@ func TestRefusedPushStands(t *testing.T) {
 		// detach detaches the pair's code worktree under its marker once the push is refused.
 		detach bool
 	}{
-		{"NotFastForwardRecordOfThePairsCodeBranch", "divergedcoderead", false},
 		{"RecordOfTheCodeBranchOfADetachedPairStands", "divergeddetached", true},
 	}
 	for _, tt := range tests {

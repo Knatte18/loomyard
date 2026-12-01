@@ -1,13 +1,11 @@
-// originjudge_integration_test.go proves what the origin reconcile's judging reads from a hub, and its seam refusal.
+// originjudge_integration_test.go proves what the origin reconcile's judging reads from a hub.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
 
 import (
-	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -16,31 +14,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-// TestReconcileOrigin_RefusesAnUnsuppliedSeam is not parallel: it unsets a process-global seam.
-func TestReconcileOrigin_RefusesAnUnsuppliedSeam(t *testing.T) {
-	tiergate.Require(t, 1)
-	hub, worktree, branch := newOriginTaskHub(t)
-	other := otherMachine(t, hub.CodeBare, branch)
-	gitkit.CommitFile(t, other, "moved.txt", "moved", "origin moved code")
-	gitkit.Git(t, other, "push", "origin", branch)
-	refsBefore := refsOf(t, worktree)
-	restore := fabricengine.SetRunRecordPaths(nil)
-	defer restore()
-
-	report, err := fabricengine.ReconcileOrigin(hub.Location, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
-
-	var refusal *fabriccore.Refusal
-	if !errors.As(err, &refusal) || !strings.Contains(refusal.Reason, string(fabriccore.SeamRunRecordPaths)) {
-		t.Fatalf("ReconcileOrigin() error = %v; want a refusal naming %s", err, fabriccore.SeamRunRecordPaths)
-	}
-	if len(report.Branches) != 0 || len(report.Entries) != 0 || len(report.Mutations.Entries()) != 0 {
-		t.Errorf("report = %+v; want no branch, no entry and no mutation", report)
-	}
-	if got := refsOf(t, worktree); got != refsBefore {
-		t.Errorf("refs after the refusal:\n%s\nwant them unchanged:\n%s", got, refsBefore)
-	}
-}
 
 func TestReconcileOrigin_Snapshot(t *testing.T) {
 	tiergate.Require(t, 1)

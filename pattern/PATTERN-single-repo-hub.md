@@ -12,7 +12,7 @@ Rule: A one-repository hub keeps a two-repository hub's local geometry, with bot
   The board's branch is `fabriclayout`'s `OneRepositoryBoardBranch`, never read from git, so a renamed code default cannot hide the board.
 - The prime's records branch is not the code store's default branch.
   It is the value of the records store's `lym.primeRecordsBranch` key, which the clone writes and no checkout moves.
-  `TestCleanup_ProtectsPrimaryWeftBranchAfterCheckout` and `TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable` hold it over both layouts.
+  `TestPrimaryWeftBranch` in `internal/fabriccore` and `TestCleanup_RefusesWhenPrimaryWeftBranchIsUndeterminable` in `internal/fabricengine` hold it over both layouts.
 - The records store is configured before any fetch:
   fetch `+refs/lym/heads/*:refs/remotes/origin/*` and `+refs/lym/tags/*:refs/tags/*`,
   push `refs/heads/*:refs/lym/heads/*` and `refs/tags/*:refs/lym/tags/*`, and `remote.origin.tagOpt` `--no-tags`.

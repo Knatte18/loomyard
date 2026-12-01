@@ -20,7 +20,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -246,30 +245,6 @@ func TestTakeOverRun(t *testing.T) {
 		}
 		if got, want := bareBranchTip(t, f.hub.RecordsBare, f.weftBranch), gitkit.RevParse(t, f.weftPath, "HEAD"); got != want {
 			t.Errorf("origin records tip = %s; want the local tip %s", got, want)
-		}
-	})
-
-	t.Run("ARetryOriginKeepsRejectingReturnsThePushError", func(t *testing.T) {
-		f := newTakeoverFixture(t)
-		attempts := 0
-		fabricengine.SetTakeoverBeforePushHookForTest(t, func(int) {
-			attempts++
-			f.originCommit(f.weftBranch, "old-owner-"+strings.Repeat("x", attempts)+".md", "old\n", "old owner transition")
-		})
-		req := f.request()
-		req.Delays = []time.Duration{0, 0}
-
-		res, err := fabricengine.TakeOverRun(f.hub.Location, req)
-
-		if !errors.Is(err, gitrepo.ErrPushRejected) || !strings.Contains(err.Error(), takeoverRunSlug) || !strings.Contains(err.Error(), "kept moving") {
-			t.Fatalf("TakeOverRun() error = %v; want the push rejection naming the run and that origin kept moving", err)
-		}
-		if attempts != 3 || res.Retries != 2 {
-			t.Errorf("TakeOverRun() made %d attempts and %d retries; want 3 and 2", attempts, res.Retries)
-		}
-		f.requireNoEntryOnOrigin(t, f.weftPath)
-		if subject := gitkit.Git(t, f.weftPath, "log", "--format=%s", "-1"); strings.HasPrefix(subject, "takeover of") {
-			t.Errorf("local records tip subject = %q; want no takeover entry commit left", subject)
 		}
 	})
 

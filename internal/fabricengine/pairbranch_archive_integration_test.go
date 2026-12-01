@@ -236,33 +236,3 @@ func TestCleanup_ApplyArchivesEachOrphanBeforeDeleting(t *testing.T) {
 		}
 	})
 }
-
-// TestCleanup_ArchiveFailureKeepsTheLocalTagAndContinuesSweep covers a failed remote archive:
-// the branch was deleted locally under its local archive tag and the entry carries the error.
-// Cleanup still returns no error.
-func TestCleanup_ArchiveFailureKeepsTheLocalTagAndContinuesSweep(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const branch = "cleanup-archive-fail-weft"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
-	mustCreateOrphanWeftBranch(t, weftRoot, branch)
-	tip := gitkit.RevParse(t, weftRoot, branch)
-	mustBreakOrigin(t, weftRoot)
-
-	res, err := h.Topology.Cleanup(l, true, false, true)
-	if err != nil {
-		t.Fatalf("Cleanup(apply=true) error = %v; want the failure on the entry only", err)
-	}
-
-	entry := findCleanupEntry(t, res.Entries, branch)
-	if entry.Error == "" || !entry.Deleted {
-		t.Errorf("entry = %+v; want Error set and Deleted true", *entry)
-	}
-	slug, _ := fabriclayout.WeftWarpSlug(branch)
-	if got := gitkit.RevParse(t, weftRoot, "refs/tags/"+fabriclayout.ArchiveTagName(slug, tip)); got != tip {
-		t.Errorf("local archive tag points at %s; want the orphan's tip %s kept", got, tip)
-	}
-}

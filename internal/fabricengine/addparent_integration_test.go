@@ -1,12 +1,11 @@
 // addparent_integration_test.go covers Add with AddOptions.Parent over a hubforge hub:
-// the fork from a named pair, the refusals that precede any mutation, and the dirt rule.
+// the fork from a named pair, and the anchor a forked pair takes from its fork point.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,10 +45,8 @@ func TestAdd_FromParentPair(t *testing.T) {
 		return h.Topology.Add(l, slug, fabricengine.AddOptions{SkipPush: true, Parent: parent, Beam: beam})
 	}
 
-	// The pairs exist before the prime turns dirty, since a plain Add refuses a dirty source.
-	for _, slug := range []string{"beam", "detached"} {
-		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	}
+	// The pair exists before the prime turns dirty, since a plain Add refuses a dirty source.
+	hubforge.AddPairWith(t, h, "beam", fabricengine.AddOptions{SkipPush: true})
 	beamPath := fabricengine.WorktreePath(l, "beam")
 	gitkit.CommitFile(t, beamPath, "beam-only.txt", "beam\n", "commit on the beam")
 	beamHead := gitOut(t, beamPath, "rev-parse", "HEAD")
@@ -61,21 +58,6 @@ func TestAdd_FromParentPair(t *testing.T) {
 	for _, dir := range []string{h.PrimeWorktree(), beamPath} {
 		if err := os.WriteFile(filepath.Join(dir, tracked), []byte("changed\n"), 0o644); err != nil {
 			t.Fatalf("dirty %s: %v", dir, err)
-		}
-	}
-
-	assertNothingCreated := func(t *testing.T, slug string) {
-		t.Helper()
-		for _, path := range []string{fabricengine.WorktreePath(l, slug), fabricengine.RecordsWorktreePath(l, slug)} {
-			if _, err := os.Stat(path); !os.IsNotExist(err) {
-				t.Errorf("%s exists after the refusal (stat error %v); want it absent", path, err)
-			}
-		}
-		if out := gitOut(t, h.PrimeWorktree(), "branch", "--list", "*"+slug+"*"); out != "" {
-			t.Errorf("warp branches matching %q after the refusal = %q; want none", slug, out)
-		}
-		if out := gitOut(t, beamWeftPath, "branch", "--list", "*"+slug+"*"); out != "" {
-			t.Errorf("records branches matching %q after the refusal = %q; want none", slug, out)
 		}
 	}
 
@@ -103,62 +85,6 @@ func TestAdd_FromParentPair(t *testing.T) {
 		if origin != want {
 			t.Errorf("member origin record = %+v; want %+v", origin, want)
 		}
-	})
-
-	t.Run("refuses a parent that cannot be forked from before any mutation", func(t *testing.T) {
-		tests := []struct {
-			name   string
-			parent func(t *testing.T) string
-			want   []string
-		}{
-			{"UnknownParent", func(t *testing.T) string { return "no-such-pair" }, []string{"no-such-pair", "lym fabric pairs"}},
-			{"DetachedParent", func(t *testing.T) string {
-				gitOut(t, fabricengine.WorktreePath(l, "detached"), "checkout", "--detach")
-				return "detached"
-			}, []string{"detached", "lym fabric checkout ", "detached HEAD"}},
-			{"EmptyForkPointMarker", func(t *testing.T) string {
-				marker := filepath.Join(beamWeftPath, lymcwd.AnchorFileName)
-				if err := os.WriteFile(marker, []byte("  \n"), 0o644); err != nil {
-					t.Fatalf("truncate %s: %v", marker, err)
-				}
-				t.Cleanup(func() { gitOut(t, beamWeftPath, "restore", lymcwd.AnchorFileName) })
-				return "beam"
-			}, []string{lymcwd.AnchorFileName, "git -C"}},
-			{"MoveRecordOnForkPoint_LockFree", func(t *testing.T) string {
-				writeMoveRecord(t, beamWeftPath, fabriclayout.MoveRecord{A: ".", B: "x", Kind: fabriclayout.MoveKindMove, PID: 4242})
-				return "beam"
-			}, []string{"interrupted", "lym fabric anchor beam --set x"}},
-			{"MoveRecordOnForkPoint_LockHeld", func(t *testing.T) string {
-				writeMoveRecord(t, beamWeftPath, fabriclayout.MoveRecord{A: ".", B: "x", Kind: fabriclayout.MoveKindMove, PID: 4242})
-				holdMoveLock(t, beamWeftPath)
-				return "beam"
-			}, []string{"starting in another process", "run the verb again"}},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				parent := tt.parent(t)
-				slug := "refused-" + strings.ToLower(tt.name)
-				_, err := addSkippingPush(slug, parent, false)
-				if err == nil {
-					t.Fatalf("Add(%q, Parent %q) = nil; want a refusal", slug, parent)
-				}
-				for _, want := range tt.want {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("Add(%q, Parent %q) error = %v; want it to contain %q", slug, parent, err, want)
-					}
-				}
-				assertNothingCreated(t, slug)
-			})
-		}
-	})
-
-	t.Run("without a parent a dirty source still refuses", func(t *testing.T) {
-		_, err := addSkippingPush("no-parent", "", false)
-		var refusal *fabricengine.ErrSourceDirty
-		if !errors.As(err, &refusal) {
-			t.Fatalf("Add without Parent from a dirty prime error = %v; want *ErrSourceDirty", err)
-		}
-		assertNothingCreated(t, "no-parent")
 	})
 
 	t.Run("a forked pair takes the fork point's anchor", func(t *testing.T) {

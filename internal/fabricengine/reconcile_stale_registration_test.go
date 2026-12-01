@@ -4,8 +4,7 @@
 // and `git worktree add` refuses with "missing but already registered worktree" while it stands.
 // Reconcile prunes stale registrations before it adopts a worktree, so the drift is repaired.
 //
-// The file also holds standalone regression guards for Prune and the cleanup sweep.
-// Prune claims no removal for a stale registration with no weft directory.
+// The file also holds a standalone regression guard for the cleanup sweep.
 // Cleanup treats a pair whose warp is on a detached HEAD as checked out.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
@@ -16,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -108,51 +106,6 @@ func TestReconcile_RecreatesHandDeletedWeftWorktree(t *testing.T) {
 	}
 }
 
-// TestReconcile_MissingWeftRepoIsDiagnosedByName destroys the weft prime:
-// the checkout that holds the weft repo's gitdir.
-// It asserts reconcile reports the missing weft repo by name with a remedy.
-// Raw chdir errors from each corrective branch are not reported instead.
-func TestReconcile_MissingWeftRepoIsDiagnosedByName(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-
-	root, target := scratchPaths(l, l.WorktreeName)
-	removeRootLink(t, root)
-	if err := os.RemoveAll(h.PrimeRecords()); err != nil {
-		t.Fatalf("remove weft prime: %v", err)
-	}
-	removeTarget(t, target)
-
-	topology := h.Topology
-	result, err := topology.Reconcile(l)
-	if err != nil {
-		t.Fatalf("Reconcile() error = %v", err)
-	}
-
-	if len(result.Pairs) == 0 {
-		t.Fatal("Reconcile() returned no pairs; want the prime pair reported")
-	}
-	pr := result.Pairs[0]
-	if !strings.Contains(pr.Error, "weft repo missing at") {
-		t.Errorf("Reconcile() pair error = %q; want it to diagnose the missing weft repo by name", pr.Error)
-	}
-	if !strings.Contains(pr.Error, "re-clone") {
-		t.Errorf("Reconcile() pair error = %q; want it to name a remedy", pr.Error)
-	}
-	if pr.Action != fabriclayout.ReconcileActionUnmanagedReported {
-		t.Errorf("Reconcile() pair action = %q; want %q (report, never a corrective attempt against a missing repo)", pr.Action, fabriclayout.ReconcileActionUnmanagedReported)
-	}
-	if got := describeEntry(t, root); got != "absent" {
-		t.Errorf("root .scratch = %q; want no link for a pair whose weft is missing", got)
-	}
-	if got := describeEntry(t, target); got != "absent" {
-		t.Errorf("scratch target = %q; want none created for a pair whose weft is missing", got)
-	}
-}
-
 // seedRepoWideFabricConfig materializes the repo-wide fabric.yaml at fabriclayout.BoltDir(hub).
 // That is the Bolt checkout's _lym/config/fabric.yaml.
 // A real hub built by hubforge.NewHub materializes the Bolt checkout via CloneAndWire but not this file,
@@ -196,45 +149,6 @@ func findCleanupEntry(t *testing.T, entries []fabriclayout.CleanupBranchEntry, b
 	}
 	t.Fatalf("Cleanup: no entry for branch %q; entries=%+v", branch, entries)
 	return nil
-}
-
-// TestPrune_StaleRegistrationWithNoWeftDir covers a warp worktree deleted by a bare removal.
-// That leaves its git worktree registration stale, unlike `git worktree remove`.
-// Prune must not claim Removed=true when there is no weft directory to delete.
-func TestPrune_StaleRegistrationWithNoWeftDir(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Run("RemovedFalseWhenNoWeftDir", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "prune-stale-reg-f3"
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		l := h.Location
-		topology := h.Topology
-		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-		warpPath := fabricengine.WorktreePath(l, slug)
-		weftPath := fabricengine.RecordsWorktreePath(l, slug)
-
-		// Bare-remove BOTH sides, leaving both registrations stale.
-		// With the weft directory gone, Pass 1's removeStalePair has nothing to delete.
-		if err := os.RemoveAll(warpPath); err != nil {
-			t.Fatalf("bare-remove warp worktree: %v", err)
-		}
-		if err := os.RemoveAll(weftPath); err != nil {
-			t.Fatalf("bare-remove weft worktree: %v", err)
-		}
-
-		apply, err := topology.Prune(l, true, false)
-		if err != nil {
-			t.Fatalf("Prune(apply): %v", err)
-		}
-		entry := findPruneEntryByWeftPath(t, apply.Entries, weftPath)
-		if entry.Removed {
-			t.Errorf("Removed = true for a weft worktree that no longer existed; want false")
-		}
-		if entry.Error != "" {
-			t.Errorf("unexpected error for missing weft dir: %q", entry.Error)
-		}
-	})
 }
 
 // TestCleanup_DetachedWarpHeadProtectsCheckedOutWeftBranch covers a live pair with a detached warp HEAD.

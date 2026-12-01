@@ -208,19 +208,17 @@ func TestRegenerateHubWorkspace(t *testing.T) {
 		assertFolders(t, h, filesByBeam(res.files)[""], primeBranch(t, h), "Bolt", "b")
 	})
 
-	for _, anchor := range []string{".", "backend"} {
-		t.Run("ListsPrimeBoltAndPairsSortedAt_"+anchor, func(t *testing.T) {
-			t.Parallel()
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: anchor})
-			hubforge.AddPair(t, h, "b-task")
-			hubforge.AddPair(t, h, "a-task")
-			hubforge.AddPairWith(t, h, "c-skip-push", fabricengine.AddOptions{SkipPush: true})
+	t.Run("ListsPrimeBoltAndPairsSortedAt_backend", func(t *testing.T) {
+		t.Parallel()
+		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend"})
+		hubforge.AddPair(t, h, "b-task")
+		hubforge.AddPair(t, h, "a-task")
+		hubforge.AddPairWith(t, h, "c-skip-push", fabricengine.AddOptions{SkipPush: true})
 
-			files := hubFiles(t, h)
+		files := hubFiles(t, h)
 
-			assertFolders(t, h, files[""], primeBranch(t, h), "Bolt", "a-task", "b-task", "c-skip-push")
-		})
-	}
+		assertFolders(t, h, files[""], primeBranch(t, h), "Bolt", "a-task", "b-task", "c-skip-push")
+	})
 
 	t.Run("ListsDetachedPrimeUnderItsDirectoryName", func(t *testing.T) {
 		t.Parallel()

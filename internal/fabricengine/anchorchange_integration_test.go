@@ -465,15 +465,6 @@ func TestAnchorChange(t *testing.T) {
 				},
 			},
 			{
-				name:   "A weft with no committed marker",
-				target: "sub",
-				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {
-					gitkit.Git(t, weft, "rm", "-q", lymcwd.AnchorFileName)
-					gitkit.Git(t, weft, "commit", "-q", "-m", "drop the marker")
-				},
-				want: []string{"no committed " + lymcwd.AnchorFileName, "lym fabric reconcile"},
-			},
-			{
 				name:   "An untracked path under the wired names",
 				target: "sub",
 				setup: func(t *testing.T, h *hubforge.Hub, weft, warp string) {

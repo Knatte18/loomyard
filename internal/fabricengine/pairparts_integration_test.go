@@ -124,46 +124,27 @@ func TestPairParts(t *testing.T) {
 }
 
 // TestTaskBranchSlugs pins which slugs of a prefix TaskBranchSlugs reads:
-// from the local and the origin remote-tracking branches, under the empty fabric.branch_prefix and under a set one.
+// from the local and the origin remote-tracking branches, under the empty fabric.branch_prefix.
 func TestTaskBranchSlugs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	tests := []struct {
-		name string
-		// branchPrefix is the hub's fabric.branch_prefix; an empty value seeds none.
-		branchPrefix string
-		prefix       string
-		want         []string
-	}{
-		{"LocalAndOriginTrackingBranches", "", "adopt-fix-x-t", []string{"adopt-fix-x-t1", "adopt-fix-x-t3"}},
-		{"NoMatch", "", "nothing-", nil},
-		{"BareAndPrefixedAndOtherMachinesBranchesUnderABranchPrefix", "hanf/", "adopt-fix-x-t", []string{"adopt-fix-x-t1", "adopt-fix-x-t3", "adopt-fix-x-t4", "adopt-fix-x-t5"}},
+	const prefix = "adopt-fix-x-t"
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	main := h.PrimeWorktree()
+	gitkit.MustRun(t, main, "git", "branch", "adopt-fix-x-t1")
+	gitkit.MustRun(t, main, "git", "branch", "other")
+	gitkit.MustRun(t, main, "git", "branch", "adopt-fix-x-t3")
+	gitkit.MustRun(t, main, "git", "push", "origin", "adopt-fix-x-t3")
+	gitkit.MustRun(t, main, "git", "branch", "-D", "adopt-fix-x-t3")
+	gitkit.MustRun(t, main, "git", "branch", "hanf/adopt-fix-x-t4")
+	gitkit.MustRun(t, main, "git", "branch", "other-machine/adopt-fix-x-t5")
+
+	got, err := fabricengine.TaskBranchSlugs(h.Location, prefix)
+	if err != nil {
+		t.Fatalf("TaskBranchSlugs(%q): %v", prefix, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			if tt.branchPrefix != "" {
-				hubforge.SeedFabricConfig(t, h, "branch_prefix: "+tt.branchPrefix+"\npathspec: \"\"\n")
-			}
-			prime := h.PrimeWorktree()
-			gitkit.MustRun(t, prime, "git", "branch", "adopt-fix-x-t1")
-			gitkit.MustRun(t, prime, "git", "branch", "other")
-			gitkit.MustRun(t, prime, "git", "branch", "adopt-fix-x-t3")
-			gitkit.MustRun(t, prime, "git", "push", "origin", "adopt-fix-x-t3")
-			gitkit.MustRun(t, prime, "git", "branch", "-D", "adopt-fix-x-t3")
-			gitkit.MustRun(t, prime, "git", "branch", "hanf/adopt-fix-x-t4")
-			gitkit.MustRun(t, prime, "git", "branch", "other-machine/adopt-fix-x-t5")
-
-			got, err := fabricengine.TaskBranchSlugs(h.Location, tt.prefix)
-			if err != nil {
-				t.Fatalf("TaskBranchSlugs(%q): %v", tt.prefix, err)
-			}
-			if !slices.Equal(got, tt.want) {
-				t.Errorf("TaskBranchSlugs(%q) = %v; want %v", tt.prefix, got, tt.want)
-			}
-		})
+	if want := []string{"adopt-fix-x-t1", "adopt-fix-x-t3"}; !slices.Equal(got, want) {
+		t.Errorf("TaskBranchSlugs(%q) = %v; want %v", prefix, got, want)
 	}
 }

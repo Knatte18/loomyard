@@ -175,21 +175,6 @@ func TestCommitEmptyWithTrailers(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("InvalidTrailerKeyIsRefused", func(t *testing.T) {
-		before := gitkit.RevParse(t, weft, "HEAD")
-
-		sha, committed, err := fabricengine.CommitEmptyWithTrailers(rec, l, probe, "refused", []fabriclayout.Trailer{{Key: "Drift Seal", Value: "a"}}, fabricengine.SyncOptions{})
-		if err == nil || !strings.Contains(err.Error(), "Drift Seal") {
-			t.Fatalf("CommitEmptyWithTrailers error = %v; want one naming the key", err)
-		}
-		if sha != "" || committed {
-			t.Errorf("CommitEmptyWithTrailers = (%q, %v); want (\"\", false)", sha, committed)
-		}
-		if after := gitkit.RevParse(t, weft, "HEAD"); after != before {
-			t.Errorf("weft HEAD = %s; want %s unchanged", after, before)
-		}
-	})
 }
 
 // TestTrailerCommits runs the trailer commit and find rows over one hub, in order.

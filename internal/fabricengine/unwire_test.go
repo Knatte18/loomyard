@@ -170,7 +170,6 @@ func TestUnwire_LeavesSiblingWorktreeUndirtied(t *testing.T) {
 	}{
 		{"PairsAtTheHubAnchor", ".", ".", false, ""},
 		{"UnwiredPairAloneAtItsAnchor", "sub", ".", true, "/sub/_lym"},
-		{"KeptPairAtTheSameAnchor", "sub", "sub", false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

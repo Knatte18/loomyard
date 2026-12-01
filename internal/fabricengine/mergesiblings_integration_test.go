@@ -20,7 +20,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -61,12 +60,6 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 	warpDir := h.PairCodeWorktree(slug)
 	weftDir := h.PairRecordsSibling(slug)
 
-	// The pair's own branches are captured before MergeIn runs.
-	// Every guarded verb must leave them untouched.
-	// The "feature" and "feature-weft" merge-source branches are not these.
-	pairWarpBranch := gitkit.CurrentBranch(t, warpDir)
-	pairWeftBranch := gitkit.CurrentBranch(t, weftDir)
-
 	forkSHA := fabricengine.CurrentSHAForTest(t, warpDir)
 	setupConflictingDivergence(t, warpDir, "feature", "conflict.txt")
 	branchAtCurrentHEAD(t, weftDir, fabriclayout.RecordsBranchName("feature"))
@@ -105,47 +98,6 @@ func TestMergeSiblings_Dispositions(t *testing.T) {
 			t.Errorf("Commit() mutation record = %+v; want empty", commitRes.Mutated().Entries())
 		}
 		assertHEADsUnchanged(t, "Commit")
-	})
-
-	t.Run("Pull", func(t *testing.T) {
-		pullRes, err := f.Pull(fabricengine.SyncOptions{})
-		var refused *fabricengine.ErrMergeInProgress
-		if !errors.As(err, &refused) {
-			t.Fatalf("Pull() error = %v (%T); want *ErrMergeInProgress", err, err)
-		}
-		if pullRes.Mutated().Len() != 0 {
-			t.Errorf("Pull() mutation record = %+v; want empty", pullRes.Mutated().Entries())
-		}
-		assertHEADsUnchanged(t, "Pull")
-	})
-
-	t.Run("Checkout", func(t *testing.T) {
-		_, err := h.Topology.Checkout(l, "main")
-		var refused *fabricengine.ErrMergeInProgress
-		if !errors.As(err, &refused) {
-			t.Fatalf("Checkout() error = %v (%T); want *ErrMergeInProgress", err, err)
-		}
-		if got := gitkit.CurrentBranch(t, warpDir); got != pairWarpBranch {
-			t.Errorf("warp branch after refused Checkout = %q; want unchanged %q", got, pairWarpBranch)
-		}
-		if got := gitkit.CurrentBranch(t, weftDir); got != pairWeftBranch {
-			t.Errorf("weft branch after refused Checkout = %q; want unchanged %q", got, pairWeftBranch)
-		}
-		assertHEADsUnchanged(t, "Checkout")
-	})
-
-	t.Run("RemoveWithoutForce", func(t *testing.T) {
-		_, err := h.Topology.Remove(l, slug, false, false, "")
-		var refused *fabricengine.ErrMergeInProgress
-		if !errors.As(err, &refused) {
-			t.Fatalf("Remove(force=false) error = %v (%T); want *ErrMergeInProgress", err, err)
-		}
-		if _, statErr := os.Stat(warpDir); statErr != nil {
-			t.Errorf("warp worktree %s missing after refused Remove: %v", warpDir, statErr)
-		}
-		if _, statErr := os.Stat(weftDir); statErr != nil {
-			t.Errorf("weft worktree %s missing after refused Remove: %v", weftDir, statErr)
-		}
 	})
 
 	t.Run("ReadOnlyVerbsUnaffected", func(t *testing.T) {

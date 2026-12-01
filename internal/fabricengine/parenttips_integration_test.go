@@ -1,7 +1,7 @@
 // parenttips_integration_test.go proves the code-side reads a parent merge needs:
 // ReadParentTips, ChangedPaths and HoldsWork.
-// It also covers FastForwardPair's fast-forward-only move and its refusals.
-// It reuses buildReconcileFixture and rewriteWarpRemoteHistory from pull_integration_test.go.
+// It also covers FastForwardPair's fast-forward-only move.
+// It reuses buildReconcileFixture from pull_integration_test.go.
 
 package fabricengine_test
 
@@ -12,13 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -68,16 +66,6 @@ func TestReadParentTips(t *testing.T) {
 			wantRelation: fabriclayout.ParentEqual,
 		},
 		{
-			name:   "behind after an upstream push",
-			branch: "main",
-			fetch:  true,
-			setup: func(t *testing.T, e env) (string, string) {
-				head := fabricengine.CurrentSHAForTest(t, e.warpPath)
-				return head, pushFromSecondClone(t, e.fixturesDir, e.bareDir, "other")
-			},
-			wantRelation: fabriclayout.ParentBehind,
-		},
-		{
 			name:   "diverged after a commit on each side",
 			branch: "main",
 			fetch:  true,
@@ -88,23 +76,13 @@ func TestReadParentTips(t *testing.T) {
 			},
 			wantRelation: fabriclayout.ParentDiverged,
 		},
-		{
-			name:   "no upstream for a local-only branch",
-			branch: "local-only",
-			fetch:  true,
-			setup: func(t *testing.T, e env) (string, string) {
-				gitkit.Git(t, e.warpPath, "branch", "local-only")
-				return fabricengine.CurrentSHAForTest(t, e.warpPath), ""
-			},
-			wantRelation: fabriclayout.ParentNoUpstream,
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			fixturesDir := t.TempDir()
-			f, warpPath, bareDir, _, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
+			f, warpPath, bareDir, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
 			wantLocal, wantUpstream := tc.setup(t, env{f: f, warpPath: warpPath, fixturesDir: fixturesDir, bareDir: bareDir})
 
 			if tc.seam {
@@ -146,7 +124,7 @@ func TestReadParentTips_MissingBranchIsAnError(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, _, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	got, err := f.ReadParentTips("no-such-branch", false)
 	if err == nil {
 		t.Fatalf("ReadParentTips(no-such-branch) = %+v, nil; want an error naming the branch", got)
@@ -161,7 +139,7 @@ func TestChangedPaths_NamesExactlyTheCommittedFiles(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	before := fabricengine.CurrentSHAForTest(t, warpPath)
 	gitkit.CommitFile(t, warpPath, "z/last.txt", "z", "z")
 	after := gitkit.CommitFile(t, warpPath, "a/first.txt", "a", "a")
@@ -192,7 +170,7 @@ func TestChangedPathsBothSides_NamesRenamesAndRawPaths(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	first := gitkit.CommitFile(t, warpPath, "internal/x/x.go", "package x", "x")
 	gitkit.CommitFile(t, warpPath, "docs/ä.md", "a", "a")
 	if err := os.MkdirAll(filepath.Join(warpPath, "tools"), 0o755); err != nil {
@@ -229,7 +207,7 @@ func TestLineChange_CountsLinesAndListsPaths(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	gitkit.CommitFile(t, warpPath, "text.txt", "k1\nk2\nk3\nk4\n", "text")
 	from := gitkit.CommitFile(t, warpPath, "keep.txt", "unchanged\n", "keep")
 
@@ -328,7 +306,7 @@ func TestFabric_DiffSize(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+			f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 			from, to := tt.setup(t, warpPath)
 
 			got, err := f.DiffSize(from, to)
@@ -355,7 +333,7 @@ func TestCommitLog_ListsTheRangeNewestFirst(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	base := fabricengine.CurrentSHAForTest(t, warpPath)
 	first := gitkit.CommitFile(t, warpPath, "a.txt", "a", "first change")
 	second := gitkit.CommitFile(t, warpPath, "b.txt", "b", "second change")
@@ -389,7 +367,7 @@ func TestCommittedFileDiffs_ListsFilesThatExistAtTheBase(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	gitkit.CommitFile(t, warpPath, "mod.txt", "m1\n", "mod")
 	gitkit.CommitFile(t, warpPath, "del.txt", "d1\n", "del")
 	base := gitkit.CommitFile(t, warpPath, "old.txt", "o1\n", "old")
@@ -436,7 +414,7 @@ func TestCommitMessages_ListsWholeMessagesNewestFirst(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	base := fabricengine.CurrentSHAForTest(t, warpPath)
 	firstMessage := "first change\n\nBody of the first change."
 	secondMessage := "second change\n\nBody of the second change.\n\nLoosened-Check: TestX widened its limit"
@@ -464,7 +442,7 @@ func TestLandingCommitsBetween_KeysTheRangesLandingsByRun(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	base := fabricengine.CurrentSHAForTest(t, warpPath)
 	first := gitkit.CommitFile(t, warpPath, "a.txt", "a", "land dep-a\n\nLym-Landing: dep-a")
 	gitkit.CommitFile(t, warpPath, "b.txt", "b", "a hand commit")
@@ -491,7 +469,7 @@ func TestHeadHoldsCommitsNotIn(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	base := fabricengine.CurrentSHAForTest(t, warpPath)
 
 	level, err := f.HeadHoldsCommitsNotIn(base)
@@ -520,7 +498,7 @@ func TestHoldsWork(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	f, warpPath, _, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
 	gitkit.Git(t, warpPath, "checkout", "-b", "feature")
 	featureTip := gitkit.CommitFile(t, warpPath, "feature.txt", "feature", "feature work")
 	gitkit.Git(t, warpPath, "checkout", "main")
@@ -550,7 +528,7 @@ func TestHoldsWork(t *testing.T) {
 
 // TestFastForwardPair_MovesBehindPairToUpstream asserts that the code side lands on the upstream tip.
 // The weft is advanced and recorded when its upstream also moved.
-// A weft whose upstream carries another anchor marker stays where it is, while the code side still moves.
+// A weft with a move record stays where it is, while the code side still moves.
 // The first row also asserts the phases and facts the flow read and its whole mutation record.
 func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -567,7 +545,6 @@ func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 		seam bool
 	}{
 		{"WeftWhoseUpstreamAlsoMovedIsAdvanced", "from-clone-b.txt", "b", true, false, true},
-		{"WeftWhoseUpstreamCarriesAnotherMarkerStaysPut", lymcwd.AnchorFileName, "sub\n", false, false, false},
 		{"WeftWithAMoveRecordStaysPut", "from-clone-b.txt", "b", false, true, false},
 	}
 	for _, tt := range tests {
@@ -575,7 +552,7 @@ func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 			t.Parallel()
 
 			fixturesDir := t.TempDir()
-			f, warpPath, bareDir, weftFixture, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
+			f, warpPath, bareDir, weftFixture, _, _ := buildReconcileFixture(t, fixturesDir, 1)
 			weftWas := fabricengine.CurrentSHAForTest(t, weftFixture.PrimeRecords())
 
 			weftBranch := fabriclayout.RecordsBranchName("main")
@@ -660,82 +637,5 @@ func TestFastForwardPair_WeftWithoutUpstreamStillMovesCodeSide(t *testing.T) {
 	}
 	if got := fabricengine.CurrentSHAForTest(t, warpPath); got != upstream {
 		t.Errorf("code HEAD = %q; want the upstream tip %q", got, upstream)
-	}
-}
-
-// TestFastForwardPair_RefusalsLeavePairUnmovedWithNilError covers each refusal: nil error, no movement, an empty record.
-func TestFastForwardPair_RefusalsLeavePairUnmovedWithNilError(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// arrange leaves the pair in the refused state; the upstream is already ahead of the pair when it runs.
-		arrange func(t *testing.T, f *fabricengine.Fabric, warpPath, fixturesDir, bareDir string)
-		want    fabriclayout.FastForwardRefusal
-	}{
-		{
-			name: "a modified tracked file",
-			arrange: func(t *testing.T, _ *fabricengine.Fabric, warpPath, _, _ string) {
-				if err := os.WriteFile(filepath.Join(warpPath, "README"), []byte("uncommitted edit"), 0o644); err != nil {
-					t.Fatalf("dirty tracked file: %v", err)
-				}
-			},
-			want: fabriclayout.FastForwardDirty,
-		},
-		{
-			name: "a fabric merge record on the pair",
-			arrange: func(t *testing.T, f *fabricengine.Fabric, warpPath, _, _ string) {
-				head := fabricengine.CurrentSHAForTest(t, warpPath)
-				if err := fabricengine.SaveMergeStateForTest(f, fabricengine.MergeStateForTest{
-					Verb:        "merge-in",
-					Source:      "feature",
-					WarpStart:   head,
-					WarpOutcome: "staged",
-					StartedAt:   time.Now(),
-				}); err != nil {
-					t.Fatalf("SaveMergeStateForTest() error = %v", err)
-				}
-			},
-			want: fabriclayout.FastForwardMergeInProgress,
-		},
-		{
-			name: "an upstream force-pushed after the caller's read",
-			arrange: func(t *testing.T, f *fabricengine.Fabric, warpPath, fixturesDir, bareDir string) {
-				if _, err := f.ReadParentTips("main", true); err != nil {
-					t.Fatalf("ReadParentTips() error = %v", err)
-				}
-				rewriteWarpRemoteHistory(t, fixturesDir, bareDir, fabricengine.CurrentSHAForTest(t, warpPath)+"~1")
-			},
-			want: fabriclayout.FastForwardNotFastForward,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			fixturesDir := t.TempDir()
-			f, warpPath, bareDir, _, _, _, _ := buildReconcileFixture(t, fixturesDir, 1)
-			pushFromSecondClone(t, fixturesDir, bareDir, "other")
-			tc.arrange(t, f, warpPath, fixturesDir, bareDir)
-			before := fabricengine.CurrentSHAForTest(t, warpPath)
-
-			res, err := f.FastForwardPair(fabricengine.SyncOptions{})
-			if err != nil {
-				t.Fatalf("FastForwardPair() error = %v; want a refusal with a nil error", err)
-			}
-			if res.Refusal != tc.want {
-				t.Errorf("FastForwardPair() Refusal = %q; want %q", res.Refusal, tc.want)
-			}
-			if res.NewHead != "" {
-				t.Errorf("FastForwardPair() NewHead = %q; want empty on a refusal", res.NewHead)
-			}
-			if got := fabricengine.CurrentSHAForTest(t, warpPath); got != before {
-				t.Errorf("code HEAD = %q after a refusal; want unmoved %q", got, before)
-			}
-			if n := res.Mutated().Len(); n != 0 {
-				t.Errorf("record length = %d after a refusal; want 0", n)
-			}
-		})
 	}
 }

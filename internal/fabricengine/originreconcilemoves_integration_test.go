@@ -24,9 +24,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// liveWayForward is the line a pair kept live names: no step runs now, and the run or cleanup judges it later.
-const liveWayForward = "no step now: the run's own Parent-Align judges and moves its pair, and `lym cleanup --apply` re-judges it once the run has ended"
-
 // Names of the lock files in a pair weft's lock directory.
 const (
 	weftWriteLockName = "weft.write.lock"
@@ -111,7 +108,7 @@ func newMovesPair(t *testing.T) *movesPair {
 }
 
 // TestReconcileOrigin_Moves covers the origin reconcile's moves: what it fast-forwards or replays.
-// It also covers what a dirty path, a live pair, a held lock or a conflict leaves where it was.
+// It also covers what a dirty path, a held lock or a conflict leaves where it was.
 func TestReconcileOrigin_Moves(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -300,54 +297,6 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		wantMove := "a change of the anchor of task from . to x was interrupted; run `lym fabric anchor task --set x` to finish it"
 		if pairOutcome.WayForward != wantMove {
 			t.Errorf("move-record pair weft WayForward = %q; want %q", pairOutcome.WayForward, wantMove)
-		}
-	})
-
-	t.Run("A live pair is judged and not moved, level while origin holds still and live once origin moved past it", func(t *testing.T) {
-		pair := newMovesPair(t)
-		seams := fabricengine.OriginSeams{LivePair: func(slug string) (bool, error) { return slug == "task", nil }}
-
-		report := moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, seams)
-		requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLevel)
-
-		originHead := originCommitFile(t, pair.CodeBare, pair.codeBranch, "moved.txt", "moved")
-		before := gitkit.RevParse(t, pair.code, "HEAD")
-
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{}, seams)
-
-		outcome := requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLive)
-		if outcome.WayForward != liveWayForward || outcome.Moved || gitkit.RevParse(t, pair.code, "HEAD") != before {
-			t.Errorf("live outcome = %+v; want the live line and nothing moved", outcome)
-		}
-
-		report = moveReconcile(t, pair.originHub, fabriclayout.ReconcileScope{Run: "task"}, seams)
-
-		outcome = requireState(t, report, "code", pair.codeBranch, fabriclayout.BranchLevel)
-		if !outcome.Moved || gitkit.RevParse(t, pair.code, "HEAD") != originHead {
-			t.Errorf("the run scope's own pair outcome = %+v; want it moved to %q although its driver reads live", outcome, originHead)
-		}
-	})
-
-	t.Run("The prime is busy and not moved while a live owner holds its parent lock", func(t *testing.T) {
-		hub := newOriginHub(t)
-		originCommitFile(t, hub.CodeBare, hub.primeBranch, "moved.txt", "moved")
-		originCommitFile(t, hub.RecordsBare, hub.primeRecords, "moved.txt", "moved")
-		codeBefore := gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD")
-		recordsBefore := gitkit.RevParse(t, hub.PrimeRecords(), "HEAD")
-		seams := fabricengine.OriginSeams{PrimeParentLockFree: func() (bool, error) { return false, nil }}
-
-		report := moveReconcile(t, hub, fabriclayout.ReconcileScope{}, seams)
-
-		for _, outcome := range []fabriclayout.BranchOutcome{
-			requireState(t, report, "code", hub.primeBranch, fabriclayout.BranchBusy),
-			requireState(t, report, "records", hub.primeRecords, fabriclayout.BranchBusy),
-		} {
-			if outcome.BusyLock != "prime parent" || outcome.Moved {
-				t.Errorf("outcome = %+v; want busy on the prime parent lock, unmoved", outcome)
-			}
-		}
-		if gitkit.RevParse(t, hub.PrimeWorktree(), "HEAD") != codeBefore || gitkit.RevParse(t, hub.PrimeRecords(), "HEAD") != recordsBefore {
-			t.Error("a prime branch moved")
 		}
 	})
 

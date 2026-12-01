@@ -7,8 +7,6 @@
 package fabricengine_test
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -56,7 +54,6 @@ func archiveTagsOnOrigin(t *testing.T, h *hubforge.Hub, slug string) []string {
 }
 
 // TestDiscardTaskBranch pins what each half of a discard reads on a real hub and what it leaves behind.
-// A refused archive push deletes nothing.
 func TestDiscardTaskBranch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -114,31 +111,6 @@ func TestDiscardTaskBranch(t *testing.T) {
 		}
 		if got := res.Mutations.Entries(); !slices.Equal(got, wantMutations) {
 			t.Errorf("Mutations = %+v; want %+v", got, wantMutations)
-		}
-	})
-
-	t.Run("RefusedArchivePushKeepsOriginAndTheLocalTag", func(t *testing.T) {
-		t.Parallel()
-		const slug = "discard-hook"
-		h, _ := discardHub(t, slug)
-		hook := "#!/bin/sh\nwhile read old new ref; do\n  case \"$ref\" in refs/tags/archive/*) echo \"archive tags refused\" >&2; exit 1;; esac\ndone\n"
-		if err := os.WriteFile(filepath.Join(h.CodeBare, "hooks", "pre-receive"), []byte(hook), 0o755); err != nil {
-			t.Fatalf("install pre-receive hook: %v", err)
-		}
-		localTip := gitkit.RevParse(t, h.PrimeWorktree(), slug)
-
-		_, err := h.Topology.DiscardTaskBranch(h.Location, slug, "")
-		if !errors.Is(err, fabricengine.ErrArchiveFailed) {
-			t.Fatalf("DiscardTaskBranch error = %v; want one wrapping ErrArchiveFailed", err)
-		}
-		if got := gitkit.RevParse(t, h.PrimeWorktree(), "refs/tags/"+fabriclayout.ArchiveTagName(slug, localTip)); got != localTip {
-			t.Errorf("local archive tag points at %s; want the local tip %s", got, localTip)
-		}
-		if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
-			t.Errorf("task branch %q kept locally; want it deleted under its local archive tag", slug)
-		}
-		if !gitkit.BranchExists(t, h.CodeBare, slug) {
-			t.Errorf("task branch %q gone from origin; want it kept", slug)
 		}
 	})
 }

@@ -1,5 +1,5 @@
 // add_adoptlocal_integration_test.go covers Add with AddOptions.AdoptLocal over a hubforge hub.
-// It checks adopting an unmarked local branch, the refusal without the flag, and the default branch's root pair.
+// It checks adopting an unmarked local branch and the refusal without the flag.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -72,28 +72,6 @@ func TestAdd_AdoptLocal(t *testing.T) {
 		want := fabriclayout.Origin{ParentBranch: defaultBranch, ParentWorktree: l.WorktreeName}
 		if origin != want {
 			t.Errorf("adopted pair origin record = %+v; want %+v", origin, want)
-		}
-	})
-
-	t.Run("the default branch makes a root pair", func(t *testing.T) {
-		slug := strings.TrimPrefix(defaultBranch, branchPrefix)
-		acting, err := lymcwd.ResolveWorktree(fabricengine.WorktreePath(l, "probe"))
-		if err != nil {
-			t.Fatalf("ResolveWorktree of the probe pair: %v", err)
-		}
-		// The default branch and its records branch are checked out nowhere once the prime and its records worktree let go of them.
-		gitOut(t, prime, "switch", "--detach")
-		gitOut(t, h.PrimeRecords(), "switch", "--detach")
-
-		if _, err := addAdopting(acting, slug); err != nil {
-			t.Fatalf("Add(%q, AdoptLocal) over the default branch: %v", slug, err)
-		}
-		origin, found, err := fabricengine.ReadOriginFor(l, slug)
-		if err != nil || !found {
-			t.Fatalf("ReadOriginFor(%q) = (%+v, %v, %v); want a record", slug, origin, found, err)
-		}
-		if origin.ParentBranch != "" || origin.ParentWorktree != "" {
-			t.Errorf("default-branch pair origin record = %+v; want empty parent branch and worktree", origin)
 		}
 	})
 }

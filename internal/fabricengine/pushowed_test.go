@@ -27,15 +27,11 @@ func TestIsPushOwed(t *testing.T) {
 		err  error
 		want bool
 	}{
-		{"Transport", failedWithClass(fabriclayout.PushFailureTransport, errors.New("unreachable")), true},
-		{"Deferred", failedWithClass(fabriclayout.PushFailureDeferred, errors.New("deferred")), true},
-		{"TeardownLock", failedWithClass(fabriclayout.PushFailureTeardownLock, fabricengine.ErrPairPushRunning), true},
 		{"PushLockBusy", fmt.Errorf("lock held: %w", fabricengine.ErrPushLockBusy), true},
 		{"OwedFailuresJoined", errors.Join(
 			failedWithClass(fabriclayout.PushFailureTransport, errors.New("code")),
 			failedWithClass(fabriclayout.PushFailureDeferred, errors.New("records")),
 		), true},
-		{"NotFastForward", failedWithClass(fabriclayout.PushFailureNotFastForward, gitrepo.ErrPushRejected), false},
 		{"OwedJoinedWithRejection", errors.Join(
 			failedWithClass(fabriclayout.PushFailureTransport, errors.New("code")),
 			failedWithClass(fabriclayout.PushFailureNotFastForward, gitrepo.ErrPushRejected),

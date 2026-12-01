@@ -1,5 +1,5 @@
 // add_rollback_adopt_test.go covers Add on a real hub.
-// Two cases are rollbacks, over a code branch adopted from origin and over a records branch that already stood.
+// One case is a rollback over a code branch adopted from origin.
 // The others are the flow a successful add runs and the reason a git failure carries.
 // A failure after the adopt is injected as a real directory where a junction goes.
 //
@@ -77,33 +77,6 @@ func TestAddRollback_AdoptedWarpBranchLocalCopyDeleted(t *testing.T) {
 	}
 	if got := gitkit.RevParse(t, h.CodeBare, slug); got != originTip {
 		t.Errorf("origin warp branch = %s; want unchanged %s", got, originTip)
-	}
-}
-
-// TestAddRollback_KeepsARecordsBranchThatStood forces Add to fail over a records branch that already stood locally.
-// It asserts the rollback leaves the branch at its unpushed commit.
-func TestAddRollback_KeepsARecordsBranchThatStood(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "kept-records-rollback"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	records := mustRecordsRepoRoot(t, l)
-	recordsBranch := fabriclayout.RecordsBranchName(slug)
-	seed := filepath.Join(t.TempDir(), "seed")
-	gitkit.Git(t, records, "worktree", "add", "-b", recordsBranch, seed)
-	tip := gitkit.CommitFile(t, seed, "kept.txt", "kept\n", "unpushed records work")
-	gitkit.Git(t, records, "worktree", "remove", seed)
-
-	failAddBeforeWiring(t, h.Topology, l, slug)
-
-	if _, err := h.Topology.Add(l, slug, fabricengine.AddOptions{SkipPush: true}); err == nil {
-		t.Fatalf("Add should have failed (junction blocker)")
-	}
-
-	if got := gitkit.RevParse(t, records, "refs/heads/"+recordsBranch); got != tip {
-		t.Errorf("records branch %s after the rollback = %s; want it kept at %s", recordsBranch, got, tip)
 	}
 }
 

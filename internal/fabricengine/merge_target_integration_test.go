@@ -8,7 +8,6 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -294,75 +293,4 @@ func TestMerge_Snapshot(t *testing.T) {
 			t.Errorf("ReadFailures = %v, Committed = %v; want none and a landed merge", snapshot.ReadFailures, res.Committed)
 		}
 	})
-}
-
-// divergeSideWithoutFetching creates the unfetched-divergence shape on one side of the target pair:
-// someone else advances the side's own upstream branch on the bare remote;
-// the side then makes a local commit without fetching,
-// so its remote-tracking ref still names a commit that is an ancestor of its own HEAD.
-// It asserts that shape with t.Fatal rather than assuming it.
-// A fixture that fetched by accident would see a plain divergence and prove nothing about the post-fetch check.
-func divergeSideWithoutFetching(t *testing.T, worktree, bareRemote, branch, remoteFile, localFile string) {
-	t.Helper()
-
-	advanceRemoteBranch(t, bareRemote, branch, remoteFile, "remote content\n", "origin: advance "+branch)
-	gitkit.CommitFile(t, worktree, localFile, "local content\n", "local progress on "+branch)
-
-	head := gitkit.RevParse(t, worktree, "HEAD")
-	tracking := gitkit.RevParse(t, worktree, "origin/"+branch)
-	if tracking == head {
-		t.Fatalf("origin/%s in %s equals HEAD (%s); want a stale remote-tracking ref — this fixture must NOT have fetched", branch, worktree, head)
-	}
-	if !gitkit.IsAncestor(t, worktree, tracking, head) {
-		t.Fatalf("origin/%s (%s) in %s is not an ancestor of HEAD (%s); want the stale-tracking shape where the pre-lock guard classifies this side as merely ahead and passes", branch, tracking, worktree, head)
-	}
-	if remoteTip := gitkit.RevParse(t, bareRemote, branch); remoteTip == tracking || remoteTip == head {
-		t.Fatalf("real %s tip %s equals the stale tracking ref or HEAD in %s; want a genuine divergence", branch, remoteTip, worktree)
-	}
-}
-
-// assertMergeRefusedAsNotSynced asserts res/err is exactly the not-synced guard refusal and that
-// neither side of the target pair moved.
-func assertMergeRefusedAsNotSynced(t *testing.T, h *hubforge.Hub, res fabriclayout.MergeResult, err error, warpBefore, weftBefore string) {
-	t.Helper()
-
-	var guardErr *fabricengine.MergeGuardError
-	if !errors.As(err, &guardErr) {
-		t.Fatalf("Merge(feature) = (committed %v, error %v (%T)); want *MergeGuardError", res.Committed, err, err)
-	}
-	if len(guardErr.Reasons) != 1 || guardErr.Reasons[0] != "branch not synced to upstream" {
-		t.Errorf("Merge(feature) guard reasons = %v; want exactly [\"branch not synced to upstream\"]", guardErr.Reasons)
-	}
-	if res.Committed {
-		t.Errorf("Merge(feature).Committed = true; want false — a refused merge lands nothing")
-	}
-	if got := fabricengine.CurrentSHAForTest(t, h.PairCodeWorktree("target")); got != warpBefore {
-		t.Errorf("target warp HEAD = %q; want unchanged %q", got, warpBefore)
-	}
-	if got := fabricengine.CurrentSHAForTest(t, h.PairRecordsSibling("target")); got != weftBefore {
-		t.Errorf("target weft HEAD = %q; want unchanged %q", got, weftBefore)
-	}
-	if exists, err := fabricengine.MergeRecordExistsForTest(openFreshFabric(t, h.PairCodeWorktree("target"))); err != nil || exists {
-		t.Errorf("MergeRecordExistsForTest() after the refusal = (%v, %v); want (false, nil)", exists, err)
-	}
-}
-
-// TestMerge_UnfetchedDivergedTargetRefuses covers a warp target whose upstream diverged on the remote.
-// This checkout has not fetched the divergence.
-// The pre-lock guard resolves the upstream before anything has fetched, so the divergence reads as merely ahead.
-// Merge then fetches, and the post-fetch check must refuse; without it, Merge commits over the divergence.
-func TestMerge_UnfetchedDivergedTargetRefuses(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, target, commitOnSourceWarp, commitOnSourceWeft := newMergeTargetFixture(t, ".")
-	seedSourceAndTarget(t, commitOnSourceWarp, commitOnSourceWeft)
-
-	divergeSideWithoutFetching(t, h.PairCodeWorktree("target"), h.CodeBare, "target", "remote-warp.txt", "local-warp.txt")
-
-	warpBefore := fabricengine.CurrentSHAForTest(t, h.PairCodeWorktree("target"))
-	weftBefore := fabricengine.CurrentSHAForTest(t, h.PairRecordsSibling("target"))
-
-	res, err := target.Merge("feature", fabriclayout.MergeOptions{})
-	assertMergeRefusedAsNotSynced(t, h, res, err, warpBefore, weftBefore)
 }

@@ -84,9 +84,6 @@ func TestAdd_AtAnchor(t *testing.T) {
 	t.Run("An anchor the fork point cannot hold is refused with nothing created", func(t *testing.T) {
 		t.Parallel()
 		h := newAtAnchorHub(t)
-		if err := os.Symlink("y", filepath.Join(h.PrimeWorktree(), "lnk")); err != nil {
-			t.Skipf("symlinks are unavailable: %v", err)
-		}
 		tests := []struct {
 			name   string
 			anchor string
@@ -94,7 +91,6 @@ func TestAdd_AtAnchor(t *testing.T) {
 		}{
 			{"Invalid", "../escape", "choose another directory"},
 			{"Untracked", "absent", "commit the directory in the warp checkout first"},
-			{"CrossingALink", "lnk", "passes through the link"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

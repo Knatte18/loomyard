@@ -70,9 +70,13 @@ Rule: What fabric needs from a module above it reaches it through a seam in fabr
 Rule: A rule is tested in the core, a git effect and a flow in the engine, and fabric's tests drive fabric alone.
 
 - `internal/fabriccore` has `tier0` tests only: table rows over made-up snapshots.
-- `internal/fabricengine` holds one test per action kind and one seam test per flow shape,
+- `internal/fabricengine` holds the tests that pin a git effect, a flow, a guard, a lock or an interleaving,
   each over real repositories.
-  Interleaving tests stay there too, since they pin the engine's locks and guards.
+  The interleaving and guard tests stay there, since they pin the engine's locks and guards.
+  A test whose rule a core row covers is deleted from the engine.
+- The test files of `internal/fabricengine` together stay under a cap on their `internal/hubforge` and `internal/gitkit` calls.
+  `TestEngineTests_StayWithinTheBuilderCallCap` holds it, so a new rule test goes to the core
+  and a new git effect extends the engine's existing test of its action kind or flow shape.
 - A test file of `internal/fabricengine`, `internal/fabriccore` or `internal/fabriclayout` imports no package above fabric,
   as [PATTERN-fabric-boundary](PATTERN-fabric-boundary.md) defines it.
   `TestFabricTests_ImportNothingAboveFabric` enforces it.

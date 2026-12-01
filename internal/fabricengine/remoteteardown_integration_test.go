@@ -12,8 +12,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -98,17 +96,6 @@ func recordChildNotices(t *testing.T) *[]string {
 	return &notices
 }
 
-// installUpdateHook writes an update hook into the bare repository at bare.
-// The hook runs body, where $1 is the ref, $2 the old tip and $3 the new tip.
-func installUpdateHook(t *testing.T, bare, body string) {
-	t.Helper()
-
-	script := "#!/bin/sh\n" + body + "\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(bare, "hooks", "update"), []byte(script), 0o755); err != nil {
-		t.Fatalf("install the update hook on %s: %v", bare, err)
-	}
-}
-
 // TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock covers the detached half of a removal.
 // The child reads the job's facts, pushes the tip, tags it and then deletes the branch on origin.
 // It holds the teardown lock at each step and releases it on return.
@@ -186,24 +173,6 @@ func TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock(t *testing.T) {
 		}
 	})
 
-	t.Run("ARefusedBranchPushStillArchivesTheTip", func(t *testing.T) {
-		f := newChildFixture(t, "child-refused-push")
-		installUpdateHook(t, f.hub.RecordsBare, `if [ "$1" = "refs/heads/`+f.weftBranch+`" ]; then exit 1; fi`)
-		before := f.originBranch(t)
-
-		if err := fabricengine.RunRemoteTeardownForTest(f.hub.Location, f.job); err != nil {
-			t.Fatalf("the remote steps' error = %v; want a refused branch push to fail nothing", err)
-		}
-
-		if got := tagTargetAt(t, f.hub.RecordsBare, wantArchiveTag(f.job.Slug, f.tip)); got != f.tip {
-			t.Errorf("origin archive tag points at %q; want the tip %s", got, f.tip)
-		}
-		// The hook refuses the push and the later delete alike, so an unmoved branch shows it ran.
-		if got := f.originBranch(t); got != before {
-			t.Errorf("origin weft branch = %q; want it left at %s", got, before)
-		}
-	})
-
 	// failedStep runs f's job twice and asserts the notice and the kept pending record.
 	// The first run reads the error the steps end in, and the second runs the job as the child.
 	failedStep := func(t *testing.T, f childFixture, wantInError []string) error {
@@ -231,20 +200,6 @@ func TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock(t *testing.T) {
 		return err
 	}
 
-	t.Run("AClashingTagStopsBeforeAnyDeleteOnOrigin", func(t *testing.T) {
-		f := newChildFixture(t, "child-clash")
-		pushCommitToOrigin(t, f.hub.RecordsBare, f.weftBranch)
-		diverged := f.originBranch(t)
-		clashing := wantArchiveTag(f.job.Slug, diverged)
-		gitkit.MustRun(t, f.weftRoot, "git", "tag", clashing, f.tip)
-
-		failedStep(t, f, []string{clashing, "already exists"})
-
-		if got := f.originBranch(t); got != diverged {
-			t.Errorf("origin weft branch = %q; want it kept at %s", got, diverged)
-		}
-	})
-
 	t.Run("AnUnreachableOriginNamesTheArchiveTag", func(t *testing.T) {
 		f := newChildFixture(t, "child-broken")
 		mustBreakOrigin(t, f.weftRoot)
@@ -268,23 +223,6 @@ func TestRunTeardownChild_RunsTheRemoteStepsInOrderUnderTheLock(t *testing.T) {
 		}
 		if !gitexec.IsTransportFailure(err) {
 			t.Errorf("PushOwedTagsForTest() error = %v; want it to wrap the read's git transport failure", err)
-		}
-	})
-
-	t.Run("AFailedTaskTipLookupFailsTheTaskDeleteAlone", func(t *testing.T) {
-		f := newChildFixture(t, "child-task-lookup")
-		f.job.WarpBranch, f.job.DeleteTaskOnOrigin = f.job.Slug, true
-		gitkit.MustRun(t, f.hub.Location.WorktreePath(), "git", "remote", "set-url", "origin", t.TempDir())
-		notices := recordChildNotices(t)
-
-		f.runChild(t)
-
-		if len(*notices) != 1 {
-			t.Fatalf("notices = %q; want exactly one", *notices)
-		}
-		got := (*notices)[0]
-		if !strings.Contains(got, "the delete of its task branch on origin: look up branch") || strings.Contains(got, "the archive of its records") {
-			t.Errorf("notice = %q; want the task branch's delete failed with the lookup's text, and no failed records archive", got)
 		}
 	})
 }

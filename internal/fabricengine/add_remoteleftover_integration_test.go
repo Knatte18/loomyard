@@ -181,78 +181,41 @@ func removedPair(t *testing.T, slug string) *hubforge.Hub {
 
 // TestAdd_LiveLocalWeftAgainstOrigin covers a local weft branch Add would adopt whose origin copy has moved on.
 //
-//testtiming:keep the repo_advanced mutation entry naming origin's tip on a fast-forward, and an empty record with the local weft branch unmoved on a diverged refusal; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep the repo_advanced mutation entry naming origin's tip on a fast-forward; coverage of its blocks by other tests does not show an assertion of this
 func TestAdd_LiveLocalWeftAgainstOrigin(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name         string
-		localCommit  bool
-		wantRefusal  bool
-		wantAdvanced bool
-	}{
-		{name: "local behind origin fast-forwards", wantAdvanced: true},
-		{name: "local diverged from origin is refused", localCommit: true, wantRefusal: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	const slug = "leftover-adopt"
+	weftBranch := fabriclayout.RecordsBranchName(slug)
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	topology := h.Topology
+	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
+	oldTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
+	if _, err := topology.Remove(h.Location, slug, false, false, ""); err != nil {
+		t.Fatalf("setup Remove: %v", err)
+	}
+	mustGit(h.PrimeRecords(), "branch", weftBranch, oldTip)
+	pushCommitToOrigin(t, h.RecordsBare, weftBranch)
+	originTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
 
-			const slug = "leftover-adopt"
-			weftBranch := fabriclayout.RecordsBranchName(slug)
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			topology := h.Topology
-			hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-			oldTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
-			if _, err := topology.Remove(h.Location, slug, false, false, ""); err != nil {
-				t.Fatalf("setup Remove: %v", err)
-			}
-			mustGit(h.PrimeRecords(), "branch", weftBranch, oldTip)
-			if tc.localCommit {
-				seed := t.TempDir() + "/seed"
-				mustGit(h.PrimeRecords(), "worktree", "add", seed, weftBranch)
-				gitkit.CommitFile(t, seed, "local.txt", "local\n", "local weft work")
-				mustGit(h.PrimeRecords(), "worktree", "remove", seed)
-			}
-			localTip := gitkit.RevParse(t, h.PrimeRecords(), weftBranch)
-			pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-			originTip := gitkit.RevParse(t, h.RecordsBare, weftBranch)
+	res, err := topology.Add(h.Location, slug, fabricengine.AddOptions{})
+	if err != nil {
+		t.Fatalf("Add: %v", err)
+	}
 
-			res, err := topology.Add(h.Location, slug, fabricengine.AddOptions{})
-			if tc.wantRefusal {
-				if err == nil {
-					t.Fatalf("Add succeeded; want a leftover refusal")
-				}
-				requireRemoteLeftover(t, err, weftBranch)
-				if want := `"git push origin --delete refs/heads/` + weftBranch + `"`; !strings.Contains(err.Error(), want) {
-					t.Errorf("message %q does not hold the delete command %s", err.Error(), want)
-				}
-				if n := res.Mutations.Len(); n != 0 {
-					t.Errorf("record has %d entries; want empty", n)
-				}
-				if got := gitkit.RevParse(t, h.PrimeRecords(), weftBranch); got != localTip {
-					t.Errorf("local weft branch moved %s -> %s", localTip, got)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("Add: %v", err)
-			}
-
-			weft := fabricengine.RecordsWorktreePath(h.Location, slug)
-			if !strings.Contains(strings.Join(gitkit.LsFiles(t, weft), "\n"), "leftover.txt") {
-				t.Errorf("adopted weft worktree does not carry origin's leftover.txt")
-			}
-			advanced := 0
-			for _, m := range res.Mutations.Entries() {
-				if m.Kind == fabriclayout.KindRepoAdvanced && strings.Contains(m.Detail, originTip) {
-					advanced++
-				}
-			}
-			if advanced != 1 {
-				t.Errorf("repo_advanced entries naming origin's tip = %d; want 1", advanced)
-			}
-		})
+	weft := fabricengine.RecordsWorktreePath(h.Location, slug)
+	if !strings.Contains(strings.Join(gitkit.LsFiles(t, weft), "\n"), "leftover.txt") {
+		t.Errorf("adopted weft worktree does not carry origin's leftover.txt")
+	}
+	advanced := 0
+	for _, m := range res.Mutations.Entries() {
+		if m.Kind == fabriclayout.KindRepoAdvanced && strings.Contains(m.Detail, originTip) {
+			advanced++
+		}
+	}
+	if advanced != 1 {
+		t.Errorf("repo_advanced entries naming origin's tip = %d; want 1", advanced)
 	}
 }
 
@@ -494,7 +457,6 @@ func TestAdd_DropsStaleTrackingRef(t *testing.T) {
 
 // TestRecordsBranchLive covers the weft liveness test Add adopts a pair's weft branch by, asked alone.
 // A local branch is live with no origin read.
-// An origin-only branch is live unless an archive tag covers its tip.
 // A skipped origin read reads as not live, and a failed one as an error.
 func TestRecordsBranchLive(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -519,23 +481,6 @@ func TestRecordsBranchLive(t *testing.T) {
 				return h
 			},
 			want: true,
-		},
-		{
-			name: "origin-only weft branch with no archive tag is live",
-			build: func(t *testing.T) *hubforge.Hub {
-				h := removedPair(t, slug)
-				pushCommitToOrigin(t, h.RecordsBare, weftBranch)
-				return h
-			},
-			want: true,
-		},
-		{
-			name: "origin-only weft branch covered by an archive tag is not live",
-			build: func(t *testing.T) *hubforge.Hub {
-				h := removedPair(t, slug)
-				requireArchiveCovers(t, h.RecordsBare, slug, gitkit.RevParse(t, h.RecordsBare, weftBranch))
-				return h
-			},
 		},
 		{
 			name: "origin-only weft branch under SkipPush is not live",

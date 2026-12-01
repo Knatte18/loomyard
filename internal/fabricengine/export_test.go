@@ -201,12 +201,6 @@ func WarpForTest(f *Fabric) *gitrepo.Repo {
 	return f.code
 }
 
-// WeftForTest returns the weft-side gitrepo.Repo of f.
-// It gives tests in package fabricengine_test direct access to that repository.
-func WeftForTest(f *Fabric) *gitrepo.Repo {
-	return f.records
-}
-
 // WarpProbeDirPrefixForTest is the prefix of the warp probe's throwaway-clone directory names.
 // It lets tests in package fabricengine_test assert on those names without repeating the literal.
 const WarpProbeDirPrefixForTest = warpProbeDirPrefix
@@ -577,19 +571,12 @@ func CorrIndexPathForTest(f *Fabric) (string, error) {
 // Returns ("", false, nil) when opts.SkipGit is true.
 // Snapshot tags force an empty commit when nothing is staged, so the tags are still recorded.
 func CommitWeftForTest(f *Fabric, pathspec []string, message string, opts SyncOptions, snapshotTags ...string) (sha string, committed bool, err error) {
-	return commitWeftOnlyForTest(f, pathspec, message, snapshotTags, nil, opts)
-}
-
-// CommitWeftWithTrailersForTest stages the pathspec in f's weft and commits it with trailers.
-// It holds the weft write lock.
-// Tests call it to reach the weft commit's trailer handling without the warp-side classification in front of it.
-func CommitWeftWithTrailersForTest(f *Fabric, pathspec []string, message string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
-	return commitWeftOnlyForTest(f, pathspec, message, nil, trailers, opts)
+	return commitWeftOnlyForTest(f, pathspec, message, snapshotTags, opts)
 }
 
 // commitWeftOnlyForTest makes the weft side of a commit under the weft write lock.
 // It composes the message and records the correspondence as the commit flow does.
-func commitWeftOnlyForTest(f *Fabric, pathspec []string, message string, tags []string, trailers []fabriclayout.Trailer, opts SyncOptions) (sha string, committed bool, err error) {
+func commitWeftOnlyForTest(f *Fabric, pathspec []string, message string, tags []string, opts SyncOptions) (sha string, committed bool, err error) {
 	if opts.SkipGit {
 		return "", false, nil
 	}
@@ -608,7 +595,7 @@ func commitWeftOnlyForTest(f *Fabric, pathspec []string, message string, tags []
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
 	}
-	composed, allowEmpty, err := fabriccore.CommitWeftMessage(message, warpSHA, unborn, tags, trailers)
+	composed, allowEmpty, err := fabriccore.CommitWeftMessage(message, warpSHA, unborn, tags, nil)
 	if err != nil {
 		return "", false, err
 	}

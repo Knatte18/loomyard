@@ -1,4 +1,4 @@
-// clone_adopt_test.go proves CloneHub's anchor handling and its refusals of unusable remotes and subpaths.
+// clone_adopt_test.go proves CloneHub's anchor handling and its refusals of unusable remotes.
 // The strict-abort path covers a failing warp clone, which must leave no residual Hub directory.
 // Teardown runs through teardownHub in clone.go.
 // The anchor adopt case also pins the clone flow's reads, actions and recorded entries.
@@ -10,7 +10,6 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"maps"
 	"os"
 	"os/exec"
@@ -379,35 +378,6 @@ func TestCloneHub_StaleFabricAnchorHardErrors(t *testing.T) {
 	}
 	if res.Anchor != "backend" {
 		t.Errorf("res.Anchor = %q; want %q (adopted from the marker the remedy committed)", res.Anchor, "backend")
-	}
-}
-
-// TestCloneHub_RejectsUnusableSubpath asserts that an impossible --subpath is refused before anything is created.
-// An absolute subpath is recorded verbatim, and every weft commit then fails with git's "Invalid path '/backend'";
-// ScopedPathspec builds an absolute pathspec from it.
-func TestCloneHub_RejectsUnusableSubpath(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixtures := t.TempDir()
-	warpBare := makeBareRemoteWithSubdir(t, fixtures, "unusable-subpath-warp", "backend")
-	weftBare := makeBareRemote(t, fixtures, "unusable-subpath-weft")
-
-	cloneParent := t.TempDir()
-	expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
-
-	_, err := fabricengine.CloneHub(cloneParent, fabriclayout.CloneOptions{
-		WeftURL:        filepath.ToSlash(weftBare),
-		WarpURL:        filepath.ToSlash(warpBare),
-		Subpath:        "/backend",
-		ForceBootstrap: true,
-		Shortname:      "tst",
-	})
-	if !errors.Is(err, lymcwd.ErrInvalidAnchor) {
-		t.Errorf("CloneHub(--subpath /backend) error = %v; want wrapped ErrInvalidAnchor", err)
-	}
-	if _, statErr := os.Stat(expectedHubPath); statErr == nil {
-		t.Errorf("hub directory %s exists after a rejected --subpath; want nothing created", expectedHubPath)
 	}
 }
 

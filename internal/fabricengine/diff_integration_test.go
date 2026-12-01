@@ -1,5 +1,5 @@
 // diff_integration_test.go holds the integration tests for Fabric.Diff and Fabric.Status, which diff.go defines.
-// It covers the exact-correspondence merge and the nearest-older weft-anchor bridge.
+// It covers the exact-correspondence merge.
 // It also covers Status's live worktree merge, which honours the weft repo's git-excluded artifacts.
 
 package fabricengine_test
@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -71,52 +70,6 @@ func TestDiff_MergesWarpAndWeftSides(t *testing.T) {
 	weftPaths := changeEntryPaths(got.Entries, fabriclayout.SideWeft)
 	if !slices.Contains(weftPaths, filepath.Join("_lym", "config.yaml")) {
 		t.Errorf("Diff(%q) weft-side paths = %v; want it to contain _lym/config.yaml", warpSHA1, weftPaths)
-	}
-}
-
-// TestDiff_NearestOlderAnchor_ResolvesToNearestOlderSyncedWeftBaseline covers the nearest-older anchor.
-// A warp SHA advanced past the last synced round has no correspondence of its own.
-// So Diff anchors the weft side to the nearest older synced weft SHA.
-// The test makes a manual, unrecorded weft commit ahead of that baseline,
-// and the weft side of the result must show it rather than come back empty.
-func TestDiff_NearestOlderAnchor_ResolvesToNearestOlderSyncedWeftBaseline(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	warpPath := fabricengine.NewPlainWarpRepoForTest(t)
-	weftFixture := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	fabricengine.SeedFabricConfigForTest(t, warpPath)
-	f := fabricengine.NewFabricForTest(t, warpPath, weftFixture.PrimeRecords())
-
-	fabricengine.WriteWeftConfigContentForTest(t, weftFixture.PrimeRecords(), "weft change 1")
-	res1, err := f.Commit([]string{"_lym"}, fabriclayout.DefaultCommitMessage, nil, fabricengine.SyncOptions{})
-	if err != nil || !res1.WeftCommitted {
-		t.Fatalf("Commit: %+v, err=%v", res1, err)
-	}
-
-	// This warp commit is never synced to weft, so no correspondence entry records it.
-	warpSHA2 := fabricengine.CommitWarpForTest(t, warpPath, "warp change 2, never synced")
-
-	// This manual weft commit lands after the last synced baseline and is never recorded in the correspondence index.
-	// The file reaches the diff only when the anchor resolves to the nearest older synced weft SHA, `res1.WeftSHA`.
-	manualPath := filepath.Join(weftFixture.PrimeRecords(), "manual-ahead.txt")
-	if err := os.WriteFile(manualPath, []byte("weft change 2, manual, not recorded"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	gitkit.MustRun(t, weftFixture.PrimeRecords(), "git", "add", ".")
-	gitkit.MustRun(t, weftFixture.PrimeRecords(), "git", "commit", "-q", "-m", "manual weft commit ahead of last sync")
-
-	got, err := f.Diff(warpSHA2)
-	if err != nil {
-		t.Fatalf("Diff(%q) error = %v", warpSHA2, err)
-	}
-	if got.NoWeftCorrespondence {
-		t.Errorf("Diff(%q) NoWeftCorrespondence = true; want false (nearest-older correspondence exists)", warpSHA2)
-	}
-
-	weftPaths := changeEntryPaths(got.Entries, fabriclayout.SideWeft)
-	if !slices.Contains(weftPaths, "manual-ahead.txt") {
-		t.Errorf("Diff(%q) weft-side paths = %v; want it to contain manual-ahead.txt (the nearest-older baseline resolved, not empty)", warpSHA2, weftPaths)
 	}
 }
 

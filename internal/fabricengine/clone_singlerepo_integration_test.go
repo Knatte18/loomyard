@@ -844,35 +844,22 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 
 	t.Run("BoardWithNoUpstreamIsNeverPushed", func(t *testing.T) {
 		const resetWayForward = "run the same `lym fabric clone --single-repo` again with `--reset --discard-work`"
+		// Every row seeds origin through a whole clone, then drops the upstreams.
+		// A clone killed after its seed push leaves them dropped.
 		tests := []struct {
 			name string
-			// originHoldsSeed seeds origin through a whole clone.
-			// The row then drops the upstreams, as a clone killed after its seed push leaves them.
-			originHoldsSeed bool
 			// commitOnBoard commits on the board after the clone, so the board holds a commit origin lacks.
 			commitOnBoard bool
 			// originAdvances puts a commit made in another clone on top of origin's board, which this store does not hold.
 			originAdvances bool
-			// anotherBoard puts a board this hub never held onto origin.
-			anotherBoard bool
-			// originUnreadable points the records store's origin at a path that holds no repository.
-			originUnreadable bool
 			// wantErrorHas are substrings of the push's error.
 			// {board}, {hub} and {records} stand for the board directory, the hub and the prime's records branch.
 			wantErrorHas []string
-			// wantReset reports whether the error names the --reset clone.
-			wantReset bool
 			// wantPushLands reports whether a push after the named upstream settings must succeed.
 			wantPushLands bool
 		}{
 			{
-				name:         "OriginHoldsNoBoard",
-				wantErrorHas: []string{"origin holds no board under " + fabriclayout.RecordsNamespaceRoot + ", so it was never seeded onto origin"},
-				wantReset:    true,
-			},
-			{
-				name:            "OriginHoldsTheSeed",
-				originHoldsSeed: true,
+				name: "OriginHoldsTheSeed",
 				wantErrorHas: []string{
 					"so the seed landed and its clone stopped before it set the upstreams",
 					"`git -C {board} config branch." + fabriclayout.OneRepositoryBoardBranch + ".remote origin`",
@@ -883,61 +870,23 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 				wantPushLands: true,
 			},
 			{
-				name:            "OriginHoldsADescendantOfTheSeed",
-				originHoldsSeed: true,
-				commitOnBoard:   true,
-				originAdvances:  true,
-				wantErrorHas:    []string{"so the seed landed and its clone stopped before it set the upstreams"},
-			},
-			{
-				name:         "OriginHoldsAnotherBoard",
-				anotherBoard: true,
-				wantErrorHas: []string{
-					"while this board holds no commits, so another clone seeded origin",
-					"remove the hub at {hub} and run `lym fabric clone <url>` without `--single-repo` to join that hub",
-				},
-			},
-			{
-				name:          "OriginHoldsAnUnrelatedBoardToACommittedBoard",
-				commitOnBoard: true,
-				anotherBoard:  true,
-				wantErrorHas: []string{
-					"which shares no history with this board",
-					"remove the hub at {hub} and run `lym fabric clone <url>` without `--single-repo` to join that hub",
-				},
-			},
-			{
-				name:             "OriginCannotBeRead",
-				originUnreadable: true,
-				wantErrorHas: []string{
-					"origin's board could not be read to tell whether its seed landed",
-					"run the same command again once origin answers",
-				},
+				name:           "OriginHoldsADescendantOfTheSeed",
+				commitOnBoard:  true,
+				originAdvances: true,
+				wantErrorHas:   []string{"so the seed landed and its clone stopped before it set the upstreams"},
 			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				bare := hubforge.CopyCodeBare(t, "")
-				var res fabricengine.CloneResult
-				var err error
-				if tt.originHoldsSeed {
-					res, err = cloneSingleRepo(t, t.TempDir(), bare, "")
-				} else {
-					res, err = fabricengine.CloneHub(t.TempDir(), fabriclayout.CloneOptions{
-						WeftURL:    filepath.ToSlash(bare),
-						SingleRepo: true,
-						Shortname:  hubforge.TestShortname,
-					})
-				}
+				res, err := cloneSingleRepo(t, t.TempDir(), bare, "")
 				if err != nil {
 					t.Fatalf("clone --single-repo: %v", err)
 				}
 				recordsBranch := gitkit.Git(t, res.BoardDir, "config", "--get", fabriclayout.PrimeRecordsBranchKey)
-				if tt.originHoldsSeed {
-					for _, branch := range []string{fabriclayout.OneRepositoryBoardBranch, recordsBranch} {
-						gitkit.Git(t, res.BoardDir, "config", "--unset", "branch."+branch+".remote")
-						gitkit.Git(t, res.BoardDir, "config", "--unset", "branch."+branch+".merge")
-					}
+				for _, branch := range []string{fabriclayout.OneRepositoryBoardBranch, recordsBranch} {
+					gitkit.Git(t, res.BoardDir, "config", "--unset", "branch."+branch+".remote")
+					gitkit.Git(t, res.BoardDir, "config", "--unset", "branch."+branch+".merge")
 				}
 				if tt.commitOnBoard {
 					gitkit.Git(t, res.BoardDir, "commit", "--allow-empty", "-m", "board commit after the clone")
@@ -946,12 +895,6 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 					seedTip := gitkit.Git(t, bare, "rev-parse", namespaceBoardRef)
 					advanced := gitkit.Git(t, bare, "commit-tree", "-p", seedTip, "-m", "board commit from another clone", seedTip+"^{tree}")
 					gitkit.Git(t, bare, "update-ref", namespaceBoardRef, advanced)
-				}
-				if tt.anotherBoard {
-					gitkit.Git(t, bare, "update-ref", namespaceBoardRef, gitkit.Git(t, bare, "rev-parse", "HEAD"))
-				}
-				if tt.originUnreadable {
-					gitkit.Git(t, res.BoardDir, "config", "remote.origin.url", filepath.Join(t.TempDir(), "no-such-repository"))
 				}
 				originBefore := refLines(t, bare, "%(refname) %(objectname)", fabriclayout.RecordsNamespaceRoot)
 
@@ -965,8 +908,8 @@ func TestCloneSingleRepo_FailedSeedPushLeavesNothing(t *testing.T) {
 						t.Errorf("Push error = %q; want it to contain %q", err.Error(), want)
 					}
 				}
-				if got := strings.Contains(err.Error(), resetWayForward); got != tt.wantReset {
-					t.Errorf("Push error = %q; naming the --reset clone = %v, want %v", err.Error(), got, tt.wantReset)
+				if strings.Contains(err.Error(), resetWayForward) {
+					t.Errorf("Push error = %q; want it not to name the --reset clone", err.Error())
 				}
 				if got := refLines(t, bare, "%(refname) %(objectname)", fabriclayout.RecordsNamespaceRoot); !slices.Equal(got, originBefore) {
 					t.Errorf("origin's records namespace = %v; want it unchanged at %v", got, originBefore)

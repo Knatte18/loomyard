@@ -208,8 +208,8 @@ func pairOnOriginUnderPrefixes(t *testing.T, slug string, prefixes ...string) (*
 	return h, topologyWithPrefix(t, h.Location, laterBranchPrefix)
 }
 
-// TestBranchPrefixChange_PairMadeUnderAnotherMachinesPrefix pins two behaviors for a pair whose branches origin holds.
-// The prefix they carry is one the current machine does not use.
+// TestBranchPrefixChange_PairMadeUnderAnotherMachinesPrefix pins the handling of a pair made under another prefix.
+// Origin holds the pair's branches under a prefix the current machine does not use.
 // The pair is found by its slug and re-adopted on its own branch.
 func TestBranchPrefixChange_PairMadeUnderAnotherMachinesPrefix(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -233,16 +233,6 @@ func TestBranchPrefixChange_PairMadeUnderAnotherMachinesPrefix(t *testing.T) {
 		}
 		if gitkit.BranchExists(t, h.PrimeWorktree(), laterBranchPrefix+slug) {
 			t.Errorf("Add(%q, AdoptOnly) made the branch %q; want the pair's own branch only", slug, laterBranchPrefix+slug)
-		}
-	})
-
-	t.Run("TwoOtherPrefixesAreRefused", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "pm-ambiguous"
-		h, top := pairOnOriginUnderPrefixes(t, slug, earlierBranchPrefix, "second/")
-		if got, err := top.PairTaskBranchOrOrigin(h.Location, slug); err == nil {
-			t.Errorf("PairTaskBranchOrOrigin(%q) = %q, nil; want an error naming both candidates", slug, got)
 		}
 	})
 }

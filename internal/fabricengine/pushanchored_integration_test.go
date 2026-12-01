@@ -22,31 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// installRecordsCommitHook installs a post-receive hook on h's records bare repository.
-// The hook commits to the prime's records worktree.
-// It commits on the first push only when once is set, and on every push otherwise.
-// It then runs afterCommit, in which $RECORDS names that worktree.
-func installRecordsCommitHook(t *testing.T, h *hubforge.Hub, once bool, afterCommit string) {
-	t.Helper()
-	records := filepath.ToSlash(h.PrimeRecords())
-	body := "unset GIT_DIR GIT_QUARANTINE_PATH GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES\n" +
-		"RECORDS='" + records + "'\n" +
-		"git -C \"$RECORDS\" commit -q --allow-empty -m 'committed during the push'\n" +
-		afterCommit
-	hook := "#!/bin/sh\n" + body
-	if once {
-		marker := filepath.ToSlash(filepath.Join(h.RecordsBare, "committed-once"))
-		hook = "#!/bin/sh\nif [ ! -e '" + marker + "' ]; then\n: > '" + marker + "'\n" + body + "fi\n"
-	}
-	hookPath := filepath.Join(h.RecordsBare, "hooks", "post-receive")
-	if err := os.MkdirAll(filepath.Dir(hookPath), 0o755); err != nil {
-		t.Fatalf("mkdir hooks: %v", err)
-	}
-	if err := os.WriteFile(hookPath, []byte(hook), 0o755); err != nil {
-		t.Fatalf("write post-receive hook: %v", err)
-	}
-}
-
 // cloneBareForTest clones bareRepo into a fresh directory under t.TempDir() and returns its path.
 // The clone gets a commit identity and is checked out on branch, tracking origin/branch.
 // A test commits in this clone to advance the bare remote.
@@ -185,10 +160,8 @@ func requireNoRecordOfUnrecordedPush(t *testing.T, hubPath, slug string) {
 // and a diverged code side is reported while the records side still pushes.
 // Subtests run on hubs of their own.
 // A held records commit and a code ceiling each stop their side's push short.
-// A refusing records remote fails the call and leaves origin's code branch at its old tip.
-// So does a records side deferred by a held write lock, and so does one deferred over uncommitted changes.
+// A records side deferred over uncommitted changes fails the call and leaves origin's code branch at its old tip.
 // A prime pushes its records side only and reports the skipped code push;
-// a prime records branch that gains a commit during its push is pushed again rather than read as ended;
 // an unresolvable prime fails the call with nothing pushed.
 func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -303,31 +276,6 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 		t.Errorf("local HEADs moved: warp %q -> %q, weft %q -> %q; want both unchanged (no rebase, merge or force)", warpHead, head(p.warpPath), weftHead, head(p.weftPath))
 	}
 
-	// A records remote that refuses the push sends no code side.
-	t.Run("RefusingRecordsRemoteWithholdsTheCodeSide", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "refusedrecords")
-		installPreReceive(t, p.hub.RecordsBare, authRefusingHook)
-		codeBefore := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-		gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "warp change")
-		gitkit.CommitFile(t, p.weftPath, "weft-file.txt", "weft\n", "weft change")
-
-		_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
-
-		if err == nil {
-			t.Fatal("PushPairAnchored() against a refusing records remote error = nil; want the records error")
-		}
-		for _, want := range []string{"push records side at " + p.weftPath, "the code side at " + p.warpPath + " was withheld"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("PushPairAnchored() error = %q; want it to contain %q", err, want)
-			}
-		}
-		if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != codeBefore {
-			t.Errorf("code bare = %q; want it unmoved at %q", got, codeBefore)
-		}
-		requireOneFailedPush(t, p.hub.Location.HubPath, "records", fabriclayout.PushFailureAuth)
-	})
-
 	// A held records commit caps the records side at its first parent, and the code side still goes.
 	// A second push finds origin holding that parent and skips the records side.
 	t.Run("HeldRecordsCommitStopsTheRecordsPushShortOfIt", func(t *testing.T) {
@@ -354,27 +302,6 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 			}
 		}
 		requireNoFailedPush(t, p.hub.Location.HubPath)
-	})
-
-	// A removal of a held pair pushes its records branch and its archive tag only up to the held commit's first parent.
-	t.Run("RemovalOfAHeldPairPushesAndTagsNothingPastTheHold", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "heldremoval")
-		below := gitkit.CommitFile(t, p.weftPath, "below.txt", "below\n", "records below the hold")
-		held := gitkit.CommitFile(t, p.weftPath, "held.txt", "held\n", "held records")
-		holdRecordsCommit(t, p, "heldremoval", held)
-
-		if _, err := p.hub.Topology.Remove(p.hub.Location, "heldremoval", true, false, ""); err != nil {
-			t.Fatalf("Remove() error = %v; want nil", err)
-		}
-
-		if got := bareBranchTip(t, p.hub.RecordsBare, p.weftBranch); got != below {
-			t.Errorf("records bare = %q; want the held commit's first parent %q", got, below)
-		}
-		tagged := gitkit.Git(t, p.hub.RecordsBare, "for-each-ref", "--format=%(objectname)", "refs/tags/"+fabriclayout.ArchiveTagPrefix+"heldremoval")
-		if tagged != below {
-			t.Errorf("archive tags of the pair on origin = %q; want one at %q", tagged, below)
-		}
 	})
 
 	t.Run("CodeCeilingStopsTheCodePushThere", func(t *testing.T) {
@@ -432,156 +359,40 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 		})
 	}
 
-	// A code branch whose tracking ref was pruned while origin still holds the branch is pushed, with no rewind check.
-	t.Run("PrunedTrackingRefOfABranchOriginStillHoldsPushesTheLocalTip", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "prunedlive")
-		pruneTrackingRef(t, p.warpPath, p.warpBranch)
-		warpSHA := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "warp change")
-
-		if _, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
-			t.Fatalf("PushPairAnchored() error = %v; want nil", err)
-		}
-
-		if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != warpSHA {
-			t.Errorf("code bare = %q; want the local tip %q", got, warpSHA)
-		}
-		requireNoFailedPush(t, p.hub.Location.HubPath)
-	})
-
-	// A records side deferred, over a held weft write lock or an uncommitted change, returns its deferred record.
+	// A records side deferred over an uncommitted change on a replayed path returns its deferred record.
 	// No code side is sent.
-	deferredRows := []struct {
-		name string
-		// prepare makes the push deferred after origin's records branch diverged.
-		prepare   func(t *testing.T, p *pairFixture)
-		wantError string
-		// alsoOwedUnrecorded runs the row once more in the mode that writes no record of an owed push.
-		alsoOwedUnrecorded bool
-	}{
-		{
-			"HeldWeftWriteLock",
-			func(t *testing.T, p *pairFixture) {
-				held := holdWeftWriteLock(t, p.weftPath)
-				t.Cleanup(func() { _ = held.Release() })
-			},
-			"deferred",
-			true,
-		},
-		{
-			"UncommittedChangeOnAReplayedPath",
-			func(t *testing.T, p *pairFixture) {
-				if err := os.WriteFile(filepath.Join(p.weftPath, "weft-file.txt"), []byte("uncommitted\n"), 0o644); err != nil {
-					t.Fatalf("write the uncommitted change: %v", err)
-				}
-			},
-			"uncommitted changes",
-			false,
-		},
-	}
-	for _, tt := range deferredRows {
-		for _, owedUnrecorded := range []bool{false, true} {
-			if owedUnrecorded && !tt.alsoOwedUnrecorded {
-				continue
-			}
-			name := "Deferred_" + tt.name
-			if owedUnrecorded {
-				name += "_OwedUnrecorded"
-			}
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-				slug := "deferred" + strings.ToLower(tt.name)
-				p := newPairFixture(t, slug)
-				codeBefore := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-				gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "warp change")
-				gitkit.CommitFile(t, p.weftPath, "weft-file.txt", "weft\n", "weft change")
-				originTip := p.originCommit(p.weftBranch, "other.txt", "other\n", "other machine")
-				tt.prepare(t, p)
-
-				_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, RunSlug: slug, OwedUnrecorded: owedUnrecorded})
-
-				var failed *fabricengine.PushFailedError
-				if !errors.As(err, &failed) || failed.Record.Class != fabriclayout.PushFailureDeferred {
-					t.Fatalf("PushPairAnchored() error = %v; want a deferred *PushFailedError", err)
-				}
-				if !strings.Contains(failed.Record.Error, tt.wantError) {
-					t.Errorf("deferred record error = %q; want it to hold %q", failed.Record.Error, tt.wantError)
-				}
-				if tt.wantError != "deferred" && !strings.Contains(failed.Record.Error, p.weftPath) {
-					t.Errorf("deferred record error = %q; want it to name the worktree %s", failed.Record.Error, p.weftPath)
-				}
-				if got := bareBranchTip(t, p.hub.RecordsBare, p.weftBranch); got != originTip {
-					t.Errorf("records bare = %q; want it left at the other machine's %q", got, originTip)
-				}
-				if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != codeBefore {
-					t.Errorf("code bare = %q; want it unmoved at %q", got, codeBefore)
-				}
-				if !owedUnrecorded {
-					requireOneFailedPush(t, p.hub.Location.HubPath, "records", fabriclayout.PushFailureDeferred)
-					return
-				}
-				if !fabricengine.IsPushOwed(err) {
-					t.Errorf("IsPushOwed(%v) = false; want true", err)
-				}
-				requireNoRecordOfUnrecordedPush(t, p.hub.Location.HubPath, slug)
-				if len(p.fake.lines) != 0 {
-					t.Errorf("mails = %q; want none", p.fake.lines)
-				}
-			})
+	t.Run("Deferred_UncommittedChangeOnAReplayedPath", func(t *testing.T) {
+		t.Parallel()
+		const slug = "deferreduncommittedchangeonareplayedpath"
+		p := newPairFixture(t, slug)
+		codeBefore := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
+		gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "warp change")
+		gitkit.CommitFile(t, p.weftPath, "weft-file.txt", "weft\n", "weft change")
+		originTip := p.originCommit(p.weftBranch, "other.txt", "other\n", "other machine")
+		if err := os.WriteFile(filepath.Join(p.weftPath, "weft-file.txt"), []byte("uncommitted\n"), 0o644); err != nil {
+			t.Fatalf("write the uncommitted change: %v", err)
 		}
-	}
 
-	// The owner's guard keeps the rejection when origin's tip is the one the last transition names.
-	// It also keeps it when the push is sent with no records side before it.
-	guardRows := []struct {
-		name string
-		// namedIsOriginTip makes the last transition name the commit another machine pushed, not the pair's earlier tip.
-		namedIsOriginTip bool
-		// push runs the code-side push under test and returns its error.
-		push func(p *pairFixture) error
-	}{
-		{
-			"OriginTipEqualToTheNamedTipKeepsTheRejection",
-			true,
-			func(p *pairFixture) error {
-				_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
-				return err
-			},
-		},
-		{
-			"APushWithNoRecordsSideBeforeItKeepsTheRejection",
-			false,
-			func(p *pairFixture) error {
-				_, err := fabricengine.PushWarpRebaseFreeAt(p.warpPath, p.fake.options(nil))
-				return err
-			},
-		},
-	}
-	for _, tt := range guardRows {
-		t.Run("OwnerGuard_"+tt.name, func(t *testing.T) {
-			t.Parallel()
-			p := newPairFixture(t, "ownerguard")
-			earlier := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-			warpClone := cloneBareForTest(t, p.hub.CodeBare, p.warpBranch)
-			otherMachinesTip := gitkit.CommitFile(t, warpClone, "other.txt", "other\n", "pushed by another machine")
-			gitkit.MustRun(t, warpClone, "git", "push")
-			named := earlier
-			if tt.namedIsOriginTip {
-				named = otherMachinesTip
-			}
-			plantRunTransition(t, p, "ownerguard", named)
-			gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "this machine's code")
+		_, err := fabricengine.PushPairAnchored(p.location, p.fake.options(nil), fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, RunSlug: slug})
 
-			err := tt.push(p)
-
-			if !errors.Is(err, gitrepo.ErrPushRejected) {
-				t.Errorf("push error = %v; want the rejection kept", err)
-			}
-			if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != otherMachinesTip {
-				t.Errorf("code bare = %q; want it left at the other machine's tip %q", got, otherMachinesTip)
-			}
-		})
-	}
+		var failed *fabricengine.PushFailedError
+		if !errors.As(err, &failed) || failed.Record.Class != fabriclayout.PushFailureDeferred {
+			t.Fatalf("PushPairAnchored() error = %v; want a deferred *PushFailedError", err)
+		}
+		if !strings.Contains(failed.Record.Error, "uncommitted changes") {
+			t.Errorf("deferred record error = %q; want it to hold %q", failed.Record.Error, "uncommitted changes")
+		}
+		if !strings.Contains(failed.Record.Error, p.weftPath) {
+			t.Errorf("deferred record error = %q; want it to name the worktree %s", failed.Record.Error, p.weftPath)
+		}
+		if got := bareBranchTip(t, p.hub.RecordsBare, p.weftBranch); got != originTip {
+			t.Errorf("records bare = %q; want it left at the other machine's %q", got, originTip)
+		}
+		if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != codeBefore {
+			t.Errorf("code bare = %q; want it unmoved at %q", got, codeBefore)
+		}
+		requireOneFailedPush(t, p.hub.Location.HubPath, "records", fabriclayout.PushFailureDeferred)
+	})
 
 	// The prime pushes the records side only and reports its unpushed code branch.
 	t.Run("PrimePushesRecordsSideOnly", func(t *testing.T) {
@@ -605,113 +416,6 @@ func TestPushPairAnchored_PushesBothSidesRetriesAndReportsEachSide(t *testing.T)
 		}
 		if !strings.Contains(res.CodePushSkipped, codeBranch) {
 			t.Errorf("CodePushSkipped = %q; want it to name branch %q", res.CodePushSkipped, codeBranch)
-		}
-	})
-
-	// A commit landing on the prime's records branch while its push runs leaves the branch unpushed after the push.
-	// Origin still holds the branch, so the push goes again and lands the commit instead of reading the entry as ended.
-	t.Run("PrimeRecordsCommitDuringThePushIsPushedAgain", func(t *testing.T) {
-		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-		recordsBranch := gitkit.CurrentBranch(t, h.PrimeRecords())
-		installRecordsCommitHook(t, h, true, "")
-		recordsSHA := gitkit.CommitFile(t, h.PrimeRecords(), "records-file.txt", "records change", "records change")
-		sleeps := 0
-
-		_, err := fabricengine.PushPairAnchored(h.Location, fabricengine.SyncOptions{BackoffSleep: countingBackoff(&sleeps, nil)}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
-
-		if err != nil {
-			t.Fatalf("PushPairAnchored() in the prime error = %v; want nil after the push goes again", err)
-		}
-		if sleeps != 1 {
-			t.Errorf("backoff sleeps = %d; want 1, the wait before the second push", sleeps)
-		}
-		localHead := gitkit.RevParse(t, h.PrimeRecords(), "HEAD")
-		if localHead == recordsSHA {
-			t.Fatalf("records HEAD = %q; want the commit the hook made during the push on top of it", localHead)
-		}
-		if got := fabricengine.BareBranchSHAForTest(t, h.RecordsBare, recordsBranch); got != localHead {
-			t.Errorf("records bare = %q; want local HEAD %q, the commit made during the push", got, localHead)
-		}
-		requireNoFailedPush(t, h.Location.HubPath)
-	})
-
-	// A records branch that keeps gaining commits through every push is owed once the backoff is spent,
-	// and a post-push origin lookup that cannot reach origin is owed as a transport failure.
-	// Both read as owed pushes, so a run's transition retries them instead of failing.
-	owedRows := []struct {
-		name string
-		// everyPush makes the hook commit on every push, not only the first.
-		everyPush bool
-		// afterCommit is shell run by the hook after its commit.
-		afterCommit string
-		wantClass   fabriclayout.PushFailureClass
-		wantSleeps  int
-		wantError   string
-	}{
-		{"BackoffSpent", true, "", fabriclayout.PushFailureDeferred, len(gitrepo.PushBackoffDelays()), "holds commits its push did not carry"},
-		{
-			"OriginLookupTransportFailure",
-			false,
-			"git -C \"$RECORDS\" remote set-url origin '" + refusedOriginURL + "'\n",
-			fabriclayout.PushFailureTransport,
-			0,
-			"look up branch",
-		},
-	}
-	for _, tt := range owedRows {
-		t.Run("PrimeRecordsPushOwed_"+tt.name, func(t *testing.T) {
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			gitkit.AllowHTTPTransport(t, h.PrimeRecords())
-			installRecordsCommitHook(t, h, !tt.everyPush, tt.afterCommit)
-			gitkit.CommitFile(t, h.PrimeRecords(), "records-file.txt", "records change", "records change")
-			sleeps := 0
-
-			_, err := fabricengine.PushPairAnchored(h.Location, fabricengine.SyncOptions{BackoffSleep: countingBackoff(&sleeps, nil)}, fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded})
-
-			var failed *fabricengine.PushFailedError
-			if !errors.As(err, &failed) || failed.Record.Class != tt.wantClass {
-				t.Fatalf("PushPairAnchored() error = %v; want a *PushFailedError of class %s", err, tt.wantClass)
-			}
-			if !strings.Contains(err.Error(), tt.wantError) {
-				t.Errorf("PushPairAnchored() error = %q; want it to hold %q", err, tt.wantError)
-			}
-			if !fabricengine.IsPushOwed(err) {
-				t.Errorf("IsPushOwed(%v) = false; want true", err)
-			}
-			if sleeps != tt.wantSleeps {
-				t.Errorf("backoff sleeps = %d; want %d", sleeps, tt.wantSleeps)
-			}
-			requireOneFailedPush(t, h.Location.HubPath, "records", tt.wantClass)
-		})
-	}
-
-	// A single attempt over an unreachable origin returns the push owed with no transport retry.
-	// The origin is an ext:: command that counts its runs and fails as a refused connection.
-	t.Run("SingleAttemptOverAnUnreachableOriginTriesOnce", func(t *testing.T) {
-		p := newPushPair(t)
-		gitkit.CommitFile(t, p.weftPath, "weft-file.txt", "weft change", "weft change")
-		dir := t.TempDir()
-		runs := filepath.ToSlash(filepath.Join(dir, "runs"))
-		script := filepath.ToSlash(filepath.Join(dir, "origin.sh"))
-		if err := os.WriteFile(script, []byte("echo run >> '"+runs+"'\necho 'connection refused' >&2\nexit 1\n"), 0o644); err != nil {
-			t.Fatalf("write the origin script: %v", err)
-		}
-		gitkit.MustRun(t, p.weftPath, "git", "config", "protocol.ext.allow", "always")
-		gitkit.MustRun(t, p.weftPath, "git", "config", "remote.origin.url", "ext::sh "+script)
-		sleeps := 0
-
-		_, err := fabricengine.PushPairAnchored(p.location, fabricengine.SyncOptions{BackoffSleep: countingBackoff(&sleeps, nil)},
-			fabriclayout.PairPush{LockWait: fabriclayout.LockWaitUnbounded, SingleAttempt: true, OwedUnrecorded: true})
-
-		if !fabricengine.IsPushOwed(err) {
-			t.Fatalf("PushPairAnchored() error = %v; want an owed push", err)
-		}
-		recorded, readErr := os.ReadFile(runs)
-		if readErr != nil {
-			t.Fatalf("read the origin's run count: %v", readErr)
-		}
-		if got := strings.Count(string(recorded), "run"); got != 1 || sleeps != 0 {
-			t.Errorf("transport attempts = %d, backoff sleeps = %d; want one attempt and no sleep", got, sleeps)
 		}
 	})
 

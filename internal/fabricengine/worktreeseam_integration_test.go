@@ -208,7 +208,7 @@ func TestWorktreeSeam_Events(t *testing.T) {
 
 	t.Run("A pull over rewritten warp history fires one took-in event over the paths between the old and new head", func(t *testing.T) {
 		fixturesDir := t.TempDir()
-		f, warpPath, bareDir, weftFixture, _, warpSHAs, _ := buildReconcileFixture(t, fixturesDir, 3)
+		f, warpPath, bareDir, weftFixture, warpSHAs, _ := buildReconcileFixture(t, fixturesDir, 3)
 		oldHead := warpSHAs[2]
 		newTip := rewriteWarpRemoteHistory(t, fixturesDir, bareDir, warpSHAs[1])
 
@@ -246,7 +246,7 @@ func TestWorktreeSeam_Events(t *testing.T) {
 
 	t.Run("A hub config that cannot be read keeps the event from being built and the pull still moves warp", func(t *testing.T) {
 		fixturesDir := t.TempDir()
-		f, _, bareDir, weftFixture, _, warpSHAs, _ := buildReconcileFixture(t, fixturesDir, 2)
+		f, _, bareDir, weftFixture, warpSHAs, _ := buildReconcileFixture(t, fixturesDir, 2)
 		if err := os.WriteFile(configengine.ConfigFile(weftFixture.BoardDir(), "fabric"), []byte("branch_prefix: [unclosed\n"), 0o644); err != nil {
 			t.Fatalf("write the broken fabric config: %v", err)
 		}

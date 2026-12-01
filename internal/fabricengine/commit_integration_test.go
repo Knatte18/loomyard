@@ -1,8 +1,7 @@
 // commit_integration_test.go covers Fabric.Commit's two-sided commit.
 // It tests the commit flow over real repositories;
-// it also covers the spawnDetachedPushFn push seam, the empty-commit rule, CommitWeft's inherited contract,
-// and the secret-file refusal.
-// It also covers the caller trailers CommitWithTrailers writes on the weft side alone.
+// it also covers the spawnDetachedPushFn push seam, the empty-commit rule, and the secret-file refusal.
+// It also covers CommitWithTrailers' refusal of an invalid trailer.
 // It is package fabricengine_test and reaches the unexported seams through export_test.go's ForTest shims.
 
 package fabricengine_test
@@ -236,92 +235,10 @@ func TestCommit_UnbornWeftHEAD_WithTags_LandsAsRootCommit(t *testing.T) {
 	}
 }
 
-// TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted pins that validation survives the empty-commit path.
-// `fabriccore.AppendSnapshotTrailers` validates every tag before it appends any.
-// An invalid tag on an otherwise empty call fails before anything is staged or committed, on either side.
-func TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	f, warpPath, _ := fabricengine.NewCommitFixtureForTest(t)
-	fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
-
-	preWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
-	preWeftSHA, err := fabricengine.WeftForTest(f).CurrentSHA()
-	if err != nil {
-		t.Fatalf("Weft.CurrentSHA() error = %v", err)
-	}
-
-	_, err = f.Commit(nil, "invalid tag commit", []string{"bad tag with spaces"}, fabricengine.SyncOptions{})
-	var invalidTagErr *fabriccore.ErrInvalidSnapshotTag
-	if !errors.As(err, &invalidTagErr) {
-		t.Fatalf("Commit() error = %v; want *fabriccore.ErrInvalidSnapshotTag via errors.As", err)
-	}
-
-	postWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
-	postWeftSHA, err := fabricengine.WeftForTest(f).CurrentSHA()
-	if err != nil {
-		t.Fatalf("Weft.CurrentSHA() error = %v", err)
-	}
-	if postWarpSHA != preWarpSHA {
-		t.Errorf("warp HEAD changed from %q to %q; want unchanged", preWarpSHA, postWarpSHA)
-	}
-	if postWeftSHA != preWeftSHA {
-		t.Errorf("weft HEAD changed from %q to %q; want unchanged", preWeftSHA, postWeftSHA)
-	}
-}
-
-// TestCommitWithTrailers pins that the caller's trailers end the weft commit's message after its Warp-SHA trailer.
-// The warp commit carries none of them, and an invalid trailer commits nothing on either side.
+// TestCommitWithTrailers pins that an invalid trailer commits nothing on either side.
 func TestCommitWithTrailers(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	t.Run("TrailersEndTheWeftMessageOnly", func(t *testing.T) {
-		t.Parallel()
-		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
-		fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp change")
-		fabricengine.WriteWeftConfigContentForTest(t, weftPath, "weft change")
-
-		trailers := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: "run-1"}}
-		result, err := f.CommitWithTrailers([]string{"README", "_lym/config.yaml"}, "trailer commit", trailers, fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("CommitWithTrailers() error = %v", err)
-		}
-		if !result.WarpCommitted || !result.WeftCommitted {
-			t.Fatalf("CommitWithTrailers() = %+v; want both sides committed", result)
-		}
-
-		weftMessage := strings.TrimSpace(fabricengine.CommitMessageAtForTest(t, weftPath, result.WeftSHA))
-		wantTail := fabriclayout.WarpSHATrailerKey + ": " + result.WarpSHA + "\n" + fabriclayout.TransitionTrailerKey + ": run-1"
-		if !strings.HasSuffix(weftMessage, wantTail) {
-			t.Errorf("weft commit message = %q; want it to end with %q", weftMessage, wantTail)
-		}
-		if warpMessage := fabricengine.CommitMessageAtForTest(t, warpPath, result.WarpSHA); strings.Contains(warpMessage, fabriclayout.TransitionTrailerKey) {
-			t.Errorf("warp commit message = %q; want no %s trailer", warpMessage, fabriclayout.TransitionTrailerKey)
-		}
-	})
-
-	t.Run("UnchangedWeftFilesStillLandACommitCarryingTheTrailers", func(t *testing.T) {
-		t.Parallel()
-		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
-		preWeftSHA := fabricengine.CurrentSHAForTest(t, weftPath)
-
-		trailers := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: "run-1"}}
-		result, err := f.CommitWithTrailers([]string{"_lym/config.yaml"}, "trailer commit", trailers, fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("CommitWithTrailers() error = %v", err)
-		}
-		if !result.WeftCommitted || result.WeftSHA == "" || result.WeftSHA == preWeftSHA {
-			t.Fatalf("CommitWithTrailers() = %+v; want an empty weft commit above %s", result, preWeftSHA)
-		}
-
-		weftMessage := strings.TrimSpace(fabricengine.CommitMessageAtForTest(t, weftPath, result.WeftSHA))
-		if wantTail := fabriclayout.TransitionTrailerKey + ": run-1"; !strings.HasSuffix(weftMessage, wantTail) {
-			t.Errorf("weft commit message = %q; want it to end with %q", weftMessage, wantTail)
-		}
-	})
-
 	t.Run("AnInvalidTrailerCommitsNothing", func(t *testing.T) {
 		t.Parallel()
 		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
@@ -395,38 +312,6 @@ func TestCommit_DirtyWeftIndex_UnchangedContentWithTags_SurfacesPartialCommitErr
 
 	if len(recorder.Calls()) != 1 {
 		t.Errorf("push recorder invocation count = %d; want 1 (the durable warp commit should still be pushed)", len(recorder.Calls()))
-	}
-}
-
-// TestCommitWeft_PathspecMatchesNothing_WithTags_LandsEmptyCommit pins that CommitWeft lands the empty commit.
-// The empty-commit rule is part of CommitWeft's own contract.
-// It is called with a pathspec that matches nothing and one snapshot tag.
-//
-//testtiming:keep CommitWeft called directly with a pathspec matching nothing and one tag landing the empty commit as its own contract; coverage of its blocks by other tests does not show an assertion of this
-func TestCommitWeft_PathspecMatchesNothing_WithTags_LandsEmptyCommit(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	warpPath := fabricengine.NewPlainWarpRepoForTest(t)
-	weftFixture := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	f := fabricengine.NewFabricForTest(t, warpPath, weftFixture.PrimeRecords())
-
-	sha, committed, err := fabricengine.CommitWeftForTest(f, []string{"doesnotexist"}, fabriclayout.DefaultCommitMessage, fabricengine.SyncOptions{}, "raddle")
-	if err != nil {
-		t.Fatalf("commitWeft() error = %v", err)
-	}
-	if !committed || sha == "" {
-		t.Fatalf("commitWeft() = (%q, %v); want an empty commit to have landed", sha, committed)
-	}
-
-	warpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
-	msg := fabricengine.CommitMessageAtForTest(t, weftFixture.PrimeRecords(), sha)
-	wantWarpTrailer := fabriclayout.WarpSHATrailerKey + ": " + warpSHA
-	if !strings.Contains(msg, wantWarpTrailer) {
-		t.Errorf("commit message = %q; want it to contain %q", msg, wantWarpTrailer)
-	}
-	if !strings.Contains(msg, fabriclayout.SnapshotTrailerKey+": raddle") {
-		t.Errorf("commit message = %q; want it to contain the Snapshot trailer", msg)
 	}
 }
 

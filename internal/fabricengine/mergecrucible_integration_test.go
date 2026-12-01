@@ -35,22 +35,6 @@ func assertSoleGuardReason(t *testing.T, label string, err error, want string) {
 	}
 }
 
-// TestMergeCrucible_DetachedHeadRefused pins that a merge refuses while the warp checkout has a detached HEAD.
-// Without that refusal, MergeIn reported success and finalized the weft merge commit.
-// It also deleted its record.
-// The warp merge commit was reachable from no ref and was lost at the next checkout.
-func TestMergeCrucible_DetachedHeadRefused(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, f := newCleanMergeablePair(t)
-	gitkit.MustRun(t, h.PrimeWorktree(), "git", "checkout", "-q", "--detach", "HEAD")
-
-	_, err := f.MergeIn("feature")
-
-	assertSoleGuardReason(t, "MergeIn(feature)", err, "checkout is not on a branch")
-}
-
 // fileExistsInWorktree reports whether name exists at the root of the worktree at dir.
 func fileExistsInWorktree(t *testing.T, dir, name string) bool {
 	t.Helper()

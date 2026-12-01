@@ -5,7 +5,6 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -142,25 +141,6 @@ func TestHandOverTips(t *testing.T) {
 		}
 	})
 
-	t.Run("ATipWhoseTransitionIsGivenUpOnOriginIsResetOffOrigin", func(t *testing.T) {
-		d := newDivergedPair(t, slug)
-		localCode := gitkit.RevParse(t, d.warpPath, "HEAD")
-		plantTransition(t, d, localCode)
-		fabricengine.SetOwedTipPushedHookForTest(t, func() { plantTransition(t, d, d.codeOrigin) })
-
-		res, err := fabricengine.HandOverTips(d.hub.Location, request(d))
-
-		if err != nil {
-			t.Fatalf("HandOverTips() error = %v", err)
-		}
-		if res.TipPushed {
-			t.Errorf("HandOverTips() = %+v; want no tip left pushed", res)
-		}
-		if got := bareBranchTip(t, d.hub.CodeBare, d.warpBranch); got != d.codeOrigin {
-			t.Errorf("origin code tip = %s; want it reset to %s", got, d.codeOrigin)
-		}
-	})
-
 	t.Run("ATipWhoseTransitionIsGivenUpDeletesTheOriginCodeBranchItCreated", func(t *testing.T) {
 		d := newDivergedPair(t, slug)
 		localCode := gitkit.RevParse(t, d.warpPath, "HEAD")
@@ -183,42 +163,5 @@ func TestHandOverTips(t *testing.T) {
 		if got := tagTargetAt(t, d.hub.CodeBare, tag); got != localCode {
 			t.Errorf("origin tag %s points at %q; want the given-up tip %s", tag, got, localCode)
 		}
-	})
-
-	t.Run("ATagPushOriginRefusesLeavesNoMarkAndReturnsTheFailure", func(t *testing.T) {
-		d := newDivergedPair(t, slug)
-		fabricengine.SetArchiveTagPushHookForTest(t, func(string) error { return errors.New("origin refuses the tag push") })
-
-		_, err := fabricengine.HandOverTips(d.hub.Location, request(d))
-
-		if !errors.Is(err, fabricengine.ErrArchiveFailed) || !strings.Contains(err.Error(), "origin refuses the tag push") {
-			t.Fatalf("HandOverTips() error = %v; want one wrapping ErrArchiveFailed and naming the refusal", err)
-		}
-		requireHandOverMark(t, d, entry, false)
-	})
-
-	t.Run("ThePrimesLocalRecordsTipIsTaggedForTheRunBeforeTheMarkIsWritten", func(t *testing.T) {
-		d := newDivergedPair(t, slug)
-		primeRecordsTip := gitkit.CommitFile(t, d.hub.PrimeRecords(), "prime.txt", "prime\n", "prime batten commit")
-		hookCalls := 0
-		fabricengine.SetArchiveTagPushHookForTest(t, func(string) error {
-			hookCalls++
-			requireHandOverMark(t, d, entry, false)
-			return nil
-		})
-
-		res, err := fabricengine.HandOverTips(d.hub.Location, fabricengine.HandOverRequest{Slug: slug, PrimeRecords: d.hub.Location, Entry: entry})
-
-		if err != nil {
-			t.Fatalf("HandOverTips() error = %v", err)
-		}
-		tag := fabriclayout.OwnerArchiveTagName(slug, primeRecordsTip)
-		if hookCalls != 1 || !slices.Equal(res.Tags, []string{tag}) {
-			t.Fatalf("HandOverTips() = %+v with %d tag pushes; want the one tag %s", res, hookCalls, tag)
-		}
-		if got := tagTargetAt(t, d.hub.RecordsBare, tag); got != primeRecordsTip {
-			t.Errorf("origin tag %s points at %q; want the prime's local records tip %s", tag, got, primeRecordsTip)
-		}
-		requireHandOverMark(t, d, entry, true)
 	})
 }

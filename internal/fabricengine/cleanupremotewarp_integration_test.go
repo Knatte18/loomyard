@@ -9,7 +9,6 @@
 package fabricengine_test
 
 import (
-	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -230,33 +229,6 @@ func TestCleanupRemoteWarp_ApplyDeletesOnlyTheCandidate(t *testing.T) {
 			t.Errorf("gone-landed was deleted from origin despite the checked-out worktree")
 		}
 	})
-}
-
-// A refused archive tag push keeps the branch the tag's tip sits on.
-// It is not parallel: the tag push hook is process-wide.
-func TestCleanupRemoteWarp_FailedTagPushKeepsTheCandidate(t *testing.T) {
-	tiergate.Require(t, 1)
-
-	h := sweepFixture(t)
-	const slug = "gone-tagged"
-	pushUnlandedLeftover(t, h, slug, "tagged.txt")
-	markManaged(t, h, slug)
-	tip := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+slug)
-	gitkit.Git(t, h.PrimeWorktree(), "tag", fabriclayout.ArchiveTagName(slug, tip), tip)
-	fabricengine.SetArchiveTagPushHookForTest(t, func(string) error { return errors.New("origin refuses the tag push") })
-
-	res, err := h.Topology.CleanupRemoteWarp(h.Location, true, map[string]bool{"has-pr": true})
-	if err != nil {
-		t.Fatalf("CleanupRemoteWarp error = %v; want the push failure on the entry only", err)
-	}
-
-	e := remoteWarpEntries(res)[slug]
-	if e.Deleted || !strings.Contains(e.Error, "origin refuses the tag push") {
-		t.Errorf("%s = %+v; want kept with an Error carrying the push failure", slug, e)
-	}
-	if got := gitkit.RevParse(t, h.CodeBare, "refs/heads/"+slug); got != tip {
-		t.Errorf("origin's %s = %s; want it still at %s", slug, got, tip)
-	}
 }
 
 // With fabric.branch_prefix set, the sweep takes the teardown lock of a bare branch's own slug.

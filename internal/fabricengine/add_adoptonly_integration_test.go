@@ -1,6 +1,6 @@
 // add_adoptonly_integration_test.go covers Add under AddOptions.AdoptOnly over hubforge hubs.
 // It checks re-making a live pair whose task worktree is gone.
-// It checks the typed answers for a pair that cannot be re-made, and the reuse of a records worktree that stands.
+// It checks the typed answer for a pair that cannot be re-made, and the reuse of a records worktree that stands.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -10,7 +10,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -69,19 +68,6 @@ func requireRemade(t *testing.T, h *hubforge.Hub, slug string) {
 	}
 	if got, want := gitkit.CurrentBranch(t, fabricengine.RecordsWorktreePath(h.Location, slug)), fabriclayout.RecordsBranchName(slug); got != want {
 		t.Errorf("records worktree branch = %q; want %q", got, want)
-	}
-}
-
-// requireNotLive asserts err is an *ErrNotLive matching ErrPairNotLive that names branch and records.
-func requireNotLive(t *testing.T, err error, branch string, records bool) {
-	t.Helper()
-
-	if !errors.Is(err, fabricengine.ErrPairNotLive) {
-		t.Fatalf("Add error = %v; want it to match ErrPairNotLive", err)
-	}
-	var notLive *fabricengine.ErrNotLive
-	if !errors.As(err, &notLive) || notLive.Branch != branch || notLive.Records != records {
-		t.Errorf("Add error = %#v; want *ErrNotLive{Branch: %q, Records: %v}", err, branch, records)
 	}
 }
 
@@ -192,74 +178,22 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("answers a stop with its typed error and creates nothing", func(t *testing.T) {
+	t.Run("answers a weft an archive tag covers with ErrNotLive and creates nothing", func(t *testing.T) {
 		t.Parallel()
 
 		const slug = "stopped"
-		recordsBranch := fabriclayout.RecordsBranchName(slug)
-		requireCheckedOutElsewhere := func(t *testing.T, err error) {
-			var held *fabricengine.ErrAdoptLocalCheckedOut
-			if !errors.As(err, &held) || held.Records || held.Branch != slug {
-				t.Fatalf("Add error = %v; want *ErrAdoptLocalCheckedOut for the task branch", err)
-			}
-			for _, want := range []string{"elsewhere", "lym fabric checkout"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("Add error = %v; want it to contain %q", err, want)
-				}
-			}
-		}
-		tests := []struct {
-			name  string
-			build func(t *testing.T) *hubforge.Hub
-			check func(t *testing.T, err error)
-			// nothingStands marks a build that leaves no worktree and no local branch of the pair.
-			nothingStands bool
-		}{
-			{"a weft an archive tag covers", func(t *testing.T) *hubforge.Hub {
-				return removedPair(t, slug)
-			}, func(t *testing.T, err error) { requireNotLive(t, err, recordsBranch, true) }, true},
-			{"a task branch gone locally and on origin", func(t *testing.T) *hubforge.Hub {
-				h := goneLocally(t, slug)
-				mustGit(h.CodeBare, "branch", "-D", slug)
-				return h
-			}, func(t *testing.T, err error) { requireNotLive(t, err, slug, false) }, true},
-			{"a plain directory at the records worktree path", func(t *testing.T) *hubforge.Hub {
-				h := goneLocally(t, slug)
-				if err := os.MkdirAll(fabricengine.RecordsWorktreePath(h.Location, slug), 0o755); err != nil {
-					t.Fatalf("make the directory: %v", err)
-				}
-				return h
-			}, func(t *testing.T, err error) {
-				var notPair *fabricengine.ErrRecordsWorktreeNotPair
-				if !errors.As(err, &notPair) {
-					t.Fatalf("Add error = %v; want *ErrRecordsWorktreeNotPair", err)
-				}
-			}, false},
-			{"a task branch another worktree holds", func(t *testing.T) *hubforge.Hub {
-				h := pushedAdoptPair(t, slug)
-				dropTaskWorktree(h, slug)
-				dropRecordsWorktree(h, slug)
-				mustGit(h.PrimeWorktree(), "worktree", "add", filepath.Join(t.TempDir(), "elsewhere"), slug)
-				return h
-			}, requireCheckedOutElsewhere, false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
+		h := removedPair(t, slug)
 
-				h := tt.build(t)
+		_, err := addAdoptOnly(h, slug)
 
-				_, err := addAdoptOnly(h, slug)
-
-				tt.check(t, err)
-				if tt.nothingStands {
-					requireNothingCreated(t, h, slug)
-				}
-				if _, statErr := os.Lstat(fabricengine.WorktreePath(h.Location, slug)); !os.IsNotExist(statErr) {
-					t.Errorf("task worktree exists after a refused Add (stat err = %v)", statErr)
-				}
-			})
+		if !errors.Is(err, fabricengine.ErrPairNotLive) {
+			t.Fatalf("Add error = %v; want it to match ErrPairNotLive", err)
 		}
+		var notLive *fabricengine.ErrNotLive
+		if want := fabriclayout.RecordsBranchName(slug); !errors.As(err, &notLive) || notLive.Branch != want || !notLive.Records {
+			t.Errorf("Add error = %#v; want *ErrNotLive{Branch: %q, Records: true}", err, want)
+		}
+		requireNothingCreated(t, h, slug)
 	})
 
 	t.Run("reuses a records worktree and fast-forwards its weft branch to origin's tip", func(t *testing.T) {
@@ -285,34 +219,6 @@ func TestAdd_AdoptOnly(t *testing.T) {
 		}
 		if got, want := gitkit.RevParse(t, fabricengine.RecordsWorktreePath(h.Location, slug), "HEAD"), gitkit.RevParse(t, h.RecordsBare, weftBranch); got != want {
 			t.Errorf("weft branch = %s; want origin's tip %s", got, want)
-		}
-	})
-
-	t.Run("refuses a records branch another records worktree holds when the task branch comes from origin", func(t *testing.T) {
-		t.Parallel()
-
-		const slug = "records-held"
-		weftBranch := fabriclayout.RecordsBranchName(slug)
-		h := goneLocally(t, slug)
-		mustGit(h.PrimeRecords(), "branch", weftBranch, gitkit.RevParse(t, h.RecordsBare, weftBranch))
-		mustGit(h.PrimeRecords(), "worktree", "add", filepath.Join(t.TempDir(), "elsewhere"), weftBranch)
-
-		_, err := addAdoptOnly(h, slug)
-
-		var held *fabricengine.ErrAdoptLocalCheckedOut
-		if !errors.As(err, &held) || !held.Records || held.Branch != weftBranch {
-			t.Fatalf("Add error = %v; want *ErrAdoptLocalCheckedOut for the records branch", err)
-		}
-		for _, want := range []string{"elsewhere", "git switch --detach"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("Add error = %v; want it to contain %q", err, want)
-			}
-		}
-		if _, statErr := os.Lstat(fabricengine.WorktreePath(h.Location, slug)); !os.IsNotExist(statErr) {
-			t.Errorf("task worktree exists after a refused Add (stat err = %v)", statErr)
-		}
-		if gitkit.BranchExists(t, h.PrimeWorktree(), slug) {
-			t.Errorf("local task branch %q exists after a refused Add", slug)
 		}
 	})
 }

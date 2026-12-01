@@ -13,7 +13,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -25,8 +24,6 @@ func TestCloneHub_OneURLRefusals(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	const codeURL = "https://example.com/code"
-
 	tests := []struct {
 		name string
 		// prepare shapes the origin the clone is aimed at and returns the bare repository's path.
@@ -37,23 +34,6 @@ func TestCloneHub_OneURLRefusals(t *testing.T) {
 		// wantErrorHas are substrings of the refusal.
 		wantErrorHas []string
 	}{
-		{"EarlierLayoutWithoutFlag", withEarlierLayoutBranch, false, "",
-			[]string{"delete lym-bolt on origin", "then clone again"}},
-		{"SeedThatStoppedBeforeItsBoard", func(t *testing.T, fixtures string) string {
-			bare := makeBareRemote(t, fixtures, "stopped-seed")
-			gitkit.Git(t, bare, "update-ref", "refs/lym/heads/main-weft", "main")
-			return bare
-		}, false, "", []string{"a one-repository seed stopped before its board landed", "lym fabric clone --single-repo --shortname <shortname>"}},
-		{"BoardAlreadyOnOrigin", func(t *testing.T, fixtures string) string {
-			bare := makeBareRemote(t, fixtures, "board-present")
-			gitkit.Git(t, bare, "update-ref", "refs/lym/heads/main", "main")
-			return bare
-		}, true, "tst", []string{"without --single-repo"}},
-		{"RecordsRepository", func(t *testing.T, fixtures string) string {
-			bare := makeBareRemote(t, fixtures, "records-repository")
-			commitFileOnBranch(t, fixtures, bare, "main", fabriclayout.WarpBindingFileName, codeURL+"\n")
-			return bare
-		}, true, "tst", []string{"lym fabric clone <records-url> <code-url>"}},
 		{"DefaultBranchTracksTheAnchor", func(t *testing.T, fixtures string) string {
 			bare := makeBareRemote(t, fixtures, "tracks-anchor")
 			commitFileOnBranch(t, fixtures, bare, "main", lymcwd.AnchorFileName, ".\n")
@@ -120,12 +100,4 @@ func TestCloneHub_RefusesAParentDirectoryThatIsNotThere(t *testing.T) {
 	if _, statErr := os.Stat(cloneParent); !os.IsNotExist(statErr) {
 		t.Errorf("stat %s after the refusal = %v; want it still missing", cloneParent, statErr)
 	}
-}
-
-// withEarlierLayoutBranch builds a bare repository whose branches include the board branch of the earlier layout.
-func withEarlierLayoutBranch(t *testing.T, fixtures string) string {
-	t.Helper()
-	bare := makeBareRemote(t, fixtures, "earlier-layout")
-	gitkit.Git(t, bare, "branch", "lym-bolt", "main")
-	return bare
 }

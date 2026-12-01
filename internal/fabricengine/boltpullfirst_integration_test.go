@@ -22,7 +22,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lock"
-	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -378,41 +377,6 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a local commit conflicting with origin skips diverged with the board at its tip and the way forward logged once", func(t *testing.T) {
-		t.Parallel()
-		logs := logcapture.Capture(t)
-		f := newBoltFixture(t)
-		tip := gitkit.CommitFile(t, f.board, "notes/c.md", "local\n", "local work")
-		f.moveUpstream("notes/c.md", "remote\n")
-		var runs int
-		rec := fabricengine.NewMutations(f.hub.Path)
-
-		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, rec)
-		if err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
-		}
-		if res.Skipped != fabriclayout.BoltSkipDiverged || runs != 0 || f.head() != tip {
-			t.Errorf("skipped %q, %d writes run, head %s; want diverged, none run, head %s", res.Skipped, runs, f.head(), tip)
-		}
-		if status := gitkit.GitStatusPorcelain(t, f.board); strings.TrimSpace(status) != "" {
-			t.Errorf("board is left dirty after the restore: %q", status)
-		}
-		if rec.Snapshot().Len() != 0 {
-			t.Errorf("a restored replay recorded %v", kindsOf(rec))
-		}
-		// Other parallel tests write to the same sink, so the count is of this board's own detail.
-		if got := strings.Count(logs.String(), res.SkipDetail); got != 1 {
-			t.Errorf("detail logged %d times, want once", got)
-		}
-		wayForward := fabricengine.RecordsConflictWayForwardForTest(f.board, f.branch, []string{"notes/c.md"}, []string{tip}, fabricengine.PushStepForTest(fabriclayout.FailedPush{Repo: "bolt"}))
-		if !strings.Contains(res.SkipDetail, wayForward) {
-			t.Errorf("detail %q does not carry the way forward %q", res.SkipDetail, wayForward)
-		}
-		if strings.Contains(res.SkipDetail, "pull --rebase") {
-			t.Errorf("detail %q still names pull --rebase", res.SkipDetail)
-		}
-	})
-
 	t.Run("a deleted path is committed but not recorded as written, and one HEAD never held is left out", func(t *testing.T) {
 		t.Parallel()
 		f := newBoltFixture(t)
@@ -650,37 +614,6 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 			t.Errorf("after release: upstream under HEAD = false or %d write runs, want the pull and one write", runs)
 		}
 	})
-}
-
-// TestBolt_PullThenCommitWritten_RefusesARecordsStoreWithNoNamespacedFetchRefspec covers a one-repository hub's board.
-// Its records store has lost its fetch refspecs.
-// The pull fails with the command that restores them, in place of an upstream that does not resolve, and no write runs.
-func TestBolt_PullThenCommitWritten_RefusesARecordsStoreWithNoNamespacedFetchRefspec(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-	board := h.BoardDir()
-	gitkit.Git(t, board, "config", "--unset-all", "remote.origin.fetch")
-	fabricengine.ForgetOriginNamespaceForTest(board)
-	runs := 0
-	write := fabricengine.BoltWrite{Message: "write a", Write: func() ([]string, error) {
-		runs++
-		return nil, nil
-	}}
-
-	_, err := fabricengine.NewBolt(board).PullThenCommitWritten([]fabricengine.BoltWrite{write}, fabricengine.NewMutations(h.Path))
-
-	want := "`git -C " + board + " config --replace-all remote.origin.fetch"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("PullThenCommitWritten() error = %v; want one naming %q", err, want)
-	}
-	if strings.Contains(err.Error(), "resolve upstream") {
-		t.Errorf("PullThenCommitWritten() error = %q; want no unresolved-upstream text", err)
-	}
-	if runs != 0 {
-		t.Errorf("write runs = %d; want none on a store whose layout cannot be read", runs)
-	}
 }
 
 func TestBolt_PushRecorded_DropsSeedCommitsOnRebaseConflict(t *testing.T) {

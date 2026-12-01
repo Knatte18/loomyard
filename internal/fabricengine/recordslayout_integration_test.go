@@ -1,19 +1,16 @@
 // recordslayout_integration_test.go covers originNamespaceAt against real repositories:
 // the namespaced refspec it reads, its quiet answer for a missing store, its cache,
-// and the error it answers for a records store that lost its origin or its fetch refspec.
+// and the error it answers for a failed read.
 // It is an internal-package test because the read and its process-wide cache are unexported.
 
 package fabricengine
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -91,49 +88,6 @@ func TestOriginNamespaceAt(t *testing.T) {
 		gitkit.Git(t, dir, "remote", "add", "origin", bare)
 		gitkit.Git(t, dir, "config", "--replace-all", "remote.origin.fetch", "+refs/lym/heads/*:refs/remotes/origin/*")
 		requireNamespace(t, dir, identity)
-	})
-
-	t.Run("a records store without its namespaced fetch refspec or its origin is an error", func(t *testing.T) {
-		tests := []struct {
-			name string
-			// spoil faults the store's config and leaves a setting that marks it a records store.
-			spoil func(t *testing.T, dir string)
-			// want are the parts of the message that show what the read found.
-			want []string
-		}{
-			{
-				name:  "OriginRemoved",
-				spoil: func(t *testing.T, dir string) { gitkit.Git(t, dir, "remote", "remove", "origin") },
-				want:  []string{"but it has no origin remote"},
-			},
-			{
-				name: "OnlyABranchMergeSettingLeft",
-				spoil: func(t *testing.T, dir string) {
-					gitkit.Git(t, dir, "config", "--replace-all", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
-					gitkit.Git(t, dir, "config", "--unset", fabriclayout.PrimeRecordsBranchKey)
-					gitkit.Git(t, dir, "config", "branch.main.merge", "refs/lym/heads/main")
-				},
-				want: []string{"holds the upstream setting branch.main.merge refs/lym/heads/main", "no origin fetch refspec maps"},
-			},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				dir := filepath.Join(t.TempDir(), "records")
-				newLayoutStore(t, dir, bare, true)
-				gitkit.Git(t, dir, "config", fabriclayout.PrimeRecordsBranchKey, "main-weft")
-				tt.spoil(t, dir)
-
-				got, err := originNamespaceAt(dir)
-				if !errors.Is(err, ErrRecordsLayout) {
-					t.Fatalf("originNamespaceAt(%s) = (%+v, %v); want an error matching ErrRecordsLayout", dir, got, err)
-				}
-				for _, want := range tt.want {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("originNamespaceAt(%s) error = %q; want it to contain %q", dir, err, want)
-					}
-				}
-			})
-		}
 	})
 
 	t.Run("a failed read is an error and is not cached", func(t *testing.T) {

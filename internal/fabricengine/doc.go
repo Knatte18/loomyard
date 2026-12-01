@@ -747,6 +747,11 @@
 // **Test layout.**
 // A test builds its hub through `internal/hubforge` only, never a package-local fixture type.
 // Test git plumbing goes through `internal/gitkit` only, never a private helper.
+// The package's test files together stay under a cap on their `internal/hubforge` and `internal/gitkit` calls.
+// `TestEngineTests_StayWithinTheBuilderCallCap` holds that cap.
+// A rule is tested as a table row in `internal/fabriccore`.
+// A real-repository test here pins a git effect, a flow, a guard, a lock or an interleaving.
+// It never pins a rule a core row decides.
 // A new test file prefers the external `fabricengine_test` package plus `export_test.go` accessors;
 // an internal-package test file states its reason in its header comment.
 package fabricengine

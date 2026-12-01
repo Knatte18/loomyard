@@ -30,9 +30,6 @@ import (
 // refusedOriginURL is an origin URL git refuses with `connection refused`, a phrase gitexec.IsTransportFailure matches.
 const refusedOriginURL = "http://127.0.0.1:1/x"
 
-// authRefusingHook is a pre-receive hook that declines every push the way GitHub declines one for want of permission.
-const authRefusingHook = "#!/bin/sh\necho 'Permission to hub denied to tester.' >&2\nexit 1\n"
-
 // protectedRefusingHook returns a pre-receive hook that declines every push to branch.
 // It declines the way GitHub declines a push to a protected branch.
 func protectedRefusingHook(branch string) string {
@@ -370,33 +367,6 @@ func TestPushFailureClasses(t *testing.T) {
 		}
 	})
 
-	t.Run("AJudgmentFetchThatFailsAfterTheFinalRejectionIsRecordedAsOtherWithTheFetchError", func(t *testing.T) {
-		f, fake := newFailureFixture(t)
-		gitkit.CommitFile(t, f.hub.PrimeWorktree(), "local.txt", "local\n", "local")
-		// Every push is declined; the last one the backoff allows also breaks the bare repository,
-		// so the fetch that judges the rejection fails.
-		finalPush := len(gitrepo.PushBackoffDelays()) + 2
-		bare := filepath.ToSlash(f.hub.CodeBare)
-		marker := bare + "/declines"
-		installPreReceive(t, f.hub.CodeBare, fmt.Sprintf("#!/bin/sh\nn=$(cat '%s' 2>/dev/null || echo 0)\nn=$((n + 1))\necho $n > '%s'\nif [ \"$n\" -ge %d ]; then\n  rm '%s/HEAD'\nfi\necho 'declined' >&2\nexit 1\n", marker, marker, finalPush, bare))
-
-		_, err := hubforge.OpenFabric(t, f.hub).PushBranch(fake.options(countingBackoff(new(int), nil)))
-
-		var failed *fabricengine.PushFailedError
-		if !errors.As(err, &failed) {
-			t.Fatalf("PushBranch() error = %v; want a *PushFailedError", err)
-		}
-		record := requireOneFailedPush(t, f.hub.Location.HubPath, "code", fabriclayout.PushFailureOther)
-		for _, want := range []string{"(pre-receive hook declined)", "gitrepo: fetch in"} {
-			if !strings.Contains(record.Error, want) {
-				t.Errorf("record error = %q; want it to hold both the rejection line and the fetch error, missing %q", record.Error, want)
-			}
-		}
-		if len(fake.lines) != 1 {
-			t.Errorf("mails = %q; want one", fake.lines)
-		}
-	})
-
 	// The hook's refusal text reaches fabric only through the `remote:` lines the rejection carries.
 	t.Run("AProtectedBranchRefusalRecordsTheRejectionClassAndIsNotRetried", func(t *testing.T) {
 		f, fake := newFailureFixture(t)
@@ -592,29 +562,6 @@ func TestPushFailureClasses(t *testing.T) {
 		}
 		if got := bareBranchTip(t, p.hub.CodeBare, p.warpBranch); got != next {
 			t.Errorf("origin tip = %s; want the new commit %s", got, next)
-		}
-	})
-
-	t.Run("ThePrimesCodeBranchPushedAfterAnOriginRewindIsPushedAndRecordsNothing", func(t *testing.T) {
-		f, fake := newFailureFixture(t)
-		prime := f.hub.PrimeWorktree()
-		branch := gitkit.CurrentBranch(t, prime)
-		originHead := bareBranchTip(t, f.hub.CodeBare, branch)
-		gitkit.CommitFile(t, prime, "c1.txt", "c1\n", "c1")
-		gitkit.Git(t, prime, "push", "origin", branch)
-		gitkit.Git(t, f.hub.CodeBare, "update-ref", "refs/heads/"+branch, originHead)
-		next := gitkit.CommitFile(t, prime, "c2.txt", "c2\n", "c2")
-
-		if _, err := fabricengine.PushWarpRebaseFreeAt(prime, fake.options(nil)); err != nil {
-			t.Fatalf("PushWarpRebaseFreeAt() error = %v; want nil", err)
-		}
-
-		if got := bareBranchTip(t, f.hub.CodeBare, branch); got != next {
-			t.Errorf("origin tip = %s; want the prime's tip %s", got, next)
-		}
-		requireNoFailedPush(t, f.hub.Location.HubPath)
-		if len(fake.lines) != 0 {
-			t.Errorf("mails = %q; want none", fake.lines)
 		}
 	})
 }

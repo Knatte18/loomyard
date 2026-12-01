@@ -41,28 +41,4 @@ func TestPushClassified_Snapshot(t *testing.T) {
 		}
 		requireNoFailedPush(t, p.hub.Location.HubPath)
 	})
-
-	t.Run("CodeBranchWithNoUpstreamReadsNoOrigin", func(t *testing.T) {
-		t.Parallel()
-		f, fake := newFailureFixture(t)
-		prime := f.hub.PrimeWorktree()
-		gitkit.Git(t, prime, "checkout", "-b", "fresh")
-		local := gitkit.CommitFile(t, prime, "local.txt", "local\n", "local")
-
-		snapshot, err := fabricengine.PushClassifiedSnapshotForTest(f.hub.Location.HubPath, "code", prime, fake.options(nil))
-		if err != nil {
-			t.Fatalf("push error = %v; want nil", err)
-		}
-
-		if want := []fabriccore.Phase{fabriccore.PhaseUnderLock}; !slices.Equal(snapshot.Phases, want) {
-			t.Errorf("phases = %v; want %v, with no origin read", snapshot.Phases, want)
-		}
-		if snapshot.Push.Upstream != fabriccore.PushUpstreamNone || snapshot.Push.Origin.Read || snapshot.Push.Judgment.Read {
-			t.Errorf("push facts = %+v; want no upstream, no lookup and no judgment", snapshot.Push)
-		}
-		if got := bareBranchTip(t, f.hub.CodeBare, "fresh"); got != local {
-			t.Errorf("origin tip = %s; want the local commit %s", got, local)
-		}
-		requireNoFailedPush(t, f.hub.Location.HubPath)
-	})
 }

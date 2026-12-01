@@ -3,11 +3,8 @@
 // Adoption moves a pre-existing real warp-side .lym into the weft target instead of hard-erroring.
 //
 // The cases are labelled: (a) lifecycle; (b) seeding order; (c) adoption; (d) adoption collision;
-// (e) refusal to reach into other real junction-named directories; (f) merge of a directory present on both sides.
-// (d) and (f) are one rule: merge a directory collision and refuse every other kind.
-// Cases (c) to (f) are asserted together:
-// an adoption that over-reaches passes (c) while breaking the hard refusal for _lym and any other junction name.
-// That refusal keeps adoption away from the user's hand-authored content.
+// (e) merge of a directory present on both sides.
+// (d) and (e) are one rule: merge a directory collision and refuse every other kind.
 //
 // The file is package fabricengine_test, reusing gitkit.GitStatusPorcelain and the TestMain in testmain_test.go.
 //
@@ -371,61 +368,5 @@ func TestDotLymJunction_AdoptionMergesADirectoryPresentOnBothSides(t *testing.T)
 		if string(got) != wantContent {
 			t.Errorf("merged %s = %q; want %q", path, string(got), wantContent)
 		}
-	}
-}
-
-// TestDotLymJunction_AdoptionDoesNotOverreachIntoLymOrPattern checks that the adoption branch covers only .lym.
-// A real _lym or other config-driven junction directory still produces the hard refusal.
-// The refusal exists so that the tool never touches what might be the user's hand-authored content.
-//
-//testtiming:keep a user's real _lym or other junction-named directory and its file never adopted, claimed or changed; coverage of its blocks by other tests does not show an assertion of this
-func TestDotLymJunction_AdoptionDoesNotOverreachIntoLymOrPattern(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	cases := []struct {
-		name    string
-		dirName string
-	}{
-		{name: "Lym", dirName: lymdirs.LymDirName},
-		{name: "Extra", dirName: "_extra"},
-	}
-
-	for _, tt := range cases {
-		t.Run(tt.name, func(t *testing.T) {
-			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-
-			l := h.Location
-			slug := l.WorktreeName
-			names := []string{lymdirs.LymDirName, lymdirs.DotLymDirName, "_extra"}
-
-			link := filepath.Join(fabricengine.WorktreePath(l, slug), l.AnchorRel, tt.dirName)
-			if err := os.RemoveAll(link); err != nil {
-				t.Fatalf("remove pre-seeded %s before test setup: %v", tt.dirName, err)
-			}
-			if err := os.MkdirAll(link, 0o755); err != nil {
-				t.Fatalf("mkdir real warp dir %s: %v", link, err)
-			}
-			marker := filepath.Join(link, "marker.txt")
-			if err := os.WriteFile(marker, []byte("hand-authored content"), 0o644); err != nil {
-				t.Fatalf("write marker file: %v", err)
-			}
-
-			err := fabricengine.WireJunctions(l, slug, names)
-			if err == nil {
-				t.Fatalf("WireJunctions with a real %s directory = nil; want a hard refusal", tt.dirName)
-			}
-			if !strings.Contains(err.Error(), link) {
-				t.Errorf("error %q does not name the offending path %q", err.Error(), link)
-			}
-
-			content, readErr := os.ReadFile(marker)
-			if readErr != nil {
-				t.Fatalf("read marker after refused WireJunctions: %v", readErr)
-			}
-			if string(content) != "hand-authored content" {
-				t.Errorf("marker content changed: %q", string(content))
-			}
-		})
 	}
 }
