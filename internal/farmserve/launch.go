@@ -96,9 +96,7 @@ type launch struct {
 	// It gets a user namespace of its own when the kernel allows one, else it shares the server's.
 	// Each path of steps.ReadOnly is bind-mounted onto itself first.
 	nonRoot bool
-	// sharedUserNamespace starts a non-root runner in the server's user namespace, never in one of its own.
-	sharedUserNamespace bool
-	steps               MountSteps
+	steps   MountSteps
 }
 
 // args returns the runner mode's command line, after the binary, for the run directory runDir.

@@ -62,6 +62,8 @@ type farmRig struct {
 	testRoot, ramRoot string
 	paths             farmlisten.Paths
 	machine           string
+	// server is the farm server startFarm last started.
+	server *exec.Cmd
 }
 
 // shortDirTB is a testing.TB whose TempDir is dir.
@@ -196,17 +198,16 @@ func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...st
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	// Its runners share its user namespace, so a run's commands can resize the RAM root it mounted.
-	argv := []string{binary, "serve", "-test-root", r.testRoot, "-test-shared-userns"}
+	argv := []string{binary, "serve", "-test-root", r.testRoot}
 	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
 // startFarm pairs, starts the farm server with flags and waits until the listener holds it.
 func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
 	t.Helper()
-	server := r.startServer(t, r.farm, r.pair(t), flags...)
+	r.server = r.startServer(t, r.farm, r.pair(t), flags...)
 	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	return server
+	return r.server
 }
 
 // awaitState waits until the listener's state record satisfies holds.

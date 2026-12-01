@@ -186,7 +186,7 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 		}
 		return cmd, stdin, err
 	}
-	nested := s.launch.nonRoot && !s.launch.sharedUserNamespace
+	nested := s.launch.nonRoot
 	cmd, stdin, err := start(nested)
 	if err != nil && nested && refusesUserNamespace(err) {
 		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's",

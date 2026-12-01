@@ -24,8 +24,6 @@
 // Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
-// `-test-shared-userns` starts each runner in the server's user namespace, never in one of its own,
-// so a run's commands can resize the RAM root.
 package main
 
 import (
@@ -97,7 +95,6 @@ func serveCommand(args []string) {
 	testRoot := flags.String("test-root", "", "")
 	testSize := flags.String("test-size", "", "")
 	testSlots := flags.Int("test-slots", 0, "")
-	testSharedUserNamespace := flags.Bool("test-shared-userns", false, "")
 	var testSteps farmserve.MountSteps
 	flags.Func("test-mask", "", func(path string) error {
 		testSteps.Masks = append(testSteps.Masks, path)
@@ -118,7 +115,6 @@ func serveCommand(args []string) {
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
-		opts.SharedUserNamespace = *testSharedUserNamespace
 		if *testSize != "" {
 			opts.RAMRootSize = *testSize
 		}
