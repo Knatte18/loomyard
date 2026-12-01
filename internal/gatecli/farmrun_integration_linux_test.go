@@ -367,7 +367,7 @@ func TestFarmRunStalledClientIsCancelled(t *testing.T) {
 	beside := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done; echo beside; exit 3", &besideOutput)
 	awaitFile(t, started)
 
-	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; head -c 16777216 /dev/zero; exec tail -f '"+pidFile+"'", stalled)
+	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; ln -s /dev/zero '"+pidFile+".zero'; exec head -c 16777216 '"+pidFile+".zero'", stalled)
 	awaitFile(t, pidFile)
 	eventually(t, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	close(stalled.release)
