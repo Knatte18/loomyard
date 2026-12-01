@@ -55,8 +55,8 @@ type InitOptions struct {
 	Input, Output, Result *os.File
 }
 
-// ParseRunnerArgs reads the arguments the server starts a runner with, those after the mode word,
-// into the options of the runner's init, with no input, output or result.
+// ParseRunnerArgs reads the arguments the server starts a runner with, those after the mode word.
+// It returns the options of the runner's init, with no input, output or result.
 // It returns an error for arguments the server never writes.
 func ParseRunnerArgs(args []string) (InitOptions, error) {
 	flags := flag.NewFlagSet(RunnerMode, flag.ContinueOnError)
@@ -92,9 +92,9 @@ type launch struct {
 	binary string
 	// user is the run user the commands drop to, who owns the run's directory; nil keeps the server's identity.
 	user *RunUser
-	// nonRoot starts the runner as the non-root mode does:
-	// in a user namespace of its own when the kernel allows one, else in the server's,
-	// with each path of steps.ReadOnly bind-mounted onto itself first.
+	// nonRoot starts the runner as the non-root mode does.
+	// It gets a user namespace of its own when the kernel allows one, else it shares the server's.
+	// Each path of steps.ReadOnly is bind-mounted onto itself first.
 	nonRoot bool
 	steps   MountSteps
 }

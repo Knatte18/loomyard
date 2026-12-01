@@ -168,8 +168,8 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 	return result, true
 }
 
-// startRunner starts the runner over the run directory in its namespaces, with resultWriter as its descriptor 3,
-// and returns it with its input.
+// startRunner starts the runner over the run directory in its namespaces, and returns it with its input.
+// The runner gets resultWriter as its descriptor 3.
 // A non-root runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
 func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
 	start := func(nested bool) (*exec.Cmd, io.WriteCloser, error) {
@@ -194,8 +194,8 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 	return cmd, stdin, err
 }
 
-// endRunner kills the runner, the init of its PID namespace, which ends every process in that namespace,
-// and returns what waiting for it returned, once exited yields it.
+// endRunner kills the runner, which is the init of its PID namespace, so every process in that namespace ends.
+// It returns what waiting for the runner returned, once exited yields it.
 // The kernel finishes the init's exit only once every other process of the namespace is gone,
 // so the namespace is empty when it returns.
 func endRunner(cmd *exec.Cmd, exited <-chan error) error {

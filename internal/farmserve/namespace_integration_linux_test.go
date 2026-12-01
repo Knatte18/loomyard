@@ -1,5 +1,5 @@
-// namespace_integration_linux_test.go runs commands on a built farm server in the non-root mode,
-// and reads what its runner's namespaces and mount steps leave them.
+// namespace_integration_linux_test.go runs commands on a built farm server in the non-root mode.
+// It reads what the runner's namespaces and mount steps leave the commands.
 
 package farmserve
 

@@ -89,8 +89,8 @@ func BuildID(path string) (string, error) {
 // It takes the install directory's lock, and then mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
-// Outside the non-root mode it makes the run user, keeps the install directory to root alone,
-// and creates the Go directory, which every user may read.
+// Outside the non-root mode it makes the run user and keeps the install directory to root alone.
+// It also creates the Go directory, which every user may read.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
@@ -151,8 +151,8 @@ func Run(ctx context.Context, opts Options) error {
 }
 
 // prepareRAMRoot mounts the RAM root opts names and removes what an earlier server left in it.
-// Outside the non-root mode it then makes the run user, gives it the root's shared directories,
-// and prepares the install and Go directories.
+// Outside the non-root mode it then makes the run user and gives it the root's shared directories.
+// It also prepares the install and Go directories.
 // A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize)

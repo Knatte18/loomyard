@@ -5,12 +5,12 @@
 // The directory of its own executable is its install directory.
 // It exits 3 when another server already serves that directory, and 1 on any other failure.
 //
-// `lymfarm run [flags] <run directory>` runs one attempt in that directory,
-// as the init of the PID namespace the server starts it in.
+// `lymfarm run [flags] <run directory>` runs one attempt in that directory.
+// It runs as the init of the PID namespace the server starts it in.
 // Its flags, which the server writes, name the run user and the mount steps.
 // It takes the mount steps, starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
-// The commands process reads the request from stdin,
-// and writes the commands' output to stdout and the result as JSON to file descriptor 3.
+// The commands process reads the request from stdin.
+// It writes the commands' output to stdout and the result as JSON to file descriptor 3.
 // Stdin that ends once the request is read ends the run, which then writes no result.
 // Both modes exit 0 once the run is over, a failing command's run included, and 1 when they cannot run the request;
 // `run` also exits 1 when a mount step fails.

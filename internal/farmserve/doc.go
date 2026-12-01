@@ -62,8 +62,8 @@
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
 // or the run was cancelled.
-// A cancel, a lost connection or an overdue runner kills the runner, the init of its PID namespace,
-// which ends every process in that namespace, whatever group or environment it has.
+// A cancel, a lost connection or an overdue runner kills the runner, which is the init of its PID namespace.
+// That ends every process in the namespace, whatever group or environment it has.
 // The runner's end is waited for, and the kernel ends it only once its namespace is empty;
 // only then are the run directory removed and the slots released.
 //
@@ -72,15 +72,15 @@
 // A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
 // The server starts it in new network, PID and mount namespaces, with no user namespace in production.
 // Go makes every mount of its mount namespace private before it runs, so no mount it makes reaches the server.
-// As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds:
-// a fresh /proc, an empty tmpfs over each masked path, read-only bind remounts of / and of every disk mount,
-// and loopback up.
-// It then starts the commands' process, dropped to the run user with no supplementary group,
-// and reaps every orphan of the namespace.
+// As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
+// They mount a fresh /proc and an empty tmpfs over each masked path.
+// They remount / and every disk mount read-only with bind remounts, and bring loopback up.
+// It then starts the commands' process as the run user with no supplementary group.
+// It reaps every orphan of the namespace.
 // A step that fails ends the runner before any command.
-// In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid,
-// or in the server's own when the kernel refuses one,
-// and each read-only path the test names is first bound onto itself, standing in for a disk mount.
+// In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid.
+// When the kernel refuses one, they sit in the server's own.
+// Each read-only path the test names is first bound onto itself, standing in for a disk mount.
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // It replaces each command's HOME, TMPDIR, PATH, Go caches and run markers, so none points outside the run.

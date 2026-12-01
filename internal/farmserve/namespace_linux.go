@@ -39,12 +39,13 @@ var memoryFileSystems = map[string]bool{
 	"configfs": true, "fusectl": true, "hugetlbfs": true, "binfmt_misc": true, "autofs": true, "nsfs": true,
 }
 
-// PrepareRunNamespace takes the mount steps of a runner started in new network, PID and mount namespaces,
-// and brings loopback up; a runner does this before any command.
+// PrepareRunNamespace takes the mount steps of a runner started in new network, PID and mount namespaces.
+// It also brings loopback up.
+// A runner does this before any command.
 // It mounts a fresh /proc and lays an empty tmpfs of 256 MB over each path of steps.Masks that exists.
 // It then remounts / read-only with a bind remount, which changes that one mount, in this namespace's view alone.
-// Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags,
-// when it holds a disk's data or steps.ReadOnly names it.
+// Every other mount of the namespace's mount table is remounted read-only the same way, keeping its other flags.
+// That holds for a mount of a disk's data and for one steps.ReadOnly names.
 // A mount the namespace no longer reaches is left alone:
 // one at or below /proc or a masked path, and one a later mount covers at its mount point or a parent directory.
 // It returns an error naming the step that failed.
@@ -111,8 +112,8 @@ func parseMountTable(table string) []mountEntry {
 	return entries
 }
 
-// unescapeMountField undoes the octal escapes the kernel writes in a mount table field for a space, tab,
-// newline or backslash.
+// unescapeMountField undoes the octal escapes the kernel writes in a mount table field.
+// It covers a space, tab, newline and backslash.
 func unescapeMountField(field string) string {
 	var unescaped strings.Builder
 	for i := 0; i < len(field); i++ {
@@ -129,8 +130,8 @@ func unescapeMountField(field string) string {
 }
 
 // readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
-// It leaves out an entry already read-only, one of a memory file system that steps.ReadOnly does not name,
-// and one the namespace no longer reaches.
+// It leaves out an entry already read-only and one the namespace no longer reaches.
+// It also leaves out one of a memory file system that steps.ReadOnly does not name.
 func readOnlyRemounts(entries []mountEntry, steps MountSteps) []mountEntry {
 	var remounts []mountEntry
 	for i, entry := range entries {
@@ -154,8 +155,8 @@ func atOrBelow(path, dir string) bool {
 	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, "/")+"/")
 }
 
-// remountFlags returns the flags of a bind remount that makes a mount with options read-only
-// and keeps its other flags, which a mount copied into a user namespace may hold locked.
+// remountFlags returns the flags of a bind remount that makes a mount with options read-only.
+// The flags keep the mount's other flags, which a mount copied into a user namespace may hold locked.
 func remountFlags(options []string) uintptr {
 	kept := map[string]uintptr{
 		"nosuid": syscall.MS_NOSUID, "nodev": syscall.MS_NODEV, "noexec": syscall.MS_NOEXEC,
@@ -199,8 +200,8 @@ func bringLoopbackUp() error {
 
 // RunInit is a runner's first process, the init of the PID namespace the server starts it in.
 // It binds the stand-ins opts asks for and takes the namespace steps.
-// It then starts the commands' process of the run in opts.RunDir,
-// as opts.User with no supplementary group when one is given.
+// It then starts the commands' process of the run in opts.RunDir.
+// The process runs as opts.User with no supplementary group when one is given.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
 // its own exit then ends every process left in the namespace.
 // It returns an error, with no command run, for a step that fails.
