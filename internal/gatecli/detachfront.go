@@ -499,20 +499,21 @@ const longWaitMinCalls = 3
 
 // longWait reports whether the runs of the gate key outlast the break-even of capWait times maxReruns.
 // The break-even means one long wait costs less than as many short ones.
-// It weighs the records of the key by call and leaves out records without a call id.
+// It weighs the records of the key by call and leaves out records without a call id and attempts with no verdict.
 // It weighs a call only when it ran every tier it listed to an outcome:
 // each listed tier has a non-build record, and no record of the call is carried or abandoned.
 // No record may be of an empty scope: a non-build, non-carried record with neither a command nor a blocking build.
 // A tier a failed build blocked carries the build as its blocker, so a call whose build failed counts.
+// A call counts toward a host's figure only when every tier record of it names that host.
+// A record that names none reads as this machine's.
 // A call's wall time runs from its earliest start to its latest end.
 // A record's start is its wait start, or its start where there is no wait start.
-// It takes the latest longWaitCalls full calls by start.
-// It answers true when there are at least longWaitMinCalls of them,
-// and their median wall time exceeds capWait times maxReruns.
+// Per host it takes the latest longWaitCalls full calls by start, and needs at least longWaitMinCalls of them.
+// It answers true when the longer of the hosts' median wall times exceeds capWait times maxReruns.
 func longWait(records []gateslot.RunRecord, key string, capWait time.Duration, maxReruns int) bool {
 	byCall := map[string][]gateslot.RunRecord{}
 	for _, record := range records {
-		if record.GateKey == key && record.CallID != "" {
+		if record.GateKey == key && record.CallID != "" && record.Outcome != gateslot.OutcomeNoVerdict {
 			byCall[record.CallID] = append(byCall[record.CallID], record)
 		}
 	}
@@ -520,29 +521,56 @@ func longWait(records []gateslot.RunRecord, key string, capWait time.Duration, m
 		start time.Time
 		wall  time.Duration
 	}
-	var calls []fullCall
+	byHost := map[string][]fullCall{}
 	for _, call := range byCall {
 		if !ranEveryListedTier(call) {
 			continue
 		}
+		host, oneHost := callHost(call)
+		if !oneHost {
+			continue
+		}
 		start, end := callSpan(call)
-		calls = append(calls, fullCall{start: start, wall: end.Sub(start)})
+		byHost[host] = append(byHost[host], fullCall{start: start, wall: end.Sub(start)})
 	}
-	if len(calls) < longWaitMinCalls {
-		return false
+	longest, found := time.Duration(0), false
+	for _, calls := range byHost {
+		if len(calls) < longWaitMinCalls {
+			continue
+		}
+		slices.SortFunc(calls, func(a, b fullCall) int { return a.start.Compare(b.start) })
+		calls = calls[max(0, len(calls)-longWaitCalls):]
+		walls := make([]time.Duration, len(calls))
+		for i, call := range calls {
+			walls[i] = call.wall
+		}
+		slices.Sort(walls)
+		median := walls[len(walls)/2]
+		if len(walls)%2 == 0 {
+			median = (walls[len(walls)/2-1] + walls[len(walls)/2]) / 2
+		}
+		if !found || median > longest {
+			longest, found = median, true
+		}
 	}
-	slices.SortFunc(calls, func(a, b fullCall) int { return a.start.Compare(b.start) })
-	calls = calls[max(0, len(calls)-longWaitCalls):]
-	walls := make([]time.Duration, len(calls))
-	for i, call := range calls {
-		walls[i] = call.wall
+	return found && longest > capWait*time.Duration(maxReruns)
+}
+
+// callHost returns the host every tier record of one call names, "" standing for this machine.
+// It returns false when the call's tiers ran on more than one host.
+// The build step's record names no host and is left out, since only the tiers move between machines.
+func callHost(call []gateslot.RunRecord) (string, bool) {
+	host, seen := "", false
+	for _, record := range call {
+		if record.Build {
+			continue
+		}
+		if seen && record.Host != host {
+			return "", false
+		}
+		host, seen = record.Host, true
 	}
-	slices.Sort(walls)
-	median := walls[len(walls)/2]
-	if len(walls)%2 == 0 {
-		median = (walls[len(walls)/2-1] + walls[len(walls)/2]) / 2
-	}
-	return median > capWait*time.Duration(maxReruns)
+	return host, true
 }
 
 // ranEveryListedTier reports whether the records of one call show every tier its tier list names ran to an outcome.

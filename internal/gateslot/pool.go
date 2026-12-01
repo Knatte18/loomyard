@@ -83,6 +83,8 @@ type Holder struct {
 	Started time.Time `yaml:"started"`
 	// Tier is the tier key, such as tier0, of the tier run holding the slot; empty when the holder is not a tier run.
 	Tier string `yaml:"tier,omitempty"`
+	// GateKey is the gate key of the call holding the slot, empty for a call with none or a holder that is no tier run.
+	GateKey string `yaml:"gate_key,omitempty"`
 	// Marker is the `NAME=value` entry every process the tier run starts carries in its environment;
 	// empty for a holder that is no tier run.
 	// A nested `lym gate test` run inside the slot replaces the entry for the processes it starts,
@@ -134,7 +136,7 @@ func (p *Pool) PrebuiltDir() string {
 // While a multi-slot acquire holds the drain lock, it waits the same way.
 // The drain lock keeps a multi-slot waiter from being starved by new single-slot holders.
 // While a waiter of a priority above h.Priority waits, it waits the same way, even with a slot free.
-// From its wait's start until it returns, a holder above PriorityOther keeps a queue ticket naming its priority.
+// From its wait's start until it returns, it keeps a queue ticket naming its priority, tier, gate key and one slot.
 // It imposes no deadline of its own; a caller wanting a bound passes a deadline context.
 // A cancelled context returns its error with no slot held.
 // Polling gives no FIFO order among waiters of one priority.
@@ -178,7 +180,7 @@ func (p *Pool) Acquire(ctx context.Context, h Holder) (*Lease, error) {
 		if waitStart.IsZero() {
 			waitStart = time.Now()
 			logger.Info("gate slot wait start", "site", h.Site, "worktree", h.Worktree, "priority", int(h.Priority))
-			if waiting, err = p.queueTicket(h.Priority); err != nil {
+			if waiting, err = p.queueTicket(waiterOf(h, 1, waitStart)); err != nil {
 				return nil, err
 			}
 		}
@@ -197,7 +199,7 @@ func (p *Pool) Acquire(ctx context.Context, h Holder) (*Lease, error) {
 // Every single-slot holder finishes, so two multi-slot waiters never deadlock.
 // While a waiter of a priority above h.Priority waits, it does not take the drain lock.
 // When one starts waiting before it holds every slot, it releases the slots and the drain lock and waits again.
-// It keeps a queue ticket for its wait as Acquire does.
+// It keeps a queue ticket for its wait as Acquire does, naming count as its slots.
 // A cancelled context releases every slot and the drain lock already taken and returns its error with nothing held.
 func (p *Pool) AcquireSlots(ctx context.Context, h Holder, count int) (*Lease, error) {
 	if count == 1 {
@@ -218,7 +220,7 @@ func (p *Pool) AcquireSlots(ctx context.Context, h Holder, count int) (*Lease, e
 		waitStart = time.Now()
 		logger.Info("gate slot wait start", "site", h.Site, "worktree", h.Worktree, "slots", count, "priority", int(h.Priority))
 		var err error
-		waiting, err = p.queueTicket(h.Priority)
+		waiting, err = p.queueTicket(waiterOf(h, count, waitStart))
 		return err
 	}
 	for {
@@ -246,6 +248,11 @@ func (p *Pool) AcquireSlots(ctx context.Context, h Holder, count int) (*Lease, e
 		}
 		return lease, nil
 	}
+}
+
+// waiterOf returns the description of h's wait for count slots, begun at started.
+func waiterOf(h Holder, count int, started time.Time) Waiter {
+	return Waiter{Priority: h.Priority, Tier: h.Tier, GateKey: h.GateKey, Slots: count, PID: h.PID, Started: started}
 }
 
 // prepare creates the slot directory, stamps h with this process and returns the poll interval.

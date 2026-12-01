@@ -7,11 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
-	"strings"
 	"sync"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -23,10 +20,16 @@ import (
 
 // farmLeaser asks for slots on the farm.
 type farmLeaser interface {
-	// Machine returns the name of the farm a request would wait for, or why no farm can take one now.
-	Machine() (string, error)
+	// Farm returns the farm a request would wait for, or why no farm can take one now.
+	Farm() (farmView, error)
 	// Request waits for the slots request names.
 	Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error)
+}
+
+// farmView is the connected farm as a caller sees it: its machine name and its last queue report.
+type farmView struct {
+	machine string
+	queue   farmwire.QueueReport
 }
 
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
@@ -34,24 +37,29 @@ type listenerLeaser struct {
 	location *lymcwd.Location
 }
 
-// Machine implements farmLeaser from the listener's state record.
-func (l listenerLeaser) Machine() (string, error) {
+// Farm implements farmLeaser from the listener's state record.
+// A farm that has sent no queue report yet reads as its slot count with nothing held.
+func (l listenerLeaser) Farm() (farmView, error) {
 	record, live, err := readListener(farmPaths(l.location))
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("read the farm listener's state: %w", err)
+		return farmView{}, fmt.Errorf("read the farm listener's state: %w", err)
 	case !live && record.BindCause != "":
-		return "", errors.New(record.BindCause)
+		return farmView{}, errors.New(record.BindCause)
 	case !live:
-		return "", errors.New("no farm listener is running")
+		return farmView{}, errors.New("no farm listener is running")
 	case record.SocketCause != "":
-		return "", errors.New(record.SocketCause)
+		return farmView{}, errors.New(record.SocketCause)
 	case record.Draining:
-		return "", fmt.Errorf("the farm listener is draining: %s", record.DrainCause)
+		return farmView{}, fmt.Errorf("the farm listener is draining: %s", record.DrainCause)
 	case len(record.Farms) == 0:
-		return "", errors.New("no farm is connected to the farm listener")
+		return farmView{}, errors.New("no farm is connected to the farm listener")
 	}
-	return record.Farms[0].Machine, nil
+	view := farmView{machine: record.Farms[0].Machine, queue: farmwire.QueueReport{Slots: record.Farms[0].Slots}}
+	if record.Queue != nil {
+		view.queue = *record.Queue
+	}
+	return view, nil
 }
 
 // Request implements farmLeaser over the listener's unix socket.
@@ -94,39 +102,6 @@ func ensureFarmListener(location *lymcwd.Location) error {
 		return err
 	}
 	return startFarmListener(location, listenerStartBound)
-}
-
-// acquireFarm waits for the slots of run's tier on the farm, with a wait record that names the farm meanwhile.
-// It returns the lease, or a nil lease and why the tier cannot run on the farm.
-func (e *execution) acquireFarm(run tierRun) (farmLease, string) {
-	var leaser farmLeaser = listenerLeaser{location: e.location}
-	if e.farmLeaser != nil {
-		leaser = e.farmLeaser
-	}
-	machine, err := leaser.Machine()
-	if err != nil {
-		return nil, err.Error()
-	}
-
-	tier := tierName(run.number)
-	if e.request.phase != nil {
-		e.request.phase(runPhase{State: phaseSlots, Tier: tier, Farm: machine})
-	}
-	site := strings.TrimSpace(siteLabelPrefix + " " + tier + " " + strings.Join(e.request.targets, " "))
-	waitPath, err := gateslot.WriteWait(gateslot.WaitDir(e.location.AnchorPath()), gateslot.Wait{Site: site, PID: os.Getpid(), Started: time.Now(), Host: machine})
-	if err != nil {
-		logger.Warn("gate test: could not write the gate wait record", "cause", err)
-	} else {
-		defer os.Remove(waitPath)
-	}
-
-	lease, err := leaser.Request(e.ctx, farmwire.LeaseRequest{
-		Slots: run.tier.Slots, Priority: int(e.priority), ExpectedSeconds: 0, Worktree: e.request.root, Tier: tier,
-	})
-	if err != nil {
-		return nil, err.Error()
-	}
-	return lease, ""
 }
 
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.

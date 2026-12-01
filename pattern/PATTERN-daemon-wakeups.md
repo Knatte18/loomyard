@@ -57,6 +57,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it spawns nothing,
 - the detached gate runner's lease read in `internal/gatecli/detachrun.go`:
   it wakes once a second for as long as the run's lease lasts,
+- the gate tier run's wait for slots in `internal/gatecli/farmchoice.go`, while a farm is a candidate:
+  it weighs this machine's slots against the farm's once a second for as long as the run waits;
+  it spawns nothing,
 - the capped gate call's front in `internal/gatecli/detachfront.go`:
   it tries the key directory's lock, looks for the runner's claim and polls the run's exit file once a second each;
   the call's keep-warm cap bounds it,

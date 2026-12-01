@@ -678,7 +678,7 @@ func (e *execution) runListed(run tierRun) runEnd {
 	}
 	if len(run.invocations) == 0 && !run.buildOnly {
 		printLine(e.request.stderr, fmt.Sprintf("gate test: the scope is empty, so %s runs no command", tierName(run.number)))
-		return e.runWithSlots(run, true, func(env []string, _ slotWait) tierResult {
+		return e.runWithSlots(run, true, nil, func(env []string, _ slotWait) tierResult {
 			return runTier(e.ctx, e.out, run, env, e.request)
 		})
 	}
@@ -714,14 +714,22 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		run.reusedFrom = plan.reusedFrom
 	}
 	var end runEnd
+	var held *heldSlots
 	onFarm := farmRoute(e.cfg, run, e)
 	if onFarm {
 		wait := slotWait{start: e.slotNow()}
-		lease, cause := e.acquireFarm(run)
-		if lease != nil {
-			end = e.runFarm(run, lease, wait)
+		placed := e.placeTier(run)
+		cause := placed.cause
+		switch {
+		case placed.code != 0:
+			return runEnd{code: placed.code, halt: true}
+		case placed.farm != nil:
+			end = e.runFarm(run, placed.farm, wait)
 			cause = end.fallback
 			e.startReported = cause != ""
+		case placed.local != nil:
+			onFarm = false
+			held = &heldSlots{lease: placed.local, wait: slotWait{start: wait.start, held: e.slotNow()}}
 		}
 		if cause != "" {
 			onFarm = false
@@ -731,7 +739,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		}
 	}
 	if !onFarm {
-		end = e.runWithSlots(run, false, func(env []string, wait slotWait) tierResult {
+		end = e.runWithSlots(run, false, held, func(env []string, wait slotWait) tierResult {
 			if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
 				if result, ok := e.runBuild(run, env); !ok {
 					return result
@@ -766,18 +774,29 @@ func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 	return e.report(run, tierResult{record: record}, slotWait{start: now, held: now})
 }
 
+// heldSlots is a local lease a tier run already holds and the wait that took it.
+type heldSlots struct {
+	lease *gateslot.Lease
+	wait  slotWait
+}
+
 // runWithSlots takes the slots of run's tier unless the call is unslotted, inherited or the run empty.
+// A non-nil held gives the slots and the wait already taken in place of an acquire.
 // It runs body inside them with the environment the slots give and the times the wait for them started and ended.
 // It releases the slots and reports the tier's outcome.
 // A wait that does not end with the slots held halts the call.
 // A --copies call takes one lease of the copies' slots together and runs the copies the pool holds inside it.
 // A vet-step or guard-step run of a copies call runs once, in the slots of its own tier.
 // It refuses to run inside a slot an enclosing gate run holds, since it needs a lease of its own.
-func (e *execution) runWithSlots(run tierRun, empty bool, body func(env []string, wait slotWait) tierResult) runEnd {
-	wait := slotWait{start: e.slotNow()}
-	env := e.env
+func (e *execution) runWithSlots(run tierRun, empty bool, held *heldSlots, body func(env []string, wait slotWait) tierResult) runEnd {
 	startReported := e.startReported
 	e.startReported = false
+	if held != nil {
+		defer releaseSlot(held.lease, e.request.root)
+		return e.runInSlots(run, held.lease.InheritEnv(e.env), held.wait, 0, startReported, body)
+	}
+	wait := slotWait{start: e.slotNow()}
+	env := e.env
 	copying := e.request.copies > 0 && !empty && !run.vetStep && !run.guardStep
 	if copying && e.inherited {
 		return runEnd{code: output.Err(e.out, "gate test: --copies needs a lease of its own, and this call runs inside a slot an enclosing gate run holds; way forward: run the call outside a held gate slot, then re-run the same command"), halt: true}
@@ -806,6 +825,13 @@ func (e *execution) runWithSlots(run tierRun, empty bool, body func(env []string
 	if copying && copiesRun < e.request.copies {
 		printLine(e.request.stderr, copiesClampLine(e.request.copies, copiesRun, tierName(run.number)))
 	}
+	return e.runInSlots(run, env, wait, copiesRun, startReported, body)
+}
+
+// runInSlots runs body for run inside slots already held, with env and the wait that took them, and reports the outcome.
+// copiesRun is the number of copies the slots hold, 0 for a call without copies.
+// startReported says the observer already heard the tier run start.
+func (e *execution) runInSlots(run tierRun, env []string, wait slotWait, copiesRun int, startReported bool, body func(env []string, wait slotWait) tierResult) runEnd {
 	e.request.copiesRun = copiesRun
 	defer func() { e.request.copiesRun = 0 }()
 	if e.request.phase != nil {
@@ -928,19 +954,17 @@ func runMarkerEntry(pid int) string {
 // The wait has no cap of its own: it ends when the slots free or ctx is cancelled.
 // It returns the held lease, or a nil lease and the exit code to return, 1 for any failure, a cancelled ctx included.
 func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, location *lymcwd.Location, request testRequest, tier string, count int, priority gateslot.Priority) (*gateslot.Lease, int) {
-	site := strings.TrimSpace(siteLabelPrefix + " " + tier + " " + strings.Join(request.targets, " "))
 	if request.phase != nil {
 		request.phase(runPhase{State: phaseSlots, Tier: tier})
 	}
-	waitPath, err := gateslot.WriteWait(gateslot.WaitDir(location.AnchorPath()), gateslot.Wait{Site: site, PID: os.Getpid(), Started: time.Now()})
+	waitPath, err := gateslot.WriteWait(gateslot.WaitDir(location.AnchorPath()), gateslot.Wait{Site: tierSite(request, tier), PID: os.Getpid(), Started: time.Now()})
 	if err != nil {
 		logger.Warn("gate test: could not write the gate wait record", "cause", err)
 	} else {
 		defer os.Remove(waitPath)
 	}
 
-	holder := gateslot.Holder{Worktree: location.WorktreePath(), Site: site, Tier: tier, Marker: runMarkerEntry(os.Getpid()), Priority: priority}
-	lease, err := pool.AcquireSlots(ctx, holder, count)
+	lease, err := pool.AcquireSlots(ctx, tierHolder(location, request, tier, priority), count)
 	switch {
 	case err == nil:
 		return lease, 0
@@ -948,6 +972,19 @@ func acquireSlot(ctx context.Context, out io.Writer, pool *gateslot.Pool, locati
 		return nil, 1
 	default:
 		return nil, output.Err(out, fmt.Sprintf("gate test: cannot acquire a gate slot: %v; way forward: re-run the same command", err))
+	}
+}
+
+// tierSite returns the site label that a wait for tier's slots and its holder record name.
+func tierSite(request testRequest, tier string) string {
+	return strings.TrimSpace(siteLabelPrefix + " " + tier + " " + strings.Join(request.targets, " "))
+}
+
+// tierHolder returns the holder record of a tier run of request that waits with priority.
+func tierHolder(location *lymcwd.Location, request testRequest, tier string, priority gateslot.Priority) gateslot.Holder {
+	return gateslot.Holder{
+		Worktree: location.WorktreePath(), Site: tierSite(request, tier), Tier: tier, GateKey: request.gate,
+		Marker: runMarkerEntry(os.Getpid()), Priority: priority,
 	}
 }
 

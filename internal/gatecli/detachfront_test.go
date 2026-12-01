@@ -228,6 +228,28 @@ func TestLongWait(t *testing.T) {
 			records:   slices.Concat(calls("a", 0, 2, 4*time.Second), calls("b", time.Hour, 2, 16*time.Second)),
 			maxReruns: 10,
 		},
+		{
+			name:      "CallWhoseTiersRanOnTwoHostsCountsNowhere",
+			records:   slices.Concat(fast, mutateTier(slow, 0, func(r *gateslot.RunRecord) { r.Host = farmHost })),
+			maxReruns: 10,
+		},
+		{
+			name:      "LongerOfTheHostsMediansDecides",
+			records:   slices.Concat(slow, onHost(calls("farm", 2*later, 5, 5*time.Second), farmHost)),
+			maxReruns: 10,
+			want:      true,
+		},
+		{
+			name:      "HostWithFewerThanThreeCallsHasNoFigure",
+			records:   slices.Concat(calls("local", 0, 5, 5*time.Second), onHost(calls("farm", later, 2, time.Hour), farmHost)),
+			maxReruns: 10,
+		},
+		{
+			name:      "AttemptsWithNoVerdictAreLeftOut",
+			records:   slices.Concat(fast, slow, noVerdictAttempts(slow, 0)),
+			maxReruns: 10,
+			want:      true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -266,6 +288,33 @@ func blockedCalls(key string, begin time.Time, count int, wall time.Duration) []
 		)
 	}
 	return records
+}
+
+// farmHost is the machine name the farm's records in the cap's tests name.
+const farmHost = "septim"
+
+// onHost returns records that name host as the machine they ran on.
+func onHost(records []gateslot.RunRecord, host string) []gateslot.RunRecord {
+	out := slices.Clone(records)
+	for i := range out {
+		out[i].Host = host
+	}
+	return out
+}
+
+// noVerdictAttempts returns, for each call of records, a farm attempt of tier with no verdict.
+// Each starts an hour before the call's run of the tier.
+func noVerdictAttempts(records []gateslot.RunRecord, tier int) []gateslot.RunRecord {
+	var attempts []gateslot.RunRecord
+	for _, record := range records {
+		if record.Build || record.Tier != tier {
+			continue
+		}
+		record.Outcome, record.Host = gateslot.OutcomeNoVerdict, farmHost
+		record.WaitStart, record.Start = record.Start.Add(-time.Hour), record.Start.Add(-time.Hour)
+		attempts = append(attempts, record)
+	}
+	return attempts
 }
 
 // relabeled returns records under another gate key, or with their call ids cleared when keepIDs is false.

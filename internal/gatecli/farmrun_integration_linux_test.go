@@ -491,11 +491,18 @@ func TestFarmStatusShowsHostsAndDownReason(t *testing.T) {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}
 	t.Cleanup(func() { _ = lease.Release() })
-	slot, err := hubgeom.GateSlots(rig.hub.Location).Acquire(ctx, gateslot.Holder{Worktree: rig.prime, Site: "parent"})
+	// The pool's one slot is held by a tier0 run that an earlier tier0 run of 600 s says is long,
+	// so the call below waits for the farm, whose holder is expected to end in 9 s, and not for this machine.
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.SlotsKey, "1")
+	slot, err := hubgeom.GateSlots(rig.hub.Location).Acquire(ctx, gateslot.Holder{Worktree: rig.prime, Site: "parent", Tier: "tier0"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = slot.Release() })
+	earlier := gateslot.RunRecord{Tier: 0, Command: "true", Outcome: "passed", WallSec: 600, Start: time.Now(), End: time.Now()}
+	if _, err := gateslot.WriteRunRecord(runLogDirOf(rig.hub.Location, true), earlier, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 
 	called := make(chan string, 1)
 	go func() {
@@ -563,6 +570,75 @@ func TestFarmStatusShowsHostsAndDownReason(t *testing.T) {
 	down := waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return !s.Up })
 	if !strings.HasPrefix(down.Reason, "no farm is connected") {
 		t.Errorf("farm status after the farm was killed = %+v; want the no-farm reason", down)
+	}
+}
+
+// gateCall is how a `lym gate test` call a test runs in the background ended.
+type gateCall struct {
+	out  string
+	code int
+	err  error
+}
+
+// startCallWaitingOnTheFarm starts a tier0 call that waits on the farm and returns the local slot it waits behind.
+// A lease the test holds takes every farm slot for an expected 100 s.
+// This machine's one slot is held by a tier1 run that an earlier tier1 run of 600 s says is long,
+// and an earlier tier0 run of 10 s gives both machines the same run time,
+// so the call waits on the farm and moves to this machine once the slot frees.
+func startCallWaitingOnTheFarm(t *testing.T, rig *farmRig) (*gateslot.Lease, <-chan gateCall) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	t.Cleanup(cancel)
+	lease, err := gateslot.RequestFarmLease(ctx, rig.paths.Socket, farmwire.LeaseRequest{Slots: 1 << 16, Tier: "tier0", Worktree: rig.prime, ExpectedSeconds: 100})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	t.Cleanup(func() { _ = lease.Release() })
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.SlotsKey, "1")
+	slot, err := hubgeom.GateSlots(rig.hub.Location).Acquire(ctx, gateslot.Holder{Worktree: rig.prime, Site: "parent", Tier: "tier1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = slot.Release() })
+	for i, earlier := range []gateslot.RunRecord{{Tier: 1, WallSec: 600}, {Tier: 0, WallSec: 10}} {
+		earlier.Command, earlier.Outcome = "true", "passed"
+		earlier.Start = time.Now().Add(-time.Duration(i+1) * time.Hour)
+		earlier.End = earlier.Start.Add(time.Minute)
+		if _, err := gateslot.WriteRunRecord(runLogDirOf(rig.hub.Location, true), earlier, nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	called := make(chan gateCall, 1)
+	go func() {
+		out, code, err := rig.gate(callEnv(), "--tier", "0")
+		called <- gateCall{out, code, err}
+	}()
+	waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 1 && s.Queue == 1 })
+	return slot, called
+}
+
+func TestFarmWaitMovesToThisMachineWhenItsSlotFrees(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.startFarm(t)
+	slot, called := startCallWaitingOnTheFarm(t, rig)
+
+	if err := slot.Release(); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	got := <-called
+
+	want := "tier0 moves its wait from the farm " + rig.machine + " to this machine"
+	if got.err != nil || got.code != 0 || !strings.Contains(got.out, want) {
+		t.Fatalf("gate test = exit %d, %v, %s; want a pass that prints %q", got.code, got.err, got.out, want)
+	}
+	if status := waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return s.Queue == 0 }); len(status.Holders) != 1 {
+		t.Errorf("farm status = %+v; want the call's request gone from the queue and the test's lease still held", status)
+	}
+	if records := rig.records(t); len(records) != 3 || records[2].Host != "" || records[2].Outcome != "passed" {
+		t.Errorf("records = %+v; want the call's passing run on this machine after the two earlier ones", records)
 	}
 }
 
@@ -927,6 +1003,9 @@ func main() {
 }
 `)
 		head := strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "HEAD"))
+		// Tier6 has no run on record, so the call goes to the farm only while the farm is no later than this machine:
+		// a holder of the loop's last run that has not yet left the farm's queue would send it here.
+		waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
 
 		out := rig.mustGate(t, 0, "--tier", "6")
 

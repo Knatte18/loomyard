@@ -132,6 +132,8 @@ type QueueReport struct {
 	Slots   int           `json:"slots"`
 	Holders []QueueHolder `json:"holders"`
 	Queued  []QueueHolder `json:"queued"`
+	// Hold names the trim or update the farm holds new runs back for until its holders end, empty while it holds none.
+	Hold string `json:"hold,omitempty"`
 }
 
 // SocketMessage is the envelope of every message on the listener's unix socket.

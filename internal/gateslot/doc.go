@@ -23,10 +23,16 @@
 //
 // A Holder's Priority ranks its wait: PriorityLockHolder, then PriorityImplementer, then PriorityOther, the zero value.
 // SlotPriority derives it from a call's gate key and whether its run holds a parent lock.
-// A waiter above PriorityOther holds an OS lock on a queue ticket at `<Dir>/queue/<priority>-<pid>-<n>.lock`.
+// Every waiter, PriorityOther included, holds an OS lock on a queue ticket at `<Dir>/queue/<priority>-<pid>-<n>.lock`.
+// Beside it, at the same stem with `.yaml`, a Waiter record describes the wait:
+// its priority, tier, gate key and slot count.
+// Pool.Waiters lists the waiters whose ticket is held.
 // While a higher ticket's lock is held, a lower acquirer takes no slot and no drain lock, even with a slot free,
 // and a lower multi-slot acquire that holds the drain lock and only part of its slots releases them all and waits again.
+// A rank-0 ticket outranks nobody, since a waiter is outranked only by a ticket of a rank above its own.
 // A held slot is never taken back, and a ticket file left by a crashed waiter outranks nobody.
+// Such a file of any rank is removed with its description once it is a minute old.
+// A Holder record carries the gate key of its call, so a holder's expected run time is that of its own tier and key.
 //
 // A `lym gate test --copies` call takes one lease of its copies' slots together through AcquireSlots.
 // It never runs BilledTier, the tier that drives a billed LLM session.
@@ -62,6 +68,19 @@
 // A *FarmRefusal says the farm took no part, before or after the grant but before the run started.
 // Closing the connection, by Release or an ended context, cancels the request or the run.
 // A farm lease holds no slot of the pool and no priority ticket.
+//
+// # Machine choice
+//
+// ChooseMachine, a pure function, picks the machine a tier run waits on: this machine's pool or the farm's slots.
+// Each machine's expected finish is its expected wait plus the run's expected run time there.
+// The run time is the median wall time of the host's latest runs to a verdict of the tier and gate key.
+// It falls back to every key of the tier, then to the other host's figure.
+// The wait simulates the machine's queue.
+// Locally it counts the holders and the queue tickets of the run's priority or above.
+// On the farm it reads the queue report.
+// There a hold for a trim or an update keeps every slot until the last holder's expected end.
+// The run waits on the earlier finish, the farm on a tie,
+// and a run that already waits moves only when the other machine's finish is earlier by at least a tenth.
 //
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,

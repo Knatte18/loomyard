@@ -429,6 +429,15 @@
 // The tier must set neither `gate.tiers.<tier>.shared_build` nor `gate.tiers.<tier>.memory_mb`.
 // A run on a temp checkout stays local too.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
+// Such a run waits on the machine `gateslot.ChooseMachine` expects to finish it first:
+// this machine's slots or the farm's.
+// It reads this machine's run records once, and weighs the two machines before it waits and once a second while it waits.
+// Each weighing reads the pool's holders and queue tickets and the farm's last queue report from the listener's state.
+// When the other machine's expected finish gets a tenth ahead, the wait moves there:
+// it cancels the request it leaves, prints one line naming both finishes, and keeps a grant that arrived meanwhile.
+// A run that holds its slots never moves.
+// A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
+// Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
 // Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
@@ -778,6 +787,8 @@
 // A call with `--gate <key>` may wait one long call in place of many short ones:
 // with the resolver's break-even, `chooseCap` raises the cap to the resolver's long cap;
 // it does so when the median wall time of the key's latest full calls exceeds the cap times the break-even.
+// A call counts toward a host's median only when every tier it ran to a verdict ran on that host.
+// Its attempts with no verdict are left out, and the longer of the two hosts' medians decides.
 // Bound: an estimate from a few earlier calls can mis-pick, which costs cache money only, never a verdict.
 // Bound: the join compares the tree and the dirty paths, not the dirty files' content,
 // so an edit to an already-dirty file between two calls with the same words gets the earlier content's run.

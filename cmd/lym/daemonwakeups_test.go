@@ -39,6 +39,7 @@ var unboundedWaitFiles = []string{
 	"internal/gaterun/memoryguard.go",
 	"internal/gatecli/detachrun.go",
 	"internal/gatecli/detachfront.go",
+	"internal/gatecli/farmchoice.go",
 	"internal/gatecli/pair.go",
 	"internal/hibernateengine/watch.go",
 	"internal/driftengine/wait.go",

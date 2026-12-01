@@ -188,7 +188,7 @@ func TestHolders_NamesLiveHoldersAndDropsRecordsOfFreeLocks(t *testing.T) {
 	t.Parallel()
 
 	pool := newPool(t, fixedLimits(2))
-	lease, err := pool.Acquire(shortContext(t), Holder{Worktree: "wt", Site: "webster gate", Marker: "RUN_MARKER=7"})
+	lease, err := pool.Acquire(shortContext(t), Holder{Worktree: "wt", Site: "webster gate", Marker: "RUN_MARKER=7", GateKey: "card"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,8 +202,8 @@ func TestHolders_NamesLiveHoldersAndDropsRecordsOfFreeLocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(holders) != 1 || holders[0].Slot != 1 || holders[0].Worktree != "wt" || holders[0].Site != "webster gate" || holders[0].PID != os.Getpid() || holders[0].Started.IsZero() || holders[0].Marker != "RUN_MARKER=7" {
-		t.Fatalf("Holders() = %+v; want only the live holder of slot 1 with worktree, site, pid, start time and marker", holders)
+	if len(holders) != 1 || holders[0].Slot != 1 || holders[0].Worktree != "wt" || holders[0].Site != "webster gate" || holders[0].PID != os.Getpid() || holders[0].Started.IsZero() || holders[0].Marker != "RUN_MARKER=7" || holders[0].GateKey != "card" {
+		t.Fatalf("Holders() = %+v; want only the live holder of slot 1 with worktree, site, pid, start time, marker and gate key", holders)
 	}
 
 	older, err := pool.Acquire(shortContext(t), Holder{Site: "older"})

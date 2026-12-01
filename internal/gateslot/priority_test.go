@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,8 +44,8 @@ func TestSlotPriority(t *testing.T) {
 	}
 }
 
-// heldTickets counts the queue tickets whose lock a waiter holds, per priority.
-func heldTickets(t *testing.T, pool *Pool) map[Priority]int {
+// heldTicketCounts counts the queue tickets whose lock a waiter holds, per priority.
+func heldTicketCounts(t *testing.T, pool *Pool) map[Priority]int {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(pool.Dir, "queue"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -55,6 +56,9 @@ func heldTickets(t *testing.T, pool *Pool) map[Priority]int {
 	}
 	counts := map[Priority]int{}
 	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".lock") {
+			continue
+		}
 		held, err := lockIsHeld(filepath.Join(pool.Dir, "queue", entry.Name()))
 		if err != nil {
 			t.Fatal(err)
@@ -80,7 +84,7 @@ func TestAcquire_HigherPriorityWaiterTakesTheFreedSlotFirst(t *testing.T) {
 	lower := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "implementer", Priority: PriorityImplementer}, 1)
 	higher := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "lock holder", Priority: PriorityLockHolder}, 1)
 	eventually(t, "both waiters holding their queue tickets", func() bool {
-		counts := heldTickets(t, pool)
+		counts := heldTicketCounts(t, pool)
 		return counts[PriorityImplementer] == 1 && counts[PriorityLockHolder] == 1
 	})
 
@@ -96,7 +100,7 @@ func TestAcquire_HigherPriorityWaiterTakesTheFreedSlotFirst(t *testing.T) {
 		t.Fatalf("implementer's Acquire returned (%v, %v) while the lock holder held the only slot", got.lease, got.err)
 	default:
 	}
-	if counts := heldTickets(t, pool); counts[PriorityLockHolder] != 0 || counts[PriorityImplementer] != 1 {
+	if counts := heldTicketCounts(t, pool); counts[PriorityLockHolder] != 0 || counts[PriorityImplementer] != 1 {
 		t.Errorf("held tickets after the lock holder's acquire = %v; want only the implementer's", counts)
 	}
 
@@ -110,8 +114,80 @@ func TestAcquire_HigherPriorityWaiterTakesTheFreedSlotFirst(t *testing.T) {
 	if err := next.lease.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if counts := heldTickets(t, pool); len(counts) != 0 {
+	if counts := heldTicketCounts(t, pool); len(counts) != 0 {
 		t.Errorf("held tickets after both acquires = %v; want none", counts)
+	}
+}
+
+func TestWaiters_DescribeEveryWaiterWhoseTicketIsHeld(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	pool := newPool(t, fixedLimits(1))
+	blocker := holdSlot(t, pool, 1)
+	// A ticket a crashed waiter left, fresh enough to stay on disk, with its description.
+	crashed := filepath.Join(pool.Dir, "queue", "2-1-1.lock")
+	if err := os.MkdirAll(filepath.Dir(crashed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, data := range map[string]string{crashed: "", strings.TrimSuffix(crashed, ".lock") + ".yaml": "priority: 2\ntier: tier0\nslots: 1\npid: 1\n"} {
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	waiting := acquireSlotsAsync(shortContext(t), pool, Holder{Site: "other", Tier: "tier1", GateKey: "finalize"}, 1)
+	var waiters []Waiter
+	eventually(t, "the waiter's description", func() bool {
+		var err error
+		waiters, err = pool.Waiters()
+		return err == nil && len(waiters) == 1
+	})
+	got := waiters[0]
+	got.Started = time.Time{}
+	if want := (Waiter{Priority: PriorityOther, Tier: "tier1", GateKey: "finalize", Slots: 1, PID: os.Getpid()}); got != want {
+		t.Errorf("Waiters() = %+v; want only %+v, and no waiter for the crashed waiter's ticket", waiters, want)
+	}
+
+	// Oldest first: the second waiter starts after the first one's description is listed.
+	later, cancelLater := context.WithCancel(shortContext(t))
+	second := acquireSlotsAsync(later, pool, Holder{Site: "other", Tier: "tier2", GateKey: "batch"}, 1)
+	eventually(t, "both waiters' descriptions", func() bool {
+		var err error
+		waiters, err = pool.Waiters()
+		return err == nil && len(waiters) == 2
+	})
+	if waiters[0].Tier != "tier1" || waiters[1].Tier != "tier2" {
+		t.Errorf("Waiters() = %+v; want the tier1 waiter, which started first, before the tier2 one", waiters)
+	}
+	cancelLater()
+	if got := awaitResult(t, second); !errors.Is(got.err, context.Canceled) || got.lease != nil {
+		t.Fatalf("second waiter's Acquire = (%v, %v); want context.Canceled and no lease", got.lease, got.err)
+	}
+
+	if err := blocker.Release(); err != nil {
+		t.Fatal(err)
+	}
+	won := awaitResult(t, waiting)
+	if won.err != nil {
+		t.Fatalf("Acquire() error = %v; want the freed slot", won.err)
+	}
+	if err := won.lease.Release(); err != nil {
+		t.Fatal(err)
+	}
+	if waiters, err := pool.Waiters(); err != nil || len(waiters) != 0 {
+		t.Errorf("Waiters() after the acquire = %+v, %v; want none", waiters, err)
+	}
+	entries, err := os.ReadDir(filepath.Join(pool.Dir, "queue"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if want := []string{"2-1-1.lock", "2-1-1.yaml"}; !slices.Equal(left, want) {
+		t.Errorf("queue files after the waits ended = %v; want only the crashed waiter's %v", left, want)
 	}
 }
 
@@ -158,7 +234,7 @@ func TestAcquireSlots_LowerDrainHolderYieldsItsSlotsToAHigherWaiter(t *testing.T
 	}
 }
 
-func TestAcquire_UnheldTicketOutranksNobodyAndAStaleOneIsRemoved(t *testing.T) {
+func TestAcquire_UnheldTicketOutranksNobodyAndAStaleOneOfAnyRankIsRemoved(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
@@ -168,15 +244,21 @@ func TestAcquire_UnheldTicketOutranksNobodyAndAStaleOneIsRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	stale := filepath.Join(queue, "2-1-1.lock")
+	staleOther := filepath.Join(queue, "0-1-3.lock")
 	fresh := filepath.Join(queue, "2-1-2.lock")
-	for _, path := range []string{stale, fresh} {
+	old := time.Now().Add(-2 * staleTicketAge)
+	for _, path := range []string{stale, staleOther, fresh} {
 		if err := os.WriteFile(path, nil, 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(waiterPath(path), []byte("priority: 0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	old := time.Now().Add(-2 * staleTicketAge)
-	if err := os.Chtimes(stale, old, old); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{stale, staleOther} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	short, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -188,8 +270,10 @@ func TestAcquire_UnheldTicketOutranksNobodyAndAStaleOneIsRemoved(t *testing.T) {
 	if err := lease.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("stale ticket stat error = %v; want it removed", err)
+	for _, path := range []string{stale, waiterPath(stale), staleOther, waiterPath(staleOther)} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("stale ticket file %s stat error = %v; want it removed", filepath.Base(path), err)
+		}
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Errorf("fresh ticket stat error = %v; want it kept, since its waiter may not have locked it yet", err)
