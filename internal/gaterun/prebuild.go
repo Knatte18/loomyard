@@ -46,6 +46,12 @@ const prebuiltNamePrefix = "lym-"
 // A non-nil env is the build's whole environment; nil leaves it the process's.
 // buildFlags are further flags of `go build`, put after `-trimpath`.
 func PrebuildLym(ctx context.Context, goBinary, root string, parallel int, storeDir string, pipeWait time.Duration, env []string, buildFlags []string) (bin string, cleanup func(), err error) {
+	return prebuildLym(ctx, goBinary, root, parallel, storeDir, pipeWait, env, buildFlags, "")
+}
+
+// prebuildLym is PrebuildLym whose spawn line names spawnTier alone when spawnTier is not empty.
+// The line then holds no binary, path or argument.
+func prebuildLym(ctx context.Context, goBinary, root string, parallel int, storeDir string, pipeWait time.Duration, env []string, buildFlags []string, spawnTier string) (bin string, cleanup func(), err error) {
 	if info, statErr := os.Stat(filepath.Join(root, "cmd", "lym")); statErr != nil || !info.IsDir() {
 		return "", func() {}, nil
 	}
@@ -63,7 +69,11 @@ func PrebuildLym(ctx context.Context, goBinary, root string, parallel int, store
 	})
 	cmd.WaitDelay = pipeWait
 	cmd.Env = env
-	logger.Info("gate test: spawning go build of lym", "binary", goBinary, "args", strings.Join(cmd.Args[1:], " "))
+	if spawnTier != "" {
+		logger.Info("gate test: spawning go build of lym", "tier", spawnTier)
+	} else {
+		logger.Info("gate test: spawning go build of lym", "binary", goBinary, "args", strings.Join(cmd.Args[1:], " "))
+	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	buildErr := RunAtLowPriority(cmd)

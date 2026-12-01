@@ -200,6 +200,7 @@ func bringLoopbackUp() error {
 
 // RunInit is a runner's first process, the init of the PID namespace the server starts it in.
 // It binds the stand-ins opts asks for and takes the namespace steps.
+// It then sets the core file size to 1 and installs the run's seccomp filter, which the run's every process inherits.
 // It then starts the commands' process of the run in opts.RunDir.
 // The process runs as opts.User with no supplementary group when one is given.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
@@ -214,6 +215,13 @@ func RunInit(opts InitOptions) (int, error) {
 		}
 	}
 	if err := PrepareRunNamespace(opts.Steps); err != nil {
+		return 0, err
+	}
+	// The limit goes first, since the filter keeps any later call from changing it.
+	if err := LimitCoreDumps(opts.StandIns); err != nil {
+		return 0, err
+	}
+	if err := installRunFilter(); err != nil {
 		return 0, err
 	}
 	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir)

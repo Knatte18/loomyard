@@ -438,6 +438,11 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
+// A run sent to the farm carries the environment the call builds for its tier.
+// Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
+// the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
+// Any other entry goes only when the session does not hold it unchanged.
+// So no variable of the session alone reaches the farm.
 // Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.

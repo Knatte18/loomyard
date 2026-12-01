@@ -23,6 +23,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // farmDroppedEnv names the variables that reach a user session bus, which no farm command gets:
@@ -82,13 +83,16 @@ func (t worktreeTree) Write(w io.Writer) error {
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
 // env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
 // It returns the request and the commands as rendered for the caller, which a run record names.
-// In the request, a run directory and an env value under the worktree are rewritten under treeDir,
-// and no command gets a variable that reaches a user session bus.
+// In the request, a run directory and an env value under the worktree are rewritten under treeDir.
+// The sent env carries every variable the gate sets for the call, by name, whatever the session holds,
+// and the last entry of a name wins, as it does for a local command.
+// Of the other entries it leaves out those the session's environment holds unchanged.
+// No command gets a variable that reaches a user session bus.
 // A non-empty third result is why the tier must run on this machine, with no request.
 // The request leaves the exclude patterns to the caller.
 func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
 	commandEnv := tierCommandEnv(run, env, request)
-	sentEnv := farmEnv(commandEnv, request.root, treeDir)
+	sentEnv := farmEnv(commandEnv, gateSetEnvNames(run, request), request.sessionEnv, request.root, treeDir)
 	var commands []string
 	var sent []farmwire.TierCommand
 	for _, invocation := range run.invocations {
@@ -154,13 +158,46 @@ func pathOnFarm(root, treeDir, file string) (string, bool) {
 	return path.Join(treeDir, filepath.ToSlash(relative)), true
 }
 
-// farmEnv returns env as a farm command gets it:
-// without the farmDroppedEnv variables, and with every value that names a path under root rewritten under treeDir.
-func farmEnv(env []string, root, treeDir string) []string {
+// gateSetEnvNames returns the names of the variables the gate sets for a call of run itself.
+// They are the hub env module's, the tier's and the build-server switches.
+// They are also the `GOFLAGS` the tier's test cache rewrites, the run marker and the prebuilt binary's.
+func gateSetEnvNames(run tierRun, request testRequest) []string {
+	names := []string{"GOFLAGS", enclosingGateEnv, gateslot.PrebuiltLymEnv}
+	for _, switchOff := range proc.BuildServerOffEnv {
+		names = append(names, switchOff.Name)
+	}
+	for _, entry := range slices.Concat(request.hubEnv.Entries(), renderTierEnv(run.tier)) {
+		name, _, _ := strings.Cut(entry, "=")
+		names = append(names, name)
+	}
+	return names
+}
+
+// farmEnv returns env as a farm command gets it.
+// It sends the last entry of each name in gateSet, whatever session holds.
+// Of the other entries it leaves out those session holds unchanged.
+// It leaves out the farmDroppedEnv variables, and rewrites every value that names a path under root to sit under treeDir.
+func farmEnv(env, gateSet, session []string, root, treeDir string) []string {
+	inherited := make(map[string]bool, len(session))
+	for _, entry := range session {
+		inherited[entry] = true
+	}
+	last := make(map[string]int, len(env))
+	for i, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		last[name] = i
+	}
 	sent := make([]string, 0, len(env))
-	for _, entry := range env {
+	for i, entry := range env {
 		name, value, _ := strings.Cut(entry, "=")
 		if slices.Contains(farmDroppedEnv, name) {
+			continue
+		}
+		if slices.Contains(gateSet, name) {
+			if last[name] != i {
+				continue
+			}
+		} else if inherited[entry] {
 			continue
 		}
 		if farmPath, inside := pathOnFarm(root, treeDir, value); inside {

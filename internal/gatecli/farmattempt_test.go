@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -24,18 +25,34 @@ func TestFarmRunRequest(t *testing.T) {
 	const treeDir = "/farm/tree"
 	other := t.TempDir()
 	env := []string{
+		"SESSION_ONLY=1",
 		"X=" + filepath.Join(root, "a"),
 		"Y=" + other,
 		"XDG_RUNTIME_DIR=/run/user/1000",
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+		"HUB_SAME=1",
+		"SHADOW=b",
+		"MSBUILDDISABLENODEREUSE=1",
 	}
 	identity := buildvcs.Identity{Revision: "abc123", Modified: true}
 	run := tierRun{
-		number:      1,
-		tier:        gateslot.Tier{Command: "go test {targets}", TimeoutMin: 2},
+		number: 1,
+		tier: gateslot.Tier{
+			Command: "go test {targets}", TimeoutMin: 2,
+			Env: map[string]string{"LYM_TEST_TIER": "0-1", "SHADOW": "a"},
+		},
 		invocations: []invocation{{dir: "sub", targets: []string{"./a"}}},
 	}
-	request := testRequest{root: root, timeoutUnit: time.Minute, farmGrace: 30 * time.Second, watching: false}
+	// The session holds SESSION_ONLY, and the hub env's, the build-server's and the tier's entries, all unchanged.
+	// Only SESSION_ONLY is no gate-set name, so only it is left out.
+	// Its Y differs from the call's, and the hub's SHADOW is overridden by the tier's, which equals the session's.
+	request := testRequest{
+		root: root, timeoutUnit: time.Minute, farmGrace: 30 * time.Second, watching: false,
+		hubEnv: envconfig.Config{Vars: map[string]string{"HUB_SAME": "1", "SHADOW": "b"}},
+		sessionEnv: []string{
+			"SESSION_ONLY=1", "Y=/session", "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LYM_TEST_TIER=0-1", "SHADOW=a",
+		},
+	}
 
 	got, commands, reason := farmRunRequest(context.Background(), run, env, request, treeDir, identity)
 
@@ -46,7 +63,9 @@ func TestFarmRunRequest(t *testing.T) {
 	if sent.Dir != "/farm/tree/sub" || sent.Line != commands[0] {
 		t.Errorf("sent command = %q in %q; want %q in /farm/tree/sub", sent.Line, sent.Dir, commands[0])
 	}
-	wantEnv := []string{"X=/farm/tree/a", "Y=" + other, "GOFLAGS=-count=1"}
+	wantEnv := []string{
+		"X=/farm/tree/a", "Y=" + other, "HUB_SAME=1", "MSBUILDDISABLENODEREUSE=1", "LYM_TEST_TIER=0-1", "SHADOW=a", "GOFLAGS=-count=1",
+	}
 	if !slices.Equal(got.Env, wantEnv) {
 		t.Errorf("sent env = %q; want %q", got.Env, wantEnv)
 	}

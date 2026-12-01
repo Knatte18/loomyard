@@ -93,6 +93,7 @@ func BuildID(path string) (string, error) {
 // It also makes the runner binary executable for the run user and creates the Go directory, which every user may read.
 // It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
+// A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
@@ -168,7 +169,7 @@ func prepareRAMRoot(opts Options) *ramRoot {
 		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
 	}
 	if opts.NonRoot {
-		return root
+		return withLog(root)
 	}
 	owner, err := ensureRunUser()
 	if err != nil {
@@ -182,6 +183,16 @@ func prepareRAMRoot(opts Options) *ramRoot {
 		logger.Warn("farmserve: serving with no RAM root, since the run user cannot be given its shared directories",
 			"dir", opts.RAMRoot, "err", err)
 		return nil
+	}
+	return withLog(root)
+}
+
+// withLog opens root's log and returns root, so the server's lines go to a root only once the server keeps it.
+// A log that cannot be opened is warned about, and the server logs to its standard error.
+func withLog(root *ramRoot) *ramRoot {
+	// After the sweep, which would remove it.
+	if err := root.openLog(); err != nil {
+		logger.Warn("farmserve: the server logs to its standard error", "err", err)
 	}
 	return root
 }

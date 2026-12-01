@@ -24,6 +24,20 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 )
 
+// distroPath holds the directories of the farm distribution's own programs, which a run's PATH holds after Go's.
+const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+// moduleDownloadDirName is the directory under a Go module cache that holds the downloaded modules.
+// They are laid out as a module proxy serves them.
+const moduleDownloadDirName = "cache/download"
+
+// sessionBusEnv names the variables that reach a user session bus, which no build or command of a run gets.
+var sessionBusEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+
+// runGoFlags are appended to the GOFLAGS of every build and command of a run.
+// They keep module mode read-only, so no run rewrites its tree's go.mod or go.sum.
+var runGoFlags = []string{"-mod=readonly"}
+
 // RunnerOptions is what one runner works with.
 type RunnerOptions struct {
 	// RunDir is the run's directory, whose parent is the RAM root.
@@ -72,12 +86,14 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 }
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
+// Each command's environment starts from a PATH of Go's directory and the distribution's, then takes the sent entries.
+// The attempt's final override set then gives it the run's settings, the run marker and the run's slot.
+// It also appends runGoFlags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
-	path := os.Getenv("PATH")
 	goBinary, err := exec.LookPath("go")
 	if err != nil {
 		return farmwire.RunResult{Refusal: fmt.Sprintf("farm runner: no go binary on PATH %q: %v; "+
-			"way forward: install Go on the farm machine and put it on the farm server's PATH", path, err)}, nil
+			"way forward: install Go on the farm machine and put it on the farm server's PATH", os.Getenv("PATH"), err)}, nil
 	}
 	temp, err := lymtemp.Dir()
 	if err != nil {
@@ -103,25 +119,22 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	}()
 
 	root := filepath.Dir(opts.RunDir)
-	// The caches sit in the RAM root, so runs of trees at different paths share them.
-	buildEnv := []string{
-		"HOME=" + opts.Home,
-		"TMPDIR=" + temp,
-		"PATH=" + path,
-		// No go env file, of the caller's or of this machine, sets a Go setting.
-		"GOENV=off",
-		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
-		"GOMODCACHE=" + filepath.Join(root, lymdirs.FarmGoModCacheDirName),
+	baseEnv := []string{"PATH=" + filepath.Dir(goBinary) + string(filepath.ListSeparator) + distroPath}
+	final := gaterun.FinalEnv{
+		Set: slices.Concat(runSettings(opts.Home, temp, root),
+			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
+			[]string{gaterun.EnclosingGateEnv + "=" + strconv.Itoa(os.Getpid())},
+			lease.InheritEnv(nil)),
+		Unset:   sessionBusEnv,
+		GoFlags: runGoFlags,
 	}
-	// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
-	commandEntries := append(slices.Clone(buildEnv), gaterun.EnclosingGateEnv+"="+strconv.Itoa(os.Getpid()))
 
 	commands := make([]gaterun.Command, len(request.Commands))
 	for i, sent := range request.Commands {
 		commands[i] = gaterun.Command{
 			Line: sent.Line,
 			Dir:  sent.Dir,
-			Env:  lease.InheritEnv(replaceEnv(request.Env, commandEntries)),
+			Env:  replaceEnv(baseEnv, request.Env),
 		}
 	}
 	attempt := gaterun.Attempt{
@@ -135,18 +148,45 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 			MemoryQuit:     request.MemoryQuitBytes,
 			MemoryGuarding: request.MemoryGuarding,
 		},
-		Timeout: time.Duration(request.TimeoutSeconds+request.GraceSeconds) * time.Second,
-		Root:    tree,
+		Timeout:      time.Duration(request.TimeoutSeconds+request.GraceSeconds) * time.Second,
+		Root:         tree,
+		Final:        final,
+		TierOnlyLogs: true,
 	}
 	if request.Prebuild {
 		attempt.BuildRoot = tree
 		attempt.GoBinary = goBinary
 		attempt.Parallel = request.PrebuildParallel
 		attempt.StoreDir = filepath.Join(root, lymdirs.FarmPrebuiltDirName)
-		attempt.BuildEnv = buildEnv
+		attempt.BuildEnv = baseEnv
 		attempt.BuildFlags = buildvcs.StampFlags(buildvcs.Identity{Revision: request.Revision, Modified: request.Modified})
 	}
 	return wireResult(gaterun.RunAttempt(ctx, attempt, opts.Output)), nil
+}
+
+// runSettings returns the entries a run sets over every build and command, so none points outside the run:
+// HOME and the XDG directories under it, the temp directory temp, and the Go settings.
+// The Go caches sit in the RAM root at root, so runs of trees at different paths share them.
+// Modules come from the module cache alone, served as a file proxy, with no checksum database and no other toolchain.
+func runSettings(home, temp, root string) []string {
+	moduleCache := filepath.Join(root, lymdirs.FarmGoModCacheDirName)
+	return []string{
+		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
+		"XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
+		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
+		"XDG_STATE_HOME=" + filepath.Join(home, ".local", "state"),
+		"TMPDIR=" + temp,
+		"GOTMPDIR=" + temp,
+		// No go env file, of the caller's or of this machine, sets a Go setting.
+		"GOENV=off",
+		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
+		"GOMODCACHE=" + moduleCache,
+		"GOPROXY=file://" + filepath.Join(moduleCache, moduleDownloadDirName),
+		"GOSUMDB=off",
+		"GOTOOLCHAIN=local",
+		"GOTELEMETRY=off",
+	}
 }
 
 // replaceEnv returns sent without the variables that replacements names, followed by replacements.

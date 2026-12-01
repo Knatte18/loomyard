@@ -178,6 +178,9 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 		cmd.SysProcAttr = runnerAttributes(s.launch.nonRoot, nested)
 		cmd.Stdout = s.output
 		cmd.Stderr = os.Stderr
+		if s.launch.log != nil {
+			cmd.Stderr = s.launch.log
+		}
 		cmd.ExtraFiles = []*os.File{resultWriter}
 		cmd.WaitDelay = request.PipeWaitDelay
 		stdin, err := cmd.StdinPipe()

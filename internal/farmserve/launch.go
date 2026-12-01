@@ -48,6 +48,7 @@ type InitOptions struct {
 	Steps MountSteps
 	// StandIns bind-mounts each path of Steps.ReadOnly onto itself before the steps,
 	// so a test directory stands in for a disk mount.
+	// It marks the test-only non-root mode, in which a core file size hard limit below 1 is kept instead of refused.
 	StandIns bool
 	// User is the identity the commands drop to; nil keeps the init's own.
 	User *RunUser
@@ -97,6 +98,8 @@ type launch struct {
 	// Each path of steps.ReadOnly is bind-mounted onto itself first.
 	nonRoot bool
 	steps   MountSteps
+	// log takes the runner's standard error; nil leaves it the server's.
+	log *os.File
 }
 
 // args returns the runner mode's command line, after the binary, for the run directory runDir.

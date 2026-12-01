@@ -44,6 +44,11 @@ type Attempt struct {
 	BuildEnv []string
 	// BuildFlags are further flags of the build.
 	BuildFlags []string
+	// Final is applied last to the environment of every command, and to BuildEnv when that is not nil.
+	Final FinalEnv
+	// TierOnlyLogs makes the spawn lines of the build and the commands name the tier alone.
+	// They then hold no directory, path or command line.
+	TierOnlyLogs bool
 }
 
 // AttemptResult is how one attempt ended.
@@ -71,6 +76,7 @@ type AttemptResult struct {
 // It writes the commands' output and the guards' lines to output.
 // It stops at the first command that exits non-zero, that a guard stopped or that the context ended.
 // A command finds the prebuilt binary through gateslot.PrebuiltLymEnv.
+// The attempt's final override set applies to each command's environment after that entry.
 // A failed build and a shell that could not start are reported as a Refusal.
 func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {
 	before, listed := UntrackedFiles(attempt.Root)
@@ -84,8 +90,16 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 	var result AttemptResult
 	var prebuiltEntry string
 	if attempt.BuildRoot != "" {
+		buildEnv := attempt.BuildEnv
+		if buildEnv != nil {
+			buildEnv = attempt.Final.Apply(buildEnv)
+		}
+		spawnTier := ""
+		if attempt.TierOnlyLogs {
+			spawnTier = attempt.Tier
+		}
 		started := time.Now()
-		bin, cleanup, err := PrebuildLym(bounded, attempt.GoBinary, attempt.BuildRoot, attempt.Parallel, attempt.StoreDir, attempt.Guards.PipeWaitDelay, attempt.BuildEnv, attempt.BuildFlags)
+		bin, cleanup, err := prebuildLym(bounded, attempt.GoBinary, attempt.BuildRoot, attempt.Parallel, attempt.StoreDir, attempt.Guards.PipeWaitDelay, buildEnv, attempt.BuildFlags, spawnTier)
 		result.PrebuildSeconds = time.Since(started).Seconds()
 		if err != nil {
 			if bounded.Err() != nil {
@@ -112,9 +126,11 @@ func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptR
 	for _, command := range attempt.Commands {
 		command.Tier = attempt.Tier
 		command.Output = shared
+		command.TierOnlyLog = attempt.TierOnlyLogs
 		if prebuiltEntry != "" {
 			command.Env = append(slices.Clone(command.Env), prebuiltEntry)
 		}
+		command.Env = attempt.Final.Apply(command.Env)
 		outcome := RunCommand(bounded, command, guards)
 		result.Started = outcome.Started
 		result.Stops = outcome.Stops

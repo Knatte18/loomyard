@@ -19,6 +19,12 @@
 // A resize below what it holds is refused by the kernel and leaves the old size.
 // Each run has a directory of its own in the root, deleted whole when the run is over.
 // A server that cannot mount the root, such as one not run as root, serves without it.
+// A hard core file size limit below 1 stops it first, except in the test-only non-root mode.
+// Once the root is ready, the server's log lines and its runners' standard error go to a file in it.
+// Lines before that go to the server's standard error.
+// The logger's durable trace sink writes only inside a lym worktree.
+// A server started from its install directory never runs in one.
+// The log names connections, slots, updates and installs, never a command's output.
 //
 // # Run user
 //
@@ -75,6 +81,19 @@
 // As its PID namespace's init it takes the mount steps, which PrepareRunNamespace holds.
 // They mount a fresh /proc and an empty tmpfs over each masked path.
 // They remount / and every disk mount read-only with bind remounts, and bring loopback up.
+// It then sets its core file size to 1, soft and hard, as the server sets its own.
+// The kernel ignores a limit of 0 for a core dump piped to a helper but aborts any dump at 1.
+// A runner that may not raise its hard limit ends before any command.
+// Only the test-only non-root mode keeps a hard limit below 1 as both limits instead.
+// It then sets no_new_privs and installs a seccomp filter, which every process of the run inherits.
+// The filter refuses a vsock socket, the transport to the Windows host.
+// It also refuses io_uring_setup, whose rings can create sockets past the filter.
+// It refuses every system call of a foreign ABI as well.
+// The filter is built for amd64 and arm64; on another architecture the runner ends before any command.
+// Bound: no test issues a call of another audit architecture, such as i386's int 0x80.
+// A Go program cannot make such a call without assembly.
+// On amd64 a probe row issues an x32 call.
+// It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
 // It then starts the commands' process as the run user with no supplementary group.
 // It reaps every orphan of the namespace.
 // A step that fails ends the runner before any command.
@@ -83,7 +102,18 @@
 // Each read-only path the test names is first bound onto itself, standing in for a disk mount.
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
-// It replaces each command's HOME, TMPDIR, PATH, Go caches and run markers, so none points outside the run.
+// A command's environment starts from a PATH of Go's directory and the distribution's program directories.
+// It then takes the entries the caller sent.
+// Those hold every variable the gate set.
+// Any other entry is there only when the caller's session does not hold it unchanged.
+// The attempt's final override set then sets HOME, the XDG directories under it, TMPDIR and GOTMPDIR.
+// It sets the Go caches, the run marker and the run's slot too, so none of these points outside the run.
+// It also sets GOPROXY to a file proxy of the module cache, GOSUMDB off, GOTOOLCHAIN local and GOTELEMETRY off.
+// It removes the session bus variables, which a sent entry could still carry.
+// A command that sees one starts in a scope of that bus, which the farm has none of.
+// It appends `-mod=readonly` to GOFLAGS.
+// A sent entry or a tier env entry for any of these is overridden.
+// The spawn lines of the build and the commands name the tier alone, with no directory, path or command.
 // The Go build and module caches sit in the RAM root, so every run shares them.
 // It holds the one slot of a pool in the run's directory.
 // The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,

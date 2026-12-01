@@ -235,3 +235,6 @@ const FarmGoCacheDirName = "gocache"
 
 // FarmGoModCacheDirName is the directory under the farm's RAM root that holds the Go module cache every run shares.
 const FarmGoModCacheDirName = "gomodcache"
+
+// FarmLogName is the file under the farm's RAM root that holds the log of the farm server and its runners.
+const FarmLogName = "lymfarm.log"

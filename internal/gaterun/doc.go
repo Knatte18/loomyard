@@ -61,6 +61,13 @@
 // It writes the commands' output and the guards' lines to one writer.
 // It hands back the facts only the running machine observes, among them the exit code and what the guards stopped.
 //
+// An attempt's final override set, FinalEnv, is the last say over the environment of its build and commands.
+// It sets and removes variables and appends go flags to GOFLAGS.
+// It applies after the tier's env and the test cache flag that opens GOFLAGS, so neither undoes it.
+// An attempt may also have the spawn lines of its build and commands name the tier alone.
+// They then hold no directory, path or command line.
+// So a log of a machine that runs other hubs' trees names none of them.
+//
 // # CPU watchdog
 //
 // While a command runs, the watchdog samples its child tree through `proc.TreeSample`.

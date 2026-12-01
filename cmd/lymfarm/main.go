@@ -3,17 +3,21 @@
 //
 // `lymfarm serve` reads one pairing from stdin and serves every stored pairing until SIGINT or SIGTERM.
 // The directory of its own executable is its install directory.
+// It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
+// A server not run as root keeps a lower hard limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
+// Once its RAM root is ready it logs to a file there, and before that to its standard error.
 // It exits 3 when another server already serves that directory, and 1 on any other failure.
 //
 // `lymfarm run [flags] <run directory>` runs one attempt in that directory.
 // It runs as the init of the PID namespace the server starts it in.
 // Its flags, which the server writes, name the run user and the mount steps.
-// It takes the mount steps, starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
+// It takes the mount steps and installs the run's seccomp filter.
+// It then starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
 // The commands process reads the request from stdin.
 // It writes the commands' output to stdout and the result as JSON to file descriptor 3.
 // Stdin that ends once the request is read ends the run, which then writes no result.
 // Both modes exit 0 once the run is over, a failing command's run included, and 1 when they cannot run the request;
-// `run` also exits 1 when a mount step fails.
+// `run` also exits 1 when a mount step or the filter fails.
 //
 // Every mode exits 2 on a command line it does not know.
 //
@@ -121,6 +125,11 @@ func serveCommand(args []string) {
 		if *testSlots > 0 {
 			opts.Slots = *testSlots
 		}
+	}
+	// Only root may raise a hard limit, and the server runs as root in production.
+	if err := farmserve.LimitCoreDumps(opts.NonRoot || os.Geteuid() != 0); err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		os.Exit(exitFailure)
 	}
 	if err := serve(opts); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)

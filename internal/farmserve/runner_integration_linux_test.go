@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -39,6 +40,8 @@ type runnerProcess struct {
 	stdin  io.WriteCloser
 	stdout io.ReadCloser
 	result *os.File
+	// log holds what the runner wrote to its standard error, whole once finish returns.
+	log *bytes.Buffer
 }
 
 // newRunDirectory lays out a run directory under ramRoot, with a git repository as its tree.
@@ -63,10 +66,11 @@ func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runnerDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, runDir)
+	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, farmserve.NonRootRunnerFlag, runDir)
 	cmd.SysProcAttr = farmserve.RunnerAttributes()
 	cmd.Env = append(os.Environ(), env...)
-	cmd.Stderr = os.Stderr
+	log := &bytes.Buffer{}
+	cmd.Stderr = io.MultiWriter(os.Stderr, log)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +96,7 @@ func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess
 			_ = cmd.Wait()
 		}
 	})
-	return &runnerProcess{cmd: cmd, stdin: stdin, stdout: stdout, result: result}
+	return &runnerProcess{cmd: cmd, stdin: stdin, stdout: stdout, result: result, log: log}
 }
 
 // send writes request to the runner's input and leaves the input open.
@@ -140,9 +144,14 @@ func runRequestOf(runDir, line string, env ...string) farmwire.RunRequest {
 // completedRun runs request through a runner over runDir and returns its output and its result.
 func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest, env ...string) (string, farmwire.RunResult) {
 	t.Helper()
-	runner := startRunner(t, bin, runDir, env...)
-	runner.send(t, request)
-	output, encoded, err := runner.finish(t)
+	return startRunner(t, bin, runDir, env...).complete(t, request)
+}
+
+// complete sends request to the runner and returns the run's output and its result once the runner ends.
+func (r *runnerProcess) complete(t *testing.T, request farmwire.RunRequest) (string, farmwire.RunResult) {
+	t.Helper()
+	r.send(t, request)
+	output, encoded, err := r.finish(t)
 	if err != nil {
 		t.Fatalf("runner: %v\n%s", err, output)
 	}
@@ -185,36 +194,172 @@ func TestRunnerMode(t *testing.T) {
 		t.Parallel()
 		ramRoot := t.TempDir()
 		runDir := newRunDirectory(t, ramRoot, "ab12")
+		goBinary, err := exec.LookPath("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The sent PATH replaces the runner's base PATH, and `env` needs /usr/bin.
+		sentPath := filepath.Dir(goBinary) + ":/usr/bin:/bin"
 		// The shell's parent is the runner's commands process, whose pid marks the run's processes.
-		line := `printf '%s\n' "$HOME" "$TMPDIR" "$GOCACHE" "$GOMODCACHE" "$PATH" "$GOENV" ` +
-			`"$LYM_GATE_TEST_PID" "$PPID" "$LYM_GATE_SLOT" "$SENT_ONLY"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi`
+		line := `env; echo "PPID=$PPID"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi`
+		// The runner's own environment stands in for the caller's session, which no command sees.
+		runner := startRunner(t, bin, runDir, "SESSION_ONLY=1", "LYM_LOG_LEVEL=info")
 
-		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, line,
-			"HOME=/elsewhere", "GOCACHE=/elsewhere", "PATH=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept"))
+		output, result := runner.complete(t, runRequestOf(runDir, line,
+			"HOME=/elsewhere", "GOCACHE=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept",
+			"GOFLAGS=-count=1 -trimpath", "XDG_RUNTIME_DIR=/run/user/1000", "PATH="+sentPath))
 
-		got := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
-		if result.ExitCode != 0 || len(got) != 10 {
-			t.Fatalf("run = exit %d, output %q; want exit 0 and ten lines", result.ExitCode, output)
+		if result.ExitCode != 0 {
+			t.Fatalf("run = exit %d, output %q; want exit 0", result.ExitCode, output)
 		}
-		want := map[int]string{
-			0: filepath.Join(runDir, "home"),
-			2: filepath.Join(ramRoot, "gocache"),
-			3: filepath.Join(ramRoot, "gomodcache"),
-			4: os.Getenv("PATH"),
-			5: "off",
-			6: got[7],
-			9: "kept",
+		vars := map[string]string{}
+		for entry := range strings.Lines(output) {
+			name, value, _ := strings.Cut(strings.TrimSuffix(entry, "\n"), "=")
+			vars[name] = value
 		}
-		for line, value := range want {
-			if got[line] != value {
-				t.Errorf("output line %d = %q; want %q", line, got[line], value)
+		home := filepath.Join(runDir, "home")
+		moduleCache := filepath.Join(ramRoot, "gomodcache")
+		want := map[string]string{
+			"HOME":              home,
+			"XDG_CONFIG_HOME":   filepath.Join(home, ".config"),
+			"XDG_CACHE_HOME":    filepath.Join(home, ".cache"),
+			"XDG_DATA_HOME":     filepath.Join(home, ".local", "share"),
+			"XDG_STATE_HOME":    filepath.Join(home, ".local", "state"),
+			"GOTMPDIR":          vars["TMPDIR"],
+			"GOENV":             "off",
+			"GOCACHE":           filepath.Join(ramRoot, "gocache"),
+			"GOMODCACHE":        moduleCache,
+			"GOPROXY":           "file://" + filepath.Join(moduleCache, "cache", "download"),
+			"GOSUMDB":           "off",
+			"GOTOOLCHAIN":       "local",
+			"GOTELEMETRY":       "off",
+			"GOFLAGS":           "-count=1 -trimpath -mod=readonly",
+			"PATH":              sentPath,
+			"LYM_GATE_TEST_PID": vars["PPID"],
+			"SENT_ONLY":         "kept",
+		}
+		for name, value := range want {
+			if got, set := vars[name]; !set || got != value {
+				t.Errorf("%s = %q (set %t); want %q", name, got, set, value)
 			}
 		}
-		if under := filepath.Join(runDir, "tmp") + "/"; !strings.HasPrefix(got[1], under) {
-			t.Errorf("TMPDIR = %q; want a path under %s", got[1], under)
+		for _, name := range []string{"SESSION_ONLY", "XDG_RUNTIME_DIR", "fd3-open"} {
+			if _, set := vars[name]; set {
+				t.Errorf("the command's output holds %s; want none", name)
+			}
 		}
-		if under := filepath.Join(runDir, "pool") + "/"; !strings.HasPrefix(got[8], under) || !strings.HasSuffix(got[8], ".lock") {
-			t.Errorf("LYM_GATE_SLOT = %q; want a lock under %s", got[8], under)
+		if vars["LYM_GATE_TEST_PID"] == "1" {
+			t.Errorf("LYM_GATE_TEST_PID = the sent 1; want the run's own marker")
+		}
+		if under := filepath.Join(runDir, "tmp") + "/"; !strings.HasPrefix(vars["TMPDIR"], under) {
+			t.Errorf("TMPDIR = %q; want a path under %s", vars["TMPDIR"], under)
+		}
+		if under := filepath.Join(runDir, "pool") + "/"; !strings.HasPrefix(vars["LYM_GATE_SLOT"], under) || !strings.HasSuffix(vars["LYM_GATE_SLOT"], ".lock") {
+			t.Errorf("LYM_GATE_SLOT = %q; want a lock under %s", vars["LYM_GATE_SLOT"], under)
+		}
+
+		log := runner.log.String()
+		spawn := ""
+		for logLine := range strings.Lines(log) {
+			if strings.Contains(logLine, "spawning tier command") {
+				spawn = logLine
+			}
+		}
+		if !strings.Contains(spawn, "tier1") || strings.Contains(spawn, runDir) || strings.Contains(spawn, "fd3-open") {
+			t.Errorf("the spawn line = %q; want one that names tier1 and neither the tree nor the command", spawn)
+		}
+		if strings.Contains(log, "SENT_ONLY") {
+			t.Errorf("the runner's log holds the command's output:\n%s", log)
+		}
+	})
+
+	t.Run("TheFilterAndTheCoreLimitBoundEveryCommand", func(t *testing.T) {
+		t.Parallel()
+		runDir := newRunDirectory(t, t.TempDir(), "ab12")
+		probe := filepath.Join(runDir, lymdirs.FarmRunTreeName, "probe")
+		build := exec.Command("go", "build", "-o", probe, filepath.Join("testdata", "seccompprobe", "main.go"))
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		if output, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build the probe: %v\n%s", err, output)
+		}
+		// /proc/self/limits names the soft and the hard limit in bytes, which `ulimit -c` would round to blocks.
+		line := `ulimit -c 0; echo "ulimit=$?"; awk '/^Max core file size/ {print "core=" $5 " " $6}' /proc/self/limits; ./probe`
+
+		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, line))
+
+		ulimitLine, rest, _ := strings.Cut(output, "\n")
+		coreLine, probeLines, _ := strings.Cut(rest, "\n")
+		wantProbe := "vsock=refused\nio_uring_setup=refused\nprlimit64-with-old=refused\n" +
+			"prlimit64-skip=allowed\nprlimit64-read=allowed\n"
+		if runtime.GOARCH == "amd64" {
+			wantProbe += "x32=refused\n"
+		}
+		wantProbe += "core-limit-kept=true\n"
+		if result.ExitCode != 0 || probeLines != wantProbe {
+			t.Errorf("run = exit %d, probe output %q; want exit 0 and %q", result.ExitCode, probeLines, wantProbe)
+		}
+
+		t.Run("TheCoreLimitStillReadsOneAfterACommandSetsItToZero", func(t *testing.T) {
+			// A shell that ran `ulimit -c 0` may have handed this test a hard limit of 0, which no unprivileged runner raises.
+			var own syscall.Rlimit
+			if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &own); err != nil {
+				t.Fatal(err)
+			}
+			if own.Max < 1 {
+				t.Skip("needs a hard core file size limit of at least 1, which this test's own limit of 0 denies the runner")
+			}
+			if ulimitLine != "ulimit=0" || coreLine != "core=1 1" {
+				t.Errorf("after ulimit -c 0: %q, %q; want ulimit=0 and core=1 1", ulimitLine, coreLine)
+			}
+		})
+	})
+
+	t.Run("APrebuildBuildsLymWithTheRunsOwnSettings", func(t *testing.T) {
+		t.Parallel()
+		ramRoot := t.TempDir()
+		runDir := newRunDirectory(t, ramRoot, "ab12")
+		tree := filepath.Join(runDir, lymdirs.FarmRunTreeName)
+		// The package imports nothing, since the run's module proxy holds no module.
+		if err := os.MkdirAll(filepath.Join(tree, "cmd", "lym"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for file, content := range map[string]string{
+			"go.mod":          "module farmrun.test\n\ngo 1.22\n",
+			"cmd/lym/main.go": "package main\n\nfunc main() {}\n",
+		} {
+			if err := os.WriteFile(filepath.Join(tree, file), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		goBinary, err := exec.LookPath("go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		request := runRequestOf(runDir, `echo "prebuilt=$LYM_PREBUILT_LYM"`)
+		request.Prebuild, request.PrebuildParallel, request.Revision = true, 1, "abc123"
+		runner := startRunner(t, bin, runDir, "LYM_LOG_LEVEL=info")
+
+		output, result := runner.complete(t, request)
+
+		if result.ExitCode != 0 || result.Refusal != "" {
+			t.Fatalf("run = %+v, output %q; want exit 0 and no refusal", result, output)
+		}
+		store := filepath.Join(ramRoot, lymdirs.FarmPrebuiltDirName)
+		if want := "prebuilt=" + store + "/lym-"; !strings.HasPrefix(output, want) {
+			t.Errorf("output = %q; want it to start with %q", output, want)
+		}
+		// Only the run's own settings give the build a cache, since the build's environment holds no HOME.
+		if entries, err := os.ReadDir(filepath.Join(ramRoot, lymdirs.FarmGoCacheDirName)); err != nil || len(entries) == 0 {
+			t.Errorf("the Go cache in the RAM root = %v, %v; want the build's entries", entries, err)
+		}
+		spawn := ""
+		for logLine := range strings.Lines(runner.log.String()) {
+			if strings.Contains(logLine, "spawning go build of lym") {
+				spawn = logLine
+			}
+		}
+		if !strings.Contains(spawn, "tier1") || strings.Contains(spawn, runDir) || strings.Contains(spawn, goBinary) {
+			t.Errorf("the build's spawn line = %q; want one that names tier1 and neither the tree nor the go binary", spawn)
 		}
 	})
 

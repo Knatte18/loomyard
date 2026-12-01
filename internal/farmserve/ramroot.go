@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -28,6 +29,22 @@ type ramRoot struct {
 	dir string
 	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
 	owner *RunUser
+	// log is the server's log in the root, which its runners write to as well; nil until openLog opens it.
+	log *os.File
+}
+
+// openLog opens the server's log in the root, readable by root alone, and sends the server's own log lines there.
+// Lines logged before it is called go to the server's standard error.
+// The logger's durable trace sink is untouched.
+// It writes only inside a lym worktree, which a farm server started from its install directory never runs in.
+func (r *ramRoot) openLog() error {
+	file, err := os.OpenFile(filepath.Join(r.dir, lymdirs.FarmLogName), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return fmt.Errorf("farmserve: open the log in the RAM root: %w", err)
+	}
+	r.log = file
+	logger.SetOutput(file)
+	return nil
 }
 
 // sharedDirNames returns the directories of the root that every run shares and a sweep keeps:

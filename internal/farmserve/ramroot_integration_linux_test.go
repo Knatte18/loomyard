@@ -4,15 +4,22 @@ package farmserve_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -111,11 +118,83 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 		if got := mounts[start]; len(got) != 1 || !strings.Contains(got[0], " - tmpfs ") {
 			t.Errorf("mounts after start %s = %q; want one tmpfs\n%s", start, got, output.String())
 		}
-		if got, want := entries[start], []string{lymdirs.FarmGoCacheDirName}; !slices.Equal(got, want) {
+		want := []string{lymdirs.FarmGoCacheDirName, lymdirs.FarmLogName}
+		if got := entries[start]; !slices.Equal(got, want) {
 			t.Errorf("entries after start %s = %q; want %q", start, got, want)
 		}
 	}
 	if !strings.Contains(log, "refused its new size") {
 		t.Errorf("third server stderr = %q; want the refused resize", log)
+	}
+}
+
+func TestServerLogsToItsRAMRoot(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	bin := lymbin.BuildFarm(t)
+	var standardError bytes.Buffer
+	farm := farmkit.ConnectFarm(t, lymbin.InstallFarm(t, bin), 1,
+		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+			withInfo := append([]string{"env", "LYM_LOG_LEVEL=info"}, argv...)
+			return lymbin.StartFarm(tb, withInfo, stdin, io.MultiWriter(stderr, &standardError))
+		})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	lease, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	t.Cleanup(func() { _ = lease.Release() })
+	request := farmwire.RunRequest{
+		Tier:           "tier1",
+		Commands:       []farmwire.TierCommand{{Line: "true", Dir: lease.Answer().Tree}},
+		PipeWaitDelay:  100 * time.Millisecond,
+		TimeoutSeconds: 60,
+		GraceSeconds:   60,
+	}
+	if _, ok, err := lease.Run(ctx, request, func(io.Writer) error { return nil }, io.Discard); err != nil || !ok {
+		t.Fatalf("Run() = %v, %v; want a result", ok, err)
+	}
+
+	t.Run("TheServersCoreFileSizeIsOne", func(t *testing.T) {
+		// A shell that ran `ulimit -c 0` may have handed this test a hard limit of 0, which no unprivileged server raises.
+		var own syscall.Rlimit
+		if err := syscall.Getrlimit(syscall.RLIMIT_CORE, &own); err != nil {
+			t.Fatal(err)
+		}
+		if own.Max < 1 {
+			t.Skip("needs a hard core file size limit of at least 1, which this test's own limit of 0 denies the server")
+		}
+		limits, err := os.ReadFile("/proc/" + strconv.Itoa(farm.Server.Process.Pid) + "/limits")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(limits)) {
+			if !strings.HasPrefix(line, "Max core file size") {
+				continue
+			}
+			if fields := strings.Fields(line); len(fields) < 6 || fields[4] != "1" || fields[5] != "1" {
+				t.Errorf("limits line = %q; want a soft and a hard core file size of 1", line)
+			}
+		}
+	})
+
+	// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
+	pid := strconv.Itoa(farm.Server.Process.Pid)
+	logFile, err := os.ReadFile(filepath.Join("/proc", pid, "root", farm.TestRoot, "ram", lymdirs.FarmLogName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The server leads its session, so its group takes the runner and every other process it started.
+	_ = syscall.Kill(-farm.Server.Process.Pid, syscall.SIGKILL)
+	_ = farm.Server.Wait()
+	// The first line is the server's own, the second the runner's, which the server gave the log as its standard error.
+	for _, line := range []string{"farmserve: connected", "spawning tier command"} {
+		if !strings.Contains(string(logFile), line) {
+			t.Errorf("the log in the RAM root = %q; want a line holding %q", logFile, line)
+		}
+		if strings.Contains(standardError.String(), line) {
+			t.Errorf("the server's standard error = %q; want no line holding %q", standardError.String(), line)
+		}
 	}
 }

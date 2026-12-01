@@ -179,7 +179,7 @@ func (c *connection) startRun(runID uint32, body []byte) {
 		dir: run.dir,
 		launch: launch{
 			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner,
-			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps,
+			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
 		output: farmwire.NewRunWriter(c.conn, runID),
 		freeMB: c.dialer.sched.freeMB,

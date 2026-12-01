@@ -31,6 +31,8 @@ type Command struct {
 	// SessionCapKey is the full name of the config key that caps the memory of the calling session.
 	// The line of a kill at that cap names it.
 	SessionCapKey string
+	// TierOnlyLog makes the spawn line name the tier alone, with no directory or command line.
+	TierOnlyLog bool
 }
 
 // Guards are the bounds a command runs under.
@@ -98,7 +100,11 @@ func RunCommand(ctx context.Context, command Command, guards Guards) Outcome {
 	cmd.Env = command.Env
 	cmd.Stdout = command.Output
 	cmd.Stderr = command.Output
-	logger.Info("gate test: spawning tier command", "tier", command.Tier, "dir", command.Dir, "command", command.Line)
+	if command.TierOnlyLog {
+		logger.Info("gate test: spawning tier command", "tier", command.Tier)
+	} else {
+		logger.Info("gate test: spawning tier command", "tier", command.Tier, "dir", command.Dir, "command", command.Line)
+	}
 
 	var outcome Outcome
 	watchCtx, stopWatching := context.WithCancel(ctx)

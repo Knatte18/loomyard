@@ -14,3 +14,6 @@ func PrepareRunNamespace(MountSteps) error { return errNoNamespaces }
 
 // RunInit refuses, since a runner's namespaces need Linux.
 func RunInit(InitOptions) (int, error) { return 0, errNoNamespaces }
+
+// LimitCoreDumps sets nothing, since the core file size it bounds is Linux's.
+func LimitCoreDumps(bool) error { return nil }
