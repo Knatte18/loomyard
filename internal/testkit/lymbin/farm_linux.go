@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -20,6 +22,7 @@ const farmPipeWaitDelay = 10 * time.Second
 // StartFarm starts argv, a built farm server or its start script, with stdin fed to it and its stderr in stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It also runs in an unprivileged user and mount namespace mapped to the test's uid.
+// It holds CAP_SYS_ADMIN there as an ambient capability, so it and what it execs can mount in that namespace.
 // A host that refuses an unprivileged user namespace fails the test.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
@@ -33,6 +36,8 @@ func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *ex
 		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNS,
 		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
 		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+		// A non-zero uid loses every other capability at its first exec.
+		AmbientCaps: []uintptr{unix.CAP_SYS_ADMIN},
 	}
 	if err := cmd.Start(); err != nil {
 		tb.Fatalf("lymbin: start %v; the test needs a host that allows an unprivileged user namespace: %v", argv, err)

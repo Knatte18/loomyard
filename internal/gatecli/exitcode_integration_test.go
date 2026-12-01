@@ -1,6 +1,6 @@
 //go:build !windows
 
-// exitcode_integration_test.go covers exitCodeOf and tierExitCodeOf on real child processes.
+// exitcode_integration_test.go covers exitCodeOf and gaterun.TierExitCode on real child processes.
 // It checks the exit codes they read from children ended by a signal or by an exit.
 
 package gatecli
@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -35,8 +36,8 @@ func TestExitCodeOf(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			err := exec.Command("sh", "-c", tt.script).Run()
-			if got := tierExitCodeOf(err); got != tt.wantTier {
-				t.Errorf("tierExitCodeOf(%q) = %d; want %d", tt.script, got, tt.wantTier)
+			if got := gaterun.TierExitCode(err); got != tt.wantTier {
+				t.Errorf("TierExitCode(%q) = %d; want %d", tt.script, got, tt.wantTier)
 			}
 			if got := exitCodeOf(err); got != tt.wantPlain {
 				t.Errorf("exitCodeOf(%q) = %d; want %d", tt.script, got, tt.wantPlain)
@@ -47,8 +48,8 @@ func TestExitCodeOf(t *testing.T) {
 	t.Run("NeverStarted", func(t *testing.T) {
 		t.Parallel()
 		err := exec.Command("/nonexistent/lym-gate-test-shell").Run()
-		if got := tierExitCodeOf(err); got != 1 {
-			t.Errorf("tierExitCodeOf(a command that cannot start) = %d; want 1", got)
+		if got := gaterun.TierExitCode(err); got != 1 {
+			t.Errorf("TierExitCode(a command that cannot start) = %d; want 1", got)
 		}
 		if got := exitCodeOf(err); got != 1 {
 			t.Errorf("exitCodeOf(a command that cannot start) = %d; want 1", got)

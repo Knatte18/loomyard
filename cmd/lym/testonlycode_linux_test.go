@@ -64,7 +64,6 @@ var testOnlyCodeAllowed = []scankit.Entry{
 	{Key: "internal/fabricengine.IsPushRejected", Why: "classifies a rejected push for internal/fabricengine's push tests, its last production caller having left with commit-records' push"},
 	{Key: "internal/proc.MemoryCapCoversTree", Why: "reads the package's memory scope probe for the scope-only tests of internal/proc, internal/gatecli and internal/reedengine"},
 	{Key: "internal/proc.memoryCapCoversTreePlatform", Why: "the per-platform half of internal/proc.MemoryCapCoversTree, for the same tests"},
-	{Key: "internal/farmwire.Mux.Register", Why: "only internal/farmwire's mux test registers a run; farm-tier-run adds the first production caller and removes this entry"},
 }
 
 // testOnlyCodeMinFunctions is the vacuous-scan floor for the functions of production files the guard examines.

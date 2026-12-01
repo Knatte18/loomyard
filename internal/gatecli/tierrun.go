@@ -71,6 +71,13 @@ type tierResult struct {
 	strayLine string
 	// copies holds the result of each copy when the tier ran as --copies copies; empty for a tier run that ran once.
 	copies []tierResult
+	// noVerdict is the line saying why a farm attempt judged no code, empty for any other result.
+	noVerdict string
+	// fallback is why a farm attempt ran nothing, so the tier can run on this machine; such a result has no record.
+	fallback string
+	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt.
+	// It is zero for any other result.
+	rerunWait slotWait
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
@@ -200,17 +207,14 @@ func runTierChecked(ctx context.Context, out io.Writer, run tierRun, env []strin
 // env is the environment every command gets, before the tier's own env is added.
 // When the resulting GOFLAGS carries `-trimpath`, it logs a line saying so before the first command,
 // and it returns that line for the caller to print.
-// Every command's GOFLAGS then opens with the tier's test cache flag that gateslot.TierEnv sets.
-// A tier without `gate.tiers.<tier>.test_cache` keeps no test result cache, nor does a run that must start its tests;
-// any other run keeps the results under an entry of the tier's own.
+// Every command gets tierCommandEnv's environment.
 // A passing `vstest` invocation that reported no test prints the line naming it to stderr and the log.
 // A failed run prints and logs each run-level message its test results files report, such as a test host crash.
 // It counts each among the causes.
 // A run with no invocation passes at once with nothing discovered.
 func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest) tierResult {
 	started := time.Now()
-	timeout := time.Duration(run.tier.TimeoutMin) * request.timeoutUnit
-	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: started}
+	timeout := tierTimeout(run, request)
 
 	var logBuffer bytes.Buffer
 	counter, err := newCounter(run.tier.Counter, io.MultiWriter(out, &logBuffer))
@@ -222,10 +226,6 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	defer cancel()
 
 	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
-	// A manual tier and the billed tier run only when named, so a call that names one wants its tests run.
-	if request.runsLive || run.tier.Manual || run.number == gateslot.BilledTier {
-		run.tier.TestCache = false
-	}
 	trimpathNote := ""
 	if len(run.invocations) > 0 {
 		trimpathNote = trimpathLine(tierName(run.number), tierEnv)
@@ -237,10 +237,55 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 		logBuffer.WriteString(line + "\n")
 		printLine(request.stderr, line)
 	}
-	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, gateslot.TierEnv(tierEnv, run.number, run.tier), request, notice)
+	exit, commands, stops, refusal := runInvocations(tierCtx, run, counter, tierCommandEnv(run, env, request), request, notice)
 	if refusal != "" {
 		return tierResult{refusal: refusal}
 	}
+	timedOut := ctx.Err() == nil && errors.Is(context.Cause(tierCtx), errTimeoutMinPassed) && exit != 0
+	return finishTierRun(run, request, counter, tierEnd{
+		started: started, exit: exit, commands: commands, stops: stops,
+		timedOut: timedOut, timeout: timeout, trimpathNote: trimpathNote,
+	}, &logBuffer)
+}
+
+// tierCommandEnv returns the environment each command of run gets, on this machine or the farm:
+// env, then the tier's own env, with a GOFLAGS that opens with the tier's test cache flag that gateslot.TierEnv sets.
+// A tier without `gate.tiers.<tier>.test_cache` keeps no test result cache, nor does a run that must start its tests;
+// any other run keeps the results under an entry of the tier's own.
+func tierCommandEnv(run tierRun, env []string, request testRequest) []string {
+	tier := run.tier
+	// A manual tier and the billed tier run only when named, so a call that names one wants its tests run.
+	if request.runsLive || tier.Manual || run.number == gateslot.BilledTier {
+		tier.TestCache = false
+	}
+	return gateslot.TierEnv(slices.Concat(env, renderTierEnv(tier)), run.number, tier)
+}
+
+// tierEnd is how the commands of a tier run ended.
+type tierEnd struct {
+	// started is when the attempt began, which the record's wall time counts from.
+	started time.Time
+	// exit is the exit code of the commands.
+	exit int
+	// commands are the commands as rendered.
+	commands []string
+	// stops is what the guards stopped.
+	stops gaterun.Stops
+	// timedOut is set when the tier's timeout ended the commands.
+	timedOut bool
+	// timeout is the tier's timeout.
+	timeout time.Duration
+	// trimpathNote is the line saying the tier built with `-trimpath`, empty when it did not.
+	trimpathNote string
+}
+
+// finishTierRun turns how the commands of run ended into the run's result.
+// counter has read their output, and logBuffer holds the run's log so far.
+// It prints and logs the lines of a timeout and of what the guards stopped,
+// and fails a passing run in which a package that holds a test of the tier ran none.
+func finishTierRun(run tierRun, request testRequest, counter counter, end tierEnd, logBuffer *bytes.Buffer) tierResult {
+	exit, stops := end.exit, end.stops
+	record := gateslot.RunRecord{Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep, Start: end.started}
 	if err := counter.Flush(); err != nil {
 		logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", err)
 	}
@@ -254,10 +299,9 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 			causes = append(causes, line)
 		}
 	}
-	timedOut := ctx.Err() == nil && errors.Is(context.Cause(tierCtx), errTimeoutMinPassed) && exit != 0
-	if timedOut {
+	if end.timedOut {
 		exit = 1
-		line := gateslot.TierTimeoutLine(tierName(run.number), timeout)
+		line := gateslot.TierTimeoutLine(tierName(run.number), end.timeout)
 		logBuffer.WriteString(line + "\n")
 		printLine(request.stderr, line)
 		causes = append(causes, line)
@@ -297,15 +341,15 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	}
 
 	counts := counter.Counts()
-	end := time.Now()
-	record.Command = strings.Join(commands, "; ")
+	ended := time.Now()
+	record.Command = strings.Join(end.commands, "; ")
 	if len(run.invocations) > 0 {
 		record.RunDir = resolveRunDir(request.root, run.invocations[0].dir)
 	}
-	record.End = end
-	record.WallSec = end.Sub(started).Seconds()
+	record.End = ended
+	record.WallSec = ended.Sub(end.started).Seconds()
 	record.ExitCode = exit
-	record.TimedOut = timedOut
+	record.TimedOut = end.timedOut
 	record.Outcome = "passed"
 	if exit != 0 {
 		record.Outcome = "failed"
@@ -315,7 +359,7 @@ func runTierCommands(ctx context.Context, out io.Writer, run tierRun, env []stri
 	failures := counter.Failures()
 	record.Failures = testFailures(failures)
 	return tierResult{
-		record: record, log: logBuffer.Bytes(), trimpathNote: trimpathNote,
+		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
 		failures:      failures, causes: causes, unparsed: counter.Unparsed(),
@@ -481,17 +525,6 @@ func failedOnShortage(result tierResult) string {
 	return resourceShortage(result.log)
 }
 
-// crashSignals names the signals a test runner dies of when it crashes, as opposed to being stopped from outside:
-// an abort, a bad instruction, a trap, a bus or segmentation fault and a floating-point fault.
-var crashSignals = map[syscall.Signal]string{
-	syscall.SIGABRT: "SIGABRT",
-	syscall.SIGILL:  "SIGILL",
-	syscall.SIGTRAP: "SIGTRAP",
-	syscall.SIGBUS:  "SIGBUS",
-	syscall.SIGSEGV: "SIGSEGV",
-	syscall.SIGFPE:  "SIGFPE",
-}
-
 // runnerCrash returns the name of the crash signal that ended a tier run with no failing test.
 // It reads the signal from an exit code of 128 plus the signal's number, as a shell reports it.
 // It returns "" for any other result.
@@ -501,7 +534,7 @@ func runnerCrash(result tierResult) string {
 	if result.refusal != "" || result.buildFailed || result.record.TimedOut || result.record.Failed > 0 || len(result.record.Failures) > 0 {
 		return ""
 	}
-	return crashSignals[syscall.Signal(result.record.ExitCode-128)]
+	return gaterun.CrashSignals[syscall.Signal(result.record.ExitCode-128)]
 }
 
 // stoppedOnSlicePressure reports whether a tier run that ran and did not time out ended on slice-pressure kills alone.
@@ -591,7 +624,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		return 0, nil, gaterun.Stops{}, refusal
 	}
 	if needsPrebuiltLym(run, request.root) {
-		bin, cleanup, err := gaterun.PrebuildLym(ctx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil)
+		bin, cleanup, err := gaterun.PrebuildLym(ctx, request.goBinary, request.root, run.tier.Parallel, request.prebuiltStore, request.pipeWaitDelay, nil, nil)
 		if err != nil {
 			if ctx.Err() != nil {
 				return 1, nil, gaterun.Stops{}, ""
@@ -649,7 +682,7 @@ func runInvocations(ctx context.Context, run tierRun, counter counter, env []str
 		}, guards)
 		stops = outcome.Stops
 		runErr := outcome.WaitErr
-		exit = tierExitCodeOf(runErr)
+		exit = gaterun.TierExitCode(runErr)
 		logger.Info("gate test: tier command ended", "tier", tierName(run.number), "exit", exit, "error", runErr, "memory_cap_kill", outcome.CapKilled, "session_cap_kill", outcome.CarriedCapKilled)
 		if resultsDir != "" {
 			// A last console line without a newline is still pending, and would count on top of the file's results.

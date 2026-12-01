@@ -1,4 +1,5 @@
-// report.go implements `lym gate report`, the read-only totals of this machine's tier run records per slug and gate key.
+// report.go implements `lym gate report`, the read-only totals of this machine's tier run records.
+// It totals them per slug, gate key and the machine the tiers ran on.
 
 package gatecli
 
@@ -18,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
@@ -29,9 +31,10 @@ func reportCmd() *cobra.Command {
 	var slug, since string
 	cmd := &cobra.Command{
 		Use:         "report",
-		Short:       "total this machine's tier runs per slug and gate key",
+		Short:       "total this machine's tier runs per slug, gate key and host",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug and gate key.
+		Long: `report reads this machine's tier run records, from the board's gate run directory inside a hub and the worktree's own outside every hub, and prints one row per slug, gate key and host, the machine the tiers ran on; a record that names no host counts as this machine's.
+A run that ended with no verdict counts apart, in no_verdict_runs, and adds nothing to the other totals.
 A row holds the tier runs, the carried tiers, the partly carried tiers, the summed slot wait, the summed wall time, and the launch time with its share of the package time.
 A partly carried tier ran only what no earlier pass covered; it counts in partly_carried and not in tier_runs.
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
@@ -81,7 +84,11 @@ func runReportVerb(ctx context.Context, out io.Writer, slug string, since time.T
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate report: %v; way forward: re-run the same command", err))
 	}
-	return runReport(out, records, slug, since)
+	caller, err := machinename.Name()
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("gate report: read this machine's name: %v; way forward: fix what it names, then re-run the same command", err))
+	}
+	return runReport(out, records, slug, since, caller)
 }
 
 // runLogDirOf returns the directory that holds the tier run records of location.
@@ -93,11 +100,13 @@ func runLogDirOf(location *lymcwd.Location, inHub bool) string {
 	return gateslot.RunLogDir(gateslot.WaitDir(location.WorktreePath()))
 }
 
-// reportGroup is the running totals of the records of one slug and gate key.
+// reportGroup is the running totals of the records of one slug, gate key and host.
 type reportGroup struct {
-	slug, label string
-	runs        int
-	carried     int
+	slug, label, host string
+	runs              int
+	carried           int
+	// noVerdictRuns counts the runs that judged no code, which no other total holds.
+	noVerdictRuns int
 	// partlyCarried counts the runs of what was left of a tier an earlier pass covered in part.
 	partlyCarried int
 	waitSeconds   float64
@@ -127,7 +136,9 @@ func recordLabel(record gateslot.RunRecord) string {
 	return fmt.Sprintf("tiers %s %s", strings.Join(tiers, ","), record.ScopeForm)
 }
 
-// runReport prints an ok envelope holding one row per slug and gate key of records, in slug then key order.
+// runReport prints an ok envelope holding one row per slug, gate key and host of records, sorted in that order.
+// caller is this machine's name, the host of a record that names none.
+// A run that ended with no verdict counts in the row's no_verdict_runs alone.
 // A non-empty slug keeps that slug's records only, and a record started before since is dropped when since is set.
 // A row carries the tier runs, the carried tiers and the partly carried tiers.
 // A partly carried tier is a run that names earlier passes it reuses.
@@ -135,16 +146,18 @@ func recordLabel(record gateslot.RunRecord) string {
 // A row also carries the summed slot wait and wall time in seconds.
 // It carries the build step's runs and seconds and the records of cancelled calls too, each counted apart;
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
-func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time) int {
+func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string) int {
 	var groups []*reportGroup
 	for _, record := range records {
 		if (slug != "" && record.Slug != slug) || record.Start.Before(since) {
 			continue
 		}
-		label := recordLabel(record)
-		index := slices.IndexFunc(groups, func(group *reportGroup) bool { return group.slug == record.Slug && group.label == label })
+		label, host := recordLabel(record), record.HostOr(caller)
+		index := slices.IndexFunc(groups, func(group *reportGroup) bool {
+			return group.slug == record.Slug && group.label == label && group.host == host
+		})
 		if index < 0 {
-			groups = append(groups, &reportGroup{slug: record.Slug, label: label})
+			groups = append(groups, &reportGroup{slug: record.Slug, label: label, host: host})
 			index = len(groups) - 1
 		}
 		group := groups[index]
@@ -152,6 +165,10 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 			group.abandonedRuns++
 			group.abandonedWaitSeconds += record.SlotWaitSeconds()
 			group.abandonedWallSeconds += record.WallSec
+			continue
+		}
+		if record.Outcome == gateslot.OutcomeNoVerdict {
+			group.noVerdictRuns++
 			continue
 		}
 		if record.Build {
@@ -179,14 +196,17 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		if groups[i].slug != groups[j].slug {
 			return groups[i].slug < groups[j].slug
 		}
-		return groups[i].label < groups[j].label
+		if groups[i].label != groups[j].label {
+			return groups[i].label < groups[j].label
+		}
+		return groups[i].host < groups[j].host
 	})
 
 	rows := make([]map[string]any, len(groups))
 	for i, group := range groups {
 		row := map[string]any{
-			"slug": group.slug, "gate_key": group.label,
-			"tier_runs": group.runs, "carried": group.carried, "partly_carried": group.partlyCarried,
+			"slug": group.slug, "gate_key": group.label, "host": group.host,
+			"tier_runs": group.runs, "carried": group.carried, "partly_carried": group.partlyCarried, "no_verdict_runs": group.noVerdictRuns,
 			"wait_seconds": group.waitSeconds, "wall_seconds": group.wallSeconds,
 			"build_runs": group.buildRuns, "build_seconds": group.buildSeconds,
 			"abandoned_runs": group.abandonedRuns, "abandoned_wait_seconds": group.abandonedWaitSeconds, "abandoned_wall_seconds": group.abandonedWallSeconds,

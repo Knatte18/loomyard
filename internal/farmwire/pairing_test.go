@@ -1,4 +1,4 @@
-// pairing_test.go covers the pairing parser and the field names of the frozen messages.
+// pairing_test.go covers the pairing parser, the frame type numbers and the messages' field names.
 
 package farmwire_test
 
@@ -31,6 +31,15 @@ func validPairing() farmwire.Pairing {
 //lym:seam internal/farmwire#UpdateRequest
 //lym:seam internal/farmwire#UpdateChunk
 //lym:seam internal/farmwire#Handoff
+//lym:seam internal/farmwire#LeaseRequest
+//lym:seam internal/farmwire#LeaseAnswer
+//lym:seam internal/farmwire#TierCommand
+//lym:seam internal/farmwire#RunRequest
+//lym:seam internal/farmwire#GuardKill
+//lym:seam internal/farmwire#RunResult
+//lym:seam internal/farmwire#QueueHolder
+//lym:seam internal/farmwire#QueueReport
+//lym:seam internal/farmwire#SocketMessage
 func TestDecodePairing(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -83,8 +92,10 @@ func TestDecodePairing(t *testing.T) {
 		got := []farmwire.FrameType{
 			farmwire.FrameHello, farmwire.FrameCandidates, farmwire.FrameHeartbeat, farmwire.FrameUpdateRequest,
 			farmwire.FrameUpdateChunk, farmwire.FrameRunData, farmwire.FrameRunEnd,
+			farmwire.FrameLeaseRequest, farmwire.FrameLeaseAnswer, farmwire.FrameRunCancel,
+			farmwire.FrameQueueReport, farmwire.FrameRunStart,
 		}
-		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7}; !slices.Equal(got, want) {
+		if want := []farmwire.FrameType{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}; !slices.Equal(got, want) {
 			t.Errorf("frame type values = %v; want %v", got, want)
 		}
 	})
@@ -102,6 +113,25 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.Handoff{}, []string{"handshake_version", "pairing"}},
+			{farmwire.LeaseRequest{}, []string{"run_id", "slots", "priority", "expected_seconds", "worktree", "tier"}},
+			{farmwire.LeaseAnswer{}, []string{"run_id", "granted", "slots", "machine", "tree", "refusal"}},
+			{farmwire.TierCommand{}, []string{"line", "dir"}},
+			{farmwire.RunRequest{}, []string{
+				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
+				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
+				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file",
+			}},
+			{farmwire.GuardKill{}, []string{"line", "slice_pressure"}},
+			{farmwire.RunResult{}, []string{
+				"started", "exit_code", "guard_kills", "process_cap", "memory_cap", "timed_out", "stray_files",
+				"low_free_space", "refusal", "unpack_seconds", "prebuild_seconds", "command_seconds",
+			}},
+			{farmwire.QueueHolder{}, []string{"run_id", "worktree", "tier", "priority", "since", "slots", "expected_seconds"}},
+			{farmwire.QueueReport{}, []string{"slots", "holders", "queued"}},
+			{farmwire.SocketMessage{}, []string{
+				"kind", "protocol_version", "lease_request,omitempty", "lease_answer,omitempty",
+				"run_request,omitempty", "run_result,omitempty", "queue_report,omitempty", "data,omitempty",
+			}},
 		} {
 			shape := reflect.TypeOf(row.message)
 			var names []string

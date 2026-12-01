@@ -3,7 +3,7 @@
 package farmwire
 
 // ProtocolVersion is the version of the protocol past its frozen part.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // HandshakeVersion is the version of the frozen part: the handshake, a stored pairing and a handoff.
 const HandshakeVersion = 1
@@ -23,6 +23,13 @@ const (
 	FrameUpdateChunk   FrameType = 5
 	FrameRunData       FrameType = 6
 	FrameRunEnd        FrameType = 7
+	// FrameLeaseRequest and FrameRunCancel go from caller to farm, as does FrameRunStart.
+	// FrameLeaseAnswer and FrameQueueReport go from farm to caller.
+	FrameLeaseRequest FrameType = 8
+	FrameLeaseAnswer  FrameType = 9
+	FrameRunCancel    FrameType = 10
+	FrameQueueReport  FrameType = 11
+	FrameRunStart     FrameType = 12
 )
 
 // Hello is the farm's first message after the proofs: what it runs and what it offers.

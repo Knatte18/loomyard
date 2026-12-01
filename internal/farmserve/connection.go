@@ -1,0 +1,258 @@
+// connection.go serves the leases and runs that travel over one held connection.
+
+package farmserve
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+)
+
+// connection is one held connection and the runs its caller asked for.
+type connection struct {
+	dialer *dialer
+	conn   *farmwire.Conn
+	mux    *farmwire.Mux
+	// caller names this connection to the scheduler,
+	// so the run ids of an earlier connection, whose runs may still be ending, never meet this one's.
+	caller string
+	// ctx ends with the connection.
+	ctx context.Context
+
+	// mu guards runs and the fields of each.
+	mu   sync.Mutex
+	runs map[uint32]*callerRun
+}
+
+// callerRun is one run of a connection, from its lease request until what it holds is released.
+type callerRun struct {
+	// dir is the run's directory, zero until the lease is granted.
+	dir runDir
+	// cancel ends the run's session, nil until the run started.
+	cancel context.CancelFunc
+}
+
+// serveRuns answers the caller's leases and runs its runs until the connection ends, and returns why it did.
+// It then cancels every run and queued request of the connection, without waiting for the runs to end.
+// It sends the queue report at once and again whenever the scheduler's holders or queue change.
+func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
+	d.connections++
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	c := &connection{
+		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx,
+		caller: fmt.Sprintf("%s#%d", d.pairing.Hub, d.connections),
+		runs:   map[uint32]*callerRun{},
+	}
+	changed, unwatch := d.sched.watch()
+	defer unwatch()
+	var reporting sync.WaitGroup
+	reporting.Go(func() {
+		for {
+			c.send(farmwire.FrameQueueReport, 0, d.sched.report())
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+			}
+		}
+	})
+
+	// Serve returns only once the connection failed and closed, which also ends a report that is being sent.
+	err := c.mux.Serve(c.control)
+	cancel()
+	reporting.Wait()
+	c.mu.Lock()
+	ids := slices.Collect(maps.Keys(c.runs))
+	c.mu.Unlock()
+	for _, id := range ids {
+		c.cancelRun(id)
+	}
+	return err
+}
+
+// control takes a frame that belongs to no run's receiver.
+// It runs on the goroutine that reads every run's frames, so it never waits on a run or sends.
+func (c *connection) control(frame farmwire.Frame) {
+	switch frame.Type {
+	case farmwire.FrameCandidates:
+		c.dialer.replaceCandidates(frame.Body)
+	case farmwire.FrameLeaseRequest:
+		c.requestLease(frame.Body)
+	case farmwire.FrameRunStart:
+		c.startRun(frame.RunID, frame.Body)
+	case farmwire.FrameRunCancel:
+		c.cancelRun(frame.RunID)
+	}
+}
+
+// requestLease queues the lease request in body.
+func (c *connection) requestLease(body []byte) {
+	var request farmwire.LeaseRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		logger.Warn("farmserve: ignored a lease request that does not decode", "hub", c.dialer.pairing.Hub, "err", err)
+		return
+	}
+	run := &callerRun{}
+	c.mu.Lock()
+	_, known := c.runs[request.RunID]
+	if !known {
+		c.runs[request.RunID] = run
+	}
+	c.mu.Unlock()
+	if known {
+		return
+	}
+	c.dialer.sched.request(c.caller, request, func(answer farmwire.LeaseAnswer) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		// A cancelled request is gone from the runs, and its cancel releases what was granted.
+		if c.runs[request.RunID] == run {
+			c.dialer.running.Go(func() { c.answerLease(run, answer) })
+		}
+	})
+}
+
+// answerLease sends the scheduler's answer for run, with a new run directory when it is a grant.
+func (c *connection) answerLease(run *callerRun, answer farmwire.LeaseAnswer) {
+	answer.Machine = c.dialer.opts.Machine
+	var dir runDir
+	if answer.Granted {
+		created, err := c.dialer.root.newRun()
+		if err != nil {
+			logger.Warn("farmserve: a granted run got no directory", "hub", c.dialer.pairing.Hub, "err", err)
+			c.dialer.sched.release(c.caller, answer.RunID)
+			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
+		}
+		dir = created
+	}
+
+	c.mu.Lock()
+	cancelled := c.runs[answer.RunID] != run
+	switch {
+	case cancelled:
+	case answer.Granted:
+		run.dir = dir
+		answer.Tree = filepath.Join(dir.path, lymdirs.FarmRunTreeName)
+	default:
+		delete(c.runs, answer.RunID)
+	}
+	c.mu.Unlock()
+	if cancelled {
+		c.removeRunDir(dir)
+		return
+	}
+	c.send(farmwire.FrameLeaseAnswer, answer.RunID, answer)
+}
+
+// startRun starts the session of the granted run runID, whose tree the run's data frames then carry.
+// A start of a run that holds no grant, or of one already started, is ignored.
+func (c *connection) startRun(runID uint32, body []byte) {
+	var request farmwire.RunRequest
+	if err := json.Unmarshal(body, &request); err != nil {
+		logger.Warn("farmserve: a run request does not decode", "hub", c.dialer.pairing.Hub, "run", runID, "err", err)
+		c.cancelRun(runID)
+		// Sent aside, since a send can block on the peer.
+		c.dialer.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	run := c.runs[runID]
+	if run == nil || run.dir.path == "" || run.cancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(c.ctx)
+	run.cancel = cancel
+	tree := newSpool(filepath.Join(run.dir.path, lymdirs.FarmRunTmpName, spoolName))
+	// Registered before control returns, so the run's first data frame finds its receiver.
+	c.mux.Register(runID, tree.receive)
+	session := &runSession{
+		dir:    run.dir,
+		runner: c.dialer.opts.RunnerBinary,
+		output: farmwire.NewRunWriter(c.conn, runID),
+		freeMB: c.dialer.sched.freeMB,
+		after:  c.dialer.opts.After,
+		release: func() {
+			c.mux.Unregister(runID)
+			c.mu.Lock()
+			delete(c.runs, runID)
+			c.mu.Unlock()
+			c.dialer.sched.release(c.caller, runID)
+		},
+	}
+	c.dialer.running.Go(func() {
+		defer cancel()
+		defer tree.Close()
+		result, ok := session.run(ctx, request, tree)
+		c.sendRunEnd(runID, result, ok)
+	})
+}
+
+// cancelRun ends the run runID.
+// A started run's session releases what it holds; any other run's directory and slots are released here.
+func (c *connection) cancelRun(runID uint32) {
+	c.mu.Lock()
+	run := c.runs[runID]
+	if run == nil {
+		c.mu.Unlock()
+		return
+	}
+	if run.cancel != nil {
+		c.mu.Unlock()
+		run.cancel()
+		return
+	}
+	delete(c.runs, runID)
+	c.mu.Unlock()
+	c.removeRunDir(run.dir)
+	c.dialer.sched.cancel(c.caller, runID)
+}
+
+// removeRunDir removes the directory of a run that never started; a zero dir is no directory.
+func (c *connection) removeRunDir(dir runDir) {
+	if err := dir.remove(); err != nil {
+		logger.Warn("farmserve: a run directory is left behind", "dir", dir.path, "err", err)
+	}
+}
+
+// sendRunEnd ends the run for the caller, with result as its body, or with an empty one for a run that has none.
+func (c *connection) sendRunEnd(runID uint32, result farmwire.RunResult, ok bool) {
+	var body []byte
+	if ok {
+		encoded, err := json.Marshal(result)
+		if err != nil {
+			panic(err)
+		}
+		if len(encoded) <= farmwire.MaxFrameBytes {
+			body = encoded
+		} else {
+			logger.Warn("farmserve: a run's result does not fit a frame and is dropped", "run", runID, "bytes", len(encoded))
+		}
+	}
+	c.sendFrame(farmwire.Frame{Type: farmwire.FrameRunEnd, RunID: runID, Body: body})
+}
+
+// send sends message as the JSON body of a frame.
+func (c *connection) send(frameType farmwire.FrameType, runID uint32, message any) {
+	body, err := json.Marshal(message)
+	if err != nil {
+		panic(err)
+	}
+	c.sendFrame(farmwire.Frame{Type: frameType, RunID: runID, Body: body})
+}
+
+// sendFrame sends frame. A failed send is only logged, since it leaves the caller nothing to be told.
+func (c *connection) sendFrame(frame farmwire.Frame) {
+	if err := c.conn.Send(frame); err != nil {
+		logger.Debug("farmserve: a frame was not sent", "hub", c.dialer.pairing.Hub, "type", frame.Type, "run", frame.RunID, "err", err)
+	}
+}

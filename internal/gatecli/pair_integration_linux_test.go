@@ -4,7 +4,6 @@ package gatecli
 
 import (
 	"bytes"
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -30,6 +29,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -56,65 +56,19 @@ func requireMode(t *testing.T, path string, want fs.FileMode) {
 	}
 }
 
-// listenOnFreePort runs a farm listener on a loopback port until the test ends, and returns its address and files.
-// A port picked as free can be taken before the listener binds it, so a failed bind picks another.
-func listenOnFreePort(t *testing.T, token []byte) (string, farmlisten.Paths) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	for range 5 {
-		address := "127.0.0.1:" + strconv.Itoa(freePort(t))
-		paths := farmlisten.NewPaths(t.TempDir())
-		listened := make(chan error, 1)
-		go func() {
-			listened <- farmlisten.Run(ctx, farmlisten.Options{
-				Addr: address, Token: token, Paths: paths,
-				Candidates: func() []string { return []string{address} },
-				Register:   func() error { return nil },
-				Timing:     farmwire.DefaultTiming(),
-			})
-		}()
-		var record farmlisten.State
-		eventually(t, "the listener binds or fails to", func() bool {
-			read, found, err := farmlisten.ReadState(paths)
-			if err != nil {
-				t.Fatal(err)
-			}
-			record = read
-			return found
-		})
-		if record.BindCause != "" {
-			t.Logf("Run() error = %v; picking another port", <-listened)
-			continue
-		}
-		t.Cleanup(func() {
-			cancel()
-			if err := <-listened; err != nil {
-				t.Errorf("Run() error = %v", err)
-			}
-		})
-		return address, paths
-	}
-	t.Fatal("no port picked as free stayed free until the listener bound it")
-	return "", farmlisten.Paths{}
-}
-
 func TestStartScriptInstallsAndStartsTheServer(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	installDir := filepath.Dir(binary)
 	token := bytes.Repeat([]byte{7}, 32)
-	address, paths := listenOnFreePort(t, token)
-	held := func(farms int) func() bool {
-		return func() bool {
-			record, found, err := farmlisten.ReadState(paths)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return found && len(record.Farms) == farms
-		}
-	}
+	paths := farmlisten.NewPaths(t.TempDir())
+	opts, _ := farmkit.StartOnFreePort(t, paths, func(opts *farmlisten.Options) {
+		own := opts.Addr
+		opts.Token = token
+		opts.Candidates = func() []string { return []string{own} }
+	})
+	address := opts.Addr
 	pairing := farmwire.Pairing{
 		Hub: "hub", Token: hex.EncodeToString(token), SHA256: strings.Repeat("a", 64),
 		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: installDir, Candidates: []string{address},
@@ -134,7 +88,13 @@ func TestStartScriptInstallsAndStartsTheServer(t *testing.T) {
 
 	stderr, read := captureStderr(t)
 	server := lymbin.StartFarm(t, []string{"bash", script}, nil, stderr)
-	eventually(t, "the started server reaches the listener", held(1))
+	eventually(t, "the started server reaches the listener", func() bool {
+		record, found, err := farmlisten.ReadState(paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found && len(record.Farms) == 1
+	})
 	cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(server.Process.Pid) + "/cmdline")
 	if err != nil {
 		t.Fatalf("read the command line: %v; stderr %s", err, read())

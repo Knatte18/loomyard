@@ -5,10 +5,40 @@
 // A hub has one listener, held by a lock while it serves.
 // It proves and checks the farm token on every connection, and a peer that fails the proof is closed.
 // A farm then says Hello, is sent the caller's candidate addresses and stays connected until the connection ends.
-// One connection is held per farm machine, and a new one from the same machine replaces it.
+// One farm is held at a time.
+// A second one that connects meanwhile, of the same machine or another, is closed.
+// A farm that lost its connection is dropped once the connection fails, after which its redial is held.
+//
+// # Runs
+//
+// A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
+// A farm that speaks another protocol version is held but given no lease.
+// The output a client has not yet taken is buffered per run.
+// A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.
+// A lost connection ends every run on it with no result.
+// A run whose tree was still being sent is refused instead, since the farm had started nothing of it.
+//
+// # Gate calls
+//
+// Gate calls reach the farm only through the listener's unix socket, in the farm directory.
+// The socket carries farmwire.SocketMessage values as JSON, one lease and its run per connection.
+// A call whose protocol version differs is refused, as is one with no farm that can take it.
+// A call that closes its connection cancels its lease or run.
+// A socket path past the system's limit leaves the listener holding its farm with no socket.
+//
+// # Drain
+//
+// A listener told to drain refuses new leases and ends once no run is active.
+// A lease not yet granted, a grant with no run request and a run whose tree has not ended are refused at once.
+// None of them loses a started run, since the farm starts nothing before the tree ends.
+// A run whose tree has ended goes on until the farm or its call ends it.
+//
+// # State record
 //
 // The listener keeps a state record of its pid, its address and a digest of its token.
-// The record also says why the listener could not bind, and lists the farms connected to it.
+// The record also says why the listener could not bind, and holds the connected farm and its last queue report.
+// It names the last farm refused while another was held.
+// It counts the runs being relayed, and says why there is no socket and why the listener drains.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,
 // and the record is readable by its owner alone.

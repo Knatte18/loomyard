@@ -1,4 +1,4 @@
-// accept.go holds the accept loop and the handling of each farm connection.
+// accept.go holds the accept loop, the handling of each farm connection and the one farm held.
 
 package farmlisten
 
@@ -8,10 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -19,20 +17,48 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
-// hub holds the farms connected to one listener.
+// hub holds the farm connected to one listener, at most one at a time, and the gate calls that use it.
 type hub struct {
 	opts Options
 
-	// mu guards record and held.
+	// mu guards record, held, the runs of the held farm and clients.
 	mu     sync.Mutex
 	record State
-	held   map[string]heldFarm
+	// held is the connected farm, nil while none is.
+	held *heldFarm
+
+	// clients are the gate calls that lease or run.
+	clients map[*socketClient]clientPhase
+	// draining ends once the listener drains, with the refusal of a lease as its cause.
+	draining      context.Context
+	beginDraining context.CancelCauseFunc
+	// idle is closed once a draining listener has no gate call left to wait for.
+	idle chan struct{}
 }
 
-// heldFarm is one farm and the connection held to it.
+// newHub returns a hub with no farm and no gate call, whose state record starts as record.
+func newHub(opts Options, record State) *hub {
+	draining, beginDraining := context.WithCancelCause(context.Background())
+	return &hub{
+		opts: opts, record: record,
+		clients:  map[*socketClient]clientPhase{},
+		draining: draining, beginDraining: beginDraining,
+		idle: make(chan struct{}),
+	}
+}
+
+// heldFarm is one farm, the connection held to it and the runs on it.
 type heldFarm struct {
 	farm Farm
 	conn *farmwire.Conn
+	mux  *farmwire.Mux
+	// relays are the runs on the farm by run id; the hub's mu guards it and lastRunID.
+	relays    map[uint32]*runRelay
+	lastRunID uint32
+	// refused holds the machines of the farms refused while this one is held; the hub's mu guards it.
+	refused map[string]bool
+	// lost is closed once the farm is dropped.
+	lost chan struct{}
 }
 
 // accept serves every connection listener accepts until ctx ends, and returns once they have all ended.
@@ -57,6 +83,7 @@ func accept(ctx context.Context, listener net.Listener, farms *hub) error {
 }
 
 // serve proves the peer on raw, reads its Hello, sends it the candidates and holds it until the connection ends.
+// A peer that arrives while another farm is held is closed instead.
 func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	remote := raw.RemoteAddr().String()
 	conn, err := farmwire.Handshake(ctx, raw, farmwire.RoleCaller, h.opts.Token, rand.Reader, h.opts.Timing)
@@ -79,12 +106,47 @@ func (h *hub) serve(ctx context.Context, raw net.Conn) {
 		logger.Warn("farmlisten: a farm was closed before it was held", "remote", remote, "err", err)
 		return
 	}
-	h.hold(farm, conn)
+	held, ok := h.hold(farm, conn)
+	if !ok {
+		return
+	}
 	logger.Info("farmlisten: a farm connected", "machine", farm.Machine, "remote", remote)
-	// A frame past the greeting asks for nothing the listener serves.
-	err = farmwire.NewMux(conn).Serve(func(farmwire.Frame) {})
-	h.drop(farm.Machine, conn)
+	err = held.mux.Serve(func(frame farmwire.Frame) { h.control(held, frame) })
+	h.drop(held)
 	logger.Info("farmlisten: a farm's connection ended", "machine", farm.Machine, "err", err)
+}
+
+// control takes a frame of held that belongs to no run's receiver:
+// a queue report goes to the state record and a lease answer to the lease that waits for it.
+// Any other frame is dropped.
+func (h *hub) control(held *heldFarm, frame farmwire.Frame) {
+	switch frame.Type {
+	case farmwire.FrameQueueReport:
+		var report farmwire.QueueReport
+		if err := json.Unmarshal(frame.Body, &report); err != nil {
+			logger.Warn("farmlisten: a queue report does not decode", "machine", held.farm.Machine, "err", err)
+			return
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.record.Queue = &report
+		h.writeRecord()
+	case farmwire.FrameLeaseAnswer:
+		var answer farmwire.LeaseAnswer
+		if err := json.Unmarshal(frame.Body, &answer); err != nil {
+			logger.Warn("farmlisten: a lease answer does not decode", "machine", held.farm.Machine, "err", err)
+			return
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if relay := held.relays[answer.RunID]; relay != nil {
+			// A second answer to one request finds the first still there and is dropped.
+			select {
+			case relay.answer <- answer:
+			default:
+			}
+		}
+	}
 }
 
 // greet reads the farm's Hello from conn and answers with the candidates.
@@ -112,34 +174,50 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, error) {
 	}, nil
 }
 
-// hold makes conn the machine's one held connection, closing an earlier one.
-func (h *hub) hold(farm Farm, conn *farmwire.Conn) {
+// hold makes farm on conn the held farm.
+// While another is held it records farm as refused and reports false, and the caller closes conn.
+func (h *hub) hold(farm Farm, conn *farmwire.Conn) (*heldFarm, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if earlier, ok := h.held[farm.Machine]; ok {
-		earlier.conn.Close()
+	if h.held != nil {
+		// A refused farm redials about once a second, so only a machine's first refusal is news.
+		log := logger.Warn
+		if h.held.refused[farm.Machine] {
+			log = logger.Debug
+		}
+		h.held.refused[farm.Machine] = true
+		log("farmlisten: a farm is refused while another is held",
+			"refused", farm.Machine, "held", h.held.farm.Machine)
+		h.record.Refused = &RefusedFarm{Machine: farm.Machine, At: time.Now().UTC()}
+		h.writeRecord()
+		return nil, false
 	}
-	h.held[farm.Machine] = heldFarm{farm: farm, conn: conn}
-	h.writeFarms()
+	h.held = &heldFarm{
+		farm: farm, conn: conn, mux: farmwire.NewMux(conn),
+		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
+	}
+	h.record.Farms = []Farm{farm}
+	h.writeRecord()
+	return h.held, true
 }
 
-// drop forgets the machine's farm when conn is still the connection held for it.
-func (h *hub) drop(machine string, conn *farmwire.Conn) {
+// drop forgets the held farm and its queue, and ends every run on it with no result.
+func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.held[machine].conn != conn {
-		return
+	h.held = nil
+	h.record.Farms, h.record.Queue = []Farm{}, nil
+	h.writeRecord()
+	relays := held.relays
+	held.relays = nil
+	close(held.lost)
+	h.mu.Unlock()
+	for _, relay := range relays {
+		relay.close()
 	}
-	delete(h.held, machine)
-	h.writeFarms()
 }
 
-// writeFarms writes the held farms to the state record; the caller holds mu.
-func (h *hub) writeFarms() {
-	h.record.Farms = []Farm{}
-	for _, machine := range slices.Sorted(maps.Keys(h.held)) {
-		h.record.Farms = append(h.record.Farms, h.held[machine].farm)
-	}
+// writeRecord writes the state record; the caller holds mu.
+func (h *hub) writeRecord() {
 	if err := writeState(h.opts.Paths, h.record); err != nil {
 		logger.Warn("farmlisten: the state record is not updated", "path", h.opts.Paths.State, "err", err)
 	}

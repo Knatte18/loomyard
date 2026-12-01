@@ -1,0 +1,319 @@
+// farmattempt.go runs one attempt of a tier on the farm from the caller's end.
+// The caller renders the commands and sends them with the worktree's tree, the farm runs them,
+// and the caller's counter reads their raw output into the record.
+
+package gatecli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gaterun"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// farmDroppedEnv names the variables that reach a user session bus, which no farm command gets:
+// a command that sees one starts in a scope of that bus, which rewrites `$$` in its line.
+var farmDroppedEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
+
+// farmLease is a grant of slots on the farm that runs one tree and its commands.
+type farmLease interface {
+	// Run starts request under the lease with the tree that tree writes, and copies the run's output to output.
+	// It reports false with no error for a run that ended with no result.
+	Run(ctx context.Context, request farmwire.RunRequest, tree func(io.Writer) error, output io.Writer) (farmwire.RunResult, bool, error)
+	// Answer returns the grant: the slots, the farm's machine name and the directory on it the tree is unpacked into.
+	Answer() farmwire.LeaseAnswer
+	// Release gives the lease up, which ends a run still under it.
+	Release() error
+}
+
+// farmTree is the caller's worktree as a farm attempt sends it.
+type farmTree interface {
+	// Identity returns the worktree's commit and whether it holds uncommitted changes.
+	Identity() (buildvcs.Identity, error)
+	// Excludes returns the patterns of the worktree's `info/exclude` and of its `core.excludesFile`.
+	Excludes() (info, global []string, err error)
+	// Write writes the worktree's files to w as a tar stream.
+	Write(w io.Writer) error
+}
+
+// worktreeTree is the farmTree of the git worktree at root.
+type worktreeTree struct {
+	root string
+}
+
+// Identity implements farmTree.
+func (t worktreeTree) Identity() (buildvcs.Identity, error) {
+	repo := gitrepo.New(t.root)
+	revision, err := repo.CurrentSHA()
+	if err != nil {
+		return buildvcs.Identity{}, fmt.Errorf("read the commit of %s: %w", t.root, err)
+	}
+	modified, err := repo.HasUncommittedChanges()
+	if err != nil {
+		return buildvcs.Identity{}, fmt.Errorf("read the changes of %s: %w", t.root, err)
+	}
+	return buildvcs.Identity{Revision: revision, Modified: modified}, nil
+}
+
+// Excludes implements farmTree.
+func (t worktreeTree) Excludes() (info, global []string, err error) {
+	return gitrepo.New(t.root).ExcludePatterns()
+}
+
+// Write implements farmTree.
+func (t worktreeTree) Write(w io.Writer) error {
+	return gitrepo.New(t.root).WriteWorktreeTar(w)
+}
+
+// farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
+// env is the call's environment, and treeDir is the directory on the farm that the worktree is unpacked into.
+// It returns the request and the commands as rendered for the caller, which a run record names.
+// In the request, a run directory and an env value under the worktree are rewritten under treeDir,
+// and no command gets a variable that reaches a user session bus.
+// A non-empty third result is why the tier must run on this machine, with no request.
+// The request leaves the exclude patterns to the caller.
+func farmRunRequest(ctx context.Context, run tierRun, env []string, request testRequest, treeDir string, identity buildvcs.Identity) (farmwire.RunRequest, []string, string) {
+	commandEnv := tierCommandEnv(run, env, request)
+	sentEnv := farmEnv(commandEnv, request.root, treeDir)
+	var commands []string
+	var sent []farmwire.TierCommand
+	for _, invocation := range run.invocations {
+		dir := resolveRunDir(request.root, invocation.dir)
+		farmDir, inside := pathOnFarm(request.root, treeDir, dir)
+		if !inside {
+			return farmwire.RunRequest{}, nil, fmt.Sprintf("the dir %s of %s lies outside the worktree %s", dir, tierName(run.number), request.root)
+		}
+		testTargets := invocation.targets
+		if strings.Contains(run.tier.Command, gateslot.TestTargetsPlaceholder) {
+			testTargets = tierTestTargets(ctx, request.goBinary, dir, run, invocation.targets, commandEnv)
+			if len(testTargets) == 0 {
+				printLine(request.stderr, fmt.Sprintf("gate test: no package of %s in %s holds a %s test, so the command of %s does not run there", strings.Join(invocation.targets, " "), dir, tierName(run.number), tierName(run.number)))
+				continue
+			}
+		}
+		command, err := renderTierCommand(run.number, run.tier, invocation.targets, testTargets, invocation.terms, run.args)
+		if err != nil {
+			return farmwire.RunRequest{}, nil, err.Error()
+		}
+		commands = append(commands, command)
+		sent = append(sent, farmwire.TierCommand{Line: command, Dir: farmDir})
+	}
+	return farmwire.RunRequest{
+		Tier:             tierName(run.number),
+		Commands:         sent,
+		Env:              sentEnv,
+		BusyQuitSeconds:  wholeSeconds(request.busyQuit),
+		MemoryQuitBytes:  request.memoryQuit,
+		SamplePeriod:     request.samplePeriod,
+		Watching:         request.watching,
+		MemoryGuarding:   request.memoryGuarding,
+		PipeWaitDelay:    request.pipeWaitDelay,
+		TimeoutSeconds:   wholeSeconds(tierTimeout(run, request)),
+		GraceSeconds:     wholeSeconds(request.farmGrace),
+		Prebuild:         needsPrebuiltLym(run, request.root),
+		PrebuildParallel: run.tier.Parallel,
+		Revision:         identity.Revision,
+		Modified:         identity.Modified,
+	}, commands, ""
+}
+
+// tierTimeout returns the bound gate.tiers.<tier>.timeout_min puts on run.
+func tierTimeout(run tierRun, request testRequest) time.Duration {
+	return time.Duration(run.tier.TimeoutMin) * request.timeoutUnit
+}
+
+// wholeSeconds returns d in seconds, rounded up, so a short bound never reads as none.
+func wholeSeconds(d time.Duration) int {
+	return int((d + time.Second - 1) / time.Second)
+}
+
+// pathOnFarm returns where the absolute path file under root lies under treeDir on the farm.
+// It reports false for a path outside root.
+func pathOnFarm(root, treeDir, file string) (string, bool) {
+	if !filepath.IsAbs(file) {
+		return "", false
+	}
+	relative, err := filepath.Rel(root, file)
+	if err != nil || !filepath.IsLocal(relative) {
+		return "", false
+	}
+	return path.Join(treeDir, filepath.ToSlash(relative)), true
+}
+
+// farmEnv returns env as a farm command gets it:
+// without the farmDroppedEnv variables, and with every value that names a path under root rewritten under treeDir.
+func farmEnv(env []string, root, treeDir string) []string {
+	sent := make([]string, 0, len(env))
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		if slices.Contains(farmDroppedEnv, name) {
+			continue
+		}
+		if farmPath, inside := pathOnFarm(root, treeDir, value); inside {
+			entry = name + "=" + farmPath
+		}
+		sent = append(sent, entry)
+	}
+	return sent
+}
+
+// runFarmAttempt runs run once on the farm under lease, with the worktree that tree sends.
+// env is the call's environment, and the output goes to out and the result's log as a local run's does.
+// The attempt is bounded by the tier's timeout, twice request.farmGrace and request.farmSetup.
+// That bound counts from when the tree has been sent.
+// A result with fallback set says nothing ran, so the tier can still run on this machine; it carries no record.
+// A result with noVerdict set judged no code: the run gave no result in time, ran short of free space,
+// or the farm could not run it.
+// The caller releases the lease.
+func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []string, request testRequest, lease farmLease, tree farmTree) tierResult {
+	granted := time.Now()
+	answer := lease.Answer()
+
+	identity, err := tree.Identity()
+	if err != nil {
+		return tierResult{fallback: err.Error()}
+	}
+	info, global, err := tree.Excludes()
+	if err != nil {
+		return tierResult{fallback: err.Error()}
+	}
+	farmRequest, commands, localReason := farmRunRequest(ctx, run, env, request, answer.Tree, identity)
+	if localReason != "" {
+		return tierResult{fallback: localReason}
+	}
+	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
+	// The request travels as one frame, so one over the cap could never reach the farm.
+	encoded, err := json.Marshal(farmRequest)
+	if err != nil {
+		panic(err)
+	}
+	if len(encoded) > farmwire.MaxFrameBytes {
+		return tierResult{fallback: fmt.Sprintf("the run request of %d bytes is over the farm's cap of %d bytes", len(encoded), farmwire.MaxFrameBytes)}
+	}
+
+	var logBuffer bytes.Buffer
+	counter, err := newCounter(run.tier.Counter, io.MultiWriter(out, &logBuffer))
+	if err != nil {
+		return tierResult{refusal: fmt.Sprintf("gate test: %v; way forward: fix the counter of %s with \"lym config gate\" from the prime%s", err, tierName(run.number), roleClause)}
+	}
+	tierEnv := slices.Concat(env, renderTierEnv(run.tier))
+	envLine, trimpathNote := "", ""
+	if len(run.invocations) > 0 {
+		envLine = envOverrideLine(tierName(run.number), renderTierEnv(run.tier), request.sessionEnv)
+		trimpathNote = trimpathLine(tierName(run.number), tierEnv)
+	}
+	if envLine != "" {
+		printLine(request.stderr, envLine)
+		logBuffer.WriteString(envLine + "\n")
+	}
+	if trimpathNote != "" {
+		logBuffer.WriteString(trimpathNote + "\n")
+	}
+
+	timeout := tierTimeout(run, request)
+	allowance := timeout + 2*request.farmGrace + request.farmSetup
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var transfer time.Duration
+	sendTree := func(w io.Writer) error {
+		sending := time.Now()
+		if err := tree.Write(w); err != nil {
+			return fmt.Errorf("send the worktree to the farm: %w", err)
+		}
+		transfer = time.Since(sending)
+		// The deadline starts here, so the time the tree takes to send never eats into the run's.
+		bounded, stopBound := withTimeoutMin(runCtx, allowance, elapsedSinceNow(), time.After)
+		context.AfterFunc(bounded, func() {
+			stopBound()
+			if errors.Is(context.Cause(bounded), errTimeoutMinPassed) {
+				cancel(errTimeoutMinPassed)
+			}
+		})
+		return nil
+	}
+
+	result, finished, err := lease.Run(runCtx, farmRequest, sendTree, counter)
+	expired := errors.Is(context.Cause(runCtx), errTimeoutMinPassed)
+
+	var noVerdict string
+	switch {
+	case finished && result.LowFreeSpace:
+		noVerdict = "the farm ran short of free space during the run"
+	case finished && result.Refusal != "":
+		noVerdict = "the farm could not run it: " + result.Refusal
+	case finished:
+	case expired:
+		noVerdict = fmt.Sprintf("the farm sent no result within %s of the tree", allowance)
+	case ctx.Err() != nil:
+		noVerdict = "the call was cancelled"
+	case err != nil:
+		return tierResult{fallback: err.Error()}
+	default:
+		noVerdict = "the farm run ended with no result"
+	}
+
+	var farm tierResult
+	if noVerdict != "" {
+		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
+	} else {
+		stops := gaterun.Stops{ProcessCap: result.ProcessCap, MemoryCap: result.MemoryCap}
+		for _, kill := range result.GuardKills {
+			stops.GuardKills = append(stops.GuardKills, gaterun.GuardKill{Line: kill.Line, SlicePressure: kill.SlicePressure})
+			// The kill's line is in the farm's output; a local guard also prints it here as it kills.
+			printLine(request.stderr, kill.Line)
+		}
+		farm = finishTierRun(run, request, counter, tierEnd{
+			started: granted, exit: result.ExitCode, commands: commands, stops: stops,
+			timedOut: result.TimedOut, timeout: timeout, trimpathNote: trimpathNote,
+		}, &logBuffer)
+		if line := result.StrayFiles; line != "" {
+			farm.log = append(farm.log, line+"\n"...)
+			printLine(request.stderr, line)
+			farm.causes = append(farm.causes, line)
+			farm.strayLine = line
+			if farm.record.ExitCode == 0 {
+				farm.record.ExitCode = 1
+				farm.record.Outcome = "failed"
+			}
+		}
+	}
+	farm.record.Host = answer.Machine
+	farm.record.TransferSec = transfer.Seconds()
+	return farm
+}
+
+// noVerdictResult is the result of a farm attempt of run that judged no code, for the cause given.
+// Its record holds no test count and no failed test, and its exit code is 1, so it never reads as a pass.
+// granted is when the attempt's lease was granted, and logBuffer holds the output so far.
+func noVerdictResult(run tierRun, request testRequest, counter counter, commands []string, granted time.Time, cause string, logBuffer *bytes.Buffer) tierResult {
+	if err := counter.Flush(); err != nil {
+		logger.Warn("gate test: could not flush the tier's output", "tier", tierName(run.number), "cause", err)
+	}
+	line := fmt.Sprintf("gate test: %s on the farm has no verdict: %s", tierName(run.number), cause)
+	logBuffer.WriteString(line + "\n")
+	printLine(request.stderr, line)
+	end := time.Now()
+	record := gateslot.RunRecord{
+		Tier: run.number, ScopeForm: run.scopeForm, Slots: run.tier.Slots, GuardStep: run.guardStep,
+		Command: strings.Join(commands, "; "), Start: granted, End: end, WallSec: end.Sub(granted).Seconds(),
+		ExitCode: 1, Outcome: gateslot.OutcomeNoVerdict,
+	}
+	if len(run.invocations) > 0 {
+		record.RunDir = resolveRunDir(request.root, run.invocations[0].dir)
+	}
+	return tierResult{record: record, log: logBuffer.Bytes(), noVerdict: line, causes: []string{line}}
+}

@@ -51,9 +51,11 @@ func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Co
 // listening starts a listener of its own and returns its address and files.
 func listening(t *testing.T) (string, farmlisten.Paths) {
 	t.Helper()
-	address, paths := freeAddress(t), farmlisten.NewPaths(t.TempDir())
-	startListener(t, listenerOptions(address, paths, "10.0.0.1:7"))
-	return address, paths
+	paths := farmlisten.NewPaths(t.TempDir())
+	opts, _ := startOnFreePort(t, paths, func(opts *farmlisten.Options) {
+		opts.Candidates = func() []string { return []string{"10.0.0.1:7"} }
+	})
+	return opts.Addr, paths
 }
 
 func TestRun(t *testing.T) {
@@ -191,20 +193,5 @@ func TestRun(t *testing.T) {
 
 		conn.Close()
 		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
-	})
-
-	t.Run("ASecondConnectionOfAMachineReplacesTheFirst", func(t *testing.T) {
-		t.Parallel()
-		address, paths := listening(t)
-		first, _ := connectFarm(t, address, "septim", 3)
-		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-
-		connectFarm(t, address, "septim", 4)
-
-		if _, err := first.Receive(); !errors.Is(err, io.EOF) {
-			t.Errorf("Receive() on the first connection = %v; want end of stream", err)
-		}
-		// The record holds the farm once, as its second connection told it.
-		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Farms[0].Slots == 4 })
 	})
 }

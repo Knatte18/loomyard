@@ -1,0 +1,198 @@
+// attempt.go runs one whole attempt of a tier: the prebuild, the commands under their guards and the stray-file check.
+
+package gaterun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os/exec"
+	"slices"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// Attempt is what one attempt of a tier runs and what bounds it.
+type Attempt struct {
+	// Tier is the tier's label, which the commands' logs and lines name.
+	Tier string
+	// Commands run in this order.
+	// Each carries its line, directory and whole environment; RunAttempt sets its Tier and Output.
+	// None carries a memory limit.
+	Commands []Command
+	// Guards bound every command; RunAttempt sets Stderr.
+	// PipeWaitDelay bounds the prebuild's output too.
+	Guards Guards
+	// Timeout bounds the prebuild and the commands together.
+	Timeout time.Duration
+	// Root is the worktree whose new untracked files fail the stray-file check.
+	Root string
+	// BuildRoot is the directory whose `cmd/lym` is built before the commands; empty builds nothing.
+	BuildRoot string
+	// GoBinary builds it.
+	GoBinary string
+	// Parallel is the build's `-p` value.
+	Parallel int
+	// StoreDir keeps the built binary under a name from its content; empty keeps it only for this attempt.
+	StoreDir string
+	// BuildEnv is the build's whole environment; nil leaves it the process's.
+	BuildEnv []string
+	// BuildFlags are further flags of the build.
+	BuildFlags []string
+}
+
+// AttemptResult is how one attempt ended.
+type AttemptResult struct {
+	// Refusal is why the attempt could not run, empty for one that did.
+	Refusal string
+	// Started reports whether the shell of the last command tried started.
+	Started bool
+	// ExitCode is 0 for a passing attempt, and otherwise the failing command's own code.
+	// A command that a crash signal ended reads as 128 plus the signal's number.
+	// An attempt that timed out or was cancelled reads as 1.
+	ExitCode int
+	// Stops is what the guards stopped.
+	Stops Stops
+	// TimedOut reports that the attempt's timeout ended it.
+	TimedOut bool
+	// StrayLine names the untracked files the commands left under the root, empty when they left none.
+	StrayLine string
+	// PrebuildSeconds and CommandSeconds are the time spent on the build and in the commands.
+	PrebuildSeconds float64
+	CommandSeconds  float64
+}
+
+// RunAttempt prebuilds `lym` when the attempt asks, then runs its commands in order under its guards and timeout.
+// It writes the commands' output and the guards' lines to output.
+// It stops at the first command that exits non-zero, that a guard stopped or that the context ended.
+// A command finds the prebuilt binary through gateslot.PrebuiltLymEnv.
+// A failed build and a shell that could not start are reported as a Refusal.
+func RunAttempt(ctx context.Context, attempt Attempt, output io.Writer) AttemptResult {
+	before, listed := UntrackedFiles(attempt.Root)
+	bounded, cancel := context.WithTimeout(ctx, attempt.Timeout)
+	defer cancel()
+	// timedOut reports that the attempt's own bound ended the context, not the caller.
+	timedOut := func() bool {
+		return ctx.Err() == nil && errors.Is(bounded.Err(), context.DeadlineExceeded)
+	}
+
+	var result AttemptResult
+	var prebuiltEntry string
+	if attempt.BuildRoot != "" {
+		started := time.Now()
+		bin, cleanup, err := PrebuildLym(bounded, attempt.GoBinary, attempt.BuildRoot, attempt.Parallel, attempt.StoreDir, attempt.Guards.PipeWaitDelay, attempt.BuildEnv, attempt.BuildFlags)
+		result.PrebuildSeconds = time.Since(started).Seconds()
+		if err != nil {
+			if bounded.Err() != nil {
+				result.ExitCode = 1
+				result.TimedOut = timedOut()
+				return result
+			}
+			result.Refusal = fmt.Sprintf("gate test: cannot build lym for the tier: %v; way forward: fix the build, then re-run the same command", err)
+			return result
+		}
+		defer cleanup()
+		if bin != "" {
+			prebuiltEntry = gateslot.PrebuiltLymEnv + "=" + bin
+		}
+	}
+
+	// One writer for the command's pipe and the guards' lines, which are written concurrently.
+	shared := &syncWriter{writer: output}
+	guards := attempt.Guards
+	guards.Stderr = shared
+
+	started := time.Now()
+	completed := 0
+	for _, command := range attempt.Commands {
+		command.Tier = attempt.Tier
+		command.Output = shared
+		if prebuiltEntry != "" {
+			command.Env = append(slices.Clone(command.Env), prebuiltEntry)
+		}
+		outcome := RunCommand(bounded, command, guards)
+		result.Started = outcome.Started
+		result.Stops = outcome.Stops
+		result.ExitCode = TierExitCode(outcome.WaitErr)
+		logger.Info("gate test: tier command ended", "tier", attempt.Tier, "exit", result.ExitCode, "error", outcome.WaitErr)
+		if !outcome.Started && bounded.Err() == nil {
+			return AttemptResult{
+				Refusal:         fmt.Sprintf("gate test: could not start the shell for %s in %s: %v; way forward: make the tier's dir an existing directory and put the platform shell on PATH, then re-run the same command", attempt.Tier, command.Dir, outcome.WaitErr),
+				PrebuildSeconds: result.PrebuildSeconds,
+			}
+		}
+		if result.ExitCode == 0 {
+			completed++
+		}
+		if result.ExitCode != 0 || bounded.Err() != nil || result.Stops.Stopped() {
+			break
+		}
+	}
+	result.CommandSeconds = time.Since(started).Seconds()
+
+	// A context that ended between two commands leaves the rest unrun, which is no pass.
+	unfinished := result.ExitCode != 0 || completed < len(attempt.Commands)
+	if timedOut() && unfinished {
+		result.TimedOut = true
+		result.ExitCode = 1
+	}
+	if ctx.Err() != nil && unfinished {
+		result.ExitCode = 1
+	}
+	if listed {
+		result.StrayLine = StrayLine(before, attempt.Root, attempt.Tier)
+	}
+	return result
+}
+
+// CrashSignals names the signals a test runner dies of when it crashes, as opposed to being stopped from outside:
+// an abort, a bad instruction, a trap, a bus or segmentation fault and a floating-point fault.
+var CrashSignals = map[syscall.Signal]string{
+	syscall.SIGABRT: "SIGABRT",
+	syscall.SIGILL:  "SIGILL",
+	syscall.SIGTRAP: "SIGTRAP",
+	syscall.SIGBUS:  "SIGBUS",
+	syscall.SIGSEGV: "SIGSEGV",
+	syscall.SIGFPE:  "SIGFPE",
+}
+
+// TierExitCode returns the exit code of a finished tier command from the error of its wait, 0 when it is nil.
+// A command a crash signal ended reads as 128 plus the signal's number, as a shell reports it,
+// so a test runner that died of one reads as a runner crash.
+// Any other command that did not exit normally reads as 1.
+func TierExitCode(waitErr error) int {
+	if waitErr == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(waitErr, &exitErr) {
+		return 1
+	}
+	if code := exitErr.ExitCode(); code >= 0 {
+		return code
+	}
+	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		if _, crash := CrashSignals[status.Signal()]; crash {
+			return 128 + int(status.Signal())
+		}
+	}
+	return 1
+}
+
+// syncWriter serializes the writes of concurrent writers to one writer.
+type syncWriter struct {
+	mu     sync.Mutex
+	writer io.Writer
+}
+
+// Write implements io.Writer.
+func (w *syncWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.writer.Write(p)
+}

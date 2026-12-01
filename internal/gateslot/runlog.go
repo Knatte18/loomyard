@@ -57,6 +57,9 @@ var (
 	tierDiscoveredPattern = regexp.MustCompile(`^gate test: tier\d+ .* discovered (\d+) passed \d+ failed \d+ skipped \d+ wall \S+s exit -?\d+ log .*$`)
 )
 
+// OutcomeNoVerdict is the Outcome of a run on another machine that judged no code.
+const OutcomeNoVerdict = "no-verdict"
+
 // RunRecord is the diagnostic record of one tier run.
 // It is a domain log: no run reads it to proceed.
 type RunRecord struct {
@@ -80,9 +83,14 @@ type RunRecord struct {
 	WallSec   float64   `json:"wall_seconds"`
 	ExitCode  int       `json:"exit_code"`
 	TimedOut  bool      `json:"timed_out"`
-	// Outcome is "passed" or "failed".
+	// Outcome is "passed", "failed" or OutcomeNoVerdict.
+	// A farm attempt that ended with no result, or ran short of free space, has no verdict.
 	Outcome   string `json:"outcome"`
 	GuardStep bool   `json:"guard_step"`
+	// Host is the machine name the tier ran on, empty for a record that names none.
+	Host string `json:"host,omitempty"`
+	// TransferSec is the seconds a farm attempt spent sending the tree.
+	TransferSec float64 `json:"transfer_seconds,omitempty"`
 	// Carried is set for a tier the green record held green over an unchanged tree.
 	// The tier took no slot and ran no command.
 	Carried bool `json:"carried,omitempty"`
@@ -139,6 +147,14 @@ func (r RunRecord) SlotWaitSeconds() float64 {
 		held = r.Start
 	}
 	return held.Sub(r.WaitStart).Seconds()
+}
+
+// HostOr returns the machine the run ran on, or caller for a record that names none.
+func (r RunRecord) HostOr(caller string) string {
+	if r.Host == "" {
+		return caller
+	}
+	return r.Host
 }
 
 // TestFailure is one failed test of a tier run.

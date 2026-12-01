@@ -48,6 +48,12 @@ const defaultPreTierCeiling = 10 * time.Minute
 // The delay is long enough for a burst of short-lived processes elsewhere to end.
 const defaultRerunDelay = 10 * time.Second
 
+// defaultFarmGrace is how much longer than a tier's timeout the farm waits before it ends a run.
+const defaultFarmGrace = 30 * time.Second
+
+// defaultFarmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
+const defaultFarmSetup = 2 * time.Minute
+
 // Command builds the cobra command tree for the gate module.
 func Command() *cobra.Command {
 	return newCommand(defaultGoBinary, defaultSamplePeriod, defaultPreTierCeiling, time.Minute, defaultRerunDelay, defaultPipeWaitDelay, defaultDetachSeams())
@@ -113,6 +119,7 @@ Examples:
 			}
 			request := testRequest{
 				goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit, rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay,
+				farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup,
 				stderr: cmd.ErrOrStderr(), dir: dir, tags: tags, gate: gate, tiers: tiers, cards: cards, mainPackages: mainPackages, base: base, all: all, guards: guards, targets: args,
 				upto: upto, uptoGiven: cmd.Flags().Changed("upto"), stopOnFail: stopOnFail, copies: copies, noCarry: noCarry, diff: diff, tier0Base: tier0Base,
 				phase: phaseFrom(cmd.Context()), runAgent: os.Getenv(agentname.StrandNameEnv) != "",
@@ -171,6 +178,10 @@ type testRequest struct {
 	rerunDelay time.Duration
 	// pipeWaitDelay is how long a tier's or the build's output is still read after its shell exits.
 	pipeWaitDelay time.Duration
+	// farmGrace is how much longer than a tier's timeout the farm waits before it ends a run.
+	farmGrace time.Duration
+	// farmSetup is what a farm attempt's deadline allows the farm to unpack the tree and set up its repository.
+	farmSetup time.Duration
 	// niceness is the nice value of a tier's or the build's shell on Unix; 0 is the default.
 	niceness int
 	// stderr receives the verb's lines beside its output:

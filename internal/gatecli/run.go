@@ -171,6 +171,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	exe.green = greenForCall(green, request)
 	exe.request.runsLive = request.noCarry || request.copies > 0 || (request.gate != "" && !cfg.Gates[request.gate].Reuses())
 
+	if inHub && cfg.Farm.Enabled && cfg.Farm.Listen != "" {
+		if err := ensureFarmListener(location); err != nil {
+			printLine(request.stderr, fmt.Sprintf("gate test: cannot start the farm listener, so the tiers run on this machine: %v", err))
+		}
+	}
+
 	env := gateEnv(os.Environ(), hubEnv)
 	watching, reason := gaterun.WatchdogApplies(request.busyQuit, request.args, os.Getenv(enclosingGateEnv), proc.IsAncestor)
 	logger.Info("gate test: CPU watchdog decision", "applies", watching, "reason", reason)
@@ -385,6 +391,8 @@ type runEnd struct {
 	pressureStop bool
 	// log is the log path of the run's record, empty for a run that wrote none.
 	log string
+	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
+	fallback string
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -627,6 +635,13 @@ type execution struct {
 	slotClock func() time.Time
 	// executor runs each attempt of a tier run inside its slots; nil runs it locally.
 	executor executor
+	// farmLeaser asks for farm slots; nil asks the hub's farm listener.
+	farmLeaser farmLeaser
+	// startReported is set when a farm run that ran nothing has told the observer the tier run started.
+	// The run of it on local slots then reports no second start.
+	startReported bool
+	// listUntracked lists the untracked files a local attempt is checked against; nil means gaterun.UntrackedFiles.
+	listUntracked func(root string) (map[string]bool, bool)
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.
@@ -683,7 +698,8 @@ func (e *execution) runGuard(planned tierRun) runEnd {
 
 // runGreenAware subtracts what the green record holds green from run.
 // It reports run as carried when nothing is left.
-// Otherwise it runs the rest inside the tier's slots and records a pass.
+// Otherwise it runs the rest and records a pass.
+// The rest runs on the farm when the run may go there, and inside the tier's local slots when not.
 // A module carried over an inert-only diff gets its whole entry for the current tree before the run goes on.
 // The first slotted tier that opts into the build runs the call's build step inside its slots, before its own command.
 func (e *execution) runGreenAware(run tierRun) runEnd {
@@ -697,25 +713,40 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		run.invocations = plan.invocations
 		run.reusedFrom = plan.reusedFrom
 	}
-	end := e.runWithSlots(run, false, func(env []string, wait slotWait) tierResult {
-		if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
-			if result, ok := e.runBuild(run, env); !ok {
-				return result
+	var end runEnd
+	onFarm := farmRoute(e.cfg, run, e)
+	if onFarm {
+		wait := slotWait{start: e.slotNow()}
+		lease, cause := e.acquireFarm(run)
+		if lease != nil {
+			end = e.runFarm(run, lease, wait)
+			cause = end.fallback
+			e.startReported = cause != ""
+		}
+		if cause != "" {
+			onFarm = false
+			if e.ctx.Err() == nil {
+				printLine(e.request.stderr, fmt.Sprintf("gate test: %s runs on this machine, not the farm: %s", runLabel(run), cause))
 			}
 		}
-		before, listed := untrackedBeforeRun(run, e.request.root)
-		var attempter executor = localExecutor{}
-		if e.executor != nil {
-			attempter = e.executor
-		}
-		return retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
-			return attempter.attempt(e.ctx, e.out, run, env, e.request, before, listed)
-		}, func(first tierResult) {
-			first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
-			first.record.ReusedFrom = run.reusedFrom
-			e.writeRecord(first.record, first.log, tierName(run.number))
+	}
+	if !onFarm {
+		end = e.runWithSlots(run, false, func(env []string, wait slotWait) tierResult {
+			if run.tier.SharedBuild && !run.guardStep && !run.vetStep && !e.buildDone {
+				if result, ok := e.runBuild(run, env); !ok {
+					return result
+				}
+			}
+			before, listed := e.untrackedFiles(run)
+			return retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
+				return e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed)
+			}, func(first tierResult) {
+				first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
+				first.record.ReusedFrom = run.reusedFrom
+				e.writeRecord(first.record, first.log, tierName(run.number))
+			})
 		})
-	})
+	}
 	if end.code == 0 && !end.halt && e.green != nil {
 		e.green.recordPass(e.ctx, run, run.invocations, plan, e.env, end.log, time.Now())
 	}
@@ -745,6 +776,8 @@ func (e *execution) reportCarried(run tierRun, reusedFrom []string) runEnd {
 func (e *execution) runWithSlots(run tierRun, empty bool, body func(env []string, wait slotWait) tierResult) runEnd {
 	wait := slotWait{start: e.slotNow()}
 	env := e.env
+	startReported := e.startReported
+	e.startReported = false
 	copying := e.request.copies > 0 && !empty && !run.vetStep && !run.guardStep
 	if copying && e.inherited {
 		return runEnd{code: output.Err(e.out, "gate test: --copies needs a lease of its own, and this call runs inside a slot an enclosing gate run holds; way forward: run the call outside a held gate slot, then re-run the same command"), halt: true}
@@ -778,7 +811,7 @@ func (e *execution) runWithSlots(run tierRun, empty bool, body func(env []string
 	if e.request.phase != nil {
 		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
 	}
-	if e.request.observer.Started != nil {
+	if e.request.observer.Started != nil && !startReported {
 		e.request.observer.Started(run.number)
 	}
 	return e.report(run, body(env, wait), wait)
@@ -802,8 +835,14 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	// The summary line shows the wait the call spent on the tier's slots, a rerun's line included.
 	shown := record
 	if record.Rerun {
-		// The slot wait is on the first run's record, so the rerun's own record waited for nothing.
+		// The first run's record holds its slot wait.
+		// The rerun's record holds a wait only when the rerun took slots of its own.
 		record.WaitStart, record.SlotsHeld = record.Start, time.Time{}
+		if result.rerunWait != (slotWait{}) {
+			record.WaitStart, record.SlotsHeld = result.rerunWait.start, result.rerunWait.held
+			// The line shows both waits of the call: the first attempt's and this one.
+			shown.SlotsHeld = shown.SlotsHeld.Add(result.rerunWait.held.Sub(result.rerunWait.start))
+		}
 	}
 	// A carried record already names its passes; a run of the rest takes them from the run.
 	if !record.Carried {
@@ -964,22 +1003,6 @@ func exitCodeOf(runErr error) int {
 		return code
 	}
 	return 1
-}
-
-// tierExitCodeOf returns the exit code of a finished tier command.
-// A child that a crash signal ended reads as 128 plus the signal's number, as a shell reports it.
-// So a tier whose test runner died of a signal reads as a runner crash.
-// Any other run reads as its own exit code, 1 when it did not exit normally, and 0 when runErr is nil.
-func tierExitCodeOf(runErr error) int {
-	var exitErr *exec.ExitError
-	if errors.As(runErr, &exitErr) && exitErr.ExitCode() < 0 {
-		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			if _, crash := crashSignals[status.Signal()]; crash {
-				return 128 + int(status.Signal())
-			}
-		}
-	}
-	return exitCodeOf(runErr)
 }
 
 // gateEnv returns the environment a gate call's children start from.

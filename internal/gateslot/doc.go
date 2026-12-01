@@ -54,6 +54,15 @@
 // A run whose caller clears the tier's TestCache keeps it too.
 // A nested gate run checks Pool.Inherited and runs inside its parent's slot without acquiring.
 //
+// # Farm lease
+//
+// Beside the pool's lease on this machine, RequestFarmLease asks a farm listener's unix socket for slots on the farm.
+// The farm queues the request by its priority and then by arrival.
+// FarmLease.Run sends the run and its tree over the same connection and copies the output back.
+// A *FarmRefusal says the farm took no part, before or after the grant but before the run started.
+// Closing the connection, by Release or an ended context, cancels the request or the run.
+// A farm lease holds no slot of the pool and no priority ticket.
+//
 // The non-tier holders hold one slot and set their own Go flags through HolderEnv.
 // Each passes the `-p` value it reads from the pool's Limits.Tier0Parallel at its acquire,
 // so a hub that declares `tier0` bounds them by its parallel and a hub that declares none adds no `-p`.
@@ -140,6 +149,8 @@
 // RunLogDir is `<gateDir>/runs`, inside the board's never-tracked `.lym` in a hub and the worktree's own outside one.
 // The records therefore outlive the worktree.
 // WriteRunRecord writes one RunRecord per tier run, and the build step's record has its `build` field set.
+// A record names the machine a farm run ran on, and a record that names none reads as the caller's machine.
+// A farm attempt that judged no code has the outcome OutcomeNoVerdict.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.
 // Each write first sweeps the directory, and SweepRunLog runs the same sweep for a cleanup's dry run or apply.
@@ -152,4 +163,5 @@
 // A waiter that has no verifytree marker keeps a Wait record.
 // It is one uniquely named YAML file in WaitDir under its worktree's anchor root.
 // WriteWait creates it and the writer removes it; ReadWaits returns only the records whose process is alive.
+// The record of a call queued on the farm names the farm's machine.
 package gateslot

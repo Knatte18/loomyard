@@ -1,4 +1,4 @@
-// conn_test.go covers the handshake, the frames on the wire and the mux, over in-memory pipes.
+// conn_test.go covers the handshake, the frames on the wire, the mux and the run writer, over in-memory pipes.
 
 package farmwire_test
 
@@ -431,12 +431,61 @@ func TestMux(t *testing.T) {
 		}
 		got = append(got, <-delivered)
 	}
+	mux.Unregister(1)
+	if err := c.farm.Send(farmwire.Frame{Type: farmwire.FrameRunData, RunID: 1, Body: []byte("e")}); err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, <-delivered)
 	c.farm.Close()
 
-	if want := []string{"one:a", "two:b", "control:c", "control:d"}; !slices.Equal(got, want) {
+	if want := []string{"one:a", "two:b", "control:c", "control:d", "control:e"}; !slices.Equal(got, want) {
 		t.Errorf("deliveries = %q; want %q", got, want)
 	}
 	if err := <-served; err == nil {
 		t.Error("Serve() error = nil; want the connection's failure")
+	}
+}
+
+func TestRunWriter(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	c := connect(t, farmwire.DefaultTiming(), farmwire.DefaultTiming())
+	written := make([]byte, 2*farmwire.MaxFrameBytes+1)
+	for i := range written {
+		written[i] = byte(i % 251)
+	}
+	type result struct {
+		n   int
+		err error
+	}
+	// A pipe write waits for its reader, so the write runs beside the receives.
+	wrote := make(chan result, 1)
+	go func() {
+		n, err := farmwire.NewRunWriter(c.farm, 7).Write(written)
+		wrote <- result{n, err}
+	}()
+
+	var joined []byte
+	var sizes []int
+	for range 3 {
+		got := <-receive(c.caller)
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.frame.Type != farmwire.FrameRunData || got.frame.RunID != 7 {
+			t.Errorf("frame = type %d of run %d; want run data of run 7", got.frame.Type, got.frame.RunID)
+		}
+		sizes = append(sizes, len(got.frame.Body))
+		joined = append(joined, got.frame.Body...)
+	}
+
+	if got := <-wrote; got.n != len(written) || got.err != nil {
+		t.Errorf("Write() = %d, %v; want %d and no error", got.n, got.err, len(written))
+	}
+	if want := []int{65536, 65536, 1}; !slices.Equal(sizes, want) {
+		t.Errorf("frame body sizes = %v; want %v", sizes, want)
+	}
+	if !bytes.Equal(joined, written) {
+		t.Error("joined frame bodies differ from the written bytes")
 	}
 }

@@ -27,6 +27,7 @@ type TierObserver struct {
 func RunGate(ctx context.Context, dir, gate string, out, stderr io.Writer, observer TierObserver) int {
 	request := testRequest{
 		goBinary: defaultGoBinary, samplePeriod: defaultSamplePeriod, preTierCeiling: defaultPreTierCeiling, timeoutUnit: time.Minute, rerunDelay: defaultRerunDelay, pipeWaitDelay: defaultPipeWaitDelay,
+		farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup,
 		stderr: stderr, gate: gate, observer: observer,
 	}
 	return runTest(lymcwd.WithCwd(ctx, dir), out, request)

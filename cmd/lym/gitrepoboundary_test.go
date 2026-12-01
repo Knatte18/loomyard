@@ -61,6 +61,10 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"StageTrackedChanges",
 	"NewPathsIn",
 	"AddedFilesInCommits",
+	"WriteWorktreeTar",
+	"ExcludePatterns",
+	"InitEmpty",
+	"HasUncommittedChanges",
 }
 
 // gitrepoBoundaryMinScannedFiles is the vacuous-scan floor for this guard's single-directory walk of internal/gitrepo.

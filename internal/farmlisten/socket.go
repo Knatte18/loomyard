@@ -1,0 +1,265 @@
+// socket.go serves the unix socket that gate calls reach the farm through:
+// each connection carries one lease and its run.
+
+package farmlisten
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"sync"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// listenSocket listens on the unix socket at path, which only its owner may connect to.
+// The caller holds the listener lock, so a file already at path is a dead listener's and is removed.
+func listenSocket(path string) (net.Listener, error) {
+	refuse := func(err error) error {
+		return fmt.Errorf("farmlisten: cannot listen on the socket %s: %w; "+
+			"way forward: use a hub path short enough that the socket path stays within 108 bytes", path, err)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, refuse(err)
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, refuse(err)
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		listener.Close()
+		return nil, refuse(err)
+	}
+	return listener, nil
+}
+
+// serveSocket serves every gate call listener accepts until ctx ends, and returns once they have all ended.
+// It blocks on accept with no timed wake and spawns nothing.
+func (h *hub) serveSocket(ctx context.Context, listener net.Listener) error {
+	var serving sync.WaitGroup
+	defer serving.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stop()
+	for {
+		conn, err := listener.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("farmlisten: accept a gate call: %w", err)
+		}
+		serving.Go(func() { h.serveClient(ctx, conn) })
+	}
+}
+
+// socketClient is the gate call at the other end of one socket connection.
+type socketClient struct {
+	// writing guards encoder.
+	writing sync.Mutex
+	encoder *json.Encoder
+	// refusing sends at most one refusal, and holds a second caller until it is sent.
+	refusing sync.Once
+}
+
+// send sends the client message under this build's protocol version.
+func (c *socketClient) send(message farmwire.SocketMessage) error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
+	message.Protocol = farmwire.ProtocolVersion
+	return c.encoder.Encode(message)
+}
+
+// Write implements io.Writer by sending p as a piece of the run's output.
+func (c *socketClient) Write(p []byte) (int, error) {
+	if err := c.send(farmwire.SocketMessage{Kind: farmwire.FrameRunData, Data: p}); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// answer sends the client the answer to its lease request.
+func (c *socketClient) answer(answer farmwire.LeaseAnswer) error {
+	return c.send(farmwire.SocketMessage{Kind: farmwire.FrameLeaseAnswer, LeaseAnswer: &answer})
+}
+
+// refuse turns the client's lease down for reason; later calls send nothing.
+func (c *socketClient) refuse(reason string) {
+	c.refusing.Do(func() {
+		if err := c.answer(farmwire.LeaseAnswer{Refusal: reason}); err != nil {
+			logger.Debug("farmlisten: a gate call's refusal was not sent", "reason", reason, "err", err)
+		}
+	})
+}
+
+// finish tells the client how its run ended: with result, or with no result when it is nil.
+func (c *socketClient) finish(result *farmwire.RunResult) {
+	message := farmwire.SocketMessage{Kind: farmwire.FrameRunEnd, RunResult: result}
+	if result == nil {
+		message.Kind = farmwire.FrameRunCancel
+	}
+	if err := c.send(message); err != nil {
+		logger.Debug("farmlisten: a run's end was not sent to its gate call", "err", err)
+	}
+}
+
+// serveClient leases a run for the gate call on conn, relays the run, and closes conn.
+// A call that closes its end cancels its lease or run.
+func (h *hub) serveClient(ctx context.Context, conn net.Conn) {
+	var reading sync.WaitGroup
+	defer reading.Wait()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer conn.Close()
+	// Closing conn frees a write blocked on a call that takes nothing.
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+
+	// The socket is read all along, so a call that closes it is noticed whatever its lease waits for.
+	messages := make(chan farmwire.SocketMessage)
+	reading.Go(func() {
+		defer cancel()
+		decoder := json.NewDecoder(conn)
+		for {
+			var message farmwire.SocketMessage
+			if err := decoder.Decode(&message); err != nil {
+				return
+			}
+			select {
+			case messages <- message:
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+
+	var first farmwire.SocketMessage
+	select {
+	case first = <-messages:
+	case <-ctx.Done():
+		return
+	}
+	client := &socketClient{encoder: json.NewEncoder(conn)}
+	if first.Kind != farmwire.FrameLeaseRequest || first.LeaseRequest == nil {
+		logger.Warn("farmlisten: a gate call's first message is no lease request", "kind", first.Kind)
+		return
+	}
+	if first.Protocol != farmwire.ProtocolVersion {
+		client.refuse(fmt.Sprintf("the gate call speaks protocol %d and the farm listener protocol %d",
+			first.Protocol, farmwire.ProtocolVersion))
+		return
+	}
+	if !h.admit(client) {
+		client.refuse(h.drainRefusal())
+		return
+	}
+	defer h.leave(client)
+
+	leasing, stopLeasing := context.WithCancel(ctx)
+	defer stopLeasing()
+	stopOnDrain := context.AfterFunc(h.draining, stopLeasing)
+	defer stopOnDrain()
+	relay, answer, err := h.lease(leasing, *first.LeaseRequest, client)
+	if relay != nil {
+		defer relay.cancel()
+		// The run stops counting before its cancel, which may block on a farm that reads nothing.
+		defer h.leave(client)
+	}
+	switch {
+	case h.draining.Err() != nil:
+		client.refuse(h.drainRefusal())
+		return
+	case ctx.Err() != nil:
+		return
+	case err != nil:
+		client.refuse(err.Error())
+		return
+	}
+	if err := client.answer(answer); err != nil || relay == nil {
+		return
+	}
+
+	var start farmwire.SocketMessage
+	select {
+	case start = <-messages:
+	case <-h.draining.Done():
+		client.refuse(h.drainRefusal())
+		return
+	case <-relay.done():
+		// Nothing has run yet, so a farm lost here refuses the lease.
+		if relay.farmLost() {
+			client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started", relay.farm.farm.Machine))
+			return
+		}
+		client.finish(nil)
+		return
+	case <-ctx.Done():
+		return
+	}
+	if start.Kind != farmwire.FrameRunStart || start.RunRequest == nil {
+		logger.Warn("farmlisten: a gate call's message after its grant is no run request", "kind", start.Kind)
+		return
+	}
+	if !h.startRelaying(client) {
+		client.refuse(h.drainRefusal())
+		return
+	}
+	err = relay.start(*start.RunRequest, func(tree io.Writer) error {
+		return h.relayTree(ctx, client, messages, tree)
+	})
+	if err != nil {
+		logger.Debug("farmlisten: a run did not start", "run", relay.id, "err", err)
+		if h.draining.Err() != nil {
+			client.refuse(h.drainRefusal())
+			return
+		}
+		// The farm starts nothing before the tree ends, so a farm lost until then refuses the lease.
+		if errors.Is(err, errFarmSend) || relay.farmLost() {
+			client.refuse(fmt.Sprintf("the connection to the farm on %s was lost before the run started: %v",
+				relay.farm.farm.Machine, err))
+			return
+		}
+		client.finish(nil)
+		return
+	}
+	select {
+	case <-relay.done():
+		client.finish(relay.result)
+	case <-ctx.Done():
+	}
+}
+
+// relayTree writes to tree the pieces the client sends, until the client ends its tree.
+// It fails when the client leaves, or when the listener drains before the tree has ended.
+func (h *hub) relayTree(ctx context.Context, client *socketClient, messages <-chan farmwire.SocketMessage, tree io.Writer) error {
+	cut := errors.New("farmlisten: the listener drains before the tree has ended")
+	for {
+		select {
+		case message := <-messages:
+			switch message.Kind {
+			case farmwire.FrameRunData:
+				if _, err := tree.Write(message.Data); err != nil {
+					return err
+				}
+			case farmwire.FrameRunEnd:
+				if !h.uploaded(client) {
+					return cut
+				}
+				return nil
+			default:
+				return fmt.Errorf("farmlisten: a message of kind %d within a tree", message.Kind)
+			}
+		case <-h.draining.Done():
+			return cut
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}

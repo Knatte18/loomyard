@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,9 +20,9 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/state"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -62,34 +63,101 @@ func TestEnsureFarmToken(t *testing.T) {
 }
 
 // A record naming a running process is not enough: the listener holds its lock while it runs.
+// The listener here runs in the test's process, which goes on after the listener ends.
 func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	location := &lymcwd.Location{HubPath: t.TempDir()}
-	paths := farmPaths(location)
-	record := farmlisten.State{PID: os.Getpid(), Address: "0.0.0.0:7", Farms: []farmlisten.Farm{{Machine: "septim"}}}
-	if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name string
+		// below are directories under the hub, which can push the socket path past its limit.
+		below string
+		// socketCause is what the socket cause names; empty means the socket listens.
+		socketCause string
+		// reason is what the reason of the running listener names.
+		reason string
+	}{
+		{"ASocketThatListens", "h", "", "no farm is connected"},
+		{"ASocketPathPastTheLimit", strings.Repeat("d", 108), "hub path", "hub path"},
 	}
-	requireStatus := func(live bool, farms int) {
-		t.Helper()
-		status, err := farmStatus(location)
-		if err != nil {
-			t.Fatalf("farmStatus() error = %v", err)
-		}
-		if got := status["farms"].([]map[string]any); status["live"] != live || len(got) != farms {
-			t.Errorf("farmStatus() = %v; want live %v with %d farms", status, live, farms)
-		}
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := lymtemp.MkdirTemp("h")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove the hub directory: %v", err)
+				}
+			})
+			location := &lymcwd.Location{HubPath: filepath.Join(dir, tt.below)}
+			var opts farmlisten.Options
+			var stop func()
+			// status is the farm object, with up, reason and socket_cause checked and taken out.
+			status := func(reason string) map[string]any {
+				t.Helper()
+				got, err := farmStatus(location)
+				if err != nil {
+					t.Fatalf("farmStatus() error = %v", err)
+				}
+				gotReason, _ := got["reason"].(string)
+				cause, _ := got["socket_cause"].(string)
+				if got["up"] != false || !strings.Contains(gotReason, reason) || !strings.Contains(cause, tt.socketCause) || (tt.socketCause == "" && cause != "") {
+					t.Errorf("farmStatus() = %v; want it down for %q with a socket cause naming %q", got, reason, tt.socketCause)
+				}
+				delete(got, "up")
+				delete(got, "reason")
+				delete(got, "socket_cause")
+				return got
+			}
+			opts, stop = farmkit.StartOnFreePort(t, farmPaths(location))
+			want := map[string]any{"address": opts.Addr, "live": true, "farms": []map[string]any{}}
+			if got := status(tt.reason); !reflect.DeepEqual(got, want) {
+				t.Errorf("farmStatus() of a running listener = %v; want %v", got, want)
+			}
 
-	requireStatus(false, 0)
+			stop()
 
-	held, err := lock.AcquireWriteLock(paths.Lock)
-	if err != nil {
-		t.Fatal(err)
+			want["live"] = false
+			if got := status("next `lym gate test` call"); !reflect.DeepEqual(got, want) {
+				t.Errorf("farmStatus() of an ended listener = %v; want %v", got, want)
+			}
+		})
 	}
-	t.Cleanup(func() { held.Release() })
-	requireStatus(true, 1)
+}
+
+func TestListenerDrainCause(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const bound = "0.0.0.0:7"
+	paired := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: bound}}
+	disabled, moved := paired, paired
+	disabled.Farm.Enabled = false
+	moved.Farm.Listen = "0.0.0.0:8"
+	tests := []struct {
+		name     string
+		replaced bool
+		cfg      gateslot.Config
+		digest   string
+		// want is what the cause names; empty means no drain.
+		want string
+	}{
+		{"AReplacedBinary", true, paired, "a", "binary was replaced"},
+		{"TheFarmTurnedOff", false, disabled, "a", "gate.farm.enabled"},
+		{"AnotherListenAddress", false, moved, "a", "gate.farm.listen"},
+		{"AnotherToken", false, paired, "b", filepath.Join(".lym", "farm", "token")},
+		{"NothingChanged", false, paired, "a", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			drains, cause := listenerDrainCause(tt.replaced, tt.cfg, bound, "a", tt.digest)
+			if drains != (tt.want != "") || !strings.Contains(cause, tt.want) || (tt.want == "" && cause != "") {
+				t.Errorf("listenerDrainCause() = %v, %q; want a cause naming %q", drains, cause, tt.want)
+			}
+		})
+	}
 }
 
 // listenPort opens a wildcard listener and returns it with its address.

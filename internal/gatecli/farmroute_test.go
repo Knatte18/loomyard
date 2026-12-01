@@ -1,0 +1,55 @@
+// farmroute_test.go covers which tier runs may go to the farm and which farm results are rerun for slice pressure.
+// Nothing is spawned.
+
+package gatecli
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+func TestFarmRoute(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	cfg := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "127.0.0.1:1"}}
+	goJSON := gateslot.Tier{Counter: counterGoJSON}
+
+	tests := []struct {
+		name     string
+		args     []string
+		checkout string
+		tier     gateslot.Tier
+		want     bool
+	}{
+		{"a go-json tier goes", nil, "", goJSON, true},
+		{"an overlay flag with its file stays local", []string{"-overlay=/tmp/overlay.json", "-run=^(TestA)$"}, "", goJSON, false},
+		{"an overlay flag spelled apart from its file stays local", []string{"--overlay", "/tmp/overlay.json"}, "", goJSON, false},
+		{"a run on a temp checkout stays local", nil, "/tmp/checkout", goJSON, false},
+		{"a vstest tier stays local", nil, "", gateslot.Tier{Counter: counterVSTest}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			exe := &execution{pool: &gateslot.Pool{}, request: testRequest{args: tt.args, checkoutRoot: tt.checkout}}
+
+			if got := farmRoute(cfg, tierRun{tier: tt.tier}, exe); got != tt.want {
+				t.Errorf("farmRoute(args %q, counter %q) = %v; want %v", tt.args, tt.tier.Counter, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFarmRerunCauseOfASlicePressureStop(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	cause, signal, pressured := farmRerunCause(tierResult{slicePressure: true})
+
+	if !strings.Contains(cause, "memory limit other load filled") || signal != "" || !pressured {
+		t.Errorf("farmRerunCause() = %q, %q, %v; want a rerun for slice pressure", cause, signal, pressured)
+	}
+}

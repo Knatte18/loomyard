@@ -149,7 +149,7 @@ const HardenSandboxDirName = "harden-sandbox"
 const HardenDirName = "harden"
 
 // FarmDirName is the directory under the hub's board-level `.lym`, on the calling machine, for the hub's gate farm.
-// It holds the hub's farm token, the kept farm server binaries and the listener's state record, lock, log and socket.
+// It holds the hub's farm token, the kept farm server binaries and the listener's state record, locks, log and socket.
 const FarmDirName = "farm"
 
 // FarmTokenFileName is the file under the farm directory, on the calling machine, that holds the hub's farm token.
@@ -167,6 +167,11 @@ const FarmListenerStateName = "listener.json"
 // FarmListenerLockName is the file under the farm directory that the farm listener holds locked while it runs.
 // It sits on the calling machine.
 const FarmListenerLockName = "listener.lock"
+
+// FarmListenerStartLockName is the file under the farm directory that a starter of the farm listener holds locked.
+// The lock makes concurrent starters start one listener.
+// It sits on the calling machine.
+const FarmListenerStartLockName = "listener-start.lock"
 
 // FarmListenerLogName is the file under the farm directory, on the calling machine, that holds the farm listener's log.
 const FarmListenerLogName = "listener.log"
@@ -199,7 +204,32 @@ const FarmPairingsDirName = "pairings"
 const FarmStartScriptPrefix = "start-"
 
 // FarmRAMRootDir is the absolute directory on the farm machine, in memory, that holds the files of a run on the farm.
-const FarmRAMRootDir = "/run/lymfarm"
+// A tmpfs is mounted at it, and its path is short so that a unix socket path below a run directory stays within limits.
+const FarmRAMRootDir = "/srv/lf"
+
+// FarmRAMRootSize is the size of the tmpfs mounted at the farm's RAM root, in the form the tmpfs mount option takes.
+const FarmRAMRootSize = "16g"
+
+// FarmRunTreeName is the directory under a run's directory in the farm's RAM root that holds the run's source tree.
+const FarmRunTreeName = "tree"
+
+// FarmRunPoolName is the directory under a run's directory in the farm's RAM root that holds the run's slot pool.
+const FarmRunPoolName = "pool"
+
+// FarmRunHomeName is the directory under a run's directory in the farm's RAM root that serves as the run's HOME.
+const FarmRunHomeName = "home"
+
+// FarmRunTmpName is the directory under a run's directory in the farm's RAM root that holds the run's temporary files.
+const FarmRunTmpName = "tmp"
+
+// FarmPrebuiltDirName is the directory under the farm's RAM root that keeps prebuilt `lym` binaries by content hash.
+const FarmPrebuiltDirName = "prebuilt"
+
+// FarmGoCacheDirName is the directory under the farm's RAM root that holds the Go build cache every run shares.
+const FarmGoCacheDirName = "gocache"
+
+// FarmGoModCacheDirName is the directory under the farm's RAM root that holds the Go module cache every run shares.
+const FarmGoModCacheDirName = "gomodcache"
 
 // FarmGoDirName is the name of the Go directory on the farm machine, which holds the Go installation a run uses.
 const FarmGoDirName = "go"

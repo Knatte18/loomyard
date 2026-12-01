@@ -1,0 +1,151 @@
+// runmessages.go declares a tier run's lease, request, result and queue messages, and the unix socket's envelope.
+
+package farmwire
+
+import "time"
+
+// LeaseRequest asks the farm for slots for one run.
+type LeaseRequest struct {
+	// RunID is picked by the caller, and every run frame of this run carries it.
+	RunID uint32 `json:"run_id"`
+	// Slots is how many slots the run asks for; 0 asks for every slot.
+	Slots int `json:"slots"`
+	// Priority is the caller's slot priority as a number; the farm serves a higher one first.
+	Priority int `json:"priority"`
+	// ExpectedSeconds is how long the run is expected to take; 0 when the caller knows no figure.
+	ExpectedSeconds int `json:"expected_seconds"`
+	// Worktree is the caller's worktree, which the farm's queue report shows.
+	Worktree string `json:"worktree"`
+	// Tier is the label of the run's test tier, which the farm's queue report shows.
+	Tier string `json:"tier"`
+}
+
+// LeaseAnswer is the farm's grant or refusal of a lease request.
+type LeaseAnswer struct {
+	RunID   uint32 `json:"run_id"`
+	Granted bool   `json:"granted"`
+	// Slots is how many slots were granted.
+	Slots int `json:"slots"`
+	// Machine is the farm's machine name.
+	Machine string `json:"machine"`
+	// Tree is the absolute path on the farm of the directory the run's files are unpacked into.
+	Tree string `json:"tree"`
+	// Refusal is why the lease was not granted; a farm short of free space says it is busy.
+	Refusal string `json:"refusal"`
+}
+
+// TierCommand is one rendered shell command of a run.
+type TierCommand struct {
+	// Line is the shell line.
+	Line string `json:"line"`
+	// Dir is the directory the shell runs in.
+	Dir string `json:"dir"`
+}
+
+// RunRequest tells the farm what to run in a leased run, with the bounds the commands run under.
+type RunRequest struct {
+	// Tier is the label of the run's test tier.
+	Tier string `json:"tier"`
+	// Commands run in this order.
+	Commands []TierCommand `json:"commands"`
+	// Env holds the environment entries every command's shell gets.
+	Env []string `json:"env"`
+	// BusyQuitSeconds is the CPU watchdog's busy window.
+	BusyQuitSeconds int `json:"busy_quit_seconds"`
+	// MemoryQuitBytes is what a test binary's process tree may hold before the memory guard kills it.
+	MemoryQuitBytes int64 `json:"memory_quit_bytes"`
+	// SamplePeriod is how often the guards sample the commands' processes.
+	SamplePeriod time.Duration `json:"sample_period_ns"`
+	// Watching turns the CPU watchdog on.
+	Watching bool `json:"watching"`
+	// MemoryGuarding turns the memory guard on.
+	MemoryGuarding bool `json:"memory_guarding"`
+	// PipeWaitDelay is how long a command's output is still read after its shell exits.
+	PipeWaitDelay time.Duration `json:"pipe_wait_delay_ns"`
+	// TimeoutSeconds is the run's timeout.
+	TimeoutSeconds int `json:"timeout_seconds"`
+	// GraceSeconds is how much longer than the timeout the farm waits before it ends the run.
+	GraceSeconds int `json:"grace_seconds"`
+	// Prebuild asks for the program under test to be built once, before the commands.
+	Prebuild bool `json:"prebuild"`
+	// PrebuildParallel is the `-p` value of that build.
+	PrebuildParallel int `json:"prebuild_parallel"`
+	// Revision is the caller's commit, which the build records since the farm's repository has none.
+	Revision string `json:"revision"`
+	// Modified reports uncommitted changes in the caller's worktree, which the build records too.
+	Modified bool `json:"modified"`
+	// InfoExclude holds the patterns of the caller's `info/exclude` file.
+	InfoExclude []string `json:"info_exclude"`
+	// ExcludesFile holds the patterns of the caller's `core.excludesFile`; empty when it is unset.
+	ExcludesFile []string `json:"excludes_file"`
+}
+
+// GuardKill is one kill by the farm's memory guard.
+type GuardKill struct {
+	// Line is the line the guard printed for the kill.
+	Line string `json:"line"`
+	// SlicePressure is set when other load drove the kill, so it judged no code.
+	SlicePressure bool `json:"slice_pressure"`
+}
+
+// RunResult is how a run ended on the farm: the exit code and the facts only the farm can observe.
+type RunResult struct {
+	// Started reports whether the commands started.
+	Started  bool `json:"started"`
+	ExitCode int  `json:"exit_code"`
+	// GuardKills holds the memory guard's kills.
+	GuardKills []GuardKill `json:"guard_kills"`
+	// ProcessCap is the process cap's line once it killed the run's processes, empty otherwise.
+	ProcessCap string `json:"process_cap"`
+	// MemoryCap is the line of a kernel kill at the memory cap the farm's runner itself sits under, empty otherwise.
+	MemoryCap string `json:"memory_cap"`
+	// TimedOut reports that the farm's timeout fired.
+	TimedOut bool `json:"timed_out"`
+	// StrayFiles is the line naming files the commands left in the tree, empty when they left none.
+	StrayFiles string `json:"stray_files"`
+	// LowFreeSpace reports that the free space for run files fell too low during the run.
+	LowFreeSpace bool `json:"low_free_space"`
+	// Refusal is why the run could not start, empty for a run that did.
+	Refusal string `json:"refusal"`
+	// The timings are the seconds spent unpacking the tree, on the prebuild and in the commands.
+	UnpackSeconds   float64 `json:"unpack_seconds"`
+	PrebuildSeconds float64 `json:"prebuild_seconds"`
+	CommandSeconds  float64 `json:"command_seconds"`
+}
+
+// QueueHolder is one run that holds or waits for slots on the farm.
+type QueueHolder struct {
+	RunID    uint32 `json:"run_id"`
+	Worktree string `json:"worktree"`
+	Tier     string `json:"tier"`
+	Priority int    `json:"priority"`
+	// Since is when a holding run started, or when a waiting request arrived.
+	Since time.Time `json:"since"`
+	Slots int       `json:"slots"`
+	// ExpectedSeconds is how long the run is expected to take; 0 when unknown.
+	ExpectedSeconds int `json:"expected_seconds"`
+}
+
+// QueueReport is the state of the farm's slots, from which a caller judges how long a new request would wait.
+type QueueReport struct {
+	// Slots is the farm's slot count.
+	Slots   int           `json:"slots"`
+	Holders []QueueHolder `json:"holders"`
+	Queued  []QueueHolder `json:"queued"`
+}
+
+// SocketMessage is the envelope of every message on the listener's unix socket.
+// It carries at most one payload.
+type SocketMessage struct {
+	// Kind says what the message is, in the numbering of the frame types.
+	Kind FrameType `json:"kind"`
+	// Protocol is the sender's protocol version, so two ends of different builds find out.
+	Protocol     int           `json:"protocol_version"`
+	LeaseRequest *LeaseRequest `json:"lease_request,omitempty"`
+	LeaseAnswer  *LeaseAnswer  `json:"lease_answer,omitempty"`
+	RunRequest   *RunRequest   `json:"run_request,omitempty"`
+	RunResult    *RunResult    `json:"run_result,omitempty"`
+	QueueReport  *QueueReport  `json:"queue_report,omitempty"`
+	// Data is a piece of a run's raw output or of its tree.
+	Data []byte `json:"data,omitempty"`
+}

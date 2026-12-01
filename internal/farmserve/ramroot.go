@@ -1,0 +1,95 @@
+// ramroot.go holds the server's RAM root, the in-memory directory of its runs, and the run directories in it.
+
+package farmserve
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+)
+
+// A run directory's name is short, since unix socket paths below it have a length limit.
+const (
+	runNameLength   = 4
+	runNameAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	// runNameAttempts bounds the draws of a name that is not taken.
+	runNameAttempts = 100
+)
+
+// ramRoot is a directory with a tmpfs mounted at it, which holds the files of the server's runs.
+type ramRoot struct {
+	dir string
+}
+
+// openRAMRoot creates dir and has a tmpfs of size mounted at it.
+// A tmpfs already mounted there is resized and kept, so no second one is stacked over it.
+func openRAMRoot(dir, size string) (*ramRoot, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, fmt.Errorf("farmserve: create the RAM root: %w", err)
+	}
+	if err := mountTmpfs(dir, size); err != nil {
+		return nil, fmt.Errorf("farmserve: mount the RAM root %s: %w", dir, err)
+	}
+	return &ramRoot{dir: dir}, nil
+}
+
+// sweep removes what an earlier server's runs left in the root.
+// The prebuilt binaries and the Go caches stay.
+func (r *ramRoot) sweep() error {
+	entries, err := os.ReadDir(r.dir)
+	if err != nil {
+		return fmt.Errorf("farmserve: list the RAM root: %w", err)
+	}
+	var failures []error
+	for _, entry := range entries {
+		switch entry.Name() {
+		case lymdirs.FarmPrebuiltDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName:
+			continue
+		}
+		failures = append(failures, os.RemoveAll(filepath.Join(r.dir, entry.Name())))
+	}
+	return errors.Join(failures...)
+}
+
+// runDir is the directory of one run in the RAM root.
+type runDir struct {
+	path string
+}
+
+// newRun creates a run directory under a name no other run holds, with the directories a run works in.
+func (r *ramRoot) newRun() (runDir, error) {
+	for range runNameAttempts {
+		var name strings.Builder
+		for range runNameLength {
+			name.WriteByte(runNameAlphabet[rand.IntN(len(runNameAlphabet))])
+		}
+		run := runDir{path: filepath.Join(r.dir, name.String())}
+		err := os.Mkdir(run.path, 0o700)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return runDir{}, fmt.Errorf("farmserve: create a run directory: %w", err)
+		}
+		for _, child := range []string{
+			lymdirs.FarmRunTreeName, lymdirs.FarmRunPoolName, lymdirs.FarmRunHomeName, lymdirs.FarmRunTmpName,
+		} {
+			if err := os.Mkdir(filepath.Join(run.path, child), 0o700); err != nil {
+				return runDir{}, errors.Join(fmt.Errorf("farmserve: create a run directory: %w", err), run.remove())
+			}
+		}
+		return run, nil
+	}
+	return runDir{}, fmt.Errorf("farmserve: create a run directory under %s: %d names taken", r.dir, runNameAttempts)
+}
+
+// remove deletes the run directory and everything in it.
+func (d runDir) remove() error {
+	return os.RemoveAll(d.path)
+}

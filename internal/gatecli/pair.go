@@ -51,11 +51,17 @@ const farmTokenBytes = 32
 // wslProgram is the Windows program that runs a command in the farm's Linux distribution.
 const wslProgram = "wsl"
 
-// listenerStartBound is how long pair waits for the listener it started to record itself.
+// listenerStartBound is how long a start waits for the started listener to record itself.
 // listenerStartPoll is how often it looks.
 const (
 	listenerStartBound = 30 * time.Second
-	listenerStartPoll  = 20 * time.Millisecond
+	listenerStartPoll  = 20 * time.Millisecond //lym:one-shot polls one start, which listenerStartBound ends
+)
+
+// The first period and the ceiling of the wait for a replaced listener to drain, which doubles in between.
+const (
+	listenerDrainWaitBase    = time.Second
+	listenerDrainWaitCeiling = 8 * time.Second
 )
 
 // runningFarmNote is what pair says beside the command it prints.
@@ -315,24 +321,30 @@ func writeListenAddress(dirs configengine.Dirs, address string) error {
 }
 
 // startFarmListener starts the farm listener of the hub of location as a detached process and returns once it is bound.
+// Concurrent calls start one listener.
 // It starts none when one is live on the written address with the hub's token.
-// A listener live on another address or token is ended first.
+// A listener live on another address or token is ended first when it records no active run.
+// One with an active run is instead waited for until it has drained, so no run in flight is cut.
 // It fails when the started listener cannot bind, exits or records nothing within bound.
 func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
+	paths := farmPaths(location)
+	farmDir := filepath.Dir(paths.Lock)
+	if err := os.MkdirAll(farmDir, 0o700); err != nil {
+		return err
+	}
+	starting, err := lock.AcquireWriteLock(filepath.Join(farmDir, lymdirs.FarmListenerStartLockName))
+	if err != nil {
+		return fmt.Errorf("lock the farm listener's start: %w", err)
+	}
+	defer starting.Release()
+
 	cfg, err := gateslot.LoadConfig(configDirs(location, true))
 	if err != nil {
 		return err
 	}
-	paths := farmPaths(location)
-	record, recorded, err := farmlisten.ReadState(paths)
+	record, live, err := readListener(paths)
 	if err != nil {
 		return err
-	}
-	live := false
-	if recorded {
-		if live, err = liveListener(paths, record); err != nil {
-			return err
-		}
 	}
 	if live {
 		token, err := readFarmToken(farmTokenPath(location))
@@ -342,15 +354,16 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 		if record.Address == cfg.Farm.Listen && record.TokenSHA256 == farmlisten.TokenDigest(token) {
 			return nil
 		}
-		if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
+		if record.ActiveRuns > 0 {
+			if err := awaitListenerDrain(paths, record); err != nil {
+				return fmt.Errorf("wait for the listener on %s to drain: %w", record.Address, err)
+			}
+		} else if _, err := runproc.EndRole(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
 			return fmt.Errorf("end the listener on %s: %w", record.Address, err)
 		}
 	}
 	lym, err := selfexec.LymBinary()
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(paths.Log), 0o700); err != nil {
 		return err
 	}
 	log, err := os.OpenFile(paths.Log, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
@@ -367,11 +380,27 @@ func startFarmListener(location *lymcwd.Location, bound time.Duration) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	logger.Info("gate farm pair: started the farm listener", "pid", cmd.Process.Pid, "log", paths.Log)
-	// The wait also reaps a listener that exits while pair still runs.
+	logger.Info("gate farm: started the farm listener", "pid", cmd.Process.Pid, "log", paths.Log)
+	// The wait also reaps a listener that exits while the caller still runs.
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 	return awaitFarmListener(paths, cmd.Process.Pid, exited, bound)
+}
+
+// awaitListenerDrain says on stderr that it waits, and returns once the listener that wrote record has exited.
+// The listener starts its own drain on a changed address or token, which bounds the wait.
+// It reads the listener's lock on a wait that doubles while the lock stays held, and spawns nothing.
+func awaitListenerDrain(paths farmlisten.Paths, record farmlisten.State) error {
+	printLine(os.Stderr, fmt.Sprintf("gate farm: waiting for the farm listener on %s to end its %d active runs before the new one starts", record.Address, record.ActiveRuns))
+	wait := listenerDrainWaitBase
+	for {
+		held, err := farmlisten.Held(paths)
+		if err != nil || !held {
+			return err
+		}
+		time.Sleep(wait)
+		wait = min(2*wait, listenerDrainWaitCeiling)
+	}
 }
 
 // awaitFarmListener waits until the listener with pid records itself in paths, and returns its bind failure, if any.

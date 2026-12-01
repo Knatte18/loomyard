@@ -581,13 +581,13 @@ func TestLeaseEnv(t *testing.T) {
 		{"a lowercase goflags entry is replaced", []string{"goflags=-trimpath"}, []string{"GOFLAGS=-count=1 -trimpath"}},
 	}
 	for _, tc := range cacheOffTests {
-		t.Run("WithTestCacheOff "+tc.name, func(t *testing.T) {
+		t.Run("TierEnv without test_cache: "+tc.name, func(t *testing.T) {
 			base := slices.Clone(tc.base)
-			if got := WithTestCacheOff(base); !slices.Equal(got, tc.want) {
-				t.Errorf("WithTestCacheOff(%v) = %v; want %v", tc.base, got, tc.want)
+			if got := TierEnv(base, 0, Tier{}); !slices.Equal(got, tc.want) {
+				t.Errorf("TierEnv(%v) = %v; want %v", tc.base, got, tc.want)
 			}
 			if !slices.Equal(base, tc.base) {
-				t.Errorf("WithTestCacheOff changed its base to %v; want it left as %v", base, tc.base)
+				t.Errorf("TierEnv changed its base to %v; want it left as %v", base, tc.base)
 			}
 		})
 	}

@@ -334,10 +334,13 @@
 //
 // # Executor
 //
-// Each attempt of a tier run inside its slots goes through an executor, which takes the tier run and returns its result.
+// Each local attempt of a tier run inside its slots goes through an executor.
+// The executor takes the tier run and returns its result.
 // The local form runs the attempt in the call's own process tree.
-// The build step, the slots, the green record, the run records and the rerun stay above that seam,
-// so every form of attempt gets the same retry, report and green handling.
+// The build step, the slots, the green record, the run records and the rerun stay above that seam.
+// A farm attempt does not go through it: it takes a farm lease of its own in place of the local slots.
+// Its one local rerun runs outside `retryTier`, on a local lease of its own.
+// The green record and the run records stay above the seam for that rerun too.
 //
 // # Slots
 //
@@ -355,8 +358,10 @@
 // Outside a hub the tiers run unslotted.
 //
 // `lym gate status` reads the pool of the hub that contains the working directory and changes nothing.
-// It answers an ok envelope with `in_hub`, the pool's `slots` count, `draining`, `held` and `farm`.
-// `held` has one entry per held slot, oldest first.
+// It answers an ok envelope with `in_hub`, the pool's `slots` count, `draining`, `held`, `waits` and `farm`.
+// `held` has one entry per held slot, oldest first, each with its `host`, which is this machine's name.
+// `waits` has one entry per live wait record of the worktree, each with its `host`:
+// the farm's machine for a run queued on the farm, else this machine's name.
 // Outside every hub it answers `in_hub: false` and nothing held.
 //
 // # Farm
@@ -369,7 +374,9 @@
 // It creates the hub's token once, and keeps that `lymfarm` in the hub's farm directory under its SHA-256.
 // It keeps a written `gate.farm.listen` its own listener holds or whose port is free.
 // Otherwise it writes the wildcard host with a free port to the machine layer.
-// It starts the listener detached, ending first a listener on another address or one serving another token.
+// It starts the listener detached, replacing a listener on another address or one serving another token.
+// It ends that one at once when it records no active run, and otherwise first waits until it has drained.
+// Concurrent starts leave one listener.
 // It returns once that listener is bound.
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
 // The command writes a start script on the farm machine, creates a desktop shortcut and runs it.
@@ -380,7 +387,8 @@
 // Bound: the token lets its holder run commands on the farm machine, and PowerShell history may keep the command.
 //
 // `lym gate farm listen` binds the `gate.farm.listen` address.
-// It holds one connection per farm that proves it holds the hub's token.
+// It holds one farm at a time, which must prove it holds the hub's token.
+// It refuses a second farm while that one is connected.
 // It refuses before it binds anything in each of these cases:
 // it runs outside every hub;
 // `gate.farm.enabled` is false;
@@ -392,10 +400,39 @@
 // Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
 // Bound: every connection must pass that proof before it is told anything.
 // A wildcard address answers on every interface.
+// It relays gate calls' runs over a unix socket in the hub's farm directory.
+// It drains before it exits: it refuses new leases and ends once its active runs have.
+// A replaced binary starts the drain, as does `gate.farm.enabled` turning false.
+// So does `gate.farm.listen` naming another address, or a change of the hub's farm token.
 //
 // The `farm` object of `lym gate status` holds the listener's `address`, whether it is `live`, and its `farms`.
 // Each farm has its `machine`, `slots` and `build_id`.
 // A listener that could not bind adds `bind_cause`, which names `lym gate farm pair`.
+// One that could not listen on its unix socket adds `socket_cause`, which names its way forward.
+// The object's `up` says whether the farm takes runs.
+// A farm that is not up adds `reason`, which names the way forward.
+// The reason is the bind or socket cause when there is one.
+// Otherwise it is no live listener, no connected farm or a farm of another protocol version.
+// A draining listener is a reason too, given with its cause.
+// A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
+// A farm that is up adds its `slots` and its `holders` from the farm's queue report.
+// It also adds `queue`, the count of queued requests.
+// Each holder has its `host`, the farm's machine, its `worktree`, `tier`, `started` and `expected_seconds`.
+//
+// The farm is on when the hub sets `gate.farm.enabled` and the machine's `gate.farm.listen` is non-empty.
+// With the farm on, a `lym gate test` call in a hub starts the listener when none is live.
+// It leaves a live one as it is, draining or not.
+// A start that fails prints its cause, and the call goes on.
+// Such a call may send a tier run to the farm.
+// The run must take slots of its own, run no `--copies` and hold no `-overlay` flag among its words.
+// Its tier must count with `go-json`.
+// The tier must set neither `gate.tiers.<tier>.shared_build` nor `gate.tiers.<tier>.memory_mb`.
+// A run on a temp checkout stays local too.
+// So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
+// Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
+// A farm attempt with no verdict keeps its own record and is rerun once on local slots.
+// So is one that failed on a shortage, a runner crash or slice pressure.
+// That rerun is the tier's one rerun in the call.
 //
 // # Inheritance
 //
@@ -735,6 +772,7 @@
 // A passed cap, and a result with the abandoned mark, answer ok with `done: false` and the phase from `phase.json`.
 // The answer carries a message to run the same command again in a turn that does nothing else.
 // While the run waits for its slots it also carries `slot_free: false` with each holder's worktree, site and tier.
+// A run waiting for a farm's slots carries `slot_free: false` and `farm`, that machine's name, with no holder.
 // The exit code is SlotBusyExit.
 //
 // A call with `--gate <key>` may wait one long call in place of many short ones:
@@ -771,10 +809,14 @@
 //
 // # Report
 //
-// `lym gate report [--slug <slug>] [--since <YYYY-MM-DD>]` prints one row per slug and gate key.
+// `lym gate report [--slug <slug>] [--since <YYYY-MM-DD>]` prints one row per slug, gate key and host.
 // It reads this machine's run records through `gateslot.ReadRunRecords`.
+// The host is the machine a record names, or this machine's name for a record that names none,
+// so the timings of two machines never mix.
 // A row holds the tier runs, the carried tiers, the partly carried tiers, the summed wall time and slot wait,
 // and the launch time with its share.
+// A record with no verdict counts only in `no_verdict_runs`,
+// so a farm attempt that judged no code adds nothing to a host's figures.
 // A tier is partly carried when its record names earlier passes and it ran the rest.
 // Such a tier counts in `partly_carried` and not among the tier runs.
 // A record marked abandoned counts only in the row's `abandoned_*` fields and adds nothing to the other totals.

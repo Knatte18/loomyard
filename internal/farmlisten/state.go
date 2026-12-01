@@ -1,5 +1,5 @@
-// state.go declares the listener's files, its state record with the token digest it holds,
-// and the probe of whether a listener runs.
+// state.go declares the listener's files, its state record with the token digest it holds and the record's down reason.
+// It also holds the probe of whether a listener runs.
 
 package farmlisten
 
@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -23,15 +24,18 @@ type Paths struct {
 	State string
 	Lock  string
 	Log   string
+	// Socket is the unix socket gate calls reach the listener on.
+	Socket string
 }
 
 // NewPaths returns the listener's files in the farm directory under hubScratchDir.
 func NewPaths(hubScratchDir string) Paths {
 	dir := filepath.Join(hubScratchDir, lymdirs.FarmDirName)
 	return Paths{
-		State: filepath.Join(dir, lymdirs.FarmListenerStateName),
-		Lock:  filepath.Join(dir, lymdirs.FarmListenerLockName),
-		Log:   filepath.Join(dir, lymdirs.FarmListenerLogName),
+		State:  filepath.Join(dir, lymdirs.FarmListenerStateName),
+		Lock:   filepath.Join(dir, lymdirs.FarmListenerLockName),
+		Log:    filepath.Join(dir, lymdirs.FarmListenerLogName),
+		Socket: filepath.Join(dir, lymdirs.FarmListenerSocketName),
 	}
 }
 
@@ -44,8 +48,49 @@ type State struct {
 	TokenSHA256 string `json:"token_sha256"`
 	// BindCause says why the listener could not bind, with the way forward; empty once it is bound.
 	BindCause string `json:"bind_cause,omitempty"`
-	// Farms are the connected farms, ordered by machine.
+	// Farms holds the connected farm, and is empty while none is connected.
 	Farms []Farm `json:"farms"`
+	// Queue is the connected farm's last report of its slots, nil before the first and once the farm is gone.
+	Queue *farmwire.QueueReport `json:"queue,omitempty"`
+	// Refused is the last farm that was closed because another was connected.
+	// Stopping the farm server on that machine, or ending the connected one, is the way past it.
+	Refused *RefusedFarm `json:"refused,omitempty"`
+	// SocketCause says why gate calls cannot reach the listener, with the way forward; empty when they can.
+	SocketCause string `json:"socket_cause,omitempty"`
+	// ActiveRuns is how many runs the listener relays.
+	ActiveRuns int `json:"active_runs"`
+	// Draining is set once the listener turns new leases down and ends when its active runs do.
+	Draining bool `json:"draining,omitempty"`
+	// DrainCause says why the listener drains.
+	DrainCause string `json:"drain_cause,omitempty"`
+}
+
+// DownReason returns why the farm of the listener that wrote the record takes no run, with the way forward.
+// It returns "" for a farm that is up.
+// live says whether that listener is running and bound.
+func (s State) DownReason(live bool) string {
+	switch {
+	case s.BindCause != "":
+		return s.BindCause
+	case !live:
+		return "no farm listener is live; way forward: the next `lym gate test` call in the hub starts one while the farm is on"
+	case s.SocketCause != "":
+		return s.SocketCause
+	case s.Draining:
+		return "the farm listener is draining: " + s.DrainCause + "; way forward: once it has ended, a later `lym gate test` call starts a new listener"
+	case len(s.Farms) == 0:
+		return "no farm is connected; way forward: it connects once the farm machine's shortcut starts its server"
+	case s.Farms[0].Protocol != farmwire.ProtocolVersion:
+		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: paste a fresh `lym gate farm pair` command on the farm",
+			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion)
+	}
+	return ""
+}
+
+// RefusedFarm is a farm the listener closed because it already held one.
+type RefusedFarm struct {
+	Machine string    `json:"machine"`
+	At      time.Time `json:"at"`
 }
 
 // Farm is one connected farm.

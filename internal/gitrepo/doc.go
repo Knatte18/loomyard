@@ -17,7 +17,8 @@
 //   - performs no CRLF conversion, so a file it commits is permanently "modified" to CLI git under core.autocrlf=true;
 //   - deletes untracked and gitignored files on a hard reset, which would destroy .lym/, .scratch/ and build output;
 //   - moves HEAD before its dirty check on Checkout and Pull, so a rejection leaves a half-applied state;
-//   - never invokes a git credential helper and ships no rebase.
+//   - never invokes a git credential helper and ships no rebase;
+//   - reads no `core.excludesFile` in its status, so HasUncommittedChanges, a read, asks the CLI.
 //
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:
 //
@@ -108,4 +109,13 @@
 // It discards local commits and uncommitted changes past it.
 // ResetKeep suits a checkout holding uncommitted work.
 // It changes nothing and returns git's refusal when an uncommitted change sits in a path the move would rewrite.
+//
+// # Tree stream
+//
+// A copy of a checkout is made elsewhere without its history.
+// WriteWorktreeTar writes the worktree's tracked and untracked, non-ignored files as one tar stream.
+// ExcludePatterns returns the ignore patterns that live outside those files.
+// HasUncommittedChanges reports whether the checkout differs from its commit, as git itself judges it.
+// InitEmpty makes the unpacked copy a repository with no commit that ignores by those patterns.
+// Git there therefore sees every file of the copy as untracked, and ignores what the origin checkout ignored.
 package gitrepo

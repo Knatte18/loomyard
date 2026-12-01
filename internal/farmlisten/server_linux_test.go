@@ -4,8 +4,6 @@ package farmlisten_test
 
 import (
 	"bytes"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
-	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -43,22 +41,22 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
-	closed, addressA, addressB := freeAddress(t), freeAddress(t), freeAddress(t)
+	closed := freeAddress(t)
 	pathsA, pathsB := farmlisten.NewPaths(t.TempDir()), farmlisten.NewPaths(t.TempDir())
-	stopA := startListener(t, listenerOptions(addressA, pathsA, addressB))
-	pairing, err := json.Marshal(farmwire.Pairing{
-		Hub: "hub", Token: hex.EncodeToString(farmToken), SHA256: strings.Repeat("a", 64),
-		HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Dir(binary), Candidates: []string{closed, addressA},
+	// The second listener starts first, since the first one's candidates name its address.
+	optsB, _ := startOnFreePort(t, pathsB, func(opts *farmlisten.Options) {
+		own := opts.Addr
+		opts.Candidates = func() []string { return []string{own} }
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	optsA, stopA := startOnFreePort(t, pathsA, func(opts *farmlisten.Options) {
+		opts.Candidates = func() []string { return []string{optsB.Addr} }
+	})
+	pairing := farmkit.Pairing(t, farmToken, filepath.Dir(binary), closed, optsA.Addr)
 	var firstStderr bytes.Buffer
 	first := lymbin.StartFarm(t, []string{binary, "serve"}, pairing, &firstStderr)
 	held := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
 
 	waitState(t, pathsA, held)
-	startListener(t, listenerOptions(addressB, pathsB, addressB))
 	stopA()
 	waitState(t, pathsB, held)
 

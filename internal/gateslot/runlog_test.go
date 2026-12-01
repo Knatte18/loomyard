@@ -37,6 +37,7 @@ func TestWriteRunRecord(t *testing.T) {
 			Launches: []PackageLaunch{{Package: "example.com/p", LaunchSeconds: 0.25, ElapsedSeconds: 1.5}},
 			Failures: []TestFailure{{Package: "example.com/p", Test: "TestA/sub", FirstLine: "a_test.go:12: got 1; want 2"}, {Package: "example.com/q", Test: "TestB"}},
 			CallID:   "1700000000000000000-4242", Abandoned: true,
+			Host: "septim", TransferSec: 1.5,
 		}
 		path, err := WriteRunRecord(dir, want, []byte("FAIL\n"), now)
 		if err != nil {
@@ -115,10 +116,13 @@ func TestWriteRunRecord(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"launches", "failures"} {
+		for _, key := range []string{"launches", "failures", "host", "transfer_seconds"} {
 			if strings.Contains(string(data), key) {
 				t.Errorf("record without %s encodes as %s; want the key omitted", key, data)
 			}
+		}
+		if host := got.HostOr("neve"); host != "neve" {
+			t.Errorf("HostOr(neve) of a record naming no host = %q; want %q", host, "neve")
 		}
 	})
 

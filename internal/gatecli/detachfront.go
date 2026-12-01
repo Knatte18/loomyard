@@ -992,11 +992,17 @@ func runnerLogText(run detachRun) string {
 // answerRunGoing answers ok with done false and the phase the run is in, and returns SlotBusyExit.
 // A run waiting for its slots also answers slot_free false.
 // It names each holder's worktree, site and tier, read from pool.
+// A run waiting for a farm's slots names that farm instead, and no holder of this machine's.
 // The message tells the caller to run the same command again.
 func answerRunGoing(out io.Writer, verb string, pool *gateslot.Pool, phase runPhase, waited time.Duration) int {
 	fields := map[string]any{"done": false, "phase": phase.String()}
 	message := fmt.Sprintf("%s: the run is still going after %s (%s)", gateVerbName(verb), waited, phase)
-	if phase.State == phaseSlots && pool != nil {
+	switch {
+	case phase.State == phaseSlots && phase.Farm != "":
+		fields["slot_free"] = false
+		fields["farm"] = phase.Farm
+		message = fmt.Sprintf("%s: the run still waits for slots on the farm on %s after %s", gateVerbName(verb), phase.Farm, waited)
+	case phase.State == phaseSlots && pool != nil:
 		holders, err := pool.Holders()
 		if err != nil {
 			logger.Warn("gate test: could not read the gate holders", "cause", err)

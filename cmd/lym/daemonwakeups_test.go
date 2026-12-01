@@ -39,6 +39,7 @@ var unboundedWaitFiles = []string{
 	"internal/gaterun/memoryguard.go",
 	"internal/gatecli/detachrun.go",
 	"internal/gatecli/detachfront.go",
+	"internal/gatecli/pair.go",
 	"internal/hibernateengine/watch.go",
 	"internal/driftengine/wait.go",
 	"internal/pauserecord/hold.go",
@@ -68,7 +69,9 @@ var unboundedWaitFiles = []string{
 	"internal/loomcli/validateprogress.go",
 	"internal/farmwire/heartbeat.go",
 	"internal/farmserve/dial.go",
+	"internal/farmserve/freespace.go",
 	"internal/farmlisten/accept.go",
+	"internal/farmlisten/drain.go",
 }
 
 // oneShotMarker opens the comment that lets a sub-second literal through on its own line, followed by the reason.

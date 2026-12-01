@@ -1,7 +1,8 @@
 // doc.go carries the package-level doc comment for internal/farmserve.
 
-// Package farmserve is the farm side's serve mode:
-// the server on the farm machine that dials each paired hub's listener and holds a connection to it.
+// Package farmserve is the farm side of the gate farm.
+// Its serve mode is the server on the farm machine that dials each paired hub's listener and holds a connection to it.
+// Its runner mode runs one attempt of a tier in a run directory.
 //
 // # Lock and pid file
 //
@@ -9,6 +10,15 @@
 // Run takes an exclusive lock there before it reads anything, and then writes its pid to a file beside the lock.
 // A start that finds the lock held reads no pairing and returns ErrRunning.
 // The error names the holder's pid and the command that stops it.
+//
+// # RAM root
+//
+// The files of a run live in a tmpfs the server mounts, once it holds its lock.
+// A tmpfs a killed server left mounted there is resized and reused.
+// Everything in it but the prebuilt binaries and the Go caches is removed.
+// A resize below what it holds is refused by the kernel and leaves the old size.
+// Each run has a directory of its own in the root, deleted whole when the run is over.
+// A server that cannot mount the root, such as one not run as root, serves without it.
 //
 // # Pairing store
 //
@@ -26,4 +36,39 @@
 // The farm then says Hello and serves the connection until it ends.
 // A lost connection is redialled at once, but never within a second of the previous dial's start.
 // A pass in which no candidate completes the handshake waits out a doubling backoff.
+//
+// # Leases
+//
+// One queue holds the slot requests of every caller, so the farm's slot count holds across them.
+// A request waits behind those of a higher priority and those of its own that arrived before it.
+// It is granted once it is first and its slots are free, and a grant comes with a new run directory.
+// A farm whose RAM root is short of free space answers busy, and one with no root refuses, instead of granting.
+// The Go caches in the root only grow, so a root they fill stays busy until they are removed.
+// Each caller is sent the queue's state when it connects and whenever it changes.
+//
+// # Runs
+//
+// A started run's data frames are the tar stream of its tree, ended by an empty run end frame.
+// They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
+// The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
+// A runner then runs the request, and its result is the body of the run end frame the farm sends.
+// A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,
+// or the run was cancelled.
+// A cancel, a lost connection or an overdue runner closes the runner's input and gives it the grace to exit.
+// However the runner ended, its process group is killed, as is every process that carries the run's environment entry.
+// A process that clears its environment and leaves the group escapes that.
+// Only then are the run directory removed and the slots released.
+//
+// # Runner
+//
+// A runner is a process of the server's own binary, so it carries the same guard code as the caller's build.
+// It reads one run request from its input and runs the request's commands in the run's tree.
+// The commands run under the guards and the timeout the request sends, with its grace added.
+// It replaces each command's HOME, TMPDIR, PATH, Go caches and run markers, so none points outside the run.
+// The Go build and module caches sit in the RAM root, so every run shares them.
+// It holds the one slot of a pool in the run's directory.
+// The run's tree is a bare repository in no hub, so a nested gate call there takes no slot,
+// and the run's own slot on the server bounds it.
+// The input's end ends the commands' process tree, and a run ended so has no result.
+// A machine with no go on its PATH refuses every run before anything runs.
 package farmserve

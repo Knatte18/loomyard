@@ -54,6 +54,13 @@
 //
 // RunCommand runs one rendered shell line as a tied child under the guards below and reports what they stopped.
 //
+// # Running an attempt
+//
+// RunAttempt runs a whole attempt for a caller that keeps no record of its own:
+// the prebuild, then the commands in order under one timeout, then the stray-file check.
+// It writes the commands' output and the guards' lines to one writer.
+// It hands back the facts only the running machine observes, among them the exit code and what the guards stopped.
+//
 // # CPU watchdog
 //
 // While a command runs, the watchdog samples its child tree through `proc.TreeSample`.

@@ -41,8 +41,18 @@
 // A Receive that gets no whole frame within the silence bound ends the connection.
 //
 // A Mux shares one connection between runs by the run id of their data and end frames.
+// Every other frame is a control frame, which goes to one receiver whatever its run id.
 //
 // The handshake's byte layout and the frame layout never change in a later build.
+//
+// # Runs
+//
+// The caller picks a run id and asks for slots with a LeaseRequest, which the farm answers with a LeaseAnswer.
+// A RunRequest then starts the run, and the caller may cancel it at any point.
+// A QueueReport tells the caller who holds and who waits for the farm's slots.
+// Every frame of a run carries its run id.
+// The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
+// A change to their shape bumps ProtocolVersion.
 //
 // # Frozen messages
 //

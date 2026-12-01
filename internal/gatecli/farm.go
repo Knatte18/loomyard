@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/selfexec"
 )
 
 // farmCmd builds the `lym gate farm` group.
@@ -53,11 +55,13 @@ func farmListenCmd() *cobra.Command {
 		Use:         "listen",
 		Short:       "serve the hub's farm on the paired address until interrupted",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
-		Long: `listen answers on the address ` + keyName(gateslot.FarmListenKey) + ` holds and holds the connection of every farm that proves it holds the hub's token.
+		Long: `listen answers on the address ` + keyName(gateslot.FarmListenKey) + ` holds and holds one farm that proves it holds the hub's token.
+It refuses a second farm while that one is connected.
 A connection that fails the proof is closed and told nothing.
 A wildcard address answers on every interface.
-It runs until SIGINT or SIGTERM.
-` + "`lym gate status`" + ` shows the listener and its farms.`,
+It relays gate calls' runs over a unix socket in the hub.
+It runs until SIGINT or SIGTERM, or until it drains: a replaced lym, a changed farm config or a changed token.
+` + "`lym gate status`" + ` shows the listener and that farm.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if clihelp.ShouldAbort(cmd.Context()) {
@@ -89,7 +93,8 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if !inHub {
 		return output.Err(out, fmt.Sprintf("gate farm listen: no hub contains %s; way forward: run it from a directory inside the hub's worktrees", cwd))
 	}
-	cfg, err := gateslot.LoadConfig(configDirs(location, true))
+	dirs := configDirs(location, true)
+	cfg, err := gateslot.LoadConfig(dirs)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate farm listen: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err))
 	}
@@ -120,6 +125,24 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	binary := selfexec.New()
+	tokenPath := farmTokenPath(location)
+	boundDigest := farmlisten.TokenDigest(token)
+	// A config or token that cannot be read, such as one being written, keeps what was last read.
+	latest, latestDigest := cfg, boundDigest
+	draining := func() (bool, string) {
+		if current, err := gateslot.LoadConfig(dirs); err != nil {
+			logger.Debug("gate farm listen: cannot read the gate config again", "err", err)
+		} else {
+			latest = current
+		}
+		if current, err := readFarmToken(tokenPath); err != nil {
+			logger.Debug("gate farm listen: cannot read the farm token again", "err", err)
+		} else {
+			latestDigest = farmlisten.TokenDigest(current)
+		}
+		return listenerDrainCause(binary.Replaced(), latest, cfg.Farm.Listen, boundDigest, latestDigest)
+	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
 		Addr:  cfg.Farm.Listen,
 		Token: token,
@@ -137,7 +160,9 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.SelfRecord(runproc.RoleFarmListener))
 		},
-		Timing: farmwire.DefaultTiming(),
+		Timing:     farmwire.DefaultTiming(),
+		Draining:   draining,
+		DrainFiles: append(gateslot.ConfigFiles(dirs), tokenPath),
 	})
 	switch {
 	case errors.Is(err, farmlisten.ErrRunning):
@@ -146,6 +171,24 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 		return output.Err(out, fmt.Sprintf("gate farm listen: %v", err))
 	}
 	return output.Ok(out, map[string]any{"address": cfg.Farm.Listen})
+}
+
+// listenerDrainCause reports whether a running farm listener must drain, and why.
+// replaced says its binary changed on disk.
+// cfg is the gate config as it reads now, and bound is the address the listener serves.
+// The digests are of the token it serves and of the one on disk now.
+func listenerDrainCause(replaced bool, cfg gateslot.Config, bound string, boundTokenDigest string, tokenDigest string) (bool, string) {
+	switch {
+	case replaced:
+		return true, "the lym binary was replaced"
+	case !cfg.Farm.Enabled:
+		return true, keyName(gateslot.FarmEnabledKey) + " is false"
+	case cfg.Farm.Listen != bound:
+		return true, keyName(gateslot.FarmListenKey) + " is no longer " + bound
+	case tokenDigest != boundTokenDigest:
+		return true, "the farm token in " + filepath.Join(lymdirs.DotLymDirName, lymdirs.FarmDirName, lymdirs.FarmTokenFileName) + " changed"
+	}
+	return false, ""
 }
 
 // farmCandidates returns the addresses a farm may dial this machine at on port:
@@ -199,18 +242,13 @@ func farmTokenPath(location *lymcwd.Location) string {
 }
 
 // farmStatus returns the farm object of `lym gate status` from the listener's state record.
-// A listener that is not live holds no farm.
+// It says whether the farm is up, and why not with the way forward.
+// A farm that is up adds its slot count, the runs that hold them and the count of queued requests.
+// A listener that is not live holds no farm and shows no refused one.
 func farmStatus(location *lymcwd.Location) (map[string]any, error) {
-	paths := farmPaths(location)
-	record, found, err := farmlisten.ReadState(paths)
+	record, live, err := readListener(farmPaths(location))
 	if err != nil {
 		return nil, err
-	}
-	live := false
-	if found {
-		if live, err = liveListener(paths, record); err != nil {
-			return nil, err
-		}
 	}
 	farms := []map[string]any{}
 	if live {
@@ -222,6 +260,38 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 	if record.BindCause != "" {
 		status["bind_cause"] = record.BindCause
 	}
+	if record.SocketCause != "" {
+		status["socket_cause"] = record.SocketCause
+	}
+	if live && record.Refused != nil {
+		status["refused"] = map[string]any{
+			"machine":     record.Refused.Machine,
+			"at":          record.Refused.At.Format(time.RFC3339),
+			"way_forward": "stop the farm server on that machine, or end the connected one",
+		}
+	}
+	reason := record.DownReason(live)
+	status["up"] = reason == ""
+	if reason != "" {
+		status["reason"] = reason
+		return status, nil
+	}
+	farm := record.Farms[0]
+	holders := []map[string]any{}
+	queued := 0
+	if record.Queue != nil {
+		for _, holder := range record.Queue.Holders {
+			holders = append(holders, map[string]any{
+				"host":             farm.Machine,
+				"worktree":         holder.Worktree,
+				"tier":             holder.Tier,
+				"started":          holder.Since.Format(time.RFC3339),
+				"expected_seconds": holder.ExpectedSeconds,
+			})
+		}
+		queued = len(record.Queue.Queued)
+	}
+	status["slots"], status["holders"], status["queue"] = farm.Slots, holders, queued
 	return status, nil
 }
 

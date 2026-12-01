@@ -4,8 +4,11 @@ package farmwire
 
 import "sync"
 
+// RunBufferBytes is how many bytes of one run's incoming frames are buffered for a reader that lags behind.
+const RunBufferBytes = 8 << 20
+
 // Mux multiplexes runs over one connection.
-// Register is safe to call while Serve runs.
+// Register and Unregister are safe to call while Serve runs.
 type Mux struct {
 	conn *Conn
 
@@ -23,6 +26,13 @@ func (m *Mux) Register(runID uint32, deliver func(Frame)) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.runs[runID] = deliver
+}
+
+// Unregister forgets the receiver of runID, so later run frames that carry it go to Serve's control receiver.
+func (m *Mux) Unregister(runID uint32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.runs, runID)
 }
 
 // Serve reads frames until the connection fails, and returns that failure.

@@ -26,6 +26,8 @@ type Wait struct {
 	PID int `yaml:"pid"`
 	// Started is when the wait began.
 	Started time.Time `yaml:"started"`
+	// Host is the farm machine a call queued on the farm waits for, empty for a wait on this machine's slots.
+	Host string `yaml:"host,omitempty"`
 }
 
 // WaitDir returns the directory under anchorRoot that keeps a worktree's wait records.

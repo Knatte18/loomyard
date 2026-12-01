@@ -107,6 +107,8 @@ type runPhase struct {
 	Tier string `json:"tier,omitempty"`
 	// Line names the card line a `running` state is for, empty for a tier run.
 	Line string `json:"line,omitempty"`
+	// Farm names the farm machine whose slots a `slots` state waits for, empty for a wait on this machine's.
+	Farm string `json:"farm,omitempty"`
 }
 
 // detachExit is a run's result: the call's exit code, and whether the run was cut short.

@@ -125,10 +125,20 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it spawns nothing,
 - the farm server's dial loop in `internal/farmserve/dial.go`:
   while no candidate completes a handshake its wait runs from 1 second doubling to 30 seconds,
-  and at least 1 second separates a lost connection's dial from the redial after it;
-  it spawns nothing,
+  and at least 1 second separates a lost connection's dial from the redial after it,
+- the farm server's free-space sampler in `internal/farmserve/freespace.go`:
+  it wakes once a second, only while a run is active,
 - the farm listener's accept loop in `internal/farmlisten/accept.go`:
   it blocks on accept with no timed wake;
+  it spawns nothing,
+- the farm listener's drain wait in `internal/farmlisten/drain.go`:
+  it reads whether to drain from one second, doubling to eight seconds while the listener does not drain;
+  an `internal/fswatch` event on the gate config or the farm token file also wakes it,
+  never within a second of the previous read;
+  it spawns nothing,
+- the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
+  it wakes only while that listener drains,
+  from one second doubling to eight seconds while the listener's lock stays held;
   it spawns nothing.
 
 A bounded wait that ends within a minute is outside the rule.

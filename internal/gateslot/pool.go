@@ -539,13 +539,6 @@ func withoutOpeningTestCacheOff(env []string) []string {
 	return stripped
 }
 
-// WithTestCacheOff returns a copy of env whose GOFLAGS opens with TestCacheOffFlag.
-// The rest of the value is that of env's last GOFLAGS entry, the one a child sees; env with none gets the flag alone.
-// The copy holds one GOFLAGS entry, last.
-func WithTestCacheOff(env []string) []string {
-	return withLeadingGoFlag(env, TestCacheOffFlag)
-}
-
 // withLeadingGoFlag returns a copy of env whose one GOFLAGS entry, last, opens with flag.
 // The rest of the value is that of env's last GOFLAGS entry; env with none gets the flag alone.
 func withLeadingGoFlag(env []string, flag string) []string {

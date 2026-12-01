@@ -23,6 +23,7 @@ so the hub never runs more at once than its configured count.
   A cgo dependency in the module cache sits at the same path in every worktree and stays allowed.
   Enforced by `cmd/lym/nocgo_test.go`.
 - The hub's shared build step runs once per `lym gate test` call, inside the slots of the first tier that opts into it.
+- A tier run on the farm holds a farm lease from `internal/gateslot`, and the slot count then holds per machine.
 
 ### Trimpath-safe root
 

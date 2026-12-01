@@ -1,4 +1,4 @@
-// run.go holds the listener's entry point: its options, the one-listener lock and the bind.
+// run.go holds the listener's entry point: its options, the one-listener lock, the binds and what it then serves.
 
 package farmlisten
 
@@ -9,12 +9,15 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 // ErrRunning says another listener holds the hub's listener lock.
@@ -34,11 +37,18 @@ type Options struct {
 	Register func() error
 	// Timing is the timing of every connection.
 	Timing farmwire.Timing
+	// Draining reports whether the listener must drain, and why; nil never drains.
+	Draining func() (bool, string)
+	// DrainFiles are the files whose change makes the listener read Draining sooner.
+	DrainFiles []string
+	// DrainAfter is how the drain's own wait waits, as time.After does; nil means time.After.
+	DrainAfter func(time.Duration) <-chan time.Time
 }
 
-// Run serves farms until ctx ends.
+// Run serves farms and gate calls until ctx ends, or until a drain has no active run left.
 // It returns ErrRunning when the hub already has a listener.
-// A bind that fails is written to the state record and returned, with the way forward.
+// A bind of the address that fails is written to the state record and returned, with the way forward.
+// A socket that cannot be listened on is written to the state record, and farms are served without it.
 func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(filepath.Dir(opts.Paths.Lock), 0o700); err != nil {
 		return fmt.Errorf("farmlisten: create the farm directory: %w", err)
@@ -66,8 +76,32 @@ func Run(ctx context.Context, opts Options) error {
 		return errors.Join(cause, writeState(opts.Paths, record))
 	}
 	defer listener.Close()
+	// The socket is listened on before the state is written, so a call that reads the state finds it.
+	socket, err := listenSocket(opts.Paths.Socket)
+	if err != nil {
+		logger.Warn("farmlisten: gate calls cannot reach the listener", "err", err)
+		record.SocketCause = err.Error()
+	} else {
+		defer socket.Close()
+	}
 	if err := writeState(opts.Paths, record); err != nil {
 		return fmt.Errorf("farmlisten: write the state: %w", err)
 	}
-	return accept(ctx, listener, &hub{opts: opts, record: record, held: map[string]heldFarm{}})
+
+	farms := newHub(opts, record)
+	var serving sync.WaitGroup
+	defer serving.Wait()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	if socket != nil {
+		serving.Go(func() {
+			if err := farms.serveSocket(ctx, socket); err != nil {
+				logger.Warn("farmlisten: gate calls are no longer served", "err", err)
+			}
+		})
+	}
+	if opts.Draining != nil {
+		serving.Go(func() { farms.drainWhen(ctx, opts.Draining, stop) })
+	}
+	return accept(ctx, listener, farms)
 }

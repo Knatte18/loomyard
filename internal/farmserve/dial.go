@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -26,18 +27,27 @@ type dialer struct {
 	token   []byte
 	// proofWarned is set once a failed proof was warned about, until a handshake completes.
 	proofWarned bool
+
+	// sched hands out the farm's slots, which every pairing's runs share.
+	sched *scheduler
+	// root holds the run directories; nil when the server has none, and then sched grants nothing.
+	root *ramRoot
+	// connections counts the connections served.
+	connections int
+	// running counts the goroutines of the connections' runs, which may outlast their connection.
+	running sync.WaitGroup
 }
 
-// dialLoop holds a connection to the pairing's caller until ctx ends.
+// dialLoop holds a connection to the pairing's caller until ctx ends, and returns once its runs have ended too.
 // While no candidate completes the handshake it waits from the backoff's first value, doubling to its maximum.
-// It spawns nothing.
-func dialLoop(ctx context.Context, opts Options, pairing farmwire.Pairing) {
+func dialLoop(ctx context.Context, opts Options, sched *scheduler, root *ramRoot, pairing farmwire.Pairing) {
 	// The pairing parser has checked that the token is hex.
 	token, err := hex.DecodeString(pairing.Token)
 	if err != nil {
 		panic(err)
 	}
-	d := &dialer{opts: opts, pairing: pairing, token: token}
+	d := &dialer{opts: opts, pairing: pairing, token: token, sched: sched, root: root}
+	defer d.running.Wait()
 	backoff := opts.Backoff.First
 	for ctx.Err() == nil {
 		conn, dialled := d.pass(ctx)
@@ -105,7 +115,7 @@ func (d *dialer) logFailedHandshake(address string, err error) {
 	logger.Debug("farmserve: a handshake failed", "hub", d.pairing.Hub, "address", address, "err", err)
 }
 
-// serve says Hello over conn and reads it until it ends or ctx does.
+// serve says Hello over conn and serves the caller's runs over it until it ends or ctx does.
 func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
@@ -117,12 +127,8 @@ func (d *dialer) serve(ctx context.Context, conn *farmwire.Conn) {
 	if err != nil {
 		panic(err)
 	}
-	err = conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello})
-	for err == nil {
-		var frame farmwire.Frame
-		if frame, err = conn.Receive(); err == nil && frame.Type == farmwire.FrameCandidates {
-			d.replaceCandidates(frame.Body)
-		}
+	if err = conn.Send(farmwire.Frame{Type: farmwire.FrameHello, Body: hello}); err == nil {
+		err = d.serveRuns(ctx, conn)
 	}
 	logger.Info("farmserve: the connection ended", "hub", d.pairing.Hub, "err", err)
 }

@@ -1,0 +1,302 @@
+// relay.go holds one run's relay between a gate client and the held farm, from the lease to the run's end.
+
+package farmlisten
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// errFarmSend marks a failure to send a run to the farm, as opposed to a failure of the tree's own source.
+var errFarmSend = errors.New("farmlisten: send to the farm")
+
+// farmSendWriter marks every error of writer, which sends to the farm, as errFarmSend.
+type farmSendWriter struct{ writer io.Writer }
+
+// Write implements io.Writer.
+func (w farmSendWriter) Write(p []byte) (int, error) {
+	n, err := w.writer.Write(p)
+	if err != nil {
+		err = fmt.Errorf("%w: %w", errFarmSend, err)
+	}
+	return n, err
+}
+
+// runRelay is one run on the held farm.
+// It sends the run to the farm and hands the run's output to the gate client.
+// It buffers what the client has not yet taken, so a client that stalls never stalls the farm's connection.
+type runRelay struct {
+	hub    *hub
+	farm   *heldFarm
+	id     uint32
+	client io.Writer
+	// answer takes the farm's answer to the lease request.
+	answer chan farmwire.LeaseAnswer
+	// more is signalled when the buffer or the farm's end has something for the client.
+	more chan struct{}
+	// over is closed once nothing further reaches the client.
+	over chan struct{}
+
+	// mu guards the fields below.
+	mu       sync.Mutex
+	buffer   [][]byte
+	buffered int
+	// ended is set once the farm ended the run, after which over closes when the buffer is drained.
+	ended  bool
+	closed bool
+	// result is the farm's report of the run, nil for a run that ended without one.
+	// It does not change once over is closed.
+	result *farmwire.RunResult
+}
+
+// lease asks the held farm for the slots request names and waits for its answer.
+// The run's output goes to client.
+// A granted lease returns the run's relay; an answer that grants nothing returns no relay and no error.
+// It returns an error, and sends nothing, when no farm is held or the held one speaks another protocol version.
+// A ctx that ends cancels the request on the farm and returns ctx's error,
+// and a farm dropped while the request waits returns an error.
+func (h *hub) lease(ctx context.Context, request farmwire.LeaseRequest, client io.Writer) (*runRelay, farmwire.LeaseAnswer, error) {
+	relay, err := h.newRelay(client)
+	if err != nil {
+		return nil, farmwire.LeaseAnswer{}, err
+	}
+	request.RunID = relay.id
+	body, err := json.Marshal(request)
+	if err != nil {
+		panic(err)
+	}
+	if err := relay.send(farmwire.FrameLeaseRequest, body); err != nil {
+		relay.cancel()
+		return nil, farmwire.LeaseAnswer{}, fmt.Errorf("farmlisten: send the lease request: %w", err)
+	}
+	select {
+	case answer := <-relay.answer:
+		if !answer.Granted {
+			h.forget(relay)
+			return nil, answer, nil
+		}
+		go relay.drain()
+		return relay, answer, nil
+	case <-ctx.Done():
+		relay.cancel()
+		return nil, farmwire.LeaseAnswer{}, ctx.Err()
+	case <-relay.farm.lost:
+		return nil, farmwire.LeaseAnswer{}, fmt.Errorf("farmlisten: the connection to the farm on %s was lost while the lease waited", relay.farm.farm.Machine)
+	}
+}
+
+// newRelay registers a relay of a new run on the held farm.
+func (h *hub) newRelay(client io.Writer) (*runRelay, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	held := h.held
+	if held == nil {
+		return nil, errors.New("farmlisten: no farm is connected")
+	}
+	if held.farm.Protocol != farmwire.ProtocolVersion {
+		return nil, fmt.Errorf("farmlisten: the farm on %s speaks protocol %d and this listener protocol %d; "+
+			"way forward: paste a fresh `lym gate farm pair` command on the farm, so it runs this build's `lymfarm`",
+			held.farm.Machine, held.farm.Protocol, farmwire.ProtocolVersion)
+	}
+	held.lastRunID++
+	relay := &runRelay{
+		hub: h, farm: held, id: held.lastRunID, client: client,
+		answer: make(chan farmwire.LeaseAnswer, 1),
+		more:   make(chan struct{}, 1),
+		over:   make(chan struct{}),
+	}
+	held.relays[relay.id] = relay
+	held.mux.Register(relay.id, relay.receive)
+	return relay, nil
+}
+
+// forget takes relay off its farm, and reports whether the run was still on it.
+func (h *hub) forget(relay *runRelay) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if relay.farm.relays[relay.id] != relay {
+		return false
+	}
+	delete(relay.farm.relays, relay.id)
+	relay.farm.mux.Unregister(relay.id)
+	return true
+}
+
+// start sends the farm the run's request and then the tree that tree writes.
+// A failure, tree's own included, cancels the run, so the farm frees what it holds for it.
+func (r *runRelay) start(request farmwire.RunRequest, tree func(io.Writer) error) error {
+	err := r.upload(request, tree)
+	if err != nil {
+		r.cancel()
+	}
+	return err
+}
+
+// upload sends the run's request, its tree and the end of the tree.
+func (r *runRelay) upload(request farmwire.RunRequest, tree func(io.Writer) error) error {
+	body, err := json.Marshal(request)
+	if err != nil {
+		panic(err)
+	}
+	if err := r.send(farmwire.FrameRunStart, body); err != nil {
+		return fmt.Errorf("%w: the run request: %w", errFarmSend, err)
+	}
+	if err := tree(farmSendWriter{farmwire.NewRunWriter(r.farm.conn, r.id)}); err != nil {
+		return fmt.Errorf("farmlisten: send the tree: %w", err)
+	}
+	if err := r.send(farmwire.FrameRunEnd, nil); err != nil {
+		return fmt.Errorf("%w: the tree's end: %w", errFarmSend, err)
+	}
+	return nil
+}
+
+// farmLost reports whether the relay's farm has been dropped.
+func (r *runRelay) farmLost() bool {
+	select {
+	case <-r.farm.lost:
+		return true
+	default:
+		return false
+	}
+}
+
+// cancel ends the run for the client, and tells the farm to end a run it still holds.
+func (r *runRelay) cancel() {
+	if r.hub.forget(r) {
+		r.sendCancel()
+	}
+	r.close()
+}
+
+// done is closed once the relay is over: the client has the whole output of a run the farm ended,
+// or the run was cancelled or lost.
+func (r *runRelay) done() <-chan struct{} {
+	return r.over
+}
+
+// send sends the farm a frame of this run.
+func (r *runRelay) send(frameType farmwire.FrameType, body []byte) error {
+	return r.farm.conn.Send(farmwire.Frame{Type: frameType, RunID: r.id, Body: body})
+}
+
+// sendCancel tells the farm to end the run.
+func (r *runRelay) sendCancel() {
+	// A send that fails has closed the connection, which ends the run on the farm too.
+	if err := r.send(farmwire.FrameRunCancel, nil); err != nil {
+		logger.Debug("farmlisten: a run's cancel was not sent", "run", r.id, "err", err)
+	}
+}
+
+// receive takes the run's data and end frames from the connection's reader, which it never blocks.
+func (r *runRelay) receive(frame farmwire.Frame) {
+	if frame.Type == farmwire.FrameRunEnd {
+		r.end(frame.Body)
+		return
+	}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return
+	}
+	r.buffer = append(r.buffer, frame.Body)
+	r.buffered += len(frame.Body)
+	overflowed := r.buffered > farmwire.RunBufferBytes
+	r.mu.Unlock()
+	if !overflowed {
+		r.signal()
+		return
+	}
+	logger.Warn("farmlisten: a run is cancelled, since its gate client does not take its output", "run", r.id)
+	if r.hub.forget(r) {
+		// A send can block on the peer, and this goroutine reads every run's frames.
+		go r.sendCancel()
+	}
+	r.close()
+}
+
+// end takes the farm's end of the run, whose body is the run's result, or empty for a run that has none.
+func (r *runRelay) end(body []byte) {
+	r.hub.forget(r)
+	var result *farmwire.RunResult
+	// The output still buffered reaches the client with or without a result.
+	if len(body) > 0 {
+		result = &farmwire.RunResult{}
+		if err := json.Unmarshal(body, result); err != nil {
+			logger.Warn("farmlisten: a run ended with a result that does not decode", "run", r.id, "err", err)
+			r.close()
+			return
+		}
+	}
+	r.mu.Lock()
+	if !r.closed {
+		r.ended, r.result = true, result
+	}
+	r.mu.Unlock()
+	r.signal()
+}
+
+// signal wakes the drain.
+func (r *runRelay) signal() {
+	select {
+	case r.more <- struct{}{}:
+	default:
+	}
+}
+
+// close drops what is buffered and ends the relay for the client; later calls do nothing.
+func (r *runRelay) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	r.closed = true
+	r.buffer, r.buffered = nil, 0
+	close(r.over)
+}
+
+// drain writes the buffered output to the client until the relay is over.
+func (r *runRelay) drain() {
+	for {
+		select {
+		case <-r.over:
+			return
+		case <-r.more:
+		}
+		for {
+			chunk, ended, ok := r.next()
+			if ended {
+				r.close()
+				return
+			}
+			if !ok {
+				break
+			}
+			if _, err := r.client.Write(chunk); err != nil {
+				logger.Debug("farmlisten: a gate client takes no more output", "run", r.id, "err", err)
+				r.cancel()
+				return
+			}
+		}
+	}
+}
+
+// next takes the oldest buffered chunk, and reports false when none is buffered.
+// ended says that none is buffered and none will come.
+func (r *runRelay) next() (chunk []byte, ended, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.buffer) == 0 {
+		return nil, r.ended, false
+	}
+	chunk, r.buffer = r.buffer[0], r.buffer[1:]
+	r.buffered -= len(chunk)
+	return chunk, false, true
+}

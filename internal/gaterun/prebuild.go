@@ -44,7 +44,8 @@ const prebuiltNamePrefix = "lym-"
 // A cancelled ctx kills the build's whole process group.
 // Once the build ended or was killed, its output is still read for at most pipeWait.
 // A non-nil env is the build's whole environment; nil leaves it the process's.
-func PrebuildLym(ctx context.Context, goBinary, root string, parallel int, storeDir string, pipeWait time.Duration, env []string) (bin string, cleanup func(), err error) {
+// buildFlags are further flags of `go build`, put after `-trimpath`.
+func PrebuildLym(ctx context.Context, goBinary, root string, parallel int, storeDir string, pipeWait time.Duration, env []string, buildFlags []string) (bin string, cleanup func(), err error) {
 	if info, statErr := os.Stat(filepath.Join(root, "cmd", "lym")); statErr != nil || !info.IsDir() {
 		return "", func() {}, nil
 	}
@@ -55,7 +56,8 @@ func PrebuildLym(ctx context.Context, goBinary, root string, parallel int, store
 	cleanup = func() { os.RemoveAll(dir) }
 
 	bin = filepath.Join(dir, "lym")
-	cmd := exec.CommandContext(ctx, goBinary, "build", "-C", root, "-p", strconv.Itoa(parallel), "-trimpath", "-o", bin, "./cmd/lym")
+	args := append([]string{"build", "-C", root, "-p", strconv.Itoa(parallel), "-trimpath"}, buildFlags...)
+	cmd := exec.CommandContext(ctx, goBinary, append(args, "-o", bin, "./cmd/lym")...)
 	proc.ConfigureGroupKill(cmd, func(pid int, groupErr error) {
 		logger.Info("gate test: killed the process group of the go build of lym", "pid", pid, "error", groupErr)
 	})

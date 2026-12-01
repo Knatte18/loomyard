@@ -118,6 +118,7 @@ Examples:
 				run: testRequest{
 					goBinary: goBinary, samplePeriod: samplePeriod, preTierCeiling: preTierCeiling, timeoutUnit: timeoutUnit,
 					rerunDelay: rerunDelay, pipeWaitDelay: pipeWaitDelay, stderr: cmd.ErrOrStderr(),
+					farmGrace: defaultFarmGrace, farmSetup: defaultFarmSetup,
 				},
 			}))
 			return nil

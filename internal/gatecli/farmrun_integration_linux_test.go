@@ -1,0 +1,946 @@
+// farmrun_integration_linux_test.go runs `lym gate test` against a real listener and farm server.
+// The prime of each test's hub holds a fixture Go module.
+
+package gatecli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/runproc"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/scankit"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+const (
+	// farmCallBound bounds one `lym` call of these tests, a farm run's cold build included.
+	farmCallBound = 5 * time.Minute
+	// farmSocketLimit is the longest unix socket path the listener can listen on.
+	farmSocketLimit = 107
+)
+
+// farmFixtureModule is the module file of the fixture, whose path is the one a linked build identity names.
+const farmFixtureModule = "module github.com/Knatte18/loomyard\n\ngo 1.24\n"
+
+// farmPassingTest is the fixture package's one passing test.
+const farmPassingTest = "package pkg\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n"
+
+// farmRig is a hub, the `lym` and `lymfarm` its calls run, and the directory its farm server keeps runs in.
+type farmRig struct {
+	hub              *hubforge.Hub
+	prime, lym, farm string
+	// testRoot is the farm server's test root, and ramRoot its in-memory root below it.
+	testRoot, ramRoot string
+	paths             farmlisten.Paths
+	machine           string
+}
+
+// shortDirTB is a testing.TB whose TempDir is dir.
+// A hub copied under it keeps the listener's socket path short, which a directory named after the test would not.
+type shortDirTB struct {
+	testing.TB
+	dir string
+}
+
+// TempDir implements testing.TB.
+func (s shortDirTB) TempDir() string { return s.dir }
+
+// newShortHub copies a hub into a short temp directory that is removed with the test.
+func newShortHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+	dir, err := lymtemp.MkdirTemp("f-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Errorf("remove the hub directory: %v", err)
+		}
+	})
+	return hubforge.CopyHub(shortDirTB{TB: t, dir: dir}, hubforge.Shape{Anchor: "."})
+}
+
+// newFarmRig builds the binaries and a hub whose gate config declares tier0 over ./pkg.
+func newFarmRig(t *testing.T) *farmRig {
+	t.Helper()
+	built, err := os.ReadFile(lymbin.Build(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	farm := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
+	lym := filepath.Join(filepath.Dir(farm), "lym")
+	syscall.ForkLock.RLock()
+	err = os.WriteFile(lym, built, 0o755)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newShortHub(t)
+	// A short path, since unix socket paths of a run lie below the test root.
+	testDir, err := lymtemp.MkdirTemp("t-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(testDir); err != nil {
+			t.Errorf("remove the farm's test root: %v", err)
+		}
+	})
+	testRoot, err := filepath.EvalSymlinks(testDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine, err := machinename.Name()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig := &farmRig{
+		hub: h, prime: h.PrimeWorktree(), lym: lym, farm: farm, testRoot: testRoot,
+		ramRoot: filepath.Join(testRoot, "ram"), paths: farmPaths(h.Location), machine: machine,
+	}
+	if len(rig.paths.Socket) > farmSocketLimit {
+		t.Fatalf("the listener socket path %s passes the limit of %d bytes", rig.paths.Socket, farmSocketLimit)
+	}
+	t.Cleanup(func() { rig.endListener(t) })
+	rig.declareTier(t, "tier0", `command: "go test -json {targets}", all_targets: ./pkg`)
+	rig.write(t, "go.mod", farmFixtureModule)
+	rig.write(t, "pkg/p_test.go", farmPassingTest)
+	return rig
+}
+
+// declareTier writes the tier named name with the keys of fields beside its counter and timeout.
+func (r *farmRig) declareTier(t *testing.T, name, fields string) {
+	t.Helper()
+	setGateKey(t, r.hub, configengine.LayerDefault, "tiers."+name, "{"+fields+", timeout_min: 5, counter: go-json}")
+}
+
+// write writes content to the slash path name under the prime.
+func (r *farmRig) write(t *testing.T, name, content string) {
+	t.Helper()
+	path := filepath.Join(r.prime, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *farmRig) endListener(t *testing.T) {
+	t.Helper()
+	if _, err := runproc.EndRole(fabriclayout.RunProcDir(r.hub.Location.HubPath), runproc.HubOwner, runproc.RoleFarmListener, os.Getpid()); err != nil {
+		t.Errorf("EndRole() error = %v", err)
+	}
+}
+
+// listen sets both farm keys to a free port, which it returns.
+func (r *farmRig) listen(t *testing.T) int {
+	t.Helper()
+	port := freePort(t)
+	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+	setGateKey(t, r.hub, configengine.LayerMachine, gateslot.FarmListenKey, "0.0.0.0:"+strconv.Itoa(port))
+	return port
+}
+
+// pair sets both farm keys and pairs, which leaves a live listener, and returns its port.
+func (r *farmRig) pair(t *testing.T) int {
+	t.Helper()
+	port := r.listen(t)
+	out, code, err := lymbin.Run(r.lym, r.prime, farmCallBound, "gate", "farm", "pair")
+	if err != nil || code != 0 {
+		t.Fatalf("gate farm pair = exit %d, %v, %s", code, err, out)
+	}
+	return port
+}
+
+// startServer starts a farm server that dials the listener on port, with flags beside its test root.
+func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...string) *exec.Cmd {
+	t.Helper()
+	token, err := readFarmToken(farmTokenPath(r.hub.Location))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pairing := farmkit.Pairing(t, token, filepath.Dir(binary), "127.0.0.1:"+strconv.Itoa(port))
+	stderr, read := captureStderr(t)
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("farm server stderr:\n%s", read())
+		}
+	})
+	return lymbin.StartFarm(t, append([]string{binary, "serve", "-test-root", r.testRoot}, flags...), pairing, stderr)
+}
+
+// startFarm pairs, starts the farm server with flags and waits until the listener holds it.
+func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
+	t.Helper()
+	server := r.startServer(t, r.farm, r.pair(t), flags...)
+	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+	return server
+}
+
+// awaitState waits until the listener's state record satisfies holds.
+func (r *farmRig) awaitState(t *testing.T, what string, holds func(farmlisten.State) bool) {
+	t.Helper()
+	eventually(t, what, func() bool {
+		record, found, err := farmlisten.ReadState(r.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found && holds(record)
+	})
+}
+
+// callEnv keeps a call these tests start from reading as an agent's or as one inside an enclosing slot.
+func callEnv(extra ...string) []string {
+	return append([]string{agentname.StrandNameEnv + "=", gateslot.InheritEnv + "="}, extra...)
+}
+
+// gate runs `lym gate test` with args in the prime and returns its output and exit code.
+// It calls no method that must run on the test's goroutine.
+func (r *farmRig) gate(env []string, args ...string) (string, int, error) {
+	return lymbin.RunWithEnv(r.lym, r.prime, env, farmCallBound, append([]string{"gate", "test"}, args...)...)
+}
+
+// mustGate runs `lym gate test` with args and fails the test unless it exits with want.
+func (r *farmRig) mustGate(t *testing.T, want int, args ...string) string {
+	t.Helper()
+	out, code, err := r.gate(callEnv(), args...)
+	if err != nil || code != want {
+		t.Fatalf("gate test %q = exit %d, %v, %s; want exit %d", args, code, err, out, want)
+	}
+	return out
+}
+
+// records returns the hub's run records in the order they were written.
+func (r *farmRig) records(t *testing.T) []gateslot.RunRecord {
+	t.Helper()
+	records, err := gateslot.ReadRunRecords(runLogDirOf(r.hub.Location, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+// awaitFile waits for a file at path, which a farm run makes once its cold build is done.
+func awaitFile(t *testing.T, path string) []byte {
+	t.Helper()
+	var data []byte
+	for deadline := time.Now().Add(farmCallBound); ; time.Sleep(20 * time.Millisecond) {
+		var err error
+		if data, err = os.ReadFile(path); err == nil && len(data) > 0 {
+			return data
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no file at %s within %s", path, farmCallBound)
+		}
+	}
+}
+
+// leaseRun is one run the test itself holds through the listener's socket.
+type leaseRun struct {
+	result   farmwire.RunResult
+	finished bool
+	err      error
+}
+
+// startLeaseRun leases one slot and runs line on the farm over the prime's tree, writing its output to output.
+// The returned channel yields how the run ended.
+func (r *farmRig) startLeaseRun(t *testing.T, line string, output io.Writer) <-chan leaseRun {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	t.Cleanup(cancel)
+	lease, err := gateslot.RequestFarmLease(ctx, r.paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier0"})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	ended := make(chan leaseRun, 1)
+	request := farmwire.RunRequest{
+		Tier: "tier0", Commands: []farmwire.TierCommand{{Line: line, Dir: lease.Answer().Tree}},
+		TimeoutSeconds: 600, GraceSeconds: 5, PipeWaitDelay: 5 * time.Second,
+	}
+	go func() {
+		result, finished, err := lease.Run(ctx, request, worktreeTree{root: r.prime}.Write, output)
+		ended <- leaseRun{result, finished, err}
+	}()
+	return ended
+}
+
+// blockedWriter takes nothing until release is closed, and then fails.
+type blockedWriter struct{ release chan struct{} }
+
+func (w blockedWriter) Write([]byte) (int, error) {
+	<-w.release
+	return 0, errors.New("the test takes no output")
+}
+
+func TestFarmRunCutMidRunRerunsLocally(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	marker := filepath.Join(t.TempDir(), "running")
+	rig.write(t, "pkg/p_test.go", fmt.Sprintf(`package pkg
+
+import (
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBlocksOnTheFarm(t *testing.T) {
+	if dir, err := os.Getwd(); err != nil {
+		t.Fatal(err)
+	} else if strings.HasPrefix(dir, %q) {
+		os.WriteFile(%q, []byte("running"), 0o644)
+		time.Sleep(time.Hour)
+	}
+}
+`, rig.testRoot, marker))
+	server := rig.startFarm(t)
+
+	type call struct {
+		out  string
+		code int
+		err  error
+	}
+	called := make(chan call, 1)
+	go func() {
+		out, code, err := rig.gate(callEnv(), "--tier", "0")
+		called <- call{out, code, err}
+	}()
+	awaitFile(t, marker)
+	if err := syscall.Kill(-server.Process.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	got := <-called
+
+	if got.err != nil || got.code != 0 || !strings.Contains(got.out, "had no verdict on the farm; running it once more") {
+		t.Fatalf("gate test = exit %d, %v, %s; want a local rerun that passes", got.code, got.err, got.out)
+	}
+	records := rig.records(t)
+	if len(records) != 2 || records[0].Outcome != gateslot.OutcomeNoVerdict || records[0].Host != rig.machine || records[0].Failed != 0 ||
+		records[1].Outcome != "passed" || !records[1].Rerun || records[1].Host != "" {
+		t.Errorf("records = %+v; want a no-verdict one on %s with no failed test, then a passing local rerun", records, rig.machine)
+	}
+}
+
+func TestFarmRunStalledClientIsCancelled(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.startFarm(t, "-test-slots", "2")
+	marks := t.TempDir()
+	pidFile, started, release := filepath.Join(marks, "pid"), filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	stalled := blockedWriter{release: make(chan struct{})}
+	var besideOutput bytes.Buffer
+	beside := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done; echo beside; exit 3", &besideOutput)
+	awaitFile(t, started)
+
+	ended := rig.startLeaseRun(t, "echo $$ > '"+pidFile+"'; head -c 16777216 /dev/zero; sleep 600", stalled)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the stalled run's command ends", func() bool { return processGone(pid) })
+	close(stalled.release)
+	if got := <-ended; got.finished {
+		t.Errorf("stalled run = %+v; want no result", got)
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-beside; got.err != nil || !got.finished || got.result.ExitCode != 3 || besideOutput.String() != "beside\n" {
+		t.Errorf("run beside the stalled one = %+v with output %q; want its whole output and exit 3", got, besideOutput.String())
+	}
+
+	rig.mustGate(t, 0, "--tier", "0")
+	if records := rig.records(t); len(records) != 1 || records[0].Outcome != "passed" || records[0].Host != rig.machine {
+		t.Errorf("records = %+v; want one passing run on %s", records, rig.machine)
+	}
+}
+
+func TestFarmListenerStartsOnceAndDrains(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.declareTier(t, "tier6", `command: "true {targets}", all_targets: ./pkg`)
+	port := rig.pair(t)
+	rig.endListener(t)
+
+	failures := make(chan string, 4)
+	for range cap(failures) {
+		go func() {
+			out, code, err := rig.gate(callEnv(), "--tier", "6")
+			if err != nil || code != 0 {
+				failures <- fmt.Sprintf("exit %d, %v, %s", code, err, out)
+				return
+			}
+			failures <- ""
+		}()
+	}
+	for range cap(failures) {
+		if failure := <-failures; failure != "" {
+			t.Errorf("concurrent gate test = %s; want exit 0", failure)
+		}
+	}
+	if log, err := os.ReadFile(rig.paths.Log); err != nil || strings.Contains(string(log), "already running") {
+		t.Errorf("listener log = %q, %v; want no second listener", log, err)
+	}
+
+	rig.startServer(t, rig.farm, port)
+	rig.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
+	rig.startServer(t, lymbin.InstallFarm(t, rig.farm), port)
+	rig.awaitState(t, "a second farm is refused", func(s farmlisten.State) bool { return s.Refused != nil && len(s.Farms) == 1 })
+	refused := waitFarmStatus(t, rig.lym, rig.prime, func(farmStatusDoc) bool { return true }).Refused
+	if refused == nil || refused.Machine != rig.machine || refused.At == "" || refused.WayForward != "stop the farm server on that machine, or end the connected one" {
+		t.Errorf("farm status refused = %+v; want %s refused with the way forward", refused, rig.machine)
+	}
+
+	marks := t.TempDir()
+	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	ended := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
+	awaitFile(t, started)
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
+	rig.awaitState(t, "the listener drains", func(s farmlisten.State) bool { return s.Draining })
+	if got := waitFarmStatus(t, rig.lym, rig.prime, func(farmStatusDoc) bool { return true }); got.Up || !got.Live || !strings.HasPrefix(got.Reason, "the farm listener is draining: ") {
+		t.Errorf("farm status while draining = %+v; want a live listener that is down for its drain", got)
+	}
+
+	_, err := gateslot.RequestFarmLease(context.Background(), rig.paths.Socket, farmwire.LeaseRequest{Slots: 1})
+	var refusal *gateslot.FarmRefusal
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Reason, "draining") {
+		t.Errorf("RequestFarmLease() while draining error = %v; want a refusal naming the drain", err)
+	}
+	if out := rig.mustGate(t, 0, "--tier", "6"); strings.Contains(out, "farm") {
+		t.Errorf("gate test with the farm off = %s; want no word of the farm", out)
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
+		t.Errorf("active run = %+v; want a passing result", got)
+	}
+	eventually(t, "the drained listener exits", func() bool {
+		held, err := farmlisten.Held(rig.paths)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return !held
+	})
+	// The record the listener left names a farm refusal, which a listener that is not live shows no longer.
+	if got := waitFarmStatus(t, rig.lym, rig.prime, func(farmStatusDoc) bool { return true }); got.Up || got.Live || len(got.Farms) != 0 || got.Refused != nil ||
+		!strings.Contains(got.Reason, "next `lym gate test` call") {
+		t.Errorf("farm status with no listener = %+v; want it down with no farm and no refusal", got)
+	}
+
+	holder, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	held := "0.0.0.0:" + strconv.Itoa(holder.Addr().(*net.TCPAddr).Port)
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+	setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmListenKey, held)
+	out := rig.mustGate(t, 0, "--tier", "6")
+	for _, want := range []string{"cannot start the farm listener", "cannot listen on " + held, "not the farm"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("gate test with the port held = %s; want it to hold %q", out, want)
+		}
+	}
+}
+
+func TestFarmStatusShowsHostsAndDownReason(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	server := rig.startFarm(t)
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	t.Cleanup(cancel)
+	// A request for more slots than the farm has takes every one of them, so the call below queues.
+	lease, err := gateslot.RequestFarmLease(ctx, rig.paths.Socket, farmwire.LeaseRequest{Slots: 1 << 16, Tier: "tier0", Worktree: rig.prime, ExpectedSeconds: 9})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	t.Cleanup(func() { _ = lease.Release() })
+	slot, err := hubgeom.GateSlots(rig.hub.Location).Acquire(ctx, gateslot.Holder{Worktree: rig.prime, Site: "parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = slot.Release() })
+
+	called := make(chan string, 1)
+	go func() {
+		out, code, err := rig.gate(callEnv(), "--tier", "0")
+		if err != nil || code != 0 {
+			called <- fmt.Sprintf("exit %d, %v, %s", code, err, out)
+			return
+		}
+		called <- ""
+	}()
+
+	// A wait for a farm of another name, which only the record's own host can give status.
+	elsewhere, err := gateslot.WriteWait(gateslot.WaitDir(rig.prime), gateslot.Wait{Site: "elsewhere", PID: os.Getpid(), Started: time.Now(), Host: "another-farm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(elsewhere) })
+
+	farm := waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 1 && s.Queue == 1 })
+	if got := farm.Holders[0]; !farm.Up || farm.Reason != "" || got.Host != rig.machine || got.Worktree != rig.prime || got.Tier != "tier0" {
+		t.Errorf("farm status = %+v; want an up farm held by tier0 of %s on %s", farm, rig.prime, rig.machine)
+	}
+	if got := farm.Holders[0]; got.Started == "" || got.ExpectedSeconds != 9 || farm.Slots != farm.Farms[0].Slots {
+		t.Errorf("farm status = %+v; want the holder's start and expected 9 s, and the farm's slot count", farm)
+	}
+	out, code, err := lymbin.Run(rig.lym, rig.prime, farmCallBound, "gate", "status")
+	if err != nil || code != 0 {
+		t.Fatalf("gate status = exit %d, %v, %s", code, err, out)
+	}
+	var status struct {
+		Held []struct {
+			Host string `json:"host"`
+			Site string `json:"site"`
+		} `json:"held"`
+		Waits []struct {
+			Host string `json:"host"`
+			Site string `json:"site"`
+		} `json:"waits"`
+	}
+	for line := range strings.Lines(out) {
+		if json.Unmarshal([]byte(line), &status) == nil && status.Held != nil {
+			break
+		}
+	}
+	if len(status.Held) != 1 || status.Held[0].Site != "parent" || status.Held[0].Host != rig.machine {
+		t.Errorf("gate status = %s; want the held local slot with host %s", out, rig.machine)
+	}
+	waitHosts := map[bool][]string{}
+	for _, wait := range status.Waits {
+		waitHosts[wait.Site == "elsewhere"] = append(waitHosts[wait.Site == "elsewhere"], wait.Host)
+	}
+	if !slices.Equal(waitHosts[false], []string{rig.machine}) || !slices.Equal(waitHosts[true], []string{"another-farm"}) {
+		t.Errorf("gate status = %s; want one wait for the farm on %s and one on another-farm", out, rig.machine)
+	}
+
+	if err := lease.Release(); err != nil {
+		t.Fatalf("Release() error = %v", err)
+	}
+	if failure := <-called; failure != "" {
+		t.Errorf("queued gate test = %s; want exit 0", failure)
+	}
+	if err := syscall.Kill(-server.Process.Pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	down := waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return !s.Up })
+	if !strings.HasPrefix(down.Reason, "no farm is connected") {
+		t.Errorf("farm status after the farm was killed = %+v; want the no-farm reason", down)
+	}
+}
+
+func TestFarmRunStaysLocal(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	setGateKey(t, rig.hub, configengine.LayerDefault, "build", `{command: "true", timeout_min: 1}`)
+	rig.declareTier(t, "tier4", `command: "true {targets}", all_targets: ./pkg, memory_mb: 2048`)
+	rig.declareTier(t, "tier5", `command: "true {targets}", all_targets: ./pkg, shared_build: true`)
+	rig.declareTier(t, "tier6", `command: "true {targets}", all_targets: ./pkg`)
+
+	requireNoListener := func(when string) {
+		t.Helper()
+		rig.mustGate(t, 0, "--tier", "6")
+		for _, path := range []string{rig.paths.State, rig.paths.Log} {
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("stat %s %s = %v; want no listener ever started", path, when, err)
+			}
+		}
+	}
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+	requireNoListener("with no listen address")
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
+	setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmListenKey, "0.0.0.0:"+strconv.Itoa(freePort(t)))
+	requireNoListener("with the farm off")
+	setGateKey(t, rig.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "true")
+
+	// The control: a run that may go to the farm says why it did not.
+	if out := rig.mustGate(t, 0, "--tier", "6"); !strings.Contains(out, "not the farm") {
+		t.Fatalf("gate test with both keys set = %s; want a line saying it did not go to the farm", out)
+	}
+	slot, err := hubgeom.GateSlots(rig.hub.Location).Acquire(context.Background(), gateslot.Holder{Worktree: rig.prime, Site: "parent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = slot.Release() })
+	tests := []struct {
+		name string
+		env  []string
+		args []string
+	}{
+		{"inherited slot", slot.InheritEnv(callEnv()), []string{"--tier", "6"}},
+		{"shared build", callEnv(), []string{"--tier", "5"}},
+		// With no user bus the cap needs no scope of the user manager.
+		{"memory cap", callEnv("XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="), []string{"--tier", "4"}},
+		{"copies", callEnv(), []string{"--gate", "batch", "--copies", "1", "./pkg"}},
+	}
+	for _, tt := range tests {
+		if tt.name == "copies" {
+			// The one slot the parent row holds would leave the copies none.
+			if err := slot.Release(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, code, err := rig.gate(tt.env, tt.args...)
+		if err != nil || code != 0 || strings.Contains(out, "not the farm") {
+			t.Errorf("%s: gate test = exit %d, %v, %s; want a local pass with no try of the farm", tt.name, code, err, out)
+		}
+	}
+}
+
+func TestFarmRunSeesTheWorktree(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.write(t, "data.txt", "committed\n")
+	gitkit.Git(t, rig.prime, "add", "data.txt")
+	gitkit.Git(t, rig.prime, "commit", "-m", "fixture data")
+	rig.write(t, "data.txt", "edited\n")
+	rig.write(t, "extra.txt", "untracked\n")
+	if err := os.Symlink("data.txt", filepath.Join(rig.prime, "data-link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rig.prime, "run.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// One pattern lives in the repository's own exclude file and one in a global one, both outside the tree.
+	infoExclude := strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
+	patterns, err := os.ReadFile(infoExclude)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(infoExclude, append(patterns, "\n*.by-info\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	globalExclude := filepath.Join(t.TempDir(), "excludes")
+	if err := os.WriteFile(globalExclude, []byte("*.by-global\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitkit.Git(t, rig.prime, "config", "core.excludesFile", globalExclude)
+	marker := filepath.Join(t.TempDir(), "dir")
+	rig.write(t, "pkg/p_test.go", fmt.Sprintf(`package pkg
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestSeesTheWorktree(t *testing.T) {
+	for name, want := range map[string]string{"../data.txt": "edited\n", "../extra.txt": "untracked\n"} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%%s = %%q, %%v; want %%q", name, got, err, want)
+		}
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.HasPrefix(dir, %q) {
+		if target, err := os.Readlink("../data-link"); err != nil || target != "data.txt" {
+			t.Errorf("link = %%q, %%v; want a link to data.txt", target, err)
+		}
+		if info, err := os.Stat("../run.sh"); err != nil || info.Mode()&0o111 == 0 {
+			t.Errorf("run.sh = %%v, %%v; want an executable file", info, err)
+		}
+		os.WriteFile(%q, []byte(dir), 0o644)
+		os.WriteFile("left.txt", nil, 0o644)
+		os.WriteFile("left.by-info", nil, 0o644)
+		os.WriteFile("left.by-global", nil, 0o644)
+	}
+}
+`, rig.testRoot, marker))
+	server := rig.startFarm(t)
+
+	out := rig.mustGate(t, 1, "--tier", "0")
+
+	want := `gate test: tier0 left new untracked files in the worktree: "pkg/left.txt";`
+	if !strings.Contains(out, want) {
+		t.Errorf("gate test = %s; want %q, naming that file alone", out, want)
+	}
+	if _, err := os.Stat(filepath.Join(rig.prime, "pkg", "left.txt")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat of the stray file in the caller's worktree = %v; want it absent", err)
+	}
+	if records := rig.records(t); len(records) != 1 || records[0].Host != rig.machine || records[0].Passed != 1 {
+		t.Errorf("records = %+v; want one run on %s with its test passed", records, rig.machine)
+	}
+	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
+	serverRoot := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root")
+	if _, err := os.Stat(filepath.Join(serverRoot, rig.ramRoot)); err != nil {
+		t.Fatalf("stat of the farm's RAM root: %v", err)
+	}
+	// The test ran in the tree's pkg directory, two levels below the run's directory.
+	runDir := filepath.Dir(filepath.Dir(string(awaitFile(t, marker))))
+	eventually(t, "the run directory is gone", func() bool {
+		_, err := os.Stat(filepath.Join(serverRoot, runDir))
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func TestFarmRunPassIsCarried(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	gitkit.Git(t, rig.prime, "add", "-A")
+	gitkit.Git(t, rig.prime, "commit", "-m", "fixture")
+	rig.startFarm(t)
+
+	rig.mustGate(t, 0, "--tier", "0")
+	out := rig.mustGate(t, 0, "--tier", "0")
+
+	records := rig.records(t)
+	if len(records) != 2 || records[0].Host != rig.machine || records[0].Carried || !records[1].Carried {
+		t.Errorf("records = %+v after %s; want a run on %s, then a carried tier", records, out, rig.machine)
+	}
+}
+
+func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	server := rig.startFarm(t)
+	marks := t.TempDir()
+	pidFile, treeFile := filepath.Join(marks, "pid"), filepath.Join(marks, "tree")
+
+	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo $$ > '"+pidFile+"'; exec sleep 600", io.Discard)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Dir(strings.TrimSpace(string(awaitFile(t, treeFile))))
+	record, _, err := farmlisten.ReadState(rig.paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A listener that is told to end cancels its runs itself, so it is killed outright and only the connection is lost.
+	if err := syscall.Kill(record.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-ended; got.finished {
+		t.Errorf("run = %+v; want no result", got)
+	}
+	eventually(t, "the run's command ends", func() bool { return processGone(pid) })
+	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
+	onServer := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", runDir)
+	eventually(t, "the run directory is gone", func() bool {
+		_, err := os.Stat(onServer)
+		return errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func TestFarmListenerReplacementWaitsForItsActiveRun(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.startFarm(t)
+	marks := t.TempDir()
+	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	ended := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done", io.Discard)
+	awaitFile(t, started)
+	moved := "0.0.0.0:" + strconv.Itoa(freePort(t))
+	setGateKey(t, rig.hub, configengine.LayerMachine, gateslot.FarmListenKey, moved)
+
+	output, read := captureStderr(t)
+	ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
+	t.Cleanup(cancel)
+	pair := exec.CommandContext(ctx, rig.lym, "gate", "farm", "pair")
+	pair.Dir, pair.Stdout, pair.Stderr = rig.prime, output, output
+	if err := pair.Start(); err != nil {
+		t.Fatal(err)
+	}
+	paired := make(chan error, 1)
+	go func() { paired <- pair.Wait() }()
+	eventually(t, "pair waits for the drain", func() bool { return strings.Contains(read(), "to end its 1 active runs") })
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := <-ended; got.err != nil || !got.finished || got.result.ExitCode != 0 {
+		t.Errorf("active run = %+v; want a passing result", got)
+	}
+	if err := <-paired; err != nil {
+		t.Fatalf("gate farm pair = %v, %s", err, read())
+	}
+	if record, _, err := farmlisten.ReadState(rig.paths); err != nil || record.Address != moved {
+		t.Errorf("listener state = %+v, %v; want a new listener on %s", record, err, moved)
+	}
+}
+
+// durationPattern matches the elapsed times in a test run's output.
+var durationPattern = regexp.MustCompile(`\d+(\.\d+)?m?s\b`)
+
+func TestFarmRunMatchesLocal(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	rig := newFarmRig(t)
+	rig.write(t, "pkg/p_test.go", `package pkg
+
+import "testing"
+
+func TestPasses(t *testing.T) {}
+
+func TestFails(t *testing.T) { t.Error("got 1; want 2") }
+`)
+	dirs := filepath.Join(t.TempDir(), "dirs")
+	rig.declareTier(t, "tier4", `command: "go test -json {targets}", all_targets: ./tagged`)
+	rig.write(t, "tagged/doc.go", "package tagged\n")
+	rig.write(t, "tagged/t_test.go", "//go:build tier4\n\npackage tagged\n\nimport \"testing\"\n\nfunc TestTagged(t *testing.T) {}\n")
+	rig.declareTier(t, "tier5", `command: "go test -json {targets}", all_targets: ./..., dir: sub`)
+	rig.write(t, "sub/go.mod", "module example.com/sub\n\ngo 1.24\n")
+	rig.write(t, "sub/s_test.go", fmt.Sprintf(`package sub
+
+import (
+	"os"
+	"testing"
+)
+
+func TestDir(t *testing.T) {
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(%q, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	file.WriteString(dir + "\n")
+}
+`, dirs))
+
+	// outcome is what a tier's run gives: its log without elapsed times and its record's verdict.
+	outcome := func(tier, wantCode int, wantHost string) (string, gateslot.RunRecord) {
+		t.Helper()
+		out := rig.mustGate(t, wantCode, "--tier", strconv.Itoa(tier))
+		log, err := os.ReadFile(summaryLogPath(t, out, tier))
+		if err != nil {
+			t.Fatal(err)
+		}
+		records := rig.records(t)
+		record := records[len(records)-1]
+		if record.Host != wantHost {
+			t.Errorf("tier%d ran on %q; want %q, output %s", tier, record.Host, wantHost, out)
+		}
+		return durationPattern.ReplaceAllString(string(log), "N"), record
+	}
+	tiers := []struct{ tier, code int }{{0, 1}, {4, 1}, {5, 0}}
+	var localLogs []string
+	var localRecords []gateslot.RunRecord
+	for _, tt := range tiers {
+		log, record := outcome(tt.tier, tt.code, "")
+		localLogs, localRecords = append(localLogs, log), append(localRecords, record)
+	}
+	if !strings.Contains(localLogs[0], "got 1; want 2") || !strings.Contains(localLogs[1], "lacks its tag") {
+		t.Fatalf("local logs = %q; want the failing test's line and the missing tag's", localLogs)
+	}
+
+	rig.startFarm(t)
+	for i, tt := range tiers {
+		log, record := outcome(tt.tier, tt.code, rig.machine)
+		if log != localLogs[i] {
+			t.Errorf("tier%d log on the farm = %q; want the local %q", tt.tier, log, localLogs[i])
+		}
+		local := localRecords[i]
+		if record.Command != local.Command || record.RunDir != local.RunDir || record.Passed != local.Passed ||
+			record.Failed != local.Failed || !slices.Equal(record.Failures, local.Failures) {
+			t.Errorf("tier%d record on the farm = %+v; want the local %+v", tt.tier, record, local)
+		}
+	}
+	ran, err := os.ReadFile(dirs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Fields(string(ran))
+	if len(lines) != 2 || lines[0] != filepath.Join(rig.prime, "sub") ||
+		!strings.HasPrefix(lines[1], rig.ramRoot+"/") || !strings.HasSuffix(lines[1], "/tree/sub") {
+		t.Errorf("tier5 ran in %q; want the prime's sub, then sub under a run's tree", lines)
+	}
+
+	t.Run("PrebuiltCarriesTheCallersIdentity", func(t *testing.T) {
+		root, err := scankit.ModuleRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources, err := filepath.Glob(filepath.Join(root, "internal", "buildvcs", "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range sources {
+			if strings.HasSuffix(source, "_test.go") {
+				continue
+			}
+			content, err := os.ReadFile(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rig.write(t, "internal/buildvcs/"+filepath.Base(source), string(content))
+		}
+		rig.write(t, "cmd/lym/main.go", `package main
+
+import (
+	"fmt"
+
+	"github.com/Knatte18/loomyard/internal/buildvcs"
+)
+
+func main() {
+	id := buildvcs.Running()
+	fmt.Printf("identity %s %t\n", id.Revision, id.Modified)
+}
+`)
+		rig.declareTier(t, "tier6", `command: "\"$LYM_PREBUILT_LYM\"", prebuilt_lym: true`)
+		head := strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "HEAD"))
+
+		out := rig.mustGate(t, 0, "--tier", "6")
+
+		log, err := os.ReadFile(summaryLogPath(t, out, 6))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The prime holds the fixture's uncommitted files, so it is dirty.
+		if want := "identity " + head + " true"; !strings.Contains(string(log), want) {
+			t.Errorf("log = %q; want %q", log, want)
+		}
+		if records := rig.records(t); records[len(records)-1].Host != rig.machine {
+			t.Errorf("tier6 record = %+v; want a run on %s", records[len(records)-1], rig.machine)
+		}
+	})
+}

@@ -1,5 +1,6 @@
-// status.go implements `lym gate status`, a read-only view of the hub's gate-slot pool and farm listener.
-// It shows which slots are held, by which run and tier, and since when.
+// status.go implements `lym gate status`, a read-only view of the hub's gate-slot pool and farm.
+// It shows which slots are held, on which machine, by which run and tier, and since when.
+// It also shows what this worktree's runs wait for.
 
 package gatecli
 
@@ -12,8 +13,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/output"
 )
 
@@ -23,8 +26,11 @@ func statusCmd() *cobra.Command {
 		Use:         "status",
 		Short:       "show which gate slots are held, by which run and tier, and since when",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `status shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, the holding worktree, site and tier, its pid and when it took the slot.
-Its farm object holds the farm listener's address, whether a listener is live, bind_cause when it could not bind, and each connected farm's machine, slots and build_id.
+		Long: `status shows the hub's gate-slot pool: its slot count, whether a run that needs several slots holds the drain, which makes new single-slot runs wait even while a slot is free, and one entry per held slot with its slot number, the host it is on, the holding worktree, site and tier, its pid and when it took the slot.
+Its waits list holds this worktree's runs that wait for slots, each with its site, pid, start and host, the farm's machine for a run queued on the farm.
+Its farm object holds the farm listener's address, whether a listener is live, bind_cause when it could not bind, socket_cause when gate calls cannot reach it, and each connected farm's machine, slots and build_id.
+It also holds up, and when the farm is not up its reason with the way forward, and refused when a second farm was turned away.
+A farm that is up adds its slots, its holders with host, worktree, tier, started and expected_seconds, and queue, the count of queued requests.
 It takes no slot and changes nothing.
 Outside every hub it answers in_hub false, since the tiers run unslotted there.`,
 		Args: cobra.NoArgs,
@@ -67,10 +73,15 @@ func runStatus(ctx context.Context, out io.Writer) int {
 		return output.Err(out, fmt.Sprintf("gate status: read the drain lock: %v; way forward: re-run the same command", err))
 	}
 
+	machine, err := machinename.Name()
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("gate status: %v", err))
+	}
 	held := make([]map[string]any, len(holders))
 	for i, holder := range holders {
 		held[i] = map[string]any{
 			"slot":     holder.Slot,
+			"host":     machine,
 			"worktree": holder.Worktree,
 			"site":     holder.Site,
 			"tier":     holder.Tier,
@@ -78,9 +89,27 @@ func runStatus(ctx context.Context, out io.Writer) int {
 			"started":  holder.Started.Format(time.RFC3339),
 		}
 	}
+	records, err := gateslot.ReadWaits(gateslot.WaitDir(location.AnchorPath()))
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("gate status: %v; way forward: re-run the same command", err))
+	}
+	waits := make([]map[string]any, len(records))
+	for i, wait := range records {
+		// A wait record names a host only for a run queued on another machine.
+		host := wait.Host
+		if host == "" {
+			host = machine
+		}
+		waits[i] = map[string]any{
+			"host":    host,
+			"site":    wait.Site,
+			"pid":     wait.PID,
+			"started": wait.Started.Format(time.RFC3339),
+		}
+	}
 	farm, err := farmStatus(location)
 	if err != nil {
 		return output.Err(out, fmt.Sprintf("gate status: read the farm listener's state: %v; way forward: re-run the same command", err))
 	}
-	return output.Ok(out, map[string]any{"in_hub": true, "slots": limits.Slots, "draining": draining, "held": held, "farm": farm})
+	return output.Ok(out, map[string]any{"in_hub": true, "slots": limits.Slots, "draining": draining, "held": held, "waits": waits, "farm": farm})
 }

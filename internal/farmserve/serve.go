@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/lock"
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
 
@@ -32,12 +33,18 @@ var ErrRunning = errors.New("farmserve: a farm server is already running")
 type Options struct {
 	// InstallDir holds the server's lock, pid file and stored pairings.
 	InstallDir string
+	// RAMRoot is the directory the server mounts its in-memory root at; empty mounts nothing.
+	RAMRoot string
+	// RAMRootSize is the size of that mount, in the form the tmpfs mount option takes.
+	RAMRootSize string
 	// Pairing yields the one pairing this start stores.
 	Pairing io.Reader
 	// BuildID, Machine and Slots are what the server tells each caller about itself.
 	BuildID string
 	Machine string
 	Slots   int
+	// RunnerBinary is the farm server binary whose runner mode runs each run.
+	RunnerBinary string
 	// Dial opens a connection to a candidate address; nil dials over the network.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// Timing is the timing of every connection.
@@ -73,7 +80,10 @@ func BuildID(path string) (string, error) {
 }
 
 // Run serves until ctx ends.
-// It takes the install directory's lock, stores the pairing opts yields and holds a connection per stored pairing.
+// It takes the install directory's lock, and then mounts and empties the RAM root.
+// It stores the pairing opts yields and holds a connection per stored pairing.
+// Over each connection it runs that caller's runs, and all runs share the farm's slots.
+// A RAM root it cannot create or mount is warned about, and it serves without one.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
@@ -98,6 +108,11 @@ func Run(ctx context.Context, opts Options) error {
 		return runningError(lockPath, pidPath)
 	}
 	defer held.Release()
+	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
+	var root *ramRoot
+	if opts.RAMRoot != "" {
+		root = prepareRAMRoot(opts.RAMRoot, opts.RAMRootSize)
+	}
 	if err := fsx.AtomicWriteBytes(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
 		return fmt.Errorf("farmserve: write the pid file: %w", err)
 	}
@@ -114,12 +129,32 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
+	freeMB := func() (int64, error) { return 0, fmt.Errorf("farmserve: no RAM root at %q", opts.RAMRoot) }
+	if root != nil {
+		freeMB = root.freeMB
+	}
+	sched := newScheduler(opts.Slots, freeMB, opts.Now)
 	var loops sync.WaitGroup
 	for _, pairing := range stored {
-		loops.Go(func() { dialLoop(ctx, opts, pairing) })
+		loops.Go(func() { dialLoop(ctx, opts, sched, root, pairing) })
 	}
 	loops.Wait()
 	return nil
+}
+
+// prepareRAMRoot mounts the RAM root at dir and removes what an earlier server left in it.
+// A mount that fails is warned about and yields nil, so the server still serves.
+func prepareRAMRoot(dir, size string) *ramRoot {
+	root, err := openRAMRoot(dir, size)
+	if err != nil {
+		logger.Warn("farmserve: serving with no RAM root; way forward: start the farm from its shortcut, "+
+			"which runs the server as root", "err", err)
+		return nil
+	}
+	if err := root.sweep(); err != nil {
+		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
+	}
+	return root
 }
 
 // readerUntilDone returns a reader of r whose reads fail with ctx's error once ctx ends,

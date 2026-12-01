@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/machinename"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -43,6 +44,22 @@ type farmStatusDoc struct {
 		Slots   int    `json:"slots"`
 		BuildID string `json:"build_id"`
 	} `json:"farms"`
+	Up      bool   `json:"up"`
+	Reason  string `json:"reason"`
+	Slots   int    `json:"slots"`
+	Holders []struct {
+		Host            string `json:"host"`
+		Worktree        string `json:"worktree"`
+		Tier            string `json:"tier"`
+		Started         string `json:"started"`
+		ExpectedSeconds int    `json:"expected_seconds"`
+	} `json:"holders"`
+	Queue   int `json:"queue"`
+	Refused *struct {
+		Machine    string `json:"machine"`
+		At         string `json:"at"`
+		WayForward string `json:"way_forward"`
+	} `json:"refused"`
 }
 
 // setGateKey writes one gate.yaml key of the hub into layer.
@@ -235,13 +252,11 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	}
 	startServer := func(value string) (*exec.Cmd, string, func() string) {
 		binary := lymbin.InstallFarm(t, built)
-		pairing, err := json.Marshal(farmwire.Pairing{
-			Hub: "hub", Token: value, SHA256: strings.Repeat("a", 64),
-			HandshakeVersion: farmwire.HandshakeVersion, InstallDir: filepath.Dir(binary), Candidates: []string{loopback},
-		})
+		key, err := hex.DecodeString(value)
 		if err != nil {
 			t.Fatal(err)
 		}
+		pairing := farmkit.Pairing(t, key, filepath.Dir(binary), loopback)
 		stderr, read := captureStderr(t)
 		return lymbin.StartFarm(t, []string{binary, "serve"}, pairing, stderr), binary, read
 	}

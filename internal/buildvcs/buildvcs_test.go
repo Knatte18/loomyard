@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"testing"
 	"time"
 
@@ -19,22 +20,49 @@ func TestIdentityOf(t *testing.T) {
 	tests := []struct {
 		name     string
 		settings []debug.BuildSetting
+		stamped  Identity
 		want     Identity
 	}{
-		{"both keys", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}, Identity{Revision: "abc", Modified: true}},
-		{"modified false", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "false"}}, Identity{Revision: "abc"}},
-		{"no vcs keys", nil, Identity{}},
-		{"unrelated keys only", []debug.BuildSetting{{Key: "GOOS", Value: "linux"}, {Key: "-ldflags", Value: "-s"}}, Identity{}},
-		{"parseable time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.time", Value: "2026-03-04T05:06:07Z"}}, Identity{Revision: "abc", Time: commitTime}},
-		{"missing time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}}, Identity{Revision: "abc"}},
-		{"malformed time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.time", Value: "yesterday"}}, Identity{Revision: "abc"}},
+		{"both keys", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "true"}}, Identity{}, Identity{Revision: "abc", Modified: true}},
+		{"modified false", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.modified", Value: "false"}}, Identity{}, Identity{Revision: "abc"}},
+		{"no vcs keys", nil, Identity{}, Identity{}},
+		{"unrelated keys only", []debug.BuildSetting{{Key: "GOOS", Value: "linux"}, {Key: "-ldflags", Value: "-s"}}, Identity{}, Identity{}},
+		{"parseable time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.time", Value: "2026-03-04T05:06:07Z"}}, Identity{}, Identity{Revision: "abc", Time: commitTime}},
+		{"missing time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}}, Identity{}, Identity{Revision: "abc"}},
+		{"malformed time", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}, {Key: "vcs.time", Value: "yesterday"}}, Identity{}, Identity{Revision: "abc"}},
+		{"no vcs keys with a stamp", nil, Identity{Revision: "def", Modified: true}, Identity{Revision: "def", Modified: true}},
+		{"vcs keys beside a stamp", []debug.BuildSetting{{Key: "vcs.revision", Value: "abc"}}, Identity{Revision: "def", Modified: true}, Identity{Revision: "abc"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := identityOf(tt.settings)
+			got := identityOf(tt.settings, tt.stamped)
 			if got.Revision != tt.want.Revision || got.Modified != tt.want.Modified || !got.Time.Equal(tt.want.Time) {
 				t.Errorf("identityOf() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestStampFlags(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		id   Identity
+		want []string
+	}{
+		{"modified identity", Identity{Revision: "abc", Modified: true}, []string{
+			"-buildvcs=false",
+			"-ldflags=-X github.com/Knatte18/loomyard/internal/buildvcs.stampedRevision=abc -X github.com/Knatte18/loomyard/internal/buildvcs.stampedModified=true",
+		}},
+		{"empty revision", Identity{Modified: true}, []string{"-buildvcs=false"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := StampFlags(tt.id); !slices.Equal(got, tt.want) {
+				t.Errorf("StampFlags(%+v) = %q, want %q", tt.id, got, tt.want)
 			}
 		})
 	}
