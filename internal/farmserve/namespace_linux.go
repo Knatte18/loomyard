@@ -160,7 +160,7 @@ func atOrBelow(path, dir string) bool {
 func remountFlags(options []string) uintptr {
 	kept := map[string]uintptr{
 		"nosuid": syscall.MS_NOSUID, "nodev": syscall.MS_NODEV, "noexec": syscall.MS_NOEXEC,
-		"nodiratime": syscall.MS_NODIRATIME,
+		"nodiratime": syscall.MS_NODIRATIME, "nosymfollow": unix.MS_NOSYMFOLLOW,
 	}
 	flags := uintptr(syscall.MS_REMOUNT | syscall.MS_BIND | syscall.MS_RDONLY)
 	// The table names noatime and relatime; a mount with neither updates every access time.
@@ -234,6 +234,7 @@ func RunInit(opts InitOptions) (int, error) {
 
 // reapUntil reaps every child of this process, the orphans its namespace hands it included, until the process pid ends.
 // It returns that process's exit code, and an error when a signal ended it.
+// This loop is the commands process's only wait, since a wait of its own would lose statuses to the loop.
 func reapUntil(pid int) (int, error) {
 	for {
 		var status syscall.WaitStatus
