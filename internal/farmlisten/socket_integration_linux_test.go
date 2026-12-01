@@ -244,7 +244,7 @@ func TestSocketWithAFarm(t *testing.T) {
 		farm := startFarm(t, 1)
 		lease := grantedLease(t, farm)
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		outcome := runLease(lease, "echo up > '"+pidFile+"'; sleep 600", emptyTree, io.Discard)
+		outcome := runLease(lease, "echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", emptyTree, io.Discard)
 		awaitFile(t, pidFile)
 
 		if err := lease.Release(); err != nil {

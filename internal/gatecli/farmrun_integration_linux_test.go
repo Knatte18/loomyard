@@ -367,7 +367,7 @@ func TestFarmRunStalledClientIsCancelled(t *testing.T) {
 	beside := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done; echo beside; exit 3", &besideOutput)
 	awaitFile(t, started)
 
-	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; head -c 16777216 /dev/zero; sleep 600", stalled)
+	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; head -c 16777216 /dev/zero; exec tail -f '"+pidFile+"'", stalled)
 	awaitFile(t, pidFile)
 	eventually(t, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	close(stalled.release)
@@ -738,7 +738,7 @@ func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
 	marks := t.TempDir()
 	pidFile, treeFile := filepath.Join(marks, "pid"), filepath.Join(marks, "tree")
 
-	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo up > '"+pidFile+"'; sleep 600", io.Discard)
+	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", io.Discard)
 	awaitFile(t, pidFile)
 	runDir := filepath.Dir(strings.TrimSpace(string(awaitFile(t, treeFile))))
 	record, _, err := farmlisten.ReadState(rig.paths)
