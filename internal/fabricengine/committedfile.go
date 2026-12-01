@@ -1,6 +1,7 @@
 // committedfile.go reads one anchored file as committed, at HEAD or at every first-parent commit that changed it.
 // A caller never names the side of the pair that holds the file.
 // Uncommitted edits to the working-tree copy never show.
+// It also reads a records file at the upstream tip of the records checkout's branch.
 
 package fabricengine
 
@@ -41,6 +42,26 @@ func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, fou
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("fabricengine: read %s at %s: %w", relPath, sha, err)
+	}
+	return data, true, nil
+}
+
+// RecordsFileAtUpstream returns file's contents at the upstream tip of the records checkout's branch.
+// The tip is the one this checkout last fetched or pushed; nothing is fetched.
+// file is relative to the checkout root, as Commit takes it.
+// hasUpstream is false when the branch has no upstream or HEAD is detached, and data is nil when the tip lacks file.
+// It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
+func (f *Fabric) RecordsFileAtUpstream(file string) (data []byte, hasUpstream bool, err error) {
+	sha, hasUpstream, err := upstreamSHAAt(f.weftPath)
+	if err != nil || !hasUpstream {
+		return nil, false, err
+	}
+	data, err = f.records.FileAtRevision(sha, filepath.ToSlash(file))
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, true, fmt.Errorf("fabricengine: read %s at the records upstream %s: %w", file, sha, err)
 	}
 	return data, true, nil
 }

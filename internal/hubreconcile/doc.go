@@ -34,7 +34,8 @@
 // An incomplete pair, a worktree whose directory is gone and a mid-merge worktree are skipped.
 // A mid-merge skip leaves the stamp absent, so the next verb that loads a reconciled config retries.
 // So do a skipped hub-wide write and a failed carry of the board entries' run_settings.
-// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml.
+// So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml,
+// and a moved setting the board's beam.yaml keeps until the prime's upstream branch holds it.
 // The hub-wide write is skipped, leaving the stamp absent, when the board cannot be brought up to date.
 // A board with no upstream is never skipped.
 // A hub-wide commit that landed locally writes the stamp whether or not its push has landed.
@@ -47,6 +48,8 @@
 // After a committed hub-wide write, carryMovedRunSettings moves the old keys of the board entries' run_settings.
 // It renames a renamed beam.pull_request or beam.autonomy value there too, on every walk, since no layer admits one.
 // A failed carry leaves board.json as it was and the stamp stale.
+// Each walked worktree's own beam.yaml has such a value renamed too, on every walk, committed with its reconcile;
+// the mail and the pair call treat those lines as moves.
 //
 // # Reinterpretations
 //
@@ -69,7 +72,11 @@
 // A per-task beam setting takes no value from the board's beam.yaml: the prime's own beam.yaml holds the hub's value.
 // Inside the hub-wide write, the walk moves each such setting the board's file still holds into the prime's own file.
 // It moves a setting only where the prime leaves the key unset, and commits that file in the prime first.
-// It then drops each from the board's file, which the hub-wide commit carries.
+// It drops a setting from the board's file, which the hub-wide commit carries.
+// It does so only once the prime's beam.yaml at the upstream tip of its records branch sets the key.
+// Until then a build that still reads the board's file keeps the value, and the walk leaves the stamp stale.
+// A prime with no upstream lets the setting leave once its own file sets the key.
+// Only the walk that moves a setting reports it, so a setting that waits is not mailed again on each walk.
 // Where the prime leaves a key unset, a value the key does not take stays in the board's file.
 // An envsource marker is such a value.
 // The step runs on every walk, and finds nothing once the board's file holds no such setting.

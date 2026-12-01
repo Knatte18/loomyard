@@ -152,9 +152,14 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
   `lym config beam --layer default` refuses to set one, naming the prime's worktree file,
   and a seed of that file from the prime leaves them out.
   `hubreconcile`'s walk moves one an older build left there into the prime's own `beam.yaml`, where the prime leaves it unset,
-  committing the prime's file before the board's file drops it.
-  A value the key does not take stays in the board's file, flagged with a way forward,
+  committing the prime's file first.
+  The board's file drops the key only once the prime's `beam.yaml` at the upstream tip of its records branch sets it,
+  so an older build on another machine keeps the value until the prime's commit reaches it;
+  until then the walk leaves the build stamp stale.
+  A value the key does not take stays in the board's file,
+  flagged with a way forward that names the prime's file to move it to,
   and uncommitted changes to the prime's file hold the move for a later walk.
+  A load of beam.yaml checks no per-task value the hub's default file holds, so a value left there fails no load.
   It runs on every walk and is no `configreg.Reinterpretation`:
   a reinterpretation rewrites only the hub base file behind a once-per-hub marker, and this step must commit the prime first.
 - `beam.max_runs` and the other worktree-wide keys still stack the hub's default file under each worktree's own file.
@@ -169,4 +174,4 @@ Rule: Writing a hub base file, from any package: only the units the hub tuned, n
 
 ## Config reinterpretation
 
-Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
+Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.

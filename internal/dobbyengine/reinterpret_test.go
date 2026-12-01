@@ -2,13 +2,14 @@
 // It pins the rewrite of beam.pull_request's renamed on and merge, and of beam.autonomy's renamed unattended, too.
 // It also pins the flags raised for a retired value in the worktrees' own files it is told.
 // It pins the carry of the board entries' beam settings into the worktrees that need them.
-// It pins the rename of unattended in the worktrees' local files.
+// It pins the rename of unattended in the worktrees' local files, and of every renamed value in their own files.
 
 package dobbyengine
 
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -284,23 +285,23 @@ func TestReinterpretPullRequestModes(t *testing.T) {
 			wantValues: map[string]any{},
 		},
 		{
-			name:         "a merge in a worktree's own file is flagged with its file and the way forward",
+			name:         "a merge in a worktree's own file is flagged as rewritten by that worktree's walk",
 			existing:     "max_runs: 3\n",
 			worktreeFile: "pull_request: merge\n",
 			wantValues:   map[string]any{"max_runs": 3},
 			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: merge, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --set pull_request=trail` in the worktree beam-a, which keeps what it meant",
+				"{worktree} sets beam.pull_request: merge, which is retired; " +
+					"the reconcile walk of the worktree beam-a rewrites it to trail and commits the file",
 			},
 		},
 		{
-			name:         "an on in a worktree's own file is flagged with the review way forward",
+			name:         "an on in a worktree's own file is flagged as rewritten to review by that worktree's walk",
 			existing:     "max_runs: 3\n",
 			worktreeFile: "pull_request: \"on\"\n",
 			wantValues:   map[string]any{"max_runs": 3},
 			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: on, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --set pull_request=review` in the worktree beam-a, " + onMeaning,
+				"{worktree} sets beam.pull_request: on, which is retired; " +
+					"the reconcile walk of the worktree beam-a rewrites it to review and commits the file",
 			},
 		},
 		{
@@ -327,8 +328,8 @@ func TestReinterpretPullRequestModes(t *testing.T) {
 			wantValues:   map[string]any{"pull_request": "review"},
 			wantRewrote:  []string{"beam.pull_request: on is retired; it now reads review, " + onMeaning},
 			wantFlagged: []string{
-				"{worktree} sets beam.pull_request: merge, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --set pull_request=trail` in the worktree beam-a, which keeps what it meant",
+				"{worktree} sets beam.pull_request: merge, which is retired; " +
+					"the reconcile walk of the worktree beam-a rewrites it to trail and commits the file",
 			},
 		},
 	}
@@ -419,13 +420,13 @@ func TestReinterpretAutonomyFull(t *testing.T) {
 			wantValues: map[string]any{"autonomy": true, "pull_request": "on"},
 		},
 		{
-			name:         "an unattended in a worktree's own file is flagged with its file and the way forward",
+			name:         "an unattended in a worktree's own file is flagged as rewritten by that worktree's walk",
 			existing:     "max_runs: 3\n",
 			worktreeFile: "autonomy: unattended\n",
 			wantValues:   map[string]any{"max_runs": 3},
 			wantFlagged: []string{
-				"{worktree} sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-					"way forward: run `lym config beam --set autonomy=full` in the worktree beam-a, which keeps what it meant",
+				"{worktree} sets beam.autonomy: unattended, which is retired; " +
+					"the reconcile walk of the worktree beam-a rewrites it to full and commits the file",
 			},
 		},
 		{
@@ -723,8 +724,8 @@ func TestCarryAutonomyFull(t *testing.T) {
 	wantFlagged := []string{
 		configengine.LocalFile(prime, "beam") + " sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
 			"way forward: run `lym config beam --layer local --set autonomy=full` in the prime, which keeps what it meant",
-		configengine.ConfigFile(fileHolder, "beam") + " sets beam.autonomy: unattended, which is retired, so beam.yaml stops loading there; " +
-			"way forward: run `lym config beam --set autonomy=full` in the worktree file-holder, which keeps what it meant",
+		configengine.ConfigFile(fileHolder, "beam") + " sets beam.autonomy: unattended, which is retired; " +
+			"the reconcile walk of the worktree file-holder rewrites it to full and commits the file",
 	}
 	if !slices.Equal(flagged, wantFlagged) {
 		t.Errorf("CarryAutonomyFull() flagged = %q; want %q", flagged, wantFlagged)
@@ -737,6 +738,81 @@ func TestCarryAutonomyFull(t *testing.T) {
 		if err != nil || value != want.value {
 			t.Errorf("own autonomy of %s = %v, %v; want %v", want.anchor, value, err, want.value)
 		}
+	}
+}
+
+func TestRenameWorktreeValues(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// worktree is the worktree file's document; empty writes no file.
+		worktree string
+		// want is the worktree file's values after the rename.
+		want map[string]any
+		// wantRenamed are the key, old value, new value and opening of the meaning clause of each line, in order.
+		wantRenamed [][4]string
+	}{
+		{
+			name:     "each renamed value is rewritten and every other key kept",
+			worktree: "autonomy: unattended\npull_request: \"on\"\nmax_runs: 3\n",
+			want:     map[string]any{AutonomyKey: "full", PullRequestKey: PullRequestReview, MaxRunsKey: 3},
+			wantRenamed: [][4]string{
+				{PullRequestKey, "on", PullRequestReview, "which keeps what on meant"},
+				{AutonomyKey, "unattended", "full", "which keeps what it meant"},
+			},
+		},
+		{
+			name:        "a renamed merge becomes trail",
+			worktree:    "pull_request: merge\n",
+			want:        map[string]any{PullRequestKey: PullRequestTrail},
+			wantRenamed: [][4]string{{PullRequestKey, "merge", PullRequestTrail, "which keeps what it meant"}},
+		},
+		{
+			name:     "a file with no renamed value is left as it is",
+			worktree: "autonomy: full\npull_request: maybe\n",
+			want:     map[string]any{AutonomyKey: "full", PullRequestKey: "maybe"},
+		},
+		{
+			name: "an absent file stays absent",
+			want: map[string]any{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			board, anchor := t.TempDir(), t.TempDir()
+			writeBeamLayer(t, board, "max_runs: 5\n")
+			if tt.worktree != "" {
+				writeBeamLayer(t, anchor, tt.worktree)
+			}
+
+			lines, err := RenameWorktreeValues(board, anchor)
+			if err != nil {
+				t.Fatalf("RenameWorktreeValues() error = %v; want nil", err)
+			}
+
+			path := configengine.ConfigFile(anchor, "beam")
+			var want []string
+			for _, renamed := range tt.wantRenamed {
+				want = append(want, path+" beam."+renamed[0]+": "+renamed[1]+" is retired; it now reads "+renamed[2]+", "+renamed[3])
+			}
+			if len(lines) != len(want) {
+				t.Fatalf("RenameWorktreeValues() = %q; want %d lines opening %q", lines, len(want), want)
+			}
+			for i := range want {
+				if !strings.HasPrefix(lines[i], want[i]) {
+					t.Errorf("RenameWorktreeValues() line %d = %q; want it to open %q", i, lines[i], want[i])
+				}
+			}
+			if got := readBeamValues(t, anchor); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("worktree beam.yaml = %v; want %v", got, tt.want)
+			}
+			if got := readBeamValues(t, board); !reflect.DeepEqual(got, map[string]any{MaxRunsKey: 5}) {
+				t.Errorf("hub default beam.yaml = %v; want it unchanged", got)
+			}
+		})
 	}
 }
 

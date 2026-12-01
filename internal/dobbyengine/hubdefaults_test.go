@@ -42,11 +42,17 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 		// hub, prime and primeLocal are the hub's default file, the prime's worktree file and its local file.
 		// An empty primeLocal writes no local file.
 		hub, prime, primeLocal string
-		wantSettings           []HubDefaultSetting
+		// upstream is the prime's beam.yaml at its upstream branch, read only when hasUpstream is set.
+		upstream    string
+		hasUpstream bool
+		// wantSettings are the settings read, before they are marked published.
+		wantSettings []HubDefaultSetting
 		// wantPrime and wantHub are the two files' values after the move and the drop.
 		wantPrime, wantHub map[string]any
 		// wantLines are texts the settings' move lines must hold.
 		wantLines []string
+		// wantNoLine is a text no move line may hold.
+		wantNoLine string
 	}{
 		{
 			name: "a key the prime leaves unset moves into its worktree file and leaves the hub file",
@@ -121,6 +127,37 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 			wantLines:    []string{"beam.window_placement held no value"},
 		},
 		{
+			name:         "with an upstream, a moved key stays in the hub file until the upstream sets it",
+			hub:          "autonomy: true\nmax_runs: 5\n",
+			hasUpstream:  true,
+			wantSettings: []HubDefaultSetting{{Key: AutonomyKey, Value: true}},
+			wantPrime:    map[string]any{AutonomyKey: true},
+			wantHub:      map[string]any{AutonomyKey: true, MaxRunsKey: 5},
+			wantLines:    []string{"beam.autonomy: true moved", "until the prime's upstream branch holds the move"},
+		},
+		{
+			name:         "with an upstream, a key the prime sets stays in the hub file until the upstream sets it",
+			hub:          "pull_request: \"trail\"\n",
+			prime:        "pull_request: \"off\"\n",
+			upstream:     "max_runs: 2\n",
+			hasUpstream:  true,
+			wantSettings: []HubDefaultSetting{{Key: PullRequestKey, Value: PullRequestTrail, PrimeSets: true}},
+			wantPrime:    map[string]any{PullRequestKey: PullRequestOff},
+			wantHub:      map[string]any{PullRequestKey: PullRequestTrail},
+			wantNoLine:   "beam.pull_request",
+		},
+		{
+			name:         "a key the prime's upstream sets is dropped from the hub file",
+			hub:          "pull_request: \"trail\"\n",
+			prime:        "pull_request: \"off\"\n",
+			upstream:     "pull_request: \"off\"\n",
+			hasUpstream:  true,
+			wantSettings: []HubDefaultSetting{{Key: PullRequestKey, Value: PullRequestTrail, PrimeSets: true}},
+			wantPrime:    map[string]any{PullRequestKey: PullRequestOff},
+			wantHub:      map[string]any{},
+			wantLines:    []string{"beam.pull_request: trail is dropped"},
+		},
+		{
 			name:      "a hub file with no per-task key moves nothing",
 			hub:       "max_runs: 2\n",
 			wantPrime: map[string]any{},
@@ -141,6 +178,10 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(settings, tt.wantSettings) {
 				t.Fatalf("HubDefaultSettings() = %+v, %v; want %+v", settings, err, tt.wantSettings)
 			}
+			settings, err = MarkPublished(settings, []byte(tt.upstream), tt.hasUpstream)
+			if err != nil {
+				t.Fatalf("MarkPublished() = %v; want nil", err)
+			}
 			if _, err := MoveHubDefaultsToPrime(board, prime, settings); err != nil {
 				t.Fatalf("MoveHubDefaultsToPrime() = %v; want nil", err)
 			}
@@ -154,14 +195,25 @@ func TestMoveHubDefaultsToPrime(t *testing.T) {
 			if got := readBeamValues(t, board); !reflect.DeepEqual(got, tt.wantHub) {
 				t.Errorf("hub default beam.yaml = %v; want %v", got, tt.wantHub)
 			}
+			primeFile := configengine.ConfigFile(prime, "beam")
 			var lines []string
 			for _, setting := range settings {
-				lines = append(lines, setting.MoveLine())
+				if !setting.Reported() {
+					continue
+				}
+				line := setting.MoveLine(primeFile)
+				if (setting.Refused || setting.Moves()) && !strings.Contains(line, primeFile) {
+					t.Errorf("move line %q; want it to name the prime's file %s", line, primeFile)
+				}
+				lines = append(lines, line)
 			}
 			for _, want := range tt.wantLines {
 				if !strings.Contains(strings.Join(lines, "\n"), want) {
 					t.Errorf("move lines = %q; want one holding %q", lines, want)
 				}
+			}
+			if tt.wantNoLine != "" && strings.Contains(strings.Join(lines, "\n"), tt.wantNoLine) {
+				t.Errorf("move lines = %q; want none holding %q", lines, tt.wantNoLine)
 			}
 		})
 	}
@@ -172,11 +224,12 @@ func TestHubDefaultSettings_RefusesAFileThatDoesNotParse(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		hub, prime string
+		name                 string
+		hub, prime, upstream string
 	}{
 		{name: "the hub's default file", hub: "autonomy: [\n"},
 		{name: "the prime's worktree file", hub: "autonomy: true\n", prime: "autonomy: [\n"},
+		{name: "the prime's file at its upstream branch", hub: "autonomy: true\n", upstream: "autonomy: [\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -185,8 +238,12 @@ func TestHubDefaultSettings_RefusesAFileThatDoesNotParse(t *testing.T) {
 			writeBeamLayer(t, board, tt.hub)
 			writeBeamLayer(t, prime, tt.prime)
 
-			if _, err := HubDefaultSettings(board, prime); !errors.Is(err, configengine.ErrInvalid) {
-				t.Errorf("HubDefaultSettings() error = %v; want one matching configengine.ErrInvalid", err)
+			settings, err := HubDefaultSettings(board, prime)
+			if err == nil {
+				_, err = MarkPublished(settings, []byte(tt.upstream), true)
+			}
+			if !errors.Is(err, configengine.ErrInvalid) {
+				t.Errorf("HubDefaultSettings() then MarkPublished() error = %v; want one matching configengine.ErrInvalid", err)
 			}
 		})
 	}

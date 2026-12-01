@@ -84,7 +84,7 @@ func ensure(geom Geometry, opts Options, hooks walkHooks) error {
 		return err
 	}
 	if skipped {
-		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the hub's beam settings were not moved, the board's run_settings were not carried or a worktree is mid-merge, so the build stamp stays stale and the next verb that loads a reconciled config retries")
+		logger.Info("hubreconcile: the hub-wide config was not committed and pushed, the hub's beam settings were not moved or wait for the prime's upstream, the board's run_settings were not carried or a worktree is mid-merge, so the build stamp stays stale and the next verb that loads a reconciled config retries")
 		return nil
 	}
 	return writeStamp(geom.StampPath(), running)
@@ -122,8 +122,10 @@ func readCurrentStamp(path, key string) (s stamp, current bool) {
 // The hub-wide write is skipped when the board cannot be brought up to date, and a worktree when it is mid-merge.
 // A failed carry counts as skipped too.
 // So does a move of the hub's beam settings held back by uncommitted changes to the prime's beam.yaml.
-// The lines of the old keys it moved are mailed once it ends, a failed walk included.
-// The next walk finds no old key to report, so no later mail can carry them.
+// So does a moved setting the board's beam.yaml keeps until the prime's upstream branch holds it.
+// The walk mails the lines of the old keys it moved and the renamed beam values it rewrote once it ends.
+// A failed walk mails them too.
+// The next walk finds neither to report, so no later mail can carry them.
 func walkHub(geom Geometry, revision string, hooks walkHooks) (skipped bool, err error) {
 	worktrees, err := fabricengine.CodeWorktrees(geom.WorktreePath)
 	if err != nil {
@@ -223,9 +225,10 @@ var spawnBoardSync = boardengine.SpawnSync
 // A seed-only module's template base that the pass wrote joins the commit beside its file.
 // A registered reinterpretation whose board marker is absent is judged against the hub's worktrees and applied.
 // Its marker joins the commit.
-// A per-task beam setting the board's beam.yaml holds moves into the prime's own beam.yaml, committed in the prime.
-// One whose key the prime already sets is dropped instead.
-// The board's file without the moved and dropped settings joins the commit.
+// A per-task beam setting the board's beam.yaml holds moves into the prime's own beam.yaml.
+// It moves only where the prime leaves the key unset, and the prime's file is committed in the prime.
+// Each leaves the board's file once the prime's upstream branch holds a beam.yaml that sets its key,
+// and the board's file without those settings joins the commit.
 // A value its key does not take stays in the board's file.
 // The heddle overview is rendered afresh from what heddle holds, and joins the commit when its bytes changed.
 // The board is pulled first: when it cannot be brought up to date, nothing is written and skipped is true.
@@ -238,7 +241,8 @@ var spawnBoardSync = boardengine.SpawnSync
 // The walk never waits on that push.
 // A refusal of it reaches the orch as a failed-push record; a spawn failure is only logged.
 // Once the commit lands, moved lists the lines of the old keys the board's files moved; a skipped write moves none.
-// beamDeferred reports that uncommitted changes to the prime's beam.yaml held the per-task settings back.
+// beamDeferred reports that uncommitted changes to the prime's beam.yaml held the per-task settings back,
+// or that the board's file keeps a setting until the prime's upstream branch holds it.
 func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktrees []fabriclayout.CodeWorktree, label string, hooks walkHooks) (skipped, beamDeferred bool, moved []string, err error) {
 	bolt := fabricengine.NewBolt(boardDir)
 	var prior map[string][]byte
@@ -335,7 +339,10 @@ func renderHeddleOverview(boardDir string) bool {
 // A pair that is incomplete or has been removed is passed over without being reported skipped.
 // A failure after the write restores the config files to their prior bytes, so nothing written is left uncommitted;
 // a commit that landed before a later step of it failed keeps them.
-// moved lists the lines of the old keys moved in files that keep their new bytes, so none after a restore.
+// A renamed per-task value in the worktree's own beam.yaml is rewritten to the value that now means the same,
+// and the same commit carries the file.
+// moved lists the lines of the old keys moved and the values renamed in files that keep their new bytes.
+// A restore leaves none.
 func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision string, hooks walkHooks) (skipped bool, moved []string, err error) {
 	if !w.Main {
 		complete, reason, err := fabricengine.PairCompleteAt(w.Path)
@@ -395,6 +402,18 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		}
 		files = append(files, filepath.Join(anchorRel, configengine.ConfigFileRel(result.Module)))
 	}
+	beamModule := dobbyengine.ConfigSpec().Name
+	renamed, err := dobbyengine.RenameWorktreeValues(boardDir, w.Anchor)
+	if err != nil {
+		return false, nil, failRestoringConfig(prior, &WorktreeError{Worktree: w.Path, File: configengine.ConfigFile(w.Anchor, beamModule), Module: beamModule, Err: err})
+	}
+	if len(renamed) > 0 {
+		logger.Info("hubreconcile: renamed beam values rewritten", "worktree", w.Path, "lines", renamed)
+		moved = append(moved, renamed...)
+		if beamRel := filepath.Join(anchorRel, configengine.ConfigFileRel(beamModule)); !slices.Contains(files, beamRel) {
+			files = append(files, beamRel)
+		}
+	}
 
 	if hooks.beforeCommit != nil {
 		hooks.beforeCommit(w.Path)
@@ -451,14 +470,14 @@ func carryMovedRunSettings(boardDir, label string, hooks walkHooks) (skipped boo
 	return false
 }
 
-// notifyMovedKeys logs the lines of the old config keys a walk moved to their new names.
+// notifyMovedKeys logs the lines of the old config keys a walk moved to their new names and the values it renamed.
 // It mails them as one line to the hub's orch through the installed notifier; with no lines, it sends nothing.
 func notifyMovedKeys(boardDir, label string, lines []string) {
 	if len(lines) == 0 {
 		return
 	}
-	line := fmt.Sprintf("%s lym build %s moved config keys to their new names: %s", noticePrefix, label, strings.Join(lines, "; "))
-	logger.Info("hubreconcile: old config keys were moved to their new names", "board", boardDir, "lines", lines)
+	line := fmt.Sprintf("%s lym build %s moved config keys to their new names and renamed retired values in the worktrees' own files: %s", noticePrefix, label, strings.Join(lines, "; "))
+	logger.Info("hubreconcile: old config keys were moved to their new names and renamed values rewritten", "board", boardDir, "lines", lines)
 	mailOrch(boardDir, line)
 }
 

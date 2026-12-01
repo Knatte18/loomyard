@@ -44,6 +44,8 @@ func TestLoadConfig(t *testing.T) {
 
 	tests := []struct {
 		name string
+		// board is the document of the hub's default layer; empty writes the template.
+		board string
 		// worktree and local are the documents of the worktree and local layers, each written when set.
 		worktree, local string
 		want            Config
@@ -55,6 +57,8 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a local layer's pull_request of merge-in loads", local: "pull_request: merge-in\n", want: defaultsWith(func(*Config) {})},
 		{name: "a worktree layer's land_notice of on loads", worktree: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
 		{name: "a local layer's land_notice of on loads", local: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
+		{name: "a per-task value the default layer alone holds loads unchecked", board: "autonomy: unattended\nrun_watch: all\n", want: defaultsWith(func(*Config) {})},
+		{name: "a refused value the default layer holds is still refused once the worktree layer holds one", board: "autonomy: unattended\n", worktree: "autonomy: maybe\n", wantErr: []string{"autonomy", "maybe"}},
 		{name: "a retired pull_request of required is refused naming the key and the way forward", worktree: "pull_request: required\n", wantErr: []string{"pull_request", "required", "lym config beam --set pull_request="}},
 		{name: "a pull_request of review loads", worktree: "pull_request: review\n", want: defaultsWith(func(*Config) {})},
 		{name: "a pull_request of trail loads", local: "pull_request: trail\n", want: defaultsWith(func(*Config) {})},
@@ -97,7 +101,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			board, anchor := t.TempDir(), t.TempDir()
-			writeBeamLayer(t, board, ConfigTemplate())
+			boardDocument := tt.board
+			if boardDocument == "" {
+				boardDocument = ConfigTemplate()
+			}
+			writeBeamLayer(t, board, boardDocument)
 			// An anchor with no _lym beside a told board dir has its worktree and local layers skipped,
 			// so a local-only case still writes an empty worktree layer to mark the anchor.
 			if tt.worktree != "" || tt.local != "" {

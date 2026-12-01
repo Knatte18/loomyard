@@ -5,6 +5,7 @@
 // The move also carries the beam settings the board's entries hold into the live worktrees that need them.
 // The renaming of unattended also rewrites the local beam.yaml of a machine's worktrees.
 // A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
+// It renames them in each worktree's own beam.yaml as well, on every reconcile of that worktree.
 
 package dobbyengine
 
@@ -73,7 +74,8 @@ func renamedModes() map[string]map[string]string {
 // A merge keeps what it meant.
 // An on does too, except that its review now ends only on the operator's word whatever the beam.autonomy.
 // The own beam.yaml files of each worktree it is told are read too.
-// A renamed value in one is flagged with the way forward, since only the hub file is rewritten.
+// A renamed value in one is flagged, and the reconcile walk of that worktree rewrites it.
+// Only a value in a worktree's local file is flagged with the way forward.
 // A read that fails is flagged and never fails the reinterpretation.
 // A file with no renamed value is returned unchanged.
 func ReinterpretPullRequestModes(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
@@ -101,7 +103,8 @@ func renamedAutonomyLevels() map[string]map[string]string {
 // ReinterpretAutonomyFull carries a hub's beam config across the renaming of beam.autonomy's unattended to full.
 // An unattended in the hub file becomes full, which keeps what it meant.
 // The own beam.yaml files of each worktree it is told are read too.
-// An unattended in one is flagged with the way forward, since only the hub file is rewritten.
+// An unattended in one is flagged, and the reconcile walk of that worktree rewrites it.
+// Only a value in a worktree's local file is flagged with the way forward.
 // A read that fails is flagged and never fails the reinterpretation.
 // A file with no renamed value is returned unchanged.
 func ReinterpretAutonomyFull(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
@@ -117,8 +120,9 @@ func ReinterpretAutonomyFull(existing []byte, worktrees []configengine.HubWorktr
 // It leaves the prime's local file as it is.
 // The local layer is untracked, so each machine of a hub holds its own.
 // It returns one line per file rewritten.
-// Every unattended that still decides a worktree's value is flagged with the way forward.
-// The prime's local value and a value in a worktree's own file are two such cases.
+// Every unattended that still decides a worktree's value is flagged.
+// The prime's local value is flagged with the way forward.
+// A value in a worktree's own file is flagged as rewritten by the reconcile walk of that worktree.
 // A failed write and a failed read are flagged too.
 func CarryAutonomyFull(worktrees []configengine.HubWorktree) (carried, flagged []string) {
 	for _, worktree := range worktrees {
@@ -243,6 +247,60 @@ func encodeDocument(document *yaml.Node) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// renamedValues lists every renaming of a per-task value, each mapping a key to its renamed values,
+// and each of those to the value that now means the same.
+// No layer admits a renamed value, so every place that can hold one is renamed from this one list.
+func renamedValues() []map[string]map[string]string {
+	return []map[string]map[string]string{renamedModes(), renamedAutonomyLevels()}
+}
+
+// renamedReplacement reports whether value is a renamed value of key.
+// It returns the value that now means the same.
+func renamedReplacement(key, value string) (string, bool) {
+	for _, renames := range renamedValues() {
+		if replacement, renamed := renames[key][value]; renamed {
+			return replacement, true
+		}
+	}
+	return "", false
+}
+
+// RenameWorktreeValues rewrites each renamed per-task value that the worktree file of the worktree at anchor holds.
+// The new value is the one that now means the same, and every other key of the file is kept.
+// That file is tracked with the worktree's records.
+// A once-per-hub or once-per-machine marker would pass over a worktree,
+// so the hub reconcile runs this on every walk of every worktree and commits the file.
+// boardDir is the hub's Bolt checkout, whose default file the worktree file stacks over.
+// It returns one line per value rewritten, naming the file.
+// An absent file, or one with no renamed value, is left as it is.
+func RenameWorktreeValues(boardDir, anchor string) ([]string, error) {
+	values, err := layerValues(configengine.Dirs{Anchor: anchor}, configengine.LayerWorktree)
+	if err != nil {
+		return nil, err
+	}
+	path := configengine.ConfigFile(anchor, ConfigSpec().Name)
+	var pairs []yamlengine.KV
+	var lines []string
+	for _, renames := range renamedValues() {
+		for _, key := range slices.Sorted(maps.Keys(renames)) {
+			text, isText := values[key].(string)
+			replacement, renamed := renames[key][text]
+			if !isText || !renamed {
+				continue
+			}
+			pairs = append(pairs, yamlengine.KV{Key: key, Value: replacement})
+			lines = append(lines, path+" "+rewriteLine(key, text, replacement))
+		}
+	}
+	if len(pairs) == 0 {
+		return nil, nil
+	}
+	if _, err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: boardDir}, ConfigSpec(), configengine.LayerWorktree, pairs); err != nil {
+		return nil, fmt.Errorf("rename the retired beam values in %s: %w", path, err)
+	}
+	return lines, nil
+}
+
 // RenameRunSettingsValues replaces a renamed beam.pull_request or beam.autonomy value in run settings.
 // It looks in the beam settings of a board entry's run_settings.
 // The replacement is the value that now means the same, and no layer admits the renamed one.
@@ -253,7 +311,7 @@ func RenameRunSettingsValues(settings map[string]any) (map[string]any, []string)
 		return settings, nil
 	}
 	var lines []string
-	for _, renames := range []map[string]map[string]string{renamedModes(), renamedAutonomyLevels()} {
+	for _, renames := range renamedValues() {
 		for key, replacements := range renames {
 			value, _ := beam[key].(string)
 			replacement, renamed := replacements[value]
@@ -368,7 +426,13 @@ func flagRetiredValues(worktrees []configengine.HubWorktree, replacements map[st
 
 // retiredFlag returns the line that flags a retired value at path, with the way forward in the worktree called label.
 // local says path is the worktree's local file, which the way forward then writes.
+// A renamed value in a worktree's own file is rewritten by the reconcile walk of that worktree,
+// so its line names no way forward.
 func retiredFlag(label, path string, local bool, key, retired, replacement string) string {
+	if _, renamed := renamedReplacement(key, retired); renamed && !local {
+		return fmt.Sprintf("%s sets %s: %s, which is retired; the reconcile walk of %s rewrites it to %s and commits the file",
+			path, keyName(key), retired, label, replacement)
+	}
 	opening := fmt.Sprintf("%s sets %s: %s, which is retired, so beam.yaml stops loading there; way forward: run `%s --set %s=%s` in %s",
 		path, keyName(key), retired, beamSetCommand(local), key, replacement, label)
 	if key == PullRequestKey && retired == retiredPullRequestRequired {

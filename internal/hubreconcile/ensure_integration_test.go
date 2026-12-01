@@ -840,6 +840,46 @@ func TestEnsure_RenamesUnattendedInThisMachinesLocalFilesOfAMarkedHub(t *testing
 	}
 }
 
+// TestEnsure_RenamesRetiredBeamValuesInEveryWorktreesOwnFile walks a marked hub.
+// Its prime and pair still set renamed values in their own tracked beam.yaml.
+// Each file is rewritten and committed, and the orch is told of each.
+func TestEnsure_RenamesRetiredBeamValuesInEveryWorktreesOwnFile(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newStaleHub(t)
+	if _, err := os.Stat(configengine.ReinterpretedMarker(h.BoardDir(), dobbyengine.AutonomyFullReinterpretationID)); err != nil {
+		t.Fatalf("the fixture hub lacks the board marker: %v", err)
+	}
+	beamRel := configengine.ConfigFileRel("beam")
+	gitkit.CommitFile(t, h.PrimeRecords(), beamRel, "pull_request: merge\n", "fixture: the prime's beam.yaml sets a renamed value")
+	gitkit.CommitFile(t, h.PairRecordsSibling("pair-a"), beamRel, "autonomy: unattended\nmax_runs: 3\n", "fixture: the pair's beam.yaml sets a renamed value")
+
+	if err := hubreconcile.Ensure(geometryOf(h), hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	mailed := strings.Join(orchMail.lines(h.BoardDir()), "\n")
+	for _, tt := range []struct {
+		records, code string
+		want          map[string]any
+		wantLine      string
+	}{
+		{h.PrimeRecords(), h.PrimeWorktree(), map[string]any{"pull_request": "trail"}, "beam.pull_request: merge is retired; it now reads trail"},
+		{h.PairRecordsSibling("pair-a"), h.PairCodeWorktree("pair-a"), map[string]any{"autonomy": "full", "max_runs": 3}, "beam.autonomy: unattended is retired; it now reads full"},
+	} {
+		var got map[string]any
+		data := readOrEmpty(t, filepath.Join(tt.records, beamRel))
+		if err := yaml.Unmarshal([]byte(data), &got); err != nil || !maps.Equal(got, tt.want) {
+			t.Errorf("%s beam.yaml = %q, %v; want %v", tt.records, data, err, tt.want)
+		}
+		assertClean(t, tt.records)
+		if want := configengine.ConfigFile(tt.code, "beam") + " " + tt.wantLine; !strings.Contains(mailed, want) {
+			t.Errorf("orch mail = %q; want a reconcile notice naming %q", mailed, want)
+		}
+	}
+}
+
 // TestEnsure_MovesTheBoardsPerTaskBeamSettingsIntoThePrime walks a board whose beam.yaml holds per-task beam settings.
 // One the prime's own beam.yaml leaves unset moves into that file, committed in the prime;
 // one the prime sets is only dropped, and the board's file keeps its beam.max_runs.
@@ -919,6 +959,61 @@ func commitBoardBeamSettings(t *testing.T, h *hubforge.Hub) string {
 	gitkit.CommitFile(t, h.BoardDir(), beamRel, boardBeamSettings, "fixture: a per-task beam setting in the board's beam.yaml")
 	gitkit.Git(t, h.BoardDir(), "remote", "remove", "origin")
 	return beamRel
+}
+
+// TestEnsure_KeepsAMovedBeamSettingInTheBoardUntilThePrimesUpstreamHoldsIt walks a hub.
+// The prime's records branch tracks an upstream.
+// The first walk moves the setting into the prime and keeps it in the board's file, leaving the stamp stale;
+// once the prime's branch is pushed, the next walk drops it from the board.
+func TestEnsure_KeepsAMovedBeamSettingInTheBoardUntilThePrimesUpstreamHoldsIt(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newPrimeOnlyHub(t)
+	geom := geometryOf(h)
+	beamRel := commitBoardBeamSettings(t, h)
+	records := h.PrimeRecords()
+	branch := gitkit.CurrentBranch(t, records)
+	// The board's checkout shares its repository with the prime's records, so removing the board's origin removed theirs.
+	// The prime's upstream is therefore a second remote of the same bare repository.
+	const primeUpstream = "prime-upstream"
+	gitkit.Git(t, records, "remote", "add", primeUpstream, h.RecordsBare)
+	gitkit.Git(t, records, "push", "--set-upstream", primeUpstream, branch)
+	boardFile, primeFile := filepath.Join(h.BoardDir(), beamRel), filepath.Join(records, beamRel)
+
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	if got := readOrEmpty(t, boardFile); got != boardBeamSettings {
+		t.Errorf("board beam.yaml = %q; want %q, kept until the prime's upstream holds the move", got, boardBeamSettings)
+	}
+	if got := readOrEmpty(t, primeFile); !strings.Contains(got, "autonomy: true") {
+		t.Errorf("prime beam.yaml = %q; want the moved autonomy", got)
+	}
+	if _, found := stampKey(t, geom); found {
+		t.Errorf("stamp written although the board keeps a setting for the prime's upstream")
+	}
+	mailed := strings.Join(orchMail.lines(h.BoardDir()), "\n")
+	if want := "beam.yaml beam.autonomy: true moved"; !strings.Contains(mailed, want) || !strings.Contains(mailed, "until the prime's upstream branch holds the move") {
+		t.Errorf("orch mail = %q; want a reconcile notice naming %q and the wait for the prime's upstream", mailed, want)
+	}
+	commitsAfterMove := commitCount(t, records)
+
+	gitkit.Git(t, records, "push", primeUpstream, branch)
+	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
+		t.Fatalf("second Ensure: %v", err)
+	}
+
+	if got := readOrEmpty(t, boardFile); strings.Contains(got, "autonomy") || !strings.Contains(got, "max_runs: 5") {
+		t.Errorf("board beam.yaml = %q after the push; want autonomy dropped and max_runs kept", got)
+	}
+	if got := commitCount(t, records); got != commitsAfterMove {
+		t.Errorf("prime records commits %d -> %d after the push; want no second move commit", commitsAfterMove, got)
+	}
+	if key, found := stampKey(t, geom); !found || key != runningKey() {
+		t.Errorf("stamp = (%q, %v); want the running key", key, found)
+	}
 }
 
 // readOrEmpty returns the file's content, "" when it is absent.

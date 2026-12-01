@@ -1,11 +1,13 @@
 // hubdefaults.go reads the per-task beam settings the hub's default beam.yaml still holds.
-// It moves them into the prime's own beam.yaml, whose value is the hub's, and drops them from the default file.
+// It moves them into the prime's own beam.yaml, whose value is the hub's.
+// It drops them from the default file once the prime's upstream branch holds them.
 // A value its key does not take stays in the default file.
 
 package dobbyengine
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -26,13 +28,23 @@ type HubDefaultSetting struct {
 	// Refused reports a value the prime leaves unset and the key does not take, an envsource marker included.
 	// It stays in the default file.
 	Refused bool
+	// Published reports that every machine of the hub can read the prime's value of the key:
+	// the prime's beam.yaml at the upstream tip of its records branch sets it.
+	// With no upstream, a key the prime's own file sets, or that the move writes there, is published.
+	// A setting leaves the default file only once published, so a build that still reads that file keeps its value.
+	Published bool
 }
 
 // MoveLine returns the line a reconcile notice carries for the setting, saying whether it moved, was dropped or stays.
-func (s HubDefaultSetting) MoveLine() string {
+// primeFile is the prime's own beam.yaml, which a moved value went into and a value that stays is to be moved to.
+// It is meant for a setting that Reported reports.
+func (s HubDefaultSetting) MoveLine(primeFile string) string {
 	switch {
 	case s.Value == nil:
 		return fmt.Sprintf("%s held no value and is dropped from the hub's default file", keyName(s.Key))
+	case s.Moves() && !s.Published:
+		return fmt.Sprintf("%s: %v moved from the hub's default file into the prime's own beam.yaml %s, whose value is the hub's; the default file keeps it, for a build that still reads that file, until the prime's upstream branch holds the move, and a later walk then drops it",
+			keyName(s.Key), s.Value, primeFile)
 	case s.PrimeSets:
 		return fmt.Sprintf("%s: %v is dropped from the hub's default file, since the prime's own beam.yaml sets the key, from an earlier move or by the operator, and decides every task that inherits it",
 			keyName(s.Key), s.Value)
@@ -43,20 +55,48 @@ func (s HubDefaultSetting) MoveLine() string {
 		}
 		// The unset comes first and takes every kept key at once.
 		// A config write is refused while it only changes which refused value the load fails on.
-		return fmt.Sprintf("%s: %v %s, so it stays in the hub's default file and decides no task; way forward: from the hub's prime worktree run \"lym config beam --layer default --unset %s\", with an --unset in the same call for each other key kept this way, then \"lym config beam --set %s=<value>\"",
-			keyName(s.Key), s.Value, reason, s.Key, s.Key)
+		return fmt.Sprintf("%s: %v %s, so it stays in the hub's default file, decides no task and fails no load; way forward: from the hub's prime worktree run \"lym config beam --layer default --unset %s\", with an --unset in the same call for each other key kept this way, then \"lym config beam --set %s=<value>\", which sets it in %s",
+			keyName(s.Key), s.Value, reason, s.Key, s.Key, primeFile)
 	}
-	return fmt.Sprintf("%s: %v moved from the hub's default file into the prime's own beam.yaml, whose value is the hub's", keyName(s.Key), s.Value)
+	return fmt.Sprintf("%s: %v moved from the hub's default file into the prime's own beam.yaml %s, whose value is the hub's", keyName(s.Key), s.Value, primeFile)
 }
 
-// moves reports whether the setting's value goes into the prime's own beam.yaml.
-func (s HubDefaultSetting) moves() bool {
+// Moves reports whether the setting's value goes into the prime's own beam.yaml.
+func (s HubDefaultSetting) Moves() bool {
 	return !s.PrimeSets && !s.Refused && s.Value != nil
 }
 
 // Leaves reports whether the setting leaves the hub's default file.
 func (s HubDefaultSetting) Leaves() bool {
-	return !s.Refused
+	return !s.Refused && (s.Value == nil || s.Published)
+}
+
+// Waits reports whether the setting stays in the hub's default file only until the prime's upstream branch holds it.
+func (s HubDefaultSetting) Waits() bool {
+	return !s.Refused && s.Value != nil && !s.Published
+}
+
+// Reported reports whether a reconcile notice carries the setting's line.
+// A setting the prime already sets that still waits gets none, since every walk until it leaves finds it again.
+func (s HubDefaultSetting) Reported() bool {
+	return s.Moves() || !s.Waits()
+}
+
+// MarkPublished returns settings with Published set on each.
+// upstream is the prime's beam.yaml at the upstream tip of its records branch, nil when that tip lacks the file.
+// hasUpstream is false when the branch has no upstream, so no other machine reads the prime through one.
+// A file that does not parse is refused, marked [configengine.ErrInvalid].
+func MarkPublished(settings []HubDefaultSetting, upstream []byte, hasUpstream bool) ([]HubDefaultSetting, error) {
+	var values map[string]any
+	if err := yaml.Unmarshal(upstream, &values); err != nil {
+		return nil, configengine.MarkInvalid(fmt.Errorf("the prime's beam.yaml at its upstream branch: %w", err))
+	}
+	marked := slices.Clone(settings)
+	for i := range marked {
+		_, upstreamSets := values[marked[i].Key]
+		marked[i].Published = upstreamSets || !hasUpstream && (marked[i].PrimeSets || marked[i].Moves())
+	}
+	return marked, nil
 }
 
 // HubDefaultSettings returns the per-task beam settings the hub's default beam.yaml at boardDir holds, in key order.
@@ -97,7 +137,7 @@ func HubDefaultSettings(boardDir, primeAnchor string) ([]HubDefaultSetting, erro
 func MoveHubDefaultsToPrime(boardDir, primeAnchor string, settings []HubDefaultSetting) (bool, error) {
 	var pairs []yamlengine.KV
 	for _, setting := range settings {
-		if setting.moves() {
+		if setting.Moves() {
 			pairs = append(pairs, yamlengine.KV{Key: setting.Key, Value: fmt.Sprint(setting.Value)})
 		}
 	}

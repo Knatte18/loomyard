@@ -177,6 +177,8 @@ func ConfigSpec() configengine.Spec {
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // beam.account takes default, auto or a positive account number.
 // A write the per-task lookup would refuse is therefore refused when it is made.
+// A per-task value that only the hub's default file holds is not checked:
+// no task takes a value from that file, and the hub reconcile reports it with the file to move it to.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
 	if err != nil {
@@ -226,7 +228,11 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, err
 	}
 	for _, key := range TaskSettingKeys() {
-		local := stack.Origins[key].Layer == configengine.LayerLocal
+		origin := stack.Origins[key].Layer
+		if origin == configengine.LayerDefault {
+			continue
+		}
+		local := origin == configengine.LayerLocal
 		if _, err := checkTaskSetting(key, perTask[key], "the resolved beam.yaml", local); err != nil {
 			return Config{}, err
 		}

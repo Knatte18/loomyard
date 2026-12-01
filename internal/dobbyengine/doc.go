@@ -273,12 +273,16 @@
 //   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
 //     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
 //     and drop it from the default file.
+//     MarkPublished says which keys the prime's beam.yaml at its upstream branch sets, and only those are dropped,
+//     so a build that still reads the default file keeps the value until the prime's commit reaches its machine.
 //     A value the key does not take, an envsource marker included, stays in the default file where the prime
 //     leaves the key unset.
+//     LoadConfig checks no per-task value the default file holds, so a value left there never fails a load.
 //   - LookupAutonomy answers an AutonomyLevel: false, true or full.
 //     A binary before full called that level unattended; ReinterpretAutonomyFull, ReinterpretProfileAutonomyFull,
 //     RenameRunSettingsValues and CarryAutonomyFull carry a hub's files, board entries and local layers
 //     across the rename.
+//     RenameWorktreeValues rewrites a value of any per-task renaming in a worktree's own beam.yaml.
 //     Every path that checks the key takes the three alike and refuses any other value, naming them.
 //   - Each tick reads Deps.LandNotice for each listed run ahead of its Land row and remembers the reading.
 //     A failed read keeps the last reading and is logged once per episode; a nil LandNotice reads every run as off.
