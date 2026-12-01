@@ -263,6 +263,7 @@ func FixVerifyAwait(deps FixVerifyDeps, rec *VerifyFixerState, wait time.Duratio
 	strand := fixerRecord(rec)
 	strand.ReplyPath = VerifyFixReplyPath(deps.Geom.ScratchDir)
 	waited, err := awaitFixerStrand(gatefixer.Deps{
+		Starter:    deps.Starter,
 		Stopper:    deps.Stopper,
 		Reed:       deps.Reed,
 		Engines:    deps.Engines,

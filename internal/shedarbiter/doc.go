@@ -21,6 +21,9 @@
 // a verdict file does not read; a run times out or dies; a resume's precondition fails.
 // A run that ends on an API error ends as a hand-on with cause `api-error`,
 // and the hand-on's question names the error, so the stop reaches the run's parent at once rather than at the deadline.
+// The attempt's deadline counts no time the arbiter's run waited at usage limits.
+// Before every check against it, the deadline moves out by that wait.
+// A run that timed out before it is attached again.
 // Every refusal ends with Deps.HandBackWayForward, which names the verb that shows the stop.
 //
 // # The fix

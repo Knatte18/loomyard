@@ -63,7 +63,8 @@
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
-// The run deadline counts awake, unpaused time, and no time a skill-load turn is held on an API error.
+// The run deadline counts awake, unpaused time, no time a skill-load turn is held on an API error,
+// and no time the run waits out a usage limit.
 // A timed-out run keeps its strand, since its agent may still be live.
 // A spec naming the hidden anchor is refused before any strand exists, since reed starts no command for it.
 //
@@ -103,7 +104,14 @@
 // # Relaunch under another account
 //
 // An engine whose AccountSwitcher takes another account relaunches the run's session under it instead of holding.
-// A worktree held to one account gets a false answer, and its run holds as it does without a switcher.
+// A worktree held to one account gets a false answer, and so does one no other account can take: the run waits.
+// Its usage-limited turn end, or skill-load turn, is held uncounted until the limit's stated reset.
+// A limit that states none holds until UsageLimitFallback after it, and no wait lasts longer than seven days.
+// The turn is then sent again once, and another limit starts another wait.
+// The deadline counts none of the wait, and a stop or a pause still acts during it.
+// RunState.UsageLimitWaits keeps each wait, and Runner.UsageLimitWaitWithin reads them inside a window,
+// so a caller that bounds the run by a deadline of its own extends that deadline as it does by the paused time.
+// Runner.HoldAtUsageLimit gives a run that no Wait awaits the same wait, one call per poll of its caller.
 // The engine is told the worktree's account setting through Worktree.Account, so it reads no hub setting itself.
 // A relaunch keeps the run's run directory, strand and GUID, and changes only the process behind the strand.
 // The record carries RunState.RelaunchingAt while it happens, and an attach reads such a record as live within its bound.

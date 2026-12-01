@@ -1,6 +1,8 @@
 // Package sheddriver is the shed layer's Go driver and its tackler.
 // It steps a run to each stop and decides the stop by a closed rule table.
 // It asks a cold tackler agent about a stop no rule settles.
+// The tackler's own deadline counts neither the time a pause covered its run nor the time the run waited at usage limits:
+// before every check against it, the deadline moves out by both.
 // It hands back to the run's parent everything it cannot settle.
 // Tapestry, darn and sampler mount it through `lym loom drive`.
 // Batten's `lym batten run` runs it in-process over its own run.

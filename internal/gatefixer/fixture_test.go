@@ -25,8 +25,9 @@ func (c *fakeClock) Sleep(d time.Duration) { c.now = c.now.Add(d) }
 
 // recordingStarter starts through inner and records every spec it was handed;
 // a non-nil err makes Start fail before inner runs.
+// It passes a hold at a usage limit through to inner, as production's starter is the runner itself.
 type recordingStarter struct {
-	inner Starter
+	inner *shuttleengine.Runner
 	err   error
 	specs []shuttleengine.Spec
 }
@@ -37,6 +38,10 @@ func (s *recordingStarter) Start(spec shuttleengine.Spec) (*shuttleengine.Run, e
 		return nil, s.err
 	}
 	return s.inner.Start(spec)
+}
+
+func (s *recordingStarter) HoldAtUsageLimit(guid string, turnEnd shuttleengine.Event) (bool, error) {
+	return s.inner.HoldAtUsageLimit(guid, turnEnd)
 }
 
 // recordingStopper records every guid it was asked to stop and fails with err when set.
@@ -88,11 +93,13 @@ func (s *memoryStore) Save(rec *Record) error {
 
 // fixture wires Deps over fakes, with the store and the spec a spawn takes.
 type fixture struct {
-	deps      Deps
-	reed      *shuttlefake.Reed
-	engine    *shuttlefake.Engine
-	starter   *recordingStarter
-	stopper   *recordingStopper
+	deps    Deps
+	reed    *shuttlefake.Reed
+	engine  *shuttlefake.Engine
+	starter *recordingStarter
+	stopper *recordingStopper
+	// limit is the fixture's engine when it was built by newLimitFixture, and nil otherwise.
+	limit     *shuttlefake.UsageLimitEngine
 	clock     *fakeClock
 	store     *memoryStore
 	spec      Spec
@@ -105,11 +112,34 @@ type fixture struct {
 // The clock starts at the Unix epoch.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	return newFixtureOver(t, func(base *shuttlefake.Engine) shuttleengine.Engine { return base })
+}
+
+// newLimitFixture returns a fixture whose engine reads a usage limit and answers its account switch false.
+// With signals, the engine also parses session signals.
+func newLimitFixture(t *testing.T, signals bool) *fixture {
+	t.Helper()
+	var limit *shuttlefake.UsageLimitEngine
+	fx := newFixtureOver(t, func(base *shuttlefake.Engine) shuttleengine.Engine {
+		limit = &shuttlefake.UsageLimitEngine{Engine: base}
+		if signals {
+			return &shuttlefake.UsageLimitSignalEngine{UsageLimitEngine: limit}
+		}
+		return limit
+	})
+	fx.limit = limit
+	return fx
+}
+
+// newFixtureOver returns a fixture over the engine wrap makes of the fixture's base engine, which fx.engine keeps.
+func newFixtureOver(t *testing.T, wrap func(base *shuttlefake.Engine) shuttleengine.Engine) *fixture {
+	t.Helper()
 	anchor := t.TempDir()
 	reed := &shuttlefake.Reed{}
 	engine := &shuttlefake.Engine{}
+	engines := shuttlefake.EngineSet(wrap(engine))
 	shuttleCfg := shuttleengine.Config{RunDir: t.TempDir(), RunTimeoutMin: 60, StartupTimeoutS: 30, Agents: shuttlefake.Agents(t)}
-	runner := shuttleengine.NewRunner(reed, shuttlefake.EngineSet(engine), anchor, anchor, shuttleCfg)
+	runner := shuttleengine.NewRunner(reed, engines, anchor, anchor, shuttleCfg)
 
 	fx := &fixture{
 		reed:      reed,
@@ -124,7 +154,7 @@ func newFixture(t *testing.T) *fixture {
 		Starter:    fx.starter,
 		Stopper:    fx.stopper,
 		Reed:       reed,
-		Engines:    shuttlefake.EngineSet(engine),
+		Engines:    engines,
 		ShuttleCfg: shuttleCfg,
 		AnchorRoot: anchor,
 		Clock:      fx.clock,

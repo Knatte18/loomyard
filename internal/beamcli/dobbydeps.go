@@ -1461,6 +1461,15 @@ func (s *runnerAgentShuttle) StopStrand(guid string) error {
 	return s.runner.StopStrand(guid)
 }
 
+// UsageLimitWaitWithin reads the usage-limit waits the run of strand guid recorded inside the window from to.
+func (s *runnerAgentShuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
+	s.once.Do(func() { s.runner, s.err = battencli.ShuttleRunner(s.worktree) })
+	if s.err != nil {
+		return 0, s.err
+	}
+	return s.runner.UsageLimitWaitWithin(guid, from, to)
+}
+
 // machineLandings returns a Landings seam that reads this machine's names on each call.
 // It passes the current name and then the former names to read.
 // A name that cannot be read fails the call with the read's own way forward,

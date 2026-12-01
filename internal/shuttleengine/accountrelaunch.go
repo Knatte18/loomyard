@@ -30,29 +30,45 @@ const (
 // errRelaunchDeclined marks a relaunch that never began, so the caller handles the usage limit as it would without one.
 var errRelaunchDeclined = errors.New("shuttle: the relaunch did not begin")
 
+// limitAction is what a run does with a usage-limited turn end after asking the engine's account switch.
+type limitAction int
+
+const (
+	// limitUnhandled leaves the turn end to the handling it gets with no switch:
+	// no usage limit, no switch to ask, or a switch that failed.
+	limitUnhandled limitAction = iota
+	// limitSwitched relaunches the session under the account the switch moved the worktree to.
+	limitSwitched
+	// limitWaits waits the limit out, since the switch moved nothing.
+	limitWaits
+)
+
 // switchAtLoadLimit gives a usage limit that ended a load turn to the engine's account switch.
 // raw is the turn end's events-file line.
 // limited reports that the engine reads the turn end as a usage limit and so asked the switch.
-// switched reports that the switch moved the worktree to another account.
+// action is limitSwitched when the switch moved the worktree to another account, and limitWaits when it answered false.
 // An engine without the switch or the activity reading leaves the turn end to the load hold.
 // So does a turn end that is no usage limit.
 // So does a failed switch, which is logged at Warn.
-func (run *Run) switchAtLoadLimit(raw []byte) (limited, switched bool) {
+func (run *Run) switchAtLoadLimit(raw []byte) (limited bool, action limitAction) {
 	switcher, canSwitch := run.engine.(AccountSwitcher)
 	reader, canRead := run.engine.(ActivityReader)
 	if !canSwitch || !canRead {
-		return false, false
+		return false, limitUnhandled
 	}
 	turnEnd := Event{Raw: raw}
 	if !reader.TurnEndActivity(turnEnd).UsageLimit.Limited {
-		return false, false
+		return false, limitUnhandled
 	}
 	relaunch, err := switcher.SwitchAccount(run.runDir, turnEnd)
 	if err != nil {
 		logger.Warn("shuttle: the account switch at a usage limit failed; the load hold counts the turn end", "strandGUID", run.state.StrandGUID, "error", err)
-		return true, false
+		return true, limitUnhandled
 	}
-	return true, relaunch
+	if relaunch {
+		return true, limitSwitched
+	}
+	return true, limitWaits
 }
 
 // settleStaleRelaunch settles a relaunch whose waiter died, once its relaunching mark is past its bound.
@@ -124,33 +140,39 @@ func (run *Run) relaunchWithinBound() bool {
 }
 
 // switchAccountAtLimit gives the usage limit that ended a held turn to the engine's account switch.
-// handled is true when the switch moved the worktree to another account and the session was relaunched under it.
-// A turn end handled so is neither counted nor re-sent as an API error.
+// action is limitSwitched when the switch moved the worktree to another account and the session was relaunched under it.
+// It is limitWaits when the switch answered false: the run then waits the limit out.
+// A turn end either takes is neither counted nor re-sent as an API error.
 // finished is true when the relaunch ended the run, and the Result and error are Wait's own.
-// An engine without the switch, a turn end that is no usage limit and a run a pause covers all report neither.
+// An engine without the switch, a turn end that is no usage limit and a run a pause covers all report limitUnhandled.
 // So do a failed switch and a relaunch that never began, and the turn end is handled as it is without a switch.
-func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished, handled bool, err error) {
+func (run *Run) switchAccountAtLimit(held *heldTurnEnd) (result Result, finished bool, action limitAction, err error) {
 	switcher, ok := run.engine.(AccountSwitcher)
 	if !ok || run.covered || !run.usageLimited(held) {
-		return Result{}, false, false, nil
+		return Result{}, false, limitUnhandled, nil
 	}
 	relaunch, switchErr := switcher.SwitchAccount(run.runDir, Event{Raw: held.raw})
 	if switchErr != nil {
 		logger.Warn("shuttle: the account switch at a usage limit failed; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", switchErr)
-		return Result{}, false, false, nil
-	}
-	if !relaunch {
-		return Result{}, false, false, nil
+		return Result{}, false, limitUnhandled, nil
 	}
 	previous := run.apiErrors.handledOffset
 	run.apiErrors.handledOffset = max(previous, held.offset)
+	if !relaunch {
+		// The API-error watch may have read this turn end already, in the tick before the hold read it.
+		if watch := &run.apiErrors; watch.pending && watch.cursor >= held.offset {
+			watch.pending, watch.errors = false, max(0, watch.errors-1)
+		}
+		run.beginUsageLimitWait(Event{Raw: held.raw}, held.offset)
+		return Result{}, false, limitWaits, nil
+	}
 	result, finished, err = run.relaunchUnderAccount(relaunchContinue, false)
 	if errors.Is(err, errRelaunchDeclined) {
 		logger.Warn("shuttle: the relaunch under the switched account did not begin; the limit is handled as it is without a switch", "strandGUID", run.state.StrandGUID, "error", err)
 		run.apiErrors.handledOffset = previous
-		return Result{}, false, false, nil
+		return Result{}, false, limitUnhandled, nil
 	}
-	return result, finished, true, err
+	return result, finished, limitSwitched, err
 }
 
 // reseedAfterRelaunch points Wait's readers at the relaunched session.

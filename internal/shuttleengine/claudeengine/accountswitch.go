@@ -6,7 +6,6 @@ package claudeengine
 import (
 	"fmt"
 	"runtime"
-	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -15,13 +14,10 @@ import (
 // Compile-time proof that Claude can switch a worktree's account at a usage limit.
 var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 
-// usageLimitFallback is how long a usage limit whose message states no reset blocks its account.
-const usageLimitFallback = 30 * time.Minute
-
 // SwitchAccount implements shuttleengine.AccountSwitcher.
 // It reads the account the run in runDir launched under: `default` or a number.
 // It blocks that account until the reset the turn end's usage limit states.
-// A limit that states no reset blocks for usageLimitFallback from now.
+// A limit that states no reset blocks for shuttleengine.UsageLimitFallback from now.
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
 // Only a worktree whose row says auto switches; a fixed row, a missing one and an unnamed worktree report false and wait.
@@ -49,7 +45,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if recorded {
 		until := c.TurnEndActivity(turnEnd).UsageLimit.ResetsAt
 		if until.IsZero() {
-			until = c.now().Add(usageLimitFallback)
+			until = c.now().Add(shuttleengine.UsageLimitFallback)
 		}
 		if err := recordBlocked(worktree.AccountDir, launched.Account, until); err != nil {
 			return false, fmt.Errorf("claudeengine: record the usage limit of account %s: %w", launched.Account, err)

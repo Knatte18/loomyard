@@ -215,6 +215,7 @@ func FixPlanAwait(deps FixPlanDeps, rec *PlanFixerState, wait time.Duration, clk
 		ReplyPath:     PlanFixReplyPath(deps.Geom.ScratchDir),
 	}
 	waited, err := awaitFixerStrand(gatefixer.Deps{
+		Starter:    deps.Starter,
 		Stopper:    deps.Stopper,
 		Reed:       deps.Reed,
 		Engines:    deps.Engines,

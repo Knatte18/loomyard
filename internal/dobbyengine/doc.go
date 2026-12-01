@@ -349,6 +349,7 @@
 //     dobby spawns the board-tidy agent unless one is in flight.
 //     The agent's one output is the report `.lym/beam/tidy/<UTC timestamp>.md`, which dobby posts to the nearest live orch.
 //     Past `beam.board_tidy_timeout_min` dobby ends the agent and posts a no-report line.
+//     The time the agent waited at usage limits counts toward neither that bound nor the describer's.
 //   - On the prime's dobby, whose worktree is on the main branch, the agent also runs the upkeep checks before its report.
 //     Deps.UpkeepCall renders their gate call, and the agent files a board note for each failure they report.
 //     With no call the agent runs no upkeep checks: the hub's wiring renders none under a scoper other than go,

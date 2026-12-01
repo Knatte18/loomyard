@@ -13,21 +13,28 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/shuttlefake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// appendTurnEnd makes the fixture's engine read a turn end from rec's events file and writes a line there for it to read.
-func appendTurnEnd(t *testing.T, fx *fixture, rec *Record) {
+// appendEventsLine appends line to rec's events file.
+func appendEventsLine(t *testing.T, rec *Record, line string) {
 	t.Helper()
-	fx.engine.Events = []shuttleengine.Event{{Kind: shuttleengine.EventStop}}
 	f, err := os.OpenFile(rec.EventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatalf("open events file: %v", err)
 	}
 	defer f.Close()
-	if _, err := f.WriteString("{\"type\":\"stop\"}\n"); err != nil {
-		t.Fatalf("append turn end: %v", err)
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		t.Fatalf("append events line: %v", err)
 	}
+}
+
+// appendTurnEnd makes the fixture's engine read a turn end from rec's events file and writes a line there for it to read.
+func appendTurnEnd(t *testing.T, fx *fixture, rec *Record) {
+	t.Helper()
+	fx.engine.Events = []shuttleengine.Event{{Kind: shuttleengine.EventStop}}
+	appendEventsLine(t, rec, "{\"type\":\"stop\"}")
 }
 
 // markRunInterrupted rewrites rec's shuttle run record as lym's reconcile leaves a run a machine stop ended:
@@ -63,8 +70,28 @@ func TestAwait(t *testing.T) {
 	pastTimeout := func(fx *fixture) { fx.clock.now = time.Unix(0, 0).Add(2 * timeout) }
 	goneStrand := func(fx *fixture) { fx.reed.Strands = nil }
 
+	// limitedPastTimeout appends lines to the fixer's events file, so they are its newest turn ends.
+	// The first line is read at a usage limit that states a reset resetsIn after the spawn.
+	// It also moves the clock to twice the timeout after the spawn.
+	// The real runner stamps a recorded wait with the wall clock, so the spawn and the clock move onto it first.
+	limitedPastTimeout := func(resetsIn time.Duration, lines ...string) func(*testing.T, *fixture, *Record) {
+		return func(t *testing.T, fx *fixture, rec *Record) {
+			spawnedAt := time.Now().Truncate(time.Second)
+			rec.SpawnedAt = spawnedAt.UTC().Format(time.RFC3339)
+			fx.limit.ResetsAt = spawnedAt.Add(resetsIn)
+			for _, line := range lines {
+				appendEventsLine(t, rec, line)
+			}
+			fx.clock.now = spawnedAt.Add(2 * timeout)
+		}
+	}
+	newLimit := func(t *testing.T) *fixture { return newLimitFixture(t, false) }
+	newLimitSignals := func(t *testing.T) *fixture { return newLimitFixture(t, true) }
+
 	tests := []struct {
-		name       string
+		name string
+		// newFixture builds the row's fixture; nil builds the plain one.
+		newFixture func(t *testing.T) *fixture
 		arrange    func(t *testing.T, fx *fixture, rec *Record)
 		wait       time.Duration
 		wantStatus string
@@ -87,6 +114,34 @@ func TestAwait(t *testing.T) {
 		{
 			name:       "TurnEndWithoutReplyIsAsking",
 			arrange:    func(t *testing.T, fx *fixture, rec *Record) { appendTurnEnd(t, fx, rec) },
+			wantStatus: StatusDead,
+			wantReason: DeadReasonAsking,
+		},
+		{
+			name:       "UsageLimitedTurnEndTheRunnerHoldsIsRunning",
+			newFixture: newLimit,
+			arrange: func(t *testing.T, _ *fixture, rec *Record) {
+				appendEventsLine(t, rec, shuttlefake.UsageLimitLine)
+			},
+			wait:       2 * time.Second,
+			wantStatus: StatusRunning,
+		},
+		{
+			name:       "TurnEndNoUsageLimitEndedIsAskingUnderAHolder",
+			newFixture: newLimit,
+			arrange:    func(t *testing.T, fx *fixture, rec *Record) { appendTurnEnd(t, fx, rec) },
+			wantStatus: StatusDead,
+			wantReason: DeadReasonAsking,
+		},
+		{
+			name:       "FailedHoldCountsAsNotHeld",
+			newFixture: newLimit,
+			arrange: func(t *testing.T, _ *fixture, rec *Record) {
+				if err := os.Remove(filepath.Join(rec.ShuttleRunDir, "run.json")); err != nil {
+					t.Fatalf("remove run record: %v", err)
+				}
+				appendEventsLine(t, rec, shuttlefake.UsageLimitLine)
+			},
 			wantStatus: StatusDead,
 			wantReason: DeadReasonAsking,
 		},
@@ -153,6 +208,25 @@ func TestAwait(t *testing.T) {
 			wantReason: DeadReasonTimeout,
 		},
 		{
+			name:       "UnendedUsageLimitWaitCountsToTheWindowsEndAndKeepsFixerRunningPastTheTimeout",
+			newFixture: newLimit,
+			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine),
+			wantStatus: StatusRunning,
+		},
+		{
+			name:       "APIErrorTurnEndSignalOfAUsageLimitIsHeld",
+			newFixture: newLimitSignals,
+			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine),
+			wantStatus: StatusRunning,
+		},
+		{
+			name:       "TurnStartAfterTheLimitedTurnEndHoldsNothing",
+			newFixture: newLimitSignals,
+			arrange:    limitedPastTimeout(100*time.Minute, shuttlefake.UsageLimitLine, shuttlefake.TurnStartLine),
+			wantStatus: StatusDead,
+			wantReason: DeadReasonTimeout,
+		},
+		{
 			name:       "ShorterWaitReturnsRunning",
 			arrange:    func(*testing.T, *fixture, *Record) {},
 			wait:       2 * time.Second,
@@ -162,7 +236,11 @@ func TestAwait(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fx := newFixture(t)
+			newFx := tt.newFixture
+			if newFx == nil {
+				newFx = newFixture
+			}
+			fx := newFx(t)
 			rec := fx.spawn(t)
 			tt.arrange(t, fx, rec)
 

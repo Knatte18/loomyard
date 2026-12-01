@@ -50,7 +50,7 @@ Each per-area file gives every stand-in found one verdict.
 
 | Kit | Stands for | Verdict |
 |---|---|---|
-| `shuttlefake` | Provider engines and `reedengine` | `real`; the golden `TokencountRunReads` moves to `claudeengine` |
+| `shuttlefake` | Provider engines and `reedengine`, among them `UsageLimitEngine` and `UsageLimitSignalEngine`, which script `claudeengine`'s usage-limit reading, activity reading, session signals and a refused account switch | `real`; the golden `TokencountRunReads` moves to `claudeengine`; the two usage-limit engines go once the corpus holds a usage-limited turn-end recording |
 | `shedfake` | The shuttle, burler, seat, merge and webster run seams | The fakes go; `CallOK` and `RequireOutcome` stay |
 | `creelfake` | `creelcli`'s delivery, hub directory and Slack bridge | `real`; its `Clock` stays |
 | `prkit` | `pullrequest.API` | `goes`: callers drive the real client over recorded GitHub answers |

@@ -162,11 +162,23 @@ func (c *TacklerCall) settleExisting(attempt TacklerAttempt) (TacklerEnvelope, e
 	if err != nil {
 		return TacklerEnvelope{}, err
 	}
+	markerOwned := markerFound && marker.Attempt == attempt.Number
+	guid := attempt.StrandGUID
+	if markerOwned {
+		guid = marker.StrandGUID
+	}
+	extended, err := c.extendDeadline(&attempt, guid, markerOwned)
+	if err != nil {
+		return TacklerEnvelope{}, err
+	}
+	if extended && markerOwned {
+		marker.Deadline = attempt.Deadline
+	}
 	now := c.deps.Now()
 	switch {
-	case markerFound && marker.Attempt == attempt.Number && !now.Before(marker.Deadline):
+	case markerOwned && !now.Before(marker.Deadline):
 		return c.stopRunAndHandBack(attempt, func() error { return c.deps.Shuttle.StopStrand(marker.StrandGUID) }, marker.StrandGUID, CauseTimeout, "the tackler ran past its deadline")
-	case markerFound && marker.Attempt == attempt.Number:
+	case markerOwned:
 		return c.attachAndConclude(attempt, marker.StrandGUID, marker.Deadline.Sub(now))
 	case attempt.Deadline.After(now):
 		return c.attachAndConclude(attempt, attempt.StrandGUID, attempt.Deadline.Sub(now))
@@ -287,8 +299,8 @@ func (c *TacklerCall) recordStartedTackler(attempt TacklerAttempt) error {
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
 // A verdict on disk wins whatever the wait reported.
-// A timeout that ended while the hub's pause record covered part of the run extends the deadline by the paused time.
-// The call then attaches again for the remainder.
+// A timeout extends the deadline by the time a pause covered the run and the time the run waited at usage limits.
+// When that moves it past now, the call attaches again for the remainder.
 // A run that ended on an API error is stopped and reads as a hand-back naming the error.
 // Any other run that did not finish is stopped through stop and reads as a hand-back.
 func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (TacklerEnvelope, error) {
@@ -300,7 +312,7 @@ func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.
 		case waitErr != nil:
 			return c.stopRunAndHandBack(attempt, stop, guid, CauseDied, fmt.Sprintf("waiting on the tackler failed: %v", waitErr))
 		case result.Outcome == shuttleengine.OutcomeTimeout:
-			extended, err := c.extendDeadlineByPausedTime(&attempt, guid)
+			extended, err := c.extendDeadline(&attempt, guid, true)
 			if err != nil {
 				return TacklerEnvelope{}, err
 			}
@@ -326,25 +338,37 @@ func (c *TacklerCall) concludeWait(attempt TacklerAttempt, result shuttleengine.
 	}
 }
 
-// extendDeadlineByPausedTime moves attempt's deadline out so the tackler's awake time, not the wall time, bounds its run.
-// It reports false and changes nothing when the pause record covered no new time inside the window.
-// It also reports false, after one Warn, when the pause record cannot be read.
-// It reports false too when the extended deadline is not later than the current deadline or than now.
-// Otherwise it rewrites the attempt record and the in-flight marker with the new deadline.
-func (c *TacklerCall) extendDeadlineByPausedTime(attempt *TacklerAttempt, guid string) (bool, error) {
+// extendDeadline moves attempt's deadline out so the tackler's working time, not the wall time, bounds its run.
+// The time since the spawn that the hub's pause record covered the run counts toward no deadline.
+// Neither does the time the run of strand guid waited at usage limits.
+// A pause record or usage-limit wait that cannot be read counts as none, after a Warn; an empty guid has no wait to read.
+// It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
+// Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
+func (c *TacklerCall) extendDeadline(attempt *TacklerAttempt, guid string, writeMarker bool) (bool, error) {
 	now := c.deps.Now()
 	paused, err := c.deps.PausedWithin(attempt.SpawnedAt, now)
 	if err != nil {
 		logger.Warn("sheddriver: tackler paused time unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
-		return false, nil
+		paused = 0
 	}
-	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + paused)
-	if paused <= 0 || !deadline.After(attempt.Deadline) || !deadline.After(now) {
+	var waited time.Duration
+	if guid != "" {
+		waited, err = c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
+		if err != nil {
+			logger.Warn("sheddriver: tackler usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
+			waited = 0
+		}
+	}
+	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + paused + waited)
+	if !deadline.After(attempt.Deadline) || !deadline.After(now) {
 		return false, nil
 	}
 	attempt.Deadline = deadline
 	if err := WriteTacklerAttempt(attempt.Dir, *attempt); err != nil {
 		return false, err
+	}
+	if !writeMarker {
+		return true, nil
 	}
 	marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: guid, Deadline: deadline}
 	if err := WriteTacklerMarker(c.deps.MarkerPath, marker); err != nil {

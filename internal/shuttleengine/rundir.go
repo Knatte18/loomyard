@@ -196,6 +196,9 @@ type RunState struct {
 	// NoResume is true once a later start of the run's role, or a deliberate restart of its work, took the run's place.
 	// No start resumes the session of a run that carries it.
 	NoResume bool `json:"noResume,omitempty"`
+	// UsageLimitWaits holds each wait of the run at a usage limit that no account switch took, oldest first.
+	// A caller that bounds the run by a deadline of its own extends it by them, as it does by the paused time.
+	UsageLimitWaits []UsageLimitWait `json:"usageLimitWaits,omitempty"`
 }
 
 // relaunchBound is how long a record's relaunching mark holds its run live: twice the startup timeout.

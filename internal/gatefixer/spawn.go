@@ -21,6 +21,16 @@ type Starter interface {
 	Start(shuttleengine.Spec) (*shuttleengine.Run, error)
 }
 
+// UsageLimitHolder is an optional capability of a Starter.
+// It holds a fixer whose turn the usage limit ended, when no account switch takes the limit.
+// The hold lasts until the limit's reset, and the turn is then sent again.
+// It reports whether the fixer is held; the turn end is then no end of the fixer's work.
+type UsageLimitHolder interface {
+	HoldAtUsageLimit(guid string, turnEnd shuttleengine.Event) (bool, error)
+}
+
+var _ UsageLimitHolder = (*shuttleengine.Runner)(nil)
+
 // Stopper is the seam a fixer strand is stopped through by guid.
 // StopStrand records the stop on the strand's run, then ends the strand when it is live.
 // It is a no-op for a strand that is not live.

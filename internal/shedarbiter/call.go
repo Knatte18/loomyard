@@ -162,11 +162,23 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 	if err != nil {
 		return loomengine.ArbiterEnvelope{}, err
 	}
+	markerOwned := markerFound && marker.Attempt == attempt.Number
+	guid := attempt.StrandGUID
+	if markerOwned {
+		guid = marker.StrandGUID
+	}
+	extended, err := c.extendDeadline(&attempt, guid, markerOwned)
+	if err != nil {
+		return loomengine.ArbiterEnvelope{}, err
+	}
+	if extended && markerOwned {
+		marker.Deadline = attempt.Deadline
+	}
 	now := c.deps.Now()
 	switch {
-	case markerFound && marker.Attempt == attempt.Number && !now.Before(marker.Deadline):
+	case markerOwned && !now.Before(marker.Deadline):
 		return c.stopAndHandOn(attempt, marker.StrandGUID, sheddriver.CauseTimeout, "the arbiter ran past its deadline")
-	case markerFound && marker.Attempt == attempt.Number:
+	case markerOwned:
 		return c.attachAndConclude(attempt, marker.StrandGUID, marker.Deadline.Sub(now), sheddriver.CauseDied)
 	case attempt.Deadline.After(now):
 		return c.attachAndConclude(attempt, attempt.StrandGUID, attempt.Deadline.Sub(now), sheddriver.CauseMissing)
@@ -178,10 +190,7 @@ func (c *Call) settleExisting(attempt loomengine.ArbiterAttempt) (loomengine.Arb
 // guid is the strand a failed wait stops; when it is empty the attached run's own strand is stopped.
 // absentCause is the cause of the hand-on when no arbiter is live and none left a verdict.
 func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string, remaining time.Duration, absentCause string) (loomengine.ArbiterEnvelope, error) {
-	verdictPath := loomengine.ArbiterVerdictPath(attempt.Dir)
-	spec := Spec("", verdictPath, c.deps.Shuttle.EngineName(c.deps.Settings.ModelChoice), c.deps.Settings)
-	spec.Timeout = remaining
-	result, found, err := c.deps.Shuttle.AttachIfLive(spec, VerdictGate(verdictPath))
+	result, found, err := c.attach(attempt, remaining)
 	if err == nil && !found {
 		return c.handOn(attempt, absentCause, "no arbiter is live for the attempt and it left no verdict")
 	}
@@ -189,6 +198,47 @@ func (c *Call) attachAndConclude(attempt loomengine.ArbiterAttempt, guid string,
 		guid = result.StrandGUID
 	}
 	return c.concludeWait(attempt, result, err, func() error { return c.deps.Shuttle.StopStrand(guid) }, guid)
+}
+
+// attach waits on a live arbiter of attempt for at most remaining.
+func (c *Call) attach(attempt loomengine.ArbiterAttempt, remaining time.Duration) (shuttleengine.Result, bool, error) {
+	verdictPath := loomengine.ArbiterVerdictPath(attempt.Dir)
+	spec := Spec("", verdictPath, c.deps.Shuttle.EngineName(c.deps.Settings.ModelChoice), c.deps.Settings)
+	spec.Timeout = remaining
+	return c.deps.Shuttle.AttachIfLive(spec, VerdictGate(verdictPath))
+}
+
+// extendDeadline moves attempt's deadline out by the time the run of strand guid waited at usage limits since the spawn.
+// The arbiter's working time, not the wall time, then bounds its run.
+// A wait that cannot be read counts as none, after a Warn; an empty guid has no wait to read.
+// It reports false and changes nothing when the extended deadline is not later than the current deadline or than now.
+// Otherwise it rewrites the attempt record with the new deadline, and with writeMarker the in-flight marker too.
+func (c *Call) extendDeadline(attempt *loomengine.ArbiterAttempt, guid string, writeMarker bool) (bool, error) {
+	if guid == "" {
+		return false, nil
+	}
+	now := c.deps.Now()
+	waited, err := c.deps.Shuttle.UsageLimitWaitWithin(guid, attempt.SpawnedAt, now)
+	if err != nil {
+		logger.Warn("loom: arbiter usage-limit wait unreadable", "run", c.in.RunID, "attempt", attempt.Number, "error", err)
+		return false, nil
+	}
+	deadline := attempt.SpawnedAt.Add(c.deps.Settings.Timeout + waited)
+	if !deadline.After(attempt.Deadline) || !deadline.After(now) {
+		return false, nil
+	}
+	attempt.Deadline = deadline
+	if err := loomengine.WriteArbiterAttempt(attempt.Dir, *attempt); err != nil {
+		return false, err
+	}
+	if !writeMarker {
+		return true, nil
+	}
+	marker := loomengine.ArbiterMarker{Attempt: attempt.Number, StrandGUID: guid, Deadline: deadline}
+	if err := loomengine.WriteArbiterMarker(c.deps.MarkerPath, marker); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // settleFresh spawns a new arbiter for the stop, after the eligibility and budget checks.
@@ -297,23 +347,43 @@ func (c *Call) recordStartedArbiter(dir string, attempt loomengine.ArbiterAttemp
 }
 
 // concludeWait concludes attempt after a wait ended with result and waitErr.
-// A verdict on disk wins whatever the wait reported;
-// otherwise a run that did not finish is stopped through stop and reads as a hand-on.
+// A verdict on disk wins whatever the wait reported.
+// A timeout extends the deadline by the time the run waited at usage limits;
+// when that moves it past now, the call attaches again for the remainder.
+// Otherwise a run that did not finish is stopped through stop and reads as a hand-on.
 func (c *Call) concludeWait(attempt loomengine.ArbiterAttempt, result shuttleengine.Result, waitErr error, stop func() error, guid string) (loomengine.ArbiterEnvelope, error) {
-	if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
-		return c.conclude(attempt)
+	for {
+		if _, found, verdictErr := loomengine.ReadArbiterVerdict(loomengine.ArbiterVerdictPath(attempt.Dir)); found || verdictErr != nil {
+			return c.conclude(attempt)
+		}
+		switch {
+		case waitErr != nil:
+			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("waiting on the arbiter failed: %v", waitErr))
+		case result.Outcome == shuttleengine.OutcomeTimeout:
+			extended, err := c.extendDeadline(&attempt, guid, true)
+			if err != nil {
+				return loomengine.ArbiterEnvelope{}, err
+			}
+			if !extended {
+				return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseTimeout, "the arbiter ran past its deadline")
+			}
+			var found bool
+			result, found, waitErr = c.attach(attempt, attempt.Deadline.Sub(c.deps.Now()))
+			if waitErr == nil && !found {
+				return c.handOn(attempt, sheddriver.CauseMissing, "no arbiter is live for the attempt and it left no verdict")
+			}
+			if guid == "" {
+				guid = result.StrandGUID
+			}
+			stop = func() error { return c.deps.Shuttle.StopStrand(guid) }
+		case result.Outcome == shuttleengine.OutcomeAPIError:
+			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseAPIError, fmt.Sprintf("the arbiter's session failed on an API error: %s", result.APIError))
+		case result.Outcome != shuttleengine.OutcomeDone:
+			return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("the arbiter ended %s without a verdict", result.Outcome))
+		default:
+			return c.handOn(attempt, sheddriver.CauseMissing, "the arbiter finished without writing a verdict")
+		}
 	}
-	switch {
-	case waitErr != nil:
-		return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("waiting on the arbiter failed: %v", waitErr))
-	case result.Outcome == shuttleengine.OutcomeTimeout:
-		return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseTimeout, "the arbiter ran past its deadline")
-	case result.Outcome == shuttleengine.OutcomeAPIError:
-		return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseAPIError, fmt.Sprintf("the arbiter's session failed on an API error: %s", result.APIError))
-	case result.Outcome != shuttleengine.OutcomeDone:
-		return c.stopRunAndHandOn(attempt, stop, guid, sheddriver.CauseDied, fmt.Sprintf("the arbiter ended %s without a verdict", result.Outcome))
-	}
-	return c.handOn(attempt, sheddriver.CauseMissing, "the arbiter finished without writing a verdict")
 }
 
 // stopAndHandOn stops strand guid through the shuttle, logs it and reads the attempt as a hand-on with cause.

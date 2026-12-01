@@ -518,6 +518,49 @@ func TestDescribeStep(t *testing.T) {
 		}
 	})
 
+	t.Run("a wait at a usage limit moves the agent's deadline out by the time waited, and an unreadable wait leaves it", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name         string
+			wait         time.Duration
+			waitErr      error
+			endedAtFirst bool
+		}{
+			{name: "Waited", wait: 20 * time.Minute},
+			{name: "Unreadable", waitErr: errors.New("the run record is unreadable"), endedAtFirst: true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newDescribeHarness(t)
+				h.step()
+				h.landed = []string{"m1"}
+				h.step()
+				h.shuttle.usageWait, h.shuttle.usageWaitErr = tt.wait, tt.waitErr
+				wantLine := "b: the describer agent gave no valid description after m1 by its deadline (no draft written)" + describeStandsWayForward
+
+				h.now = h.now.Add(describeTimeout + time.Minute)
+				h.d.busy = false
+				h.step()
+				if tt.endedAtFirst {
+					if !slices.Equal(h.notices, []string{wantLine}) || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Describe != nil {
+						t.Errorf("notices, strands stopped, Describe = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Describe, wantLine)
+					}
+					return
+				}
+				if len(h.notices) != 0 || len(h.shuttle.stopped) != 0 || h.state().Describe == nil || !h.d.busy {
+					t.Fatalf("notices, strands stopped, Describe, busy = %q, %v, %+v, %v; want none, none, the agent kept and busy", h.notices, h.shuttle.stopped, h.state().Describe, h.d.busy)
+				}
+
+				h.now = h.now.Add(tt.wait)
+				h.step()
+				if !slices.Equal(h.notices, []string{wantLine}) || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Describe != nil {
+					t.Errorf("notices, strands stopped, Describe = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Describe, wantLine)
+				}
+			})
+		}
+	})
+
 	t.Run("the prime's dobby rewrites nothing", func(t *testing.T) {
 		t.Parallel()
 		h := newDescribeHarness(t)

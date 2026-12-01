@@ -4,6 +4,8 @@
 package sheddriver
 
 import (
+	"time"
+
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -56,6 +58,8 @@ type AgentShuttle interface {
 	AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.GateSpec) (shuttleengine.Result, bool, error)
 	// StopStrand ends the strand guid names and records the stop.
 	StopStrand(guid string) error
+	// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
+	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
 }
 
 // RunnerShuttle implements the shuttle seam by delegating each operation to a shuttle runner.
@@ -85,4 +89,9 @@ func (s RunnerShuttle) AttachIfLive(spec shuttleengine.Spec, gate shuttleengine.
 // StopStrand ends the strand guid names through shuttle's stop verb.
 func (s RunnerShuttle) StopStrand(guid string) error {
 	return s.Runner.StopStrand(guid)
+}
+
+// UsageLimitWaitWithin reads the usage-limit waits the run of strand guid recorded inside the window from to.
+func (s RunnerShuttle) UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error) {
+	return s.Runner.UsageLimitWaitWithin(guid, from, to)
 }

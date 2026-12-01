@@ -65,6 +65,43 @@ type TurnEndRead struct {
 	Now time.Time
 }
 
+// newestTurnEnd returns a strand's newest turn end, an API-error one included, read from the events at byte offset on.
+// found is false when a turn start is newer than every turn end, when none was read, and for a missing events file.
+// With an engine that has no SessionSignalParser, the newest ParseEvents event is the turn end when it is an EventStop.
+func newestTurnEnd(eventsPath string, offset int64, engine shuttleengine.Engine) (shuttleengine.Event, bool, error) {
+	data, err := os.ReadFile(eventsPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return shuttleengine.Event{}, false, nil
+		}
+		return shuttleengine.Event{}, false, fmt.Errorf("gatefixer: read events file %s: %w", eventsPath, err)
+	}
+	data = data[min(offset, int64(len(data))):]
+	parser, ok := engine.(shuttleengine.SessionSignalParser)
+	if !ok {
+		events, err := engine.ParseEvents(data)
+		if err != nil {
+			return shuttleengine.Event{}, false, fmt.Errorf("gatefixer: parse events %s: %w", eventsPath, err)
+		}
+		if len(events) == 0 || events[len(events)-1].Kind != shuttleengine.EventStop {
+			return shuttleengine.Event{}, false, nil
+		}
+		return events[len(events)-1], true, nil
+	}
+	signals, _ := parser.ParseSessionSignals(data)
+	var newest *shuttleengine.SessionSignal
+	for i := range signals {
+		switch signals[i].Kind {
+		case shuttleengine.SessionSignalTurnStart, shuttleengine.SessionSignalTurnEnd, shuttleengine.SessionSignalAPIErrorTurnEnd:
+			newest = &signals[i]
+		}
+	}
+	if newest == nil || newest.Kind == shuttleengine.SessionSignalTurnStart {
+		return shuttleengine.Event{}, false, nil
+	}
+	return shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: newest.Raw}, true, nil
+}
+
 // TurnEndedAfter reports whether a strand's newest turn, read from the events at byte offset on, has ended.
 // The offset skips the skill-load turns shuttle ran before the prompt; an offset past the file's end reads no events.
 // With an engine that has the SessionSignalParser capability the newest turn start or turn end decides:

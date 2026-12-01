@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -32,6 +33,7 @@ type Result struct {
 
 // Await blocks up to wait for rec's fixer to reach a terminal classification, polling once a second on deps.Clock.
 // The fixer is done once rec.ReplyPath exists.
+// A fixer whose newest turn the usage limit ended is held while a Starter with the UsageLimitHolder capability holds it.
 // It is dead in three cases, checked in this order.
 // Its newest turn ended without a reply (DeadReasonAsking).
 // Its strand is gone.
@@ -39,6 +41,7 @@ type Result struct {
 // A machine stop leaves a run recorded that way.
 // Any other gone strand is DeadReasonDied.
 // The timeout has passed since the spawn (DeadReasonTimeout).
+// The time the fixer's run waited at usage limits counts toward none of it.
 // The strand is read before the timeout.
 // A fixer a stop ended is therefore never reported as slow, however long the stop lasted.
 // A wait that elapses first returns StatusRunning.
@@ -62,12 +65,18 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", "", false, fmt.Errorf("gatefixer: stat fixer reply %s: %w", rec.ReplyPath, err)
 		}
-		turnEnded, err := TurnEndedAfter(rec.EventsPath, rec.EventsOffset, engine, TurnEndRead{Now: clock.Now()})
+		held, err := holdAtUsageLimit(deps, rec, engine)
 		if err != nil {
 			return "", "", false, err
 		}
-		if turnEnded {
-			return StatusDead, DeadReasonAsking, true, nil
+		if !held {
+			turnEnded, err := TurnEndedAfter(rec.EventsPath, rec.EventsOffset, engine, TurnEndRead{Now: clock.Now()})
+			if err != nil {
+				return "", "", false, err
+			}
+			if turnEnded {
+				return StatusDead, DeadReasonAsking, true, nil
+			}
 		}
 		live, err := StrandLive(deps.Reed, rec.StrandGUID)
 		if err != nil {
@@ -76,7 +85,8 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 		if !live {
 			return StatusDead, goneStrandReason(deps, rec.StrandGUID), true, nil
 		}
-		if clock.Now().Sub(spawnedAt) > timeout {
+		now := clock.Now()
+		if elapsed := now.Sub(spawnedAt); elapsed > timeout && elapsed > timeout+usageLimitWaited(deps, rec.StrandGUID, spawnedAt, now) {
 			return StatusDead, DeadReasonTimeout, true, nil
 		}
 		return StatusRunning, "", false, nil
@@ -117,6 +127,37 @@ func Await(deps Deps, rec *Record, timeout, wait time.Duration) (*Result, error)
 		}
 	}
 	return result, nil
+}
+
+// holdAtUsageLimit reports whether the starter holds rec's fixer at the usage limit that ended its newest turn.
+// A starter without the UsageLimitHolder capability holds nothing.
+// Neither does a fixer with no turn end newer than its last turn start.
+// A hold that fails holds nothing and is logged, so the turn end is judged as it stands.
+func holdAtUsageLimit(deps Deps, rec *Record, engine shuttleengine.Engine) (bool, error) {
+	holder, ok := deps.Starter.(UsageLimitHolder)
+	if !ok {
+		return false, nil
+	}
+	turnEnd, found, err := newestTurnEnd(rec.EventsPath, rec.EventsOffset, engine)
+	if err != nil || !found {
+		return false, err
+	}
+	held, err := holder.HoldAtUsageLimit(rec.StrandGUID, turnEnd)
+	if err != nil {
+		logger.Warn("gatefixer: the hold of a fixer at a usage limit failed; its turn end is judged as it stands", "strand", rec.StrandGUID, "error", err)
+		return false, nil
+	}
+	return held, nil
+}
+
+// usageLimitWaited returns how long the shuttle run of strand guid waited at usage limits inside the window from to.
+// A run record that cannot be found or read waited none.
+func usageLimitWaited(deps Deps, guid string, from, to time.Time) time.Duration {
+	run, _, err := shuttleengine.FindRun(deps.ShuttleCfg, deps.AnchorRoot, guid)
+	if err != nil {
+		return 0
+	}
+	return run.UsageLimitWaitWithin(from, to)
 }
 
 // goneStrandReason is the dead reason of the fixer whose strand guid is gone.

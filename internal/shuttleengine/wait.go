@@ -18,6 +18,10 @@
 // A turn end without every output file never ends the run: Wait logs the hold and keeps polling the same agent.
 // The run ends only through the other exits: OutcomeDone, OutcomeDied, a liveness mechanism failure or OutcomeTimeout.
 // OutcomeAPIError ends it only for a spec with APIErrorRetries, or for a turn end the engine marks ModelRejected.
+// A turn end the usage limit ended, whose account switch answers false, is waited out instead:
+// it is neither counted nor re-sent as an API error until the limit's reset, capped.
+// The turn is then sent again once.
+// The deadline counts no time of that wait, and only a stop or the pane's death ends the run during it.
 // The hold is logged at Info, so it reaches the durable trace sink in internal/logger.
 // It does not reach the detached driver's own log, which captures stderr and so keeps only Warn and above.
 // The trace sink is .lym/logs/trace-<stamp>-<trace>-<pid>.log, unconditionally enabled at Info.
@@ -308,6 +312,7 @@ func (run *Run) Wait() (Result, error) {
 	// so a reattach never re-notifies a dialog it already did.
 	run.dialog = dialogLatch{cursor: max(run.state.PromptOffset, run.state.DialogNotifiedOffset)}
 	run.apiErrors = apiErrorWatch{cursor: run.state.PromptOffset}
+	run.restoreUsageLimitWait()
 	// The edit-loop watch reads the edit records file from the last edit-loop-notified offset,
 	// so a reattach never repeats a notice it already sent.
 	run.editLoops = editLoopWatch{cursor: run.state.EditLoopNotifiedOffset}
@@ -325,6 +330,8 @@ func (run *Run) Wait() (Result, error) {
 		outcome, held, err := run.pollEventsTick()
 		if err == nil && run.turnStartRead {
 			run.turnSince = run.clock.Now()
+			// Ended here, before a finishing outcome of the same tick returns, so the record never keeps the wait unended.
+			run.endUsageLimitWaitAtTurnStart()
 		}
 		run.syncShellWait()
 		if err == nil && (run.eventsRead || run.turnStartRead) {
@@ -350,12 +357,17 @@ func (run *Run) Wait() (Result, error) {
 				// A turn end without every output file never ends the run.
 				// Log it so the durable trace records each one, and keep polling the same agent.
 				logger.Info("shuttle: turn end held, output files missing", "strandGUID", run.state.StrandGUID, "offset", held.offset, "lastAssistantMessage", held.message)
-				result, finished, switched, serr := run.switchAccountAtLimit(held)
+				result, finished, action, serr := run.switchAccountAtLimit(held)
 				switch {
 				case finished:
 					return result, serr
-				case switched:
+				case action == limitSwitched:
 					run.reseedAfterRelaunch()
+				case action == limitWaits:
+					// The wait sends no notice: the parent cannot act before the reset.
+					if !run.turnStartRead {
+						run.beginHeldWait(held.offset)
+					}
 				default:
 					run.handleHeldTurnEnd(held)
 				}
@@ -424,6 +436,7 @@ func (run *Run) Wait() (Result, error) {
 			}
 		}
 
+		run.advanceUsageLimitWait()
 		if result, finished, ferr := run.retryAPIError(); finished {
 			return result, ferr
 		}
@@ -498,7 +511,21 @@ func (run *Run) observePause() {
 		}
 	}
 	run.covered = coverage.Covered
-	excluded := pauserecord.Excluded(append(run.sleeps.Sleeps(), coverage.Intervals...), run.createdAt, now)
+	run.recordMu.Lock()
+	waits := run.state.usageLimitIntervals()
+	// A wait the record could not take still counts for the run's own deadline.
+	if pending := run.usageWait; pending != nil {
+		if _, recorded := run.state.usageLimitWaitAt(pending.Offset); !recorded {
+			waits = append(waits, pending.interval())
+		}
+	}
+	for _, ended := range run.unrecordedUsageWaits {
+		if recorded, found := run.state.usageLimitWaitAt(ended.Offset); !found || !recorded.Ended {
+			waits = append(waits, ended.interval())
+		}
+	}
+	run.recordMu.Unlock()
+	excluded := pauserecord.Excluded(slices.Concat(run.sleeps.Sleeps(), coverage.Intervals, waits), run.createdAt, now)
 	run.deadline = run.deadline.Add(excluded - run.deadlineExcluded)
 	run.deadlineExcluded = excluded
 }

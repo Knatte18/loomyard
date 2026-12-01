@@ -361,7 +361,8 @@ type Run struct {
 	// offset is the byte offset already consumed from state.EventsPath.
 	offset int64
 	// deadline is the wall-clock time after which a run is classified OutcomeTimeout.
-	// Wait moves it later by the sleeps and pauses since createdAt, and endLoadHold by a skill-load hold on an API error.
+	// Wait moves it later by the sleeps, pauses and usage-limit waits since createdAt,
+	// and a skill-load hold by its waits on an API error or a usage limit.
 	deadline time.Time
 	// createdAt is the run clock's time when the run was built, the start of the span whose sleeps and pauses move deadline.
 	createdAt time.Time
@@ -452,6 +453,12 @@ type Run struct {
 	editLoops editLoopWatch
 	// deadlineNotice is the deadline-notice watch of one Wait, in memory.
 	deadlineNotice deadlineWatch
+	// usageWait is the wait at a usage limit the run holds, nil when it holds none.
+	// Wait reads an unended one from the record at its entry.
+	usageWait *UsageLimitWait
+	// unrecordedUsageWaits holds each ended wait whose end the record never took, so no reload of state can drop it.
+	// recordMu guards it.
+	unrecordedUsageWaits []UsageLimitWait
 
 	// gate is the GateSpec this run was told; the zero value makes the run ungated.
 	gate GateSpec

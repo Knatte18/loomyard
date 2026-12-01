@@ -586,20 +586,6 @@ func TestWait_UsageLimitSwitchRelaunchesInTheRun(t *testing.T) {
 			},
 		},
 		{
-			name: "ASwitchAnsweringFalseSendsNoReedOpAndLeavesTheRunAsItWas", switchAnswers: []bool{false}, timeout: 2 * time.Minute,
-			check: func(t *testing.T, h *waitRelaunchHarness) {
-				if h.err != nil || h.result.Outcome != OutcomeTimeout {
-					t.Errorf("Wait() = outcome %q, error %v; want the run left as it was, timing out", h.result.Outcome, h.err)
-				}
-				if got := callsOf(h.reed.CallLog, "EndStrandProcess") + callsOf(h.reed.CallLog, "ReleaseStrandHold") + callsOf(h.reed.CallLog, "RelaunchStrand"); got != 0 {
-					t.Errorf("reed calls = %v; want no hold op", h.reed.CallLog)
-				}
-				if len(h.engine.switchRunDirs) != 1 || h.engine.switchRunDirs[0] != h.runDir || h.engine.switchTurnEnds[0] != "STOP:limit" {
-					t.Errorf("switch asked with %q and %q; want once, with the run directory and the turn end", h.engine.switchRunDirs, h.engine.switchTurnEnds)
-				}
-			},
-		},
-		{
 			name: "AFailedSwitchSendsNoReedOpAndLeavesTheRunAsItWas", timeout: 2 * time.Minute,
 			setup: func(h *waitRelaunchHarness) { h.engine.switchErr = errors.New("account file unreadable") },
 			check: func(t *testing.T, h *waitRelaunchHarness) {
@@ -662,13 +648,19 @@ type startRelaunchRow struct {
 	// turnEnd is the line that ends the load turn.
 	resumes bool
 	turnEnd string
-	check   func(t *testing.T, h *startRelaunchHarness)
+	// timeout is the spec's run timeout, an hour when zero.
+	timeout time.Duration
+	// steps maps a sleep's number, counted from one, to what runs once that sleep has passed.
+	steps func(h *startRelaunchHarness) map[int]func()
+	check func(t *testing.T, h *startRelaunchHarness)
 }
 
 // startRelaunchHarness is a start over a skill-load turn that ends on the usage limit.
 type startRelaunchHarness struct {
 	t       *testing.T
 	fx      *fixture
+	clock   *skipClock
+	start   time.Time
 	engine  *switchFakeEngine
 	reed    *relaunchReed
 	output  string
@@ -712,7 +704,12 @@ func startRelaunch(t *testing.T, row startRelaunchRow) *startRelaunchHarness {
 	if row.stopsTheStrand {
 		cfg.StartRetries = 1
 	}
-	h.fx = newFixture(t, h.reed, h.engine, withConfig(cfg), withClock(newFakeClock(time.Now())))
+	h.clock = &skipClock{fakeClock: newFakeClock(time.Now())}
+	h.start = h.clock.Now()
+	h.fx = newFixture(t, h.reed, h.engine, withConfig(cfg), withClock(h.clock))
+	if row.steps != nil {
+		h.clock.steps = row.steps(h)
+	}
 	skill.EventsPath = func() string { return filepath.Join(soleStartupRunDir(t, cfg, h.fx.Anchor), eventsFileName) }
 	h.reed.beforeRelaunch = recordAtRelaunch(func() string { return soleStartupRunDir(t, cfg, h.fx.Anchor) }, &h.atRelaunch)
 	h.fx.Runner.SetSessionEnd(func(end SessionEnd) { h.ends = append(h.ends, end) })
@@ -732,6 +729,9 @@ func startRelaunch(t *testing.T, row startRelaunchRow) *startRelaunchHarness {
 		}
 	}
 	spec := Spec{Prompt: "x", OutputFiles: []string{h.output}, Skills: []string{"a"}, Timeout: time.Hour}
+	if row.timeout != 0 {
+		spec.Timeout = row.timeout
+	}
 	if row.resumes {
 		spec.ResumeSessionID = "11111111-2222-3333-4444-555555555555"
 		h.engine.carried = true
@@ -781,7 +781,7 @@ func TestStart_UsageLimitedLoadTurnRepeatsTheLaunch(t *testing.T) {
 			},
 		},
 		{
-			name: "ASwitchAnsweringFalseLeavesTheLoadHoldToRetypeTheLoad", switchAnswers: []bool{false},
+			name: "ASwitchAnsweringFalseHoldsTheLoadUncountedUntilTheResetAndTypesItAgain", switchAnswers: []bool{false},
 			check: func(t *testing.T, h *startRelaunchHarness) {
 				if h.err != nil || h.run == nil {
 					t.Fatalf("Start() = run %v, error %v; want the run", h.run, h.err)
@@ -791,6 +791,71 @@ func TestStart_UsageLimitedLoadTurnRepeatsTheLaunch(t *testing.T) {
 				}
 				if len(h.engine.switchRunDirs) != 1 || callsOf(h.reed.CallLog, "EndStrandProcess") != 0 {
 					t.Errorf("switch asked %d times, reed calls %v; want one ask and no hold op", len(h.engine.switchRunDirs), h.reed.CallLog)
+				}
+				record, _, err := loadRunState(h.runDir)
+				if err != nil || len(record.UsageLimitWaits) != 1 {
+					t.Fatalf("record waits = %+v, error %v; want one", record.UsageLimitWaits, err)
+				}
+				// The limit states no reset, so the load is typed again the fallback after the limit.
+				if wait := record.UsageLimitWaits[0]; !wait.Ended || wait.End.Sub(wait.Start) < UsageLimitFallback {
+					t.Errorf("recorded wait = %+v; want it ended no earlier than %v after the limit", wait, UsageLimitFallback)
+				}
+			},
+		},
+		{
+			name: "AWaitLongerThanTheRunsTimeoutDoesNotEndTheStart", switchAnswers: []bool{false}, timeout: 10 * time.Minute,
+			check: func(t *testing.T, h *startRelaunchHarness) {
+				if h.err != nil || h.run == nil {
+					t.Fatalf("Start() = run %v, error %v; want the run, its deadline moved past the wait", h.run, h.err)
+				}
+				if got := strings.Join(typedTexts(h.reed.skillReed), "|"); got != "LOAD:a|do the task" {
+					t.Errorf("typed = %q; want the load typed again, then the prompt", got)
+				}
+				if earliest := h.start.Add(10*time.Minute + UsageLimitFallback); h.run.deadline.Before(earliest) {
+					t.Errorf("run deadline = %v; want it moved out by the wait, no earlier than %v", h.run.deadline, earliest)
+				}
+			},
+		},
+		{
+			name: "AStrandThatEndsDuringTheWaitLeavesTheStartWithNoLoadTypedAgain", switchAnswers: []bool{false},
+			steps: func(h *startRelaunchHarness) map[int]func() {
+				return map[int]func(){3: func() {
+					if err := h.fx.Runner.StopStrand("strand-1"); err != nil {
+						t.Errorf("StopStrand() error: %v", err)
+					}
+				}}
+			},
+			check: func(t *testing.T, h *startRelaunchHarness) {
+				if got := strings.Join(typedTexts(h.reed.skillReed), "|"); got != "" {
+					t.Errorf("typed = %q; want nothing typed, neither the load again nor the prompt", got)
+				}
+				if h.clock.sleeps > 10 {
+					t.Errorf("the start slept %d times; want it to end within a few ticks of the strand's end, not wait out the limit", h.clock.sleeps)
+				}
+			},
+		},
+		{
+			name: "ATurnStartDuringTheWaitEndsItAndTheLoadIsNotTypedAgain", switchAnswers: []bool{false},
+			steps: func(h *startRelaunchHarness) map[int]func() {
+				return map[int]func(){3: func() {
+					if err := h.reed.skillReed.appendEvents("START\nSTOP:loaded a\n"); err != nil {
+						t.Errorf("append the turn the session took up: %v", err)
+					}
+				}}
+			},
+			check: func(t *testing.T, h *startRelaunchHarness) {
+				if h.err != nil || h.run == nil {
+					t.Fatalf("Start() = run %v, error %v; want the run", h.run, h.err)
+				}
+				if got := strings.Join(typedTexts(h.reed.skillReed), "|"); got != "do the task" {
+					t.Errorf("typed = %q; want the prompt only, no load typed again", got)
+				}
+				record, _, err := loadRunState(h.runDir)
+				if err != nil || len(record.UsageLimitWaits) != 1 || !record.UsageLimitWaits[0].Ended {
+					t.Fatalf("record waits = %+v, error %v; want one ended", record.UsageLimitWaits, err)
+				}
+				if wait := record.UsageLimitWaits[0]; wait.End.Sub(wait.Start) >= UsageLimitFallback {
+					t.Errorf("recorded wait = %+v; want it ended at the turn start, before the fallback", wait)
 				}
 			},
 		},
@@ -925,10 +990,10 @@ func TestRun_SwitchAccountAtLimit_ADeclinedRelaunchHandlesTheLimitAsWithoutASwit
 		t.Skip("the run directory stays writable under this user, so the record write cannot be made to fail")
 	}
 
-	_, finished, handled, err := h.run.switchAccountAtLimit(&heldTurnEnd{raw: []byte("STOP:limit"), offset: 17})
+	_, finished, action, err := h.run.switchAccountAtLimit(&heldTurnEnd{raw: []byte("STOP:limit"), offset: 17})
 
-	if err != nil || finished || handled {
-		t.Errorf("switchAccountAtLimit() = finished %v, handled %v, error %v; want none of them", finished, handled, err)
+	if err != nil || finished || action != limitUnhandled {
+		t.Errorf("switchAccountAtLimit() = finished %v, action %v, error %v; want unhandled and neither of the others", finished, action, err)
 	}
 	if h.run.apiErrors.handledOffset != priorOffset {
 		t.Errorf("handledOffset = %d; want it restored to %d", h.run.apiErrors.handledOffset, priorOffset)

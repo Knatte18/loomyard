@@ -168,7 +168,9 @@ func TestClaude_SwitchAccount(t *testing.T) {
 		},
 		{
 			name: "AHitWithNoStatedResetBlocksForThirtyMinutes", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), message: switchLimitWithoutReset, wantRelaunch: true,
-			check: func(t *testing.T, after switchState) { blockedUntil(t, after, "1", after.now.Add(usageLimitFallback)) },
+			check: func(t *testing.T, after switchState) {
+				blockedUntil(t, after, "1", after.now.Add(shuttleengine.UsageLimitFallback))
+			},
 		},
 		{
 			name: "AnEarlierHitNeverLowersAStoredLaterBlock", machine: switchTwoAccounts, launched: "1", row: autoOn("1"), wantRelaunch: true,

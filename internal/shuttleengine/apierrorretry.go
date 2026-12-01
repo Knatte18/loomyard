@@ -54,7 +54,8 @@ type apiErrorWatch struct {
 // The turn end past the last re-send, or one that leaves every output file on disk, ends the run through classifyDeadlineExpiry: done when the files exist, else OutcomeAPIError with Result.APIError naming the error.
 // A send that fails is logged once per episode and tried again on a later tick, bounded by the run deadline.
 // A session the provider's usage limit stopped is re-sent and handed on like any other API error.
-// An account switch that handled its turn end is the exception: that turn end is neither counted nor re-sent.
+// The exception is a turn end the engine's account switch took, by a relaunch or by a wait until the limit's reset:
+// that turn end is neither counted nor re-sent here.
 // A refused resume is the other exception.
 // It is the first turn end past the record's launch offset.
 // It must be an API error no usage limit caused.

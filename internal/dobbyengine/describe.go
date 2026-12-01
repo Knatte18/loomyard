@@ -248,6 +248,7 @@ func (d *daemon) spawnDescribe(now time.Time, landed []string) error {
 }
 
 // settleDescribe ends the agent in flight once its draft passes or its deadline has passed.
+// The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent still runs.
 // A passing draft is recorded through BeamDescribeDeps.Record.
 // A record that fails, and a deadline passed with no passing draft, post one line to the nearest live orch naming why.
@@ -276,7 +277,7 @@ func (d *daemon) settleDescribe(ctx context.Context, now time.Time, describe Des
 		}
 		return d.concludeDescribe(ctx, describe, line)
 	}
-	if now.Before(describe.Deadline) {
+	if now.Before(d.agentDeadline(d.deps.BeamDescribe.Shuttle, describe.StrandGUID, describe.Deadline, now)) {
 		if readErr != nil {
 			return true, fmt.Errorf("check the describer agent's draft: %w", readErr)
 		}

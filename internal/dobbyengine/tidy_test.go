@@ -30,6 +30,13 @@ type tidyShuttleFake struct {
 	engineErr error
 	// engines maps a choice's Engine to the engine it resolves to; a choice absent from it resolves to claude.
 	engines map[string]string
+	// usageWait and usageWaitErr are what UsageLimitWaitWithin answers for every strand.
+	usageWait    time.Duration
+	usageWaitErr error
+}
+
+func (f *tidyShuttleFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.Duration, error) {
+	return f.usageWait, f.usageWaitErr
 }
 
 func (f *tidyShuttleFake) EngineName(choice shuttleengine.ModelChoice) (string, error) {
@@ -343,6 +350,49 @@ func TestCountLandingsAndTidy(t *testing.T) {
 			if !strings.Contains(h.shuttle.started[1].Prompt, "`"+slug+"`") {
 				t.Errorf("second prompt does not name %q", slug)
 			}
+		}
+	})
+
+	t.Run("a wait at a usage limit moves the deadline out by the time waited, and an unreadable wait leaves it", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name         string
+			wait         time.Duration
+			waitErr      error
+			endedAtFirst bool
+		}{
+			{name: "Waited", wait: 20 * time.Minute},
+			{name: "Unreadable", waitErr: errors.New("the run record is unreadable"), endedAtFirst: true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				h := newTidyHarness(t, 5)
+				h.step()
+				h.landed = five
+				h.step()
+				h.shuttle.usageWait, h.shuttle.usageWaitErr = tt.wait, tt.waitErr
+				wantLine := "board tidy after 5 landings gave no report; its slugs carry to the next tidy: a, b, c, d, e"
+
+				h.now = h.now.Add(31 * time.Minute)
+				h.d.busy = false
+				h.step()
+				if tt.endedAtFirst {
+					if !slices.Equal(h.notices, []string{wantLine}) || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Tidy != nil {
+						t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Tidy, wantLine)
+					}
+					return
+				}
+				if len(h.notices) != 0 || len(h.shuttle.stopped) != 0 || h.state().Tidy == nil || !h.d.busy {
+					t.Fatalf("notices, strands stopped, Tidy, busy = %q, %v, %+v, %v; want none, none, the agent kept and busy", h.notices, h.shuttle.stopped, h.state().Tidy, h.d.busy)
+				}
+
+				h.now = h.now.Add(tt.wait)
+				h.step()
+				if !slices.Equal(h.notices, []string{wantLine}) || !slices.Equal(h.shuttle.stopped, []string{"strand-1"}) || h.state().Tidy != nil {
+					t.Errorf("notices, strands stopped, Tidy = %q, %v, %+v; want the one %q, [strand-1] and no agent", h.notices, h.shuttle.stopped, h.state().Tidy, wantLine)
+				}
+			})
 		}
 	})
 

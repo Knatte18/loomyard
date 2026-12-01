@@ -43,6 +43,19 @@ type AgentShuttle interface {
 	Start(spec shuttleengine.Spec) (strandGUID string, err error)
 	// StopStrand ends the strand guid names through shuttle's stop verb.
 	StopStrand(guid string) error
+	// UsageLimitWaitWithin reports how long the run of strand guid waited at usage limits inside the window from to.
+	UsageLimitWaitWithin(guid string, from, to time.Time) (time.Duration, error)
+}
+
+// agentDeadline returns deadline moved later by every wait at a usage limit the agent of strand guid recorded up to now.
+// A wait that cannot be read counts as none, and the read is logged.
+func (d *daemon) agentDeadline(shuttle AgentShuttle, guid string, deadline, now time.Time) time.Time {
+	waited, err := shuttle.UsageLimitWaitWithin(guid, time.Time{}, now)
+	if err != nil {
+		logger.Info("dobbyengine: an agent's usage-limit wait is unreadable; its deadline stands", "worktree", d.geom.WorktreeName, "strand", guid, "error", err)
+		return deadline
+	}
+	return deadline.Add(waited)
 }
 
 // TidyPromptInput carries what the board-tidy stencil's markers are filled from.
@@ -268,6 +281,7 @@ func (d *daemon) upkeepCall() string {
 }
 
 // settleTidy ends the agent in flight once its report exists or its deadline has passed.
+// The deadline moves out by the time the agent waited at usage limits.
 // It reports whether the agent is still running.
 // The notice goes out before the state record is cleared, so a notice that fails is retried on the next tick.
 func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (waiting bool, err error) {
@@ -285,7 +299,7 @@ func (d *daemon) settleTidy(ctx context.Context, now time.Time, current State) (
 			return nil
 		})
 	}
-	if now.Before(tidy.Deadline) {
+	if now.Before(d.agentDeadline(d.deps.TidyShuttle, tidy.StrandGUID, tidy.Deadline, now)) {
 		return true, nil
 	}
 	d.stopTidyStrand(tidy.StrandGUID)

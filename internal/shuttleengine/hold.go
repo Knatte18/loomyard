@@ -98,7 +98,7 @@ type UsageLimitReader interface {
 
 // AccountSwitcher is an optional capability of an engine that spreads its sessions over accounts.
 // It records a usage limit against the account a session launched under and moves the worktree to another account.
-// Without it, a usage limit is handled by waiting it out.
+// Without it, a usage-limited turn end is handled as any other API error, re-sent and counted.
 type AccountSwitcher interface {
 	// SwitchAccount records the usage limit the session turnEnd names hit on the account the run in runDir launched under.
 	// It reports whether the worktree now resolves to another account than the launched one,

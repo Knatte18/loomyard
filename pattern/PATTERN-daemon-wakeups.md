@@ -46,7 +46,9 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
 - shuttle's `Wait`,
 - the load turn's API-error hold in `internal/shuttleengine/loadturn.go`:
   it wakes once per back-off, from 30 seconds doubling to five minutes while the API keeps failing the load;
-  between turns it reads the events file and reed's status every `pollInterval`, floored at one second like every poll,
+  between turns it reads the events file and reed's status every `pollInterval`, floored at one second like every poll;
+  while the load waits out a usage limit it wakes every `pollInterval`, floored at one second, to read reed's status,
+  until the limit's capped reset, which may lie seven days out,
 - webster's long poll,
 - `lym shed status --watch`,
 - the gate test's CPU watchdog in `internal/gaterun/watchdog.go`:

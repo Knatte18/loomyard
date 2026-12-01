@@ -36,6 +36,15 @@ type agentFake struct {
 	attachErr    error
 	attachResult shuttleengine.Result
 	onAttach     func(spec shuttleengine.Spec)
+
+	// usageWait and usageWaitErr are the answer UsageLimitWaitWithin gives for every strand.
+	usageWait    time.Duration
+	usageWaitErr error
+}
+
+// UsageLimitWaitWithin answers with the scripted wait and error.
+func (f *agentFake) UsageLimitWaitWithin(string, time.Time, time.Time) (time.Duration, error) {
+	return f.usageWait, f.usageWaitErr
 }
 
 // EngineName names the choice's own engine, and claude for a choice naming none.
@@ -112,6 +121,7 @@ type tacklerFixture struct {
 	fake           *agentFake
 	snapshot       WorktreeSnapshot
 	paused         time.Duration
+	pausedErr      error
 	closed         func(spawned time.Time) bool
 	producers      []string
 	envelope       string
@@ -177,7 +187,7 @@ func (f *tacklerFixture) deps() TacklerDeps {
 		AttemptDir:     f.attemptDir,
 		MarkerPath:     f.markerPath(),
 		Producers:      producers,
-		PausedWithin:   func(_, _ time.Time) (time.Duration, error) { return f.paused, nil },
+		PausedWithin:   func(_, _ time.Time) (time.Duration, error) { return f.paused, f.pausedErr },
 		Recipe:         "test: a recipe for the tackler tests",
 		GotoRoutedFrom: f.gotoRoutedFrom,
 		GotoGuard:      f.gotoGuard,
@@ -335,6 +345,24 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 			},
 			wantVerdict: TacklerVerdictResume, wantStarts: 1, wantAttach: 1,
 		},
+		{
+			name: "timeout over a usage-limit wait re-attaches with the deadline moved out",
+			setup: func(f *tacklerFixture) {
+				f.fake.usageWait = 5 * time.Minute
+				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
+				f.fake.attachFound = true
+			},
+			wantVerdict: TacklerVerdictResume, wantStarts: 1, wantAttach: 1,
+		},
+		{
+			name: "timeout with an unreadable usage-limit wait counts it as none and stops the strand",
+			setup: func(f *tacklerFixture) {
+				f.fake.usageWait = 5 * time.Minute
+				f.fake.usageWaitErr = errors.New("no run record")
+				f.fake.waitResult = shuttleengine.Result{Outcome: shuttleengine.OutcomeTimeout}
+			},
+			wantCause: CauseTimeout, wantVerdict: TacklerVerdictHandBack, wantStarts: 1, wantStops: 1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -438,9 +466,9 @@ func TestTacklerCall_SpawnPath(t *testing.T) {
 				if attachSpec.PromptEngine != wantEngine {
 					t.Errorf("re-attach PromptEngine = %q; want %q, the engine the model choice resolves to", attachSpec.PromptEngine, wantEngine)
 				}
-				wantDeadline := f.now.Add(10*time.Minute + f.paused)
+				wantDeadline := f.now.Add(10*time.Minute + f.paused + f.fake.usageWait)
 				if attachSpec.Timeout != wantDeadline.Sub(f.now) {
-					t.Errorf("re-attach timeout = %v; want %v, the deadline moved out by the paused time", attachSpec.Timeout, wantDeadline.Sub(f.now))
+					t.Errorf("re-attach timeout = %v; want %v, the deadline moved out by the paused and usage-limit wait time", attachSpec.Timeout, wantDeadline.Sub(f.now))
 				}
 				if moved, _ := ReadTacklerAttempt(f.attemptDir(1)); !moved.Deadline.Equal(wantDeadline) {
 					t.Errorf("attempt.json deadline = %v; want %v", moved.Deadline, wantDeadline)
@@ -492,7 +520,7 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		setup func(f *tacklerFixture, attempt TacklerAttempt)
 		// wantErr is the sentinel the call returns; empty rows expect an envelope.
 		wantErr error
-		// deadlinePassed gives the prior attempt a deadline a minute behind the clock.
+		// deadlinePassed gives the prior attempt a deadline a minute behind the clock, from a 4m timeout spawned 5m ago.
 		deadlinePassed bool
 		wantCause      string
 		wantAttempt    int
@@ -500,6 +528,10 @@ func TestTacklerCall_Rerun(t *testing.T) {
 		wantAttaches   int
 		wantStopped    []string
 		wantTimeout    time.Duration
+		// wantDeadlineIn, when set, is the deadline from now the attempt record carries at the attach.
+		// wantMarker is whether the marker carries it too.
+		wantDeadlineIn time.Duration
+		wantMarker     bool
 	}{
 		{
 			name: "verdict on disk is returned with no start",
@@ -532,6 +564,88 @@ func TestTacklerCall_Rerun(t *testing.T) {
 				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
 					t.Fatal(err)
 				}
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
+		},
+		{
+			name: "marker past its deadline over a usage-limit wait that stays short is stopped and reads hand-back timeout",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.usageWait = 30 * time.Second
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
+		},
+		{
+			name: "marker past its deadline over a long usage-limit wait is attached for the extended remainder",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.usageWait = 8 * time.Minute
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) {
+					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				}
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute, wantMarker: true,
+		},
+		{
+			name: "attempt past its deadline with no marker over paused time extends the attempt record only",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				f.paused = 8 * time.Minute
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) {
+					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				}
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute,
+		},
+		{
+			name: "marker past its deadline with an unreadable pause record still extends by the usage-limit wait",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.pausedErr = errors.New("pause record unreadable")
+				f.fake.usageWait = 8 * time.Minute
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) {
+					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				}
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute, wantMarker: true,
+		},
+		{
+			name: "attempt past its deadline with no marker over a long usage-limit wait extends the attempt record only",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				f.fake.usageWait = 8 * time.Minute
+				f.fake.attachFound = true
+				f.fake.onAttach = func(shuttleengine.Spec) {
+					writeTacklerFile(t, TacklerVerdictPath(attempt.Dir), tacklerResumeVerdict)
+				}
+			},
+			deadlinePassed: true,
+			wantAttempt:    1, wantAttaches: 1, wantTimeout: 7 * time.Minute, wantDeadlineIn: 7 * time.Minute,
+		},
+		{
+			name: "marker past its deadline with an unreadable usage-limit wait counts it as none and stops",
+			setup: func(f *tacklerFixture, attempt TacklerAttempt) {
+				marker := TacklerMarker{Attempt: attempt.Number, StrandGUID: "marker-guid", Deadline: f.now.Add(-time.Minute)}
+				if err := WriteTacklerMarker(f.markerPath(), marker); err != nil {
+					t.Fatal(err)
+				}
+				f.fake.usageWait = 8 * time.Minute
+				f.fake.usageWaitErr = errors.New("no run record")
 			},
 			deadlinePassed: true,
 			wantAttempt:    1, wantCause: CauseTimeout, wantStopped: []string{"marker-guid"},
@@ -573,8 +687,22 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			deadlineIn := 5 * time.Minute
 			if tt.deadlinePassed {
 				deadlineIn = -time.Minute
+				f.settings.Timeout = 4 * time.Minute
 			}
 			tt.setup(f, f.priorAttempt(1, deadlineIn))
+			var atAttach struct {
+				attempt     TacklerAttempt
+				marker      TacklerMarker
+				markerFound bool
+			}
+			setupOnAttach := f.fake.onAttach
+			f.fake.onAttach = func(spec shuttleengine.Spec) {
+				atAttach.attempt, _ = ReadTacklerAttempt(f.attemptDir(1))
+				atAttach.marker, atAttach.markerFound, _ = ReadTacklerMarker(f.markerPath())
+				if setupOnAttach != nil {
+					setupOnAttach(spec)
+				}
+			}
 
 			envelope, err := f.settle()
 
@@ -601,6 +729,18 @@ func TestTacklerCall_Rerun(t *testing.T) {
 			}
 			if tt.wantAttaches == 1 && f.fake.attaches[0].Timeout != tt.wantTimeout {
 				t.Errorf("attach timeout = %v; want %v", f.fake.attaches[0].Timeout, tt.wantTimeout)
+			}
+			if tt.wantDeadlineIn != 0 {
+				wantDeadline := f.now.Add(tt.wantDeadlineIn)
+				if !atAttach.attempt.Deadline.Equal(wantDeadline) {
+					t.Errorf("attempt.json deadline at the attach = %v; want %v", atAttach.attempt.Deadline, wantDeadline)
+				}
+				if atAttach.markerFound != tt.wantMarker {
+					t.Errorf("marker present at the attach = %v; want %v", atAttach.markerFound, tt.wantMarker)
+				}
+				if tt.wantMarker && !atAttach.marker.Deadline.Equal(wantDeadline) {
+					t.Errorf("marker deadline at the attach = %v; want %v", atAttach.marker.Deadline, wantDeadline)
+				}
 			}
 		})
 	}
