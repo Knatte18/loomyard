@@ -39,6 +39,18 @@ const (
 	LeftoverOrphan LeftoverKind = "orphan"
 )
 
+// PairKeptError is the teardown result of a leftover pair the hub wiring left standing on purpose.
+// Reason says why the pair stays, such as a landing it carries that is still owed.
+// The dobby waits on such a pair as on a failed teardown, so a pair that keeps staying is retried with backoff.
+type PairKeptError struct {
+	Reason string
+}
+
+// Error returns the reason the pair stays.
+func (e *PairKeptError) Error() string {
+	return e.Reason
+}
+
 // LeftoverPair is one pair the dobby asks the hub wiring to tear down.
 type LeftoverPair struct {
 	Slug string
@@ -52,11 +64,13 @@ type leftoverTeardown struct {
 }
 
 // leftoverRetry holds when a leftover pair's teardown may start next.
-// It also holds the wait that set that time and whether the failure is logged.
+// It also holds the wait that set that time and whether the pair stayed at its last teardown.
+// When it stayed, the episode is logged, and kept tells whether the teardown kept the pair or failed.
 type leftoverRetry struct {
 	next     time.Time
 	interval time.Duration
-	failing  bool
+	stayed   bool
+	kept     bool
 }
 
 // leftoverKind reports whether run's pair is left over, and its kind.
@@ -102,7 +116,9 @@ func keptPair(run RunView) bool {
 // The leftover pairs are those of the listed runs, done runs included, and the due orphan pairs.
 // A removed pair logs `teardown <slug>: pair removed`.
 // A pair whose teardown failed logs `teardown <slug> failing: <reason>` at the first failure of an episode.
-// It then waits one probe interval, and twice its last wait after each further failure, up to leftoverTeardownCeiling.
+// A pair the teardown kept, by a PairKeptError, logs `teardown <slug> kept: <reason>` at the first keep of one.
+// Either waits one probe interval.
+// Each further failure or keep doubles its last wait, up to leftoverTeardownCeiling.
 // A removed pair waits one probe interval too, since the listing of the tick that read the result still shows it.
 // A pair no longer left over forgets its wait.
 // A teardown in flight keeps the loop out of its idle backoff; a nil Deps.TearDownLeftovers starts none.
@@ -179,15 +195,21 @@ func (d *daemon) readLeftoverTeardown(now time.Time, pairs []LeftoverPair, resul
 			}
 			continue
 		}
+		var keptErr *PairKeptError
+		kept := errors.As(reason, &keptErr)
 		retry := d.leftoverRetries[pair.Slug]
-		if !retry.failing {
-			d.logLine(now, "teardown "+pair.Slug+" failing: "+oneLine(reason.Error()))
+		if !retry.stayed || retry.kept != kept {
+			outcome := " failing: "
+			if kept {
+				outcome = " kept: "
+			}
+			d.logLine(now, "teardown "+pair.Slug+outcome+oneLine(reason.Error()))
 		}
 		interval := d.probe
 		if retry.interval > 0 {
 			interval = min(retry.interval*2, leftoverTeardownCeiling)
 		}
-		d.leftoverRetries[pair.Slug] = leftoverRetry{next: now.Add(interval), interval: interval, failing: true}
+		d.leftoverRetries[pair.Slug] = leftoverRetry{next: now.Add(interval), interval: interval, stayed: true, kept: kept}
 	}
 }
 

@@ -828,7 +828,8 @@ func describeGate(forbidden []*regexp.Regexp) func(spec shuttleengine.Spec) shut
 // tearDownLeftovers tears down each of pairs by its kind in a goroutine of its own.
 // opts bounds the origin reconcile that tears down the ended runs' pairs.
 // It then regenerates the hub workspace file once, so it no longer lists a removed pair.
-// The channel delivers once, mapping each slug to nil when its pair was removed and to the reason otherwise.
+// The channel delivers once, mapping each slug to nil when its pair was removed and to the reason otherwise;
+// the reason of a pair left standing on purpose is a dobbyengine.PairKeptError.
 func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair, opts fabricengine.ReconcileOptions) <-chan map[string]error {
 	result := make(chan map[string]error, 1)
 	go func() {
@@ -857,12 +858,16 @@ func tearDownLeftovers(prime *lymcwd.Location, pairs []dobbyengine.LeftoverPair,
 // A landed or cancelled run's pair goes through the pair teardown with its task branch on origin;
 // the landed run's claim is marked done, and the cancelled run's batten record goes with its pair.
 // The cancel chose the removal, so the cancelled run's teardown answers dirtiness with force.
-// A landed run's pair is left for a later tick, with no error, while origin lacks it or its landing is still owed.
+// A landed run's pair is left standing while origin lacks it or its landing is still owed.
+// That is reported by a dobbyengine.PairKeptError naming why.
 func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) error {
 	if pair.Kind == dobbyengine.LeftoverLanded {
-		stays, err := landedPairStays(prime, pair.Slug)
-		if err != nil || stays {
+		reason, err := landedPairStays(prime, pair.Slug)
+		if err != nil {
 			return err
+		}
+		if reason != "" {
+			return &dobbyengine.PairKeptError{Reason: reason}
 		}
 	}
 	switch pair.Kind {
@@ -887,27 +892,40 @@ func tearDownLeftover(prime *lymcwd.Location, pair dobbyengine.LeftoverPair) err
 	return err
 }
 
-// landedPairStays reports whether the landed run's pair of slug must not be removed yet:
+// Reasons a landed run's pair stays, as the dobby logs them.
+const (
+	landedPairTipMissing  = "origin lacks a tip of the landed pair, so it stays until a push brings it there"
+	landedPairLandingOwed = "the landed pair carries or holds a landing still owed, so it stays until that landing settles"
+)
+
+// landedPairStays returns why the landed run's pair of slug must not be removed yet, and "" when it may go:
 // origin lacks one of its tips, or a landing it carries or holds is still owed.
 // With git or pushes off no tip is read, and a pair whose task worktree is gone has none to read.
-func landedPairStays(prime *lymcwd.Location, slug string) (bool, error) {
+func landedPairStays(prime *lymcwd.Location, slug string) (string, error) {
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	options := fabricengine.EnvSyncOptions()
 	_, err = os.Stat(pair.WorktreePath())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		return false, err
+		return "", err
 	case !options.SkipGit && !options.SkipPush:
 		onOrigin, err := fabricengine.TipsOnOrigin(pair)
-		if err != nil || !onOrigin {
-			return true, err
+		if err != nil {
+			return "", err
+		}
+		if !onOrigin {
+			return landedPairTipMissing, nil
 		}
 	}
-	return pairteardown.LandingStands(prime.HubPath, slug, pair)
+	stands, err := pairteardown.LandingStands(prime.HubPath, slug, pair)
+	if err != nil || !stands {
+		return "", err
+	}
+	return landedPairLandingOwed, nil
 }
 
 // reconcileEnded runs the hub-scope origin reconcile from prime, as `lym cleanup --apply` does.

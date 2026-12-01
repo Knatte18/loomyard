@@ -99,7 +99,8 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 		}
 	}
 
-	// A landed pair stays while origin lacks a tip of it, and then while its landing is owed, with no failure reported.
+	// A landed pair stays while origin lacks a tip of it, and then while its landing is owed.
+	// Each stay is reported as kept with the reason.
 	pair, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(landed))
 	if err != nil {
 		t.Fatalf("ResolveWorktree: %v", err)
@@ -114,22 +115,23 @@ func TestTearDownLeftovers_RemovesALandedAndACancelledPairAndTheirWorkspaceFolde
 			t.Fatalf("write the landing entry: %v", err)
 		}
 	}
-	requireLeftStanding := func(reason string) {
+	requireKept := func(cause, wantReason string) {
 		t.Helper()
 		got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{{Slug: landed, Kind: dobbyengine.LeftoverLanded}}, fabricengine.ReconcileOptions{})
-		if want := map[string]error{landed: nil}; !reflect.DeepEqual(got, want) {
-			t.Errorf("tearDownLeftovers() with %s = %v; want %v", reason, got, want)
+		want := map[string]error{landed: &dobbyengine.PairKeptError{Reason: wantReason}}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("tearDownLeftovers() with %s = %v; want %v", cause, got, want)
 		}
 		if _, err := os.Stat(h.PairCodeWorktree(landed)); err != nil {
-			t.Fatalf("stat the pair with %s = %v; want it left standing", reason, err)
+			t.Fatalf("stat the pair with %s = %v; want it left standing", cause, err)
 		}
 	}
-	requireLeftStanding("a tip origin lacks")
+	requireKept("a tip origin lacks", "origin lacks a tip of the landed pair, so it stays until a push brings it there")
 	if _, err := pairteardown.PushRun(prime, pair, landed, pairteardown.RunPush{LockWait: fabriclayout.LockWaitUnbounded}); err != nil {
 		t.Fatalf("PushRun(%s): %v", landed, err)
 	}
 	setLanding([]pushledger.Landing{{Run: landed, Tip: tip, ParentBranch: "main", At: time.Unix(1, 0)}})
-	requireLeftStanding("its landing entry standing")
+	requireKept("its landing entry standing", "the landed pair carries or holds a landing still owed, so it stays until that landing settles")
 	setLanding(nil)
 
 	got := <-tearDownLeftovers(prime, []dobbyengine.LeftoverPair{
