@@ -291,16 +291,21 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 
 		ptr := shedfake.RequireOutcome(t, b, shedengine.Awaiting)
 		requireReasonContains(t, ptr.Reason, "cause: decision", "board note for a new task", "lym loom circling continue my-task")
-		if strings.Contains(ptr.Reason, "lym loom decision add") {
-			t.Errorf("Reason = %q; want no decision entry named", ptr.Reason)
+		if strings.Contains(ptr.Reason, "record the answer with") {
+			t.Errorf("Reason = %q; want no decision entry as the answer's route", ptr.Reason)
 		}
-		for _, want := range []string{"the task's scope is closed", `"lym loom circling continue my-task --in-scope <finding-id>"`, "board note"} {
+		requireReasonContains(t, ptr.Reason, "a bug entry's `No test seam` or `No bug fixed` entry with `lym loom decision add my-task --by parent`")
+		for _, want := range []string{"the task's scope is closed", `a bug entry's "No test seam" or "No bug fixed" entry is still recorded, with "lym loom decision add my-task --by parent"`, `"lym loom circling continue my-task --in-scope <finding-id>"`, "board note"} {
 			if !strings.Contains(ptr.ParentNotice, want) {
 				t.Errorf("ParentNotice = %q; want it to contain %q", ptr.ParentNotice, want)
 			}
 		}
 		brief := requireDecisionEscalation(t, cfg)
-		for _, want := range []string{"D1", "`lym loom decision add` refuses", "lym loom circling continue my-task --in-scope <finding-id>", "`lym board upsert` and kind note"} {
+		for _, want := range []string{
+			"D1", "`lym loom decision add` refuses every entry but a bug entry's",
+			"a bug entry's `No test seam` or `No bug fixed` entry with `lym loom decision add my-task --by parent`",
+			"lym loom circling continue my-task --in-scope <finding-id>", "`lym board upsert` and kind note",
+		} {
 			if !strings.Contains(brief, want) {
 				t.Errorf("escalation brief = %q; want it to contain %q", brief, want)
 			}
@@ -647,11 +652,15 @@ func TestBouncer_DecisionEscalation(t *testing.T) {
 					t.Errorf("escalation text = %q; want the accept verb alone and no in-scope ruling", got)
 				}
 			}
-			if !strings.Contains(ptr.ParentNotice, "file each call as a board note") {
-				t.Errorf("ParentNotice = %q; want every call filed as a board note", ptr.ParentNotice)
+			for _, want := range []string{`a bug entry's "No test seam" or "No bug fixed" entry is still recorded`, "file every other call as a board note"} {
+				if !strings.Contains(ptr.ParentNotice, want) {
+					t.Errorf("ParentNotice = %q; want it to contain %q", ptr.ParentNotice, want)
+				}
 			}
-			if !strings.Contains(brief, "File every call as a board note") {
-				t.Errorf("escalation brief = %q; want every call filed as a board note", brief)
+			for _, want := range []string{"File every other call as a board note", "lym loom decision add my-task --by parent"} {
+				if !strings.Contains(brief, want) {
+					t.Errorf("escalation brief = %q; want it to contain %q, every call but a bug entry's filed as a board note", brief, want)
+				}
 			}
 		})
 		t.Run("a continue settled after the cap is lowered", func(t *testing.T) {

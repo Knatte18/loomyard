@@ -25,6 +25,9 @@ type EscalationFacts struct {
 	Unreadable string
 	// LiveRed reports that the round's live gate was red when the Bouncer escalated it.
 	LiveRed bool
+	// AwaitsOperator reports that the Bouncer recorded the round as the operator's alone:
+	// at or past its perch's hard cap in a run at full autonomy, holding what no accept passes there.
+	AwaitsOperator bool
 	// OpenBlocking lists the keys of the round's ledger entries open at severity BLOCKING, in ledger order.
 	OpenBlocking []string
 	// Deferred lists the BLOCKING findings of the round's review that the round's fixer report marks deferred.
@@ -72,6 +75,7 @@ func ReadEscalationFacts(runDir string) (facts EscalationFacts, found bool, err 
 		Cause:           EscalationCause(header.Cause),
 		Decision:        decision,
 		LiveRed:         header.LiveRed != nil && *header.LiveRed,
+		AwaitsOperator:  header.AwaitsOperator,
 		ReviewPath:      roundReviewPath(runDir, round),
 		LedgerPath:      ledgerPath(runDir, round),
 		FixerReportPath: roundFixerReportPath(runDir, round),

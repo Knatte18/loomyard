@@ -143,6 +143,37 @@ func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
 	}
 }
 
+// TestLoomArbiterSeam_AwaitsOperator pins that only a marked escalation with no recorded decision awaits the operator.
+func TestLoomArbiterSeam_AwaitsOperator(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	reading := func(facts shedadapters.EscalationFacts, found bool) func(string) (shedadapters.EscalationFacts, bool, error) {
+		return func(string) (shedadapters.EscalationFacts, bool, error) { return facts, found, nil }
+	}
+	marked := shedadapters.EscalationFacts{AwaitsOperator: true}
+	decided := shedadapters.EscalationFacts{AwaitsOperator: true, Decision: shedadapters.CirclingAccept}
+	tests := []struct {
+		name    string
+		reading func(string) (shedadapters.EscalationFacts, bool, error)
+		want    bool
+	}{
+		{name: "a marked round with no decision", reading: reading(marked, true), want: true},
+		{name: "a marked round with a recorded decision", reading: reading(decided, true)},
+		{name: "no escalation found", reading: reading(marked, false)},
+		{name: "no facts reader"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{EscalationFacts: tt.reading}}, "run-1")
+			if got, err := seam.AwaitsOperator(loomshed.NameWebster); got != tt.want || err != nil {
+				t.Errorf("AwaitsOperator() = (%t, %v); want (%t, nil)", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // TestGoDriverSeams_LabelShed covers the Go driver's goto and step seams.
 // The goto labels the entry it appends with the shed label.
 // The step sets the shed label as the pending label before the loop is spawned.

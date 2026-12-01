@@ -110,7 +110,7 @@ func requireNoEscalation(t *testing.T, cfg *BouncerConfig) {
 }
 
 // requireEscalationState fails the test unless round 2's escalation record carries the wanted marks.
-// The marks are unreadable and live_red.
+// The marks are unreadable, live_red and awaits_operator.
 func requireEscalationState(t *testing.T, cfg *BouncerConfig, want escalationState) {
 	t.Helper()
 	header, exists, err := readEscalationHeader(cfg.RunDir, 2)
@@ -120,8 +120,9 @@ func requireEscalationState(t *testing.T, cfg *BouncerConfig, want escalationSta
 	if header.Unreadable == nil || header.LiveRed == nil {
 		t.Fatalf("escalation record marks = (unreadable %v, live_red %v); want both keys present", header.Unreadable, header.LiveRed)
 	}
-	if *header.Unreadable != want.unreadable || *header.LiveRed != want.liveRed {
-		t.Errorf("escalation record marks = (unreadable %v, live_red %v); want (%v, %v)", *header.Unreadable, *header.LiveRed, want.unreadable, want.liveRed)
+	if *header.Unreadable != want.unreadable || *header.LiveRed != want.liveRed || header.AwaitsOperator != want.awaitsOperator {
+		t.Errorf("escalation record marks = (unreadable %v, live_red %v, awaits_operator %v); want (%v, %v, %v)",
+			*header.Unreadable, *header.LiveRed, header.AwaitsOperator, want.unreadable, want.liveRed, want.awaitsOperator)
 	}
 }
 
@@ -482,8 +483,9 @@ func TestBouncer_AutoAccept(t *testing.T) {
 		liveRed func(round int) (bool, error)
 		// fullAutonomy is BouncerConfig.FullAutonomy; nil is absent.
 		fullAutonomy func() bool
-		// wantUnreadable and wantLiveRed are the marks the escalation record of a wantCause row must carry.
-		wantUnreadable, wantLiveRed bool
+		// wantUnreadable, wantLiveRed and wantAwaitsOperator are the marks the escalation record of a wantCause row must carry.
+		// A row wanting wantAwaitsOperator also wants its Reason and notice to name the operator's ways forward.
+		wantUnreadable, wantLiveRed, wantAwaitsOperator bool
 		// wantDetail and wantDetailAlso are text the escalation brief must carry.
 		wantDetail, wantDetailAlso string
 		// wantSettled expects a settled accept on disk whose automatic value is wantAutomaticValue.
@@ -510,6 +512,9 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)"},
 		{name: "FullAutonomy answering true accepts a ledger with no open BLOCKING entry", verdict: "CONTINUE", harvest: true, autoAccept: true, fullAutonomy: func() bool { return true }, bounces: spentBounces,
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
+		{name: "FullAutonomy answering true at the hard cap leaves a round with an open BLOCKING entry to the operator", verdict: "CONTINUE", harvest: true, fullAutonomy: func() bool { return true }, hardCap: 2, bounces: belowBounces,
+			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
+			wantOutcome: shedengine.Awaiting, wantCause: EscalationBudget, wantDetail: "BLOCKING findings open (hard)", wantDetailAlso: "only the operator settles it", wantAwaitsOperator: true},
 		{name: "FullAutonomy answering false leaves an open BLOCKING entry to the auto-accept", verdict: "CONTINUE", harvest: true, autoAccept: true, fullAutonomy: func() bool { return false }, bounces: spentBounces,
 			ledger:      []evidenceEntry{{"alpha", "resolved", "design", "MEDIUM"}, {"hard", "open", "scope", "BLOCKING"}},
 			wantOutcome: shedengine.Done, wantSettled: true, wantAutomaticValue: true},
@@ -658,7 +663,20 @@ func TestBouncer_AutoAccept(t *testing.T) {
 			}
 			if tt.wantCause != "" {
 				requireEscalation(t, &cfg, tt.wantCause)
-				requireEscalationState(t, &cfg, escalationState{unreadable: tt.wantUnreadable, liveRed: tt.wantLiveRed})
+				requireEscalationState(t, &cfg, escalationState{unreadable: tt.wantUnreadable, liveRed: tt.wantLiveRed, awaitsOperator: tt.wantAwaitsOperator})
+			}
+			if tt.wantAwaitsOperator {
+				for _, got := range []string{ptr.Reason, ptr.ParentNotice} {
+					if !strings.Contains(got, "only the operator settles it") || !strings.Contains(got, "beam.autonomy") || strings.Contains(got, "can only be accepted") {
+						t.Errorf("escalation text = %q; want the operator's ways forward in place of the accept-only offer", got)
+					}
+				}
+				if again := shedfake.RequireOutcome(t, b, shedengine.Awaiting); again.Reason != ptr.Reason {
+					t.Errorf("re-called Reason = %q; want %q, read back from the record", again.Reason, ptr.Reason)
+				}
+				if brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2)); err != nil || strings.Contains(string(brief), "can only be accepted") || strings.Contains(string(brief), "accept them, or continue") {
+					t.Errorf("escalation brief = %q, %v; want no accept-only offer and no offer of both verbs", brief, err)
+				}
 			}
 			if tt.wantDetail != "" {
 				if brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2)); err != nil || !strings.Contains(string(brief), tt.wantDetail) {
@@ -707,6 +725,133 @@ func TestBouncer_AutoAccept(t *testing.T) {
 				t.Errorf("decision file exists (%q); want none", decision)
 			} else if tt.decide == CirclingAccept && settled {
 				t.Errorf("decision file = (%q, settled %v); want the held accept not settled", decision, settled)
+			}
+		})
+	}
+}
+
+// TestBouncer_HardCapAwaitsOperator covers the operator-only mark of new escalations at the hard cap.
+// Every row runs under full autonomy.
+// A marked round's brief offers no accept, and its Reason names the cap the operator raises.
+func TestBouncer_HardCapAwaitsOperator(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const perchCap = "or raise the perch's hard cap and run"
+	openBlocking := []evidenceEntry{{"hard", "open", "scope", "BLOCKING"}}
+	tests := []struct {
+		name    string
+		cause   EscalationCause
+		hardCap int
+		// amendAllowance, when positive, makes the generation an amendment with that allowance.
+		amendAllowance int
+		// ledger is round 2's ledger; nil holds one open MEDIUM entry.
+		ledger  []evidenceEntry
+		liveRed func(round int) (bool, error)
+		// badLedger, badReview and badEarlierDecision each make one of the round's inputs unparseable.
+		badLedger, badReview, badEarlierDecision bool
+		want                                     escalationState
+		// wantRaise is the way forward over the cap a marked round's Reason names.
+		wantRaise string
+	}{
+		{name: "a clean ledger and a green live gate settle without the mark", cause: EscalationCircling, hardCap: 2,
+			liveRed: func(int) (bool, error) { return false, nil }},
+		{name: "an escalation raised over an unread input", cause: EscalationBudget, hardCap: 2,
+			want: escalationState{unreadable: true, awaitsOperator: true}, wantRaise: perchCap},
+		{name: "a red live gate", cause: EscalationCircling, hardCap: 2,
+			liveRed: func(int) (bool, error) { return true, nil },
+			want:    escalationState{liveRed: true, awaitsOperator: true}, wantRaise: perchCap},
+		{name: "a live gate that cannot be read", cause: EscalationCircling, hardCap: 2,
+			liveRed: func(int) (bool, error) { return false, errors.New("report file vanished") },
+			want:    escalationState{unreadable: true, awaitsOperator: true}, wantRaise: perchCap},
+		{name: "an unparseable ledger", cause: EscalationCircling, hardCap: 2, badLedger: true,
+			want: escalationState{awaitsOperator: true}, wantRaise: perchCap},
+		{name: "an unparseable review", cause: EscalationCircling, hardCap: 2, badReview: true,
+			want: escalationState{awaitsOperator: true}, wantRaise: perchCap},
+		{name: "an unparseable earlier decision", cause: EscalationCircling, hardCap: 2, badEarlierDecision: true,
+			want: escalationState{awaitsOperator: true}, wantRaise: perchCap},
+		{name: "a decision escalation over an open BLOCKING entry", cause: EscalationDecision, hardCap: 2, ledger: openBlocking,
+			want: escalationState{awaitsOperator: true}, wantRaise: perchCap},
+		{name: "an amendment whose allowance holds the cap", cause: EscalationCircling, amendAllowance: 1, ledger: openBlocking,
+			want: escalationState{awaitsOperator: true}, wantRaise: "or raise loom.review.amend_max_bounces and run"},
+		{name: "an amendment whose allowance equals the perch's cap", cause: EscalationCircling, hardCap: 2, amendAllowance: 1, ledger: openBlocking,
+			want: escalationState{awaitsOperator: true}, wantRaise: "or raise both the perch's hard cap and loom.review.amend_max_bounces and run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := newBouncerFixture(t, withNestedRunDir(), withShuttle(&shedfake.Shuttle{}), withEscalationInputs()).Config
+			cfg.CirclingCheckpoint = 2
+			cfg.FullAutonomy = func() bool { return true }
+			cfg.HardCap = tt.hardCap
+			cfg.AmendAllowance = tt.amendAllowance
+			cfg.LiveRed = tt.liveRed
+			layoutBouncerRun(t, cfg, []bouncerJudgeFixture{
+				{round: 1, report: bouncerReport(1), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(1)},
+				{round: 2, report: bouncerReport(2), verdict: bouncerVerdictContent("CONTINUE"), ledger: bouncerLedgerContent(2)},
+			})
+			ledger := tt.ledger
+			if ledger == nil {
+				ledger = []evidenceEntry{{"alpha", "open", "design", "MEDIUM"}}
+			}
+			writeEvidenceLedger(t, cfg.RunDir, 2, ledger...)
+			files := map[string]string{roundReviewPath(cfg.RunDir, 2): bouncerReport(2)}
+			if tt.cause == EscalationDecision {
+				files[filepath.Join(cfg.RunDir, cfg.ReportName(2))] = decisionReviewContent(reviewFixtureFinding{"D1", "LOW", "decision"})
+			}
+			if tt.badLedger {
+				files[ledgerPath(cfg.RunDir, 2)] = "not a ledger\n"
+			}
+			if tt.badReview {
+				files[roundReviewPath(cfg.RunDir, 2)] = "not a review\n"
+			}
+			if tt.badEarlierDecision {
+				files[circlingDecisionPath(cfg.RunDir, 1)] = "accept\n"
+			}
+			for path, content := range files {
+				if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+					t.Fatalf("WriteFile(%s) = %v; want nil", path, err)
+				}
+			}
+			if tt.amendAllowance > 0 {
+				if err := writeGenerationRecord(cfg.RunDir, generationRecord{Number: 2, Amendment: true, Base: "base-1"}); err != nil {
+					t.Fatalf("writeGenerationRecord() = %v; want nil", err)
+				}
+			}
+			b, err := NewBouncer(cfg)
+			if err != nil {
+				t.Fatalf("NewBouncer(...) error = %v; want nil", err)
+			}
+
+			escalate := func() (shedengine.Outcome, shedengine.OutputPointer, error) {
+				if tt.cause == EscalationDecision {
+					return b.escalateDecision(2, "", false, shedengine.OutputPointer{})
+				}
+				return b.escalate(2, tt.cause, shedengine.OutputPointer{})
+			}
+			outcome, ptr, err := escalate()
+			if err != nil || outcome != shedengine.Awaiting {
+				t.Fatalf("escalation = %q, %v; want awaiting, nil", outcome, err)
+			}
+
+			requireEscalationState(t, &cfg, tt.want)
+			brief, err := os.ReadFile(escalationPath(cfg.RunDir, 2))
+			if err != nil {
+				t.Fatalf("ReadFile(escalation brief) = %v; want nil", err)
+			}
+			if !tt.want.awaitsOperator {
+				if !strings.Contains(string(brief), "can only be accepted") || strings.Contains(ptr.Reason, "only the operator settles it") {
+					t.Errorf("brief = %q, Reason = %q; want the accept-only offer", brief, ptr.Reason)
+				}
+				return
+			}
+			if strings.Contains(string(brief), "can only be accepted") || strings.Contains(string(brief), "to proceed") {
+				t.Errorf("escalation brief = %q; want no accept offered", brief)
+			}
+			if tt.cause == EscalationDecision && (!strings.Contains(string(brief), "- none while `beam.autonomy` is full or cannot be read") || strings.Contains(string(brief), "Then resume the run")) {
+				t.Errorf("escalation brief = %q; want the decision detail to offer no verb at full autonomy and no unconditional resume", brief)
+			}
+			if !strings.Contains(ptr.Reason, tt.wantRaise) {
+				t.Errorf("Reason = %q; want it to contain %q", ptr.Reason, tt.wantRaise)
 			}
 		})
 	}

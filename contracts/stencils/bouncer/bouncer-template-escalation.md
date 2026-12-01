@@ -1,7 +1,7 @@
 <!-- This is the Bouncer's escalation brief: what a one-shot fork of the run's parent session reads when a review segment cannot settle a question itself.
      Go renders it into the Bouncer run directory (round-<N>-escalation.md) and the parent notice points at it.
      Every marker below is a top-level {{.X}} substitution, and there are no {{if}}/{{range}} conditionals anywhere in this file.
-     Go interpolates only paths, round, cause, segment and slug, plus the decide fragment it picks by the hard cap; the wording lives here and nowhere else.
+     Go interpolates only paths, round, cause, segment and slug, plus the decide fragment it picks by the hard cap and the operator-only mark; the wording lives here and nowhere else.
      cause_detail is the one optional marker, filled through stencil.FillOptional: it renders the cause's detail, and nothing for a cause that carries none. -->
 
 # Escalation — review segment `{{.segment}}`, round {{.round}}

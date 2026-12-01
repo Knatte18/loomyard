@@ -290,7 +290,9 @@ The line names the slug, the round, the ask number, the task worktree, the round
 the deadline and the answer verb with its `--ask` filled in.
 The review holds the findings the round ruled on, and the fixer report what its fixer did with each.
 Hand the review to a one-shot fork, as for a decision record, with the same findings file and the answer verb alone:
-the task's scope is closed at Code-Review, so `lym loom decision add` refuses, and the fork names a call beyond the record in its report for you to file as a board note.
+the task's scope is closed at Code-Review, and the fork names a call beyond the record in its report.
+A `bug` entry's `No test seam` or `No bug fixed` entry is still recorded with `lym loom decision add <slug> --by parent`;
+file every other call as a board note, since the verb refuses it.
 The fork reads the task's diff, the named review and fixer report, and the run's decision record,
 and answers `--satisfied` when the change and those rulings stand, or gives each finding it wants fixed.
 The round's Bouncer waits for your answer and keeps every finding you give:

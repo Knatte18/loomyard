@@ -16,12 +16,16 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentconfig"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/burlerengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/editdirective"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentdirective"
 	"github.com/Knatte18/loomyard/internal/pattern"
+	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -31,6 +35,19 @@ import (
 
 // bouncerEngineLabel is the short engine label this producer's log lines and error text carry.
 const bouncerEngineLabel = "bouncer"
+
+// autonomyKeyName is the full name of the autonomy level's config key, as the escalation texts name it.
+var autonomyKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AutonomyKey)
+
+// amendAllowanceModule is the config module that holds the run-wide amendment allowance.
+const amendAllowanceModule = "loom"
+
+// amendAllowanceKeyName is the full name of the amendment allowance's config key, as the escalation texts name it.
+var amendAllowanceKeyName = configengine.KeyName(amendAllowanceModule, reviewbudget.RunAmendKey)
+
+// acceptOrContinueOffer closes a cause detail that offers both circling verbs.
+// A round only the operator settles has it removed.
+const acceptOrContinueOffer = ": accept them, or continue for another round"
 
 // bouncerJudgeRole is the base of the shuttleengine.Spec.Role every judge pass carries.
 // It is a constant so the judge spawn and the entry-time probe for a live judge describe the same run.
@@ -152,7 +169,8 @@ type BouncerConfig struct {
 	Bounces func() (count, budget int, ok bool, err error)
 	// HardCap is the perch's hard cap as a round number, counted from 1 in the segment's current generation.
 	// A round numbered HardCap or higher is never continued: a recorded continue is moved aside.
-	// Such a round re-escalates with cause hard-cap, and every escalation there offers only accept; 0 means no hard cap.
+	// Such a round re-escalates with cause hard-cap; 0 means no hard cap.
+	// Every escalation there offers only accept, or no verb at all for a round only the operator settles.
 	HardCap int
 	// AutoAccept lets a spent budget settle as an accept, where the soft-cap rule would otherwise run.
 	// It accepts only a CONTINUE or CIRCLING verdict this call's judge just wrote at the soft cap;
@@ -171,6 +189,7 @@ type BouncerConfig struct {
 	// FullAutonomy reports, at each settle, whether the run's autonomy level is full or cannot be read.
 	// While it answers true the Bouncer settles as with BlockingEscalates set.
 	// Neither the auto-accept nor the soft-cap rule's accept then passes a round with an open BLOCKING ledger entry.
+	// At or past the hard cap, such a round's escalation is recorded as the operator's alone.
 	// Nil is the absent value and reads false.
 	FullAutonomy func() bool
 	// EscalateDecisions makes a judged round escalate with cause decision, whatever the judge ruled.
@@ -178,8 +197,9 @@ type BouncerConfig struct {
 	// The arbiter settles it where the board entry and the decision record answer it; otherwise the run's parent does.
 	// A parent's recorded accept passes over those findings and carries them forward; a continue runs another round.
 	EscalateDecisions bool
-	// ScopeClosed marks a segment that runs after the task's scope closed, where no decision enters the record.
-	// Its decision escalation names two routes in place of recording each answer as a decision:
+	// ScopeClosed marks a segment that runs after the task's scope closed.
+	// Only a bug entry's no-test-seam or no-bug-fixed entry still enters the record there.
+	// Its decision escalation names two routes in place of recording each other answer as a decision:
 	// ruling a finding in scope through the continue verb's --in-scope, and filing every other call as a board note.
 	ScopeClosed bool
 	// CirclingCheckpoint is the first round a CIRCLING verdict is legal in.
@@ -1585,7 +1605,7 @@ func (b *Bouncer) blockingEscalationDetail(round int, leftOut burlerengine.Class
 	if len(keys) == 0 {
 		return "", false
 	}
-	detail = fmt.Sprintf("the spent budget leaves BLOCKING findings open (%s), which no automatic accept passes: accept them, or continue for another round", strings.Join(keys, ", "))
+	detail = fmt.Sprintf("the spent budget leaves BLOCKING findings open (%s), which no automatic accept passes%s", strings.Join(keys, ", "), acceptOrContinueOffer)
 	if note != "" {
 		detail += "; " + note
 	}
@@ -1680,21 +1700,32 @@ func (b *Bouncer) escalateWith(round int, cause EscalationCause, detail string, 
 // A round that already carries an escalation record rewrites nothing;
 // it returns the same Awaiting, built from the record's cause and notice.
 // Otherwise it renders the brief and the one-line notice, and writes the record through writeEscalation.
-// The record carries the marks state returns, which is called only for a new record.
+// The record carries the marks state returns, which is called only for a new record,
+// and the mark of a round that awaits the operator alone, as awaitsOperator decides.
 // The brief carries the detail in its cause_detail marker.
+// For a round that awaits the operator, the brief, notice and Reason name the operator's ways forward, not an accept.
+// A re-call reads that mark back from the record.
 // A new record with cause circling, budget or hard-cap first calls the OnHalt seam, so a campaign reaps as it halts.
 // A failing OnHalt warns and adds its way forward to the detail, and the escalation goes on.
 // A failed render warns and degrades to the plain Reason with no notice, while the record frontmatter is still written.
 // It calls ensureFocus(round + 1) so a continue resumes into a prepared round.
 func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail string, state func() escalationState, ptr shedengine.OutputPointer) (shedengine.Outcome, shedengine.OutputPointer, error) {
+	unreadableRecord := func(err error) (shedengine.Outcome, shedengine.OutputPointer, error) {
+		return shedengine.Stuck, shedengine.OutputPointer{Reason: fmt.Sprintf("shedadapters: bouncer escalation record for round %d is unreadable: %v; way forward: fix or delete the file the error names, then run `lym loom start`, which re-escalates the round", round, err)}, nil
+	}
 	recordedCause, notice, exists, err := readEscalation(b.cfg.RunDir, round)
 	if err != nil {
-		return shedengine.Stuck, shedengine.OutputPointer{Reason: fmt.Sprintf("shedadapters: bouncer escalation record for round %d is unreadable: %v; way forward: fix or delete the file the error names, then run `lym loom start`, which re-escalates the round", round, err)}, nil
+		return unreadableRecord(err)
 	}
 
 	briefPath := ""
+	awaitsOperator := false
 	if exists {
-		cause = recordedCause
+		header, _, err := readEscalationHeader(b.cfg.RunDir, round)
+		if err != nil {
+			return unreadableRecord(err)
+		}
+		cause, awaitsOperator = recordedCause, header.AwaitsOperator
 		briefPath = escalationPath(b.cfg.RunDir, round)
 	} else {
 		if b.cfg.OnHalt != nil && (cause == EscalationCircling || cause == EscalationBudget || cause == EscalationHardCap) {
@@ -1704,11 +1735,18 @@ func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail str
 				detail = strings.TrimSpace(detail + " " + haltNote)
 			}
 		}
-		brief, renderedNotice, rerr := b.renderEscalation(round, cause, detail)
+		recorded := state()
+		recorded.awaitsOperator = b.awaitsOperator(round, recorded)
+		awaitsOperator = recorded.awaitsOperator
+		if awaitsOperator {
+			detail = strings.Replace(detail, acceptOrContinueOffer, "", 1)
+			detail = strings.TrimSpace(detail + " " + b.operatorSettles("This round", "`") + ".")
+		}
+		brief, renderedNotice, rerr := b.renderEscalation(round, cause, detail, awaitsOperator)
 		if rerr != nil {
 			logger.Warn("shedadapters: bouncer escalation render failed; escalating with the plain Reason", "producer", b.cfg.Name, "engine", bouncerEngineLabel, "round", round, "cause", rerr)
 		}
-		if err := writeEscalation(b.cfg.RunDir, round, cause, brief, renderedNotice, state()); err != nil {
+		if err := writeEscalation(b.cfg.RunDir, round, cause, brief, renderedNotice, recorded); err != nil {
 			return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, err)
 		}
 		notice = renderedNotice
@@ -1718,7 +1756,62 @@ func (b *Bouncer) escalateRecording(round int, cause EscalationCause, detail str
 	}
 
 	b.ensureFocus(round + 1)
-	return shedengine.Awaiting, shedengine.OutputPointer{Path: ptr.Path, Reason: b.escalationReason(round, cause, briefPath), ParentNotice: notice}, nil
+	return shedengine.Awaiting, shedengine.OutputPointer{Path: ptr.Path, Reason: b.escalationReason(round, cause, briefPath, awaitsOperator), ParentNotice: notice}, nil
+}
+
+// awaitsOperator reports whether round's new escalation, whose record carries recorded, is the operator's alone.
+// No continue runs at or past the hard cap.
+// No accept passes there either while two conditions hold.
+// The first is that the run's autonomy is full or cannot be read.
+// The second is an open BLOCKING ledger entry, an unreadable ledger, a red live gate or an unread input in the round.
+// An unreadable review or earlier circling decision is such an input.
+// Such a round therefore awaits the operator, who can change either condition.
+func (b *Bouncer) awaitsOperator(round int, recorded escalationState) bool {
+	if !b.atHardCap(round) || b.cfg.FullAutonomy == nil || !b.cfg.FullAutonomy() {
+		return false
+	}
+	if recorded.unreadable || recorded.liveRed {
+		return true
+	}
+	// The accept refusal also counts these two reads as inputs of the round.
+	if _, err := deferredBlockingFindings(b.cfg.RunDir, round); err != nil {
+		return true
+	}
+	if _, err := budgetContinueSpent(b.cfg.RunDir, round); err != nil {
+		return true
+	}
+	keys, err := b.openBlockingKeys(round, "")
+	return err != nil || len(keys) > 0
+}
+
+// operatorSettles renders why a round that awaits the operator does so, with subject naming the round,
+// and the operator's two ways to settle it, each verb enclosed in quote.
+func (b *Bouncer) operatorSettles(subject, quote string) string {
+	verbSuffix := ""
+	if b.cfg.Slug != "" {
+		verbSuffix = " " + b.cfg.Slug
+	}
+	return fmt.Sprintf("%s is at or past the perch's hard cap and holds what no accept passes while %s is full or cannot be read, so only the operator settles it: "+
+		"set %s for the task to a readable level other than full for this one accept and run %slym loom circling accept%s%s, "+
+		"or raise %s and run %slym loom circling continue%s%s",
+		subject, autonomyKeyName, autonomyKeyName, quote, verbSuffix, quote, b.bindingCapName(), quote, verbSuffix, quote)
+}
+
+// bindingCapName names what the operator raises to let a round past the hard cap run.
+// In an amendment the allowance binds when it holds the cap below the perch's own, and both bind where they are equal.
+func (b *Bouncer) bindingCapName() string {
+	const perchCap = "the perch's hard cap"
+	if _, amendment := b.amendment(); !amendment {
+		return perchCap
+	}
+	allowanceCap := b.cfg.AmendAllowance + 1
+	switch {
+	case b.cfg.HardCap == 0 || allowanceCap < b.cfg.HardCap:
+		return amendAllowanceKeyName
+	case allowanceCap == b.cfg.HardCap:
+		return "both " + perchCap + " and " + amendAllowanceKeyName
+	}
+	return perchCap
 }
 
 // escalationState reads what a new escalation record of round carries:
@@ -1738,16 +1831,21 @@ func (b *Bouncer) escalationState(round int, unreadable bool) escalationState {
 }
 
 // renderEscalation renders round's escalation brief and parent notice stencils.
-// The brief's decide step is the capped fragment at or past the hard cap and the open one otherwise.
+// The brief's decide step is the operator fragment when awaitsOperator is set.
+// Otherwise it is the capped fragment at or past the hard cap and the open one below it.
 // The brief's cause_detail marker carries detail and renders as nothing when detail is empty.
-// The notice interpolates the slug and the brief path, then ends with the cause's way forward on the same line.
-func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail string) (brief, notice string, err error) {
+// The notice interpolates the slug and the brief path, then ends with the cause's way forward on the same line,
+// or the operator's when awaitsOperator is set.
+func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail string, awaitsOperator bool) (brief, notice string, err error) {
 	briefTemplate, err := stencilstore.Read(b.cfg.StencilsDir, "bouncer-template-escalation")
 	if err != nil {
 		return "", "", fmt.Errorf("read escalation brief stencil: %w", err)
 	}
 	fragmentName := "bouncer-fragment-decide-open"
-	if b.atHardCap(round) {
+	switch {
+	case awaitsOperator:
+		fragmentName = "bouncer-fragment-decide-operator"
+	case b.atHardCap(round):
 		fragmentName = "bouncer-fragment-decide-capped"
 	}
 	fragmentTemplate, err := stencilstore.Read(b.cfg.StencilsDir, fragmentName)
@@ -1786,23 +1884,29 @@ func (b *Bouncer) renderEscalation(round int, cause EscalationCause, detail stri
 	if err != nil {
 		return "", "", fmt.Errorf("fill parent notice stencil: %w", err)
 	}
-	return string(briefBytes), strings.TrimSpace(string(noticeBytes)) + " " + b.noticeWayForward(round, cause), nil
+	return string(briefBytes), strings.TrimSpace(string(noticeBytes)) + " " + b.noticeWayForward(round, cause, awaitsOperator), nil
 }
 
 // noticeWayForward returns the clause of the parent notice that names how to settle round's escalation of cause.
+// A round that awaits the operator names the operator's two ways forward, whatever the cause.
 // For cause decision on an open scope, it opens with recording each answer through `lym loom decision add`.
-// On a segment whose scope is closed, it opens with ruling findings in scope and filing other calls as board notes.
+// On a segment whose scope is closed, it opens with the bug-entry titles the record still takes.
+// It then names ruling findings in scope and filing other calls as board notes.
 // Every cause then names the accept and continue verbs, and at or past the hard cap the accept verb alone.
-func (b *Bouncer) noticeWayForward(round int, cause EscalationCause) string {
+func (b *Bouncer) noticeWayForward(round int, cause EscalationCause, awaitsOperator bool) string {
+	if awaitsOperator {
+		return "Way forward: " + b.operatorSettles("the round", `"`) + "."
+	}
 	decide := fmt.Sprintf(`"lym loom circling accept %s" or "lym loom circling continue %s"`, b.cfg.Slug, b.cfg.Slug)
 	if b.atHardCap(round) {
 		decide = fmt.Sprintf(`"lym loom circling accept %s"`, b.cfg.Slug)
 	}
+	closedScope := fmt.Sprintf(`the task's scope is closed, so only a bug entry's "%s" or "%s" entry is still recorded, with "lym loom decision add %s --by parent"`, gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, b.cfg.Slug)
 	switch {
 	case cause == EscalationDecision && b.cfg.ScopeClosed && !b.atHardCap(round):
-		return fmt.Sprintf(`Way forward: the task's scope is closed, so no decision enters the record: rule each finding the record already asks for in scope with "lym loom circling continue %s --in-scope <finding-id>", which hands it to the next round's fixer, file every other call as a board note for a new task, and decide with %s.`, b.cfg.Slug, decide)
+		return fmt.Sprintf(`Way forward: %s: rule each finding the record already asks for in scope with "lym loom circling continue %s --in-scope <finding-id>", which hands it to the next round's fixer, file every other call as a board note for a new task, and decide with %s.`, closedScope, b.cfg.Slug, decide)
 	case cause == EscalationDecision && b.cfg.ScopeClosed:
-		return fmt.Sprintf(`Way forward: the task's scope is closed, so no decision enters the record: file each call as a board note for a new task, then decide with %s.`, decide)
+		return fmt.Sprintf(`Way forward: %s: file every other call as a board note for a new task, then decide with %s.`, closedScope, decide)
 	case cause == EscalationDecision:
 		return fmt.Sprintf(`Way forward: record each answer with "lym loom decision add %s --by parent", one entry per answered finding, then decide with %s.`, b.cfg.Slug, decide)
 	}
@@ -1814,9 +1918,11 @@ func (b *Bouncer) noticeWayForward(round int, cause EscalationCause) string {
 // It also names the verbs that record the decision and the resume command.
 // The circling verbs take the slug, while the resume command addresses the cwd worktree's own run.
 // At or past the hard cap, whatever the cause, the decide clause names accept alone.
+// For a round that awaits the operator, it names the operator's two ways forward instead.
 // For cause decision the decide clause opens with recording the answer through `lym loom decision add`.
-// On a segment whose scope is closed, it opens with filing each call the record does not ask for as a board note.
-func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath string) string {
+// On a segment whose scope is closed, it opens with recording a bug entry's finding through that verb.
+// It then names filing each other call the record does not ask for as a board note.
+func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath string, awaitsOperator bool) string {
 	verbSuffix := ""
 	if b.cfg.Slug != "" {
 		verbSuffix = " " + b.cfg.Slug
@@ -1828,9 +1934,14 @@ func (b *Bouncer) escalationReason(round int, cause EscalationCause, briefPath s
 	recordAnswer := ""
 	switch {
 	case cause == EscalationDecision && b.cfg.ScopeClosed:
-		recordAnswer = "file each call the record does not ask for as a board note for a new task, since the task's scope is closed, then "
+		recordAnswer = fmt.Sprintf("record a finding that asks only for a bug entry's `%s` or `%s` entry with `lym loom decision add%s --by parent`, "+
+			"file every other call the record does not ask for as a board note for a new task, since the task's scope is closed, then ",
+			gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, verbSuffix)
 	case cause == EscalationDecision:
 		recordAnswer = fmt.Sprintf("record the answer with `lym loom decision add%s`, then ", verbSuffix)
+	}
+	if awaitsOperator {
+		return reason + fmt.Sprintf("; %s; %srun `lym loom resume` in the task worktree to resume", b.operatorSettles("the round", "`"), recordAnswer)
 	}
 	if b.atHardCap(round) {
 		return reason + fmt.Sprintf("; the round is at or past the perch's hard cap, so it can only be accepted: %sdecide with `lym loom circling accept%s`, then run `lym loom resume` in the task worktree to resume", recordAnswer, verbSuffix)

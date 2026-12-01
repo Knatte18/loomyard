@@ -17,6 +17,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/discussionparser"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/stencil"
@@ -224,7 +225,7 @@ func (b *Bouncer) holdAcceptOverOpenEntries(round int, keys []string, ptr sheden
 		b.ensureFocus(round + 1)
 		return shedengine.Stuck, ptr, nil
 	}
-	detail := fmt.Sprintf("the recorded accept rules only on decision findings and leaves BLOCKING findings open (%s), which no automatic accept passes: accept them, or continue for another round", strings.Join(keys, ", "))
+	detail := fmt.Sprintf("the recorded accept rules only on decision findings and leaves BLOCKING findings open (%s), which no automatic accept passes%s", strings.Join(keys, ", "), acceptOrContinueOffer)
 	if err := b.retireContinue(round); err != nil {
 		return "", shedengine.OutputPointer{}, fmt.Errorf("shedadapters: %s (%s): retire the accept decision of round %d held by open BLOCKING entries: %w; way forward: make the named path writable, then run `lym loom start`, which re-escalates the round", b.cfg.Name, bouncerEngineLabel, round, err)
 	}
@@ -322,29 +323,37 @@ func oneLine(text string) string {
 
 // answerRoute renders how the parent's answer to the decision findings is recorded before the outcome.
 // An open scope records each answer as a decision entry.
-// A closed scope rules a finding the record already asks for in scope and files every other call as a board note.
-// At or past the hard cap no further round exists to take a ruling, so a closed scope files every call as a note.
+// A closed scope still records a finding that asks only for a bug entry's no-test-seam or no-bug-fixed entry.
+// The decision verb takes those two after the scope closes.
+// It rules a finding the record already asks for in scope and files every other call as a board note.
+// At or past the hard cap no further round exists to take a ruling, so a closed scope files every other call as a note.
 func (b *Bouncer) answerRoute(round int) string {
 	if !b.cfg.ScopeClosed {
-		return fmt.Sprintf("Record the answer with `lym loom decision add %s`, then record the segment's outcome with exactly one of:", b.cfg.Slug)
+		return fmt.Sprintf("Record the answer with `lym loom decision add %s`.\nThe verbs that record the segment's outcome:", b.cfg.Slug)
 	}
-	calls := "Rule each finding the decision record already asks for in scope by passing its id to `--in-scope` on the continue verb below; the next round's fixer then takes it.\n" +
-		"File every other call"
+	calls := "Rule each finding the decision record already asks for in scope by passing its id to `--in-scope` on the continue verb below; the next round's fixer then takes it.\n"
 	if b.atHardCap(round) {
-		calls = "File every call"
+		calls = ""
 	}
-	return "The task's scope closed before this segment, so no decision enters the record, and `lym loom decision add` refuses.\n" +
-		calls + " as a board note for a new task with `lym board upsert` and kind note.\n" +
-		"Then record the segment's outcome with exactly one of:"
+	return "The task's scope closed before this segment, so `lym loom decision add` refuses every entry but a bug entry's.\n" +
+		fmt.Sprintf("Record a finding that asks only for a bug entry's `%s` or `%s` entry with `lym loom decision add %s --by parent`.\n", gateslot.NoTestSeamTitle, gateslot.NoBugFixedTitle, b.cfg.Slug) +
+		calls + "File every other call as a board note for a new task with `lym board upsert` and kind note.\n" +
+		"The verbs that record the segment's outcome:"
 }
 
 // decideVerbs renders the verb lines that record the segment's outcome for round.
 // Below the hard cap it offers continue and accept; at or past it, only accept.
+// A round at or past the hard cap that awaits the operator is offered no verb at full autonomy.
+// Its lines offer accept only once the level reads lower.
 // On a segment whose scope is closed the continue line names its --in-scope flag.
 func (b *Bouncer) decideVerbs(round int) string {
 	verbSuffix := ""
 	if b.cfg.Slug != "" {
 		verbSuffix = " " + b.cfg.Slug
+	}
+	if b.atHardCap(round) && b.awaitsOperator(round, b.escalationState(round, false)) {
+		return fmt.Sprintf("- none while `%s` is full or cannot be read: only the operator settles this round, so report back to your parent session\n"+
+			"- `lym loom circling accept%s`, once that level reads lower than full", autonomyKeyName, verbSuffix)
 	}
 	accept := fmt.Sprintf("- `lym loom circling accept%s` to proceed", verbSuffix)
 	if b.atHardCap(round) {

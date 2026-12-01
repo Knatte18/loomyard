@@ -279,8 +279,10 @@ func TestGoDriver_Settle(t *testing.T) {
 		// wantNotice is a line Notify must have received, and wantNoNotice a substring none of its lines may hold.
 		wantNotice   string
 		wantNoNotice string
-		wantHandBack bool
-		wantExit     Exit
+		// wantLinesHold, when set, holds one substring per line Notify received, in order.
+		wantLinesHold []string
+		wantHandBack  bool
+		wantExit      Exit
 		// wantOrder, when set, is the order of the parent notice, the lock release and the successor spawn.
 		wantOrder []string
 		// wantBuild, when set, is the build the last settle record names.
@@ -459,9 +461,11 @@ func TestGoDriver_Settle(t *testing.T) {
 			wantReportHas: map[int][]string{2: {"tackler_max_spawns: 0"}},
 		},
 		{
-			name:  "an arbiter off refusal at an awaiting stop with a notice still relays it",
-			steps: []func(*testing.T) []byte{awaiting("review is ready")}, escalation: true, orchRecorded: true, arbiterErr: errors.New("arbiter: arbiter_max_spawns: 0 turns the arbiter off"),
-			wantCalls: []string{"step", "arbiter:"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantNotifies: 1, wantHandBack: true, wantExit: ExitHandBack,
+			name:  "an arbiter off refusal at an awaiting stop with a notice relays it and tells the parent the arbiter did not judge the stop",
+			steps: []func(*testing.T) []byte{awaiting("review is ready")}, escalation: true, orchRecorded: true, arbiterErr: errors.New("arbiter: arbiter_max_spawns: 0 turns the arbiter off; way forward: report the stop to the run's parent in the stop report, and `lym loom status <run-id>` shows the stop; stopping its strand also failed"),
+			wantCalls: []string{"step", "arbiter:"}, wantActions: []string{shedrun.SettleHandBack}, wantReports: 2, wantParked: true, wantNotifies: 2, wantHandBack: true, wantExit: ExitHandBack,
+			wantReportHas: map[int][]string{2: {"The arbiter did not judge this stop (arbiter: arbiter_max_spawns: 0 turns the arbiter off; stopping its strand also failed)"}},
+			wantLinesHold: []string{"review is ready", "The arbiter did not judge this stop (arbiter: arbiter_max_spawns: 0 turns the arbiter off; stopping its strand also failed); decide it yourself"},
 		},
 		{
 			name:  "a resume whose consume is refused as moved is acted on as a new stop",
@@ -1322,6 +1326,9 @@ func TestGoDriver_Settle(t *testing.T) {
 			}
 			if notified != tt.wantNotifies {
 				t.Errorf("Notify reached %d times; want %d", notified, tt.wantNotifies)
+			}
+			if tt.wantLinesHold != nil && !slices.EqualFunc(lines, tt.wantLinesHold, strings.Contains) {
+				t.Errorf("Notify lines = %q; want them to hold %q in order", lines, tt.wantLinesHold)
 			}
 			if tt.wantNotice != "" && !slices.Contains(lines, tt.wantNotice) {
 				t.Errorf("Notify lines = %q; want one equal to %q", lines, tt.wantNotice)

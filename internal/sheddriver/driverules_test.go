@@ -85,6 +85,7 @@ func TestDecideDrive(t *testing.T) {
 		{name: "precondition halt on a changed build still hands back", stop: preconditionHaltStop, facts: driveFacts{BuildChanged: true}, want: driveActionHandBack},
 		{name: "blocked stop containing the precondition prefix past its start goes to the tackler", stop: Stop{OK: true, State: "blocked", LoopState: "blocked", Reason: "halted: " + preconditionHaltReason, CurrentProducer: "Plan-Write", HistoryLength: 3}, want: driveActionTackler},
 		{name: "awaiting with a pending escalation", stop: awaitingStop("a notice"), facts: driveFacts{EscalationPending: true}, want: driveActionArbiter},
+		{name: "awaiting with an escalation only the operator settles skips the arbiter", stop: awaitingStop("a notice"), facts: driveFacts{EscalationPending: true, AwaitsOperator: true}, want: driveActionRelayHandBack},
 		{name: "awaiting with a parent notice", stop: awaitingStop("a notice"), want: driveActionRelayHandBack},
 		{name: "awaiting with nothing to relay", stop: awaitingStop(""), want: driveActionHandBack},
 		{name: "blocked stop goes to the tackler", stop: blockedStop, want: driveActionTackler},

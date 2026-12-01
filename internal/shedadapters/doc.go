@@ -177,6 +177,10 @@
 // So does a BouncerConfig.FullAutonomy that answers true.
 // A spent budget over such an entry escalates with cause budget, so no automatic accept passes the round.
 // The escalation record also marks an escalation raised over an input that could not be read, and a red live gate.
+// It marks too a round only the operator settles, one that no accept or continue passes.
+// Such a round is at or past the hard cap while FullAutonomy answers true.
+// It also holds an open BLOCKING entry, a red live gate or an unread input.
+// That round's Reason, notice and brief name the operator's ways forward in place of an accept.
 // ReadEscalationFacts reads those marks.
 // It also reads the round's open BLOCKING entries and the BLOCKING findings its fixer deferred.
 // It reports too whether the segment's one continue past a spent budget is spent.
@@ -192,6 +196,7 @@
 // BuildRoundContext marks them on the next round's prior findings, so that round's fixer takes them.
 // BouncerConfig.ScopeClosed marks a segment after the task's scope closed.
 // Its decision escalation names that ruling and a board note in place of a decision-record entry.
+// The exception is a bug entry's no-test-seam or no-bug-fixed entry, which the record still takes.
 // A decision halt is a recorded accept held by a refusal at the budget and the hard cap.
 // It archives the judge outputs and halts the run with a Reason opening with DecisionHaltPrefix.
 // Drift-Verify opens the Reason of its decision halts with the same prefix.

@@ -120,7 +120,7 @@ Do not flag any of the following as a finding:
   A deviation from the amended board entry that the change description names as an unrecorded parent correction is never fixed by revert.
   File it as class `decision` at severity MEDIUM.
   Its fix text tells the fixer to leave the code in place and defer the finding to the run's parent, since its only sound change, a ruling on the correction, is the parent's and lies outside the fixer's write surface.
-  The record takes no new entry once this review has begun, so the parent files a correction the record lacks as a board note for a new task.
+  The record takes no new correction once this review has begun, so the parent files a correction the record lacks as a board note for a new task.
 - **A step that edits the task's own board entry, with a decision record alone.**
   A step that changes this task's own board entry's body or scope is a finding, because the run's board lock refuses such a change.
   A step writing another entry, the entry's status or its `run_settings`, or changing board-module code is not flagged by this bullet.

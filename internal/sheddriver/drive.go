@@ -203,6 +203,10 @@ type ArbiterSeam struct {
 	// BudgetEscalation reports whether the awaiting stop at producer is a review escalation of cause budget.
 	// The stop's class names such an escalation; nil marks none.
 	BudgetEscalation func(producer string) (bool, error)
+	// AwaitsOperator reports whether the awaiting stop at producer is a review escalation recorded as the operator's alone.
+	// Such a round is at or past its perch's hard cap and holds what no accept passes at full autonomy.
+	// The driver reads it only at full autonomy, and nil marks none.
+	AwaitsOperator func(producer string) (bool, error)
 	// FileNote files note on the board, creating it or rewriting the entry of the same slug.
 	// The driver calls it for an arbiter resume whose outcome carries a note, before the run goes on.
 	FileNote func(note ArbiterNote) error
@@ -781,10 +785,26 @@ func (d *goDriver) tackle(ctx context.Context, stop Stop) (next Stop, exit bool,
 	return Stop{}, true, d.handBackAs(stop, h, "the tackler handed the stop back")
 }
 
+// withoutHandBackClause returns text without its clause that sends the reader to the run's parent.
+// The clause runs to the next semicolon, and whatever follows is kept.
+func withoutHandBackClause(text string) string {
+	before, after, found := strings.Cut(text, "; "+HandBackWayForward)
+	if !found {
+		return text
+	}
+	if next := strings.Index(after, ";"); next >= 0 {
+		return before + after[next:]
+	}
+	return before
+}
+
 // arbitrate asks the arbiter to judge stop and acts on its verdict, holding any pause first.
 // A resume leaves the attempt the next step consumes;
 // at an awaiting stop it also leaves the outcome notice that step sends once it has consumed the attempt.
 // A refusal or a hand-on hands back, and at an awaiting stop relays its parent notice.
+// A refusal, a failed spawn among them, also asks the parent to decide the stop.
+// The question names why the arbiter did not judge it, so the parent learns of the failure at once.
+// It leaves out the error's way forward that sends its reader to that parent, and keeps the rest of the error.
 // With no arbiter wired it hands back at once, relaying the same notice.
 // The moved-run and spawn-record rules are the tackler's.
 func (d *goDriver) arbitrate(ctx context.Context, stop Stop, caseBriefPath string) (next Stop, exit bool, err error) {
@@ -812,7 +832,12 @@ func (d *goDriver) arbitrate(ctx context.Context, stop Stop, caseBriefPath strin
 		if settled, handOverErr := d.handOverOnNewerBoardCopy(ctx, stop, "arbiter", err); settled {
 			return Stop{}, true, handOverErr
 		}
-		return Stop{}, true, d.handBackAs(stop, driveHandBack{Relay: relay, Rules: []string{"the arbiter refused the stop: " + err.Error()}}, "the arbiter refused the stop")
+		h := driveHandBack{
+			Relay:    relay,
+			Question: fmt.Sprintf("The arbiter did not judge this stop (%s); decide it yourself and report the choice in the stop report.", withoutHandBackClause(err.Error())),
+			Rules:    []string{"the arbiter refused the stop: " + err.Error()},
+		}
+		return Stop{}, true, d.handBackAs(stop, h, "the arbiter refused the stop")
 	}
 	if outcome.AttemptDir != before {
 		d.settle(stop, shedrun.SettlerArbiter, shedrun.SettleSpawn, "arbiter spawned", fmt.Sprintf("attempt-%d", outcome.Attempt))
@@ -1037,6 +1062,13 @@ func (d *goDriver) facts(stop Stop) (driveFacts, error) {
 			logger.Warn("sheddriver: drive: the escalation's cause is unreadable; reading it as no budget escalation", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
 		}
 		facts.BudgetEscalation = budget && err == nil
+	}
+	if key.State == string(shedengine.StateAwaiting) && d.deps.Arbiter != nil && d.deps.Arbiter.AwaitsOperator != nil && d.level() == stopclass.LevelFull {
+		awaits, err := d.deps.Arbiter.AwaitsOperator(key.CurrentProducer)
+		if err != nil {
+			logger.Warn("sheddriver: drive: whether the escalation awaits the operator is unreadable; reading it as one the arbiter may judge", "run", d.deps.RunID, "row", key.CurrentProducer, "error", err)
+		}
+		facts.AwaitsOperator = awaits && err == nil
 	}
 	if key.State == string(shedengine.StateBlocked) && d.deps.Arbiter != nil && d.deps.Arbiter.JudgesFirst != nil {
 		// A status-built stop carries the halt text in Error.

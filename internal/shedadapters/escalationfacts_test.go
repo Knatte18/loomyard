@@ -242,6 +242,14 @@ func TestReadEscalationFacts(t *testing.T) {
 			want:      standard(func(f *EscalationFacts) { f.LiveRed = true }),
 		},
 		{
+			name: "a record marked as awaiting the operator reports it",
+			layout: func(t *testing.T, dir string) {
+				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{awaitsOperator: true})
+			},
+			wantFound: true,
+			want:      standard(func(f *EscalationFacts) { f.AwaitsOperator = true }),
+		},
+		{
 			name: "a record without the input marks reads as unread",
 			layout: func(t *testing.T, dir string) {
 				writeFactsRound(t, dir, 1, EscalationBudget, escalationState{})

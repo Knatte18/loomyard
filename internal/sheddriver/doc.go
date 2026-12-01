@@ -35,6 +35,8 @@
 //   - a blocked stop whose reason starts with the bounce-budget-exhausted prefix:
 //     re-step within the settlement table's bound, which grants one more budget, and hand back past it;
 //   - a blocked stop whose reason starts with the precondition-unmet prefix: hand back;
+//   - at full autonomy, an awaiting review escalation `ArbiterSeam.AwaitsOperator` marks as the operator's alone:
+//     relay the notice and hand back under the operator-step class, with no arbiter;
 //   - an awaiting stop the arbiter would admit: the arbiter decides;
 //   - an awaiting stop with a parent notice: relay the notice and hand back;
 //   - any other awaiting stop: hand back;
@@ -133,6 +135,8 @@
 // While a batten watches the run, the batten announces a plain stop.
 // The driver still names a blocked stop the tackler or the arbiter was asked to judge.
 // Batten still sends its own notice once the run parks, so the parent hears both at such a stop.
+// An arbiter call that fails, as when the arbiter does not start, hands back with a question to the parent.
+// The question names why the arbiter did not judge the stop, and goes beside any parent notice relayed.
 // A done run that reported friction `failed` is reported but never parked.
 //
 // # The tackler

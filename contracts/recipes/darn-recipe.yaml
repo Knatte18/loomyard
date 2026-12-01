@@ -190,7 +190,9 @@ producers:
       escalate_decisions: true
       # scope_closed says the segment runs after the task's scope closed at its first round, so a
       # decision escalation is answered by ruling findings in scope or filing a note, never by a
-      # decision-record entry, which "lym loom decision add" refuses here.
+      # decision-record entry, which "lym loom decision add" refuses here. The one exception is a
+      # finding that asks only for a bug entry's "No test seam" or "No bug fixed" entry, which the
+      # verb still takes.
       scope_closed: true
       # blocking_escalates escalates a spent budget with an open BLOCKING finding, for the arbiter or the
       # run's parent to settle, instead of passing it to the auto-accept; a finding the fixer

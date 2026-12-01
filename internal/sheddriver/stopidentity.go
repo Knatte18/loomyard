@@ -33,6 +33,7 @@ type StopRecordPaths struct {
 // A stop of a class the rule table settles within the table's bound keeps that class, re-stepped or handed back.
 // Otherwise a network failure and a re-step of an interrupted step are waits outside the table,
 // and an awaiting stop that is no review escalation is a wait by design.
+// A review escalation that awaits the operator alone is an operator step, whatever its cause.
 func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Class {
 	state := stop.Key().State
 	switch {
@@ -50,6 +51,8 @@ func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Clas
 		return stopclass.ClassLanding
 	case budgetExhausted(stop):
 		return stopclass.ClassBounceBudget
+	case state == string(shedengine.StateAwaiting) && facts.AwaitsOperator:
+		return stopclass.ClassOperatorStep
 	// The cause decides before eligibility does, so an admitted budget escalation keeps its own class.
 	case state == string(shedengine.StateAwaiting) && facts.BudgetEscalation:
 		return stopclass.ClassBudgetEscalation
@@ -134,7 +137,8 @@ func (d *goDriver) trackStop(stop Stop, class stopclass.Class) {
 
 // ensureTracked gives stop an identity when the driver reached it without deciding it, as a hand-back of a failure does.
 // A stop this driver already tracks keeps its identity and class, and a stop with no state gets none.
-// A stop it takes over from the record keeps a recorded escalation class, since that class rests on facts not read here.
+// A stop it takes over from the record keeps a recorded escalation or operator-step class.
+// Those classes rest on facts not read here.
 // Any other recorded class is classified afresh, so a class this binary does not know is never read.
 func (d *goDriver) ensureTracked(stop Stop) {
 	key := stop.Key()
@@ -144,7 +148,7 @@ func (d *goDriver) ensureTracked(stop Stop) {
 	d.loadStops()
 	if d.stops.Open && d.stops.Stop.StopKey == key {
 		switch stopclass.Class(d.stops.Stop.Class) {
-		case stopclass.ClassReviewEscalation, stopclass.ClassBudgetEscalation:
+		case stopclass.ClassReviewEscalation, stopclass.ClassBudgetEscalation, stopclass.ClassOperatorStep:
 			d.tracked, d.trackedKey = true, key
 			return
 		}

@@ -29,4 +29,4 @@ A `continue` runs another round whose fresh reviewers re-review the artifact, so
 
 {{.decide_verbs}}
 
-Then resume the run with `lym loom resume`.
+After a circling verb, resume the run with `lym loom resume`.

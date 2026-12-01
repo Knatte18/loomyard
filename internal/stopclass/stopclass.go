@@ -39,7 +39,8 @@ const (
 	// ClassOwnerHalt is a halt for the run's owner machine or a takeover.
 	ClassOwnerHalt Class = "owner-halt"
 	// ClassOperatorStep is a step only the operator can take, or a halt with no settling action open.
-	// The orch classifies it.
+	// The orch classifies it, with one exception that the driver classes itself.
+	// The exception is a review escalation at full autonomy that no accept or continue passes.
 	ClassOperatorStep Class = "operator-step"
 	// ClassUnnamed is a stop no other class names, which the stop tackler takes first.
 	ClassUnnamed Class = "unnamed"

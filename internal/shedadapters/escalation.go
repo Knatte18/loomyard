@@ -41,13 +41,15 @@ func (c EscalationCause) valid() bool {
 var ErrEscalationMalformed = errors.New("shedadapters: escalation record is malformed")
 
 // escalationHeader mirrors an escalation file's YAML frontmatter.
-// Unreadable and LiveRed carry the round's escalationState.
-// Every record is written with both keys, so a nil one marks a record that never recorded the state.
+// Unreadable, LiveRed and AwaitsOperator carry the round's escalationState.
+// Every record is written with the first two keys, so a nil one marks a record that never recorded the state.
+// AwaitsOperator is written only when set, so a record that lacks it awaits no operator.
 type escalationHeader struct {
-	Round      int    `yaml:"round"`
-	Cause      string `yaml:"cause"`
-	Unreadable *bool  `yaml:"unreadable"`
-	LiveRed    *bool  `yaml:"live_red"`
+	Round          int    `yaml:"round"`
+	Cause          string `yaml:"cause"`
+	Unreadable     *bool  `yaml:"unreadable"`
+	LiveRed        *bool  `yaml:"live_red"`
+	AwaitsOperator bool   `yaml:"awaits_operator,omitempty"`
 }
 
 // escalationState is what the Bouncer knew of a round's inputs when it escalated the round.
@@ -57,6 +59,9 @@ type escalationState struct {
 	unreadable bool
 	// liveRed reports that the round's live gate was red.
 	liveRed bool
+	// awaitsOperator reports that only the operator settles the round:
+	// it is at or past the hard cap in a run at full autonomy and holds what no accept passes there.
+	awaitsOperator bool
 }
 
 // writeEscalation writes round's escalation brief file and, when notice is non-empty, its parent notice file.
@@ -66,7 +71,7 @@ func writeEscalation(runDir string, round int, cause EscalationCause, brief, not
 	if !cause.valid() {
 		return fmt.Errorf("shedadapters: escalation cause must be %q, %q, %q, %q or %q, got %q", EscalationCircling, EscalationBudget, EscalationHardCap, EscalationDecision, EscalationStalemate, cause)
 	}
-	headerBytes, err := yaml.Marshal(escalationHeader{Round: round, Cause: string(cause), Unreadable: &state.unreadable, LiveRed: &state.liveRed})
+	headerBytes, err := yaml.Marshal(escalationHeader{Round: round, Cause: string(cause), Unreadable: &state.unreadable, LiveRed: &state.liveRed, AwaitsOperator: state.awaitsOperator})
 	if err != nil {
 		return fmt.Errorf("bouncer: render escalation frontmatter: %w", err)
 	}

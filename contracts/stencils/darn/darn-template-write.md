@@ -50,7 +50,7 @@ Check whether landed work, another board entry or another run overtook or contra
 - Read `lym board list`, every entry that touches the task and every board note titled `Decision for {{.slug}}:` for it, and `lym loom peers` for the runs in flight and the parent's commits since the fork.
 - An ordinary misalignment you settle yourself.
 - When the entry is plainly outdated, and no `Added after Discussion` entry in the record answers it, you stop:
-  - The exception: once a Code-Review round has run on this task, its scope is closed and the record takes no new entry.
+  - The exception: once a Code-Review round has run on this task, its scope is closed and the record takes no correction of the entry.
     A parent's answer, or a `Decision for {{.slug}}:` note, that says the scope is closed and the call is filed for a new task settles the point:
     make what the record as it stands asks, leave the filed part to that task, and name the note in the change description's design decisions.
   - With a parent, send it a message with `lym creel post --parent --expect-reply "<text>"` naming what overtook or contradicts the entry.

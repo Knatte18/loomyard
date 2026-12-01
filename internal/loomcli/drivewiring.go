@@ -147,6 +147,7 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 // So the arbiter, not the tackler, judges these stops first:
 // a blocked stop at the webster row and a landing escalate, before either reaches the parent.
 // No other stop is marked.
+// An undecided review escalation its Bouncer recorded as the operator's alone is marked for the driver to relay at once.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
 	seam := shedarbiter.Seam(arbiterDeps, runID, func(producer string) bool {
 		return arbiterstop.EscalationEligible(producer, arbiterDeps.Stop)
@@ -160,6 +161,13 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 		}
 		cause, _, pending, err := arbiterDeps.Stop.PendingEscalation(producer)
 		return pending && cause == shedadapters.EscalationBudget, err
+	}
+	seam.AwaitsOperator = func(producer string) (bool, error) {
+		if arbiterDeps.Stop.EscalationFacts == nil {
+			return false, nil
+		}
+		facts, found, err := arbiterDeps.Stop.EscalationFacts(producer)
+		return found && facts.Decision == "" && facts.AwaitsOperator, err
 	}
 	return seam
 }

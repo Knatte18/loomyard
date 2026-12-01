@@ -397,9 +397,16 @@ var BouncerFragmentDecideOpen []byte
 
 // BouncerFragmentDecideCapped is the Bouncer's shipped-default decide step of the escalation brief:
 // it applies to a round at or past its perch's hard cap and fills the brief's decide_options marker.
+// A round only the operator settles takes another fragment.
 //
 //go:embed bouncer/bouncer-fragment-decide-capped.md
 var BouncerFragmentDecideCapped []byte
+
+// BouncerFragmentDecideOperator is the Bouncer's shipped-default decide step of the escalation brief:
+// it applies to a round only the operator settles and fills the brief's decide_options marker.
+//
+//go:embed bouncer/bouncer-fragment-decide-operator.md
+var BouncerFragmentDecideOperator []byte
 
 // BouncerFragmentDecision is the Bouncer's shipped-default decision detail of the escalation brief:
 // it fills the brief's cause_detail marker for cause decision.
@@ -1041,6 +1048,7 @@ var entries = []registryEntry{
 	{"bouncer-template-escalation", &BouncerTemplateEscalation},
 	{"bouncer-fragment-decide-open", &BouncerFragmentDecideOpen},
 	{"bouncer-fragment-decide-capped", &BouncerFragmentDecideCapped},
+	{"bouncer-fragment-decide-operator", &BouncerFragmentDecideOperator},
 	{"bouncer-fragment-decision", &BouncerFragmentDecision},
 	{"bouncer-fragment-parent-review", &BouncerFragmentParentReview},
 	{"bouncer-template-parent-notice", &BouncerTemplateParentNotice},

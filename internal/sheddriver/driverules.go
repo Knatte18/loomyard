@@ -185,6 +185,9 @@ type driveFacts struct {
 	EscalationPending bool
 	// BudgetEscalation is true when the awaiting stop is a review escalation of cause budget.
 	BudgetEscalation bool
+	// AwaitsOperator is true when the run is at full autonomy and two things hold of the awaiting stop.
+	// It is a review escalation, and its Bouncer recorded it as the operator's alone.
+	AwaitsOperator bool
 	// Watched is true when a live batten watches the run.
 	Watched bool
 	// BuildChanged is true when the on-disk build differs from the last step's.
@@ -294,6 +297,8 @@ func decideDrive(stop Stop, facts driveFacts) driveDecision {
 		return driveDecision{Action: driveActionHandBack, Rule: "a bounce-budget-exhausted halt past the settlement table's bound: hand back"}
 	case preconditionUnmet(stop):
 		return driveDecision{Action: driveActionHandBack, Rule: "a precondition-unmet halt: hand back, no tackler settles it"}
+	case state == string(shedengine.StateAwaiting) && facts.AwaitsOperator:
+		return driveDecision{Action: driveActionRelayHandBack, Rule: "a review escalation at or past its perch's hard cap that no accept passes at full autonomy: relay it to the operator, with no arbiter"}
 	case state == string(shedengine.StateAwaiting) && facts.EscalationPending:
 		return driveDecision{Action: driveActionArbiter, Rule: "an awaiting review escalation: the arbiter decides"}
 	case state == string(shedengine.StateAwaiting) && stop.ParentNotice != "":

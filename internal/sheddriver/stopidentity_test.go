@@ -286,6 +286,13 @@ func handsOnArbiter(pending, budget bool, budgetErr error) *ArbiterSeam {
 	}
 }
 
+// awaitsOperatorArbiter is a hands-on arbiter at a budget escalation its Bouncer recorded as the operator's alone.
+func awaitsOperatorArbiter() *ArbiterSeam {
+	seam := handsOnArbiter(true, true, nil)
+	seam.AwaitsOperator = func(string) (bool, error) { return true, nil }
+	return seam
+}
+
 // newerBuildSeam is a hand-over seam that reads a changed build.
 // readableOnce makes the on-disk build unreadable after its first reading.
 func newerBuildSeam(readableOnce bool) *HandOverSeam {
@@ -339,6 +346,10 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 		{name: "a budget escalation", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, true, nil),
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "a budget escalation the arbiter admits keeps its cause's class", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(true, true, nil),
+			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
+		{name: "an escalation only the operator settles reaches the operator at full autonomy", level: stopclass.LevelFull, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
+			wantClass: stopclass.ClassOperatorStep, wantSettle: "operator", wantHalts: 1, wantIndex: historyIndex(1)},
+		{name: "below full autonomy such an escalation keeps its cause's class", level: stopclass.LevelOn, envelope: awaitingEnvelope, status: awaiting, arbiter: awaitsOperatorArbiter(),
 			wantClass: stopclass.ClassBudgetEscalation, wantSettle: "orch", wantHalts: 1, wantIndex: historyIndex(1)},
 		{name: "an awaiting stop that is no escalation is a wait by design", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, false, nil), wantIndex: historyIndex(1)},
 		{name: "an unreadable escalation cause reads as no budget escalation", envelope: awaitingEnvelope, status: awaiting, arbiter: handsOnArbiter(false, true, errors.New("unreadable")), wantIndex: historyIndex(1)},
@@ -408,25 +419,37 @@ func TestGoDriver_HandBackClassOfAStop(t *testing.T) {
 }
 
 // TestGoDriver_RestartKeepsARecordedEscalationClass pins the class of an escalation a restarted driver cannot read.
-// The driver hands the open escalation back under the class the stop record holds.
+// The driver hands the open escalation back under the class the stop record holds, an operator step among them.
 func TestGoDriver_RestartKeepsARecordedEscalationClass(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	root := t.TempDir()
-	key := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "awaiting"}
-	seedHaltRecords(t, root, &shedrun.StopRecord{Stop: shedrun.RecordedStop{ID: "seeded-1", StopKey: key, HistoryIndex: historyIndex(1), Class: string(stopclass.ClassReviewEscalation)}, Open: true, Opened: 1}, nil)
-
-	outcome := driveHaltRun(t, root, haltRun{initial: haltStatus(shedengine.StateAwaiting, shedengine.Awaiting), openAttemptsErr: errors.New("attempts unreadable"), level: stopclass.LevelOff})
-
-	last := outcome.settle[len(outcome.settle)-1]
-	if last.Action != shedrun.SettleHandBack || last.Class != string(stopclass.ClassReviewEscalation) {
-		t.Errorf("last settle record = %+v; want a hand-back of class review-escalation", last)
+	tests := []struct {
+		name  string
+		class stopclass.Class
+	}{
+		{name: "a review escalation", class: stopclass.ClassReviewEscalation},
+		{name: "an operator step", class: stopclass.ClassOperatorStep},
 	}
-	want := shedengine.HaltFacts{Class: string(stopclass.ClassReviewEscalation), Settle: "orch", HaltsAtRow: 1, Halt: "Build/seeded-1"}
-	if outcome.record.Stop.Facts != want {
-		t.Errorf("facts on the stop record = %+v; want %+v", outcome.record.Stop.Facts, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			key := StopKey{CurrentProducer: "Build", HistoryLength: 2, State: "awaiting"}
+			seedHaltRecords(t, root, &shedrun.StopRecord{Stop: shedrun.RecordedStop{ID: "seeded-1", StopKey: key, HistoryIndex: historyIndex(1), Class: string(tt.class)}, Open: true, Opened: 1}, nil)
+
+			outcome := driveHaltRun(t, root, haltRun{initial: haltStatus(shedengine.StateAwaiting, shedengine.Awaiting), openAttemptsErr: errors.New("attempts unreadable"), level: stopclass.LevelOff})
+
+			last := outcome.settle[len(outcome.settle)-1]
+			if last.Action != shedrun.SettleHandBack || last.Class != string(tt.class) {
+				t.Errorf("last settle record = %+v; want a hand-back of class %s", last, tt.class)
+			}
+			want := shedengine.HaltFacts{Class: string(tt.class), Settle: "orch", HaltsAtRow: 1, Halt: "Build/seeded-1"}
+			if outcome.record.Stop.Facts != want {
+				t.Errorf("facts on the stop record = %+v; want %+v", outcome.record.Stop.Facts, want)
+			}
+			checkHandBackStamp(t, outcome)
+		})
 	}
-	checkHandBackStamp(t, outcome)
 }
 
 // TestGoDriver_FailedArbiterAttemptKeepsTheEscalation pins the hand-back when the arbiter's attempt is refused.
