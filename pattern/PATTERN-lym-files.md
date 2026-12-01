@@ -112,7 +112,8 @@ They own the platform difference between link kinds.
 
 - `CreateDirLink` links a directory, a junction on Windows and a symlink elsewhere.
 - `CreateFileLink` links a file as a symlink, and refuses on Windows, where a file symlink needs elevated privileges.
-- The scan in `cmd/lym/fslinkonly_test.go` parses every production Go file of the module, `tools/` included.
+- The scan in `internal/fslink/linkcalls_enforcement_test.go` parses every production Go file of the module, `tools/` included.
+  It sits in that package's small test binary rather than `cmd/lym`'s, so every task gate's guard step runs it.
   It reports each `os.Symlink` or `os.Link` call outside `internal/fslink`, under any name the file binds `os` to.
   A dot import of `os` binds no name, so the scan reports the import line itself.
 - The scan's allowlist is keyed `<file>:<call>` and admits one call with a reason.

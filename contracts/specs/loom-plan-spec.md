@@ -338,7 +338,8 @@ so a plan names no gate, tier list or target list.
 
 - **Per card.** The fork runs `lym gate test --gate card --card <card id>`.
   The call computes the card's packages from the plan and runs every tier the key lists over them alone.
-  It runs the lints the key lists, and no `//lym:guard` test outside those packages.
+  It then runs the `//lym:guard` tests of the tiers the key lists, and the lints the key lists.
+  A higher tier's `//lym:guard` tests wait for the batch gate.
   It does not test the rest of the module or the tiers the key leaves out,
   and a passing call names the declared tiers it did not run.
 - **Per batch.** The fork runs `lym gate test --gate batch` after its last card.
@@ -346,7 +347,7 @@ so a plan names no gate, tier list or target list.
   Its tier0 run holds the packages that depend on the cards' packages;
   each tier above tier0 that does not cover tier0 runs the cards' packages alone.
   A tier that runs whole is not narrowed.
-  It then runs the `//lym:guard` tests its listed runs leave out.
+  It then runs every `//lym:guard` test its listed runs leave out.
 - **Per plan.** The `webster` gate runs once, a must-pass gate on Merriam that sends a failure back to Merriam.
 - Tier 3 tests drive a real LLM or a real desktop session; no gate runs them.
 

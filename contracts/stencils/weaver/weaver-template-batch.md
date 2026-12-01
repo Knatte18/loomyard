@@ -124,7 +124,8 @@ The hub's tiers and gate lists follow:
 Run it once after the last card's commit, as a foreground Bash call, and fix what it reports.
 It runs every card's own packages together, so a later card's change that breaks an earlier card's tests shows there.
 A failure in them is yours to fix even when an earlier batch caused it.
-The packages that depend on your cards' packages, the repository's guard tests and the main packages are not yours to run:
+It runs the repository's guard tests of its own tiers too, so a break of one is yours to fix.
+The packages that depend on your cards' packages, a higher tier's guard tests and the main packages are not yours to run:
 the plan-level verify runs them once, after the last batch.
 A gate call that exits with code `75` and answers `done: false` is not a failure: run the same command again.
 

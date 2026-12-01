@@ -639,7 +639,7 @@ func TestGateTest_Scopes(t *testing.T) {
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--card", "1", "--tier", "1"), scoped, []string{"."}, guardInvocation)
 	})
 
-	t.Run("--gate batch runs tier1 over the cards' and main packages alone, with their own watch skip, and its guard step takes a dependent's tier1 guard, unless tier1 covers tier0; --gate card runs every tier over the cards' packages alone and no guard step", func(t *testing.T) {
+	t.Run("--gate batch runs tier1 over the cards' and main packages alone, with their own watch skip, and its guard step takes a dependent's tier1 guard, unless tier1 covers tier0; --gate card runs every tier over the cards' packages alone and the guard tests of its tiers", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
 		// A watched test runs when its own file changed, so this file sits at the merge base.
@@ -678,10 +678,15 @@ func TestGateTest_Scopes(t *testing.T) {
 		if want := "gate test: --gate batch runs tier1 over the cards' packages alone, not the packages that depend on them"; !strings.Contains(batch.stdout.String(), want) {
 			t.Errorf("stdout = %q; want it to hold %q", batch.stdout.String(), want)
 		}
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"./lib"}, []string{"."})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"./lib"}, []string{"."},
+			[]string{"./consumer", "./guardpkg", "-run", "^(TestConsumerTierZeroGuard|TestGuard)$"}, []string{"./consumer", "-run", "^(TestConsumerGuard)$"})
 
 		writeCardKeys(true)
 		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "batch", "--card", "1"), scoped, nested, guardInvocation)
+		// The kept tier1 covers tier0, so the guard step takes the guard tests of both.
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 4 }\n")
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."},
+			[]string{"./consumer", "./guardpkg", "-run", "^(TestConsumerTierZeroGuard|TestGuard)$"}, []string{"./consumer", "-run", "^(TestConsumerGuard)$"})
 	})
 
 	t.Run("a computed scope runs an impacted package's guard in the guard step unless a listed tier is or covers its tier", func(t *testing.T) {
@@ -896,7 +901,7 @@ func TestGateTest_Scopes(t *testing.T) {
 		if want := "gate test: tier1, tier2, tier3, tier5, tier6, tier7" + notRunSuffix + "\n"; !strings.Contains(g.stdout.String(), want) {
 			t.Errorf("stdout = %q; want the line %q, which names tier1 since its vet run does not run the tier", g.stdout.String(), want)
 		}
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."})
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1"), []string{"./lib"}, []string{"."}, []string{"vet", "-tags", "tier1", "./lib"}, []string{"vet", "-tags", "tier1", "."}, guardInvocation)
 		f.requireFree(t)
 	})
 
@@ -973,16 +978,16 @@ func TestGateTest_Scopes(t *testing.T) {
 		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "card"), `"card"`, "--card <id>", "way forward")
 	})
 
-	t.Run("--gate card runs the cards' packages alone with no guard step, says so and records the key", func(t *testing.T) {
+	t.Run("--gate card runs the cards' packages alone and the guard tests of its own tiers, says so and records the key; --guards adds a higher tier's", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
-		f.edit(t, "docs/note.md", "a dirtying note\n")
+		f.edit(t, "guardpkg/g1_test.go", "//go:build tier1\n\npackage guardpkg\n\nimport \"testing\"\n\n//lym:guard\nfunc TestTierOneGuard(t *testing.T) {}\n")
 		g := f.gate(t, f.pair, nil, "--gate", "card", "--card", "1")
-		f.wantArgs(t, g, []string{"./lib"}, []string{"."})
+		f.wantArgs(t, g, []string{"./lib"}, []string{"."}, guardInvocation)
 		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "card" || run.GateKey != "card" {
 			t.Errorf("tier0 run record = %+v; want the card scope form and gate key card", run)
 		}
-		if want := "gate test: --gate card runs the cards' packages alone and no guard step; --gate batch runs the packages that depend on them and the guard step\n"; !strings.Contains(g.stdout.String(), want) {
+		if want := "gate test: --gate card runs the cards' packages alone and the guard tests of tier0; --gate batch runs the packages that depend on them and every guard test\n"; !strings.Contains(g.stdout.String(), want) {
 			t.Errorf("stdout = %q; want the line %q", g.stdout.String(), want)
 		}
 		if want := "gate test: tier1, tier2, tier3, tier5, tier6, tier7" + notRunSuffix + "\n"; !strings.Contains(g.stdout.String(), want) {
@@ -990,7 +995,7 @@ func TestGateTest_Scopes(t *testing.T) {
 		}
 		// A tree of its own, so the previous green run is not carried over it.
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 4 }\n")
-		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1", "--guards"), []string{"./lib"}, []string{"."}, guardInvocation)
+		f.wantArgs(t, f.gate(t, f.pair, nil, "--gate", "card", "--card", "1", "--guards"), []string{"./lib"}, []string{"."}, guardInvocation, []string{"./guardpkg", "-run", "^(TestTierOneGuard)$"})
 	})
 
 	t.Run("--card with --main-packages adds the module's main packages to the card's packages", func(t *testing.T) {

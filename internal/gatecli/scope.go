@@ -74,8 +74,11 @@ type scope struct {
 	// A tier it does not name takes whole and modules.
 	tiers map[int]tierScope
 	// guardStep means the scope form plans a guard step: a computed, --base or --card scope under the go scoper.
-	// A --card scope under the card key plans none.
 	guardStep bool
+	// guardTiers are the tiers whose guard tests the guard step takes; nil takes every tier.
+	// A --card scope under the card key takes the tiers its listed runs are or cover, unless the call has --guards,
+	// so a card's gate runs the cheap repository-wide guards and leaves a higher tier's guards to the batch gate.
+	guardTiers []int
 	// guardDir is the run directory of that guard step, relative to the worktree root.
 	// Empty means the directory of each guard group's own tier.
 	guardDir string
@@ -133,12 +136,7 @@ func isMarkedCall(cfg gateslot.Config, request testRequest) bool {
 // skippedInside returns the guard tests of inside whose tier is none of numbers, nor a tier one of them covers.
 // The runs of numbers leave such a test out although its package is in their set, so the guard step takes it.
 func skippedInside(cfg gateslot.Config, numbers []int, inside map[string][]impactset.GuardTest) map[string][]impactset.GuardTest {
-	run := slices.Clone(numbers)
-	for _, number := range numbers {
-		if tier, err := cfg.Tier(number); err == nil {
-			run = append(run, tier.Covers...)
-		}
-	}
+	run := runTiers(cfg, numbers)
 	left := map[string][]impactset.GuardTest{}
 	for dir, tests := range inside {
 		for _, test := range tests {
@@ -148,6 +146,17 @@ func skippedInside(cfg gateslot.Config, numbers []int, inside map[string][]impac
 		}
 	}
 	return left
+}
+
+// runTiers returns numbers followed by every tier one of them covers: the tiers whose tests the runs of numbers run.
+func runTiers(cfg gateslot.Config, numbers []int) []int {
+	run := slices.Clone(numbers)
+	for _, number := range numbers {
+		if tier, err := cfg.Tier(number); err == nil {
+			run = append(run, tier.Covers...)
+		}
+	}
+	return run
 }
 
 // computeScope returns the scope of request over the worktree at root, for the config cfg.
@@ -173,7 +182,9 @@ func skippedInside(cfg gateslot.Config, numbers []int, inside map[string][]impac
 // It leaves the guard tests to the module scan, as a whole tier does.
 // A set that cannot be narrowed falls back to whole, naming the reason on request.stderr.
 // A --card scope is the cards' packages per module.
-// Under the card key it holds them alone at every tier, plans no guard step and says so on request.stderr.
+// Under the card key it holds them alone at every tier.
+// Its guard step takes only the guard tests of the tiers its listed runs are or cover.
+// It takes every guard test when request.guards asks for them, and says so on request.stderr.
 // Otherwise it holds every package of that module whose build or tests reach one of them too.
 // With request.mainPackages it also holds every package main of tier0's module, listed once.
 // Under the batch key, each listed tier above tier0 that does not cover tier0 runs the cards' packages alone.
@@ -251,8 +262,8 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 				return scope{}, fmt.Errorf("gate test: --%s cannot list the main packages of the module at %s: %w; way forward: fix the module until \"go list ./...\" succeeds there, then re-run the same command", gateslot.MainPackagesFlag, mainsDir, err)
 			}
 		}
-		// The batch key's call after the batch's last card runs the dependent packages and the guard step,
-		// so the card key's call leaves both to it.
+		// The batch key's call after the batch's last card runs the dependent packages and every guard test,
+		// so the card key's call leaves the dependents and a higher tier's guard tests to it.
 		ownOnly := request.gate == gateslot.CardGateKey
 		modules := make([]moduleTargets, len(cardModules))
 		own := make([]moduleTargets, len(cardModules))
@@ -265,9 +276,14 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		}
 		modules = withMainPackages(modules, mainsDir, mains)
 		own = withMainPackages(own, mainsDir, mains)
-		sc := scope{form: form, modules: modules, guardStep: !ownOnly, guardDir: tier0.Dir, tagTiers: tagTiers(cfg, root, modules)}
+		sc := scope{form: form, modules: modules, guardStep: true, guardDir: tier0.Dir, tagTiers: tagTiers(cfg, root, modules)}
 		if ownOnly {
-			printLine(request.stderr, fmt.Sprintf("gate test: --gate %s runs the cards' packages alone and no guard step; --gate %s runs the packages that depend on them and the guard step", request.gate, gateslot.BatchGateKey))
+			guardsRun := "every guard test"
+			if !request.guards {
+				sc.guardTiers = slices.Compact(slices.Sorted(slices.Values(runTiers(cfg, keptTiers(cfg, request)))))
+				guardsRun = "the guard tests of " + tierNames(sc.guardTiers)
+			}
+			printLine(request.stderr, fmt.Sprintf("gate test: --gate %s runs the cards' packages alone and %s; --gate %s runs the packages that depend on them and every guard test", request.gate, guardsRun, gateslot.BatchGateKey))
 		}
 		ownTiers := ownPackageTiers(cfg, request)
 		var ownSkip []string
@@ -765,6 +781,7 @@ func guardScanDir(cfg gateslot.Config, request testRequest, sc scope) (string, e
 // Those are the guard tests outside every package in which a listed run runs tests of their tier.
 // It scans the module at sc.guardDir.
 // A whole scope and an explicit-targets scope hold no package of that module, so every guard test counts as left out.
+// A guard test of a tier outside sc.guardTiers is dropped, when the scope names those tiers.
 // It scans the guard packages for `//lym:watch` markers too.
 // When the scope read its changes, it drops each watched guard test those changes leave alone.
 // A scan error is returned as the refusal.
@@ -777,6 +794,9 @@ func scanGuards(sc scope, root string) (scope, error) {
 	leftOut := map[string][]impactset.GuardTest{}
 	for dir, tests := range all {
 		for _, test := range tests {
+			if sc.guardTiers != nil && !slices.Contains(sc.guardTiers, test.Tier) {
+				continue
+			}
 			if !sc.listedPackages[test.Tier][path.Clean(dir)] {
 				leftOut[dir] = append(leftOut[dir], test)
 			}

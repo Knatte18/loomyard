@@ -126,7 +126,9 @@ Bound: a forged value misleads only an ungated raw run, since `lym gate test` se
 
 - A test that reads repository files outside its own package directory carries `//lym:guard`.
   The marker sits directly above the test's `func Test…` line, the way `//testtiming:keep` sits above a kept test.
-- The `card` gate key's call plans no guard step: the `batch` key's call after the batch's last card runs it.
+- The `card` gate key's guard step runs only the guard tests of the tiers the key lists or they cover.
+  A card's break of a cheap repository-wide guard so fails its own gate, before its commit.
+  The `batch` key's call after the batch's last card runs every guard test, a higher tier's included.
 - A narrowed gate's guard step runs every marked test by name under its file's tier, whatever the impacted set.
   A guard's result depends on files no import edge names.
   It runs a marked test inside the impacted set too when no listed tier is or covers that test's tier.

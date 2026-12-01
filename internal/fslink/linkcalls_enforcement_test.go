@@ -1,8 +1,9 @@
-// fslinkonly_test.go enforces `PATTERN-lym-files`:
+// linkcalls_enforcement_test.go enforces `PATTERN-lym-files`:
 // no production Go file outside internal/fslink calls `os.Symlink` or `os.Link` unless allowlisted.
-// A link is created through fslink.CreateDirLink.
+// A link is created through fslink.CreateDirLink or fslink.CreateFileLink.
+// The scan lives in this package's small test binary, so every task gate can afford to run it.
 
-package main
+package fslink_test
 
 import (
 	"fmt"
@@ -28,6 +29,23 @@ var allowedLinkCalls = []scankit.Entry{
 
 // fslinkDir is the link package's own directory, whose files make the raw link calls.
 const fslinkDir = "internal/fslink/"
+
+// osImportName returns the name file binds the os package to, or "" when it imports os blank, dot or not at all.
+func osImportName(file *ast.File) string {
+	for _, imp := range file.Imports {
+		if strings.Trim(imp.Path.Value, `"`) != "os" {
+			continue
+		}
+		if imp.Name == nil {
+			return "os"
+		}
+		if imp.Name.Name == "_" || imp.Name.Name == "." {
+			return ""
+		}
+		return imp.Name.Name
+	}
+	return ""
+}
 
 // linkCallFailures walks the production Go files under opts.
 // It returns a failure line for each osName.Symlink or osName.Link call outside internal/fslink.
@@ -77,7 +95,6 @@ func linkCallFailures(t *testing.T, opts scankit.Options, allow *scankit.Allowli
 // Calls named in allowedLinkCalls are exempt.
 //
 //lym:guard
-//lym:only parent-align finalize
 func TestFslinkOnly_NoRawLinkCalls(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
