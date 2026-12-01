@@ -53,7 +53,7 @@ func newGoneRig(t *testing.T, slug string, startTidy *TidyState) *goneRig {
 	}
 	r.h.deps.Log = func(path, line string, rotate bool) { _ = AppendLog(path, line, rotate) }
 	r.h.deps.PrimeTidyShuttle = r.shuttle
-	r.h.deps.Watch = func() (<-chan struct{}, func(), error) { return r.events, func() {}, nil }
+	r.h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) { return r.events, nil, func() {}, nil }
 	r.h.checkBinary = func(func(), func(error)) { r.checks++ }
 	if startTidy != nil {
 		r.setTidy(t, startTidy)

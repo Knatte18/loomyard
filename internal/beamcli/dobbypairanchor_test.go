@@ -109,11 +109,14 @@ func TestDobbyRuns_PairAtItsOwnAnchor(t *testing.T) {
 
 		requestPath := filepath.Join(h.Path, "hibernate", "request.json")
 		dirs := dobbyWatchDirs(prime, pauseRecord, h.BoardDir(), requestPath)()
-		if names := dirs[filepath.Dir(requestPath)]; len(names) != 1 || names[0] != "request.json" {
-			t.Errorf("dobbyWatchDirs() = %v; want the hibernate request's directory with its file name", dirs)
+		if request := dirs[filepath.Dir(requestPath)]; !slices.Equal(request.names, []string{"request.json"}) || request.slug != "" {
+			t.Errorf("dobbyWatchDirs() = %v; want the hibernate request's directory with its file name, naming no run", dirs)
 		}
-		if _, listed := dirs[filepath.Dir(movedStatus)]; !listed {
-			t.Errorf("dobbyWatchDirs() = %v; want the moved pair's status directory %s", dirs, filepath.Dir(movedStatus))
+		if moved, listed := dirs[filepath.Dir(movedStatus)]; !listed || moved.slug != "moved" {
+			t.Errorf("dobbyWatchDirs() = %v; want the moved pair's status directory %s naming the run moved", dirs, filepath.Dir(movedStatus))
+		}
+		if battenDir := dirs[filepath.Dir(shedrun.StatusFile(prime, "moved"))]; battenDir.slug != "moved" {
+			t.Errorf("dobbyWatchDirs() = %v; want the run directory of moved naming the run moved", dirs)
 		}
 		if _, listed := dirs[filepath.Dir(brokenStatus)]; !listed {
 			t.Errorf("dobbyWatchDirs() = %v; want the other pair's status directory %s", dirs, filepath.Dir(brokenStatus))

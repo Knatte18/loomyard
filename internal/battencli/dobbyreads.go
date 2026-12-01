@@ -76,19 +76,21 @@ type dobbyRun struct {
 
 // dobbyParentRuns lists the batten runs of the prime whose parent worktree is geom's, whatever each run's state.
 func dobbyParentRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents) ([]dobbyRun, error) {
-	return battenRunsWhere(prime, parents, func(parent string) bool { return parent == geom.Slug })
-}
-
-// battenRunsWhere lists the batten runs of the prime whose parent worktree's slug keep accepts, "" for the prime.
-// It reads them from the prime's local status files, whatever each run's state.
-// A run whose seed or parent cannot be read is left out with one Warn, so one broken run never stops the rest.
-// An invalid anchor marker in a run's pair is not skipped like a read failure:
-// the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
-func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, keep func(parent string) bool) ([]dobbyRun, error) {
 	slugs, err := shedrun.List(prime)
 	if err != nil {
 		return nil, err
 	}
+	return battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent == geom.Slug })
+}
+
+// battenRunsWhere lists the batten runs of the prime among slugs whose parent worktree's slug keep accepts.
+// The prime's own slug is "".
+// It reads them from the prime's local status files, whatever each run's state.
+// A slug with no batten run in the prime is left out.
+// A run whose seed or parent cannot be read is left out with one Warn, so one broken run never stops the rest.
+// An invalid anchor marker in a run's pair is not skipped like a read failure:
+// the call returns an error naming the pair and wrapping lymcwd.ErrInvalidAnchor.
+func battenRunsWhere(prime *lymcwd.Location, parents *DobbyParents, slugs []string, keep func(parent string) bool) ([]dobbyRun, error) {
 	var runs []dobbyRun
 	for _, slug := range slugs {
 		seed, found, err := shedrun.ReadSeed(prime, slug)
@@ -135,7 +137,11 @@ func HubSlots(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyP
 	if err != nil {
 		return dobbyengine.HubSlots{}, fmt.Errorf("load the prime's beam.yaml: %w", err)
 	}
-	runs, err := battenRunsWhere(prime, parents, func(parent string) bool { return parent != geom.Slug })
+	slugs, err := shedrun.List(prime)
+	if err != nil {
+		return dobbyengine.HubSlots{}, err
+	}
+	runs, err := battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent != geom.Slug })
 	if err != nil {
 		return dobbyengine.HubSlots{}, err
 	}
@@ -258,8 +264,20 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 }
 
 // DobbyRuns builds the RunView of every batten run whose parent worktree is geom's.
+// The runs are listed from the prime's run directories and each is read as a run named to DobbyRunsOf is.
+func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error)) ([]dobbyengine.RunView, error) {
+	slugs, err := shedrun.List(prime)
+	if err != nil {
+		return nil, err
+	}
+	return DobbyRunsOf(prime, geom, parents, pauseRecord, startPusher, slugs)
+}
+
+// DobbyRunsOf builds the RunView of each batten run among slugs whose parent worktree is geom's.
+// A slug that names no such run is left out.
 // The pause coverage is read from the record at pauseRecord.
 // Each run also carries its FSM state and the act rule's verdict, judged with nothing set aside.
+// Every run's records and act inputs are read against one reading of the board, the owners and this machine's name.
 // A run whose records or act inputs do not read is left out of the call, with one Warn per episode.
 // A run this machine owns, with its pair here, is first handed to startPusher for its pair.
 // startPusher decides whether the pair needs a pusher.
@@ -285,8 +303,8 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 // A paused run also carries whether its work already reached its parent.
 // That is read from the child's status in the task worktree,
 // and a read that fails leaves the run unreached, with one Warn, so the run stays paused.
-func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error)) ([]dobbyengine.RunView, error) {
-	runs, err := dobbyParentRuns(prime, geom, parents)
+func DobbyRunsOf(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *DobbyParents, pauseRecord string, startPusher func(runpusher.Target) (bool, error), slugs []string) ([]dobbyengine.RunView, error) {
+	runs, err := battenRunsWhere(prime, parents, slugs, func(parent string) bool { return parent == geom.Slug })
 	if err != nil {
 		return nil, err
 	}
@@ -305,6 +323,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 	dependencies := boardengine.NewDependencies(entries)
 	now := time.Now()
 	codeTip := hubCodeTipDeps(prime)
+	listing := pairteardown.NewRunListing(prime, parents.Of, entryOf)
 	views := make([]dobbyengine.RunView, 0, len(runs))
 	for _, run := range runs {
 		slug := run.slug
@@ -329,7 +348,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 		}
 		outcome := battenrecipe.LandOutcomeOf(run.status)
 		view.PastLand, view.Landed = outcome != battenrecipe.LandOutcomeAhead, outcome == battenrecipe.LandOutcomeLanded
-		records, inputs, err := pairteardown.ReadRun(prime, slug)
+		records, inputs, err := listing.Read(slug)
 		if err != nil {
 			unreadableRunRecords.Fail(slug, "battencli: a run's records and act inputs are unreadable and the run is left out of this tick", "slug", slug, "error", err)
 			continue

@@ -260,7 +260,7 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		for range 5 {
 			events <- struct{}{}
 		}
-		h.deps.Watch = func() (<-chan struct{}, func(), error) { return events, func() {}, nil }
+		h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) { return events, nil, func() {}, nil }
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
 		}
@@ -299,7 +299,9 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 	t.Run("a watch that fails to open still ticks on the timer", func(t *testing.T) {
 		t.Parallel()
 		h := newLoopHarness(t, 3)
-		h.deps.Watch = func() (<-chan struct{}, func(), error) { return nil, nil, errors.New("no inotify") }
+		h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) {
+			return nil, nil, nil, errors.New("no inotify")
+		}
 		if err := h.run(t); err != nil {
 			t.Fatalf("Run() = %v; want nil", err)
 		}
@@ -308,6 +310,44 @@ func TestRun_LockOwnerAndWakeups(t *testing.T) {
 		}
 		if call, ok := h.loggedLine("stop: the context ended"); !ok || !call.rotate {
 			t.Errorf("stop log = %+v, %v; want the cancel line with rotate true", call, ok)
+		}
+	})
+
+	t.Run("a tick after a watch change naming one run reads that run alone", func(t *testing.T) {
+		t.Parallel()
+		h := newLoopHarness(t, 2)
+		events := make(chan struct{}, 1)
+		events <- struct{}{}
+		// The first tick takes nothing; the second takes the change naming a.
+		takes := 0
+		h.deps.Watch = func() (<-chan struct{}, func() WatchChanges, func(), error) {
+			changed := func() WatchChanges {
+				takes++
+				if takes == 2 {
+					return WatchChanges{Slugs: []string{"a"}}
+				}
+				return WatchChanges{}
+			}
+			return events, changed, func() {}, nil
+		}
+		fullListings := 0
+		var namedReads [][]string
+		h.deps.Runs = func() ([]RunView, error) { fullListings++; return []RunView{haltedRun("a", "Plan")}, nil }
+		h.deps.RunsOf = func(slugs []string) ([]RunView, error) {
+			namedReads = append(namedReads, slices.Clone(slugs))
+			return []RunView{haltedRun("a", "Plan")}, nil
+		}
+		var fullListingsAtTick []int
+		h.perTick = func(int) error { fullListingsAtTick = append(fullListingsAtTick, fullListings); return nil }
+
+		if err := h.run(t); err != nil {
+			t.Fatalf("Run() = %v; want nil", err)
+		}
+		if len(fullListingsAtTick) != 2 || fullListingsAtTick[1] != fullListingsAtTick[0] {
+			t.Errorf("full listings at the end of each tick = %v; want none during the second tick", fullListingsAtTick)
+		}
+		if len(namedReads) != 1 || !slices.Equal(namedReads[0], []string{"a"}) {
+			t.Errorf("named reads = %q; want one naming a", namedReads)
 		}
 	})
 

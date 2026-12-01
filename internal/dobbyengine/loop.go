@@ -45,6 +45,15 @@ type TickInput struct {
 	OwesAll bool
 }
 
+// WatchChanges is what the file watch saw change since the loop last asked.
+type WatchChanges struct {
+	// All reports a change that may touch every run.
+	// That is a change of `board.json`, the pause records, the hibernate request or the runs directory.
+	All bool
+	// Slugs names the runs whose own status files changed, batten's or the child's.
+	Slugs []string
+}
+
 // Deps holds every seam the loop reads, as the hub wiring supplies them.
 type Deps struct {
 	// Now is the wall clock.
@@ -53,10 +62,12 @@ type Deps struct {
 	Awake func() time.Duration
 	// Sleep waits d, or returns early when ctx is cancelled.
 	Sleep func(ctx context.Context, d time.Duration)
-	// Watch opens the file watch over the prime's batten runs and status directories, `board.json`, and the pause records.
-	// Its channel delivers one value per change; closeWatch releases it.
+	// Watch opens the file watch over the prime's batten runs and status directories.
+	// It also watches `board.json`, the pause records and the hibernate request.
+	// Its channel delivers one value per change, changed takes what changed since its last call, and closeWatch releases it.
+	// A nil changed reads every change as one that may touch every run.
 	// A nil Watch, or one that returns an error, leaves the timer alone to drive the loop.
-	Watch func() (events <-chan struct{}, closeWatch func(), err error)
+	Watch func() (events <-chan struct{}, changed func() WatchChanges, closeWatch func(), err error)
 	// Owner returns the machine recorded as this beam's owner, the prime owner for the prime, empty when none is recorded.
 	// It also returns whether that owner reads as a machine other than this one, which the hub wiring judges.
 	Owner func() (owner string, elsewhere bool, err error)
@@ -102,6 +113,9 @@ type Deps struct {
 	// Runs lists the batten runs whose parent is this dobby's worktree, read from the prime's status files, not the board.
 	// A run's parent is named by its pair's origin record, the prime for none; a run whose task Land pruned stays listed.
 	Runs func() ([]RunView, error)
+	// RunsOf lists the runs among slugs as Runs lists them, leaving out a slug that names no run of this dobby's worktree.
+	// A nil RunsOf has every tick list every run.
+	RunsOf func(slugs []string) ([]RunView, error)
 	// ClearDoneRun removes the records, scratch and task branch of slug's run from the prime.
 	// It does so when the run's batten status reads done.
 	// It reports false with no error when the run's lock is held or the run no longer reads done.
@@ -327,11 +341,11 @@ func (d *daemon) run(ctx context.Context, reexec bool) error {
 
 	var events <-chan struct{}
 	if d.deps.Watch != nil {
-		watched, closeWatch, err := d.deps.Watch()
+		watched, changed, closeWatch, err := d.deps.Watch()
 		if err != nil {
 			logger.Warn("dobbyengine: the file watch did not open; the timer alone drives the loop", "error", err)
 		} else {
-			events = watched
+			events, d.changed = watched, changed
 			defer closeWatch()
 		}
 	}
@@ -430,6 +444,11 @@ type daemon struct {
 	gateHoldPosts logger.EpisodeSet
 	// listedRuns is the run listing of the tick's pass step, done runs included.
 	listedRuns []RunView
+	// listingKept reports whether listedRuns holds the listing of the last tick, which then scheduled,
+	// so the next tick may read again only the runs that changed.
+	listingKept bool
+	// changed takes what the file watch saw change since its last call; nil while no watch is open.
+	changed func() WatchChanges
 	// landed is the slugs whose landing the tick's landing count read, nil while Deps.Landings is nil.
 	landed []string
 	// doneRunClears guards each failing clear of a done run by its slug.
@@ -772,6 +791,9 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		d.pushSummary(ctx, now)
 	}
 	scheduling := moving == "" && !d.adoptHolds && !catchingUp
+	if !scheduling {
+		d.listingKept = false
+	}
 	if scheduling {
 		if err := d.drivePasses(ctx, now); err != nil {
 			return err

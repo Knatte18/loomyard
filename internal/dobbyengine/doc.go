@@ -50,6 +50,12 @@
 //
 //   - Each tick lists the runs whose parent worktree is this dobby's, from the prime's local batten status files.
 //     It never reads the board for this, so a run whose task Land pruned is still driven through its teardown.
+//   - A probe tick reads every run, and so does a tick that owes every run a full pass,
+//     one after a tick that held its scheduling, failed to list or left out a run it had listed,
+//     and one after a change of `board.json`, the pause records, the hibernate request or the runs directory.
+//     Any other tick reads again only the runs whose status files, batten's or the child's, changed or whose pass exited.
+//     It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
+//     A change the watch does not see, such as a ref a fetch moved, reaches an unchanged run at the next probe tick.
 //   - A run gets a pass only while batten's state is running and its Verdict is act.
 //     A run never gets a pass while one of its passes is in flight, and a held driver lock reads as in flight.
 //     A halted or paused run gets no pass until the orch or the operator resumes it with a hand pass,

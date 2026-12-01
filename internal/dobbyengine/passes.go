@@ -234,7 +234,7 @@ type passEnd struct {
 func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 	d.tickCtx = ctx
 	d.collectExits(now)
-	runs, err := d.deps.Runs()
+	runs, err := d.listRuns()
 	if err != nil {
 		return fmt.Errorf("list the runs: %w", err)
 	}
@@ -290,6 +290,79 @@ func (d *daemon) drivePasses(ctx context.Context, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// listRuns lists the runs the tick plans for.
+// A probe tick lists every run.
+// So does a tick that owes every run a full pass.
+// So does one whose last tick left no listing to build on.
+// So does one after a watch change that may touch every run.
+// Any other tick reads again only the runs a watch change or a pass exit named.
+// It keeps the last listing's view of every other run, so a change of one run does not judge every run again.
+// A failed listing leaves none to build on, and neither does a read that leaves out a run the last listing held:
+// that run has left or failed to read for a moment, and a listing of every run tells which.
+func (d *daemon) listRuns() ([]RunView, error) {
+	changes := WatchChanges{All: true}
+	if d.changed != nil {
+		changes = d.changed()
+	}
+	if d.deps.RunsOf == nil || d.probeDue || d.owesAll || !d.listingKept || changes.All {
+		runs, err := d.deps.Runs()
+		d.listingKept = err == nil
+		return runs, err
+	}
+	named := slices.Clone(changes.Slugs)
+	for slug := range d.exitsRead {
+		named = append(named, slug)
+	}
+	slices.Sort(named)
+	named = slices.Compact(named)
+	if len(named) == 0 {
+		return slices.Clone(d.listedRuns), nil
+	}
+	fresh, err := d.deps.RunsOf(named)
+	if err != nil {
+		d.listingKept = false
+		return nil, err
+	}
+	if dropsHeldRun(d.listedRuns, named, fresh) {
+		d.listingKept = false
+	}
+	return mergeListing(d.listedRuns, named, fresh), nil
+}
+
+// dropsHeldRun reports whether a run of kept that named names is missing from fresh.
+func dropsHeldRun(kept []RunView, named []string, fresh []RunView) bool {
+	return slices.ContainsFunc(kept, func(run RunView) bool {
+		return slices.Contains(named, run.Slug) && !slices.ContainsFunc(fresh, func(read RunView) bool { return read.Slug == run.Slug })
+	})
+}
+
+// mergeListing returns kept with each run of fresh in place of its kept view.
+// It leaves out each run of named that fresh lacks.
+// A run of fresh that kept lacks goes at the end.
+func mergeListing(kept []RunView, named []string, fresh []RunView) []RunView {
+	unplaced := make(map[string]RunView, len(fresh))
+	for _, run := range fresh {
+		unplaced[run.Slug] = run
+	}
+	merged := make([]RunView, 0, len(kept)+len(fresh))
+	for _, run := range kept {
+		if view, read := unplaced[run.Slug]; read {
+			merged = append(merged, view)
+			delete(unplaced, run.Slug)
+			continue
+		}
+		if !slices.Contains(named, run.Slug) {
+			merged = append(merged, run)
+		}
+	}
+	for _, run := range fresh {
+		if _, left := unplaced[run.Slug]; left {
+			merged = append(merged, run)
+		}
+	}
+	return merged
 }
 
 // runLabel is the state a run's log lines name: the run's FSM state.

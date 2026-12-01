@@ -97,6 +97,47 @@ func TestReadRunPulled(t *testing.T) {
 	})
 }
 
+func TestRunListing_ReadsEveryRunAgainstItsFirstBoltReading(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	boardkit.InstallReplay(t)
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	const slug = "listed"
+	hubforge.AddPair(t, h, slug)
+	writeStatus(t, h.Location, slug, shedengine.Status{State: shedengine.StateRunning, CurrentProducer: "Run-Shed"})
+	parentOf := func(slug string) (string, error) { return hubgeom.ParentOf(h.Location, slug) }
+
+	noEntries := map[string]boardengine.Task{}
+
+	listing := pairteardown.NewRunListing(h.Location, parentOf, noEntries)
+	if _, inputs, err := listing.Read(slug); err != nil || inputs.Held {
+		t.Fatalf("Read() before the hold = Held %v, %v; want not held", inputs.Held, err)
+	}
+	hold := boardengine.Hold{
+		Kind: boardengine.HoldKindAdopt, Machine: "oslo", At: time.Now().UTC(),
+		Subjects: []boardengine.HoldSubject{{Subject: "root"}},
+	}
+	if written, err := boardengine.WriteHold(h.BoardDir(), hold); err != nil || !written.Wrote {
+		t.Fatalf("WriteHold() = %+v, %v; want the hold written", written, err)
+	}
+
+	if _, inputs, err := listing.Read(slug); err != nil || inputs.Held {
+		t.Errorf("Read() on the same listing after the hold = Held %v, %v; want not held, as its owners were read before", inputs.Held, err)
+	}
+	_, inputs, err := pairteardown.NewRunListing(h.Location, parentOf, noEntries).Read(slug)
+	if err != nil || !inputs.Held || inputs.HoldMachine != "oslo" {
+		t.Errorf("Read() on a new listing = Held %v, HoldMachine %q, %v; want held by oslo", inputs.Held, inputs.HoldMachine, err)
+	}
+
+	done := boardengine.StatusDone
+	entries := map[string]boardengine.Task{slug: {Slug: slug, Status: &done}}
+	records, _, err := pairteardown.NewRunListing(h.Location, parentOf, entries).Read(slug)
+	if err != nil || !records.BoardDone || records.Released {
+		t.Errorf("Read() with a done board entry = BoardDone %v, Released %v, %v; want done and not released", records.BoardDone, records.Released, err)
+	}
+}
+
 func TestReadRun_ReadsTheSameStateWithoutTheCache(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()

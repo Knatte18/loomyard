@@ -414,7 +414,7 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		Now:   time.Now,
 		Awake: pauserecord.MonotonicAwake(),
 		Sleep: sleepContext,
-		Watch: func() (<-chan struct{}, func(), error) {
+		Watch: func() (<-chan struct{}, func() dobbyengine.WatchChanges, func(), error) {
 			return openDobbyWatch(dobbyWatchDirs(prime, pause.RecordPath, boardDir, hibernateRequestPath))
 		},
 		CheckBinary:   selfexec.New().CheckWith,
@@ -446,6 +446,13 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		EndSubject: func() error { return pairteardown.EndSubjectProcesses(prime, subjectOwner(geom), true) },
 		Runs: func() ([]dobbyengine.RunView, error) {
 			runs, err := battencli.DobbyRuns(prime, geom, parents, pause.RecordPath, startPusher)
+			for _, run := range runs {
+				autonomy.level(run.Slug)
+			}
+			return runs, err
+		},
+		RunsOf: func(slugs []string) ([]dobbyengine.RunView, error) {
+			runs, err := battencli.DobbyRunsOf(prime, geom, parents, pause.RecordPath, startPusher, slugs)
 			for _, run := range runs {
 				autonomy.level(run.Slug)
 			}

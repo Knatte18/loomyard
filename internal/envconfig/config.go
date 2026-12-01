@@ -30,8 +30,8 @@ const configModule = "env"
 // varsKey is the per-name map of variable name to value.
 const varsKey = "vars"
 
-// reservedPrefix starts the names of lym's own variables, which the module may not set.
-const reservedPrefix = "LYM_"
+// ReservedPrefix starts the names of lym's own variables, which the module may not set.
+const ReservedPrefix = "LYM_"
 
 // reservedPath is the search path variable, which the module may not set.
 // A strand pane's prelude prepends the spawning lym directory to it, and a module value would replace that entry.
@@ -82,8 +82,8 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Vars)) {
 		upper := strings.ToUpper(name)
-		if !namePattern.MatchString(name) || upper == reservedPath || strings.HasPrefix(upper, reservedPrefix) {
-			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is no variable lym may export: a name is letters, digits and underscores, starts with no digit, is not %s and never starts with %s, in any letter case; way forward: remove it with lym config env, from the prime for the hub file or with --layer machine for this machine's file", configengine.KeyName(configModule, varsKey+"."+name), reservedPath, reservedPrefix))
+		if !namePattern.MatchString(name) || upper == reservedPath || strings.HasPrefix(upper, ReservedPrefix) {
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is no variable lym may export: a name is letters, digits and underscores, starts with no digit, is not %s and never starts with %s, in any letter case; way forward: remove it with lym config env, from the prime for the hub file or with --layer machine for this machine's file", configengine.KeyName(configModule, varsKey+"."+name), reservedPath, ReservedPrefix))
 		}
 	}
 	if cfg.Vars == nil {

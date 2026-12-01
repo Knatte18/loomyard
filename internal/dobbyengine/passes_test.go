@@ -5,6 +5,8 @@ package dobbyengine
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -250,6 +252,16 @@ func (h *passHarness) tick(probe bool) {
 	}
 }
 
+// failingTick advances the clock one probe interval and runs one tick that must fail, a probe tick when probe is set.
+func (h *passHarness) failingTick(probe bool) {
+	h.t.Helper()
+	h.clock.sleep(context.Background(), 10*time.Second)
+	h.d.probeDue = probe
+	if err := h.d.tick(context.Background(), h.clock.now()); err == nil {
+		h.t.Fatalf("tick() = nil; want the listing's error")
+	}
+}
+
 func (h *passHarness) state() RunState {
 	h.t.Helper()
 	return h.stateOf("task")
@@ -353,6 +365,192 @@ func TestLog_ChangesOnly(t *testing.T) {
 			t.Errorf("log lines = %q; want %q", *lines, want)
 		}
 	})
+}
+
+// haltedRun is a run batten blocked at producer, which no trigger gives a pass.
+func haltedRun(slug, producer string) RunView {
+	return RunView{Slug: slug, State: runStateBlocked, Run: runfsm.Halted, Producer: producer}
+}
+
+// narrowedHarness is a pass harness whose listing reads named runs through RunsOf and whose watch reports changes.
+// Its changes are taken by the tick's listing, and runsOfErr fails RunsOf while set.
+type narrowedHarness struct {
+	*passHarness
+	changes   WatchChanges
+	runsOfErr error
+}
+
+func newNarrowedHarness(t *testing.T, runs ...RunView) *narrowedHarness {
+	t.Helper()
+	h := &narrowedHarness{passHarness: newPassHarness(t, runs...)}
+	h.d.changed = func() WatchChanges {
+		taken := h.changes
+		h.changes = WatchChanges{}
+		return taken
+	}
+	h.d.deps.RunsOf = func(slugs []string) ([]RunView, error) {
+		if h.runsOfErr != nil {
+			return nil, h.runsOfErr
+		}
+		return slices.DeleteFunc(h.fake.listed(), func(run RunView) bool { return !slices.Contains(slugs, run.Slug) }), nil
+	}
+	return h
+}
+
+// producers returns the producer of each run the last tick listed, by slug.
+func (h *narrowedHarness) producers() map[string]string {
+	listed := map[string]string{}
+	for _, run := range h.d.listedRuns {
+		listed[run.Slug] = run.Producer
+	}
+	return listed
+}
+
+// moveEveryRun moves every fake run to producer, so a listing that reads a run again shows it there.
+func (h *narrowedHarness) moveEveryRun(producer string) {
+	for i := range h.fake.runs {
+		h.fake.runs[i].Producer = producer
+	}
+}
+
+func TestDrivePasses_ReadsAgainOnlyTheRunsThatChanged(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		probe   bool
+		changes WatchChanges
+		gone    bool
+		want    map[string]string
+	}{
+		{"AChangeNamingOneRunReadsThatRunAlone", false, WatchChanges{Slugs: []string{"a"}}, false, map[string]string{"a": "Land", "b": "Plan"}},
+		{"AChangeThatMayTouchEveryRunReadsEveryRun", false, WatchChanges{All: true}, false, map[string]string{"a": "Land", "b": "Land"}},
+		{"AProbeTickReadsEveryRun", true, WatchChanges{}, false, map[string]string{"a": "Land", "b": "Land"}},
+		{"ATickWithNoChangeKeepsEveryView", false, WatchChanges{}, false, map[string]string{"a": "Plan", "b": "Plan"}},
+		{"ANamedRunNoLongerListedLeavesTheListing", false, WatchChanges{Slugs: []string{"a"}}, true, map[string]string{"b": "Plan"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+			h.tick(true)
+
+			h.moveEveryRun("Land")
+			if tt.gone {
+				h.fake.runs = h.fake.runs[1:]
+			}
+			h.changes = tt.changes
+			h.tick(tt.probe)
+
+			if got := h.producers(); !maps.Equal(got, tt.want) {
+				t.Errorf("listed producers = %v; want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a pass exit names its run", func(t *testing.T) {
+		t.Parallel()
+		h := newNarrowedHarness(t, runningRun("a"), haltedRun("b", "Plan"))
+		h.tick(true)
+		if len(h.fake.spawnsOf("a")) != 1 {
+			t.Fatalf("passes of a after the probe tick = %v; want one", h.fake.spawnsOf("a"))
+		}
+
+		h.moveEveryRun("Land")
+		h.tick(false)
+
+		if got, want := h.producers(), map[string]string{"a": "Land", "b": "Plan"}; !maps.Equal(got, want) {
+			t.Errorf("listed producers = %v; want %v", got, want)
+		}
+	})
+
+	t.Run("a failed listing has the next tick read every run", func(t *testing.T) {
+		t.Parallel()
+		h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+		h.tick(true)
+
+		h.runsOfErr = errors.New("unreadable")
+		h.changes = WatchChanges{Slugs: []string{"a"}}
+		h.failingTick(false)
+
+		h.runsOfErr = nil
+		h.moveEveryRun("Land")
+		h.tick(false)
+
+		if got, want := h.producers(), map[string]string{"a": "Land", "b": "Land"}; !maps.Equal(got, want) {
+			t.Errorf("listed producers = %v; want %v", got, want)
+		}
+	})
+
+	t.Run("a named run the read leaves out is listed again by the next tick", func(t *testing.T) {
+		t.Parallel()
+		h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+		h.tick(true)
+
+		h.d.deps.RunsOf = func([]string) ([]RunView, error) { return nil, nil }
+		h.moveEveryRun("Land")
+		h.changes = WatchChanges{Slugs: []string{"a"}}
+		h.tick(false)
+		if got, want := h.producers(), map[string]string{"b": "Plan"}; !maps.Equal(got, want) {
+			t.Fatalf("listed producers after the read left a out = %v; want %v", got, want)
+		}
+
+		h.tick(false)
+		if got, want := h.producers(), map[string]string{"a": "Land", "b": "Land"}; !maps.Equal(got, want) {
+			t.Errorf("listed producers after the next tick = %v; want %v", got, want)
+		}
+	})
+
+	t.Run("a named run the last listing lacked joins the kept runs", func(t *testing.T) {
+		t.Parallel()
+		h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+		h.tick(true)
+
+		h.fake.runs = append(h.fake.runs, haltedRun("c", "Land"))
+		h.changes = WatchChanges{Slugs: []string{"c"}}
+		h.tick(false)
+
+		if got, want := h.producers(), map[string]string{"a": "Plan", "b": "Plan", "c": "Land"}; !maps.Equal(got, want) {
+			t.Errorf("listed producers = %v; want %v", got, want)
+		}
+	})
+
+	// Each row leaves a tick owing a listing of every run, and a change naming one run follows it.
+	fullReads := []struct {
+		name    string
+		arrange func(h *narrowedHarness)
+	}{
+		{"ATickThatOwesEveryRunAFullPass", func(h *narrowedHarness) { h.d.owesAll = true }},
+		{"NoWatchToTakeChangesFrom", func(h *narrowedHarness) { h.d.changed = nil }},
+		{"ATickThatHeldItsScheduling", func(h *narrowedHarness) {
+			h.d.adoptHolds = true
+			h.tick(false)
+			h.d.adoptHolds = false
+		}},
+		{"AFullListingThatFailed", func(h *narrowedHarness) {
+			listAll := h.d.deps.Runs
+			h.d.deps.Runs = func() ([]RunView, error) { return nil, errors.New("unreadable") }
+			h.failingTick(true)
+			h.d.deps.Runs = listAll
+		}},
+	}
+	for _, tt := range fullReads {
+		t.Run("ReadsEveryRunAfter"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newNarrowedHarness(t, haltedRun("a", "Plan"), haltedRun("b", "Plan"))
+			h.tick(true)
+			tt.arrange(h)
+
+			h.moveEveryRun("Land")
+			h.changes = WatchChanges{Slugs: []string{"a"}}
+			h.tick(false)
+
+			if got, want := h.producers(), map[string]string{"a": "Land", "b": "Land"}; !maps.Equal(got, want) {
+				t.Errorf("listed producers = %v; want %v", got, want)
+			}
+		})
+	}
 }
 
 func runningRun(slug string) RunView {

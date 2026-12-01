@@ -25,6 +25,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -223,8 +224,15 @@ func (r *farmRig) awaitState(t *testing.T, what string, holds func(farmlisten.St
 }
 
 // callEnv keeps a call these tests start from reading as an agent's or as one inside an enclosing slot.
+// It also clears every lym variable the test process inherited, so the session that runs the tests steers no call.
 func callEnv(extra ...string) []string {
-	return append([]string{agentname.StrandNameEnv + "=", gateslot.InheritEnv + "="}, extra...)
+	env := []string{agentname.StrandNameEnv + "=", gateslot.InheritEnv + "="}
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, envconfig.ReservedPrefix) {
+			env = append(env, name+"=")
+		}
+	}
+	return append(env, extra...)
 }
 
 // gate runs `lym gate test` with args in the prime and returns its output and exit code.
@@ -1003,6 +1011,7 @@ func main() {
 }
 `)
 		head := strings.TrimSpace(gitkit.Git(t, rig.prime, "rev-parse", "HEAD"))
+		rig.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 		// Tier6 has no run on record, so the call goes to the farm only while the farm is no later than this machine:
 		// a holder of the loop's last run that has not yet left the farm's queue would send it here.
 		waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
@@ -1018,7 +1027,7 @@ func main() {
 			t.Errorf("log = %q; want %q", log, want)
 		}
 		if records := rig.records(t); records[len(records)-1].Host != rig.machine {
-			t.Errorf("tier6 record = %+v; want a run on %s, output %s", records[len(records)-1], rig.machine, out)
+			t.Errorf("tier6 record = %+v; want a run on %s; the gate call printed:\n%s", records[len(records)-1], rig.machine, out)
 		}
 	})
 }

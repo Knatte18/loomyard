@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenshed"
@@ -93,6 +94,36 @@ func ReadRunPulled(prime *lymcwd.Location, slug string) (runfsm.Records, runfsm.
 		}
 	}
 	return ReadRun(prime, slug)
+}
+
+// RunListing reads runs of one hub as ReadRun does, all against one reading:
+// the board's entries its caller read, one reading of the owners taken at its first read, and one of this machine's name.
+// A caller that reads many runs at one moment, as a run listing does, reads the board once instead of once per run.
+// It is safe for concurrent use.
+type RunListing struct {
+	reader runReader
+}
+
+// NewRunListing returns a listing over the hub of prime.
+// entries holds the hub's board entries by slug, as the caller read them once for the whole listing,
+// and the listing never writes to it; a slug it lacks reads as no board entry.
+// parentOf names the slug each pair was forked from, "" for the prime, as hubgeom.ParentOf reads it.
+// A caller passes its own cache of those answers, since a pair's parent never changes.
+func NewRunListing(prime *lymcwd.Location, parentOf func(slug string) (string, error), entries map[string]boardengine.Task) *RunListing {
+	reader := hubRunReader(prime)
+	reader.board = func(slug string) (*string, bool, error) {
+		task, found := entries[slug]
+		return task.Status, found, nil
+	}
+	reader.owners = sync.OnceValues(reader.owners)
+	reader.identity = sync.OnceValues(reader.identity)
+	reader.parentOf = parentOf
+	return &RunListing{reader: reader}
+}
+
+// Read reads the tracked records and the act rule's inputs of the run of slug, as ReadRun does.
+func (l *RunListing) Read(slug string) (runfsm.Records, runfsm.Inputs, error) {
+	return l.reader.read(slug)
 }
 
 // hubRunReader wires a runReader over the hub of prime.
