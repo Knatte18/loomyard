@@ -325,6 +325,8 @@ Settle a run-level call yourself; put a design question to the operator first, t
 Under `autonomy: full`, `role-autonomy.md` says how you answer instead.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as Messaging says.
 A session the operator chose to sit in, an interactive Discussion, PR-Review, sampler or `drift.judge_interactive` judge, asks the operator in its pane.
+A checkout you make for a run's agent, such as one of an older commit for a before measurement, stays until the run's Code-Review loop ends, whatever the agent reports:
+a review fix that changes the measured code makes the measurement stale, and its redo needs the checkout.
 
 ## Briefing a row's agent
 

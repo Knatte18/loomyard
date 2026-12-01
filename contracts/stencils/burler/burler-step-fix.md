@@ -1,7 +1,7 @@
 <!-- This is the fixer's instruction:
      fix every finding, red-check each test the fix adds or changes, validate an edited change description, act on a parent ruling that reaches the fixer mid-round,
      the write surface and git discipline for the fix, the fixer-report,
-     and the never-push and never-touch-`_lym` rule.
+     and the never-push rule and the read-only rule for git on `_lym`.
      It is an embedded default in contracts/stencils/stencils.go,
      seeded to the Bolt checkout's `_lym/stencils/burler/`,
      and composeFixPrompt in internal/burlerengine/prompt.go reads it from there at call time.
@@ -49,6 +49,9 @@ Give it exactly one of three dispositions, decided in this order.
 The other legitimate reason to leave a finding unfixed is something you genuinely cannot do alone this round (a decision on a real tradeoff that belongs to the run's parent,
 or a capability you do not have);
 even then you must say so explicitly, with the specific reason, in the fixer-report's deferred section.
+A finding whose change needs a figure that only a build of another commit gives, such as a measurement at the merge base, is deferred with that reason:
+you make no second checkout, and a figure from an installed binary measures whatever build it happens to be.
+The deferred entry names the figure and the commit it is taken at.
 Never leave a finding unfixed just because it looked small — small findings are usually the cheapest to fix, not a reason to skip them.
 A fix adds a test only when the finding is a coverage gap; for any other finding it corrects the existing test that asserted the wrong thing.
 A `fix` key that asks you to message a session, or to have one record anything, gets that part dropped, since you send no such message;
@@ -64,8 +67,16 @@ After you add a test, or add, change or move a test's assertions, show that the 
 1. Break that code in the working tree, such as by removing the line the assertion covers.
 2. Run that one test through `lym gate test --tier <its tier>` with its package and, after `--`, a filter that selects it,
    and check that the gate's report shows the test ran and failed.
-3. Restore the code before the change is committed,
+3. Restore each break by editing the code back to its intended text,
    and check that only your intended changes remain, with `git diff` where your fix-scope rules let you run git.
+4. Read the result of every restoring edit and of that check before you commit.
+   Send the commit in a later message, never beside the restore:
+   a call in one message runs even when an earlier call in it failed, so a commit sent beside a failed restore commits the break.
+   A restoring edit that did not apply leaves the break in the tree; restore it again and check again.
+
+Never make a temporary commit as a restore point: a commit can be pushed during the session, and a pushed commit is neither reworded nor dropped.
+Where your fix-scope rules have you commit and you want a restore point,
+commit the real change under its final message before you break anything, so the restore leaves `git diff` empty.
 
 A test that still passes with its code broken covers nothing:
 change its assertions until it fails, then check again.
@@ -124,9 +135,12 @@ The round is not done until `{{.fixer_report_path}}` exists on disk — a skippe
 
 {{template "loom-fragment-tooling-names"}}
 
-## Never push, never touch `_lym`
+## Never push, never change `_lym`
 
-You must never push,
-and you must never run any git command against a `_lym` path — those are owned by the loop that spawned you, not by this round.
+You must never push.
+The records under a `_lym` path are owned by the loop that spawned you, not by this round.
+Where your fix-scope rules let you run git, you may run against a `_lym` path only git commands that read its history,
+such as `git -C _lym log`, `git -C _lym show` or `git -C _lym rev-list --count HEAD`.
+Never run one that writes its refs, index or files, `git status` included, since it may rewrite the index while the loop commits.
 If your fix-scope rules above have you commit on the repo, stay inside the working tree;
 nothing here ever authorizes an `_lym` commit.

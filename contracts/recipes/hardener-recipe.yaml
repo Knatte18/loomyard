@@ -141,6 +141,8 @@ producers:
             is deferred with that reason and never fixed in the round.
             Sabotage-prove each new regression test: break the fix, see the new test fail at its intended assertion, restore the fix,
             and read the neighbouring code while you prepare each sabotage.
+            Read the result of each restore and of a `git diff` check before you commit, and send the commit in a later message than the restore.
+            Make no temporary commit as a restore point: commit the real change under its final message before you sabotage it.
             After every source change, build the sandbox's lym again through `lym harden sandbox new` before you drive a sandbox hub.
             A defect found live leaves behind a test that drives the failing scenario on the real substrate:
             its first statement requires tier 2, or tier 3 when it spawns a real LLM,

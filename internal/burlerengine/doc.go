@@ -269,7 +269,7 @@
 // A mutating verb named as an argument passes, and so does a -h or --help request.
 // Bare or list-mode `git tag` and read-only `git branch` forms pass too.
 // A mutating invocation also passes inside a repository the fork created by git init, git clone or git worktree add.
-// So a fork may experiment on a throwaway repository in its scratchpad.
+// So a fork may experiment on a throwaway repository under `.scratch`.
 // --git-dir, --work-tree and an unresolvable directory never pass that way.
 // A `git push` passes when its destination leads into such a repository:
 // a remote that git remote add, git remote set-url or git clone pointed into one, or a path into one.

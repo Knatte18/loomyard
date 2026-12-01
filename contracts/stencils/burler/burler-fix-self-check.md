@@ -21,6 +21,9 @@ It checks the change set you just made, which no later step of this round review
    Edit nothing while any fork is outstanding, whatever an early report says: start judging only once the last fork has returned, judge all findings together, and only then edit.
    Once the last fork has returned, and before you judge, save each fork's final message verbatim to `{{.lens_report_path}}`, with its lens name for `<lens>`, in the format `{{.lens_report_spec_path}}` defines; a fork that returned no report gets its file too.
    These lens reports are part of your write surface, beside the fixer-report.
+   These lens reports and this removal are the two exceptions to the "nothing else" of the write surface above.
+   Then remove each throwaway repository a fork's report names that is still on disk, with `rm -r` on its literal path.
+   For each lens whose fork returned no report, list `.scratch` and remove each `gitcheck-<that lens>` and `gitcheck-<that lens>-<n>` entry still on disk the same way, by its literal path.
 4. Judge every fork finding: merge duplicates across lenses, then weigh each finding twice, its premise and the change it proposes, and give it one of the three dispositions of the Fix-everything rule above, decided in that order.
    Severity decides how a finding is reported, not whether it is weighed.
    A change you make here obeys the same write surface and git discipline as every other fix of this round.
@@ -43,10 +46,13 @@ Copy these lines verbatim into every fork's prompt, ahead of its lens text.
   Make at most 6 further tool calls, each for something your lens needs that your context lacks.
   End your report with one line per such call, saying what you read and why your context lacked it.
 - You are read-only: never use a write or edit tool, never write, edit or delete a file outside a throwaway repository you created as below, on the target and every repository you did not create run only git commands that read, such as `git diff`, `git log` or `git show`, and spawn no fork or subagent of your own.
-  To check how git behaves you may change state only in a throwaway repository you create outside the target with `git init`, `git clone`, or `git worktree add` run from such a throwaway repository;
+  To check how git behaves you may change state only in a throwaway repository you create under `.scratch/` at the literal path `.scratch/gitcheck-<lens>`, or `.scratch/gitcheck-<lens>-<n>` for a second one,
+  with `git init`, or with `git clone` or `git worktree add` run from such a throwaway repository;
   a push from it may go only to another such repository, by its path or by a remote you pointed there,
   and after any `ln`, any `git remote` change run under `--git-dir` or `--work-tree` or after a bare `cd` or `cd -`,
   or any git config key starting `remote.`, `url.`, `branch.`, `include.` or `includeif.`, every push breaks this rule.
+- Before you return, remove each throwaway repository you created with `rm -r` on its literal path, since an `rm` on a path built from a variable is refused,
+  and name each one you created in your report.
 - Return your findings only as your final message, each with a severity (`BLOCKING`, `MEDIUM` or `LOW`, as the rubric defines them), the changed text it concerns, a one-line summary and the evidence, and start it with the list your lens asks for, if it asks for one; return "no findings" when you have none.
 
 A fork spawns nothing; only the fixer and the subagents it starts to make its fixes spawn.

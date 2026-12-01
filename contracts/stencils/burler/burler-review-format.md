@@ -33,7 +33,10 @@ Frontmatter rules, all strict:
 - Before you write a `fix`, read in the code each fact it rests on:
   - for an identifier the fix reuses, the package clause of the file the fix edits, and whether the identifier is exported or otherwise visible from that package;
   - for a claim that code only reads, every function on the call chain that code runs, since a write deep in a callee disproves the claim;
-  - for test infrastructure the fix names, such as a kit, a recording, a stand-in or a test tier, that it exists in the repository and can run the tests the fix moves onto it.
+  - for test infrastructure the fix names, such as a kit, a recording, a stand-in or a test tier, that it exists in the repository and can run the tests the fix moves onto it;
+  - for a fix that narrows when code acts on a state, such as a hook keyed on a field of a record, every writer of that state,
+    since a narrowing that rests on a state no writer produces removes behaviour that is reachable,
+    and a test row the fix proposes builds only a state such a writer produces.
 - Never write a `fix` that rests on a fact the code disproves.
   Propose a fix that holds without that fact, and name what is missing in the `fix`;
   when no such fix exists, raise the finding as class `decision`, with a `fix` that offers the two choices: accept the gap, or build what is missing.
@@ -48,6 +51,10 @@ Frontmatter rules, all strict:
   A finding that needs a record the run's parent makes, such as a `No test seam` or `No bug fixed` entry, is raised as class `decision`,
   with a `fix` that names the record and why the target needs it, so the finding reaches the parent.
   A change to the target that the same defect also needs is a separate finding of its own class.
+- A `fix` never asks for a figure that only a build of another commit gives, such as a measurement at the merge base:
+  the fixer makes no second checkout, and an installed binary is no build of a known commit.
+  A finding that needs such a figure is raised as class `decision`,
+  with a `fix` that names the figure, the commit it is taken at and why the target needs it, so the finding reaches the run's parent.
 - `severity` is exactly one of `BLOCKING`, `MEDIUM`, `LOW`, `NIT`.
 - `class` is exactly one of `design`, `scope`, `decision`, `consistency`, lowercase.
   - `design`: the design itself is wrong, or a decision is missing or rests on a false premise.

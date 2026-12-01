@@ -165,6 +165,10 @@ Stop at once, with every card you finished committed, and write the report with 
 A refusal that says a session it refuses "reports status: FAILED and the orch runs it" means this for you: report `NEEDS_PARENT` naming the verb.
 Once your parent has taken the step, the batch resumes from your commits.
 
+A checkout your parent made for you, such as one of an older commit for a before measurement, stays until the run's code review ends:
+a review fix can change the measured code, and the measurement's redo needs the checkout.
+Never report it as done with, and never ask your parent to remove it.
+
 ## Your final action: the minimal batch-report
 
 Your LAST action of this session — after every card above is committed (or you have given up per the bound above, or stopped on a step only your parent can take) — is writing the batch-report YAML file to `{{.report_path}}`.
