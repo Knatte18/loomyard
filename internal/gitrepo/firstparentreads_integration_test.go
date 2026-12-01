@@ -1,0 +1,128 @@
+// firstparentreads_integration_test.go covers the first-parent history walks by SHA, path and message.
+// The walks run over a real repository whose main line merges a side branch.
+// A second repository holds a signed commit, and its config shows signatures.
+
+package gitrepo_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/gitkit"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestFirstParentReads walks a main line of root, m1, a merge of a side commit, m2 and m3.
+// The side commit edits dir/b.txt and carries the searched text, so a read that leaves the first-parent chain shows it.
+// The signed-commit case reads a repository of its own.
+func TestFirstParentReads(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	dir, repo := newRepo(t)
+	writeFile(t, dir, "a.txt", "root")
+	commitAll(t, dir, "root")
+	root := resolveRevOrFatal(t, dir, "HEAD")
+
+	gitkit.Git(t, dir, "checkout", "-b", "side")
+	if err := os.Mkdir(filepath.Join(dir, "dir"), 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	writeFile(t, dir, "dir/b.txt", "side")
+	commitAll(t, dir, "side\n\nKey: side")
+	gitkit.Git(t, dir, "checkout", "main")
+
+	writeFile(t, dir, "other.txt", "m1")
+	commitAll(t, dir, "m1\n\nKey: one")
+	m1 := resolveRevOrFatal(t, dir, "HEAD")
+	gitkit.Git(t, dir, "merge", "--no-ff", "-m", "merge side", "side")
+	merge := resolveRevOrFatal(t, dir, "HEAD")
+	writeFile(t, dir, "dir/b.txt", "main")
+	commitAll(t, dir, "m2")
+	m2 := resolveRevOrFatal(t, dir, "HEAD")
+	gitkit.Git(t, dir, "rm", "-q", "dir/b.txt")
+	gitkit.Git(t, dir, "commit", "-m", "m3\n\nkey: lower case")
+	m3 := resolveRevOrFatal(t, dir, "HEAD")
+
+	t.Run("SHAsFollowTheMainLineOnly", func(t *testing.T) {
+		t.Parallel()
+		got, err := repo.FirstParentSHAs(m3)
+		if want := []string{m3, m2, merge, m1, root}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("FirstParentSHAs(m3) = (%v, %v); want (%v, nil)", got, err, want)
+		}
+	})
+
+	t.Run("PathCommits", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name string
+			path string
+			want []string
+		}{
+			{"AFileTakesTheMergeAndTheDeletion_NotTheSideCommit", "dir/b.txt", []string{m3, m2, merge}},
+			{"ADirectoryCountsTheChangesUnderIt", "dir", []string{m3, m2, merge}},
+			{"TheRootCommitChangesEveryPathItHolds", "a.txt", []string{root}},
+			{"AGlobIsMatchedLiterally", "*.txt", nil},
+			{"ANeverTouchedPathHasNone", "never.txt", nil},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				got, err := repo.FirstParentPathCommits(m3, tt.path)
+				if err != nil || !slices.Equal(got, tt.want) {
+					t.Errorf("FirstParentPathCommits(m3, %q) = (%v, %v); want (%v, nil)", tt.path, got, err, tt.want)
+				}
+			})
+		}
+	})
+
+	t.Run("MessagesContainingMatchCaseAndTheMainLineOnly", func(t *testing.T) {
+		t.Parallel()
+		got, err := repo.FirstParentMessagesContaining(m3, "Key:")
+		if want := []gitrepo.CommitMessage{{SHA: m1, Message: "m1\n\nKey: one\n"}}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("FirstParentMessagesContaining(m3, Key:) = (%q, %v); want (%q, nil)", got, err, want)
+		}
+	})
+
+	// log.showSignature makes git log print its signature check on stdout, ahead of the formatted commit.
+	t.Run("ASignedCommitParsesUnderLogShowSignature", func(t *testing.T) {
+		t.Parallel()
+		signedDir, signedRepo := newRepo(t)
+		key := filepath.Join(t.TempDir(), "signing-key")
+		gitkit.MustRun(t, signedDir, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key)
+		gitkit.Git(t, signedDir, "config", "gpg.format", "ssh")
+		gitkit.Git(t, signedDir, "config", "user.signingkey", key)
+		gitkit.Git(t, signedDir, "config", "log.showSignature", "true")
+		writeFile(t, signedDir, "a.txt", "signed")
+		gitkit.Git(t, signedDir, "add", ".")
+		gitkit.Git(t, signedDir, "commit", "-S", "-m", "signed\n\nKey: signed")
+		tip := resolveRevOrFatal(t, signedDir, "HEAD")
+
+		got, err := signedRepo.FirstParentPathCommits(tip, "a.txt")
+		if want := []string{tip}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("FirstParentPathCommits(tip, a.txt) = (%q, %v); want (%q, nil)", got, err, want)
+		}
+		commits, err := signedRepo.FirstParentMessagesContaining(tip, "Key:")
+		if want := []gitrepo.CommitMessage{{SHA: tip, Message: "signed\n\nKey: signed\n"}}; err != nil || !slices.Equal(commits, want) {
+			t.Errorf("FirstParentMessagesContaining(tip, Key:) = (%q, %v); want (%q, nil)", commits, err, want)
+		}
+	})
+
+	t.Run("AnInvalidTipIsRefused", func(t *testing.T) {
+		t.Parallel()
+		const tip = "--all"
+		if _, err := repo.FirstParentSHAs(tip); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+			t.Errorf("FirstParentSHAs(%q) error = %v; want ErrInvalidSHA", tip, err)
+		}
+		if _, err := repo.FirstParentPathCommits(tip, "a.txt"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+			t.Errorf("FirstParentPathCommits(%q) error = %v; want ErrInvalidSHA", tip, err)
+		}
+		if _, err := repo.FirstParentMessagesContaining(tip, "Key:"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+			t.Errorf("FirstParentMessagesContaining(%q) error = %v; want ErrInvalidSHA", tip, err)
+		}
+	})
+}

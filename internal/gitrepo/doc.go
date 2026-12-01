@@ -20,6 +20,9 @@
 //   - never invokes a git credential helper and ships no rebase;
 //   - reads no `core.excludesFile` in its status, so HasUncommittedChanges, a read, asks the CLI.
 //
+// The walks of a first-parent history by path or message run git too:
+// go-git decodes every commit and diffs whole trees, which grows to tens of seconds on a long history.
+//
 // goGit never calls git.PlainOpen or sets DetectDotGit, and keeps KeepDescriptors false:
 //
 //   - PlainOpen on a linked worktree returns no error but reports every ref in the shared common dir as absent.

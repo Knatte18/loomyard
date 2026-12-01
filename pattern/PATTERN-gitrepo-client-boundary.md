@@ -10,6 +10,11 @@ Rule: Running git: `gitexec.Run`/`runChecked`, raw only at pinned `//gitexec:raw
 Go-git and the `dotgit` geometry read own local reads;
 `gitexec` owns anything that authenticates to a remote or mutates the working tree.
 
+- A local read also runs git where go-git lacks the mode, as first-parent blame,
+  or where its walk grows with the history, as a first-parent walk by path or message.
+  Go-git decodes each commit and diffs whole trees, so a long history costs it tens of seconds.
+  Each such method is pinned in `cmd/lym/gitrepoboundary_test.go`, like every other CLI-bound method.
+
 - The parity oracle `internal/gitrepo/internal/gitoracle` never imports `gitrepo`.
   It imports only the standard library and `gitexec`, and its leaf test enforces it.
 

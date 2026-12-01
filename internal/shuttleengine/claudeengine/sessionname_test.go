@@ -12,7 +12,7 @@ import (
 )
 
 // writeSessionTranscript writes lines as session sid's transcript under a temp HOME.
-// It clears CLAUDE_CONFIG_DIR, so the caller's own config directory is never the one read.
+// It clears CLAUDE_CONFIG_DIR, so that HOME's config directory is the only one a read finds.
 // It returns the workdir the transcript belongs to.
 func writeSessionTranscript(t *testing.T, sid string, lines ...string) string {
 	t.Helper()

@@ -108,23 +108,32 @@ func messageWithTrailers(l *lymcwd.Location, msg string, trailers []fabriclayout
 	return message, nil
 }
 
-// recordsFirstParentCommits returns every first-parent commit of the records branch from HEAD, newest first.
-// A commit's first-parent position is len(commits)-1-index.
-// A records branch with no commit yields nil and no error.
-func recordsFirstParentCommits(l *lymcwd.Location) ([]gitrepo.LogCommit, error) {
+// recordsFirstParentLine returns the records branch's handle and the SHAs of its first-parent chain from HEAD.
+// The SHAs run newest first.
+// A records branch with no commit yields no SHAs and no error.
+func recordsFirstParentLine(l *lymcwd.Location) (*gitrepo.Repo, []string, error) {
 	repo := gitrepo.New(RecordsWorktree(l))
 	head, err := repo.CurrentSHA()
 	if err != nil {
 		if errors.Is(err, gitrepo.ErrNoCommits) {
-			return nil, nil
+			return repo, nil, nil
 		}
-		return nil, fmt.Errorf("fabricengine: resolve the weft HEAD: %w", err)
+		return nil, nil, fmt.Errorf("fabricengine: resolve the weft HEAD: %w", err)
 	}
-	commits, err := repo.Log(head, gitrepo.LogQuery{FirstParent: true})
+	line, err := repo.FirstParentSHAs(head)
 	if err != nil {
-		return nil, fmt.Errorf("fabricengine: walk the weft history: %w", err)
+		return nil, nil, fmt.Errorf("fabricengine: walk the weft history: %w", err)
 	}
-	return commits, nil
+	return repo, line, nil
+}
+
+// firstParentPositions maps each SHA of a first-parent chain, newest first, to its first-parent steps from the root.
+func firstParentPositions(line []string) map[string]int {
+	positions := make(map[string]int, len(line))
+	for i, sha := range line {
+		positions[sha] = len(line) - 1 - i
+	}
+	return positions
 }
 
 // TrailerCommits returns every first-parent commit of the records branch whose message carries key.
@@ -134,19 +143,27 @@ func recordsFirstParentCommits(l *lymcwd.Location) ([]gitrepo.LogCommit, error) 
 // A records branch with no commit yet returns nil and no error.
 // The walk follows first parents, so a merge's side branches are not read.
 func TrailerCommits(l *lymcwd.Location, key string) ([]fabriclayout.TrailerCommit, error) {
-	commits, err := recordsFirstParentCommits(l)
+	repo, line, err := recordsFirstParentLine(l)
+	if err != nil {
+		return nil, fmt.Errorf("fabricengine: list commits for trailer %q: %w", key, err)
+	}
+	if len(line) == 0 {
+		return nil, nil
+	}
+	carriers, err := repo.FirstParentMessagesContaining(line[0], key+":")
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits for trailer %q: %w", key, err)
 	}
 
+	positions := firstParentPositions(line)
 	var found []fabriclayout.TrailerCommit
-	for i, commit := range commits {
+	for _, commit := range carriers {
 		value, ok := parseTrailerValue(commit.Message, key)
 		if !ok {
 			continue
 		}
 		warpSHA, _ := parseTrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
-		found = append(found, fabriclayout.TrailerCommit{SHA: commit.SHA, Value: value, CodeHead: warpSHA, Position: len(commits) - 1 - i})
+		found = append(found, fabriclayout.TrailerCommit{SHA: commit.SHA, Value: value, CodeHead: warpSHA, Position: positions[commit.SHA]})
 	}
 	return found, nil
 }

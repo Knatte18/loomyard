@@ -148,6 +148,38 @@ func TestTearDownLeftovers(t *testing.T) {
 		}
 	})
 
+	t.Run("a kept pair logs its reason once and backs off as a failing teardown does", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, strandedRun("x"))
+		lines := h.recordLog()
+		kept := map[string]error{"x": &PairKeptError{Reason: "its landing is still owed"}}
+		busy := map[string]error{"x": errors.New("its pair is busy")}
+		fake := &teardownFake{results: []map[string]error{kept, kept, busy, {"x": nil}}}
+		h.d.deps.TearDownLeftovers = fake.tearDown
+
+		for _, want := range []int{1, 1, 2, 2, 2, 3} {
+			h.tick(false)
+			if got := len(fake.calls); got != want {
+				t.Fatalf("teardown calls = %d; want %d", got, want)
+			}
+		}
+		for len(fake.calls) < 4 {
+			h.advance(h.d.leftoverRetries["x"].next.Sub(h.clock.now()))
+			h.tick(false)
+		}
+		h.tick(false)
+
+		want := []string{
+			"run x: halted at Run-Shed",
+			"teardown x kept: its landing is still owed",
+			"teardown x failing: its pair is busy",
+			"teardown x: pair removed",
+		}
+		if !slices.Equal(*lines, want) {
+			t.Errorf("log lines = %q; want %q", *lines, want)
+		}
+	})
+
 	t.Run("no teardown seam starts none and leaves the loop idle", func(t *testing.T) {
 		t.Parallel()
 		h := newPassHarness(t, strandedRun("x"))

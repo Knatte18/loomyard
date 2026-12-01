@@ -1,5 +1,5 @@
 // committedfile_integration_test.go covers committed anchored-file reads and their histories.
-// The subjects are CommittedAnchoredFile, CommittedAnchoredFileHistory and AnchoredFileFirstParentHistory.
+// The subjects are CommittedAnchoredFile and AnchoredFileFirstParentHistory.
 // The tests run against a wired hub fixture.
 //
 // It is in package fabricengine_test and shares the single TestMain in testmain_test.go.
@@ -75,6 +75,22 @@ func TestAnchoredFileFirstParentHistory(t *testing.T) {
 		if got[0].Position-got[1].Position != 1 || got[1].Position-got[2].Position != 2 {
 			t.Errorf("positions = %d, %d, %d; want gaps of 1 and 2 (the unrelated commit counts)", got[0].Position, got[1].Position, got[2].Position)
 		}
+
+		// The versions are the committed bytes, so an uncommitted edit of the file changes none of them.
+		writeAnchored(t, l, rel, "edited")
+		edited, err := fabricengine.AnchoredFileFirstParentHistory(l, rel)
+		// The next step removes the file through git, which refuses a modified one.
+		writeAnchored(t, l, rel, "third")
+		if err != nil {
+			t.Fatalf("AnchoredFileFirstParentHistory over an edited file error = %v", err)
+		}
+		var data []string
+		for _, version := range edited {
+			data = append(data, string(version.Data))
+		}
+		if wantData := []string{"third", "second", "first"}; !slices.Equal(data, wantData) {
+			t.Errorf("versions over an edited file = %q; want %q", data, wantData)
+		}
 	})
 
 	t.Run("DeletionCommitIsSkipped", func(t *testing.T) {
@@ -91,7 +107,7 @@ func TestAnchoredFileFirstParentHistory(t *testing.T) {
 	})
 }
 
-// TestCommittedAnchoredFile runs the single-revision outcomes and the history read over one hub.
+// TestCommittedAnchoredFile runs the single-revision outcomes over one hub.
 // The steps run in order and touch disjoint paths.
 func TestCommittedAnchoredFile(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -133,43 +149,6 @@ func TestCommittedAnchoredFile(t *testing.T) {
 		}
 		if !found || string(data) != "committed" {
 			t.Errorf("CommittedAnchoredFile = (%q, %v); want (\"committed\", true)", data, found)
-		}
-	})
-
-	// A never-committed path has an empty history;
-	// two committed versions come back newest first, without the edited working copy.
-	t.Run("HistoryHoldsCommittedVersions", func(t *testing.T) {
-		const rel = "_lym/committedfile-history-probe.txt"
-		onDisk := filepath.Join(fabricengine.RecordsWorktree(l), l.AnchorRel, rel)
-
-		empty, err := fabricengine.CommittedAnchoredFileHistory(l, rel)
-		if err != nil || len(empty) != 0 {
-			t.Fatalf("CommittedAnchoredFileHistory before any commit = (%q, %v); want empty and nil error", empty, err)
-		}
-
-		for _, content := range []string{"first", "second"} {
-			if err := os.WriteFile(onDisk, []byte(content), 0o644); err != nil {
-				t.Fatalf("WriteFile: %v", err)
-			}
-			rec := fabricengine.NewMutations(l.HubPath)
-			if _, committed, err := fabricengine.CommitAnchoredPaths(rec, l, []string{rel}, "history probe "+content, fabricengine.SyncOptions{}); err != nil || !committed {
-				t.Fatalf("CommitAnchoredPaths(%q) committed = %v, err = %v", content, committed, err)
-			}
-		}
-		if err := os.WriteFile(onDisk, []byte("edited"), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
-
-		versions, err := fabricengine.CommittedAnchoredFileHistory(l, rel)
-		if err != nil {
-			t.Fatalf("CommittedAnchoredFileHistory error = %v", err)
-		}
-		got := make([]string, len(versions))
-		for i, v := range versions {
-			got[i] = string(v)
-		}
-		if want := []string{"second", "first"}; !slices.Equal(got, want) {
-			t.Errorf("CommittedAnchoredFileHistory = %q; want %q", got, want)
 		}
 	})
 }
