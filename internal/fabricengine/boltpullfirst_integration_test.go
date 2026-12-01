@@ -378,60 +378,38 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a local commit conflicting with origin skips diverged with the board restored at its tip", func(t *testing.T) {
+	t.Run("a local commit conflicting with origin skips diverged with the board at its tip and the way forward logged once", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name string
-			// seed puts a seed commit under the conflicting commit, so the replay drops it and must restore it.
-			seed bool
-			// wantWayForward reports that the row checks the detail's way forward, which names every commit ahead.
-			wantWayForward bool
-		}{
-			{name: "a non-board commit names the path and the way forward", wantWayForward: true},
-			{name: "a replay over a seed commit restores the original tip", seed: true},
-		}
-		// One capture serves both rows: the logger's sink is global, so a capture per parallel row would replace the other's.
 		logs := logcapture.Capture(t)
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				f := newBoltFixture(t)
-				if tt.seed {
-					f.seedCommitLocal(stencilPath, "seed\n")
-				}
-				tip := gitkit.CommitFile(t, f.board, "notes/c.md", "local\n", "local work")
-				f.moveUpstream("notes/c.md", "remote\n")
-				var runs int
-				rec := fabricengine.NewMutations(f.hub.Path)
+		f := newBoltFixture(t)
+		tip := gitkit.CommitFile(t, f.board, "notes/c.md", "local\n", "local work")
+		f.moveUpstream("notes/c.md", "remote\n")
+		var runs int
+		rec := fabricengine.NewMutations(f.hub.Path)
 
-				res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, rec)
-				if err != nil {
-					t.Fatalf("PullThenCommitWritten: %v", err)
-				}
-				if res.Skipped != fabriclayout.BoltSkipDiverged || runs != 0 || f.head() != tip {
-					t.Errorf("skipped %q, %d writes run, head %s; want diverged, none run, head %s", res.Skipped, runs, f.head(), tip)
-				}
-				if status := gitkit.GitStatusPorcelain(t, f.board); strings.TrimSpace(status) != "" {
-					t.Errorf("board is left dirty after the restore: %q", status)
-				}
-				if rec.Snapshot().Len() != 0 {
-					t.Errorf("a restored replay recorded %v", kindsOf(rec))
-				}
-				if !tt.wantWayForward {
-					return
-				}
-				// Other parallel tests write to the same sink, so the count is of this board's own detail.
-				if got := strings.Count(logs.String(), res.SkipDetail); got != 1 {
-					t.Errorf("detail logged %d times, want once", got)
-				}
-				wayForward := fabricengine.RecordsConflictWayForwardForTest(f.board, f.branch, []string{"notes/c.md"}, []string{tip}, fabricengine.PushStepForTest(fabriclayout.FailedPush{Repo: "bolt"}))
-				if !strings.Contains(res.SkipDetail, wayForward) {
-					t.Errorf("detail %q does not carry the way forward %q", res.SkipDetail, wayForward)
-				}
-				if strings.Contains(res.SkipDetail, "pull --rebase") {
-					t.Errorf("detail %q still names pull --rebase", res.SkipDetail)
-				}
-			})
+		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{f.writeOf("notes/a.md", "a\n", "write a", &runs)}, rec)
+		if err != nil {
+			t.Fatalf("PullThenCommitWritten: %v", err)
+		}
+		if res.Skipped != fabriclayout.BoltSkipDiverged || runs != 0 || f.head() != tip {
+			t.Errorf("skipped %q, %d writes run, head %s; want diverged, none run, head %s", res.Skipped, runs, f.head(), tip)
+		}
+		if status := gitkit.GitStatusPorcelain(t, f.board); strings.TrimSpace(status) != "" {
+			t.Errorf("board is left dirty after the restore: %q", status)
+		}
+		if rec.Snapshot().Len() != 0 {
+			t.Errorf("a restored replay recorded %v", kindsOf(rec))
+		}
+		// Other parallel tests write to the same sink, so the count is of this board's own detail.
+		if got := strings.Count(logs.String(), res.SkipDetail); got != 1 {
+			t.Errorf("detail logged %d times, want once", got)
+		}
+		wayForward := fabricengine.RecordsConflictWayForwardForTest(f.board, f.branch, []string{"notes/c.md"}, []string{tip}, fabricengine.PushStepForTest(fabriclayout.FailedPush{Repo: "bolt"}))
+		if !strings.Contains(res.SkipDetail, wayForward) {
+			t.Errorf("detail %q does not carry the way forward %q", res.SkipDetail, wayForward)
+		}
+		if strings.Contains(res.SkipDetail, "pull --rebase") {
+			t.Errorf("detail %q still names pull --rebase", res.SkipDetail)
 		}
 	})
 

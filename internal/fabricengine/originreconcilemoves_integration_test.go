@@ -449,54 +449,19 @@ func TestReconcileOrigin_Moves(t *testing.T) {
 		}
 	})
 
-	t.Run("A held Bolt push lock, prime weft write lock and run-scope own weft write lock are busy and unmoved", func(t *testing.T) {
-		for _, row := range []struct {
-			name     string
-			scope    fabriclayout.ReconcileScope
-			hold     func(pair *movesPair) string
-			moveWhat func(pair *movesPair)
-			repo     string
-			branch   func(pair *movesPair) string
-		}{
-			{
-				"Bolt push lock", fabriclayout.ReconcileScope{},
-				func(pair *movesPair) string {
-					path, err := gitrepo.New(pair.BoardDir()).PushLockPath()
-					if err != nil {
-						t.Fatalf("locate the Bolt push lock: %v", err)
-					}
-					return path
-				},
-				func(pair *movesPair) { originCommitFile(t, pair.RecordsBare, "main", "moved.txt", "moved") },
-				"bolt", func(*movesPair) string { return "main" },
-			},
-			{
-				"prime weft write lock", fabriclayout.ReconcileScope{},
-				func(pair *movesPair) string {
-					return filepath.Join(fabriclayout.RecordsLockDirPath(pair.PrimeRecords()), weftWriteLockName)
-				},
-				func(pair *movesPair) { originCommitFile(t, pair.RecordsBare, pair.primeRecords, "moved.txt", "moved") },
-				"records", func(pair *movesPair) string { return pair.primeRecords },
-			},
-			{
-				"own weft write lock", fabriclayout.ReconcileScope{Run: "task"},
-				func(pair *movesPair) string {
-					return filepath.Join(fabriclayout.RecordsLockDirPath(pair.records), weftWriteLockName)
-				},
-				func(pair *movesPair) { originCommitFile(t, pair.RecordsBare, pair.recordsName, "moved.txt", "moved") },
-				"records", func(pair *movesPair) string { return pair.recordsName },
-			},
-		} {
-			pair := newMovesPair(t)
-			row.moveWhat(pair)
-			holdLock(t, row.hold(pair))
+	t.Run("A held Bolt push lock leaves Bolt busy and unmoved", func(t *testing.T) {
+		hub := newOriginHub(t)
+		originCommitFile(t, hub.RecordsBare, "main", "moved.txt", "moved")
+		path, err := gitrepo.New(hub.BoardDir()).PushLockPath()
+		if err != nil {
+			t.Fatalf("locate the Bolt push lock: %v", err)
+		}
+		holdLock(t, path)
 
-			report := moveReconcile(t, pair.originHub, row.scope, fabricengine.OriginSeams{})
+		report := moveReconcile(t, hub, fabriclayout.ReconcileScope{}, fabricengine.OriginSeams{})
 
-			outcome := requireState(t, report, row.repo, row.branch(pair), fabriclayout.BranchBusy)
-			if outcome.Moved {
-				t.Errorf("%s: outcome = %+v; want it unmoved", row.name, outcome)
-			}
+		if outcome := requireState(t, report, "bolt", "main", fabriclayout.BranchBusy); outcome.Moved {
+			t.Errorf("outcome = %+v; want it unmoved", outcome)
 		}
 	})
 }

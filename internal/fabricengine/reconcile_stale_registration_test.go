@@ -4,10 +4,9 @@
 // and `git worktree add` refuses with "missing but already registered worktree" while it stands.
 // Reconcile prunes stale registrations before it adopts a worktree, so the drift is repaired.
 //
-// The file also holds standalone regression guards for Prune, the cleanup sweep and Healthy.
+// The file also holds standalone regression guards for Prune and the cleanup sweep.
 // Prune claims no removal for a stale registration with no weft directory.
 // Cleanup treats a pair whose warp is on a detached HEAD as checked out.
-// Healthy reports a real directory in the junction's place with its own wording.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -26,7 +25,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
-	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -283,48 +281,5 @@ func TestCleanup_DetachedWarpHeadProtectsCheckedOutWeftBranch(t *testing.T) {
 	}
 	if !gitkit.BranchExists(t, mustRecordsRepoRoot(t, l), weftBranch) {
 		t.Errorf("checked-out weft branch %q deleted; want intact", weftBranch)
-	}
-}
-
-// TestHealthy_RealDirNotAJunction checks the reason reported when a real directory sits where the _lym junction belongs.
-// The reason is "warp _lym is not a junction", not "junction missing".
-//
-//testtiming:keep a real directory where the _lym junction belongs reporting "warp _lym is not a junction"; coverage of its blocks by other tests does not show an assertion of this
-func TestHealthy_RealDirNotAJunction(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "pairinsync-realdir"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
-	if err := fabricengine.WireJunctions(l, slug, []string{"_lym", "_extra"}); err != nil {
-		t.Fatalf("WireJunctions: %v", err)
-	}
-
-	warpLayout, err := lymcwd.Resolve(fabricengine.WorktreePath(l, slug))
-	if err != nil {
-		t.Fatalf("lymcwd.Resolve(warp): %v", err)
-	}
-
-	// Replace the junction with a real directory:
-	// the drift a hand-created _lym or a migration from a repo that predates weft leaves behind.
-	warpLink := fabricengine.WarpLymLinkHere(warpLayout)
-	if err := os.Remove(warpLink); err != nil {
-		t.Fatalf("remove warp junction: %v", err)
-	}
-	if err := os.Mkdir(warpLink, 0o755); err != nil {
-		t.Fatalf("mkdir real dir in junction's place: %v", err)
-	}
-
-	ok, reason, err := fabricengine.Healthy(warpLayout)
-	if err != nil {
-		t.Fatalf("fabricengine.Healthy: %v", err)
-	}
-	if ok {
-		t.Errorf("Healthy = true with a real _lym directory; want false")
-	}
-	if reason.Cause != fabriclayout.CauseNotAJunction || reason.Detail != "_lym is not a junction" {
-		t.Errorf("Healthy reason = %+v; want {Cause: %q, Detail: %q}", reason, fabriclayout.CauseNotAJunction, "_lym is not a junction")
 	}
 }

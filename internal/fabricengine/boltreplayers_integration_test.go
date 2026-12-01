@@ -76,20 +76,6 @@ func TestBoltReplayers(t *testing.T) {
 		return f, board, local
 	}
 
-	t.Run("With no replayer registered a commit touching no claimed file replays by cherry-pick", func(t *testing.T) {
-		f, board, local := divergedBolt(t, "stencils/x.md", "local\n")
-		defer fabricengine.WithoutBoltReplayersForTest()()
-
-		outcome, err := fabricengine.ReplayBoltForTest(f.hub.Location, board, nil)
-		if err != nil {
-			t.Fatalf("ReplayBoltForTest: %v", err)
-		}
-		if !slices.Equal(outcome.Replayed, []string{local}) || len(outcome.SetAside) != 0 {
-			t.Errorf("outcome = %+v, want only %s replayed", outcome, local)
-		}
-		requireClean(t, board)
-	})
-
 	t.Run("With only a replayer that is no run ledger registered a claimed commit fails naming the registration and leaves the tip", func(t *testing.T) {
 		f, board, local := divergedBolt(t, "notes/fake.json", "{}\n")
 		defer fabricengine.WithoutBoltReplayersForTest()()

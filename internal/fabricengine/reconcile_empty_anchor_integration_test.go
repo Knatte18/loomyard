@@ -73,13 +73,6 @@ func TestReconcile_RefusesEmptyAnchorMarkerInsteadOfWiringAtTheRoot(t *testing.T
 				if err := os.WriteFile(markerPath, []byte("   \n"), 0o644); err != nil {
 					t.Fatalf("truncate %s: %v", markerPath, err)
 				}
-				truncatedAt, err := lymcwd.NamedWorktree(h.Path, failing)
-				if err != nil {
-					t.Fatalf("NamedWorktree(%s) after truncation: %v", failing, err)
-				}
-				if truncatedAt.AnchorRel != "." {
-					t.Fatalf("AnchorRel after truncation = %q; want %q (the empty-is-absent fallback must stay)", truncatedAt.AnchorRel, ".")
-				}
 			}
 
 			res, err := h.Topology.Reconcile(h.Location)

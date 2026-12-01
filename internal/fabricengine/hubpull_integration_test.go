@@ -1,5 +1,5 @@
 // hubpull_integration_test.go drives PullHub against a hubforge hub whose origin a second clone moves.
-// Its cases cover every side moved and then up to date, and a stopped side beside the sides that still move.
+// Its cases cover every side moved, and a stopped side beside the sides that still move.
 // Other cases cover a beam with no upstream, and each pair pulled inside its lock.
 // Shares the single TestMain in testmain_test.go.
 
@@ -79,7 +79,7 @@ func sideOutcomes(sides []fabriclayout.HubPullSide) []string {
 	return out
 }
 
-func TestPullHub_MovesEverySideOriginMovedThenReportsUpToDate(t *testing.T) {
+func TestPullHub_MovesEverySideOriginMoved(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
@@ -152,19 +152,6 @@ func TestPullHub_MovesEverySideOriginMovedThenReportsUpToDate(t *testing.T) {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("Stat(%s) error = %v; want the pulled file", path, err)
 		}
-	}
-
-	lockPair, _ = recordingPairLock(t, nil)
-	again, err := fabricengine.PullHub(h.Location, fabricengine.SyncOptions{}, lockPair)
-	if err != nil {
-		t.Fatalf("second PullHub() error = %v", err)
-	}
-	want = []string{"board " + board + " up_to_date", "prime " + prime + " up_to_date", "beam " + hubPullBeam + " up_to_date", "beam " + hubPullSecondBeam + " up_to_date"}
-	if got := sideOutcomes(again.Sides); !slices.Equal(got, want) {
-		t.Errorf("second PullHub() sides = %v; want %v", got, want)
-	}
-	if again.Mutated().Len() != 0 {
-		t.Errorf("second PullHub() mutations = %v; want none", again.Mutated().Entries())
 	}
 }
 

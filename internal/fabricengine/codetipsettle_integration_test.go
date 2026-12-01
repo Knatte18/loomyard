@@ -1,4 +1,4 @@
-// codetipsettle_integration_test.go covers the refusals of the reads that settle a code tip or judge a run record:
+// codetipsettle_integration_test.go covers the refusals of the reads that settle a code tip, judge a run record or pull:
 // a records store that lost its layout and a process lacking a required seam.
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
@@ -18,15 +18,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs asserts the settle reads the layout first.
+// TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs covers a records store with no layout.
+// The settle and a pull each read the layout first.
 // With the records store's origin fetch refspecs unset, a fetch moves no tracking ref of the records side.
-// Each read refuses naming the refspecs to restore, and leaves the tracking refs where they were.
+// Each read refuses naming the refspecs to restore, and leaves the tracking refs and the records branch where they were.
 func TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	const slug = "tips-layout"
-	const wantErrorHas = "config --replace-all remote.origin.fetch"
 	tests := []struct {
 		name string
 		read func(pair *lymcwd.Location) error
@@ -37,6 +37,14 @@ func TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs(t *te
 			_, err := fabricengine.ReturnToPreviousTransition(pair, slug)
 			return err
 		}},
+		{"Pull", func(pair *lymcwd.Location) error {
+			f, err := fabricengine.Open(pair)
+			if err != nil {
+				return err
+			}
+			_, err = f.Pull(fabricengine.SyncOptions{})
+			return err
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,6 +53,7 @@ func TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs(t *te
 			h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
 			recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, h, slug).Branch)
 			sibling := h.PairRecordsSibling(slug)
+			want := "`git -C " + sibling + " config --replace-all remote.origin.fetch"
 			before := gitkit.RevParse(t, sibling, "HEAD")
 			gitkit.CommitFile(t, sibling, "ahead.txt", "ahead\n", "origin's next records commit")
 			oneRepoPushNamespaced(t, sibling, recordsBranch)
@@ -59,11 +68,14 @@ func TestOneRepositoryPairTips_RefuseARecordsStoreThatLostItsFetchRefspecs(t *te
 
 			err = tt.read(pair)
 
-			if err == nil || !strings.Contains(err.Error(), wantErrorHas) {
-				t.Fatalf("%s error = %v; want one naming %q", tt.name, err, wantErrorHas)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("%s error = %v; want one naming %q", tt.name, err, want)
 			}
 			if got := gitkit.Git(t, sibling, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/"); got != trackingBefore {
 				t.Errorf("tracking refs = %q after the refused read; want them left as %q", got, trackingBefore)
+			}
+			if got := gitkit.RevParse(t, sibling, "HEAD"); got != before {
+				t.Errorf("records store HEAD = %s after the refused read; want it left at %s", got, before)
 			}
 		})
 	}

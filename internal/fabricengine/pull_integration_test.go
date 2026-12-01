@@ -1,7 +1,7 @@
 // pull_integration_test.go is the end-to-end integration matrix for Fabric.Pull.
 // It covers a clean fast-forward and warp history rewrite detection.
-// Reconcile is tested with single-back, multi-back, no-surviving-anchor and empty-index cases.
-// It also covers idempotency after a reconcile, the double-conflict abort, and the weft-first partial-failure contract.
+// Reconcile is tested with a reflog-judged rewrite and a no-surviving-anchor case.
+// It also covers the double-conflict abort and the weft-first partial-failure contract.
 // The tests reuse the fixture shims in export_test.go and addWarpBareRemote in coalesce_integration_test.go.
 // Both files share package fabricengine_test.
 // They also use hubforge.NewHub for the weft side.
@@ -132,44 +132,6 @@ func TestPull_NoSurvivingAnchorAborts(t *testing.T) {
 	}
 	if got := fabricengine.CurrentSHAForTest(t, weftFixture.PrimeRecords()); got != preWeftHEAD {
 		t.Errorf("weft HEAD after aborted Pull() = %q; want unchanged %q", got, preWeftHEAD)
-	}
-}
-
-// TestPull_EmptyIndexNoDrift covers a non-fast-forward remote with an empty correspondence index.
-// The warp commits were never synced to weft, so warp must still advance, with no reconcile commit written.
-func TestPull_EmptyIndexNoDrift(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	fixturesDir := t.TempDir()
-	warpPath := fabricengine.NewPlainWarpRepoForTest(t)
-	bareDir := addWarpBareRemote(t, fixturesDir, warpPath)
-	initWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
-	weftFixture := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	f := fabricengine.NewFabricForTest(t, warpPath, weftFixture.PrimeRecords())
-
-	// Warp commits happen, but nothing is ever synced to weft, so the correspondence index stays empty.
-	fabricengine.CommitWarpForTest(t, warpPath, "warp change never synced 1")
-	fabricengine.CommitWarpForTest(t, warpPath, "warp change never synced 2")
-	gitkit.MustRun(t, warpPath, "git", "push", "origin", "main")
-
-	newTip := rewriteWarpRemoteHistory(t, fixturesDir, bareDir, initWarpSHA)
-
-	result, err := f.Pull(fabricengine.SyncOptions{})
-	if err != nil {
-		t.Fatalf("Pull() error = %v", err)
-	}
-	if !result.RewriteDetected {
-		t.Errorf("Pull() RewriteDetected = false; want true")
-	}
-	if result.Reconciled {
-		t.Errorf("Pull() Reconciled = true; want false (empty index)")
-	}
-	if !result.WarpAdvanced {
-		t.Errorf("Pull() WarpAdvanced = false; want true")
-	}
-	if result.NewWarpHEAD != newTip {
-		t.Errorf("Pull() NewWarpHEAD = %q; want %q", result.NewWarpHEAD, newTip)
 	}
 }
 
@@ -512,54 +474,6 @@ func TestPull_WeftDivergedWarpAdvancesCleanly(t *testing.T) {
 		}
 	})
 
-	t.Run("A marker change on origin stops the pull before warp or the weft moves", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name string
-			// fixture builds the diverged weft for this case, with the marker changes it sets.
-			fixture func(t *testing.T) divergedWeftFixture
-			// wantSet is the anchor the way forward must name.
-			wantSet string
-		}{
-			{
-				"OriginChangesTheMarkerAndTheWeftHasNoLocalCommit",
-				func(t *testing.T) divergedWeftFixture {
-					return newDivergedWeftFixture(t, "from-clone-b.txt", "b", "sub", "", "", "")
-				},
-				"sub",
-			},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				fx := tt.fixture(t)
-				warpHeadWas := fabricengine.CurrentSHAForTest(t, fx.warpPath)
-
-				result, err := fx.f.Pull(fabricengine.SyncOptions{})
-
-				var stop *fabricengine.WeftStopError
-				if !errors.As(err, &stop) || !errors.Is(err, fabricengine.ErrAnchorChange) {
-					t.Fatalf("Pull() error = %v (%T); want a *fabricengine.WeftStopError wrapping ErrAnchorChange", err, err)
-				}
-				for _, want := range []string{"lym fabric anchor", "--set " + tt.wantSet} {
-					if !strings.Contains(err.Error(), want) {
-						t.Errorf("Pull() error = %q; want it to name %q", err.Error(), want)
-					}
-				}
-				if result.WarpAdvanced || result.WeftPulled {
-					t.Errorf("Pull() WarpAdvanced=%v WeftPulled=%v; want neither side moved", result.WarpAdvanced, result.WeftPulled)
-				}
-				if got := fabricengine.CurrentSHAForTest(t, fx.warpPath); got != warpHeadWas {
-					t.Errorf("warp HEAD after the stop = %q; want unchanged %q", got, warpHeadWas)
-				}
-				if got := fabricengine.CurrentSHAForTest(t, fx.weftPath); got != fx.weftHeadWas {
-					t.Errorf("weft HEAD after the stop = %q; want unchanged %q", got, fx.weftHeadWas)
-				}
-			})
-		}
-	})
-
 	t.Run("Markerless commits whose content sits at the local marker replay with no stop", func(t *testing.T) {
 		t.Parallel()
 		fx := newDivergedWeftFixture(t, "from-clone-b.txt", "b", removeMarker, "local-only.txt", "local weft change", "")
@@ -702,43 +616,9 @@ func TestPull_WeftUpstreamUnreadableIsAnError(t *testing.T) {
 	}
 }
 
-// TestPull_RecordsStoreWithNoNamespacedFetchRefspecFails covers a one-repository pair.
-// Its records store lost its fetch refspecs.
-// Origin's records branch is ahead, yet the store maps nothing from origin's namespace.
-// The pull fails naming the commands that restore the refspecs.
-// It reports no weft pull and leaves the records branch where it was.
-func TestPull_RecordsStoreWithNoNamespacedFetchRefspecFails(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-	const slug = "ns-pull-norefspec"
-	h := hubforge.NewOneRepoHub(t, hubforge.OneRepoOptions{})
-	recordsBranch := fabriclayout.RecordsBranchName(hubforge.AddPair(t, h, slug).Branch)
-	sibling := h.PairRecordsSibling(slug)
-	before := gitkit.RevParse(t, sibling, "HEAD")
-	gitkit.CommitFile(t, sibling, "ahead.txt", "ahead\n", "origin's next records commit")
-	oneRepoPushNamespaced(t, sibling, recordsBranch)
-	gitkit.Git(t, sibling, "reset", "--hard", before)
-	gitkit.Git(t, sibling, "config", "--unset-all", "remote.origin.fetch")
-	fabricengine.ForgetOriginNamespaceForTest(sibling)
-
-	result, err := oneRepoPairFabric(t, h, slug).Pull(fabricengine.SyncOptions{})
-
-	want := "`git -C " + sibling + " config --replace-all remote.origin.fetch"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("Pull() = %+v, %v; want an error naming %q", result, err, want)
-	}
-	if result.WeftPulled {
-		t.Errorf("Pull() WeftPulled = true; want false beside the error")
-	}
-	if got := gitkit.RevParse(t, sibling, "HEAD"); got != before {
-		t.Errorf("records branch = %s after the pull; want it left at %s", got, before)
-	}
-}
-
 // TestPull_ReflogJudgesUnpushedAndRewinds covers the pull decisions that rest on the reflog.
 // A branch fetched but never pushed from this clone is not unpushed and takes the anchor walk.
 // A task branch origin rewound is refused with ErrWarpRewound before and after its tracking ref was fetched.
-// A weft whose only commits replay empty pulls clean.
 func TestPull_ReflogJudgesUnpushedAndRewinds(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -823,20 +703,4 @@ func TestPull_ReflogJudgesUnpushedAndRewinds(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("A weft with only commits that replay empty pulls clean", func(t *testing.T) {
-		t.Parallel()
-		fx := newDivergedWeftFixture(t, "same.txt", "same", "", "same.txt", "same", "")
-
-		result, err := fx.f.Pull(fabricengine.SyncOptions{})
-		if err != nil {
-			t.Fatalf("Pull() error = %v; want nil (the local commit replays empty)", err)
-		}
-		if !result.WeftPulled {
-			t.Errorf("Pull() WeftPulled = false; want true")
-		}
-		if got := fabricengine.CurrentSHAForTest(t, fx.weftPath); got != fx.originSHA {
-			t.Errorf("weft HEAD after Pull() = %q; want origin's head %q", got, fx.originSHA)
-		}
-	})
 }

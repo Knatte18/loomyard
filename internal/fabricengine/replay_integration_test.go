@@ -72,13 +72,15 @@ func TestRecordsReplay(t *testing.T) {
 	t.Run("Weft", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("A local commit under newer unrelated origin commits replays and an empty commit is dropped", func(t *testing.T) {
+		t.Run("A local commit under newer origin commits replays, and one empty before or only after the replay is dropped", func(t *testing.T) {
 			t.Parallel()
 			f := newRecordsFixture(t)
 			weft, branch := f.primeWeft()
 			local := gitkit.CommitFile(t, weft, "notes/local.md", "local\n", "local work")
 			gitkit.Git(t, weft, "commit", "--allow-empty", "-m", "empty")
 			empty := gitkit.RevParse(t, weft, "HEAD")
+			// The same file and content as origin's commit, so this one is empty only once replayed onto it.
+			emptied := gitkit.CommitFile(t, weft, "notes/up.md", "up\n", "same change as upstream")
 			upstream := f.originCommit(branch, "notes/up.md", "up\n", "upstream work")
 			gitkit.Git(t, weft, "fetch")
 
@@ -86,8 +88,8 @@ func TestRecordsReplay(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReplayWeftForTest: %v", err)
 			}
-			if !slices.Equal(outcome.Replayed, []string{local}) || !slices.Equal(outcome.Dropped, []string{empty}) || len(outcome.SetAside) != 0 {
-				t.Errorf("outcome = %+v, want only %s replayed and %s dropped", outcome, local, empty)
+			if !slices.Equal(outcome.Replayed, []string{local}) || !slices.Equal(outcome.Dropped, []string{empty, emptied}) || len(outcome.SetAside) != 0 {
+				t.Errorf("outcome = %+v, want only %s replayed, and %s and %s dropped", outcome, local, empty, emptied)
 			}
 			if !gitkit.IsAncestor(t, weft, upstream, "HEAD") {
 				t.Errorf("upstream %s is not under HEAD", upstream)

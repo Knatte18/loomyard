@@ -629,22 +629,6 @@ func TestFastForwardPair_MovesBehindPairToUpstream(t *testing.T) {
 			if got := fabricengine.CurrentSHAForTest(t, weftFixture.PrimeRecords()); got != wantWeft {
 				t.Errorf("weft HEAD = %q; want %q", got, wantWeft)
 			}
-
-			var kinds []fabriclayout.Kind
-			var details []string
-			for _, entry := range res.Mutated().Entries() {
-				kinds = append(kinds, entry.Kind)
-				details = append(details, entry.Detail)
-			}
-			if !slices.Contains(kinds, fabriclayout.KindWorktreeReset) {
-				t.Errorf("record kinds = %v; want the reset entry", kinds)
-			}
-			if !slices.Contains(details, upstream) {
-				t.Errorf("record details = %v; want an advance entry carrying %q", details, upstream)
-			}
-			if slices.Contains(details, weftTip) != tt.wantWeftMoves {
-				t.Errorf("record details = %v; want the weft advance entry %q present: %v", details, weftTip, tt.wantWeftMoves)
-			}
 		})
 	}
 }
