@@ -15,6 +15,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
@@ -43,6 +44,25 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
+	}
+}
+
+// TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne pins a registration of the gate module.
+// Dropping either leaves a hub's gate.yaml holding the retired copies key or the writer keys at scope diff.
+func TestLookup_GateCarriesTheOwnScopeReinterpretationAfterTheRetiredCopiesOne(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	module, ok := Lookup("gate")
+	if !ok {
+		t.Fatal("Lookup(gate) found = false; want true")
+	}
+	var ids []string
+	for _, change := range module.Reinterpretations {
+		ids = append(ids, change.ID)
+	}
+	want := []string{gateslot.RetiredCopiesReinterpretationID, gateslot.OwnScopeReinterpretationID}
+	if !slices.Equal(ids, want) {
+		t.Errorf("Lookup(gate).Reinterpretations IDs = %q; want %q", ids, want)
 	}
 }
 

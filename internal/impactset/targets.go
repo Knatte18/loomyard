@@ -14,7 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitexec"
 )
 
-// Targets is the impacted set of a diff from a base to the working tree.
+// Targets is the target set of a diff from a base to the working tree: its impacted set, or its changed packages alone.
 type Targets struct {
 	// Whole is set when the diff cannot be narrowed to a set, and Fallback says why.
 	Whole    bool
@@ -55,6 +55,21 @@ type ModuleTargets struct {
 // A *GuardScanError reports a test file the guard or watch scan cannot accept.
 // ctx bounds the derivation: it is checked before each git read, and a cancelled ctx kills a stalled `go list`.
 func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) {
+	return deriveTargetSet(ctx, worktree, base, false)
+}
+
+// DeriveChangedTargets derives the packages the diff between base and the working tree in worktree changes.
+// It leaves out the packages whose build or tests reach them.
+// A change to the `cmd/lym` main package adds no package whose tests build the binary.
+// Guards then holds the guard tests of every package outside the changed ones, those of their dependents included.
+// Its diff, fallbacks to Whole, errors and ctx bound match the impacted set's over the same worktree and base.
+func DeriveChangedTargets(ctx context.Context, worktree, base string) (Targets, error) {
+	return deriveTargetSet(ctx, worktree, base, true)
+}
+
+// deriveTargetSet derives the target set of the diff between base and the working tree in worktree.
+// changedOnly keeps the set to the changed packages; otherwise it holds the impacted set.
+func deriveTargetSet(ctx context.Context, worktree, base string, changedOnly bool) (Targets, error) {
 	if _, err := os.Stat(filepath.Join(worktree, "go.mod")); err != nil {
 		return wholeTargets("", "no go.mod at the worktree root"), nil
 	}
@@ -94,7 +109,7 @@ func DeriveTargets(ctx context.Context, worktree, base string) (Targets, error) 
 		return Targets{}, err
 	}
 
-	targets := targetsFor(graph, changedPaths, guards, watched)
+	targets := targetsFor(graph, changedPaths, guards, watched, changedOnly)
 	targets.Base = resolvedBase
 	return targets, nil
 }
@@ -131,11 +146,12 @@ func ChangedPaths(ctx context.Context, worktree, base string) ([]string, error) 
 	return paths, nil
 }
 
-// targetsFor is the pure core of the impacted-set derivation:
-// the changed paths' impacted set over the graph, as root-module targets, or a Whole fallback.
+// targetsFor is the pure core of the target-set derivation:
+// the changed paths' set over the graph, as root-module targets, or a Whole fallback.
+// The set is the changed packages alone under changedOnly, and the impacted set otherwise.
 // guards and watched map a package directory to its guard tests and its watched tests.
-func targetsFor(graph moduleGraph, changedPaths []string, guards map[string][]GuardTest, watched map[string][]WatchedTest) Targets {
-	set, fallback := impactedFor(graph, changedPaths)
+func targetsFor(graph moduleGraph, changedPaths []string, guards map[string][]GuardTest, watched map[string][]WatchedTest, changedOnly bool) Targets {
+	set, fallback := impactedFor(graph, changedPaths, changedOnly)
 	if fallback != "" {
 		return wholeTargets("", fallback)
 	}

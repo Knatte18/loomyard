@@ -1,4 +1,5 @@
 // reinterpret.go carries a hub's gate.yaml across the retirement of the harden-live-copies gate key.
+// It also carries the file across the move of the darn-write and code-burler-fix keys to scope own.
 
 package gateslot
 
@@ -81,6 +82,56 @@ func RetireHardenLiveCopies(existing []byte, _ []configengine.HubWorktree) (rewr
 		[]string{fmt.Sprintf("the removed gates.harden-live-copies %s and gates.harden-live names the tiers %v; %s",
 			copiesNamed, liveTiers, setLive)},
 		nil
+}
+
+// OwnScopeReinterpretationID names the change that moved the darn-write and code-burler-fix keys to ScopeOwn.
+const OwnScopeReinterpretationID = "gate-writer-keys-scope-own"
+
+// ownScopeKeys are the gate keys whose template scope moved from diff to ScopeOwn.
+var ownScopeKeys = []string{"darn-write", "code-burler-fix"}
+
+// MoveWriterKeysToOwnScope moves a hub gate.yaml's darn-write and code-burler-fix keys to the template's ScopeOwn.
+// A hub that tuned such a key's tiers holds the whole entry, scope diff included.
+// The template's new scope therefore never reaches it.
+// Each of those entries whose scope is diff gets scope own, keeping every other value.
+// An entry of any other scope is the hub's own choice and is left as it is.
+// A file with no such entry is returned unchanged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func MoveWriterKeysToOwnScope(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	gates := mappingValue(document.Content[0], "gates")
+	if gates == nil || gates.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	for _, key := range ownScopeKeys {
+		entry := mappingValue(gates, key)
+		if entry == nil || entry.Kind != yaml.MappingNode {
+			continue
+		}
+		if scope := mappingValue(entry, "scope"); scope != nil && scope.Value == scopeDiff {
+			scope.Value = ScopeOwn
+			rewrote = append(rewrote, fmt.Sprintf("set gates.%s.scope from %s to %s: the key's call runs the changed packages alone, and finalize runs the packages that depend on them", key, scopeDiff, ScopeOwn))
+		}
+	}
+	if len(rewrote) == 0 {
+		return existing, nil, nil, nil
+	}
+	var out bytes.Buffer
+	encoder := yaml.NewEncoder(&out)
+	encoder.SetIndent(2)
+	if err := encoder.Encode(&document); err != nil {
+		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
+	}
+	if err := encoder.Close(); err != nil {
+		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
+	}
+	return out.Bytes(), rewrote, nil, nil
 }
 
 // decodeGateKey returns the gates entry decoded and whether it decoded.

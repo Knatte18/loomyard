@@ -1,4 +1,4 @@
-// reinterpret_test.go covers RetireHardenLiveCopies over hub gate.yaml bytes.
+// reinterpret_test.go covers RetireHardenLiveCopies and MoveWriterKeysToOwnScope over hub gate.yaml bytes.
 
 package gateslot_test
 
@@ -134,6 +134,96 @@ func TestRetireHardenLiveCopies(t *testing.T) {
 				if got := strings.Contains(flagged[i], unsetStep); got != tt.wantUnsetStep {
 					t.Errorf("flagged line = %q; names the unset step = %v; want %v", flagged[i], got, tt.wantUnsetStep)
 				}
+			}
+		})
+	}
+}
+
+// TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
+func TestMoveWriterKeysToOwnScope(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	darnLine := "set gates.darn-write.scope from diff to own: the key's call runs the changed packages alone, and finalize runs the packages that depend on them"
+	fixLine := "set gates.code-burler-fix.scope from diff to own: the key's call runs the changed packages alone, and finalize runs the packages that depend on them"
+	tests := []struct {
+		name          string
+		input         string
+		wantUnchanged bool
+		wantGates     map[string]gateslot.GateKey
+		wantRewrote   []string
+		// wantKeptReports says whether the rewritten darn-write entry still holds its reports key.
+		wantKeptReports bool
+	}{
+		{
+			name:            "DiffEntriesMoveKeepingTheirOtherValues",
+			wantKeptReports: true,
+			input: "scoper: go\ngates:\n    darn-write: {tiers: [0, 1], scope: diff, reports: []}\n    code-burler-fix: {tiers: [0, 1], scope: diff}\n" +
+				"    pr-review: {tiers: [0], scope: diff}\n",
+			wantGates: map[string]gateslot.GateKey{
+				"darn-write":      {Tiers: []int{0, 1}, Scope: "own"},
+				"code-burler-fix": {Tiers: []int{0, 1}, Scope: "own"},
+				"pr-review":       {Tiers: []int{0}, Scope: "diff"},
+			},
+			wantRewrote: []string{darnLine, fixLine},
+		},
+		{
+			name:  "AnEntryOfAnotherScopeStays",
+			input: "gates:\n  darn-write: {tiers: [0], scope: all}\n  code-burler-fix: {tiers: [0], scope: diff}\n",
+			wantGates: map[string]gateslot.GateKey{
+				"darn-write":      {Tiers: []int{0}, Scope: "all"},
+				"code-burler-fix": {Tiers: []int{0}, Scope: "own"},
+			},
+			wantRewrote: []string{fixLine},
+		},
+		{
+			name:          "NoWriterEntryIsUnchanged",
+			input:         "gates:\n  pr-review: {tiers: [0], scope: diff}\n",
+			wantUnchanged: true,
+		},
+		{
+			name:          "NoGatesIsUnchanged",
+			input:         "scoper: go\n",
+			wantUnchanged: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.MoveWriterKeysToOwnScope([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("MoveWriterKeysToOwnScope() error = %v; want nil", err)
+			}
+			if tt.wantUnchanged {
+				if string(got) != tt.input {
+					t.Errorf("MoveWriterKeysToOwnScope() rewrote the file to %q; want it unchanged", got)
+				}
+			} else {
+				var decoded struct {
+					Gates map[string]gateslot.GateKey `yaml:"gates"`
+				}
+				if err := yaml.Unmarshal(got, &decoded); err != nil {
+					t.Fatalf("rewritten file does not parse: %v", err)
+				}
+				if diff := cmp.Diff(tt.wantGates, decoded.Gates); diff != "" {
+					t.Errorf("MoveWriterKeysToOwnScope() gates mismatch (-want +got):\n%s", diff)
+				}
+				if tt.wantKeptReports {
+					var raw struct {
+						Gates map[string]map[string]any `yaml:"gates"`
+					}
+					if err := yaml.Unmarshal(got, &raw); err != nil {
+						t.Fatalf("rewritten file does not parse: %v", err)
+					}
+					if _, kept := raw.Gates["darn-write"]["reports"]; !kept {
+						t.Errorf("MoveWriterKeysToOwnScope() dropped gates.darn-write.reports: %q", got)
+					}
+				}
+			}
+			if diff := cmp.Diff(tt.wantRewrote, rewrote); diff != "" {
+				t.Errorf("MoveWriterKeysToOwnScope() rewrote mismatch (-want +got):\n%s", diff)
+			}
+			if len(flagged) != 0 {
+				t.Errorf("MoveWriterKeysToOwnScope() flagged %q; want none", flagged)
 			}
 		})
 	}

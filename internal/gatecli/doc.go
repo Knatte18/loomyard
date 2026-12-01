@@ -159,6 +159,9 @@
 // Under the `none` scoper each scoped form is whole, so a tier takes its `all_targets`, and no guard step is planned.
 // Under the `go` scoper a computed or `--base` scope is `impactset.DeriveTargets` of the base-to-working-tree diff.
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
+// A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
+// Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
+// Under the `dotnet` and `none` scopers scope `own` is scope `diff`.
 // A `--card` scope is the cards' packages and, per module, every package whose build or tests reach one of them.
 // So a test outside the cards that asserts on what they change runs in the same call;
 // a module `go list` cannot list keeps the cards' packages alone, which the call names on stderr.

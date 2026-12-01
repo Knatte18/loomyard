@@ -110,7 +110,8 @@ func (s scope) forTier(number int) scope {
 }
 
 // withGateScope returns request with the scope form its --gate key names in place of the scope flags.
-// A key of scope all is the --all form, or the computed form under --diff, and a key of scope diff is the computed form.
+// A key of scope all is the --all form, or the computed form under --diff.
+// A key of scope diff or own is the computed form.
 // A key of scope card keeps the --card ids; the other scopes drop them.
 // Explicit targets replace the key's scope, bar scope marked, and a call with no key is returned unchanged.
 func withGateScope(cfg gateslot.Config, request testRequest) testRequest {
@@ -121,7 +122,7 @@ func withGateScope(cfg gateslot.Config, request testRequest) testRequest {
 	case "all":
 		request.all = !request.diff
 		request.cards = nil
-	case "diff", gateslot.ScopeMarked:
+	case "diff", gateslot.ScopeOwn, gateslot.ScopeMarked:
 		request.cards = nil
 	}
 	return request
@@ -177,6 +178,8 @@ func runTiers(cfg gateslot.Config, numbers []int) []int {
 // Under the dotnet scoper dotnetScope derives them.
 // Under the go scoper a computed or --base scope is the impacted set of the diff from its base.
 // The set is derived once per base and shared by the tiers that land on it.
+// Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;
+// the guard step then takes the guard tests of the packages that depend on them.
 // Each derivation is named on request.stderr.
 // A base group whose diff is inert-only under gate.inert_paths gets the empty share and is not derived.
 // It leaves the guard tests to the module scan, as a whole tier does.
@@ -310,6 +313,12 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 	}
 
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
+	derive := impactset.DeriveTargets
+	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn
+	if ownScope {
+		derive = impactset.DeriveChangedTargets
+	}
+	ownLinePrinted := false
 	shares := map[int]tierScope{}
 	var guards map[string][]impactset.GuardTest
 	narrowed := false
@@ -324,12 +333,12 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			}
 			continue
 		}
-		targets, err := impactset.DeriveTargets(ctx, root, group.base)
+		targets, err := derive(ctx, root, group.base)
 		if err != nil {
 			if impactset.IsGuardScanError(err) {
 				return scope{}, errors.New(guardScanRefusal(root, err))
 			}
-			return scope{}, fmt.Errorf("gate test: cannot derive the impacted set of the diff from %s: %w; way forward: re-run the same command", group.base, err)
+			return scope{}, fmt.Errorf("gate test: cannot derive the scope of the diff from %s: %w; way forward: re-run the same command", group.base, err)
 		}
 		printLine(request.stderr, fmt.Sprintf("gate test: diff scope from %s for %s", group.base, tierNames(group.tiers)))
 		share := tierScope{whole: true}
@@ -338,6 +347,10 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 			printLine(request.stderr, "gate test: the scope falls back to whole: "+targets.Fallback)
 		} else {
 			narrowed = true
+			if ownScope && !ownLinePrinted {
+				ownLinePrinted = true
+				printLine(request.stderr, fmt.Sprintf("gate test: --gate %s has scope %s, so it runs the changed packages alone; a key of scope all runs the packages that depend on them", request.gate, gateslot.ScopeOwn))
+			}
 			share = tierScope{modules: make([]moduleTargets, len(targets.Modules)), skip: skipNames(targets.Unwatched)}
 			for i, module := range targets.Modules {
 				share.modules[i] = moduleTargets{dir: module.Dir, targets: module.Packages}

@@ -118,7 +118,7 @@ const DefaultTestTimeoutMin = 20
 type GateKey struct {
 	// Tiers are the tier numbers the key runs, in order.
 	Tiers []int `yaml:"tiers"`
-	// Scope is card, diff, all or ScopeMarked.
+	// Scope is card, diff, ScopeOwn, all or ScopeMarked.
 	Scope string `yaml:"scope"`
 	// Lints are the lint steps the key's call runs after its tiers, in order, each LintComments, LintPattern or LintTiers;
 	// empty runs none.
@@ -156,6 +156,9 @@ const (
 	scopeCard = "card"
 	scopeDiff = "diff"
 	scopeAll  = "all"
+	// ScopeOwn runs the packages the diff from the merge base changes, without the packages that depend on them.
+	// A key of scope all, run once per task at landing, is left to run those.
+	ScopeOwn = "own"
 	// ScopeMarked runs only the tests whose `//lym:only` marker names the key, each under its file's tier.
 	ScopeMarked = "marked"
 )

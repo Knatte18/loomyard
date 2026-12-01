@@ -120,7 +120,9 @@
 // `gate.tiers` is an open map keyed `tier0`, `tier1`, and so on, each a Tier.
 // `gate.gates` is a per-name map from a gate key to a GateKey,
 // so a hub file that sets one key keeps the template's value for every other.
-// A GateKey's scope is `card`, `diff`, `all` or ScopeMarked, and only the `card` and `batch` keys take `card`.
+// A GateKey's scope is `card`, `diff`, ScopeOwn, `all` or ScopeMarked, and only the `card` and `batch` keys take `card`.
+// The template gives ScopeOwn to the `darn-write` and `code-burler-fix` keys.
+// Their runs reach Finalize's whole-tree gate, which runs the packages that depend on a change.
 // UpkeepGateKey names the key of the upkeep run, whose template scope is ScopeMarked.
 // A GateKey may hold `lints`, which run after its tiers.
 // It may also hold a `fixer` on the `card` key only.

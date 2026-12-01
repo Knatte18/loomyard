@@ -128,13 +128,15 @@ gates:
   batch: {tiers: [0], scope: card}
   webster: {tiers: [0], scope: diff}
   webster-fix: {tiers: [0], scope: diff}
-  darn-write: {tiers: [0], scope: diff}
-  code-burler-fix: {tiers: [0], scope: diff}
+  darn-write: {tiers: [0], scope: own}
+  code-burler-fix: {tiers: [0], scope: own}
   pr-review: {tiers: [0], scope: diff}
   parent-align: {tiers: [0], scope: all}
   finalize: {tiers: [0], scope: all}
   adopt: {tiers: [0], scope: all}
 ```
+
+Under the dotnet scoper, scope `own` runs as scope `diff`.
 
 A landing key may list more tiers than the card keys, such as one that runs the slow category.
 

@@ -31,6 +31,10 @@
 // The context is checked before each git read, and cancelling it kills a stalled `go list`;
 // a local git read already in flight runs to its end.
 //
+// DeriveChangedTargets derives the same Targets with the set kept to the packages the diff changes.
+// No package that reaches one of them joins, and a `cmd/lym` change adds no package that builds the binary.
+// The guard tests of the packages it leaves out land in Guards.
+//
 // DependentPackages widens a named set of a module's packages, such as a plan card's, over the same graph and rules.
 // It adds every package whose build or tests reach one of them, and keeps a named package the module does not hold yet.
 //

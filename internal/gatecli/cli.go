@@ -88,7 +88,7 @@ func newCommand(goBinary string, samplePeriod, preTierCeiling, timeoutUnit, reru
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `test runs the tiers of gate.tiers in ascending order, going on past a failed one unless --stop-on-fail.
 --gate K runs the tiers and the scope that key K of ` + keyName(gatesKey) + ` names, and goes with none of --tier, --upto, --all and --base.
-Scope card needs --card <id> per card, scope all runs every tier whole bar --diff and --tier0-base, scope diff the default diff scope.
+Scope card needs --card <id> per card, all runs every tier whole bar --diff and --tier0-base, diff the diff scope, own the changed packages alone.
 Scope marked runs only the key's //lym:only tests.
 While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:only tests.
 <targets> beside --gate replace the scope, or narrow scope marked.
@@ -96,7 +96,7 @@ While ` + keyName(scoperKey) + ` is go, a --gate call skips other keys' //lym:on
 --upto N adds every declared tier from 0 through N, bar a manual one, which --tier alone runs.
 Each tier takes the gate slots it asks for, bounded by its ` + tierKeyName("<tier>", tierTimeoutMinLeaf) + `.
 Without --wait, an agent strand's call runs in a detached runner it starts or joins and answers done false with exit 75 once its keep-warm cap passes:
-run the same command again in a turn that does nothing else, so the prompt cache stays warm; it prints the result once the run ended.
+run the same command again in a turn that does nothing else, so the prompt cache stays warm; it then prints the result.
 With --wait, and with no strand, tiers run in this process.
 The exit code is the first failing run's own, or 0.
 Each tier's stderr summary shows its slot wait as wait and its run time without it as wall.

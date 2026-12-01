@@ -471,8 +471,8 @@ func TestGateTest_Scopes(t *testing.T) {
 		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" || run.GateKey != "finalize" {
 			t.Errorf("tier0 run record = %+v; want the computed scope of the finalize key", run)
 		}
-		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "darn-write", "--diff"), `--gate "darn-write" has scope diff`, "way forward")
-		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "darn-write", "--tier0-base", f.mergeBase), `--gate "darn-write" has scope diff`, "way forward")
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "pr-review", "--diff"), `--gate "pr-review" has scope diff`, "way forward")
+		f.wantRefusal(t, f.gate(t, f.pair, nil, "--gate", "pr-review", "--tier0-base", f.mergeBase), `--gate "pr-review" has scope diff`, "way forward")
 	})
 
 	t.Run("--tier0-base runs tier0 of a key of scope all over the diff from that revision and the key's other tiers whole", func(t *testing.T) {
@@ -1123,11 +1123,40 @@ func TestGateTest_Scopes(t *testing.T) {
 		}
 	})
 
+	t.Run("--gate with scope own runs the changed package alone, and the guard step takes a dependent package's guard test", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"darn-write": map[string]any{"tiers": []int{0}, "scope": "own"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The guard test lands on the parent branch first, so the diff from the merge base leaves the user package alone.
+		gitkit.CommitFile(t, f.prime, "user/u_test.go", "package user\n\nimport \"testing\"\n\n//lym:guard\nfunc TestUserGuard(t *testing.T) {}\n", "add a guard test")
+		gitkit.Git(t, f.pair, "merge", "--ff-only", "-q", "main")
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 6 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "darn-write")
+		f.wantArgs(t, g, []string{"./lib"}, []string{"./guardpkg", "./user", "-run", "^(TestGuard|TestUserGuard)$"})
+		if line := "gate test: --gate darn-write has scope own, so it runs the changed packages alone"; !strings.Contains(g.stdout.String(), line) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
+		}
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" || run.GateKey != "darn-write" {
+			t.Errorf("tier0 run record = %+v; want the computed scope form and gate key darn-write", run)
+		}
+
+		withCard := f.gate(t, f.pair, nil, "--gate", "darn-write", "--card", "1")
+		f.wantArgs(t, withCard, []string{"./lib"}, []string{"./guardpkg", "./user", "-run", "^(TestGuard|TestUserGuard)$"})
+		if run, _ := runRecordOf(t, withCard.stdout.String(), 0); run.ScopeForm != "computed" {
+			t.Errorf("tier0 run record with --card = %+v; want the computed scope form", run)
+		}
+	})
+
 	t.Run("--gate with scope diff runs whole on a whole fallback, and takes all_targets under the none scoper", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
 		f.edit(t, "nested/n.go", "package nested\n\nvar Changed = 2\n")
-		g := f.gate(t, f.pair, nil, "--gate", "darn-write")
+		g := f.gate(t, f.pair, nil, "--gate", "pr-review")
 		f.wantArgs(t, g, []string{"./..."})
 		if !strings.Contains(g.stdout.String(), "falls back to whole: nested/n.go is neither a Markdown file nor under a Go package directory") {
 			t.Errorf("stdout = %q; want the whole fallback", g.stdout.String())
@@ -1135,10 +1164,10 @@ func TestGateTest_Scopes(t *testing.T) {
 
 		f.writeScoper(t, "none")
 		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 11 }\n")
-		g = f.gate(t, f.pair, nil, "--gate", "darn-write")
+		g = f.gate(t, f.pair, nil, "--gate", "pr-review")
 		f.wantArgs(t, g, []string{"./..."})
-		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" || run.GateKey != "darn-write" {
-			t.Errorf("tier run record = %+v; want the computed scope form and gate key darn-write", run)
+		if run, _ := runRecordOf(t, g.stdout.String(), 0); run.ScopeForm != "computed" || run.GateKey != "pr-review" {
+			t.Errorf("tier run record = %+v; want the computed scope form and gate key pr-review", run)
 		}
 	})
 

@@ -43,13 +43,38 @@ func TestTargetsFor(t *testing.T) {
 	builtByEAndF := []string{"internal/e", "internal/f"}
 
 	tests := []struct {
-		name    string
-		graph   *moduleGraph
-		changed []string
-		guards  map[string][]GuardTest
-		watched map[string][]WatchedTest
-		want    Targets
+		name        string
+		graph       *moduleGraph
+		changed     []string
+		guards      map[string][]GuardTest
+		watched     map[string][]WatchedTest
+		changedOnly bool
+		want        Targets
 	}{
+		{
+			name:        "the changed-only set holds the changed package alone, and a dependent package's guards go to the guard list",
+			changed:     []string{"internal/a/a.go"},
+			guards:      map[string][]GuardTest{"internal/a": {{Name: "TestGuardA", Tier: 1}}, "internal/b": {{Name: "TestGuardB", Tier: 0}}},
+			changedOnly: true,
+			want: Targets{
+				Modules:      root("./internal/a"),
+				Guards:       map[string][]GuardTest{"internal/b": {{Name: "TestGuardB", Tier: 0}}},
+				InsideGuards: map[string][]GuardTest{"internal/a": {{Name: "TestGuardA", Tier: 1}}},
+				BinaryTests:  binaryTests,
+			},
+		},
+		{
+			name:        "the changed-only set of a cmd/lym change adds no package that builds the binary",
+			changed:     []string{"cmd/lym/main.go"},
+			changedOnly: true,
+			want:        Targets{Modules: root("./cmd/lym"), Guards: map[string][]GuardTest{}, BinaryTests: binaryTests},
+		},
+		{
+			name:        "the changed-only set still falls back on a go.mod change",
+			changed:     []string{"internal/a/a.go", "go.mod"},
+			changedOnly: true,
+			want:        Targets{Whole: true, Fallback: "go.mod changed"},
+		},
 		{
 			name:    "one changed package yields it and its reverse dependencies, tmux and llm test imports included, and splits the guards at the set",
 			changed: []string{"internal/a/a.go"},
@@ -212,7 +237,7 @@ func TestTargetsFor(t *testing.T) {
 			if tt.graph != nil {
 				graph = *tt.graph
 			}
-			if got := targetsFor(graph, tt.changed, tt.guards, tt.watched); !reflect.DeepEqual(got, tt.want) {
+			if got := targetsFor(graph, tt.changed, tt.guards, tt.watched, tt.changedOnly); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("targetsFor() = %+v; want %+v", got, tt.want)
 			}
 		})

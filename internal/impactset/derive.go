@@ -73,8 +73,9 @@ func listPackages(ctx context.Context, worktree string) ([]pkg, error) {
 }
 
 // impactedFor returns the impacted set of the changed paths over the graph.
+// Under changedOnly it returns the changed packages alone.
 // When the diff cannot be narrowed to packages, it returns a nil set and the reason as fallback.
-func impactedFor(graph moduleGraph, changedPaths []string) (set map[string]bool, fallback string) {
+func impactedFor(graph moduleGraph, changedPaths []string, changedOnly bool) (set map[string]bool, fallback string) {
 	changed := map[string]bool{}
 	for _, changedPath := range changedPaths {
 		if changedPath == "go.mod" || changedPath == "go.sum" {
@@ -87,6 +88,9 @@ func impactedFor(graph moduleGraph, changedPaths []string) (set map[string]bool,
 		if mapped {
 			changed[importPath] = true
 		}
+	}
+	if changedOnly {
+		return changed, ""
 	}
 	return graph.impactedSet(changed), ""
 }
