@@ -22,9 +22,9 @@ const farmPipeWaitDelay = 10 * time.Second
 // StartFarm starts argv, a built farm server or its start script, with stdin fed to it and its stderr in stderr.
 // The process runs in a new session, so it has no controlling terminal.
 // It also runs in an unprivileged user and mount namespace mapped to the test's uid.
-// It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities,
-// so it and what it execs can mount in that namespace, make network namespaces whose loopback they bring up,
-// and write that namespace's sysctls, such as user.max_user_namespaces.
+// It holds CAP_SYS_ADMIN, CAP_NET_ADMIN and CAP_SYS_RESOURCE there as ambient capabilities.
+// So it and what it execs can mount in that namespace and make network namespaces whose loopback they bring up.
+// They can also write that namespace's sysctls, such as user.max_user_namespaces.
 // A host that refuses an unprivileged user namespace fails the test.
 // The test may wait on the returned command; cleanup ends a process it did not wait on and checks that it exited.
 func StartFarm(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {

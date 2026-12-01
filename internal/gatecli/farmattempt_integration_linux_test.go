@@ -57,9 +57,9 @@ func main() {
 }
 `
 
-// shrinkRAMRoot returns a shell piece that, on the farm, holds the run until the test has left the farm's RAM root
-// short of free space for a while.
-// The test does that from the server's own user and mount namespaces, which hold the capabilities the remount needs.
+// shrinkRAMRoot returns a shell piece that holds a run on the farm while the test shrinks the farm's RAM root.
+// The RAM root is short of free space for a while.
+// The test remounts it from the server's own user and mount namespaces, which hold the capabilities the remount needs.
 func (r *farmRig) shrinkRAMRoot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
