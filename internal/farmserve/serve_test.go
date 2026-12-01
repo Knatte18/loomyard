@@ -140,9 +140,10 @@ func (r *waitRecorder) recorded() []time.Duration {
 }
 
 // options returns the options of a run over installDir whose clock never advances.
+// The run is in the non-root mode, so it prepares no install directory, Go directory or run user of the host.
 func options(installDir string, pairing io.Reader) farmserve.Options {
 	return farmserve.Options{
-		InstallDir: installDir, Pairing: pairing,
+		InstallDir: installDir, Pairing: pairing, NonRoot: true,
 		BuildID: "build-1", Machine: "septim", Slots: 3,
 		Timing: farmwire.DefaultTiming(), Backoff: farmserve.DefaultBackoff(),
 		Now: func() time.Time { return time.Unix(0, 0) },
