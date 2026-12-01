@@ -16,13 +16,11 @@ var _ shuttleengine.AccountKeeper = (*Claude)(nil)
 
 // PickAccount picks the account the told worktree runs under, when the worktree is made on this machine.
 // It loads claude.yaml and returns its error.
-// It does nothing when fewer than two accounts have a positive weight.
-// It does nothing when the worktree is the prime or has no name.
-// It does nothing under a hub pin, and under a beams pin for a beam.
-// Otherwise it picks under one hold of the account file's lock, with the pick's fallback on.
+// It does nothing when the hub registers no account number or the worktree has no name.
+// Otherwise it picks the registered account with the most quota left, with the pick's fallback on.
+// The pick runs under one hold of the account file's lock.
 // It drops the entry of every worktree the hub no longer holds.
-// It keeps the entry when an earlier pick wrote it after this call began.
-// So two picks at once leave one entry and one count.
+// It keeps the entry when an earlier pick wrote it after this call began, so two picks at once leave one entry.
 // With keepEntry set it also keeps an entry the file already holds.
 // With no account to take it removes the worktree's entry, and the worktree runs as it would without accounts.
 // A failure to read the hub's worktree names refuses the pick and writes nothing.
@@ -31,10 +29,15 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 	if err != nil {
 		return err
 	}
-	if !c.picksAccounts(claude) {
+	worktree := c.worktree
+	if len(claude.RegisteredAccounts) == 0 || worktree.Name == "" {
 		return nil
 	}
-	worktree := c.worktree
+	home, err := c.homeDir()
+	if err != nil {
+		return fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
+	}
+	accounts := registeredAccounts(claude, home)
 	noted := c.now()
 	return updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		names, err := worktree.Names()
@@ -48,54 +51,39 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 		if _, held := file.Worktrees[worktree.Name]; keepEntry && held {
 			return file, nil
 		}
-		usage, err := readUsage(worktree.AccountDir, claude.Accounts)
+		usage, err := readUsage(worktree.AccountDir, accounts)
 		if err != nil {
 			return accountFile{}, err
 		}
 		written := c.now()
-		picked, account, ok := pickAccount(file, pickRequest{
-			accounts: claude.Accounts,
+		account, ok := pickAccount(pickRequest{
+			accounts: accounts,
 			usage:    usage,
-			loggedIn: func(account AccountConfig) bool { return loggedIn(runtime.GOOS, account) },
+			loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
 			fallback: true,
 			now:      written,
 		})
 		if !ok {
-			logger.Info("claudeengine: no Claude account can take the worktree, so it has no entry", "worktree", worktree.Name)
+			logger.Info("claudeengine: no registered Claude account holds a login, so the worktree has no entry", "worktree", worktree.Name)
 			delete(file.Worktrees, worktree.Name)
 			delete(file.Picked, worktree.Name)
 			return file, nil
 		}
-		if picked.Worktrees == nil {
-			picked.Worktrees = map[string]string{}
-		}
-		if picked.Picked == nil {
-			picked.Picked = map[string]time.Time{}
-		}
-		picked.Worktrees[worktree.Name] = account
-		picked.Picked[worktree.Name] = written
-		return picked, nil
+		return withEntry(file, worktree.Name, account, written), nil
 	})
 }
 
-// picksAccounts reports whether the told worktree takes part in the spread of accounts under claude.
-func (c *Claude) picksAccounts(claude Config) bool {
-	positive := 0
-	for _, account := range claude.Accounts {
-		if account.Weight > 0 {
-			positive++
-		}
+// withEntry returns file with the worktree name's entry set to account, written at written.
+func withEntry(file accountFile, name string, account numberedAccount, written time.Time) accountFile {
+	if file.Worktrees == nil {
+		file.Worktrees = map[string]string{}
 	}
-	worktree := c.worktree
-	switch {
-	case positive < 2, worktree.Name == "", worktree.Kind == shuttleengine.WorktreePrime:
-		return false
-	case claude.AccountPins.Hub != "":
-		return false
-	case claude.AccountPins.Beams != "" && worktree.Kind == shuttleengine.WorktreeBeam:
-		return false
+	if file.Picked == nil {
+		file.Picked = map[string]time.Time{}
 	}
-	return true
+	file.Worktrees[name] = account.id()
+	file.Picked[name] = written
+	return file
 }
 
 // dropAbsentWorktrees returns file without the entry of any worktree names does not list.

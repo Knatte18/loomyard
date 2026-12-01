@@ -4,19 +4,19 @@ package claudeengine
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// keeperTwoAccounts registers the accounts 1 and 2 with no thresholds.
+const keeperTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
 
 // TestClaude_PickAccount pins when a pick writes, what it writes and what it leaves alone.
 func TestClaude_PickAccount(t *testing.T) {
@@ -25,151 +25,79 @@ func TestClaude_PickAccount(t *testing.T) {
 
 	clock := time.Unix(2_000_000, 0)
 	earlier, later := clock.Add(-time.Hour), clock.Add(time.Hour)
-	// withPins is a machine-layer claude.yaml of the accounts a and b under the given weights and pins.
-	withPins := func(weightA, weightB int, pins string) func(root string) string {
-		return func(root string) string {
-			return fmt.Sprintf("accounts:\n  - {name: a, config_dir: %s, weight: %d}\n  - {name: b, config_dir: %s, weight: %d}\n%s",
-				filepath.Join(root, "a"), weightA, filepath.Join(root, "b"), weightB, pins)
-		}
-	}
-	both := withPins(1, 1, "")
 	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
-	listedAB := func(counts map[string]float64) accountFile {
-		return accountFile{Listed: []string{"a", "b"}, Weights: map[string]int{"a": 1, "b": 1}, Counts: counts}
+	entryOn := func(account string, at time.Time) accountFile {
+		return accountFile{Worktrees: map[string]string{"t": account}, Picked: map[string]time.Time{"t": at}}
+	}
+	sevenDay := func(percentage float64) usageRecord {
+		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: later.Unix()}}}
 	}
 
-	type pickRow struct {
+	tests := []struct {
 		name     string
-		machine  func(root string) string
+		machine  string
 		worktree shuttleengine.Worktree
 		// namesErr is what the hub's worktree names call fails with.
 		namesErr  error
 		file      accountFile
-		now       time.Time
+		usage     map[string]usageRecord
 		keepEntry bool
 		// namesUnderLock makes the names call fail the test unless the account file's lock is held while it runs.
 		namesUnderLock bool
-		// noLogin leaves the accounts without credentials files.
+		// noLogin leaves the accounts without config directories.
 		noLogin bool
 		wantErr bool
-		// check judges the account file after the pick; a nil check demands that no file was written.
-		check func(t *testing.T, file accountFile)
-	}
-	tests := []pickRow{
-		{name: "OneAccountOfPositiveWeightWritesNothing", machine: withPins(1, 0, ""), worktree: task},
-		{name: "ThePrimeWritesNothing", machine: both, worktree: shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}},
-		{name: "AHubPinWritesNothing", machine: withPins(1, 1, "account_pins:\n  hub: a\n"), worktree: task},
-		{name: "ABeamUnderABeamsPinWritesNothing", machine: withPins(1, 1, "account_pins:\n  beams: a\n"), worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeBeam}},
+		// want is the account file after the pick; nil demands the file as it was seeded.
+		want *accountFile
+	}{
+		{name: "AHubRegisteringNoNumberWritesNothing", machine: "", worktree: task},
+		{name: "AnUnnamedWorktreeWritesNothing", machine: keeperTwoAccounts, worktree: shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}},
 		{
-			name: "ATaskWorktreeGetsAnEntryAndItsAccountsCountRisesByOne", machine: both, worktree: task, now: clock,
-			check: func(t *testing.T, file accountFile) {
-				account := file.Worktrees["t"]
-				if (account != "a" && account != "b") || file.Counts[account] != 1 || file.Counts["a"]+file.Counts["b"] != 1 || !file.Picked["t"].Equal(clock) {
-					t.Errorf("account file = %+v; want an entry for t on a or b, its count 1, and Picked t at %v", file, clock)
-				}
-			},
+			name: "ATaskWorktreeGetsTheAccountWithTheMostQuotaLeft", machine: keeperTwoAccounts, worktree: task,
+			usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)},
+			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
 		},
 		{
-			name: "ATaskUnderABeamsPinIsPicked", machine: withPins(1, 1, "account_pins:\n  beams: a\n"), worktree: task, now: clock,
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] == "" {
-					t.Errorf("account file = %+v; want an entry for the task, which a beams pin does not cover", file)
-				}
-			},
+			name: "ThePrimeIsPickedLikeAnyWorktree", machine: keeperTwoAccounts, worktree: shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime},
+			want: &accountFile{Worktrees: map[string]string{"prime": "1"}, Picked: map[string]time.Time{"prime": clock}},
 		},
 		{
-			name: "AnEntryOfAWorktreeTheHubLacksIsDroppedAndOneItHoldsIsKept", machine: both, worktree: task, now: clock,
-			file: accountFile{Worktrees: map[string]string{"gone": "a", "other": "b"}, Picked: map[string]time.Time{"gone": earlier, "other": earlier}},
-			check: func(t *testing.T, file accountFile) {
-				want := map[string]string{"other": "b"}
-				delete(file.Worktrees, "t")
-				if !reflect.DeepEqual(file.Worktrees, want) {
-					t.Errorf("entries besides t's = %v; want %v", file.Worktrees, want)
-				}
-			},
+			name: "EveryAccountBlockedTakesTheEarliestBlockEnd", machine: keeperTwoAccounts, worktree: task,
+			usage: map[string]usageRecord{"1": {BlockedUntil: clock.Add(2 * time.Hour)}, "2": {BlockedUntil: later}},
+			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
 		},
 		{
-			name: "APickOverAnExistingEntryReplacesIt", machine: both, worktree: task, now: clock,
-			file: accountFile{
-				Worktrees: map[string]string{"t": "a"}, Picked: map[string]time.Time{"t": earlier},
-				Listed: []string{"a", "b"}, Weights: map[string]int{"a": 1, "b": 1}, Counts: map[string]float64{"a": 5, "b": 0},
-			},
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] != "b" || file.Counts["b"] != 1 || !file.Picked["t"].Equal(clock) {
-					t.Errorf("account file = %+v; want t moved onto b, whose count rose to 1, picked at %v", file, clock)
-				}
-			},
+			name: "AnEntryOfAWorktreeTheHubLacksIsDroppedAndOneItHoldsIsKept", machine: keeperTwoAccounts, worktree: task,
+			file: accountFile{Worktrees: map[string]string{"gone": "1", "other": "2"}, Picked: map[string]time.Time{"gone": earlier, "other": earlier}},
+			want: &accountFile{Worktrees: map[string]string{"other": "2", "t": "1"}, Picked: map[string]time.Time{"other": earlier, "t": clock}},
 		},
 		{
-			name: "APickNotedBeforeAnEarlierPicksWriteKeepsItsEntryAndAddsNoCount", machine: both, worktree: task, now: clock,
-			file: accountFile{
-				Worktrees: map[string]string{"t": "a"}, Picked: map[string]time.Time{"t": later},
-				Listed: []string{"a", "b"}, Weights: map[string]int{"a": 1, "b": 1}, Counts: map[string]float64{"a": 7},
-			},
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] != "a" || !reflect.DeepEqual(file.Counts, map[string]float64{"a": 7}) || !file.Picked["t"].Equal(later) {
-					t.Errorf("account file = %+v; want the earlier pick's entry, count and time unchanged", file)
-				}
-			},
+			name: "APickOverAnExistingEntryReplacesIt", machine: keeperTwoAccounts, worktree: task, file: entryOn("1", earlier),
+			usage: map[string]usageRecord{"1": sevenDay(50)},
+			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
 		},
-		{name: "AFailedNamesCallWritesNothing", machine: both, worktree: task, namesErr: errors.New("git worktree list failed"), wantErr: true},
+		{name: "APickNotedBeforeAnEarlierPicksWriteKeepsItsEntry", machine: keeperTwoAccounts, worktree: task, file: entryOn("2", later)},
+		{name: "AFailedNamesCallWritesNothing", machine: keeperTwoAccounts, worktree: task, namesErr: errors.New("git worktree list failed"), wantErr: true},
 		{
-			name: "TheHubsWorktreeNamesAreReadUnderTheAccountFilesLock", machine: both, worktree: task, now: clock, namesUnderLock: true,
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] == "" {
-					t.Errorf("account file = %+v; want an entry for t", file)
-				}
-			},
+			name: "TheHubsWorktreeNamesAreReadUnderTheAccountFilesLock", machine: keeperTwoAccounts, worktree: task, namesUnderLock: true,
+			want: &accountFile{Worktrees: map[string]string{"t": "1"}, Picked: map[string]time.Time{"t": clock}},
+		},
+		{name: "WithKeepEntryAnEntryStays", machine: keeperTwoAccounts, worktree: task, keepEntry: true, file: entryOn("2", earlier)},
+		{
+			name: "WithKeepEntryAWorktreeWithoutAnEntryIsPicked", machine: keeperTwoAccounts, worktree: task, keepEntry: true,
+			usage: map[string]usageRecord{"1": sevenDay(20)},
+			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
 		},
 		{
-			name: "WithKeepEntryAnEntryStaysAndAddsNoCount", machine: both, worktree: task, now: clock, keepEntry: true,
-			file: accountFile{Worktrees: map[string]string{"t": "a"}, Picked: map[string]time.Time{"t": earlier}, Counts: map[string]float64{"a": 7}},
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] != "a" || !reflect.DeepEqual(file.Counts, map[string]float64{"a": 7}) {
-					t.Errorf("account file = %+v; want t kept on a with the counts unchanged", file)
-				}
-			},
-		},
-		{
-			name: "WithKeepEntryAWorktreeWithoutAnEntryIsPicked", machine: both, worktree: task, now: clock, keepEntry: true,
-			file: listedAB(map[string]float64{"a": 2, "b": 0}),
-			check: func(t *testing.T, file accountFile) {
-				if file.Worktrees["t"] != "b" || file.Counts["b"] != 1 {
-					t.Errorf("account file = %+v; want t picked onto b", file)
-				}
-			},
+			name: "NoLoggedInCandidateRemovesTheEntry", machine: keeperTwoAccounts, worktree: task, noLogin: true, file: entryOn("1", earlier),
+			want: &accountFile{Worktrees: map[string]string{}, Picked: map[string]time.Time{}},
 		},
 	}
-	if runtime.GOOS != "darwin" {
-		tests = append(tests, pickRow{
-			name: "NoLoggedInCandidateRemovesTheEntry", machine: both, worktree: task, now: clock, noLogin: true,
-			file: accountFile{Worktrees: map[string]string{"t": "a"}, Picked: map[string]time.Time{"t": earlier}},
-			check: func(t *testing.T, file accountFile) {
-				if _, held := file.Worktrees["t"]; held || len(file.Counts) != 0 {
-					t.Errorf("account file = %+v; want no entry for t and no count", file)
-				}
-			},
-		})
-	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			root, board, anchor, accountDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
-			for _, name := range []string{"a", "b"} {
-				if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
-					t.Fatalf("create the config directory of %s: %v", name, err)
-				}
-				if !tt.noLogin {
-					if err := os.WriteFile(filepath.Join(root, name, credentialsFileName), nil, 0o600); err != nil {
-						t.Fatalf("write the credentials file of %s: %v", name, err)
-					}
-				}
-			}
-			writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), ConfigTemplate())
-			writeClaudeLayer(t, configengine.MachineFile(board, "claude"), tt.machine(root))
-
+			accountDir := t.TempDir()
 			worktree := tt.worktree
 			worktree.AccountDir = accountDir
 			worktree.Names = func() ([]string, error) {
@@ -185,11 +113,21 @@ func TestClaude_PickAccount(t *testing.T) {
 				}
 				return []string{"prime", "t", "other"}, tt.namesErr
 			}
-			engine := NewForWorktree(shuttleengine.Config{}, configengine.Dirs{Board: board, Anchor: anchor}, worktree)
-			engine.now = func() time.Time { return tt.now }
+			engine, _ := engineWithAccounts(t, tt.machine, worktree)
+			engine.now = func() time.Time { return clock }
+			if !tt.noLogin {
+				for _, number := range []int{1, 2} {
+					writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, number), credentialsFileName), "{}")
+				}
+			}
 			if !reflect.DeepEqual(tt.file, accountFile{}) {
 				if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return tt.file, nil }); err != nil {
 					t.Fatalf("seed the account file: %v", err)
+				}
+			}
+			for id, record := range tt.usage {
+				if err := updateCacheRecord(usageFilePath(accountDir, id), func(usageRecord) (usageRecord, error) { return record, nil }); err != nil {
+					t.Fatalf("seed the usage of account %s: %v", id, err)
 				}
 			}
 
@@ -201,13 +139,16 @@ func TestClaude_PickAccount(t *testing.T) {
 			if readErr != nil {
 				t.Fatalf("read the account file: %v", readErr)
 			}
-			if tt.check == nil {
-				if !reflect.DeepEqual(file, tt.file) {
-					t.Errorf("account file = %+v; want it as it was, %+v", file, tt.file)
-				}
-				return
+			want := tt.file
+			if tt.want != nil {
+				want = *tt.want
 			}
-			tt.check(t, file)
+			if !reflect.DeepEqual(file, want) {
+				t.Errorf("account file = %+v; want %+v", file, want)
+			}
+			if _, statErr := os.Stat(accountFilePath(accountDir)); tt.want == nil && reflect.DeepEqual(tt.file, accountFile{}) && !os.IsNotExist(statErr) {
+				t.Errorf("account file stat error = %v; want no file written", statErr)
+			}
 		})
 	}
 }

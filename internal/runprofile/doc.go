@@ -6,6 +6,8 @@
 // One profile name serves every recipe, and each recipe's block may set the same key to its own value:
 // tapestry's and darn's Code-Review perches read the `loom.code` area,
 // so each recipe's block sets `loom.code.max_bounces` for its own runs.
+// A block never sets `beam.account`: an entry names its Claude account in its own `account` field,
+// so a profile holding the key does not load, and an entry's `run_settings` refuse it too.
 // The reserved top-level `defaults` entry maps a recipe name to the profile a task of that recipe takes.
 // A task takes it when it names no profile.
 // A board task names a profile in its `profile` field.

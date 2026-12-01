@@ -5,7 +5,9 @@
 // The keeper is built over the worktree's config directories and the worktree geometry hubgeom tells.
 //
 // `set` and `show` carry the operator audience and print their result in the standard envelope.
-// `set` reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
+// `set` takes a registered account number.
+// It reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
+// `statusline` takes `default` or a registered account number.
 // `show` reports its lines under `lines`.
 // `statusline` is hidden, carries the internal audience, and reads the provider's status line payload on standard input.
 // It prints one short line to standard output for the provider to show, and a refusal goes through output.Err.

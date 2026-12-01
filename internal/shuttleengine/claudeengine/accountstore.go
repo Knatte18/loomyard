@@ -14,18 +14,12 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// accountFile is the account file: which account each worktree runs under, and the counters a pick reads.
+// accountFile is the account file: which account each worktree runs under.
 type accountFile struct {
-	// Worktrees maps a worktree name to the name of its account.
+	// Worktrees maps a worktree name to the number of its account, in decimal.
 	Worktrees map[string]string `json:"worktrees"`
 	// Picked maps a worktree name to the time its entry in Worktrees was written.
 	Picked map[string]time.Time `json:"picked"`
-	// Counts maps the name of a positive-weight account to the number of worktrees picked onto it, as a float.
-	Counts map[string]float64 `json:"counts"`
-	// Weights maps an account name to the weight its count was taken under.
-	Weights map[string]int `json:"weights"`
-	// Listed holds the account names of the list the counters were taken under, in list order.
-	Listed []string `json:"listed"`
 }
 
 // usageWindow is one usage window of an account as the status line reported it.
@@ -49,9 +43,9 @@ func accountFilePath(dir string) string {
 	return filepath.Join(dir, lymdirs.ClaudeAccountsFileName)
 }
 
-// usageFilePath returns the path of account's usage record in dir.
-func usageFilePath(dir, account string) string {
-	return filepath.Join(dir, lymdirs.ClaudeUsageDirName, account+".json")
+// usageFilePath returns the path of the usage record in dir of the account id names: a number or `default`.
+func usageFilePath(dir, id string) string {
+	return filepath.Join(dir, lymdirs.ClaudeUsageDirName, id+".json")
 }
 
 // lockPathOf returns the lock path beside the cache file at path.
@@ -106,16 +100,16 @@ func updateAccountFile(dir string, mutate func(accountFile) (accountFile, error)
 	return updateCacheRecord(accountFilePath(dir), mutate)
 }
 
-// readUsage reads the usage record of each account of accounts from dir, keyed by account name.
+// readUsage reads from dir the usage record of each account accounts holds, keyed by the account's id.
 // An account with no record, or an undecodable one, maps to the zero usageRecord.
-func readUsage(dir string, accounts []AccountConfig) (map[string]usageRecord, error) {
+func readUsage(dir string, accounts []numberedAccount) (map[string]usageRecord, error) {
 	usage := make(map[string]usageRecord, len(accounts))
 	for _, account := range accounts {
-		record, err := readCacheRecord[usageRecord](usageFilePath(dir, account.Name))
+		record, err := readCacheRecord[usageRecord](usageFilePath(dir, account.id()))
 		if err != nil {
-			return nil, fmt.Errorf("read the usage record of account %q: %w", account.Name, err)
+			return nil, fmt.Errorf("read the usage record of account %s: %w", account.id(), err)
 		}
-		usage[account.Name] = record
+		usage[account.id()] = record
 	}
 	return usage, nil
 }
@@ -141,16 +135,17 @@ func mergeUsage(stored, read usageRecord) usageRecord {
 	return merged
 }
 
-// writeUsage merges the reading read into account's stored usage record in dir, under the record's lock.
-func writeUsage(dir, account string, read usageRecord) error {
-	return updateCacheRecord(usageFilePath(dir, account), func(stored usageRecord) (usageRecord, error) {
+// writeUsage merges the reading read into the usage record that dir holds for the account id names, under its lock.
+func writeUsage(dir, id string, read usageRecord) error {
+	return updateCacheRecord(usageFilePath(dir, id), func(stored usageRecord) (usageRecord, error) {
 		return mergeUsage(stored, read), nil
 	})
 }
 
-// recordBlocked sets account's BlockedUntil in dir to the later of until and the stored value, keeping its windows.
-func recordBlocked(dir, account string, until time.Time) error {
-	return updateCacheRecord(usageFilePath(dir, account), func(stored usageRecord) (usageRecord, error) {
+// recordBlocked sets the BlockedUntil in dir of the account id names to the later of until and the stored value.
+// It keeps the record's windows.
+func recordBlocked(dir, id string, until time.Time) error {
+	return updateCacheRecord(usageFilePath(dir, id), func(stored usageRecord) (usageRecord, error) {
 		if until.After(stored.BlockedUntil) {
 			stored.BlockedUntil = until
 		}

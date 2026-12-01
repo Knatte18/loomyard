@@ -2085,6 +2085,35 @@ func TestPromote(t *testing.T) {
 		}
 	})
 
+	t.Run("a note keeps its account, and a given account replaces it", func(t *testing.T) {
+		tests := []struct {
+			name, given, want string
+		}{
+			{"NoneGiven", "", "2"},
+			{"Given", "auto", "auto"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				s := seed(t)
+				if _, err := s.UpsertTask(map[string]any{"slug": "a", "account": "2"}); err != nil {
+					t.Fatal(err)
+				}
+				got, changed, err := s.PromoteWithAccount("a", tt.given)
+				if err != nil || !changed || got.Account != tt.want {
+					t.Errorf("PromoteWithAccount(a, %q) = account %q, changed %v, err %v; want account %q", tt.given, got.Account, changed, err, tt.want)
+				}
+			})
+		}
+	})
+
+	t.Run("a task refuses an account other than its own", func(t *testing.T) {
+		s := seed(t)
+		_, changed, err := s.PromoteWithAccount("c", "2")
+		if err == nil || changed || !strings.Contains(err.Error(), "lym board upsert") {
+			t.Errorf("PromoteWithAccount(c, 2) = changed %v, err %v; want a refusal naming lym board upsert", changed, err)
+		}
+	})
+
 	t.Run("a note keeps its project", func(t *testing.T) {
 		s := seed(t)
 		if _, err := s.UpsertTask(map[string]any{"slug": "proj", "kind": "project"}); err != nil {

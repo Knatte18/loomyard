@@ -439,7 +439,8 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // The append-system-prompt file holds the creel trust sentence.
 // The Cmd and ResumeCmd lines both name these files, and the launch is marked CreelHooks,
 // so the session gets its mail through its hooks, as a run session does.
-// It also writes account.json there, naming the config directory and the listed account the session launched under.
+// It also writes account.json there, naming the config directory and the account the session launched under.
+// The settings run lym's account status line, whatever account the session runs under.
 // Without a hub board directory, it writes nothing, creates no dir and marks nothing.
 // A failure after dir is created removes it.
 // Bypass is the default, and spec.PermissionMode "prompt" opts out per call.
@@ -502,14 +503,11 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	settingsPath, appendPromptPath := "", ""
 	if creelFlagDirForHook != "" {
 		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
-		statusLine := ""
-		if launched.Account != "" {
-			lymPath, err := LymBinary()
-			if err != nil {
-				return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the status line runs: %w", err)
-			}
-			statusLine = statusLineCommand(lymPath, launched.Account)
+		lymPath, err := LymBinary()
+		if err != nil {
+			return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the status line runs: %w", err)
 		}
+		statusLine := statusLineCommand(lymPath, launched.statusLineAccount())
 		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine)
 		if err != nil {
 			return shuttleengine.Launch{}, err

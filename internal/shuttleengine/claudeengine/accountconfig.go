@@ -1,172 +1,228 @@
-// accountconfig.go declares claude.yaml's account keys, `claude.accounts` and `claude.account_pins`.
-// It also holds the checks that keep them machine-local and valid.
+// accountconfig.go declares claude.yaml's `claude.registered_accounts` key and the numbered accounts it registers.
+// It also holds the checks that keep the key machine-local and valid, and the warning for the retired account keys.
 
 package claudeengine
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"sort"
+	"strconv"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/logger"
 )
 
 const (
-	// accountsKey and accountPinsKey are the claude.yaml keys that hold the machine's Claude accounts and their pins.
-	accountsKey    = "accounts"
-	accountPinsKey = "account_pins"
+	// registeredAccountsKey is the claude.yaml key that maps each account number registered for the hub to its windows.
+	registeredAccountsKey = "registered_accounts"
+	// retiredAccountsKey is the retired claude.yaml key of the named account list.
+	retiredAccountsKey = "accounts"
+	// retiredAccountPinsKey is the retired claude.yaml key of the account pins.
+	retiredAccountPinsKey = "account_pins"
 )
 
-// accountMachineWayForward is the way forward every account refusal ends with.
+// accountMachineWayForward is the way forward every refusal of the registered accounts ends with.
 const accountMachineWayForward = "set it with `lym config claude --layer machine`"
 
-// accountWindows are the usage windows an account's `windows` map may name.
+// accountWindows are the usage windows a registered account's `windows` map may name, in the order they are shown.
 var accountWindows = []string{"five_hour", "seven_day"}
 
-// accountNamePattern is the shape of an account's name.
-var accountNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+// numberedConfigDirPrefix starts the name of a numbered account's config directory under the home directory.
+// The account's number follows it.
+const numberedConfigDirPrefix = ".claude-account"
 
-// AccountConfig is one Claude account logged in on this machine.
-type AccountConfig struct {
-	// Name identifies the account in the account file, the pins and the verbs.
-	Name string `yaml:"name"`
-	// ConfigDir is the account's Claude config directory; a leading `~/` is expanded to the home directory.
-	ConfigDir string `yaml:"config_dir"`
-	// Weight is the account's share of the worktrees picked onto it; 0 retires the account.
-	Weight int `yaml:"weight"`
-	// Windows maps a usage window name to the used percentage at or above which the account is passed over in that window.
+// RegisteredAccount is one Claude account number registered for the hub on this machine.
+type RegisteredAccount struct {
+	// Windows maps a usage window name to the used percentage at or above which a pick passes the account over.
 	Windows map[string]int `yaml:"windows"`
 }
 
-// retired reports whether the account takes no new worktree, which a weight of 0 says.
-func (a AccountConfig) retired() bool {
-	return a.Weight == 0
+// numberedAccount is a registered account resolved for use.
+type numberedAccount struct {
+	// number is the account's number; the account is the login in the home directory's `.claude-account<number>`.
+	number int
+	// configDir is the account's config directory.
+	configDir string
+	// windows maps a usage window name to the used percentage at or above which a pick passes the account over.
+	windows map[string]int
 }
 
-// AccountPins names the accounts a pin holds the worktrees of a hub or its beams to; an empty name pins nothing.
-type AccountPins struct {
-	// Hub is the account every worktree of the hub uses.
-	Hub string `yaml:"hub"`
-	// Beams is the account every beam uses.
-	Beams string `yaml:"beams"`
+// id returns the text the account file, the usage records and the status line name the account by: its number.
+func (a numberedAccount) id() string {
+	return strconv.Itoa(a.number)
 }
 
-// canonicalConfigDir returns the form two config directories are compared in:
-// the cleaned path with its symlinks resolved, and the cleaned path alone when it does not resolve.
-func canonicalConfigDir(dir string) string {
-	cleaned := filepath.Clean(dir)
-	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
-		return resolved
+// numberedConfigDir returns the config directory of the account number under home.
+func numberedConfigDir(home string, number int) string {
+	return filepath.Join(home, numberedConfigDirPrefix+strconv.Itoa(number))
+}
+
+// parseAccountNumber returns the account number text spells.
+// It reports false unless text is a positive integer in plain decimal, with no sign and no leading zero.
+func parseAccountNumber(text string) (int, bool) {
+	number, err := strconv.Atoi(text)
+	if err != nil || number < 1 || strconv.Itoa(number) != text {
+		return 0, false
 	}
-	return cleaned
+	return number, true
 }
 
-// refuseTrackedAccountKeys refuses a non-empty account key in the default or worktree layer.
-// Those files are tracked, and an account list or pin is a fact of one machine.
-func refuseTrackedAccountKeys(dirs configengine.Dirs) error {
+// registeredAccounts returns the registered accounts in ascending number, each with its config directory under home.
+// LoadConfig refuses a key that is no account number, so every key of a loaded config yields an account.
+func registeredAccounts(claude Config, home string) []numberedAccount {
+	accounts := make([]numberedAccount, 0, len(claude.RegisteredAccounts))
+	for key, registered := range claude.RegisteredAccounts {
+		number, ok := parseAccountNumber(key)
+		if !ok {
+			continue
+		}
+		accounts = append(accounts, numberedAccount{number: number, configDir: numberedConfigDir(home, number), windows: registered.Windows})
+	}
+	slices.SortFunc(accounts, func(a, b numberedAccount) int { return a.number - b.number })
+	return accounts
+}
+
+// registeredNumbersText names the registered numbers a refusal offers in place of the one asked for.
+func registeredNumbersText(accounts []numberedAccount) string {
+	if len(accounts) == 0 {
+		return keyName(registeredAccountsKey) + " registers no number"
+	}
+	numbers := make([]string, 0, len(accounts))
+	for _, account := range accounts {
+		numbers = append(numbers, account.id())
+	}
+	return "the registered numbers are " + strings.Join(numbers, ", ")
+}
+
+// checkAccountLayers refuses a non-empty `claude.registered_accounts` in the default or worktree layer.
+// Those files are tracked, and the numbers registered for a hub are a fact of one machine.
+// It also warns of each retired account key the machine layer still holds.
+func checkAccountLayers(dirs configengine.Dirs) error {
 	docs, err := configengine.Layers(dirs, ConfigSpec())
 	if err != nil {
 		return err
 	}
 	for _, doc := range docs {
-		if doc.Layer != configengine.LayerDefault && doc.Layer != configengine.LayerWorktree {
-			continue
-		}
 		var keys struct {
-			Accounts    []yaml.Node `yaml:"accounts"`
-			AccountPins AccountPins `yaml:"account_pins"`
+			RegisteredAccounts map[string]yaml.Node `yaml:"registered_accounts"`
+			Accounts           any                  `yaml:"accounts"`
+			AccountPins        any                  `yaml:"account_pins"`
 		}
 		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
 			return configengine.MarkInvalid(fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err))
 		}
-		held := map[string]bool{
-			accountsKey:               len(keys.Accounts) > 0,
-			accountPinsKey + ".hub":   keys.AccountPins.Hub != "",
-			accountPinsKey + ".beams": keys.AccountPins.Beams != "",
-		}
-		for _, key := range []string{accountsKey, accountPinsKey + ".hub", accountPinsKey + ".beams"} {
-			if held[key] {
+		switch doc.Layer {
+		case configengine.LayerDefault, configengine.LayerWorktree:
+			if len(keys.RegisteredAccounts) > 0 {
 				return configengine.MarkInvalid(fmt.Errorf(
 					"claude config file %s sets %s, which is machine-local and never tracked; remove the key from that file with `lym config claude --layer %s`, and %s",
-					doc.Path, keyName(key), doc.Layer, accountMachineWayForward))
+					doc.Path, keyName(registeredAccountsKey), doc.Layer, accountMachineWayForward))
 			}
+		case configengine.LayerMachine:
+			var held []string
+			if keys.Accounts != nil {
+				held = append(held, retiredAccountsKey)
+			}
+			if keys.AccountPins != nil {
+				held = append(held, retiredAccountPinsKey)
+			}
+			warnRetiredAccountKeys(doc.Path, held)
 		}
 	}
 	return nil
 }
 
-// validateAccounts checks the account list and the pins of claude.
-// It rewrites each ConfigDir to its expanded, cleaned form.
-// home expands a leading `~/` of a config directory.
+// retiredAccountConfigDirs returns the config_dir of each entry of the retired `accounts` list in the machine file.
+// A leading ~/ is expanded against home.
+// A session launched before the list was retired may have recorded its transcripts under one of these directories.
+// The list is gone once the operator unsets it, so a session found only through it is found only while the list remains.
+func retiredAccountConfigDirs(dirs configengine.Dirs, home string) ([]string, error) {
+	docs, err := configengine.Layers(dirs, ConfigSpec())
+	if err != nil {
+		return nil, err
+	}
+	var configDirs []string
+	for _, doc := range docs {
+		if doc.Layer != configengine.LayerMachine {
+			continue
+		}
+		var keys struct {
+			Accounts yaml.Node `yaml:"accounts"`
+		}
+		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
+			return nil, fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err)
+		}
+		if keys.Accounts.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, item := range keys.Accounts.Content {
+			var account struct {
+				ConfigDir string `yaml:"config_dir"`
+			}
+			if err := item.Decode(&account); err != nil {
+				continue
+			}
+			dir := account.ConfigDir
+			if rest, ok := strings.CutPrefix(dir, "~/"); ok {
+				dir = filepath.Join(home, rest)
+			}
+			if dir != "" {
+				configDirs = append(configDirs, dir)
+			}
+		}
+	}
+	return configDirs, nil
+}
+
+// retiredAccountKeyWarnings holds each machine file and retired key set already warned of,
+// so a loader in a poll loop warns once per process.
+var retiredAccountKeyWarnings sync.Map
+
+// warnRetiredAccountKeys logs, once per path and held, that the machine file at path holds the retired keys held.
+// The keys read as absent, and the warning names the command that removes exactly those keys.
+// An empty held logs nothing.
+func warnRetiredAccountKeys(path string, held []string) {
+	if len(held) == 0 {
+		return
+	}
+	if _, warned := retiredAccountKeyWarnings.LoadOrStore(path+"\x00"+strings.Join(held, ","), true); warned {
+		return
+	}
+	names := make([]string, 0, len(held))
+	command := "lym config claude --layer machine"
+	for _, key := range held {
+		names = append(names, keyName(key))
+		command += " --unset " + key
+	}
+	logger.Warn(fmt.Sprintf("claudeengine: the machine file holds the retired keys %s, which read as absent; way forward: %s",
+		strings.Join(names, ", "), command), "file", path)
+}
+
+// validateRegisteredAccounts checks claude's registered accounts.
+// Every key must be an account number and every window a known one with a threshold from 1 to 100.
 // Every refusal is marked configengine.ErrInvalid and names the key and the way forward.
-func validateAccounts(claude *Config, home string) error {
+func validateRegisteredAccounts(claude Config) error {
 	refuse := func(format string, args ...any) error {
 		return configengine.MarkInvalid(fmt.Errorf(format+"; "+accountMachineWayForward, args...))
 	}
-	names := map[string]bool{}
-	dirs := map[string]string{}
-	for i := range claude.Accounts {
-		account := &claude.Accounts[i]
-		if !accountNamePattern.MatchString(account.Name) {
-			return refuse("%s[%d] name %q must match [a-z0-9-]+", keyName(accountsKey), i, account.Name)
+	for _, key := range slices.Sorted(maps.Keys(claude.RegisteredAccounts)) {
+		if _, ok := parseAccountNumber(key); !ok {
+			return refuse("%s key %q must be an account number, a positive integer such as 1 or 2", keyName(registeredAccountsKey), key)
 		}
-		if names[account.Name] {
-			return refuse("%s name %q is listed twice", keyName(accountsKey), account.Name)
-		}
-		names[account.Name] = true
-
-		dir := account.ConfigDir
-		if dir == "~" || strings.HasPrefix(dir, "~/") {
-			if home == "" {
-				return refuse("%s %q config_dir %q starts with ~/ and the home directory is unresolved", keyName(accountsKey), account.Name, account.ConfigDir)
-			}
-			dir = filepath.Join(home, strings.TrimPrefix(dir, "~"))
-		}
-		if !filepath.IsAbs(dir) {
-			return refuse("%s %q config_dir %q must be an absolute path or start with ~/", keyName(accountsKey), account.Name, account.ConfigDir)
-		}
-		account.ConfigDir = filepath.Clean(dir)
-		canonical := canonicalConfigDir(account.ConfigDir)
-		if other, taken := dirs[canonical]; taken {
-			return refuse("%s %q and %q name the same config_dir %q", keyName(accountsKey), other, account.Name, account.ConfigDir)
-		}
-		dirs[canonical] = account.Name
-
-		if account.Weight < 0 {
-			return refuse("%s %q weight %d must not be negative", keyName(accountsKey), account.Name, account.Weight)
-		}
-		windowNames := make([]string, 0, len(account.Windows))
-		for window := range account.Windows {
-			windowNames = append(windowNames, window)
-		}
-		sort.Strings(windowNames)
-		for _, window := range windowNames {
+		windows := claude.RegisteredAccounts[key].Windows
+		for _, window := range slices.Sorted(maps.Keys(windows)) {
 			if !slices.Contains(accountWindows, window) {
-				return refuse("%s %q windows names %q; want one of %s", keyName(accountsKey), account.Name, window, strings.Join(accountWindows, ", "))
+				return refuse("%s.%s windows names %q; want one of %s", keyName(registeredAccountsKey), key, window, strings.Join(accountWindows, ", "))
 			}
-			if threshold := account.Windows[window]; threshold < 1 || threshold > 100 {
-				return refuse("%s %q windows %s threshold %d must be from 1 to 100", keyName(accountsKey), account.Name, window, threshold)
+			if threshold := windows[window]; threshold < 1 || threshold > 100 {
+				return refuse("%s.%s windows %s threshold %d must be from 1 to 100", keyName(registeredAccountsKey), key, window, threshold)
 			}
-		}
-	}
-	for _, pin := range []struct{ key, name string }{
-		{accountPinsKey + ".hub", claude.AccountPins.Hub},
-		{accountPinsKey + ".beams", claude.AccountPins.Beams},
-	} {
-		if pin.name == "" {
-			continue
-		}
-		index := slices.IndexFunc(claude.Accounts, func(a AccountConfig) bool { return a.Name == pin.name })
-		if index < 0 {
-			return refuse("%s names %q, which %s does not list", keyName(pin.key), pin.name, keyName(accountsKey))
-		}
-		if claude.Accounts[index].retired() {
-			return refuse("%s names %q, which is retired with weight 0", keyName(pin.key), pin.name)
 		}
 	}
 	return nil

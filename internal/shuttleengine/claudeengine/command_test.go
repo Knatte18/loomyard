@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -401,11 +402,7 @@ func TestOpenLaunch(t *testing.T) {
 	t.Parallel()
 	sh := shell.ForGOOS()
 	nameRef := "--name " + sh.EnvRef("LYM_STRAND_NAME")
-	const (
-		hubPinOnRoot    = "accounts:\n  - {name: work, config_dir: ROOT/work, weight: 1}\naccount_pins:\n  hub: work\n"
-		hubPinOnDefault = "accounts:\n  - {name: work, config_dir: '~/.claude', weight: 1}\naccount_pins:\n  hub: work\n"
-		noPin           = "accounts:\n  - {name: work, config_dir: ROOT/work, weight: 1}\n"
-	)
+	const twoRegistered = "registered_accounts:\n  1: {}\n  2: {}\n"
 	tests := []struct {
 		name string
 		spec shuttleengine.OpenSpec
@@ -424,15 +421,20 @@ func TestOpenLaunch(t *testing.T) {
 		wantErr              string
 		// withAgents hands the launch the agents.yaml template, which gives a spec with no effort one.
 		withAgents bool
-		// accounts is the machine-layer claude.yaml the engine loads, ROOT standing for a temp directory; empty loads none.
+		// accounts is the machine-layer claude.yaml the engine loads; empty loads none.
 		accounts string
-		// wantStatement is what both lines open with after the TTL export: "export" or "unset" of CLAUDE_CONFIG_DIR.
+		// entry is the number the told worktree's entry names; empty tells the engine no worktree.
+		entry string
+		// oneOnDefault makes account 1's directory a symlink to the default directory.
+		oneOnDefault bool
+		// wantStatement is what both lines open with after the TTL export.
+		// It is "export" of account 2's directory or "unset" of CLAUDE_CONFIG_DIR.
 		// Empty means neither line touches it.
 		wantStatement string
-		// wantRecord says the launch writes account.json naming the work account.
-		wantRecord bool
-		// wantStatusLine says the settings hold the lym status line of the work account beside the creel hooks.
-		wantStatusLine bool
+		// wantRecord is the account.json the launch writes, HOME standing for the engine's home; nil skips the check.
+		wantRecord *launchedAccount
+		// wantStatusLine is the account the settings' lym status line records under; empty means `default`.
+		wantStatusLine string
 		// check gets the launch and its two lines with the TTL export stripped.
 		check func(t *testing.T, launch shuttleengine.Launch, fresh, resume string)
 	}{
@@ -453,10 +455,18 @@ func TestOpenLaunch(t *testing.T) {
 		{name: "an invalid TTL is refused", spec: shuttleengine.OpenSpec{Role: "explore"}, defaultTTL: "1H", wantErr: `prompt_cache_ttl "1H"`},
 		{name: "a failed append-prompt write removes the directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, obstructAppendPrompt: true, wantErr: "write open append system prompt"},
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
-		{name: "a hub pin on another directory exports it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: hubPinOnRoot, wantStatement: "export", wantStatusLine: true},
-		{name: "a hub pin on the default directory unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: hubPinOnDefault, wantStatement: "unset", wantStatusLine: true},
-		{name: "accounts with no pin touch neither and add no status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: noPin},
-		{name: "a board records the account the session launched under", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: hubPinOnRoot, wantStatement: "export", wantRecord: true, wantStatusLine: true},
+		{
+			name: "an entry naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "2",
+			wantStatement: "export", wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			name: "an entry on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "1", oneOnDefault: true,
+			wantStatement: "unset", wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
+		},
+		{
+			name: "a registration with no entry touches neither and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered,
+			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "default"},
+		},
 		{name: "a board refusal creates nothing", spec: shuttleengine.OpenSpec{Role: "explore", PermissionMode: "auto"}, board: true, wantErr: "invalid permission mode"},
 		{
 			name: "fresh line",
@@ -582,11 +592,26 @@ func TestOpenLaunch(t *testing.T) {
 			if tt.invalidConfig {
 				engine = engineWithInvalidConfig(t)
 			}
-			root := t.TempDir()
 			boardDir := ""
 			switch {
 			case tt.accounts != "":
-				engine, boardDir = engineWithAccounts(t, strings.ReplaceAll(tt.accounts, "ROOT", root), shuttleengine.Worktree{})
+				worktree := shuttleengine.Worktree{}
+				if tt.entry != "" {
+					worktree = shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: t.TempDir()}
+					entry := accountFile{Worktrees: map[string]string{"t": tt.entry}}
+					if err := updateAccountFile(worktree.AccountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
+						t.Fatalf("seed the account file: %v", err)
+					}
+				}
+				engine, boardDir = engineWithAccounts(t, tt.accounts, worktree)
+				if tt.oneOnDefault {
+					if err := os.MkdirAll(filepath.Join(engine.home, claudeConfigDirName), 0o755); err != nil {
+						t.Fatalf("create the default directory: %v", err)
+					}
+					if err := os.Symlink(filepath.Join(engine.home, claudeConfigDirName), numberedConfigDir(engine.home, 1)); err != nil {
+						t.Fatalf("link account 1 to the default directory: %v", err)
+					}
+				}
 			case tt.board:
 				boardDir = t.TempDir()
 				engine.dirs.Board = boardDir
@@ -632,8 +657,7 @@ func TestOpenLaunch(t *testing.T) {
 				wantTTL = templateConfig(t).PromptCacheTTL
 			}
 			fresh, resume := openLines(t, sh, launch, wantTTL)
-			workDir := filepath.Join(root, "work")
-			wantStatement := map[string]string{"": "", "export": sh.ExportEnv(claudeConfigDirEnv, workDir), "unset": sh.UnsetEnv(claudeConfigDirEnv)}[tt.wantStatement]
+			wantStatement := map[string]string{"": "", "export": sh.ExportEnv(claudeConfigDirEnv, numberedConfigDir(engine.home, 2)), "unset": sh.UnsetEnv(claudeConfigDirEnv)}[tt.wantStatement]
 			for _, line := range []string{fresh, resume} {
 				if wantStatement == "" && strings.Contains(line, claudeConfigDirEnv) {
 					t.Errorf("line = %q; want no %s", line, claudeConfigDirEnv)
@@ -642,18 +666,19 @@ func TestOpenLaunch(t *testing.T) {
 					t.Errorf("line = %q; want it to open with %q", line, wantStatement)
 				}
 			}
-			if tt.wantRecord {
+			if tt.wantRecord != nil {
 				got, found, err := readLaunchedAccount(dir)
-				if want := (launchedAccount{ConfigDir: workDir, Account: "work"}); err != nil || !found || got != want {
+				want := launchedAccount{ConfigDir: strings.ReplaceAll(tt.wantRecord.ConfigDir, "HOME", engine.home), Account: tt.wantRecord.Account}
+				if err != nil || !found || got != want {
 					t.Errorf("account.json = %+v, found %v, err %v; want %+v", got, found, err, want)
 				}
 			}
 			if tt.board {
-				wantStatusLine := ""
-				if tt.wantStatusLine {
-					wantStatusLine = fmt.Sprintf("'%s' claude statusline 'work'", testLymPath)
+				statusLineAccount := tt.wantStatusLine
+				if statusLineAccount == "" {
+					statusLineAccount = beamsetting.AccountDefault
 				}
-				checkOpenCreelFiles(t, launch, dir, boardDir, sh, wantStatusLine)
+				checkOpenCreelFiles(t, launch, dir, boardDir, sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount))
 				return
 			}
 			if launch.CreelHooks {

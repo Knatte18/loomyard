@@ -4,11 +4,59 @@ package boardengine
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestBoard_EntryOwnedElsewhere pins whose owner each kind of entry reads.
+// The kinds are a held entry, a new entry in a project and a new entry with no project.
+func TestBoard_EntryOwnedElsewhere(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	boardPath := t.TempDir()
+	document := `{"version":1,"entries":[` +
+		`{"id":0,"slug":"proj","title":"P","kind":"project","labels":["bug"],"beam":true,"owner_machine":"elsewhere-machine"},` +
+		`{"id":1,"slug":"held","title":"H","kind":"task","labels":["bug"],"project":"proj"}]}`
+	if err := os.WriteFile(filepath.Join(boardPath, "board.json"), []byte(document), 0o644); err != nil {
+		t.Fatalf("write board.json: %v", err)
+	}
+	parentOf := func(slug string) (string, error) {
+		if slug == "held" {
+			return "proj", nil
+		}
+		return "", nil
+	}
+	board := New(Config{Path: boardPath, Readme: "Home.md", DesignPrefix: "proposal-", Types: []Label{{Name: "bug"}}, Labels: []Label{{Name: "undecided"}}, SkipGit: true, ParentOf: parentOf})
+	here := machinename.Identity{Name: "neve"}
+
+	tests := []struct {
+		name    string
+		slug    string
+		project string
+		want    bool
+	}{
+		{"AHeldEntryReadsItsEffectiveOwner", "held", "", true},
+		{"ANewEntryReadsItsPayloadsProjectOwner", "fresh", "proj", true},
+		{"ANewEntryWithNoProjectAndNoPrimeOwnerIsHere", "fresh", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := board.EntryOwnedElsewhere(tt.slug, tt.project, here)
+			if err != nil {
+				t.Fatalf("EntryOwnedElsewhere(%q, %q) error = %v; want nil", tt.slug, tt.project, err)
+			}
+			if got != tt.want {
+				t.Errorf("EntryOwnedElsewhere(%q, %q) = %v; want %v", tt.slug, tt.project, got, tt.want)
+			}
+		})
+	}
+}
 
 func TestOwnersEffective(t *testing.T) {
 	tiergate.Require(t, 0)

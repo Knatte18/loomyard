@@ -1,4 +1,4 @@
-// runsettings.go — validation of a task payload's run_settings and profile before the store write.
+// runsettings.go — validation of a task payload's run_settings, profile and account before the store write.
 
 package boardcli
 
@@ -6,29 +6,46 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"strconv"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
+	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 )
 
-// prepareRunSettings validates the run_settings and profile of one task payload before the store write.
-// It replaces run_settings with its validated form, so the board stores the validated value.
-// A payload with neither field passes untouched.
+// entrySettingsChecks is what the check of an entry's run_settings, profile and account reads beyond the board.
+type entrySettingsChecks struct {
+	// profiles loads the hub's run profiles.
+	profiles func() (runprofile.Profiles, error)
+	// accountNumber refuses an account number this machine does not register for the hub, naming the way forward.
+	accountNumber func(number int) error
+}
+
+// prepareEntrySettings validates the run_settings, profile and account of one task payload before the store write.
+// It replaces run_settings with its validated form and account with its text, so the board stores those.
+// A payload with none of the three fields passes untouched.
 // run_settings must be an object of module name to keys, and profile must be a string;
-// a non-empty profile must name a run profile that loadProfiles returns.
-// A session that may not change either stored value is refused, and the check reads outside the board's write lock:
+// a non-empty profile must name a run profile that checks.profiles returns.
+// account is text or a whole number, in one of the forms boardengine.CheckAccount takes.
+// A changed account number is refused when this machine owns the entry and does not register the number for the hub;
+// a write from another machine leaves that check to the owner machine.
+// A session that may not change the stored values is refused, and the check reads outside the board's write lock:
 // it guards a mistaken write, not a determined one.
-// It returns a notice when the entry's stored status says a run is past Seed-Child.
-func prepareRunSettings(b *boardengine.Board, fields map[string]any, strandName string, loadProfiles func() (runprofile.Profiles, error)) (string, error) {
+// It returns a notice when a run is past Seed-Child by the entry's stored status and run_settings or profile change.
+// It returns one too when a run holds the entry and its account changes.
+func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandName string, checks entrySettingsChecks) (string, error) {
 	settingsValue, settingsPresent := fields["run_settings"]
 	profileValue, profilePresent := fields["profile"]
-	if !settingsPresent && !profilePresent {
+	accountValue, accountPresent := fields["account"]
+	if !settingsPresent && !profilePresent && !accountPresent {
 		return "", nil
 	}
 	var validated map[string]any
@@ -44,13 +61,21 @@ func prepareRunSettings(b *boardengine.Board, fields map[string]any, strandName 
 		return "", fmt.Errorf("profile must be a string naming a run profile, got %T", profileValue)
 	}
 	if profile != "" {
-		profiles, err := loadProfiles()
+		profiles, err := checks.profiles()
 		if err != nil {
 			return "", err
 		}
 		if _, err := profiles.Lookup(profile); err != nil {
 			return "", err
 		}
+	}
+	var account string
+	if accountPresent {
+		var err error
+		if account, err = accountText(accountValue); err != nil {
+			return "", err
+		}
+		fields["account"] = account
 	}
 
 	slug, _ := fields["slug"].(string)
@@ -61,28 +86,82 @@ func prepareRunSettings(b *boardengine.Board, fields map[string]any, strandName 
 	if !found {
 		stored = boardengine.Task{}
 	}
-	changed := profilePresent && profile != stored.Profile
+	settingsChanged := profilePresent && profile != stored.Profile
 	if settingsPresent {
 		same, err := sameRunSettings(stored.RunSettings, validated)
 		if err != nil {
 			return "", err
 		}
-		changed = changed || !same
+		settingsChanged = settingsChanged || !same
 	}
-	if !changed {
+	accountChanged := accountPresent && account != stored.Account
+	if !settingsChanged && !accountChanged {
 		return "", nil
 	}
 	if err := refuseRunSettingsCaller(b, strandName, fields, stored); err != nil {
 		return "", err
 	}
-	producer, running := boardengine.RunStatusProducer(stored.Status)
-	if running && producer != battenrecipe.NameWorktreeCreate && producer != battenrecipe.NameSeedChild {
-		return fmt.Sprintf("the run_settings or profile change of %q applies to the next run's Seed-Child; the running pair takes it through `lym config <module> --layer local --set` in the pair", slug), nil
+	if accountChanged {
+		if err := checkAccountRegistered(b, fields, stored, account, checks.accountNumber); err != nil {
+			return "", err
+		}
 	}
-	return "", nil
+	producer, running := boardengine.RunStatusProducer(stored.Status)
+	var settingsNotice, accountNotice string
+	if settingsChanged && running && producer != battenrecipe.NameWorktreeCreate && producer != battenrecipe.NameSeedChild {
+		settingsNotice = fmt.Sprintf("the run_settings or profile change of %q applies to the next run's Seed-Child; the running pair takes it through `lym config <module> --layer local --set` in the pair", slug)
+	}
+	if accountChanged && running {
+		accountNotice = fmt.Sprintf("the account change of %q leaves the running worktree on the account it has; `lym claude account set` in the pair moves it", slug)
+	}
+	return joinNotices(settingsNotice, accountNotice), nil
 }
 
-// refuseRunSettingsCaller refuses a run_settings or profile change on one entry from a session that may not make it.
+// accountText returns a payload's account value as the board stores it, as text:
+// a JSON number becomes its decimal.
+// A value that is neither text nor a whole number, or a text in no form boardengine.CheckAccount takes, is refused.
+func accountText(value any) (string, error) {
+	var text string
+	switch typed := value.(type) {
+	case string:
+		text = typed
+	case float64:
+		if typed != math.Trunc(typed) || math.Abs(typed) >= 1<<53 {
+			return "", fmt.Errorf("account %v is no account number; way forward: give %q, %q or a positive account number such as 2", typed, beamsetting.AccountDefault, beamsetting.AccountAuto)
+		}
+		text = strconv.FormatInt(int64(typed), 10)
+	default:
+		return "", fmt.Errorf("account must be text or a number, got %T; way forward: give %q, %q or a positive account number such as 2", value, beamsetting.AccountDefault, beamsetting.AccountAuto)
+	}
+	return text, boardengine.CheckAccount(text)
+}
+
+// checkAccountRegistered refuses an account number this machine does not register for the hub.
+// It refuses only when this machine owns the entry.
+// The entry's owner is its stored one, or for a new entry the owner of the project the payload names, else the prime's.
+// A value that is no number, default, auto or the empty clear, passes.
+func checkAccountRegistered(b *boardengine.Board, fields map[string]any, stored boardengine.Task, account string, accountNumber func(number int) error) error {
+	number, err := strconv.Atoi(account)
+	if err != nil {
+		return nil
+	}
+	here, err := machinename.ReadIdentity()
+	if err != nil {
+		return fmt.Errorf("read this machine's identity to judge the entry's owner: %w", err)
+	}
+	slug, _ := fields["slug"].(string)
+	project := stored.Project
+	if value, present := fields["project"]; present {
+		project, _ = value.(string)
+	}
+	elsewhere, err := b.EntryOwnedElsewhere(slug, project, here)
+	if err != nil || elsewhere {
+		return err
+	}
+	return accountNumber(number)
+}
+
+// refuseRunSettingsCaller refuses a run_settings, profile or account change on one entry from a session that may not.
 // A session whose strand name carries no slug, the operator's or the hub orch's, may.
 // A beam's orch, whose strand name carries the beam's slug and the orch role, may make the change.
 // It may do so only when the entry belongs to that beam both as stored and under the project the payload names;
@@ -96,7 +175,7 @@ func refuseRunSettingsCaller(b *boardengine.Board, strandName string, fields map
 	if err != nil || name.Slug == "" {
 		return nil
 	}
-	refusal := fmt.Errorf("a run_settings or profile change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", strandName)
+	refusal := fmt.Errorf("a run_settings, profile or account change is refused from the session %s, which is no orch of the entry's beam; way forward: the operator, the hub orch or the orch of the entry's beam makes the change", strandName)
 	if !agentname.MatchesRole(name.Role, agentname.RoleOrch) {
 		return refusal
 	}
@@ -130,7 +209,7 @@ func refuseBeamOrchOutsideBeam(b *boardengine.Board, strandName string, name age
 		return err
 	}
 	parentOrch := agentname.Name{Shortname: name.Shortname, Slug: parentBeam, Role: agentname.RoleOrch}.String()
-	return fmt.Errorf("a run_settings or profile change is refused from the session %s: a beam's orch writes only under its own beam %q; "+
+	return fmt.Errorf("a run_settings, profile or account change is refused from the session %s: a beam's orch writes only under its own beam %q; "+
 		"way forward: pass the wish, what to make and why, to the beam's parent orch with `lym creel post %s --expect-reply \"<wish>\"`, and it decides where the work goes",
 		strandName, name.Slug, parentOrch)
 }

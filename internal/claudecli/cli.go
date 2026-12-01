@@ -27,11 +27,11 @@ func Command() *cobra.Command {
 	claude := &cobra.Command{
 		Use:   "claude",
 		Short: "set or show the Claude account of this worktree, and record usage from the status line",
-		Long: `claude manages the Claude accounts logged in on this machine for the worktree it
-runs in. account set picks the account the worktree's next Claude session runs
-under, and account show prints the resolved account, the pins and each account's
-usage. statusline is what Claude Code's status line runs to record an account's
-usage.`,
+		Long: `claude manages the Claude accounts registered for this hub on this machine, for
+the worktree it runs in. account set picks the registered account number the
+worktree's next Claude session runs under, and account show prints the resolved
+account and each registered account's usage. statusline is what Claude Code's
+status line runs to record an account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
 	account := &cobra.Command{
@@ -88,14 +88,13 @@ func accountSetCmd() *cobra.Command {
 		Use:         "set <account>",
 		Short:       "set the Claude account this worktree's next session runs under",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set writes the worktree's account entry, which takes effect at the worktree's
-next Claude launch; a session already running keeps its account. It refuses an
-account the list lacks or has retired, naming the listed ones, and it refuses
-under a hub pin, naming the pin. Under a beams pin it writes the entry, which
-takes effect while the pin does not apply.
+		Long: `set writes the worktree's account entry, a number claude.registered_accounts
+registers, which takes effect at the worktree's next Claude launch; a session
+already running keeps its account. It refuses a number the hub does not register,
+naming the registered ones and lym config claude --layer machine to register it.
 
 Example:
-  lym claude account set work`,
+  lym claude account set 2`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
@@ -115,10 +114,10 @@ Example:
 func accountShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "show",
-		Short:       "show this worktree's Claude account, the pins and each account's usage",
+		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `show prints the account the worktree resolves to, the hub and beams pins, and for
-each listed account its weight, whether it has headroom, the time a usage limit
+		Long: `show prints the account the worktree resolves to, and for each registered account
+its directory, whether it has headroom, its quota use, the time a usage limit
 blocks it until, and each stored usage window with its percentage, threshold and
 reset time. It writes nothing.
 
@@ -145,9 +144,9 @@ func statuslineCmd() *cobra.Command {
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `statusline reads Claude Code's status line payload on standard input and records the
-usage windows it reports for the named listed account. It prints one short line:
-the account name and each window's percentage. It refuses a name no listed
-account has and writes nothing, and it never writes or clears a usage limit's
+usage windows it reports for the account, default or a registered number. It
+prints the status bar's line, such as account2: [5h: 1%] [7d: 0%]. It refuses any
+other account and writes nothing, and it never writes or clears a usage limit's
 block.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

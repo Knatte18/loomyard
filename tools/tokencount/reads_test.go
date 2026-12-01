@@ -12,20 +12,22 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestLocateSessions_ListedAccount pins that a session run on a listed non-default Claude account is counted.
+// TestLocateSessions_ListedAccount pins that a session run on a registered numbered Claude account is counted.
 // The session is counted through the readers built with the hub's dirs.
 // It sets HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestLocateSessions_ListedAccount(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
-	board, anchor, accountDir := t.TempDir(), t.TempDir(), t.TempDir()
+	board, anchor := t.TempDir(), t.TempDir()
+	accountDir := filepath.Join(home, ".claude-account1")
 	machineFile := configengine.MachineFile(board, "claude")
 	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(machineFile, []byte("accounts:\n  - {name: work, config_dir: "+accountDir+", weight: 1}\n"), 0o644); err != nil {
+	if err := os.WriteFile(machineFile, []byte("registered_accounts:\n  1: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	projectDir := filepath.Join(accountDir, "projects", "-hub-task")

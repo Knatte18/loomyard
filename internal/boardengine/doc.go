@@ -36,7 +36,13 @@
 // A payload may carry either only as the entry's stored value; any other value is refused.
 // A front task's project and kind are fixed, and a run-held entry takes no change to either field.
 // SetOwners writes the beam flag through OwnerRequest.Beam, in the one commit that records the owner.
+// It refuses the flag on a project holding an account or run settings, which a beam keeps in its beam.yaml.
 // Board.EndBeam clears it for a beam that ends with no landing, leaving a plain project with its members.
+//
+// The account field names the Claude account an entry's runs take: `default`, `auto` or a positive account number.
+// It is stored as text, empty for unset.
+// A task, a note and a plain project carry it, a note keeps it on promotion, and a beam project carries none.
+// It is no scope change, so a run-held entry takes it, and the replay merges it as a field.
 //
 // # Labels
 //

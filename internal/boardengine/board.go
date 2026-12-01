@@ -524,16 +524,17 @@ type PromoteResult struct {
 // It also returns a warning for a Sketch whose decision record was stored against a different body.
 // The body compared is the one loaded before the write; the warning never refuses the promote.
 // When recipe is not empty, the same write sets the task's recipe to recipe.
+// When account is not empty, the same write sets the task's account; with none the task keeps the note's.
 // A non-nil dependsOn replaces the task's depends_on in the same write,
 // so a task the write releases is never started ahead of its dependencies.
 // An entry that is already a task is returned unchanged without a write;
-// a non-nil dependsOn that differs from its depends_on is refused.
+// a non-nil dependsOn that differs from its depends_on, or an account other than its own, is refused.
 // When recipe is empty, a discussed note takes the raddle recipe if its decision record is stored.
 // The same holds for a note that carries the sketch label.
 // Promoting a note whose record is stored with the raddle recipe keeps the record and the flag.
 // It restores the sketch label that a note write dropped, and it releases the task in the same write.
 // A Sketch becomes a task only through that promotion; a promotion of it with any other recipe is refused.
-func (b *Board) PromoteTo(idOrSlug any, recipe string, dependsOn []string) (PromoteResult, error) {
+func (b *Board) PromoteTo(idOrSlug any, recipe, account string, dependsOn []string) (PromoteResult, error) {
 	var warning string
 	result, siblings, err := b.writeReportingSiblings(func(store *Store) (any, error) {
 		if current, found := store.GetTask(idOrSlug); found && IsSketch(current.Kind, current.Labels) && recordBodyChanged(current) {
@@ -541,7 +542,7 @@ func (b *Board) PromoteTo(idOrSlug any, recipe string, dependsOn []string) (Prom
 				"to bring the record up to the body before its raddle run starts, run `lym board upsert '{\"slug\":\"%s\"}' --record-file <record.md>`",
 				current.Slug, current.Slug)
 		}
-		task, changed, err := store.promoteTo(idOrSlug, recipe, dependsOn, b.recordStored)
+		task, changed, err := store.promoteTo(idOrSlug, recipe, account, dependsOn, b.recordStored)
 		if err != nil {
 			return nil, err
 		}

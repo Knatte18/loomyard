@@ -324,11 +324,12 @@ func (readingEngine) PriceMessage(model string, u shuttleengine.MessageUsage) (f
 
 // TestRecordReaders pins that the claude entry carries all three capabilities as adapters that hide the engine,
 // and that readsOf sets exactly the capabilities an engine implements and forwards each to it.
-// It also pins that readers built over a hub's dirs find the sessions of a listed non-default account.
+// It also pins that readers built over a hub's dirs find the sessions of a registered numbered account.
 // It sets HOME and CLAUDE_CONFIG_DIR, so it does not run in parallel.
 func TestRecordReaders(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 
 	claude, ok := RecordReaders(configengine.Dirs{})["claude"]
@@ -368,12 +369,12 @@ func TestRecordReaders(t *testing.T) {
 		t.Errorf("readsOf(reading engine).Instructions = %v; want nil", reading.Instructions)
 	}
 
-	board, anchor, accountDir := t.TempDir(), t.TempDir(), t.TempDir()
+	board, anchor, accountDir := t.TempDir(), t.TempDir(), filepath.Join(home, ".claude-account2")
 	machineFile := configengine.MachineFile(board, "claude")
 	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(machineFile, []byte("accounts:\n  - {name: work, config_dir: "+accountDir+", weight: 1}\n"), 0o644); err != nil {
+	if err := os.WriteFile(machineFile, []byte("registered_accounts:\n  2: {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	projectDir := filepath.Join(accountDir, "projects", "-hub-task")
@@ -389,10 +390,10 @@ func TestRecordReaders(t *testing.T) {
 	}
 	located, err := listed.Transcripts.LocateSessions("/hub/task")
 	if err != nil || len(located) != 1 || located[0].ID != "main.jsonl" {
-		t.Fatalf("LocateSessions under a listed account = %+v, %v; want the one session main.jsonl", located, err)
+		t.Fatalf("LocateSessions under a registered numbered account = %+v, %v; want the one session main.jsonl", located, err)
 	}
 	if read, err := listed.Transcripts.ReadSession(located[0]); err != nil || read.Main.ID != "main.jsonl" {
-		t.Errorf("ReadSession under a listed account = %+v, %v; want the session main.jsonl", read, err)
+		t.Errorf("ReadSession under a registered numbered account = %+v, %v; want the session main.jsonl", read, err)
 	}
 }
 

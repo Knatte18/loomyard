@@ -240,6 +240,20 @@ func TestFabricReplay(t *testing.T) {
 	legacyPullRequest := []Task{replayEntry("a", withUnknownKey("pull_request", `"merge"`))}
 	rows := []replayRow{
 		{
+			name:        "ACommitThatSetsOnlyAnAccountLandsOnAMovedOrigin",
+			base:        []Task{replayEntry("a", withTitle("A"))},
+			origin:      []Task{replayEntry("a", withTitle("origin"))},
+			parent:      []Task{replayEntry("a", withTitle("A"))},
+			commit:      []Task{replayEntry("a", withTitle("A"), func(task *Task) { task.Account = "2" })},
+			wantEntries: map[string]string{"a": "origin"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				if got["a"].Account != "2" {
+					t.Errorf("entry a account = %q; want 2 kept beside origin's title", got["a"].Account)
+				}
+			},
+		},
+		{
 			name:        "ACommitThatSetsOnlyAheadOfLandsOnAMovedOrigin",
 			base:        []Task{replayEntry("a", withTitle("A"), withStatus(runLocked))},
 			origin:      []Task{replayEntry("a", withTitle("origin"), withStatus(runLocked))},

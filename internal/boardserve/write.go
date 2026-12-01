@@ -161,7 +161,7 @@ func (s *Server) promote(expecting *boardengine.Board, request writeRequest) err
 	if entry, found := entryOf(view, request.Slug); found && entry.Kind == boardengine.KindTask {
 		return fmt.Errorf("entry %q is a task already, and only a note is promoted: way forward: edit it, or promote a note", request.Slug)
 	}
-	_, err = expecting.PromoteTo(request.Slug, "", nil)
+	_, err = expecting.PromoteTo(request.Slug, "", "", nil)
 	return err
 }
 

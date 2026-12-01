@@ -241,60 +241,50 @@ func TestCheckResumable(t *testing.T) {
 }
 
 // TestClaude_CarryTranscript pins which copy of a session's transcript the resolved account's directory ends up holding.
-// The account b is the one every row resolves to.
-// Each copy's content names the directory it was written under.
+// The account 2 is the one every row resolves to.
+// Each copy's content names the account it was written under.
 func TestClaude_CarryTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	base := time.Unix(2_000_000, 0)
-	const (
-		two      = "accounts:\n  - {name: a, config_dir: ROOT/a, weight: 1}\n  - {name: b, config_dir: ROOT/b, weight: 1}\n"
-		beamsPin = "account_pins:\n  beams: b\n"
-	)
-	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
-	prime := shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}
+	const two = "registered_accounts:\n  1: {}\n  2: {}\n"
 	tests := []struct {
-		name     string
-		machine  string
-		worktree shuttleengine.Worktree
-		// entry is the account the worktree's entry names.
-		entry string
-		// copies maps an account directory to the write time of its copy of the transcript.
-		copies map[string]time.Time
+		name string
+		// copies maps an account number to the write time of its copy of the transcript.
+		copies map[int]time.Time
 		// wantCopied is what CarryTranscript reports.
 		wantCopied bool
-		// wantContent names the directory whose copy account b's project holds afterwards; empty means it holds none.
-		wantContent string
+		// wantContent is the account whose copy account 2's project holds afterwards; 0 means it holds none.
+		wantContent int
 	}{
-		{name: "ATranscriptOnlyUnderAnotherDirectoryIsCopiedIntoAProjectThatDoesNotExist", machine: two, worktree: task, entry: "b", copies: map[string]time.Time{"a": base}, wantCopied: true, wantContent: "a"},
-		{name: "ANewerCopyReplacesTheResolvedDirectorysOlderOne", machine: two, worktree: task, entry: "b", copies: map[string]time.Time{"a": base.Add(time.Minute), "b": base}, wantCopied: true, wantContent: "a"},
-		{name: "TheResolvedDirectorysNewestCopyIsLeftAlone", machine: two, worktree: task, entry: "b", copies: map[string]time.Time{"a": base, "b": base.Add(time.Minute)}, wantContent: "b"},
-		{name: "ATranscriptNowhereIsNotCopiedAndTheCheckRefuses", machine: two, worktree: task, entry: "b"},
-		{name: "ABeamsPinMovesThePrimesCopyIntoThePinnedDirectory", machine: two + beamsPin, worktree: prime, entry: "a", copies: map[string]time.Time{"a": base}, wantCopied: true, wantContent: "a"},
+		{name: "ATranscriptOnlyUnderAnotherDirectoryIsCopiedIntoAProjectThatDoesNotExist", copies: map[int]time.Time{1: base}, wantCopied: true, wantContent: 1},
+		{name: "ANewerCopyReplacesTheResolvedDirectorysOlderOne", copies: map[int]time.Time{1: base.Add(time.Minute), 2: base}, wantCopied: true, wantContent: 1},
+		{name: "TheResolvedDirectorysNewestCopyIsLeftAlone", copies: map[int]time.Time{1: base, 2: base.Add(time.Minute)}, wantContent: 2},
+		{name: "ATranscriptNowhereIsNotCopiedAndTheCheckRefuses"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			root, accountDir := t.TempDir(), t.TempDir()
-			workdir := filepath.Join(root, "work")
-			worktree := tt.worktree
-			worktree.AccountDir = accountDir
-			engine, _ := engineWithAccounts(t, strings.ReplaceAll(tt.machine, "ROOT", root), worktree)
-			entry := accountFile{Worktrees: map[string]string{worktree.Name: tt.entry}}
+			accountDir := t.TempDir()
+			workdir := filepath.Join(t.TempDir(), "work")
+			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+			engine, _ := engineWithAccounts(t, two, worktree)
+			entry := accountFile{Worktrees: map[string]string{worktree.Name: "2"}}
 			if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
 				t.Fatalf("seed the account file: %v", err)
 			}
-			transcriptOf := func(dir string) string {
-				return filepath.Join(projectDirUnder(filepath.Join(root, dir, projectsDirName), workdir), resumeTestID+".jsonl")
+			transcriptOf := func(number int) string {
+				return filepath.Join(projectDirUnder(filepath.Join(numberedConfigDir(engine.home, number), projectsDirName), workdir), resumeTestID+".jsonl")
 			}
-			forkOf := func(dir string) string {
-				return filepath.Join(projectDirUnder(filepath.Join(root, dir, projectsDirName), workdir), resumeTestID, subagentsDirName, "agent-1.jsonl")
+			forkOf := func(number int) string {
+				return filepath.Join(projectDirUnder(filepath.Join(numberedConfigDir(engine.home, number), projectsDirName), workdir), resumeTestID, subagentsDirName, "agent-1.jsonl")
 			}
-			for dir, writtenAt := range tt.copies {
-				for _, path := range []string{transcriptOf(dir), forkOf(dir)} {
-					writeClaudeLayer(t, path, "from "+dir)
+			contentOf := func(number int) string { return fmt.Sprintf("from %d", number) }
+			for number, writtenAt := range tt.copies {
+				for _, path := range []string{transcriptOf(number), forkOf(number)} {
+					writeClaudeLayer(t, path, contentOf(number))
 					if err := os.Chtimes(path, writtenAt, writtenAt); err != nil {
 						t.Fatal(err)
 					}
@@ -310,7 +300,7 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			}
 
 			_, checkErr := engine.CheckResume(resumeTestID, workdir)
-			if tt.wantContent == "" {
+			if tt.wantContent == 0 {
 				if !errors.Is(checkErr, shuttleengine.ErrNoTranscript) {
 					t.Errorf("CheckResume() error = %v; want ErrNoTranscript", checkErr)
 				}
@@ -319,15 +309,15 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			if checkErr != nil {
 				t.Errorf("CheckResume() error = %v; want the carried transcript found", checkErr)
 			}
-			want := "from " + tt.wantContent
-			for _, path := range []string{transcriptOf("b"), forkOf("b")} {
+			want := contentOf(tt.wantContent)
+			for _, path := range []string{transcriptOf(2), forkOf(2)} {
 				if got, err := os.ReadFile(path); err != nil || string(got) != want {
 					t.Errorf("%s = %q, err %v; want %q", path, got, err, want)
 				}
 			}
-			for dir := range tt.copies {
-				if got, err := os.ReadFile(transcriptOf(dir)); dir != "b" && (err != nil || string(got) != "from "+dir) {
-					t.Errorf("source %s = %q, err %v; want it left in place", transcriptOf(dir), got, err)
+			for number := range tt.copies {
+				if got, err := os.ReadFile(transcriptOf(number)); number != 2 && (err != nil || string(got) != contentOf(number)) {
+					t.Errorf("source %s = %q, err %v; want it left in place", transcriptOf(number), got, err)
 				}
 			}
 		})

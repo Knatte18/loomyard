@@ -15,12 +15,28 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
 // ModuleName is the config module name of the profiles file, profiles.yaml.
 const ModuleName = "profiles"
+
+// RefuseAccountSetting refuses keys, the settings of module, that carry beamsetting.AccountKey in the beam module.
+// An entry holds its account in its own account field, so neither a run profile nor an entry's run settings carries it.
+// The refusal is marked configengine.ErrInvalid and names the entry's account field as the way forward.
+func RefuseAccountSetting(module string, keys map[string]any) error {
+	if module != beamsetting.Module {
+		return nil
+	}
+	if _, carried := keys[beamsetting.AccountKey]; !carried {
+		return nil
+	}
+	return configengine.MarkInvalid(fmt.Errorf(
+		"key %s is an entry's account field, never a setting; way forward: drop the key, and set the entry's account with `lym board upsert` or `lym board promote --account`",
+		configengine.KeyName(beamsetting.Module, beamsetting.AccountKey)))
+}
 
 // DefaultsEntry is the reserved top-level entry of profiles.yaml.
 // It maps a recipe name to the profile a task of that recipe takes when it names none.
@@ -208,7 +224,7 @@ func decode(document []byte, source string) (Profiles, error) {
 }
 
 // decodeProfile checks that value, the profile called name, is a mapping of recipe name to settings, and returns it.
-// Each recipe's settings must be a mapping of module name to a mapping of keys.
+// Each recipe's settings must be a mapping of module name to a mapping of keys, and they carry no beam account.
 func decodeProfile(name string, value any) (Profile, error) {
 	recipes, ok := value.(map[string]any)
 	if !ok {
@@ -221,8 +237,12 @@ func decodeProfile(name string, value any) (Profile, error) {
 			return nil, fmt.Errorf("profile %q: recipe %q must be a mapping of module name to keys", name, recipe)
 		}
 		for module, keys := range modules {
-			if _, ok := keys.(map[string]any); !ok {
+			moduleKeys, ok := keys.(map[string]any)
+			if !ok {
 				return nil, fmt.Errorf("profile %q: recipe %q: module %q must be a mapping of keys", name, recipe, module)
+			}
+			if err := RefuseAccountSetting(module, moduleKeys); err != nil {
+				return nil, fmt.Errorf("profile %q: recipe %q: %w", name, recipe, err)
 			}
 		}
 		profile[recipe] = modules

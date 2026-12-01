@@ -40,11 +40,15 @@
 //
 // A payload's `run_settings` is validated by `configreg.PrepareRunSettings` before the store write.
 // A payload's `profile` must name a run profile in the hub's `profiles.yaml`, and `""` clears it.
-// A session whose `LYM_STRAND_NAME` carries a slug cannot change either stored value.
+// A payload's `account` is `default`, `auto` or a positive account number, as text or a JSON number, stored as text,
+// and `""` clears it.
+// On the entry's owner machine a number the hub does not register there is refused.
+// That check reads `shuttleengines.AccountKeeper`; a write from another machine leaves it to the owner machine.
+// A session whose `LYM_STRAND_NAME` carries a slug cannot change any of the three stored values.
 // The exception is a beam's orch, on an entry that belongs to its beam both as stored and after the write.
 // The guard stops a mistaken write, not a determined one.
 //
-// `promote` takes `--recipe <name>` and an optional `depends_on`, both set in the promotion's write.
+// `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
 // A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe raddle.

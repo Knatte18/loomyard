@@ -120,6 +120,7 @@ type OwnerWrite struct {
 // The commit is made after the board is brought up to date with its upstream, so a stale copy is never written over.
 // Without req.Takeover, a named entry whose effective owner is another machine is neither written nor claimed,
 // and it is reported in Lost; req.Replace selects only entries whose recorded owner it names.
+// With req.Beam a named project that holds an account or run settings is refused, and nothing is written.
 // With req.Identity it also registers the machine in the same commit and push,
 // and a registration the registry refuses returns that refusal with nothing written.
 // A competing write that origin already holds wins over the replay of this one,
@@ -251,6 +252,11 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 	if here.Name == "" {
 		here = machinename.Identity{Name: req.Machine}
 	}
+	if req.Beam {
+		if err := refuseBeamFlagOverEntrySettings(store.tasks, req.Slugs); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	if req.Prime {
 		if !req.Takeover && OwnedElsewhere(store.primeOwner, store.machines, here) {
@@ -326,6 +332,29 @@ func writeOwners(boardDir string, req OwnerRequest, lost map[string]string) (wri
 		return nil, nil, err
 	}
 	return written, append([]string{boardFile}, rendered...), nil
+}
+
+// refuseBeamFlagOverEntrySettings refuses the beam flag on a project slugs names that holds an account or run settings.
+// A beam keeps both in its beam.yaml, so the refusal names how to clear them and where to set them.
+// A project that is a beam already is left alone.
+func refuseBeamFlagOverEntrySettings(tasks []Task, slugs []string) error {
+	for _, task := range tasks {
+		if task.Kind != KindProject || task.Beam || !slices.Contains(slugs, task.Slug) {
+			continue
+		}
+		var held []string
+		if task.Account != "" {
+			held = append(held, "account")
+		}
+		if len(task.RunSettings) > 0 {
+			held = append(held, "run_settings")
+		}
+		if len(held) > 0 {
+			return fmt.Errorf("project %q holds %s, which a beam keeps in its beam.yaml; way forward: clear %s with `lym board upsert`, make the beam, then set the values in the beam's beam.yaml with `lym config beam --set <key>=<value>`",
+				task.Slug, strings.Join(held, " and "), strings.Join(held, " and "))
+		}
+	}
+	return nil
 }
 
 // renderOwnerWrite renders the board's output files from store when its config loads.

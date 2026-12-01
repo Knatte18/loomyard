@@ -78,6 +78,12 @@ func runDirRoot(cfg Config, anchorPath string) string {
 	return filepath.Join(anchorPath, cfg.RunDir)
 }
 
+// RunDirRoot returns the directory under which every run of the worktree anchored at anchorPath keeps its run directory.
+// It resolves cfg.RunDir against anchorPath as the Runner does.
+func RunDirRoot(cfg Config, anchorPath string) string {
+	return runDirRoot(cfg, anchorPath)
+}
+
 // runOutcomeRunning is the sentinel RunState.Outcome value that Start writes before any classification.
 // It is explicit, not an empty string, so an unfinalized record never reads as running by default.
 const runOutcomeRunning = "running"

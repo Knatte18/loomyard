@@ -42,8 +42,12 @@
 // ColorSequence maps every lym palette color to the same-named Claude Code `/color` name.
 //
 // The engine owns a layered config module, `claude.yaml`, declared in config.go.
-// The `claude.accounts` list and the `claude.account_pins` block are machine-layer keys:
-// `lym config claude --layer machine` writes them, and LoadConfig refuses a non-empty one in a tracked layer.
+// `claude.registered_accounts` is a machine-layer key mapping each account number registered for the hub to its windows:
+// `lym config claude --layer machine` writes it, and LoadConfig refuses a non-empty one in a tracked layer.
+// Account `<n>` is the login in `~/.claude-account<n>`, derived from the number and never configured;
+// `default` is the login in `~/.claude`.
+// The retired `claude.accounts` and `claude.account_pins` stay admitted in the machine layer and read as absent.
+// LoadConfig warns of them once per process for each file and key set, naming one `--unset` per key the file holds.
 // A local override may set every key but `claude.binary` and the tool denies.
 // The engine is told its directories and derives none.
 // Prepare, OpenLaunch, PromptCacheLifetime and KeepWarmCaps each load claude.yaml through them before anything else,
@@ -53,19 +57,19 @@
 // NewFromConfig keeps the zero Worktree, which means no worktree is told.
 //
 // The told worktree's account directory holds the account file `accounts.json`.
-// It also holds the usage records `usage/<account>.json`.
+// It also holds the usage records `usage/<account>.json`, one per account number and one for `default`.
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
 // Each is rewritten under its own lock with the keys it does not declare kept.
-// A worktree runs under the hub pin; else, for the prime and a beam, the beams pin; else its own entry.
-// A beams pin whose account a usage limit blocks yields to the worktree's entry when it has one.
-// An entry naming an unlisted or retired account counts as none.
-// PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher;
-// both change nothing under a hub pin and with fewer than two accounts of positive weight.
-// A pick takes, among logged-in accounts of positive weight with headroom, the lowest count over weight.
+// A worktree runs under the registered number its entry names; an entry naming any other value counts as none.
+// PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
+// PickAccount changes nothing in a hub that registers no number.
+// A pick takes, among the logged-in registered accounts with headroom, the one with the most quota left.
+// An account's use is its highest used percentage over its unexpired windows, every window weighed,
+// and an unread account counts as unused; a tie goes to the lower number.
 // SwitchAccount records a usage limit against the account the run launched under.
 // It reads that account from the run directory's `account.json`.
-// It moves the worktree's entry to the best other logged-in account.
+// It moves the worktree's entry from a registered number to the best other logged-in registered account.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
 // RecordStatusLine never writes or clears the blocked-until time.
 // Every launch the engine builds resolves the told worktree's account first.
@@ -74,7 +78,9 @@
 // The export is outermost on the launch and resume lines.
 // An account on the default directory unsets the variable instead, since setting it there moves `.claude.json`.
 // A strand relaunched from its stored line keeps the account it launched under.
-// A session on a listed account gets the lym status line, which replaces the operator's own in the sessions it covers.
+// Every session gets the lym status line, which replaces the operator's own.
+// It records the usage reading under the launched account, `default` for a session on no registered account.
+// It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
 // ScrubbedEnv names `CLAUDE_CONFIG_DIR`,
 // so a server spawned from a pane on one account never hands it to a pane with no export.
 //
@@ -100,10 +106,12 @@
 // A message counts once however many transcript lines carry it.
 // An unreadable transcript makes the whole reading unknown, and a missing `subagents/` directory is zero forks.
 //
-// The transcript reader (TranscriptReader) locates and reads finished sessions with no run and no shuttle config.
+// The transcript reader (TranscriptReader) locates and reads finished sessions with no run.
 // A worktree's project directory is `projects/<dir>` under every known config directory;
 // `<dir>` is the worktree path with every non-alphanumeric byte as a hyphen.
-// The known directories are each listed account's directory, retired accounts included.
+// The known directories are each registered account's directory and each retired account's.
+// They include the `config_dir` that each kept run directory's `account.json` records.
+// That finds a session launched on a named account's directory after the retired list is unset.
 // They also include the env module's `CLAUDE_CONFIG_DIR` and `~/.claude`.
 // A session id found in several directories is one session, its most recently written copy.
 // A missing projects root, project directory or `subagents/` directory yields none of them and no error.

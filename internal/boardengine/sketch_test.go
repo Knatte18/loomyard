@@ -217,7 +217,7 @@ func TestPromoteToRecordWarning(t *testing.T) {
 				mustUpsertEntry(t, b, map[string]any{"slug": "idea", "body": "second body"})
 			}
 
-			result, err := b.PromoteTo("idea", "", nil)
+			result, err := b.PromoteTo("idea", "", "", nil)
 
 			if err != nil {
 				t.Fatalf("PromoteTo() error = %v; want nil", err)
@@ -391,7 +391,7 @@ func TestDiscussedPromotion(t *testing.T) {
 	}
 	promote := func(selector any, recipe string) func(b *boardengine.Board) error {
 		return func(b *boardengine.Board) error {
-			_, err := b.PromoteTo(selector, recipe, nil)
+			_, err := b.PromoteTo(selector, recipe, "", nil)
 			return err
 		}
 	}
@@ -399,7 +399,7 @@ func TestDiscussedPromotion(t *testing.T) {
 		return promote("idea", recipe)
 	}
 	promoteWaitingOnDep := func(b *boardengine.Board) error {
-		_, err := b.PromoteTo("idea", "", []string{"dep"})
+		_, err := b.PromoteTo("idea", "", "", []string{"dep"})
 		return err
 	}
 	wayForward := `lym board promote '{"slug":"idea"}'`
@@ -451,7 +451,7 @@ func TestDiscussedPromotion(t *testing.T) {
 				if err := promoteWaitingOnDep(b); err != nil {
 					return err
 				}
-				_, err := b.PromoteTo("idea", "", []string{})
+				_, err := b.PromoteTo("idea", "", "", []string{})
 				return err
 			},
 			wantErr:  []string{`"idea" is a task already`, "lym board set-deps"},

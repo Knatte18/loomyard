@@ -40,6 +40,7 @@ func (e *RunSettingsError) Unwrap() error {
 // A module that is not registered is refused.
 // A top-level key the module's Spec maps to a RetiredWayForward or HubOnlyWayForward text is refused with that text.
 // A top-level old name of the module's Spec.MovedKeys is refused naming both full names, with no way forward.
+// The beam account is refused naming the entry's account field, which holds it instead.
 // Every refusal is a [*RunSettingsError]; value semantics are left to the module's load.
 // Nil or empty settings return an empty map.
 func PrepareRunSettings(settings map[string]any) (map[string][]byte, error) {
@@ -61,6 +62,9 @@ func PrepareRunSettings(settings map[string]any) (map[string][]byte, error) {
 		}
 		if len(keys) == 0 {
 			continue
+		}
+		if err := runprofile.RefuseAccountSetting(name, keys); err != nil {
+			return nil, &RunSettingsError{Module: name, Cause: err}
 		}
 		if err := refuseRetiredKeys(module, keys); err != nil {
 			return nil, &RunSettingsError{Module: name, Cause: err}

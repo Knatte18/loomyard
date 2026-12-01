@@ -68,6 +68,16 @@ type Claude struct {
 	transcriptWait batchingTranscriptWait
 	// worktree is the worktree the engine's launches run in; the zero value means none is told.
 	worktree shuttleengine.Worktree
+	// home, when set, replaces the process's home directory as the parent of the default and numbered config directories.
+	home string
+}
+
+// homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.
+func (c *Claude) homeDir() (string, error) {
+	if c.home != "" {
+		return c.home, nil
+	}
+	return claudeHomeDir()
 }
 
 // New returns a Claude engine with the default submit settle.
@@ -155,6 +165,7 @@ func validateSessionID(id string) error {
 // Both launch lines then export or unset CLAUDE_CONFIG_DIR for it.
 // account.json records the directory and account the run launched under.
 // The scope's installed plugins and the manifest's user setup are read from that directory.
+// The settings run lym's account status line, whatever account the session runs under.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
@@ -277,11 +288,9 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)
 	}
-	if launched.Account != "" {
-		settingsJSON, err = addStatusLine(settingsJSON, statusLineCommand(lymPath, launched.Account))
-		if err != nil {
-			return shuttleengine.Launch{}, fmt.Errorf("add the status line to the settings: %w", err)
-		}
+	settingsJSON, err = addStatusLine(settingsJSON, statusLineCommand(lymPath, launched.statusLineAccount()))
+	if err != nil {
+		return shuttleengine.Launch{}, fmt.Errorf("add the status line to the settings: %w", err)
 	}
 	settingsPath := filepath.Join(runDir, settingsFileName)
 	if err := os.WriteFile(settingsPath, settingsJSON, 0o644); err != nil {

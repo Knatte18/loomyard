@@ -9,9 +9,41 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/Knatte18/loomyard/internal/machinename"
 )
+
+// EntryOwnedElsewhere reports whether another machine owns the entry slug, as the machine here judges it.
+// An entry the board does not hold yet reads as owned by the owner of project when the board holds that.
+// Otherwise it reads as owned by the owner of the prime.
+// An owner of "" is no other machine's, and so is every entry of a board directory that does not exist yet.
+func (b *Board) EntryOwnedElsewhere(slug, project string, here machinename.Identity) (bool, error) {
+	if _, err := os.Stat(b.boardPath); os.IsNotExist(err) {
+		return false, nil
+	}
+	store, err := b.loadStore()
+	if err != nil {
+		return false, err
+	}
+	owner := store.primeOwner
+	switch {
+	case store.hasEntry(slug):
+		owner, err = store.effectiveOwner(slug)
+	case project != "" && store.hasEntry(project):
+		owner, err = store.effectiveOwner(project)
+	}
+	if err != nil {
+		return false, fmt.Errorf("entry %q: resolve its owner: %w", slug, err)
+	}
+	return OwnedElsewhere(owner, store.machines, here), nil
+}
+
+// hasEntry reports whether the store holds an entry of slug.
+func (s *Store) hasEntry(slug string) bool {
+	_, found := s.GetTask(slug)
+	return found
+}
 
 // RootSubject is what `lym adopt` takes to move the ownership of the root project.
 // The board's prime owner records that project.

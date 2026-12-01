@@ -22,7 +22,7 @@ func StartPlaces(tasks []Task, holds []Hold) map[string]int {
 // Promote makes the entry identified by idOrSlug a task under the write lock, with no recipe and no depends_on.
 // An entry that is already a task is returned unchanged without a write.
 func (b *Board) Promote(idOrSlug any) (Task, error) {
-	result, err := b.PromoteTo(idOrSlug, "", nil)
+	result, err := b.PromoteTo(idOrSlug, "", "", nil)
 	return result.Task, err
 }
 
@@ -31,10 +31,15 @@ func (b *Board) Promote(idOrSlug any) (Task, error) {
 // A project is refused, since only a task is claimable bar a beam's landing.
 // The promoted entry must pass the store's validation, so an entry without a type label is refused.
 func (s *Store) Promote(idOrSlug any) (task Task, changed bool, err error) {
-	return s.promoteTo(idOrSlug, "", nil, nil)
+	return s.promoteTo(idOrSlug, "", "", nil, nil)
+}
+
+// PromoteWithAccount promotes as Promote does, and a non-empty account sets the task's account in the same write.
+func (s *Store) PromoteWithAccount(idOrSlug any, account string) (task Task, changed bool, err error) {
+	return s.promoteTo(idOrSlug, "", account, nil, nil)
 }
 
 // PromoteWithDeps promotes as Promote does, and a non-nil dependsOn replaces the entry's depends_on in the same write.
 func (s *Store) PromoteWithDeps(idOrSlug any, dependsOn []string) (task Task, changed bool, err error) {
-	return s.promoteTo(idOrSlug, "", dependsOn, nil)
+	return s.promoteTo(idOrSlug, "", "", dependsOn, nil)
 }

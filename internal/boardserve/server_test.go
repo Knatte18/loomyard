@@ -310,7 +310,7 @@ func TestServer(t *testing.T) {
 			{"Promote", func(revision string) map[string]any {
 				return map[string]any{"op": "promote", "slug": "a-note", "revision": revision}
 			}, "a-note", func(b *boardengine.Board) error {
-				_, err := b.PromoteTo("a-note", "", nil)
+				_, err := b.PromoteTo("a-note", "", "", nil)
 				return err
 			}},
 			{"Draft", func(revision string) map[string]any {

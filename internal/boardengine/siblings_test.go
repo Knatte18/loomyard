@@ -51,7 +51,7 @@ func TestWriteSiblings(t *testing.T) {
 
 	promote := func(selector string, deps ...string) func(b *boardengine.Board) ([]boardengine.Sibling, error) {
 		return func(b *boardengine.Board) ([]boardengine.Sibling, error) {
-			result, err := b.PromoteTo(selector, "", deps)
+			result, err := b.PromoteTo(selector, "", "", deps)
 			return result.Siblings, err
 		}
 	}

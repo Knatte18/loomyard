@@ -11,8 +11,11 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 )
 
 // Task is the canonical record stored in board.json.
@@ -52,6 +55,10 @@ type Task struct {
 	RunSettings map[string]any `json:"run_settings,omitempty"`
 	// Profile names the hub run profile whose settings lie under RunSettings at seeding; empty means none.
 	Profile string `json:"profile,omitempty"`
+	// Account names the Claude account the entry's runs take:
+	// beamsetting.AccountDefault, beamsetting.AccountAuto or an account number in decimal.
+	// Empty means unset.
+	Account string `json:"account,omitempty"`
 	// OwnerMachine names the machine that owns the entry; empty means none is recorded, and a note never carries one.
 	OwnerMachine string `json:"owner_machine,omitempty"`
 	// Project names the project entry this entry belongs to; empty means it belongs to none.
@@ -294,6 +301,20 @@ const (
 	PriorityLow    = "low"
 )
 
+// CheckAccount refuses an entry account value that is none of its three forms:
+// beamsetting.AccountDefault, beamsetting.AccountAuto, or a positive account number in plain decimal.
+// The empty value, unset, passes.
+func CheckAccount(value string) error {
+	if value == "" || value == beamsetting.AccountDefault || value == beamsetting.AccountAuto {
+		return nil
+	}
+	if number, err := strconv.Atoi(value); err == nil && number > 0 && strconv.Itoa(number) == value {
+		return nil
+	}
+	return fmt.Errorf("account %q is none of %q, %q or a positive account number such as 2; way forward: give one of those forms, or \"\" to clear it",
+		value, beamsetting.AccountDefault, beamsetting.AccountAuto)
+}
+
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.
 // A normal priority and empty run settings are stored as the empty value,
 // and the dates are stored in whole UTC seconds.
@@ -301,6 +322,7 @@ const (
 // An entry with no run status holds no ahead_of.
 // Only a project carries order or beam, and a task's recipe is never the project recipe.
 // A project carries none of depends_on, profile, run_settings or priority.
+// An account takes one of its forms, and a beam project carries none.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
 	if t.Kind != KindTask && t.Kind != KindNote && t.Kind != KindProject {
@@ -325,6 +347,9 @@ func normalizeTask(t *Task) error {
 	if t.Kind == KindTask && t.Priority != "" {
 		return fmt.Errorf("task %q has priority %q, and only a note carries a priority: set %q to clear it, or make a note a task with \"lym board promote\", which clears it",
 			t.Slug, t.Priority, PriorityNormal)
+	}
+	if err := CheckAccount(t.Account); err != nil {
+		return fmt.Errorf("entry %q: %w", t.Slug, err)
 	}
 	if t.Kind == KindProject {
 		return checkProjectFields(*t)
@@ -351,7 +376,11 @@ func clearEndedRunFacts(t *Task) {
 
 // checkProjectFields refuses a project that carries a field only a task carries, naming the field to drop.
 // A project's recipe is accepted only when it is empty or the project recipe.
+// A beam project carries no account, since a beam keeps its account in its beam.yaml.
 func checkProjectFields(t Task) error {
+	if t.Beam && t.Account != "" {
+		return fmt.Errorf("beam project %q has account, and a beam keeps its account in its beam.yaml: drop the account field, and set it with `lym config beam --set account=<value>` in the beam's worktree", t.Slug)
+	}
 	if t.Recipe != "" && t.Recipe != ProjectRecipe {
 		return fmt.Errorf("project %q has recipe %q, and a project's recipe is %s: set the recipe to %q, or drop the recipe field", t.Slug, t.Recipe, ProjectRecipe, ProjectRecipe)
 	}

@@ -23,6 +23,7 @@ func TestMergeUsage(t *testing.T) {
 	}
 	record := func(windows map[string]usageWindow) usageRecord { return usageRecord{Windows: windows} }
 	blockedUntil := time.Unix(5_000, 0).UTC()
+	accountOne := []numberedAccount{{number: 1}}
 
 	merges := []struct {
 		name         string
@@ -49,8 +50,8 @@ func TestMergeUsage(t *testing.T) {
 	t.Run("AMissingUsageFileReadsAsTheZeroRecord", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := readUsage(t.TempDir(), []AccountConfig{{Name: "a"}})
-		if want := map[string]usageRecord{"a": {}}; err != nil || !reflect.DeepEqual(got, want) {
+		got, err := readUsage(t.TempDir(), accountOne)
+		if want := map[string]usageRecord{"1": {}}; err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("readUsage() = %+v, %v; want %+v, nil", got, err, want)
 		}
 	})
@@ -59,7 +60,7 @@ func TestMergeUsage(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
-		for _, path := range []string{accountFilePath(dir), usageFilePath(dir, "a")} {
+		for _, path := range []string{accountFilePath(dir), usageFilePath(dir, "1")} {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatalf("create the directory of %s: %v", path, err)
 			}
@@ -70,7 +71,7 @@ func TestMergeUsage(t *testing.T) {
 		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file, accountFile{}) {
 			t.Errorf("readAccountFile() = %+v, %v; want the zero file, nil", file, err)
 		}
-		if usage, err := readUsage(dir, []AccountConfig{{Name: "a"}}); err != nil || !reflect.DeepEqual(usage["a"], usageRecord{}) {
+		if usage, err := readUsage(dir, accountOne); err != nil || !reflect.DeepEqual(usage["1"], usageRecord{}) {
 			t.Errorf("readUsage() = %+v, %v; want the zero record, nil", usage, err)
 		}
 	})
@@ -82,12 +83,12 @@ func TestMergeUsage(t *testing.T) {
 		later, earlier := time.Unix(9_000, 0).UTC(), time.Unix(8_000, 0).UTC()
 		steps := []func() error{
 			func() error {
-				return writeUsage(dir, "a", record(map[string]usageWindow{"five_hour": window(30, 100)}))
+				return writeUsage(dir, "1", record(map[string]usageWindow{"five_hour": window(30, 100)}))
 			},
-			func() error { return recordBlocked(dir, "a", later) },
-			func() error { return recordBlocked(dir, "a", earlier) },
+			func() error { return recordBlocked(dir, "1", later) },
+			func() error { return recordBlocked(dir, "1", earlier) },
 			func() error {
-				return writeUsage(dir, "a", record(map[string]usageWindow{"five_hour": window(50, 100)}))
+				return writeUsage(dir, "1", record(map[string]usageWindow{"five_hour": window(50, 100)}))
 			},
 		}
 		for i, step := range steps {
@@ -95,10 +96,10 @@ func TestMergeUsage(t *testing.T) {
 				t.Fatalf("step %d: %v", i, err)
 			}
 		}
-		got, err := readUsage(dir, []AccountConfig{{Name: "a"}})
+		got, err := readUsage(dir, accountOne)
 		want := usageRecord{Windows: map[string]usageWindow{"five_hour": window(50, 100)}, BlockedUntil: later}
-		if err != nil || !got["a"].BlockedUntil.Equal(later) || !reflect.DeepEqual(got["a"].Windows, want.Windows) {
-			t.Errorf("readUsage() = %+v, %v; want %+v", got["a"], err, want)
+		if err != nil || !got["1"].BlockedUntil.Equal(later) || !reflect.DeepEqual(got["1"].Windows, want.Windows) {
+			t.Errorf("readUsage() = %+v, %v; want %+v", got["1"], err, want)
 		}
 	})
 
@@ -110,33 +111,30 @@ func TestMergeUsage(t *testing.T) {
 		if err := os.WriteFile(path, []byte(`{"counts":{"a":1},"future_key":7}`), 0o644); err != nil {
 			t.Fatalf("write the account file: %v", err)
 		}
-		bump := func(file accountFile) (accountFile, error) {
-			if file.Counts == nil {
-				file.Counts = map[string]float64{}
-			}
-			file.Counts["a"]++
-			return file, nil
+		setEntry := func(file accountFile) (accountFile, error) {
+			return withEntry(file, "t", numberedAccount{number: 2}, time.Unix(1_000, 0)), nil
 		}
-		if err := updateAccountFile(dir, bump); err != nil {
+		if err := updateAccountFile(dir, setEntry); err != nil {
 			t.Fatalf("updateAccountFile() = %v; want nil", err)
 		}
 		data, err := os.ReadFile(path)
-		var raw map[string]json.RawMessage
-		if err != nil || json.Unmarshal(data, &raw) != nil || string(raw["future_key"]) != "7" {
-			t.Fatalf("account file after the update = %s, %v; want the unknown key kept", data, err)
+		var raw map[string]any
+		if err != nil || json.Unmarshal(data, &raw) != nil || raw["future_key"] != float64(7) ||
+			!reflect.DeepEqual(raw["counts"], map[string]any{"a": float64(1)}) {
+			t.Fatalf("account file after the update = %s, %v; want the unknown keys kept", data, err)
 		}
-		if file, err := readAccountFile(dir); err != nil || file.Counts["a"] != 2 {
-			t.Errorf("readAccountFile() = %+v, %v; want a's count 2", file, err)
+		if file, err := readAccountFile(dir); err != nil || file.Worktrees["t"] != "2" {
+			t.Errorf("readAccountFile() = %+v, %v; want t's entry on 2", file, err)
 		}
 
 		if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 			t.Fatalf("write the undecodable account file: %v", err)
 		}
-		if err := updateAccountFile(dir, bump); err != nil {
+		if err := updateAccountFile(dir, setEntry); err != nil {
 			t.Fatalf("updateAccountFile() over an undecodable file = %v; want nil", err)
 		}
-		if file, err := readAccountFile(dir); err != nil || file.Counts["a"] != 1 {
-			t.Errorf("readAccountFile() = %+v, %v; want a's count 1 over the zero file", file, err)
+		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file.Worktrees, map[string]string{"t": "2"}) {
+			t.Errorf("readAccountFile() = %+v, %v; want t's entry alone over the zero file", file, err)
 		}
 	})
 }

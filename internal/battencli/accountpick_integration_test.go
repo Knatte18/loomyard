@@ -71,13 +71,13 @@ func TestWire_CreateWorktreePicksTheNewWorktreesAccount(t *testing.T) {
 		t.Errorf("picks after a failed add = %v; want none", picks)
 	}
 
-	// The real pick refuses an account list naming one account twice, and the create still succeeds.
+	// The real pick refuses a registration whose key is no account number, and the create still succeeds.
 	machineFile := configengine.MachineFile(h.BoardDir(), "claude")
 	if err := os.MkdirAll(filepath.Dir(machineFile), 0o755); err != nil {
 		t.Fatalf("create the machine layer directory: %v", err)
 	}
-	duplicate := "accounts:\n  - {name: a, config_dir: /accounts/a, weight: 1}\n  - {name: a, config_dir: /accounts/b, weight: 1}\n"
-	if err := os.WriteFile(machineFile, []byte(duplicate), 0o644); err != nil {
+	invalid := "registered_accounts:\n  0: {}\n"
+	if err := os.WriteFile(machineFile, []byte(invalid), 0o644); err != nil {
 		t.Fatalf("write the machine layer file: %v", err)
 	}
 	const failing = "pick-failing"

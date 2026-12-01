@@ -261,7 +261,7 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// statusLineCommand returns the command Claude Code runs as a session's status line on the listed account account.
+// statusLineCommand returns the command Claude Code runs as a session's status line on account, a number or `default`.
 // It is the lym binary at lymPath running `claude statusline` for the account, each value single-quoted.
 func statusLineCommand(lymPath, account string) string {
 	return shQuote(lymPath) + " claude statusline " + shQuote(account)

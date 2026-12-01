@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
@@ -52,8 +53,18 @@ func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
 type launchedAccount struct {
 	// ConfigDir is the config directory the launch's session reads.
 	ConfigDir string `json:"config_dir"`
-	// Account is the name of the listed account whose directory ConfigDir is; empty when none is.
+	// Account names the account whose directory ConfigDir is:
+	// a registered number in decimal, `default` for Claude Code's default directory, and empty for neither.
 	Account string `json:"account"`
+}
+
+// statusLineAccount returns the account the session's status line records its usage reading under:
+// the launched account, and `default` for a session on a directory no registered account names.
+func (l launchedAccount) statusLineAccount() string {
+	if l.Account == "" {
+		return beamsetting.AccountDefault
+	}
+	return l.Account
 }
 
 // writeLaunchedAccount records launched in dir.
@@ -70,34 +81,31 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 
 // resolveLaunchAccount resolves the account a launch in the told worktree runs under.
 // It returns what the launch does with CLAUDE_CONFIG_DIR and the account to record.
-// An account whose directory is not Claude Code's default is exported.
-// One on the default directory unsets the variable.
-// With no account the launch touches nothing, and the record names the directory the session reads:
+// The worktree's entry naming a registered number exports that account's directory.
+// It unsets the variable instead when the directory is Claude Code's default one.
+// With no such entry the launch touches nothing, and the record names the directory the session reads:
 // the env module's CLAUDE_CONFIG_DIR, else the default.
-// The record names the listed account whose directory that is, if any.
+// The record names the registered number whose directory that is, or `default` for the default directory.
 // A failure to read the env module refuses the launch.
 func (c *Claude) resolveLaunchAccount(claude Config) (accountEnv, launchedAccount, error) {
-	home, err := claudeHomeDir()
+	home, err := c.homeDir()
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
 	defaultDir := filepath.Join(home, claudeConfigDirName)
+	accounts := registeredAccounts(claude, home)
 
 	var file accountFile
-	var usage map[string]usageRecord
 	if accountDir := c.worktree.AccountDir; accountDir != "" {
 		if file, err = readAccountFile(accountDir); err != nil {
 			return accountEnv{}, launchedAccount{}, fmt.Errorf("read the Claude account file: %w", err)
 		}
-		if usage, err = readUsage(accountDir, claude.Accounts); err != nil {
-			return accountEnv{}, launchedAccount{}, err
-		}
 	}
-	if account, ok := resolveAccount(claude, c.worktree, file, usage, c.now()); ok {
-		if canonicalConfigDir(account.ConfigDir) == canonicalConfigDir(defaultDir) {
-			return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: account.Name}, nil
+	if account, ok := resolveAccount(accounts, c.worktree, file); ok {
+		if canonicalConfigDir(account.configDir) == canonicalConfigDir(defaultDir) {
+			return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: account.id()}, nil
 		}
-		return accountEnv{dir: account.ConfigDir}, launchedAccount{ConfigDir: account.ConfigDir, Account: account.Name}, nil
+		return accountEnv{dir: account.configDir}, launchedAccount{ConfigDir: account.configDir, Account: account.id()}, nil
 	}
 
 	env, err := envconfig.LoadConfig(c.dirs)
@@ -108,11 +116,24 @@ func (c *Claude) resolveLaunchAccount(claude Config) (accountEnv, launchedAccoun
 	if dir := env.Vars[claudeConfigDirEnv]; dir != "" {
 		launched.ConfigDir = dir
 	}
-	for _, listed := range claude.Accounts {
-		if canonicalConfigDir(listed.ConfigDir) == canonicalConfigDir(launched.ConfigDir) {
-			launched.Account = listed.Name
+	if canonicalConfigDir(launched.ConfigDir) == canonicalConfigDir(defaultDir) {
+		launched.Account = beamsetting.AccountDefault
+	}
+	for _, account := range accounts {
+		if canonicalConfigDir(account.configDir) == canonicalConfigDir(launched.ConfigDir) {
+			launched.Account = account.id()
 			break
 		}
 	}
 	return accountEnv{}, launched, nil
+}
+
+// canonicalConfigDir returns the form two config directories are compared in:
+// the cleaned path with its symlinks resolved, and the cleaned path alone when it does not resolve.
+func canonicalConfigDir(dir string) string {
+	cleaned := filepath.Clean(dir)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return resolved
+	}
+	return cleaned
 }

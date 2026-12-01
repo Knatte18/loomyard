@@ -29,6 +29,18 @@ func TaskKeys() []string {
 	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey}
 }
 
+// AccountKey is the beam key of a run's Claude account.
+// An entry holds that value in its own account field, so it is no key of beam.yaml.
+const AccountKey = "account"
+
+// The named values an entry's account takes besides an account number.
+const (
+	// AccountDefault runs the entry on the machine's own Claude login.
+	AccountDefault = "default"
+	// AccountAuto lets the owner machine pick the registered account with the most quota left.
+	AccountAuto = "auto"
+)
+
 // The values of beam.window_placement.
 // All but WindowPlacementInherit are also the modes of the machine's desktop.window_placement.
 const (

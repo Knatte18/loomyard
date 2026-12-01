@@ -38,6 +38,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/spf13/cobra"
 )
 
@@ -83,6 +85,22 @@ func Command() *cobra.Command {
 		}
 		skip := fabricengine.EnvSyncOptions()
 		return fabricengine.NewTopology(fabricConfig).RecordsBranchLive(location, slug, fabricengine.AddOptions{SkipGit: skip.SkipGit, SkipPush: skip.SkipPush})
+	}
+	// checks is what an entry's run_settings, profile and account are judged against.
+	// Its account check reads the hub's registered account numbers on this machine through the engine that keeps accounts;
+	// under --board-path no worktree resolves, so it checks nothing there.
+	checks := entrySettingsChecks{
+		profiles: profiles,
+		accountNumber: func(number int) error {
+			if location == nil {
+				return nil
+			}
+			keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(location), shuttleengine.Worktree{})
+			if !ok {
+				return nil
+			}
+			return keeper.CheckAccountNumber(number)
+		},
 	}
 
 	cmd := &cobra.Command{
@@ -180,7 +198,7 @@ available subcommands without requiring a git repo.
 		return nil
 	}
 
-	var promoteRecipe string
+	var promoteRecipe, promoteAccount string
 	promoteCmd := &cobra.Command{
 		Use:         "promote {slug|id|handle, depends_on?}",
 		Short:       "turn a note into a task once it is ready to be claimed",
@@ -189,6 +207,8 @@ available subcommands without requiring a git repo.
 The promoted entry loses its priority, which only a note carries, and its note handle: it takes
 the lowest free T handle.
 --recipe <name> sets the task's recipe in the same write.
+--account <value> sets the task's Claude account in the same write, judged as an upsert's "account" is;
+without it the task keeps the note's own account.
 The task keeps the note's own depends_on, and a "depends_on" in the payload replaces it.
 A Sketch, or any discussed note whose decision record is stored, becomes a task only with recipe
 raddle, which keeps its record and releases the task so its raddle run starts: a promote with no
@@ -196,7 +216,7 @@ raddle, which keeps its record and releases the task so its raddle run starts: a
 Give such a task's dependencies in "depends_on" here: the parent's dobby can start the released
 task before a later "lym board set-deps" lands.
 On an entry that is already a task, a "depends_on" other than its own is refused; change it with
-"lym board set-deps".
+"lym board set-deps". An --account other than its own is refused too; change it with "lym board upsert".
 The "notice" names siblings sharing a new depends_on and a label.
 A Sketch whose body changed after its decision record was stored is still promoted, and a "warning"
 names "lym board upsert --record-file" to bring the record up to the body before its run starts.
@@ -227,12 +247,27 @@ Examples:
 					return outputError(out, err.Error())
 				}
 			}
-			result, err := b.PromoteTo(lookup, promoteRecipe, dependsOn)
+			account, accountNotice := "", ""
+			if promoteAccount != "" {
+				current, found, err := b.GetTask(lookup)
+				if err != nil {
+					return outputError(out, err.Error())
+				}
+				if !found {
+					return outputError(out, fmt.Sprintf("task not found: %v", lookup))
+				}
+				fields := map[string]any{"slug": current.Slug, "account": promoteAccount}
+				if accountNotice, err = prepareEntrySettings(b, fields, strandNameFromEnv(), checks); err != nil {
+					return outputError(out, err.Error())
+				}
+				account, _ = fields["account"].(string)
+			}
+			result, err := b.PromoteTo(lookup, promoteRecipe, account, dependsOn)
 			if err != nil {
 				return outputError(out, err.Error())
 			}
 			envelope := map[string]any{"task": result.Task}
-			if notice := siblingNotice(result.Siblings); notice != "" {
+			if notice := joinNotices(accountNotice, siblingNotice(result.Siblings)); notice != "" {
 				envelope["notice"] = notice
 			}
 			if result.RecordWarning != "" {
@@ -242,6 +277,7 @@ Examples:
 		}),
 	}
 	promoteCmd.Flags().StringVar(&promoteRecipe, "recipe", "", "set the promoted task's recipe in the same write; a Sketch takes raddle when none is given, and no other")
+	promoteCmd.Flags().StringVar(&promoteAccount, "account", "", `set the promoted task's Claude account in the same write: "default", "auto" or a registered account number`)
 
 	renameCmd := &cobra.Command{
 		Use:         "rename {slug|id|handle, to}",
@@ -512,7 +548,7 @@ Examples:
 		}),
 	}
 
-	cmd.AddCommand(storeVerbs(board, profiles, recordsBranchLive)...)
+	cmd.AddCommand(storeVerbs(board, checks, recordsBranchLive)...)
 	cmd.AddCommand(
 		labelsCmd,
 		profilesCmd,
@@ -668,13 +704,13 @@ var mergePayload = payloadKeys{
 }
 
 // storeVerbs builds the store verbs over the one store board returns.
-// The upsert paths check a task's profile against the run profiles that profiles returns.
+// The upsert paths judge a task's run_settings, profile and account against checks.
 // upsert --record-file asks recordsBranchLive whether the entry's records branch is live before it writes.
-func storeVerbs(board func() *boardengine.Board, profiles func() (runprofile.Profiles, error), recordsBranchLive func(slug string) (bool, error)) []*cobra.Command {
+func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, recordsBranchLive func(slug string) (bool, error)) []*cobra.Command {
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, owner_machine?, project?, order?, beam?, front?, on_land?, discussed?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, beam?, front?, on_land?, discussed?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update a task identified by its slug.
@@ -699,20 +735,21 @@ Optional fields:
   "created"    string — RFC 3339 creation
   "revised"    string — RFC 3339 scope change
   "run_settings" object — module name to config keys; {} clears it;
-                  beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
-                  beam.window_placement and beam.plan_ahead are per task
+    beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
+    beam.window_placement and beam.plan_ahead are per task
   "profile"    string — a "lym board profiles" name; "" clears it
+  "account"    string — "default", "auto" or a number; "" clears it
   "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
   "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
-  "front", "on_land", "discussed" — marks only lym writes: a front task, its land action, an approved Discussion
+  "front", "on_land", "discussed" — lym-only marks: a front task, its land action, an approved Discussion
 
 Flag:
-  --body-file <path>  read "body" from the file, or "-" for stdin; not with "body"; not for a file with an error envelope line.
+  --body-file <path>  read "body" from the file, or "-" for stdin; not with "body"; not for an error-envelope file.
 
 Example:
-  lym board upsert '{"slug":"my-task","title":"My Task","brief":"Short summary","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
+  lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return clihelp.WrapRun(func(out io.Writer, args []string) int {
 				// cobra strips the "upsert" token; json payload is now args[0].
@@ -741,7 +778,7 @@ Example:
 						return outputError(out, err.Error())
 					}
 				}
-				notice, err := prepareRunSettings(board(), fields, strandNameFromEnv(), profiles)
+				notice, err := prepareEntrySettings(board(), fields, strandNameFromEnv(), checks)
 				if err != nil {
 					return outputError(out, err.Error())
 				}
@@ -819,7 +856,7 @@ Example:
 				if !ok {
 					return outputError(out, fmt.Sprintf("tasks[%d] must be an object", i))
 				}
-				notice, err := prepareRunSettings(board(), m, strandNameFromEnv(), profiles)
+				notice, err := prepareEntrySettings(board(), m, strandNameFromEnv(), checks)
 				if err != nil {
 					return outputError(out, fmt.Sprintf("tasks[%d]: %v", i, err))
 				}
@@ -1190,7 +1227,7 @@ Example:
 					setStatusPtr = &boardengine.MergeStatusUpdate{Selector: selector, Status: status}
 				}
 
-				notice, err := prepareRunSettings(board(), upsertFields, strandNameFromEnv(), profiles)
+				notice, err := prepareEntrySettings(board(), upsertFields, strandNameFromEnv(), checks)
 				if err != nil {
 					return outputError(out, err.Error())
 				}

@@ -34,10 +34,17 @@ const subagentTranscriptPrefix = "agent-"
 
 // knownConfigDirs returns every Claude config directory a session of this machine may have been recorded under.
 // Each appears once.
-// They are every listed account's directory, retired accounts included.
+// They include every registered account's directory.
+// They include the config directory of each entry of the machine file's retired account list.
+// They include the config directory each kept run directory's account.json records.
+// They include the directory of the number the told worktree's entry names.
+// The recorded directories let a session launched on a named account's directory still be found.
+// They do so whether or not the retired list is still in the machine file.
+// The entry's number lets a number dropped from the registration still find its sessions.
 // They also include the env module's CLAUDE_CONFIG_DIR when set, and ~/.claude.
-// An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR in place of the first two.
-// A config that fails to load is logged at Warn and the remaining directories are still returned.
+// An engine told no hub board directory reads the process's own CLAUDE_CONFIG_DIR.
+// It reads that in place of the kinds derived from the accounts.
+// A config or account file that fails to read is logged at Warn and the remaining directories are still returned.
 func (c *Claude) knownConfigDirs() []string {
 	var dirs []string
 	seen := map[string]bool{}
@@ -53,15 +60,15 @@ func (c *Claude) knownConfigDirs() []string {
 		dirs = append(dirs, dir)
 	}
 
+	home, homeErr := c.homeDir()
+	if homeErr != nil {
+		logger.Warn("claudeengine: the default and numbered Claude config directories are not read", "err", homeErr)
+	}
 	if c.dirs.Board == "" {
 		add(os.Getenv(claudeConfigDirEnv))
 	} else {
-		if claude, err := LoadConfig(c.dirs); err != nil {
-			logger.Warn("claudeengine: the listed accounts' config directories are not read", "err", err)
-		} else {
-			for _, account := range claude.Accounts {
-				add(account.ConfigDir)
-			}
+		if homeErr == nil {
+			c.addAccountConfigDirs(home, add)
 		}
 		if env, err := envconfig.LoadConfig(c.dirs); err != nil {
 			logger.Warn("claudeengine: the env module's Claude config directory is not read", "err", err)
@@ -69,12 +76,77 @@ func (c *Claude) knownConfigDirs() []string {
 			add(env.Vars[claudeConfigDirEnv])
 		}
 	}
-	if home, err := claudeHomeDir(); err != nil {
-		logger.Warn("claudeengine: the default Claude config directory is not read", "err", err)
-	} else {
+	if homeErr == nil {
 		add(filepath.Join(home, claudeConfigDirName))
 	}
 	return dirs
+}
+
+// addAccountConfigDirs hands add the directory of each registered account under home.
+// It then hands add the config directory of each entry of the machine file's retired account list,
+// and the config directory recorded by each kept run directory's account.json.
+// Last it hands add the directory of the number the told worktree's entry names.
+// A config or account file that fails to read is logged at Warn and its directories are skipped.
+func (c *Claude) addAccountConfigDirs(home string, add func(dir string)) {
+	if claude, err := LoadConfig(c.dirs); err != nil {
+		logger.Warn("claudeengine: the registered accounts' config directories are not read", "err", err)
+	} else {
+		for _, account := range registeredAccounts(claude, home) {
+			add(account.configDir)
+		}
+	}
+	if retired, err := retiredAccountConfigDirs(c.dirs, home); err != nil {
+		logger.Warn("claudeengine: the retired account list's config directories are not read", "err", err)
+	} else {
+		for _, dir := range retired {
+			add(dir)
+		}
+	}
+	c.addRecordedConfigDirs(add)
+	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
+		return
+	}
+	file, err := readAccountFile(c.worktree.AccountDir)
+	if err != nil {
+		logger.Warn("claudeengine: the config directory of the worktree's account is not read", "err", err)
+		return
+	}
+	if number, ok := parseAccountNumber(file.Worktrees[c.worktree.Name]); ok {
+		add(numberedConfigDir(home, number))
+	}
+}
+
+// addRecordedConfigDirs hands add the config directory that each run directory records in its account.json.
+// The run directories are those under the run-directory root.
+// A run directory with no record is skipped.
+// A shuttle config, root listing or record that fails to read is logged at Warn and its directories are skipped.
+func (c *Claude) addRecordedConfigDirs(add func(dir string)) {
+	shuttleCfg, err := shuttleengine.LoadConfig(c.dirs, "shuttle")
+	if err != nil {
+		logger.Warn("claudeengine: the run directories' recorded config directories are not read", "err", err)
+		return
+	}
+	root := shuttleengine.RunDirRoot(shuttleCfg, c.dirs.Anchor)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.Warn("claudeengine: the run directories' recorded config directories are not read", "err", err)
+		}
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		launched, found, err := readLaunchedAccount(filepath.Join(root, entry.Name()))
+		if err != nil {
+			logger.Warn("claudeengine: a run directory's recorded config directory is not read", "run", entry.Name(), "err", err)
+			continue
+		}
+		if found {
+			add(launched.ConfigDir)
+		}
+	}
 }
 
 // resolvedConfigDir returns the config directory a launch in the told worktree runs under.

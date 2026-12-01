@@ -625,7 +625,7 @@ type MergeStatusUpdate struct {
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "owner_machine", "project", "order", "beam", "front", onLandKey, "discussed"}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "beam", "front", onLandKey, "discussed"}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -969,16 +969,18 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 }
 
 // promoteTo makes the entry identified by idOrSlug a task and clears its priority.
-// When recipe is not empty, it is set in the same write.
+// When recipe is not empty, it is set in the same write, and so is account when it is not empty.
+// The task keeps the note's account when account is empty.
 // The task keeps the note's depends_on, and a non-nil dependsOn replaces it in the same write,
 // so a write that also releases the task never lets a run start ahead of them.
-// An entry that is already a task takes no write, so a non-nil dependsOn that differs from its depends_on is refused.
+// An entry that is already a task takes no write,
+// so a non-nil dependsOn that differs from its depends_on, or an account other than its own, is refused.
 // A discussed note takes recipe raddle when recipe is empty and its record is stored, or it carries the sketch label.
 // Raddle is the one recipe such a note may take.
 // With recipe raddle, a note whose record is stored keeps its record and flag,
 // and it gets the sketch label back when a note write dropped it.
 // A nil recordStored reports no record stored, so only the label then gives recipe raddle.
-func (s *Store) promoteTo(idOrSlug any, recipe string, dependsOn []string, recordStored func(slug string) bool) (task Task, changed bool, err error) {
+func (s *Store) promoteTo(idOrSlug any, recipe, account string, dependsOn []string, recordStored func(slug string) bool) (task Task, changed bool, err error) {
 	current, ok := s.GetTask(idOrSlug)
 	if !ok {
 		return Task{}, false, fmt.Errorf("task not found: %v", idOrSlug)
@@ -990,6 +992,9 @@ func (s *Store) promoteTo(idOrSlug any, recipe string, dependsOn []string, recor
 		if dependsOn != nil && !slices.Equal(current.DependsOn, dependsOn) {
 			return Task{}, false, fmt.Errorf("entry %q is a task already, so promote writes nothing and sets no depends_on: change it with `lym board set-deps`", current.Slug)
 		}
+		if account != "" && account != current.Account {
+			return Task{}, false, fmt.Errorf("entry %q is a task already, so promote writes nothing and sets no account: change it with `lym board upsert '{\"slug\":\"%s\",\"account\":\"%s\"}'`", current.Slug, current.Slug, account)
+		}
 		return current, false, nil
 	}
 
@@ -998,6 +1003,9 @@ func (s *Store) promoteTo(idOrSlug any, recipe string, dependsOn []string, recor
 	incoming.Priority = ""
 	if dependsOn != nil {
 		incoming.DependsOn = dependsOn
+	}
+	if account != "" {
+		incoming.Account = account
 	}
 	recordHeld := current.Discussed && recordStored != nil && recordStored(current.Slug)
 	if recipe == "" && current.Discussed && (recordHeld || slices.Contains(current.Labels, SketchType)) {

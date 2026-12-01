@@ -105,7 +105,7 @@ func TestReleaseStamp(t *testing.T) {
 		t.Fatalf("StoreDecisionRecord(plan) = %v; want nil", err)
 	}
 	now = queueStart.Add(30 * time.Hour)
-	if _, err := sketches.PromoteTo("plan", shedrun.RecipeRaddle, nil); err != nil {
+	if _, err := sketches.PromoteTo("plan", shedrun.RecipeRaddle, "", nil); err != nil {
 		t.Fatalf("PromoteTo(plan) = %v; want nil", err)
 	}
 	if got := releasedAt(t, sketches, "plan"); !got.Equal(now) {

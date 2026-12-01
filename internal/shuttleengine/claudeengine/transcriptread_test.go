@@ -518,7 +518,14 @@ func TestLocateSessions(t *testing.T) {
 	}
 
 	// The engine rows read the known config directories; each sets its own HOME, so they do not run in parallel.
-	const accounts = "accounts:\n  - {name: a, config_dir: ROOT/a, weight: 1}\n  - {name: old, config_dir: ROOT/old, weight: 0}\n"
+	const accounts = "registered_accounts:\n  1: {}\n  2: {}\n"
+	// homedEngine returns an engine over a hub registering machine, told worktree, whose home is home.
+	homedEngine := func(t *testing.T, machine string, worktree shuttleengine.Worktree, home string) (*Claude, string) {
+		t.Helper()
+		engine, board := engineWithAccounts(t, machine, worktree)
+		engine.home = home
+		return engine, board
+	}
 	writeSession := func(t *testing.T, configDir, id string, at time.Time) string {
 		t.Helper()
 		projectDir := projectDirUnder(filepath.Join(configDir, projectsDirName), worktree)
@@ -541,28 +548,78 @@ func TestLocateSessions(t *testing.T) {
 		wantIDs []string
 	}{
 		{
-			name: "a listed account's and a retired account's sessions are found",
+			name: "a registered number's sessions and the default directory's are found",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := engineWithAccounts(t, strings.ReplaceAll(accounts, "ROOT", root), shuttleengine.Worktree{})
-				return engine, []string{writeSession(t, filepath.Join(root, "a"), "x", earlier), writeSession(t, filepath.Join(root, "old"), "y", earlier)}
+				engine, _ := homedEngine(t, accounts, shuttleengine.Worktree{}, home)
+				return engine, []string{writeSession(t, numberedConfigDir(home, 2), "a", earlier), writeSession(t, filepath.Join(home, ".claude"), "h", earlier)}
 			},
-			wantIDs: []string{"x.jsonl", "y.jsonl"},
+			wantIDs: []string{"a.jsonl", "h.jsonl"},
+		},
+		{
+			name: "the number the worktree's entry names is searched after it left the registration",
+			run: func(t *testing.T, root, home string) (*Claude, []string) {
+				accountDir := t.TempDir()
+				engine, _ := homedEngine(t, accounts, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, home)
+				entry := accountFile{Worktrees: map[string]string{"t": "3"}}
+				if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
+					t.Fatalf("seed the account file: %v", err)
+				}
+				return engine, []string{writeSession(t, numberedConfigDir(home, 3), "d", earlier)}
+			},
+			wantIDs: []string{"d.jsonl"},
+		},
+		{
+			name: "a retired account list's config directory is searched",
+			run: func(t *testing.T, root, home string) (*Claude, []string) {
+				machine := fmt.Sprintf("accounts: [{name: work, config_dir: %s, weight: 1}]\nregistered_accounts:\n  1: {}\n", filepath.Join(home, ".claude-work"))
+				engine, _ := homedEngine(t, machine, shuttleengine.Worktree{}, home)
+				return engine, []string{writeSession(t, filepath.Join(home, ".claude-work"), "w", earlier)}
+			},
+			wantIDs: []string{"w.jsonl"},
+		},
+		{
+			name: "a retired account list's config directory under ~/ is expanded against the home directory",
+			run: func(t *testing.T, root, home string) (*Claude, []string) {
+				machine := "accounts: [{name: work, config_dir: ~/.claude-work, weight: 1}]\nregistered_accounts:\n  1: {}\n"
+				engine, _ := homedEngine(t, machine, shuttleengine.Worktree{}, home)
+				return engine, []string{writeSession(t, filepath.Join(home, ".claude-work"), "w", earlier)}
+			},
+			wantIDs: []string{"w.jsonl"},
+		},
+		{
+			name: "a kept run directory's recorded config directory is searched when the machine file holds no retired keys",
+			run: func(t *testing.T, root, home string) (*Claude, []string) {
+				engine, _ := homedEngine(t, "registered_accounts:\n  1: {}\n", shuttleengine.Worktree{}, home)
+				shuttleCfg, err := shuttleengine.LoadConfig(engine.dirs, "shuttle")
+				if err != nil {
+					t.Fatalf("load the shuttle config: %v", err)
+				}
+				runDir := filepath.Join(shuttleengine.RunDirRoot(shuttleCfg, engine.dirs.Anchor), "run-1")
+				if err := os.MkdirAll(runDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				workDir := filepath.Join(home, ".claude-work")
+				if err := writeLaunchedAccount(runDir, launchedAccount{ConfigDir: workDir}); err != nil {
+					t.Fatalf("write account.json: %v", err)
+				}
+				return engine, []string{writeSession(t, workDir, "w", earlier)}
+			},
+			wantIDs: []string{"w.jsonl"},
 		},
 		{
 			name: "a session id in two directories is returned once, as the newer copy",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, _ := engineWithAccounts(t, strings.ReplaceAll(accounts, "ROOT", root), shuttleengine.Worktree{})
-				writeSession(t, filepath.Join(root, "a"), "x", earlier)
-				return engine, []string{writeSession(t, filepath.Join(root, "old"), "x", later)}
+				engine, _ := homedEngine(t, accounts, shuttleengine.Worktree{}, home)
+				writeSession(t, numberedConfigDir(home, 1), "x", earlier)
+				return engine, []string{writeSession(t, numberedConfigDir(home, 2), "x", later)}
 			},
 			wantIDs: []string{"x.jsonl"},
 		},
 		{
-			name: "a machine layer whose accounts fail to load still reads the default directory",
+			name: "a machine layer whose registration fails to load still reads the default directory",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				duplicate := "accounts:\n  - {name: a, config_dir: " + root + "/a, weight: 1}\n  - {name: a, config_dir: " + root + "/b, weight: 1}\n"
-				engine, _ := engineWithAccounts(t, duplicate, shuttleengine.Worktree{})
-				writeSession(t, filepath.Join(root, "a"), "x", earlier)
+				engine, _ := homedEngine(t, "registered_accounts:\n  two: {}\n", shuttleengine.Worktree{}, home)
+				writeSession(t, numberedConfigDir(home, 1), "x", earlier)
 				return engine, []string{writeSession(t, filepath.Join(home, ".claude"), "h", earlier)}
 			},
 			wantIDs: []string{"h.jsonl"},
@@ -570,7 +627,7 @@ func TestLocateSessions(t *testing.T) {
 		{
 			name: "the env module's CLAUDE_CONFIG_DIR is a known directory",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
-				engine, board := engineWithAccounts(t, strings.ReplaceAll(accounts, "ROOT", root), shuttleengine.Worktree{})
+				engine, board := homedEngine(t, accounts, shuttleengine.Worktree{}, home)
 				writeClaudeLayer(t, configengine.ConfigFile(board, "env"), envconfig.ConfigTemplate())
 				writeClaudeLayer(t, configengine.MachineFile(board, "env"), fmt.Sprintf("vars:\n  %s: '%s'\n", claudeConfigDirEnv, filepath.Join(root, "env")))
 				return engine, []string{writeSession(t, filepath.Join(root, "env"), "e", earlier)}
@@ -640,26 +697,27 @@ func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv(claudeConfigDirEnv, "")
-			root, accountDir := t.TempDir(), t.TempDir()
+			accountDir := t.TempDir()
 			now := time.Unix(3_000_000, 0)
-			engine, _ := engineWithAccounts(t, "accounts:\n  - {name: a, config_dir: "+root+"/a, weight: 1}\n  - {name: b, config_dir: "+root+"/b, weight: 1}\n",
+			engine, _ := engineWithAccounts(t, "registered_accounts:\n  1: {}\n  2: {}\n",
 				shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir})
 			engine.now = func() time.Time { return now }
-			entry := accountFile{Worktrees: map[string]string{"t": "b"}, Picked: map[string]time.Time{"t": now}}
+			dirA, dirB := numberedConfigDir(engine.home, 1), numberedConfigDir(engine.home, 2)
+			entry := accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": now}}
 			if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
 				t.Fatalf("seed the account file: %v", err)
 			}
 
-			writeParentTranscript(t, projectDirUnder(filepath.Join(root, "a", projectsDirName), worktree), resumeTestID, []string{forkLaunch})
+			writeParentTranscript(t, projectDirUnder(filepath.Join(dirA, projectsDirName), worktree), resumeTestID, []string{forkLaunch})
 			if !tt.noResolvedCopy {
-				olderCopy := projectDirUnder(filepath.Join(root, "b", projectsDirName), worktree)
+				olderCopy := projectDirUnder(filepath.Join(dirB, projectsDirName), worktree)
 				writeParentTranscript(t, olderCopy, resumeTestID, []string{`{}`})
 				if err := os.Chtimes(filepath.Join(olderCopy, resumeTestID+".jsonl"), time.Unix(1, 0), time.Unix(1, 0)); err != nil {
 					t.Fatal(err)
 				}
 			}
 			if tt.live {
-				registry := filepath.Join(root, "a", sessionsDirName)
+				registry := filepath.Join(dirA, sessionsDirName)
 				if err := os.MkdirAll(registry, 0o755); err != nil {
 					t.Fatal(err)
 				}

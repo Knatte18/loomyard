@@ -8,18 +8,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 const (
-	// switchTwoAccounts lists the accounts a and b under ROOT.
-	switchTwoAccounts = "accounts:\n  - {name: a, config_dir: ROOT/a, weight: 1}\n  - {name: b, config_dir: ROOT/b, weight: 1}\n"
+	// switchTwoAccounts registers the accounts 1 and 2.
+	switchTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
 	// switchLimitWithReset is the message of a usage limit that states its reset, written at switchLimitWrittenAt.
 	switchLimitWithReset = "You've hit your weekly limit · resets 2pm (Europe/Oslo)"
 	// switchLimitWithoutReset is the message of a usage limit that states no reset.
@@ -30,14 +30,12 @@ const (
 
 // switchRow is one case of TestClaude_SwitchAccount.
 type switchRow struct {
-	name string
-	// machine is the machine-layer claude.yaml; ROOT stands for the temp directory of the fake config directories.
-	machine  string
-	worktree shuttleengine.Worktree
-	// launched names the account the run launched under; empty makes it a launch on a directory no account lists.
+	name    string
+	machine string
+	// launched names the account the run launched under: a number, `default`, or empty for a directory no account names.
 	launched string
 	file     accountFile
-	// blocked maps an account to the time a stored limit blocks it until.
+	// blocked maps an account id to the time a stored limit blocks it until.
 	blocked map[string]time.Time
 	// message is the usage-limit text of the turn end.
 	message string
@@ -51,34 +49,34 @@ type switchRow struct {
 
 // switchState is what a switch left behind.
 type switchState struct {
-	engine   *Claude
+	accounts []numberedAccount
 	worktree shuttleengine.Worktree
 	file     accountFile
-	usage    map[string]usageRecord
-	now      time.Time
+	// usage maps an account id, `default` included, to its stored record.
+	usage map[string]usageRecord
+	now   time.Time
 }
 
-// switchRig is a hub with two logged-in accounts and a run launched under one of them.
+// switchRig is a hub with the logged-in accounts 1 and 2 and a run launched under one of them.
 type switchRig struct {
-	root, accountDir, runDir string
-	engine                   *Claude
-	turnEnd                  shuttleengine.Event
-	now                      time.Time
-	worktree                 shuttleengine.Worktree
+	accountDir, runDir string
+	engine             *Claude
+	turnEnd            shuttleengine.Event
+	now                time.Time
+	worktree           shuttleengine.Worktree
 }
 
-// newSwitchRig builds the rig row describes.
+// newSwitchRig builds the rig row describes for the task worktree t.
 // It seeds the hub's claude.yaml, the account file and usage, and the run's account.json.
 // It writes a transcript whose newest turn end is a usage limit with row's message.
 func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	t.Helper()
-	root, accountDir, runDir := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, name := range []string{"a", "b"} {
-		writeClaudeLayer(t, filepath.Join(root, name, credentialsFileName), "{}")
+	accountDir, runDir := t.TempDir(), t.TempDir()
+	worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+	engine, _ := engineWithAccounts(t, row.machine, worktree)
+	for _, number := range []int{1, 2} {
+		writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, number), credentialsFileName), "{}")
 	}
-	worktree := row.worktree
-	worktree.AccountDir = accountDir
-	engine, _ := engineWithAccounts(t, strings.ReplaceAll(row.machine, "ROOT", root), worktree)
 	now := time.Date(2026, 10, 28, 10, 0, 0, 0, time.UTC)
 	engine.now = func() time.Time { return now }
 
@@ -90,9 +88,12 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 			t.Fatalf("seed the block of account %s: %v", account, err)
 		}
 	}
-	launched := launchedAccount{ConfigDir: filepath.Join(root, "other")}
-	if row.launched != "" {
-		launched = launchedAccount{ConfigDir: filepath.Join(root, row.launched), Account: row.launched}
+	launched := launchedAccount{ConfigDir: filepath.Join(engine.home, "other")}
+	switch number, numbered := parseAccountNumber(row.launched); {
+	case numbered:
+		launched = launchedAccount{ConfigDir: numberedConfigDir(engine.home, number), Account: row.launched}
+	case row.launched == beamsetting.AccountDefault:
+		launched = launchedAccount{ConfigDir: filepath.Join(engine.home, claudeConfigDirName), Account: beamsetting.AccountDefault}
 	}
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
 		t.Fatalf("write the run's account record: %v", err)
@@ -103,13 +104,13 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 		message = switchLimitWithReset
 	}
 	entry := fmt.Sprintf(`{"type":"assistant","timestamp":%q,"isApiErrorMessage":true,"error":"rate_limit","message":{"stop_reason":"stop_sequence","content":[{"type":"text","text":%q}]}}`, switchLimitWrittenAt, message)
-	transcript := filepath.Join(root, "transcript.jsonl")
+	transcript := filepath.Join(t.TempDir(), "transcript.jsonl")
 	writeClaudeLayer(t, transcript, entry+"\n")
 	raw, err := json.Marshal(map[string]string{"transcript_path": transcript})
 	if err != nil {
 		t.Fatalf("encode the turn end: %v", err)
 	}
-	return &switchRig{root: root, accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now, worktree: worktree}
+	return &switchRig{accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now, worktree: worktree}
 }
 
 // state reads the account file and the usage records the switches left.
@@ -123,11 +124,16 @@ func (rig *switchRig) state(t *testing.T) switchState {
 	if err != nil {
 		t.Fatalf("load claude.yaml: %v", err)
 	}
-	usage, err := readUsage(rig.accountDir, claude.Accounts)
-	if err != nil {
-		t.Fatalf("read the usage records: %v", err)
+	accounts := registeredAccounts(claude, rig.engine.home)
+	usage := map[string]usageRecord{}
+	for _, id := range []string{"1", "2", beamsetting.AccountDefault} {
+		record, err := readCacheRecord[usageRecord](usageFilePath(rig.accountDir, id))
+		if err != nil {
+			t.Fatalf("read the usage record of %s: %v", id, err)
+		}
+		usage[id] = record
 	}
-	return switchState{engine: rig.engine, worktree: rig.worktree, file: file, usage: usage, now: rig.now}
+	return switchState{accounts: accounts, worktree: rig.worktree, file: file, usage: usage, now: rig.now}
 }
 
 // TestClaude_SwitchAccount pins what a usage limit records and when it moves the worktree's entry.
@@ -136,8 +142,6 @@ func TestClaude_SwitchAccount(t *testing.T) {
 	t.Parallel()
 
 	statedReset := time.Date(2026, 10, 28, 13, 0, 0, 0, time.UTC)
-	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
-	beam := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeBeam}
 	entryOn := func(account string) accountFile {
 		return accountFile{Worktrees: map[string]string{"t": account}, Picked: map[string]time.Time{"t": time.Unix(1_000, 0)}}
 	}
@@ -158,102 +162,72 @@ func TestClaude_SwitchAccount(t *testing.T) {
 
 	tests := []switchRow{
 		{
-			name: "AHitWithAStatedResetBlocksTheLaunchedAccountAndMovesTheEntry", machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a"), wantRelaunch: true,
+			name: "AHitWithAStatedResetBlocksTheLaunchedAccountAndMovesTheEntry", machine: switchTwoAccounts, launched: "1", file: entryOn("1"), wantRelaunch: true,
 			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, "a", statedReset)
-				entryIs(t, after, "b")
-				if after.file.Counts["b"] != 1 || !after.file.Picked["t"].Equal(after.now) {
-					t.Errorf("counts = %v, picked = %v; want b's count 1 and t picked at %v", after.file.Counts, after.file.Picked, after.now)
+				blockedUntil(t, after, "1", statedReset)
+				entryIs(t, after, "2")
+				if !after.file.Picked["t"].Equal(after.now) {
+					t.Errorf("picked = %v; want t picked at %v", after.file.Picked, after.now)
 				}
-				claude, err := LoadConfig(after.engine.dirs)
-				if err != nil {
-					t.Fatalf("load claude.yaml: %v", err)
+				if account, _ := resolveAccount(after.accounts, after.worktree, after.file); account.number != 2 {
+					t.Errorf("the worktree resolves to account %d; want 2", account.number)
 				}
-				if account, _ := resolveAccount(claude, after.worktree, after.file, after.usage, after.now); account.Name != "b" {
-					t.Errorf("the worktree resolves to %q; want b", account.Name)
+				if hasHeadroom(after.accounts[0], after.usage["1"], after.now) {
+					t.Error("account 1 has headroom before its reset; want none")
 				}
-				if hasHeadroom(claude.Accounts[0], after.usage["a"], after.now) {
-					t.Error("account a has headroom before its reset; want none")
-				}
-				if !hasHeadroom(claude.Accounts[0], after.usage["a"], statedReset) {
-					t.Error("account a has no headroom at its reset; want some")
+				if !hasHeadroom(after.accounts[0], after.usage["1"], statedReset) {
+					t.Error("account 1 has no headroom at its reset; want some")
 				}
 			},
 		},
 		{
-			name: "AHitWithNoStatedResetBlocksForThirtyMinutes", machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a"), message: switchLimitWithoutReset, wantRelaunch: true,
-			check: func(t *testing.T, after switchState) { blockedUntil(t, after, "a", after.now.Add(usageLimitFallback)) },
+			name: "AHitWithNoStatedResetBlocksForThirtyMinutes", machine: switchTwoAccounts, launched: "1", file: entryOn("1"), message: switchLimitWithoutReset, wantRelaunch: true,
+			check: func(t *testing.T, after switchState) { blockedUntil(t, after, "1", after.now.Add(usageLimitFallback)) },
 		},
 		{
-			name: "AnEarlierHitNeverLowersAStoredLaterBlock", machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a"), wantRelaunch: true,
-			blocked: map[string]time.Time{"a": statedReset.Add(5 * time.Hour)},
-			check:   func(t *testing.T, after switchState) { blockedUntil(t, after, "a", statedReset.Add(5*time.Hour)) },
+			name: "AnEarlierHitNeverLowersAStoredLaterBlock", machine: switchTwoAccounts, launched: "1", file: entryOn("1"), wantRelaunch: true,
+			blocked: map[string]time.Time{"1": statedReset.Add(5 * time.Hour)},
+			check:   func(t *testing.T, after switchState) { blockedUntil(t, after, "1", statedReset.Add(5*time.Hour)) },
 		},
 		{
-			name: "NoOtherEligibleAccountLeavesTheEntryAndReportsFalse", machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a"),
-			blocked: map[string]time.Time{"b": statedReset},
+			name: "NoOtherEligibleAccountLeavesTheEntryAndReportsFalse", machine: switchTwoAccounts, launched: "1", file: entryOn("1"),
+			blocked: map[string]time.Time{"2": statedReset},
 			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, "a", statedReset)
-				entryIs(t, after, "a")
-				if len(after.file.Counts) != 0 {
-					t.Errorf("counts = %v; want none raised", after.file.Counts)
-				}
+				blockedUntil(t, after, "1", statedReset)
+				entryIs(t, after, "1")
 			},
 		},
 		{
-			name: "AHubPinRecordsTheLimitAndChangesNothingElse", machine: switchTwoAccounts + "account_pins:\n  hub: a\n", worktree: task, launched: "a", file: entryOn("a"),
-			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, "a", statedReset)
-				entryIs(t, after, "a")
-			},
+			name: "AWorktreeWithNoEntryOnARegisteredDirectorySwitchesToTheOtherAccount", machine: switchTwoAccounts, launched: "1", wantRelaunch: true,
+			check: func(t *testing.T, after switchState) { entryIs(t, after, "2") },
 		},
 		{
-			name: "ABeamsPinnedWorktreeGetsAnEntryAndReturnsToThePinOnceItsBlockPasses", machine: switchTwoAccounts + "account_pins:\n  beams: a\n", worktree: beam, launched: "a", wantRelaunch: true,
-			check: func(t *testing.T, after switchState) {
-				entryIs(t, after, "b")
-				claude, err := LoadConfig(after.engine.dirs)
-				if err != nil {
-					t.Fatalf("load claude.yaml: %v", err)
-				}
-				for _, tt := range []struct {
-					at   time.Time
-					want string
-				}{{after.now, "b"}, {statedReset.Add(time.Minute), "a"}} {
-					if got, _ := resolveAccount(claude, after.worktree, after.file, after.usage, tt.at); got.Name != tt.want {
-						t.Errorf("at %v the worktree resolves to %q; want %q", tt.at, got.Name, tt.want)
-					}
-				}
-			},
+			name: "TwoSessionsOfOneWorktreeMakeOneSwitch", machine: switchTwoAccounts, launched: "1", file: entryOn("1"), calls: 2, wantRelaunch: true,
+			check: func(t *testing.T, after switchState) { entryIs(t, after, "2") },
 		},
 		{
-			name: "AWorktreeWithNoEntryOnAListedDirectorySwitchesToTheOtherAccount", machine: switchTwoAccounts, worktree: task, launched: "a", wantRelaunch: true,
-			check: func(t *testing.T, after switchState) { entryIs(t, after, "b") },
-		},
-		{
-			name: "TwoSessionsOfOneWorktreeMakeOneSwitch", machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a"), calls: 2, wantRelaunch: true,
-			check: func(t *testing.T, after switchState) {
-				entryIs(t, after, "b")
-				if !reflect.DeepEqual(after.file.Counts, map[string]float64{"a": 0, "b": 1}) {
-					t.Errorf("counts = %v; want b raised once", after.file.Counts)
-				}
-			},
-		},
-		{
-			name: "AnUnlistedLaunchedDirectoryRecordsNothing", machine: switchTwoAccounts, worktree: task, file: entryOn("a"),
+			name: "ALaunchedDirectoryNoAccountNamesRecordsNothing", machine: switchTwoAccounts, file: entryOn("1"),
 			check: func(t *testing.T, after switchState) {
 				for account, record := range after.usage {
 					if !record.BlockedUntil.IsZero() {
 						t.Errorf("account %s blocked until %v; want no block", account, record.BlockedUntil)
 					}
 				}
-				entryIs(t, after, "a")
+				entryIs(t, after, "1")
 			},
 		},
 		{
-			name: "OneAccountOfPositiveWeightRecordsTheLimitAndReportsFalse", machine: "accounts:\n  - {name: a, config_dir: ROOT/a, weight: 1}\n  - {name: b, config_dir: ROOT/b, weight: 0}\n", worktree: task, launched: "a", file: entryOn("a"),
+			name: "ADefaultLaunchRecordsTheLimitAndReportsFalse", machine: switchTwoAccounts, launched: beamsetting.AccountDefault,
 			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, "a", statedReset)
-				entryIs(t, after, "a")
+				blockedUntil(t, after, beamsetting.AccountDefault, statedReset)
+				entryIs(t, after, "")
+			},
+		},
+		{
+			name: "OneRegisteredNumberRecordsTheLimitAndReportsFalse", machine: "registered_accounts:\n  1: {}\n", launched: "1", file: entryOn("1"),
+			check: func(t *testing.T, after switchState) {
+				blockedUntil(t, after, "1", statedReset)
+				entryIs(t, after, "1")
 			},
 		},
 	}
@@ -280,31 +254,31 @@ func TestClaude_SwitchAccount(t *testing.T) {
 	t.Run("AfterASwitchAResumeLaunchesUnderTheNewAccountOnceItsTranscriptIsCarried", func(t *testing.T) {
 		t.Parallel()
 
-		rig := newSwitchRig(t, switchRow{machine: switchTwoAccounts, worktree: task, launched: "a", file: entryOn("a")})
+		rig := newSwitchRig(t, switchRow{machine: switchTwoAccounts, launched: "1", file: entryOn("1")})
 		if switched, err := rig.engine.SwitchAccount(rig.runDir, rig.turnEnd); err != nil || !switched {
 			t.Fatalf("SwitchAccount() = %v, %v; want true", switched, err)
 		}
-		workdir := filepath.Join(rig.root, "work")
-		writeClaudeLayer(t, filepath.Join(projectDirUnder(filepath.Join(rig.root, "a", projectsDirName), workdir), resumeTestID+".jsonl"), "{}\n")
+		workdir := filepath.Join(t.TempDir(), "work")
+		writeClaudeLayer(t, filepath.Join(projectDirUnder(filepath.Join(numberedConfigDir(rig.engine.home, 1), projectsDirName), workdir), resumeTestID+".jsonl"), "{}\n")
 
 		resumeDir := t.TempDir()
 		launch, err := rig.engine.Prepare(resumeDir, shuttleengine.Spec{Prompt: "carry on", PromptEngine: engineName, ResumeSessionID: resumeTestID}, shuttleengine.Config{})
 		if err != nil {
 			t.Fatalf("Prepare() error: %v", err)
 		}
-		wantDir := filepath.Join(rig.root, "b")
+		wantDir := numberedConfigDir(rig.engine.home, 2)
 		if want := configDirAssignment(wantDir); !strings.Contains(launch.ResumeCmd, want) {
 			t.Errorf("Launch.ResumeCmd = %q; want it to hold %q", launch.ResumeCmd, want)
 		}
-		if got, found, err := readLaunchedAccount(resumeDir); err != nil || !found || got != (launchedAccount{ConfigDir: wantDir, Account: "b"}) {
-			t.Errorf("account.json = %+v, found %v, err %v; want account b", got, found, err)
+		if got, found, err := readLaunchedAccount(resumeDir); err != nil || !found || got != (launchedAccount{ConfigDir: wantDir, Account: "2"}) {
+			t.Errorf("account.json = %+v, found %v, err %v; want account 2", got, found, err)
 		}
 		settings, err := os.ReadFile(filepath.Join(resumeDir, settingsFileName))
 		if err != nil {
 			t.Fatalf("read settings.json: %v", err)
 		}
-		if !strings.Contains(string(settings), "claude statusline 'b'") {
-			t.Errorf("settings.json = %q; want the status line of account b", settings)
+		if !strings.Contains(string(settings), "claude statusline '2'") {
+			t.Errorf("settings.json = %q; want the status line of account 2", settings)
 		}
 
 		if _, err := rig.engine.CheckResume(resumeTestID, workdir); !errors.Is(err, shuttleengine.ErrNoTranscript) {

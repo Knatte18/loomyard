@@ -1,12 +1,12 @@
-// accountpick.go holds the rules that pick an account for a worktree and resolve the account a worktree runs under.
-// They are pure functions over the account list, the account file and the usage records.
+// accountpick.go holds the rules that pick a numbered account for a worktree and resolve the one it runs under.
+// They are pure functions over the registered accounts, the account file and the usage records.
+// The login check is the one exception, since it stats the account's directory.
 
 package claudeengine
 
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
@@ -15,25 +15,23 @@ import (
 // credentialsFileName is the file a logged-in Claude account's config directory holds.
 const credentialsFileName = ".credentials.json"
 
-// hasHeadroom reports whether account may take a new worktree at now.
+// hasHeadroom reports whether account may take a worktree at now.
 // It has none while usage says a usage limit blocks it.
-// Otherwise it has headroom when every window the account lists has no reading, a reset that has passed,
-// or a percentage below the account's threshold for it.
-// A window the account does not list is ignored.
-func hasHeadroom(account AccountConfig, usage usageRecord, now time.Time) bool {
+// It also has none while a window with a threshold reads at or above it before the window's reset.
+func hasHeadroom(account numberedAccount, usage usageRecord, now time.Time) bool {
 	return len(blockingResets(account, usage, now)) == 0
 }
 
 // blockingResets returns the times at which each reason the account lacks headroom ends.
-// A reason is a limit block or a listed window at or above its threshold.
+// A reason is a limit block or a thresholded window at or above its threshold.
 // A limit block ends at BlockedUntil, and a window ends at its reset.
 // The result is empty exactly when the account has headroom.
-func blockingResets(account AccountConfig, usage usageRecord, now time.Time) []time.Time {
+func blockingResets(account numberedAccount, usage usageRecord, now time.Time) []time.Time {
 	var resets []time.Time
 	if usage.BlockedUntil.After(now) {
 		resets = append(resets, usage.BlockedUntil)
 	}
-	for window, threshold := range account.Windows {
+	for window, threshold := range account.windows {
 		reading, ok := usage.Windows[window]
 		if !ok {
 			continue
@@ -46,119 +44,79 @@ func blockingResets(account AccountConfig, usage usageRecord, now time.Time) []t
 	return resets
 }
 
-// loggedIn reports whether account holds a login on the platform goos names.
-// On darwin the login is in the keychain, which a stat cannot see, so every account counts.
-// Elsewhere the account's config directory holds a credentials file, which the check stats and never reads.
-func loggedIn(goos string, account AccountConfig) bool {
-	if goos == "darwin" {
-		return true
+// quotaUse returns how much of an account's quota usage says is used at now:
+// the highest used percentage over the windows whose reset is still ahead, every window weighed.
+// An account with no such reading counts as unused, 0.
+func quotaUse(usage usageRecord, now time.Time) float64 {
+	highest := 0.0
+	for _, reading := range usage.Windows {
+		if time.Unix(reading.ResetsAt, 0).After(now) && reading.UsedPercentage > highest {
+			highest = reading.UsedPercentage
+		}
 	}
-	_, err := os.Stat(filepath.Join(account.ConfigDir, credentialsFileName))
+	return highest
+}
+
+// loggedIn reports whether account holds a login on the platform goos names.
+// On darwin the login is in the keychain, which a stat cannot see, so the account's directory existing counts.
+// Elsewhere the account's config directory holds a credentials file, which the check stats and never reads.
+func loggedIn(goos string, account numberedAccount) bool {
+	if goos == "darwin" {
+		info, err := os.Stat(account.configDir)
+		return err == nil && info.IsDir()
+	}
+	_, err := os.Stat(filepath.Join(account.configDir, credentialsFileName))
 	return err == nil
 }
 
 // pickRequest is what one pick decides over.
 type pickRequest struct {
-	// accounts is the configured account list, in list order.
-	accounts []AccountConfig
-	// usage maps an account name to its usage record; a name it lacks has no reading.
+	// accounts is the candidate set, the registered accounts in ascending number.
+	accounts []numberedAccount
+	// usage maps an account id to its usage record; an id it lacks has no reading.
 	usage map[string]usageRecord
 	// loggedIn reports whether an account holds a login.
-	loggedIn func(AccountConfig) bool
-	// exclude names an account the pick never takes, empty for none.
-	exclude string
+	loggedIn func(numberedAccount) bool
+	// exclude is the number of an account the pick never takes, 0 for none.
+	exclude int
 	// fallback lets a pick with no account of headroom take the account whose block ends first.
 	fallback bool
-	// now is the time headroom is judged at.
+	// now is the time headroom and use are judged at.
 	now time.Time
 }
 
-// pickAccount picks the account a worktree runs under, over file's counters.
-// It returns the file with its counters updated for the pick, the taken account's name and true.
-// When no account can be taken it returns file unchanged, the empty name and false.
-// It leaves Worktrees and Picked to its caller.
-//
-// An account of positive weight that is new to the counters, or whose weight changed, starts at a reset count.
-// That count is the lowest count over weight among the accounts listed and unchanged, times its own weight.
-// With none unchanged it starts at 0.
-// The candidates are the logged-in accounts of positive weight but the excluded one.
-// Among the candidates with headroom it takes the lowest count over weight, a tie going to the earlier list entry.
-// With none having headroom and the fallback on, it takes the candidate whose latest blocking reset is earliest.
-// A tie there also goes to the earlier list entry.
-func pickAccount(file accountFile, req pickRequest) (accountFile, string, bool) {
-	counts := resetCounts(file, req.accounts)
-
-	var candidates []AccountConfig
+// pickAccount picks the account with the most quota left and reports whether it took one.
+// The candidates are the logged-in accounts of the request but the excluded one.
+// A candidate without headroom is passed over.
+// Of the rest it takes the one of lowest quota use, a tie going to the lower number.
+// With every candidate passed over and the fallback on, it takes the candidate whose latest block ends first.
+// A tie again goes to the lower number.
+func pickAccount(req pickRequest) (numberedAccount, bool) {
+	var candidates, eligible []numberedAccount
 	for _, account := range req.accounts {
-		if account.Weight > 0 && account.Name != req.exclude && req.loggedIn(account) {
-			candidates = append(candidates, account)
+		if account.number == req.exclude || !req.loggedIn(account) {
+			continue
 		}
-	}
-	if len(candidates) == 0 {
-		return file, "", false
-	}
-
-	var eligible []AccountConfig
-	for _, account := range candidates {
-		if hasHeadroom(account, req.usage[account.Name], req.now) {
+		candidates = append(candidates, account)
+		if hasHeadroom(account, req.usage[account.id()], req.now) {
 			eligible = append(eligible, account)
 		}
 	}
-	var taken AccountConfig
 	switch {
 	case len(eligible) > 0:
-		taken = lowestLoad(eligible, counts)
-	case req.fallback:
-		taken = earliestUnblocked(candidates, req.usage, req.now)
-	default:
-		return file, "", false
+		return leastUsed(eligible, req.usage, req.now), true
+	case len(candidates) > 0 && req.fallback:
+		return earliestUnblocked(candidates, req.usage, req.now), true
 	}
-
-	counts[taken.Name]++
-	picked := file
-	picked.Counts = counts
-	picked.Weights = make(map[string]int, len(req.accounts))
-	picked.Listed = make([]string, 0, len(req.accounts))
-	for _, account := range req.accounts {
-		picked.Weights[account.Name] = account.Weight
-		picked.Listed = append(picked.Listed, account.Name)
-	}
-	return picked, taken.Name, true
+	return numberedAccount{}, false
 }
 
-// resetCounts returns the counters of every positive-weight account of accounts.
-// An account listed in file under its current weight keeps its count.
-// A new or reweighted one starts at the lowest count over weight among the kept accounts, times its weight.
-func resetCounts(file accountFile, accounts []AccountConfig) map[string]float64 {
-	counts := make(map[string]float64, len(accounts))
-	kept := func(account AccountConfig) bool {
-		weight, weighed := file.Weights[account.Name]
-		return slices.Contains(file.Listed, account.Name) && weighed && weight == account.Weight
-	}
-	lowest, anyKept := 0.0, false
-	for _, account := range accounts {
-		if account.Weight <= 0 || !kept(account) {
-			continue
-		}
-		counts[account.Name] = file.Counts[account.Name]
-		if load := counts[account.Name] / float64(account.Weight); !anyKept || load < lowest {
-			lowest, anyKept = load, true
-		}
-	}
-	for _, account := range accounts {
-		if account.Weight > 0 && !kept(account) {
-			counts[account.Name] = lowest * float64(account.Weight)
-		}
-	}
-	return counts
-}
-
-// lowestLoad returns the account of candidates with the lowest count over weight, a tie going to the earlier entry.
-// candidates is not empty and holds only positive weights.
-func lowestLoad(candidates []AccountConfig, counts map[string]float64) AccountConfig {
+// leastUsed returns the account of candidates with the lowest quota use at now, a tie going to the earlier entry.
+// candidates is not empty and in ascending number.
+func leastUsed(candidates []numberedAccount, usage map[string]usageRecord, now time.Time) numberedAccount {
 	best := candidates[0]
 	for _, account := range candidates[1:] {
-		if counts[account.Name]/float64(account.Weight) < counts[best.Name]/float64(best.Weight) {
+		if quotaUse(usage[account.id()], now) < quotaUse(usage[best.id()], now) {
 			best = account
 		}
 	}
@@ -167,11 +125,11 @@ func lowestLoad(candidates []AccountConfig, counts map[string]float64) AccountCo
 
 // earliestUnblocked returns the account of candidates whose latest blocking reset is earliest.
 // A tie goes to the earlier entry.
-// candidates is not empty and holds only accounts without headroom.
-func earliestUnblocked(candidates []AccountConfig, usage map[string]usageRecord, now time.Time) AccountConfig {
-	latest := func(account AccountConfig) time.Time {
+// candidates is not empty, in ascending number, and holds only accounts without headroom.
+func earliestUnblocked(candidates []numberedAccount, usage map[string]usageRecord, now time.Time) numberedAccount {
+	latest := func(account numberedAccount) time.Time {
 		var last time.Time
-		for _, reset := range blockingResets(account, usage[account.Name], now) {
+		for _, reset := range blockingResets(account, usage[account.id()], now) {
 			if reset.After(last) {
 				last = reset
 			}
@@ -187,35 +145,21 @@ func earliestUnblocked(candidates []AccountConfig, usage map[string]usageRecord,
 	return best
 }
 
-// resolveAccount returns the account a launch in worktree runs under, and whether it runs under one.
-// A hub pin wins and is never skipped.
-// For a prime or beam worktree the beams pin comes next.
-// It yields when its account is blocked at now and the worktree has an entry.
-// Then comes the worktree's own entry in file.
-// An entry naming an account the list lacks, or a retired one, counts as none.
-// A zero worktree reaches only the hub pin.
-func resolveAccount(claude Config, worktree shuttleengine.Worktree, file accountFile, usage map[string]usageRecord, now time.Time) (AccountConfig, bool) {
-	listed := func(name string) (AccountConfig, bool) {
-		index := slices.IndexFunc(claude.Accounts, func(account AccountConfig) bool { return account.Name == name })
-		if index < 0 || claude.Accounts[index].retired() {
-			return AccountConfig{}, false
-		}
-		return claude.Accounts[index], true
-	}
-
-	if claude.AccountPins.Hub != "" {
-		return listed(claude.AccountPins.Hub)
-	}
+// resolveAccount returns the registered account a launch in worktree runs under, and whether it runs under one.
+// It is the account the worktree's entry in file names.
+// A zero worktree, no entry, and an entry naming a number accounts does not hold all count as none.
+func resolveAccount(accounts []numberedAccount, worktree shuttleengine.Worktree, file accountFile) (numberedAccount, bool) {
 	if worktree.Name == "" {
-		return AccountConfig{}, false
+		return numberedAccount{}, false
 	}
-	entry, hasEntry := listed(file.Worktrees[worktree.Name])
-	beamsPinned := claude.AccountPins.Beams != "" && (worktree.Kind == shuttleengine.WorktreePrime || worktree.Kind == shuttleengine.WorktreeBeam)
-	if beamsPinned {
-		pinned, ok := listed(claude.AccountPins.Beams)
-		if ok && !(hasEntry && usage[pinned.Name].BlockedUntil.After(now)) {
-			return pinned, true
+	number, ok := parseAccountNumber(file.Worktrees[worktree.Name])
+	if !ok {
+		return numberedAccount{}, false
+	}
+	for _, account := range accounts {
+		if account.number == number {
+			return account, true
 		}
 	}
-	return entry, hasEntry
+	return numberedAccount{}, false
 }
