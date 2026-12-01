@@ -334,7 +334,7 @@ func (c *AnchorChange) moveLymDir(rec *Mutations, src, dst string) error {
 			return fmt.Errorf("create %s in %s: %w", dst, c.weftPath, err)
 		}
 	}
-	oldPath, newPath := anchorJoin(filepath.ToSlash(src), lymdirs.DotLymDirName), anchorJoin(filepath.ToSlash(dst), lymdirs.DotLymDirName)
+	oldPath, newPath := fabriccore.AnchorJoin(filepath.ToSlash(src), lymdirs.DotLymDirName), fabriccore.AnchorJoin(filepath.ToSlash(dst), lymdirs.DotLymDirName)
 	if err := root.Rename(oldPath, newPath); err != nil {
 		return fmt.Errorf("move %s to %s in %s: %w", oldPath, newPath, c.weftPath, err)
 	}

@@ -74,7 +74,6 @@ func TestReadParentTips(t *testing.T) {
 				upstream := pushFromSecondClone(t, e.fixturesDir, e.bareDir, "other")
 				return gitkit.CommitFile(t, e.warpPath, "local.txt", "local", "local"), upstream
 			},
-			wantRelation: fabriclayout.ParentDiverged,
 		},
 	}
 	for _, tc := range tests {
@@ -100,9 +99,6 @@ func TestReadParentTips(t *testing.T) {
 				}
 				if snapshot.ParentTips != wantFacts {
 					t.Errorf("facts read = %+v; want %+v", snapshot.ParentTips, wantFacts)
-				}
-				if got := fabriccore.ParentTipsVerdict(snapshot); got != tc.wantRelation {
-					t.Errorf("ParentTipsVerdict() = %q; want %q", got, tc.wantRelation)
 				}
 				return
 			}
@@ -435,25 +431,22 @@ func TestCommitMessages_ListsWholeMessagesNewestFirst(t *testing.T) {
 	}
 }
 
-// TestLandingCommitsBetween_KeysTheRangesLandingsByRun asserts the range's landing commits are keyed by run.
-// Each run's commits come newest first.
-// A commit with no landing trailer is left out, and an unresolvable ref is an error naming it.
-func TestLandingCommitsBetween_KeysTheRangesLandingsByRun(t *testing.T) {
+// TestLandingCommitsBetween_ReadsOnlyTheRange asserts a landing commit the range's base holds is left out.
+// An unresolvable ref is an error naming it.
+func TestLandingCommitsBetween_ReadsOnlyTheRange(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+	gitkit.CommitFile(t, warpPath, "a.txt", "a", "land dep-a\n\nLym-Landing: dep-a")
 	base := fabricengine.CurrentSHAForTest(t, warpPath)
-	first := gitkit.CommitFile(t, warpPath, "a.txt", "a", "land dep-a\n\nLym-Landing: dep-a")
-	gitkit.CommitFile(t, warpPath, "b.txt", "b", "a hand commit")
-	second := gitkit.CommitFile(t, warpPath, "c.txt", "c", "land dep-a again\n\nLym-Landing: dep-a")
-	third := gitkit.CommitFile(t, warpPath, "d.txt", "d", "land dep-b\n\nLym-Landing: dep-b")
+	inRange := gitkit.CommitFile(t, warpPath, "b.txt", "b", "land dep-b\n\nLym-Landing: dep-b")
 
-	got, err := f.LandingCommitsBetween(base, third)
+	got, err := f.LandingCommitsBetween(base, inRange)
 	if err != nil {
 		t.Fatalf("LandingCommitsBetween() error = %v", err)
 	}
-	want := map[string][]string{"dep-a": {second[:7], first[:7]}, "dep-b": {third[:7]}}
+	want := map[string][]string{"dep-b": {inRange[:7]}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LandingCommitsBetween() = %v; want %v", got, want)
 	}

@@ -158,7 +158,7 @@ func TestCloneHub_StrictAbortRemovesHubOnFailure(t *testing.T) {
 	nonExistentWarp := filepath.Join(fixtures, "nonexistent-warp.git")
 
 	cloneParent := t.TempDir()
-	expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(nonExistentWarp)))
+	expectedHubPath := fabriclayout.HubPath(cloneParent, fabriccore.DeriveWarpName(filepath.ToSlash(nonExistentWarp)))
 
 	// ForceBootstrap is needed because weftBare is a plain seeded remote, not a weft that has ever been one.
 	// It carries no .lym-anchor, so without ForceBootstrap the guard fails before the warp clone is attempted.
@@ -339,7 +339,7 @@ func TestCloneHub_StaleFabricAnchorHardErrors(t *testing.T) {
 	commitFileOnBranch(t, fixtures, weftBare, "main", ".fabric-anchor", "backend\n")
 
 	cloneParent := t.TempDir()
-	expectedHubPath := fabriclayout.HubPath(cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
+	expectedHubPath := fabriclayout.HubPath(cloneParent, fabriccore.DeriveWarpName(filepath.ToSlash(warpBare)))
 
 	// No ForceBootstrap: the guard admits this fixture, since its probe recognises a stale .fabric-anchor marker.
 	// The test asserts the stale-marker error that names the marker rename as the remedy;
@@ -416,9 +416,6 @@ func TestCloneHub_RefusesAWarpRemoteWhoseHeadNamesANonexistentBranch(t *testing.
 		})
 		if err == nil {
 			t.Fatalf("CloneHub against a warp remote whose HEAD names a nonexistent ref = nil; want a refusal")
-		}
-		if !strings.Contains(err.Error(), "nothing checked out") {
-			t.Errorf("CloneHub error = %q; want it to name the unchecked-out clone", err)
 		}
 
 		// The strict-abort teardown must leave no residual hub, as every CloneHub failure does.

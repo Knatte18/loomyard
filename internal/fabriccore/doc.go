@@ -209,6 +209,58 @@
 // They parse the uncommitted paths to set aside and name the set-aside tag.
 // They also give each commit of a first-parent list its position.
 //
+// So are the rules of a rewrite.
+// They read the values of a branch's remote-tracking reflog.
+// From them they judge whether origin rewound the branch past commits this machine holds.
+// They also judge whether origin replaced its history with commits this machine never held.
+// They also judge whether a local commit is left unpushed.
+//
+// So are the rules of a committed tree's anchor.
+// A marker that is not blank wins, else the shallowest directory holding a wired name, else the fallback.
+// They also move a path between two anchors.
+//
+// So are the rules of reading a run's code tip from origin.
+// They say when a kept reading still answers and whether a transition's tip is missing from origin.
+//
+// So is the rule of restoring a detached code worktree.
+// It drops a stale marker, leaves the worktree as it is or checks the marker's branch out again.
+//
+// So are the rules of a failed push's owing and of a reconcile's fast-forward.
+// A busy push lock, an owed takeover pass or only owed failure classes leave a push owed.
+// A dirty path the move changes blocks a reconcile's fast-forward, and a held push lock is waited on up to a bound.
+//
+// So are the rules of what a code reset does to a pair's remote task branch.
+// It skips, refuses when origin holds commits the checkout lacks, or updates under a lease on origin's tip.
+//
+// So is the rule of which pairs a local drop acts on.
+// It skips the prime, another run's pair and a detached pair, and acts only on a pair holding commits origin lacks.
+//
+// So are the rules of reading a pair off the worktree list.
+// They decide which live worktree stands on a branch and whether a path is a registered linked worktree.
+// They decide whether a task path holds a worktree, a stray directory or nothing.
+// They also decide which record paths are present to commit and the newest commit time of a pair's sides.
+//
+// So are the rules of a commit's merge guard, of a board write's paths and of the reason a pair is not clean.
+// They say which merge state refuses a commit, and which written board paths are staged and which recorded as written.
+//
+// So are the rules of a pair's health.
+// They say whether the records branch is the one paired with the code branch.
+// They say whether each wired junction is present, a link and pointing at its target.
+// They also give the sync line a pair's status reports and the entry a failed pollution scan records.
+//
+// So are the rules of a hub's code store binding and of a clone's own checks.
+// They compare two code store URLs and settle a recorded binding against a supplied URL.
+// They also say where a hub's repository URL comes from and derive a hub's name from a URL.
+// They refuse a clone's unusable directory and a fresh code store with nothing checked out.
+//
+// So are the rules of reading landings off a branch's first-parent commits.
+// They say which commit lands each run and whether a branch is ahead by owed tips alone.
+// They also say how a move of the code worktree onto a landing tip ends.
+//
+// So are the rules of a beam's own line.
+// They say whether its parent branch is known and which commits only record state.
+// They also say which commits a merged pull request lacks.
+//
 // It imports only the standard library and internal/fabriclayout.
 // It runs no git, starts no process, touches no filesystem and takes no lock.
 // What reads a snapshot's facts and runs an action list lives in internal/fabricengine.

@@ -3,6 +3,7 @@
 // so a future module can add its own junction name to the pathspec without a fabric or lymcwd change.
 // Second, a worktree with a narrower pathspec than the default ("_lym" only) is still reported healthy by Healthy().
 // A narrow pathspec is a legitimate, unenforced state, not a drift shape.
+// A structural junction missing under such a pathspec is still reported.
 //
 // It mirrors the imports and the hubforge.CopyHub fixture pattern of junction_pattern_integration_test.go.
 // It shares the single TestMain in testmain_test.go.
@@ -77,7 +78,8 @@ func TestWireJunctions_WiresEveryPassedName(t *testing.T) {
 	}
 }
 
-// TestHealthy_NarrowPathspecIsHealthy checks that a pathspec naming neither structural directory reads as healthy.
+// TestHealthy_NarrowPathspecIsHealthy checks that a pathspec naming neither structural directory reads as healthy,
+// and that unwiring a structural junction under it reads as unhealthy.
 // Healthy loads its junction names from the repo-wide fabric.yaml and unions them with both structural directory sets,
 // so a worktree with only `_lym` and `.lym` wired is still reported in sync.
 // Such a pathspec is a legitimate, unenforced reality, not a drift shape Healthy should flag.
@@ -86,7 +88,7 @@ func TestWireJunctions_WiresEveryPassedName(t *testing.T) {
 // The hub from `hubforge.CopyHub` already has the weft primary checked out on the suffixed branch,
 // so this test needs no explicit checkout.
 //
-//testtiming:keep a redundant narrow pathspec reading healthy; coverage of its blocks by other tests does not show an assertion of this
+//testtiming:keep a redundant narrow pathspec reading healthy, and unhealthy without a structural junction; coverage of its blocks by other tests does not show an assertion of this
 func TestHealthy_NarrowPathspecIsHealthy(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -115,5 +117,13 @@ func TestHealthy_NarrowPathspecIsHealthy(t *testing.T) {
 	}
 	if reason.Cause == fabriclayout.CauseConfigLoadFailed {
 		t.Errorf("Healthy reason = %+v; want a real verdict, not CauseConfigLoadFailed", reason)
+	}
+
+	// A structural junction is still expected though the config does not name it.
+	if _, err := fabricengine.UnwireJunctions(l, slug, []string{"_lym"}); err != nil {
+		t.Fatalf("UnwireJunctions: %v", err)
+	}
+	if ok, reason, err := fabricengine.Healthy(l); err != nil || ok {
+		t.Errorf("Healthy() with _lym unwired = %v, %+v, %v; want false", ok, reason, err)
 	}
 }

@@ -262,11 +262,11 @@ func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
 		if err != nil {
 			return fail(err)
 		}
-		if kind == rewriteRewound {
+		if kind == fabriccore.RewriteRewound {
 			facts.Rewound, facts.Dropped = true, dropped
 			return nil
 		}
-		facts.Rewritten = kind == rewriteRewritten
+		facts.Rewritten = kind == fabriccore.RewriteRewritten
 	}
 
 	if facts.Behind, err = repo.IsAncestor(localTip, facts.OriginHead); err != nil {

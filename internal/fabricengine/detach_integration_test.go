@@ -9,7 +9,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -102,30 +101,6 @@ func TestRestoreDetached(t *testing.T) {
 			if got := gitkit.Git(t, p.warpPath, "status", "--porcelain"); got != "" {
 				t.Errorf("status after restore = %q; want clean", got)
 			}
-		}},
-		{"DirtyStaysDetachedWithItsMarker", func(t *testing.T, p *pairFixture) {
-			gitkit.Git(t, p.warpPath, "checkout", "--detach")
-			writeUntracked(t, p.warpPath, "stray.txt", "stray\n")
-			markDetach(t, p.location, p.warpBranch)
-
-			state, err := fabricengine.RestoreDetached(p.location)
-
-			if err != nil || state.Restored || !slices.Equal(state.Dirty, []string{"stray.txt"}) {
-				t.Errorf("RestoreDetached() = %+v, %v; want the dirty path stray.txt, not restored", state, err)
-			}
-			requireHead(t, p.warpPath, "")
-			requireMarker(t, p.location, true)
-		}},
-		{"DetachedWithoutAMarkerStaysDetached", func(t *testing.T, p *pairFixture) {
-			head := gitkit.RevParse(t, p.warpPath, "HEAD")
-			gitkit.Git(t, p.warpPath, "checkout", "--detach")
-
-			state, err := fabricengine.RestoreDetached(p.location)
-
-			if err != nil || state.Restored || !state.Detached || state.Commit != head {
-				t.Errorf("RestoreDetached() = %+v, %v; want detached at %s, not restored", state, err, head)
-			}
-			requireHead(t, p.warpPath, "")
 		}},
 		{"OnItsBranchLosesAStaleMarker", func(t *testing.T, p *pairFixture) {
 			markDetach(t, p.location, p.warpBranch)

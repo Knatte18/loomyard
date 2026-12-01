@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -14,7 +15,7 @@ import (
 // PairLastCommit returns the newer commit time of the tips checked out in the pair's code and records worktrees.
 // A worktree that is not there counts no commit, so a pair with neither reads the zero time.
 func PairLastCommit(pair *lymcwd.Location) (time.Time, error) {
-	var newest time.Time
+	var commitTimes []time.Time
 	for _, dir := range []string{pair.WorktreePath(), RecordsWorktree(pair)} {
 		if !pathPresent(dir) {
 			continue
@@ -28,9 +29,9 @@ func PairLastCommit(pair *lymcwd.Location) (time.Time, error) {
 		if err != nil {
 			return time.Time{}, fmt.Errorf("fabricengine: read the tip commit at %s: %w", dir, err)
 		}
-		if len(commits) > 0 && commits[0].Committed.After(newest) {
-			newest = commits[0].Committed
+		if len(commits) > 0 {
+			commitTimes = append(commitTimes, commits[0].Committed)
 		}
 	}
-	return newest, nil
+	return fabriccore.NewestCommitTime(commitTimes), nil
 }

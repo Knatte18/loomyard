@@ -543,7 +543,7 @@ func TestPull_UpstreamAnchorStopRunsInTheAnchoredDir(t *testing.T) {
 
 // TestPull_ReflogJudgesUnpushedAndRewinds covers the pull decisions that rest on the reflog.
 // A branch fetched but never pushed from this clone is not unpushed and takes the anchor walk.
-// A task branch origin rewound is refused with ErrWarpRewound before and after its tracking ref was fetched.
+// A task branch origin rewound is refused with ErrWarpRewound, and neither side moves.
 func TestPull_ReflogJudgesUnpushedAndRewinds(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -578,54 +578,45 @@ func TestPull_ReflogJudgesUnpushedAndRewinds(t *testing.T) {
 		}
 	})
 
-	for _, fetchFirst := range []bool{false, true} {
-		name := "A rewound task branch is refused before its tracking ref was fetched"
-		if fetchFirst {
-			name = "A rewound task branch is refused after its tracking ref was fetched"
+	t.Run("A rewound task branch is refused and neither side moves", func(t *testing.T) {
+		t.Parallel()
+		hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+		hubforge.AddPair(t, hub, "task")
+		pairCode := hub.PairCodeWorktree("task")
+		branch := gitkit.CurrentBranch(t, pairCode)
+		gitkit.Git(t, pairCode, "branch", "--set-upstream-to=origin/"+branch)
+		base := gitkit.RevParse(t, pairCode, "HEAD")
+		first := gitkit.CommitFile(t, pairCode, "one.txt", "one", "one")
+		second := gitkit.CommitFile(t, pairCode, "two.txt", "two", "two")
+		gitkit.Git(t, pairCode, "push", "origin", branch)
+
+		other := filepath.Join(t.TempDir(), "other")
+		gitkit.Git(t, filepath.Dir(other), "clone", hub.CodeBare, other)
+		gitkit.Git(t, other, "push", "--force-with-lease=refs/heads/"+branch+":"+second, "origin", base+":refs/heads/"+branch)
+
+		loc, err := lymcwd.ResolveWorktree(pairCode)
+		if err != nil {
+			t.Fatalf("ResolveWorktree(%s): %v", pairCode, err)
 		}
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-			hubforge.AddPair(t, hub, "task")
-			pairCode := hub.PairCodeWorktree("task")
-			branch := gitkit.CurrentBranch(t, pairCode)
-			gitkit.Git(t, pairCode, "branch", "--set-upstream-to=origin/"+branch)
-			base := gitkit.RevParse(t, pairCode, "HEAD")
-			first := gitkit.CommitFile(t, pairCode, "one.txt", "one", "one")
-			second := gitkit.CommitFile(t, pairCode, "two.txt", "two", "two")
-			gitkit.Git(t, pairCode, "push", "origin", branch)
+		f, err := fabricengine.Open(loc)
+		if err != nil {
+			t.Fatalf("Open(%s): %v", pairCode, err)
+		}
+		weftHeadBefore := fabricengine.CurrentSHAForTest(t, hub.PairRecordsSibling("task"))
 
-			other := filepath.Join(t.TempDir(), "other")
-			gitkit.Git(t, filepath.Dir(other), "clone", hub.CodeBare, other)
-			gitkit.Git(t, other, "push", "--force-with-lease=refs/heads/"+branch+":"+second, "origin", base+":refs/heads/"+branch)
-			if fetchFirst {
-				gitkit.Git(t, pairCode, "fetch")
-			}
-
-			loc, err := lymcwd.ResolveWorktree(pairCode)
-			if err != nil {
-				t.Fatalf("ResolveWorktree(%s): %v", pairCode, err)
-			}
-			f, err := fabricengine.Open(loc)
-			if err != nil {
-				t.Fatalf("Open(%s): %v", pairCode, err)
-			}
-			weftHeadBefore := fabricengine.CurrentSHAForTest(t, hub.PairRecordsSibling("task"))
-
-			_, err = f.Pull(fabricengine.SyncOptions{})
-			if !errors.Is(err, fabricengine.ErrWarpRewound) {
-				t.Fatalf("Pull() error = %v; want errors.Is(err, ErrWarpRewound)", err)
-			}
-			wantLine := fabricengine.RewoundWayForwardForTest(pairCode, branch, base, []string{second, first})
-			if !strings.Contains(err.Error(), wantLine) {
-				t.Errorf("Pull() error = %q; want it to carry the way forward %q", err.Error(), wantLine)
-			}
-			if got := fabricengine.CurrentSHAForTest(t, pairCode); got != second {
-				t.Errorf("task branch HEAD after the refusal = %q; want unchanged %q", got, second)
-			}
-			if got := fabricengine.CurrentSHAForTest(t, hub.PairRecordsSibling("task")); got != weftHeadBefore {
-				t.Errorf("weft HEAD after the refusal = %q; want unchanged %q", got, weftHeadBefore)
-			}
-		})
-	}
+		_, err = f.Pull(fabricengine.SyncOptions{})
+		if !errors.Is(err, fabricengine.ErrWarpRewound) {
+			t.Fatalf("Pull() error = %v; want errors.Is(err, ErrWarpRewound)", err)
+		}
+		wantLine := fabricengine.RewoundWayForwardForTest(pairCode, branch, base, []string{second, first})
+		if !strings.Contains(err.Error(), wantLine) {
+			t.Errorf("Pull() error = %q; want it to carry the way forward %q", err.Error(), wantLine)
+		}
+		if got := fabricengine.CurrentSHAForTest(t, pairCode); got != second {
+			t.Errorf("task branch HEAD after the refusal = %q; want unchanged %q", got, second)
+		}
+		if got := fabricengine.CurrentSHAForTest(t, hub.PairRecordsSibling("task")); got != weftHeadBefore {
+			t.Errorf("weft HEAD after the refusal = %q; want unchanged %q", got, weftHeadBefore)
+		}
+	})
 }

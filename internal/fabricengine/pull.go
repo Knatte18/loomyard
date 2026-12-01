@@ -537,7 +537,7 @@ func (s *pullSteps) readWarpRewrite() error {
 	if err != nil {
 		return err
 	}
-	s.facts.Rewound, s.facts.Dropped = kind == rewriteRewound, dropped
+	s.facts.Rewound, s.facts.Dropped = kind == fabriccore.RewriteRewound, dropped
 	return nil
 }
 
@@ -547,16 +547,7 @@ func (s *pullSteps) firstUnreached() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, commit := range localOnly {
-		reached, err := reachedByAny(s.f.code, commit, s.earlier)
-		if err != nil {
-			return "", err
-		}
-		if !reached {
-			return commit, nil
-		}
-	}
-	return "", nil
+	return fabriccore.FirstUnreached(localOnly, s.earlier, s.f.code.IsAncestor)
 }
 
 // readWarpIndex reads the entries of the correspondence index.

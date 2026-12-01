@@ -165,8 +165,7 @@ func TestDetectWarpPollution_LymTrackedAsRestorable(t *testing.T) {
 }
 
 // TestDetectWarpPollution_ScanErrorIsNonFatal checks that a detectWarpPollution failure does not fail Status.
-// The pair still comes back with a synthetic "<scan error: ...>" pollution entry that has an empty Remedy.
-// The empty Remedy alone signals that no automated remedy applies.
+// The pair still comes back with exactly one pollution entry recording the failed scan.
 func TestDetectWarpPollution_ScanErrorIsNonFatal(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -198,15 +197,8 @@ func TestDetectWarpPollution_ScanErrorIsNonFatal(t *testing.T) {
 		t.Fatal("Status returned no pairs")
 	}
 
-	pollution := result.Pairs[0].Pollution
-	if len(pollution) != 1 {
-		t.Fatalf("Pollution = %+v; want exactly one synthetic scan-error entry", pollution)
-	}
-	if !strings.Contains(pollution[0].Path, "<scan error:") {
-		t.Errorf("Pollution[0].Path = %q; want it to contain the scan-error marker", pollution[0].Path)
-	}
-	if pollution[0].Remedy != "" {
-		t.Errorf("Pollution[0].Remedy = %q; want empty for a scan-error entry", pollution[0].Remedy)
+	if pollution := result.Pairs[0].Pollution; len(pollution) != 1 {
+		t.Fatalf("Pollution = %+v; want exactly one scan-error entry", pollution)
 	}
 }
 

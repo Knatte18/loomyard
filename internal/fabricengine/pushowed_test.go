@@ -1,4 +1,4 @@
-// pushowed_test.go pins IsPushOwed, the classification a pusher retries an owed push by.
+// pushowed_test.go pins that IsPushOwed feeds the core's owed-push rule from the errors a push returns.
 
 package fabricengine_test
 
@@ -28,6 +28,11 @@ func TestIsPushOwed(t *testing.T) {
 		want bool
 	}{
 		{"PushLockBusy", fmt.Errorf("lock held: %w", fabricengine.ErrPushLockBusy), true},
+		{"BareTeardownRefusal", fmt.Errorf("pair is being removed: %w", fabricengine.ErrPairPushRunning), false},
+		{"HandedOver", fmt.Errorf("pushing: %w", fabricengine.ErrHandedOver), false},
+		{"TakeoverPassOwed", fmt.Errorf("pushing: %w", fabricengine.ErrTakeoverPassOwed), true},
+		{"TakeoversError", &fabricengine.TakeoversError{Takeovers: []*fabricengine.TakeoverError{{Slug: "run"}}}, false},
+		{"Nil", nil, false},
 		{"OwedFailuresJoined", errors.Join(
 			failedWithClass(fabriclayout.PushFailureTransport, errors.New("code")),
 			failedWithClass(fabriclayout.PushFailureDeferred, errors.New("records")),
@@ -36,11 +41,6 @@ func TestIsPushOwed(t *testing.T) {
 			failedWithClass(fabriclayout.PushFailureTransport, errors.New("code")),
 			failedWithClass(fabriclayout.PushFailureNotFastForward, gitrepo.ErrPushRejected),
 		), false},
-		{"BareTeardownRefusal", fmt.Errorf("pair is being removed: %w", fabricengine.ErrPairPushRunning), false},
-		{"HandedOver", fmt.Errorf("pushing: %w", fabricengine.ErrHandedOver), false},
-		{"TakeoverPassOwed", fmt.Errorf("pushing: %w", fabricengine.ErrTakeoverPassOwed), true},
-		{"TakeoversError", &fabricengine.TakeoversError{Takeovers: []*fabricengine.TakeoverError{{Slug: "run"}}}, false},
-		{"Nil", nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

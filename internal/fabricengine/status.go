@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -108,27 +109,14 @@ func (t *Topology) Status(l *lymcwd.Location) (StatusResult, error) {
 		pair.JunctionHealthy = junctionHealthy
 		pair.JunctionReason = junctionReason
 
-		// The verdict combines branch correspondence with junction health, and the first failing check sets DriftReason.
-		expectedWeftBranch := fabriclayout.RecordsBranchName(warpBranch)
-		switch {
-		case weftBranch != expectedWeftBranch:
-			pair.InSync = false
-			pair.DriftReason = fmt.Sprintf("warp on %s, weft on %s (want %s)", warpBranch, weftBranch, expectedWeftBranch)
-		case !junctionHealthy:
-			pair.InSync = false
-			pair.DriftReason = junctionReason
-		default:
-			pair.InSync = true
-		}
+		pair.InSync, pair.DriftReason = fabriccore.JudgePairSync(warpBranch, weftBranch, junctionHealthy, junctionReason)
 
 		// Scan the warp index for _lym paths, scoped through this pair's anchor.
 		// A subpath-anchored hub tracks its content under <anchor>/_lym, which a root-relative pathspec never matches.
 		pollution, pollErr := detectWarpPollution(warpPath, warpLayout.AnchorRel)
 		if pollErr != nil {
 			// A scan failure does not abort Status. It is recorded inline, and its Remedy stays empty.
-			pair.Pollution = append(pair.Pollution, fabriclayout.PollutionEntry{
-				Path: fmt.Sprintf("<scan error: %v>", pollErr),
-			})
+			pair.Pollution = append(pair.Pollution, fabriccore.ScanFailurePollution(pollErr))
 		} else {
 			pair.Pollution = pollution
 		}

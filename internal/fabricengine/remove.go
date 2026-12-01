@@ -617,13 +617,9 @@ func (t *Topology) removeSibling(rec *Mutations, l *lymcwd.Location, slug, weftB
 func (t *Topology) inspectPair(l *lymcwd.Location, slug string) (fabriccore.PairFacts, error) {
 	var s fabriccore.PairFacts
 	target := WorktreePath(l, slug)
-	if pathPresent(target) {
-		if isRegisteredLinkedWorktree(l, target) {
-			s.TaskWorktree = true
-		} else {
-			s.StrayPath = true
-		}
-	}
+	present := pathPresent(target)
+	kind := fabriccore.ClassifyTaskPath(present, present && isRegisteredLinkedWorktree(l, target))
+	s.TaskWorktree, s.StrayPath = kind == fabriccore.TaskPathWorktree, kind == fabriccore.TaskPathStray
 	s.SiblingWorktree = pathPresent(RecordsWorktreePath(l, slug))
 
 	warpBranch, err := t.PairTaskBranch(l, slug)
@@ -821,12 +817,12 @@ func presentRecordPaths(l *lymcwd.Location, slug string) (anchorRel string, pres
 	if err != nil {
 		return "", nil, fmt.Errorf("load the record pathspec: %w", err)
 	}
+	existing := make(map[string]bool, len(names))
 	for _, name := range names {
-		if _, err := os.Lstat(filepath.Join(weftTarget, pairLoc.AnchorRel, name)); err == nil {
-			present = append(present, name)
-		}
+		_, err := os.Lstat(filepath.Join(weftTarget, pairLoc.AnchorRel, name))
+		existing[name] = err == nil
 	}
-	return pairLoc.AnchorRel, present, nil
+	return pairLoc.AnchorRel, fabriccore.RecordPathsPresent(names, existing), nil
 }
 
 // commitRecordsPathsTry commits relPaths in the weft worktree at weftPath under one try-acquire of the weft write lock.
@@ -1042,14 +1038,13 @@ func isRegisteredLinkedWorktree(l *lymcwd.Location, target string) bool {
 // the answer guards refusals, and an unlistable repository must keep refusing.
 func PairWorktreeStands(l *lymcwd.Location, slug string) bool {
 	target := WorktreePath(l, slug)
-	if !pathPresent(target) {
-		return false
+	present := pathPresent(target)
+	registered := false
+	if present {
+		entries, err := List(l.WorktreePath())
+		registered = err != nil || fabriccore.WorktreeListsLinked(entries, target)
 	}
-	entries, err := List(l.WorktreePath())
-	if err != nil {
-		return true
-	}
-	return listsLinkedWorktree(entries, target)
+	return fabriccore.ClassifyTaskPath(present, registered) == fabriccore.TaskPathWorktree
 }
 
 // isRegisteredLinkedWorktreeIn reports whether target is one of the registered linked worktrees of the repo at repoDir.
@@ -1063,19 +1058,5 @@ func isRegisteredLinkedWorktreeIn(repoDir, target string) bool {
 	if err != nil {
 		return false
 	}
-	return listsLinkedWorktree(entries, target)
-}
-
-// listsLinkedWorktree reports whether entries, the worktree list of a repository, holds target as a linked worktree.
-func listsLinkedWorktree(entries []fabriclayout.WorktreeEntry, target string) bool {
-	cleanTarget := filepath.Clean(target)
-	for _, entry := range entries {
-		if entry.Main {
-			continue
-		}
-		if filepath.Clean(filepath.FromSlash(entry.Path)) == cleanTarget {
-			return true
-		}
-	}
-	return false
+	return fabriccore.WorktreeListsLinked(entries, target)
 }

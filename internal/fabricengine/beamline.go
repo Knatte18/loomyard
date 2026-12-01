@@ -5,12 +5,11 @@ package fabricengine
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -40,7 +39,7 @@ type LineCommit struct {
 // An empty parentBranch, meaning a pair with no origin record, is refused.
 // The error names the way forward: make the beam through `lym beam create`.
 func BeamLineCommits(l *lymcwd.Location, parentBranch string) ([]LineCommit, error) {
-	if parentBranch == "" {
+	if fabriccore.BeamLineRefusalFor(parentBranch) == fabriccore.BeamLineNoParentBranch {
 		return nil, errors.New("the beam's pair records no parent branch to measure its commits from; way forward: make the beam through \"lym beam create\", which records its parent branch")
 	}
 	repo := gitrepo.New(l.WorktreePath())
@@ -86,7 +85,7 @@ func BeamLineCommits(l *lymcwd.Location, parentBranch string) ([]LineCommit, err
 			Message:     commit.Message,
 			Parents:     commit.Parents,
 			Committed:   commit.Committed,
-			RecordsOnly: len(detail.Paths) > 0 && !slices.ContainsFunc(detail.Paths, func(path string) bool { return !strings.HasPrefix(path, lymPrefix) }),
+			RecordsOnly: fabriccore.CommitRecordsOnly(detail.Paths, lymPrefix),
 		})
 	}
 	// Log answers newest first.
@@ -109,29 +108,16 @@ func BeamCommitsPast(l *lymcwd.Location, parentBranch, mergedHead string) ([]str
 	if err != nil {
 		return nil, err
 	}
-	past := line
+	entries := make([]fabriccore.BeamLineEntry, len(line))
 	for i, commit := range line {
-		if commit.SHA == mergedHead {
-			past = line[i+1:]
-			break
+		entries[i] = fabriccore.BeamLineEntry{
+			SHA:         commit.SHA,
+			Message:     commit.Message,
+			Parents:     commit.Parents,
+			RecordsOnly: commit.RecordsOnly,
 		}
 	}
-	var lacking []string
-	for _, commit := range past {
-		if commit.RecordsOnly {
-			continue
-		}
-		if len(commit.Parents) > 1 {
-			fromParent, err := pair.IsAncestor(commit.Parents[1], "refs/heads/"+parentBranch)
-			if err != nil {
-				return nil, err
-			}
-			if fromParent {
-				continue
-			}
-		}
-		subject, _, _ := strings.Cut(commit.Message, "\n")
-		lacking = append(lacking, fmt.Sprintf("%.7s %s", commit.SHA, subject))
-	}
-	return lacking, nil
+	return fabriccore.CommitsPastMergedHead(entries, mergedHead, func(sha string) (bool, error) {
+		return pair.IsAncestor(sha, "refs/heads/"+parentBranch)
+	})
 }

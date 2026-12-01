@@ -222,7 +222,8 @@ func unpushedTransitionSlugs(weftPath string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		slugs = append(slugs, trailerValue(detail.Message, fabriclayout.TransitionTrailerKey))
+		slug, _ := fabriccore.TrailerValue(detail.Message, fabriclayout.TransitionTrailerKey)
+		slugs = append(slugs, slug)
 	}
 	return slugs, nil
 }

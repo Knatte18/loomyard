@@ -108,14 +108,16 @@ func (f *Fabric) commit(files []string, msg string, snapshotTags []string, trail
 	if err != nil {
 		return fabriclayout.CommitResult{}, err
 	}
-	if recordExists {
+	var foreignProbes fabriccore.ForeignProbes
+	if !recordExists {
+		if foreignProbes, err = f.readForeignProbes(); err != nil {
+			return fabriclayout.CommitResult{}, err
+		}
+	}
+	switch fabriccore.CommitGuard(recordExists, foreignProbes) {
+	case fabriccore.CommitRefusalMergeInProgress:
 		return fabriclayout.CommitResult{}, &ErrMergeInProgress{}
-	}
-	foreignProbes, err := f.readForeignProbes()
-	if err != nil {
-		return fabriclayout.CommitResult{}, err
-	}
-	if foreignProbes.Present() {
+	case fabriccore.CommitRefusalForeignMergeState:
 		return fabriclayout.CommitResult{}, &ErrForeignMergeState{}
 	}
 

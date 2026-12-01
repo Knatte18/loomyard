@@ -180,13 +180,11 @@ func (s *codeTipSettleSteps) readTransitions() error {
 	}
 	s.facts.HasUpstream = true
 	for _, commit := range commits {
-		if trailerValue(commit.Message, fabriclayout.TransitionTrailerKey) != slug {
+		if run, _ := fabriccore.TrailerValue(commit.Message, fabriclayout.TransitionTrailerKey); run != slug {
 			continue
 		}
-		s.facts.Transitions = append(s.facts.Transitions, fabriccore.CodeTipTransition{
-			SHA:     commit.SHA,
-			WarpSHA: trailerValue(commit.Message, fabriclayout.WarpSHATrailerKey),
-		})
+		warpSHA, _ := fabriccore.TrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
+		s.facts.Transitions = append(s.facts.Transitions, fabriccore.CodeTipTransition{SHA: commit.SHA, WarpSHA: warpSHA})
 		if len(s.facts.Transitions) == 2 {
 			break
 		}

@@ -109,7 +109,7 @@ func anchorNamePathspecs(anchor string, names []string) []string {
 	var specs []string
 	for _, name := range names {
 		if name != lymdirs.DotLymDirName {
-			specs = append(specs, anchorJoin(anchor, name))
+			specs = append(specs, fabriccore.AnchorJoin(anchor, name))
 		}
 	}
 	return specs

@@ -400,26 +400,19 @@ func cloneRepo(url, dest string) error {
 // Without this check the caller would wire every junction and record the anchor and binding.
 // It would then report success for a hub that can never work.
 //
-// The refusal is narrow.
-// An unborn warp HEAD is legitimate elsewhere.
-// A warp remote with no branches at all is the empty-remote bootstrap, and the check must not touch it.
-// Only the conjunction of unborn locally and at least one remote branch is refused.
-//
+// The branches are listed only when HEAD is unborn.
 // An enumeration failure answers no refusal, so the check never adds a new way for a clone to fail.
 func refuseUncheckedOutWarpClone(warpWorktreePath, warpURL string) error {
-	if _, headErr := gitrepo.New(warpWorktreePath).CurrentSHA(); headErr == nil {
-		return nil
+	_, headErr := gitrepo.New(warpWorktreePath).CurrentSHA()
+	headBorn := headErr == nil
+	var branches []string
+	if !headBorn {
+		listed, listErr := gitexec.Run([]string{"branch", "--remotes", "--format=%(refname:short)"}, warpWorktreePath)
+		if listErr == nil {
+			branches = strings.Fields(listed)
+		}
 	}
-
-	remoteBranches, listErr := gitexec.Run([]string{"branch", "--remotes", "--format=%(refname:short)"}, warpWorktreePath)
-	if listErr != nil || strings.TrimSpace(remoteBranches) == "" {
-		return nil
-	}
-
-	return fmt.Errorf(
-		"warp repo %s cloned with nothing checked out: its default branch (remote HEAD) names a ref that does not exist, while the remote does carry branches (%s) — point the remote's HEAD at a real branch (`git remote set-head origin --auto` against a working clone, or the repo host's default-branch setting) and re-run `lym fabric clone`",
-		warpURL, strings.Join(strings.Fields(remoteBranches), ", "),
-	)
+	return fabriccore.UncheckedOutWarpCloneRefusal(headBorn, branches, warpURL)
 }
 
 // resetHub implements --reset: it removes an existing hub at hubPath, but only once it has
@@ -891,42 +884,4 @@ func AbandonSeededClone(res CloneResult, rec *Mutations, cause error) error {
 	}
 	rerun := fmt.Errorf("%w; way forward: run the same `lym fabric clone --single-repo` again", cause)
 	return teardownHub(rec, res.seed.container, res.seed.hubPath, res.seed.hubTok, rerun)
-}
-
-// DeriveWarpName extracts the warp repository basename from a raw URL or file path.
-//
-// It trims any trailing slash or backslash.
-// It then takes the final segment after splitting on forward slash, backslash, and colon.
-// Those separators cover HTTPS URLs, file paths, and SCP-form URLs like git@github.com:user/repo.git.
-// A single trailing .git extension is stripped if present.
-// It returns an empty string if no basename can be extracted or if the URL contains no path segments.
-//
-// Examples:
-//
-//   - "https://github.com/u/repo.git" → "repo"
-//   - "https://github.com/u/repo" → "repo"
-//   - "git@github.com:u/repo.git" → "repo"
-//   - "https://github.com/u/repo/" → "repo"
-//   - "C:\path\to\repo.git" → "repo"
-//   - "" → ""
-func DeriveWarpName(rawURL string) string {
-	rawURL = strings.TrimSuffix(rawURL, "/")
-	rawURL = strings.TrimSuffix(rawURL, "\\")
-
-	// The same split handles HTTPS URLs, file paths, and SCP-form URLs.
-	var parts []string
-	for _, seg := range strings.FieldsFunc(rawURL, func(r rune) bool { return r == '/' || r == '\\' || r == ':' }) {
-		if seg != "" {
-			parts = append(parts, seg)
-		}
-	}
-
-	if len(parts) == 0 {
-		return ""
-	}
-
-	name := parts[len(parts)-1]
-	name = strings.TrimSuffix(name, ".git")
-
-	return name
 }

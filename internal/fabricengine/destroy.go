@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
@@ -1373,7 +1374,7 @@ func finishGitWorktreeRemoval(rec *Mutations, repoDir, container, target string,
 		// An unlistable repository proves nothing about target, so target is treated as registered.
 		// The recursive delete needs proof that git dropped the registration.
 		entries, listErr := List(repoDir)
-		if listErr != nil || listsLinkedWorktree(entries, target) {
+		if listErr != nil || fabriccore.WorktreeListsLinked(entries, target) {
 			return gitErr
 		}
 	}
@@ -1415,7 +1416,7 @@ func (t *Topology) RemoveStrayTaskPath(l *lymcwd.Location, slug string) (bool, e
 	if err != nil {
 		return false, fmt.Errorf("list the worktrees to judge %s: %w", target, err)
 	}
-	if listsLinkedWorktree(entries, target) {
+	if fabriccore.WorktreeListsLinked(entries, target) {
 		return false, fmt.Errorf("%s is a registered worktree, so it is a pair to remove and not a stray directory", target)
 	}
 	if pathPresent(filepath.Join(target, ".git")) {
@@ -1451,7 +1452,7 @@ func ignoredTaskPathDeletable(l *lymcwd.Location, target string) bool {
 	if err != nil {
 		return keep(fmt.Errorf("list the worktrees: %w", err))
 	}
-	if listsLinkedWorktree(entries, target) {
+	if fabriccore.WorktreeListsLinked(entries, target) {
 		return false
 	}
 	files, holdsRepository, err := filesUnderTaskPath(target)
@@ -1674,7 +1675,7 @@ func updateRemoteBranch(rec *Mutations, req remoteBranchUpdateRequest) error {
 	err = req.repo.UpdateRemoteBranchLeased(req.remote, req.branch, req.sha, req.leaseSHA, gitrepo.RefNamespace{})
 	switch {
 	case errors.Is(err, gitrepo.ErrLeaseRejected):
-		return &leaseLostError{message: fmt.Sprintf("the remote task branch %s moved while this reset ran, so it may now hold commits this checkout lacks; %s", req.branch, remoteDivergenceWayForward(req.remote, req.branch))}
+		return &leaseLostError{message: fmt.Sprintf("the remote task branch %s moved while this reset ran, so it may now hold commits this checkout lacks; %s", req.branch, fabriccore.RemoteDivergenceWayForward(req.remote, req.branch))}
 	case err != nil:
 		return fmt.Errorf("moving the remote task branch %s to %s failed: %w; way forward: re-run this reset once the remote is reachable", req.branch, req.sha, err)
 	}
@@ -1693,15 +1694,6 @@ func (e *leaseLostError) Error() string { return e.message }
 
 // Unwrap returns gitrepo.ErrLeaseRejected.
 func (e *leaseLostError) Unwrap() error { return gitrepo.ErrLeaseRejected }
-
-// remoteDivergenceWayForward returns the way forward for a remote task branch holding commits the checkout lacks.
-// It offers the `ours` merge for the run's own abandoned commits, because it takes no content and cannot conflict.
-// It never offers a plain merge.
-func remoteDivergenceWayForward(remote, branch string) string {
-	return fmt.Sprintf("way forward: if those commits are this run's own abandoned work, run `git merge --strategy ours %s/%s` in the task worktree, "+
-		"which takes no content and cannot conflict, then re-run this reset, which rewinds both the checkout and the remote task branch and discards what the merge brought in; "+
-		"if they may be someone else's work, do not re-run this reset, which would discard them, and leave the rewind to the operator", remote, branch)
-}
 
 // seedPushHook is called with the origin ref about to be pushed, before each push of pushCloneSeed.
 // It is nil in production; a test sets it to move origin between the two pushes.
@@ -2311,20 +2303,23 @@ func DropLocal(rec *Mutations, l *lymcwd.Location, slug string) (res DropLocalRe
 	}
 	var plans []dropLocalPlan
 	for _, target := range targets {
-		// A detached pair is left whole: a reset would move its detached HEAD and not the task branch.
-		if target.prime || target.slug != slug || target.detached {
-			continue
-		}
 		repo := gitrepo.New(target.worktree)
-		tip, err := repo.CurrentSHA()
+		var tip string
+		var localOnly []string
+		acts, err := fabriccore.DropLocalActsOn(fabriccore.DropLocalPair{Prime: target.prime, Slug: target.slug, Detached: target.detached}, slug, func() (int, error) {
+			var err error
+			if tip, err = repo.CurrentSHA(); err != nil {
+				return 0, err
+			}
+			if localOnly, err = repo.CommitsNotIn(tip, target.tracking); err != nil {
+				return 0, err
+			}
+			return len(localOnly), nil
+		})
 		if err != nil {
 			return res, err
 		}
-		localOnly, err := repo.CommitsNotIn(tip, target.tracking)
-		if err != nil {
-			return res, err
-		}
-		if len(localOnly) == 0 {
+		if !acts {
 			continue
 		}
 		if target.side == fabriclayout.RepoRecords {
@@ -2732,31 +2727,36 @@ func (f *Fabric) ResetPairCode(rec *Mutations, sha, parentBranch string, ownPath
 // It refuses when the remote branch holds commits that HEAD lacks.
 // It reports whether it updated the remote branch.
 func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, parentBranch string, opts SyncOptions) (moved bool, err error) {
-	if opts.SkipPush {
-		return false, nil
-	}
-
-	tip, remoteOnly, err := f.RemoteOnlyCommits()
+	var facts fabriccore.RemoteResetFacts
+	var branch string
+	action, err := fabriccore.DecideRemoteReset(opts.SkipPush, func() (fabriccore.RemoteResetFacts, error) {
+		var err error
+		facts.OriginTip, facts.OriginOnly, err = f.RemoteOnlyCommits()
+		if err != nil {
+			return facts, fmt.Errorf("cannot read the remote task branch: %w; way forward: re-run this reset once the remote is reachable", err)
+		}
+		if facts.OriginTip == "" {
+			return facts, nil
+		}
+		if branch, err = f.code.CurrentBranch(); err != nil {
+			return facts, fmt.Errorf("cannot read the task branch: %w", err)
+		}
+		if len(facts.OriginOnly) > 0 {
+			return facts, nil
+		}
+		if facts.PastTip, err = f.code.CommitsNotIn(facts.OriginTip, sha); err != nil {
+			return facts, fmt.Errorf("cannot compare the remote task branch with %s: %w", sha, err)
+		}
+		return facts, nil
+	})
 	if err != nil {
-		return false, fmt.Errorf("cannot read the remote task branch: %w; way forward: re-run this reset once the remote is reachable", err)
+		return false, err
 	}
-	if tip == "" {
+	switch action {
+	case fabriccore.RemoteResetSkip:
 		return false, nil
-	}
-	branch, err := f.code.CurrentBranch()
-	if err != nil {
-		return false, fmt.Errorf("cannot read the task branch: %w", err)
-	}
-	if len(remoteOnly) > 0 {
-		return false, fmt.Errorf("the remote task branch %s holds commits this checkout lacks:\n%s\n%s", branch, f.describeCommits(remoteOnly), remoteDivergenceWayForward(originRemoteName, branch))
-	}
-
-	beyondSHA, err := f.code.CommitsNotIn(tip, sha)
-	if err != nil {
-		return false, fmt.Errorf("cannot compare the remote task branch with %s: %w", sha, err)
-	}
-	if len(beyondSHA) == 0 {
-		return false, nil
+	case fabriccore.RemoteResetRefuse:
+		return false, fmt.Errorf("the remote task branch %s holds commits this checkout lacks:\n%s\n%s", branch, f.describeCommits(facts.OriginOnly), fabriccore.RemoteDivergenceWayForward(originRemoteName, branch))
 	}
 
 	err = updateRemoteBranch(rec, remoteBranchUpdateRequest{
@@ -2766,7 +2766,7 @@ func (f *Fabric) moveRemoteTaskBranch(rec *Mutations, req pathRequest, sha, pare
 		branch:       branch,
 		parentBranch: parentBranch,
 		sha:          sha,
-		leaseSHA:     tip,
+		leaseSHA:     facts.OriginTip,
 	})
 	return err == nil, err
 }

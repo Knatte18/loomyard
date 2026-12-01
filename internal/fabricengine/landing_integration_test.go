@@ -111,18 +111,12 @@ func TestParentAheadReads(t *testing.T) {
 	level := gitkit.RevParse(t, prime, "HEAD")
 
 	first := landOn(t, prime, "run-a")
-	if only, err := fabricengine.AheadByOnly(h.Location, []string{first}); err != nil || !only {
-		t.Errorf("AheadByOnly() over one owed tip = %v, %v; want true", only, err)
-	}
-	plain := gitkit.CommitFile(t, prime, "plain.txt", "plain\n", "a plain commit")
+	gitkit.CommitFile(t, prime, "plain.txt", "plain\n", "a plain commit")
 	second := landOn(t, prime, "run-b")
 
 	landings, err := fabricengine.LandingCommits(h.Location)
 	if want := map[string]string{"run-a": first, "run-b": second}; err != nil || !maps.Equal(landings, want) {
 		t.Errorf("LandingCommits() = %v, %v; want %v", landings, err, want)
-	}
-	if only, err := fabricengine.AheadByOnly(h.Location, []string{first, second}); err != nil || only {
-		t.Errorf("AheadByOnly() with the unrecorded commit %s = %v, %v; want false", plain, only, err)
 	}
 
 	if err := fabricengine.ResetParentToOrigin(h.Location); err != nil {

@@ -120,11 +120,8 @@ func (s *cloneSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapsho
 func (s *cloneSteps) readArgs() {
 	cwd := s.facts.Cwd
 	// git started in a directory that is not there fails as if git itself were missing, so the directory is named here.
-	if info, err := os.Stat(cwd); err != nil {
-		s.facts.DirErr = fmt.Errorf("the directory the hub is created in cannot be read: %w; way forward: create it, or pass --into an existing directory", err)
-	} else if !info.IsDir() {
-		s.facts.DirErr = fmt.Errorf("%s, where the hub is created, is not a directory; way forward: pass --into an existing directory", cwd)
-	}
+	info, statErr := os.Stat(cwd)
+	s.facts.DirErr = fabriccore.CloneDirectoryRefusal(cwd, statErr, statErr == nil && info.IsDir())
 
 	// A structurally impossible anchor is refused before teardown is the only way out.
 	// An absolute or escaping subpath would pass the later existence probe in the cloned warp:
@@ -157,7 +154,7 @@ func (s *cloneSteps) readHub() {
 	default:
 		url = s.facts.Binding
 	}
-	name := DeriveWarpName(url)
+	name := fabriccore.DeriveWarpName(url)
 	s.facts.Name = name
 	if name == "" {
 		return

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -115,24 +116,6 @@ func parseWorktreePorcelain(out string) ([]fabriclayout.WorktreeEntry, error) {
 	return entries, nil
 }
 
-// matchParentBranch returns the path of the first live (non-Prunable) entry whose Branch equals parentBranch.
-// The path is normalized via filepath.FromSlash.
-// A Prunable entry is skipped before its branch is checked, so it never matches.
-// A match on the caller's own branch is an ordinary match: refusing it is the caller's policy.
-// Main plays no role in matching.
-// Returns ("", false) when no live entry matches.
-func matchParentBranch(entries []fabriclayout.WorktreeEntry, parentBranch string) (path string, ok bool) {
-	for _, entry := range entries {
-		if entry.Prunable {
-			continue
-		}
-		if entry.Branch == parentBranch {
-			return filepath.FromSlash(entry.Path), true
-		}
-	}
-	return "", false
-}
-
 // OpenParent opens the Fabric paired with parentBranch.
 // It lists l's hub worktrees, finds the live one on parentBranch, resolves its path as a worktree root, and opens it.
 // It performs no wiring and creates nothing.
@@ -146,7 +129,7 @@ func OpenParent(l *lymcwd.Location, parentBranch string) (*Fabric, error) {
 		return nil, fmt.Errorf("fabricengine: open parent fabric for branch %q: %w", parentBranch, err)
 	}
 
-	matchPath, ok := matchParentBranch(entries, parentBranch)
+	matchPath, ok := fabriccore.LiveWorktreeOnBranch(entries, parentBranch)
 	if !ok {
 		return nil, fmt.Errorf("fabricengine: no live pair for parent branch %q", parentBranch)
 	}

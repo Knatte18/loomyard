@@ -1,5 +1,5 @@
 // openparent_integration_test.go covers OpenParent end to end against real hubforge fixtures.
-// Its cases are: the happy path; a branch with no live pair; a missing parent weft sibling;
+// Its cases are: the happy path; a missing parent weft sibling;
 // a prunable parent directory removed without pruning; and a resolve-time failure.
 
 package fabricengine_test
@@ -60,26 +60,6 @@ func TestOpenParent_HappyPath(t *testing.T) {
 	}
 }
 
-// TestOpenParent_NoLivePairForBranch asserts that OpenParent errors when the branch has no live worktree.
-// The error must name the branch.
-//
-//testtiming:keep OpenParent naming the branch when it has no live worktree at all; coverage of its blocks by other tests does not show an assertion of this
-func TestOpenParent_NoLivePairForBranch(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	gitkit.MustRun(t, h.PrimeWorktree(), "git", "branch", "orphan-branch")
-
-	_, err := fabricengine.OpenParent(h.Location, "orphan-branch")
-	if err == nil {
-		t.Fatal("OpenParent() error = nil; want error naming the branch")
-	}
-	if !strings.Contains(err.Error(), "orphan-branch") {
-		t.Errorf("OpenParent() error = %q; want substring %q", err.Error(), "orphan-branch")
-	}
-}
-
 // TestOpenParent_ParentSiblingMissing asserts OpenParent errors when the hub's own weft sibling is deleted.
 // The error must be a *fabricengine.ErrMissingPath naming that sibling, and the task pair must stay untouched.
 func TestOpenParent_ParentSiblingMissing(t *testing.T) {
@@ -112,7 +92,7 @@ func TestOpenParent_ParentSiblingMissing(t *testing.T) {
 
 // TestOpenParent_PrunableParentDirRemoved asserts a pair deleted without pruning:
 // OpenParent reports "no live pair" naming the branch, never a *fabricengine.ErrMissingPath.
-// matchParentBranch skips the prunable entry before it is opened, so no ErrMissingPath can arise.
+// The prunable entry is skipped before it is opened, so it is never reported as a broken pair.
 //
 //testtiming:keep a deleted but unpruned pair reporting "no live pair" naming the branch and never an *ErrMissingPath; coverage of its blocks by other tests does not show an assertion of this
 func TestOpenParent_PrunableParentDirRemoved(t *testing.T) {
@@ -135,7 +115,7 @@ func TestOpenParent_PrunableParentDirRemoved(t *testing.T) {
 	}
 	var missingPath *fabricengine.ErrMissingPath
 	if errors.As(err, &missingPath) {
-		t.Errorf("OpenParent() error unwraps to *ErrMissingPath; want a plain \"no live pair\" error, since the prunable entry must never be reported as a broken pair")
+		t.Errorf("OpenParent() error unwraps to *ErrMissingPath; want a plain error, since the prunable entry must never be reported as a broken pair")
 	}
 }
 

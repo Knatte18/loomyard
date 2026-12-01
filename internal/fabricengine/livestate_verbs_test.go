@@ -84,6 +84,7 @@ import (
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -950,7 +951,7 @@ func cloneHubResetNonHubCase() VerbCase {
 
 			cwd := tb.TempDir()
 			const warpURL = "https://example.invalid/verb-reset-non-hub.git"
-			name := fabricengine.DeriveWarpName(warpURL)
+			name := fabriccore.DeriveWarpName(warpURL)
 			hubPath := fabriclayout.HubPath(cwd, name)
 			if err := os.MkdirAll(hubPath, 0o755); err != nil {
 				tb.Fatalf("mkdir %s: %v", hubPath, err)

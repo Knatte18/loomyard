@@ -58,20 +58,20 @@ func PrimeCodeRefusalStands(prime *lymcwd.Location) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var refused []string
+	var codeRecords []fabriclayout.FailedPush
 	for _, record := range records {
 		if record.Repo == fabriclayout.RepoCode && !fabriccore.IsOwedClass(record.Class) {
-			refused = append(refused, record.Branch)
+			codeRecords = append(codeRecords, record)
 		}
 	}
-	if len(refused) == 0 {
+	if len(codeRecords) == 0 {
 		return false, nil
 	}
 	branch, err := gitrepo.New(prime.WorktreePath()).CurrentBranch()
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the code branch of %s: %w", prime.WorktreePath(), err)
 	}
-	return slices.Contains(refused, branch), nil
+	return fabriccore.RefusedPushStands(codeRecords, "", branch), nil
 }
 
 // ClearPrimeCodeRefusal removes the failed-push record of the prime's code branch, and does nothing when none exists.
@@ -83,15 +83,9 @@ func ClearPrimeCodeRefusal(prime *lymcwd.Location) error {
 	return ClearPushFailure(prime.HubPath, fabriclayout.RepoCode, branch)
 }
 
-// branchCommit is one commit of a first-parent chain.
-type branchCommit struct {
-	sha     string
-	message string
-}
-
 // commitsPastUpstream returns the first-parent commits of branch past its tracking ref, newest first.
 // tracked is false for a branch with no tracking ref, which lists none.
-func commitsPastUpstream(dir, branch string) (commits []branchCommit, tracked bool, err error) {
+func commitsPastUpstream(dir, branch string) (commits []fabriccore.LogCommit, tracked bool, err error) {
 	upstream, ok, err := gitrepo.New(dir).Upstream(branch)
 	if err != nil || !ok {
 		return nil, false, err
@@ -105,16 +99,16 @@ func commitsPastUpstream(dir, branch string) (commits []branchCommit, tracked bo
 
 // firstParentLog returns the commits the revision range rev lists along first parents in the repository at dir.
 // The newest commit comes first.
-func firstParentLog(dir, rev string) ([]branchCommit, error) {
+func firstParentLog(dir, rev string) ([]fabriccore.LogCommit, error) {
 	out, err := gitexec.Run([]string{"log", "--first-parent", "-z", "--format=%H%n%B", rev, "--"}, dir)
 	if err != nil {
 		return nil, err
 	}
-	var commits []branchCommit
+	var commits []fabriccore.LogCommit
 	for _, entry := range strings.Split(out, "\x00") {
 		sha, message, _ := strings.Cut(strings.TrimLeft(entry, "\n"), "\n")
 		if sha != "" {
-			commits = append(commits, branchCommit{sha: sha, message: message})
+			commits = append(commits, fabriccore.LogCommit{SHA: sha, Message: message})
 		}
 	}
 	return commits, nil
@@ -127,14 +121,7 @@ func landingCommitsOn(dir, branch string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	landings := map[string]string{}
-	for _, commit := range commits {
-		run := trailerValue(commit.message, fabriclayout.LandingTrailerKey)
-		if _, seen := landings[run]; run != "" && !seen {
-			landings[run] = commit.sha
-		}
-	}
-	return landings, nil
+	return fabriccore.LandingsByRun(commits), nil
 }
 
 // LandingCommits returns the landing commits of the branch checked out at l that origin's tracking ref lacks.
@@ -225,9 +212,7 @@ func AheadByOnly(l *lymcwd.Location, tips []string) (bool, error) {
 	if err != nil || !tracked {
 		return false, err
 	}
-	return !slices.ContainsFunc(commits, func(commit branchCommit) bool {
-		return !slices.Contains(tips, commit.sha)
-	}), nil
+	return fabriccore.OnlyTips(commits, tips), nil
 }
 
 // KeepHeldRecords keeps commit, a records commit of the run slug, under a local ref of the records repository of pair.

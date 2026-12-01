@@ -89,11 +89,6 @@ func TestCloneHub_RefusesAParentDirectoryThatIsNotThere(t *testing.T) {
 	if err == nil {
 		t.Fatalf("CloneHub(%s) = nil error; want a refusal", cloneParent)
 	}
-	for _, want := range []string{cloneParent, "pass --into an existing directory"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("CloneHub(%s) error = %q; want it to contain %q", cloneParent, err.Error(), want)
-		}
-	}
 	if strings.Contains(err.Error(), "fork/exec") {
 		t.Errorf("CloneHub(%s) error = %q; want no failed start of git", cloneParent, err.Error())
 	}

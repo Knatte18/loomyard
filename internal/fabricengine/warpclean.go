@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -34,17 +34,8 @@ func Clean(l *lymcwd.Location, weftExempt ...string) (clean bool, reason string,
 		return false, "", statErr
 	}
 
-	var reasons []string
-	if warpReason != "" {
-		reasons = append(reasons, fmt.Sprintf("uncommitted code changes: %s", warpReason))
-	}
-	if weftReason != "" {
-		reasons = append(reasons, fmt.Sprintf("uncommitted state changes under `_lym`: %s", weftReason))
-	}
-	if len(reasons) == 0 {
-		return true, "", nil
-	}
-	return false, strings.Join(reasons, "; "), nil
+	reason = fabriccore.CleanReason(warpReason, weftReason)
+	return reason == "", reason, nil
 }
 
 // exemptPathspec returns the status pathspec that matches the whole worktree except the exempt paths.

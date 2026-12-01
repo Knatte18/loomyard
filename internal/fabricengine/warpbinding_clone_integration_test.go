@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -145,7 +146,7 @@ func TestCloneHub_UnreachableWeftIsHardError(t *testing.T) {
 		if errors.Is(err, fabricengine.ErrNoWarpBinding) {
 			t.Errorf("CloneHub() error = %v; want it not to report unbound", err)
 		}
-		noProbeResidueInParent(t, cloneParent, fabricengine.DeriveWarpName(filepath.ToSlash(warpBare)))
+		noProbeResidueInParent(t, cloneParent, fabriccore.DeriveWarpName(filepath.ToSlash(warpBare)))
 	})
 }
 

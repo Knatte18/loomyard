@@ -1,5 +1,6 @@
 // codetip_integration_test.go covers OriginCodeTip over pair fixtures whose records origin holds planted transitions.
-// It also covers the answers OriginCodeTip and HeadContains keep while their refs do not move, and replace once one does.
+// It also covers the answers OriginCodeTip and HeadContains keep while their refs do not move,
+// and the reading OriginCodeTip replaces once one does.
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
 
 package fabricengine_test
@@ -52,16 +53,6 @@ func TestOriginCodeTip(t *testing.T) {
 				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
 				p.originCommit(p.weftBranch, "fabric-note.txt", "note\n", "fabric commit\n\n"+fabriclayout.WarpSHATrailerKey+": "+held)
 				return fabriclayout.CodeTipReading{Tip: lacked, Missing: true}
-			},
-			slug,
-		},
-		{
-			"ATipWithNoCodeBranchRefFromOriginIsMissing",
-			func(t *testing.T, p *pairFixture) fabriclayout.CodeTipReading {
-				held := bareBranchTip(t, p.hub.CodeBare, p.warpBranch)
-				plantRunTransition(t, p, slug, held)
-				gitkit.Git(t, p.warpPath, "update-ref", "-d", "refs/remotes/origin/"+p.warpBranch)
-				return fabriclayout.CodeTipReading{Tip: held, Missing: true}
 			},
 			slug,
 		},
@@ -179,30 +170,6 @@ func TestOriginCodeTipReadsAgainOnceARefMoves(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestHeadContainsWalksAgainForAnotherShaOrAMovedHead asks about HEAD's commit and a side branch's commit in turn.
-// It then moves HEAD onto the side commit and asks about that commit again.
-func TestHeadContainsWalksAgainForAnotherShaOrAMovedHead(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	p := newPairFixture(t, "headmoved")
-	head := gitkit.RevParse(t, p.warpPath, "HEAD")
-	gitkit.Git(t, p.warpPath, "checkout", "-b", "side")
-	side := gitkit.CommitFile(t, p.warpPath, "warp-file.txt", "warp\n", "side code")
-	gitkit.Git(t, p.warpPath, "checkout", p.warpBranch)
-	ask := func(step, sha string, want bool) {
-		t.Helper()
-		if held, err := fabricengine.HeadContains(p.warpPath, sha); err != nil || held != want {
-			t.Errorf("HeadContains(%s) %s = (%v, %v); want (%v, nil)", sha, step, held, err, want)
-		}
-	}
-
-	ask("for HEAD's commit", head, true)
-	ask("for another sha at the same HEAD", side, false)
-	gitkit.Git(t, p.warpPath, "merge", "--ff-only", "side")
-	ask("for the same sha after HEAD moved", side, true)
 }
 
 // TestHeadContainsAnswersAnUnmovedHeadWithoutWalkingHistory asks twice whether HEAD holds its own commit.

@@ -124,7 +124,7 @@ func waitRecordsLocks(worktree string, bolt bool, opts ReconcileOptions) (releas
 	var waited time.Duration
 	for {
 		release, busy, pushHeld, err = tryRecordsLocks(worktree, bolt)
-		if err != nil || !pushHeld || waited >= opts.PushLockWait {
+		if err != nil || !fabriccore.WaitOnPushLockAgain(pushHeld, waited, opts.PushLockWait) {
 			return release, busy, pushHeld, err
 		}
 		opts.sleepFor(pushLockPoll)
@@ -183,12 +183,7 @@ func ffWorktree(rec *Mutations, worktree, originHead string) (state fabriclayout
 	if err != nil {
 		return "", nil, err
 	}
-	for _, path := range changed {
-		if slices.Contains(touched, path) {
-			dirty = append(dirty, path)
-		}
-	}
-	if len(dirty) > 0 {
+	if dirty = fabriccore.DirtyPathsOnFastForward(touched, changed); len(dirty) > 0 {
 		return fabriclayout.BranchDirty, dirty, nil
 	}
 	if err := gitrepo.New(worktree).MergeFFOnly(originHead); err != nil {

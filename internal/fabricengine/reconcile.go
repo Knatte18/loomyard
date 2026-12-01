@@ -264,10 +264,10 @@ func reconcileWarpBinding(l *lymcwd.Location) fabriccore.WarpBindingFacts {
 		Origin:             origin,
 		Recorded:           recorded,
 		RecordedFound:      found,
-		NormalizedOrigin:   normalizeWarpURL(origin),
-		NormalizedRecorded: normalizeWarpURL(recorded),
-		OriginTransport:    warpURLTransportIdentity(origin),
-		RecordedTransport:  warpURLTransportIdentity(recorded),
+		NormalizedOrigin:   fabriccore.NormalizeWarpURL(origin),
+		NormalizedRecorded: fabriccore.NormalizeWarpURL(recorded),
+		OriginTransport:    fabriccore.WarpURLTransportIdentity(origin),
+		RecordedTransport:  fabriccore.WarpURLTransportIdentity(recorded),
 	}
 }
 
@@ -469,41 +469,15 @@ func readBranch(dir string) (string, error) {
 // checkJunctionHealth reports whether every junction the warp worktree wires is a link resolving to its target.
 // When it is not, reason names the first unhealthy junction found.
 func checkJunctionHealth(warpLayout *lymcwd.Location) (bool, string) {
-	names, err := RepoWiredNames(warpLayout)
+	names, configErr := RepoWiredNames(warpLayout)
+	reason, err := fabriccore.JudgeJunctionsHealth(configErr, names, readWarpJunctionFacts(WarpJunctionsHere(warpLayout, names)))
 	if err != nil {
-		return false, fmt.Sprintf("warp junction check unavailable: cannot load fabric.yaml: %v", err)
+		return false, err.Error()
 	}
-
-	for _, j := range WarpJunctionsHere(warpLayout, names) {
-		_, err := os.Lstat(j.Link)
-		if err != nil {
-			if os.IsNotExist(err) {
-				return false, fmt.Sprintf("warp %s junction missing", j.Name)
-			}
-			return false, fmt.Sprintf("lstat error: %v", err)
-		}
-
-		isLink, err := fslink.IsLink(j.Link)
-		if err != nil || !isLink {
-			return false, fmt.Sprintf("warp %s is not a junction", j.Name)
-		}
-
-		warpResolved, err := fslink.PointsTo(j.Link)
-		if err != nil {
-			return false, fmt.Sprintf("resolve warp link: %v", err)
-		}
-
-		weftResolved, err := filepath.EvalSymlinks(filepath.Clean(j.Target))
-		if err != nil {
-			return false, fmt.Sprintf("resolve weft target: %v", err)
-		}
-
-		if filepath.Clean(warpResolved) != filepath.Clean(weftResolved) {
-			return false, fmt.Sprintf("warp %s junction points elsewhere", j.Name)
-		}
+	if reason == (fabriclayout.HealthReason{}) {
+		return true, ""
 	}
-
-	return true, ""
+	return false, "warp " + reason.Detail
 }
 
 // junctionRepointedDetail formats the Detail string of `ReconcileActionJunctionRepointed`.

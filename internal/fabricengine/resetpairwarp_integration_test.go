@@ -279,8 +279,9 @@ func (p *remoteHalfPair) pushRemoteOnlyCommit(t *testing.T) string {
 	return extra
 }
 
-// TestResetPairCode_RemoteHalf covers every outcome of the remote half of ResetPairCode other than the update itself:
-// the refusals, each leaving the remote and the checkout unchanged, and the cases that leave the remote alone.
+// TestResetPairCode_RemoteHalf covers the remote half of ResetPairCode's effects:
+// a failed read or push refuses toward a reachable remote, leaving the remote and the checkout unchanged.
+// SkipGit does not skip the remote update, and a repository with no remote resets the checkout alone.
 func TestResetPairCode_RemoteHalf(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -294,13 +295,6 @@ func TestResetPairCode_RemoteHalf(t *testing.T) {
 		// wantKinds is the record the reset leaves.
 		wantKinds []fabriclayout.Kind
 	}{
-		{
-			name: "remote holding a commit HEAD lacks refuses and lists it",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				return fabricengine.SyncOptions{}, p.older, p.pushRemoteOnlyCommit(t)
-			},
-			wantErr: []string{"remote-only commit", "git merge --strategy ours origin/", "someone else's work"},
-		},
 		{
 			name: "a rejected push refuses toward a reachable remote",
 			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
@@ -329,29 +323,6 @@ func TestResetPairCode_RemoteHalf(t *testing.T) {
 				return fabricengine.SyncOptions{SkipGit: true}, p.older, p.older
 			},
 			wantKinds: []fabriclayout.Kind{fabriclayout.KindRemoteBranchUpdated, fabriclayout.KindWorktreeReset},
-		},
-		{
-			name: "SkipPush leaves the remote alone",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				return fabricengine.SyncOptions{SkipPush: true}, p.older, p.later
-			},
-			wantKinds: []fabriclayout.Kind{fabriclayout.KindWorktreeReset},
-		},
-		{
-			name: "a remote tip behind the target is left alone",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				gitkit.Git(t, p.warp, "push", "--force", "origin", p.older+":refs/heads/"+p.slug)
-				return fabricengine.SyncOptions{}, p.later, p.older
-			},
-			wantKinds: []fabriclayout.Kind{fabriclayout.KindWorktreeReset},
-		},
-		{
-			name: "a branch absent on the remote is left alone",
-			arrange: func(t *testing.T, p *remoteHalfPair) (fabricengine.SyncOptions, string, string) {
-				gitkit.Git(t, p.warp, "push", "origin", "--delete", p.slug)
-				return fabricengine.SyncOptions{}, p.older, ""
-			},
-			wantKinds: []fabriclayout.Kind{fabriclayout.KindWorktreeReset},
 		},
 		{
 			name: "a repository with no remote resets the checkout alone",

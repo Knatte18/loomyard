@@ -64,11 +64,11 @@ func (b *Bolt) CommitWritten(message string, write func() ([]string, error), opt
 		return "", false, nil
 	}
 	repo := gitrepo.New(b.path)
-	stageable, err := stageablePaths(repo, b.path, writtenPaths)
+	verdict, err := judgeWrittenPaths(repo, b.path, writtenPaths)
 	if err != nil {
 		return "", false, err
 	}
-	return repo.StageAndCommit(message, fabriclayout.ScopedPathspec(".", stageable))
+	return repo.StageAndCommit(message, fabriclayout.ScopedPathspec(".", verdict.Stage))
 }
 
 // acquireWriteLock takes the board write lock of the Bolt's checkout, waiting while another holder has it.
@@ -84,37 +84,33 @@ func (b *Bolt) acquireWriteLock() (*lock.FileLock, error) {
 	return l, nil
 }
 
-// stageablePaths returns the paths, relative to the repo at root, that git can stage.
-// A path on disk is stageable.
-// A missing path is stageable only when HEAD's tree holds it, and then its deletion is staged.
-// git add refuses a path that matches nothing, so a missing path that HEAD does not hold is left out.
-// That covers a name a stale local manifest kept after a pull removed the file.
-// An unborn HEAD holds no path.
+// judgeWrittenPaths reads where each path, relative to the repo at root, lives and returns what the core decides of them.
+// A path on disk is looked up no further.
+// A missing path is looked up in HEAD's tree, which an unborn HEAD does not have.
 // Paths are file paths: a path HEAD holds as a directory is not recognised as held.
-func stageablePaths(repo *gitrepo.Repo, root string, paths []string) ([]string, error) {
+func judgeWrittenPaths(repo *gitrepo.Repo, root string, paths []string) (fabriccore.BoltWrittenVerdict, error) {
 	head, err := repo.CurrentSHA()
 	if err != nil && !errors.Is(err, gitrepo.ErrNoCommits) {
-		return nil, fmt.Errorf("fabricengine: resolve HEAD of %s: %w", root, err)
+		return fabriccore.BoltWrittenVerdict{}, fmt.Errorf("fabricengine: resolve HEAD of %s: %w", root, err)
 	}
-	var stageable []string
+	facts := make([]fabriccore.BoltWrittenPath, 0, len(paths))
 	for _, path := range paths {
+		fact := fabriccore.BoltWrittenPath{Path: path}
 		if _, err := os.Lstat(filepath.Join(root, path)); !errors.Is(err, fs.ErrNotExist) {
-			stageable = append(stageable, path)
-			continue
+			fact.OnDisk = true
+		} else if head != "" {
+			_, err := repo.FileAtRevision(head, filepath.ToSlash(path))
+			switch {
+			case err == nil:
+				fact.InHead = true
+			case errors.Is(err, gitrepo.ErrPathNotAtRevision):
+			default:
+				return fabriccore.BoltWrittenVerdict{}, fmt.Errorf("fabricengine: read %s at %s: %w", path, head, err)
+			}
 		}
-		if head == "" {
-			continue
-		}
-		_, err := repo.FileAtRevision(head, filepath.ToSlash(path))
-		switch {
-		case err == nil:
-			stageable = append(stageable, path)
-		case errors.Is(err, gitrepo.ErrPathNotAtRevision):
-		default:
-			return nil, fmt.Errorf("fabricengine: read %s at %s: %w", path, head, err)
-		}
+		facts = append(facts, fact)
 	}
-	return stageable, nil
+	return fabriccore.JudgeBoltWrittenPaths(facts), nil
 }
 
 // Push pushes any unpushed commits in the Bolt's repo, replaying them onto origin when origin rejects the push.
@@ -219,21 +215,17 @@ func (b *Bolt) PullThenCommitWritten(writes []BoltWrite, rec *Mutations) (res fa
 		if err != nil {
 			return res, err
 		}
-		for _, path := range paths {
-			abs := filepath.Join(b.path, path)
-			if _, err := os.Lstat(abs); errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			rec.Append(fabriclayout.KindFileWritten, abs, "")
-		}
-		stageable, err := stageablePaths(repo, b.path, paths)
+		verdict, err := judgeWrittenPaths(repo, b.path, paths)
 		if err != nil {
 			return res, err
 		}
-		if len(stageable) == 0 {
+		for _, path := range verdict.Written {
+			rec.Append(fabriclayout.KindFileWritten, filepath.Join(b.path, path), "")
+		}
+		if len(verdict.Stage) == 0 {
 			continue
 		}
-		sha, committed, err := repo.StageAndCommit(write.Message, fabriclayout.ScopedPathspec(".", stageable))
+		sha, committed, err := repo.StageAndCommit(write.Message, fabriclayout.ScopedPathspec(".", verdict.Stage))
 		if err != nil {
 			return res, err
 		}

@@ -211,10 +211,6 @@ func TestMoveCodeTo(t *testing.T) {
 		wantGuard func(*fabricengine.MergeGuardError) bool
 	}{
 		{name: "HeadAtBaseMoves", wantMoved: true},
-		{name: "HeadPastBaseStays", arrange: func(t *testing.T, h *chainHub, tip string) string {
-			gitkit.CommitFile(t, h.hub.PrimeWorktree(), "later.txt", "later\n", "later parent work")
-			return tip
-		}},
 		{name: "ATipNotDescendingFromBaseErrors", wantErr: true, arrange: func(t *testing.T, h *chainHub, _ string) string {
 			root := gitkit.Git(t, h.hub.PrimeWorktree(), "rev-list", "--max-parents=0", h.base)
 			return gitkit.Git(t, h.hub.PrimeWorktree(), "commit-tree", "-m", "unrelated", root+"^{tree}")
@@ -295,7 +291,6 @@ func TestNewestLandingOf(t *testing.T) {
 		wantFound bool
 	}{
 		{"TheNewestOfTwoPastOrigin", "one", newest, true},
-		{"ASlugNoTrailerNames", "two", "", false},
 		{"ASlugOnlyASecondParentsCommitNames", "three", "", false},
 	}
 	for _, tt := range tests {

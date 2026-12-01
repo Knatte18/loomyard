@@ -29,12 +29,12 @@ import (
 func refuseEmptyOwnMarker(weftPath string) error {
 	markerPath := filepath.Join(weftPath, lymcwd.AnchorFileName)
 	data, err := os.ReadFile(markerPath)
-	if err != nil || strings.TrimSpace(string(data)) != "" {
+	if err != nil || !fabriccore.BlankMarker(string(data)) {
 		return nil
 	}
 
 	committed, showErr := gitexec.Run([]string{"show", "HEAD:" + lymcwd.AnchorFileName}, weftPath)
-	holdsAnchor := showErr == nil && strings.TrimSpace(committed) != ""
+	holdsAnchor := showErr == nil && !fabriccore.BlankMarker(committed)
 	return errors.New(fabriccore.EmptyMarkerMessage(lymcwd.AnchorFileName, markerPath, weftPath, holdsAnchor))
 }
 
@@ -102,23 +102,23 @@ func treeAnchor(repoDir, rev string, names []string, fallback string) (string, e
 	if err != nil {
 		return "", err
 	}
-	if found && marker != "" {
-		anchor, err := lymcwd.ValidateAnchorRel(marker)
+	facts := fabriccore.TreeAnchorFacts{MarkerFound: found, Marker: marker, Names: names, Fallback: fallback}
+	if found && !fabriccore.BlankMarker(marker) {
+		facts.MarkerAnchor, facts.MarkerErr = lymcwd.ValidateAnchorRel(marker)
+	} else {
+		// A marker that is not blank decides alone, so the tree's directories are listed only without one.
+		listed, err := gitexec.Run([]string{"ls-tree", "-r", "-d", "-z", "--name-only", rev}, repoDir)
 		if err != nil {
-			return "", fmt.Errorf("the committed %s at %s in %s is unusable: %w", lymcwd.AnchorFileName, rev, repoDir, err)
+			return "", fmt.Errorf("list the directories of %s in %s: %w", rev, repoDir, err)
 		}
-		return anchor, nil
+		facts.Dirs = strings.Split(listed, "\x00")
 	}
 
-	listed, err := gitexec.Run([]string{"ls-tree", "-r", "-d", "-z", "--name-only", rev}, repoDir)
+	anchor, err := fabriccore.TreeAnchor(facts)
 	if err != nil {
-		return "", fmt.Errorf("list the directories of %s in %s: %w", rev, repoDir, err)
+		return "", fmt.Errorf("the committed %s at %s in %s is unusable: %w", lymcwd.AnchorFileName, rev, repoDir, err)
 	}
-	holder, held := fabriccore.ShallowestHolder(strings.Split(listed, "\x00"), names)
-	if !held {
-		return fallback, nil
-	}
-	return filepath.FromSlash(holder), nil
+	return filepath.FromSlash(anchor), nil
 }
 
 // recordAdoptedWeftAnchor gives the adopted weft branch checked out at weftPath the marker it lacks.

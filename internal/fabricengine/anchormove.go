@@ -67,7 +67,7 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 	var renamings []fabriccore.AnchorMoveRenaming
 	var stagedOnly []string
 	for _, name := range fabriccore.AnchorMoveNames(names, lymdirs.DotLymDirName) {
-		src, dst := anchorJoin(fromSlash, name), anchorJoin(toSlash, name)
+		src, dst := fabriccore.AnchorJoin(fromSlash, name), fabriccore.AnchorJoin(toSlash, name)
 		var source fabriccore.AnchorMoveSource
 		if source.Tracked, err = PathTracked(weftPath, src); err != nil {
 			return false, err
@@ -91,7 +91,7 @@ func moveWeftContent(rec *Mutations, weftPath, from, to string, names []string, 
 			stagedOnly = append(stagedOnly, src)
 		}
 	}
-	lymFrom, lymTo := anchorJoin(fromSlash, lymdirs.DotLymDirName), anchorJoin(toSlash, lymdirs.DotLymDirName)
+	lymFrom, lymTo := fabriccore.AnchorJoin(fromSlash, lymdirs.DotLymDirName), fabriccore.AnchorJoin(toSlash, lymdirs.DotLymDirName)
 	lymPresent := true
 	if _, err := root.Lstat(lymFrom); errors.Is(err, fs.ErrNotExist) {
 		lymPresent = false

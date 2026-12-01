@@ -147,25 +147,6 @@ func TestIntegrateWeft(t *testing.T) {
 		}
 	})
 
-	t.Run("A markerless local parent re-roots from the fallback anchor", func(t *testing.T) {
-		t.Parallel()
-		f := newIntegrateFixture(t, map[string]string{"README.md": "readme\n"})
-		gitkit.CommitFile(t, f.weft, "a/_lym/local.txt", "local\n", "local at the fallback anchor")
-		f.upstreamCommits(lymcwd.AnchorFileName, "b\n")
-		upstream := f.upstreamCommits("b/_lym/other.txt", "other\n")
-
-		got, err := fabricengine.IntegrateWeftForTest(f.weft, upstream, "b", names, "a")
-		if err != nil {
-			t.Fatalf("IntegrateWeft() error = %v; want nil", err)
-		}
-
-		want := []string{lymcwd.AnchorFileName, "README.md", "b/_lym/local.txt", "b/_lym/other.txt"}
-		slices.Sort(want)
-		if files := f.files(got.Tip); !slices.Equal(files, want) {
-			t.Errorf("tracked paths = %v; want %v", files, want)
-		}
-	})
-
 	t.Run("A conflicting local commit stops the integration with the weft unchanged", func(t *testing.T) {
 		t.Parallel()
 		f := newIntegrateFixture(t, base)

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -37,72 +38,59 @@ func Healthy(l *lymcwd.Location) (ok bool, reason fabriclayout.HealthReason, err
 		return false, fabriclayout.HealthReason{}, fmt.Errorf("get weft branch: %w", err)
 	}
 
-	// The weft branch must be the suffixed sibling of the warp branch, not merely an equal name.
-	// The uniform fabric scheme is `<warp>/<warp>-weft`.
-	expectedWeftBranch := fabriclayout.RecordsBranchName(warpBranch)
-	if weftBranch != expectedWeftBranch {
-		return false, fabriclayout.HealthReason{
-			Cause:  fabriclayout.CauseBranchMismatch,
-			Detail: fmt.Sprintf("fabric out of sync: on %s (want %s)", warpBranch, expectedWeftBranch),
-		}, nil
-	}
-
 	// The wired name-set loads from the repo-wide BoardDir base.
-	// That base is durable and independent of the warp junctions checked below.
+	// That base is durable and independent of the warp junctions judged below.
 	// A load failure becomes a verdict with CauseConfigLoadFailed, not a Go error,
 	// so the caller treats it as a failed check rather than an aborted preflight.
-	names, err := RepoWiredNames(l)
+	names, configErr := RepoWiredNames(l)
+	reason, err = fabriccore.JudgePairHealth(
+		warpBranch, weftBranch, configErr, names, readWarpJunctionFacts(WarpJunctionsHere(l, names)),
+	)
 	if err != nil {
-		return false, fabriclayout.HealthReason{
-			Cause:  fabriclayout.CauseConfigLoadFailed,
-			Detail: fmt.Sprintf("junction check unavailable: cannot load fabric.yaml: %v", err),
-		}, nil
+		return false, fabriclayout.HealthReason{}, err
 	}
+	return reason == fabriclayout.HealthReason{}, reason, nil
+}
 
-	// Verify every warp junction is valid and points to its correct weft target.
-	// WarpJunctionsHere(l, names) lists them, through the Here-anchored, slug-free accessor.
-	for _, j := range WarpJunctionsHere(l, names) {
-		// Distinguish a missing junction entry from one that is not a link.
-		// fslink.IsLink reports (false, nil) for both shapes, and the loom preflight consumes these typed reasons,
-		// so a real directory where the junction belongs must not look merely missing.
-		if _, lstatErr := os.Lstat(j.Link); lstatErr != nil {
-			if os.IsNotExist(lstatErr) {
-				return false, fabriclayout.HealthReason{
-					Cause:  fabriclayout.CauseJunctionMissing,
-					Detail: fmt.Sprintf("%s junction missing", j.Name),
-				}, nil
+// readWarpJunctionFacts returns a reader of the facts of one named junction among junctions.
+// It reads each junction lazily and stops short of what an absent or non-link entry makes moot.
+// A real directory where the junction belongs reads as present and not a link, so it never looks merely missing.
+func readWarpJunctionFacts(junctions []WarpJunction) func(name string) (fabriccore.JunctionFacts, error) {
+	byName := make(map[string]WarpJunction, len(junctions))
+	for _, j := range junctions {
+		byName[j.Name] = j
+	}
+	return func(name string) (fabriccore.JunctionFacts, error) {
+		j := byName[name]
+		facts := fabriccore.JunctionFacts{Name: j.Name, Link: j.Link, Target: j.Target}
+		if _, err := os.Lstat(j.Link); err != nil {
+			if os.IsNotExist(err) {
+				return facts, nil
 			}
-			return false, fabriclayout.HealthReason{}, fmt.Errorf("check warp junction: %w", lstatErr)
+			return facts, fmt.Errorf("check warp junction: %w", err)
 		}
+		facts.LinkPresent = true
+
 		isLink, err := fslink.IsLink(j.Link)
 		if err != nil {
-			return false, fabriclayout.HealthReason{}, fmt.Errorf("check warp junction: %w", err)
+			return facts, fmt.Errorf("check warp junction: %w", err)
 		}
 		if !isLink {
-			// The status and reconcile paths word this drift shape the same way, so they describe it identically.
-			return false, fabriclayout.HealthReason{
-				Cause:  fabriclayout.CauseNotAJunction,
-				Detail: fmt.Sprintf("%s is not a junction", j.Name),
-			}, nil
+			return facts, nil
 		}
+		facts.IsLink = true
 
 		linkTarget, err := fslink.PointsTo(j.Link)
 		if err != nil {
-			return false, fabriclayout.HealthReason{}, fmt.Errorf("resolve warp junction: %w", err)
+			return facts, fmt.Errorf("resolve warp junction: %w", err)
 		}
-
 		weftTargetResolved, err := filepath.EvalSymlinks(j.Target)
 		if err != nil {
-			return false, fabriclayout.HealthReason{}, fmt.Errorf("resolve weft target: %w", err)
+			return facts, fmt.Errorf("resolve weft target: %w", err)
 		}
-
-		if linkTarget != weftTargetResolved {
-			return false, fabriclayout.HealthReason{
-				Cause:  fabriclayout.CauseJunctionPointsElsewhere,
-				Detail: fmt.Sprintf("%s junction points elsewhere", j.Name),
-			}, nil
-		}
+		facts.TargetResolves = true
+		facts.ResolvedLink = filepath.Clean(linkTarget)
+		facts.ResolvedTarget = filepath.Clean(weftTargetResolved)
+		return facts, nil
 	}
-
-	return true, fabriclayout.HealthReason{}, nil
 }

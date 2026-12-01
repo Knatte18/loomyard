@@ -141,59 +141,41 @@ func TestReconcile_RecordsMarkersOfMarkerlessWefts(t *testing.T) {
 		}
 	})
 
-	t.Run("AddAdoptsABranchWithNoUsableMarkerAtItsContentsAnchor", func(t *testing.T) {
+	t.Run("AddAdoptsAMarkerlessBranchAtItsContentsAnchor", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name string
-			// rewrite plants the pushed branch's state on a clone of the weft bare.
-			rewrite func(clone string)
-		}{
-			{"Markerless", func(clone string) { mustGit(clone, "rm", "--quiet", lymcwd.AnchorFileName) }},
-			{"BlankMarker", func(clone string) {
-				if err := os.WriteFile(filepath.Join(clone, lymcwd.AnchorFileName), []byte("\n"), 0o644); err != nil {
-					panic(err)
-				}
-				mustGit(clone, "add", "--", lymcwd.AnchorFileName)
-			}},
+		const slug = "adopted"
+		h := removedPair(t, slug)
+		weftBranch := fabriclayout.RecordsBranchName(slug)
+
+		clone := t.TempDir()
+		mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
+		mustGit(clone, "checkout", "--quiet", weftBranch)
+		mustGit(clone, "rm", "--quiet", lymcwd.AnchorFileName)
+		mustGit(clone, "commit", "--quiet", "-m", "plant the unusable marker")
+		mustGit(clone, "push", "--quiet", "origin", weftBranch)
+
+		// The acting worktree is anchored elsewhere, so only the branch's own tree can supply the anchor.
+		hubforge.ReanchorPair(t, h, h.Location.WorktreeName, "sub")
+		if _, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{}); err != nil {
+			t.Fatalf("Add: %v", err)
 		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				const slug = "adopted"
-				h := removedPair(t, slug)
-				weftBranch := fabriclayout.RecordsBranchName(slug)
 
-				clone := t.TempDir()
-				mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
-				mustGit(clone, "checkout", "--quiet", weftBranch)
-				tt.rewrite(clone)
-				mustGit(clone, "commit", "--quiet", "-m", "plant the unusable marker")
-				mustGit(clone, "push", "--quiet", "origin", weftBranch)
-
-				// The acting worktree is anchored elsewhere, so only the branch's own tree can supply the anchor.
-				hubforge.ReanchorPair(t, h, h.Location.WorktreeName, "sub")
-				if _, err := h.Topology.Add(h.Location, slug, fabricengine.AddOptions{}); err != nil {
-					t.Fatalf("Add: %v", err)
-				}
-
-				weft := fabricengine.RecordsWorktreePath(h.Location, slug)
-				if got := committedMarkerAt(t, weft, "HEAD"); got != "." {
-					t.Errorf("adopted weft marker = %q; want %q, the anchor its content sits at", got, ".")
-				}
-				if got := gitkit.Git(t, weft, "log", "-1", "--format=%s"); got != "fabric add: record anchor ." {
-					t.Errorf("last commit subject = %q; want the recorded anchor", got)
-				}
-				adopted, err := lymcwd.NamedWorktree(h.Path, slug)
-				if err != nil {
-					t.Fatalf("NamedWorktree(%s): %v", slug, err)
-				}
-				if adopted.AnchorRel != "." {
-					t.Errorf("adopted pair AnchorRel = %q; want %q", adopted.AnchorRel, ".")
-				}
-				if _, err := os.Lstat(filepath.Join(fabricengine.WorktreePath(h.Location, slug), lymdirs.LymDirName)); err != nil {
-					t.Errorf("adopted pair is not wired at its own anchor: %v", err)
-				}
-			})
+		weft := fabricengine.RecordsWorktreePath(h.Location, slug)
+		if got := committedMarkerAt(t, weft, "HEAD"); got != "." {
+			t.Errorf("adopted weft marker = %q; want %q, the anchor its content sits at", got, ".")
+		}
+		if got := gitkit.Git(t, weft, "log", "-1", "--format=%s"); got != "fabric add: record anchor ." {
+			t.Errorf("last commit subject = %q; want the recorded anchor", got)
+		}
+		adopted, err := lymcwd.NamedWorktree(h.Path, slug)
+		if err != nil {
+			t.Fatalf("NamedWorktree(%s): %v", slug, err)
+		}
+		if adopted.AnchorRel != "." {
+			t.Errorf("adopted pair AnchorRel = %q; want %q", adopted.AnchorRel, ".")
+		}
+		if _, err := os.Lstat(filepath.Join(fabricengine.WorktreePath(h.Location, slug), lymdirs.LymDirName)); err != nil {
+			t.Errorf("adopted pair is not wired at its own anchor: %v", err)
 		}
 	})
 }

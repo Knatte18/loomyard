@@ -123,8 +123,8 @@ func TestPairParts(t *testing.T) {
 	})
 }
 
-// TestTaskBranchSlugs pins which slugs of a prefix TaskBranchSlugs reads:
-// from the local and the origin remote-tracking branches, under the empty fabric.branch_prefix.
+// TestTaskBranchSlugs pins that TaskBranchSlugs reads both the local and the origin remote-tracking branches.
+// Which of the read names count as slugs is decided by the core rule.
 func TestTaskBranchSlugs(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -133,12 +133,9 @@ func TestTaskBranchSlugs(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	main := h.PrimeWorktree()
 	gitkit.MustRun(t, main, "git", "branch", "adopt-fix-x-t1")
-	gitkit.MustRun(t, main, "git", "branch", "other")
 	gitkit.MustRun(t, main, "git", "branch", "adopt-fix-x-t3")
 	gitkit.MustRun(t, main, "git", "push", "origin", "adopt-fix-x-t3")
 	gitkit.MustRun(t, main, "git", "branch", "-D", "adopt-fix-x-t3")
-	gitkit.MustRun(t, main, "git", "branch", "hanf/adopt-fix-x-t4")
-	gitkit.MustRun(t, main, "git", "branch", "other-machine/adopt-fix-x-t5")
 
 	got, err := fabricengine.TaskBranchSlugs(h.Location, prefix)
 	if err != nil {

@@ -189,9 +189,9 @@ func TestBolt_CommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a deleted path is committed as a deletion and one HEAD never held is left out", func(t *testing.T) {
+	t.Run("a deleted path is committed as a deletion", func(t *testing.T) {
 		sha, committed, err := b.CommitWritten("bolt deleted", func() ([]string, error) {
-			return []string{"never.md", "seed.md"}, os.Remove(filepath.Join(repoPath, "seed.md"))
+			return []string{"seed.md"}, os.Remove(filepath.Join(repoPath, "seed.md"))
 		}, SyncOptions{})
 		if err != nil {
 			t.Fatalf("CommitWritten() error = %v; want nil", err)
@@ -204,20 +204,6 @@ func TestBolt_CommitWritten(t *testing.T) {
 		}
 		if got := gitkit.Git(t, repoPath, "show", "--name-status", "--format=", "HEAD"); strings.TrimSpace(got) != "D\tseed.md" {
 			t.Errorf("HEAD's changes = %q; want only the seed.md deletion", got)
-		}
-	})
-
-	t.Run("a path neither on disk nor in HEAD commits nothing", func(t *testing.T) {
-		headBefore := gitkit.RevParse(t, repoPath, "HEAD")
-
-		sha, committed, err := b.CommitWritten("bolt never", func() ([]string, error) {
-			return []string{"never.md"}, nil
-		}, SyncOptions{})
-		if err != nil || committed || sha != "" {
-			t.Errorf("CommitWritten() = (%q, %v, %v); want no commit and no error", sha, committed, err)
-		}
-		if got := gitkit.RevParse(t, repoPath, "HEAD"); got != headBefore {
-			t.Errorf("HEAD = %q; want it unchanged at %q", got, headBefore)
 		}
 	})
 

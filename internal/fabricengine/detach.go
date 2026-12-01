@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fsx"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
@@ -171,10 +172,10 @@ func RestoreDetached(l *lymcwd.Location) (DetachState, error) {
 	if err != nil {
 		return DetachState{}, err
 	}
-	if !state.Detached {
+	switch fabriccore.DecideDetachRestore(state.Detached, state.Marker, len(state.Dirty) > 0) {
+	case fabriccore.DetachRestoreDropMarker:
 		return state, RemoveDetachMarker(l)
-	}
-	if !state.Marker || len(state.Dirty) > 0 {
+	case fabriccore.DetachRestoreStay:
 		return state, nil
 	}
 	if _, err := markedBranchTip(l, state.Branch); err != nil {

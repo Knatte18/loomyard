@@ -6,7 +6,6 @@ package fabricengine
 import (
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -170,7 +169,7 @@ func (b *integrateBuild) replay(sha, frame, fallback string) error {
 	var apply []treeChange
 	for _, change := range changes {
 		moved := change
-		moved.path = moveUnderAnchor(change.path, parentAnchor, frame, b.names)
+		moved.path = fabriccore.MoveUnderAnchor(change.path, parentAnchor, frame, b.names, lymcwd.AnchorFileName)
 		current, err := b.indexBlob(moved.path)
 		if err != nil {
 			return err
@@ -206,13 +205,13 @@ func (b *integrateBuild) replay(sha, frame, fallback string) error {
 // It then sets the marker to the anchor to and commits the result.
 func (b *integrateBuild) reroot(from, to string) error {
 	for _, name := range b.names {
-		dir := anchorJoin(from, name)
+		dir := fabriccore.AnchorJoin(from, name)
 		entries, err := b.indexEntries(dir)
 		if err != nil {
 			return err
 		}
 		for _, entry := range entries {
-			moved := anchorJoin(to, name) + strings.TrimPrefix(entry.path, dir)
+			moved := fabriccore.AnchorJoin(to, name) + strings.TrimPrefix(entry.path, dir)
 			existing, err := b.indexBlob(moved)
 			if err != nil {
 				return err
@@ -329,29 +328,6 @@ func (b *integrateBuild) changesOf(parent, sha string) ([]treeChange, error) {
 // isZeroBlob reports whether blob names no object: empty, or git's all-zero name.
 func isZeroBlob(blob string) bool {
 	return strings.Trim(blob, "0") == ""
-}
-
-// anchorJoin returns the slash path of name under anchor, "." being the repository root.
-func anchorJoin(anchor, name string) string {
-	if anchor == "." {
-		return name
-	}
-	return path.Join(anchor, name)
-}
-
-// moveUnderAnchor returns filePath moved from under the anchor from to under the anchor to.
-// It moves a path only when it lies under one of names.
-// The marker file, lymcwd.AnchorFileName, and every other path come back unmoved.
-func moveUnderAnchor(filePath, from, to string, names []string) string {
-	if from == to || filePath == lymcwd.AnchorFileName {
-		return filePath
-	}
-	for _, name := range names {
-		if rest, under := strings.CutPrefix(filePath, anchorJoin(from, name)+"/"); under {
-			return anchorJoin(to, name) + "/" + rest
-		}
-	}
-	return filePath
 }
 
 // commitAuthorEnv returns the environment variables that give a commit the author name, email and date of sha.

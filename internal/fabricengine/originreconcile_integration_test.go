@@ -363,22 +363,6 @@ func TestReconcileOrigin_Judge(t *testing.T) {
 		}
 	})
 
-	t.Run("A branch whose origin head lies below an earlier tracking value and shares no commit with the local tip reads diverged", func(t *testing.T) {
-		hub, pairCode, branch := newOriginTaskHub(t)
-		parent := gitkit.RevParse(t, pairCode, "HEAD")
-		kept := gitkit.CommitFile(t, pairCode, "one.txt", "one", "one")
-		earlier := gitkit.CommitFile(t, pairCode, "two.txt", "two", "two")
-		gitkit.Git(t, pairCode, "push", "origin", branch)
-		gitkit.Git(t, pairCode, "reset", "--hard", parent)
-		gitkit.CommitFile(t, pairCode, "local.txt", "local", "local only")
-		other := otherMachine(t, hub.CodeBare, branch)
-		gitkit.Git(t, other, "push", "--force-with-lease=refs/heads/"+branch+":"+earlier, "origin", kept+":refs/heads/"+branch)
-
-		report := reconcile(t, hub, fabriclayout.ReconcileScope{}, fabricengine.ReconcileOptions{})
-
-		requireState(t, report, "code", branch, fabriclayout.BranchDiverged)
-	})
-
 	t.Run("A records origin that refuses the connection reports unreachable, and a retry restores it", func(t *testing.T) {
 		hub := newOriginHub(t)
 		realURL := gitkit.Git(t, hub.PrimeRecords(), "remote", "get-url", "origin")

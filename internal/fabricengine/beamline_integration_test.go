@@ -76,8 +76,9 @@ func TestBeamLineCommits(t *testing.T) {
 	}
 }
 
-// TestBeamCommitsPast pins what a merged pull request lacks: the beam's commits past the merged head.
-// A merge that only brought the parent in, and a commit that only records lym's own state, are left out.
+// TestBeamCommitsPast pins which commits a merged pull request lacks.
+// A merge that only brought the parent in is left out.
+// Git decides it by whether the parent branch holds the merge's second parent.
 func TestBeamCommitsPast(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -97,17 +98,10 @@ func TestBeamCommitsPast(t *testing.T) {
 	mergedHead := gitkit.Git(t, worktree, "rev-parse", "HEAD")
 	parentTip := gitkit.CommitFile(t, prime, "parent.txt", "parent\n", "parent: progress")
 	gitkit.Git(t, worktree, "merge", "--no-ff", "-m", "Merge the parent", parentTip)
-	commitIndexedRecord(t, worktree, "_lym/landing/beam-ready.json", "{}\n", "beam: bookkeeping")
 
 	lacking, err := fabricengine.BeamCommitsPast(location, parentBranch, mergedHead)
 	if err != nil || len(lacking) != 0 {
-		t.Errorf("BeamCommitsPast() = %q, %v for a beam past the merged head only by a merge of the parent and a records-only commit; want none", lacking, err)
-	}
-
-	gitkit.CommitFile(t, worktree, "gadgets.txt", "gadgets\n", "Add gadgets")
-	lacking, err = fabricengine.BeamCommitsPast(location, parentBranch, mergedHead)
-	if err != nil || len(lacking) != 1 || !strings.HasSuffix(lacking[0], " Add gadgets") {
-		t.Errorf("BeamCommitsPast() = %q, %v after a beam commit; want the one commit named by its subject", lacking, err)
+		t.Errorf("BeamCommitsPast() = %q, %v for a beam past the merged head only by a merge of the parent; want none", lacking, err)
 	}
 }
 

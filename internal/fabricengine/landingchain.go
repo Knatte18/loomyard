@@ -6,7 +6,7 @@ package fabricengine
 import (
 	"fmt"
 
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -129,29 +129,30 @@ func (f *Fabric) MoveCodeTo(base, tip string) (bool, error) {
 	if err != nil {
 		return fail(err)
 	}
-	if len(reasons) == 0 {
-		head, err := f.code.CurrentSHA()
-		if err != nil {
-			return fail(err)
-		}
-		if head != baseSHA {
-			return false, nil
-		}
-	}
-	dirtyReasons, dirtyPaths, err := pairDirtyReason(f)
+	var dirtyReasons, dirtyPaths []string
+	kind, err := fabriccore.DecideCodeMove(fabriccore.CodeMoveProbes{
+		Detached: len(reasons) > 0,
+		HeadAtBase: func() (bool, error) {
+			head, err := f.code.CurrentSHA()
+			return head == baseSHA, err
+		},
+		Dirty: func() (bool, error) {
+			var err error
+			dirtyReasons, dirtyPaths, err = pairDirtyReason(f)
+			return len(dirtyReasons) > 0, err
+		},
+		TipDescendsFromBase: func() (bool, error) { return f.code.IsAncestor(baseSHA, tipSHA) },
+	})
 	if err != nil {
 		return fail(err)
 	}
-	if reasons = append(reasons, dirtyReasons...); len(reasons) > 0 {
-		return false, newMergeGuardError(reasons).withDirt(f.warpPath, dirtyPaths)
-	}
-
-	descends, err := f.code.IsAncestor(baseSHA, tipSHA)
-	if err != nil {
-		return fail(err)
-	}
-	if !descends {
+	switch kind {
+	case fabriccore.CodeMoveRefused:
+		return false, newMergeGuardError(append(reasons, dirtyReasons...)).withDirt(f.warpPath, dirtyPaths)
+	case fabriccore.CodeMoveNotDescending:
 		return false, fmt.Errorf("fabricengine: move the code branch: %s does not descend from %s", tip, base)
+	case fabriccore.CodeMoveStays:
+		return false, nil
 	}
 	if err := f.code.MergeFFOnly(tipSHA); err != nil {
 		return fail(err)
@@ -167,10 +168,6 @@ func NewestLandingOf(l *lymcwd.Location, branch, slug string) (string, bool, err
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: find the landing of %s on %s: %w", slug, branch, err)
 	}
-	for _, commit := range commits {
-		if trailerValue(commit.message, fabriclayout.LandingTrailerKey) == slug {
-			return commit.sha, true, nil
-		}
-	}
-	return "", false, nil
+	sha, found := fabriccore.NewestLandingOf(commits, slug)
+	return sha, found, nil
 }

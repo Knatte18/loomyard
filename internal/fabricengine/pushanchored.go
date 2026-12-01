@@ -52,13 +52,11 @@ func (e entryEndedError) Is(target error) bool { return target == ErrEntryEnded 
 // A bare ErrPairPushRunning is not owed: it comes only from a push with no teardown wait, which records no failure.
 // A rejection, a takeover, a *TakeoversError and a hand-over are not owed.
 func IsPushOwed(err error) bool {
-	if errors.Is(err, ErrPushLockBusy) || errors.Is(err, ErrTakeoverPassOwed) {
-		return true
+	var classes []fabriclayout.PushFailureClass
+	for _, failed := range pushFailuresOf(err) {
+		classes = append(classes, failed.Record.Class)
 	}
-	failures := pushFailuresOf(err)
-	return len(failures) > 0 && !slices.ContainsFunc(failures, func(failed *PushFailedError) bool {
-		return !fabriccore.IsOwedClass(failed.Record.Class)
-	})
+	return fabriccore.IsPushOwed(errors.Is(err, ErrPushLockBusy), errors.Is(err, ErrTakeoverPassOwed), classes)
 }
 
 // pushFailuresOf returns every *PushFailedError err carries, reading each member of a joined error.

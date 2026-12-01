@@ -844,7 +844,7 @@ func (j *pushJob) holdBackRewound(originHead string) (rewound bool, dropped []st
 		return false, nil, err
 	}
 	kind, dropped, err := classifyRewrite(j.repo, localTip, originHead, earlier)
-	if err != nil || kind != rewriteRewound {
+	if err != nil || kind != fabriccore.RewriteRewound {
 		return false, nil, err
 	}
 	return true, dropped, nil

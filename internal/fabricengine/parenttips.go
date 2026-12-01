@@ -174,16 +174,14 @@ func (f *Fabric) CommitMessages(from, to string) ([]string, error) {
 // They are keyed by the run each one's landing trailer names, each list newest first as seven-character SHA prefixes.
 // A commit with no landing trailer is left out, and a ref that does not resolve is an error naming it.
 func (f *Fabric) LandingCommitsBetween(from, to string) (map[string][]string, error) {
-	landings := map[string][]string{}
+	var commits []fabriccore.LogCommit
 	err := f.forEachCommitBetween("landing commits", from, to, func(sha, message string) {
-		if run := trailerValue(message, fabriclayout.LandingTrailerKey); run != "" {
-			landings[run] = append(landings[run], sha[:shortSHALength])
-		}
+		commits = append(commits, fabriccore.LogCommit{SHA: sha, Message: message})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return landings, nil
+	return fabriccore.LandingShortSHAsByRun(commits, shortSHALength), nil
 }
 
 // HeadHoldsCommitsNotIn reports whether the pair's code HEAD holds a commit that ref lacks.

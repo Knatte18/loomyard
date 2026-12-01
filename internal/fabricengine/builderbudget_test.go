@@ -21,7 +21,7 @@ import (
 // builderCallCap is the most fixture builder calls this package's test files may hold together.
 // A rule is tested as a table row in internal/fabriccore, which builds no repository,
 // so a new engine test of a rule raises the count and fails the cap.
-const builderCallCap = 2035
+const builderCallCap = 2001
 
 // builderPackages are the import paths whose exported functions build or drive real repositories.
 var builderPackages = []string{

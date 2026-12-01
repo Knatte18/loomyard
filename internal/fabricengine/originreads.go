@@ -189,7 +189,7 @@ func readCodeTipAt(prime *lymcwd.Location, recordsRoot, recordsTip, branch, slug
 	keptCodeTips.Lock()
 	kept, found := keptCodeTips.readings[key]
 	keptCodeTips.Unlock()
-	if found && kept.recordsTip == recordsTip && kept.originTip == originTip {
+	if found && fabriccore.CodeTipReadKept(kept.recordsTip, kept.originTip, recordsTip, originTip) {
 		return kept.reading, nil
 	}
 
@@ -211,33 +211,20 @@ func readCodeTipFromHistory(prime *lymcwd.Location, recordsRoot, recordsTip, cod
 	if err != nil || !found {
 		return fabriclayout.CodeTipReading{}, err
 	}
-	tip := trailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
-	if tip == "" {
-		return fabriclayout.CodeTipReading{}, nil
-	}
-	reading := fabriclayout.CodeTipReading{Tip: tip, At: commit.Committed}
-
-	status, statusPath, statusFound, err := originStatusBytesAtTip(prime, recordsRoot, commit.SHA, slug)
-	if err != nil {
-		return fabriclayout.CodeTipReading{}, err
-	}
-	if statusFound {
-		reading.Machine, err = installedStatusCodec.Load().LastMachine(status)
-		if err != nil {
-			return fabriclayout.CodeTipReading{}, fmt.Errorf("parse %s at %s in %s: %w", statusPath, commit.SHA, recordsRoot, err)
+	tip, _ := fabriccore.TrailerValue(commit.Message, fabriclayout.WarpSHATrailerKey)
+	machineOf := func() (string, error) {
+		status, statusPath, statusFound, err := originStatusBytesAtTip(prime, recordsRoot, commit.SHA, slug)
+		if err != nil || !statusFound {
+			return "", err
 		}
+		machine, err := installedStatusCodec.Load().LastMachine(status)
+		if err != nil {
+			return "", fmt.Errorf("parse %s at %s in %s: %w", statusPath, commit.SHA, recordsRoot, err)
+		}
+		return machine, nil
 	}
-
-	if originTip == "" {
-		reading.Missing = true
-		return reading, nil
-	}
-	held, err := isAncestorOrEqual(codeDir, tip, originTip)
-	if err != nil {
-		return fabriclayout.CodeTipReading{}, err
-	}
-	reading.Missing = !held
-	return reading, nil
+	originHolds := func() (bool, error) { return isAncestorOrEqual(codeDir, tip, originTip) }
+	return fabriccore.CodeTipFromTransition(tip, commit.Committed, originTip, machineOf, originHolds)
 }
 
 // FetchedTaskBranchOnOrigin reports whether slug's task branch has a remote-tracking ref under origin.

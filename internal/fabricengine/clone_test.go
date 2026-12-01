@@ -1,4 +1,4 @@
-// clone_test.go — unit tests for URL-derivation helpers and cloneRepo's error path.
+// clone_test.go holds the unit test of cloneRepo's error path.
 
 package fabricengine
 
@@ -9,55 +9,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
-
-func TestDeriveWarpName(t *testing.T) {
-	tiergate.Require(t, 0)
-	tests := []struct {
-		name string
-		url  string
-		want string
-	}{
-		{
-			name: "https with .git",
-			url:  "https://github.com/u/repo.git",
-			want: "repo",
-		},
-		{
-			name: "https without .git",
-			url:  "https://github.com/u/repo",
-			want: "repo",
-		},
-		{
-			name: "SCP form with .git",
-			url:  "git@github.com:u/repo.git",
-			want: "repo",
-		},
-		{
-			name: "trailing slash",
-			url:  "https://github.com/u/repo/",
-			want: "repo",
-		},
-		{
-			name: "Windows file path",
-			url:  "C:\\path\\to\\repo.git",
-			want: "repo",
-		},
-		{
-			name: "empty string",
-			url:  "",
-			want: "",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := DeriveWarpName(tt.url)
-			if got != tt.want {
-				t.Errorf("DeriveWarpName(%q) = %q; want %q", tt.url, got, tt.want)
-			}
-		})
-	}
-}
 
 // TestCloneRepo_InvalidURLFails asserts that cloneRepo's error for a bogus or nonexistent source URL:
 // it names the attempted URL and destination and the git exit code, and it also carries git's own explanation.

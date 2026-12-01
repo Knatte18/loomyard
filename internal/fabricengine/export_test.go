@@ -220,11 +220,6 @@ func IntegrateWeftForTest(weftPath, upstream, target string, names []string, fal
 // It lets tests in package fabricengine_test hold that lock.
 var MoveLockPathForTest = moveLockPath
 
-// MatchParentBranchForTest finds the worktree path for a parent branch among a list of worktree entries.
-// It lets tests in package fabricengine_test drive the match with hand-built WorktreeEntry slices.
-// Such tests need no hubforge fixture.
-var MatchParentBranchForTest = matchParentBranch
-
 // RemoveWarpWorktreeDirForTest removes a warp worktree directory directly against an arbitrary target.
 // Integration tests in package fabricengine_test use it to drive the gate's registered-linked-worktree ownership kind.
 // The public remove path refuses an untracked warp worktree at its own dirty check.
@@ -531,10 +526,6 @@ func registerPushRecorder(t *testing.T, root string) *pushRecorder {
 	})
 	return recorder
 }
-
-// TreeAnchorForTest exposes treeAnchor, the rule that derives the anchor of a branch recording none.
-// A table test pins that rule through it.
-var TreeAnchorForTest = treeAnchor
 
 // ShowFileForTest exposes showFile, the read of a file's bytes at a revision.
 var ShowFileForTest = showFile

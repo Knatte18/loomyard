@@ -377,7 +377,7 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a deleted path is committed but not recorded as written, and one HEAD never held is left out", func(t *testing.T) {
+	t.Run("a deleted path is committed beside an added one, and one HEAD never held is left out", func(t *testing.T) {
 		t.Parallel()
 		f := newBoltFixture(t)
 		gitkit.CommitFile(t, f.board, "notes/old.md", "old\n", "add old")
@@ -399,10 +399,8 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 			t.Errorf("HEAD's changes = %q, want notes/new.md added and notes/old.md deleted", got)
 		}
 		var written []string
-		for _, m := range rec.Snapshot().Entries() {
-			if m.Kind == fabriclayout.KindFileWritten {
-				written = append(written, m.Target)
-			}
+		for _, m := range entriesOfKind(rec, fabriclayout.KindFileWritten) {
+			written = append(written, m.Target)
 		}
 		boardRel, err := filepath.Rel(f.hub.Path, f.board)
 		if err != nil {
@@ -413,25 +411,34 @@ func TestBolt_PullThenCommitWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("a write of only a path neither on disk nor in HEAD commits nothing", func(t *testing.T) {
+	t.Run("a path whose HEAD copy cannot be read leaves no file_written entry", func(t *testing.T) {
 		t.Parallel()
 		f := newBoltFixture(t)
-		headBefore := f.head()
+		gitkit.CommitFile(t, f.board, "notes/old.md", "old\n", "add old")
+		blob := gitkit.Git(t, f.board, "rev-parse", "HEAD:notes/old.md")
+		objects := gitkit.Git(t, f.board, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+		blobPath := filepath.Join(objects, blob[:2], blob[2:])
 		write := fabricengine.BoltWrite{
-			Message: "write ghost",
-			Write:   func() ([]string, error) { return []string{"notes/ghost.md"}, nil },
+			Message: "replace old",
+			// The corrupt object is planted here, after the pull's own reads of the board.
+			Write: func() ([]string, error) {
+				return []string{"notes/new.md", "notes/old.md"}, errors.Join(
+					os.Remove(blobPath),
+					os.WriteFile(blobPath, []byte("not a git object"), 0o644),
+					os.Remove(filepath.Join(f.board, "notes", "old.md")),
+					os.WriteFile(filepath.Join(f.board, "notes", "new.md"), []byte("new\n"), 0o644),
+				)
+			},
 		}
 		rec := fabricengine.NewMutations(f.hub.Path)
 
-		res, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, rec)
-		if err != nil {
-			t.Fatalf("PullThenCommitWritten: %v", err)
+		_, err := f.bolt.PullThenCommitWritten([]fabricengine.BoltWrite{write}, rec)
+
+		if err == nil || !strings.Contains(err.Error(), "read notes/old.md") {
+			t.Errorf("PullThenCommitWritten() error = %v; want the failed read of notes/old.md", err)
 		}
-		if res.Committed || len(res.SHAs) != 0 || res.Skipped != "" {
-			t.Errorf("result = %+v; want no commit and no skip", res)
-		}
-		if got := f.head(); got != headBefore {
-			t.Errorf("HEAD = %q; want it unchanged at %q", got, headBefore)
+		if written := entriesOfKind(rec, fabriclayout.KindFileWritten); len(written) != 0 {
+			t.Errorf("file_written entries = %+v; want none", written)
 		}
 	})
 

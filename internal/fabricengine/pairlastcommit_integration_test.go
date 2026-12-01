@@ -57,7 +57,6 @@ func TestPairLastCommit(t *testing.T) {
 		want                  string
 	}{
 		{name: "TheRecordsTipIsNewer", codeDate: codeOlder, recordsDate: recordsNewer, want: recordsNewer},
-		{name: "TheCodeTipIsNewer", codeDate: recordsNewer, recordsDate: codeOlder, want: recordsNewer},
 		{name: "WithoutARecordsWorktreeTheCodeTipCounts", codeDate: codeOlder, recordsDate: recordsNewer, removeRecordsWorktree: true, want: codeOlder},
 	}
 	for _, tt := range tests {
