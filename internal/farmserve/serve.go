@@ -53,6 +53,12 @@ type Options struct {
 	Steps MountSteps
 	// Probes are the files and the address the start probes read.
 	Probes Probes
+	// Probe runs the start probes once the lock is held; nil runs none.
+	Probe func() error
+	// HandshakeVersion is the version of the protocol's frozen part this server speaks; 0 means farmwire.HandshakeVersion.
+	HandshakeVersion int
+	// Notices takes the lines a start that finds another server running prints for the operator; nil discards them.
+	Notices io.Writer
 	// Dial opens a connection to a candidate address; nil dials over the network.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// Timing is the timing of every connection.
@@ -87,16 +93,22 @@ func BuildID(path string) (string, error) {
 	return gaterun.FileSHA256(path)
 }
 
-// Run serves until ctx ends.
-// It takes the install directory's lock, and then mounts and empties the RAM root.
+// Run serves until ctx ends, or until a drain has no active run left.
+// It takes the install directory's lock before anything else, and then runs opts.Probe.
+// It mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
+// It listens on the handoff socket, through which a later start joins a pairing or makes this server drain.
 // Outside the non-root mode it keeps the install directory to root alone.
 // It also makes the runner binary executable for the run user and creates the Go directory, which every user may read.
 // It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // A RAM root it keeps then gets the server's log lines, and its runners' standard error, in a log of its own.
-// It returns ErrRunning, with the way to stop the holder, when another server has the lock.
+// When another server holds the lock, Run reads the pairing and hands it to that server.
+// It returns nil once that server joined it.
+// When that server drains instead, it keeps handing over until it serves,
+// or the server that then runs joins the pairing, which returns nil, or refuses it.
+// It returns ErrRunning, with the way to stop the holder, when that server's handoff socket answers no try.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
 func Run(ctx context.Context, opts Options) error {
@@ -109,6 +121,12 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	if opts.HandshakeVersion == 0 {
+		opts.HandshakeVersion = farmwire.HandshakeVersion
+	}
+	if opts.Notices == nil {
+		opts.Notices = io.Discard
+	}
 
 	lockPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerLockName)
 	pidPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerPidName)
@@ -116,10 +134,24 @@ func Run(ctx context.Context, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("farmserve: lock %s: %w", lockPath, err)
 	}
+	// A start that hands its pairing over reads it first; one that holds the lock reads it once the root is ready.
+	var handed *farmwire.Pairing
 	if !ok {
-		return runningError(lockPath, pidPath)
+		pairing, err := readPairingUntilDone(ctx, opts)
+		if err != nil {
+			return err
+		}
+		if held, err = handOff(ctx, opts, pairing, lockPath, pidPath); held == nil {
+			return err
+		}
+		handed = &pairing
 	}
 	defer held.Release()
+	if opts.Probe != nil {
+		if err := opts.Probe(); err != nil {
+			return err
+		}
+	}
 	if !opts.NonRoot {
 		prepareInstallDirs(opts.InstallDir, opts.RunnerBinary)
 	}
@@ -134,26 +166,105 @@ func Run(ctx context.Context, opts Options) error {
 	// Deferred after the lock's release, so it runs before it and never removes a later holder's file.
 	defer os.Remove(pidPath)
 
-	input, closeInput := readerUntilDone(ctx, opts.Pairing)
-	defer closeInput()
-	if err := storeNewPairing(opts.InstallDir, input); err != nil {
+	if handed == nil {
+		pairing, err := readPairingUntilDone(ctx, opts)
+		if err != nil {
+			return err
+		}
+		handed = &pairing
+	}
+	if err := storePairing(opts.InstallDir, *handed); err != nil {
 		return err
 	}
 	stored, err := loadPairings(opts.InstallDir)
 	if err != nil {
 		return err
 	}
+	serveStored(ctx, opts, root, stored)
+	return nil
+}
 
+// readPairingUntilDone reads the pairing opts yields and refuses one this server cannot serve.
+// It returns an error wrapping ctx's error when ctx ends first.
+func readPairingUntilDone(ctx context.Context, opts Options) (farmwire.Pairing, error) {
+	input, closeInput := readerUntilDone(ctx, opts.Pairing)
+	defer closeInput()
+	return readNewPairing(input, opts.HandshakeVersion)
+}
+
+// server is a running farm server's dial loops, with the slots and the RAM root their runs share.
+type server struct {
+	opts  Options
+	sched *scheduler
+	root  *ramRoot
+	// ctx ends the server, and stop ends ctx.
+	ctx  context.Context
+	stop context.CancelFunc
+	// loops counts the dial loops and the server's other goroutines.
+	loops sync.WaitGroup
+
+	// mu guards dialers, draining and closed.
+	mu      sync.Mutex
+	dialers map[string]*dialer
+	// draining is set once the server drains for a server of another handshake version.
+	draining bool
+	// closed is set once ctx has ended, after which no dial loop starts.
+	closed bool
+}
+
+// serveStored holds a connection per stored pairing and takes the handoffs of later starts.
+// It runs until ctx ends or a drain does, and returns once every dial loop and the runs of each have ended.
+func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) {
 	freeMB := func() (int64, error) { return 0, fmt.Errorf("farmserve: no RAM root at %q", opts.RAMRoot) }
 	if root != nil {
 		freeMB = root.freeMB
 	}
-	sched := newScheduler(opts.Slots, freeMB, opts.Now)
-	var loops sync.WaitGroup
-	for _, pairing := range stored {
-		loops.Go(func() { dialLoop(ctx, opts, sched, root, pairing) })
+	serving, stop := context.WithCancel(ctx)
+	defer stop()
+	s := &server{
+		opts: opts, sched: newScheduler(opts.Slots, freeMB, opts.Now), root: root,
+		ctx: serving, stop: stop, dialers: map[string]*dialer{},
 	}
-	loops.Wait()
+	s.mu.Lock()
+	for _, pairing := range stored {
+		s.startLocked(pairing)
+	}
+	s.mu.Unlock()
+	if listener, err := listenHandoff(opts.InstallDir); err != nil {
+		logger.Warn("farmserve: a later start cannot hand this server its pairing; "+
+			"way forward: start the farm again once this server has ended", "err", err)
+	} else {
+		s.loops.Go(func() { s.serveHandoffs(listener) })
+	}
+	<-serving.Done()
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.loops.Wait()
+}
+
+// startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
+func (s *server) startLocked(pairing farmwire.Pairing) {
+	d := newDialer(s.opts, s.sched, s.root, pairing)
+	s.dialers[pairing.Hub] = d
+	s.loops.Go(func() { d.loop(s.ctx) })
+}
+
+// join stores pairing and serves it from now on, beside the server's other pairings.
+// A pairing of a hub the server serves replaces that hub's for its next dial, and the runs of its held connection go on.
+func (s *server) join(pairing farmwire.Pairing) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.draining {
+		return errors.New("farmserve: the farm server is ending; way forward: start the farm again once it has exited")
+	}
+	if d := s.dialers[pairing.Hub]; d != nil {
+		return d.replace(pairing)
+	}
+	if err := storePairing(s.opts.InstallDir, pairing); err != nil {
+		return err
+	}
+	s.startLocked(pairing)
 	return nil
 }
 
@@ -234,14 +345,33 @@ func readerUntilDone(ctx context.Context, r io.Reader) (io.Reader, func()) {
 
 // runningError wraps ErrRunning with the holder pidPath names, or with lockPath when it names none.
 func runningError(lockPath, pidPath string) error {
-	holder, pid := "the lock "+lockPath+" is held", "<pid>"
-	if data, err := os.ReadFile(pidPath); err == nil {
-		if number, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-			pid = strconv.Itoa(number)
-			holder = "pid " + pid + " holds the lock"
-		}
+	pid := holderPid(pidPath)
+	holder := "pid " + pid + " holds the lock"
+	if pid == "" {
+		pid, holder = "<pid>", "the lock "+lockPath+" is held"
 	}
 	return fmt.Errorf("%w: %s; way forward: stop that server with `%s kill %s` from Windows, "+
-		"then start the farm again from its shortcut, which reads the pairing a newer pasted command wrote",
+		"then start the farm again from its shortcut",
 		ErrRunning, holder, farmwire.WSLAsRoot, pid)
+}
+
+// describeHolder names the server that holds the lock at lockPath: its pid, which pidPath holds, or the lock.
+func describeHolder(lockPath, pidPath string) string {
+	if pid := holderPid(pidPath); pid != "" {
+		return "pid " + pid
+	}
+	return "the holder of " + lockPath
+}
+
+// holderPid returns the pid the pid file at pidPath holds, or "" when it holds none.
+func holderPid(pidPath string) string {
+	data, err := os.ReadFile(pidPath)
+	if err != nil {
+		return ""
+	}
+	number, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return ""
+	}
+	return strconv.Itoa(number)
 }

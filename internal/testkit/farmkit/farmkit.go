@@ -41,8 +41,9 @@ func FreeAddress(t testing.TB) string {
 	return address
 }
 
-// shortDir returns a new directory with a short path, removed with the test.
-func shortDir(t testing.TB) string {
+// ShortDir returns a new directory with a short path, removed with the test,
+// so a unix socket path below it stays within the system's limit.
+func ShortDir(t testing.TB) string {
 	t.Helper()
 	dir, err := lymtemp.MkdirTemp("k")
 	if err != nil {
@@ -55,7 +56,7 @@ func shortDir(t testing.TB) string {
 // ShortPaths returns listener files short enough for a socket path, under the directories below.
 func ShortPaths(t testing.TB, below ...string) farmlisten.Paths {
 	t.Helper()
-	return farmlisten.NewPaths(filepath.Join(append([]string{shortDir(t)}, below...)...))
+	return farmlisten.NewPaths(filepath.Join(append([]string{ShortDir(t)}, below...)...))
 }
 
 // ListenerOptions returns the options of a listener on address that tells its farms to dial candidates.
@@ -234,7 +235,7 @@ func ConnectFarm[P any](
 ) Farm[P] {
 	t.Helper()
 	opts, _ := StartOnFreePort(t, ShortPaths(t), configure...)
-	testRoot, err := filepath.EvalSymlinks(shortDir(t))
+	testRoot, err := filepath.EvalSymlinks(ShortDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

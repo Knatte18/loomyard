@@ -173,6 +173,42 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	binaries := t.TempDir()
+	kept := strings.Repeat("ab", 32)
+	if err := os.WriteFile(filepath.Join(binaries, kept), []byte("kept binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name    string
+		request string
+		want    string
+	}{
+		{"AKeptDigestIsAnsweredWithItsBinary", farmwire.BootstrapRequest + kept + "\n", "kept binary"},
+		{"AnotherDigestGetsNoAnswer", farmwire.BootstrapRequest + strings.Repeat("cd", 32) + "\n", ""},
+		{"ADigestThatIsNoHexGetsNoAnswer", farmwire.BootstrapRequest + "../" + kept[3:] + "\n", ""},
+		{"ADigestLineWithNoNewlineGetsNoAnswer", farmwire.BootstrapRequest + kept + "x", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			opts, _ := startOnFreePort(t, farmlisten.NewPaths(t.TempDir()), func(opts *farmlisten.Options) {
+				opts.Binaries = binaries
+			})
+			raw, err := net.Dial("tcp", opts.Addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { raw.Close() })
+
+			if _, err := io.WriteString(raw, tt.request); err != nil {
+				t.Fatal(err)
+			}
+
+			if got, err := io.ReadAll(raw); err != nil || string(got) != tt.want {
+				t.Errorf("answer to %q = %q, %v; want %q and the connection closed", tt.request, got, err, tt.want)
+			}
+		})
+	}
+
 	t.Run("AFarmIsRecordedSentTheCandidatesAndDroppedWhenItLeaves", func(t *testing.T) {
 		t.Parallel()
 		address, paths := listening(t)

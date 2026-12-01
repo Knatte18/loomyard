@@ -65,8 +65,7 @@ const (
 )
 
 // runningFarmNote is what pair says beside the command it prints.
-const runningFarmNote = "A farm server that is already running keeps the pairing it holds: the command's start then exits, naming that server's pid and the `kill` step.\n" +
-	"To give it a changed port or token, stop that server, then start the farm from its shortcut.\n" +
+const runningFarmNote = "A farm server that is already running takes this pairing beside the ones it serves, and the command's start then exits.\n" +
 	"Paste this into PowerShell on the farm machine:"
 
 // farmPairCmd builds `lym gate farm pair`.
@@ -78,6 +77,8 @@ func farmPairCmd() *cobra.Command {
 		Long: `pair prints one PowerShell command to paste on the farm machine.
 It creates the hub's farm token when there is none, keeps the lymfarm installed beside lym, writes ` + keyName(gateslot.FarmListenKey) + ` and starts the hub's listener.
 The command writes a start script in the farm's Linux distribution, creates a desktop shortcut for it and runs it once.
+Each start runs the installed lymfarm, or else the kept previous one, once its probe passes, and otherwise fetches it from this hub's listener by its SHA-256.
+A start that finds a farm server running hands it the pairing, which that server then serves beside its others.
 The token lets its holder run commands on the farm machine, and PowerShell history may keep the command.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -169,8 +170,7 @@ func runFarmPair(ctx context.Context, out io.Writer, seams pairSeams) int {
 	if err != nil {
 		return refuse("%v", err)
 	}
-	binDir := filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmServerBinDirName)
-	digest, err := keepFarmServer(binary, binDir)
+	digest, err := keepFarmServer(binary, farmServerBinDir(location))
 	if err != nil {
 		return refuse("keep the farm server: %v; way forward: re-run the same command", err)
 	}
@@ -433,19 +433,97 @@ func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bou
 	}
 }
 
+// startFetchSeconds bounds a start script's fetch of the farm server from one candidate.
+const startFetchSeconds = 300
+
+// startScriptRun is the start script's logic past the values a pairing fills in.
+// It runs the installed server, or else the previous one, once its probe passes on the pairing's handshake version.
+// Otherwise it fetches the server from the first candidate that answers the bootstrap request.
+// It checks the digest and the probe of what it fetched, and only then installs and runs it.
+// A probe that fails on the machine stops the script before any fetch, and a fetch that fails a check is deleted.
+const startScriptRun = `args=("$@")
+partial=
+trap '[ -z "$partial" ] || rm -f "$partial"' EXIT
+
+# stop prints its cause, keeps the window open until a key is pressed and exits with the code $2.
+stop() {
+	echo "lymfarm: $1" >&2
+	{ read -r -s -n 1 -p 'Press a key to close this window.' </dev/tty && echo; } 2>/dev/null
+	exit "$2"
+}
+
+# probe runs the probe of the binary $1 with the script's arguments.
+# It succeeds when the probe passes and prints the pairing's handshake version.
+# A probe that fails on the machine stops the script.
+probe() {
+	local printed
+	printed=$("$1" "$probe_mode" "${args[@]}")
+	case $? in
+	0) [ "$printed" = "$version" ] ;;
+	"$machine_exit") stop "the machine failed a start probe of $1; way forward: fix each cause named above, then start the farm again" "$machine_exit" ;;
+	*) return 1 ;;
+	esac
+}
+
+for binary in "$server" "$previous"; do
+	if [ -x "$binary" ] && probe "$binary"; then
+		exec "$binary" "$serve_mode" "${args[@]}" <<<"$pairing"
+	fi
+done
+
+for candidate in "${candidates[@]}"; do
+	host=${candidate%:*}
+	port=${candidate##*:}
+	host=${host#\[}
+	host=${host%\]}
+	partial=$(mktemp "$dir/$fetch_template") || stop "cannot create a file in $dir" 1
+	if timeout "$fetch_seconds" bash -c 'exec 3<>"/dev/tcp/$1/$2" && printf "%s%s\n" "$3" "$4" >&3 && cat <&3' \
+		fetch "$host" "$port" "$request" "$sha256" >"$partial" 2>/dev/null &&
+		read -r fetched _ < <(sha256sum "$partial") && [ "$fetched" = "$sha256" ] &&
+		chmod 0700 "$partial" && probe "$partial"; then
+		mv -f "$partial" "$server" && exec "$server" "$serve_mode" "${args[@]}" <<<"$pairing"
+	fi
+	rm -f "$partial"
+done
+stop "no candidate answered with the farm server of SHA-256 $sha256: ${candidates[*]}; way forward: check that the hub's machine is up and its farm listener runs, which 'lym gate farm pair' there starts, then start the farm again" 1
+`
+
 // renderStartScript returns the bash script that starts the farm server with pairing on its stdin,
 // so no part of the pairing is ever in a command line.
-// The script hands its own arguments to the server after the mode word.
+// The script hands its own arguments to the server's probe and serve modes.
 func renderStartScript(pairing farmwire.Pairing) string {
 	document, err := json.Marshal(pairing)
 	if err != nil {
 		panic(err)
 	}
-	server := shell.Posix().Quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName))
-	return "#!/usr/bin/env bash\n" +
-		"exec " + server + ` serve "$@" <<'PAIRING'` + "\n" +
-		string(document) + "\n" +
-		"PAIRING\n"
+	quote := shell.Posix().Quote
+	candidates := make([]string, len(pairing.Candidates))
+	for i, candidate := range pairing.Candidates {
+		candidates[i] = quote(candidate)
+	}
+	values := []string{
+		"#!/usr/bin/env bash",
+		"# Starts the farm server of hub " + pairing.Hub + ", fetching it from the hub when no installed one passes its probe.",
+		"set -u",
+		"dir=" + quote(pairing.InstallDir),
+		"server=" + quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName)),
+		"previous=" + quote(path.Join(pairing.InstallDir, lymdirs.FarmPreviousServerName)),
+		"sha256=" + quote(pairing.SHA256),
+		"version=" + strconv.Itoa(pairing.HandshakeVersion),
+		"request=" + quote(farmwire.BootstrapRequest),
+		"serve_mode=" + quote(farmwire.ServeMode),
+		"probe_mode=" + quote(farmwire.ProbeMode),
+		"machine_exit=" + strconv.Itoa(farmwire.ProbeMachineExit),
+		"fetch_seconds=" + strconv.Itoa(startFetchSeconds),
+		"fetch_template=" + quote(lymdirs.FarmFetchPrefix+"XXXXXX"),
+		"candidates=(" + strings.Join(candidates, " ") + ")",
+		"pairing=$(cat <<'PAIRING'",
+		string(document),
+		"PAIRING",
+		")",
+		"",
+	}
+	return strings.Join(values, "\n") + "\n" + startScriptRun
 }
 
 // renderInstallProgram returns the bash program that writes pairing's start script into its install directory.

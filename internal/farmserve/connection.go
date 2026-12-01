@@ -49,7 +49,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	defer cancel()
 	c := &connection{
 		dialer: d, conn: conn, mux: farmwire.NewMux(conn), ctx: ctx,
-		caller: fmt.Sprintf("%s#%d", d.pairing.Hub, d.connections),
+		caller: fmt.Sprintf("%s#%d", d.hub, d.connections),
 		runs:   map[uint32]*callerRun{},
 	}
 	changed, unwatch := d.sched.watch()
@@ -98,7 +98,7 @@ func (c *connection) control(frame farmwire.Frame) {
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		logger.Warn("farmserve: ignored a lease request that does not decode", "hub", c.dialer.pairing.Hub, "err", err)
+		logger.Warn("farmserve: ignored a lease request that does not decode", "hub", c.dialer.hub, "err", err)
 		return
 	}
 	run := &callerRun{}
@@ -128,7 +128,7 @@ func (c *connection) answerLease(run *callerRun, answer farmwire.LeaseAnswer) {
 	if answer.Granted {
 		created, err := c.dialer.root.newRun()
 		if err != nil {
-			logger.Warn("farmserve: a granted run got no directory", "hub", c.dialer.pairing.Hub, "err", err)
+			logger.Warn("farmserve: a granted run got no directory", "hub", c.dialer.hub, "err", err)
 			c.dialer.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
 		}
@@ -158,7 +158,7 @@ func (c *connection) answerLease(run *callerRun, answer farmwire.LeaseAnswer) {
 func (c *connection) startRun(runID uint32, body []byte) {
 	var request farmwire.RunRequest
 	if err := json.Unmarshal(body, &request); err != nil {
-		logger.Warn("farmserve: a run request does not decode", "hub", c.dialer.pairing.Hub, "run", runID, "err", err)
+		logger.Warn("farmserve: a run request does not decode", "hub", c.dialer.hub, "run", runID, "err", err)
 		c.cancelRun(runID)
 		// Sent aside, since a send can block on the peer.
 		c.dialer.running.Go(func() { c.sendRunEnd(runID, farmwire.RunResult{}, false) })
@@ -256,6 +256,6 @@ func (c *connection) send(frameType farmwire.FrameType, runID uint32, message an
 // sendFrame sends frame. A failed send is only logged, since it leaves the caller nothing to be told.
 func (c *connection) sendFrame(frame farmwire.Frame) {
 	if err := c.conn.Send(frame); err != nil {
-		logger.Debug("farmserve: a frame was not sent", "hub", c.dialer.pairing.Hub, "type", frame.Type, "run", frame.RunID, "err", err)
+		logger.Debug("farmserve: a frame was not sent", "hub", c.dialer.hub, "type", frame.Type, "run", frame.RunID, "err", err)
 	}
 }

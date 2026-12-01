@@ -251,9 +251,15 @@ func compileFarm() (string, error) {
 }
 
 // InstallFarm copies the farm server binary bin into a fresh temp install directory and returns the installed path.
+// The directory's path is short, so the server's handoff socket in it stays within the system's limit.
 func InstallFarm(tb testing.TB, bin string) string {
 	tb.Helper()
-	installed := filepath.Join(tb.TempDir(), filepath.Base(bin))
+	dir, err := lymtemp.MkdirTemp("f")
+	if err != nil {
+		tb.Fatal(err)
+	}
+	tb.Cleanup(func() { os.RemoveAll(dir) })
+	installed := filepath.Join(dir, filepath.Base(bin))
 	CopyExecutable(tb, bin, installed)
 	return installed
 }

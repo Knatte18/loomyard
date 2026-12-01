@@ -51,7 +51,12 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	closed := freeAddress(t)
 	pathsA, pathsB := farmlisten.NewPaths(t.TempDir()), farmlisten.NewPaths(t.TempDir())
 	// The second listener starts first, since the first one's candidates name its address.
-	optsB, _ := startOnFreePort(t, pathsB, func(opts *farmlisten.Options) {
+	optsB, stopB := startOnFreePort(t, pathsB, func(opts *farmlisten.Options) {
+		own := opts.Addr
+		opts.Candidates = func() []string { return []string{own} }
+	})
+	pathsC := farmlisten.NewPaths(t.TempDir())
+	optsC, _ := startOnFreePort(t, pathsC, func(opts *farmlisten.Options) {
 		own := opts.Addr
 		opts.Candidates = func() []string { return []string{own} }
 	})
@@ -67,17 +72,22 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	stopA()
 	waitState(t, pathsB, held)
 
+	// The hub's next pairing names another listener of the same token, which the running server dials once it loses B.
+	moved := farmkit.Pairing(t, farmToken, filepath.Dir(binary), optsC.Addr)
 	var secondStderr bytes.Buffer
-	second := lymbin.StartFarm(t, serveArgv(t, binary), pairing, &secondStderr)
+	second := lymbin.StartFarm(t, serveArgv(t, binary), moved, &secondStderr)
 	pid := strconv.Itoa(first.Process.Pid)
-	if status := exitStatus(t, second); status != 3 {
-		t.Errorf("second serve exit status = %d; want 3, stderr %s", status, secondStderr.String())
+	if status := exitStatus(t, second); status != 0 {
+		t.Errorf("second serve exit status = %d; want 0, stderr %s", status, secondStderr.String())
 	}
-	for _, want := range []string{"pid " + pid, "kill " + pid} {
+	for _, want := range []string{"pid " + pid, "serves the pairing of hub hub from now on"} {
 		if !strings.Contains(secondStderr.String(), want) {
 			t.Errorf("second serve stderr = %q; want it to name %q", secondStderr.String(), want)
 		}
 	}
+
+	stopB()
+	waitState(t, pathsC, held)
 
 	var unknownStderr bytes.Buffer
 	unknown := lymbin.StartFarm(t, []string{binary, "nonsense"}, nil, &unknownStderr)

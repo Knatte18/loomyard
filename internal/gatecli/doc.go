@@ -381,8 +381,11 @@
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
 // The command writes a start script on the farm machine, creates a desktop shortcut and runs it.
 // The token, the digest and the candidate addresses are only inside that start script.
-// The script hands the pairing to the server on stdin, and its own arguments after the server's mode word.
-// A farm server already running keeps its pairing until it is stopped and started again.
+// The script hands the pairing to the server on stdin, and its own arguments to the server's probe and serve modes.
+// It runs the installed server, or else the kept previous one, once its probe passes.
+// Otherwise it fetches the server from a candidate by its SHA-256, and runs it once its digest and probe check out.
+// A farm server already running takes a handed pairing beside its others.
+// It drains instead for a server of another handshake version.
 // Bound: pair writes the machine layer's address, the token and the kept binary, and starts only the listener.
 // Bound: the token lets its holder run commands on the farm machine, and PowerShell history may keep the command.
 //
@@ -398,7 +401,8 @@
 // Each address carries the port.
 // The hidden `--candidate` flag replaces that list.
 // Bound: the flag only changes where a farm dials next, and each address still has to pass the token proof.
-// Bound: every connection must pass that proof before it is told anything.
+// Bound: every connection but a bootstrap request must pass that proof before it is told anything.
+// Bound: a bootstrap request carries no token, and gets only a kept farm server binary of the digest it names.
 // A wildcard address answers on every interface.
 // It relays gate calls' runs over a unix socket in the hub's farm directory.
 // It drains before it exits: it refuses new leases and ends once its active runs have.

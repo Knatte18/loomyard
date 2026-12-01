@@ -201,6 +201,13 @@ const FarmServerPidName = "lymfarm.pid"
 // A newly started farm server reaches the running one over it.
 const FarmHandoffSocketName = "handoff.sock"
 
+// FarmPreviousServerName is the file under the farm's install directory that keeps the farm server an update replaced.
+// A start script tries it when the installed server fails its probe.
+const FarmPreviousServerName = "lymfarm.previous"
+
+// FarmFetchPrefix opens the temporary name a start script fetches the farm server to in the farm's install directory.
+const FarmFetchPrefix = ".fetch-"
+
 // FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
 const FarmPairingsDirName = "pairings"
 

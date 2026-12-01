@@ -60,11 +60,19 @@
 // Hello is the farm's first frame after the proofs, and Candidates is the caller's address list, sent on every connect.
 // UpdateRequest names a farm server binary by its SHA-256, and UpdateChunk carries one piece of it.
 // Pairing is what a farm stores of one hub, and Handoff hands a pairing to a server that already runs.
-// DecodePairing is the one parser of a stored pairing.
+// HandoffAnswer says whether that server joined the pairing or drains for a server of another handshake version.
+// DecodePairing is the one parser of a stored pairing, and DecodeHandoff checks a handoff's pairing the same way.
 //
-// The handshake, Pairing, Handoff and these messages are the frozen part of the protocol:
-// their shape never changes in a later build.
-// HandshakeVersion is the version of that part, carried by Pairing and Handoff.
+// # Start script
+//
+// A start script stays on the farm machine across builds, so what it relies on is frozen too:
+// the server's modes, the probe mode's exit codes and the bootstrap request.
+// The bootstrap request is one text line on the listener's address, which carries no token,
+// and its answer is the raw bytes of the farm server binary it names by SHA-256.
+//
+// The handshake, Pairing, Handoff, HandoffAnswer and the start script's part are frozen, as are these messages.
+// Their shape never changes in a later build.
+// HandshakeVersion is the version of the frozen part, carried by Pairing and Handoff.
 // Hello carries ProtocolVersion alone,
 // so a protocol bump leaves every stored pairing and every handoff decodable.
 package farmwire

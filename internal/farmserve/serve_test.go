@@ -161,14 +161,6 @@ func storeOnly(t *testing.T, installDir string, pairing io.Reader) error {
 	return farmserve.Run(ctx, opts)
 }
 
-// readFlag records whether it was read.
-type readFlag struct{ read bool }
-
-func (r *readFlag) Read([]byte) (int, error) {
-	r.read = true
-	return 0, io.EOF
-}
-
 func TestRun(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -178,7 +170,7 @@ func TestRun(t *testing.T) {
 		pid     string
 		wantErr []string
 	}{
-		{"AHeldLockNamesTheHolder", "4242\n", []string{"pid 4242", "wsl -d Ubuntu -u root -- kill 4242"}},
+		{"AHeldLockWhoseHandoffSocketNeverAnswersNamesTheHolder", "4242\n", []string{"pid 4242", "wsl -d Ubuntu -u root -- kill 4242"}},
 		{"AHeldLockWithNoPidFileNamesTheLock", "", []string{lymdirs.FarmServerLockName, "wsl -d Ubuntu -u root -- kill "}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,20 +186,34 @@ func TestRun(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			pairing := &readFlag{}
+			opts := options(dir, pairingJSON(t, "hub", tokenOne, 1, "a:1"))
+			probed := false
+			opts.Probe = func() error {
+				probed = true
+				return nil
+			}
+			// Every try at the handoff socket follows the last at once.
+			opts.After = func(time.Duration) <-chan time.Time {
+				ready := make(chan time.Time, 1)
+				ready <- time.Time{}
+				return ready
+			}
 
-			err = farmserve.Run(context.Background(), options(dir, pairing))
+			err = farmserve.Run(context.Background(), opts)
 
 			if !errors.Is(err, farmserve.ErrRunning) {
 				t.Fatalf("Run() error = %v; want ErrRunning", err)
 			}
-			for _, want := range tt.wantErr {
+			for _, want := range append(tt.wantErr, "handoff socket answered no try") {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("Run() error = %q; want it to name %q", err, want)
 				}
 			}
-			if pairing.read {
-				t.Error("Run() read the pairing while another server held the lock")
+			if probed {
+				t.Error("Run() ran the start probe while another server held the lock; want none")
+			}
+			if _, err := os.Stat(filepath.Join(dir, lymdirs.FarmPairingsDirName)); !os.IsNotExist(err) {
+				t.Errorf("pairings directory stat error = %v; want nothing stored beside the running server", err)
 			}
 		})
 	}

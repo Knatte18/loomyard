@@ -33,6 +33,10 @@ type Options struct {
 	Candidates func() []string
 	// Paths are the listener's files.
 	Paths Paths
+	// Binaries is the directory that keeps the farm server binaries a pairing of the hub named.
+	// Each is kept under its SHA-256 in hex.
+	// The bootstrap request is answered from it; empty answers none.
+	Binaries string
 	// Register records the running listener process; it is called once the lock is held.
 	Register func() error
 	// Timing is the timing of every connection.

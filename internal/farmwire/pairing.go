@@ -1,5 +1,6 @@
-// pairing.go declares a farm's stored pairing with one hub and its sole parser,
-// and the command line that opens a run on the farm machine.
+// pairing.go declares a farm's stored pairing with one hub, with its sole parser and the parser of a handoff.
+// It also declares the command line that opens a run on the farm machine.
+// It declares what a start script relies on too: the server's modes, probe exit codes and the bootstrap request.
 
 package farmwire
 
@@ -10,6 +11,26 @@ import (
 	"io"
 	"path"
 )
+
+// The farm server's modes and probe exit codes that a start script relies on.
+// A start script stays on the farm machine across builds, so none of them changes in a later build.
+const (
+	// ServeMode starts the server, which reads its pairing from stdin.
+	ServeMode = "serve"
+	// ProbeMode checks the binary and the machine, and prints the binary's handshake version once both pass.
+	ProbeMode = "--probe"
+	// ProbeMachineExit is the probe mode's exit code when the machine fails a start probe.
+	ProbeMachineExit = 4
+	// ProbeBinaryExit is the probe mode's exit code when the binary fails its own self-check.
+	ProbeBinaryExit = 5
+)
+
+// BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
+// The binary's SHA-256 in hex and a newline follow it.
+// The listener answers with the binary's bytes and then closes the connection.
+// It closes the connection with no answer when it keeps no binary of that digest.
+// The request carries no token, and its form never changes in a later build.
+const BootstrapRequest = "lymfarm-bootstrap "
 
 // Pairing is what a farm needs to serve one hub.
 type Pairing struct {
@@ -40,28 +61,52 @@ func DecodePairing(r io.Reader) (Pairing, error) {
 	if err := json.NewDecoder(r).Decode(&pairing); err != nil {
 		return Pairing{}, fmt.Errorf("farmwire: decode the pairing: %w", err)
 	}
-	switch {
-	case pairing.HandshakeVersion <= 0:
-		return Pairing{}, fmt.Errorf("farmwire: pairing field handshake_version is missing or not positive")
-	case !isHex(pairing.Token):
-		return Pairing{}, fmt.Errorf("farmwire: pairing field token is not %d hex digits", hexDigits)
-	case !isHex(pairing.SHA256):
-		return Pairing{}, fmt.Errorf("farmwire: pairing field sha256 is not %d hex digits", hexDigits)
-	case pairing.Hub == "":
-		return Pairing{}, fmt.Errorf("farmwire: pairing field hub is empty")
-	case pairing.InstallDir == "":
-		return Pairing{}, fmt.Errorf("farmwire: pairing field install_dir is empty")
-	// The farm runs Linux, so its paths are slash paths on whatever machine reads the pairing.
-	case !path.IsAbs(pairing.InstallDir):
-		return Pairing{}, fmt.Errorf("farmwire: pairing field install_dir %q is not absolute", pairing.InstallDir)
-	case len(pairing.Candidates) == 0:
-		return Pairing{}, fmt.Errorf("farmwire: pairing field candidates is empty")
+	if err := checkPairing(pairing); err != nil {
+		return Pairing{}, err
 	}
 	return pairing, nil
 }
 
-// isHex reports whether text is exactly hexDigits hex digits.
-func isHex(text string) bool {
+// DecodeHandoff reads one Handoff from r and refuses one whose pairing is incomplete, naming the field.
+// A handshake version other than HandshakeVersion decodes as it is, for the running server to act on.
+func DecodeHandoff(r io.Reader) (Handoff, error) {
+	var handoff Handoff
+	if err := json.NewDecoder(r).Decode(&handoff); err != nil {
+		return Handoff{}, fmt.Errorf("farmwire: decode the handoff: %w", err)
+	}
+	if handoff.HandshakeVersion <= 0 {
+		return Handoff{}, fmt.Errorf("farmwire: handoff field handshake_version is missing or not positive")
+	}
+	if err := checkPairing(handoff.Pairing); err != nil {
+		return Handoff{}, err
+	}
+	return handoff, nil
+}
+
+// checkPairing returns an error naming the first field of pairing that is missing or malformed.
+func checkPairing(pairing Pairing) error {
+	switch {
+	case pairing.HandshakeVersion <= 0:
+		return fmt.Errorf("farmwire: pairing field handshake_version is missing or not positive")
+	case !IsHex256(pairing.Token):
+		return fmt.Errorf("farmwire: pairing field token is not %d hex digits", hexDigits)
+	case !IsHex256(pairing.SHA256):
+		return fmt.Errorf("farmwire: pairing field sha256 is not %d hex digits", hexDigits)
+	case pairing.Hub == "":
+		return fmt.Errorf("farmwire: pairing field hub is empty")
+	case pairing.InstallDir == "":
+		return fmt.Errorf("farmwire: pairing field install_dir is empty")
+	// The farm runs Linux, so its paths are slash paths on whatever machine reads the pairing.
+	case !path.IsAbs(pairing.InstallDir):
+		return fmt.Errorf("farmwire: pairing field install_dir %q is not absolute", pairing.InstallDir)
+	case len(pairing.Candidates) == 0:
+		return fmt.Errorf("farmwire: pairing field candidates is empty")
+	}
+	return nil
+}
+
+// IsHex256 reports whether text is 256 bits in hex, as a token and a SHA-256 are, with no other character.
+func IsHex256(text string) bool {
 	_, err := hex.DecodeString(text)
 	return len(text) == hexDigits && err == nil
 }

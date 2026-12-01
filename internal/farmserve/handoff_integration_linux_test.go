@@ -1,0 +1,145 @@
+// handoff_integration_linux_test.go starts a second built farm server over the install directory of one that runs.
+
+package farmserve
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/farmlisten"
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
+	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// startSecond starts the server installed at binary over the running one's install directory, with flags.
+// It hands the server a pairing of hub "two" and version with a listener of its own.
+// It returns that listener's files, the started server and a reader of its stderr.
+func startSecond(t *testing.T, binary string, version int, flags ...string) (farmlisten.Paths, *exec.Cmd, func() string) {
+	t.Helper()
+	second, _ := farmkit.StartOnFreePort(t, farmkit.ShortPaths(t))
+	pairing, err := json.Marshal(farmwire.Pairing{
+		Hub: "two", Token: hex.EncodeToString(farmkit.Token), SHA256: strings.Repeat("a", 64), HandshakeVersion: version,
+		InstallDir: filepath.Dir(binary), Candidates: []string{second.Addr},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stderr.Close() })
+	argv := append(append([]string{binary, "serve", "-test-root", farmkit.ShortDir(t)}, farmkit.ProbeFlags(t)...), flags...)
+	server := lymbin.StartFarm(t, argv, pairing, stderr)
+	return second.Paths, server, func() string {
+		data, err := os.ReadFile(stderr.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+}
+
+// running reports whether the process cmd started has not exited.
+func running(cmd *exec.Cmd) bool {
+	return syscall.Kill(cmd.Process.Pid, 0) == nil
+}
+
+// exitCode waits for cmd, bounded by sessionDeadline, and returns its exit code.
+func exitCode(t *testing.T, cmd *exec.Cmd) int {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = cmd.Wait()
+	}()
+	select {
+	case <-done:
+		return cmd.ProcessState.ExitCode()
+	case <-time.After(sessionDeadline):
+		t.Fatal("the farm server did not exit")
+		return -1
+	}
+}
+
+func TestHandoff(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	bin := lymbin.BuildFarm(t)
+	connected := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
+
+	t.Run("ASecondStartJoinsItsPairingToTheRunningServerAndExitsLeavingItsLiveRun", func(t *testing.T) {
+		t.Parallel()
+		binary := lymbin.InstallFarm(t, bin)
+		first := farmkit.ConnectFarm(t, binary, 1, lymbin.StartFarm)
+		lease := leaseOn(t, first)
+		runDir := filepath.Dir(lease.Answer().Tree)
+		marker := filepath.Join(t.TempDir(), "live")
+		request := commandRequest(lease.Answer().Tree, heldSleep("live", marker)+` wait`)
+		request.TimeoutSeconds, request.GraceSeconds = 600, 600
+		runOn(lease, request, noTree)
+		live := startedAs(readMarker(t, marker))
+		waitUntil(t, "the live run's start", func() bool { return len(farmkit.ProcessesWhere(t, live)) > 0 })
+
+		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion)
+
+		if code := exitCode(t, second); code != 0 || !strings.Contains(read(), "serves the pairing of hub two") {
+			t.Errorf("second start = exit %d, stderr %q; want exit 0 naming the joined pairing", code, read())
+		}
+		farmkit.WaitState(t, secondPaths, connected)
+		if info, err := os.Stat(handoffSocket(filepath.Dir(binary))); err != nil || info.Mode().Perm() != 0o600 {
+			t.Errorf("stat of the handoff socket = %v, %v; want mode 0600", info, err)
+		}
+		// The run directory sits in the RAM root, which the running server's mount namespace alone holds.
+		if _, err := os.Stat(filepath.Join("/proc", strconv.Itoa(first.Server.Process.Pid), "root", runDir)); err != nil {
+			t.Errorf("stat of the live run's directory = %v; want it kept", err)
+		}
+		if len(farmkit.ProcessesWhere(t, live)) == 0 {
+			t.Error("the live run's command ended at the second start")
+		}
+	})
+
+	t.Run("AHandoffOfAnotherHandshakeVersionDrainsTheRunningServerAndStartsOnceItExits", func(t *testing.T) {
+		t.Parallel()
+		binary := lymbin.InstallFarm(t, bin)
+		first := farmkit.ConnectFarm(t, binary, 1, lymbin.StartFarm)
+		lease := leaseOn(t, first)
+
+		secondPaths, second, read := startSecond(t, binary, farmwire.HandshakeVersion+1,
+			"-test-handshake-version", strconv.Itoa(farmwire.HandshakeVersion+1))
+
+		waitUntil(t, "the second start's wait for the drain", func() bool {
+			return strings.Contains(read(), "speaks another handshake version")
+		})
+		// The running server's granted lease holds a slot, so it goes on and the second start waits.
+		if record, _, err := farmlisten.ReadState(secondPaths); err != nil || len(record.Farms) != 0 || !running(first.Server) {
+			t.Errorf("second listener state = %+v, %v, first server running %v; want no farm while the first server drains",
+				record, err, running(first.Server))
+		}
+		// A draining server turns a start of its own handshake version away as well.
+		_, third, readThird := startSecond(t, binary, farmwire.HandshakeVersion)
+		if code := exitCode(t, third); code != 1 || !strings.Contains(readThird(), "the farm server is ending") {
+			t.Errorf("third start = exit %d, stderr %q; want exit 1 naming that the farm server is ending", code, readThird())
+		}
+		if err := lease.Release(); err != nil {
+			t.Fatalf("Release() error = %v", err)
+		}
+		if code := exitCode(t, first.Server); code != 0 {
+			t.Errorf("drained server = exit %d; want 0", code)
+		}
+		farmkit.WaitState(t, secondPaths, connected)
+		if !running(second) {
+			t.Errorf("second server ended; stderr %q", read())
+		}
+	})
+}

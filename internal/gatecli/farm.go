@@ -158,7 +158,8 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 			}
 			return own
 		},
-		Paths: farmPaths(location),
+		Paths:    farmPaths(location),
+		Binaries: farmServerBinDir(location),
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.SelfRecord(runproc.RoleFarmListener))
 		},
@@ -278,6 +279,11 @@ func farmPaths(location *lymcwd.Location) farmlisten.Paths {
 // farmTokenPath returns the file that holds the farm token of the hub of location.
 func farmTokenPath(location *lymcwd.Location) string {
 	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmTokenFileName)
+}
+
+// farmServerBinDir returns the directory of location's hub that keeps farm server binaries, each under its SHA-256.
+func farmServerBinDir(location *lymcwd.Location) string {
+	return filepath.Join(fabriclayout.HubScratchDir(location.HubPath), lymdirs.FarmDirName, lymdirs.FarmServerBinDirName)
 }
 
 // farmStatus returns the farm object of `lym gate status` from the listener's state record.

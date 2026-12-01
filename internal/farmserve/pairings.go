@@ -18,30 +18,34 @@ import (
 // pairingSuffix ends the name of a stored pairing's file.
 const pairingSuffix = ".json"
 
-// storeNewPairing reads one pairing from r and stores it in installDir, replacing its hub's earlier one.
-// A pairing it cannot serve is refused and nothing is stored.
-func storeNewPairing(installDir string, r io.Reader) error {
+// readNewPairing reads one pairing from r and refuses one that a server of handshake version cannot serve.
+func readNewPairing(r io.Reader, version int) (farmwire.Pairing, error) {
 	pairing, err := farmwire.DecodePairing(r)
 	if err != nil {
-		return err
+		return farmwire.Pairing{}, err
 	}
-	if pairing.HandshakeVersion != farmwire.HandshakeVersion {
+	return pairing, checkServable(pairing, version)
+}
+
+// checkServable returns an error naming the field of pairing that a server of handshake version cannot serve.
+func checkServable(pairing farmwire.Pairing, version int) error {
+	if pairing.HandshakeVersion != version {
 		return fmt.Errorf("farmserve: pairing field handshake_version is %d, and this lymfarm speaks %d; "+
 			"way forward: paste the command `lym gate farm pair` prints from a lym installed beside this lymfarm",
-			pairing.HandshakeVersion, farmwire.HandshakeVersion)
+			pairing.HandshakeVersion, version)
 	}
 	// The hub name becomes a file name, so it must not reach outside the pairings directory.
 	if pairing.Hub != filepath.Base(pairing.Hub) || pairing.Hub == ".." || pairing.Hub == "." {
 		return fmt.Errorf("farmserve: pairing field hub %q is not a plain name", pairing.Hub)
 	}
+	return nil
+}
+
+// storePairing writes pairing as its hub's file, readable by its owner alone, creating the pairings directory.
+func storePairing(installDir string, pairing farmwire.Pairing) error {
 	if err := os.MkdirAll(pairingsDir(installDir), 0o700); err != nil {
 		return fmt.Errorf("farmserve: create the pairings directory: %w", err)
 	}
-	return storePairing(installDir, pairing)
-}
-
-// storePairing writes pairing as its hub's file, readable by its owner alone.
-func storePairing(installDir string, pairing farmwire.Pairing) error {
 	path := filepath.Join(pairingsDir(installDir), pairing.Hub+pairingSuffix)
 	if err := state.WriteJSON(path, path+".lock", pairing); err != nil {
 		return fmt.Errorf("farmserve: store the pairing of hub %s: %w", pairing.Hub, err)

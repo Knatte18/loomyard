@@ -25,12 +25,23 @@ func validPairing() farmwire.Pairing {
 	}
 }
 
+// handoffJSON renders a handoff of version carrying pairing.
+func handoffJSON(t *testing.T, version int, pairing farmwire.Pairing) string {
+	t.Helper()
+	encoded, err := json.Marshal(farmwire.Handoff{HandshakeVersion: version, Pairing: pairing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(encoded)
+}
+
 //lym:seam internal/farmwire#Pairing
 //lym:seam internal/farmwire#Hello
 //lym:seam internal/farmwire#Candidates
 //lym:seam internal/farmwire#UpdateRequest
 //lym:seam internal/farmwire#UpdateChunk
 //lym:seam internal/farmwire#Handoff
+//lym:seam internal/farmwire#HandoffAnswer
 //lym:seam internal/farmwire#LeaseRequest
 //lym:seam internal/farmwire#LeaseAnswer
 //lym:seam internal/farmwire#TierCommand
@@ -86,6 +97,44 @@ func TestDecodePairing(t *testing.T) {
 		})
 	}
 
+	for _, tt := range []struct {
+		name    string
+		handoff string
+		// wantErr is part of the refusal; empty means the handoff decodes.
+		wantErr string
+	}{
+		{"AnotherHandshakeVersionDecodes", handoffJSON(t, farmwire.HandshakeVersion+1, validPairing()), ""},
+		{"NoVersion", handoffJSON(t, 0, validPairing()), "handoff field handshake_version"},
+		{"AnIncompletePairing", handoffJSON(t, farmwire.HandshakeVersion, farmwire.Pairing{Hub: "ly"}), "pairing field"},
+		{"NoJSON", "{", "decode the handoff"},
+	} {
+		t.Run("Handoff"+tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := farmwire.DecodeHandoff(strings.NewReader(tt.handoff))
+
+			if tt.wantErr == "" {
+				want := farmwire.Handoff{HandshakeVersion: farmwire.HandshakeVersion + 1, Pairing: validPairing()}
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("DecodeHandoff(%s) = %+v, %v; want %+v", tt.handoff, got, err, want)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("DecodeHandoff(%s) error = %v; want a refusal naming %q", tt.handoff, err, tt.wantErr)
+			}
+		})
+	}
+
+	// A start script written by an earlier build calls a later one, so what it relies on is fixed.
+	t.Run("StartScriptContract", func(t *testing.T) {
+		t.Parallel()
+		got := []any{farmwire.ServeMode, farmwire.ProbeMode, farmwire.ProbeMachineExit, farmwire.ProbeBinaryExit, farmwire.BootstrapRequest}
+		if want := []any{"serve", "--probe", 4, 5, "lymfarm-bootstrap "}; !slices.Equal(got, want) {
+			t.Errorf("start script contract = %v; want %v", got, want)
+		}
+	})
+
 	// Both ends of a connection may be different builds, so each frame type's number is fixed.
 	t.Run("FrameTypeValues", func(t *testing.T) {
 		t.Parallel()
@@ -113,6 +162,7 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.UpdateRequest{}, []string{"sha256"}},
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.Handoff{}, []string{"handshake_version", "pairing"}},
+			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
 			{farmwire.LeaseRequest{}, []string{"run_id", "slots", "priority", "expected_seconds", "worktree", "tier"}},
 			{farmwire.LeaseAnswer{}, []string{"run_id", "granted", "slots", "machine", "tree", "refusal"}},
 			{farmwire.TierCommand{}, []string{"line", "dir"}},

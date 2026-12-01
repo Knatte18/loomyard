@@ -313,8 +313,8 @@ github.com/Knatte18/loomyard/
 ├── internal/gatecli/             the gate CLI command (`lym gate test`, the tier runner: the hub's test tiers over a scope, slotted, bounded, counted and logged; `lym gate status`, the holders of the hub's gate slots, the worktree's waits and the farm; `lym gate farm`, the hub's gate farm; `lym gate report`, the machine's run records totalled per slug, gate key and host; `lym gate red-first`, the tests the worktree's diff adds or changes, run once on the merge base's code)
 ├── internal/gaterun/             the machinery of one tier attempt that `lym gate test` and the farm server share: the tied child shell, the CPU watchdog, the memory guard, the process cap, the memory cap lines, the prebuilt `lym` and the stray-file check
 ├── internal/farmwire/            the protocol between the farm server and its caller: the handshake, the authenticated frames, the frozen messages, the lease, run and queue messages and the stored pairing
-├── internal/farmserve/           the farm side: the serve mode's lock, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, and the runner mode that runs one attempt
-├── internal/farmlisten/          the caller's farm listener: the one farm it holds, the unix socket it relays gate calls' runs over, its state record and its lock
+├── internal/farmserve/           the farm side: the serve mode's lock and handoff socket, stored pairings, connection to each paired caller, slot queue, runs and in-memory root, and the runner mode that runs one attempt
+├── internal/farmlisten/          the caller's farm listener: the one farm it holds, the bootstrap request it answers, the unix socket it relays gate calls' runs over, its state record and its lock
 ├── internal/helpcli/             the help CLI command (`lym help [<command>...]`, `lym help index`)
 ├── internal/shortcutcli/         the top-level operator shortcuts (`lym a`, `lym s`, `lym p`, `lym r`) from one embedded file
 ├── internal/idecli/              the ide CLI command
@@ -1011,6 +1011,8 @@ User-facing modules each get one `lym <module>` namespace:
   and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to).
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener and prints the one command to paste on the farm machine.
+  The command's start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
+  a start that finds a farm server running hands that server its pairing.
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.

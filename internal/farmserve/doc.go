@@ -20,11 +20,19 @@
 // The probes read their files and the closed port through one set, which tests point at recordings.
 // SelfCheck runs the handshake between a farm end and a caller end of the binary over a fixed test token.
 //
-// # Lock and pid file
+// # Lock, handoff and drain
 //
 // One server runs per install directory.
-// Run takes an exclusive lock there before it reads anything, and then writes its pid to a file beside the lock.
-// A start that finds the lock held reads no pairing and returns ErrRunning.
+// Run takes an exclusive lock there before anything else.
+// It then runs the start probes and writes its pid to a file beside the lock.
+// It listens on a handoff socket in the install directory, which only its owner, root, may connect to.
+// A start that finds the lock held reads its pairing and hands it to the running server over that socket, and then ends.
+// The running server stores the pairing and serves it beside its others, so none of its live runs is cut;
+// a pairing of a hub it serves already replaces that hub's for the next dial.
+// A handoff of another handshake version makes the running server drain instead:
+// it refuses every queued and later lease, and ends once no run holds slots.
+// The handing start waits for the lock meanwhile, and then serves as any start does.
+// A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.
 // The error names the holder's pid and the command that stops it.
 //
 // # RAM root

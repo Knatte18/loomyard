@@ -9,6 +9,18 @@
 // A second one that connects meanwhile, of the same machine or another, is closed.
 // A farm that lost its connection is dropped once the connection fails, after which its redial is held.
 //
+// # Bootstrap request
+//
+// The listener's address also answers the bootstrap request, through which a farm's start script fetches the server.
+// A connection whose opening bytes are the request's is answered with the kept binary of the digest it names,
+// and any other connection goes on to the handshake.
+// The listener so reads a peer's opening bytes before it sends its own challenge;
+// a farm sends its challenge without waiting for the listener's, as the handshake has each end do.
+// The request carries no token, so the listener serves only the binaries a pairing of the hub named.
+// They are kept in the hub's farm directory under their SHA-256.
+// The listener answers nothing for another digest.
+// The start script checks the binary's digest before it runs it.
+//
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.

@@ -82,11 +82,24 @@ func accept(ctx context.Context, listener net.Listener, farms *hub) error {
 	}
 }
 
-// serve proves the peer on raw, reads its Hello, sends it the candidates and holds it until the connection ends.
+// serve answers a bootstrap request on raw.
+// Any other peer it proves on raw, reads its Hello, sends it the candidates and holds it until the connection ends.
 // A peer that arrives while another farm is held is closed instead.
 func (h *hub) serve(ctx context.Context, raw net.Conn) {
 	remote := raw.RemoteAddr().String()
-	conn, err := farmwire.Handshake(ctx, raw, farmwire.RoleCaller, h.opts.Token, rand.Reader, h.opts.Timing)
+	closeOnEnd := context.AfterFunc(ctx, func() { raw.Close() })
+	defer closeOnEnd()
+	routed, bootstrap, err := h.route(raw)
+	if err != nil {
+		logger.Debug("farmlisten: a connection sent no opening", "remote", remote, "err", err)
+		raw.Close()
+		return
+	}
+	if bootstrap {
+		h.serveBootstrap(routed)
+		return
+	}
+	conn, err := farmwire.Handshake(ctx, routed, farmwire.RoleCaller, h.opts.Token, rand.Reader, h.opts.Timing)
 	if errors.Is(err, farmwire.ErrProof) {
 		line := fmt.Sprintf("farmlisten: %s failed the proof of the farm token and was closed", remote)
 		logger.Warn(line)

@@ -141,6 +141,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   an `internal/fswatch` event on the gate config or the farm token file also wakes it,
   never within a second of the previous read;
   it spawns nothing,
+- the farm server's handoff in `internal/farmserve/handoff.go`:
+  its accept loop blocks on accept with no timed wake and spawns nothing;
+  a handing start's wait for a draining server wakes from one second, doubling to eight seconds while that server drains,
+  and spawns nothing,
 - the wait for a replaced farm listener's drain in `internal/gatecli/pair.go`:
   it wakes only while that listener drains,
   from one second doubling to eight seconds while the listener's lock stays held;

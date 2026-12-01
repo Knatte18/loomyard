@@ -5,10 +5,14 @@
 // The directory of its own executable is its install directory.
 // It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
 // A server not run as root keeps a lower hard limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
-// It then runs every start probe of the machine and refuses to start on one that fails, naming each cause.
+// It then takes the install directory's lock.
+// Holding it, it runs every start probe of the machine and refuses to start on one that fails, naming each cause.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
-// It exits 3 when another server already serves that directory.
+// A start that finds the lock held hands its pairing to the running server and exits 0 once that server serves it.
+// When that server speaks another handshake version, it drains, and the start waits for it to exit and then serves.
+// It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
+// It also exits 0 once it has drained for a later start.
 //
 // `lymfarm --probe` checks the binary and the machine without starting a server.
 // It runs the handshake between a farm end and a caller end of this binary over a fixed test token.
@@ -42,6 +46,7 @@
 // the swap table, the mount table and the WSL settings.
 // `-test-closed-port <address>` replaces the closed loopback port they connect to,
 // and `-test-refuse-within <duration>` the bound on its refusal.
+// `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
 package main
 
 import (
@@ -68,8 +73,8 @@ import (
 
 // The modes of the program.
 const (
-	serveMode    = "serve"
-	probeMode    = "--probe"
+	serveMode    = farmwire.ServeMode
+	probeMode    = farmwire.ProbeMode
 	runMode      = farmserve.RunnerMode
 	commandsMode = farmserve.CommandsMode
 )
@@ -89,9 +94,9 @@ const (
 	exitUsage   = 2
 	exitRunning = 3
 	// exitMachine says the machine failed a start probe.
-	exitMachine = 4
+	exitMachine = farmwire.ProbeMachineExit
 	// exitBinary says the binary failed its own self-check.
-	exitBinary = 5
+	exitBinary = farmwire.ProbeBinaryExit
 )
 
 func main() {
@@ -163,7 +168,7 @@ func probeCommand(args []string) {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		os.Exit(exitMachine)
 	}
-	fmt.Println(farmwire.HandshakeVersion)
+	fmt.Println(opts.HandshakeVersion)
 }
 
 // serveOptions returns the options of a server from the flags in args, whose first element is the mode word or flag.
@@ -190,15 +195,17 @@ func serveOptions(args []string) farmserve.Options {
 	flags.StringVar(&probes.WSLConf, "test-wsl-conf", probes.WSLConf, "")
 	flags.StringVar(&probes.ClosedPort, "test-closed-port", probes.ClosedPort, "")
 	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
+	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		exitUnknown(args)
 	}
 	opts := farmserve.Options{
-		RAMRoot:     lymdirs.FarmRAMRootDir,
-		RAMRootSize: lymdirs.FarmRAMRootSize,
-		Slots:       farmserve.DefaultSlots(runtime.NumCPU()),
-		Steps:       farmserve.DefaultMountSteps(),
-		Probes:      probes,
+		RAMRoot:          lymdirs.FarmRAMRootDir,
+		RAMRootSize:      lymdirs.FarmRAMRootSize,
+		Slots:            farmserve.DefaultSlots(runtime.NumCPU()),
+		Steps:            farmserve.DefaultMountSteps(),
+		Probes:           probes,
+		HandshakeVersion: *handshakeVersion,
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
@@ -260,15 +267,16 @@ func runAttempt(runDir string) error {
 
 // serve runs the serve mode of opts from the directory of this executable, which serves as its runner too.
 // It refuses to start on a machine that fails a start probe, and otherwise runs until a signal ends it.
+// A start that finds another server running hands it the pairing instead.
 func serve(opts farmserve.Options) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("find the executable: %w", err)
 	}
 	opts.RunnerBinary = executable
-	if err := farmserve.ProbeMachine(opts); err != nil {
-		return err
-	}
+	probed := opts
+	opts.Probe = func() error { return farmserve.ProbeMachine(probed) }
+	opts.Notices = os.Stderr
 	buildID, err := farmserve.BuildID(executable)
 	if err != nil {
 		return fmt.Errorf("read the executable: %w", err)

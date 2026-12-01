@@ -47,6 +47,38 @@ func TestScheduler(t *testing.T) {
 		}
 	}
 
+	t.Run("ADrainRefusesTheQueueAndLaterRequestsAndIdlesOnceTheGrantedRunsEnd", func(t *testing.T) {
+		t.Parallel()
+		s, log := schedulerOf(1, 8000, nil), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		log.ask(s, 2, 1, 0)
+
+		idle := s.drain()
+		log.ask(s, 3, 1, 9)
+
+		checkGrants(t, log, 1)
+		var refused []uint32
+		for _, answer := range log.answers {
+			if answer.Refusal == drainRefusal {
+				refused = append(refused, answer.RunID)
+			}
+		}
+		if !slices.Equal(refused, []uint32{2, 3}) {
+			t.Errorf("runs refused for the drain = %v; want [2 3]", refused)
+		}
+		select {
+		case <-idle:
+			t.Fatal("the drain idled while run 1 held its slot")
+		default:
+		}
+		s.release("hub", 1)
+		select {
+		case <-idle:
+		default:
+			t.Error("the drain did not idle once run 1 released its slot")
+		}
+	})
+
 	t.Run("ASecondRequestWaitsForTheRelease", func(t *testing.T) {
 		t.Parallel()
 		s, log := schedulerOf(1, 8000, nil), &answerLog{}

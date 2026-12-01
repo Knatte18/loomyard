@@ -73,6 +73,7 @@ var unboundedWaitFiles = []string{
 	"internal/farmserve/freespace.go",
 	"internal/farmlisten/accept.go",
 	"internal/farmlisten/drain.go",
+	"internal/farmserve/handoff.go",
 }
 
 // oneShotMarker opens the comment that lets a sub-second literal through on its own line, followed by the reason.

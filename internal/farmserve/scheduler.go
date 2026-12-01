@@ -45,7 +45,15 @@ type scheduler struct {
 	holders []lease
 	// watchers are signalled when the holders or the queue change.
 	watchers map[chan struct{}]bool
+	// idle is made once the scheduler drains, and closed once no run holds slots after that; nil while it does not drain.
+	idle       chan struct{}
+	idleClosed bool
 }
+
+// drainRefusal is the refusal of every request a draining scheduler answers.
+const drainRefusal = "the farm server is draining: it ends once its active runs do, " +
+	"since a farm server of another handshake version starts on the farm machine; " +
+	"way forward: a later run takes the new server once it has connected"
 
 // newScheduler returns a scheduler of slots slots.
 // freeMB yields the free space of the directory the runs work in, and now the time a report names.
@@ -102,7 +110,8 @@ func (s *scheduler) grant() {
 	for _, held := range s.holders {
 		free -= held.slots
 	}
-	for len(s.queue) > 0 && s.queue[0].slots <= free {
+	// A draining scheduler refuses the whole queue, whatever slots each request asks for.
+	for len(s.queue) > 0 && (s.idle != nil || s.queue[0].slots <= free) {
 		head := s.queue[0]
 		s.queue = s.queue[1:]
 		answer := farmwire.LeaseAnswer{RunID: head.key.runID, Refusal: s.refusal()}
@@ -113,6 +122,10 @@ func (s *scheduler) grant() {
 			s.holders = append(s.holders, head)
 		}
 		answers = append(answers, func() { head.answer(answer) })
+	}
+	if s.idle != nil && !s.idleClosed && len(s.holders) == 0 {
+		close(s.idle)
+		s.idleClosed = true
 	}
 	for watcher := range s.watchers {
 		select {
@@ -126,8 +139,25 @@ func (s *scheduler) grant() {
 	}
 }
 
+// drain makes the scheduler refuse every queued request and every later one, while its granted runs go on.
+// It returns a channel that is closed once no run holds slots.
+func (s *scheduler) drain() <-chan struct{} {
+	s.mu.Lock()
+	if s.idle == nil {
+		s.idle = make(chan struct{})
+	}
+	idle := s.idle
+	s.mu.Unlock()
+	s.grant()
+	return idle
+}
+
 // refusal returns why no run can be granted now, and "" when one can.
+// The caller holds mu.
 func (s *scheduler) refusal() string {
+	if s.idle != nil {
+		return drainRefusal
+	}
 	free, err := s.freeMB()
 	if err != nil {
 		return fmt.Sprintf("the farm has no usable RAM root: %v; "+

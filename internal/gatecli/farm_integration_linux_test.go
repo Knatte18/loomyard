@@ -165,7 +165,8 @@ func endProcess(t *testing.T, cmd *exec.Cmd, signal syscall.Signal) {
 	}
 }
 
-// reflectingClient answers the listener at address with the listener's own challenge and proof.
+// reflectingClient sends the listener at address a challenge of its own and answers with the listener's own proof.
+// The listener sends its challenge only once a peer's opening bytes have told it from a bootstrap request.
 // It returns the error of the read that follows them.
 func reflectingClient(t *testing.T, address string) error {
 	t.Helper()
@@ -177,15 +178,19 @@ func reflectingClient(t *testing.T, address string) error {
 	if err := conn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	// The challenge and the proof are both 32 bytes.
-	for range 2 {
-		received := make([]byte, farmwire.ChallengeBytes)
-		if _, err := io.ReadFull(conn, received); err != nil {
-			t.Fatalf("read from the listener: %v", err)
-		}
-		if _, err := conn.Write(received); err != nil {
-			t.Fatalf("write to the listener: %v", err)
-		}
+	if _, err := conn.Write(make([]byte, farmwire.ChallengeBytes)); err != nil {
+		t.Fatalf("write to the listener: %v", err)
+	}
+	if _, err := io.ReadFull(conn, make([]byte, farmwire.ChallengeBytes)); err != nil {
+		t.Fatalf("read the listener's challenge: %v", err)
+	}
+	// The proof is as long as a challenge.
+	proof := make([]byte, farmwire.ChallengeBytes)
+	if _, err := io.ReadFull(conn, proof); err != nil {
+		t.Fatalf("read the listener's proof: %v", err)
+	}
+	if _, err := conn.Write(proof); err != nil {
+		t.Fatalf("write to the listener: %v", err)
 	}
 	n, err := conn.Read(make([]byte, 1))
 	if n != 0 {

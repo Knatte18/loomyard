@@ -65,3 +65,14 @@ type Handoff struct {
 	HandshakeVersion int     `json:"handshake_version"`
 	Pairing          Pairing `json:"pairing"`
 }
+
+// HandoffAnswer is the running farm server's answer to a Handoff.
+type HandoffAnswer struct {
+	// Joined says the running server stored the pairing and serves it from now on.
+	Joined bool `json:"joined"`
+	// Draining says the running server speaks another handshake version:
+	// it grants nothing new and exits once its active runs end.
+	Draining bool `json:"draining"`
+	// Refusal says why the running server took neither step, with the way forward.
+	Refusal string `json:"refusal,omitempty"`
+}
