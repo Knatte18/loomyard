@@ -186,10 +186,6 @@ type transcriptLine struct {
 // was buying that. This runs inside finalize, i.e. inside whatever long-lived process owns the
 // run — webster's Master audits once per batch for the whole life of a plan — where a several-
 // hundred-MiB spike is a real availability risk.
-//
-// bufio.Reader.ReadString is deliberate, and bufio.Scanner is deliberately NOT used: Scanner's
-// 64 KiB default token cap would turn a single long transcript line (a large tool result, which is
-// ordinary here) from "handled" into an error, which would be a regression rather than a fix.
 func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
 	file, err := os.Open(path)
 	if err != nil {
@@ -197,23 +193,40 @@ func forEachTranscriptLine(path string, visit func(transcriptLine)) error {
 	}
 	defer file.Close()
 
-	reader := bufio.NewReader(file)
+	_, err = decodeTranscriptLines(file, func(line transcriptLine, _ bool) { visit(line) })
+	return err
+}
+
+// decodeTranscriptLines leniently decodes source to EOF one JSONL line at a time.
+// It skips blank lines and JSON errors.
+// It calls visit with each decoded line and whether that line ended in a newline:
+// only the last line can lack one, as when its session ended abnormally or its writer is mid-line.
+// It returns the number of bytes up to and including the last newline it read,
+// so a caller that resumes there reads an unterminated last line again once it is whole.
+//
+// bufio.Reader.ReadString is deliberate, and bufio.Scanner is deliberately NOT used: Scanner's
+// 64 KiB default token cap would turn a single long transcript line (a large tool result, which is
+// ordinary here) from "handled" into an error.
+func decodeTranscriptLines(source io.Reader, visit func(line transcriptLine, terminated bool)) (int64, error) {
+	reader := bufio.NewReader(source)
+	var consumed int64
 	for {
 		raw, readErr := reader.ReadString('\n')
-		// A final line with no trailing newline comes back alongside io.EOF and is a real line, so
-		// it must be decoded before the loop exits — an abnormally ended session is exactly the
-		// case that produces one.
+		terminated := strings.HasSuffix(raw, "\n")
+		if terminated {
+			consumed += int64(len(raw))
+		}
 		if trimmed := strings.TrimSpace(raw); trimmed != "" {
 			var line transcriptLine
 			if json.Unmarshal([]byte(trimmed), &line) == nil {
-				visit(line)
+				visit(line, terminated)
 			}
 		}
 		if readErr != nil {
 			if errors.Is(readErr, io.EOF) {
-				return nil
+				return consumed, nil
 			}
-			return readErr
+			return consumed, readErr
 		}
 	}
 }

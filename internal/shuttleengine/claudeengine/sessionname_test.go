@@ -67,6 +67,157 @@ func TestSessionNameDrift(t *testing.T) {
 	}
 }
 
+// TestSessionNameDrift_FollowsAGrowingTranscript checks one engine across a transcript's life:
+// each step changes the file, then asks again.
+func TestSessionNameDrift_FollowsAGrowingTranscript(t *testing.T) {
+	tiergate.Require(t, 0)
+	const want = "tst:slug:worker"
+	padding := strings.Repeat(otherLine+"\n", 8)
+	workdir := writeSessionTranscript(t, "sid", titleLine("old"), padding)
+	path := filepath.Join(homeProjectDir(t, workdir), "sid.jsonl")
+
+	appendText := func(text string) func(t *testing.T) {
+		return func(t *testing.T) {
+			file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if _, err := file.WriteString(text); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	overwriteEnd := func(text string) func(t *testing.T) {
+		return func(t *testing.T) {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			if _, err := file.WriteAt([]byte(text), info.Size()-int64(len(text))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// rewriteInPlace keeps the file and changes its content.
+	rewriteInPlace := func(text string) func(t *testing.T) {
+		return func(t *testing.T) {
+			writeFile(t, path, text)
+		}
+	}
+	// keepHead returns the transcript's current head, ending its last line, followed by tail.
+	keepHead := func(t *testing.T, tail string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data[:transcriptHeadBytes]) + "\n" + tail
+	}
+	replaceKeepingHead := func(tail string) func(t *testing.T) {
+		return func(t *testing.T) {
+			replacement := path + ".new"
+			writeFile(t, replacement, keepHead(t, tail))
+			if err := os.Rename(replacement, path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	shrinkKeepingHead := func(tail string) func(t *testing.T) {
+		return func(t *testing.T) {
+			writeFile(t, path, keepHead(t, tail))
+		}
+	}
+	longPadding := strings.Repeat(otherLine+"\n", 40)
+
+	steps := []struct {
+		name   string
+		change func(t *testing.T)
+		drift  bool
+	}{
+		{"first read finds an old name", func(*testing.T) {}, true},
+		{"appended name is read", appendText(titleLine(want) + "\n"), false},
+		{"appended other line keeps the name", appendText(otherLine + "\n"), false},
+		{"unterminated last name is read", appendText(titleLine("other")), true},
+		{"terminated last name stays read", appendText("\n"), true},
+		{"name appended after it is read", appendText(titleLine(want) + "\n"), false},
+		{"bytes already read are not read again", overwriteEnd(titleLine("tst:slug:WORKER") + "\n"), false},
+		{"unterminated name counts before its line ends", appendText(titleLine("other")), true},
+		{"name of a line that ends undecodable is not kept", appendText("x\n"), false},
+		// Each of the next three changes differs from what was read in one way only.
+		{"file with a rewritten head is read from its start", rewriteInPlace(titleLine("renamed") + "\n" + longPadding), true},
+		{"replaced file is read from its start", replaceKeepingHead(titleLine(want) + "\n" + longPadding + longPadding), false},
+		{"shrunk file is read from its start", shrinkKeepingHead(titleLine("renamed") + "\n"), true},
+	}
+	claude := New()
+	for _, step := range steps {
+		step.change(t)
+		if got := claude.SessionNameDrift("sid", workdir, want); got != step.drift {
+			t.Errorf("%s: SessionNameDrift = %v, want %v", step.name, got, step.drift)
+		}
+	}
+}
+
+// writeFile writes text as the content of the file at path, keeping the file when it exists.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionNameDrift_ChecksTheWholeHeadOfATranscriptThatStartedShort(t *testing.T) {
+	tiergate.Require(t, 0)
+	const want = "tst:slug:worker"
+	workdir := writeSessionTranscript(t, "sid", otherLine)
+	path := filepath.Join(homeProjectDir(t, workdir), "sid.jsonl")
+	claude := New()
+	if !claude.SessionNameDrift("sid", workdir, want) {
+		t.Fatal("a transcript with no name reported no drift")
+	}
+
+	padding := strings.Repeat(otherLine+"\n", 8)
+	writeFile(t, path, otherLine+"\n"+titleLine(want)+"\n"+padding)
+	if claude.SessionNameDrift("sid", workdir, want) {
+		t.Fatal("the appended name was not read")
+	}
+
+	// The added name lies past the head, in bytes the last check read.
+	half := strings.Repeat(otherLine+"\n", 4)
+	writeFile(t, path, otherLine+"\n"+titleLine(want)+"\n"+half+titleLine("tst:slug:WORKER")+"\n"+padding)
+	if claude.SessionNameDrift("sid", workdir, want) {
+		t.Error("a transcript grown past the head was read again from before its end")
+	}
+
+	// The changed name lies past the first read's end and inside the head.
+	writeFile(t, path, otherLine+"\n"+titleLine("tst:slug:WORKER")+"\n"+padding+padding)
+	if !claude.SessionNameDrift("sid", workdir, want) {
+		t.Error("a head rewritten past the first read's end was not read again")
+	}
+}
+
+func TestSessionNameDrift_WithoutAConstructorReadsTheWholeTranscript(t *testing.T) {
+	tiergate.Require(t, 0)
+	const want = "tst:slug:worker"
+	padding := strings.Repeat(otherLine+"\n", 8)
+	workdir := writeSessionTranscript(t, "sid", padding+titleLine(want))
+	path := filepath.Join(homeProjectDir(t, workdir), "sid.jsonl")
+	claude := &Claude{}
+	if claude.SessionNameDrift("sid", workdir, want) {
+		t.Fatal("a matching name reported drift")
+	}
+
+	// The changed name lies past the head, where only a whole read sees it.
+	writeFile(t, path, padding+titleLine("tst:slug:WORKER")+"\n")
+	if !claude.SessionNameDrift("sid", workdir, want) {
+		t.Error("an already-read name rewritten in place was not seen")
+	}
+}
+
 // countNameReadLines counts the captured could-not-read lines at level.
 func countNameReadLines(output, level string) int {
 	count := 0

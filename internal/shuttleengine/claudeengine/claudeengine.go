@@ -42,7 +42,9 @@ const defaultSubmitRedrawSettleMS = 300
 // Prepare, OpenLaunch and PromptCacheLifetime read claude.yaml through the Dirs fixed at construction;
 // every other method is a pure function of its arguments, its settle fields and its clock,
 // so a Claude is safe to share across concurrent runs.
-// The one piece of shared mutable state is nameReads, which remembers the session ids whose name-read failure was already warned about.
+// The shared mutable state is the session-name reading's:
+// nameReads remembers the session ids whose name-read failure was already warned about.
+// nameScans remembers how far each transcript was read for its name.
 type Claude struct {
 	// dirs locate the layered claude.yaml; the zero value makes the config-reading methods refuse, so an engine built by New serves reading uses only.
 	dirs configengine.Dirs
@@ -56,6 +58,8 @@ type Claude struct {
 	submitRedrawSettleMS int
 	// nameReads is a pointer so a copy of the struct shares one set; nil warns on every failure.
 	nameReads *nameReadWarnings
+	// nameScans is a pointer so a copy of the struct shares one set; nil reads each transcript whole on every name check.
+	nameScans *transcriptNameScans
 	// claudeDir, when set, is the config directory a launch reads its plugins, user instructions and skills from.
 	// It replaces the launch's own.
 	claudeDir string
@@ -68,7 +72,10 @@ type Claude struct {
 
 // New returns a Claude engine with the default submit settle.
 func New() *Claude {
-	return &Claude{now: time.Now, submitSettleMS: defaultSubmitSettleMS, submitRedrawSettleMS: defaultSubmitRedrawSettleMS, nameReads: &nameReadWarnings{}, transcriptWait: defaultBatchingTranscriptWait()}
+	return &Claude{
+		now: time.Now, submitSettleMS: defaultSubmitSettleMS, submitRedrawSettleMS: defaultSubmitRedrawSettleMS,
+		nameReads: &nameReadWarnings{}, nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
+	}
 }
 
 // NewFromConfig returns a Claude engine whose submit settle is cfg.SubmitSettleMS and whose redraw settle is cfg.SubmitRedrawSettleMS.
@@ -77,7 +84,7 @@ func New() *Claude {
 func NewFromConfig(cfg shuttleengine.Config, dirs configengine.Dirs) *Claude {
 	return &Claude{
 		dirs: dirs, now: time.Now, submitSettleMS: cfg.SubmitSettleMS, submitRedrawSettleMS: cfg.SubmitRedrawSettleMS, nameReads: &nameReadWarnings{},
-		transcriptWait: defaultBatchingTranscriptWait(),
+		nameScans: &transcriptNameScans{}, transcriptWait: defaultBatchingTranscriptWait(),
 	}
 }
 
