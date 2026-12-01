@@ -92,9 +92,9 @@ func BuildID(path string) (string, error) {
 // It takes the install directory's lock, and then mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
-// Outside the non-root mode it keeps the install directory to root alone,
-// makes the runner binary executable for the run user, creates the Go directory, which every user may read,
-// and makes the run user.
+// Outside the non-root mode it keeps the install directory to root alone.
+// It also makes the runner binary executable for the run user and creates the Go directory, which every user may read.
+// It then makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
