@@ -3,7 +3,6 @@
 // The same derivation is shown for a weft branch Add adopts.
 //
 // Package fabricengine_test; shares the single TestMain in testmain_test.go.
-// The tests are serial: they swap the package push seam with SwapPushRecorderForTest.
 
 package fabricengine_test
 
@@ -60,12 +59,13 @@ func reconcileWithoutPairErrors(t *testing.T, h *hubforge.Hub) fabriclayout.Reco
 // It also covers the same derivation on Add's adopt path.
 func TestReconcile_RecordsMarkersOfMarkerlessWefts(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	pair := hubforge.TemplatePairSlug
 
 	t.Run("MarkerlessWeftsGetTheirContentsAnchorPrimeFirst", func(t *testing.T) {
+		t.Parallel()
 		h := hubforge.CopyHub(t, migrationShape)
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, h.Path)
 		prime := h.Location.WorktreeName
 		primeWeft, pairWeft := h.PrimeRecords(), h.PairRecordsSibling(pair)
 
@@ -119,8 +119,9 @@ func TestReconcile_RecordsMarkersOfMarkerlessWefts(t *testing.T) {
 	})
 
 	t.Run("UnwireKeepsTheRecordedMarker", func(t *testing.T) {
+		t.Parallel()
 		h := hubforge.CopyHub(t, migrationShape)
-		fabricengine.SwapPushRecorderForTest(t)
+		fabricengine.RegisterPushRecorderForTest(t, h.Path)
 		pairWeft := h.PairRecordsSibling(pair)
 
 		dropCommittedMarker(t, pairWeft)
@@ -141,6 +142,7 @@ func TestReconcile_RecordsMarkersOfMarkerlessWefts(t *testing.T) {
 	})
 
 	t.Run("AddAdoptsABranchWithNoUsableMarkerAtItsContentsAnchor", func(t *testing.T) {
+		t.Parallel()
 		tests := []struct {
 			name string
 			// rewrite plants the pushed branch's state on a clone of the weft bare.
@@ -156,6 +158,7 @@ func TestReconcile_RecordsMarkersOfMarkerlessWefts(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
 				const slug = "adopted"
 				h := removedPair(t, slug)
 				weftBranch := fabriclayout.RecordsBranchName(slug)

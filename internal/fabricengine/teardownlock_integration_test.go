@@ -205,7 +205,7 @@ func TestRemove_TeardownLockAgainstThePairsPush(t *testing.T) {
 	t.Run("FailedRemoveSpawnsNoPushAndReleasesTheLock", func(t *testing.T) {
 		h := newPairHub(t)
 		t.Cleanup(fabricengine.SetRemoveAfterLockHookForTest(func() error { return errors.New("injected failure after the teardown lock") }))
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, h.Path)
 
 		if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err == nil {
 			t.Fatalf("Remove with a failure after the lock = nil error; want the injected failure")
@@ -224,7 +224,7 @@ func TestRemove_TeardownLockAgainstThePairsPush(t *testing.T) {
 	t.Run("FailedRemoveAfterTheTaskTeardownSpawnsNoPush", func(t *testing.T) {
 		h := newPairHub(t)
 		gitkit.MustRun(t, mustRecordsRepoRoot(t, h.Location), "git", "worktree", "lock", h.PairRecordsSibling(slug))
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, h.Path)
 
 		if _, err := h.Topology.Remove(h.Location, slug, false, false, ""); err == nil {
 			t.Fatalf("Remove with a locked records worktree = nil error; want the weft teardown failure")

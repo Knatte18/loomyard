@@ -30,14 +30,33 @@ import (
 // anchorKill is what the kill hook panics with, standing in for a process that dies in the middle of a change.
 type anchorKill struct{ afterCommit bool }
 
+// anchorMover is the slug of the pair anchorMoverTemplate adds, the pair most rows move.
+const anchorMover = "mover"
+
 // anchorTemplate is the "." hub whose prime warp tracks sub/ and other/ in unpushed commits, with no pair added.
 var anchorTemplate = hubforge.Registration{
-	Key:  "fabricengine-anchor",
+	Key:   "fabricengine-anchor",
+	Base:  hubforge.Shape{Anchor: "."},
+	Build: commitAnchorTargets,
+}
+
+// anchorMoverTemplate is anchorTemplate's hub with the pair anchorMover forked after sub/ and other/ were committed.
+// A copy costs a file copy where adding the pair in each row costs a run of git processes.
+var anchorMoverTemplate = hubforge.Registration{
+	Key:  "fabricengine-anchor-mover",
 	Base: hubforge.Shape{Anchor: "."},
 	Build: func(tb testing.TB, h *hubforge.Hub) {
-		gitkit.CommitFile(tb, h.PrimeWorktree(), "sub/.keep", "", "track sub")
-		gitkit.CommitFile(tb, h.PrimeWorktree(), "other/.keep", "", "track other")
+		commitAnchorTargets(tb, h)
+		hubforge.AddPair(tb, h, anchorMover)
 	},
+}
+
+// commitAnchorTargets commits sub/ and other/ on the prime warp, the directories a pair's anchor may move to.
+func commitAnchorTargets(tb testing.TB, h *hubforge.Hub) {
+	tb.Helper()
+
+	gitkit.CommitFile(tb, h.PrimeWorktree(), "sub/.keep", "", "track sub")
+	gitkit.CommitFile(tb, h.PrimeWorktree(), "other/.keep", "", "track other")
 }
 
 // newAnchorHub returns a copy of anchorTemplate.
@@ -45,6 +64,13 @@ func newAnchorHub(t *testing.T) *hubforge.Hub {
 	t.Helper()
 
 	return hubforge.CopyRegistered(t, &anchorTemplate)
+}
+
+// newMoverHub returns a copy of anchorMoverTemplate.
+func newMoverHub(t *testing.T) *hubforge.Hub {
+	t.Helper()
+
+	return hubforge.CopyRegistered(t, &anchorMoverTemplate)
 }
 
 // beginAnchorChange begins the change of slug's anchor to target from the anchor the hub records for slug.
@@ -221,12 +247,11 @@ func requireAnchorRefusal(t *testing.T, h *hubforge.Hub, slug, target string, wa
 func TestAnchorChange(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	const mover = "mover"
+	const mover = anchorMover
 
 	t.Run("A pair moves to sub with its content and wiring", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		hubforge.AddPair(t, h, "stayer")
 		weft := h.PairRecordsSibling(mover)
 		if err := os.WriteFile(filepath.Join(weft, lymdirs.DotLymDirName, "kept.txt"), []byte("kept\n"), 0o644); err != nil {
@@ -288,8 +313,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A move drops the old anchor's scratch exclude line once no worktree still has an entry there", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		hubforge.ReanchorPair(t, h, h.Location.WorktreeName, "sub")
 		// The re-anchored prime keeps its scratch link at the old anchor, and an entry there keeps the line.
 		if err := fslink.Remove(filepath.Join(h.PrimeWorktree(), ".scratch")); err != nil {
@@ -349,8 +373,7 @@ func TestAnchorChange(t *testing.T) {
 			t.Parallel()
 			// Each row only refuses, which changes nothing, so the rows share one hub;
 			// they run in turn on it rather than in parallel.
-			h := newAnchorHub(t)
-			hubforge.AddPair(t, h, mover)
+			h := newMoverHub(t)
 			for _, tt := range []struct {
 				name   string
 				target string
@@ -470,8 +493,7 @@ func TestAnchorChange(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
-				h := newAnchorHub(t)
-				hubforge.AddPair(t, h, mover)
+				h := newMoverHub(t)
 				tt.setup(t, h, h.PairRecordsSibling(mover), h.PairCodeWorktree(mover))
 				requireAnchorRefusal(t, h, mover, tt.target, tt.want, tt.record)
 			})
@@ -480,8 +502,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("Close after Begin removes a record it wrote and keeps one it found", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 
 		c, err := beginAnchorChange(t, h, mover, "sub")
@@ -508,8 +529,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A failure before the move commit leaves the pair wired where it was", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		head := gitkit.RevParse(t, weft, "HEAD")
 		hookErr := errors.New("injected failure before the commit")
@@ -542,8 +562,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A failure to take the weft write lock leaves the pair wired where it was", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		head := gitkit.RevParse(t, weft, "HEAD")
 		lockErr := errors.New("injected failure taking the lock")
@@ -571,8 +590,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A failure after the move commit leaves the record, and a re-run of the same target finishes at sub", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		hookErr := errors.New("injected failure after the commit")
 		failing := true
@@ -608,8 +626,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A failing read of the commit after the move commit keeps the record and does not roll back", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		readErr := errors.New("injected failure reading the commit")
 		fabricengine.SetWeftHeadSHAForTest(h.Topology, func(string) (string, error) { return "", readErr })
@@ -634,8 +651,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A restore that fails keeps the record, and the re-run refuses over both .lym directories", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		fabricengine.SetAnchorFailHookForTest(h.Topology, func(afterCommit bool) error {
 			if afterCommit {
@@ -677,8 +693,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A re-run after a kill before the commit finishes at sub keeping the file in .lym", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		writeFile(t, filepath.Join(weft, lymdirs.DotLymDirName, "kept.txt"), "kept\n")
 		killAt(h, false)
@@ -703,8 +718,7 @@ func TestAnchorChange(t *testing.T) {
 
 	t.Run("A re-run after a kill between the commit and the wiring finishes at sub keeping the file in .lym", func(t *testing.T) {
 		t.Parallel()
-		h := newAnchorHub(t)
-		hubforge.AddPair(t, h, mover)
+		h := newMoverHub(t)
 		weft := h.PairRecordsSibling(mover)
 		writeFile(t, filepath.Join(weft, lymdirs.DotLymDirName, "kept.txt"), "kept\n")
 		killAt(h, true)

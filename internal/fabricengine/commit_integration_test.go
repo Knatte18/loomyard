@@ -32,9 +32,9 @@ import (
 // A second commit asserts the result fields and the recorded mutations of the two sides.
 func TestCommit_ResultFields(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-	fabricengine.SwapPushRecorderForTest(t)
+	fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 	files := []string{"README", "_lym/config.yaml"}
 
 	fabricengine.WriteWarpFileForTest(t, warpPath, "README", "first warp change")
@@ -85,11 +85,12 @@ func TestCommit_ResultFields(t *testing.T) {
 // Its subtests check the push request, and that an unresolvable prime spawns no push and lands no commit.
 func TestCommit_InvokesPushRecorder(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	t.Run("PrimePushesRecordsSideOnly", func(t *testing.T) {
+		t.Parallel()
 		// The plain fixture is a single repo, so its warp worktree is the prime.
 		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 
 		fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp change")
 		fabricengine.WriteWeftConfigContentForTest(t, weftPath, "weft change")
@@ -114,6 +115,7 @@ func TestCommit_InvokesPushRecorder(t *testing.T) {
 	})
 
 	t.Run("TaskPairPushesBothSides", func(t *testing.T) {
+		t.Parallel()
 		h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}})
 		pairLocation, err := lymcwd.ResolveWorktree(h.PairCodeWorktree(hubforge.TemplatePairSlug))
 		if err != nil {
@@ -123,7 +125,7 @@ func TestCommit_InvokesPushRecorder(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, h.Path)
 
 		fabricengine.WriteWarpFileForTest(t, h.PairCodeWorktree(hubforge.TemplatePairSlug), "pair-file.txt", "warp change")
 
@@ -141,8 +143,9 @@ func TestCommit_InvokesPushRecorder(t *testing.T) {
 	})
 
 	t.Run("UnresolvablePrimeFailsBeforeCommitting", func(t *testing.T) {
+		t.Parallel()
 		f, warpPath, _ := fabricengine.NewCommitFixtureForTest(t)
-		recorder := fabricengine.SwapPushRecorderForTest(t)
+		recorder := fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 		// An anchor naming a subdirectory absent from the worktree makes the worktree list read fail in the anchor path.
 		writeFabricAnchor(t, warpPath, "absent/subdir")
 		headBefore := gitkit.RevParse(t, warpPath, "HEAD")
@@ -198,12 +201,12 @@ func newUnbornWeftRepo(t *testing.T) string {
 // The call lands an empty commit as weft's root commit, carrying its Warp-SHA and Snapshot trailers.
 func TestCommit_UnbornWeftHEAD_WithTags_LandsAsRootCommit(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	warpPath := fabricengine.NewPlainWarpRepoForTest(t)
 	weftPath := newUnbornWeftRepo(t)
 	fabricengine.SeedFabricConfigForTest(t, warpPath)
 	f := fabricengine.NewFabricForTest(t, warpPath, weftPath)
-	fabricengine.SwapPushRecorderForTest(t)
+	fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 
 	warpHEAD := fabricengine.CurrentSHAForTest(t, warpPath)
 
@@ -238,9 +241,9 @@ func TestCommit_UnbornWeftHEAD_WithTags_LandsAsRootCommit(t *testing.T) {
 // An invalid tag on an otherwise empty call fails before anything is staged or committed, on either side.
 func TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: it swaps the package-level `spawnDetachedPushFn` hook, so it must not run in parallel.
+	t.Parallel()
 	f, warpPath, _ := fabricengine.NewCommitFixtureForTest(t)
-	fabricengine.SwapPushRecorderForTest(t)
+	fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 
 	preWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
 	preWeftSHA, err := fabricengine.WeftForTest(f).CurrentSHA()
@@ -271,10 +274,11 @@ func TestCommit_InvalidTag_OtherwiseEmpty_NothingCommitted(t *testing.T) {
 // The warp commit carries none of them, and an invalid trailer commits nothing on either side.
 func TestCommitWithTrailers(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: SwapPushRecorderForTest sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	t.Run("TrailersEndTheWeftMessageOnly", func(t *testing.T) {
+		t.Parallel()
 		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.SwapPushRecorderForTest(t)
+		fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 		fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp change")
 		fabricengine.WriteWeftConfigContentForTest(t, weftPath, "weft change")
 
@@ -298,8 +302,9 @@ func TestCommitWithTrailers(t *testing.T) {
 	})
 
 	t.Run("UnchangedWeftFilesStillLandACommitCarryingTheTrailers", func(t *testing.T) {
-		f, _, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.SwapPushRecorderForTest(t)
+		t.Parallel()
+		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
+		fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 		preWeftSHA := fabricengine.CurrentSHAForTest(t, weftPath)
 
 		trailers := []fabriclayout.Trailer{{Key: fabriclayout.TransitionTrailerKey, Value: "run-1"}}
@@ -318,8 +323,9 @@ func TestCommitWithTrailers(t *testing.T) {
 	})
 
 	t.Run("AnInvalidTrailerCommitsNothing", func(t *testing.T) {
+		t.Parallel()
 		f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-		fabricengine.SwapPushRecorderForTest(t)
+		fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 		fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp change")
 		fabricengine.WriteWeftConfigContentForTest(t, weftPath, "weft change")
 		preWarpSHA := fabricengine.CurrentSHAForTest(t, warpPath)
@@ -349,9 +355,9 @@ func TestCommitWithTrailers(t *testing.T) {
 // The warp commit that already landed stands and is still pushed.
 func TestCommit_DirtyWeftIndex_UnchangedContentWithTags_SurfacesPartialCommitError(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: it swaps the package-level `spawnDetachedPushFn` hook, so it must not run in parallel.
+	t.Parallel()
 	f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-	recorder := fabricengine.SwapPushRecorderForTest(t)
+	recorder := fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 
 	fabricengine.WriteWarpFileForTest(t, warpPath, "README", "warp change")
 
@@ -429,7 +435,7 @@ func TestCommitWeft_PathspecMatchesNothing_WithTags_LandsEmptyCommit(t *testing.
 // Nothing lands on either side.
 func TestCommit_SecretPath_RefusedAndCommitsNothing(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: it swaps the package-level `spawnDetachedPushFn` hook, so it must not run in parallel.
+	t.Parallel()
 	tests := []struct {
 		name    string
 		path    string
@@ -444,8 +450,9 @@ func TestCommit_SecretPath_RefusedAndCommitsNothing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			f, warpPath, weftPath := fabricengine.NewCommitFixtureForTest(t)
-			fabricengine.SwapPushRecorderForTest(t)
+			fabricengine.RegisterPushRecorderForTest(t, filepath.Dir(warpPath))
 			if tt.hubFabricKeys != "" {
 				fabricConfig := configengine.ConfigFile(fabriclayout.BoardDir(filepath.Dir(warpPath)), "fabric")
 				content := "branch_prefix: \"\"\npathspec: _lym _extra\n" + tt.hubFabricKeys

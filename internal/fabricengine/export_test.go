@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -429,11 +430,12 @@ type pushCall struct {
 type pushRecorder struct {
 	mu    sync.Mutex
 	calls []pushCall
-	// Err is returned by the swapped push seam, nil unless a test sets it.
+	// Err is returned for each recorded push, nil unless a test sets it.
 	Err error
 }
 
-func (r *pushRecorder) record(req fabriclayout.PushSpawn) {
+// record appends req to the recorded calls and returns Err.
+func (r *pushRecorder) record(req fabriclayout.PushSpawn) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, pushCall{
@@ -444,6 +446,47 @@ func (r *pushRecorder) record(req fabriclayout.PushSpawn) {
 		ParentLocked: req.ParentLocked,
 		WorkDir:      req.WorkDir,
 	})
+	return r.Err
+}
+
+// pushRecorders maps each fixture root a test registered to that test's recorder.
+var (
+	pushRecordersMu sync.Mutex
+	pushRecorders   = map[string]*pushRecorder{}
+)
+
+// init routes the push seam through recordOrSpawnPush for the whole test binary,
+// so a test records the pushes of its own fixture while other tests run beside it.
+func init() {
+	spawnDetachedPushFn = recordOrSpawnPush
+}
+
+// recordOrSpawnPush records req with the recorder whose root holds its records or code path.
+// A request no recorder covers is spawned as in production.
+func recordOrSpawnPush(req fabriclayout.PushSpawn) error {
+	if recorder := pushRecorderFor(req); recorder != nil {
+		return recorder.record(req)
+	}
+	return SpawnDetachedPush(req)
+}
+
+// pushRecorderFor returns the recorder whose root holds req's records or code path, or nil when none does.
+func pushRecorderFor(req fabriclayout.PushSpawn) *pushRecorder {
+	pushRecordersMu.Lock()
+	defer pushRecordersMu.Unlock()
+
+	for root, recorder := range pushRecorders {
+		for _, path := range []string{req.WeftPath, req.WarpPath} {
+			if path == "" {
+				continue
+			}
+			rel, err := filepath.Rel(root, path)
+			if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return recorder
+			}
+		}
+	}
+	return nil
 }
 
 // Reset forgets everything recorded so far.
@@ -466,24 +509,32 @@ func PushSpawnCommandForTest(call pushCall) []string {
 	return args
 }
 
-// SwapPushRecorderForTest re-exports swapPushRecorder to tests outside package fabricengine.
-var SwapPushRecorderForTest = swapPushRecorder
+// RegisterPushRecorderForTest re-exports registerPushRecorder to tests outside package fabricengine.
+var RegisterPushRecorderForTest = registerPushRecorder
 
-// swapPushRecorder replaces spawnDetachedPushFn with a recorder that captures each push instead of spawning it.
-// The swap lasts for the duration of the test and is undone on cleanup.
-// Tests that call it must not use t.Parallel().
-func swapPushRecorder(t *testing.T) *pushRecorder {
+// registerPushRecorder returns a recorder that captures, instead of spawning, each push of a worktree under root.
+// root is a directory the test owns, such as its hub's path, so tests that each pass their own root run in parallel.
+// The recorder covers root under its link-resolved spelling too, and is dropped on cleanup.
+func registerPushRecorder(t *testing.T, root string) *pushRecorder {
 	t.Helper()
 
 	recorder := &pushRecorder{}
-	original := spawnDetachedPushFn
-	spawnDetachedPushFn = func(req fabriclayout.PushSpawn) error {
-		recorder.record(req)
-		recorder.mu.Lock()
-		defer recorder.mu.Unlock()
-		return recorder.Err
+	roots := []string{root}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved != root {
+		roots = append(roots, resolved)
 	}
-	t.Cleanup(func() { spawnDetachedPushFn = original })
+	pushRecordersMu.Lock()
+	defer pushRecordersMu.Unlock()
+	for _, root := range roots {
+		pushRecorders[root] = recorder
+	}
+	t.Cleanup(func() {
+		pushRecordersMu.Lock()
+		defer pushRecordersMu.Unlock()
+		for _, root := range roots {
+			delete(pushRecorders, root)
+		}
+	})
 	return recorder
 }
 

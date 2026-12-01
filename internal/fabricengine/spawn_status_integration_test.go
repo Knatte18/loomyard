@@ -28,14 +28,15 @@ const firstAttemptDeadline = 2 * time.Minute
 
 // TestSpawnStatusPush covers the request SpawnStatusPush builds from the prime and a task pair.
 // It also covers what a commit starts.
-// It runs serially because SwapPushRecorderForTest replaces the package-level spawnDetachedPushFn.
+// Its rows share one hub and one recorder, so they run in turn.
 func TestSpawnStatusPush(t *testing.T) {
 	tiergate.Require(t, 1)
+	t.Parallel()
 	pairSlug := hubforge.TemplatePairSlug
 
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{pairSlug}})
 	boardDir := fabriclayout.BoardDir(h.Location.HubPath)
-	recorder := fabricengine.SwapPushRecorderForTest(t)
+	recorder := fabricengine.RegisterPushRecorderForTest(t, h.Path)
 
 	resolve := func(t *testing.T, worktree string) *lymcwd.Location {
 		t.Helper()

@@ -21,9 +21,9 @@ import (
 // The durable warp commit must still be pushed.
 func TestCommit_PartialFailure_WarpLandsWeftCommitFails(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: swapPushRecorder sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	f, warpPath, weftPath := newCommitFixture(t)
-	recorder := swapPushRecorder(t)
+	recorder := registerPushRecorder(t, filepath.Dir(warpPath))
 
 	writeWarpFile(t, warpPath, "README", "warp change")
 	writeWeftConfigContent(t, weftPath, "weft change")
@@ -72,9 +72,9 @@ func TestCommit_PartialFailure_WarpLandsWeftCommitFails(t *testing.T) {
 // Fabric.Commit returns before the push step when the warp commit fails.
 func TestCommit_PartialFailure_WarpCommitFails(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: swapPushRecorder sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	f, warpPath, weftPath := newCommitFixture(t)
-	recorder := swapPushRecorder(t)
+	recorder := registerPushRecorder(t, filepath.Dir(warpPath))
 
 	writeWarpFile(t, warpPath, "README", "warp change")
 	writeWeftConfigContent(t, weftPath, "weft change")
@@ -121,9 +121,9 @@ func TestCommit_PartialFailure_WarpCommitFails(t *testing.T) {
 // The one-shot rebuild runs only on a hit whose weft SHA no longer exists.
 func TestCommit_PartialFailure_CommittedButUnrecorded(t *testing.T) {
 	tiergate.Require(t, 1)
-	// Serial: swapPushRecorder sets the package-level spawnDetachedPushFn.
+	t.Parallel()
 	f, warpPath, weftPath := newCommitFixture(t)
-	recorder := swapPushRecorder(t)
+	recorder := registerPushRecorder(t, filepath.Dir(warpPath))
 
 	writeWarpFile(t, warpPath, "README", "warp change")
 	writeWeftConfigContent(t, weftPath, "weft change")
