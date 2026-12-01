@@ -65,13 +65,18 @@ func (r *ramRoot) sweep() error {
 	return errors.Join(failures...)
 }
 
-// ownSharedDirs creates the directories every run shares, and gives them to the root's owner,
+// ownSharedDirs creates the directories every run shares, and gives them and everything in them to the root's owner,
 // so the runs' commands can write them.
+// What an earlier server left in them is given over too.
 func (r *ramRoot) ownSharedDirs() error {
 	var failures []error
 	for _, name := range sharedDirNames() {
 		dir := filepath.Join(r.dir, name)
-		failures = append(failures, os.MkdirAll(dir, 0o700), os.Lchown(dir, int(r.owner.UID), int(r.owner.GID)))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		failures = append(failures, ownTree(dir, *r.owner))
 	}
 	return errors.Join(failures...)
 }
@@ -115,7 +120,12 @@ func (d runDir) remove() error {
 
 // own gives owner the run directory and everything in it, never following a symlink.
 func (d runDir) own(owner RunUser) error {
-	return filepath.WalkDir(d.path, func(path string, _ fs.DirEntry, err error) error {
+	return ownTree(d.path, owner)
+}
+
+// ownTree gives owner the directory root and everything in it, never following a symlink.
+func ownTree(root string, owner RunUser) error {
+	return filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}

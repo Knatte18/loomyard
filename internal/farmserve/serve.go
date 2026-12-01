@@ -92,8 +92,9 @@ func BuildID(path string) (string, error) {
 // It takes the install directory's lock, and then mounts and empties the RAM root.
 // It stores the pairing opts yields and holds a connection per stored pairing.
 // Over each connection it runs that caller's runs, and all runs share the farm's slots.
-// Outside the non-root mode it makes the run user and keeps the install directory to root alone.
-// It also creates the Go directory, which every user may read.
+// Outside the non-root mode it keeps the install directory to root alone,
+// makes the runner binary executable for the run user, creates the Go directory, which every user may read,
+// and makes the run user.
 // A RAM root it cannot create, mount or give the run user is warned about, and it serves without one.
 // It returns ErrRunning, with the way to stop the holder, when another server has the lock.
 // It returns an error naming the field for a pairing it cannot serve,
@@ -119,6 +120,9 @@ func Run(ctx context.Context, opts Options) error {
 		return runningError(lockPath, pidPath)
 	}
 	defer held.Release()
+	if !opts.NonRoot {
+		prepareInstallDirs(opts.InstallDir, opts.RunnerBinary)
+	}
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
 	if opts.RAMRoot != "" {
@@ -155,38 +159,45 @@ func Run(ctx context.Context, opts Options) error {
 
 // prepareRAMRoot mounts the RAM root opts names and removes what an earlier server left in it.
 // Outside the non-root mode it then makes the run user and gives it the root's shared directories.
-// It also prepares the install and Go directories.
 // A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
 func prepareRAMRoot(opts Options) *ramRoot {
 	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize)
-	if err == nil {
-		if err := root.sweep(); err != nil {
-			logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
-		}
-		if opts.NonRoot {
-			return root
-		}
-		var owner RunUser
-		owner, err = ensureRunUser()
-		if err == nil {
-			root.owner = &owner
-			err = root.ownSharedDirs()
-		}
-	}
 	if err != nil {
 		logger.Warn("farmserve: serving with no RAM root; way forward: start the farm from its shortcut, "+
 			"which runs the server as root", "err", err)
 		return nil
 	}
-	prepareInstallDirs(opts.InstallDir)
+	if err := root.sweep(); err != nil {
+		logger.Warn("farmserve: the RAM root keeps leftovers of an earlier server", "err", err)
+	}
+	if opts.NonRoot {
+		return root
+	}
+	owner, err := ensureRunUser()
+	if err != nil {
+		logger.Warn("farmserve: serving with no RAM root, since the run user is not ready; "+
+			"way forward: create the run user the error names by hand with useradd, as a system user with a group of its own",
+			"err", err)
+		return nil
+	}
+	root.owner = &owner
+	if err := root.ownSharedDirs(); err != nil {
+		logger.Warn("farmserve: serving with no RAM root, since the run user cannot be given its shared directories",
+			"dir", opts.RAMRoot, "err", err)
+		return nil
+	}
 	return root
 }
 
 // prepareInstallDirs keeps installDir to root alone and creates the Go directory, which every user may read.
+// It also makes runnerBinary executable for every user, since each run's commands process starts it as the run user.
 // A change that fails is warned about.
-func prepareInstallDirs(installDir string) {
+func prepareInstallDirs(installDir, runnerBinary string) {
 	if err := os.Chmod(installDir, 0o700); err != nil {
 		logger.Warn("farmserve: the install directory stays open to other users", "dir", installDir, "err", err)
+	}
+	if err := os.Chmod(runnerBinary, 0o755); err != nil {
+		logger.Warn("farmserve: the run user may be unable to start the runner binary", "binary", runnerBinary, "err", err)
 	}
 	// The mode is set again, since MkdirAll applies the umask.
 	if err := errors.Join(os.MkdirAll(lymdirs.FarmGoDir, 0o755), os.Chmod(lymdirs.FarmGoDir, 0o755)); err != nil {
