@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,11 +29,8 @@ func (r *farmRig) onFarm(then string) string {
 	return fmt.Sprintf(`case "$PWD" in %s/*) %s ;; esac`, r.testRoot, then)
 }
 
-// shrinkRAMRoot writes a program into the worktree that leaves the farm's RAM root short of free space for a while.
-// It returns the shell piece that runs the program on the farm.
-func (r *farmRig) shrinkRAMRoot(t *testing.T) string {
-	t.Helper()
-	r.write(t, "shrink/main.go", `package main
+// shrinkRAMRootSource is a program that leaves the RAM root named by its first argument short of free space for a while.
+const shrinkRAMRootSource = `package main
 
 import (
 	"os"
@@ -56,8 +55,54 @@ func main() {
 	time.Sleep(5 * time.Second)
 	resize("16g")
 }
-`)
-	return r.onFarm("go run ./shrink '" + r.ramRoot + "' || exit 3")
+`
+
+// shrinkRAMRoot returns a shell piece that holds a run on the farm while the test shrinks the farm's RAM root.
+// The RAM root is short of free space for a while.
+// The test remounts it from the server's own user and mount namespaces, which hold the capabilities the remount needs.
+func (r *farmRig) shrinkRAMRoot(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(source, []byte(shrinkRAMRootSource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "shrink")
+	if out, err := exec.Command("go", "build", "-o", program, source).CombinedOutput(); err != nil {
+		t.Fatalf("build the shrink program: %v\n%s", err, out)
+	}
+	reached, resume := filepath.Join(dir, "reached"), filepath.Join(dir, "resume")
+	stop, done := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() {
+		close(stop)
+		<-done
+	})
+	pid := strconv.Itoa(r.server.Process.Pid)
+	go func() {
+		defer close(done)
+		// The run is released whatever happens here.
+		defer func() {
+			if err := os.WriteFile(resume, nil, 0o644); err != nil {
+				t.Errorf("write the resume marker: %v", err)
+			}
+		}()
+		for {
+			if _, err := os.Stat(reached); err == nil {
+				break
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		out, err := exec.Command("nsenter", "--target", pid, "--user", "--mount", "--preserve-credentials", "--keep-caps",
+			program, r.ramRoot).CombinedOutput()
+		if err != nil {
+			t.Errorf("shrink the RAM root from the server's namespaces: %v\n%s", err, out)
+		}
+	}()
+	return r.onFarm(fmt.Sprintf(": > '%s'; until [ -e '%s' ]; do sleep 0.1; done", reached, resume))
 }
 
 // makeUnreadable writes a file into the worktree that nothing can read, so the worktree cannot be sent.

@@ -244,17 +244,14 @@ func TestSocketWithAFarm(t *testing.T) {
 		farm := startFarm(t, 1)
 		lease := grantedLease(t, farm)
 		pidFile := filepath.Join(t.TempDir(), "pid")
-		outcome := runLease(lease, "echo $$ > '"+pidFile+"'; exec sleep 600", emptyTree, io.Discard)
-		pid, err := strconv.Atoi(awaitFile(t, pidFile))
-		if err != nil {
-			t.Fatal(err)
-		}
+		outcome := runLease(lease, "echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", emptyTree, io.Discard)
+		awaitFile(t, pidFile)
 
 		if err := lease.Release(); err != nil {
 			t.Errorf("Release() error = %v", err)
 		}
 
-		eventually(t, "the run's command ends", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
+		eventually(t, "the run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 		waitState(t, farm.Paths, holds(0, 0))
 		if got := outcomeOf(t, outcome); got.ok {
 			t.Errorf("Run() = %+v; want no result", got)

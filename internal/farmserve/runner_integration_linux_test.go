@@ -1,4 +1,5 @@
 // runner_integration_linux_test.go drives the built farm server's runner mode over run directories of its own.
+// The runner starts in the namespaces the non-root mode starts a runner in.
 
 package farmserve_test
 
@@ -19,19 +20,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmserve"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // runnerDeadline bounds a runner that hangs; no passing run comes near it.
 const runnerDeadline = 3 * time.Minute
-
-// runEntry is the run's environment entry, as the test sets it on the runner.
-const runEntry = "LYMFARM_RUN=run-42"
 
 // runnerProcess is one started `lymfarm run` and its ends of the process's pipes.
 type runnerProcess struct {
@@ -57,13 +57,15 @@ func newRunDirectory(t *testing.T, ramRoot, name string) string {
 }
 
 // startRunner starts bin's runner mode over runDir, with env on top of the test's environment.
+// The runner starts in the namespaces the non-root mode starts a runner in.
 // Cleanup closes the runner's input, which ends it, and waits for it.
 func startRunner(t *testing.T, bin, runDir string, env ...string) *runnerProcess {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), runnerDeadline)
 	t.Cleanup(cancel)
-	cmd := exec.CommandContext(ctx, bin, "run", runDir)
-	cmd.Env = append(append(os.Environ(), runEntry), env...)
+	cmd := exec.CommandContext(ctx, bin, farmserve.RunnerMode, runDir)
+	cmd.SysProcAttr = farmserve.RunnerAttributes()
+	cmd.Env = append(os.Environ(), env...)
 	cmd.Stderr = os.Stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -135,8 +137,8 @@ func runRequestOf(runDir, line string, env ...string) farmwire.RunRequest {
 	}
 }
 
-// completedRun runs request through a runner over runDir and returns its output, its result and the runner's pid.
-func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest, env ...string) (string, farmwire.RunResult, int) {
+// completedRun runs request through a runner over runDir and returns its output and its result.
+func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest, env ...string) (string, farmwire.RunResult) {
 	t.Helper()
 	runner := startRunner(t, bin, runDir, env...)
 	runner.send(t, request)
@@ -148,7 +150,7 @@ func completedRun(t *testing.T, bin, runDir string, request farmwire.RunRequest,
 	if err := json.Unmarshal(encoded, &result); err != nil {
 		t.Fatalf("decode the result %q: %v\n%s", encoded, err, output)
 	}
-	return string(output), result, runner.cmd.Process.Pid
+	return string(output), result
 }
 
 // killExecutablesUnder kills every process whose executable lies under dir.
@@ -183,10 +185,11 @@ func TestRunnerMode(t *testing.T) {
 		t.Parallel()
 		ramRoot := t.TempDir()
 		runDir := newRunDirectory(t, ramRoot, "ab12")
+		// The shell's parent is the runner's commands process, whose pid marks the run's processes.
 		line := `printf '%s\n' "$HOME" "$TMPDIR" "$GOCACHE" "$GOMODCACHE" "$PATH" "$GOENV" ` +
-			`"$LYM_GATE_TEST_PID" "$LYMFARM_RUN" "$LYM_GATE_SLOT" "$SENT_ONLY"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi`
+			`"$LYM_GATE_TEST_PID" "$PPID" "$LYM_GATE_SLOT" "$SENT_ONLY"; if [ -e /proc/$$/fd/3 ]; then echo fd3-open; fi`
 
-		output, result, pid := completedRun(t, bin, runDir, runRequestOf(runDir, line,
+		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, line,
 			"HOME=/elsewhere", "GOCACHE=/elsewhere", "PATH=/elsewhere", "LYM_GATE_TEST_PID=1", "SENT_ONLY=kept"))
 
 		got := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
@@ -199,8 +202,7 @@ func TestRunnerMode(t *testing.T) {
 			3: filepath.Join(ramRoot, "gomodcache"),
 			4: os.Getenv("PATH"),
 			5: "off",
-			6: strconv.Itoa(pid),
-			7: "run-42",
+			6: got[7],
 			9: "kept",
 		}
 		for line, value := range want {
@@ -231,7 +233,7 @@ func TestRunnerMode(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			output, result, _ := completedRun(t, bin, runDir, runRequestOf(runDir, "go build -trimpath -x ."))
+			output, result := completedRun(t, bin, runDir, runRequestOf(runDir, "go build -trimpath -x ."))
 			if result.ExitCode != 0 {
 				t.Fatalf("build in %s = exit %d\n%s", name, result.ExitCode, output)
 			}
@@ -321,7 +323,7 @@ func TestRunnerMode(t *testing.T) {
 					tt.guard(&request)
 				}
 
-				output, result, _ := completedRun(t, bin, runDir, request)
+				output, result := completedRun(t, bin, runDir, request)
 
 				if !tt.holds(result) {
 					t.Errorf("result = %+v\n%s", result, output)
@@ -337,17 +339,17 @@ func TestRunnerMode(t *testing.T) {
 		t.Parallel()
 		runDir := newRunDirectory(t, t.TempDir(), "ab12")
 		runner := startRunner(t, bin, runDir)
-		runner.send(t, runRequestOf(runDir, "sleep 600 & echo $!; wait"))
+		// The sleep runs under a path of its own, by which the test finds it in its process table.
+		runner.send(t, runRequestOf(runDir,
+			`cp "$(command -v sh)" "$TMPDIR/held" && echo "$TMPDIR/held" && "$TMPDIR/held" -c 'sleep 600; true' & wait`))
 		stdout := bufio.NewReader(runner.stdout)
 		line, err := stdout.ReadString('\n')
 		if err != nil {
 			t.Fatal(err)
 		}
-		sleeper, err := strconv.Atoi(strings.TrimSpace(line))
-		if err != nil {
-			t.Fatal(err)
-		}
+		held := farmserve.StartedAs(strings.TrimSpace(line))
 		runner.stdout = io.NopCloser(stdout)
+		farmserve.WaitUntil(t, "the sleep's start", func() bool { return len(farmkit.ProcessesWhere(t, held)) > 0 })
 
 		runner.stdin.Close()
 		output, result, err := runner.finish(t)
@@ -355,16 +357,26 @@ func TestRunnerMode(t *testing.T) {
 		if err != nil || len(result) != 0 {
 			t.Errorf("runner = %v, result %q; want exit 0 and no result\n%s", err, result, output)
 		}
-		// A killed process stays a pid until its new parent has waited for it.
-		deadline := time.After(time.Minute)
-		tick := time.NewTicker(5 * time.Millisecond)
-		defer tick.Stop()
-		for !errors.Is(syscall.Kill(sleeper, 0), syscall.ESRCH) {
-			select {
-			case <-deadline:
-				t.Fatalf("the command's sleep, pid %d, still runs", sleeper)
-			case <-tick.C:
-			}
+		// The runner's end ends its PID namespace, so nothing of the run outlives the wait for it.
+		if pids := farmkit.ProcessesWhere(t, held); len(pids) != 0 {
+			t.Errorf("the command's sleep, pids %v, still runs", pids)
+		}
+	})
+
+	t.Run("TheInitReapsAnOrphanOfTheCommand", func(t *testing.T) {
+		t.Parallel()
+		runDir := newRunDirectory(t, t.TempDir(), "ab12")
+		// The subshell ends at once, so the inner shell is an orphan the runner's init adopts.
+		// A zombie keeps its /proc entry, so the entry's end shows the init reaped it.
+		line := `(sh -c 'echo $$ >"$TMPDIR/orphan"' &); until [ -s "$TMPDIR/orphan" ]; do :; done; ` +
+			`pid=$(cat "$TMPDIR/orphan"); tries=0; ` +
+			`while [ -e "/proc/$pid" ] && [ $tries -lt 200 ]; do tries=$((tries + 1)); sleep 0.05; done; ` +
+			`if [ -e "/proc/$pid" ]; then echo orphan=left; else echo orphan=reaped; fi`
+
+		output, result := completedRun(t, bin, runDir, runRequestOf(runDir, line))
+
+		if result.ExitCode != 0 || strings.TrimSpace(output) != "orphan=reaped" {
+			t.Errorf("run = exit %d, output %q; want exit 0 and orphan=reaped", result.ExitCode, output)
 		}
 	})
 
@@ -373,7 +385,7 @@ func TestRunnerMode(t *testing.T) {
 		runDir := newRunDirectory(t, t.TempDir(), "ab12")
 		empty := t.TempDir()
 
-		_, result, _ := completedRun(t, bin, runDir, runRequestOf(runDir, "echo made >marker"), "PATH="+empty)
+		_, result := completedRun(t, bin, runDir, runRequestOf(runDir, "echo made >marker"), "PATH="+empty)
 
 		if !strings.Contains(result.Refusal, "no go binary") || !strings.Contains(result.Refusal, empty) {
 			t.Errorf("Refusal = %q; want it to name the missing go and the PATH %s", result.Refusal, empty)

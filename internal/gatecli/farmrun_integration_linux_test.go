@@ -62,6 +62,8 @@ type farmRig struct {
 	testRoot, ramRoot string
 	paths             farmlisten.Paths
 	machine           string
+	// server is the farm server startFarm last started.
+	server *exec.Cmd
 }
 
 // shortDirTB is a testing.TB whose TempDir is dir.
@@ -196,15 +198,16 @@ func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...st
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	return lymbin.StartFarm(t, append([]string{binary, "serve", "-test-root", r.testRoot}, flags...), pairing, stderr)
+	argv := []string{binary, "serve", "-test-root", r.testRoot}
+	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
 // startFarm pairs, starts the farm server with flags and waits until the listener holds it.
 func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
 	t.Helper()
-	server := r.startServer(t, r.farm, r.pair(t), flags...)
+	r.server = r.startServer(t, r.farm, r.pair(t), flags...)
 	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	return server
+	return r.server
 }
 
 // awaitState waits until the listener's state record satisfies holds.
@@ -365,12 +368,9 @@ func TestFarmRunStalledClientIsCancelled(t *testing.T) {
 	beside := rig.startLeaseRun(t, "echo up > '"+started+"'; while [ ! -e '"+release+"' ]; do sleep 0.1; done; echo beside; exit 3", &besideOutput)
 	awaitFile(t, started)
 
-	ended := rig.startLeaseRun(t, "echo $$ > '"+pidFile+"'; head -c 16777216 /dev/zero; sleep 600", stalled)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
-	if err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the stalled run's command ends", func() bool { return processGone(pid) })
+	ended := rig.startLeaseRun(t, "echo up > '"+pidFile+"'; ln -s /dev/zero '"+pidFile+".zero'; exec head -c 16777216 '"+pidFile+".zero'", stalled)
+	awaitFile(t, pidFile)
+	eventually(t, "the stalled run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	close(stalled.release)
 	if got := <-ended; got.finished {
 		t.Errorf("stalled run = %+v; want no result", got)
@@ -739,11 +739,8 @@ func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
 	marks := t.TempDir()
 	pidFile, treeFile := filepath.Join(marks, "pid"), filepath.Join(marks, "tree")
 
-	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo $$ > '"+pidFile+"'; exec sleep 600", io.Discard)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(awaitFile(t, pidFile))))
-	if err != nil {
-		t.Fatal(err)
-	}
+	ended := rig.startLeaseRun(t, "pwd > '"+treeFile+"'; echo up > '"+pidFile+"'; exec tail -f '"+pidFile+"'", io.Discard)
+	awaitFile(t, pidFile)
 	runDir := filepath.Dir(strings.TrimSpace(string(awaitFile(t, treeFile))))
 	record, _, err := farmlisten.ReadState(rig.paths)
 	if err != nil {
@@ -757,7 +754,7 @@ func TestFarmRunOfALostListenerIsEndedAndRemoved(t *testing.T) {
 	if got := <-ended; got.finished {
 		t.Errorf("run = %+v; want no result", got)
 	}
-	eventually(t, "the run's command ends", func() bool { return processGone(pid) })
+	eventually(t, "the run's command ends", func() bool { return len(farmkit.ProcessesNaming(t, pidFile)) == 0 })
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	onServer := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", runDir)
 	eventually(t, "the run directory is gone", func() bool {

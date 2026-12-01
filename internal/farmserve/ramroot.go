@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -25,6 +26,14 @@ const (
 // ramRoot is a directory with a tmpfs mounted at it, which holds the files of the server's runs.
 type ramRoot struct {
 	dir string
+	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
+	owner *RunUser
+}
+
+// sharedDirNames returns the directories of the root that every run shares and a sweep keeps:
+// the prebuilt binaries and the Go caches.
+func sharedDirNames() []string {
+	return []string{lymdirs.FarmPrebuiltDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName}
 }
 
 // openRAMRoot creates dir and has a tmpfs of size mounted at it.
@@ -48,11 +57,26 @@ func (r *ramRoot) sweep() error {
 	}
 	var failures []error
 	for _, entry := range entries {
-		switch entry.Name() {
-		case lymdirs.FarmPrebuiltDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName:
+		if slices.Contains(sharedDirNames(), entry.Name()) {
 			continue
 		}
 		failures = append(failures, os.RemoveAll(filepath.Join(r.dir, entry.Name())))
+	}
+	return errors.Join(failures...)
+}
+
+// ownSharedDirs creates the directories every run shares, and gives them and everything in them to the root's owner,
+// so the runs' commands can write them.
+// What an earlier server left in them is given over too.
+func (r *ramRoot) ownSharedDirs() error {
+	var failures []error
+	for _, name := range sharedDirNames() {
+		dir := filepath.Join(r.dir, name)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		failures = append(failures, ownTree(dir, *r.owner))
 	}
 	return errors.Join(failures...)
 }
@@ -92,4 +116,19 @@ func (r *ramRoot) newRun() (runDir, error) {
 // remove deletes the run directory and everything in it.
 func (d runDir) remove() error {
 	return os.RemoveAll(d.path)
+}
+
+// own gives owner the run directory and everything in it, never following a symlink.
+func (d runDir) own(owner RunUser) error {
+	return ownTree(d.path, owner)
+}
+
+// ownTree gives owner the directory root and everything in it, never following a symlink.
+func ownTree(root string, owner RunUser) error {
+	return filepath.WalkDir(root, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Lchown(path, int(owner.UID), int(owner.GID))
+	})
 }
