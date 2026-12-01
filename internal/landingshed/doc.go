@@ -62,6 +62,7 @@
 // Between the entry and the lock, a first pass waits up to `landing.batch_wait_min` for other runs on its parent.
 // The wait lets them land in one batch under one gate run.
 // It waits for a running run with no entry while that run's estimated arrival at Finalize falls within the wait.
+// It waits only for a run past its recipe's last review row; a run at a review row or earlier is never waited for.
 // A run already at Finalize counts as arriving now.
 // The estimate sums the median time the hub's in-flight runs spent in each row the run has left before Finalize.
 // A run that entered its current row longer ago than that row's median plus the wait's length is not waited for.
@@ -69,6 +70,9 @@
 // The wait ends once no run is due, the queue holds a full batch or the minutes pass.
 // It ends too once a pause covers the run, or the run's own entry is gone or has an outcome.
 // It never holds the lock.
+// Finalize adds the batch wait, and each stretch of its parent lock wait, to the run's landing wait record as it ends.
+// A lock wait stretch is queued behind another run's turn or held up by the run holding the lock.
+// The record sits in the run's tracked records directory, so it outlives the worktree.
 // Under the lock it first runs the backstop, which writes the ledger landings that a move still owes.
 // Such a move is one whose mover ended before it recorded them.
 // A holder whose entry has no outcome, and whose work the parent does not hold, leads a batch of the queued runs.

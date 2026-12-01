@@ -23,15 +23,18 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
@@ -155,6 +158,7 @@ func NewFinalize(deps Deps) (*Finalize, error) {
 	fz := assembleFinalize(deps, res, newLandingGate(deps))
 	fz.premerge = newPreMerge(deps)
 	fz.guard = newParentGuard(deps)
+	fz.guard.onWaitEnd = fz.recordWait
 	fz.parentOpener = func() (parentMerger, error) {
 		h, err := deps.OpenParentFabric()
 		if err != nil {
@@ -219,6 +223,8 @@ func (fz *Finalize) flakySection() string {
 // A landing that needs GitHub writes no entry.
 // A first pass whose entry has no outcome then waits up to landing.batch_wait_min, with no lock held.
 // It waits for the other runs on its parent at Finalize or estimated to reach it within that time.
+// It waits only for a run past its recipe's last review row:
+// a review row's length tells nothing of one run's progress.
 // The wait lets them land in one batch.
 // A run overdue in its current row by more than that time is not waited for.
 // Under the lock it finishes the records an earlier move left, prunes dead entries and acts on its own entry.
@@ -838,6 +844,20 @@ func (fz *Finalize) freeLock() {
 	fz.guard.release(finalizeName)
 	fz.lockHeld, fz.lockFreed = false, true
 	logger.Info("landingshed: freed the parent lock for an agent session; the run takes it again after", "producer", finalizeName, "branch", fz.deps.ParentBranch)
+}
+
+// recordWait adds a landing wait of kind, from from to to, to the run's landing wait record.
+// The run's records then keep how long its landing waited on other runs after its worktree is gone.
+// A wait of no length is left out, and so is every wait when no records directory is told.
+// A failed write is logged, since the record decides nothing about the landing.
+func (fz *Finalize) recordWait(kind string, from, to time.Time) {
+	if fz.deps.RecordsDir == "" || !to.After(from) {
+		return
+	}
+	wait := landingwait.Wait{Kind: kind, From: from.UTC(), To: to.UTC()}
+	if err := landingwait.Append(filepath.Join(fz.deps.RecordsDir, landingwait.FileName), wait); err != nil {
+		logger.Warn("landingshed: could not record a landing wait", "producer", finalizeName, "kind", kind, "cause", err)
+	}
 }
 
 // syncParent probes the opened parent pair and, with a push, brings its local branch level with its upstream;

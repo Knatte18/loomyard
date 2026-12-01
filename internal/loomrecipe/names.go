@@ -1,6 +1,7 @@
 // names.go derives facts from the embedded recipes.
 // It gives the engine set, and the row names and rows in file order.
 // It also gives the amendment target, the entry number of each row and whether a row follows the plan's approval.
+// It names a recipe's last review row too.
 // Expanded gives a recipe's expanded rows whole, for a reader that judges them itself.
 
 package loomrecipe
@@ -77,6 +78,30 @@ func RowNames(recipe string) ([]string, error) {
 		names = append(names, row.Name)
 	}
 	return names, nil
+}
+
+// LastReviewRow returns the name of the named recipe's last row, in expanded order, that lies in a review segment.
+// A review segment is one that holds a Bouncer row.
+// It is empty for a recipe with no review segment.
+// The recipe names are the shedrun.Recipe* constants; any other name is refused with an error naming it.
+func LastReviewRow(recipe string) (string, error) {
+	rows, err := Rows(recipe)
+	if err != nil {
+		return "", err
+	}
+	review := map[string]bool{}
+	for _, row := range rows {
+		if row.Bouncer && row.Segment != "" {
+			review[row.Segment] = true
+		}
+	}
+	last := ""
+	for _, row := range rows {
+		if review[row.Segment] {
+			last = row.Name
+		}
+	}
+	return last, nil
 }
 
 // Rows returns the rows of the named recipe in expanded order.

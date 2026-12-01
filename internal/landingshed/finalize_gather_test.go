@@ -7,12 +7,14 @@ package landingshed
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -132,6 +134,8 @@ func damageQueue(t *testing.T, queue *landingqueue.Store, name, content string) 
 
 // TestGatherBatch verifies how long Finalize waits before the parent lock, against a fake clock.
 // It waits for a running run on its parent with no queue entry that is due within landing.batch_wait_min.
+// That run must be past its recipe's last review row, whatever its estimate.
+// A wait that lasted is the one batch wait the run's landing wait record holds, and a wait that did not leaves no record.
 // The wait lasts only until that run joins the queue or the caller's entry gets an outcome.
 func TestGatherBatch(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -143,16 +147,22 @@ func TestGatherBatch(t *testing.T) {
 	}}
 	// atDescribe is due five minutes after the wait begins, since it entered Describe as the wait began.
 	atDescribe := func(slug, parent string, running bool) GatherRun {
-		return GatherRun{Slug: slug, ParentBranch: parent, Rows: gatherRows, Current: "Describe", Running: running,
+		return GatherRun{Slug: slug, ParentBranch: parent, Rows: gatherRows, Current: "Describe", LastReviewRow: "Review", Running: running,
 			History: []shedengine.HistoryEntry{visit("Review", -time.Minute, 0)}}
 	}
-	atCode := GatherRun{Slug: "far", ParentBranch: "main", Rows: gatherRows, Current: "Code", Running: true,
+	atCode := GatherRun{Slug: "far", ParentBranch: "main", Rows: gatherRows, Current: "Code", LastReviewRow: "Review", Running: true,
+		History: []shedengine.HistoryEntry{visit("Code", -time.Minute, 0)}}
+	// atReview is due fifteen minutes after the wait begins, inside a 20-minute window, but stands at the last review row.
+	atReview := GatherRun{Slug: "sib", ParentBranch: "main", Rows: gatherRows, Current: "Review", LastReviewRow: "Review", Running: true,
 		History: []shedengine.HistoryEntry{visit("Code", -time.Minute, 0)}}
 
 	due := []GatherRun{timing, atDescribe("sib", "main", true)}
 	// overdue entered Describe 20 minutes before the wait, 15 past that row's median.
 	overdue := atDescribe("sib", "main", true)
 	overdue.History = []shedengine.HistoryEntry{visit("Review", -21*time.Minute, -20*time.Minute)}
+	// noReviewRow follows a recipe with no review row.
+	noReviewRow := atDescribe("sib", "main", true)
+	noReviewRow.LastReviewRow = ""
 	// deadPID is the owner process of the queued runs whose owner no longer lives.
 	const deadPID = 7
 
@@ -173,13 +183,18 @@ func TestGatherBatch(t *testing.T) {
 		joinsAt time.Duration
 		// landedAtFirstSleep gives the caller's entry the landed outcome during the first sleep.
 		landedAtFirstSleep bool
-		wantWaited         time.Duration
+		// nowStep is how far each read of the fake clock moves it; a row that sets it asserts no waited length.
+		nowStep    time.Duration
+		wantWaited time.Duration
 	}{
 		{name: "WaitsUntilDueRunJoins", batchMax: 3, waitMin: 10, runs: due, joinsAt: 5 * time.Minute, wantWaited: 5*time.Minute + 5*time.Second},
+		{name: "WaitsForRunOfRecipeWithNoReviewRow", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, noReviewRow}, joinsAt: 5 * time.Minute, wantWaited: 5*time.Minute + 5*time.Second},
+		{name: "NoRecordWhenNothingIsDueUnderAMovingClock", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atCode}, nowStep: time.Second},
 		{name: "WaitsOutWindowForDueRunThatNeverJoins", batchMax: 3, waitMin: 10, runs: due, wantWaited: 10 * time.Minute},
 		{name: "StopsOnceOwnEntryHasAnOutcome", batchMax: 3, waitMin: 10, runs: due, landedAtFirstSleep: true, wantWaited: 5 * time.Second},
 		{name: "LandsAtOnceWhenEveryEstimateIsPastWindow", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atCode}},
 		{name: "IgnoresOverdueRun", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, overdue}},
+		{name: "IgnoresRunAtLastReviewRowDueWithinWindow", batchMax: 3, waitMin: 20, runs: []GatherRun{timing, atReview}},
 		{name: "IgnoresRunOnOtherParent", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atDescribe("sib", "release", true)}},
 		{name: "IgnoresRunThatIsNotRunning", batchMax: 3, waitMin: 10, runs: []GatherRun{timing, atDescribe("sib", "main", false)}},
 		{name: "IgnoresRunAlreadyQueued", batchMax: 3, waitMin: 10, runs: due, queued: []string{"sib"}},
@@ -228,15 +243,20 @@ func TestGatherBatch(t *testing.T) {
 				}
 			}
 			now := gatherEpoch
+			recordsDir := t.TempDir()
 			fz := &Finalize{deps: Deps{
 				Slug:         "own",
 				ParentBranch: "main",
+				RecordsDir:   recordsDir,
 				Config:       Config{BatchMax: tt.batchMax, BatchWaitMin: tt.waitMin},
 				Queue:        queue,
 				MemberDeps:   func(string) (Deps, error) { return Deps{}, nil },
 				Gather: GatherDeps{
 					Runs: func() ([]GatherRun, error) { return tt.runs, tt.runsErr },
-					Now:  func() time.Time { return now },
+					Now: func() time.Time {
+						now = now.Add(tt.nowStep)
+						return now
+					},
 					Sleep: func(_ context.Context, d time.Duration) error {
 						before := now.Sub(gatherEpoch)
 						now = now.Add(d)
@@ -257,8 +277,26 @@ func TestGatherBatch(t *testing.T) {
 			if end := fz.gatherBatch(context.Background()); end != nil {
 				t.Fatalf("gatherBatch() = %+v; want nil", end)
 			}
-			if waited := now.Sub(gatherEpoch); waited != tt.wantWaited {
+			if waited := now.Sub(gatherEpoch); tt.nowStep == 0 && waited != tt.wantWaited {
 				t.Errorf("gatherBatch() waited %v; want %v", waited, tt.wantWaited)
+			}
+			recordPath := filepath.Join(recordsDir, landingwait.FileName)
+			data, err := os.ReadFile(recordPath)
+			if tt.wantWaited == 0 {
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("landing wait record = %s, %v; want none, since the run did not wait", data, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ReadFile(%s) = %v; want the landing wait record", recordPath, err)
+			}
+			rec, err := landingwait.Parse(data)
+			if err != nil || len(rec.Waits) != 1 {
+				t.Fatalf("landing wait record = %+v, %v; want one wait", rec, err)
+			}
+			if got := rec.Waits[0]; got.Kind != landingwait.KindBatch || !got.From.Equal(gatherEpoch) || !got.To.Equal(gatherEpoch.Add(tt.wantWaited)) {
+				t.Errorf("landing wait = %+v; want a %s wait from %v to %v", got, landingwait.KindBatch, gatherEpoch, gatherEpoch.Add(tt.wantWaited))
 			}
 		})
 	}

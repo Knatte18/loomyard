@@ -13,6 +13,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -84,15 +85,20 @@ type RunRow struct {
 	childSettles  []shedrun.SettleRecord
 	battenSettles []shedrun.SettleRecord
 
+	// landingWaits are the waits of known kinds the run's landing wait record holds; only readLandingWaits fills them.
+	landingWaits []landingwait.Wait
+
 	// childHistory is the loom history at the run's archive tag, or at the branch tip for a run in flight.
 	childHistory []shedengine.HistoryEntry
 
 	// startedAt is the loom seed's started_at stamp, empty when the seed carries none.
 	startedAt string
 
-	// inFlight marks a run read from a live pair's records branch.
+	// inFlight marks a run read from a live pair's records branch whose shed state is not done.
+	// finished marks a run read from a pair records branch whose shed state is done.
 	// currentProducer is the loom status's current producer at that tip.
 	inFlight        bool
+	finished        bool
 	currentProducer string
 
 	// changes are the child state changes batten recorded.

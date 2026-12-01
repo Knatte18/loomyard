@@ -15,7 +15,8 @@ Rule: Moving, merging into or landing on a local parent branch, or merging a run
 A run at Finalize writes an entry in its parent branch's landing queue and waits for the parent lock.
 
 - **Gather.** Before the lock, a first pass with no outcome waits up to `landing.batch_wait_min` for running runs on its parent
-  that have no entry and are estimated to reach Finalize within that time.
+  that have no entry, are past their recipe's last review row and are estimated to reach Finalize within that time.
+  A run at a review row or earlier is never waited for, whatever its estimate.
   A run already at Finalize counts as arriving now.
   A run that entered its current row longer ago than that row's median plus that time is overdue and not waited for.
   The wait never holds the parent lock, and 0 waits for none.

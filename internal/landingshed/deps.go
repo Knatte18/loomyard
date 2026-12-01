@@ -81,8 +81,8 @@ type Deps struct {
 	// ScratchDir is the told absolute scratch directory.
 	// It is used only as the directory of the conflict-resolution and fixer reports.
 	ScratchDir string
-	// RecordsDir is the told absolute tracked directory that holds the fixer attempt records.
-	// The run's transition commit stages it, so a spent count reaches the pair's records.
+	// RecordsDir is the told absolute tracked directory that holds the fixer attempt records and the landing wait record.
+	// The run's transition commit stages it, so a spent count and a landing wait reach the pair's records.
 	RecordsDir string
 
 	// PushSkipped is the told decision to push nothing, so a landing records no pending push.
@@ -497,6 +497,8 @@ type GatherRun struct {
 	Rows []string
 	// Current names the row the run is at; empty means its first row.
 	Current string
+	// LastReviewRow names the last row of the run's recipe in a review segment, empty when the recipe has none.
+	LastReviewRow string
 	// Running reports whether the run is running, rather than paused, halted, failed or done.
 	Running bool
 	// History is the run's status history, oldest entry first.

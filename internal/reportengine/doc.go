@@ -122,8 +122,10 @@
 // Its window runs from TimingOptions.Since to Sources.SnapshotAt.
 // A record that does not decode is a Finding, and a figure a run's records lack is nil, never zero.
 // A landed run is exactly a full run as run selection picks it; a partial run enters no bucket.
-// A run in flight is a pair records branch not landed or abandoned:
-// a branch whose slug TimingOptions.Live names is in flight, and an abandoned one is left out with a finding.
+// A pair records branch not landed whose shed state is done is a finished run, whether or not its pair is live:
+// its span closes at its own last stamp, and it enters no median.
+// Any other such branch whose slug TimingOptions.Live names is in flight,
+// and an abandoned one is left out with a finding.
 // A run enters the report when its span overlaps the window.
 //
 // A run's span runs from its first batten or loom entry to its last stamp, or to Sources.SnapshotAt in flight.
@@ -133,7 +135,9 @@
 // TimingOptions.Sleeps, clipped to the span, is the run's sleep and comes out of every interval,
 // so the phases plus the sleep sum to the span.
 //
-// A wait is time the run spent on someone else, of kind parent_review, escalation or halt.
+// A wait is time the run spent on someone else, of kind parent_review, escalation or halt,
+// or a landing wait of the run's landing wait record: landing_batch, lock_queue or parent_lock.
+// A landing wait of a kind the report does not know, and a record that does not decode, is a finding.
 // Overlapping waits count once under the kind listed first, and a sleep inside a wait counts as sleep alone.
 // An open wait in a run in flight runs to the snapshot with no finding.
 // A run's active seconds are its span less sleep, every net wait and the paused phase.

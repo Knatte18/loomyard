@@ -18,6 +18,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/haltnote"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -891,6 +892,96 @@ func TestComputeTiming(t *testing.T) {
 				if len(got.Findings) != 0 {
 					t.Errorf("findings = %+v; want none", got.Findings)
 				}
+			},
+		},
+		{
+			name: "a pair branch whose shed state is done is finished at its own last row, its pair live or not, and enters no median",
+			live: []string{"donelive"},
+			setup: func(w *world) {
+				start := at(190)
+				status := shedengine.Status{
+					State:           shedengine.StateDone,
+					CurrentProducer: loomshed.NameFrictionReflect,
+					History: []shedengine.HistoryEntry{
+						entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
+						entryAt(loomshed.NameFinalize, secondsAfter(start, 1200)),
+						entryAt(loomshed.NameFrictionReflect, secondsAfter(start, 1500)),
+					},
+				}
+				record, err := json.Marshal(landingwait.Record{Waits: []landingwait.Wait{
+					{Kind: landingwait.KindParentLock, From: secondsAfter(start, 1250), To: secondsAfter(start, 1310)},
+				}})
+				if err != nil {
+					w.t.Fatalf("Marshal(landing wait record) error = %v", err)
+				}
+				file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
+				w.pairBranch("donelive", "pd1", secondsAfter(start, 1600), seedStartedAt(start), statusJSON(w.t, status), map[string]string{file: string(record)})
+				w.pairBranch("donegone", "pd2", secondsAfter(start, 1600), seedStartedAt(start), statusJSON(w.t, status), nil)
+			},
+			check: func(t *testing.T, got TimingReport) {
+				end := secondsAfter(at(190), 1500)
+				for _, slug := range []string{"donelive", "donegone"} {
+					run := runOf(t, got, slug)
+					if run.State != RunStateFinished || !run.End.Equal(end) {
+						t.Errorf("run %s = %s ending %v; want finished, ending at its Friction-Reflect row %v", slug, run.State, run.End, end)
+					}
+					wantPhases(t, run, map[string]int64{PhaseSetup: 600, PhasePublishFinalize: 900})
+				}
+				wantWaits(t, runOf(t, got, "donelive"), map[string]int64{WaitParentLock: 60})
+				wantWaits(t, runOf(t, got, "donegone"), nil)
+				if median := got.Phases[shedrun.RecipeTapestry][PhasePublishFinalize]; median.Runs != 0 || median.Seconds != nil {
+					t.Errorf("publish-finalize median = %+v; want none, since a finished run enters no median", median)
+				}
+				if len(got.Findings) != 0 {
+					t.Errorf("findings = %+v; want none", got.Findings)
+				}
+			},
+		},
+		{
+			name: "a run's landing wait record counts each landing wait under its own kind and out of active time, an unknown kind as a finding",
+			setup: func(w *world) {
+				start := at(10)
+				record, err := json.Marshal(landingwait.Record{Waits: []landingwait.Wait{
+					{Kind: landingwait.KindBatch, From: secondsAfter(start, 1000), To: secondsAfter(start, 1300)},
+					{Kind: landingwait.KindLockQueue, From: secondsAfter(start, 1300), To: secondsAfter(start, 1330)},
+					{Kind: landingwait.KindParentLock, From: secondsAfter(start, 1330), To: secondsAfter(start, 1630)},
+					{Kind: "unheard_of", From: secondsAfter(start, 1700), To: secondsAfter(start, 1800)},
+				}})
+				if err != nil {
+					w.t.Fatalf("Marshal(landing wait record) error = %v", err)
+				}
+				file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
+				landedRunWith(w, "waited", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
+					entryAt(loomshed.NameFinalize, secondsAfter(start, 3000)),
+				}, map[string]string{file: string(record)})
+			},
+			check: func(t *testing.T, got TimingReport) {
+				waited := runOf(t, got, "waited")
+				wantWaits(t, waited, map[string]int64{WaitLandingBatch: 300, WaitLockQueue: 30, WaitParentLock: 300})
+				if waited.SpanSeconds != 3000 || waited.ActiveSeconds != 2370 {
+					t.Errorf("span, active = %d, %d; want 3000, 2370", waited.SpanSeconds, waited.ActiveSeconds)
+				}
+				if bucket := bucketOf(t, got, "2026-01-05"); bucket.Waits[WaitLandingBatch] != 300 || bucket.Waits[WaitParentLock] != 300 {
+					t.Errorf("bucket waits = %+v; want landing_batch 300 and parent_lock 300", bucket.Waits)
+				}
+				wantFindings(t, got, [2]string{waited.Tag, `kind "unheard_of"`})
+			},
+		},
+		{
+			name: "a landing wait record that does not decode is a finding and counts no wait",
+			setup: func(w *world) {
+				start := at(10)
+				file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
+				landedRunWith(w, "garbled", "t1", 14, seedStartedAt(start), []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(start, 600)),
+					entryAt(loomshed.NameFinalize, secondsAfter(start, 3000)),
+				}, map[string]string{file: "{"})
+			},
+			check: func(t *testing.T, got TimingReport) {
+				garbled := runOf(t, got, "garbled")
+				wantWaits(t, garbled, nil)
+				wantFindings(t, got, [2]string{garbled.Tag, "decode the landing wait record"})
 			},
 		},
 		{

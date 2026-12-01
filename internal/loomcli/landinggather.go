@@ -73,13 +73,16 @@ func readGatherRun(l *lymcwd.Location, task boardengine.Task) (run landingshed.G
 		return run, false, err
 	}
 	// A recipe that names no embedded recipe gives no rows, so the wait makes no estimate for the run.
-	rows, _ := loomrecipe.RowNames(peerRecipe(peer, task))
+	recipe := peerRecipe(peer, task)
+	rows, _ := loomrecipe.RowNames(recipe)
+	lastReview, _ := loomrecipe.LastReviewRow(recipe)
 	return landingshed.GatherRun{
-		Slug:         seedSlug(peer.WorktreeName),
-		ParentBranch: origin.ParentBranch,
-		Rows:         rows,
-		Current:      status.CurrentProducer,
-		Running:      status.State == shedengine.StateRunning,
-		History:      status.History,
+		Slug:          seedSlug(peer.WorktreeName),
+		ParentBranch:  origin.ParentBranch,
+		Rows:          rows,
+		Current:       status.CurrentProducer,
+		LastReviewRow: lastReview,
+		Running:       status.State == shedengine.StateRunning,
+		History:       status.History,
 	}, true, nil
 }

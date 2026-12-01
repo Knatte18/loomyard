@@ -47,6 +47,8 @@ const (
 	RunStateLanded = "landed"
 	// RunStateInFlight is a run of a live pair, still on its records branch.
 	RunStateInFlight = "in-flight"
+	// RunStateFinished is a run whose shed state on its records branch is done, before an archive tag names its tip.
+	RunStateFinished = "finished"
 )
 
 // timingPhases lists every phase in report order.
@@ -156,7 +158,7 @@ type TimingReport struct {
 }
 
 // ComputeTiming times the runs of src between opts.Since and src.SnapshotAt.
-// It covers the landed runs convergence selects and the runs in flight on live pairs' records branches.
+// It covers the landed runs convergence selects and the finished and in-flight runs on pairs' records branches.
 // A record that does not decode is a Finding and never an error;
 // an error is a failed read of the repositories themselves or an unknown bucket width.
 func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
@@ -187,24 +189,29 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 		return TimingReport{}, err
 	}
 	report.Findings = append(report.Findings, scratch.Findings...)
-	inFlight, err := selectInFlight(src, opts, batten, &report.Findings)
+	pairRuns, err := selectPairRuns(src, opts, batten, &report.Findings)
 	if err != nil {
 		return TimingReport{}, err
 	}
 
 	landed := len(scratch.Runs)
-	rows := append(scratch.Runs, inFlight...)
+	rows := append(scratch.Runs, pairRuns...)
 	for i := range rows {
-		var settleFindings []Finding
+		var readFindings []Finding
 		if i < landed {
-			var err error
 			tag := gitrepo.TagRef{Name: rows[i].Tag, Commit: rows[i].Commit, Committed: rows[i].Committed}
-			if settleFindings, err = rows[i].readSettles(src.Records, tag); err != nil {
+			settleFindings, err := rows[i].readSettles(src.Records, tag)
+			if err != nil {
 				return TimingReport{}, err
 			}
+			waitFindings, err := rows[i].readLandingWaits(src.Records, tag)
+			if err != nil {
+				return TimingReport{}, err
+			}
+			readFindings = append(settleFindings, waitFindings...)
 		}
 		run, findings := timeRun(rows[i], opts, src.SnapshotAt)
-		findings = append(settleFindings, findings...)
+		findings = append(readFindings, findings...)
 		if run.Start.IsZero() {
 			report.Findings = append(report.Findings, findings...)
 			continue
@@ -227,16 +234,18 @@ func ComputeTiming(src Sources, opts TimingOptions) (TimingReport, error) {
 	return report, nil
 }
 
-// selectInFlight returns the runs of live pairs, read from the records branches in src.Branches.
+// selectPairRuns returns the finished and in-flight runs read from the records branches in src.Branches.
 // Only a pair records branch counts:
 // a branch other than src.RecordsBranch whose name is the one fabriclayout.RecordsBranchName forms from a slug.
-// A branch whose tip is the commit of one of its slug's archive tags is landed and skipped;
-// a branch whose slug opts.Live names is in flight;
+// A branch whose tip is the commit of one of its slug's archive tags is landed and skipped.
+// A branch of a selected recipe whose shed state is done is finished, whether or not its pair is live,
+// so its span closes at its own last stamp.
+// Any other branch whose slug opts.Live names is in flight;
 // any other is abandoned, left out with a finding.
 // A pair not seeded yet, or seeded to a recipe a report does not select, is left out silently,
 // and a record that does not decode is a finding.
 // Each run's batten source comes from batten.
-func selectInFlight(src Sources, opts TimingOptions, batten *battenIndex, findings *[]Finding) ([]RunRow, error) {
+func selectPairRuns(src Sources, opts TimingOptions, batten *battenIndex, findings *[]Finding) ([]RunRow, error) {
 	live := map[string]bool{}
 	for _, slug := range opts.Live {
 		live[slug] = true
@@ -266,43 +275,24 @@ func selectInFlight(src Sources, opts TimingOptions, batten *battenIndex, findin
 		if !parsed || taggedTips[slug][branch.Commit] {
 			continue
 		}
-		if !live[slug] {
+		pair, finding, err := readPairRecords(src.Records, branch, slug)
+		if err != nil {
+			return nil, err
+		}
+		selected := pair.read && slices.Contains(runRecipes, pair.seed.Recipe)
+		finished := selected && pair.status.State == shedengine.StateDone
+		if !live[slug] && !finished {
 			*findings = append(*findings, Finding{Tag: branch.Name, Error: "the branch has no archive tag at its tip and no live pair: left out as abandoned"})
 			continue
 		}
-		rels, err := shedrun.TreeRunRels(slug)
-		if err != nil {
-			*findings = append(*findings, Finding{Tag: branch.Name, Error: err.Error()})
+		if finding != nil {
+			*findings = append(*findings, *finding)
 			continue
 		}
-
-		seedBytes, err := src.Records.FileAtRevision(branch.Commit, rels.Seed)
-		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		if !selected {
 			continue
 		}
-		if err != nil {
-			return nil, fmt.Errorf("reportengine: read %s at %s: %w", rels.Seed, branch.Name, err)
-		}
-		seed, err := shedrun.ParseSeed(seedBytes)
-		if err != nil {
-			*findings = append(*findings, Finding{Tag: branch.Name, File: rels.Seed, Error: err.Error()})
-			continue
-		}
-		if !slices.Contains(runRecipes, seed.Recipe) {
-			continue
-		}
-		statusBytes, err := src.Records.FileAtRevision(branch.Commit, rels.Status)
-		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reportengine: read %s at %s: %w", rels.Status, branch.Name, err)
-		}
-		status, err := shedengine.ParseStatusTolerant(statusBytes)
-		if err != nil {
-			*findings = append(*findings, Finding{Tag: branch.Name, File: rels.Status, Error: err.Error()})
-			continue
-		}
+		seed, status := pair.seed, pair.status
 
 		row := RunRow{
 			Tag:             branch.Name,
@@ -314,7 +304,8 @@ func selectInFlight(src Sources, opts TimingOptions, batten *battenIndex, findin
 			Sources:         map[string]bool{},
 			childHistory:    status.History,
 			startedAt:       seed.StartedAt,
-			inFlight:        true,
+			inFlight:        !finished,
+			finished:        finished,
 			currentProducer: status.CurrentProducer,
 		}
 		var earlier *time.Time
@@ -340,6 +331,11 @@ func selectInFlight(src Sources, opts TimingOptions, batten *battenIndex, findin
 			return nil, err
 		}
 		*findings = append(*findings, settleFindings...)
+		waitFindings, err := row.readLandingWaits(src.Records, tip)
+		if err != nil {
+			return nil, err
+		}
+		*findings = append(*findings, waitFindings...)
 		stopFindings, err := row.readStops(src.Records, tip)
 		if err != nil {
 			return nil, err
@@ -354,6 +350,52 @@ func selectInFlight(src Sources, opts TimingOptions, batten *battenIndex, findin
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// pairRecords is the seed and loom status at a pair records branch's tip.
+// read is false when the tip lacks either file or either does not decode.
+type pairRecords struct {
+	seed   shedrun.Seed
+	status shedengine.Status
+	read   bool
+}
+
+// readPairRecords reads the seed and loom status of slug at branch's tip.
+// A file the tip lacks reads as unread with no finding, and a file that does not decode reads as unread with one.
+// An error is a failed read of the repository itself.
+func readPairRecords(records Reader, branch gitrepo.BranchRef, slug string) (pairRecords, *Finding, error) {
+	rels, err := shedrun.TreeRunRels(slug)
+	if err != nil {
+		return pairRecords{}, &Finding{Tag: branch.Name, Error: err.Error()}, nil
+	}
+	read := func(rel string) ([]byte, bool, error) {
+		data, err := records.FileAtRevision(branch.Commit, rel)
+		if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("reportengine: read %s at %s: %w", rel, branch.Name, err)
+		}
+		return data, true, nil
+	}
+
+	seedBytes, found, err := read(rels.Seed)
+	if err != nil || !found {
+		return pairRecords{}, nil, err
+	}
+	seed, err := shedrun.ParseSeed(seedBytes)
+	if err != nil {
+		return pairRecords{}, &Finding{Tag: branch.Name, File: rels.Seed, Error: err.Error()}, nil
+	}
+	statusBytes, found, err := read(rels.Status)
+	if err != nil || !found {
+		return pairRecords{}, nil, err
+	}
+	status, err := shedengine.ParseStatusTolerant(statusBytes)
+	if err != nil {
+		return pairRecords{}, &Finding{Tag: branch.Name, File: rels.Status, Error: err.Error()}, nil
+	}
+	return pairRecords{seed: seed, status: status, read: true}, nil, nil
 }
 
 // pairSlug returns the slug whose pair records branch is named branch, and false when branch is no such name or names an empty slug.

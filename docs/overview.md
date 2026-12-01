@@ -357,6 +357,7 @@ github.com/Knatte18/loomyard/
 ├── internal/statuspane/          the pane mechanics the runs overview and the gate checklist share: a redraw-in-place pane loop and a lock-free status-file reader
 ├── internal/landingshed/         landing's general ShedProducers, Parent-Align, the PR-Review row and Finalize, shared by reference across producer lists
 ├── internal/landingqueue/        the landing queue of one parent branch: its entries, their outcomes and the move mark
+├── internal/landingwait/         a run's landing wait record: each batch wait and parent lock wait stretch its Finalize spent on other runs, by kind
 ├── internal/pawlengine/          the pawl recipe's own producers, Beam-Up, Beam-Await and Beam-Down, the land request Beam-Await consumes and the beam's ready record, told their geometry and seams by their caller
 ├── internal/failuretrace/        traces a failed Parent-Align or Finalize verify log to the plan cards, batch commit ranges and untraced locations the landing failure record carries
 ├── internal/darnengine/          the darn recipe's hub-wide `darn.yaml` config and the verify command every darn verify reads
@@ -1455,7 +1456,7 @@ User-facing modules each get one `lym <module>` namespace:
   It runs its owner checks before that merge, and again under the lock.
   It resolves a conflict with the conflict session.
   It then waits up to `landing.batch_wait_min`, with no lock held, for other runs on its parent.
-  Those are the runs at `Finalize` or estimated to reach it within that time.
+  Those are the runs past their recipe's last review row and at `Finalize` or estimated to reach it within that time.
   It then waits in the parent lock's queue, and the lock's holder gates and lands up to `landing.batch_max` queued runs together.
   Under the lock it merges the parent again, then runs the `finalize` gate key and the merge fixer in finalize mode.
   It lands on the parent with the credit block and releases the lock on every exit.

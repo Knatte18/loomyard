@@ -417,8 +417,11 @@ func timeRun(row RunRow, opts TimingOptions, snapshot time.Time) (TimingRun, []F
 	findings = append(findings, stopFindings...)
 
 	state := RunStateLanded
-	if row.inFlight {
+	switch {
+	case row.inFlight:
 		state = RunStateInFlight
+	case row.finished:
+		state = RunStateFinished
 	}
 	run := TimingRun{
 		Slug:         row.Slug,

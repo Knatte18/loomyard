@@ -25,6 +25,7 @@ import (
 
 // TestGatherRuns pins what the reader makes of each run the board holds.
 // A run's slug, parent branch, rows, current row, running state and history come from its pair's records.
+// Its last review row comes from its recipe.
 // A run with no worktree, origin record or status file on this machine is left out.
 func TestGatherRuns(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -85,7 +86,7 @@ func TestGatherRuns(t *testing.T) {
 		t.Fatalf("gatherRuns() error = %v; want nil", err)
 	}
 	run := func(slug string, isRunning bool) landingshed.GatherRun {
-		return landingshed.GatherRun{Slug: slug, ParentBranch: "release", Rows: rows, Current: "Describe", Running: isRunning, History: history}
+		return landingshed.GatherRun{Slug: slug, ParentBranch: "release", Rows: rows, Current: "Describe", LastReviewRow: "Code-Burler-Fix", Running: isRunning, History: history}
 	}
 	if want := []landingshed.GatherRun{run(running, true), run("paused", false)}; !reflect.DeepEqual(got, want) {
 		t.Errorf("gatherRuns() = %+v; want %+v", got, want)

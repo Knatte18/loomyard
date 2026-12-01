@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 )
@@ -19,6 +20,8 @@ type parentGuard struct {
 	waitMark     func(label string, start time.Time) error
 	// sleep replaces the queue wait's timer; nil waits on the real one.
 	sleep func(ctx context.Context, d time.Duration) error
+	// onWaitEnd, when set, is told each stretch of a lock wait as it ends: its landing wait kind and its bounds.
+	onWaitEnd func(kind string, from, to time.Time)
 }
 
 // newParentGuard builds a parentGuard from deps' told values.
@@ -36,6 +39,9 @@ func newParentGuard(deps Deps) parentGuard {
 // It logs the wait's start, each change of holder and the wait's end.
 // The end line carries the wall-clock and the awake time waited.
 // A gap between them points to a wall-clock step, or to a host suspend where the monotonic clock pauses in suspend.
+// Each stretch of the wait between two changes of holder goes to onWaitEnd as it ends.
+// It is a lock_queue stretch while the lock is free but another run's turn comes first,
+// and a parent_lock stretch while another run holds the lock.
 //
 // It returns "" once the lock is held.
 // It returns a non-empty reason when the operator halted the wait or the lock record is unreadable,
@@ -56,14 +62,24 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 	var waitStarted time.Time
 	var holderSlug string
 	var pauseFailures logger.Episode
+	var stretchKind string
+	var stretchStarted time.Time
+	endStretch := func(at time.Time) {
+		if g.onWaitEnd != nil {
+			g.onWaitEnd(stretchKind, stretchStarted, at)
+		}
+	}
 	waiter := parentlock.Waiter{
 		OnWait: func(holder parentlock.Record) {
+			now := time.Now()
 			if waiting {
 				logger.Info("landingshed: the parent lock changed holder during the wait", "producer", producer, "branch", g.parentBranch, "holder", holder.Owner.Slug)
+				endStretch(now)
 			} else {
-				waitStarted = time.Now()
+				waitStarted = now
 				logger.Info("landingshed: waiting for the parent lock", "producer", producer, "branch", g.parentBranch, "holder", holder.Owner.Slug)
 			}
+			stretchKind, stretchStarted = lockWaitKind(holder), now
 			waiting = true
 			holderSlug = holder.Owner.Slug
 			if err := parentlock.WriteWait(g.lock.WaitPath, parentlock.NewWait(g.parentBranch, holderSlug)); err != nil {
@@ -82,6 +98,7 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 		logger.Info("landingshed: the parent lock wait ended", "producer", producer, "branch", g.parentBranch, "holder", holderSlug,
 			"granted", err == nil, "waited", ended.Round(0).Sub(waitStarted.Round(0)).Round(time.Second).String(),
 			"awake", ended.Sub(waitStarted).Round(time.Second).String())
+		endStretch(ended)
 		if removeErr := parentlock.RemoveWait(g.lock.WaitPath); removeErr != nil {
 			logger.Warn("landingshed: could not remove the parent lock wait record", "cause", removeErr)
 		}
@@ -98,6 +115,15 @@ func (g parentGuard) ensure(ctx context.Context, producer string, front bool) (s
 	default:
 		return "", fmt.Errorf("landingshed: %s: take the parent lock on %q: %w", producer, g.parentBranch, err)
 	}
+}
+
+// lockWaitKind returns the landing wait kind of a lock wait stretch whose attempt found holder.
+// An attempt that found the lock free but another run's turn first carries the zero record.
+func lockWaitKind(holder parentlock.Record) string {
+	if holder.Owner == (parentlock.Owner{}) {
+		return landingwait.KindLockQueue
+	}
+	return landingwait.KindParentLock
 }
 
 // release frees the run's own parent lock record, leaving a record another process owns alone.

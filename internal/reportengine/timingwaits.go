@@ -5,12 +5,17 @@
 package reportengine
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/landingwait"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -23,6 +28,12 @@ const (
 	WaitEscalation = "escalation"
 	// WaitHalt is a child blocked or failed, or a batten row blocked.
 	WaitHalt = "halt"
+	// WaitLandingBatch is Finalize's wait, with no lock held, for other runs to join its landing batch.
+	WaitLandingBatch = landingwait.KindBatch
+	// WaitLockQueue is a stretch of Finalize's parent lock wait in which the lock was free but another run's turn came first.
+	WaitLockQueue = landingwait.KindLockQueue
+	// WaitParentLock is a stretch of Finalize's parent lock wait in which another run held the lock.
+	WaitParentLock = landingwait.KindParentLock
 )
 
 // The kinds of attempt a run's spawns are counted under.
@@ -32,8 +43,11 @@ const (
 	attemptKindParentReviewAlignment = "parent_review_alignment"
 )
 
+// landingWaitKinds lists the wait kinds a run's landing wait record holds.
+var landingWaitKinds = []string{WaitLandingBatch, WaitLockQueue, WaitParentLock}
+
 // timingWaitKinds lists every wait kind in crediting order.
-var timingWaitKinds = []string{WaitParentReview, WaitEscalation, WaitHalt}
+var timingWaitKinds = append([]string{WaitParentReview, WaitEscalation, WaitHalt}, landingWaitKinds...)
 
 // waitInterval is a stretch of a run's time spent waiting, of one kind.
 type waitInterval struct {
@@ -103,7 +117,8 @@ func stampAfter(rows []timedRow, from, end time.Time) time.Time {
 }
 
 // runWaits returns the run's waits:
-// its parent-review rounds, its child's changes into awaiting, blocked or failed, and its batten-row halts.
+// its parent-review rounds, its child's changes into awaiting, blocked or failed, its batten-row halts,
+// and the landing waits its landing wait record holds, each under its own kind.
 // A change's or halt's wait runs from its entry to the next row of either history stamped after it,
 // and a wait with no such row runs to end.
 // A parent-review round with no verdict runs to end as well.
@@ -149,7 +164,38 @@ func runWaits(row RunRow, rows []timedRow, end time.Time) []waitInterval {
 		}
 		waits = append(waits, waitInterval{kind: kind, Interval: Interval{From: from, To: stampAfter(rows, from, end)}})
 	}
+
+	for _, wait := range row.landingWaits {
+		waits = append(waits, waitInterval{kind: wait.Kind, Interval: Interval{From: wait.From.UTC().Truncate(time.Second), To: wait.To.UTC().Truncate(time.Second)}})
+	}
 	return waits
+}
+
+// readLandingWaits reads the run's landing wait record at tip into row.landingWaits.
+// A tree without the record leaves the run with none.
+// A record that does not decode is a finding, and so is each wait of a kind the report does not know; neither counts.
+func (row *RunRow) readLandingWaits(records Reader, tip gitrepo.TagRef) ([]Finding, error) {
+	file := path.Join(filepath.ToSlash(loomengine.LoomDurableDirRel()), landingwait.FileName)
+	data, err := records.FileAtRevision(tip.Commit, file)
+	if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reportengine: read %s at %s: %w", file, tip.Name, err)
+	}
+	record, err := landingwait.Parse(data)
+	if err != nil {
+		return []Finding{{Tag: tip.Name, File: file, Error: err.Error()}}, nil
+	}
+	var findings []Finding
+	for i, wait := range record.Waits {
+		if !slices.Contains(landingWaitKinds, wait.Kind) {
+			findings = append(findings, Finding{Tag: tip.Name, File: file, Error: fmt.Sprintf("landing wait %d has kind %q, which the report does not know: left out", i+1, wait.Kind)})
+			continue
+		}
+		row.landingWaits = append(row.landingWaits, wait)
+	}
+	return findings, nil
 }
 
 // clipWaits returns the parts of waits inside span.

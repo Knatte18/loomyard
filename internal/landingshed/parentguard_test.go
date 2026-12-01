@@ -9,11 +9,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
@@ -118,6 +120,85 @@ func TestParentGuard_EnsureTakesFreeLockAndWaitsBehindAnother(t *testing.T) {
 		}
 		if want := []string{"parent lock main", ""}; strings.Join(*marks, "|") != strings.Join(want, "|") {
 			t.Errorf("marks = %q; want set then cleared %q", *marks, want)
+		}
+	})
+
+	t.Run("it tells each stretch of its wait by kind: behind the holder, behind a turn queued first, then behind that run", func(t *testing.T) {
+		t.Parallel()
+		g, store, _ := newGuardFixture(t)
+		queued := parentlock.Owner{Slug: "queued", Pair: "/p/queued", RunID: "r5", PID: 333, StartTime: "t3"}
+		if _, err := store.TryAcquire("main", guardOwnerOther); err != nil {
+			t.Fatal(err)
+		}
+		if attempt, err := store.TryAcquire("main", queued); err != nil || attempt.Granted {
+			t.Fatalf("TryAcquire(queued) = %+v, %v; want a queued ticket", attempt, err)
+		}
+		// Each sleep of the wait moves the lock one step: the holder frees it, the queued run takes it, then frees it.
+		steps := []func() error{
+			func() error { _, err := store.Release("main", guardOwnerOther); return err },
+			func() error {
+				attempt, err := store.TryAcquire("main", queued)
+				if err == nil && !attempt.Granted {
+					return errors.New("the queued run was not granted the free lock")
+				}
+				return err
+			},
+			func() error { _, err := store.Release("main", queued); return err },
+		}
+		slept := 0
+		g.sleep = func(context.Context, time.Duration) error {
+			if slept == len(steps) {
+				return errors.New("slept past the last step")
+			}
+			slept++
+			return steps[slept-1]()
+		}
+		type stretch struct {
+			kind     string
+			from, to time.Time
+		}
+		var stretches []stretch
+		g.onWaitEnd = func(kind string, from, to time.Time) { stretches = append(stretches, stretch{kind, from, to}) }
+
+		reason, err := g.ensure(context.Background(), "Finalize", false)
+
+		if reason != "" || err != nil {
+			t.Fatalf("ensure() = %q, %v; want held", reason, err)
+		}
+		var kinds []string
+		for i, s := range stretches {
+			kinds = append(kinds, s.kind)
+			if s.to.Before(s.from) || (i > 0 && !s.from.Equal(stretches[i-1].to)) {
+				t.Errorf("stretch %d = %v to %v; want it to start where the one before ended and end no earlier than it starts", i, s.from, s.to)
+			}
+		}
+		if want := []string{landingwait.KindParentLock, landingwait.KindLockQueue, landingwait.KindParentLock}; !slices.Equal(kinds, want) {
+			t.Errorf("stretch kinds = %v; want %v", kinds, want)
+		}
+	})
+
+	t.Run("a wait that ends without the lock still tells its last stretch", func(t *testing.T) {
+		t.Parallel()
+		g, store, _ := newGuardFixture(t)
+		if _, err := store.TryAcquire("main", guardOwnerOther); err != nil {
+			t.Fatal(err)
+		}
+		g.sleep = func(context.Context, time.Duration) error { return errors.New("stop") }
+		var kinds []string
+		g.onWaitEnd = func(kind string, from, to time.Time) {
+			kinds = append(kinds, kind)
+			if to.Before(from) {
+				t.Errorf("stretch = %v to %v; want it to end no earlier than it starts", from, to)
+			}
+		}
+
+		reason, err := g.ensure(context.Background(), "Finalize", false)
+
+		if err == nil {
+			t.Fatalf("ensure() = %q, nil; want the failed sleep's error", reason)
+		}
+		if want := []string{landingwait.KindParentLock}; !slices.Equal(kinds, want) {
+			t.Errorf("stretch kinds = %v; want %v", kinds, want)
 		}
 	})
 

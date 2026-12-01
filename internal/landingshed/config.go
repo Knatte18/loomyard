@@ -81,6 +81,7 @@ type Config struct {
 	BatchMax int `yaml:"batch_max"`
 	// BatchWaitMin is the minutes a run at Finalize waits before it takes the parent lock.
 	// It waits for the other runs on its parent at Finalize or estimated to reach it within those minutes.
+	// Only a run past its recipe's last review row is waited for, whatever its estimate.
 	// A run overdue in its current row by more than those minutes is not waited for.
 	// 0 waits for none, and a value below 0 reads as 0.
 	BatchWaitMin int `yaml:"batch_wait_min"`

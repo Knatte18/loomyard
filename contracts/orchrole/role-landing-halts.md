@@ -5,7 +5,7 @@ Parent-Align and Finalize fix their own merge and test failures with the merge f
 no pull request waits for an approval.
 A task run's Finalize merges main into the task branch with no lock held and no gate.
 It then waits up to `landing.batch_wait_min` for other runs on main,
-those at Finalize or estimated to reach it within that time,
+those past their last review row and at Finalize or estimated to reach it within that time,
 then waits in the parent lock's queue.
 The lock's holder gates up to `landing.batch_max` queued runs together and lands them on main,
 after which main is pushed and then the board task is marked done.

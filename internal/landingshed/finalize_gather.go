@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/landingwait"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
@@ -24,6 +25,7 @@ const (
 
 // gatherBatch waits, with no lock held, for the other runs a landing batch of the caller's could take.
 // It waits for a run on the same parent branch that runs, has not passed Finalize and has no queue entry.
+// That run must also be past its recipe's last review row.
 // It does so only while that run's estimated arrival at Finalize falls before the deadline.
 // A run already at Finalize counts as arriving now.
 // The deadline lies landing.batch_wait_min after the wait begins.
@@ -32,6 +34,7 @@ const (
 // It also ends when a pause covers the caller or the deadline passes.
 // It ends too once the caller's entry is gone or has an outcome, as when another run's batch takes the caller.
 // It waits for none when the window is 0 or the batch size is 1.
+// A wait that lasted goes to the run's landing wait record when it ends.
 // A failed read ends the wait with a Warn, so the run lands without it.
 // It returns nil when the call goes on to the parent lock, and the ending of a cancelled wait otherwise.
 func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
@@ -45,9 +48,15 @@ func (fz *Finalize) gatherBatch(ctx context.Context) *ending {
 		return nil
 	}
 	start := gather.Now()
+	// waitedFor stays nil until the call first sleeps, so a call that never waited records none.
+	var waitedFor []string
+	defer func() {
+		if waitedFor != nil {
+			fz.recordWait(landingwait.KindBatch, start, gather.Now())
+		}
+	}()
 	deadline := start.Add(window)
 	pause := gatherPollBase
-	var waitedFor []string
 	for {
 		now := gather.Now()
 		if !now.Before(deadline) {
@@ -119,7 +128,7 @@ func (fz *Finalize) queueHoldsFullBatch() (bool, error) {
 }
 
 // runsDue returns, sorted, the slugs of the runs the batch wait waits for at now.
-// Each of them runs on the caller's parent branch and has no queue entry.
+// Each of them runs on the caller's parent branch, has no queue entry and is past its recipe's last review row.
 // Each is also estimated to reach Finalize no later than deadline, and is not overdue by more than window.
 func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]string, error) {
 	runs, err := fz.deps.Gather.Runs()
@@ -133,7 +142,7 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 	medians := rowMedians(runs)
 	var due []string
 	for _, run := range runs {
-		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running {
+		if run.Slug == fz.deps.Slug || run.ParentBranch != fz.deps.ParentBranch || !run.Running || !pastLastReview(run) {
 			continue
 		}
 		if slices.ContainsFunc(entries, func(entry landingqueue.Entry) bool { return entry.Slug == run.Slug }) {
@@ -146,6 +155,14 @@ func (fz *Finalize) runsDue(now, deadline time.Time, window time.Duration) ([]st
 	}
 	slices.Sort(due)
 	return due, nil
+}
+
+// pastLastReview reports whether run's current row lies after its recipe's last review row.
+// A review row can end in seconds or after several fix rounds,
+// so no estimate tells how far one run in it has come, and a run at one or before one is never waited for.
+// A run whose recipe has no review row is past it at every row.
+func pastLastReview(run GatherRun) bool {
+	return slices.Index(run.Rows, currentRow(run)) > slices.Index(run.Rows, run.LastReviewRow)
 }
 
 // timeToFinalize estimates how long run needs before it reaches Finalize, from the median time of each row at now.
