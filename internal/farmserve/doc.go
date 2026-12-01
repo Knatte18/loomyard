@@ -80,8 +80,19 @@
 // One queue holds the slot requests of every caller, so the farm's slot count holds across them.
 // A request waits behind those of a higher priority and those of its own that arrived before it.
 // It is granted once it is first and its slots are free, and a grant comes with a new run directory.
-// A farm whose RAM root is short of free space answers busy, and one with no root refuses, instead of granting.
-// The Go caches in the root only grow, so a root they fill stays busy until they are removed.
+// A farm with no RAM root refuses instead of granting.
+// The Go build and module caches, the prebuilt binaries and the log share one bound, DefaultCacheBoundMB by default.
+// A grant that finds them over it holds every new grant until no run holds slots.
+// So does a grant that finds the root's free space under its floor.
+// The queue report names the hold meanwhile.
+// A trim then removes their least recently used items until they hold three quarters of the bound.
+// It never removes a binary a live process runs.
+// A file's last use is its modification time, which Go's build cache and the prebuilt binaries set on a use.
+// A module the module cache holds extracted is one item, removed whole, and the log is emptied in place.
+// Bound: an extracted module counts as used when it was extracted, since Go marks no later use of it.
+// After the trim a root whose free space is still under its floor answers busy; any other is granted.
+// A grant names the modules of the request that the module cache's download directory lacks.
+// A module needed whole lacks its go.mod or its zip there; any other lacks its go.mod.
 // Each caller is sent the queue's state when it connects and whenever it changes.
 //
 // # Provisioning
@@ -108,6 +119,9 @@
 //
 // A started run's data frames are the tar stream of its tree, ended by an empty run end frame.
 // They are spooled to disk, so an unpack that lags never holds back the other runs' frames.
+// When the request names a module stream, that stream comes first, of the length it names.
+// Its files are kept in the module cache's download directory, and a file the cache holds already stays.
+// A module stream that holds anything but a module version's files, or ends short, refuses the tree.
 // The unpack writes only below the run's tree, whatever the stream holds, and the tree becomes an empty repository.
 // A runner then runs the request, and its result is the body of the run end frame the farm sends.
 // A run that has no result gets an empty one: its tree was refused, its runner did not start or gave none,

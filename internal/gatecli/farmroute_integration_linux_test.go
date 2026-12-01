@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -220,7 +221,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 					t.Errorf("wait record host = %q; want %s", waitHost, rig.machine)
 				}
 				want := farmwire.LeaseRequest{Slots: slots, Priority: 2, Worktree: rig.prime, Tier: "tier6"}
-				if leaser.requested != want {
+				if !reflect.DeepEqual(leaser.requested, want) {
 					t.Errorf("lease request = %+v; want %+v", leaser.requested, want)
 				}
 			}

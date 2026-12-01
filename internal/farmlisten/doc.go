@@ -33,6 +33,10 @@
 // # Runs
 //
 // A run is leased from the held farm, sent to it with its tree, and its output relayed back to the gate client.
+// WorktreeModules reads the module versions a worktree's go.sum names, which a lease request carries.
+// ModuleSource writes the files of the versions a grant names as missing from this machine's module cache.
+// They form the stream that opens the run's data.
+// It runs `go mod download` first for those the cache lacks, and fails for one that download does not fetch.
 // A farm that speaks another protocol version is held but given no lease.
 // The output a client has not yet taken is buffered per run.
 // A run whose buffer passes its bound is cancelled, so one stalled client never stalls the connection.

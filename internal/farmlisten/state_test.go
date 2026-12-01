@@ -30,7 +30,7 @@ func TestDownReason(t *testing.T) {
 		{"Draining", farmlisten.State{Farms: connected, Draining: true, DrainCause: "a new binary"}, true,
 			"draining: a new binary; way forward: once it has ended, a later `lym gate test` call starts a new listener"},
 		{"SocketCause", farmlisten.State{Farms: connected, SocketCause: "no socket"}, true, "no socket"},
-		{"AnotherProtocol", farmlisten.State{Farms: otherProtocol}, true, "the farm on septim speaks protocol 1 and this lym protocol 3"},
+		{"AnotherProtocol", farmlisten.State{Farms: otherProtocol}, true, "the farm on septim speaks protocol 1 and this lym protocol 4"},
 		{"AFailedInstall", farmlisten.State{Farms: down}, true, "the farm on septim takes no run of this hub: the farm could not install jq"},
 		{"Up", farmlisten.State{Farms: connected}, true, ""},
 	}

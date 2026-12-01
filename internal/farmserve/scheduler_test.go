@@ -1,9 +1,10 @@
-// scheduler_test.go covers the farm's lease queue over a fake free space and clock.
+// scheduler_test.go covers the farm's lease queue over a fake RAM root and clock.
 
 package farmserve
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,41 @@ import (
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// fakeRoot is a RAM root gauge whose free space and caches the test sets.
+// It is safe for concurrent reads; a test changes it only while no other goroutine uses it.
+type fakeRoot struct {
+	free    int64
+	freeErr error
+	// over says the caches are over their bound, until a trim.
+	over bool
+	// trims counts the trims.
+	trims int
+	// onTrim, when set, is called inside each trim, after the caches are no longer over their bound.
+	onTrim func()
+}
+
+func (f *fakeRoot) pressure() (string, error) {
+	switch {
+	case f.freeErr != nil:
+		return "", f.freeErr
+	case f.free < minFreeMB:
+		return "the free space is under its floor", nil
+	case f.over:
+		return "the caches are over their bound", nil
+	}
+	return "", nil
+}
+
+func (f *fakeRoot) trim() {
+	f.trims++
+	f.over = false
+	if f.onTrim != nil {
+		f.onTrim()
+	}
+}
+
+func (f *fakeRoot) freeMB() (int64, error) { return f.free, f.freeErr }
 
 // answerLog records the answers of a scheduler in the order they came.
 type answerLog struct{ answers []farmwire.LeaseAnswer }
@@ -37,8 +73,9 @@ func TestScheduler(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	started := time.Unix(100, 0)
+	clock := func() time.Time { return started }
 	schedulerOf := func(slots int, free int64, freeErr error) *scheduler {
-		return newScheduler(slots, func() (int64, error) { return free, freeErr }, func() time.Time { return started })
+		return newScheduler(slots, &fakeRoot{free: free, freeErr: freeErr}, clock)
 	}
 	checkGrants := func(t *testing.T, log *answerLog, want ...uint32) {
 		t.Helper()
@@ -114,24 +151,26 @@ func TestScheduler(t *testing.T) {
 			log.ask(s, 1, tt.slots, 0)
 
 			want := farmwire.LeaseAnswer{RunID: 1, Granted: true, Slots: 2}
-			if len(log.answers) != 1 || log.answers[0] != want {
+			if len(log.answers) != 1 || !reflect.DeepEqual(log.answers[0], want) {
 				t.Errorf("answers = %+v; want %+v", log.answers, want)
 			}
 		})
 	}
 
 	for _, tt := range []struct {
-		name    string
-		free    int64
-		freeErr error
-		want    []string
+		name      string
+		free      int64
+		freeErr   error
+		want      []string
+		wantTrims int
 	}{
-		{"ShortFreeSpaceAnswersBusy", 4000, nil, []string{"busy", "4000 MB", "gocache", "gomodcache"}},
-		{"AnUnreadableRootRefuses", 0, errors.New("no RAM root at /srv/lf"), []string{"RAM root at /srv/lf", "way forward"}},
+		{"FreeSpaceShortAfterATrimAnswersBusy", 4000, nil, []string{"busy", "4000 MB free after a trim", "gocache", "gomodcache"}, 1},
+		{"AnUnreadableRootRefuses", 0, errors.New("no RAM root at /srv/lf"), []string{"RAM root at /srv/lf", "way forward"}, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			s, log := schedulerOf(2, tt.free, tt.freeErr), &answerLog{}
+			root := &fakeRoot{free: tt.free, freeErr: tt.freeErr}
+			s, log := newScheduler(2, root, clock), &answerLog{}
 
 			log.ask(s, 1, 1, 0)
 
@@ -143,11 +182,84 @@ func TestScheduler(t *testing.T) {
 					t.Errorf("refusal = %q; want it to hold %q", log.answers[0].Refusal, want)
 				}
 			}
-			if held := s.report().Holders; len(held) != 0 {
-				t.Errorf("holders = %+v; want none", held)
+			if root.trims != tt.wantTrims {
+				t.Errorf("trims = %d; want %d", root.trims, tt.wantTrims)
+			}
+			if report := s.report(); len(report.Holders) != 0 || report.Hold != "" {
+				t.Errorf("report = %+v; want no holder and no hold", report)
 			}
 		})
 	}
+
+	t.Run("AGrantOverTheBoundWaitsForTheHoldersAndATrim", func(t *testing.T) {
+		t.Parallel()
+		root := &fakeRoot{free: 8000}
+		s, log := newScheduler(2, root, clock), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		root.over = true
+
+		log.ask(s, 2, 1, 0)
+
+		checkGrants(t, log, 1)
+		if hold := s.report().Hold; !strings.HasPrefix(hold, "trim: the caches are over their bound") || root.trims != 0 {
+			t.Errorf("hold = %q after %d trims; want a trim hold and no trim while run 1 holds its slot", hold, root.trims)
+		}
+
+		s.release("hub", 1)
+
+		checkGrants(t, log, 1, 2)
+		if hold := s.report().Hold; hold != "" || root.trims != 1 {
+			t.Errorf("hold = %q after %d trims; want one trim and no hold", hold, root.trims)
+		}
+	})
+
+	t.Run("ARequestDuringATrimIsHeldAndStartsNoSecondTrim", func(t *testing.T) {
+		t.Parallel()
+		root := &fakeRoot{free: 8000}
+		s, log := newScheduler(2, root, clock), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		root.over = true
+		log.ask(s, 2, 1, 0)
+		root.onTrim = func() {
+			log.ask(s, 3, 1, 0)
+			if got := log.granted(); !slices.Equal(got, []uint32{1}) {
+				t.Errorf("granted runs during the trim = %v; want [1]", got)
+			}
+			if hold := s.report().Hold; !strings.HasPrefix(hold, "trim: ") {
+				t.Errorf("hold during the trim = %q; want a trim hold", hold)
+			}
+		}
+
+		s.release("hub", 1)
+
+		checkGrants(t, log, 1, 2, 3)
+		if root.trims != 1 {
+			t.Errorf("trims = %d; want 1", root.trims)
+		}
+	})
+
+	t.Run("ATrimsMarkLastsOnlyForTheQueueItRanFor", func(t *testing.T) {
+		t.Parallel()
+		root := &fakeRoot{free: 8000}
+		s, log := newScheduler(2, root, clock), &answerLog{}
+		log.ask(s, 1, 1, 0)
+		root.over = true
+		log.ask(s, 2, 1, 0)
+		// The held request is cancelled while the trim runs, and the caches are over their bound again after it.
+		root.onTrim = func() {
+			root.onTrim = nil
+			s.cancel("hub", 2)
+			root.over = true
+		}
+		s.release("hub", 1)
+
+		log.ask(s, 3, 1, 0)
+
+		checkGrants(t, log, 1, 3)
+		if root.trims != 2 {
+			t.Errorf("trims = %d; want a second trim for the request that found the caches over their bound", root.trims)
+		}
+	})
 
 	t.Run("ACancelledQueuedRequestIsNeverGranted", func(t *testing.T) {
 		t.Parallel()

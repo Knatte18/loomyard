@@ -51,6 +51,12 @@
 // A RunRequest then starts the run, and the caller may cancel it at any point.
 // A QueueReport tells the caller who holds and who waits for the farm's slots.
 // Every frame of a run carries its run id.
+//
+// A LeaseRequest names the module versions of the caller's go.sum, and a grant names those the farm's module cache lacks.
+// The run's data then opens with a tar stream of those versions' files.
+// Its layout is that of a module cache's download directory, and the RunRequest names its length.
+// The tree's tar stream follows it.
+// Module.CacheFile names a version's file in that layout.
 // The messages travel as JSON, and a listener's unix socket wraps them in a SocketMessage.
 // A change to their shape bumps ProtocolVersion.
 //

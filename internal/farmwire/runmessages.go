@@ -18,6 +18,8 @@ type LeaseRequest struct {
 	Worktree string `json:"worktree"`
 	// Tier is the label of the run's test tier, which the farm's queue report shows.
 	Tier string `json:"tier"`
+	// Modules are the module versions the caller's go.sum names, which the run's builds may need.
+	Modules []Module `json:"modules"`
 }
 
 // LeaseAnswer is the farm's grant or refusal of a lease request.
@@ -32,6 +34,9 @@ type LeaseAnswer struct {
 	Tree string `json:"tree"`
 	// Refusal is why the lease was not granted; a farm short of free space says it is busy.
 	Refusal string `json:"refusal"`
+	// MissingModules are the modules of the request that the farm's module cache lacks.
+	// The caller sends them at the start of the run's data.
+	MissingModules []Module `json:"missing_modules"`
 }
 
 // TierCommand is one rendered shell command of a run.
@@ -81,6 +86,9 @@ type RunRequest struct {
 	// GoVersion is the Go version the run's builds and commands use, from the farm's Go directory;
 	// empty uses the go on the farm server's PATH.
 	GoVersion string `json:"go_version"`
+	// ModuleBytes is the length of the tar stream of module cache files that opens the run's data, before its tree;
+	// 0 when no module travels.
+	ModuleBytes int64 `json:"module_bytes"`
 }
 
 // GuardKill is one kill by the farm's memory guard.

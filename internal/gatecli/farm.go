@@ -340,6 +340,9 @@ func farmStatus(location *lymcwd.Location) (map[string]any, error) {
 			})
 		}
 		queued = len(record.Queue.Queued)
+		if record.Queue.Hold != "" {
+			status["hold"] = record.Queue.Hold
+		}
 	}
 	status["slots"], status["holders"], status["queue"] = farm.Slots, holders, queued
 	return status, nil

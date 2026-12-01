@@ -436,7 +436,7 @@
 // A draining listener is a reason too, given with its cause.
 // A live listener that turned a second farm away adds `refused`, with that farm's `machine`, `at` and `way_forward`.
 // A farm that is up adds its `slots` and its `holders` from the farm's queue report.
-// It also adds `queue`, the count of queued requests.
+// It also adds `queue`, the count of queued requests, and `hold` while the farm holds new runs back for a trim.
 // Each holder has its `host`, the farm's machine, its `worktree`, `tier`, `started` and `expected_seconds`.
 //
 // The farm is on when the hub sets `gate.farm.enabled` and the machine's `gate.farm.listen` is non-empty.
@@ -463,7 +463,12 @@
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
 // Any other entry goes only when the session does not hold it unchanged.
 // So no variable of the session alone reaches the farm.
+// A farm request names the module versions of the worktree's go.sum, and the grant names those the farm lacks.
+// The run sends their files from this machine's module cache before the tree.
+// It first runs `go mod download` for those the cache lacks.
+// A request whose module list passes the farm's frame cap stays local.
 // Any failure before the run starts prints one line naming the cause and runs the tier on local slots.
+// A module that this machine can neither find nor download is such a failure.
 // A farm attempt with no verdict keeps its own record and is rerun once on local slots.
 // So is one that failed on a shortage, a runner crash or slice pressure.
 // That rerun is the tier's one rerun in the call.

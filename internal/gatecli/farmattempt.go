@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/buildvcs"
+	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
@@ -49,11 +50,19 @@ type farmTree interface {
 	Excludes() (info, global []string, err error)
 	// Write writes the worktree's files to w as a tar stream.
 	Write(w io.Writer) error
+	// Modules returns the stream of the module cache files of missing.
+	// This machine's module cache holds them, or `go mod download` fetches them into it.
+	// It returns an error when one of them can be neither.
+	Modules(ctx context.Context, missing []farmwire.Module) (*farmlisten.ModuleArchive, error)
 }
 
 // worktreeTree is the farmTree of the git worktree at root.
 type worktreeTree struct {
 	root string
+	// goBinary is the go command that finds and fetches the modules; empty means the go on PATH.
+	goBinary string
+	// env is that go command's environment; nil means this process's.
+	env []string
 }
 
 // Identity implements farmTree.
@@ -78,6 +87,11 @@ func (t worktreeTree) Excludes() (info, global []string, err error) {
 // Write implements farmTree.
 func (t worktreeTree) Write(w io.Writer) error {
 	return gitrepo.New(t.root).WriteWorktreeTar(w)
+}
+
+// Modules implements farmTree.
+func (t worktreeTree) Modules(ctx context.Context, missing []farmwire.Module) (*farmlisten.ModuleArchive, error) {
+	return farmlisten.ModuleSource{Go: t.goBinary, Dir: t.root, Env: t.env}.Archive(ctx, missing)
 }
 
 // farmRunRequest renders the commands of run against the caller's worktree and builds the request a farm runs them from.
@@ -233,6 +247,11 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 		return tierResult{fallback: localReason}
 	}
 	farmRequest.InfoExclude, farmRequest.ExcludesFile = info, global
+	modules, err := tree.Modules(ctx, answer.MissingModules)
+	if err != nil {
+		return tierResult{fallback: fmt.Sprintf("the farm lacks modules this machine cannot send it: %v", err)}
+	}
+	farmRequest.ModuleBytes = modules.Size()
 	// The request travels as one frame, so one over the cap could never reach the farm.
 	encoded, err := json.Marshal(farmRequest)
 	if err != nil {
@@ -268,6 +287,9 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	var transfer time.Duration
 	sendTree := func(w io.Writer) error {
 		sending := time.Now()
+		if err := modules.Write(w); err != nil {
+			return fmt.Errorf("send the modules the farm lacks: %w", err)
+		}
 		if err := tree.Write(w); err != nil {
 			return fmt.Errorf("send the worktree to the farm: %w", err)
 		}

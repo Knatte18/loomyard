@@ -55,7 +55,7 @@ func newLeasedSession(t *testing.T, runner string) leasedSession {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sched := newScheduler(1, func() (int64, error) { return 1 << 20, nil }, time.Now)
+	sched := newScheduler(1, &fakeRoot{free: 1 << 20}, time.Now)
 	sched.request("hub", farmwire.LeaseRequest{RunID: 1}, func(farmwire.LeaseAnswer) {})
 	return leasedSession{
 		runSession: &runSession{

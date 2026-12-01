@@ -27,10 +27,6 @@ import (
 // distroPath holds the directories of the farm distribution's own programs, which a run's PATH holds after Go's.
 const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-// moduleDownloadDirName is the directory under a Go module cache that holds the downloaded modules.
-// They are laid out as a module proxy serves them.
-const moduleDownloadDirName = "cache/download"
-
 // sessionBusEnv names the variables that reach a user session bus, which no build or command of a run gets.
 var sessionBusEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
@@ -206,7 +202,7 @@ func runSettings(home, temp, root string) []string {
 		"GOENV=off",
 		"GOCACHE=" + filepath.Join(root, lymdirs.FarmGoCacheDirName),
 		"GOMODCACHE=" + moduleCache,
-		"GOPROXY=file://" + filepath.Join(moduleCache, moduleDownloadDirName),
+		"GOPROXY=file://" + filepath.Join(moduleCache, filepath.FromSlash(farmwire.ModuleDownloadDir)),
 		"GOSUMDB=off",
 		"GOTOOLCHAIN=local",
 		"GOTELEMETRY=off",

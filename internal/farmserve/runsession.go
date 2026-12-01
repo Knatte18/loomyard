@@ -34,6 +34,8 @@ type runSession struct {
 	launch launch
 	// output takes what the runner writes to its stdout.
 	output io.Writer
+	// modules is the module cache the modules a run sends are kept in.
+	modules string
 	// freeMB yields the free space of the directory the run works in.
 	freeMB func() (int64, error)
 	// after waits as time.After does between two readings of the free space.
@@ -78,11 +80,18 @@ func (s *runSession) run(ctx context.Context, request farmwire.RunRequest, tree 
 	return result, ok
 }
 
-// layOutTree unpacks tree and makes the unpacked directory a repository with the request's exclude patterns.
+// layOutTree keeps the modules that open tree in the module cache, when the request names a module stream.
+// It then unpacks the rest of tree and makes the unpacked directory a repository with the request's exclude patterns.
 func (s *runSession) layOutTree(ctx context.Context, request farmwire.RunRequest, tree io.Reader) error {
 	if closer, ok := tree.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { _ = closer.Close() })
 		defer stop()
+	}
+	if request.ModuleBytes > 0 {
+		staging := filepath.Join(s.dir.path, lymdirs.FarmRunTmpName, stagedModulesName)
+		if err := receiveModules(tree, request.ModuleBytes, staging, s.modules, s.launch.user); err != nil {
+			return fmt.Errorf("keep the modules: %w", err)
+		}
 	}
 	unpack := s.unpack
 	if unpack == nil {

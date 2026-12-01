@@ -170,13 +170,17 @@ func TestDecodePairing(t *testing.T) {
 			{farmwire.UpdateChunk{}, []string{"offset", "data", "last"}},
 			{farmwire.Handoff{}, []string{"handshake_version", "pairing"}},
 			{farmwire.HandoffAnswer{}, []string{"joined", "draining", "refusal,omitempty"}},
-			{farmwire.LeaseRequest{}, []string{"run_id", "slots", "priority", "expected_seconds", "worktree", "tier"}},
-			{farmwire.LeaseAnswer{}, []string{"run_id", "granted", "slots", "machine", "tree", "refusal"}},
+			{farmwire.LeaseRequest{}, []string{
+				"run_id", "slots", "priority", "expected_seconds", "worktree", "tier", "modules",
+			}},
+			{farmwire.LeaseAnswer{}, []string{
+				"run_id", "granted", "slots", "machine", "tree", "refusal", "missing_modules",
+			}},
 			{farmwire.TierCommand{}, []string{"line", "dir"}},
 			{farmwire.RunRequest{}, []string{
 				"tier", "commands", "env", "busy_quit_seconds", "memory_quit_bytes", "sample_period_ns", "watching",
 				"memory_guarding", "pipe_wait_delay_ns", "timeout_seconds", "grace_seconds", "prebuild",
-				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "go_version",
+				"prebuild_parallel", "revision", "modified", "info_exclude", "excludes_file", "go_version", "module_bytes",
 			}},
 			{farmwire.GuardKill{}, []string{"line", "slice_pressure"}},
 			{farmwire.RunResult{}, []string{

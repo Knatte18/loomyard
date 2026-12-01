@@ -41,6 +41,7 @@
 // `-test-root <dir>` selects that mode, puts the RAM root at `<dir>/ram` and the Go directory at `<dir>/go`.
 // The mode makes no run user, and starts each runner in a user namespace of its own when the kernel allows one.
 // Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
+// `-test-bound <MB>` replaces the bound on what the root's caches hold.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
 // `-test-swaps <path>`, `-test-mounts <path>` and `-test-wsl-conf <path>` replace the files the start probes read:
@@ -186,6 +187,7 @@ func serveOptions(args []string) farmserve.Options {
 	testRoot := flags.String("test-root", "", "")
 	testSize := flags.String("test-size", "", "")
 	testSlots := flags.Int("test-slots", 0, "")
+	testBound := flags.Int64("test-bound", 0, "")
 	var testSteps farmserve.MountSteps
 	flags.Func("test-mask", "", func(path string) error {
 		testSteps.Masks = append(testSteps.Masks, path)
@@ -226,6 +228,7 @@ func serveOptions(args []string) farmserve.Options {
 		if *testSlots > 0 {
 			opts.Slots = *testSlots
 		}
+		opts.CacheBoundMB = *testBound
 	}
 	return opts
 }

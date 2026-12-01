@@ -235,7 +235,7 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 		defer c.mu.Unlock()
 		// A cancelled request is gone from the runs, and its cancel releases what was granted.
 		if c.runs[request.RunID] == run {
-			c.dialer.running.Go(func() { c.answerLease(run, answer) })
+			c.dialer.running.Go(func() { c.answerLease(run, request, answer) })
 		}
 	})
 	c.mu.Lock()
@@ -246,8 +246,9 @@ func (c *connection) queueLease(request farmwire.LeaseRequest, run *callerRun) {
 	}
 }
 
-// answerLease sends the scheduler's answer for run, with a new run directory when it is a grant.
-func (c *connection) answerLease(run *callerRun, answer farmwire.LeaseAnswer) {
+// answerLease sends the scheduler's answer to run's request.
+// A grant comes with a new run directory and the modules of the request the root's module cache lacks.
+func (c *connection) answerLease(run *callerRun, request farmwire.LeaseRequest, answer farmwire.LeaseAnswer) {
 	answer.Machine = c.dialer.opts.Machine
 	var dir runDir
 	if answer.Granted {
@@ -256,6 +257,8 @@ func (c *connection) answerLease(run *callerRun, answer farmwire.LeaseAnswer) {
 			logger.Warn("farmserve: a granted run got no directory", "hub", c.dialer.hub, "err", err)
 			c.dialer.sched.release(c.caller, answer.RunID)
 			answer.Granted, answer.Slots, answer.Refusal = false, 0, err.Error()
+		} else {
+			answer.MissingModules = missingModules(moduleDownloads(c.dialer.root.dir), request.Modules)
 		}
 		dir = created
 	}
@@ -306,9 +309,10 @@ func (c *connection) startRun(runID uint32, body []byte) {
 			binary: c.dialer.opts.RunnerBinary, user: c.dialer.root.owner, goDir: c.dialer.opts.GoDir,
 			nonRoot: c.dialer.opts.NonRoot, steps: c.dialer.opts.Steps, log: c.dialer.root.log,
 		},
-		output: farmwire.NewRunWriter(c.conn, runID),
-		freeMB: c.dialer.sched.freeMB,
-		after:  c.dialer.opts.After,
+		output:  farmwire.NewRunWriter(c.conn, runID),
+		modules: moduleCacheDir(c.dialer.root.dir),
+		freeMB:  c.dialer.sched.freeMB,
+		after:   c.dialer.opts.After,
 		release: func() {
 			c.mux.Unregister(runID)
 			c.mu.Lock()

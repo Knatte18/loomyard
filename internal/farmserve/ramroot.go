@@ -27,6 +27,8 @@ const (
 // ramRoot is a directory with a tmpfs mounted at it, which holds the files of the server's runs.
 type ramRoot struct {
 	dir string
+	// boundMB bounds what the Go caches, the prebuilt binaries and the log hold together, in MB.
+	boundMB int64
 	// owner is the run user, who owns the directories every run shares; nil leaves them the server's.
 	owner *RunUser
 	// log is the server's log in the root, which its runners write to as well; nil until openLog opens it.
@@ -53,17 +55,32 @@ func sharedDirNames() []string {
 	return []string{lymdirs.FarmPrebuiltDirName, lymdirs.FarmGoCacheDirName, lymdirs.FarmGoModCacheDirName}
 }
 
-// openRAMRoot creates dir and has a tmpfs of size mounted at it.
+// openRAMRoot creates dir and has a tmpfs of size mounted at it, whose caches boundMB bounds.
 // A tmpfs already mounted there is resized and kept, so no second one is stacked over it.
-func openRAMRoot(dir, size string) (*ramRoot, error) {
+func openRAMRoot(dir, size string, boundMB int64) (*ramRoot, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, fmt.Errorf("farmserve: create the RAM root: %w", err)
 	}
 	if err := mountTmpfs(dir, size); err != nil {
 		return nil, fmt.Errorf("farmserve: mount the RAM root %s: %w", dir, err)
 	}
-	return &ramRoot{dir: dir}, nil
+	return &ramRoot{dir: dir, boundMB: boundMB}, nil
 }
+
+// noRoot is the gauge of a server with no RAM root, which grants nothing.
+type noRoot struct {
+	// dir is the RAM root the server could not keep.
+	dir string
+}
+
+func (n noRoot) pressure() (string, error) { return "", n.err() }
+
+func (n noRoot) trim() {}
+
+func (n noRoot) freeMB() (int64, error) { return 0, n.err() }
+
+// err says the server has no RAM root.
+func (n noRoot) err() error { return fmt.Errorf("farmserve: no RAM root at %q", n.dir) }
 
 // sweep removes what an earlier server's runs left in the root.
 // The prebuilt binaries and the Go caches stay.

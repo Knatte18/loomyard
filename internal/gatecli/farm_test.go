@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymtemp"
+	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -122,6 +123,55 @@ func TestFarmStatusReadsALiveListenerByItsLock(t *testing.T) {
 			want["live"] = false
 			if got := status("next `lym gate test` call"); !reflect.DeepEqual(got, want) {
 				t.Errorf("farmStatus() of an ended listener = %v; want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestFarmStatusNamesTheHoldOfTheFarmsQueue(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		hold string
+	}{
+		{"AQueueReportWithAHold", "trim: the caches hold 9000 MB, over their bound of 8192 MB"},
+		{"AQueueReportWithNoHold", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, err := lymtemp.MkdirTemp("h")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.RemoveAll(dir); err != nil {
+					t.Errorf("remove the hub directory: %v", err)
+				}
+			})
+			location := &lymcwd.Location{HubPath: filepath.Join(dir, "h")}
+			paths := farmPaths(location)
+			farmkit.StartOnFreePort(t, paths)
+			record, found, err := farmlisten.ReadState(paths)
+			if err != nil || !found {
+				t.Fatalf("ReadState() = %v, %v; want the listener's record", found, err)
+			}
+			// The listener rewrites its record only when a farm connects or its queue changes, which no farm does here.
+			record.Farms = []farmlisten.Farm{{Machine: "farm-one", Protocol: farmwire.ProtocolVersion, Slots: 2}}
+			record.Queue = &farmwire.QueueReport{Slots: 2, Hold: tt.hold}
+			if err := state.WriteJSON(paths.State, paths.State+".lock", record); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := farmStatus(location)
+
+			if err != nil || got["up"] != true {
+				t.Fatalf("farmStatus() = %v, %v; want a farm that is up", got, err)
+			}
+			hold, present := got["hold"]
+			if present != (tt.hold != "") || (present && hold != tt.hold) {
+				t.Errorf("farmStatus() hold = %v, present %v; want %q, present only when the queue report holds one", hold, present, tt.hold)
 			}
 		})
 	}

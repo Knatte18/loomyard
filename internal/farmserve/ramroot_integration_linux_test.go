@@ -5,7 +5,9 @@ package farmserve_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -199,5 +202,108 @@ func TestServerLogsToItsRAMRoot(t *testing.T) {
 		if strings.Contains(standardError.String(), line) {
 			t.Errorf("the server's standard error = %q; want no line holding %q", standardError.String(), line)
 		}
+	}
+}
+
+// connectWithFlags connects a built farm server of slots run slots, started with flags beside the kit's own.
+func connectWithFlags(t *testing.T, slots int, flags ...string) farmkit.Farm[*exec.Cmd] {
+	t.Helper()
+	return farmkit.ConnectFarm(t, lymbin.InstallFarm(t, lymbin.BuildFarm(t)), slots,
+		func(tb testing.TB, argv []string, stdin []byte, stderr io.Writer) *exec.Cmd {
+			return lymbin.StartFarm(tb, append(argv, flags...), stdin, stderr)
+		})
+}
+
+// awaitPath waits until a file is at path.
+func awaitPath(t *testing.T, path string) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no file at %s within a minute", path)
+		}
+	}
+}
+
+func TestServerTrimsItsCachesBeforeAGrantOverTheirBound(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	farm := connectWithFlags(t, 2, "-test-bound", "1")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	first, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+	if err != nil {
+		t.Fatalf("RequestFarmLease() error = %v", err)
+	}
+	t.Cleanup(func() { _ = first.Release() })
+	marks := t.TempDir()
+	started, release := filepath.Join(marks, "started"), filepath.Join(marks, "release")
+	// The run puts 2 MB in the build cache, over the bound of 1 MB, and holds its slot until the test releases it.
+	line := `mkdir -p "$GOCACHE" && head -c 2097152 /dev/zero > "$GOCACHE/blob" && echo up > '` + started +
+		`' && while [ ! -e '` + release + `' ]; do sleep 0.1; done`
+	request := farmwire.RunRequest{
+		Tier: "tier1", Commands: []farmwire.TierCommand{{Line: line, Dir: first.Answer().Tree}},
+		PipeWaitDelay: 100 * time.Millisecond, TimeoutSeconds: 60, GraceSeconds: 60,
+	}
+	ran := make(chan error, 1)
+	go func() {
+		result, ok, err := first.Run(ctx, request, func(io.Writer) error { return nil }, io.Discard)
+		if err == nil && (!ok || result.ExitCode != 0) {
+			err = errors.New("the run gave no passing result")
+		}
+		ran <- err
+	}()
+	awaitPath(t, started)
+
+	granted := make(chan error, 1)
+	go func() {
+		second, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+		if err == nil {
+			err = second.Release()
+		}
+		granted <- err
+	}()
+	held := farmkit.WaitState(t, farm.Paths, func(s farmlisten.State) bool { return s.Queue != nil && s.Queue.Hold != "" })
+	select {
+	case err := <-granted:
+		t.Fatalf("the second lease was answered with %v while the first run held its slot; want it held for a trim", err)
+	default:
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-ran; err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if err := <-granted; err != nil {
+		t.Fatalf("second lease: %v; want a grant once the first run ended", err)
+	}
+	if !strings.HasPrefix(held.Queue.Hold, "trim: the caches hold 2 MB, over their bound of 1 MB") {
+		t.Errorf("queue report hold = %q; want the trim and its cause", held.Queue.Hold)
+	}
+	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
+	blob := filepath.Join("/proc", strconv.Itoa(farm.Server.Process.Pid), "root", farm.TestRoot, "ram",
+		lymdirs.FarmGoCacheDirName, "blob")
+	if _, err := os.Stat(blob); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("stat of the build cache's blob after the grant = %v; want it trimmed", err)
+	}
+}
+
+func TestServerAnswersBusyWhenATrimLeavesItShortOfFreeSpace(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	// A RAM root of 64 MB is always under the free-space floor, which no trim can lift.
+	farm := connectWithFlags(t, 1, "-test-size", "64m")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	_, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+
+	var refusal *gateslot.FarmRefusal
+	if !errors.As(err, &refusal) || !strings.HasPrefix(refusal.Reason, "busy: ") || !strings.Contains(refusal.Reason, "after a trim") {
+		t.Errorf("RequestFarmLease() error = %v; want a busy refusal after a trim", err)
 	}
 }

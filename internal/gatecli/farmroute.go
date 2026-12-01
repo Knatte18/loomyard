@@ -124,7 +124,8 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait) runEnd 
 	if e.request.observer.Started != nil {
 		e.request.observer.Started(run.number)
 	}
-	result := runFarmAttempt(e.ctx, e.out, run, e.env, e.request, lease, worktreeTree{root: e.request.root})
+	tree := worktreeTree{root: e.request.root, goBinary: e.request.goBinary, env: e.env}
+	result := runFarmAttempt(e.ctx, e.out, run, e.env, e.request, lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
 	}

@@ -37,6 +37,9 @@ type Options struct {
 	RAMRoot string
 	// RAMRootSize is the size of that mount, in the form the tmpfs mount option takes.
 	RAMRootSize string
+	// CacheBoundMB bounds what the root's Go caches, prebuilt binaries and log hold together, in MB;
+	// 0 means DefaultCacheBoundMB.
+	CacheBoundMB int64
 	// Pairing yields the one pairing this start stores.
 	Pairing io.Reader
 	// BuildID, Machine and Slots are what the server tells each caller about itself.
@@ -149,6 +152,9 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.ToolLines == nil {
 		opts.ToolLines = readToolLines
 	}
+	if opts.CacheBoundMB == 0 {
+		opts.CacheBoundMB = DefaultCacheBoundMB
+	}
 
 	lockPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerLockName)
 	pidPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerPidName)
@@ -239,14 +245,14 @@ type server struct {
 // serveStored holds a connection per stored pairing and takes the handoffs of later starts.
 // It runs until ctx ends or a drain does, and returns once every dial loop and the runs of each have ended.
 func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) {
-	freeMB := func() (int64, error) { return 0, fmt.Errorf("farmserve: no RAM root at %q", opts.RAMRoot) }
+	var gauge rootGauge = noRoot{dir: opts.RAMRoot}
 	if root != nil {
-		freeMB = root.freeMB
+		gauge = root
 	}
 	serving, stop := context.WithCancel(ctx)
 	defer stop()
 	s := &server{
-		opts: opts, sched: newScheduler(opts.Slots, freeMB, opts.Now), root: root,
+		opts: opts, sched: newScheduler(opts.Slots, gauge, opts.Now), root: root,
 		machine: &machine{
 			goDir: opts.GoDir, dpkgStatus: opts.DpkgStatus, readTools: opts.ToolLines,
 			installer: &installer{program: opts.AptGet, after: opts.After, now: opts.Now},
@@ -300,7 +306,7 @@ func (s *server) join(pairing farmwire.Pairing) error {
 // Outside the non-root mode it then makes the run user and gives it the root's shared directories.
 // A mount or a run user that fails is warned about and yields nil, so the server still serves, granting no run.
 func prepareRAMRoot(opts Options) *ramRoot {
-	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize)
+	root, err := openRAMRoot(opts.RAMRoot, opts.RAMRootSize, opts.CacheBoundMB)
 	if err != nil {
 		logger.Warn("farmserve: serving with no RAM root; way forward: start the farm from its shortcut, "+
 			"which runs the server as root", "err", err)
