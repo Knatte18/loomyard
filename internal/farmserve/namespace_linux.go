@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -23,8 +22,6 @@ const (
 	selfExecutable = "/proc/self/exe"
 	// procDir is where the fresh /proc of the runner's PID namespace is mounted.
 	procDir = "/proc"
-	// mountTable is the mount table of the reading process's mount namespace.
-	mountTable = "/proc/mounts"
 	// maskSize is the size of each empty tmpfs laid over a masked path, in the form the tmpfs mount option takes.
 	maskSize = "256m"
 	// loopbackName is the loopback interface of a network namespace.
@@ -71,78 +68,38 @@ func PrepareRunNamespace(steps MountSteps) error {
 	}
 	entries := parseMountTable(string(table))
 	// The last mount at / is the one the namespace sees there.
-	var root *mountEntry
+	var root *Mount
 	for i := range entries {
-		if entries[i].target == "/" {
+		if entries[i].Target == "/" {
 			root = &entries[i]
 		}
 	}
 	if root == nil {
 		return fmt.Errorf("farmserve: the mount table lists no mount at /")
 	}
-	remounts := append([]mountEntry{*root}, readOnlyRemounts(entries, steps)...)
+	remounts := append([]Mount{*root}, readOnlyRemounts(entries, steps)...)
 	for _, entry := range remounts {
-		if err := syscall.Mount("", entry.target, "", remountFlags(entry.options), ""); err != nil {
-			return fmt.Errorf("farmserve: remount %s read-only: %w", entry.target, err)
+		if err := syscall.Mount("", entry.Target, "", remountFlags(entry.Options), ""); err != nil {
+			return fmt.Errorf("farmserve: remount %s read-only: %w", entry.Target, err)
 		}
 	}
 	return bringLoopbackUp()
 }
 
-// mountEntry is one line of a mount table.
-type mountEntry struct {
-	target  string
-	fsType  string
-	options []string
-}
-
-// parseMountTable returns the entries of the mount table text table, in its order.
-func parseMountTable(table string) []mountEntry {
-	var entries []mountEntry
-	for line := range strings.Lines(table) {
-		// The fields are the source, the mount point, the type and the options, then two numbers.
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
-			continue
-		}
-		entries = append(entries, mountEntry{
-			target: unescapeMountField(fields[1]), fsType: fields[2], options: strings.Split(fields[3], ","),
-		})
-	}
-	return entries
-}
-
-// unescapeMountField undoes the octal escapes the kernel writes in a mount table field.
-// It covers a space, tab, newline and backslash.
-func unescapeMountField(field string) string {
-	var unescaped strings.Builder
-	for i := 0; i < len(field); i++ {
-		if field[i] == '\\' && i+4 <= len(field) {
-			if value, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
-				unescaped.WriteByte(byte(value))
-				i += 3
-				continue
-			}
-		}
-		unescaped.WriteByte(field[i])
-	}
-	return unescaped.String()
-}
-
 // readOnlyRemounts returns the entries other than / that the mount steps remount read-only, in their order.
 // It leaves out an entry already read-only and one the namespace no longer reaches.
 // It also leaves out one of a memory file system that steps.ReadOnly does not name.
-func readOnlyRemounts(entries []mountEntry, steps MountSteps) []mountEntry {
-	var remounts []mountEntry
+func readOnlyRemounts(entries []Mount, steps MountSteps) []Mount {
+	var remounts []Mount
 	for i, entry := range entries {
-		masked := slices.ContainsFunc(steps.Masks, func(mask string) bool { return atOrBelow(entry.target, mask) })
-		covered := slices.ContainsFunc(entries[i+1:], func(later mountEntry) bool {
-			return atOrBelow(entry.target, later.target)
+		masked := slices.ContainsFunc(steps.Masks, func(mask string) bool { return atOrBelow(entry.Target, mask) })
+		covered := slices.ContainsFunc(entries[i+1:], func(later Mount) bool {
+			return atOrBelow(entry.Target, later.Target)
 		})
 		switch {
-		case entry.target == "/", slices.Contains(entry.options, "ro"):
-		case memoryFileSystems[entry.fsType] && !slices.Contains(steps.ReadOnly, entry.target):
-		case atOrBelow(entry.target, procDir), masked, covered:
+		case entry.Target == "/", slices.Contains(entry.Options, "ro"):
+		case memoryFileSystems[entry.Type] && !slices.Contains(steps.ReadOnly, entry.Target):
+		case atOrBelow(entry.Target, procDir), masked, covered:
 		default:
 			remounts = append(remounts, entry)
 		}
@@ -201,7 +158,8 @@ func bringLoopbackUp() error {
 // RunInit is a runner's first process, the init of the PID namespace the server starts it in.
 // It binds the stand-ins opts asks for and takes the namespace steps.
 // It then sets the core file size to 1 and installs the run's seccomp filter, which the run's every process inherits.
-// It then starts the commands' process of the run in opts.RunDir.
+// With opts.Probe it returns 0 there, having run nothing.
+// Otherwise it then starts the commands' process of the run in opts.RunDir.
 // The process runs as opts.User with no supplementary group when one is given.
 // It reaps every process of the namespace that ends, and returns the commands' process's exit code once that one ends;
 // its own exit then ends every process left in the namespace.
@@ -223,6 +181,9 @@ func RunInit(opts InitOptions) (int, error) {
 	}
 	if err := installRunFilter(); err != nil {
 		return 0, err
+	}
+	if opts.Probe {
+		return 0, nil
 	}
 	cmd := exec.Command(selfExecutable, CommandsMode, opts.RunDir)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Input, opts.Output, os.Stderr

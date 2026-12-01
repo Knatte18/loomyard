@@ -51,6 +51,8 @@ type Options struct {
 	NonRoot bool
 	// Steps are the mount steps of every runner.
 	Steps MountSteps
+	// Probes are the files and the address the start probes read.
+	Probes Probes
 	// Dial opens a connection to a candidate address; nil dials over the network.
 	Dial func(ctx context.Context, network, address string) (net.Conn, error)
 	// Timing is the timing of every connection.

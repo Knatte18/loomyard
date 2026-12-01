@@ -1,0 +1,24 @@
+# The source of each recording of a file the farm server's start probes read.
+# A test may cut a recording to some of its lines; none is edited.
+neve-swaps:
+  command: cat /proc/swaps
+  machine: Neve, a desktop running Ubuntu 26.04.1 LTS
+  date: 2026-12-01
+  version: Linux 7.0.0-31-generic
+neve-mounts:
+  command: cat /proc/mounts
+  machine: Neve, a desktop running Ubuntu 26.04.1 LTS
+  date: 2026-12-01
+  version: Linux 7.0.0-31-generic
+septim-mounts:
+  command: grep -E 'drvfs|9p' /proc/mounts
+  machine: Septim, in its WSL2 distribution Ubuntu 24.04.5 LTS, recorded by the operator as user henri
+  date: 2026-11-29
+  version: Linux 6.6.87.2-microsoft-standard-WSL2
+  note: The output was one 9p line and no drvfs line, since the file sets automount off.
+septim-wsl.conf:
+  command: cat /etc/wsl.conf
+  machine: Septim, in its WSL2 distribution Ubuntu 24.04.5 LTS, recorded by the operator as user henri
+  date: 2026-11-29
+  version: Linux 6.6.87.2-microsoft-standard-WSL2
+  note: The operator reported the file's keys one per line under their sections, with no blank or comment line recorded.

@@ -87,7 +87,9 @@ func TestStartScriptInstallsAndStartsTheServer(t *testing.T) {
 	}
 
 	stderr, read := captureStderr(t)
-	server := lymbin.StartFarm(t, []string{"bash", script}, nil, stderr)
+	// The script hands its arguments to the server, so it runs in the test mode with start probes that pass.
+	argv := append([]string{"bash", script, "-test-root", t.TempDir()}, farmkit.ProbeFlags(t)...)
+	server := lymbin.StartFarm(t, argv, nil, stderr)
 	eventually(t, "the started server reaches the listener", func() bool {
 		record, found, err := farmlisten.ReadState(paths)
 		if err != nil {

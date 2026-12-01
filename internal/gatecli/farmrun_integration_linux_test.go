@@ -199,7 +199,7 @@ func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...st
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	argv := []string{binary, "serve", "-test-root", r.testRoot}
+	argv := append([]string{binary, "serve", "-test-root", r.testRoot}, farmkit.ProbeFlags(t)...)
 	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 

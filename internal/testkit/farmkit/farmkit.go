@@ -1,6 +1,7 @@
 // Package farmkit starts a farm listener in the test's process and connects a farm server to it.
 // The listener is the real one.
 // The server is the built binary the test hands it, started by the function the test hands it.
+// The kit also hands tests the recordings of the files the server's start probes read.
 package farmkit
 
 import (
@@ -224,6 +225,7 @@ func ProcessesWhere(t testing.TB, holds func(argv []string) bool) []int {
 // ConnectFarm starts a listener and a farm server of slots run slots, and returns once the listener holds the server.
 // serve starts the built server binary.
 // binary is installed in a directory of its own, which becomes the server's install directory.
+// The server runs in the test mode, with the start probes ProbeFlags names.
 // Each of configure changes the listener's options before it starts.
 // The server's stderr is logged when the test fails.
 func ConnectFarm[P any](
@@ -243,7 +245,7 @@ func ConnectFarm[P any](
 			t.Logf("farm server stderr:\n%s", stderr)
 		}
 	})
-	argv := []string{binary, "serve", "-test-root", testRoot, "-test-slots", strconv.Itoa(slots)}
+	argv := append([]string{binary, "serve", "-test-root", testRoot, "-test-slots", strconv.Itoa(slots)}, ProbeFlags(t)...)
 	server := serve(t, argv, Pairing(t, Token, filepath.Dir(binary), opts.Addr), stderr)
 	WaitState(t, opts.Paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	return Farm[P]{Paths: opts.Paths, Server: server, TestRoot: testRoot}

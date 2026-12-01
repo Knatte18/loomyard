@@ -51,7 +51,7 @@ func TestReadOnlyRemounts(t *testing.T) {
 			t.Parallel()
 			var got []string
 			for _, entry := range readOnlyRemounts(parseMountTable(tt.table), tt.steps) {
-				got = append(got, entry.target)
+				got = append(got, entry.Target)
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("readOnlyRemounts(%q) = %q; want %q", tt.table, got, tt.want)

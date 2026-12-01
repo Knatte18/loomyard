@@ -5,14 +5,24 @@
 // The directory of its own executable is its install directory.
 // It first sets its core file size to 1, soft and hard, so neither it nor any process it starts writes a core dump.
 // A server not run as root keeps a lower hard limit, such as the 0 of a `ulimit -c 0` shell, as both limits instead.
+// It then runs every start probe of the machine and refuses to start on one that fails, naming each cause.
 // Once its RAM root is ready it logs to a file there, and before that to its standard error.
-// It exits 3 when another server already serves that directory, and 1 on any other failure.
+// It exits 3 when another server already serves that directory.
+// It exits 4 when the machine fails a start probe, and 1 on any other failure.
+//
+// `lymfarm --probe` checks the binary and the machine without starting a server.
+// It runs the handshake between a farm end and a caller end of this binary over a fixed test token.
+// It then runs every start probe of the machine.
+// It prints the handshake version alone on a line once both pass.
+// It exits 5 when the binary fails its self-check, and 4, naming each cause, when the machine fails a start probe.
+// It takes the serve mode's `-test-` flags, and `-test-self-check-mismatch`, which makes the self-check fail.
 //
 // `lymfarm run [flags] <run directory>` runs one attempt in that directory.
 // It runs as the init of the PID namespace the server starts it in.
 // Its flags, which the server writes, name the run user and the mount steps.
 // It takes the mount steps and installs the run's seccomp filter.
 // It then starts `lymfarm commands <run directory>` to run the attempt, and reaps every orphan.
+// With `-probe` in place of the run directory it ends once the filter is installed: the start probes run it so.
 // The commands process reads the request from stdin.
 // It writes the commands' output to stdout and the result as JSON to file descriptor 3.
 // Stdin that ends once the request is read ends the run, which then writes no result.
@@ -28,9 +38,14 @@
 // Beside it `-test-size <size>` replaces the root's size, and `-test-slots <n>` the number of run slots.
 // `-test-mask <path>`, repeatable, replaces the runners' masked paths, which are none without it.
 // `-test-read-only <path>`, repeatable, names a path each runner binds onto itself and remounts read-only.
+// `-test-swaps <path>`, `-test-mounts <path>` and `-test-wsl-conf <path>` replace the files the start probes read:
+// the swap table, the mount table and the WSL settings.
+// `-test-closed-port <address>` replaces the closed loopback port they connect to,
+// and `-test-refuse-within <duration>` the bound on its refusal.
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -40,6 +55,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"syscall"
 
 	"golang.org/x/term"
@@ -53,12 +69,16 @@ import (
 // The modes of the program.
 const (
 	serveMode    = "serve"
+	probeMode    = "--probe"
 	runMode      = farmserve.RunnerMode
 	commandsMode = farmserve.CommandsMode
 )
 
 // testRAMRootName is the RAM root's directory under the directory the test root flag names.
 const testRAMRootName = "ram"
+
+// testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
+const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
 
 // resultDescriptor is the file descriptor the run and commands modes write their result to.
 const resultDescriptor = 3
@@ -68,6 +88,10 @@ const (
 	exitFailure = 1
 	exitUsage   = 2
 	exitRunning = 3
+	// exitMachine says the machine failed a start probe.
+	exitMachine = 4
+	// exitBinary says the binary failed its own self-check.
+	exitBinary = 5
 )
 
 func main() {
@@ -75,6 +99,8 @@ func main() {
 	switch {
 	case len(args) > 0 && args[0] == serveMode:
 		serveCommand(args)
+	case len(args) > 0 && args[0] == probeMode:
+		probeCommand(args)
 	case len(args) > 1 && args[0] == runMode:
 		initCommand(args)
 	case len(args) == 2 && args[0] == commandsMode:
@@ -86,14 +112,64 @@ func main() {
 
 // exitUnknown ends the program on a command line it does not know.
 func exitUnknown(args []string) {
-	fmt.Fprintf(os.Stderr, "lymfarm: unknown mode %q; way forward: run `lymfarm %s`, `lymfarm %s <run directory>` "+
-		"or `lymfarm %s <run directory>`\n", args, serveMode, runMode, commandsMode)
+	fmt.Fprintf(os.Stderr, "lymfarm: unknown mode %q; way forward: run `lymfarm %s`, `lymfarm %s`, "+
+		"`lymfarm %s <run directory>` or `lymfarm %s <run directory>`\n", args, serveMode, probeMode, runMode, commandsMode)
 	os.Exit(exitUsage)
 }
 
 // serveCommand runs the serve mode over args, whose first element is the mode word.
 func serveCommand(args []string) {
-	flags := flag.NewFlagSet(serveMode, flag.ContinueOnError)
+	opts := serveOptions(args)
+	// Only root may raise a hard limit, and the server runs as root in production.
+	if err := farmserve.LimitCoreDumps(opts.NonRoot || os.Geteuid() != 0); err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		os.Exit(exitFailure)
+	}
+	if err := serve(opts); err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		switch {
+		case errors.Is(err, farmserve.ErrRunning):
+			holdWindow()
+			os.Exit(exitRunning)
+		case errors.Is(err, farmserve.ErrMachineProbe):
+			holdWindow()
+			os.Exit(exitMachine)
+		}
+		os.Exit(exitFailure)
+	}
+}
+
+// probeCommand runs the probe mode over args, whose first element is the mode's flag.
+// It runs the handshake's self-check and then every start probe, and prints the handshake version once both pass.
+func probeCommand(args []string) {
+	// The flag is for tests: it hands the self-check a caller token that differs from the farm's, so the self-check fails.
+	callerToken := bytes.Clone(farmserve.SelfCheckToken)
+	if mismatch := slices.Index(args, testSelfCheckMismatchFlag); mismatch >= 0 {
+		callerToken[0] ^= 0xff
+		args = slices.Delete(slices.Clone(args), mismatch, mismatch+1)
+	}
+	opts := serveOptions(args)
+	if err := farmserve.SelfCheck(context.Background(), callerToken); err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		os.Exit(exitBinary)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm: find the executable:", err)
+		os.Exit(exitBinary)
+	}
+	opts.RunnerBinary = executable
+	if err := farmserve.ProbeMachine(opts); err != nil {
+		fmt.Fprintln(os.Stderr, "lymfarm:", err)
+		os.Exit(exitMachine)
+	}
+	fmt.Println(farmwire.HandshakeVersion)
+}
+
+// serveOptions returns the options of a server from the flags in args, whose first element is the mode word or flag.
+// It ends the program on a command line it does not know.
+func serveOptions(args []string) farmserve.Options {
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	// The flags are for tests, so no usage text lists them.
 	flags.SetOutput(io.Discard)
 	testRoot := flags.String("test-root", "", "")
@@ -108,6 +184,12 @@ func serveCommand(args []string) {
 		testSteps.ReadOnly = append(testSteps.ReadOnly, path)
 		return nil
 	})
+	probes := farmserve.DefaultProbes()
+	flags.StringVar(&probes.Swaps, "test-swaps", probes.Swaps, "")
+	flags.StringVar(&probes.Mounts, "test-mounts", probes.Mounts, "")
+	flags.StringVar(&probes.WSLConf, "test-wsl-conf", probes.WSLConf, "")
+	flags.StringVar(&probes.ClosedPort, "test-closed-port", probes.ClosedPort, "")
+	flags.DurationVar(&probes.RefuseWithin, "test-refuse-within", probes.RefuseWithin, "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		exitUnknown(args)
 	}
@@ -116,6 +198,7 @@ func serveCommand(args []string) {
 		RAMRootSize: lymdirs.FarmRAMRootSize,
 		Slots:       farmserve.DefaultSlots(runtime.NumCPU()),
 		Steps:       farmserve.DefaultMountSteps(),
+		Probes:      probes,
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
@@ -126,19 +209,7 @@ func serveCommand(args []string) {
 			opts.Slots = *testSlots
 		}
 	}
-	// Only root may raise a hard limit, and the server runs as root in production.
-	if err := farmserve.LimitCoreDumps(opts.NonRoot || os.Geteuid() != 0); err != nil {
-		fmt.Fprintln(os.Stderr, "lymfarm:", err)
-		os.Exit(exitFailure)
-	}
-	if err := serve(opts); err != nil {
-		fmt.Fprintln(os.Stderr, "lymfarm:", err)
-		if errors.Is(err, farmserve.ErrRunning) {
-			holdWindow()
-			os.Exit(exitRunning)
-		}
-		os.Exit(exitFailure)
-	}
+	return opts
 }
 
 // initCommand runs the run mode over args, whose first element is the mode word.
@@ -188,11 +259,15 @@ func runAttempt(runDir string) error {
 }
 
 // serve runs the serve mode of opts from the directory of this executable, which serves as its runner too.
-// It runs until a signal ends it.
+// It refuses to start on a machine that fails a start probe, and otherwise runs until a signal ends it.
 func serve(opts farmserve.Options) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("find the executable: %w", err)
+	}
+	opts.RunnerBinary = executable
+	if err := farmserve.ProbeMachine(opts); err != nil {
+		return err
 	}
 	buildID, err := farmserve.BuildID(executable)
 	if err != nil {
@@ -208,7 +283,6 @@ func serve(opts farmserve.Options) error {
 	opts.Pairing = os.Stdin
 	opts.BuildID = buildID
 	opts.Machine = machine
-	opts.RunnerBinary = executable
 	opts.Timing = farmwire.DefaultTiming()
 	opts.Backoff = farmserve.DefaultBackoff()
 	return farmserve.Run(ctx, opts)

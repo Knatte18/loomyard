@@ -4,6 +4,22 @@
 // Its serve mode is the server on the farm machine that dials each paired hub's listener and holds a connection to it.
 // Its runner mode runs one attempt of a tier in a run directory.
 //
+// # Start probes
+//
+// ProbeMachine refuses a machine set up wrongly for a farm.
+// It reports a line per failed probe, naming its cause and way forward.
+// The server runs it before it starts.
+// A connect to a closed loopback port must be refused within a second, which WSL's mirrored networking hangs.
+// The swap table must list no swap, and the WSL settings file must hold `[interop] enabled=false`.
+// The interop probe reads that setting, never WSL's binfmt entry, which may stay registered for the whole VM.
+// A run's protection from interop rests on neither: the runner masks /run and refuses a vsock socket.
+// The mount table must hold no drvfs or 9p mount whose source is a Windows drive: a drive letter and a colon.
+// A process of the server's binary, started as each runner is, must make a runner's namespaces.
+// It must also take its mount steps, set its core file size and install its seccomp filter.
+// A failed filter step names `wsl --update` as the way forward, since WSL2's kernel ships with WSL.
+// The probes read their files and the closed port through one set, which tests point at recordings.
+// SelfCheck runs the handshake between a farm end and a caller end of the binary over a fixed test token.
+//
 // # Lock and pid file
 //
 // One server runs per install directory.
@@ -94,7 +110,8 @@
 // A Go program cannot make such a call without assembly.
 // On amd64 a probe row issues an x32 call.
 // It keeps the core file size at 1: a command that sets it, such as `ulimit -c 0`, succeeds and leaves it at 1.
-// It then starts the commands' process as the run user with no supplementary group.
+// A runner started as the start probe ends there.
+// Any other then starts the commands' process as the run user with no supplementary group.
 // It reaps every orphan of the namespace.
 // A step that fails ends the runner before any command.
 // In the non-root mode the namespaces sit in a further user namespace mapped to the server's uid.

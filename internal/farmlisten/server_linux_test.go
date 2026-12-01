@@ -37,6 +37,13 @@ func exitStatus(t *testing.T, cmd *exec.Cmd) int {
 	}
 }
 
+// serveArgv returns the command line of the farm server installed as binary in the test mode.
+// Its start probes pass.
+func serveArgv(t *testing.T, binary string) []string {
+	t.Helper()
+	return append([]string{binary, "serve", "-test-root", t.TempDir()}, farmkit.ProbeFlags(t)...)
+}
+
 func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -53,7 +60,7 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	})
 	pairing := farmkit.Pairing(t, farmToken, filepath.Dir(binary), closed, optsA.Addr)
 	var firstStderr bytes.Buffer
-	first := lymbin.StartFarm(t, []string{binary, "serve"}, pairing, &firstStderr)
+	first := lymbin.StartFarm(t, serveArgv(t, binary), pairing, &firstStderr)
 	held := func(s farmlisten.State) bool { return len(s.Farms) == 1 }
 
 	waitState(t, pathsA, held)
@@ -61,7 +68,7 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	waitState(t, pathsB, held)
 
 	var secondStderr bytes.Buffer
-	second := lymbin.StartFarm(t, []string{binary, "serve"}, pairing, &secondStderr)
+	second := lymbin.StartFarm(t, serveArgv(t, binary), pairing, &secondStderr)
 	pid := strconv.Itoa(first.Process.Pid)
 	if status := exitStatus(t, second); status != 3 {
 		t.Errorf("second serve exit status = %d; want 3, stderr %s", status, secondStderr.String())
@@ -81,7 +88,7 @@ func TestServerDialsTheNextCandidateAndFollowsAMovedListener(t *testing.T) {
 	// An install directory of its own, since the first server holds the lock of its own.
 	other := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	var malformedStderr bytes.Buffer
-	malformed := lymbin.StartFarm(t, []string{other, "serve"}, []byte("{"), &malformedStderr)
+	malformed := lymbin.StartFarm(t, serveArgv(t, other), []byte("{"), &malformedStderr)
 	if status := exitStatus(t, malformed); status != 1 {
 		t.Errorf("serve of a malformed pairing exit status = %d; want 1, stderr %s", status, malformedStderr.String())
 	}

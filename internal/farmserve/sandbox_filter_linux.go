@@ -23,6 +23,9 @@ const (
 	seccompHighHalfOffset     = 4
 )
 
+// seccompWayForward is the way past a kernel that refuses the filter.
+const seccompWayForward = "way forward: run `wsl --update` from Windows, since WSL2's kernel ships with WSL"
+
 // installRunFilter sets no_new_privs and installs the run's seccomp filter on every thread of this process.
 // Every process this process starts afterwards inherits both.
 // The filter refuses with EPERM a socket of the vsock family, which reaches the Windows host.
@@ -43,11 +46,11 @@ func installRunFilter() error {
 	thread, _, errno := unix.Syscall(unix.SYS_SECCOMP, unix.SECCOMP_SET_MODE_FILTER, unix.SECCOMP_FILTER_FLAG_TSYNC,
 		uintptr(unsafe.Pointer(&fprog)))
 	if errno != 0 {
-		return fmt.Errorf("farmserve: install the run's seccomp filter: %w", errno)
+		return fmt.Errorf("farmserve: install the run's seccomp filter: %w; %s", errno, seccompWayForward)
 	}
 	// A thread the filter could not reach is named by its id, with no errno.
 	if thread != 0 {
-		return fmt.Errorf("farmserve: install the run's seccomp filter: thread %d refused it", thread)
+		return fmt.Errorf("farmserve: install the run's seccomp filter: thread %d refused it; %s", thread, seccompWayForward)
 	}
 	return nil
 }

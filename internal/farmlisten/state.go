@@ -79,7 +79,9 @@ func (s State) DownReason(live bool) string {
 	case s.Draining:
 		return "the farm listener is draining: " + s.DrainCause + "; way forward: once it has ended, a later `lym gate test` call starts a new listener"
 	case len(s.Farms) == 0:
-		return "no farm is connected; way forward: it connects once the farm machine's shortcut starts its server"
+		return "no farm is connected; way forward: it connects once the farm machine's shortcut starts its server; " +
+			"when the farm's window names a failed start probe, fix the cause it names, " +
+			"and `lymfarm --probe` on the farm lists every cause"
 	case s.Farms[0].Protocol != farmwire.ProtocolVersion:
 		return fmt.Sprintf("the farm on %s speaks protocol %d and this lym protocol %d, so it is given no run; way forward: paste a fresh `lym gate farm pair` command on the farm",
 			s.Farms[0].Machine, s.Farms[0].Protocol, farmwire.ProtocolVersion)

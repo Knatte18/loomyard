@@ -27,6 +27,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/gaterun"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/testkit/farmkit"
 	"github.com/Knatte18/loomyard/internal/testkit/lymbin"
@@ -258,7 +259,17 @@ func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 		}
 		pairing := farmkit.Pairing(t, key, filepath.Dir(binary), loopback)
 		stderr, read := captureStderr(t)
-		return lymbin.StartFarm(t, []string{binary, "serve"}, pairing, stderr), binary, read
+		root := t.TempDir()
+		argv := append([]string{binary, "serve", "-test-root", root}, farmkit.ProbeFlags(t)...)
+		server := lymbin.StartFarm(t, argv, pairing, stderr)
+		// The tmpfs of the RAM root is mounted in the server's mount namespace alone, which its root link reaches.
+		// Once the root is ready the server logs there, and the file is absent until then.
+		logPath := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root", root, "ram", lymdirs.FarmLogName)
+		readStderrAndLog := func() string {
+			logged, _ := os.ReadFile(logPath)
+			return read() + string(logged)
+		}
+		return server, binary, readStderrAndLog
 	}
 	requireNamesProofWithoutTokens := func(who string, read func() string, want string) {
 		t.Helper()

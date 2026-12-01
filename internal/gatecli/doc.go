@@ -381,7 +381,7 @@
 // It refuses when the listener cannot bind, exits or records nothing within its start bound.
 // The command writes a start script on the farm machine, creates a desktop shortcut and runs it.
 // The token, the digest and the candidate addresses are only inside that start script.
-// The script hands the pairing to the server on stdin.
+// The script hands the pairing to the server on stdin, and its own arguments after the server's mode word.
 // A farm server already running keeps its pairing until it is stopped and started again.
 // Bound: pair writes the machine layer's address, the token and the kept binary, and starts only the listener.
 // Bound: the token lets its holder run commands on the farm machine, and PowerShell history may keep the command.

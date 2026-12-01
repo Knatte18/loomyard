@@ -173,8 +173,10 @@ func (s *runSession) runCommands(ctx context.Context, request farmwire.RunReques
 // The runner gets resultWriter as its descriptor 3.
 // A non-root runner whose own user namespace the kernel refuses is started in the server's user namespace instead.
 func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.File) (*exec.Cmd, io.WriteCloser, error) {
-	start := func(nested bool) (*exec.Cmd, io.WriteCloser, error) {
-		cmd := exec.Command(s.launch.binary, s.launch.args(s.dir.path)...)
+	var cmd *exec.Cmd
+	var stdin io.WriteCloser
+	err := s.launch.startInNamespaces(func(nested bool) error {
+		cmd = exec.Command(s.launch.binary, s.launch.args(s.dir.path)...)
 		cmd.SysProcAttr = runnerAttributes(s.launch.nonRoot, nested)
 		cmd.Stdout = s.output
 		cmd.Stderr = os.Stderr
@@ -183,19 +185,12 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 		}
 		cmd.ExtraFiles = []*os.File{resultWriter}
 		cmd.WaitDelay = request.PipeWaitDelay
-		stdin, err := cmd.StdinPipe()
-		if err == nil {
-			err = cmd.Start()
+		var err error
+		if stdin, err = cmd.StdinPipe(); err != nil {
+			return err
 		}
-		return cmd, stdin, err
-	}
-	nested := s.launch.nonRoot
-	cmd, stdin, err := start(nested)
-	if err != nil && nested && refusesUserNamespace(err) {
-		logger.Warn("farmserve: a runner's own user namespace was refused, so its namespaces sit in the server's",
-			"dir", s.dir.path, "err", err)
-		cmd, stdin, err = start(false)
-	}
+		return cmd.Start()
+	})
 	return cmd, stdin, err
 }
 

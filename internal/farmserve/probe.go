@@ -1,0 +1,378 @@
+// probe.go holds the start probes that refuse a machine set up wrongly for a farm.
+// It also holds the readers of the swap table, the mount table and the WSL settings.
+// The handshake's self-check is here too.
+
+package farmserve
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/farmwire"
+	"github.com/Knatte18/loomyard/internal/logger"
+)
+
+// The files the start probes read on a farm machine.
+const (
+	// swapTable lists the swap areas in use, one per line below a header line.
+	swapTable = "/proc/swaps"
+	// mountTable is the mount table of the reading process's mount namespace.
+	mountTable = "/proc/mounts"
+	// wslConfFile holds the WSL settings of the distribution.
+	wslConfFile = "/etc/wsl.conf"
+)
+
+// defaultRefuseWithin bounds the wait for a connect to a closed loopback port to be refused.
+const defaultRefuseWithin = time.Second
+
+// The WSL setting that turns Windows interop off: its section, key and value.
+const (
+	interopSection = "interop"
+	interopKey     = "enabled"
+	interopOff     = "false"
+)
+
+// windowsDriveFileSystems are the file system types WSL mounts a Windows drive with.
+var windowsDriveFileSystems = map[string]bool{"drvfs": true, "9p": true}
+
+// SelfCheckToken is the fixed token the farm end of the handshake's self-check holds.
+// The caller end holds it too in production.
+var SelfCheckToken = bytes.Repeat([]byte{0x5a}, 32)
+
+// selfCheckBody is the body of each frame the self-check sends.
+var selfCheckBody = []byte("self-check")
+
+// ErrMachineProbe says the machine failed a start probe, so no farm server may run on it.
+var ErrMachineProbe = errors.New("farmserve: the machine failed a start probe")
+
+// ErrSelfCheck says the farm server binary failed its own handshake self-check.
+var ErrSelfCheck = errors.New("farmserve: the farm server binary failed its handshake self-check")
+
+// Probes is the one set of files and addresses the start probes read.
+type Probes struct {
+	// Swaps is the swap table, which must list no swap.
+	Swaps string
+	// Mounts is the mount table, which must hold no Windows drive.
+	Mounts string
+	// WSLConf is the WSL settings file, which must turn Windows interop off.
+	WSLConf string
+	// ClosedPort is a loopback address nothing listens on, whose connect must be refused within RefuseWithin.
+	// Empty probes a port the probe binds and closes itself.
+	ClosedPort string
+	// RefuseWithin bounds the wait for that refusal.
+	RefuseWithin time.Duration
+}
+
+// DefaultProbes returns the probes of a farm machine outside tests.
+func DefaultProbes() Probes {
+	return Probes{Swaps: swapTable, Mounts: mountTable, WSLConf: wslConfFile, RefuseWithin: defaultRefuseWithin}
+}
+
+// ProbeMachine runs every start probe over opts.Probes, and returns ErrMachineProbe joined with a line per failed probe.
+// Each line names the cause and the way forward.
+// A connect to a closed loopback port must be refused in time.
+// The swap table must list no swap, and the WSL settings must turn interop off.
+// The mount table must hold no Windows drive.
+// A process of opts.RunnerBinary, started as opts starts each runner, must make a runner's namespaces.
+// It must also take its mount steps, set its core file size and install its seccomp filter.
+func ProbeMachine(opts Options) error {
+	probes := opts.Probes
+	failures := errors.Join(
+		probeClosedPort(probes.ClosedPort, probes.RefuseWithin),
+		probeSwaps(probes.Swaps),
+		probeInterop(probes.WSLConf),
+		probeWindowsDrives(probes.Mounts),
+		probeNamespaces(launch{binary: opts.RunnerBinary, nonRoot: opts.NonRoot, steps: opts.Steps}),
+	)
+	if failures != nil {
+		return fmt.Errorf("%w:\n%w", ErrMachineProbe, failures)
+	}
+	return nil
+}
+
+// probeClosedPort connects to address, or to a loopback port it closes itself when address is empty.
+// It returns an error unless the connect is refused within within.
+func probeClosedPort(address string, within time.Duration) error {
+	if address == "" {
+		closed, err := closedLoopbackAddress()
+		if err != nil {
+			return err
+		}
+		address = closed
+	}
+	conn, err := net.DialTimeout("tcp", address, within)
+	if err == nil {
+		conn.Close()
+		return fmt.Errorf("a connect to the closed loopback port %s was accepted; "+
+			"way forward: start the farm again, which probes another port", address)
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return nil
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return fmt.Errorf("a connect to the closed loopback port %s was not refused within %s: %w; "+
+			"way forward: set networkingMode=nat under [wsl2] in the Windows user's .wslconfig and run `wsl --shutdown` from Windows, "+
+			"since mirrored networking hangs such a connect", address, within, err)
+	}
+	return fmt.Errorf("a connect to the closed loopback port %s failed: %w; "+
+		"way forward: check that the loopback interface is up", address, err)
+}
+
+// closedLoopbackAddress returns a loopback address whose port it bound and closed, so nothing listens on it.
+func closedLoopbackAddress() (string, error) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", fmt.Errorf("bind a loopback port to probe: %w", err)
+	}
+	address := listener.Addr().String()
+	return address, listener.Close()
+}
+
+// probeSwaps returns an error naming each swap the swap table at path lists.
+func probeSwaps(path string) error {
+	swaps, err := ReadSwaps(path)
+	if err != nil {
+		return err
+	}
+	if len(swaps) > 0 {
+		return fmt.Errorf("%s lists the swap %s; "+
+			"way forward: set swap=0 under [wsl2] in the Windows user's .wslconfig and run `wsl --shutdown` from Windows",
+			path, strings.Join(swaps, ", "))
+	}
+	return nil
+}
+
+// probeInterop returns an error unless the WSL settings file at path turns Windows interop off.
+// A missing file turns nothing off.
+func probeInterop(path string) error {
+	settings, err := ReadWSLConf(path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if strings.EqualFold(settings[interopSection+"."+interopKey], interopOff) {
+		return nil
+	}
+	return fmt.Errorf("%s lacks [%s] %s=%s, so Windows interop stays on; "+
+		"way forward: add %s=%s under [%s] in that file and run `wsl --shutdown` from Windows",
+		path, interopSection, interopKey, interopOff, interopKey, interopOff, interopSection)
+}
+
+// probeWindowsDrives returns an error naming each Windows drive the mount table at path holds.
+func probeWindowsDrives(path string) error {
+	mounts, err := ReadMounts(path)
+	if err != nil {
+		return err
+	}
+	var drives []string
+	for _, mount := range mounts {
+		if windowsDriveFileSystems[mount.Type] && isWindowsDrive(mount.Source) {
+			drives = append(drives, mount.Source+" at "+mount.Target)
+		}
+	}
+	if len(drives) > 0 {
+		return fmt.Errorf("%s mounts the Windows drive %s; "+
+			"way forward: set enabled=false under [automount] in %s, remove any line of /etc/fstab that mounts a drive "+
+			"and run `wsl --shutdown` from Windows", path, strings.Join(drives, ", "), wslConfFile)
+	}
+	return nil
+}
+
+// isWindowsDrive reports whether source opens with a drive letter and a colon, as a Windows drive's mount source does.
+func isWindowsDrive(source string) bool {
+	if len(source) < 2 || source[1] != ':' {
+		return false
+	}
+	letter := source[0] | 0x20
+	return 'a' <= letter && letter <= 'z'
+}
+
+// probeNamespaces starts a process of l's binary in a runner's namespaces, as l starts each runner.
+// The process takes the mount steps, sets its core file size and installs the seccomp filter, and then ends.
+// It returns an error naming what the process wrote when the process fails.
+func probeNamespaces(l launch) error {
+	var stderr bytes.Buffer
+	var cmd *exec.Cmd
+	err := l.startInNamespaces(func(nested bool) error {
+		stderr.Reset()
+		cmd = exec.Command(l.binary, l.probeArgs()...)
+		cmd.SysProcAttr = runnerAttributes(l.nonRoot, nested)
+		cmd.Stderr = &stderr
+		return cmd.Start()
+	})
+	if err == nil {
+		logger.Info("farmserve: started the namespace probe", "pid", cmd.Process.Pid)
+		err = cmd.Wait()
+		logger.Info("farmserve: the namespace probe ended", "pid", cmd.Process.Pid, "err", err)
+	}
+	if err != nil {
+		return fmt.Errorf("a runner's namespaces, mount steps or seccomp filter failed: %w: %s",
+			err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+// ReadSwaps returns the file name of each swap area the swap table at path lists, in its order.
+// The table's first line is its header.
+func ReadSwaps(path string) ([]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: read the swap table: %w", err)
+	}
+	_, entries, _ := strings.Cut(string(data), "\n")
+	var files []string
+	for line := range strings.Lines(entries) {
+		if fields := strings.Fields(line); len(fields) > 0 {
+			files = append(files, unescapeMountField(fields[0]))
+		}
+	}
+	return files, nil
+}
+
+// Mount is one line of a mount table.
+type Mount struct {
+	Source  string
+	Target  string
+	Type    string
+	Options []string
+}
+
+// ReadMounts returns the mounts of the mount table at path, in its order.
+func ReadMounts(path string) ([]Mount, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: read the mount table: %w", err)
+	}
+	return parseMountTable(string(data)), nil
+}
+
+// parseMountTable returns the mounts of the mount table text table, in its order.
+func parseMountTable(table string) []Mount {
+	var mounts []Mount
+	for line := range strings.Lines(table) {
+		// The fields are the source, the mount point, the type and the options, then two numbers.
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		mounts = append(mounts, Mount{
+			Source: unescapeMountField(fields[0]), Target: unescapeMountField(fields[1]),
+			Type: fields[2], Options: strings.Split(fields[3], ","),
+		})
+	}
+	return mounts
+}
+
+// unescapeMountField undoes the octal escapes the kernel writes in a field of the mount or swap table.
+// It covers a space, tab, newline and backslash.
+func unescapeMountField(field string) string {
+	var unescaped strings.Builder
+	for i := 0; i < len(field); i++ {
+		if field[i] == '\\' && i+4 <= len(field) {
+			if value, err := strconv.ParseUint(field[i+1:i+4], 8, 8); err == nil {
+				unescaped.WriteByte(byte(value))
+				i += 3
+				continue
+			}
+		}
+		unescaped.WriteByte(field[i])
+	}
+	return unescaped.String()
+}
+
+// ReadWSLConf returns the settings of the WSL settings file at path, each keyed "<section>.<key>" in lower case.
+// A value keeps its case, with the spaces and double quotes around it removed.
+// A '#' starts a comment that runs to the end of its line.
+// It returns an error wrapping fs.ErrNotExist for a missing file.
+func ReadWSLConf(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("farmserve: read the WSL settings: %w", err)
+	}
+	settings := map[string]string{}
+	section := ""
+	for line := range strings.Lines(string(data)) {
+		line, _, _ = strings.Cut(line, "#")
+		line = strings.TrimSpace(line)
+		if name, found := strings.CutPrefix(line, "["); found {
+			section = strings.ToLower(strings.TrimSpace(strings.TrimSuffix(name, "]")))
+			continue
+		}
+		key, value, found := strings.Cut(line, "=")
+		if !found {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), `"`)
+		settings[section+"."+strings.ToLower(strings.TrimSpace(key))] = value
+	}
+	return settings, nil
+}
+
+// SelfCheck runs the handshake between a farm end and a caller end over an in-memory connection.
+// The farm end holds SelfCheckToken and the caller end holds callerToken, and then each sends one frame.
+// It returns ErrSelfCheck, wrapping the cause, when either end fails.
+// With callerToken equal to SelfCheckToken, that says the binary's own protocol code is broken.
+func SelfCheck(ctx context.Context, callerToken []byte) error {
+	farmEnd, callerEnd := net.Pipe()
+	// Closing both ends releases any half of the check still blocked on the other.
+	defer farmEnd.Close()
+	defer callerEnd.Close()
+	timing := farmwire.DefaultTiming()
+	type handshake struct {
+		conn *farmwire.Conn
+		err  error
+	}
+	callerDone := make(chan handshake, 1)
+	go func() {
+		conn, err := farmwire.Handshake(ctx, callerEnd, farmwire.RoleCaller, callerToken, rand.Reader, timing)
+		callerDone <- handshake{conn: conn, err: err}
+	}()
+	farm, err := farmwire.Handshake(ctx, farmEnd, farmwire.RoleFarm, SelfCheckToken, rand.Reader, timing)
+	if err != nil {
+		// The failed handshake closed the farm end, which ends the caller's half too.
+		<-callerDone
+		return fmt.Errorf("%w: the farm end's handshake: %w", ErrSelfCheck, err)
+	}
+	defer farm.Close()
+	caller := <-callerDone
+	if caller.err != nil {
+		return fmt.Errorf("%w: the caller end's handshake: %w", ErrSelfCheck, caller.err)
+	}
+	defer caller.conn.Close()
+	if err := relayFrame(farm, caller.conn, farmwire.Frame{Type: farmwire.FrameHello, Body: selfCheckBody}); err != nil {
+		return fmt.Errorf("%w: a frame from the farm end: %w", ErrSelfCheck, err)
+	}
+	if err := relayFrame(caller.conn, farm, farmwire.Frame{Type: farmwire.FrameCandidates, Body: selfCheckBody}); err != nil {
+		return fmt.Errorf("%w: a frame from the caller end: %w", ErrSelfCheck, err)
+	}
+	return nil
+}
+
+// relayFrame sends frame from one end and returns an error unless the other end receives it unchanged.
+// A send still blocked when it returns ends once its connection is closed.
+func relayFrame(from, to *farmwire.Conn, frame farmwire.Frame) error {
+	sent := make(chan error, 1)
+	go func() { sent <- from.Send(frame) }()
+	got, err := to.Receive()
+	if err != nil {
+		return err
+	}
+	if err := <-sent; err != nil {
+		return err
+	}
+	if got.Type != frame.Type || !bytes.Equal(got.Body, frame.Body) {
+		return fmt.Errorf("a frame of type %d arrived as type %d with body %q", frame.Type, got.Type, got.Body)
+	}
+	return nil
+}

@@ -435,6 +435,7 @@ func awaitFarmListener(paths farmlisten.Paths, pid int, exited <-chan error, bou
 
 // renderStartScript returns the bash script that starts the farm server with pairing on its stdin,
 // so no part of the pairing is ever in a command line.
+// The script hands its own arguments to the server after the mode word.
 func renderStartScript(pairing farmwire.Pairing) string {
 	document, err := json.Marshal(pairing)
 	if err != nil {
@@ -442,7 +443,7 @@ func renderStartScript(pairing farmwire.Pairing) string {
 	}
 	server := shell.Posix().Quote(path.Join(pairing.InstallDir, selfexec.FarmBinaryName))
 	return "#!/usr/bin/env bash\n" +
-		"exec " + server + " serve <<'PAIRING'\n" +
+		"exec " + server + ` serve "$@" <<'PAIRING'` + "\n" +
 		string(document) + "\n" +
 		"PAIRING\n"
 }

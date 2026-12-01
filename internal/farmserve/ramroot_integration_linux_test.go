@@ -27,16 +27,19 @@ import (
 // restartScript starts the server three times over one RAM root and kills each before the next.
 // It prints the root's mounts and entries after each start, and the third server's stderr.
 // One shell starts them all, so they share the namespace that holds the mount.
+// Its arguments past the sixth are the flags of the servers' start probes.
 const restartScript = `
 set -eu
 exec 1>&2
 server=$1 testroot=$2 pairing=$3 pidfile=$4 leftover=$5 cache=$6
+shift 6
+probes=("$@")
 ramroot=$testroot/ram
 log=$testroot/server.log
 trap 'kill -9 $(jobs -p) 2>/dev/null || true' EXIT
 
 start() {
-	"$server" serve -test-root "$testroot" "$@" <"$pairing" 2>"$log" &
+	"$server" serve -test-root "$testroot" "${probes[@]}" "$@" <"$pairing" 2>"$log" &
 	pid=$!
 	tries=0
 	# A killed server's pid file stays behind, so only the new pid says the new server is up.
@@ -93,10 +96,10 @@ func TestServerReusesItsRAMRoot(t *testing.T) {
 	const leftover = "ab12"
 	var output bytes.Buffer
 
-	shell := lymbin.StartFarm(t, []string{
+	shell := lymbin.StartFarm(t, append([]string{
 		"bash", "-c", restartScript, "bash", server, testRoot, pairingPath,
 		filepath.Join(filepath.Dir(server), lymdirs.FarmServerPidName), leftover, lymdirs.FarmGoCacheDirName,
-	}, nil, &output)
+	}, farmkit.ProbeFlags(t)...), nil, &output)
 
 	if err := shell.Wait(); err != nil {
 		t.Fatalf("restart script: %v\n%s", err, output.String())
