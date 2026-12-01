@@ -311,7 +311,11 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 			return pending, err
 		},
 		hardCap: func(row string) (int, string, error) {
-			return perchHardCap(target, row)
+			seed, found, err := shedrun.ReadSeed(target, shedrun.SelfRunID)
+			if err != nil {
+				return 0, "", err
+			}
+			return perchHardCap(target, resolveSeedRecipe(seed, found), row)
 		},
 		acceptFinalize: func(entry int) error {
 			taskHead := func() (string, error) {
@@ -351,8 +355,10 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 // The plan perch's cap is tapestry.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The way forward is routed through the module that owns the key the cap resolves from,
 // and a load failure of either file is returned as is.
+// The Code-Review cap of a run of recipe is that of the run profile the task's risk level picks, where it sets one,
+// and the way forward then raises it in that profile.
 // The Harden-Bouncer row's cap is hardener.hard_max_bounces, raised through the hardener module.
-func perchHardCap(location *lymcwd.Location, row string) (int, string, error) {
+func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, error) {
 	if row == loomshed.NameHardenBouncer {
 		return hardenHardCap(location)
 	}
@@ -371,6 +377,16 @@ func perchHardCap(location *lymcwd.Location, row string) (int, string, error) {
 			return 0, "", err
 		}
 		cfg = cfg.WithTapestry(tapestry)
+	}
+	if perch == loomengine.PerchCode {
+		layered, riskRaise, err := withHubRiskBudget(location, recipe, cfg)
+		if err != nil {
+			return 0, "", err
+		}
+		if riskRaise != "" {
+			return layered.Caps(perch).Hard, riskRaise, nil
+		}
+		cfg = layered
 	}
 	caps := cfg.Caps(perch)
 	owner := loomengine.ConfigSpec()

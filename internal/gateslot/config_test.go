@@ -366,6 +366,12 @@ func TestLoadConfig(t *testing.T) {
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{
+			"a risk mapping loads all four keys", baseKeys + `risk: {high_paths: ["core/*"], low_paths: ["*.md"], high_profile: wide, low_profile: speed}` + "\n",
+			hubWith(func(c *Config) {
+				c.Risk = RiskConfig{HighPaths: []string{"core/*"}, LowPaths: []string{"*.md"}, HighProfile: "wide", LowProfile: "speed"}
+			}), "",
+		},
+		{
 			"filter, shared_build and carry false beside a build and inert_paths", baseKeys + `tiers: {tier0: {command: "dotnet test {filter}", filter: "Category!=Slow", shared_build: true, carry: false, timeout_min: 5, counter: vstest}, tier1: {command: x, timeout_min: 5, counter: vstest, carry: true}}
 build: {command: "dotnet build", timeout_min: 10}
 inert_paths: ["*.md", "docs/*"]
@@ -808,6 +814,40 @@ func TestConfig_Inert(t *testing.T) {
 			}
 			if got := cfg.AllInert(tc.paths); got != tc.wantAll {
 				t.Errorf("AllInert(%q) = %v; want %v", tc.paths, got, tc.wantAll)
+			}
+		})
+	}
+}
+
+func TestConfig_RiskOf(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	risk := RiskConfig{HighPaths: []string{"core/*"}, LowPaths: []string{"*.md", "docs/*"}, HighProfile: "wide", LowProfile: "speed"}
+	tests := []struct {
+		name        string
+		risk        RiskConfig
+		paths       []string
+		want        RiskLevel
+		wantProfile string
+	}{
+		{"one high-risk path among low-risk ones ranks high", risk, []string{"a.md", "core/c.go"}, RiskHigh, "wide"},
+		{"every path low-risk ranks low", risk, []string{"a.md", "docs/b.png"}, RiskLow, "speed"},
+		{"a path outside both lists ranks none", risk, []string{"a.md", "lib/l.go"}, RiskNone, ""},
+		{"an empty change ranks none", risk, nil, RiskNone, ""},
+		{"a hub with no patterns ranks none", RiskConfig{}, []string{"a.md"}, RiskNone, ""},
+		{"a level naming no profile gives none", RiskConfig{HighPaths: []string{"core/*"}}, []string{"core/c.go"}, RiskHigh, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := Config{Risk: tc.risk}
+			got := cfg.RiskOf(tc.paths)
+			if got != tc.want {
+				t.Errorf("RiskOf(%q) = %q; want %q", tc.paths, got, tc.want)
+			}
+			if profile := cfg.RiskProfile(got); profile != tc.wantProfile {
+				t.Errorf("RiskProfile(%q) = %q; want %q", got, profile, tc.wantProfile)
 			}
 		})
 	}

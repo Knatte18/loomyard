@@ -346,6 +346,27 @@
 // A change confined to the harness's own files reads as an unchanged subject;
 // the landing gate at Parent-Align and Finalize bounds it.
 //
+// # Risk budget
+//
+// A hub's `gate.risk` ranks the task's committed change, its diff from the merge base to HEAD, by the paths it touches.
+// A moved file counts under both its old and its new path.
+// The level's profile key may name a run profile.
+// The run then takes the Code-Review bounce budget of that profile's block for its recipe.
+// The budget the run's own config gives, its profile's and its run settings' included, gives way to it.
+// The full wiring, the landing's check of whether Code-Review is off and `lym loom circling`'s hard cap read that budget.
+// The level is never stored.
+// Each `lym loom step` wires afresh, and a driver runs each step as its own process,
+// so a commit that touches a high-risk path sets the budget of the steps that follow it.
+// A `lym loom run` process keeps the budget it wired at its start.
+// A process that wired Code-Review off therefore keeps the landing's check reading it off.
+// A change that cannot be read keeps the run's own budget, with a warning in the log.
+// A profile holding no block for the recipe leaves the run's budget as it is.
+// Each of these fails the read, naming the key:
+// an unknown profile;
+// a block under the recipe's former name;
+// a budget value that is no bounce count;
+// a hard cap left below the soft one.
+//
 // # The recorded driver's one reading site
 //
 // A recorded seed driver value is read only in a recipe's bootstrap verbs:

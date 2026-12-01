@@ -52,6 +52,17 @@ build: {}
 # A diff of inert files alone runs no tier.
 inert_paths: []
 
+# Path risk: glob patterns, matched as inert_paths patterns match, that rank a task's change by the files its diff from the merge base touches.
+# A change touching a file a high_paths pattern matches is high risk; one whose every file a low_paths pattern matches is low risk; any other change has no risk level.
+# A high-risk change widens a gate key of scope own, such as darn-write and code-burler-fix, to the packages that depend on the changed ones.
+# A low-risk change narrows a gate key of scope diff, such as pr-review and webster-fix, to the changed packages alone.
+# high_profile and low_profile name the run profile whose Code-Review budget, loom.code.max_bounces and loom.code.hard_max_bounces in its block for the run's recipe, a run of that level takes in place of its own; "" keeps the run's own, and so does a profile holding no block for the recipe.
+risk:
+  high_paths: []
+  low_paths: []
+  high_profile: ""
+  low_profile: ""
+
 # Command prefixes the shell guard refuses, each one or more words of letters, digits, dot, underscore and dash separated by single spaces, such as "go test".
 refuse_raw: []
 

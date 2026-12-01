@@ -15,6 +15,9 @@
 // The block comes from the task's profile or else the recipe's default;
 // the task's own `run_settings` are layered on top.
 // A later change of the profile never reaches a run already seeded.
+// The exception is the Code-Review budget of a profile picked by risk level.
+// The hub's `gate.risk` names that profile for the level of the run's change.
+// A loom run reads the budget from the profile each time it needs it.
 // A task naming no profile, whose recipe has no default, runs on the hub's own config.
 //
 // The template's starting profiles are a ladder of review rounds per perch, `speed`, `light`, `solid` and `wide`.

@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/envelope"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -455,7 +456,7 @@ func TestPerchHardCap(t *testing.T) {
 			loc := hubLocation(t, "pair", ".")
 			tt.seed(t, loc)
 
-			hard, raise, err := perchHardCap(loc, tt.row)
+			hard, raise, err := perchHardCap(loc, shedrun.RecipeTapestry, tt.row)
 			if tt.wantErr != nil {
 				if err == nil {
 					t.Fatalf("perchHardCap(%q) = (%d, _, nil); want a refusal", tt.row, hard)

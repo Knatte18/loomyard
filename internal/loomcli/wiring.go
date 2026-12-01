@@ -681,6 +681,10 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	} else if !errors.Is(err, gateslot.ErrConfigAbsent) {
 		return err
 	}
+	// The risk level of the task's change sets the Code-Review budget before any reader of it.
+	if loomCfg, _, err = withRiskBudget(location, c.recipe, gateCfg, loomCfg); err != nil {
+		return err
+	}
 	// lenses.Load degrades to the template on an absent lenses.yaml rather than failing the load.
 	lensesCfg, err := lenses.Load(fabricengine.ConfigDirs(location))
 	if err != nil {
@@ -1494,6 +1498,9 @@ func autonomySettingLookup(lookup func(module, key string) (any, error), autonom
 // planReviewSegment is the name of the recipe segment whose rows read the tapestry.plan perch keys.
 const planReviewSegment = "Plan-Review"
 
+// codeReviewSegment is the review segment of the Code-Review perch.
+const codeReviewSegment = "Code-Review"
+
 // recipeHoldsPlanReview reports whether the named recipe has a row of the Plan-Review segment;
 // an empty name reads as the tapestry recipe.
 func recipeHoldsPlanReview(recipe string) (bool, error) {
@@ -1541,7 +1548,7 @@ var loomPerches = map[string]loomengine.Perch{
 var loomSegmentPerches = map[string]loomengine.Perch{
 	"Discussion-Review": loomengine.PerchDiscussion,
 	planReviewSegment:   loomengine.PerchPlan,
-	"Code-Review":       loomengine.PerchCode,
+	codeReviewSegment:   loomengine.PerchCode,
 	"Raddle-Review":     loomengine.PerchSplit,
 }
 

@@ -496,6 +496,11 @@ func (c *loomCLI) wireLanding() error {
 		c.verifySource(),
 		parentLockDeps(c.location, c.runID, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath),
 	)
+	// A process that wired Code-Review off runs no review round, whatever the budget reads as later:
+	// `lym loom run` keeps that wiring while its commits can raise the task's risk level.
+	if segment, held := c.env.Segments[codeReviewSegment]; held && segment.MaxBounces == 0 {
+		c.env.Landing.CodeReviewOff = func() (bool, error) { return true, nil }
+	}
 	// The PR-Review session's liveness and process registration read reed's strand table.
 	slug := seedSlug(c.location.WorktreeName)
 	registerPane := func(pid int) error {

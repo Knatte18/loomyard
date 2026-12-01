@@ -100,20 +100,7 @@ func newFarmRig(t *testing.T) *farmRig {
 	lym := filepath.Join(filepath.Dir(farm), "lym")
 	lymbin.CopyExecutable(t, lymbin.Build(t), lym)
 	h := newShortHub(t)
-	// A short path, since unix socket paths of a run lie below the test root.
-	testDir, err := lymtemp.MkdirTemp("t-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(testDir); err != nil {
-			t.Errorf("remove the farm's test root: %v", err)
-		}
-	})
-	testRoot, err := filepath.EvalSymlinks(testDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testRoot := newFarmTestRoot(t)
 	machine, err := machinename.Name()
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +117,26 @@ func newFarmRig(t *testing.T) *farmRig {
 	rig.write(t, "go.mod", farmFixtureModule)
 	rig.write(t, "pkg/p_test.go", farmPassingTest)
 	return rig
+}
+
+// newFarmTestRoot makes a farm server's test root, which is removed with the test.
+// Its path is short, since unix socket paths of a run lie below it.
+func newFarmTestRoot(t *testing.T) string {
+	t.Helper()
+	testDir, err := lymtemp.MkdirTemp("t-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(testDir); err != nil {
+			t.Errorf("remove the farm's test root: %v", err)
+		}
+	})
+	testRoot, err := filepath.EvalSymlinks(testDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testRoot
 }
 
 // declareTier writes the tier named name with the keys of fields beside its counter and timeout.
@@ -177,8 +184,8 @@ func (r *farmRig) pair(t *testing.T) int {
 	return port
 }
 
-// startServer starts a farm server that dials the listener on port, with flags beside its test root.
-func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...string) *exec.Cmd {
+// startServer starts a farm server that dials the listener on port, with flags beside the test root testRoot.
+func (r *farmRig) startServer(t *testing.T, binary, testRoot string, port int, flags ...string) *exec.Cmd {
 	t.Helper()
 	token, err := readFarmToken(farmTokenPath(r.hub.Location))
 	if err != nil {
@@ -191,14 +198,14 @@ func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...st
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	argv := append([]string{binary, "serve", "-test-root", r.testRoot}, farmkit.ProbeFlags(t)...)
+	argv := append([]string{binary, "serve", "-test-root", testRoot}, farmkit.ProbeFlags(t)...)
 	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
 // startFarm pairs, starts the farm server with flags and waits until the listener holds it.
 func (r *farmRig) startFarm(t *testing.T, flags ...string) *exec.Cmd {
 	t.Helper()
-	r.server = r.startServer(t, r.farm, r.pair(t), flags...)
+	r.server = r.startServer(t, r.farm, r.testRoot, r.pair(t), flags...)
 	r.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 	return r.server
 }
@@ -417,9 +424,11 @@ func TestFarmListenerStartsOnceAndDrains(t *testing.T) {
 		t.Errorf("listener log = %q, %v; want no second listener", log, err)
 	}
 
-	rig.startServer(t, rig.farm, port)
+	rig.startServer(t, rig.farm, rig.testRoot, port)
 	rig.awaitState(t, "the farm is connected", func(s farmlisten.State) bool { return len(s.Farms) == 1 })
-	rig.startServer(t, lymbin.InstallFarm(t, rig.farm), port)
+	// The second server's install directory holds a lock of its own, so it gets a test root of its own as well.
+	// On the first server's test root, its start would sweep the Go distribution that server is still unpacking.
+	rig.startServer(t, lymbin.InstallFarm(t, rig.farm), newFarmTestRoot(t), port)
 	rig.awaitState(t, "a second farm is refused", func(s farmlisten.State) bool { return s.Refused != nil && len(s.Farms) == 1 })
 	refused := waitFarmStatus(t, rig.lym, rig.prime, func(farmStatusDoc) bool { return true }).Refused
 	if refused == nil || refused.Machine != rig.machine || refused.At == "" || refused.WayForward != "stop the farm server on that machine, or end the connected one" {

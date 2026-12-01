@@ -117,7 +117,7 @@
 //
 // `gate.tiers` and `gate.build` are executable keys.
 // A tier or build command runs any shell command in a task worktree.
-// `gate.gates`, `gate.scoper`, `gate.refuse_raw` and `gate.inert_paths` are guard keys.
+// `gate.gates`, `gate.scoper`, `gate.refuse_raw`, `gate.inert_paths` and the `gate.risk` keys are guard keys.
 // All of them are hub-file only.
 // `gate.tiers` is an open map keyed `tier0`, `tier1`, and so on, each a Tier.
 // `gate.gates` is a per-name map from a gate key to a GateKey,
@@ -139,6 +139,11 @@
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.
 // `gate.inert_paths` lists glob patterns of files no test reads; a pattern `path.Match` rejects matches nothing.
+// `gate.risk` ranks a task's change by the paths it touches, with patterns that match as the inert ones do.
+// Config.RiskOf ranks a change high when one path matches `gate.risk.high_paths`.
+// It ranks a change low when every path matches `gate.risk.low_paths`.
+// Config.RiskProfile names the run profile `gate.risk.high_profile` or `gate.risk.low_profile` gives a level.
+// The profile names are checked where a run reads them, since they name entries of another module.
 // A `gate.tier_parallel` entry for a tier the config does not declare is dropped with a logged warning.
 //
 // Cross-references are checked at use, never at load.

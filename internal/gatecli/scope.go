@@ -180,6 +180,9 @@ func runTiers(cfg gateslot.Config, numbers []int) []int {
 // The set is derived once per base and shared by the tiers that land on it.
 // Under a --gate key of scope own the set is the changed packages alone, and request.stderr says so;
 // the guard step then takes the guard tests of the packages that depend on them.
+// A change touching a gate.risk.high_paths pattern's path widens a key of scope own to the dependents.
+// A change whose every file a gate.risk.low_paths pattern matches narrows a key of scope diff.
+// That key then runs the changed packages alone.
 // Each derivation is named on request.stderr.
 // A base group whose diff is inert-only under gate.inert_paths gets the empty share and is not derived.
 // It leaves the guard tests to the module scan, as a whole tier does.
@@ -314,8 +317,8 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 
 	groups, wholeTiers := diffBaseGroups(cfg, location, root, request, form, green)
 	derive := impactset.DeriveTargets
-	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn
-	if ownScope {
+	ownScope := request.gate != "" && cfg.Gates[request.gate].Scope == gateslot.ScopeOwn && !highRiskChange(ctx, cfg, location, root, request)
+	if ownScope || lowRiskChange(ctx, cfg, location, root, request) {
 		derive = impactset.DeriveChangedTargets
 	}
 	ownLinePrinted := false
@@ -372,6 +375,63 @@ func computeScope(ctx context.Context, cfg gateslot.Config, location *lymcwd.Loc
 		return scope{form: form, tiers: shares, guardStep: true, guardDir: tier0.Dir}, nil
 	}
 	return scope{form: form, tiers: shares, guardStep: true, guardDir: ".", guards: guardsByTier(guards)}, nil
+}
+
+// highRiskChange reports whether the task's change touches a path a gate.risk.high_paths pattern matches.
+// Such a change widens a --gate key of scope own to the packages that depend on its changed packages.
+// A warning on request.stderr says so.
+// The change is the diff from the merge base with the parent branch to the working tree, untracked files included.
+// A hub with no high-risk pattern, a worktree with no parent branch and a diff that cannot be read report false.
+// A read failure is logged at Warn.
+func highRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) bool {
+	if len(cfg.Risk.HighPaths) == 0 {
+		return false
+	}
+	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskHighPathsKeyName(), "scope own")
+	if !ok || cfg.RiskOf(paths) != gateslot.RiskHigh {
+		return false
+	}
+	printLine(request.stderr, fmt.Sprintf("gate test: the change touches a path %s names, so --gate %s runs the packages that depend on the changed packages too", gateslot.RiskHighPathsKeyName(), request.gate))
+	return true
+}
+
+// lowRiskChange reports whether a --gate key of scope diff runs a change confined to gate.risk.low_paths.
+// Such a change narrows that key to the changed packages alone, and a line on request.stderr says so.
+// It reports false for a key of another scope and for a hub with no low-risk pattern.
+// It reports false for a worktree with no parent branch and for a change touching any other path.
+// It reports false for a diff that cannot be read.
+// A read failure is logged at Warn.
+func lowRiskChange(ctx context.Context, cfg gateslot.Config, location *lymcwd.Location, root string, request testRequest) bool {
+	if request.gate == "" || cfg.Gates[request.gate].Scope != "diff" || len(cfg.Risk.LowPaths) == 0 {
+		return false
+	}
+	paths, ok := taskChangePaths(ctx, location, root, request, gateslot.RiskLowPathsKeyName(), "scope diff")
+	if !ok || cfg.RiskOf(paths) != gateslot.RiskLow {
+		return false
+	}
+	printLine(request.stderr, fmt.Sprintf("gate test: the change stays inside the paths %s names, so --gate %s runs the changed packages alone", gateslot.RiskLowPathsKeyName(), request.gate))
+	return true
+}
+
+// taskChangePaths returns the paths of the task's change, from the merge base with the parent branch to the working tree.
+// Untracked files are included.
+// It reports false for a worktree with no parent branch and for a diff that cannot be read, which is logged at Warn.
+// The warning names rankKey, the key the change is ranked under, and kept, the scope the gate key keeps.
+func taskChangePaths(ctx context.Context, location *lymcwd.Location, root string, request testRequest, rankKey, kept string) ([]string, bool) {
+	base, ok, err := parentMergeBase(location)
+	if err != nil {
+		logger.Warn("gate test: could not read the merge base with the parent branch to rank the change under "+rankKey+"; the key keeps "+kept, "gate", request.gate, "cause", err)
+		return nil, false
+	}
+	if !ok {
+		return nil, false
+	}
+	paths, err := impactset.ChangedPaths(ctx, root, base)
+	if err != nil {
+		logger.Warn("gate test: could not read the changed files to rank them under "+rankKey+"; the key keeps "+kept, "gate", request.gate, "base", base, "cause", err)
+		return nil, false
+	}
+	return paths, true
 }
 
 // cardDependents returns module's packages and every package of that module whose build or tests reach one of them.

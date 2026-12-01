@@ -139,6 +139,20 @@ func heldFormerName[V any](entries map[string]V, recipe string) (string, bool) {
 	return "", false
 }
 
+// Block returns the named profile's settings for recipe, module name to keys, and whether the profile holds them.
+// An unknown name holds none.
+// A profile holding them only under the recipe's former name is an error naming the hand rename.
+func (p Profiles) Block(name, recipe string) (map[string]any, bool, error) {
+	profile := p.ByName[name]
+	if settings, held := profile[recipe]; held {
+		return settings, true, nil
+	}
+	if former, held := heldFormerName(profile, recipe); held {
+		return nil, false, fmt.Errorf("run profile %q holds no %s block but a %s block, the recipe's former name; way forward: %s", name, recipe, former, renameWayForward)
+	}
+	return nil, false, nil
+}
+
 // Settings returns the named profile's settings for recipe, module name to keys.
 // An unknown name, or a profile holding no block for recipe, is an error naming the way forward.
 // When the profile holds the block under the recipe's former name, the way forward is the hand rename;
@@ -148,11 +162,11 @@ func (p Profiles) Settings(name, recipe string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings, ok := profile[recipe]
-	if !ok {
-		if former, held := heldFormerName(profile, recipe); held {
-			return nil, fmt.Errorf("run profile %q holds no %s block but a %s block, the recipe's former name; way forward: %s", name, recipe, former, renameWayForward)
-		}
+	settings, held, err := p.Block(name, recipe)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
 		return nil, fmt.Errorf("run profile %q holds no %s block (it covers: %s); way forward: name a profile that covers %s in the task's profile field, or add a %s block, %s, with \"lym config profiles\" from the hub's prime worktree", name, recipe, strings.Join(slices.Sorted(maps.Keys(profile)), ", "), recipe, recipe, configengine.KeyName(ModuleName, name+"."+recipe))
 	}
 	return settings, nil

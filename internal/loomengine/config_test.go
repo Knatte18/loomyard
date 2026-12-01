@@ -1213,6 +1213,47 @@ func TestLandingAndApprovalAccessors(t *testing.T) {
 	}
 }
 
+// TestApplyCodeBudget pins that a run profile block's Code-Review budget keys replace the layered ones.
+// That includes a null soft cap.
+// A key the block leaves out keeps its layered value.
+// A value that is no bounce count is refused naming its key.
+func TestApplyCodeBudget(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	two, five := 2, 5
+	layered := Config{Code: CodeConfig{MaxBounces: &two, HardMaxBounces: 3, ReviewAskParent: true}}
+	codeBlock := func(keys map[string]any) map[string]any {
+		return map[string]any{"loom": map[string]any{"code": keys}}
+	}
+
+	tests := []struct {
+		name     string
+		settings map[string]any
+		want     Config
+		wantErr  string
+	}{
+		{"both keys replace the layered budget", codeBlock(map[string]any{"max_bounces": 5, "hard_max_bounces": 6}), Config{Code: CodeConfig{MaxBounces: &five, HardMaxBounces: 6, ReviewAskParent: true}}, ""},
+		{"a null soft cap replaces the layered one", codeBlock(map[string]any{"max_bounces": nil}), Config{Code: CodeConfig{HardMaxBounces: 3, ReviewAskParent: true}}, ""},
+		{"the hard cap alone keeps the layered soft cap", codeBlock(map[string]any{"hard_max_bounces": 1}), Config{Code: CodeConfig{MaxBounces: &two, HardMaxBounces: 1, ReviewAskParent: true}}, ""},
+		{"a block without the keys keeps the layered budget", map[string]any{"darn": map[string]any{"writer": "sonnet"}}, layered, ""},
+		{"a negative soft cap is refused", codeBlock(map[string]any{"max_bounces": -1}), Config{}, "loom.code.max_bounces: want a non-negative integer or null, got -1"},
+		{"a hard cap that is no integer is refused", codeBlock(map[string]any{"hard_max_bounces": "3"}), Config{}, `loom.code.hard_max_bounces: want a non-negative integer or null, got "3"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ApplyCodeBudget(layered, tt.settings)
+			message := ""
+			if err != nil {
+				message = err.Error()
+			}
+			if message != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ApplyCodeBudget(layered, %v) = %+v, %q; want %+v, %q", tt.settings, got.Code, message, tt.want.Code, tt.wantErr)
+			}
+		})
+	}
+}
+
 // TestApplyAutonomy pins what the run's autonomy forces on the resolved config.
 // It also pins what the setting lookup answers for it.
 // Autonomy on forces two keys from their layered values and keeps the review ask keys as layered.

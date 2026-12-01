@@ -161,6 +161,11 @@
 // It falls back to whole wherever the derivation does, naming the reason on stderr.
 // A `--gate` key of scope `own` takes `impactset.DeriveChangedTargets` instead: the changed packages alone.
 // Its guard step takes the guard tests of the packages that depend on them, and a key of scope `all` runs those packages.
+// A change that touches a path a `gate.risk.high_paths` pattern matches widens such a key to `impactset.DeriveTargets`,
+// and the call says so on stderr.
+// A change whose every file a `gate.risk.low_paths` pattern matches narrows a `--gate` key of scope `diff`.
+// That key then takes `impactset.DeriveChangedTargets`, and the call says so on stderr.
+// That change is the diff from the merge base with the parent branch to the working tree, untracked files included.
 // Under the `dotnet` and `none` scopers scope `own` is scope `diff`.
 // A `--card` scope is the cards' packages and, per module, every package whose build or tests reach one of them.
 // So a test outside the cards that asserts on what they change runs in the same call;

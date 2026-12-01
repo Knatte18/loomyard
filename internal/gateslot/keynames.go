@@ -22,9 +22,49 @@ const FarmListenKey = "farm.listen"
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
 
+// The gate.yaml keys of the path risk ranking.
+const (
+	// RiskKey is the gate.yaml mapping that holds the path risk ranking.
+	RiskKey = "risk"
+	// RiskHighPathsKey lists the path patterns whose change makes a task's change high risk.
+	RiskHighPathsKey = "risk.high_paths"
+	// RiskLowPathsKey lists the path patterns a low-risk change stays inside.
+	RiskLowPathsKey = "risk.low_paths"
+	// RiskHighProfileKey names the run profile a high-risk run takes its Code-Review budget from.
+	RiskHighProfileKey = "risk.high_profile"
+	// RiskLowProfileKey names the run profile a low-risk run takes its Code-Review budget from.
+	RiskLowProfileKey = "risk.low_profile"
+)
+
 // keyName returns the full name of the gate.yaml key at path.
 func keyName(path string) string {
 	return configengine.KeyName(configModule, path)
+}
+
+// RiskProfileKeyName returns the full name of the gate.yaml key that names level's run profile, empty for RiskNone.
+func RiskProfileKeyName(level RiskLevel) string {
+	switch level {
+	case RiskHigh:
+		return keyName(RiskHighProfileKey)
+	case RiskLow:
+		return keyName(RiskLowProfileKey)
+	}
+	return ""
+}
+
+// RiskHighPathsKeyName returns the full name of the gate.yaml key that lists the high-risk path patterns.
+func RiskHighPathsKeyName() string {
+	return keyName(RiskHighPathsKey)
+}
+
+// RiskLowPathsKeyName returns the full name of the gate.yaml key that lists the low-risk path patterns.
+func RiskLowPathsKeyName() string {
+	return keyName(RiskLowPathsKey)
+}
+
+// RiskKeyName returns the full name of the gate.yaml mapping that holds the path risk ranking.
+func RiskKeyName() string {
+	return keyName(RiskKey)
 }
 
 // tierKeyName returns the full name of the gate.yaml mapping of the tier named tier.

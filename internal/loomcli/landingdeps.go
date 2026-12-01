@@ -723,11 +723,16 @@ func pullRequestModeSeam(l *lymcwd.Location) func() (string, error) {
 }
 
 // codeBudgetZero returns the seam that reports whether the Code-Perch is off for recipe, read at call time.
-// The perch is off when loom.yaml's effective review budget is 0.
+// The perch is off when the effective review budget is 0:
+// loom.yaml's, or that of the run profile the task's risk level picks.
 // It is also off when the recipe's Code-Review rows carry an entry gate that does not hold.
 func codeBudgetZero(l *lymcwd.Location, recipe string) func() (bool, error) {
 	return func() (bool, error) {
 		cfg, err := loomengine.LoadConfig(fabricengine.ConfigDirs(l), "loom")
+		if err != nil {
+			return false, err
+		}
+		cfg, _, err = withHubRiskBudget(l, recipe, cfg)
 		if err != nil {
 			return false, err
 		}

@@ -1036,6 +1036,10 @@ User-facing modules each get one `lym <module>` namespace:
   and a hub's `build` step runs once per call inside the slots of the first tier that sets `shared_build`, with its own summary line and run record.
   `gate.inert_paths` makes a diff of files no test reads run no tier,
   and a tier with `carry: false` runs whole under every scope form but explicit targets and never carries.
+  `gate.risk` ranks a task's change by the paths it touches:
+  a high-risk change widens the scope-`own` keys to the packages that depend on it,
+  a low-risk change narrows the scope-`diff` keys to the changed packages alone,
+  and each level may name the run profile whose Code-Review budget the run takes.
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
   ✅ Implemented.
   See the `internal/gatecli` package documentation.

@@ -1152,6 +1152,60 @@ func TestGateTest_Scopes(t *testing.T) {
 		}
 	})
 
+	t.Run("--gate with scope own runs the packages that depend on the changed one when the change touches a high-risk path", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"darn-write": map[string]any{"tiers": []int{0}, "scope": "own"}}
+			cfg["risk"] = map[string]any{"high_paths": []string{"lib/*"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 7 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "darn-write")
+		f.wantArgs(t, g, []string{"./lib", "./user"}, guardInvocation)
+		if line := "gate test: the change touches a path gate.risk.high_paths names, so --gate darn-write runs the packages that depend on the changed packages too"; !strings.Contains(g.stdout.String(), line) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
+		}
+	})
+
+	t.Run("--gate with scope own keeps the changed package alone when the change touches no high-risk path", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"darn-write": map[string]any{"tiers": []int{0}, "scope": "own"}}
+			cfg["risk"] = map[string]any{"high_paths": []string{"core/*"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 8 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "darn-write")
+		f.wantArgs(t, g, []string{"./lib"}, guardInvocation)
+		if line := "runs the packages that depend on the changed packages too"; strings.Contains(g.stdout.String(), line) {
+			t.Errorf("stdout = %q; want no line holding %q", g.stdout.String(), line)
+		}
+	})
+
+	t.Run("--gate with scope diff runs the changed package alone when the change stays inside the low-risk paths", func(t *testing.T) {
+		t.Parallel()
+		f := newScopesHub(t)
+		config := scopesConfigWith(t, "go", func(cfg map[string]any) {
+			cfg["gates"] = map[string]any{"pr-review": map[string]any{"tiers": []int{0}, "scope": "diff"}}
+			cfg["risk"] = map[string]any{"low_paths": []string{"lib/*"}}
+		})
+		if err := os.WriteFile(f.configPath, config, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		f.edit(t, "lib/lib.go", "package lib\n\nfunc One() int { return 9 }\n")
+		g := f.gate(t, f.pair, nil, "--gate", "pr-review")
+		f.wantArgs(t, g, []string{"./lib"}, guardInvocation)
+		if line := "gate test: the change stays inside the paths gate.risk.low_paths names, so --gate pr-review runs the changed packages alone"; !strings.Contains(g.stdout.String(), line) {
+			t.Errorf("stdout = %q; want it to hold %q", g.stdout.String(), line)
+		}
+	})
+
 	t.Run("--gate with scope diff runs whole on a whole fallback, and takes all_targets under the none scoper", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)

@@ -59,6 +59,8 @@ type Config struct {
 	Build BuildStep `yaml:"build"`
 	// InertPaths are the path patterns of files no test reads, matched by Inert.
 	InertPaths []string `yaml:"inert_paths"`
+	// Risk ranks a task's change by the paths it touches, through RiskOf.
+	Risk RiskConfig `yaml:"risk"`
 	// Farm is the gate farm's settings.
 	Farm FarmConfig `yaml:"farm"`
 }
@@ -72,6 +74,32 @@ type FarmConfig struct {
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
 	Packages []string `yaml:"packages"`
 }
+
+// RiskConfig is the gate.yaml risk mapping: the path patterns that rank a task's change and each level's run profile.
+// Its patterns match as the inert path patterns do; its zero value ranks no change.
+type RiskConfig struct {
+	// HighPaths are the patterns of paths whose change makes the whole change high risk.
+	HighPaths []string `yaml:"high_paths"`
+	// LowPaths are the patterns of paths a low-risk change stays inside.
+	LowPaths []string `yaml:"low_paths"`
+	// HighProfile names the run profile a high-risk run takes its Code-Review budget from; empty keeps the run's own.
+	HighProfile string `yaml:"high_profile"`
+	// LowProfile names the run profile a low-risk run takes its Code-Review budget from; empty keeps the run's own.
+	LowProfile string `yaml:"low_profile"`
+}
+
+// RiskLevel ranks a task's change by the paths it touches.
+type RiskLevel string
+
+// The levels a change ranks at.
+const (
+	// RiskNone is a change that neither pattern list ranks, and an empty change.
+	RiskNone RiskLevel = ""
+	// RiskLow is a change whose every path a low-risk pattern matches, and none a high-risk one.
+	RiskLow RiskLevel = "low"
+	// RiskHigh is a change one of whose paths a high-risk pattern matches.
+	RiskHigh RiskLevel = "high"
+)
 
 // The scoper names the gate.scoper key takes.
 const (
@@ -144,6 +172,7 @@ type configFile struct {
 	TierParallel       map[string]yaml.Node `yaml:"tier_parallel"`
 	Build              buildFile            `yaml:"build"`
 	InertPaths         []string             `yaml:"inert_paths"`
+	Risk               RiskConfig           `yaml:"risk"`
 	Farm               FarmConfig           `yaml:"farm"`
 }
 
@@ -201,6 +230,10 @@ func ConfigSpec() configengine.Spec {
 			"refuse_raw":            configengine.CategoryGuard,
 			"build":                 configengine.CategoryExecutable,
 			"inert_paths":           configengine.CategoryGuard,
+			RiskHighPathsKey:        configengine.CategoryGuard,
+			RiskLowPathsKey:         configengine.CategoryGuard,
+			RiskHighProfileKey:      configengine.CategoryGuard,
+			RiskLowProfileKey:       configengine.CategoryGuard,
 			FarmEnabledKey:          configengine.CategoryGuard,
 			FarmListenKey:           configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
@@ -408,6 +441,7 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		TierParallel:       tierParallel,
 		Build:              build,
 		InertPaths:         file.InertPaths,
+		Risk:               file.Risk,
 	}, nil
 }
 
@@ -496,11 +530,16 @@ func CheckDirs(dirs configengine.Dirs, worktreeRoot, anchorDir string) error {
 	return nil
 }
 
-// Inert reports whether the worktree-relative slash path rel matches a gate.inert_paths pattern:
+// Inert reports whether the worktree-relative slash path rel matches a gate.inert_paths pattern.
+func (c Config) Inert(rel string) bool {
+	return matchesPattern(c.InertPaths, rel)
+}
+
+// matchesPattern reports whether the worktree-relative slash path rel matches one of patterns:
 // a pattern without a slash matches the path's base name, a pattern with one matches the whole path.
 // A pattern path.Match rejects matches nothing.
-func (c Config) Inert(rel string) bool {
-	for _, pattern := range c.InertPaths {
+func matchesPattern(patterns []string, rel string) bool {
+	for _, pattern := range patterns {
 		subject := rel
 		if !strings.Contains(pattern, "/") {
 			subject = path.Base(rel)
@@ -510,6 +549,34 @@ func (c Config) Inert(rel string) bool {
 		}
 	}
 	return false
+}
+
+// RiskOf returns the risk level of a change whose worktree-relative slash paths are paths.
+// A path a gate.risk.high_paths pattern matches makes it high.
+// Otherwise it is low when a gate.risk.low_paths pattern matches every path, and none when one escapes them.
+// An empty change ranks at none.
+func (c Config) RiskOf(paths []string) RiskLevel {
+	if len(paths) == 0 {
+		return RiskNone
+	}
+	if slices.ContainsFunc(paths, func(rel string) bool { return matchesPattern(c.Risk.HighPaths, rel) }) {
+		return RiskHigh
+	}
+	if slices.ContainsFunc(paths, func(rel string) bool { return !matchesPattern(c.Risk.LowPaths, rel) }) {
+		return RiskNone
+	}
+	return RiskLow
+}
+
+// RiskProfile returns the run profile gate.risk names for level, empty when it names none.
+func (c Config) RiskProfile(level RiskLevel) string {
+	switch level {
+	case RiskHigh:
+		return c.Risk.HighProfile
+	case RiskLow:
+		return c.Risk.LowProfile
+	}
+	return ""
 }
 
 // AllInert reports whether paths is non-empty, InertPaths is non-empty and every path is inert.
