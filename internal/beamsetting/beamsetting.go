@@ -1,5 +1,6 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
-// Those settings are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
+// Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
+// beam.window_placement and beam.plan_ahead are per-task settings too.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 package beamsetting
 
@@ -19,11 +20,13 @@ const (
 	RunWatchKey = "run_watch"
 	// WindowPlacementKey decides which desktop a task's terminal window is placed on.
 	WindowPlacementKey = "window_placement"
+	// PlanAheadKey decides whether dobby may start a task ahead of unlanded dependencies whose plans are approved.
+	PlanAheadKey = "plan_ahead"
 )
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
-	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey}
+	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey}
 }
 
 // The values of beam.window_placement.

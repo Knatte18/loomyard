@@ -1,6 +1,6 @@
 // tasksetting_test.go pins the lookup of the per-task beam settings.
-// They are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
-// It pins which of a task's own files, its parents' files and the template decides.
+// It pins which of a task's own files, its parents' files and the template decides,
+// and that a task's run_settings decide beam.plan_ahead first.
 // It also pins the refusal of a bad value.
 
 package dobbyengine
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -192,6 +193,54 @@ func TestLookupTaskSettings(t *testing.T) {
 				got, err := LookupWindowPlacement(TaskSettingChain{Anchors: []string{taskDir, beamDir, primeDir}})
 				if err != nil || got != row.want {
 					t.Errorf("LookupWindowPlacement() = %q, %v; want %q", got, err, row.want)
+				}
+			})
+		}
+	})
+
+	t.Run("plan_ahead reads the task's run_settings first, else the nearest value that sets it, else the template's on", func(t *testing.T) {
+		t.Parallel()
+		runSettings := func(value any) map[string]any {
+			return map[string]any{beamsetting.Module: map[string]any{PlanAheadKey: value}}
+		}
+		rows := []struct {
+			name        string
+			runSettings map[string]any
+			// parent is the document of the parent worktree's file, written when set.
+			parent string
+			want   bool
+			// wantRefusal names substrings of the lookup's refusal in place of an answer.
+			wantRefusal []string
+		}{
+			{name: "nothing set anywhere takes the template's on", want: true},
+			{name: "a parent worktree's false turns it off", parent: "plan_ahead: false\n", want: false},
+			{name: "the task's run_settings false turns it off", runSettings: runSettings(false), want: false},
+			{name: "the task's run_settings true wins over a parent's false", runSettings: runSettings(true), parent: "plan_ahead: false\n", want: true},
+			{name: "run_settings naming another beam key leave the chain to decide", runSettings: map[string]any{beamsetting.Module: map[string]any{RunWatchKey: RunWatchOff}}, parent: "plan_ahead: false\n", want: false},
+			{name: "a run_settings value that is no boolean is refused naming the run_settings", runSettings: runSettings("yes"), wantRefusal: []string{"the task's run_settings", `"beam.plan_ahead"`, "yes", "must be true or false"}},
+		}
+		for _, row := range rows {
+			t.Run(row.name, func(t *testing.T) {
+				t.Parallel()
+				parentDir := t.TempDir()
+				if row.parent != "" {
+					writeBeamLayer(t, parentDir, row.parent)
+				}
+
+				got, err := LookupPlanAhead(TaskSettingChain{Anchors: []string{parentDir}}, row.runSettings)
+				if row.wantRefusal != nil {
+					if err == nil {
+						t.Fatalf("LookupPlanAhead() = %v, nil; want a refusal", got)
+					}
+					for _, want := range row.wantRefusal {
+						if !strings.Contains(err.Error(), want) {
+							t.Errorf("LookupPlanAhead() error = %q; want it to contain %q", err.Error(), want)
+						}
+					}
+					return
+				}
+				if err != nil || got != row.want {
+					t.Errorf("LookupPlanAhead() = %v, %v; want %v", got, err, row.want)
 				}
 			})
 		}

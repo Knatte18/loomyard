@@ -46,6 +46,8 @@ func TestDobbyLines(t *testing.T) {
 					{Slug: "done", StartRefusal: "already completed\nmore detail", Refusal: "already completed\nmore detail"},
 					{Slug: "retry", Refusal: "dirty source"},
 					{Slug: "behind", FrontFirst: "fix"},
+					{Slug: "ahead", Dependencies: []string{"x"}, PlanAhead: true},
+					{Slug: "queued", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true},
 				},
 			},
 			cells: map[string]RunCells{
@@ -64,6 +66,8 @@ func TestDobbyLines(t *testing.T) {
 				"  done     waits on a start batten refuses: already completed",
 				"  retry    ready to start, last refused start: dirty source",
 				"  behind   waits on front task fix runs first",
+				"  ahead    ready to start ahead of dependencies x",
+				"  queued   waits on runs ahead of their dependencies at beam.max_runs 2",
 			},
 		},
 		{

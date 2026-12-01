@@ -1,6 +1,7 @@
 // names.go derives facts from the embedded recipes.
 // It gives the engine set, and the row names and rows in file order.
 // It also gives the amendment target, the entry number of each row and whether a row follows the plan's approval.
+// Expanded gives a recipe's expanded rows whole, for a reader that judges them itself.
 
 package loomrecipe
 
@@ -103,7 +104,7 @@ func Rows(recipe string) ([]RecipeRow, error) {
 }
 
 // planApproveSeam is the approve_seam value of the one row that knows the plan passed review.
-const planApproveSeam = "plan"
+const planApproveSeam = shedrecipe.ApproveSeamPlan
 
 // PastPlanApproval reports whether row follows the plan's approval in the named recipe.
 // It does when a walk from the on_done of the row whose approve_seam is plan reaches row,
@@ -120,7 +121,7 @@ func PastPlanApproval(recipe, row string) (bool, error) {
 	var pending []string
 	for _, producer := range parsed.Producers {
 		edges[producer.Name] = []string{producer.OnDone, producer.OnStuck}
-		if seam, _ := producer.Config["approve_seam"].(string); seam == planApproveSeam {
+		if seam, _ := producer.Config[shedrecipe.ApproveSeamKey].(string); seam == planApproveSeam {
 			pending = []string{producer.OnDone}
 		}
 	}
@@ -197,6 +198,13 @@ func parseEmbeddedRecipe(recipe string) (shedbuild.Recipe, error) {
 		return shedbuild.Recipe{}, fmt.Errorf("loomrecipe: expand the %s recipe: %w", recipe, err)
 	}
 	return expanded, nil
+}
+
+// Expanded returns the named recipe parsed, each block row followed by the rows of the recipe it runs.
+// The recipe names are the shedrun.Recipe* constants, and an empty name reads as the tapestry recipe.
+// Any other name is refused with an error naming it.
+func Expanded(recipe string) (shedbuild.Recipe, error) {
+	return parseEmbeddedRecipe(recipe)
 }
 
 // EntryNumbers numbers a recipe's entries 1, 2, … in row order, the numbers every status pane draws.

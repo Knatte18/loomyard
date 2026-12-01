@@ -93,6 +93,9 @@ const (
 // WindowPlacementKey is the per-task key deciding which desktop a task's terminal window is placed on.
 const WindowPlacementKey = beamsetting.WindowPlacementKey
 
+// PlanAheadKey is the per-task key deciding whether dobby may start a task ahead of unlanded dependencies.
+const PlanAheadKey = beamsetting.PlanAheadKey
+
 // MaxRunsKey is the worktree-wide key capping how many runs dobby drives at once.
 const MaxRunsKey = "max_runs"
 
@@ -101,9 +104,7 @@ const MaxRunsKey = "max_runs"
 const HubMaxRunsKey = "hub_max_runs"
 
 // Config is the resolved beam.yaml's worktree-wide keys.
-// The per-task keys are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
-// LookupPullRequest, LookupLandNotice, LookupAutonomy, LookupRunWatch and LookupWindowPlacement each read one of them.
-// The only other reader of them is LookupWithSource.
+// The per-task keys, the ones TaskSettingKeys returns, are read only through their Lookup functions and LookupWithSource.
 type Config struct {
 	// MaxRuns is the most runs dobby drives at once; 0 starts none.
 	MaxRuns int `yaml:"max_runs"`
@@ -150,6 +151,7 @@ func ConfigSpec() configengine.Spec {
 			AutonomyKey:              configengine.CategoryNone,
 			RunWatchKey:              configengine.CategoryNone,
 			WindowPlacementKey:       configengine.CategoryNone,
+			PlanAheadKey:             configengine.CategoryNone,
 			"adopt_fix_tries":        configengine.CategoryNone,
 			gateHoldFactorKey:        configengine.CategoryNone,
 			gateHoldMinKey:           configengine.CategoryNone,
@@ -169,7 +171,7 @@ func ConfigSpec() configengine.Spec {
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off, trail or merge-in, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
-// beam.window_placement takes "", off, same or next.
+// beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
@@ -238,7 +240,7 @@ func beamSetCommand(local bool) string {
 }
 
 // CheckLocalValues refuses a local-layer beam document holding a value its key does not take.
-// It checks only beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
+// It checks only the per-task keys, the ones TaskSettingKeys returns.
 // The refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
 func CheckLocalValues(document []byte) error {
 	var keys map[string]any
@@ -262,7 +264,14 @@ func CheckLocalValues(document []byte) error {
 // local says a worktree's local file holds the value.
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
 // beam.autonomy takes a YAML boolean, answered "true" or "false", or the text full.
+// beam.plan_ahead takes a YAML boolean alone, answered the same way.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
+	if key == PlanAheadKey {
+		if flag, isBool := value.(bool); isBool {
+			return strconv.FormatBool(flag), nil
+		}
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be true or false; way forward: fix it with `%s --set %s=<true|false>` in that worktree, or in the task's run_settings for its next run", keyName(key), where, value, beamSetCommand(local), key))
+	}
 	if key == AutonomyKey {
 		if flag, isBool := value.(bool); isBool {
 			return strconv.FormatBool(flag), nil

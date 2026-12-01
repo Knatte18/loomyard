@@ -18,6 +18,14 @@
 // Expand inlines each block row's sub-recipe at build time, and Build and RoutingFrom take the expanded recipe.
 // A block row's entry gate is the check its block_gate names, never an entry_gate.
 //
+// # Plan-ahead facts
+//
+// An expanded Recipe answers what a start ahead of unlanded dependencies reads of its rows.
+// HoldsRow finds a row by name.
+// WritesDiscussion tells whether a run writes a Discussion of its own.
+// PlannedRows lists the main line past the plan's approval.
+// The answers come from the rows and their approve_seam values, never from the recipe's name.
+//
 // # Entry gate
 //
 // A row may carry an optional entry_gate, one check or a list of checks that must all hold.

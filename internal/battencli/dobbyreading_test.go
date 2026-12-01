@@ -287,6 +287,63 @@ func TestDobbyTasks_ReadsTheStartRefusalOfAFinishedRunRecord(t *testing.T) {
 	}
 }
 
+// A released task b depending on one unlanded task a starts ahead of it only as the plan-ahead rule allows.
+// Whatever the judgment, Pending still lists a.
+func TestDobbyTasks_PlanAhead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const atWebster = `"kind":"task","recipe":"jacquard","status":"running · Webster"`
+	tests := []struct {
+		name string
+		// task holds the fields of the released task b past its slug and depends_on.
+		task string
+		// dep holds the fields of its dependency a past its slug.
+		dep  string
+		want bool
+	}{
+		{name: "AJacquardTaskStartsAheadOfAJacquardDependencyAtWebster", task: `"recipe":"jacquard"`, dep: atWebster, want: true},
+		{name: "ADiscussedTapestryTaskStartsAheadOfATapestryDependencyAtWebster", task: `"recipe":"tapestry","discussed":true`, dep: `"kind":"task","recipe":"tapestry","status":"running · Webster"`, want: true},
+		{name: "ADependencyParkedAtDependencyAwaitWithNoMarkCountsAsPlanned", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Dependency-Await"`, want: true},
+		{name: "ADarnDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"darn","status":"running · Darn-Write"`},
+		{name: "AProjectDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"project","status":"running · Webster"`},
+		{name: "ANoteDependencyHolds", task: `"recipe":"jacquard"`, dep: `"kind":"note","status":"running · Webster"`},
+		{name: "ADependencyAtPlanWriteHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Write"`},
+		{name: "ADependencyAtPlanBouncerHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Bouncer"`},
+		{name: "ADependencyAtPlanBurlerReviewHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"running · Plan-Burler-Review"`},
+		{name: "ADependencyAtPlanBurlerFixHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"blocked · Plan-Burler-Fix"`},
+		{name: "ADependencyWithNoRunStatusHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"jacquard","status":"draft"`},
+		{name: "ADependencyCarryingAPlanAheadMarkHolds", task: `"recipe":"jacquard"`, dep: atWebster + `,"ahead_of":["z"]`},
+		{name: "PlanAheadOffInTheTasksRunSettingsHolds", task: `"recipe":"jacquard","run_settings":{"beam":{"plan_ahead":false}}`, dep: atWebster},
+		{name: "AnUndiscussedTapestryTaskIsHeld", task: `"recipe":"tapestry"`, dep: atWebster},
+		{name: "ADarnTaskIsHeld", task: `"recipe":"darn"`, dep: atWebster},
+		// No such recipe is embedded, so reading the dependency's rows fails.
+		{name: "AJudgmentThatDoesNotReadHolds", task: `"recipe":"jacquard"`, dep: `"kind":"task","recipe":"nosuch","status":"running · Webster"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := &lymcwd.Location{HubPath: t.TempDir(), WorktreeName: "main", AnchorRel: "."}
+			b := `{"id":0,"slug":"b","title":"B","kind":"task","labels":["bug"],"depends_on":["a"],` + tt.task + `}`
+			a := `{"id":1,"slug":"a","title":"A","labels":["bug"],` + tt.dep + `}`
+			writeBoardHub(t, prime, "", `{"version":1,"entries":[`+b+`,`+a+`]}`)
+			parents := NewDobbyParents(prime)
+			parents.known["b"] = "main"
+
+			views, err := DobbyTasks(prime, fabriclayout.BoardDir(prime.HubPath), parents)
+			if err != nil {
+				t.Fatalf("DobbyTasks() error = %v; want nil", err)
+			}
+			index := slices.IndexFunc(views, func(view dobbyengine.TaskView) bool { return view.Slug == "b" })
+			if index < 0 {
+				t.Fatalf("DobbyTasks() = %+v; want the released task b", views)
+			}
+			if got := views[index]; got.PlanAhead != tt.want || !slices.Equal(got.PendingDependencies, []string{"a"}) {
+				t.Errorf("DobbyTasks() b PlanAhead, PendingDependencies = %v, %v; want %v, [a]", got.PlanAhead, got.PendingDependencies, tt.want)
+			}
+		})
+	}
+}
+
 func TestRunTakesNoSlot(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

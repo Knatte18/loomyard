@@ -142,10 +142,14 @@ func dobbyRunPass(run dobbyengine.ViewRun, now time.Time) string {
 // hubMaxRuns is beam.hub_max_runs, nil when the view carries none.
 func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, now time.Time) string {
 	if task.Ready() {
-		if task.Refusal != "" {
-			return "ready to start, last refused start: " + firstLine(task.Refusal)
+		line := "ready to start"
+		if task.PlanAhead && len(task.Dependencies) > 0 {
+			line += " ahead of dependencies " + strings.Join(task.Dependencies, ", ")
 		}
-		return "ready to start"
+		if task.Refusal != "" {
+			return line + ", last refused start: " + firstLine(task.Refusal)
+		}
+		return line
 	}
 	var reasons []string
 	if task.ReadyHold {
@@ -154,7 +158,7 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 	if task.FrontFirst != "" {
 		reasons = append(reasons, "front task "+task.FrontFirst+" runs first")
 	}
-	if len(task.Dependencies) > 0 {
+	if len(task.Dependencies) > 0 && !task.PlanAhead {
 		reasons = append(reasons, "dependencies "+strings.Join(task.Dependencies, ", "))
 	}
 	if task.OwnedElsewhere {
@@ -171,6 +175,9 @@ func dobbyTaskWait(task dobbyengine.WaitingTask, maxRuns int, hubMaxRuns *int, n
 	}
 	if task.AtMaxRuns {
 		reasons = append(reasons, fmt.Sprintf("%s %d", maxRunsName(), maxRuns))
+	}
+	if task.AtPlanAheadMax {
+		reasons = append(reasons, fmt.Sprintf("runs ahead of their dependencies at %s %d", maxRunsName(), maxRuns))
 	}
 	if task.AtHubMaxRuns && hubMaxRuns != nil {
 		reasons = append(reasons, fmt.Sprintf("%s %d", hubMaxRunsName(), *hubMaxRuns))

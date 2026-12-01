@@ -57,8 +57,10 @@ type ViewRun struct {
 type WaitingTask struct {
 	Slug string `json:"slug"`
 	// Dependencies are the slugs of the entries it depends on that are not done.
-	Dependencies   []string `json:"dependencies,omitempty"`
-	OwnedElsewhere bool     `json:"owned_elsewhere,omitempty"`
+	Dependencies []string `json:"dependencies,omitempty"`
+	// PlanAhead reports whether the task starts ahead of its Dependencies, which then hold nothing back.
+	PlanAhead      bool `json:"plan_ahead,omitempty"`
+	OwnedElsewhere bool `json:"owned_elsewhere,omitempty"`
 	// Paused reports whether a pause entry covers the hub or the slug.
 	Paused bool `json:"paused,omitempty"`
 	// HeldBy is the machine of the adopt hold that holds the task, empty when none does.
@@ -72,6 +74,8 @@ type WaitingTask struct {
 	NextTry time.Time `json:"next_try,omitzero"`
 	// AtMaxRuns reports whether the runs in flight fill beam.max_runs before this task's turn.
 	AtMaxRuns bool `json:"at_max_runs,omitempty"`
+	// AtPlanAheadMax reports whether beam.max_runs is filled by runs ahead of dependencies before this task's turn.
+	AtPlanAheadMax bool `json:"at_plan_ahead_max,omitempty"`
 	// AtHubMaxRuns reports whether the runs in flight across the hub fill beam.hub_max_runs before this task's turn.
 	AtHubMaxRuns bool `json:"at_hub_max_runs,omitempty"`
 	// HubUnread reports whether the runs in flight across the hub did not read, which holds this task's turn back.
@@ -84,7 +88,7 @@ type WaitingTask struct {
 
 // Ready reports whether nothing holds the task back, so the dobby starts it on its next tick.
 func (w WaitingTask) Ready() bool {
-	return len(w.Dependencies) == 0 && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold
+	return (len(w.Dependencies) == 0 || w.PlanAhead) && !w.OwnedElsewhere && !w.Paused && w.HeldBy == "" && w.StartRefusal == "" && w.NextTry.IsZero() && !w.AtMaxRuns && !w.AtPlanAheadMax && !w.AtHubMaxRuns && !w.HubUnread && w.FrontFirst == "" && !w.ReadyHold
 }
 
 // ViewInput is everything one view is built from.
@@ -114,7 +118,11 @@ type ViewInput struct {
 // Its reasons are the conditions the dobby's start step checks, in the start step's own order for beam.max_runs.
 // With a Hub, beam.hub_max_runs holds back the tasks past the slots the hub's other dobbies and this one leave free.
 // With HubUnread, every task that would take a slot is held back.
-// An open front task of the worktree holds every other waiting task back and takes no slot under either cap.
+// A task starting ahead of its pending dependencies is held back while the listed runs ahead of theirs,
+// and the plan-ahead starts before it, fill beam.max_runs; such a held task takes no slot.
+// A task held by beam.max_runs or the hub cap counts as no plan-ahead start.
+// An open front task of the worktree holds every other waiting task back and takes no slot under either cap,
+// but the plan-ahead bound still holds it.
 // While the record carries the ready hold, every waiting task is held and none takes a slot.
 func BuildView(in ViewInput) View {
 	view := View{Alive: in.Alive, MaxRuns: in.Config.MaxRuns, Runs: []ViewRun{}, Waiting: []WaitingTask{}, CatchUp: in.Record.CatchUp}
@@ -145,13 +153,19 @@ func BuildView(in ViewInput) View {
 		view.HubMaxRuns = new(in.Hub.MaxRuns)
 		hubSlots = in.Hub.MaxRuns - in.Hub.OtherRuns - taken
 	}
+	ahead := 0
+	for _, run := range in.Runs {
+		if countsAhead(run, in.Record) {
+			ahead++
+		}
+	}
 	front, frontOpen := openFront(in.Tasks, in.Project)
 	for _, task := range in.Tasks {
 		if !released(task, in.Worktree) {
 			continue
 		}
 		covered := in.Covers(task.Slug)
-		waiting := WaitingTask{Slug: task.Slug, Dependencies: task.PendingDependencies, OwnedElsewhere: task.OwnedElsewhere, Paused: covered, HeldBy: task.HeldBy, StartRefusal: task.StartRefusal, ReadyHold: in.Record.ReadyHold != nil}
+		waiting := WaitingTask{Slug: task.Slug, Dependencies: task.PendingDependencies, PlanAhead: task.PlanAhead, OwnedElsewhere: task.OwnedElsewhere, Paused: covered, HeldBy: task.HeldBy, StartRefusal: task.StartRefusal, ReadyHold: in.Record.ReadyHold != nil}
 		if frontOpen && task.Slug != front.Slug {
 			waiting.FrontFirst = front.Slug
 		}
@@ -164,10 +178,19 @@ func BuildView(in ViewInput) View {
 		isFront := frontOpen && task.Slug == front.Slug
 		if !heldByEntry(task, covered) && waiting.NextTry.IsZero() && waiting.FrontFirst == "" && !isFront && !waiting.ReadyHold {
 			waiting.AtMaxRuns = slots <= 0
-			waiting.AtHubMaxRuns = in.Hub != nil && hubSlots <= 0
-			waiting.HubUnread = in.HubUnread
-			slots--
-			hubSlots--
+			waiting.AtPlanAheadMax = !waiting.AtMaxRuns && startsAhead(task) && ahead >= in.Config.MaxRuns
+			if !waiting.AtPlanAheadMax {
+				waiting.AtHubMaxRuns = in.Hub != nil && hubSlots <= 0
+				waiting.HubUnread = in.HubUnread
+				slots--
+				hubSlots--
+				if startsAhead(task) && !waiting.AtMaxRuns && !waiting.AtHubMaxRuns && !waiting.HubUnread {
+					ahead++
+				}
+			}
+		}
+		if isFront && !heldByEntry(task, covered) && waiting.NextTry.IsZero() && !waiting.ReadyHold {
+			waiting.AtPlanAheadMax = startsAhead(task) && ahead >= in.Config.MaxRuns
 		}
 		view.Waiting = append(view.Waiting, waiting)
 	}

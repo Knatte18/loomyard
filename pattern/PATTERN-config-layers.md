@@ -122,10 +122,11 @@ a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
 ## Per-task beam settings
 
-Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch` or `beam.window_placement`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` tells it.
+Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement` or `beam.plan_ahead`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` tells it.
 
 - The value the task's own worktree sets applies.
   A task sets it through its board `run_settings`, which batten copies into the worktree's local layer.
+- `beam.plan_ahead` is read before the task has a worktree, so its lookup reads the entry's `run_settings` first.
 - A worktree that does not set it takes its parent worktree's value, up through the beams to the prime.
 - With no worktree in the chain setting it, the template applies.
   The prime's value is the hub's: the hub's default `beam.yaml` takes no part.

@@ -340,9 +340,12 @@ func statusCmd() *cobra.Command {
 for every local beam: whether the dobby is alive with its ` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
 drives with its state, stage, time in the stage, last pass and whether it owes a
 landing notice, and each released task it has not
-started with what the task waits on -- open dependencies, another machine's
-ownership, a pause, a start batten refuses, a refused start and its retry, ` + maxRunsName() + ` or ` + hubMaxRunsName() + `.
-A ready task shows its last refused start when one is recorded. Each entry
+started with what the task waits on -- open dependencies (unless it may start
+ahead of them), another machine's ownership, a pause, a start batten refuses,
+a refused start and its retry, ` + maxRunsName() + `, runs ahead of their
+dependencies at ` + maxRunsName() + ` or ` + hubMaxRunsName() + `.
+A ready task shows its last refused start when one is recorded. A task starting
+ahead of its dependencies shows them on its ready line. Each entry
 carries the structured view and its rendered lines, and the beam's orch: whether its
 strand is live, whether its watcher is live and the session id it recorded.
 The adopt_checks section holds one item per subject whose check a lym adopt started: the subject,

@@ -80,7 +80,7 @@
 //   - A covered pass, or a pass its catch-up stopped, counts as no failure.
 //     The third failure in a row with one error text posts one notice to the nearest live orch.
 //   - A task waits on the board as `draft` until released, and dobby starts it from an empty status.
-//     A task starts only when its dependencies are done, its parent is this dobby's worktree,
+//     A task starts only when its dependencies are done or it starts ahead of them, its parent is this dobby's worktree,
 //     no other machine owns it, no refusal awaits every start of its slug and no pause covers the hub or the slug.
 //     Starts stop while `beam.max_runs` runs the dobby drives are in flight; `beam.max_runs: 0` starts nothing.
 //   - Starts also stop while the runs in flight on this machine across the hub fill `beam.hub_max_runs`,
@@ -143,6 +143,20 @@
 //     After Deps.ParkResumeCap resumes with the mark still committed the dobby resumes it no more,
 //     and posts one dead-driver notice naming the cap.
 //     Its way forward is `lym loom goto --to <row>` to the run's own row in the task worktree, then `lym loom resume`.
+//
+// The plan-ahead start:
+//
+//   - A released task whose TaskView carries PlanAhead starts while its dependencies are still pending.
+//     The reader sets it when the task's recipe waits for its dependencies to land and needs no Discussion,
+//     its `beam.plan_ahead` is on, and each pending dependency counts as planned.
+//     The pending dependencies still hold the task's build: its run waits for them before it builds.
+//   - No plan-ahead start goes while the plan-ahead runs number `beam.max_runs` or more.
+//     They are the listed runs whose entry, not ended, carries a plan-ahead mark or has a dependency pending.
+//     A run recorded as owned elsewhere is not one of them.
+//     The plan-ahead first passes that left no run yet count with them.
+//     Each plan-ahead start counts before the next task is weighed, and a held one leaves later tasks free to start.
+//     The bound holds an open front task too.
+//   - A refusal awaiting the slug's starts is posted for such a task as for any task nothing else holds.
 //
 // The leftover pairs:
 //
@@ -233,9 +247,10 @@
 //
 // The landing notice:
 //
-//   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch` and `beam.window_placement`
-//     are per-task settings, read only through LookupPullRequest, LookupLandNotice, LookupAutonomy,
-//     LookupRunWatch, LookupWindowPlacement and LookupWithSource.
+//   - `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`
+//     and `beam.plan_ahead` are per-task settings, read only through LookupPullRequest, LookupLandNotice,
+//     LookupAutonomy, LookupRunWatch, LookupWindowPlacement, LookupPlanAhead and LookupWithSource.
+//     LookupPlanAhead reads the task's board run_settings first, since it is read before the task has a worktree.
 //     LookupWithSource also names the worktree of the chain whose own files set the value, or TemplateSource.
 //     A task's value is the one its own worktree's files set, else each parent worktree's own value up to the prime,
 //     else the template's.
@@ -409,6 +424,7 @@
 //   - BuildView carries `beam.max_runs`, `beam.hub_max_runs` when it is given the hub's slots,
 //     and the tasks waiting with the reason each waits.
 //     When the hub's slots did not read, each task awaiting a turn waits on that.
+//     A task starting ahead of its dependencies shows them with PlanAhead, ready or held on the plan-ahead bound.
 //     It also carries the kept pairs of cancelled runs and the listed runs that are not done.
 //     Each listed run says whether it asks for a landing notice.
 //   - The view does not read the task-limit hold, and the dobby log records it.

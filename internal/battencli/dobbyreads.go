@@ -25,12 +25,15 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomrecipe"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -269,7 +272,8 @@ func readDriverWait(view *dobbyengine.RunView, l *lymcwd.Location, runID string)
 // Whether its child ran the motif recipe is read from the run's child-recipe record.
 // Whether the run takes no slot is judged from its board entry on the local board at geom.BoardDir.
 // Whether that entry ended, done or gone from the board, is judged from the same board.
-// Whether a dependency of it is pending is judged there too, over its current depends_on.
+// Whether a dependency of it is pending is judged there too, over its current depends_on,
+// and so is whether the entry carries a plan-ahead mark.
 // A parked run with a dependency pending takes no slot.
 // A parked run also carries whether its child's driver lock is held.
 // Whether its pair is present is read from its task worktree's path.
@@ -335,6 +339,7 @@ func DobbyRuns(prime *lymcwd.Location, geom dobbyengine.Geometry, parents *Dobby
 		view.Run, view.Verdict = reading.State, verdict
 		if onBoard {
 			view.DependencyPending = len(dependencies.Pending(entry)) > 0
+			view.AheadMarked = len(entry.AheadOf) > 0
 		}
 		if view.Run == runfsm.Parked && view.DependencyPending {
 			view.NoSlot = true
@@ -561,6 +566,7 @@ func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, owners boa
 // A dependency is pending until its entry is done, whatever its kind.
 // A plain project is also pending until every landing member of it is done.
 // A dependency no longer on the board was pruned as done.
+// A released task with a dependency pending also carries whether it may start ahead of them, as planAheadReader judges.
 // The views come in the board's release-queue order, which the dobby starts tasks in:
 // the released tasks first, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
@@ -577,6 +583,10 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		return nil, err
 	}
 	dependencies := boardengine.NewDependencies(tasks)
+	ahead := &planAheadReader{prime: prime, entryOf: make(map[string]boardengine.Task, len(tasks))}
+	for _, task := range tasks {
+		ahead.entryOf[task.Slug] = task
+	}
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
@@ -609,6 +619,12 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 					view.StartRefusal = doneSlugRefusal(prime, task.Slug).Error()
 				}
 			}
+			if len(view.PendingDependencies) > 0 {
+				view.PlanAhead = ahead.admits(task, view.PendingDependencies)
+			}
+		}
+		if !released || len(view.PendingDependencies) == 0 {
+			endPlanAheadEpisode(task.Slug)
 		}
 		encoded, err := json.Marshal(task)
 		if err != nil {
@@ -618,7 +634,91 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 		view.Fingerprint = hex.EncodeToString(sum[:8])
 		views = append(views, view)
 	}
+	for slug := range unreadablePlanAhead.Ticks() {
+		if _, onBoard := ahead.entryOf[slug]; !onBoard {
+			endPlanAheadEpisode(slug)
+		}
+	}
 	return views, nil
+}
+
+// unreadablePlanAhead keeps one failure episode per released task whose plan-ahead start does not read.
+// It is keyed by slug, so a persistent failure logs one Warn, not one line per dobby tick.
+var unreadablePlanAhead logger.EpisodeSet
+
+// endPlanAheadEpisode ends the failure episode of slug, whose plan-ahead start is no longer judged:
+// no dependency is pending, the task is not released, or its entry left the board.
+// A later failure for the same slug then warns again.
+func endPlanAheadEpisode(slug string) {
+	unreadablePlanAhead.Recover(slug, "battencli: whether a task starts ahead of its dependencies is no longer judged", "slug", slug)
+}
+
+// planAheadReader judges from one board reading whether a released task may start ahead of its pending dependencies.
+// It opens the hub's board, for the recipe each entry runs, only at its first recipe read.
+type planAheadReader struct {
+	prime   *lymcwd.Location
+	entryOf map[string]boardengine.Task
+	board   *boardengine.Board
+}
+
+// admits reports whether task may start ahead of its pending dependencies.
+// A judgment that does not read admits nothing, with one Warn per episode.
+func (r *planAheadReader) admits(task boardengine.Task, pending []string) bool {
+	admitted, err := r.judge(task, pending)
+	if err != nil {
+		unreadablePlanAhead.Fail(task.Slug, "battencli: whether a released task starts ahead of its dependencies is unreadable, so they hold its start", "slug", task.Slug, "error", err)
+		return false
+	}
+	unreadablePlanAhead.Recover(task.Slug, "battencli: whether a released task starts ahead of its dependencies reads again", "slug", task.Slug)
+	return admitted
+}
+
+// judge reports whether task may start ahead of its pending dependencies.
+// For that, its recipe's rows must hold a Dependency-Await row and need no Discussion for the entry as it stands.
+// Each pending dependency must also count as planned, and its beam.plan_ahead must be on.
+func (r *planAheadReader) judge(task boardengine.Task, pending []string) (bool, error) {
+	recipe, err := r.rows(task)
+	if err != nil || !recipe.HoldsRow(loomshed.NameDependencyAwait) || recipe.WritesDiscussion(task.Discussed) {
+		return false, err
+	}
+	for _, slug := range pending {
+		if planned, err := r.planned(slug); err != nil || !planned {
+			return false, err
+		}
+	}
+	chain, err := hubgeom.TaskSettingChain(r.prime, task.Slug)
+	if err != nil {
+		return false, err
+	}
+	return dobbyengine.LookupPlanAhead(chain, task.RunSettings)
+}
+
+// planned reports whether the dependency slug counts as planned.
+// Such a dependency is a task entry with no plan-ahead mark, and its recipe's rows hold a Plan-Write row.
+// Its run status also names a row on that recipe's main line past the plan's approval.
+func (r *planAheadReader) planned(slug string) (bool, error) {
+	entry := r.entryOf[slug]
+	producer, running := boardengine.RunStatusProducer(entry.Status)
+	if entry.Kind != boardengine.KindTask || len(entry.AheadOf) > 0 || !running {
+		return false, nil
+	}
+	recipe, err := r.rows(entry)
+	if err != nil {
+		return false, err
+	}
+	return recipe.HoldsRow(loomshed.NamePlanWrite) && slices.Contains(recipe.PlannedRows(), producer), nil
+}
+
+// rows returns the expanded rows of the recipe entry runs, as the hub's board resolves it.
+func (r *planAheadReader) rows(entry boardengine.Task) (shedbuild.Recipe, error) {
+	if r.board == nil {
+		board, err := boardengine.OpenHub(r.prime.HubPath)
+		if err != nil {
+			return shedbuild.Recipe{}, err
+		}
+		r.board = board
+	}
+	return loomrecipe.Expanded(boardRecipe(r.board, entry))
 }
 
 // DobbyViewReader reads the View of the dobby of one worktree from outside its process, keeping the parents it resolved across reads.

@@ -81,6 +81,67 @@ func TestBuildView(t *testing.T) {
 			}},
 		},
 		{
+			name: "ATaskThePlanAheadCheckAdmitsIsReadyNotHeldByItsDependencies",
+			mutate: func(in *ViewInput) {
+				in.Tasks = []TaskView{aheadTask("ahead", "x")}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{}, Waiting: []WaitingTask{{Slug: "ahead", Dependencies: []string{"x"}, PlanAhead: true}}},
+		},
+		{
+			name: "RunsAheadOfTheirDependenciesAtMaxRunsHoldBackAPlanAheadStartButNotAPlainOne",
+			mutate: func(in *ViewInput) {
+				in.Runs = []RunView{parkedAheadRun("p1"), parkedAheadRun("p2")}
+				in.Tasks = []TaskView{aheadTask("ahead", "x"), readyTask("plain")}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{
+				{Slug: "p1", State: runStateRunning, Producer: producerRunShed},
+				{Slug: "p2", State: runStateRunning, Producer: producerRunShed},
+			}, Waiting: []WaitingTask{
+				{Slug: "ahead", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true},
+				{Slug: "plain"},
+			}},
+		},
+		{
+			name: "AnOpenFrontTaskStartingAheadIsStillHeldAtThePlanAheadBound",
+			mutate: func(in *ViewInput) {
+				front := aheadTask("fix", "x")
+				front.Front = true
+				in.Runs = []RunView{parkedAheadRun("p1"), parkedAheadRun("p2")}
+				in.Tasks = []TaskView{front}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{
+				{Slug: "p1", State: runStateRunning, Producer: producerRunShed},
+				{Slug: "p2", State: runStateRunning, Producer: producerRunShed},
+			}, Waiting: []WaitingTask{{Slug: "fix", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true}}},
+		},
+		{
+			name: "APlanAheadStartEarlierInTheQueueCountsTowardTheBound",
+			mutate: func(in *ViewInput) {
+				in.Runs = []RunView{parkedAheadRun("p1")}
+				in.Tasks = []TaskView{aheadTask("a1", "x"), aheadTask("a2", "x")}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{{Slug: "p1", State: runStateRunning, Producer: producerRunShed}}, Waiting: []WaitingTask{
+				{Slug: "a1", Dependencies: []string{"x"}, PlanAhead: true},
+				{Slug: "a2", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true},
+			}},
+		},
+		{
+			name: "ATaskHeldAtThePlanAheadBoundTakesNoSlot",
+			mutate: func(in *ViewInput) {
+				marked := runningRun("marked")
+				marked.AheadMarked = true
+				in.Runs = []RunView{marked, parkedAheadRun("p1")}
+				in.Tasks = []TaskView{aheadTask("ahead", "x"), readyTask("plain")}
+			},
+			want: View{Alive: true, MaxRuns: 2, Runs: []ViewRun{
+				{Slug: "marked", State: runStateRunning, Producer: producerRunShed},
+				{Slug: "p1", State: runStateRunning, Producer: producerRunShed},
+			}, Waiting: []WaitingTask{
+				{Slug: "ahead", Dependencies: []string{"x"}, PlanAhead: true, AtPlanAheadMax: true},
+				{Slug: "plain"},
+			}},
+		},
+		{
 			name: "ATaskWithAStartRefusalTakesNoMaxRunsSlot",
 			mutate: func(in *ViewInput) {
 				in.Config.MaxRuns = 1
@@ -248,6 +309,9 @@ func TestBuildView(t *testing.T) {
 			for _, waiting := range got.Waiting {
 				if (waiting.AtHubMaxRuns || waiting.HubUnread) && waiting.Ready() {
 					t.Errorf("Ready() of %q = true; want false while the hub holds it", waiting.Slug)
+				}
+				if waiting.PlanAhead && waiting.Ready() == waiting.AtPlanAheadMax {
+					t.Errorf("Ready() of %q = %v; want it ready unless the plan-ahead bound holds it", waiting.Slug, waiting.Ready())
 				}
 			}
 		})

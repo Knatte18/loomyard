@@ -35,6 +35,11 @@ type TaskView struct {
 	Status *string
 	// PendingDependencies holds the slugs of the entries the task depends on that are not done.
 	PendingDependencies []string
+	// PlanAhead reports whether the task may start ahead of its PendingDependencies, which then hold no start.
+	// It holds when the task's recipe waits for its dependencies to land and needs no Discussion;
+	// its beam.plan_ahead must also be on, and each pending dependency must count as planned.
+	// It is read for released tasks with a dependency pending.
+	PlanAhead bool
 	// Parent names the parent worktree, the prime's name for the prime; read for released tasks.
 	Parent string
 	// OwnedElsewhere reports whether another machine owns the entry; read for released tasks.
@@ -72,10 +77,21 @@ func released(task TaskView, here string) bool {
 }
 
 // heldByEntry reports whether a released task is held.
-// A task is held while a dependency is not done, another machine owns it, or a refusal awaits its slug's starts.
+// A task is held while its pending dependencies hold it, another machine owns it, or a refusal awaits its slug's starts.
 // A pause entry covering the hub or the slug holds it too, and so does an adopt hold on any machine.
 func heldByEntry(task TaskView, covered bool) bool {
-	return len(task.PendingDependencies) > 0 || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || covered
+	return dependenciesHold(task) || task.OwnedElsewhere || task.StartRefusal != "" || task.HeldBy != "" || covered
+}
+
+// dependenciesHold reports whether task's pending dependencies hold its start:
+// one is pending, and the task may not start ahead of them.
+func dependenciesHold(task TaskView) bool {
+	return len(task.PendingDependencies) > 0 && !task.PlanAhead
+}
+
+// startsAhead reports whether a start of task is a plan-ahead start, one made while a dependency is pending.
+func startsAhead(task TaskView) bool {
+	return len(task.PendingDependencies) > 0
 }
 
 // readyToStart reports whether dobby of the worktree named here starts task.
@@ -96,6 +112,11 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // It leaves out parked runs with a dependency pending, and parked runs that await their resume.
 // It adds first passes that have not yet left a status file.
 // A task whose backoff has not run out waits, unless its entry changed since the refusal.
+// A plan-ahead start waits while the plan-ahead runs number beam.max_runs or more, and a later task may still start.
+// The plan-ahead runs are the listed runs whose entry, not ended, carries a plan-ahead mark or has a dependency pending.
+// A run recorded as owned elsewhere is not one of them.
+// The plan-ahead first passes that left no run yet count with them.
+// Each plan-ahead start counts before the next task is weighed.
 // While the cgroup task limit leaves fewer than beam.task_headroom tasks free, the step starts no task.
 // Nor does it while its own runs and those of the hub's other dobbies fill beam.hub_max_runs.
 // Deps.HubSlots reads that cap and the other dobbies' runs once per tick, only when a start is about to go ahead.
@@ -103,6 +124,7 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // While an open front task of the worktree stands, the step starts no other task.
 // It starts the front task itself once it is released.
 // Runs in flight that fill beam.max_runs or beam.hub_max_runs do not hold that start.
+// The plan-ahead bound still holds it when it is a plan-ahead start.
 // While the beam is flagged ready, the step starts no task at all.
 // Nor does it while the catch-up from origin is owed, which a first pass read earlier in the tick can owe.
 func (d *daemon) startReady(ctx context.Context, now time.Time) error {
@@ -128,6 +150,7 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		return err
 	}
 	running := d.runsInFlight(current)
+	aheadRuns := d.planAheadRuns(current)
 
 	candidates, pastMaxRuns := tasks, false
 	if front, open := openFront(tasks, d.geom.Slug); open {
@@ -145,11 +168,14 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return fmt.Errorf("read the pause record: %w", err)
 		}
-		if released(task, d.geom.WorktreeName) && task.StartRefusal != "" && !task.OwnedElsewhere && len(task.PendingDependencies) == 0 && !covered {
+		if released(task, d.geom.WorktreeName) && task.StartRefusal != "" && !task.OwnedElsewhere && !dependenciesHold(task) && !covered {
 			d.heldStart(task)
 			continue
 		}
 		if !readyToStart(task, d.geom.WorktreeName, covered) {
+			continue
+		}
+		if startsAhead(task) && aheadRuns >= cfg.MaxRuns {
 			continue
 		}
 		attempt := current.Starts[task.Slug]
@@ -180,6 +206,9 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 			}
 		}
 		running++
+		if startsAhead(task) {
+			aheadRuns++
+		}
 		d.startFirstPass(task, now)
 	}
 	if len(d.flights) > 0 {
@@ -378,6 +407,33 @@ func slotsTaken(runs []RunView, record State, inFlight func(slug string) bool) i
 	return count
 }
 
+// planAheadRuns counts the runs that bound the plan-ahead starts under beam.max_runs.
+// It counts the listed runs countsAhead counts and the plan-ahead first passes that left no run yet.
+// A run that current records as owned elsewhere is left out.
+func (d *daemon) planAheadRuns(current State) int {
+	listed := make(map[string]bool, len(d.runs))
+	count := 0
+	for _, run := range d.runs {
+		listed[run.Slug] = true
+		if countsAhead(run, current) {
+			count++
+		}
+	}
+	for slug, f := range d.flights {
+		if f.first && f.planAhead && !listed[slug] {
+			count++
+		}
+	}
+	return count
+}
+
+// countsAhead reports whether run counts against the plan-ahead bound:
+// record does not mark it owned elsewhere, its board entry has not ended,
+// and it carries a plan-ahead mark or has a dependency pending.
+func countsAhead(run RunView, record State) bool {
+	return !record.Runs[run.Slug].OwnedElsewhere && !run.EntryEnded && (run.AheadMarked || run.DependencyPending)
+}
+
 // startFirstPass spawns the first pass of task, a full pass, and keeps it as a flight.
 // A spawn that fails is a refused start with the spawn error as its text.
 func (d *daemon) startFirstPass(task TaskView, now time.Time) {
@@ -387,7 +443,7 @@ func (d *daemon) startFirstPass(task TaskView, now time.Time) {
 		return
 	}
 	d.logLine(now, "start "+task.Slug)
-	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, fingerprint: task.Fingerprint}
+	d.flights[task.Slug] = flight{exit: exit, full: true, first: true, planAhead: startsAhead(task), fingerprint: task.Fingerprint}
 }
 
 // firstPassExited reads how a first pass exited.

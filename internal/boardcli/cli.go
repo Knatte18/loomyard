@@ -699,8 +699,8 @@ Optional fields:
   "created"    string — RFC 3339 creation
   "revised"    string — RFC 3339 scope change
   "run_settings" object — module name to config keys; {} clears it;
-                  beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and
-                  beam.window_placement are per task
+                  beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
+                  beam.window_placement and beam.plan_ahead are per task
   "profile"    string — a "lym board profiles" name; "" clears it
   "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none

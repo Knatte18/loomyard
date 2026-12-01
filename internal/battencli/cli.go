@@ -64,10 +64,13 @@
 // The pass cell is a pass in flight while the driver lock is held, else the minutes since the last pass exited.
 // The line then adds a full pass owed, an owner elsewhere and a failing count, from the dobby's state record.
 // It also has one line per released task it has not started.
-// That line reads `ready to start`, with the last refused start's text when one is recorded;
-// or it reads `waits on`, followed by each of these:
-// open dependencies; another machine's ownership; a pause; a start batten refuses, with its text;
-// a refused start, with its text and the minutes to its retry; `beam.max_runs`;
+// That line reads `ready to start`, or it reads `waits on` with each reason that holds the task.
+// A ready line names the dependencies the task starts ahead of.
+// It also gives the last refused start's text when one is recorded.
+// The reasons are these:
+// open dependencies it may not start ahead of; another machine's ownership; a pause;
+// a start batten refuses, with its text; a refused start, with its text and the minutes to its retry;
+// `beam.max_runs`; runs ahead of their dependencies at `beam.max_runs`;
 // and `beam.hub_max_runs`, reached or unread.
 // A run that asks for a landing notice ends its line with `beam.land_notice`.
 // A dobby view that does not read shows `dobby <label>: unreadable`.

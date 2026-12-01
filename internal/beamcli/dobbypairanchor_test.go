@@ -1,6 +1,6 @@
 // dobbypairanchor_test.go pins that dobby's two pair-reading callers place a task pair at the pair's own anchor.
 // It also pins, over a hubforge hub, what DobbyRuns reads of a run's place against its Land row.
-// It pins what DobbyRuns reads of the run's ended board entry and of its pair too.
+// It pins what DobbyRuns reads of the run's ended board entry, its plan-ahead mark and its pair too.
 
 package beamcli
 
@@ -272,8 +272,9 @@ func TestDobbyRuns_ReadsTheLandOutcomeTheLandingCommitTheEndedEntryThePairAndThe
 
 	// "ahead", "unreadable", "cancelling" and "paused" stay open on the board.
 	// "landed" is done, and the others are gone from it.
+	// "ahead" carries a plan-ahead mark and has no dependency.
 	board := `{"version":1,"entries":[` +
-		`{"id":1,"slug":"ahead","title":"Ahead","kind":"task","labels":["bug"]},` +
+		`{"id":1,"slug":"ahead","title":"Ahead","kind":"task","labels":["bug"],"ahead_of":["z"]},` +
 		`{"id":2,"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"status":"done"},` +
 		`{"id":3,"slug":"unreadable","title":"Unreadable","kind":"task","labels":["bug"]},` +
 		`{"id":4,"slug":"cancelling","title":"Cancelling","kind":"task","labels":["bug"]},` +
@@ -308,6 +309,7 @@ func TestDobbyRuns_ReadsTheLandOutcomeTheLandingCommitTheEndedEntryThePairAndThe
 		entryEnded, pairPresent bool
 		cancelMarker            bool
 		motif                   bool
+		aheadMarked, depPending bool
 	}
 	type judged struct {
 		run    runfsm.State
@@ -317,7 +319,7 @@ func TestDobbyRuns_ReadsTheLandOutcomeTheLandingCommitTheEndedEntryThePairAndThe
 	got := map[string]landing{}
 	gotJudged := map[string]judged{}
 	for _, view := range views {
-		got[view.Slug] = landing{view.PastLand, view.Landed, view.LandingCommit, view.EmptyLanding, view.EntryEnded, view.PairPresent, view.CancelMarker, view.Motif}
+		got[view.Slug] = landing{view.PastLand, view.Landed, view.LandingCommit, view.EmptyLanding, view.EntryEnded, view.PairPresent, view.CancelMarker, view.Motif, view.AheadMarked, view.DependencyPending}
 		gotJudged[view.Slug] = judged{view.Run, view.Verdict.Answer, view.Verdict.Reason}
 	}
 	wantJudged := map[string]judged{
@@ -331,7 +333,7 @@ func TestDobbyRuns_ReadsTheLandOutcomeTheLandingCommitTheEndedEntryThePairAndThe
 		}
 	}
 	want := map[string]landing{
-		"ahead":      {pairPresent: true},
+		"ahead":      {pairPresent: true, aheadMarked: true},
 		"paused":     {pairPresent: true},
 		"cancelling": {pairPresent: true, cancelMarker: true},
 		"landed":     {pastLand: true, landed: true, commit: "abc123", emptyLanding: true, entryEnded: true, pairPresent: true, motif: true},

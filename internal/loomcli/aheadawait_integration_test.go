@@ -38,6 +38,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/pushledger"
+	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/shedbuild"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -691,6 +692,8 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 		wantSettled bool
 		// wantKept is text the committed record's bytes must still hold, unchecked when empty.
 		wantKept string
+		// wantJudged is the state runfsm.Judge derives for the run after the goto with nothing set aside, unchecked when empty.
+		wantJudged runfsm.State
 		// wantDriverHeld and wantBattenHeld are the locks the case itself still holds after the goto.
 		wantDriverHeld bool
 		wantBattenHeld bool
@@ -710,6 +713,7 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			wantState:   shedengine.StatePaused,
 			wantMerged:  true,
 			wantSettled: true,
+			wantJudged:  runfsm.Paused,
 		},
 		{
 			name:        "a goto to Plan-Write of a halted run settles a merged record with no park mark",
@@ -890,6 +894,11 @@ func TestParkedGoto_OverRealHub(t *testing.T) {
 			committed := a.committedRecord()
 			if committed.Parked != tt.wantParked || committed.Merged != tt.wantMerged || committed.Settled != tt.wantSettled {
 				t.Errorf("committed record = %+v; want parked %q, merged %v and settled %v", committed, tt.wantParked, tt.wantMerged, tt.wantSettled)
+			}
+			if tt.wantJudged != "" {
+				if got := a.judgedState(); got != tt.wantJudged {
+					t.Errorf("judged state after the goto = %q; want %q", got, tt.wantJudged)
+				}
 			}
 			if tt.wantKept != "" {
 				data, _, err := fabricengine.CommittedAnchoredFile(a.location, loomengine.PlanAheadRecordRel())

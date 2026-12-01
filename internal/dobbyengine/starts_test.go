@@ -1,5 +1,5 @@
-// starts_test.go pins the start condition of a board task.
-// It also pins the start step's cap, task-limit hold, refusal notices and backoff.
+// starts_test.go pins the start condition of a board task, a start ahead of pending dependencies among them.
+// It also pins the start step's caps, task-limit hold, refusal notices and backoff.
 
 package dobbyengine
 
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/proc"
+	"github.com/Knatte18/loomyard/internal/runfsm"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -790,6 +791,148 @@ func TestStartReady_TaskLimitHold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// aheadTask is a released task of the prime's dobby with the dependency dep pending.
+// The plan-ahead check admits it ahead of that dependency.
+func aheadTask(slug, dep string) TaskView {
+	task := readyTask(slug)
+	task.PendingDependencies, task.PlanAhead = []string{dep}, true
+	return task
+}
+
+// heldTask is a released task of the prime's dobby with the dependency dep pending, which holds it.
+func heldTask(slug, dep string) TaskView {
+	task := readyTask(slug)
+	task.PendingDependencies = []string{dep}
+	return task
+}
+
+// parkedAheadRun is a run parked ahead of a pending dependency:
+// its entry carries a plan-ahead mark, it takes no slot and its verdict waits on the park.
+func parkedAheadRun(slug string) RunView {
+	run := runningRun(slug)
+	run.Run, run.Verdict = runfsm.Parked, waitVerdict(runfsm.ReasonParked)
+	run.NoSlot, run.DependencyPending, run.AheadMarked = true, true, true
+	return run
+}
+
+func TestStartReady_PlanAhead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	marked := runningRun("marked")
+	marked.AheadMarked = true
+	ended := parkedAheadRun("ended")
+	ended.EntryEnded = true
+	aheadFront := aheadTask("fix", "dep")
+	aheadFront.Front = true
+
+	tests := []struct {
+		name  string
+		runs  []RunView
+		tasks []TaskView
+		// elsewhere are the runs the state record marks as owned elsewhere.
+		elsewhere []string
+		// want are the tasks whose first pass the tick spawns, in order.
+		want []string
+	}{
+		{name: "ATaskThePlanAheadCheckAdmitsStartsAheadOfItsPendingDependency", tasks: []TaskView{aheadTask("ahead", "dep")}, want: []string{"ahead"}},
+		{name: "ATaskTheCheckDoesNotAdmitStaysHeldByItsDependency", tasks: []TaskView{heldTask("held", "dep")}},
+		{
+			name:  "RunsWhoseEntriesCarryAPlanAheadMarkAtMaxRunsHoldAPlanAheadStartButNotAPlainOne",
+			runs:  []RunView{parkedAheadRun("p1"), parkedAheadRun("p2")},
+			tasks: []TaskView{aheadTask("ahead", "dep"), readyTask("plain")},
+			want:  []string{"plain"},
+		},
+		{
+			name:  "AMarkedRunThatTakesASlotCountsTowardTheBoundToo",
+			runs:  []RunView{marked, parkedAheadRun("p1")},
+			tasks: []TaskView{aheadTask("ahead", "dep")},
+		},
+		{
+			name:  "ARunWhoseEntryEndedDoesNotCount",
+			runs:  []RunView{ended, parkedAheadRun("p1")},
+			tasks: []TaskView{aheadTask("ahead", "dep")},
+			want:  []string{"ahead"},
+		},
+		{
+			name:  "APlanAheadStartOfTheSamePassCountsBeforeTheNextIsWeighed",
+			runs:  []RunView{parkedAheadRun("p1")},
+			tasks: []TaskView{aheadTask("first", "dep"), aheadTask("second", "dep"), readyTask("plain")},
+			want:  []string{"first", "plain"},
+		},
+		{
+			name:  "AnOpenFrontTaskStartingAheadIsHeldAtTheBound",
+			runs:  []RunView{parkedAheadRun("p1"), parkedAheadRun("p2")},
+			tasks: []TaskView{aheadFront},
+		},
+		{
+			name:      "ARunRecordedOwnedElsewhereDoesNotCount",
+			runs:      []RunView{parkedAheadRun("p1"), parkedAheadRun("p2")},
+			elsewhere: []string{"p1"},
+			tasks:     []TaskView{aheadTask("ahead", "dep")},
+			want:      []string{"ahead"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPassHarness(t, tt.runs...)
+			h.fake.maxRuns = 2
+			h.fake.tasks = tt.tasks
+			err := UpdateState(h.d.geom.StatePath, func(s *State) error {
+				s.Runs = map[string]RunState{}
+				for _, slug := range tt.elsewhere {
+					s.Runs[slug] = RunState{OwnedElsewhere: true}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("UpdateState() = %v; want nil", err)
+			}
+			h.tick(true)
+			// A listed running run gets a continue pass of its own, which starts no task.
+			var got []string
+			for _, spawned := range h.fake.spawned {
+				if !spawned.continuePass {
+					got = append(got, spawned.slug)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("first passes = %v; want %v", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("an earlier plan-ahead start still in flight with no run yet counts on a later tick", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t, parkedAheadRun("p1"))
+		h.fake.maxRuns, h.fake.hold = 2, true
+		h.fake.tasks = []TaskView{aheadTask("first", "dep")}
+		h.tick(true)
+		h.fake.tasks = []TaskView{aheadTask("second", "dep"), readyTask("plain")}
+		h.tick(true)
+		var got []string
+		for _, spawned := range h.fake.spawned {
+			got = append(got, spawned.slug)
+		}
+		if want := []string{"first", "plain"}; !slices.Equal(got, want) {
+			t.Errorf("first passes = %v; want %v", got, want)
+		}
+	})
+
+	t.Run("a start refusal of a task the check admits is posted, and one its dependency holds is not", func(t *testing.T) {
+		t.Parallel()
+		h := newPassHarness(t)
+		ahead, held := aheadTask("ahead", "dep"), heldTask("held", "dep")
+		ahead.StartRefusal, held.StartRefusal = "already completed", "already completed"
+		h.fake.tasks = []TaskView{ahead, held}
+		h.tick(true)
+		want := []string{"ahead: dobby could not start the task: already completed"}
+		if len(h.fake.spawned) != 0 || !slices.Equal(h.fake.notices, want) {
+			t.Errorf("passes, notices = %+v, %q; want no pass and %q", h.fake.spawned, h.fake.notices, want)
+		}
+	})
 }
 
 // frontTask is a released front task of the prime's dobby.

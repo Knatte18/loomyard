@@ -62,6 +62,9 @@ type RunView struct {
 	ChildDriverLockHeld bool
 	// DependencyPending reports whether the board lists a pending dependency in the run entry's current depends_on.
 	DependencyPending bool
+	// AheadMarked reports whether the run's board entry carries a plan-ahead mark:
+	// the run plans or parks ahead of a dependency.
+	AheadMarked bool
 	// Waiting reports that a live driver of the run, the child's or batten's own, is waiting out a network failure.
 	// WaitDied reports that such a driver died while it waited, so the run is stopped.
 	Waiting  bool
@@ -204,6 +207,8 @@ type flight struct {
 	// fingerprint is the board entry dobby read for it.
 	first       bool
 	fingerprint string
+	// planAhead marks a first pass that starts its task ahead of a pending dependency.
+	planAhead bool
 	// historyLen and producer are the run's history length and producer when the pass was spawned, zero for a first pass.
 	historyLen int
 	producer   string

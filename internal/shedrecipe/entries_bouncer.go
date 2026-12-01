@@ -13,6 +13,18 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedengine"
 )
 
+// ApproveSeamKey is the Bouncer config key naming the approval its row's Done records.
+// A reader of a recipe's rows tells the plan's and the Discussion's approval rows by its values.
+const ApproveSeamKey = "approve_seam"
+
+// The values of a Bouncer row's approve_seam.
+const (
+	// ApproveSeamPlan marks the row whose Done approves the plan.
+	ApproveSeamPlan = "plan"
+	// ApproveSeamDiscussion marks the row whose Done approves the Discussion.
+	ApproveSeamDiscussion = "discussion"
+)
+
 // rolePrefixKey reads the optional role_prefix key of cfg as the role prefix of a Bouncer or Burler row's sessions.
 // An absent key gives "".
 // A present value that agentname.ValidateRole rejects is refused.
@@ -57,7 +69,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	approveSeam, err := configString(cfg, "approve_seam", false)
+	approveSeam, err := configString(cfg, ApproveSeamKey, false)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +121,7 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	if err != nil {
 		return nil, err
 	}
-	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", "approve_seam", "skip_seam", "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "harden_round"); err != nil {
+	if err := configRejectUnknown(cfg, "run_subdir", "artifact_paths", "rubric_stencil", "seed_stencil", "commit_seam", ApproveSeamKey, "skip_seam", "carry_over", "subject", "cluster_excludes", "blocking_escalates", "escalate_decisions", "scope_closed", "zero_rounds", "color_segment", "role_prefix", "reviewer_fan_setting", "auto_accept_setting", "harden_round"); err != nil {
 		return nil, err
 	}
 	if hardenRound {
@@ -173,18 +185,18 @@ func bouncerEntry(row RowIdentity, cfg Config, env Env) (shedengine.ShedProducer
 	switch approveSeam {
 	case "":
 		// No seam configured; approve stays nil.
-	case "plan":
+	case ApproveSeamPlan:
 		if err := requireSeam("Bouncer", "ApprovePlan", env.ApprovePlan); err != nil {
 			return nil, err
 		}
 		approve = env.ApprovePlan
-	case "discussion":
+	case ApproveSeamDiscussion:
 		if err := requireSeam("Bouncer", "ApproveDiscussion", env.ApproveDiscussion); err != nil {
 			return nil, err
 		}
 		approve = env.ApproveDiscussion
 	default:
-		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q or %q, got %q", "approve_seam", "plan", "discussion", approveSeam)
+		return nil, fmt.Errorf("shedrecipe: Bouncer: config key %q must be %q or %q, got %q", ApproveSeamKey, ApproveSeamPlan, ApproveSeamDiscussion, approveSeam)
 	}
 
 	// skip_seam accepts "rework-exempt", which names env.SkipPlanReview.

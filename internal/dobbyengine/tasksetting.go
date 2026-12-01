@@ -1,5 +1,4 @@
-// tasksetting.go alone reads the per-task beam settings.
-// They are beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch and beam.window_placement.
+// tasksetting.go alone reads the per-task beam settings, the keys TaskSettingKeys returns.
 // A task's value is the one its own worktree's files set.
 // Failing that, it is the value of the nearest worktree above it that sets one, up to the prime.
 // Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
@@ -8,6 +7,7 @@ package dobbyengine
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -73,6 +73,22 @@ func LookupRunWatch(chain TaskSettingChain) (string, error) {
 // A value the key does not take is refused, naming the file that set it.
 func LookupWindowPlacement(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, WindowPlacementKey)
+}
+
+// LookupPlanAhead reports whether beam.plan_ahead is on for the task at the chain's head.
+// A task with it on may start ahead of unlanded dependencies whose plans are approved.
+// runSettings is the task's board entry's run_settings.
+// A beam.plan_ahead set there decides ahead of the chain, since the setting is read before the task has a worktree.
+// A value the key does not take is refused, naming where it was set.
+func LookupPlanAhead(chain TaskSettingChain, runSettings map[string]any) (bool, error) {
+	if beam, isMap := runSettings[beamsetting.Module].(map[string]any); isMap {
+		if raw, set := beam[PlanAheadKey]; set {
+			value, err := checkTaskSetting(PlanAheadKey, raw, "the task's run_settings", false)
+			return value == strconv.FormatBool(true), err
+		}
+	}
+	value, err := lookupTaskSetting(chain, PlanAheadKey)
+	return value == strconv.FormatBool(true), err
 }
 
 // ownTaskSetting returns the value the files of the one place dirs names set for the per-task key.
