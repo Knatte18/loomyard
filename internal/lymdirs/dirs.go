@@ -103,6 +103,17 @@ const BeamDirName = "beam"
 // CreelFlagDirName is the directory under the `creel` directory that holds one flag file per strand with unread mail.
 const CreelFlagDirName = "flags"
 
+// CreelSocketRootName is the creel root, the directory under the lym temp root that holds one directory per hub.
+// Each hub's directory holds that hub's creel socket alone.
+const CreelSocketRootName = "creel"
+
+// CreelSocketName is the name of a hub's creel socket inside its directory under the creel root.
+const CreelSocketName = "creel.sock"
+
+// HubsDirName is the hub directory under the per-user lym state directory.
+// It holds the machine record of hubs and the area registry with their locks, and nothing else.
+const HubsDirName = "hubs"
+
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.
 const ParentReviewDirName = "parent-review"

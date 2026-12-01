@@ -36,6 +36,16 @@ func ProcessRoot() (*Root, error) {
 	return openRoot(resolveRootPath(os.TempDir(), uid), uid, time.Now)
 }
 
+// MkdirPrivate creates the directory at path with mode 0700 when absent, then checks it as a root is checked:
+// it must be a real directory of the current user, private to that user.
+// Its parent must exist.
+func MkdirPrivate(path string) error {
+	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("create the private directory %q: %w", path, err)
+	}
+	return checkRoot(path, os.Getuid())
+}
+
 // openRoot creates the root at path with mode 0700 when absent, then checks it, whatever created it.
 // now is the clock the root's sweep reads.
 func openRoot(path string, uid int, now func() time.Time) (*Root, error) {

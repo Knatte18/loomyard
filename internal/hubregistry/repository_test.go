@@ -81,22 +81,20 @@ func TestLookupRepository(t *testing.T) {
 
 	t.Run("RecordedShortnameResolvesToItsOriginRepository", func(t *testing.T) {
 		t.Parallel()
-		dir, root := t.TempDir(), t.TempDir()
+		records, root := hostRecords(t.TempDir()), t.TempDir()
 		hub := newHubWithOrigin(t, root, "a", "aa", "git@github.com:Owner/Repo.git")
 		other := newHubWithOrigin(t, root, "b", "bb", "git@github.com:Owner/Other.git")
 		for shortname, path := range map[string]string{"aa": hub, "bb": other} {
-			if err := hubregistry.Record(dir, path, shortname, now); err != nil {
-				t.Fatal(err)
-			}
+			record(t, records, path, shortname, now)
 		}
-		if got, err := hubregistry.LookupRepository(dir, "aa"); err != nil || got != "Owner/Repo" {
+		if got, err := hubregistry.LookupRepository(records, "aa"); err != nil || got != "Owner/Repo" {
 			t.Errorf("LookupRepository(aa) = %q, %v; want Owner/Repo", got, err)
 		}
 	})
 
 	t.Run("UnrecordedShortnameIsRefusedAsUnresolved", func(t *testing.T) {
 		t.Parallel()
-		got, err := hubregistry.LookupRepository(t.TempDir(), "zz")
+		got, err := hubregistry.LookupRepository(hostRecords(t.TempDir()), "zz")
 		if got != "" || !errors.Is(err, hubregistry.ErrUnresolved) || errors.Is(err, hubregistry.ErrNoRepository) {
 			t.Errorf("LookupRepository(zz) = %q, %v; want ErrUnresolved only", got, err)
 		}
@@ -104,14 +102,12 @@ func TestLookupRepository(t *testing.T) {
 
 	t.Run("AmbiguousShortnameIsRefusedAsUnresolved", func(t *testing.T) {
 		t.Parallel()
-		dir, root := t.TempDir(), t.TempDir()
+		records, root := hostRecords(t.TempDir()), t.TempDir()
 		for _, name := range []string{"first", "second"} {
 			path := newHubWithOrigin(t, root, name, "aa", "git@github.com:Owner/Repo.git")
-			if err := hubregistry.Record(dir, path, "aa", now); err != nil {
-				t.Fatal(err)
-			}
+			record(t, records, path, "aa", now)
 		}
-		got, err := hubregistry.LookupRepository(dir, "aa")
+		got, err := hubregistry.LookupRepository(records, "aa")
 		if got != "" || !errors.Is(err, hubregistry.ErrUnresolved) || errors.Is(err, hubregistry.ErrNoRepository) {
 			t.Errorf("LookupRepository(aa) over two hubs = %q, %v; want ErrUnresolved only", got, err)
 		}
@@ -119,12 +115,10 @@ func TestLookupRepository(t *testing.T) {
 
 	t.Run("RecordedHubWithNoOriginIsRefusedAsNoRepository", func(t *testing.T) {
 		t.Parallel()
-		dir, root := t.TempDir(), t.TempDir()
+		records, root := hostRecords(t.TempDir()), t.TempDir()
 		hub := newHubWithOrigin(t, root, "a", "aa", "")
-		if err := hubregistry.Record(dir, hub, "aa", now); err != nil {
-			t.Fatal(err)
-		}
-		got, err := hubregistry.LookupRepository(dir, "aa")
+		record(t, records, hub, "aa", now)
+		got, err := hubregistry.LookupRepository(records, "aa")
 		if got != "" || !errors.Is(err, hubregistry.ErrNoRepository) || errors.Is(err, hubregistry.ErrUnresolved) {
 			t.Errorf("LookupRepository(aa) = %q, %v; want ErrNoRepository only", got, err)
 		}
@@ -133,10 +127,8 @@ func TestLookupRepository(t *testing.T) {
 	t.Run("CorruptRecordIsNeitherUnresolvedNorNoRepository", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, hubregistry.RecordFileName), []byte("{not json"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		_, err := hubregistry.LookupRepository(dir, "aa")
+		writeCorrupt(t, filepath.Join(hubregistry.HubDir(dir), hubregistry.RecordFileName))
+		_, err := hubregistry.LookupRepository(hostRecords(dir), "aa")
 		if err == nil || errors.Is(err, hubregistry.ErrUnresolved) || errors.Is(err, hubregistry.ErrNoRepository) {
 			t.Errorf("LookupRepository(aa) over a corrupt record = %v; want a refusal that is neither", err)
 		}

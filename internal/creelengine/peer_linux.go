@@ -1,31 +1,79 @@
-// peer_linux.go reads the process id of a unix-socket peer with SO_PEERCRED.
+// peer_linux.go reads the process of a unix-socket peer with SO_PEERCRED and holds it by its SO_PEERPIDFD.
 
 package creelengine
 
 import (
+	"errors"
 	"fmt"
 	"net"
 
 	"golang.org/x/sys/unix"
 )
 
-// peerPID returns the process id of the process that connected to conn, as the kernel recorded it at connect time.
-func peerPID(conn *net.UnixConn) (int, error) {
+// peerProcess is the process that connected to a connection: its pid and a pidfd that keeps naming that process.
+type peerProcess struct {
+	pid int
+	// pidfd is the peer's process pidfd, or -1 on a kernel before Linux 6.5, which hands out none.
+	pidfd int
+}
+
+// readPeer returns the process that connected to conn, as the kernel recorded it at connect time.
+// A kernel that hands out no SO_PEERPIDFD leaves the peer with no pidfd, and its exit cannot be told.
+func readPeer(conn *net.UnixConn) (peerProcess, error) {
 	raw, err := conn.SyscallConn()
 	if err != nil {
-		return 0, fmt.Errorf("creel: read the peer of the connection: %w", err)
+		return peerProcess{}, fmt.Errorf("creel: read the peer of the connection: %w", err)
 	}
 	var (
-		cred    *unix.Ucred
-		credErr error
+		cred     *unix.Ucred
+		credErr  error
+		pidfd    int
+		pidfdErr error
 	)
 	if err := raw.Control(func(fd uintptr) {
 		cred, credErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
+		pidfd, pidfdErr = unix.GetsockoptInt(int(fd), unix.SOL_SOCKET, unix.SO_PEERPIDFD)
 	}); err != nil {
-		return 0, fmt.Errorf("creel: read the peer of the connection: %w", err)
+		return peerProcess{}, fmt.Errorf("creel: read the peer of the connection: %w", err)
 	}
 	if credErr != nil {
-		return 0, fmt.Errorf("creel: read the peer credentials of the connection: %w", credErr)
+		if pidfdErr == nil {
+			_ = unix.Close(pidfd)
+		}
+		return peerProcess{}, fmt.Errorf("creel: read the peer credentials of the connection: %w", credErr)
 	}
-	return int(cred.Pid), nil
+	switch {
+	case errors.Is(pidfdErr, unix.ENOPROTOOPT):
+		pidfd = -1
+	case pidfdErr != nil:
+		return peerProcess{}, fmt.Errorf("creel: read the peer pidfd of the connection: %w", pidfdErr)
+	}
+	return peerProcess{pid: int(cred.Pid), pidfd: pidfd}, nil
+}
+
+// gone reports whether the peer's process has exited, reaped or not.
+// Its pidfd polls readable once the process exits and hung up once it is reaped, and either counts.
+// The poll sends no signal and does not wait.
+func (p peerProcess) gone() (bool, error) {
+	if p.pidfd < 0 {
+		return false, nil
+	}
+	fds := []unix.PollFd{{Fd: int32(p.pidfd), Events: unix.POLLIN}}
+	for {
+		_, err := unix.Poll(fds, 0)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("creel: poll the peer pidfd: %w", err)
+		}
+		return fds[0].Revents&(unix.POLLIN|unix.POLLHUP) != 0, nil
+	}
+}
+
+// close releases the peer's pidfd.
+func (p peerProcess) close() {
+	if p.pidfd >= 0 {
+		_ = unix.Close(p.pidfd)
+	}
 }

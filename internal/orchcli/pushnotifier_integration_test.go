@@ -39,6 +39,9 @@ func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
 	if err != nil {
 		t.Fatalf("CreelGeometry() = %v", err)
 	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v", err)
+	}
 	delivery := creelfake.NewDelivery()
 	delivery.SetStrands(creelfake.LiveStrand(receiver))
 	// Busy, so a posted mail is not carried into the pane and marked read before the test drops or supersedes it.
@@ -77,6 +80,9 @@ func startHubOrchDaemon(t *testing.T, h *hubforge.Hub) string {
 	geometry, err := hubgeom.CreelGeometry(h.Path, root.Path())
 	if err != nil {
 		t.Fatalf("CreelGeometry() = %v", err)
+	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v", err)
 	}
 	receiver := geometry.Shortname + ":orch-held"
 	if err := orchengine.SaveState(PrimePaths(h.Location), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"}); err != nil {

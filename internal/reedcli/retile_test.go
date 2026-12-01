@@ -30,7 +30,8 @@ func recordHub(t *testing.T, root, registry, shortname string) string {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
-	if err := hubregistry.Record(registry, hub, shortname, now); err != nil {
+	records := hubregistry.Records{StateDir: registry, AreaOff: func(string) (bool, error) { return true, nil }}
+	if err := records.Record(hubregistry.Entry{HubPath: hub, Shortname: shortname, RecordedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	return hub
@@ -72,7 +73,7 @@ func TestOtherHubBoltDirs_ListsNoneAndWarnsWithoutARecord(t *testing.T) {
 			}
 			root, registry := t.TempDir(), t.TempDir()
 			recordHub(t, root, registry, "bb")
-			permkit.Chmod(t, filepath.Join(registry, hubregistry.RecordFileName), 0o000)
+			permkit.Chmod(t, filepath.Join(hubregistry.HubDir(registry), hubregistry.RecordFileName), 0o000)
 			return otherHubBoltDirsIn(registry, t.TempDir())
 		}, "the machine record of hubs is unreadable"},
 	}

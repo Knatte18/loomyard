@@ -11,9 +11,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/creelengine"
-	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/reedengine"
 )
 
@@ -73,11 +71,7 @@ func newGoClient(location *lymcwd.Location, claim func(shortname string) (creele
 	if location == nil || location.HubPath == "" {
 		return nil, errors.New("creel: a client needs a hub, and this location is not in one; way forward: call it from a worktree of a lym hub")
 	}
-	root, err := lymtemp.ProcessRoot()
-	if err != nil {
-		return nil, fmt.Errorf("creel: open the lymtemp root: %w", err)
-	}
-	geometry, err := hubgeom.CreelGeometry(location.HubPath, root.Path())
+	geometry, _, err := hubGeometry(location.HubPath)
 	if err != nil {
 		return nil, err
 	}

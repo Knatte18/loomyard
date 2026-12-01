@@ -78,6 +78,9 @@ func newSmokeHub(t *testing.T) *smokeHub {
 	if err != nil {
 		t.Fatalf("CreelGeometry() = %v", err)
 	}
+	if err := hubgeom.MakeCreelSocketDir(smoke.geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v", err)
+	}
 	return smoke
 }
 

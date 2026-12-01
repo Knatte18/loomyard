@@ -44,8 +44,15 @@
 // Any other end after the lines were written exits with the wake code, a refused or lost confirmation included.
 // A write of the lines that fails leaves the mail unread and the ring unanswered.
 //
+// The daemon creates the creel root and its hub's socket directory, each 0700 and refused unless private to the user.
+// It serves only deliver and confirm to a peer that areaengine's inside test puts inside another hub's area.
+// It records its hub's shortname, socket path and repository name in the machine record, except inside an area.
+// Inside an area every hub's shortname, socket path and repository name come from the host-written records alone.
+// Those are an area hub's area-registry entry and any other hub's machine-record entry, the process's own hub included.
+// Outside one an area hub's come from its area-registry entry, and no daemon starts an area hub's daemon.
+//
 // `hubs` prints `{"hubs":[{shortname, hub_path, repository, daemon_answers, trusted}]}`.
-// The list comes from the machine record in the per-user state directory.
+// The list comes from the machine record and the area registry in the hub directory under the per-user state directory.
 // It starts no daemon and writes no record.
 // A hub with no GitHub repository carries `no_repository` in its place and is never trusted.
 // The `creel.trusted_hubs` list is read at each call, so a changed list applies with no daemon restart.

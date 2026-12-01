@@ -31,6 +31,7 @@ type Hubs struct {
 	geometryErr  map[string]error
 	records      int
 	spawns       map[string]int
+	unstartable  []string
 }
 
 // repositoryAnswer is the scripted answer of RepositoryName for one hub.
@@ -173,6 +174,20 @@ func (h *Hubs) Spawn(hubPath, logPath string) (creelengine.Spawn, error) {
 		return creelengine.Spawn{}, errors.New("creelfake: no spawn is set")
 	}
 	return fn(hubPath)
+}
+
+// SetUnstartable makes Startable answer false for the hub at hubPath, so the engine never asks to spawn its daemon.
+func (h *Hubs) SetUnstartable(hubPath string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.unstartable = append(h.unstartable, hubPath)
+}
+
+// Startable implements creelengine.HubDirectory; every hub is startable but those SetUnstartable named.
+func (h *Hubs) Startable(hubPath string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !slices.Contains(h.unstartable, hubPath)
 }
 
 // TrustedHubs implements creelengine.HubDirectory.

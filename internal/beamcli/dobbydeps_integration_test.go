@@ -505,6 +505,9 @@ func startCreelDaemon(t *testing.T, h *hubforge.Hub, receiver string) {
 	if err != nil {
 		t.Fatalf("CreelGeometry() = %v; want nil", err)
 	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v; want nil", err)
+	}
 	delivery := creelfake.NewDelivery()
 	delivery.SetStrands(creelfake.LiveStrand(receiver))
 	epoch := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)

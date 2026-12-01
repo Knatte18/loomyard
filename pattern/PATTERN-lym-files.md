@@ -74,8 +74,9 @@ It never lives directly in the system temp directory.
 - `Root.Sweep` removes the run directories of dead owners.
   It removes a directory past the creation grace of 10 minutes whose lock the sweep can take, or that has none.
   It never reads inside a live run directory and never touches an unprefixed entry, a file or a link.
-- Creel's per-hub socket `creel-<shortname>-<h>.sock` is a long-lived file directly in the root.
-  `Root.Sweep` touches no unprefixed entry, so it never removes the socket.
+- Creel's per-hub socket is `creel/<shortname>-<h>/creel.sock` under the root, alone in its hub's directory.
+  The creel root `creel` and each hub's directory are created 0700 and refused unless they are real directories owned by the user.
+  `creel` is an unprefixed entry, which `Root.Sweep` never touches, so it never removes a socket.
 - Bound: a killed process skips its removal.
   Its directory waits for the next start's sweep once the OS has released the lock.
 - The scan in `cmd/lym/baretemp_test.go` covers every Go file outside `internal/lymtemp`, production or test.

@@ -208,6 +208,30 @@ func TestScheduler_Outbound(t *testing.T) {
 				t.Errorf("the receiver read %+v; want the delivered message", resp.Messages)
 			}
 		}},
+		{"AReceivingHubThisDaemonMayNotStartIsNeverSpawnedAndIsDeliveredOnceItsOwnDaemonAnswers", func(t *testing.T, p *hubPair) {
+			p.unpark()
+			p.startSending()
+			hubPath := p.receiving.geom.HubPath
+			p.sending.hubs.SetUnstartable(hubPath)
+			p.sending.hubs.SetSpawn(func(string) (creelengine.Spawn, error) { return creelengine.Spawn{}, p.receiving.spawn() })
+			p.pending("waits for its own daemon")
+			waits := p.sending.clock.AwaitWaitsWhere(1, notCallTimeout)
+			p.sending.clock.Advance(waits[0])
+			waits = p.sending.clock.AwaitWaitsWhere(2, notCallTimeout)
+			if spawns := p.sending.hubs.Spawns(hubPath); spawns != 0 {
+				t.Fatalf("the receiving daemon was started %d times while the hub was unstartable; want none", spawns)
+			}
+			p.startReceiving()
+			p.sending.clock.Advance(waits[1])
+			p.awaitEvents(p.sending, "remote-delivered", 1)
+			if spawns := p.sending.hubs.Spawns(hubPath); spawns != 0 {
+				t.Errorf("the receiving daemon was started %d times; want none, since it started itself", spawns)
+			}
+			resp := mustCall(t, p.client(p.receiving), creelengine.Request{Verb: creelengine.VerbRead})
+			if len(resp.Messages) != 1 || resp.Messages[0].Body != "waits for its own daemon" {
+				t.Errorf("the receiver read %+v; want the delivered message", resp.Messages)
+			}
+		}},
 		{"ARefusalReturnsAtOnceSendsOneNoticeAndEndsAWaitReplyAsReturned", func(t *testing.T, p *hubPair) {
 			p.unpark()
 			p.startSending()

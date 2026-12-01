@@ -36,7 +36,7 @@ type deps struct {
 	locate func() (file, lock string, ok bool, err error)
 	// hostName returns the hostname rule's name of this host.
 	hostName func() (string, error)
-	// hubs returns the paths of the hubs a sweep reaches through the machine record.
+	// hubs returns the paths of the hubs a sweep reaches through the records of hubs.
 	hubs func() ([]string, error)
 	// cwdHub returns the hub the directory lies in, and false when it lies in none.
 	cwdHub func(dir string) (string, bool)
@@ -54,9 +54,9 @@ type deps struct {
 	newID func() (string, error)
 	// references lists the records of the hub at hub that still name name.
 	references func(hub, name string) ([]formerReference, error)
-	// liveHubEntries lists the hubs the machine record lists as live, with their shortnames.
+	// liveHubEntries lists the hubs the records of hubs list as live, with their shortnames.
 	liveHubEntries func() ([]hubregistry.Entry, error)
-	// lookupHub returns the path of the one hub the machine record holds under shortname.
+	// lookupHub returns the path of the one hub the records of hubs hold under shortname.
 	lookupHub func(shortname string) (string, error)
 	// hubStart returns the prime of the hub at hub and the start deps over it, whose owner reads go through the registry.
 	hubStart func(hub string) (*lymcwd.Location, dobbyengine.StartDeps, error)

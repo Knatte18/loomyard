@@ -43,6 +43,9 @@ func startNoticeOrch(t *testing.T, h *hubforge.Hub) {
 	if err != nil {
 		t.Fatalf("CreelGeometry() = %v; want nil", err)
 	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v; want nil", err)
+	}
 	receiver := geometry.Shortname + ":orch-held"
 	if err := orchengine.SaveState(orchcli.PrimePaths(h.Location), orchengine.State{Phase: orchengine.PhaseIdle, Strand: "g1"}); err != nil {
 		t.Fatalf("orchengine.SaveState() = %v; want nil", err)

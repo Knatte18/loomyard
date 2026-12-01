@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"sync"
@@ -146,20 +145,26 @@ func wireProduction(c *slackCLI, location *lymcwd.Location) error {
 	return nil
 }
 
-// liveHubGeometries lists the Slack geometry of each hub the machine record of hubs lists as live.
-// A failed read of the record keeps its own message in the chain, and a hub whose geometry fails is named by its path.
+// liveHubGeometries lists the Slack geometry of each hub the records of hubs list as live.
+// Each geometry uses the shortname its entry holds.
+// The records already settled each shortname, so no hub's Bolt record is read.
+// A failed read of the records keeps its own message in the chain, and a hub whose geometry fails is named by its path.
 func liveHubGeometries() ([]slackengine.Geometry, error) {
 	dir, err := standalonestate.UserStateDir()
 	if err != nil {
-		return nil, fmt.Errorf("slack: find the directory of the machine record of hubs: %w", err)
+		return nil, fmt.Errorf("slack: find the directory of the records of hubs: %w", err)
 	}
-	entries, err := hubregistry.Live(dir)
+	records, err := hubregistry.Open(dir)
 	if err != nil {
-		return nil, fmt.Errorf("slack: read the machine record of hubs %s: %w", filepath.Join(dir, hubregistry.RecordFileName), err)
+		return nil, fmt.Errorf("slack: %w", err)
+	}
+	entries, err := records.Live()
+	if err != nil {
+		return nil, fmt.Errorf("slack: read the records of hubs in %s: %w", hubregistry.HubDir(dir), err)
 	}
 	geometries := make([]slackengine.Geometry, 0, len(entries))
 	for _, entry := range entries {
-		geom, err := hubgeom.SlackGeometry(entry.HubPath)
+		geom, err := hubgeom.SlackGeometryOf(entry.HubPath, entry.Shortname)
 		if err != nil {
 			return nil, fmt.Errorf("slack: build the Slack geometry of the hub at %s: %w", entry.HubPath, err)
 		}

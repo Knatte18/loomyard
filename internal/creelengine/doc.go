@@ -25,8 +25,21 @@
 // One daemon serves a hub,
 // and any verb that finds none down starts it detached with `lym creel daemon --hub-path <hub>`.
 // Run takes a single-instance lock on Geometry.LockPath and returns ErrDaemonRunning when another daemon holds it.
-// The socket sits in the user's lymtemp root and is named creel-<shortname>-<h>.sock;
+// The socket is creel.sock alone in the hub's directory <shortname>-<h> under the creel root of the host's lymtemp root;
 // <h> is the first eight hex digits of the hub path's hash, so two hubs sharing a shortname never meet.
+// A daemon of an older binary binds another path and holds the hub's lock until its binary-replaced poll,
+// so a daemon that finds the lock held while none answers on its own socket waits up to Options.LockWait for it.
+// Inside an area the daemon takes its socket path from the host-written area registry, through the Geometry it is told.
+//
+// # Peers inside an area
+//
+// Options.OtherArea applies the inside test to a peer's pid.
+// A peer it puts inside another hub's area is served deliver and confirm alone.
+// So is a peer whose process cannot be read or exited before the daemon read it.
+// The daemon holds the peer's process by its SO_PEERPIDFD and polls it after every read of the peer's /proc entries,
+// so a pid reused after the sender exits never stands for it; a kernel that hands out no pidfd skips the poll.
+// The outbound worker starts a receiving hub's daemon only when the told HubDirectory reports it Startable:
+// inside an area it never starts another hub's, and outside one it never starts an area hub's, and it retries meanwhile.
 // The protocol is JSON lines: a request line, and one or more response lines.
 // Every response carries the hub path, and the client refuses a socket that answers for another hub.
 // A waiting verb gets a pending response with its id at once and its outcome as a later response.

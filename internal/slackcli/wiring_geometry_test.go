@@ -49,7 +49,8 @@ func TestLiveHubGeometries(t *testing.T) {
 		if err := fabricengine.WriteShortname(boltDir, "hub"); err != nil {
 			t.Fatalf("WriteShortname() = %v", err)
 		}
-		if err := hubregistry.Record(stateDir, hubPath, "hub", time.Now()); err != nil {
+		records := hubregistry.Records{StateDir: stateDir, AreaOff: func(string) (bool, error) { return true, nil }}
+		if err := records.Record(hubregistry.Entry{HubPath: hubPath, Shortname: "hub", RecordedAt: time.Now()}); err != nil {
 			t.Fatalf("Record() = %v", err)
 		}
 		return stateDir, hubPath
@@ -65,12 +66,12 @@ func TestLiveHubGeometries(t *testing.T) {
 
 	t.Run("AnUnreadableRecordIsRefusedNamingItsPathAndWrappingTheReadError", func(t *testing.T) {
 		stateDir, _ := machineWithHub(t)
-		recordPath := filepath.Join(stateDir, hubregistry.RecordFileName)
+		recordPath := filepath.Join(hubregistry.HubDir(stateDir), hubregistry.RecordFileName)
 		if err := os.WriteFile(recordPath, []byte("not json"), 0o644); err != nil {
 			t.Fatalf("WriteFile(%q) = %v", recordPath, err)
 		}
 		got, err := liveHubGeometries()
-		wantNaming := "read the machine record of hubs " + recordPath
+		wantNaming := "the record of hubs " + recordPath
 		if err == nil || !strings.Contains(err.Error(), wantNaming) || !errors.Is(err, state.ErrDecode) {
 			t.Errorf("liveHubGeometries() = (%+v, %v); want an error containing %q and wrapping state.ErrDecode", got, err, wantNaming)
 		}

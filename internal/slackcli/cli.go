@@ -337,12 +337,12 @@ func replacesToken(stored, token string) bool {
 	return stored != "" && stored != token
 }
 
-// endLiveRelays ends the relay of each hub the machine record lists.
+// endLiveRelays ends the relay of each hub the records of hubs list.
 // When every relay ended, it names those hubs under relays_ended in fields.
 // The tokens are stored by now, so every refusal says so and names how to bring the relays back.
 // A hub whose relay will not end does not stop the others from being ended;
 // the one refusal names every hub not ended with its error, and every hub ended.
-// The bound: a hub absent from the machine record keeps its older relay until its own `lym slack stop`.
+// The bound: a hub absent from the records of hubs keeps its older relay until its own `lym slack stop`.
 func (c *slackCLI) endLiveRelays(fields map[string]any) error {
 	hubs, err := c.liveHubs()
 	if err != nil {

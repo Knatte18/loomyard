@@ -55,7 +55,12 @@ func otherHubBoltDirs(hubPath string) []string {
 // It leaves out the hub at hubPath.
 // A record that cannot be read is logged and lists none.
 func otherHubBoltDirsIn(registryDir, hubPath string) []string {
-	entries, err := hubregistry.Live(registryDir)
+	records, err := hubregistry.Open(registryDir)
+	if err != nil {
+		logger.Warn("reed: the records of hubs cannot be opened; other hubs' windows take no zone", "error", err)
+		return nil
+	}
+	entries, err := records.Live()
 	if err != nil {
 		logger.Warn("reed: the machine record of hubs is unreadable; other hubs' windows take no zone", "error", err)
 		return nil

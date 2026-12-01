@@ -29,14 +29,15 @@ type Geometry struct {
 	FlagDir string
 }
 
-// socketHashHexLen is how many hex digits of the hub path's hash the socket name carries.
+// socketHashHexLen is how many hex digits of the hub path's hash the socket directory's name carries.
 const socketHashHexLen = 8
 
-// SocketName returns the file name of a hub's daemon socket, creel-<shortname>-<h>.sock.
-// <h> is the first 8 hex digits of the SHA-256 of hubPath, so two hubs sharing a shortname get different sockets.
-func SocketName(shortname, hubPath string) string {
+// SocketDirName returns the name of a hub's directory under the creel root, <shortname>-<h>.
+// The directory holds the hub's socket alone.
+// <h> is the first 8 hex digits of the SHA-256 of hubPath, so two hubs sharing a shortname get different directories.
+func SocketDirName(shortname, hubPath string) string {
 	sum := sha256.Sum256([]byte(hubPath))
-	return "creel-" + shortname + "-" + hex.EncodeToString(sum[:])[:socketHashHexLen] + ".sock"
+	return shortname + "-" + hex.EncodeToString(sum[:])[:socketHashHexLen]
 }
 
 // Clock is the time seam: every wait and timestamp of the engine goes through it, so a test never waits out an interval.

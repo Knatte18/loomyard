@@ -30,7 +30,7 @@ func SlackMachine() (slackengine.MachinePaths, error) {
 	}, nil
 }
 
-// SlackGeometry builds the slackengine.Geometry of the hub at hubPath.
+// SlackGeometry builds the slackengine.Geometry of the hub at hubPath under the shortname its Bolt record holds.
 // A hub with no recorded shortname is an error.
 // The machine's own files come from SlackMachine, and its errors are returned as they are.
 // A machine whose name cannot be read is an error, which is machinename.Name's own.
@@ -39,6 +39,15 @@ func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 	if err != nil {
 		return slackengine.Geometry{}, err
 	}
+	return SlackGeometryOf(hubPath, creel.Shortname)
+}
+
+// SlackGeometryOf builds the slackengine.Geometry of the hub at hubPath under shortname.
+// The caller took the shortname from a record.
+// It reads no Bolt record.
+// The machine's own files come from SlackMachine, and its errors are returned as they are.
+// A machine whose name cannot be read is an error, which is machinename.Name's own.
+func SlackGeometryOf(hubPath, shortname string) (slackengine.Geometry, error) {
 	machinePaths, err := SlackMachine()
 	if err != nil {
 		return slackengine.Geometry{}, err
@@ -54,7 +63,7 @@ func SlackGeometry(hubPath string) (slackengine.Geometry, error) {
 	dir := filepath.Join(fabriclayout.HubScratchDir(hubPath), lymdirs.SlackDirName)
 	return slackengine.Geometry{
 		HubPath:        hubPath,
-		Shortname:      creel.Shortname,
+		Shortname:      shortname,
 		Machine:        machine,
 		Dir:            dir,
 		TokenPath:      machinePaths.TokenPath,

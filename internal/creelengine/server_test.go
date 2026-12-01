@@ -49,6 +49,8 @@ type rig struct {
 	hubs *creelfake.Hubs
 	// goos, when set before start, is the platform the daemon runs on in place of the host's.
 	goos string
+	// otherArea, when set before start, is the daemon's answer to whether a peer is inside another hub's area.
+	otherArea func(pid int) (bool, error)
 }
 
 // newRig returns a rig over a socket in the process run directory.
@@ -103,7 +105,48 @@ func (r *rig) options(ready func()) creelengine.Options {
 	if r.goos != "" {
 		opts.GOOS = r.goos
 	}
+	if r.otherArea != nil {
+		opts.OtherArea = r.otherArea
+	}
 	return opts
+}
+
+// lockWaitBound is a LockWait only a failing test reaches.
+const lockWaitBound = time.Minute
+
+// optionsOn returns the rig's options with the socket at socket and the lock wait set to wait.
+// Its poll never reports the binary replaced, so a daemon over it outlives the rig's own replaced flag.
+func (r *rig) optionsOn(socket string, wait time.Duration, ready func()) creelengine.Options {
+	opts := r.options(ready)
+	opts.Geometry.SocketPath = socket
+	opts.LockWait = wait
+	opts.Replaced = nil
+	return opts
+}
+
+// runInBackground runs a daemon over opts and ends it at cleanup; the caller reaches it through ended or stop.
+func runInBackground(t *testing.T, opts creelengine.Options) *running {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	daemon := &running{cancel: cancel, done: make(chan error, 1)}
+	go func() { daemon.done <- creelengine.Run(ctx, opts) }()
+	t.Cleanup(func() { _ = daemon.stop() })
+	return daemon
+}
+
+// ended waits for the daemon's Run to return on its own and returns what it returned.
+// The real-time deadline only bounds a failing test.
+func (d *running) ended(t *testing.T) error {
+	t.Helper()
+	select {
+	case err := <-d.done:
+		d.err = err
+		d.once.Do(func() {})
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return")
+		return nil
+	}
 }
 
 // running is one daemon started by a rig.
@@ -943,6 +986,49 @@ func TestDaemon_Protocol(t *testing.T) {
 				t.Errorf("non-waiting call = %+v, %v; want ErrWaitTimeout at the timeout", got.resp, got.err)
 			}
 		}},
+		{"APeerInsideTheAreaOfAnotherHubIsRefusedEveryVerbButDeliverAndConfirmAndNothingIsJournaled", false, linuxOnly(func(t *testing.T, r *rig) {
+			// Only Linux tells the daemon the peer's process.
+			r.otherArea = func(int) (bool, error) { return true, nil }
+			r.start()
+			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
+			for _, req := range []creelengine.Request{
+				{Verb: creelengine.VerbLog},
+				{Verb: creelengine.VerbInbox},
+				{Verb: creelengine.VerbPost, Receiver: beta, Text: "refused"},
+			} {
+				got := result(t, callAsync(c, req, 0))
+				if got.err == nil || !strings.Contains(got.err.Error(), "inside the area of another hub") {
+					t.Errorf("Call(%s) = %+v, %v; want a refusal naming the area of another hub", req.Verb, got.resp, got.err)
+				}
+			}
+			if text := journalText(t, r.geom); strings.Contains(text, `"event":"posted"`) {
+				t.Errorf("the journal holds %q; want no post from a refused peer", text)
+			}
+		})},
+		{"APeerWhoseProcessCannotBeReadIsRefused", false, linuxOnly(func(t *testing.T, r *rig) {
+			// Only Linux tells the daemon the peer's process.
+			r.otherArea = func(int) (bool, error) { return false, errors.New("no such process") }
+			r.start()
+			c := r.client(externalClaim(), nil, creelfake.NewClock(epoch))
+			got := result(t, callAsync(c, creelengine.Request{Verb: creelengine.VerbLog}, 0))
+			if got.err == nil || !strings.Contains(got.err.Error(), "cannot be read") || !strings.Contains(got.err.Error(), "no such process") {
+				t.Errorf("Call(log) = %+v, %v; want a refusal that the process cannot be read, with the cause", got.resp, got.err)
+			}
+		})},
+		{"APeerInsideTheAreaOfAnotherHubStillGetsItsOwnAnswerToDeliverAndConfirm", false, func(t *testing.T, r *rig) {
+			r.otherArea = func(int) (bool, error) { return true, nil }
+			r.start()
+			for _, verb := range []string{creelengine.VerbDeliver, creelengine.VerbConfirm} {
+				line, err := json.Marshal(creelengine.Request{Verb: verb, Mail: &creelengine.HubMail{SendingID: 1, Sender: "lyt:orch", Receiver: beta, Posted: epoch, Body: "hi"}})
+				if err != nil {
+					t.Fatalf("marshal the %s: %v", verb, err)
+				}
+				resp := r.rawExchange(string(line))
+				if resp.OK || !strings.Contains(resp.Error, "serves no other hub") || strings.Contains(resp.Error, "inside the area") {
+					t.Errorf("%s from a peer inside another hub's area answered %+v; want the answer of a daemon with no hub directory", verb, resp)
+				}
+			}
+		}},
 	}
 	for _, tt := range tests {
 		if tt.run == nil {
@@ -1599,6 +1685,51 @@ func TestDaemon_Lifecycle(t *testing.T) {
 			}
 			if accepted := fake.accepted.Load(); accepted != 1 {
 				t.Errorf("the fake accepted %d connections; want 1, the wait never resumed", accepted)
+			}
+		}},
+		{"ADaemonOfANewPlacementWaitsForTheOldDaemonsLockThenListensOnTheNewSocketAlone", func(t *testing.T, r *rig) {
+			old := r.start()
+			newSocket := filepath.Join(filepath.Dir(r.geom.SocketPath), "new.sock")
+			ready := make(chan struct{})
+			runInBackground(t, r.optionsOn(newSocket, lockWaitBound, func() { close(ready) }))
+			select {
+			case <-ready:
+				t.Fatal("the new daemon listened while the old one held the lock")
+			default:
+			}
+			r.replaced.Store(true)
+			r.pollClock.Advance(time.Second)
+			if err := old.stop(); err != nil {
+				t.Fatalf("the old daemon returned %v; want nil on a replaced binary", err)
+			}
+			select {
+			case <-ready:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the new daemon did not listen once the old one ended")
+			}
+			moved := r.geom
+			moved.SocketPath = newSocket
+			answer := mustCall(t, creelengine.NewClient(moved, externalClaim(), nil, creelfake.NewClock(epoch)), creelengine.Request{Verb: creelengine.VerbLog})
+			if !answer.OK {
+				t.Errorf("Call(log) on the new socket = %+v; want an answer", answer)
+			}
+			if conn, err := net.Dial("unix", r.geom.SocketPath); err == nil {
+				_ = conn.Close()
+				t.Errorf("a dial on the old socket %s connected; want it refused", r.geom.SocketPath)
+			}
+		}},
+		{"ADaemonOfANewPlacementWithNoLockWaitReturnsErrDaemonRunningAtOnce", func(t *testing.T, r *rig) {
+			r.start()
+			second := runInBackground(t, r.optionsOn(filepath.Join(filepath.Dir(r.geom.SocketPath), "new.sock"), 0, nil))
+			if err := second.ended(t); !errors.Is(err, creelengine.ErrDaemonRunning) {
+				t.Errorf("Run = %v; want ErrDaemonRunning with no lock wait", err)
+			}
+		}},
+		{"ADaemonAnsweringOnTheSocketItselfReturnsErrDaemonRunningWithoutWaitingForTheLock", func(t *testing.T, r *rig) {
+			r.start()
+			second := runInBackground(t, r.optionsOn(r.geom.SocketPath, lockWaitBound, nil))
+			if err := second.ended(t); !errors.Is(err, creelengine.ErrDaemonRunning) {
+				t.Errorf("Run = %v; want ErrDaemonRunning at once, since a daemon answers on its socket", err)
 			}
 		}},
 	}

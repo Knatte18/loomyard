@@ -26,6 +26,9 @@ const (
 	requestReadTimeout = 30 * time.Second
 	// ackReadTimeout bounds how long a reading client may take to acknowledge the messages it was handed.
 	ackReadTimeout = 30 * time.Second
+	// PlacementLockWait is how long a daemon waits for the hub's lock when no daemon answers on its socket.
+	// A daemon of an older binary binds another socket path and holds the lock until its binary-replaced poll.
+	PlacementLockWait = 2 * pollInterval
 )
 
 // Options configures Run with the hub's geometry, its delivery and its clock, and with optional hooks the daemon calls.
@@ -38,6 +41,13 @@ type Options struct {
 	ParentPID func(pid int) (parent int, ok bool)
 	// GOOS is the platform the daemon runs on; only "linux" resolves identity from process ancestry.
 	GOOS string
+	// OtherArea reports whether a process is inside the area of a hub other than this daemon's.
+	// An error means the process cannot be read, a process that is gone included.
+	// Such a peer, and one OtherArea reports inside another hub's area, is served deliver and confirm alone.
+	// When nil, no peer is inside another hub's area.
+	OtherArea func(pid int) (bool, error)
+	// LockWait is how long Run waits for a held hub lock while no daemon answers on the socket; zero waits not at all.
+	LockWait time.Duration
 	// PollClock times the daemon's poll in place of Clock; nil means Clock times it.
 	// A test sets it to step the poll apart from the delivery's waits.
 	PollClock Clock
@@ -58,6 +68,7 @@ type Options struct {
 
 // Run serves the hub until ctx ends or its binary is replaced, then returns nil.
 // It returns ErrDaemonRunning when another daemon holds the hub's lock.
+// While no daemon answers on the socket, it first waits up to opts.LockWait for the lock.
 // On a replaced binary it starts no new send.
 // It waits for the sends in flight and journals their outcomes, closes its listener and releases the lock.
 func Run(ctx context.Context, opts Options) error {
@@ -74,12 +85,9 @@ func Run(ctx context.Context, opts Options) error {
 	if err := os.MkdirAll(geom.StateDir, 0o755); err != nil {
 		return fmt.Errorf("creel: create %s: %w", geom.StateDir, err)
 	}
-	held, acquired, err := lock.TryAcquireWriteLock(geom.LockPath)
+	held, err := takeDaemonLock(geom, opts.LockWait)
 	if err != nil {
-		return fmt.Errorf("creel: take the daemon lock: %w", err)
-	}
-	if !acquired {
-		return ErrDaemonRunning
+		return err
 	}
 	defer func() { _ = held.Release() }()
 
@@ -123,6 +131,41 @@ func Run(ctx context.Context, opts Options) error {
 	return nil
 }
 
+// takeDaemonLock takes the hub's single-instance lock, and returns ErrDaemonRunning when another daemon keeps it.
+// A held lock with a daemon answering on the socket is that daemon's.
+// A held lock with none answering may be a daemon of an older binary, bound at another socket path,
+// so the lock is waited for up to wait before the start counts as lost.
+func takeDaemonLock(geom Geometry, wait time.Duration) (*lock.FileLock, error) {
+	held, acquired, err := lock.TryAcquireWriteLock(geom.LockPath)
+	if err != nil {
+		return nil, fmt.Errorf("creel: take the daemon lock: %w", err)
+	}
+	if acquired {
+		return held, nil
+	}
+	if wait <= 0 || socketAnswers(geom.SocketPath) {
+		return nil, ErrDaemonRunning
+	}
+	held, acquired, err = lock.AcquireWriteLockWithin(geom.LockPath, wait)
+	if err != nil {
+		return nil, fmt.Errorf("creel: take the daemon lock: %w", err)
+	}
+	if !acquired {
+		return nil, ErrDaemonRunning
+	}
+	return held, nil
+}
+
+// socketAnswers reports whether a listener accepts a connection on the socket at path; it closes the connection at once.
+func socketAnswers(path string) bool {
+	conn, err := net.Dial("unix", path)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
 // removeUnansweredSocket removes a socket file no listener answers.
 // It dials the path, and only on a refusal re-stats and removes the same file,
 // so a daemon that just bound is never unlinked.
@@ -137,8 +180,7 @@ func removeUnansweredSocket(path string) error {
 	if first.Mode()&os.ModeSocket == 0 {
 		return fmt.Errorf("creel: %s exists and is not a socket", path)
 	}
-	if conn, err := net.Dial("unix", path); err == nil {
-		_ = conn.Close()
+	if socketAnswers(path) {
 		return fmt.Errorf("creel: a daemon already answers on %s", path)
 	}
 	second, err := os.Lstat(path)
@@ -243,13 +285,47 @@ func (d *daemon) serve(conn *net.UnixConn) {
 }
 
 // resolve decides who sent the request from the connecting peer and its claim.
+// It refuses a peer inside another hub's area and one whose process cannot be read.
+// It also refuses one whose process exited before the daemon read it, reaped or not.
+// The exit is polled after every read of the peer's process, so a pid reused since never stands for the peer.
 func (d *daemon) resolve(conn *net.UnixConn, req Request) (Sender, error) {
-	pid, err := peerPID(conn)
+	peer, err := readPeer(conn)
 	if err != nil {
 		return Sender{}, err
 	}
+	defer peer.close()
+	if err := d.refuseOtherArea(peer.pid, req.Verb); err != nil {
+		return Sender{}, err
+	}
 	strands, strandsErr := d.opts.Delivery.Strands()
-	return resolveSender(pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.GOOS)
+	sender, err := resolveSender(peer.pid, req.Claim, d.opts.Geometry.Shortname, strands, strandsErr, d.opts.ParentPID, d.opts.GOOS)
+	if err != nil {
+		return Sender{}, err
+	}
+	gone, err := peer.gone()
+	if err != nil {
+		return Sender{}, fmt.Errorf("creel: the calling process %d cannot be told alive (%w), so only %s and %s are served to it; nothing was done", peer.pid, err, VerbDeliver, VerbConfirm)
+	}
+	if gone {
+		return Sender{}, fmt.Errorf("creel: the calling process %d exited before its %s was read, so only %s and %s are served to it; nothing was done", peer.pid, req.Verb, VerbDeliver, VerbConfirm)
+	}
+	return sender, nil
+}
+
+// refuseOtherArea refuses verb from the peer pid when it is inside another hub's area or cannot be read.
+// A pid of 0, where the platform cannot tell the peer, is never refused.
+func (d *daemon) refuseOtherArea(pid int, verb string) error {
+	if d.opts.OtherArea == nil || pid <= 0 {
+		return nil
+	}
+	other, err := d.opts.OtherArea(pid)
+	if err != nil {
+		return fmt.Errorf("creel: the calling process %d cannot be read (%w), so only %s and %s are served to it; nothing was done", pid, err, VerbDeliver, VerbConfirm)
+	}
+	if other {
+		return fmt.Errorf("creel: the calling process %d runs inside the area of another hub, so only %s and %s are served to it, and %s is refused; way forward: post to %s through the creel daemon of the caller's own hub", pid, VerbDeliver, VerbConfirm, verb, d.opts.Geometry.Shortname+":orch")
+	}
+	return nil
 }
 
 // write sends one response line carrying the hub path.

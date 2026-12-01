@@ -453,7 +453,7 @@ func TestCreelGeometry(t *testing.T) {
 		StateDir:      stateDir,
 		JournalDir:    filepath.Join(stateDir, "journal"),
 		LockPath:      filepath.Join(stateDir, "daemon.lock"),
-		SocketPath:    filepath.Join(tempRoot, creelengine.SocketName("abc", hub)),
+		SocketPath:    filepath.Join(tempRoot, "creel", creelengine.SocketDirName("abc", hub), "creel.sock"),
 		DaemonLogPath: filepath.Join(stateDir, "daemon.log"),
 		FlagDir:       filepath.Join(stateDir, lymdirs.CreelFlagDirName),
 	}
@@ -475,8 +475,11 @@ func TestCreelGeometry(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreelGeometry(%q) = %v", other, err)
 	}
-	if otherGeometry.SocketPath == got.SocketPath {
-		t.Errorf("two hubs of one shortname share socket path %q", got.SocketPath)
+	if otherGeometry.SocketPath == got.SocketPath || filepath.Dir(otherGeometry.SocketPath) == filepath.Dir(got.SocketPath) {
+		t.Errorf("two hubs of one shortname share socket path %q or its directory", got.SocketPath)
+	}
+	if dirName := filepath.Base(filepath.Dir(got.SocketPath)); !strings.HasPrefix(dirName, "abc-") || len(dirName) != len("abc-")+8 {
+		t.Errorf("CreelGeometry(%q) socket directory = %q; want the shortname, a dash and 8 hex digits", hub, dirName)
 	}
 
 	bare := newHub(t, "c-LYMHUB", "")

@@ -23,12 +23,12 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/orchroute"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/preflight"
@@ -224,11 +224,7 @@ func hubClient(ctx context.Context) (*creelengine.Client, error) {
 	if mode != preflight.ModeHub {
 		return nil, errors.New("creel needs a hub, and this directory is not in one; way forward: run the verb from a worktree of a lym hub")
 	}
-	root, err := lymtemp.ProcessRoot()
-	if err != nil {
-		return nil, fmt.Errorf("open the lymtemp root: %w", err)
-	}
-	geometry, err := hubgeom.CreelGeometry(location.HubPath, root.Path())
+	geometry, _, err := hubGeometry(location.HubPath)
 	if err != nil {
 		return nil, err
 	}
@@ -1034,26 +1030,29 @@ func runDaemon(ctx context.Context, hubPath string, stderr io.Writer) error {
 	return err
 }
 
-// serveDaemon resolves the hub's geometry and runs the engine's daemon over it.
+// serveDaemon resolves the hub's geometry, creates its socket directory and runs the engine's daemon over it.
+// The daemon serves only deliver and confirm to a peer inside another hub's area.
 func serveDaemon(ctx context.Context, hubPath string) error {
-	root, err := lymtemp.ProcessRoot()
-	if err != nil {
-		return fmt.Errorf("open the lymtemp root: %w", err)
-	}
-	geometry, err := hubgeom.CreelGeometry(hubPath, root.Path())
+	geometry, tempRoot, err := hubGeometry(hubPath)
 	if err != nil {
 		return err
 	}
+	if err := hubgeom.MakeCreelSocketDir(geometry.SocketPath); err != nil {
+		return err
+	}
+	hubKey := areaengine.HubKey(hubPath)
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return creelengine.Run(ctx, creelengine.Options{
 		Geometry:  geometry,
 		Delivery:  NewHubDelivery(hubPath, reedengine.Outside{}),
-		Hubs:      daemonHubs(hubPath, geometry.Shortname, root.Path()),
+		Hubs:      daemonHubs(geometry, tempRoot),
 		Bridge:    newSlackBridge(hubPath),
 		Clock:     realClock{},
 		ParentPID: proc.ParentPID,
 		GOOS:      runtime.GOOS,
 		Replaced:  selfexec.New().Replaced,
+		OtherArea: func(pid int) (bool, error) { return areaengine.HostProc().InsideOtherArea(pid, hubKey) },
+		LockWait:  creelengine.PlacementLockWait,
 	})
 }

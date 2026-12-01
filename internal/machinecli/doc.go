@@ -16,7 +16,7 @@
 // # Start
 //
 // `lym machine start [<shortname>]` brings back what this machine owns, from any directory.
-// It reaches every hub hubregistry.Live lists, or the one hub hubregistry.Lookup resolves for shortname.
+// It reaches every hub the records of hubs list as live, or the one hub they resolve for shortname.
 // Per hub it pulls the board, then reads the owners and the hold from the local board.
 // A prime or beam another machine owns is skipped, naming that machine and `lym adopt`.
 // One with no recorded owner is skipped too, since dobbyengine.EnsureLive would claim a prime with none.
@@ -43,7 +43,8 @@
 // It keeps the desktop launchers internal/desktoplauncher writes.
 // A hub's launcher is added while dobbyengine.OwnsAnything reads that this machine owns anything in the hub.
 // It is removed once this machine owns nothing there.
-// The launcher of a hub hubregistry.Live no longer lists is removed, and the all-hubs launcher goes with the last hub's.
+// The launcher of a hub the records of hubs no longer list is removed.
+// The all-hubs launcher goes with the last hub's.
 // A pull that fails, a window, a workspace or a launcher that does not open or write is a warning.
 // A hub that does not read and a worktree that does not start make the verb exit non-zero, and the other hubs go on.
 // The verb writes no tracked record.

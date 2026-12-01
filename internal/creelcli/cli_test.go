@@ -2,6 +2,7 @@
 // The daemon runs in process on a fake delivery and fake clocks.
 // The rows set the strand name in the environment and replace the package's client seam.
 // That seam is process-global state, so the test does not run in parallel.
+// It also holds the tier1 test of the hub directory's recorded repository, which needs a git repository.
 
 package creelcli
 
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
+	"github.com/Knatte18/loomyard/internal/areaengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/creelengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -56,6 +58,33 @@ var epoch = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 func isProbeWait(d time.Duration) bool { return d <= 8*time.Second }
 
 func isSweepWait(d time.Duration) bool { return d > 8*time.Second && d <= 50*time.Second }
+
+// TestHubDirectoryRecordsRepository covers that Record writes the repository the hub's origin remote names.
+// It needs a git repository, so it runs at tier1.
+// It reads the package's client seam, which is process-global state, so it does not run in parallel.
+func TestHubDirectoryRecordsRepository(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	root, registry := t.TempDir(), t.TempDir()
+	hub := newShortnameHub(t, root, "other", "xx")
+	prime := filepath.Join(hub, filepath.Base(hub))
+	if err := os.MkdirAll(prime, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v", prime, err)
+	}
+	gitkit.Git(t, prime, "init", "-b", "main")
+	gitkit.Git(t, prime, "remote", "add", "origin", "git@github.com:Owner/Repo.git")
+	own := creelengine.Geometry{HubPath: hub, Shortname: "xx", SocketPath: "/tmp/creel/xx-1/creel.sock"}
+	if err := newHubDirectory(own, root, recordsOutside(registry), nil).Record(); err != nil {
+		t.Fatalf("Record() = %v", err)
+	}
+	entry, found, err := recordsOutside(registry).Find(hub)
+	if err != nil || !found {
+		t.Fatalf("Find(%q) = (%+v, %v, %v); want the recorded entry", hub, entry, found, err)
+	}
+	if entry.Repository != "Owner/Repo" {
+		t.Errorf("Find(%q).Repository = %q; want Owner/Repo", hub, entry.Repository)
+	}
+}
 
 // isChaseWait tells the chase timer's waits, from one minute to eight, from the workers' and the sweep's.
 func isChaseWait(d time.Duration) bool { return d >= time.Minute && d <= 8*time.Minute }
@@ -377,7 +406,10 @@ func (r *rig) startDaemon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProcessRoot() = %v", err)
 	}
-	hubs := daemonHubs(r.hub.Path, r.short, root.Path())
+	if err := hubgeom.MakeCreelSocketDir(r.geometry.SocketPath); err != nil {
+		t.Fatalf("MakeCreelSocketDir() = %v", err)
+	}
+	hubs := daemonHubs(r.geometry, root.Path())
 	ready := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -469,8 +501,10 @@ func TestCreelCLI(t *testing.T) {
 			if err != nil {
 				t.Fatalf("registryDir() = %v", err)
 			}
+			records := hubregistry.Records{StateDir: registry, AreaOff: func(string) (bool, error) { return true, nil }}
 			for _, other := range hubs {
-				if err := hubregistry.Record(registry, other.hub.Path, other.short, epoch); err != nil {
+				entry := hubregistry.Entry{HubPath: other.hub.Path, Shortname: other.short, SocketPath: other.geometry.SocketPath, RecordedAt: epoch}
+				if err := records.Record(entry); err != nil {
 					t.Fatalf("Record(%s) = %v", other.short, err)
 				}
 			}
@@ -520,6 +554,39 @@ func TestCreelCLI(t *testing.T) {
 			}
 		})
 
+		t.Run("an area hub is listed with the repository its area-registry entry holds", func(t *testing.T) {
+			r := newRig(t)
+			// The registry lists an area hub only while its area file exists, which the verb looks for under XDG_CONFIG_HOME.
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			areaHub := filepath.Join(t.TempDir(), "area-hub")
+			areaFile, err := areaengine.AreaFile(areaengine.HubKey(areaHub))
+			if err != nil {
+				t.Fatalf("AreaFile() = %v", err)
+			}
+			if err := os.MkdirAll(filepath.Dir(areaFile), 0o755); err != nil {
+				t.Fatalf("MkdirAll(%q) = %v", filepath.Dir(areaFile), err)
+			}
+			if err := os.WriteFile(areaFile, nil, 0o644); err != nil {
+				t.Fatalf("WriteFile(%q) = %v", areaFile, err)
+			}
+			registry, err := seam.registryDir()
+			if err != nil {
+				t.Fatalf("registryDir() = %v", err)
+			}
+			records, err := hubregistry.Open(registry)
+			if err != nil {
+				t.Fatalf("Open() = %v", err)
+			}
+			entry := hubregistry.Entry{HubPath: areaHub, Shortname: "ar", SocketPath: filepath.Join(t.TempDir(), "creel.sock"), Repository: "Owner/area-repo", RecordedAt: epoch}
+			if err := records.RecordArea(entry); err != nil {
+				t.Fatalf("RecordArea() = %v", err)
+			}
+			byName := listed(t, runCreel(r.cwd, "hubs"))
+			if got := byName["ar"]; got["hub_path"] != areaHub || got["repository"] != "Owner/area-repo" || got["daemon_answers"] != false {
+				t.Errorf("creel hubs entry of ar = %v; want the area hub at %s with the repository Owner/area-repo and no daemon answering", got, areaHub)
+			}
+		})
+
 		t.Run("a hub whose shortname record is gone is not listed", func(t *testing.T) {
 			r := newRig(t)
 			gone, kept := r.addHub(t, xx), r.addHub(t, yy)
@@ -540,7 +607,11 @@ func TestCreelCLI(t *testing.T) {
 		}{
 			{"a corrupt record is refused naming its path", func(t *testing.T, _ *rig) {
 				registry, _ := seam.registryDir()
-				if err := os.WriteFile(filepath.Join(registry, hubregistry.RecordFileName), []byte("{not json"), 0o644); err != nil {
+				hubDir := hubregistry.HubDir(registry)
+				if err := os.MkdirAll(hubDir, 0o755); err != nil {
+					t.Fatalf("MkdirAll(%q) = %v", hubDir, err)
+				}
+				if err := os.WriteFile(filepath.Join(hubDir, hubregistry.RecordFileName), []byte("{not json"), 0o644); err != nil {
 					t.Fatalf("WriteFile(record) = %v", err)
 				}
 			}, []string{hubregistry.RecordFileName, "way forward"}},
@@ -2139,6 +2210,9 @@ func TestCreelCLI(t *testing.T) {
 		}
 		for name, call := range calls {
 			r := newRig(t)
+			if err := hubgeom.MakeCreelSocketDir(r.geometry.SocketPath); err != nil {
+				t.Fatalf("%s: MakeCreelSocketDir() = %v", name, err)
+			}
 			listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: r.geometry.SocketPath, Net: "unix"})
 			if err != nil {
 				t.Fatalf("%s: listen: %v", name, err)

@@ -22,12 +22,18 @@ type HubDirectory interface {
 	// Any other error is a fault of reading the record.
 	Lookup(shortname string) (string, error)
 	// Geometry builds the geometry of the hub at hubPath.
+	// An area hub's geometry, and every hub's inside an area, comes from its record; any other hub's is derived.
 	Geometry(hubPath string) (Geometry, error)
 	// Spawn starts the daemon of the hub at hubPath, with its stderr appended to the log at logPath.
 	Spawn(hubPath, logPath string) (Spawn, error)
+	// Startable reports whether this daemon may start the daemon of the hub at hubPath.
+	// Inside an area it starts no other hub's daemon, and outside one it starts no area hub's;
+	// mail to such a hub waits for that hub to start its own.
+	Startable(hubPath string) bool
 	// TrustedHubs reads the repository names, owner/repo, of the hubs whose orch this hub obeys, at each call.
 	TrustedHubs() ([]string, error)
-	// RepositoryName answers the repository name, owner/repo, of the hub at hubPath, read from that hub's origin remote.
+	// RepositoryName answers the repository name, owner/repo, of the hub at hubPath.
+	// It is read from that hub's origin remote, or from its record for an area hub and for every hub inside an area.
 	// An error means the hub has no repository name, and its text says why.
 	RepositoryName(hubPath string) (string, error)
 }

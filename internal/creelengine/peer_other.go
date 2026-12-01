@@ -6,5 +6,16 @@ package creelengine
 
 import "net"
 
-// peerPID reports no peer: 0 means the platform cannot tell.
-func peerPID(*net.UnixConn) (int, error) { return 0, nil }
+// peerProcess is the process that connected to a connection; off Linux the platform cannot tell it.
+type peerProcess struct {
+	pid int
+}
+
+// readPeer reports no peer: pid 0 means the platform cannot tell.
+func readPeer(*net.UnixConn) (peerProcess, error) { return peerProcess{}, nil }
+
+// gone reports no exit, since the platform cannot tell one.
+func (peerProcess) gone() (bool, error) { return false, nil }
+
+// close has nothing to release.
+func (peerProcess) close() {}
