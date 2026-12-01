@@ -30,26 +30,39 @@ func FixerReplyPath(reportsDir string, fixer int) string {
 const journalReadsLabel = "Reads:"
 
 // JournalEntry returns the journal text of one attempt's report, which opens with the report's journal.
+// A `signature change:` line follows for each target built with another signature than its card declared,
+// so a later batch builds against what was built.
 // When the report lists reads, a `Reads:` list follows, with one bullet per file or span and what it holds.
 // A later batch reads a listed span directly instead of searching for it and reading whole files again.
 func JournalEntry(report runplan.Report) string {
-	text := strings.TrimRight(report.Journal, "\n")
-	if len(report.Reads) == 0 {
-		return text
+	var blocks []string
+	if text := strings.TrimRight(report.Journal, "\n"); text != "" {
+		blocks = append(blocks, text)
 	}
-	var lines []string
-	if text != "" {
-		lines = append(lines, text, "")
-	}
-	lines = append(lines, journalReadsLabel)
-	for _, read := range report.Reads {
-		span := "`" + oneLine(read.Path) + "`"
-		if read.Lines != "" {
-			span += " lines " + oneLine(read.Lines)
+	if len(report.SignatureChanges) > 0 {
+		lines := make([]string, len(report.SignatureChanges))
+		for i, change := range report.SignatureChanges {
+			lines[i] = "signature change: " + signatureChangeText(change)
 		}
-		lines = append(lines, fmt.Sprintf("- %s: %s", span, oneLine(read.Holds)))
+		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
-	return strings.Join(lines, "\n")
+	if len(report.Reads) > 0 {
+		lines := []string{journalReadsLabel}
+		for _, read := range report.Reads {
+			span := "`" + oneLine(read.Path) + "`"
+			if read.Lines != "" {
+				span += " lines " + oneLine(read.Lines)
+			}
+			lines = append(lines, fmt.Sprintf("- %s: %s", span, oneLine(read.Holds)))
+		}
+		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// signatureChangeText renders change as `<target>: <declared> -> <built> (<reason>)`, each field on one line.
+func signatureChangeText(change runplan.ReportSignatureChange) string {
+	return fmt.Sprintf("%s: %s -> %s (%s)", oneLine(change.Target), oneLine(change.Declared), oneLine(change.Built), oneLine(change.Reason))
 }
 
 // oneLine joins the words of value with single spaces,

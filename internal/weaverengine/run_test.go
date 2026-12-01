@@ -183,6 +183,25 @@ func TestRun(t *testing.T) {
 		})
 	}
 
+	t.Run("SummaryNamesTheSignatureChangesOfEveryAttempt", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		change := func(target string) []runplan.ReportSignatureChange {
+			return []runplan.ReportSignatureChange{{Target: target, Declared: "()", Built: "() error", Reason: "can fail"}}
+		}
+		fx.runner.scripts = []attemptScript{
+			{report: runplan.Report{Status: runplan.ReportStatusFailed, SignatureChanges: change("a#F")}},
+			{report: runplan.Report{SignatureChanges: change("a#G")}},
+		}
+
+		requireDone(t, mustRun(t, fx), 1)
+
+		want := "  - Signature changes: a#F: () -> () error (can fail); a#G: () -> () error (can fail)\n"
+		if summary := readFile(t, filepath.Join(fx.deps.Geom.RunDir, "summary.md")); !strings.Contains(summary, want) {
+			t.Errorf("summary.md lacks %q:\n%s", want, summary)
+		}
+	})
+
 	t.Run("DroppedCreateTargetSkipsItsDoneCheck", func(t *testing.T) {
 		t.Parallel()
 		const target = "internal/x/one.go"

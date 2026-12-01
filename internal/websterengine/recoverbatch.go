@@ -271,7 +271,8 @@ func rendersNewAmendment(prior *BatchState) bool {
 // The record counts the spawn in Recoveries unless a new amendment is rendered or prior waits on its parent.
 // The record carries HEAD at the spawn as RecoveryStartSHA.
 // It carries every rename the prior record's attempts recorded as EarlierRenames.
-// It carries their batch gates red on unrelated failures as EarlierBatchGates.
+// It carries their batch gates red on unrelated failures as EarlierBatchGates,
+// and their signature changes as EarlierSignatureChanges.
 // HEAD is read before anything is stopped or started, so a failed read starts nothing and counts nothing.
 func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prevDigest string, clk Clock) (*BatchState, error) {
 	number, slug := runplan.BatchIdentity(batch)
@@ -423,28 +424,42 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 	recoveryEngines[runState.SessionID] = runState.Engine
 
 	return &BatchState{
-		Slug:              slug,
-		Cards:             runplan.BatchCardIDs(batch),
-		CardHashes:        cardHashes,
-		AmendedCards:      amended,
-		ParentAnswers:     answers,
-		StartSHA:          start,
-		AuditWarnings:     priorWarnings,
-		SuspectPaths:      priorSuspects,
-		ForkTranscripts:   priorTranscripts,
-		Kind:              "recovery",
-		SpawnedAt:         clk.Now().UTC().Format(time.RFC3339),
-		StrandGUID:        run.StrandGUID(),
-		ShuttleRunDir:     runDir,
-		EventsPath:        runState.EventsPath,
-		EventsOffset:      runState.PromptOffset,
-		Recoveries:        recoveries,
-		RecoverySessions:  recoverySessions,
-		RecoveryEngines:   recoveryEngines,
-		RecoveryStartSHA:  head,
-		EarlierRenames:    recordedRenames(prior),
-		EarlierBatchGates: recordedBatchGates(prior),
+		Slug:                    slug,
+		Cards:                   runplan.BatchCardIDs(batch),
+		CardHashes:              cardHashes,
+		AmendedCards:            amended,
+		ParentAnswers:           answers,
+		StartSHA:                start,
+		AuditWarnings:           priorWarnings,
+		SuspectPaths:            priorSuspects,
+		ForkTranscripts:         priorTranscripts,
+		Kind:                    "recovery",
+		SpawnedAt:               clk.Now().UTC().Format(time.RFC3339),
+		StrandGUID:              run.StrandGUID(),
+		ShuttleRunDir:           runDir,
+		EventsPath:              runState.EventsPath,
+		EventsOffset:            runState.PromptOffset,
+		Recoveries:              recoveries,
+		RecoverySessions:        recoverySessions,
+		RecoveryEngines:         recoveryEngines,
+		RecoveryStartSHA:        head,
+		EarlierRenames:          recordedRenames(prior),
+		EarlierSignatureChanges: recordedSignatureChanges(prior),
+		EarlierBatchGates:       recordedBatchGates(prior),
 	}, nil
+}
+
+// recordedSignatureChanges returns every signature change bs's attempts reported, one per target:
+// those its record carries from earlier attempts, then those its own digest lists.
+// A waiting digest's changes count too, since that attempt's commits stand.
+func recordedSignatureChanges(bs *BatchState) []ReportSignatureChange {
+	if bs == nil {
+		return nil
+	}
+	if bs.Digest == nil {
+		return bs.EarlierSignatureChanges
+	}
+	return runplan.MergeSignatureChanges(bs.EarlierSignatureChanges, bs.Digest.SignatureChanges)
 }
 
 // recordedBatchGates returns every batch gate red on unrelated failures that bs's attempts reported, oldest first:
@@ -598,7 +613,7 @@ func RecoverSpawnOrAttach(deps RecoverDeps, batchNumber int, clk Clock) (bs *Bat
 		}
 	}
 	if prior != nil && prior.Recoveries >= maxRecoveries && !rendersNewAmendment(prior) && !waitsOnParent(prior) {
-		return nil, false, fmt.Errorf("%w: batch %02d has had %d recoveries; %s", ErrRecoveryExhausted, batchNumber, prior.Recoveries, exhaustedRecoveryWayForward(batchNumber))
+		return nil, false, fmt.Errorf("%w: batch %02d has had %d recoveries%s; %s", ErrRecoveryExhausted, batchNumber, prior.Recoveries, lastFailureClause(prior), exhaustedRecoveryWayForward(batchNumber))
 	}
 	if prior != nil && prior.Terminal && prior.Status == DigestStatusFailed && allReadOnlyFabricReferences(prior.Uncheckable, deps.ReadOnly) {
 		// An evidence failure returns the wrap unchanged: its way forward names this verb for the re-run.
@@ -663,6 +678,16 @@ func RecoverSpawnOrAttach(deps RecoverDeps, batchNumber int, clk Clock) (bs *Bat
 	deps.State.Batches[batchNumber] = fresh
 	deps.State.CurrentBatch = batchNumber
 	return fresh, true, nil
+}
+
+// lastFailureClause renders a failed record's failure reasons as a clause of a refusal.
+// It renders empty for any other record.
+// A done-check the batch's re-check ran again names its findings here, a drop that matched no card included.
+func lastFailureClause(prior *BatchState) string {
+	if prior.Status != DigestStatusFailed || prior.Digest == nil || len(prior.Digest.Reasons) == 0 {
+		return ""
+	}
+	return ", and its last attempt failed: " + strings.Join(prior.Digest.Reasons, "; ")
 }
 
 // acceptAuditWayForward returns the way forward for a refusal over a failed batch.
@@ -871,6 +896,7 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 	digest.Departures = departures
 	// The earlier attempts' renames stay out of the pass above, which already applied them on an earlier record.
 	digest.Renames = mergeRenames(bs.EarlierRenames, digest.Renames)
+	digest.SignatureChanges = runplan.MergeSignatureChanges(bs.EarlierSignatureChanges, digest.SignatureChanges)
 	bs.Digest = digest
 	bs.Terminal = true
 	bs.Status = digest.Status

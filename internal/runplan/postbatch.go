@@ -267,6 +267,7 @@ func declarationsWithout(declarations []planparser.CardDeclaration, handles map[
 // It runs the card done-checks and carries a recorded C# re-sign into the plan.
 // The done-checks skip each Create target that an `Added after Discussion` decision in in.DecisionRecordPath drops,
 // and a warning names each such target.
+// A done-check failure also names each dropped target no card of in.Plan spells, with the closest spelling a card uses.
 // Binding owns no handle for a dropped target either; drift detection and the scope guard still read the cards as given.
 // A decision record that cannot be read is an error with a way forward.
 // It computes the single delta that the rest of the pass shares.
@@ -310,6 +311,8 @@ func PostBatchChecks(in PostBatchInputs) (deviations, warnings []string, err err
 		return nil, nil, err
 	}
 	if notDone := CardNotDoneFor(in.Number, in.Cards, doneFindings); notDone != nil {
+		// A drop spelled otherwise than its card skipped nothing, which the parent who recorded it needs to read here.
+		notDone.Reasons = append(notDone.Reasons, UnmatchedDropReasons(in.Plan, dropped)...)
 		return nil, nil, notDone
 	}
 

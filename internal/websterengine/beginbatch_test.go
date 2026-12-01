@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/planglyph"
 	"github.com/Knatte18/loomyard/internal/planindex"
 	"github.com/Knatte18/loomyard/internal/planparser"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/plankit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/websterengine"
@@ -315,6 +316,44 @@ func TestBeginBatch_Refusals(t *testing.T) {
 	}
 }
 
+// TestSignatureChanges_ForkResumeKeepsEarlierAttempts covers a batch a fork resumes.
+// begin-batch carries the earlier attempt's signature changes onto the fresh record.
+// record-batch lists them in the done digest beside the report's own.
+func TestSignatureChanges_ForkResumeKeepsEarlierAttempts(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	earlier := websterengine.ReportSignatureChange{Target: "pkg#Earlier", Built: "()"}
+
+	t.Run("begin-batch carries them", func(t *testing.T) {
+		t.Parallel()
+		fx := newBeginFixture(t)
+		fx.Deps.State.Batches = map[int]*websterengine.BatchState{1: {
+			Slug: "json-flag", Kind: "fork", Status: websterengine.DigestStatusWaiting,
+			Digest: &websterengine.Digest{Status: websterengine.DigestStatusWaiting, SignatureChanges: []websterengine.ReportSignatureChange{earlier}},
+		}}
+		if _, err := websterengine.BeginBatch(fx.Deps, 1); err != nil {
+			t.Fatalf("BeginBatch() error = %v; want nil", err)
+		}
+		if got := fx.Deps.State.Batches[1].EarlierSignatureChanges; !slices.Equal(got, []websterengine.ReportSignatureChange{earlier}) {
+			t.Errorf("EarlierSignatureChanges = %+v; want %+v", got, earlier)
+		}
+	})
+
+	t.Run("record-batch lists them", func(t *testing.T) {
+		t.Parallel()
+		fx := newRecordFixture(t, []shuttleengine.ForkAudit{{Forks: forkReports(1)}})
+		fx.Deps.State.Batches[1].EarlierSignatureChanges = []websterengine.ReportSignatureChange{earlier}
+		writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
+		result, err := websterengine.RecordBatch(fx.Deps, 1)
+		if err != nil {
+			t.Fatalf("RecordBatch() error = %v; want nil", err)
+		}
+		if got := result.Digest.SignatureChanges; !slices.Equal(got, []websterengine.ReportSignatureChange{earlier}) {
+			t.Errorf("done digest's SignatureChanges = %+v; want %+v", got, earlier)
+		}
+	})
+}
+
 // TestBeginBatch_PromptFile checks the fork prompt that BeginBatch writes under PromptsDir.
 // The {{.prev_digest}} placeholder is filled from the batch that runs immediately before in execution order.
 // This holds whatever the batch numbers are.
@@ -412,6 +451,33 @@ func TestBeginBatch_PromptFile(t *testing.T) {
 			number:  2,
 			want:    []string{"head_sha=deadbeef"},
 			wantNot: []string{"batch gate="},
+		},
+		{
+			name: "the predecessor digest names the batch's signature changes, each on one line",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				d := done(1, "json-flag", "deadbeef")
+				d.Digest.SignatureChanges = []websterengine.ReportSignatureChange{{Target: "pkg#F", Declared: "(a)", Built: "(a, b)", Reason: "one\ntwo"}}
+				fx.Deps.State.Batches = map[int]*websterengine.BatchState{1: d}
+			},
+			number: 2,
+			want:   []string{"01-json-flag: done head_sha=deadbeef signature changes=pkg#F: (a) -> (a, b) (one two)"},
+		},
+		{
+			name: "a signature change two batches back reaches the line",
+			prepare: func(t *testing.T, fx *beginFixture) {
+				fx.Deps.Batches = []batcher.Batch{beginCard(3, "extra"), beginCard(1, "json-flag"), beginCard(2, "list-tests")}
+				far := done(3, "extra", "cafef00d")
+				far.Digest.SignatureChanges = []websterengine.ReportSignatureChange{
+					{Target: "pkg#Old", Declared: "()", Built: "() error", Reason: "can fail"},
+					{Target: "pkg#Again", Declared: "()", Built: "(x)", Reason: "superseded"},
+				}
+				near := done(1, "json-flag", "deadbeef")
+				near.Digest.SignatureChanges = []websterengine.ReportSignatureChange{{Target: "pkg#Again", Declared: "()", Built: "(y)", Reason: "newer"}}
+				fx.Deps.State.Batches = map[int]*websterengine.BatchState{3: far, 1: near}
+			},
+			number:  2,
+			want:    []string{"head_sha=deadbeef signature changes=pkg#Again: () -> (y) (newer) earlier signature changes=pkg#Old: () -> () error (can fail)"},
+			wantNot: []string{"superseded"},
 		},
 		{
 			name: "reordered execution: the predecessor is the batch that ran before it",

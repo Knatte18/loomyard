@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
@@ -126,12 +127,10 @@ func (c *websterCLI) recoverBatchCmd() *cobra.Command {
 		Short:       "escalate one batch to a cold recovery strand and long-poll it for a terminal digest",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: `recover-batch <nn> spawns a cold recovery strand for a batch a fork
-reported stuck or never reported -- or, re-entrant, attaches to
-the strand a prior call spawned. A call that
-spawns the recovery strand first waits for its provider to come up,
-and every call then blocks for up to --wait watching it for a terminal
-classification. A terminal call fabric-commits the report and state.json and
-returns record-batch's terminal envelope plus "recoveries",
+reported stuck or never reported -- or, re-entrant, attaches to the strand
+a prior call spawned -- and blocks for up to --wait watching it for a
+terminal classification. A terminal call fabric-commits the report and
+state.json and returns record-batch's terminal envelope plus "recoveries",
 the batch's counted recovery spawns, and "recovery_retry", true when the
 recovery is dead and earns another: none counted yet, or it committed
 work of its own. A stuck or dead digest exits non-zero with the same fields
@@ -140,18 +139,18 @@ forward: "lym webster recover-batch NN" once more when recovery_retry is
 true, else ending the run stuck. A NEEDS_PARENT report leaves the batch
 waiting, exiting 0 with its "need"; the next call, which needs the
 parent's reply in --answer, resumes it uncounted.
+
+A batch failed on its done-checks alone is first re-checked at HEAD,
+spending no recovery: a pass records it done and exits 0 with the done
+digest and "rechecked": true; a fail re-fails it and the call goes on.
+
 A call that would spawn a third counted recovery refuses with
-{"recovery_exhausted": true}. A recovery the post-batch checks reject takes
-the batch terminal failed, saved and committed, and exits non-zero with
-{"batch_failed": true, "batch": "NN-<slug>", "warnings": [...]};
-"card_amended": true marks a card amended after the recovery spawned.
-The error names "lym webster recover-batch NN", which re-runs the batch,
-unless a later card still references a symbol the batch deletes: a call that
-finds that before spawning refuses with {"batch_failed": true} and the plan
-edit as its way forward. If --wait elapses first it returns
-{"batch": "NN-<slug>", "status": "running", "elapsed_s": N} instead,
-and Master re-calls recover-batch. A call
-that spawns fabric-commits state.json at once, so the strand survives a crash.
+{"recovery_exhausted": true}, naming the reasons the batch last failed on.
+A recovery the post-batch checks reject takes the batch terminal failed and
+exits non-zero with {"batch_failed": true, "batch": "NN-<slug>",
+"warnings": [...]}; "card_amended": true marks a card amended after the
+recovery spawned. If --wait elapses first it returns {"batch": "NN-<slug>",
+"status": "running", "elapsed_s": N}, and Master re-calls recover-batch.
 
 Under a pause that covers the pair it refuses first, claiming Master into it.
 
@@ -246,31 +245,84 @@ Example:
 			}
 			deps.Answer = answer
 
+			// A batch failed on its done-checks alone is re-checked at HEAD first.
+			// A parent decision made since the failure then clears it without counting a recovery.
+			fingerprintBefore := st.PlanFingerprint
+			rechecked, recheckWarnings, recheckErr := websterengine.RecheckFailedBatch(deps, batchNumber)
+			refailed := errors.Is(recheckErr, websterengine.ErrBatchFailed)
+			if recheckErr != nil && !refailed {
+				// The post-batch pass can rewrite the plan and then fail, so the re-baseline of that rewrite is kept.
+				msg := recheckErr.Error()
+				if saveErr := persistPlanFingerprintRebaseline(c.geom, st, fingerprintBefore); saveErr != nil {
+					msg = fmt.Sprintf("%s; additionally, persisting the plan-fingerprint re-baseline this call had already earned failed: %v", msg, saveErr)
+				}
+				clihelp.SetExit(cmd.Context(), output.Err(out, msg))
+				return nil
+			}
+			// refuse reports what stops the call after the re-check.
+			// A batch the re-check failed again has its new reasons reported beside it.
+			// They go ahead of the error, so they never read as part of the way forward the error ends in.
+			// An exhausted refusal already names those reasons.
+			// The re-check's warnings, such as why a dirty worktree was not re-checked, ride every refusal.
+			refuse := func(err error, fields map[string]any) {
+				var failure *websterengine.BatchFailedError
+				if refailed && errors.As(recheckErr, &failure) && !errors.Is(err, websterengine.ErrRecoveryExhausted) {
+					err = fmt.Errorf("webster: the re-check at HEAD failed the batch again first (%s); %w", strings.Join(failure.Reasons, "; "), err)
+				}
+				if refailed || len(recheckWarnings) > 0 {
+					if fields == nil {
+						fields = map[string]any{}
+					}
+					fields["warnings"] = ownerlessRunWarnings(c.geom.ScratchDir, recheckWarnings)
+				}
+				clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), fields))
+			}
+			if rechecked != nil || refailed {
+				if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					return nil
+				}
+			}
+			if rechecked != nil {
+				_ = mutateLock.Release()
+				mutateHeld = false
+				if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s rechecked %s", batchName, rechecked.Status)); syncErr != nil {
+					clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: batch %s re-checked %s but the fabric sync failed: %v; %s", batchName, rechecked.Status, syncErr, fabricSyncWayForward)))
+					return nil
+				}
+				fields := digestFields(*rechecked)
+				retry, recoveries := websterengine.RecoveryRetry(c.geom, st, batchNumber)
+				fields["recovery_retry"], fields["recoveries"] = retry, recoveries
+				fields["rechecked"] = true
+				fields["warnings"] = ownerlessRunWarnings(c.geom.ScratchDir, recheckWarnings)
+				clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
+				return nil
+			}
+
 			bs, spawned, err := websterengine.RecoverSpawnOrAttach(deps, batchNumber, recoverRealClock{})
 			if err != nil {
 				_ = mutateLock.Release()
 				mutateHeld = false
-				if errors.Is(err, websterengine.ErrRecoveryNeedsFresh) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"needs_fresh": true}))
-					return nil
+				// The re-check re-failed the batch and nothing spawned, so its saved record is committed here.
+				if refailed {
+					if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s rechecked failed", batchName)); syncErr != nil {
+						err = fmt.Errorf("%w; additionally, the fabric sync of the re-checked batch failed: %v; %s", err, syncErr, fabricSyncWayForward)
+					}
 				}
-				if errors.Is(err, websterengine.ErrAuditNotAcceptable) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"audit_not_acceptable": true}))
-					return nil
+				var fields map[string]any
+				switch {
+				case errors.Is(err, websterengine.ErrRecoveryNeedsFresh):
+					fields = map[string]any{"needs_fresh": true}
+				case errors.Is(err, websterengine.ErrAuditNotAcceptable):
+					fields = map[string]any{"audit_not_acceptable": true}
+				case errors.Is(err, websterengine.ErrRecoveryExhausted):
+					fields = map[string]any{"recovery_exhausted": true}
+				case errors.Is(err, websterengine.ErrRenameToolMissing):
+					fields = map[string]any{"rename_tool_missing": true}
+				case errors.Is(err, websterengine.ErrRecoveryDeleteReferenced):
+					fields = map[string]any{"batch_failed": true}
 				}
-				if errors.Is(err, websterengine.ErrRecoveryExhausted) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"recovery_exhausted": true}))
-					return nil
-				}
-				if errors.Is(err, websterengine.ErrRenameToolMissing) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"rename_tool_missing": true}))
-					return nil
-				}
-				if errors.Is(err, websterengine.ErrRecoveryDeleteReferenced) {
-					clihelp.SetExit(cmd.Context(), output.ErrFields(out, err.Error(), map[string]any{"batch_failed": true}))
-					return nil
-				}
-				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				refuse(err, fields)
 				return nil
 			}
 
@@ -283,7 +335,7 @@ Example:
 					err = errors.Join(err, deps.Stopper.StopStrand(bs.StrandGUID))
 					_ = mutateLock.Release()
 					mutateHeld = false
-					clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+					refuse(err, nil)
 					return nil
 				}
 			}
@@ -293,16 +345,17 @@ Example:
 
 			if spawned {
 				if _, syncErr := fabricSync(c.openFabric, c.anchorRel, c.syncOptions, fmt.Sprintf("recover-batch %s spawn", batchName)); syncErr != nil {
-					clihelp.SetExit(cmd.Context(), output.Err(out, fmt.Sprintf("webster: batch %s recovery spawned but the fabric sync failed: %v; %s", batchName, syncErr, fabricSyncWayForward)))
+					refuse(fmt.Errorf("webster: batch %s recovery spawned but the fabric sync failed: %v; %s", batchName, syncErr, fabricSyncWayForward), nil)
 					return nil
 				}
 			}
 
 			result, err := websterengine.RecoverAwait(deps, batchNumber, bs, waitBudget, recoverRealClock{})
 			if err != nil {
-				clihelp.SetExit(cmd.Context(), output.Err(out, err.Error()))
+				refuse(err, nil)
 				return nil
 			}
+			result.Warnings = append(recheckWarnings, result.Warnings...)
 
 			if result.Digest != nil {
 				terminalLock, err := websterengine.AcquireStateMutation(c.geom.ScratchDir)

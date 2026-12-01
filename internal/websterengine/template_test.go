@@ -466,7 +466,7 @@ func TestMasterTemplate_QuotesBulletLists(t *testing.T) {
 		heading string
 		want    []string
 	}{
-		{"digest fields", digestSectionHeading, []string{"batch", "status", "head_sha", "deviations", "departures", "renames", "batch_gate", "dead_reason", "last_message", "need", "elapsed_s"}},
+		{"digest fields", digestSectionHeading, []string{"batch", "status", "head_sha", "deviations", "departures", "renames", "signature_changes", "batch_gate", "dead_reason", "last_message", "need", "elapsed_s"}},
 		{"outcome schema keys", outcomeKeysHeadingSub, []string{"outcome", "stuck_reason", "batches_done"}},
 	}
 	for _, tc := range cases {
@@ -1226,6 +1226,16 @@ func TestRenderBatchLists(t *testing.T) {
 			"  pattern departures: 4: templates: left one unsplit\n" +
 			"  renames: none\n" +
 			"  batch gate: passed"},
+		{"progress lists a terminal batch's signature changes before its batch gate", websterengine.RenderProgress(inOrder, &websterengine.State{State: runplan.State{Batches: map[int]*websterengine.BatchState{
+			1: {Slug: "seam-extensions", Terminal: true, Status: "done", Digest: &websterengine.Digest{SignatureChanges: []websterengine.ReportSignatureChange{
+				{Target: "internal/seam#Open", Declared: "func Open() Seam", Built: "func Open() (Seam, error)", Reason: "the caller needs the dial error\nto retry"},
+			}}},
+		}}}), "01-seam-extensions: done\n" +
+			"  scope guard deviations: none\n" +
+			"  pattern departures: none\n" +
+			"  renames: none\n" +
+			"  signature changes: internal/seam#Open: func Open() Seam -> func Open() (Seam, error) (the caller needs the dial error to retry)\n" +
+			"  batch gate: not reported"},
 		{"remaining names every batch in execution order for a nil state", websterengine.RenderRemaining(reordered, nil), "03-third, 01-first, 02-second"},
 		{"remaining drops terminal batches", websterengine.RenderRemaining(reordered, partial), "01-first, 02-second"},
 		{"remaining is none once every batch is terminal", websterengine.RenderRemaining(reordered, allDone), "none"},

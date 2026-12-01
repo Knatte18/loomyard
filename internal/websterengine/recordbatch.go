@@ -104,13 +104,19 @@ func glyphRejectedWayForward(number int, uncheckable, exhausted bool) string {
 // Building the target as named would repeat the failure.
 // A batch whose counted recoveries are used up takes the exhausted-batch steps.
 // A failed batch records no amendment, so those steps apply.
+// The dropping decision stands beside them when the finding holds an unresolved Create target:
+// recover-batch re-runs the done-check uncounted, so a drop still clears an exhausted batch.
 // A record that recovery would refuse as uncheckable restarts the run instead.
 func createTargetWayForward(number int, uncheckable, signatureMismatch, droppableCreate, exhausted bool) string {
 	if uncheckable {
 		return freshRestartSteps(stepRun)
 	}
 	if exhausted {
-		return strings.TrimPrefix(exhaustedRecoveryWayForward(number), "way forward: ")
+		steps := strings.TrimPrefix(exhaustedRecoveryWayForward(number), "way forward: ")
+		if !droppableCreate || signatureMismatch {
+			return steps
+		}
+		return fmt.Sprintf("%s; or %s; %s", dropCreateStep(number), steps, scopeClosedDropNote)
 	}
 	amend := fmt.Sprintf("amend the card's Create target or Rename new side to the unit, owner or parameter list the finding names the member declared with, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch %02d`", number)
 	if signatureMismatch {
@@ -119,7 +125,17 @@ func createTargetWayForward(number int, uncheckable, signatureMismatch, droppabl
 	if !droppableCreate {
 		return fmt.Sprintf("%s; or `lym webster recover-batch %02d` to build the target as the card names it", amend, number)
 	}
-	return fmt.Sprintf("%s; or, when a parent decision drops the Create, the run's parent records it with `lym loom decision add <slug> --by parent … --drops-create <target>`, then `lym webster recover-batch %02d`, and the done-check skips that target; or `lym webster recover-batch %02d` to build the target as the card names it; once the task's scope is closed no decision records a drop, so the run's parent files it as a board note for a new task with `lym board upsert` and kind note, and one of the other steps is taken", amend, number, number)
+	return fmt.Sprintf("%s; or, %s; or `lym webster recover-batch %02d` to build the target as the card names it; %s", amend, dropCreateStep(number), number, scopeClosedDropNote)
+}
+
+// scopeClosedDropNote closes a way forward that offers a dropping decision, for a task whose scope no decision enters.
+const scopeClosedDropNote = "once the task's scope is closed no decision records a drop, so the run's parent files it as a board note for a new task with `lym board upsert` and kind note, and one of the other steps is taken"
+
+// dropCreateStep is the way forward through a parent decision that drops a Create target which does not resolve.
+// recover-batch re-runs the post-batch checks first, over a clean worktree at the commit the batch failed at,
+// so the drop clears the batch without a recovery.
+func dropCreateStep(number int) string {
+	return fmt.Sprintf("when a parent decision drops the Create, the run's parent records it with `lym loom decision add <slug> --by parent … --drops-create <target>`, the target spelled as the card spells it, then `lym webster recover-batch %02d` re-runs the done-check over a clean worktree at the commit the batch failed at, without spending a recovery, and skips that target", number)
 }
 
 // exhaustedRecoveryWayForward is the way forward for a batch that has used its counted recoveries.
@@ -153,6 +169,7 @@ type cardNotDoneInputs struct {
 // The amendment comes alone when the member is declared with another parameter list.
 // An exhausted batch takes the exhausted-batch steps instead.
 // A batch is exhausted once its counted recoveries are used and no amendment is left to render.
+// The batch records the report the failure archived, which a later re-check of its done-checks reads.
 func failCardNotDone(in cardNotDoneInputs, cause error) (*BatchFailedError, error) {
 	var reasons []string
 	var deleteNotDone, glyphRejected, createNotDone, droppableCreate, signatureMismatch bool
@@ -192,7 +209,9 @@ func failCardNotDone(in cardNotDoneInputs, cause error) (*BatchFailedError, erro
 	if wayForward == "" && (createNotDone || signatureMismatch) {
 		wayForward = createTargetWayForward(in.Number, len(in.Batch.Uncheckable) > 0, signatureMismatch, droppableCreate, exhausted)
 	}
-	return failBatch(failBatchInput{
+	// A re-check fails a batch whose report is already archived, so it keeps the name the first failure recorded.
+	archivedEarlier := in.Batch.DoneCheckReport
+	bfe, err := failBatch(failBatchInput{
 		State:      in.State,
 		Batch:      in.Batch,
 		Number:     in.Number,
@@ -203,6 +222,14 @@ func failCardNotDone(in cardNotDoneInputs, cause error) (*BatchFailedError, erro
 		WayForward: wayForward,
 		Now:        time.Now,
 	})
+	if err != nil {
+		return nil, err
+	}
+	in.Batch.DoneCheckReport = archivedEarlier
+	if bfe.ArchivedReport != "" {
+		in.Batch.DoneCheckReport = filepath.Base(bfe.ArchivedReport)
+	}
+	return bfe, nil
 }
 
 // RecordDeps carries every seam RecordBatch needs, so a test can fake each one independently.
@@ -635,6 +662,7 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 	digest.Batch = polledID
 	digest.Deviations = deviations
 	digest.Departures = departures
+	digest.SignatureChanges = runplan.MergeSignatureChanges(bs.EarlierSignatureChanges, digest.SignatureChanges)
 
 	bs.Digest = &digest
 	bs.CardSHAs = []string{report.HeadSHA}

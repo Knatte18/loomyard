@@ -52,6 +52,77 @@ func TestReport_JournalAndReadsAreOptional(t *testing.T) {
 	}
 }
 
+// TestParseReport_ReadsAPlainFreeTextValueHoldingAColon proves a prose field an attempt left unquoted still parses.
+// A value holding `: ` reads as a nested mapping in YAML, and the report is read as the text the attempt meant.
+// A report broken otherwise is still refused.
+func TestParseReport_ReadsAPlainFreeTextValueHoldingAColon(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		body    string
+		want    *runplan.Report
+		wantErr bool
+	}{
+		{
+			name: "NeedHoldingAColon",
+			body: "status: NEEDS_PARENT\nhead_sha: abc123\nneed: add the tier: tier2 to gate.yaml, then resume\n",
+			want: &runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Need: `add the tier: tier2 to gate.yaml, then resume`},
+		},
+		{
+			name: "RenameReasonAndReadHoldsHoldingAColon",
+			body: "status: OK\nhead_sha: abc123\nrenames:\n  - old: a#Old\n    new: a#New\n    reason: collides with a#Old: the existing helper \"x\"\n" +
+				"reads:\n  - path: a/a.go\n    holds: the parser: its entry point\n",
+			want: &runplan.Report{
+				Status: runplan.ReportStatusOK, HeadSHA: "abc123",
+				Renames: []runplan.ReportRename{{Old: "a#Old", New: "a#New", Reason: `collides with a#Old: the existing helper "x"`}},
+				Reads:   []runplan.ReportRead{{Path: "a/a.go", Holds: "the parser: its entry point"}},
+			},
+		},
+		{
+			name: "SignaturesHoldingAColon",
+			body: "status: OK\nhead_sha: abc123\nsignature_changes:\n  - target: a#f\n    declared: def f(x: int)\n    built: def f(x: int) -> str: ...\n    reason: needs the value\n",
+			want: &runplan.Report{
+				Status: runplan.ReportStatusOK, HeadSHA: "abc123",
+				SignatureChanges: []runplan.ReportSignatureChange{{Target: "a#f", Declared: "def f(x: int)", Built: "def f(x: int) -> str: ...", Reason: "needs the value"}},
+			},
+		},
+		{
+			name: "BlockScalarLinesKeptAsWritten",
+			body: "status: NEEDS_PARENT\nhead_sha: abc123\njournal: |\n  reason: a: b\n\n  need: c: d\nneed: add the tier: tier2\n",
+			want: &runplan.Report{Status: runplan.ReportStatusNeedsParent, HeadSHA: "abc123", Journal: "reason: a: b\n\nneed: c: d\n", Need: "add the tier: tier2"},
+		},
+		{
+			name:    "BrokenOtherwise",
+			body:    "status: OK\nhead_sha: abc123\nneed: a: b\n  bad: indent\n",
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), runplan.ReportFileName(1, "colon"))
+			if err := os.WriteFile(path, []byte(tt.body), 0o644); err != nil {
+				t.Fatalf("write report: %v", err)
+			}
+			got, err := runplan.ParseReport(path)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("ParseReport() = %+v; want an error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ParseReport() error = %v; want nil", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("ParseReport() = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseReport_DropsAReadsEntryLackingAField(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

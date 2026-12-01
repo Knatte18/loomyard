@@ -1,10 +1,12 @@
 // report.go defines the batch report contract: the minimal YAML a batch's attempt writes as its final action.
 // It also holds the strict parser that reads a report back.
 // A report holds the attempt's status, its head SHA and its glyph renames.
-// It also holds any step it needs its parent to take, and the result of its batch gate.
+// It also holds each signature the attempt built otherwise than declared.
+// It holds any step it needs its parent to take, and the result of its batch gate.
 // It may hold a journal of what the batch did and a list of the files and spans its cards needed.
-// ParseReport fails only on shape violations of Status, HeadSHA, Need, Renames and BatchGate,
+// ParseReport fails only on shape violations of Status, HeadSHA, Need, Renames, SignatureChanges and BatchGate,
 // and it drops an incomplete Reads entry.
+// A free-text field or signature an attempt wrote as a plain scalar holding `: ` is read as the text it meant.
 
 package runplan
 
@@ -12,11 +14,60 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
+
+// plainFreeTextLine matches a report line whose free-text field holds a plain scalar.
+// It captures the key part and the value.
+// The value opens with no quote, block indicator or flow bracket.
+var plainFreeTextLine = regexp.MustCompile(`^(\s*(?:- +)?(?:need|journal|reason|holds|declared|built): +)([^\s"'|>\[{].*?)\s*$`)
+
+// blockScalarOpener matches a line whose value opens a block scalar, and captures what precedes its key.
+var blockScalarOpener = regexp.MustCompile(`^(\s*(?:- +)?)[^\s:#][^:]*: +[|>][0-9+-]*\s*(?:#.*)?$`)
+
+// quotePlainFreeText returns data with each plain free-text value that holds `: ` rewritten as a double-quoted scalar.
+// It reports whether it rewrote any line.
+// An attempt writes those fields as prose, where a colon and a space are likely, and YAML reads them as a nested mapping.
+// The lines of a block scalar are text already, so they are left as written.
+func quotePlainFreeText(data []byte) ([]byte, bool) {
+	lines := strings.Split(string(data), "\n")
+	changed := false
+	// blockColumn is the key column of the block scalar the loop is inside, -1 outside one.
+	blockColumn := -1
+	for i, line := range lines {
+		if blockColumn >= 0 {
+			if strings.TrimSpace(line) == "" || len(line)-len(strings.TrimLeft(line, " ")) > blockColumn {
+				continue
+			}
+			blockColumn = -1
+		}
+		if opener := blockScalarOpener.FindStringSubmatch(line); opener != nil {
+			blockColumn = len(opener[1])
+			continue
+		}
+		match := plainFreeTextLine.FindStringSubmatch(line)
+		if match == nil || !strings.Contains(match[2], ": ") {
+			continue
+		}
+		lines[i] = match[1] + strconv.Quote(match[2])
+		changed = true
+	}
+	return []byte(strings.Join(lines, "\n")), changed
+}
+
+// decodeReport strictly decodes data as a report, refusing an unknown field.
+func decodeReport(data []byte) (Report, error) {
+	var r Report
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	err := dec.Decode(&r)
+	return r, err
+}
 
 // The three legal Report.Status values.
 // NEEDS_PARENT marks a batch stopped on a step only the run's parent can take.
@@ -44,6 +95,9 @@ type Report struct {
 	Need string `yaml:"need,omitempty"`
 	// Renames lists every glyph the batch renamed, so a later card still naming the old glyph is rewritten to the new one.
 	Renames []ReportRename `yaml:"renames,omitempty"`
+	// SignatureChanges lists every target the batch built with another signature than its card declared.
+	// Later batches and the run's review then stop trusting the card's declaration for it.
+	SignatureChanges []ReportSignatureChange `yaml:"signature_changes,omitempty"`
 	// BatchGate is the result of the batch gate the attempt ran after its last card;
 	// nil when the attempt reports none, as one that stopped before the gate does.
 	BatchGate *ReportBatchGate `yaml:"batch_gate,omitempty"`
@@ -89,6 +143,19 @@ type ReportRename struct {
 	Reason string `yaml:"reason" json:"reason"`
 }
 
+// ReportSignatureChange is one target a batch built with another signature than its card declared.
+// It names the target, both signatures and why the declared one could not be kept.
+type ReportSignatureChange struct {
+	// Target is the glyph the card declared the signature for.
+	Target string `yaml:"target" json:"target"`
+	// Declared is the signature as the card declared it, its parameters and return types.
+	Declared string `yaml:"declared" json:"declared"`
+	// Built is the signature the batch built instead.
+	Built string `yaml:"built" json:"built"`
+	// Reason is one line on what the declared signature could not do.
+	Reason string `yaml:"reason" json:"reason"`
+}
+
 // ReportFileName returns the per-batch report file's name, "NN-<slug>.yaml".
 func ReportFileName(number int, slug string) string {
 	return fmt.Sprintf("%02d-%s.yaml", number, slug)
@@ -98,22 +165,31 @@ func ReportFileName(number int, slug string) string {
 // Status must be one of the three legal values; head_sha must be non-empty.
 // need must be non-empty exactly when status is ReportStatusNeedsParent.
 // Each renames entry must name two different, non-empty glyphs.
+// Each signature_changes entry must name its target and the signature built.
 // A batch_gate's result must be passed or failed, and each of its unrelated entries non-empty.
 // Only a failed gate lists unrelated failures, and an OK report with a failed gate must list at least one.
 // Each violation is returned as its own distinct wrapped error.
 // A reads entry without a non-empty path and holds is dropped from the result.
 // The list is only advice, so such an entry does not fail the report.
+// A file that does not decode is decoded again with each plain free-text value holding `: ` quoted:
+// need, journal, a rename's or signature change's reason, a signature change's declared and built, and a read's holds.
+// That second decode is taken when it succeeds; otherwise the first decode's error is returned.
 func ParseReport(path string) (*Report, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("runplan: read report %s: %w", path, err)
 	}
 
-	var r Report
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&r); err != nil {
-		return nil, fmt.Errorf("runplan: report %s: %w", path, err)
+	r, err := decodeReport(data)
+	if err != nil {
+		quoted, changed := quotePlainFreeText(data)
+		if !changed {
+			return nil, fmt.Errorf("runplan: report %s: %w", path, err)
+		}
+		var quotedErr error
+		if r, quotedErr = decodeReport(quoted); quotedErr != nil {
+			return nil, fmt.Errorf("runplan: report %s: %w", path, err)
+		}
 	}
 
 	if err := validateReportFields(path, r); err != nil {
@@ -152,6 +228,12 @@ func validateReportFields(path string, r Report) error {
 		}
 		if rn.Old == rn.New {
 			return fmt.Errorf("runplan: report %s: renames entry %d names %q as both its old and its new glyph", path, i+1, rn.Old)
+		}
+	}
+
+	for i, change := range r.SignatureChanges {
+		if strings.TrimSpace(change.Target) == "" || strings.TrimSpace(change.Built) == "" {
+			return fmt.Errorf("runplan: report %s: signature_changes entry %d needs %q and %q", path, i+1, "target", "built")
 		}
 	}
 

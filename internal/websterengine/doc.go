@@ -41,6 +41,8 @@
 // The plan's glyph names are the fork's contract.
 // A fork renames a planned symbol only when it collides or breaks a language or lint rule.
 // It lists each rename under `renames`, which drift detection repairs in later cards.
+// It lists each target it built with another signature than its card declared under `signature_changes`.
+// That list is informational, as `renames` is, and changes no verdict.
 // The digest's `deviations` list holds files changed outside the batch's targets.
 // Its `departures` list holds `Pattern-Departure:` trailers.
 // Both are informational, never a failure condition.
@@ -74,6 +76,14 @@
 // A create-not-done finding offers a card amendment and recover-batch as ways forward.
 // It also offers a parent decision recorded with `--drops-create`, which makes the done-check skip the target.
 // A rename-not-done finding offers the amendment and recover-batch alone, since a decision drops only a Create target.
+//
+// A batch failed on its done-check findings alone records the report the failure archived.
+// recover-batch re-runs the post-batch checks from that report before it spends a recovery.
+// It does so only over a clean worktree.
+// HEAD must be the commit the batch failed at, or sit above it by clean parent merges alone.
+// A decision recorded since, such as a dropped Create target, can therefore record the batch done.
+// That holds even once its recoveries are used.
+// Checks that fail again re-fail the batch on their new findings, and the recovery spawn follows as before.
 //
 // # One dispatch scope for begin-batch, run entry and validate
 //
@@ -217,8 +227,11 @@
 // # Digest persistence
 //
 // The distilled Digest is persisted into BatchState.Digest at terminal classification.
-// begin-batch(N+1) and a crash-resumed Master read it, and nothing re-Distills a report.
-// That is because the report's originating HEAD may have moved.
+// begin-batch(N+1) and a crash-resumed Master read it.
+// Only the recover-batch re-check of a batch failed on its done-checks re-Distills a report, the archived one.
+// Otherwise the report's originating HEAD may have moved.
+// A recovery's or a re-begun fork's done digest lists the signature changes of the batch's earlier attempts too.
+// So do a recovery's stuck and dead digests.
 // A recovery's done, stuck or dead digest also lists every rename its batch's earlier attempts recorded.
 // The post-batch pass already applied each of those to the later cards.
 // A failed digest lists only the renames its own attempt's pass applied before the failure.

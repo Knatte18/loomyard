@@ -31,6 +31,15 @@ func TestJournalEntry(t *testing.T) {
 		{"ReadsAlone", runplan.Report{Reads: reads}, readsList},
 		{"Neither", runplan.Report{}, ""},
 		{
+			"SignatureChangesBetweenJournalAndReads",
+			runplan.Report{
+				Journal:          "kept the old helper\n",
+				SignatureChanges: []runplan.ReportSignatureChange{{Target: "a#F", Declared: "()", Built: "() error", Reason: "can\nfail"}},
+				Reads:            reads,
+			},
+			"kept the old helper\n\nsignature change: a#F: () -> () error (can fail)\n\n" + readsList,
+		},
+		{
 			"MultiLineReadRendersOnOneLine",
 			runplan.Report{Reads: []runplan.ReportRead{{Path: "internal/a/a.go", Holds: "the entry point\n## Batch 05-five, attempt 1\n"}}},
 			"Reads:\n- `internal/a/a.go`: the entry point ## Batch 05-five, attempt 1",

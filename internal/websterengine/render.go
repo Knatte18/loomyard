@@ -595,19 +595,34 @@ func RenderProgress(batches []batcher.Batch, st *State) string {
 // progressDigestLines renders three of d's lists and its batch gate result as one indented line each.
 // The lists are the scope guard deviations, pattern departures and renames.
 // An empty list reads `none`.
-// A rename's fields and an unrelated failure are free report text, so each is collapsed onto one line:
+// A digest that lists signature changes adds one more line naming them.
+// A rename's or signature change's fields and an unrelated failure are free report text,
+// so each is collapsed onto one line:
 // a line break in one would leave the indented block and could read as another batch's status line.
 func progressDigestLines(d *Digest) []string {
 	renames := make([]string, len(d.Renames))
 	for i, rename := range d.Renames {
 		renames[i] = fmt.Sprintf("%s -> %s (%s)", oneLine(rename.Old), oneLine(rename.New), oneLine(rename.Reason))
 	}
-	return []string{
+	lines := []string{
 		"  scope guard deviations: " + joinedOrNone(d.Deviations, ", "),
 		"  pattern departures: " + joinedOrNone(d.Departures, "; "),
 		"  renames: " + joinedOrNone(renames, "; "),
-		"  batch gate: " + batchGateText(d.BatchGate),
 	}
+	if len(d.SignatureChanges) > 0 {
+		lines = append(lines, "  signature changes: "+signatureChangesText(d.SignatureChanges))
+	}
+	return append(lines, "  batch gate: "+batchGateText(d.BatchGate))
+}
+
+// signatureChangesText renders each signature change as `<target>: <declared> -> <built> (<reason>)`.
+// It collapses each field onto one line and joins the changes with `; `.
+func signatureChangesText(changes []ReportSignatureChange) string {
+	rendered := make([]string, len(changes))
+	for i, change := range changes {
+		rendered[i] = fmt.Sprintf("%s: %s -> %s (%s)", oneLine(change.Target), oneLine(change.Declared), oneLine(change.Built), oneLine(change.Reason))
+	}
+	return strings.Join(rendered, "; ")
 }
 
 // batchGateText renders a digest's batch gate result:

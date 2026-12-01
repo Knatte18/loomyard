@@ -118,6 +118,10 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 	in.State.LastEnd = head
 
 	if report := in.Verdict.Report; report != nil {
+		// An attempt that did not finish the batch still left its commits, so its signature changes are carried on.
+		if out.Outcome != outcomeDone {
+			in.Record.EarlierSignatureChanges = runplan.MergeSignatureChanges(in.Record.EarlierSignatureChanges, report.SignatureChanges)
+		}
 		if err := AppendJournal(JournalPath(in.Geom.RunDir), JournalHeading(in.Label, in.Attempt.Number), JournalEntry(*report)); err != nil {
 			return out, errors.Join(checkErr, err)
 		}
@@ -196,6 +200,7 @@ func checkRecordable(in recordInputs) (recordOutcome, error) {
 	digest.Batch = in.Label
 	digest.Deviations = deviations
 	digest.Departures = departures
+	digest.SignatureChanges = runplan.MergeSignatureChanges(in.Record.EarlierSignatureChanges, digest.SignatureChanges)
 	in.Record.Digest = &digest
 	in.Record.CardSHAs = []string{head}
 	in.Record.Terminal = true

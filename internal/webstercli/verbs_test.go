@@ -1083,6 +1083,180 @@ func TestRecoverBatchCmd_NeedsFreshEnvelope(t *testing.T) {
 	}
 }
 
+// TestRecoverBatchCmd_RechecksADoneCheckFailure drives recover-batch over a batch record-batch failed on its done-check.
+// The card creates two targets, neither of which lands.
+// Each row records a dropping decision, or edits the plan, and checks what the call reports and saves.
+func TestRecoverBatchCmd_RechecksADoneCheckFailure(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const first, second = "internal/only/new.go", "internal/only/other.go"
+	// dropped spells a target as the parsed card does, under the plan's root.
+	dropped := func(target string) string { return "backend/" + target + "#" }
+	// spent is a batch's count of counted recoveries once none is left.
+	const spent = 2
+	twoTargetPlan := func(fx *verbsFixture) plankit.Plan {
+		plan := onlyCreatePlan("", first)
+		plan.Root = fx.CLI.anchorRel
+		plan.Cards[0].Groups[0].Targets = append(plan.Cards[0].Groups[0].Targets, second)
+		return plan
+	}
+
+	tests := []struct {
+		name       string
+		drops      []string
+		recoveries int
+		// failSync makes every fabric sync after the failure fail.
+		failSync bool
+		// editPlan edits the card after the failure, and dirty leaves an untracked file in the worktree.
+		editPlan   bool
+		dirty      bool
+		wantExit   int
+		want       []string
+		notWant    []string
+		wantStatus string
+		// wantReason is text a saved failure reason holds.
+		wantReason string
+		wantSpawns int
+	}{
+		{
+			name: "every target dropped records the batch done", drops: []string{first, second},
+			want:       []string{`"ok":true`, `"status":"done"`, `"rechecked":true`, `"recoveries":0`, "so its done-check did not run"},
+			wantStatus: websterengine.DigestStatusDone,
+		},
+		{
+			name: "a failed sync of the re-checked batch is refused after the save", drops: []string{first, second}, failSync: true,
+			wantExit: 1, want: []string{"batch 01-only re-checked done but the fabric sync failed", "lym fabric commit"},
+			wantStatus: websterengine.DigestStatusDone,
+		},
+		{
+			name: "a batch failed again is saved and its warnings join the spawn's result", drops: []string{first},
+			want:       []string{`"status":"running"`, "so its done-check did not run"},
+			wantSpawns: 1,
+		},
+		{
+			name: "a batch failed again is saved though the spawn refuses", drops: []string{first}, recoveries: spent,
+			wantExit: 1, want: []string{`"recovery_exhausted":true`, "so its done-check did not run"}, notWant: []string{"failed the batch again first"},
+			wantStatus: websterengine.DigestStatusFailed, wantReason: second,
+		},
+		{
+			name: "a refusal after the spawn reports the re-check's reasons", drops: []string{first}, failSync: true,
+			wantExit: 1,
+			want: []string{
+				"the re-check at HEAD failed the batch again first (", "recovery spawned but the fabric sync failed", "so its done-check did not run",
+			},
+			notWant:    []string{`"status":"running"`},
+			wantSpawns: 1,
+		},
+		{
+			name: "an untracked file keeps the re-check out and is named in the exhausted refusal", drops: []string{first, second}, recoveries: spent, dirty: true,
+			wantExit: 1, want: []string{`"recovery_exhausted":true`, "the worktree holds uncommitted or untracked changes"},
+			wantStatus: websterengine.DigestStatusFailed, wantReason: first,
+		},
+		{
+			name: "a plan edited since the failure refuses before any spawn", editPlan: true,
+			wantExit: 1, want: []string{`"ok":false`, "lym webster rebaseline"},
+			wantStatus: websterengine.DigestStatusFailed, wantReason: first,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newSkipGitVerbsFixture(t)
+			// A hub's records links are excluded from git, so they leave the tree clean.
+			if err := os.WriteFile(filepath.Join(fx.Worktree, ".git", "info", "exclude"), []byte("_lym/\n.lym/\n"), 0o644); err != nil {
+				t.Fatalf("write the git exclude file: %v", err)
+			}
+			plankit.Write(t, fx.CLI.geom.PlanDir, twoTargetPlan(fx))
+			fx.initState(t)
+			record := filepath.Join(t.TempDir(), "decision.md")
+			fx.CLI.geom.DecisionRecordPath = record
+
+			var out strings.Builder
+			if code := clihelp.Execute(fx.CLI.beginBatchCmd(), &out, []string{"1"}); code != 0 {
+				t.Fatalf("begin-batch 1 = %d; want 0, output: %s", code, out.String())
+			}
+			head := gitkit.CommitFile(t, fx.CLI.geom.WorktreeRoot, "backend/README.md", "# backend, edited\n", "1: only")
+			writeBatchReport(t, fx.CLI.geom.ReportsDir, head)
+			fx.Engine.Audit = shuttleengine.ForkAudit{
+				Forks: []shuttleengine.ForkReport{{TranscriptPath: "subagents/fork1.jsonl", ReportReturned: true}},
+			}
+			out.Reset()
+			if code := clihelp.Execute(fx.CLI.recordBatchCmd(), &out, []string{"1"}); code == 0 || !strings.Contains(out.String(), `"batch_failed":true`) {
+				t.Fatalf("record-batch 1 = %d, output: %s; want the batch failed on its done-check", code, out.String())
+			}
+
+			st, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
+			if err != nil || st == nil {
+				t.Fatalf("LoadState() = %v, %v; want a state, nil", st, err)
+			}
+			st.Batches[1].Recoveries = tt.recoveries
+			if err := websterengine.SaveState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir, st); err != nil {
+				t.Fatalf("SaveState() error = %v", err)
+			}
+			if len(tt.drops) > 0 {
+				text := "## Decisions\n\n"
+				for i, drop := range tt.drops {
+					text += fmt.Sprintf("### Added after Discussion (parent, 2026-11-21): Drop %d\n\nDecision: drop it.\nRationale: unneeded.\nDrops Create: `%s`\n\n", i, dropped(drop))
+				}
+				if err := os.WriteFile(record, []byte(text), 0o644); err != nil {
+					t.Fatalf("write the decision record: %v", err)
+				}
+			}
+			if tt.failSync {
+				fx.CLI.openFabric, fx.CLI.syncOptions = failingFabricOpen, fabricengine.SyncOptions{}
+			}
+			if tt.dirty {
+				if err := os.WriteFile(filepath.Join(fx.Worktree, "stray.txt"), []byte("stray\n"), 0o644); err != nil {
+					t.Fatalf("write the stray file: %v", err)
+				}
+			}
+			if tt.editPlan {
+				edited := twoTargetPlan(fx)
+				edited.Cards[0].Intent = "edited."
+				plankit.Write(t, fx.CLI.geom.PlanDir, edited)
+			}
+
+			out.Reset()
+			code := clihelp.Execute(fx.CLI.recoverBatchCmd(), &out, []string{"1", "--wait", "1ns"})
+			if code != tt.wantExit {
+				t.Fatalf("recover-batch 1 = %d; want %d, output: %s", code, tt.wantExit, out.String())
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("output missing %q; got %q", want, out.String())
+				}
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(out.String(), notWant) {
+					t.Errorf("output holds %q; got %q", notWant, out.String())
+				}
+			}
+			if fx.Engine.PrepareCalls != tt.wantSpawns {
+				t.Errorf("engine PrepareCalls = %d; want %d", fx.Engine.PrepareCalls, tt.wantSpawns)
+			}
+			loaded, err := websterengine.LoadState(fx.CLI.geom.WebsterDir, fx.CLI.geom.ScratchDir)
+			if err != nil || loaded == nil {
+				t.Fatalf("LoadState() after recover-batch = %v, %v; want a state, nil", loaded, err)
+			}
+			if tt.wantStatus == "" {
+				return
+			}
+			bs := loaded.Batches[1]
+			if bs.Status != tt.wantStatus || bs.Recoveries != tt.recoveries || bs.Digest == nil {
+				t.Fatalf("saved record = status %q, recoveries %d, digest %+v; want status %q with %d recoveries", bs.Status, bs.Recoveries, bs.Digest, tt.wantStatus, tt.recoveries)
+			}
+			if reasons := strings.Join(bs.Digest.Reasons, "; "); !strings.Contains(reasons, tt.wantReason) {
+				t.Errorf("saved failure reasons = %q; want them to name %q", reasons, tt.wantReason)
+			}
+			// A re-failed batch's saved reasons no longer name the dropped target.
+			if tt.wantStatus == websterengine.DigestStatusFailed && len(tt.drops) > 0 && !tt.dirty && strings.Contains(strings.Join(bs.Digest.Reasons, "; "), first) {
+				t.Errorf("saved failure reasons = %q; want the re-check's findings alone, without the dropped %q", bs.Digest.Reasons, first)
+			}
+		})
+	}
+}
+
 // TestRenameToolMissingEnvelope proves begin-batch and recover-batch exit non-zero with rename_tool_missing.
 // The batch holds a Rename pair for a symbol, and no rename tool is listed.
 // Both verbs name the way forward and spawn nothing.

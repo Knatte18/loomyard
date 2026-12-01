@@ -208,6 +208,11 @@ type decisionFake struct {
 	// judgeOpen makes the drift judge session read as open, and judgeOpenErr makes the read fail.
 	judgeOpen    bool
 	judgeOpenErr error
+	// createTargets are the Create targets of the run's plan, and noPlanFile makes the run have no plan.
+	createTargets []runplan.CreateTarget
+	noPlanFile    bool
+	// createTargetsErr makes the read of the Create targets fail.
+	createTargetsErr error
 }
 
 // decisionPost is one notice the verb posted.
@@ -391,6 +396,9 @@ func (f *decisionFake) deps() decisionDeps {
 		},
 		amendmentPath: f.amendmentPath,
 		approvedPlan:  func() (bool, error) { return f.planApproved, f.planErr },
+		createTargets: func() ([]runplan.CreateTarget, bool, error) {
+			return f.createTargets, !f.noPlanFile, f.createTargetsErr
+		},
 		appendAmendment: func(title string, at time.Time) error {
 			if f.amendErr != nil {
 				return f.amendErr
@@ -624,6 +632,9 @@ func TestDecisionVerb_AppendsAndCommits(t *testing.T) {
 			f.samplerErr = tc.samplerErr
 			f.chainErr = tc.chainErr
 			f.judgeOpen = tc.judgeOpen
+			for _, target := range tc.dropsCreate {
+				f.createTargets = append(f.createTargets, runplan.CreateTarget{Card: "1-files", Ref: target})
+			}
 			if tc.programNameFails {
 				f.programNameErr = errors.New("geometry boom")
 			}
@@ -764,6 +775,42 @@ func TestDecisionVerb_Refusals(t *testing.T) {
 			setup:        func(_ *decisionFake, in *decisionInput) { in.dropsCreate = []string{"a`b.go"} },
 			inputRefusal: true,
 			want:         []string{"--drops-create target", "way forward:", "without backticks"},
+		},
+		{
+			name: "--drops-create target spelled otherwise than its card",
+			setup: func(f *decisionFake, in *decisionInput) {
+				f.createTargets = []runplan.CreateTarget{
+					{Card: "2-other", Ref: "internal/other/other.go"},
+					{Card: "3-mapper", Ref: "plan:NORCE.Models.Tests#MapperTests.Maps()"},
+				}
+				in.dropsCreate = []string{"NORCE.Models.Tests#MapperTests.Maps()"}
+			},
+			inputRefusal: true,
+			want: []string{
+				`--drops-create target "NORCE.Models.Tests#MapperTests.Maps()" is no Create target as a card of the run's plan spells it`,
+				`the closest is "plan:NORCE.Models.Tests#MapperTests.Maps()" on card 3-mapper`,
+				"way forward: pass --drops-create with the Create target as the plan card spells it",
+			},
+		},
+		{
+			name:         "--drops-create on a run with no plan",
+			setup:        func(f *decisionFake, in *decisionInput) { f.noPlanFile, in.dropsCreate = true, []string{"a.go"} },
+			inputRefusal: true,
+			want:         []string{"since the run has no plan", "way forward: record the decision without --drops-create"},
+		},
+		{
+			name:         "--drops-create on a plan naming no Create target",
+			setup:        func(_ *decisionFake, in *decisionInput) { in.dropsCreate = []string{"a.go"} },
+			inputRefusal: true,
+			want:         []string{"no card of the run's plan names a Create target", "way forward: record the decision without --drops-create"},
+		},
+		{
+			name: "--drops-create on a plan that does not parse",
+			setup: func(f *decisionFake, in *decisionInput) {
+				f.createTargetsErr, in.dropsCreate = fmt.Errorf("%w: bad card", errPlanUnparsed), []string{"a.go"}
+			},
+			inputRefusal: true,
+			want:         []string{"loom: decision add: the plan does not parse: bad card; " + `way forward: run "lym loom validate-plan" to show the plan's defect, and pass --drops-create once the plan parses`},
 		},
 		{
 			name:    "no decision record",
@@ -2367,6 +2414,47 @@ func TestDecisionVerb_AmendsPlan(t *testing.T) {
 			got, err := planApprovedReader(anchor)()
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
 				t.Errorf("planApprovedReader() = %t, %v; want %t, %v", got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+
+	writeCreatePlan := func(t *testing.T, anchor string) {
+		plankit.Write(t, planparser.PlanDir(anchor), plankit.Plan{Approved: true, Language: "none", Framing: "Framing.", Cards: []plankit.Card{{
+			Number: 1, Slug: "only", Summary: "summary", Intent: "intent.",
+			Groups: []plankit.Group{{Label: "Create", Targets: []string{"a.go"}}},
+		}}})
+	}
+	targetTests := []struct {
+		name      string
+		write     func(t *testing.T, anchor string)
+		want      []runplan.CreateTarget
+		wantFound bool
+		wantErr   error
+	}{
+		{name: "AbsentOverview_AnswersNotFound", write: func(*testing.T, string) {}},
+		{
+			name:      "Plan_ListsEachCreateTargetWithItsCard",
+			write:     writeCreatePlan,
+			want:      []runplan.CreateTarget{{Card: "1-only", Ref: "a.go"}},
+			wantFound: true,
+		},
+		{
+			name: "MalformedCard_WrapsErrPlanUnparsed",
+			write: func(t *testing.T, anchor string) {
+				writeCreatePlan(t, anchor)
+				plankit.WriteTree(t, anchor, map[string]string{"_lym/plan/01-only.md": "not a card\n"})
+			},
+			wantErr: errPlanUnparsed,
+		},
+	}
+	for _, tt := range targetTests {
+		t.Run("PlanCreateTargetsReader_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchor := t.TempDir()
+			tt.write(t, anchor)
+			got, found, err := planCreateTargetsReader(anchor)()
+			if !errors.Is(err, tt.wantErr) || found != tt.wantFound || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("planCreateTargetsReader() = %+v, %t, %v; want %+v, %t, %v", got, found, err, tt.want, tt.wantFound, tt.wantErr)
 			}
 		})
 	}

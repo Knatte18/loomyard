@@ -54,7 +54,8 @@ over from its start commit.
   report-head      the head_sha of batch --batch's report
   last-batch-head  the last batch head the run recorded
   batch-start      batch --batch's recorded start commit; also clears that
-                   batch's recovery count and recovery start
+                   batch's recovery count, recovery start and recorded
+                   signature changes
 
 --batch is required for report-head and batch-start and refused for the
 others. reset takes no raw SHA and has no force flag; FABRIC_SKIP_PUSH=1
@@ -164,6 +165,11 @@ Example:
 					if bs := st.Batches[batch]; bs != nil {
 						bs.Recoveries = 0
 						bs.RecoveryStartSHA = ""
+						// The reset drops the commits that built those signatures.
+						bs.EarlierSignatureChanges = nil
+						if bs.Digest != nil {
+							bs.Digest.SignatureChanges = nil
+						}
 					}
 				}
 				if err := websterengine.SaveState(c.geom.WebsterDir, c.geom.ScratchDir, st); err != nil {

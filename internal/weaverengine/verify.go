@@ -350,6 +350,7 @@ func fixerSpec(deps RunDeps, st *State, fixer *FixerState, findings string) (gat
 // It opens with a title naming the task, then lists the batches with their outcomes.
 // Under each batch it names the files the batch changed outside its targets and its `Pattern-Departure:` trailers.
 // Either list reads `none` when it is empty.
+// A batch that built a target with another signature than its card declared adds a line naming each such change.
 // When flaky is non-empty it adds `## Integration suite triage`.
 // When a verify fixer ran it adds `## Verify gate fixes` with each fixer's findings and its `fix:` commits.
 func writeSummary(deps RunDeps, st *State, flaky []string) error {
@@ -372,15 +373,21 @@ func writeSummary(deps RunDeps, st *State, flaky []string) error {
 			}
 		}
 		fmt.Fprintf(&b, "- `%02d-%s`: %s after %d attempt(s)\n", number, bs.Slug, bs.Status, attempts)
-		var deviations, departures []string
+		var deviations, departures, signatureChanges []string
 		if bs.Digest != nil {
 			for _, file := range bs.Digest.Deviations {
 				deviations = append(deviations, "`"+file+"`")
 			}
 			departures = bs.Digest.Departures
+			for _, change := range bs.Digest.SignatureChanges {
+				signatureChanges = append(signatureChanges, signatureChangeText(change))
+			}
 		}
 		fmt.Fprintf(&b, "  - Files changed outside its targets: %s\n", textOrNone(strings.Join(deviations, ", ")))
 		fmt.Fprintf(&b, "  - Pattern departures: %s\n", textOrNone(strings.Join(departures, "; ")))
+		if len(signatureChanges) > 0 {
+			fmt.Fprintf(&b, "  - Signature changes: %s\n", strings.Join(signatureChanges, "; "))
+		}
 	}
 
 	if len(flaky) > 0 {

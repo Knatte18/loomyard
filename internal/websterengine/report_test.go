@@ -60,6 +60,20 @@ func TestReport_RoundTrip(t *testing.T) {
 			},
 		},
 		{
+			name:     "OK with signature changes",
+			number:   10,
+			slug:     "signatures",
+			wantFile: "10-signatures.yaml",
+			want: &Report{
+				Status:  ReportStatusOK,
+				HeadSHA: "abc123",
+				SignatureChanges: []ReportSignatureChange{{
+					Target: "internal/fabriccore#PlanClone", Declared: "func PlanClone(s Snapshot) []Action",
+					Built: "func PlanClone(s Snapshot) ([]Action, CloneTarget)", Reason: "the caller needs the resolved target",
+				}},
+			},
+		},
+		{
 			name:     "OK over a batch gate red on unrelated failures",
 			number:   7,
 			slug:     "red-gate",
@@ -125,6 +139,9 @@ func TestReport_RoundTrip(t *testing.T) {
 			if !reflect.DeepEqual(digest.BatchGate, tt.want.BatchGate) {
 				t.Errorf("distill(report).BatchGate = %+v; want %+v", digest.BatchGate, tt.want.BatchGate)
 			}
+			if !reflect.DeepEqual(digest.SignatureChanges, tt.want.SignatureChanges) {
+				t.Errorf("distill(report).SignatureChanges = %+v; want %+v", digest.SignatureChanges, tt.want.SignatureChanges)
+			}
 		})
 	}
 }
@@ -148,6 +165,8 @@ func TestParseReport_Rejects(t *testing.T) {
 		{name: "a rename with no new glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: sub#Old\n    reason: collides\n"},
 		{name: "a rename with an empty old glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: \" \"\n    new: sub#New\n    reason: collides\n"},
 		{name: "a rename to the same glyph", content: "status: OK\nhead_sha: abc123\nrenames:\n  - old: sub#Same\n    new: sub#Same\n    reason: collides\n"},
+		{name: "a signature change with no target", content: "status: OK\nhead_sha: abc123\nsignature_changes:\n  - declared: func F()\n    built: func F() error\n    reason: x\n"},
+		{name: "a signature change with no built signature", content: "status: OK\nhead_sha: abc123\nsignature_changes:\n  - target: sub#F\n    declared: func F()\n    reason: x\n"},
 		{name: "an unrecognized batch gate result", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: amber\n"},
 		{name: "unrelated failures on a passed batch gate", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: passed\n  unrelated:\n    - TestClone: a timeout\n"},
 		{name: "an OK report over a failed batch gate naming no unrelated failure", content: "status: OK\nhead_sha: abc123\nbatch_gate:\n  result: failed\n"},

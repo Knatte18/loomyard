@@ -975,6 +975,50 @@ func TestRecoverBatch_DigestKeepsEarlierAttemptsRenames(t *testing.T) {
 	}
 }
 
+// TestRecoverBatch_DigestKeepsEarlierAttemptsSignatureChanges walks one batch through three recoveries.
+// They end failed, waiting and done.
+// The failed digest lists its own attempt's changes.
+// The done digest lists every attempt's, one per target, with the later attempt's signatures winning.
+func TestRecoverBatch_DigestKeepsEarlierAttemptsSignatureChanges(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	fx := newRecoverFixture(t)
+	clk := &recoverFakeClock{now: time.Unix(0, 0)}
+	fx.Deps.Answer = "keep it"
+	fx.Deps.State.Batches[1] = failedRecord("an earlier reason")
+
+	change := func(target, built string) websterengine.ReportSignatureChange {
+		return websterengine.ReportSignatureChange{Target: "internal/foo#" + target, Built: built}
+	}
+	block := func(target, built string) string {
+		return "  - target: internal/foo#" + target + "\n    built: " + built + "\n"
+	}
+	attempt := func(report string, amend bool) *websterengine.Digest {
+		t.Helper()
+		if res, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); err != nil || !res.Spawned || !res.Running {
+			t.Fatalf("spawn = %+v, %v; want a running spawned recovery", res, err)
+		}
+		if amend {
+			fx.Deps.State.Batches[1].AmendedCards = []websterengine.AmendedCard{{Card: "01-json-flag"}}
+		}
+		writeRecoverReport(t, fx.ReportsDir, "head_sha: "+fx.Git.head+"\n"+report)
+		if _, err := driveRecoverBatch(fx.Deps, 1, time.Second, clk); errors.Is(err, websterengine.ErrBatchFailed) != amend || (!amend && err != nil) {
+			t.Fatalf("RecoverBatch() error = %v; want a batch failure %v and no other error", err, amend)
+		}
+		return fx.Deps.State.Batches[1].Digest
+	}
+
+	failed := attempt("status: OK\nsignature_changes:\n"+block("A", "one")+block("B", "one"), true)
+	if want := []websterengine.ReportSignatureChange{change("A", "one"), change("B", "one")}; !slices.Equal(failed.SignatureChanges, want) {
+		t.Fatalf("failed digest's SignatureChanges = %+v; want %+v", failed.SignatureChanges, want)
+	}
+	attempt("status: NEEDS_PARENT\nneed: keep the old flag?\nsignature_changes:\n"+block("C", "two"), false)
+	done := attempt("status: OK\nsignature_changes:\n"+block("B", "three"), false)
+	if want := []websterengine.ReportSignatureChange{change("A", "one"), change("C", "two"), change("B", "three")}; !slices.Equal(done.SignatureChanges, want) {
+		t.Errorf("done digest's SignatureChanges = %+v; want %+v", done.SignatureChanges, want)
+	}
+}
+
 // TestRecoverBatch_KeepsEarlierAttemptsBatchGates fails an OK report over a red batch gate, then passes a recovery.
 // The failed digest keeps the red gate, the fresh record carries it, and the run summary still names its failures.
 func TestRecoverBatch_KeepsEarlierAttemptsBatchGates(t *testing.T) {
@@ -1535,8 +1579,27 @@ func TestRecoverSpawnOrAttach(t *testing.T) {
 						t.Errorf("error %q lacks %q", err, want)
 					}
 				}
+				// A dead record names no failure of its last attempt.
+				if strings.Contains(err.Error(), "last attempt failed") {
+					t.Errorf("error %q names a failure over a dead record", err)
+				}
 				if spawned || fx.Engine.PrepareCalls != 0 || fx.Deps.State.Batches[1].Recoveries != 2 {
 					t.Errorf("spawned = %v, prepareCalls = %d, Recoveries = %d; want no spawn and the count unchanged at 2", spawned, fx.Engine.PrepareCalls, fx.Deps.State.Batches[1].Recoveries)
+				}
+			},
+		},
+		{
+			name: "an exhausted failed batch names the reasons it last failed on",
+			setup: func(fx *recoverFixture) {
+				rec := failedRecord("first reason", "second reason")
+				rec.Recoveries = 2
+				fx.Deps.State.Batches[1] = rec
+			},
+			check: func(t *testing.T, fx *recoverFixture, bs *websterengine.BatchState, spawned bool, err error) {
+				want := "webster: the batch's recoveries are exhausted: batch 01 has had 2 recoveries, and its last attempt failed: first reason; second reason; " +
+					"way forward: 1) lym webster reset --to batch-start --batch 01; 2) lym webster recover-batch 1; or 1) lym webster reset --to start; 2) lym webster run"
+				if err == nil || err.Error() != want {
+					t.Errorf("RecoverSpawnOrAttach() error = %v; want %q", err, want)
 				}
 			},
 		},

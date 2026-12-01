@@ -183,14 +183,10 @@ func TestRecordBatch_MultipleNewTranscriptsWarnsNeverErrors(t *testing.T) {
 	if len(result.Warnings) == 0 {
 		t.Fatal("RecordResult.Warnings is empty; want the multi-new-transcript warning")
 	}
-	found := false
-	for _, w := range result.Warnings {
-		if strings.Contains(w, "2 fork transcripts count toward the batch") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("RecordResult.Warnings = %v; want one naming 2 counted fork transcripts", result.Warnings)
+	const want = "2 fork transcripts count toward the batch (subagents/f1.jsonl, subagents/f2.jsonl) — expected exactly one; " +
+		"treating as a fork-error-then-re-fork with no intervening record-batch call, which does not change the batch's verdict"
+	if !slices.Contains(result.Warnings, want) {
+		t.Errorf("RecordResult.Warnings = %q; want %q among them", result.Warnings, want)
 	}
 }
 
@@ -1646,13 +1642,16 @@ func TestFailCardNotDone_WayForward(t *testing.T) {
 	t.Parallel()
 
 	const (
-		amend        = "amend the card's Create target or Rename new side to the unit, owner or parameter list the finding names the member declared with, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
-		createWays   = amend + "; or, when a parent decision drops the Create, the run's parent records it with `lym loom decision add <slug> --by parent … --drops-create <target>`, then `lym webster recover-batch 01`, and the done-check skips that target; or `lym webster recover-batch 01` to build the target as the card names it; once the task's scope is closed no decision records a drop, so the run's parent files it as a board note for a new task with `lym board upsert` and kind note, and one of the other steps is taken"
-		renameWays   = amend + "; or `lym webster recover-batch 01` to build the target as the card names it"
-		amendGlyph   = "amend the card's target to a spelling `lym quarry resolve` answers, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
-		moveDelete   = "move the delete to a card after the one that still references it, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
-		freshRestart = "1) lym webster reset --to start; 2) lym webster run"
-		exhausted    = "1) lym webster reset --to batch-start --batch 01; 2) lym webster recover-batch 1; or " + freshRestart
+		amend         = "amend the card's Create target or Rename new side to the unit, owner or parameter list the finding names the member declared with, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
+		dropStep      = "when a parent decision drops the Create, the run's parent records it with `lym loom decision add <slug> --by parent … --drops-create <target>`, the target spelled as the card spells it, then `lym webster recover-batch 01` re-runs the done-check over a clean worktree at the commit the batch failed at, without spending a recovery, and skips that target"
+		scopeClosed   = "once the task's scope is closed no decision records a drop, so the run's parent files it as a board note for a new task with `lym board upsert` and kind note, and one of the other steps is taken"
+		createWays    = amend + "; or, " + dropStep + "; or `lym webster recover-batch 01` to build the target as the card names it; " + scopeClosed
+		renameWays    = amend + "; or `lym webster recover-batch 01` to build the target as the card names it"
+		amendGlyph    = "amend the card's target to a spelling `lym quarry resolve` answers, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
+		moveDelete    = "move the delete to a card after the one that still references it, run `lym webster rebaseline --card NN` naming each card you edited, then `lym webster recover-batch 01`"
+		freshRestart  = "1) lym webster reset --to start; 2) lym webster run"
+		exhausted     = "1) lym webster reset --to batch-start --batch 01; 2) lym webster recover-batch 1; or " + freshRestart
+		exhaustedDrop = dropStep + "; or " + exhausted + "; " + scopeClosed
 	)
 	finding := func(check string) planindex.Finding {
 		return planindex.Finding{Check: check, Card: "1-json-flag", Detail: "the target is not done", Severity: planindex.SeverityBlocking}
@@ -1681,7 +1680,8 @@ func TestFailCardNotDone_WayForward(t *testing.T) {
 		{"CreateNotDoneAfterARecoveryOffersTheSameWays", []planindex.Finding{createNotDone}, "recover-batch", 0, nil, nil, createWays, nil},
 		{"UncheckableRestartsTheRun", []planindex.Finding{createNotDone}, "record-batch", 0, []string{"fabric-reference: Bash command references the fabric"}, nil, freshRestart, nil},
 		{"UncheckableSignatureMismatchRestartsTheRun", []planindex.Finding{signatureMismatch}, "record-batch", 0, []string{"fabric-reference: Bash command references the fabric"}, nil, freshRestart, nil},
-		{"ExhaustedRecoveriesTakeTheExhaustedSteps", []planindex.Finding{createNotDone}, "recover-batch", websterengine.MaxRecoveries, nil, nil, exhausted, nil},
+		{"ExhaustedRecoveriesStillOfferTheDrop", []planindex.Finding{createNotDone}, "recover-batch", websterengine.MaxRecoveries, nil, nil, exhaustedDrop, nil},
+		{"ExhaustedSignatureMismatchBesideCreateNotDoneTakesTheExhaustedSteps", []planindex.Finding{createNotDone, signatureMismatch}, "recover-batch", websterengine.MaxRecoveries, nil, nil, exhausted, nil},
 		{"ExhaustedRecoveriesBeatRenameNotDone", []planindex.Finding{renameNotDone}, "recover-batch", websterengine.MaxRecoveries, nil, nil, exhausted, nil},
 		{"ExhaustedBatchWithAnUnrenderedAmendmentOffersTheSameWays", []planindex.Finding{createNotDone}, "recover-batch", websterengine.MaxRecoveries, nil, nil, createWays,
 			[]websterengine.AmendedCard{{Card: "1-json-flag", Rendered: false}}},

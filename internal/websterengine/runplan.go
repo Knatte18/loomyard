@@ -27,6 +27,7 @@ type (
 	PartitionBatch            = runplan.PartitionBatch
 	Report                    = runplan.Report
 	ReportRename              = runplan.ReportRename
+	ReportSignatureChange     = runplan.ReportSignatureChange
 	ReportBatchGate           = runplan.ReportBatchGate
 	PlanConflictError         = runplan.PlanConflictError
 	ConflictRecord            = runplan.ConflictRecord

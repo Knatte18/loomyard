@@ -45,6 +45,18 @@
 // recover-batch exits non-zero whenever its terminal record is not done.
 // A stuck or dead digest goes out as an error envelope carrying the same fields as a done one, and names the way forward.
 // A done digest and a running snapshot exit 0, and Master reads the digest fields, never the exit code.
+// A call that spawns the recovery strand waits for its provider to come up before it watches the strand,
+// and fabric-commits state.json at once, so the strand survives a crash.
+//
+// A batch failed on its done-checks alone is re-checked before any recovery spawns, and the re-check spends none.
+// It runs over a clean worktree at the commit the batch failed at, or above it by parent merges alone.
+// When the checks now pass, as once a parent decision drops the Create target that failed them, the batch is recorded done.
+// When they fail again, the batch is re-failed on the new findings and the call goes on to spawn.
+//
+// A batch the post-batch checks reject after a recovery is saved and committed as terminal failed.
+// Its error names "lym webster recover-batch NN", which re-runs the batch,
+// unless a later card still references a symbol the batch deletes.
+// A call that finds that before spawning refuses with `batch_failed` true and the plan edit as its way forward.
 //
 // fix-verify runs the cold verify-gate fixer.
 // fix-plan runs the cold plan fixer after begin-batch refuses with `plan_conflict`.

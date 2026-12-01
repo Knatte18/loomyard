@@ -514,6 +514,7 @@ func SettleRetry(
 //  2. Exactly one counted transcript: clean, the normal case. Returns ("", nil).
 //  3. More than one counted transcript: a warning, never an error.
 //     A fork whose call errored, followed by a direct re-fork, is legitimate retry behavior.
+//     The warning names each counted transcript and states that it does not change the batch's verdict.
 func ClassifyAttribution(newReports []shuttleengine.ForkReport) (warning string, err error) {
 	switch len(newReports) {
 	case 0:
@@ -521,9 +522,13 @@ func ClassifyAttribution(newReports []shuttleengine.ForkReport) (warning string,
 	case 1:
 		return "", nil
 	default:
+		paths := make([]string, len(newReports))
+		for i, f := range newReports {
+			paths[i] = f.TranscriptPath
+		}
 		return fmt.Sprintf(
-			"%d fork transcripts count toward the batch — expected exactly one; treating as a fork-error-then-re-fork with no intervening record-batch call",
-			len(newReports),
+			"%d fork transcripts count toward the batch (%s) — expected exactly one; treating as a fork-error-then-re-fork with no intervening record-batch call, which does not change the batch's verdict",
+			len(newReports), strings.Join(paths, ", "),
 		), nil
 	}
 }

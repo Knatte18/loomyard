@@ -1216,8 +1216,13 @@ func deadEndBatchError(geom Geometry, st *State, batches []batcher.Batch, reentr
 		if bs.Digest != nil && bs.Digest.LastMessage != "" {
 			why += fmt.Sprintf(" (its last message: %s)", bs.Digest.LastMessage)
 		}
+		reset := wayForwardSteps(resetVerb(ResetToBatchStart, number), reentry)
+		if recheckable(bs) {
+			reset = fmt.Sprintf("way forward: `lym webster recover-batch %d` re-runs its done-checks without spending a recovery while the worktree is clean and HEAD is the commit it failed at, or above it by parent merges alone, and records it done once they pass, as when a parent decision drops a Create target that failed them; or %s",
+				number, strings.TrimPrefix(reset, "way forward: "))
+		}
 		return fmt.Errorf("%w: batch %02d-%s %s, so a Master would only end the run stuck on it; %s; or %s",
-			ErrBatchDeadEnd, number, slug, why, wayForwardSteps(resetVerb(ResetToBatchStart, number), reentry), freshRestartSteps(reentry))
+			ErrBatchDeadEnd, number, slug, why, reset, freshRestartSteps(reentry))
 	}
 	return nil
 }

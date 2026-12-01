@@ -322,6 +322,8 @@
 // Webster's done-check skips a dropped target.
 // The flag applies to one entry: a call that records several is refused, naming a separate call as the way forward.
 // An empty target, or one holding a backtick or a line break, is refused.
+// So is a target no card of the run's plan spells, since such a drop would skip no done-check.
+// That refusal names the closest Create target and its card.
 //
 // # Decision amends-plan
 //

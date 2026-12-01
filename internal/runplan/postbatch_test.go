@@ -102,6 +102,7 @@ func TestPostBatchChecks_DroppedCreateSkipsItsDoneCheck(t *testing.T) {
 	}
 	inputs := func(recordPath string) PostBatchInputs {
 		return PostBatchInputs{
+			Plan:               &planparser.Plan{Cards: []planparser.Card{card}},
 			Geom:               Geometry{Index: doneCheckFakeIndex{}, PlanDir: t.TempDir()},
 			Number:             1,
 			Cards:              []planparser.Card{card},
@@ -147,6 +148,22 @@ func TestPostBatchChecks_DroppedCreateSkipsItsDoneCheck(t *testing.T) {
 		}
 		if want := []string{warningFor(ref)}; !slices.Equal(warnings, want) {
 			t.Errorf("PostBatchChecks with one target dropped: warnings = %q; want %q", warnings, want)
+		}
+	})
+
+	t.Run("AMisspelledDropIsNamedWithTheCardsSpelling", func(t *testing.T) {
+		t.Parallel()
+		_, warnings, err := PostBatchChecks(inputs(writeDroppingRecord(t, "plan:"+ref)))
+		var notDone *CardNotDoneError
+		if !errors.As(err, &notDone) {
+			t.Fatalf("PostBatchChecks with a misspelled drop: err = %v; want a *CardNotDoneError", err)
+		}
+		want := `the decision "Drop it" drops Create target "plan:internal/foo/foo.go", which no card spells, so no done-check skipped it; the closest Create target is "internal/foo/foo.go" on card 1-foo`
+		if !slices.Contains(notDone.Reasons, want) {
+			t.Errorf("PostBatchChecks with a misspelled drop: reasons = %q; want %q among them", notDone.Reasons, want)
+		}
+		if len(warnings) != 0 {
+			t.Errorf("PostBatchChecks with a misspelled drop: warnings = %q; want none, since nothing was dropped", warnings)
 		}
 	})
 }

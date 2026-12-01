@@ -71,6 +71,7 @@ Under a terminal batch's line, unless it is `failed`, indented lines carry its r
 they are read from the run state for your summary, so a batch whose line has them needs no digest of yours.
 The deviations and departures are the batch's last recorded attempt's;
 the renames are every rename its attempts recorded, an old glyph two attempts renamed listed once, as the later one renamed it.
+A `signature changes` line, before the batch gate, names each target the batch built with another signature than its card declared, when it reported any.
 An `earlier attempt's batch gate` line, one per such attempt, names the unrelated failures of a batch gate that failed in an attempt before the last one.
 Read the trail by status — a resumed session thus picks up exactly where the last one left off:
 
@@ -123,6 +124,7 @@ and you read ONLY these fields:
 - `deviations`
 - `departures`
 - `renames`
+- `signature_changes`
 - `batch_gate`
 - `dead_reason`
 - `last_message`
@@ -132,6 +134,7 @@ and you read ONLY these fields:
 `deviations` is the list of files record-batch's glyph scope guard found changed outside the batch's own targets, ALWAYS informational and never a reason a batch is `stuck` on its own.
 `departures` lists the batch's `Pattern-Departure:` commit trailers, informational like `deviations`.
 `renames` lists the renames off the plan the batch reported, each with its reason, and on a terminal `recover-batch` digest every earlier attempt's renames too, an old glyph two attempts renamed listed once; record-batch has already rewritten the later cards to the new names, so it is informational too.
+`signature_changes` lists each target the batch built with another signature than its card declared, with both signatures and the reason, and on a terminal digest every earlier attempt's changes too, a target two attempts changed listed once with the later attempt's signatures; the later cards still state the card's declaration, so it is informational, and your summary names each one.
 `batch_gate` is the batch gate result the batch reported, absent when it reported none: its `result` is `passed` or `failed`, and under `unrelated` it names each failure the batch judged its cards did not cause.
 A `done` batch whose batch gate failed left those failures to the plan-level gate; it is informational too.
 You never read raw fork output beyond its own turn, and you never open a file to double-check the digest — this, and the indented digest lines under your Progress section, is the only implementer output you ever see, by design.
@@ -356,8 +359,8 @@ batches_done: <int>
 and a single line naming the batch and the blocker for `stuck`. `batches_done` counts every batch in your batch list whose status is `done` when you write this file — including batches your Progress section already listed as `done` before a resume, so the count always describes the whole plan's progress, never just this session's own share of it.
 
 `{{.summary_path}}` is a prose narrative built strictly from the minimal reports and digests you actually read — never a fork's own success narrative (forks never write prose narratives;
-their whole report is `status`/`head_sha`/`renames`/`batch_gate`);
-first line `# <title>`, then a narrative of what was actually built, naming each batch's deviations, departures and renames from the digest's lists, the scope guard's result, and each batch whose batch gate failed with the failures it judged unrelated — required whenever `outcome: done`.
+their whole report is `status`/`head_sha`/`renames`/`signature_changes`/`batch_gate`);
+first line `# <title>`, then a narrative of what was actually built, naming each batch's deviations, departures, renames and signature changes from the digest's lists, the scope guard's result, and each batch whose batch gate failed with the failures it judged unrelated — required whenever `outcome: done`.
 A batch this session recorded takes its lists from the digest you read; a batch an earlier session recorded takes them from the indented lines under its Progress line, when it has them.
 
 ## Tuning knobs

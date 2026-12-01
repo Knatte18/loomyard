@@ -520,6 +520,8 @@ func TestResetCmd(t *testing.T) {
 			st := startedAt(fx.base)
 			st.Batches[1].Terminal, st.Batches[1].Status, st.Batches[1].Digest = true, "done", &websterengine.Digest{HeadSHA: fx.base}
 			st.Batches[1].Recoveries, st.Batches[1].RecoveryStartSHA = 2, fx.base
+			change := []websterengine.ReportSignatureChange{{Target: "a#F", Built: "()"}}
+			st.Batches[1].EarlierSignatureChanges, st.Batches[1].Digest.SignatureChanges = change, change
 			fx.saveState(t, st)
 
 			code, envelope := fx.reset(t, tc.args...)
@@ -546,6 +548,14 @@ func TestResetCmd(t *testing.T) {
 			}
 			if bs := loaded.Batches[1]; bs.Recoveries != wantRecoveries || bs.RecoveryStartSHA != wantStart {
 				t.Errorf("after reset --to %s Recoveries, RecoveryStartSHA = %d, %q; want %d, %q", tc.target, bs.Recoveries, bs.RecoveryStartSHA, wantRecoveries, wantStart)
+			}
+			// The batch-start move drops the commits that built the recorded signatures.
+			wantChanges := 1
+			if tc.target == "batch-start" {
+				wantChanges = 0
+			}
+			if bs := loaded.Batches[1]; len(bs.EarlierSignatureChanges) != wantChanges || len(bs.Digest.SignatureChanges) != wantChanges {
+				t.Errorf("after reset --to %s signature changes = %v and %v; want %d of each", tc.target, bs.EarlierSignatureChanges, bs.Digest.SignatureChanges, wantChanges)
 			}
 		}
 	})

@@ -220,6 +220,22 @@ func deadEndRefusalCase(name string, bs *websterengine.BatchState, want string) 
 	}
 }
 
+// spentDoneCheckBatch returns the record record-batch leaves for a batch that failed its done-check.
+// Both its recoveries are spent, and the fields naming the recording fixture's own history are cleared.
+func spentDoneCheckBatch(t *testing.T) *websterengine.BatchState {
+	t.Helper()
+	fx := newRecordFixture(t, []shuttleengine.ForkAudit{{Forks: forkReports(1)}})
+	writeReport(t, fx.ReportsDir, validReport(fx.HeadSHA))
+	fx.Deps.Plan.Cards[0].TargetGroups = []planparser.TargetGroup{{Type: planparser.CardTypeCreate, Refs: []string{"internal/foo#NeverLanded"}}}
+	if _, err := websterengine.RecordBatch(fx.Deps, 1); !errors.Is(err, websterengine.ErrBatchFailed) {
+		t.Fatalf("RecordBatch() error = %v; want the batch failed on its done-check", err)
+	}
+	bs := fx.Deps.State.Batches[1]
+	bs.Slug, bs.StartSHA, bs.SessionID, bs.ForkTranscripts, bs.BracketTranscripts = "batch1", "", "", nil, nil
+	bs.Recoveries = websterengine.MaxRecoveries
+	return bs
+}
+
 // enginesWithHiddenX returns an engine set with defaultName as the default engine.
 // Engine "x" wraps the fake engine without exposing its fork audit; the fake engine itself keeps it.
 func enginesWithHiddenX(defaultName string) shuttleengine.EngineSet {
@@ -538,6 +554,11 @@ func TestRun_RefusesBeforeSpawn(t *testing.T) {
 			"batch 01-batch1 is dead and its recovery earns no retry (its last message: Keep the old flag?)"),
 		deadEndRefusalCase("a stuck batch whose recoveries are spent", &websterengine.BatchState{Slug: "batch1", Kind: "recovery", Terminal: true, Status: websterengine.DigestStatusStuck, Recoveries: 2},
 			"batch 01-batch1 is stuck and has had its 2 recoveries"),
+		deadEndRefusalCase("a spent done-check failure names the re-check", spentDoneCheckBatch(t),
+			"webster: a batch of this run is at a dead end: batch 01-batch1 is failed and has had its 2 recoveries, so a Master would only end the run stuck on it; "+
+				"way forward: `lym webster recover-batch 1` re-runs its done-checks without spending a recovery while the worktree is clean and HEAD is the commit it failed at, "+
+				"or above it by parent merges alone, and records it done once they pass, as when a parent decision drops a Create target that failed them; "+
+				"or 1) lym webster reset --to batch-start --batch 01; 2) lym webster run; or 1) lym webster reset --to start; 2) lym webster run"),
 		{
 			name:  "a dead recovery whose start commit cannot be read is no dead end",
 			cards: 1,

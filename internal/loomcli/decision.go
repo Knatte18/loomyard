@@ -53,6 +53,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
 	"github.com/Knatte18/loomyard/internal/sheddriver"
@@ -97,6 +98,9 @@ const (
 
 	decisionWayDropsCreateAlone = `way forward: record the dropping decision as its own call`
 	decisionWayDropsCreateShape = `way forward: pass --drops-create with the Create target as the plan card spells it, without backticks or line breaks`
+	decisionWayDropsCreateNone  = `way forward: record the decision without --drops-create, since only a plan card's Create target can be dropped`
+	// A plan that does not parse lists no Create target to match, so a retry would refuse again.
+	decisionWayDropsCreateUnparsed = `way forward: run "lym loom validate-plan" to show the plan's defect, and pass --drops-create once the plan parses`
 
 	decisionWayFabricCommit    = `way forward: run "lym fabric commit" to commit the record; a session lym refuses the verb from reports status: FAILED and the orch runs it`
 	decisionWayStore           = `way forward: once the cause above is cleared, run "lym loom decision store" to copy the committed record onto the board entry`
@@ -156,7 +160,7 @@ func decisionWayDiffers(underLym string) string {
 	return fmt.Sprintf(`way forward: when the working record differs from the committed one only by the entries or PATTERN bullets a failed call's commit-failed refusal reported, run "lym fabric commit" under _lym, which records that call's entries, then re-run the refused call alone, never the failed one; otherwise restore the record to its committed copy with "git -C _lym checkout HEAD -- %s", then re-run the verb`, underLym)
 }
 
-// errPlanUnparsed marks an approval read that failed because the plan does not parse.
+// errPlanUnparsed marks a plan read that failed because the plan does not parse.
 // A failed read of a file does not return this error.
 var errPlanUnparsed = errors.New("the plan does not parse")
 
@@ -374,6 +378,8 @@ type decisionDeps struct {
 	amendmentPath string
 	// approvedPlan reports whether the current generation holds an approved plan.
 	approvedPlan func() (bool, error)
+	// createTargets returns the Create targets the cards of the run's plan name; found is false when the run has no plan.
+	createTargets func() (targets []runplan.CreateTarget, found bool, err error)
 	// appendAmendment adds title to the amendment record, creating it when absent.
 	appendAmendment func(title string, at time.Time) error
 	// committedAmendment reads the amendment record as committed at HEAD; found is false when HEAD holds none.
@@ -1116,6 +1122,15 @@ func decisionVerb(out io.Writer, slug string, deps decisionDeps, input decisionI
 			return refuse("%s", refusal)
 		}
 	}
+	unmatchedRefusal, err := dropsUnmatchedRefusal(deps, input.dropsCreate)
+	switch {
+	case errors.Is(err, errPlanUnparsed):
+		return refuse("%s; %s", err, decisionWayDropsCreateUnparsed)
+	case err != nil:
+		return refuse("read the Create targets of the run's plan: %s; %s", err, decisionWayRetry)
+	case unmatchedRefusal != "":
+		return refuse("%s", unmatchedRefusal)
+	}
 	if input.amendsPlan {
 		approved, err := deps.approvedPlan()
 		switch {
@@ -1277,6 +1292,58 @@ func dropsCreateRefusal(targets []string, entryCount int) string {
 		}
 	}
 	return ""
+}
+
+// dropsUnmatchedRefusal returns the refusal text for a --drops-create target no card of the run's plan spells.
+// It returns empty when every target is a Create target as its card spells it.
+// A drop matches only that spelling, so an unmatched one would skip no done-check;
+// the refusal names the closest Create target and its card.
+// A run with no plan, or a plan naming no Create target, has nothing to drop.
+func dropsUnmatchedRefusal(deps decisionDeps, targets []string) (string, error) {
+	if len(targets) == 0 {
+		return "", nil
+	}
+	planTargets, found, err := deps.createTargets()
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return fmt.Sprintf("--drops-create target %q has no plan card to match, since the run has no plan; %s", targets[0], decisionWayDropsCreateNone), nil
+	}
+	for _, target := range targets {
+		if slices.ContainsFunc(planTargets, func(c runplan.CreateTarget) bool { return c.Ref == target }) {
+			continue
+		}
+		closest, ok := runplan.ClosestCreateTarget(planTargets, target)
+		if !ok {
+			return fmt.Sprintf("--drops-create target %q has no plan card to match, since no card of the run's plan names a Create target; %s", target, decisionWayDropsCreateNone), nil
+		}
+		return fmt.Sprintf("--drops-create target %q is no Create target as a card of the run's plan spells it, so it would skip no done-check; the closest is %q on card %s; %s", target, closest.Ref, closest.Card, decisionWayDropsCreateShape), nil
+	}
+	return "", nil
+}
+
+// planCreateTargetsReader returns the seam that lists the plan's Create targets.
+// The plan is that of the worktree anchored at anchorPath.
+// An absent overview answers found false.
+// A read failure is returned as is, and a plan that does not parse is returned wrapping errPlanUnparsed.
+func planCreateTargetsReader(anchorPath string) func() ([]runplan.CreateTarget, bool, error) {
+	return func() ([]runplan.CreateTarget, bool, error) {
+		if _, err := os.Stat(planparser.PlanOverview(anchorPath)); errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		} else if err != nil {
+			return nil, false, err
+		}
+		plan, err := planparser.ParsePlan(planparser.PlanDir(anchorPath))
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			return nil, false, err
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("%w: %s", errPlanUnparsed, err)
+		}
+		return runplan.CreateTargets(plan), true, nil
+	}
 }
 
 // entriesChangePattern reports whether any entry carries the PATTERN-change form.
@@ -1807,6 +1874,7 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		},
 		amendmentPath: loomengine.LoomAmendmentRecord(target),
 		approvedPlan:  planApprovedReader(target.AnchorPath()),
+		createTargets: planCreateTargetsReader(target.AnchorPath()),
 		appendAmendment: func(title string, at time.Time) error {
 			return loomshed.AppendAmendment(loomengine.LoomAmendmentRecord(target), title, at)
 		},
@@ -2197,9 +2265,9 @@ rationale and optional pattern_entry, pattern_action, pattern_text. --by and
 --amends-plan apply to every entry; all land in one commit or none does; no
 two share a title or a PATTERN entry.
 
---drops-create <target> (repeatable) drops a Create target, as the card spells
-it, so Webster's done-check skips it. It applies to one entry; record the
-dropping decision as its own call.
+--drops-create <target> (repeatable) drops a Create target, as a card of the
+run's plan spells it, so Webster's done-check skips it. It applies to one
+entry; record the dropping decision as its own call.
 
 Example:
   lym loom decision add <slug> --by parent --title "T" --decision "D" --rationale "R"`,

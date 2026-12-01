@@ -18,11 +18,13 @@ follow the later one even where an earlier one told you to revert or drop work.
 
 {{.prev_digest}}
 
-This is the immediately preceding batch's own persisted digest, rendered as a fixed one-line summary by `begin-batch` — the literal string `none (first batch)` when you are the first executed batch's fork.
+This is the immediately preceding batch's own persisted digest, with the signature changes of the batches before it, rendered as a fixed one-line summary by `begin-batch` — the literal string `none (first batch)` when you are the first executed batch's fork.
 It is Go-rendered from the persisted record, never something you need to go derive yourself.
 The line's `scope-guard deviations` are the files record-batch's scope guard found changed outside that batch's targets.
 The line's `pattern departures` are the preceding batch's `Pattern-Departure:` trailers.
 The line's `batch gate` entry, present when the preceding batch reported OK over a failed batch gate, names after `unrelated=` each failure that batch judged its cards did not cause.
+The line's `signature changes` are the targets the preceding batch built with another signature than its card declared,
+and its `earlier signature changes` are those of the batches before it: build against the built signature, not the declared one.
 
 ## Where and how you run commands
 
@@ -64,6 +66,9 @@ Make exactly the changes the card describes, in exactly the targets its type lab
    An edit to a hit outside the card's targets is sanctioned only when the hit references a name the card retires, and stays limited to those references.
    It is not a fix to a failure, so the attempt cap of the bounded self-fix section does not apply to it, and a hit that matches a retired string by accident, such as a generic literal, is left alone.
    A `plan:` handle names a member the card creates and does not resolve yet.
+   A card that asks for expected values captured from a run of the old code, such as the literal lists a test pins, takes them before its first edit of the code that produces them: run that capture, then edit.
+   Values copied from the code under change cannot show that its behaviour was kept, so never take them from the new code, and never stand in for the run by reading the old code.
+   When the capture can no longer run as the card asks, as when an earlier card already changed that code, stop and report `NEEDS_PARENT` naming the capture and the commit it needs, so your parent takes those values from a run at that commit and amends the card to carry them.
 3. Run each step of the card's gate from the list below, in order, each as its own foreground Bash call under the gate rule in {{template "engine-standing-instructions"}}.
    A failure here is the card's own gate — fix it before moving on;
    this gate is implicit in every card, never optional.
@@ -183,11 +188,18 @@ renames:
   - old: <the glyph a card gave the symbol>
     new: <the glyph you gave it instead>
     reason: <one line: the symbol the planned name collides with, or the language or lint rule it breaks>
+signature_changes:
+  - target: <the glyph whose signature a card declared>
+    declared: <the parameters and return types the card declared>
+    built: <the parameters and return types you built instead>
+    reason: <one line: what the declared signature could not do>
 batch_gate:
   result: passed | failed
   unrelated:
     - <one line: a failing test or step, and why your cards did not cause it>
 ```
+
+Write `need`, each `reason`, `declared`, `built` and `unrelated` line as a double-quoted YAML string, since prose and signatures often hold a colon.
 
 `batch_gate` gives the result of your last batch gate run: `passed`, or `failed`.
 Under a `failed` gate, `unrelated` names each failure in that run that your cards did not cause, by the two-pronged test of the bounded self-fix section, and a `passed` gate lists none.
@@ -197,6 +209,9 @@ Omit `batch_gate` only when you stopped before running the batch gate.
 `renames` lists every rename the plan does not declare, and is omitted when you made none.
 Each `old` and `new` is the glyph a card would name the symbol by, such as `internal/gatecli#runGuardStep`.
 Record-batch rewrites every later card that still names an `old` glyph to its `new` one, so list a rename even when you also changed the symbol's body or signature.
+
+`signature_changes` lists every target you built with other parameters or return types than its card declared, because the declared signature could not do what the plan needs of it, such as a return type that leaves a caller unable to reach a value it uses; omit it when you made none.
+Later batches and the run's review read it, and they trust the card's declaration for every target it does not list, so a departure from a declared signature that is left out here goes unseen.
 
 ### A batch handed back
 

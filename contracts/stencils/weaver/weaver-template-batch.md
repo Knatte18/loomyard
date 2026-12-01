@@ -88,6 +88,10 @@ For each card above, in the order listed:
 3. Make exactly the changes the card describes, in exactly the targets its type labels name.
    The plan's glyph names are the contract: keep every name a card gives a symbol and rename nothing the plan does not declare.
    When a planned name collides with an existing symbol or breaks a language or lint rule, pick the nearest name that does not, and list the rename in your report.
+   A card that asks for expected values captured from a run of the old code takes them before its first edit of the code that produces them: run that capture, then edit.
+   Never take them from the new code, nor stand in for the run by reading the old code;
+   when the capture can no longer run as the card asks, stop and report `NEEDS_PARENT` naming the capture and the commit it needs,
+   so your parent takes those values from a run at that commit and amends the card to carry them.
    The hub's structure-aware rename tools follow; use one for a symbol rename and `git mv` for a file rename:
 
 {{.rename_tools}}
@@ -153,6 +157,11 @@ renames:
   - old: <the glyph a card gave the symbol>
     new: <the glyph you gave it instead>
     reason: <one line: the symbol the planned name collides with, or the language or lint rule it breaks>
+signature_changes:
+  - target: <the glyph whose signature a card declared>
+    declared: <the parameters and return types the card declared>
+    built: <the parameters and return types you built instead>
+    reason: <one line: what the declared signature could not do>
 journal: |
   <what this batch struggled with, and what later batches must keep in mind>
 reads:
@@ -164,6 +173,9 @@ reads:
 - `status` is `OK` when every card is committed and every gate call, the batch gate included, passed.
   It is `FAILED` when a gate still fails after your own fixes, and `NEEDS_PARENT` when you stopped on a step only your parent can take.
 - `renames` lists every rename the plan does not declare, and is omitted when you made none.
+- `signature_changes` lists every target you built with other parameters or return types than its card declared, because the declared signature could not do what the plan needs of it; omit it when you made none.
+  Later batches and the run's review trust the card's declaration for every target it does not list.
+- Write `need`, each `reason`, `declared`, `built` and `holds` as a double-quoted YAML string, since prose and signatures often hold a colon.
 - `journal` is read by the batches after yours, so keep it short and concrete, and omit it when there is nothing to carry forward.
 - `reads` lists the files and spans your cards needed, each with what it holds, so a later batch reads the span directly
   instead of searching and reading whole files again.

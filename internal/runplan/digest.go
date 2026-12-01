@@ -4,7 +4,10 @@
 
 package runplan
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // The six legal Digest.Status values.
 // DigestStatusFailed marks a batch whose report the implementer rejected on its merits.
@@ -42,6 +45,10 @@ type Digest struct {
 	// Renames are the glyph renames the batch's report lists; the post-batch pass applies them to the cards not yet begun.
 	// A recovery's done, stuck or dead digest also lists those of the batch's earlier attempts.
 	Renames []ReportRename `json:"renames,omitempty"`
+	// SignatureChanges are the targets the batch's report says it built with another signature than its card declared.
+	// A done, stuck or dead digest also lists those of the batch's earlier attempts.
+	// Informational only, never affects Status.
+	SignatureChanges []ReportSignatureChange `json:"signature_changes,omitempty"`
 	// BatchGate is the batch gate result the batch's report gave, nil when it gave none.
 	// A failed gate lists the failures the batch judged its cards did not cause; informational only, never affects Status.
 	BatchGate *ReportBatchGate `json:"batch_gate,omitempty"`
@@ -77,17 +84,32 @@ func BatchDepartures(geom Geometry, startSHA, headSHA string) ([]string, error) 
 	return lines, nil
 }
 
+// MergeSignatureChanges returns the entries of earlier whose target later does not list, followed by later.
+// A target both list is kept once, with later's signatures.
+// It returns nil when both are empty.
+func MergeSignatureChanges(earlier, later []ReportSignatureChange) []ReportSignatureChange {
+	var merged []ReportSignatureChange
+	for _, change := range earlier {
+		if !slices.ContainsFunc(later, func(l ReportSignatureChange) bool { return l.Target == change.Target }) {
+			merged = append(merged, change)
+		}
+	}
+	return append(merged, later...)
+}
+
 // Distill computes the digest for a batch report.
 // An OK report maps to Done, a FAILED report to Stuck, and a NEEDS_PARENT report to Waiting with its Need.
-// HeadSHA, Renames and BatchGate carry through.
+// HeadSHA, Renames, SignatureChanges and BatchGate carry through.
 // The caller sets Batch, and the scope guard fills Deviations afterwards.
 func Distill(r *Report) Digest {
+	d := Digest{HeadSHA: r.HeadSHA, Renames: r.Renames, SignatureChanges: r.SignatureChanges, BatchGate: r.BatchGate}
 	switch r.Status {
 	case ReportStatusOK:
-		return Digest{Status: DigestStatusDone, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
+		d.Status = DigestStatusDone
 	case ReportStatusNeedsParent:
-		return Digest{Status: DigestStatusWaiting, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate, Need: r.Need}
+		d.Status, d.Need = DigestStatusWaiting, r.Need
 	default:
-		return Digest{Status: DigestStatusStuck, HeadSHA: r.HeadSHA, Renames: r.Renames, BatchGate: r.BatchGate}
+		d.Status = DigestStatusStuck
 	}
+	return d
 }

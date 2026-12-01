@@ -507,7 +507,7 @@ func recordDoneWithoutSpawn(deps RunDeps, st *State, batch *runplan.BatchState, 
 	if err != nil {
 		return err
 	}
-	batch.Digest = &runplan.Digest{Batch: label, Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations, Departures: departures}
+	batch.Digest = &runplan.Digest{Batch: label, Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations, Departures: departures, SignatureChanges: batch.EarlierSignatureChanges}
 	batch.CardSHAs = []string{head}
 	batch.Terminal = true
 	batch.Status = runplan.DigestStatusDone

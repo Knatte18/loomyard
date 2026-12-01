@@ -170,6 +170,10 @@ type BatchState struct {
 	// The post-batch pass has already applied each to the later cards.
 	// A recovery carries them onto its fresh record, and its done, stuck or dead digest lists them beside its own.
 	EarlierRenames []ReportRename `json:"earlierRenames,omitempty"`
+	// EarlierSignatureChanges is every signature change the batch's earlier attempts reported, one per target.
+	// Those attempts' commits stand, so a fresh attempt carries them.
+	// Its done, stuck or dead digest lists them beside its own.
+	EarlierSignatureChanges []ReportSignatureChange `json:"earlierSignatureChanges,omitempty"`
 	// EarlierBatchGates lists, oldest first, each earlier attempt's batch gate that was red on unrelated failures.
 	// Only an implementer that names them in its run summary fills it.
 	// Such an implementer carries them onto each record that replaces the batch's.
@@ -197,6 +201,12 @@ type BatchState struct {
 	// The batch was handed back because a later card names a symbol the batch removed.
 	// A later record of the same bracket then records the batch without handing it back again.
 	LaterTargetsReturned bool `json:"laterTargetsReturned,omitempty"`
+	// DoneCheckReport names the OK report archived when the batch failed on its done-check findings alone.
+	// It is a file name in the reports directory.
+	// The batch's next recovery call re-runs the post-batch checks from it at HEAD before it spends a recovery,
+	// so a parent decision made since the failure can clear the batch.
+	// Any other failure leaves it empty, and so does every fresh attempt.
+	DoneCheckReport string `json:"doneCheckReport,omitempty"`
 
 	// The fields below are populated only for a recovery batch (Kind == "recovery").
 	// A fork batch carries none, since there is no separate strand to track.

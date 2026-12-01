@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,6 +175,9 @@ func digestSummaryLine(d *Digest) string {
 	if len(d.Departures) > 0 {
 		line += fmt.Sprintf(" pattern departures=%s", strings.Join(d.Departures, "; "))
 	}
+	if len(d.SignatureChanges) > 0 {
+		line += " signature changes=" + signatureChangesText(d.SignatureChanges)
+	}
 	if d.BatchGate.RedOnUnrelated() {
 		line += " batch gate=failed unrelated=" + unrelatedFailuresText(d.BatchGate.Unrelated)
 	}
@@ -181,6 +185,8 @@ func digestSummaryLine(d *Digest) string {
 }
 
 // predecessorDigestLine renders the digest of the batch that ran immediately before batchNumber in execution order.
+// The line ends with the signature changes of the batches that ran before that one.
+// They follow `earlier signature changes=`, and a target the predecessor lists itself is left out.
 // batches must already be in execution order, which need not match batch number order.
 // The predecessor is found by position: batchNumber-1 is right only while batch number and execution position coincide.
 // It locates batchNumber's position in batches by runplan.BatchIdentity.
@@ -207,7 +213,24 @@ func predecessorDigestLine(batches []batcher.Batch, st *State, batchNumber int) 
 	if !ok || prev == nil {
 		return ""
 	}
-	return digestSummaryLine(prev.Digest)
+	line := digestSummaryLine(prev.Digest)
+	if line == "" {
+		return ""
+	}
+	var earlier []ReportSignatureChange
+	for _, b := range batches[:idx-1] {
+		number, _ := runplan.BatchIdentity(b)
+		if bs := st.Batches[number]; bs != nil && bs.Digest != nil {
+			earlier = runplan.MergeSignatureChanges(earlier, bs.Digest.SignatureChanges)
+		}
+	}
+	earlier = slices.DeleteFunc(earlier, func(change ReportSignatureChange) bool {
+		return slices.ContainsFunc(prev.Digest.SignatureChanges, func(p ReportSignatureChange) bool { return p.Target == change.Target })
+	})
+	if len(earlier) > 0 {
+		line += " earlier signature changes=" + signatureChangesText(earlier)
+	}
+	return line
 }
 
 // existingReportRemedy names the one step the recorded state of batch number calls for.
@@ -407,6 +430,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	// so a re-begin does not hand a batch a fresh pair of recoveries.
 	// The parent's answers carry over, so a later recovery still renders them.
 	// Batch gates red on unrelated failures carry over, so the run summary still names them.
+	// Signature changes carry over, since the earlier attempts' commits stand.
 	var priorWarnings []AuditWarning
 	var priorTranscripts []string
 	var priorRecoveries int
@@ -425,20 +449,21 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 	}
 
 	deps.State.Batches[number] = &BatchState{
-		Slug:              slug,
-		Cards:             runplan.BatchCardIDs(batch),
-		CardHashes:        cardHashes,
-		StartSHA:          startSHA,
-		Kind:              "fork",
-		AuditWarnings:     priorWarnings,
-		ForkTranscripts:   priorTranscripts,
-		Recoveries:        priorRecoveries,
-		RecoverySessions:  priorRecoverySessions,
-		RecoveryEngines:   priorRecoveryEngines,
-		RecoveryStartSHA:  priorRecoveryStart,
-		ParentAnswers:     priorAnswers,
-		EarlierBatchGates: recordedBatchGates(prior),
-		SpawnedAt:         time.Now().UTC().Format(time.RFC3339),
+		Slug:                    slug,
+		Cards:                   runplan.BatchCardIDs(batch),
+		CardHashes:              cardHashes,
+		StartSHA:                startSHA,
+		Kind:                    "fork",
+		AuditWarnings:           priorWarnings,
+		ForkTranscripts:         priorTranscripts,
+		Recoveries:              priorRecoveries,
+		RecoverySessions:        priorRecoverySessions,
+		RecoveryEngines:         priorRecoveryEngines,
+		RecoveryStartSHA:        priorRecoveryStart,
+		ParentAnswers:           priorAnswers,
+		EarlierSignatureChanges: recordedSignatureChanges(prior),
+		EarlierBatchGates:       recordedBatchGates(prior),
+		SpawnedAt:               time.Now().UTC().Format(time.RFC3339),
 		// Stamp the opening Master session.
 		// The run-exit audit cross-check scopes its begun-batch count to that session;
 		// the whole-session audit covers that session's forks.
