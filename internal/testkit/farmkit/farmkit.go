@@ -185,8 +185,8 @@ type Farm[P any] struct {
 	TestRoot string
 }
 
-// ProcessesNaming returns the pids, as the test's process table numbers them, of the live processes
-// whose arguments contain marker.
+// ProcessesNaming returns the pids of the live processes whose arguments contain marker.
+// The pids are those the test's process table holds.
 // A farm run's commands see their own process ids, which the test's table does not share,
 // so a test finds a command by a marker it put in the command line, such as the path of a file the command writes.
 func ProcessesNaming(t testing.TB, marker string) []int {

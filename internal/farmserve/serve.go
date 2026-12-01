@@ -49,6 +49,9 @@ type Options struct {
 	// It creates no run user, so the runs' commands keep the server's identity,
 	// and it starts each runner in a user namespace of its own when the kernel allows one.
 	NonRoot bool
+	// SharedUserNamespace starts each runner of the non-root mode in the server's user namespace.
+	// Its commands then hold the server's capabilities over the RAM root, so a test can resize the root from a run.
+	SharedUserNamespace bool
 	// Steps are the mount steps of every runner.
 	Steps MountSteps
 	// Dial opens a connection to a candidate address; nil dials over the network.

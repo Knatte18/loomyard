@@ -196,7 +196,9 @@ func (r *farmRig) startServer(t *testing.T, binary string, port int, flags ...st
 			t.Logf("farm server stderr:\n%s", read())
 		}
 	})
-	return lymbin.StartFarm(t, append([]string{binary, "serve", "-test-root", r.testRoot}, flags...), pairing, stderr)
+	// Its runners share its user namespace, so a run's commands can resize the RAM root it mounted.
+	argv := []string{binary, "serve", "-test-root", r.testRoot, "-test-shared-userns"}
+	return lymbin.StartFarm(t, append(argv, flags...), pairing, stderr)
 }
 
 // startFarm pairs, starts the farm server with flags and waits until the listener holds it.
