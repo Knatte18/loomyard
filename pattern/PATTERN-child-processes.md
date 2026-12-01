@@ -31,10 +31,10 @@ a failure that repeats each tick logs `Warn` once per episode.
 
 ## Run process owner
 
-Rule: A run's processes: registered in `internal/runproc`, ended only via `runproc`'s `End`, `EndSparing`, `EndRole` or `EndSubject`.
+Rule: A run's processes: registered in `internal/runproc`, ended only via `runproc`'s `End`, `EndSparing`, `EndRole`, `EndRecord` or `EndSubject`.
 
 Every detached or long-lived process lym starts for a run joins one owner record,
-and a run's processes are ended only through `runproc`'s `End`, `EndSparing`, `EndRole` or `EndSubject`.
+and a run's processes are ended only through `runproc`'s `End`, `EndSparing`, `EndRole`, `EndRecord` or `EndSubject`.
 
 - The record lives in `internal/runproc`, one file per process under the run's slug.
   A process that belongs to the hub, such as a detached board sync or the Slack relay, sits under `runproc.HubOwner`.
@@ -42,11 +42,12 @@ and a run's processes are ended only through `runproc`'s `End`, `EndSparing`, `E
   a process that runs for a run registers itself with `runproc.SelfRecord`, under a role the package names.
 - The orch's start registers the provider process of the worktree's orch session with `runproc.RegisterOrch`.
   The record sits under the beam's slug, or `runproc.HubOwner` for the prime, since that process runs in its pane.
-- `End`, `EndSparing`, `EndRole` and `EndSubject` alone end the processes an owner holds,
+- `End`, `EndSparing`, `EndRole`, `EndRecord` and `EndSubject` alone end the processes an owner holds,
   and every verb that ends or tears down a run calls one with the caller's own pid,
   so the caller and its ancestors are spared.
   `EndSparing` leaves named roles alone,
   and `EndRole` ends one role's records under an owner with `End`'s sequence, so the rest of the owner's processes go on.
+  `EndRecord` ends one record under an owner by its pid the same way, so another record of the same role goes on.
   `EndSubject` ends every process this machine runs for a subject another machine owns, its runs first and, when the caller asks, its dobby last.
 - `EndProcess` serves the orphans `lym tender reap` ends, which no record names,
   and the Hardener sandbox reaper's, bounded to processes under a `hardener` run's sandbox root that no record names.
@@ -56,7 +57,7 @@ and a run's processes are ended only through `runproc`'s `End`, `EndSparing`, `E
 ### Enforcement
 
 - `internal/runproc`'s tests pin the record and the end sequence, and its leaf test pins the import set.
-- Review covers the rest: that each spawn registers, and that each end goes through `End`, `EndSparing`, `EndRole` or `EndSubject`.
+- Review covers the rest: that each spawn registers, and that each end goes through `End`, `EndSparing`, `EndRole`, `EndRecord` or `EndSubject`.
 
 ## Reap children
 

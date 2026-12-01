@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,17 @@ func gateFailedLead(gate *shuttleengine.GateOutcome) string {
 	default:
 		return fmt.Sprintf("gate did not pass after %d attempts and the run ended with re-prompts left, since %s", gate.Attempts, gate.EndedEarly)
 	}
+}
+
+// gateStuckCause returns the cause of a Stuck for a gate that did not pass.
+// It is the gate-parent cause when the entry that failed is one of parentGates, and the gate-attempts cause otherwise.
+func gateStuckCause(gate *shuttleengine.GateOutcome, parentGates []string) shedengine.StuckCause {
+	for _, entry := range gate.Entries {
+		if entry.State == shuttleengine.GateEntryFailed && slices.Contains(parentGates, entry.Name) {
+			return shedengine.StuckGateParent
+		}
+	}
+	return shedengine.StuckGateAttempts
 }
 
 // gateAttemptsPointer returns a pointer to gate.Attempts, or nil when gate is nil.

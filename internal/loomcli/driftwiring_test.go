@@ -29,6 +29,9 @@ func TestCaptureSpawnRequest_StartsInTheAnchoredDirectory(t *testing.T) {
 	if want := filepath.Join(location.HubPath, "pair", "backend"); request.AnchorDir != want {
 		t.Errorf("CaptureSpawnRequest() AnchorDir = %q; want the anchored directory %q", request.AnchorDir, want)
 	}
+	if want := filepath.Join(location.AnchorPath(), ".lym", "gate"); request.WaitDir != want {
+		t.Errorf("CaptureSpawnRequest() WaitDir = %q; want the worktree's gate wait directory %q", request.WaitDir, want)
+	}
 	if request.Owner != "pair" || request.Executable != "lym" {
 		t.Errorf("CaptureSpawnRequest() = %+v; want owner pair and executable lym", request)
 	}

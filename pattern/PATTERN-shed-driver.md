@@ -22,6 +22,8 @@ A refused board claim, a failed agent, an exhausted bounce budget and a Stuck af
 are settled by the rule table itself within the bound `internal/stopclass`'s settlement table gives,
 and handed back past it.
 Each row matches its class by a named error kind, a Stuck cause or the bounce-budget prefix, never by other message text.
+A Stuck after the gate attempts ran out on an entry only the run's parent settles, named by the gate-parent cause,
+is always handed back as the parent's run question.
 
 ### Told geometry
 

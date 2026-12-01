@@ -34,7 +34,9 @@ const (
 	ClassDriverNotParked Class = "driver-not-parked"
 	// ClassDeadDriver is a dead driver or an agent API error, reported by the dobby's notices rather than at a row.
 	ClassDeadDriver Class = "dead-driver"
-	// ClassRunQuestion is an agent question, an entry overtaken, a scope change or a cancel, which the orch classifies.
+	// ClassRunQuestion is a stop the orch classifies:
+	// an agent question, an entry overtaken, a scope change, a cancel,
+	// or a gate failure only the run's parent settles.
 	ClassRunQuestion Class = "run-question"
 	// ClassOwnerHalt is a halt for the run's owner machine or a takeover.
 	ClassOwnerHalt Class = "owner-halt"

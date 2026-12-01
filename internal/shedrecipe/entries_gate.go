@@ -20,6 +20,9 @@ import (
 // gateEntryKeys are the keys one element of a row's "gates" list may carry.
 var gateEntryKeys = []string{"name", "attempts", "pass_on_cap"}
 
+// gateDrift is the name of the gate entry that checks the committed code against the sealed expectation.
+const gateDrift = "drift"
+
 // resolveGateSpec is the single place the "gates" Config key is read and turned into a shuttleengine.GateSpec.
 // Every gated entry resolves its gates here.
 //
@@ -300,7 +303,7 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 			treeScope = func() (string, bool, error) { return env.VerifyTreeScope(gateKey) }
 		}
 		return loomshed.NewVerifyGate(env.WorktreeRoot, env.VerifyDir, row+" gate", command, env.VerifyMergeBase, treeScope, env.VerifyHold, env.VerifyBudget), nil
-	case "drift":
+	case gateDrift:
 		d := env.Drift
 		err := requireDriftSeams(entry, driftSeams{
 			{"Drift.Config", d.Config},

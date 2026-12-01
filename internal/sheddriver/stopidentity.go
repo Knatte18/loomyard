@@ -33,12 +33,15 @@ type StopRecordPaths struct {
 // A stop of a class the rule table settles within the table's bound keeps that class, re-stepped or handed back.
 // Otherwise a network failure and a re-step of an interrupted step are waits outside the table,
 // and an awaiting stop that is no review escalation is a wait by design.
+// A gate failure only the run's parent settles is the parent's run question.
 // A review escalation that awaits the operator alone is an operator step, whatever its cause.
 func classOf(stop Stop, decision driveDecision, facts driveFacts) stopclass.Class {
 	state := stop.Key().State
 	switch {
 	case decision.Action == driveActionHandOver:
 		return stopclass.ClassStaleBuild
+	case state == string(shedengine.StateBlocked) && facts.StuckCause == shedengine.StuckGateParent:
+		return stopclass.ClassRunQuestion
 	case lymClassOf(stop, facts.StuckCause) != "":
 		return lymClassOf(stop, facts.StuckCause)
 	case decision.Action == driveActionRestep, networkFailure(stop):

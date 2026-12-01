@@ -41,7 +41,8 @@ var _ SeatRunner = (*seatengine.Engine)(nil)
 // a writer that ended the step decides it instead.
 // A chair that started and timed out is Stuck, not an error, so the run halts blocked with a reason that can be resumed.
 // Such a Stuck names the session-timeout cause.
-// A Stuck for a gate that ran out of attempts names the gate-attempts cause.
+// A Stuck for a gate that ran out of attempts names the gate-attempts cause,
+// or the gate-parent cause when the entry that failed is one the producer was told only the run's parent settles.
 type MultiLLMProducer struct {
 	name  string
 	table seatengine.Table
@@ -54,6 +55,8 @@ type MultiLLMProducer struct {
 	prepareFreshSpawn func() (string, error)
 	// gateFindingsPath, when non-empty, is the file an exhausted chair gate's findings are kept in.
 	gateFindingsPath string
+	// parentGates names the gate entries whose exhausted failure only the run's parent settles.
+	parentGates []string
 }
 
 var _ shedengine.ShedProducer = (*MultiLLMProducer)(nil)
@@ -91,6 +94,14 @@ func NewMultiLLMProducerSourced(name string, tables TableSource, seats SeatRunne
 // A later call whose chair gate passed leaves the file in place; an empty path keeps no findings file.
 func (p *MultiLLMProducer) KeepGateFindings(path string) *MultiLLMProducer {
 	p.gateFindingsPath = path
+	return p
+}
+
+// ParentSettlesGates names the gate entries whose failure, once their attempts run out, only the run's parent settles.
+// A Stuck on such an entry names the gate-parent cause, so the run waits for the parent instead of a fresh session.
+// It returns the producer so a constructor call can chain it.
+func (p *MultiLLMProducer) ParentSettlesGates(names ...string) *MultiLLMProducer {
+	p.parentGates = names
 	return p
 }
 
@@ -191,7 +202,7 @@ func (p *MultiLLMProducer) mapOutcome(ctx context.Context, table seatengine.Tabl
 				return "", shedengine.OutputPointer{}, cerr
 			}
 			logger.Warn("shedadapters: chair's gate did not pass", "producer", p.name, "engine", multiLLMEngineLabel, "attempts", chair.Gate.Attempts, "findingsPath", chair.Gate.FindingsPath, "sessionID", chair.SessionID, "strandGUID", chair.StrandGUID)
-			return shedengine.Stuck, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate), Reason: gateFailedReason(chair.Gate, p.gateFindingsPath), StuckCause: shedengine.StuckGateAttempts}, nil
+			return shedengine.Stuck, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate), Reason: gateFailedReason(chair.Gate, p.gateFindingsPath), StuckCause: gateStuckCause(chair.Gate, p.parentGates)}, nil
 		}
 		return shedengine.Done, shedengine.OutputPointer{Path: result.ChairOutputs[0], GateAttempts: gateAttemptsPointer(chair.Gate), GateSpans: gateSpansOf(chair.Gate)}, nil
 
@@ -263,7 +274,7 @@ func timeoutDetail(run shuttleengine.Result, seatTimeout, tableTimeout time.Dura
 // A timeout, a failed gate, an Accept error, and a writer lost at resume with its outputs missing are Stuck.
 // The pointer is the seat's first output, so the part's files are committed.
 // The reason names the seat and its part; a timeout's reason adds the elapsed time, the limit and the last session state.
-// A timeout names the session-timeout cause and a failed gate the gate-attempts cause.
+// A timeout names the session-timeout cause, and a failed gate the gate-attempts or gate-parent cause.
 // Any other end is an error naming the writer and its outcome.
 // A cancelled context returns the context error first: no writer end is a success.
 func (p *MultiLLMProducer) writerExit(ctx context.Context, table seatengine.Table, seat seatengine.SeatResult) (shedengine.Outcome, shedengine.OutputPointer, error) {
@@ -292,7 +303,7 @@ func (p *MultiLLMProducer) writerExit(ctx context.Context, table seatengine.Tabl
 		}
 		return stuck(label+" timed out; "+timeoutDetail(seat.Result, seatTimeout, table.Timeout), nil, shedengine.StuckSessionTimeout)
 	case seat.Outcome == shuttleengine.OutcomeDone && gate != nil && !gate.Passed:
-		return stuck(label+": "+gateFailedReason(gate, seat.GateFindingsPath), gate, shedengine.StuckGateAttempts)
+		return stuck(label+": "+gateFailedReason(gate, seat.GateFindingsPath), gate, gateStuckCause(gate, p.parentGates))
 	case seat.AcceptErr != nil:
 		return stuck(fmt.Sprintf("%s: its part did not pass the part check: %v", label, seat.AcceptErr), gate, "")
 	case seat.StrandGUID == "" && seat.Outcome == "":

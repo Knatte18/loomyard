@@ -112,6 +112,8 @@ func TestDecideDrive(t *testing.T) {
 		{name: "a gate-attempts Stuck within the bound re-steps", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true}, want: driveActionRestep},
 		{name: "a gate-attempts Stuck past the bound hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts}, want: driveActionHandBack},
 		{name: "a gate-attempts Stuck on a changed build hands over", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true, BuildChanged: true}, want: driveActionHandOver},
+		{name: "a gate-parent Stuck within the bound hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateParent, LymSettles: true}, want: driveActionHandBack},
+		{name: "a gate-parent Stuck at a row the arbiter judges first still hands back", stop: blockedStop, facts: driveFacts{StuckCause: shedengine.StuckGateParent, ArbiterFirst: true}, want: driveActionHandBack},
 		{name: "a precondition halt whose newest entry names a cause still hands back", stop: preconditionHaltStop, facts: driveFacts{StuckCause: shedengine.StuckGateAttempts, LymSettles: true}, want: driveActionHandBack},
 		{
 			name: "a blocked stop whose reason reads as an exhausted gate but names no cause goes to the tackler",

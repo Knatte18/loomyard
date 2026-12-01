@@ -157,6 +157,7 @@ func TestEnd(t *testing.T) {
 		ancestors     []int
 		spare         []string
 		role          string
+		pid           int
 		caller        int
 		ignoreTerm    []int
 		immortal      []int
@@ -249,6 +250,14 @@ func TestEnd(t *testing.T) {
 			role:        RoleDobby,
 			wantSignals: []string{"term pid 72", "term pid 73"},
 			wantEnded:   []Ended{{72, RoleDobby}, {73, "descendant of dobby"}},
+		},
+		{
+			name:        "ending one record leaves another record of the same role and the processes below it alone",
+			table:       []proc.StatEntry{entry(180, 1, 180, "1800"), entry(181, 180, 180, "1810"), entry(182, 1, 182, "1820"), entry(183, 182, 182, "1830")},
+			records:     []Record{{PID: 180, PGID: 180, StartTime: "1800", Role: RoleCapture}, {PID: 182, PGID: 182, StartTime: "1820", Role: RoleCapture}},
+			pid:         180,
+			wantSignals: []string{"term group 180"},
+			wantEnded:   []Ended{{180, RoleCapture}, {181, "descendant of " + RoleCapture}},
 		},
 		{
 			name:    "a recorded pid whose start time differs is left alone",
@@ -432,6 +441,9 @@ func TestEnd(t *testing.T) {
 				ends := endsEveryRoleBut(tt.spare)
 				if tt.role != "" {
 					ends = endsOnlyRole(tt.role)
+				}
+				if tt.pid != 0 {
+					ends = endsOnlyPID(tt.pid)
 				}
 				ended, err = e.end(dir, "slug", tt.caller, ends)
 			}

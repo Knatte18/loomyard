@@ -439,6 +439,7 @@ func captureSpawnRequest(location *lymcwd.Location, paths driftengine.Paths, exe
 		Paths:      paths,
 		RunProcDir: fabriclayout.RunProcDir(location.HubPath),
 		Owner:      location.WorktreeName,
+		WaitDir:    gateslot.WaitDir(location.AnchorPath()),
 		RecordWait: driftCaptureRecordWait,
 		Poll:       driftCaptureRecordPoll,
 	}

@@ -1,5 +1,6 @@
-// end.go implements the one end sequence of a run's processes:
-// End, EndSparing, EndRole and EndSubject for an owner's registered processes and EndProcess for one unregistered pid.
+// end.go implements the one end sequence of a run's processes.
+// It holds End, EndSparing, EndRole, EndRecord and EndSubject for an owner's registered processes.
+// It also holds EndProcess for one unregistered pid.
 
 package runproc
 
@@ -76,6 +77,14 @@ func EndRole(dir, owner, role string, callerPID int) ([]Ended, error) {
 	return productionEnder().end(dir, owner, callerPID, endsOnlyRole(role))
 }
 
+// EndRecord ends like End, but only the live process registered under owner with the given pid.
+// The processes below it are ended too.
+// Every other record of the owner, whatever its role, and every process below such a record, is left alone.
+// It serves the end of one child while another of the same role goes on.
+func EndRecord(dir, owner string, pid, callerPID int) ([]Ended, error) {
+	return productionEnder().end(dir, owner, callerPID, endsOnlyPID(pid))
+}
+
 // EndSubject ends every process this machine runs for a subject that another machine now owns.
 // subject is the owner the subject's own processes register under: a beam's slug, or HubOwner for the hub's root.
 // runs are the owners of the runs the subject holds.
@@ -121,14 +130,18 @@ func (e ender) endSubject(dir, subject string, runs []string, callerPID int, end
 	return ended, errors.Join(failures...)
 }
 
-func endsEveryRole(string) bool { return true }
+func endsEveryRole(Record) bool { return true }
 
-func endsEveryRoleBut(spare []string) func(role string) bool {
-	return func(role string) bool { return !slices.Contains(spare, role) }
+func endsEveryRoleBut(spare []string) func(Record) bool {
+	return func(record Record) bool { return !slices.Contains(spare, record.Role) }
 }
 
-func endsOnlyRole(role string) func(string) bool {
-	return func(candidate string) bool { return candidate == role }
+func endsOnlyRole(role string) func(Record) bool {
+	return func(record Record) bool { return record.Role == role }
+}
+
+func endsOnlyPID(pid int) func(Record) bool {
+	return func(record Record) bool { return record.PID == pid }
 }
 
 // EndProcess ends one process that is registered nowhere.
@@ -189,9 +202,9 @@ func (e ender) recordLister() lister {
 	return lister{startTime: e.startTime, isAlive: e.isAlive, isRunning: e.isAlive}
 }
 
-// end signals every live record of owner in dir whose role ends selects, and the processes below it.
+// end signals every live record of owner in dir that ends selects, and the processes below it.
 // A record that ends rejects is skipped like callerPID, with the processes below it.
-func (e ender) end(dir, owner string, callerPID int, ends func(role string) bool) ([]Ended, error) {
+func (e ender) end(dir, owner string, callerPID int, ends func(Record) bool) ([]Ended, error) {
 	if e.goos == "windows" {
 		return nil, nil
 	}
@@ -206,7 +219,7 @@ func (e ender) end(dir, owner string, callerPID int, ends func(role string) bool
 		var todo []Record
 		spared := map[int]bool{}
 		for _, record := range records {
-			if !ends(record.Role) {
+			if !ends(record) {
 				spared[record.PID] = true
 			}
 		}

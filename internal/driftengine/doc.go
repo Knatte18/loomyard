@@ -54,7 +54,9 @@
 // A failure, a timeout, no file and a refused step are results that did not pass, with the way forward as the reason;
 // only an I/O failure is an error.
 // StartCapture spawns `drift capture-child` detached and returns the pid only once the capture record carries it.
-// A child that ends or stalls before that record is an error carrying the child's last JSON error envelope.
+// Its start window runs only while no gate wait record names the child, since the child queues for a gate slot first.
+// A child that misses the window is ended, so it cannot act after the caller moved on, and a fresh child is started once.
+// A child that ends before the record, or a second miss, is an error carrying the child's last JSON error envelope.
 // A start Windows refuses for breakaway is retried plain-detached when the caller sets FallbackDetach;
 // otherwise it fails with ErrBreakawayRefused.
 //
@@ -244,8 +246,9 @@
 // A file's key is the sha256 of its diff, a NUL and the range's `Loosened-Check:` trailer lines,
 // so a commit that only adds a trailer changes every key.
 // The judge rules a file `none` or `loosened`, and each loosened check `caused` or `uncaused`.
-// An assertion removed from one file that a test in another file still holds, no looser, is not loosened,
-// and the file's ruling names that file under `carried_by`.
+// An assertion removed from one test that another test still holds, no looser, is not loosened:
+// a test the diff renames or splits the old one into, in the same file, or a test in another file.
+// A carrying test in another file is named, by its file, under the file's ruling's `carried_by`.
 // A loosened check with no measured cause is a Stuck.
 // Its way forward is a `Loosened-Check:` trailer on a commit of the range, a revert,
 // or a commit that adds the dropped checks to a test, then `lym loom resume`.

@@ -35,6 +35,10 @@ An unbounded wait is a loop that lives as long as a run or a session and has no 
   it polls from one second and doubles to thirty seconds while its reading is unchanged,
 - the capture wait in `internal/driftengine/wait.go`:
   it polls the capture lock from one second and doubles to thirty seconds while the lock stays held,
+- the capture start's wait for a child queued for a gate slot in `internal/driftengine/spawn.go`:
+  it checks the child's gate wait record from one second and doubles to thirty seconds while the child stays queued,
+  and it reads no capture record between those checks;
+  the drift capture verb's wait ends at the caller's keep-warm cap,
 - the current capture's lock wait in `internal/driftengine/capture.go`:
   it polls the capture lock from one second and takes it once free,
   and it doubles to thirty seconds while the lock stays held,

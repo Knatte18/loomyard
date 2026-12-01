@@ -189,6 +189,21 @@ func TestGoDriver_FailedBoardSyncHandsBackWithNoRestep(t *testing.T) {
 	}
 }
 
+// TestClassOf_GateParentStuckIsARunQuestion pins the class of a blocked stop whose Stuck names the gate-parent cause.
+// That class is run-question.
+// The settle records read that class, and no bounded row settles it.
+func TestClassOf_GateParentStuckIsARunQuestion(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	stop := Stop{State: string(shedengine.StateBlocked), CurrentProducer: "Build", HistoryLength: 2}
+
+	got := classOf(stop, driveDecision{Action: driveActionHandBack}, driveFacts{StuckCause: shedengine.StuckGateParent})
+
+	if got != stopclass.ClassRunQuestion {
+		t.Errorf("classOf(blocked, hand-back, gate-parent) = %q; want %q", got, stopclass.ClassRunQuestion)
+	}
+}
+
 // equalIndex reports whether two history indexes name the same entry, or both none.
 func equalIndex(a, b *int) bool {
 	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)

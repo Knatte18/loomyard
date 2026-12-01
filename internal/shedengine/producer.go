@@ -91,6 +91,10 @@ type StuckCause string
 const (
 	// StuckGateAttempts is a Stuck after the call's gate ran out of attempts with a check still failing.
 	StuckGateAttempts StuckCause = "gate-attempts"
+	// StuckGateParent is a Stuck after the call's gate ran out of attempts on an entry only the run's parent settles.
+	// Such an entry checks a record the parent alone may amend.
+	// A fresh session of the same row cannot clear it.
+	StuckGateParent StuckCause = "gate-parent"
 	// StuckSessionTimeout is a Stuck after the call's agent session started and ran past its time limit.
 	StuckSessionTimeout StuckCause = "session-timeout"
 )

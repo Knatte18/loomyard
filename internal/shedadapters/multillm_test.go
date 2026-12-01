@@ -257,7 +257,9 @@ func TestMultiLLMProducer_Cancellation(t *testing.T) {
 func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	one, two := 1, 2
+	one, two, three := 1, 2, 3
+	// parentGate is the entry every producer below is told only the run's parent settles.
+	const parentGate = "drift"
 	// The span times sit in a zone two hours east of UTC, so the wanted strings also pin the conversion to UTC.
 	zone := time.FixedZone("east", 2*60*60)
 	at := func(second, millisecond int) time.Time {
@@ -339,6 +341,28 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantCause:    shedengine.StuckGateAttempts,
 		},
 		{
+			name: "done with a gate that failed on an entry only the parent settles",
+			result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 3, Reason: "a change nothing expects", Entries: []shuttleengine.GateEntryOutcome{
+				{Name: "verify", State: shuttleengine.GateEntryPassed},
+				{Name: parentGate, State: shuttleengine.GateEntryFailed},
+			}}},
+			wantOutcome:  shedengine.Stuck,
+			wantAttempts: &three,
+			wantReason:   "a change nothing expects",
+			wantCause:    shedengine.StuckGateParent,
+		},
+		{
+			name: "done with a gate that failed on another entry after the parent's entry passed",
+			result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 3, Reason: "no description", Entries: []shuttleengine.GateEntryOutcome{
+				{Name: parentGate, State: shuttleengine.GateEntryPassed},
+				{Name: "description", State: shuttleengine.GateEntryFailed},
+			}}},
+			wantOutcome:  shedengine.Stuck,
+			wantAttempts: &three,
+			wantReason:   "no description",
+			wantCause:    shedengine.StuckGateAttempts,
+		},
+		{
 			name:         "done with a passing gate keeps the findings file an earlier halt names",
 			result:       shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: true, Attempts: 1}},
 			wantOutcome:  shedengine.Done,
@@ -406,7 +430,7 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			output := table.Chair().Outputs[0]
 			producer := NewMultiLLMProducer("multi", table, &shedfake.SeatRunner{
 				Results: []seatengine.Result{{Chair: tt.result, ChairOutputs: []string{output}}},
-			}, multiLLMFixedNow)
+			}, multiLLMFixedNow).ParentSettlesGates(parentGate)
 			findingsPath := filepath.Join(t.TempDir(), "gate-findings", "multi.md")
 			if tt.keepFindings {
 				producer.KeepGateFindings(findingsPath)
@@ -469,6 +493,8 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 	)
 	two := 2
 	acceptErr := errors.New("handle-dangling")
+	// parentGate is the entry the producer below is told only the run's parent settles.
+	const parentGate = "drift"
 	tests := []struct {
 		name string
 		// seat is the writer's result, whose Outputs the test fills in.
@@ -519,6 +545,16 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			wantFindings: "the part's findings",
 			wantCause:    shedengine.StuckGateAttempts,
 		},
+		{
+			name: "a gate that failed on an entry only the parent settles names the gate-parent cause",
+			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, Result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone, Gate: &shuttleengine.GateOutcome{Passed: false, Attempts: 2, Findings: "the part's findings", Entries: []shuttleengine.GateEntryOutcome{
+				{Name: parentGate, State: shuttleengine.GateEntryFailed},
+			}}}},
+			wantReason:   label + ": gate did not pass after 2 attempts; findings: {path}; " + wayForward,
+			wantAttempts: &two,
+			wantFindings: "the part's findings",
+			wantCause:    shedengine.StuckGateParent,
+		},
 		{name: "an accept error", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDone, AcceptErr: acceptErr}, wantReason: label + ": its part did not pass the part check: handle-dangling; " + wayForward},
 		{name: "a writer lost at resume with outputs missing", seat: seatengine.SeatResult{}, wantReason: label + ": its outputs were missing at resume; " + wayForward},
 		{name: "an unrecognized outcome", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: "vanished"}, wantErr: `ended with the unrecognized outcome "vanished"`},
@@ -543,7 +579,7 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 			bystander := seatengine.SeatResult{Name: "bystander", Outcome: shuttleengine.OutcomeDied}
 			producer := NewMultiLLMProducer("multi", table, &shedfake.SeatRunner{
 				Results: []seatengine.Result{{Chair: chair, ChairOutputs: table.Chair().Outputs, Advisors: []seatengine.SeatResult{bystander, seat}}},
-			}, multiLLMFixedNow)
+			}, multiLLMFixedNow).ParentSettlesGates(parentGate)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			if tt.cancelled {

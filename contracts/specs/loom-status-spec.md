@@ -69,7 +69,7 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
     {"producer": "Preflight", "outcome": "done", "output": "", "at": "2026-07-17T10:01:30Z"}
     // a reroute entry also carries "routed_to": "<target row>"; so does a Stuck entry whose on_stuck edge bounced the run
     // the Stuck entry of a reroute-cap halt carries "reroute_capped": true
-    // a Stuck entry whose producer named a cause carries "stuck_cause": "gate-attempts" or "session-timeout",
+    // a Stuck entry whose producer named a cause carries "stuck_cause": "gate-attempts", "gate-parent" or "session-timeout",
     // omitted otherwise, and two halts fold into one entry only when their causes match
     // an entry of a row inside a block carries "block": "<block path>", omitted outside every block
     // the block path is the enclosing block rows' names joined by "/"

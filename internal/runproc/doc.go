@@ -28,7 +28,7 @@
 // Where no start time can be read, as on Windows, a record with an empty start time lives while its pid runs.
 // Owners lists every owner directory the same way.
 //
-// End, EndSparing, EndRole and EndSubject are the only ways an owner's registered processes are ended;
+// End, EndSparing, EndRole, EndRecord and EndSubject are the only ways an owner's registered processes are ended;
 // End is the base sequence.
 // For an owner's live records, leaving out the caller and its ancestors, End reads every process once.
 // It then sends SIGTERM to each recorded leader's group and each recorded non-leader by pid.
@@ -45,6 +45,9 @@
 // EndRole is End for one role.
 // It ends only the live records of that role under the owner, and the processes below them.
 // It leaves every other record and the processes below it alone.
+// EndRecord is End for one record.
+// It ends only the live record of that pid under the owner, and the processes below it.
+// It leaves every other record, of the same role too, and the processes below them alone.
 // EndSubject ends every process this machine runs for a subject another machine owns.
 // It ends each of the subject's runs, then the subject's own records but its dobby.
 // The dobby is ended last, and only when the caller asks.
@@ -55,7 +58,7 @@
 // It serves the orphans `lym tender reap` ends and those the Hardener sandbox reaper ends under a sandbox root.
 //
 // On Windows no start time can be read and no group can be signalled.
-// End, EndSparing, EndRole, EndSubject and EndProcess therefore signal nothing.
+// End, EndSparing, EndRole, EndRecord, EndSubject and EndProcess therefore signal nothing.
 //
 // The package imports only the standard library and these internal packages:
 // `internal/proc`, `internal/state`, `internal/logger` and `internal/lymcwd`.

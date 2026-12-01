@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/driftengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -19,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/selfexec"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // The bounds a capture start and a capture child's lock take, in production.
@@ -96,7 +99,9 @@ func captureCmd() *cobra.Command {
 Drift-Baseline or Dependency-Await, or at a Drift-Await halt, with HEAD on the
 branch point and a clean tracked tree, starts the capture in a detached process
 that outlives this call, and returns once its record reads running; lym drift
-status shows it. Another capture holding the lock is refused. A capture that
+status shows it. A capture queued for a gate slot past the caller's keep-warm
+cap is left to queue, and the call returns with state queued; lym drift status
+shows when its capture runs. Another capture holding the lock is refused. A capture that
 has already ended failed when the call returns, such as one that exited 0 with
 no baseline file, fails the call with its reason: the directory the command ran
 in, its last output and the ways forward. One that fails later records the same
@@ -200,16 +205,31 @@ func startMainCapture(w *worktree) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("drift: resolve this binary: %w", err)
 	}
+	_, waitDir := w.slots()
+	// The calling agent blocks on this verb, so its queued wait takes the keep-warm cap of the caller's role.
+	keepWarm := shuttleengines.KeepWarm(w.configDirs(), os.Getenv(agentname.StrandNameEnv))
+	if keepWarm.Fallback != nil {
+		logger.Debug("drift: the capture start takes the fallback keep-warm cap", "cap", keepWarm.Cap, "cause", keepWarm.Fallback)
+	}
 	pid, err := driftengine.StartCapture(driftengine.SpawnRequest{
 		Executable:     executable,
 		AnchorDir:      w.anchor(),
 		Paths:          w.paths,
 		RunProcDir:     fabriclayout.RunProcDir(w.location.HubPath),
 		Owner:          w.location.WorktreeName,
+		WaitDir:        waitDir,
 		FallbackDetach: true,
 		RecordWait:     captureRecordWait,
 		Poll:           captureRecordPoll,
+		QueueCap:       keepWarm.Cap,
 	})
+	if errors.Is(err, driftengine.ErrChildQueued) {
+		return map[string]any{
+			"pid":         pid,
+			"state":       "queued",
+			"way_forward": "the capture child waits for a gate slot and captures once one frees; lym drift status shows when its capture runs; run lym drift capture again only after that, since a second call starts a second child",
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

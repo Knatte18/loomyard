@@ -51,11 +51,14 @@ Read the log, the expectation and the capture files the failing cases name, and 
 Under either mode, rule on every file of the request's `files` once.
 Decide from the diffs and the tests you read what is a test and what is loosened; no language or path tells you.
 
-An assertion the diff removes from one file is not loosened when a test in another file holds the same check on the same behaviour, no looser.
-That file may be one of the request's `files` whose diff adds the check, or one `files` does not list,
-so search the repository's tests for a removed check before you rule on it.
-Leave a check carried this way out of the file's checks, name the file that carries it in the file's `reason`,
-and list that file's repository-relative path under the file's `carried_by`: lym judges the file again when the range changes.
+An assertion the diff removes from one test is not loosened when another test holds the same check on the same behaviour, no looser.
+That test may be one the diff renames the old test to or splits it into, in the same file.
+It may also be a test in another file: one of the request's `files` whose diff adds the check, or one `files` does not list.
+So read the file's whole diff, and search the repository's tests, for a removed check before you rule on it.
+Leave a check carried this way out of the file's checks, and name the test that carries it in the file's `reason`.
+When that test is in another file, also list that file's repository-relative path under the file's `carried_by`:
+lym judges the file again when the range changes.
+A rename or a split is no loosening, and needs no trailer, while the renamed or split tests still hold every check.
 A widened check, and a removed one that no test carries, is loosened.
 
 - `none` when the diff widens no assertion, tolerance or limit in a test, and removes none that no other test carries.

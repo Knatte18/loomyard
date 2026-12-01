@@ -13,6 +13,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
+	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/shedfake"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -144,6 +146,18 @@ func TestDarnWriteEntry_HappyPath(t *testing.T) {
 	}
 	_, pointer, _ := producer.Call(context.Background())
 	requireNamesFindingsFile(t, env, "Row", pointer.Reason)
+
+	// An exhausted drift entry is the parent's to settle, so the row's Stuck names the gate-parent cause.
+	driftFailed := failedGateResult(output)
+	driftFailed.Chair.Gate.Entries = []shuttleengine.GateEntryOutcome{{Name: gateDrift, State: shuttleengine.GateEntryFailed}}
+	env.Seats = &shedfake.SeatRunner{Results: []seatengine.Result{driftFailed}}
+	producer, err = darnWriteEntry(RowIdentity{Name: "Row"}, cfg, env)
+	if err != nil {
+		t.Fatalf("darnWriteEntry() error = %v; want nil", err)
+	}
+	if _, pointer, _ = producer.Call(context.Background()); pointer.StuckCause != shedengine.StuckGateParent {
+		t.Errorf("Call() pointer StuckCause = %q after an exhausted drift entry; want %q", pointer.StuckCause, shedengine.StuckGateParent)
+	}
 
 	// A fixer element hands the seam the finished spec, re-prompt lines included, and names verify.
 	fixerCfg := Config{"gates": []any{
