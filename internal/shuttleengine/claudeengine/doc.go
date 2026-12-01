@@ -61,25 +61,47 @@
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
 // Each is rewritten under its own lock with the keys it does not declare kept.
-// A worktree runs under the registered number its entry names; an entry naming any other value counts as none.
+// The account file holds one row per worktree under its `rows` key: the account setting, `default`, `auto` or `<n>`,
+// and the account the worktree runs under, the setting itself or for `auto` the number a pick took.
+// The older `worktrees` map stays in the file unread, so an older build still decodes it.
+// The engine never reads the board.
+// shuttleengine.Worktree.Account tells it the worktree's `beam.account` and the place that set it.
+// Only a launch, PickAccount and SetAccount write a row or run a pick;
+// a transcript read only reads the row, and reads a worktree with none as `default`,
+// and a resume probe decides the row its next launch settles and writes nothing.
+// A task worktree with no row resolves its setting at its next launch and writes the row, which then holds.
+// The prime and a beam resolve their setting at each launch:
+// a fixed value rewrites the row, and `auto` keeps the row's account while the row says `auto` and the hub registers it.
+// Every launch checks the row's number against `claude.registered_accounts`.
+// A fixed number the hub does not register refuses the launch.
+// The refusal names `lym claude account set` for a task worktree and `beam.account` for the prime or a beam.
+// It also names `lym config claude --layer machine`.
+// An `auto` row on such a number takes a new pick.
+// A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
+// no path falls back to `default` or to another number.
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
-// PickAccount changes nothing in a hub that registers no number.
+// PickAccount resolves a new worktree's row, and DropAccount removes the row of a worktree that goes.
 // A pick takes, among the logged-in registered accounts with headroom, the one with the most quota left.
 // An account's use is its highest used percentage over its unexpired windows, every window weighed,
 // and an unread account counts as unused; a tie goes to the lower number.
-// SwitchAccount records a usage limit against the account the run launched under.
-// It reads that account from the run directory's `account.json`.
-// It moves the worktree's entry from a registered number to the best other logged-in registered account.
+// SwitchAccount records a usage limit against the account the run launched under, whatever that account.
+// It reads that account from the run directory's `account.json`;
+// a recorded account that is neither `default` nor a number counts as none and blocks nothing.
+// It moves only an `auto` row, to the best other logged-in registered account with headroom, and keeps `auto`.
+// A fixed row, a missing one and an `auto` row with no candidate report false, so the run waits.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
+// SetAccount writes a task worktree's row and refuses the prime and a beam.
 // RecordStatusLine never writes or clears the blocked-until time.
 // Every launch the engine builds resolves the told worktree's account first.
-// A launch whose config or env module does not load is refused; a bad account list never degrades to none.
-// An account off Claude Code's default directory is exported as `CLAUDE_CONFIG_DIR`.
+// A launch whose config does not load is refused; a bad account list never degrades to none.
+// A numbered account is exported as `CLAUDE_CONFIG_DIR`, its `~/.claude-account<n>` expanded.
 // The export is outermost on the launch and resume lines.
-// An account on the default directory unsets the variable instead, since setting it there moves `.claude.json`.
+// `default` unsets the variable instead, since setting it there moves `.claude.json`,
+// so an env module's `CLAUDE_CONFIG_DIR` never reaches a Claude launch.
+// An engine told no worktree launches on `default`.
 // A strand relaunched from its stored line keeps the account it launched under.
 // Every session gets the lym status line, which replaces the operator's own.
-// It records the usage reading under the launched account, `default` for a session on no registered account.
+// It records the usage reading under the launched account, `default` or the number.
 // It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
 // ScrubbedEnv names `CLAUDE_CONFIG_DIR`,
 // so a server spawned from a pane on one account never hands it to a pane with no export.

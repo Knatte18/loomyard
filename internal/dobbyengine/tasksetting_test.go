@@ -276,6 +276,98 @@ func TestLookupTaskSettings(t *testing.T) {
 	})
 }
 
+func TestLookupAccount(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// task is the task LookupAccount is told; names are the worktree names of the chain's anchors, nearest first.
+		task  string
+		names []string
+		// docs and locals are the worktree and local file documents of the anchors in the same order, written when set.
+		docs, locals []string
+		want         string
+		// wantPlaceAnchor is the index of the anchor whose file set the value, or TemplateSource.
+		wantPlaceAnchor int
+		// wantPlaceLocal says the local file of that anchor set it, not its worktree file.
+		wantPlaceLocal bool
+	}{
+		{
+			name: "a task's own worktree and local files never set it, so the nearest beam above decides",
+			task: "task", names: []string{"task", "beam", ""},
+			docs: []string{"account: 5\n", "account: 2\n", "account: 4\n"}, locals: []string{"account: 6\n"},
+			want: "2", wantPlaceAnchor: 1,
+		},
+		{
+			name: "a beam that sets nothing leaves the prime's value to the task",
+			task: "task", names: []string{"task", "beam", ""},
+			docs: []string{"account: 5\n", "", "account: auto\n"},
+			want: "auto", wantPlaceAnchor: 2,
+		},
+		{
+			name: "a task with nothing set above it takes the template's default",
+			task: "task", names: []string{"task", "beam", ""},
+			docs: []string{"account: 5\n"},
+			want: "default", wantPlaceAnchor: TemplateSource,
+		},
+		{
+			name: "a beam's own local file wins over its worktree file",
+			task: "", names: []string{"beam", ""},
+			docs: []string{"account: 2\n", "account: 4\n"}, locals: []string{"account: \"3\"\n"},
+			want: "3", wantPlaceAnchor: 0, wantPlaceLocal: true,
+		},
+		{
+			name: "the prime reads its own worktree file, an integer answered as text",
+			task: "", names: []string{""},
+			docs: []string{"account: 3\n"},
+			want: "3", wantPlaceAnchor: 0,
+		},
+		{
+			name: "a beam that sets nothing takes the prime's value",
+			task: "", names: []string{"beam", ""},
+			docs: []string{"", "account: auto\n"},
+			want: "auto", wantPlaceAnchor: 1,
+		},
+		{
+			name: "a prime that sets nothing takes the template's default",
+			task: "", names: []string{""},
+			want: "default", wantPlaceAnchor: TemplateSource,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			chain := TaskSettingChain{Names: tt.names}
+			for index := range tt.names {
+				anchor := t.TempDir()
+				chain.Anchors = append(chain.Anchors, anchor)
+				document := ""
+				if index < len(tt.docs) {
+					document = tt.docs[index]
+				}
+				writeBeamLayer(t, anchor, document)
+				if index < len(tt.locals) && tt.locals[index] != "" {
+					writeBeamLocalLayer(t, anchor, tt.locals[index])
+				}
+			}
+			wantPlace := "beam.yaml's template"
+			if tt.wantPlaceAnchor != TemplateSource {
+				anchor := chain.Anchors[tt.wantPlaceAnchor]
+				wantPlace = configengine.ConfigFile(anchor, "beam")
+				if tt.wantPlaceLocal {
+					wantPlace = configengine.LocalFile(anchor, "beam")
+				}
+			}
+
+			got, place, err := LookupAccount(chain, tt.task)
+			if err != nil || got != tt.want || place != wantPlace {
+				t.Errorf("LookupAccount(%q) = %q, %q, %v; want %q, %q, nil", tt.task, got, place, err, tt.want, wantPlace)
+			}
+		})
+	}
+}
+
 func TestLookupTaskSettings_ExpandsAnEnvMarkerAsLoadConfigDoes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

@@ -3,10 +3,10 @@
 package hubgeom
 
 import (
-	"os"
-	"path/filepath"
+	"fmt"
 
-	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -17,16 +17,46 @@ import (
 // Its Kind is prime when l is the hub's prime, beam when l's pair is a beam, and task otherwise.
 // A worktree whose prime read fails is taken as the prime, so a worktree of unknown kind is never treated as a task's.
 // A failed beam read is taken as a task, and both failures are logged at Warn.
-// Its Names reads the hub's current worktree names when called, and does nothing before.
+// Its Account reads beam.account and the place that set it when called, and does nothing before.
 func EngineWorktree(l *lymcwd.Location) shuttleengine.Worktree {
+	kind := engineWorktreeKind(l)
 	return shuttleengine.Worktree{
 		Name:       l.WorktreeName,
-		Kind:       engineWorktreeKind(l),
+		Kind:       kind,
 		AccountDir: fabriclayout.ClaudeAccountsDir(l.HubPath),
-		Names: func() ([]string, error) {
-			return liveWorktreeNames(l.WorktreePath())
+		Account: func() (shuttleengine.WorktreeAccount, error) {
+			return worktreeAccount(l, kind)
 		},
 	}
+}
+
+// worktreeAccount reads beam.account for the worktree at l of the told kind, with the place that set it.
+// The prime reads its own chain, and a beam or a task reads the chain from its own worktree up.
+// A task's own worktree files never set the value.
+// A prime that does not place, a chain that does not read and a value the key does not take are errors naming the key.
+func worktreeAccount(l *lymcwd.Location, kind shuttleengine.WorktreeKind) (shuttleengine.WorktreeAccount, error) {
+	key := configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.AccountKey)
+	prime, err := PrimeWithoutGit(l)
+	if err != nil {
+		return shuttleengine.WorktreeAccount{}, fmt.Errorf("hubgeom: place the prime to read %s of %q: %w", key, l.WorktreeName, err)
+	}
+	slug := l.WorktreeName
+	if kind == shuttleengine.WorktreePrime || slug == prime.WorktreeName {
+		slug = ""
+	}
+	chain, err := TaskSettingChain(prime, slug)
+	if err != nil {
+		return shuttleengine.WorktreeAccount{}, fmt.Errorf("hubgeom: read %s of %q: %w", key, l.WorktreeName, err)
+	}
+	task := ""
+	if kind == shuttleengine.WorktreeTask {
+		task = slug
+	}
+	value, place, err := dobbyengine.LookupAccount(chain, task)
+	if err != nil {
+		return shuttleengine.WorktreeAccount{}, fmt.Errorf("hubgeom: read %s of %q: %w", key, l.WorktreeName, err)
+	}
+	return shuttleengine.WorktreeAccount{Value: value, Place: place}, nil
 }
 
 // engineWorktreeKind reads l's kind for EngineWorktree.
@@ -48,24 +78,4 @@ func engineWorktreeKind(l *lymcwd.Location) shuttleengine.WorktreeKind {
 		return shuttleengine.WorktreeBeam
 	}
 	return shuttleengine.WorktreeTask
-}
-
-// liveWorktreeNames returns the base names of the worktrees of the repository holding dir.
-// It leaves out an entry git marks prunable and one whose directory is gone from disk.
-func liveWorktreeNames(dir string) ([]string, error) {
-	entries, err := fabricengine.List(dir)
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Prunable {
-			continue
-		}
-		if _, err := os.Stat(entry.Path); err != nil {
-			continue
-		}
-		names = append(names, filepath.Base(entry.Path))
-	}
-	return names, nil
 }

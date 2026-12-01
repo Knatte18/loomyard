@@ -4,6 +4,7 @@
 package claudeengine
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"reflect"
@@ -134,68 +135,107 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 	}
 }
 
-// TestClaude_SetAccount pins the set of a worktree's account and the report of the accounts.
+// TestClaude_SetAccount pins what a set writes into a worktree's row and what it refuses.
+// Every worktree holds the row of account 1 beforehand, which a refusal leaves as it was.
 func TestClaude_SetAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	now := time.Unix(3_000_000, 0)
-	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
+	seven := func(percentage float64) usageRecord {
+		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: now.Add(time.Hour).Unix()}}}
+	}
+	held := accountRow{Value: "1", Account: "1"}
 	tests := []struct {
-		name    string
-		account string
-		// wantErr lists the texts the refusal holds; empty means the set succeeds.
+		name  string
+		kind  shuttleengine.WorktreeKind
+		value string
+		// unnamed tells the engine a worktree with no name.
+		unnamed bool
+		usage   map[string]usageRecord
+		// withoutLogin lists the numbers whose account directory holds no login.
+		withoutLogin []int
+		// wantErr lists the texts the refusal holds, {dir2} standing for account 2's directory; empty means the set succeeds.
 		wantErr []string
-		// wantEntry is the account the worktree's entry names afterwards, empty for none.
-		wantEntry string
+		// wantRow is the row the worktree holds after a set that succeeds.
+		wantRow accountRow
 	}{
-		{name: "ARegisteredNumberIsWrittenAndResolved", account: "2", wantEntry: "2"},
-		{name: "AnUnregisteredNumberIsRefusedNamingTheRegisteredOnes", account: "3", wantErr: []string{`"3"`, "the registered numbers are 1, 2", "lym config claude --layer machine"}},
-		{name: "ANameIsRefused", account: "work", wantErr: []string{`"work"`, "claude.registered_accounts"}},
-		{name: "ALeadingZeroIsRefused", account: "02", wantErr: []string{`"02"`}},
+		{name: "ARegisteredNumberIsWritten", kind: shuttleengine.WorktreeTask, value: "2", wantRow: accountRow{Value: "2", Account: "2"}},
+		{name: "DefaultIsWritten", kind: shuttleengine.WorktreeTask, value: "default", wantRow: accountRow{Value: "default", Account: "default"}},
+		{
+			name: "AutoIsWrittenWithTheAccountOfMostQuotaLeft", kind: shuttleengine.WorktreeTask, value: "auto",
+			usage: map[string]usageRecord{"1": seven(50)}, wantRow: accountRow{Value: "auto", Account: "2"},
+		},
+		{
+			name: "ANumberTheHubDoesNotListIsRefusedNamingTheRegisteredOnes", kind: shuttleengine.WorktreeTask, value: "3",
+			wantErr: []string{"account 3", "the registered numbers are 1, 2", "lym config claude --layer machine"},
+		},
+		{name: "ANumberWithNoLoginIsRefusedNamingItsDirectory", kind: shuttleengine.WorktreeTask, value: "2", withoutLogin: []int{2}, wantErr: []string{"{dir2}"}},
+		{name: "ANameIsRefused", kind: shuttleengine.WorktreeTask, value: "work", wantErr: []string{`"work"`, "an account number"}},
+		{name: "ALeadingZeroIsRefused", kind: shuttleengine.WorktreeTask, value: "02", wantErr: []string{`"02"`}},
+		{name: "ThePrimeIsRefusedNamingItsSetting", kind: shuttleengine.WorktreePrime, value: "2", wantErr: []string{"beam.account"}},
+		{name: "ABeamIsRefusedNamingItsSetting", kind: shuttleengine.WorktreeBeam, value: "2", wantErr: []string{"beam.account"}},
+		{name: "AnEngineToldNoWorktreeIsRefused", kind: shuttleengine.WorktreeTask, value: "2", unnamed: true, wantErr: []string{"no worktree is told"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine, accountDir := verbsEngine(t, verbsTwoAccounts, task, now)
-			err := engine.SetAccount(tt.account)
-			for _, want := range tt.wantErr {
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Errorf("SetAccount(%q) error = %v; want it to hold %q", tt.account, err, want)
+			name := string(tt.kind)
+			if tt.unnamed {
+				name = ""
+			}
+			engine, accountDir := verbsEngine(t, verbsTwoAccounts, shuttleengine.Worktree{Name: name, Kind: tt.kind}, now)
+			for _, number := range []int{1, 2} {
+				if !containsNumber(tt.withoutLogin, number) {
+					loginAccounts(t, engine.home, number)
 				}
 			}
-			if len(tt.wantErr) == 0 && err != nil {
-				t.Fatalf("SetAccount(%q) error: %v", tt.account, err)
+			wantRows := map[string]accountRow{}
+			if !tt.unnamed {
+				wantRows[name] = held
+				seedRows(t, accountDir, wantRows)
 			}
+			seedUsage(t, accountDir, tt.usage)
 
-			file, readErr := readAccountFile(accountDir)
-			if readErr != nil {
-				t.Fatalf("read the account file: %v", readErr)
+			err := engine.SetAccount(tt.value)
+			for _, want := range tt.wantErr {
+				want = strings.ReplaceAll(want, "{dir2}", numberedConfigDir(engine.home, 2))
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("SetAccount(%q) error = %v; want it to hold %q", tt.value, err, want)
+				}
 			}
-			if got := file.Worktrees[task.Name]; got != tt.wantEntry {
-				t.Errorf("the worktree's entry = %q; want %q", got, tt.wantEntry)
+			if len(tt.wantErr) == 0 {
+				if err != nil {
+					t.Fatalf("SetAccount(%q) error: %v", tt.value, err)
+				}
+				wantRows[name] = tt.wantRow
 			}
-			if tt.wantEntry == "" {
-				return
-			}
-			if !file.Picked[task.Name].Equal(now) {
-				t.Errorf("the entry's time = %v; want %v", file.Picked[task.Name], now)
-			}
-			claude, loadErr := LoadConfig(engine.dirs)
-			if loadErr != nil {
-				t.Fatalf("load claude.yaml: %v", loadErr)
-			}
-			if resolved, ok := resolveAccount(registeredAccounts(claude, engine.home), engine.worktree, file); !ok || resolved.id() != tt.wantEntry {
-				t.Errorf("resolveAccount() = %q, %v; want %q", resolved.id(), ok, tt.wantEntry)
+			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
+				t.Errorf("rows = %+v; want %+v", got, wantRows)
 			}
 		})
 	}
+}
 
-	t.Run("ShowAccountsNamesTheResolvedAccountAndEachRegisteredAccount", func(t *testing.T) {
+// TestClaude_ShowAccounts pins the report's first facts and each account's line.
+// The first facts are the worktree's row and its beam.account.
+func TestClaude_ShowAccounts(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	now := time.Unix(3_000_000, 0)
+	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
+
+	t.Run("ItNamesTheRowTheSettingAndEachRegisteredAccount", func(t *testing.T) {
 		t.Parallel()
 
-		engine, accountDir := verbsEngine(t, verbsTwoAccounts, task, now)
+		worktree := task
+		worktree.Account = func() (shuttleengine.WorktreeAccount, error) {
+			return shuttleengine.WorktreeAccount{Value: "auto", Place: "/hub/beam.yaml"}, nil
+		}
+		engine, accountDir := verbsEngine(t, verbsTwoAccounts, worktree, now)
+		loginAccounts(t, engine.home, 1, 2)
 		if err := engine.SetAccount("1"); err != nil {
 			t.Fatalf("SetAccount: %v", err)
 		}
@@ -213,10 +253,49 @@ func TestClaude_SetAccount(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		want := strings.Join([]string{
-			"worktree t (task): resolved account account1",
+			"worktree t (task): row 1, running on account 1",
+			"beam.account auto, set in /hub/beam.yaml",
 			"account1 (" + numberedConfigDir(engine.home, 1) + "): no headroom, 90% used, blocked until none",
 			"  five_hour: 90% used, threshold 80%, resets " + reset.UTC().Format(time.RFC3339),
 			"account2 (" + numberedConfigDir(engine.home, 2) + "): no headroom, 0% used, blocked until " + blocked.UTC().Format(time.RFC3339),
+		}, "\n")
+		if got != want {
+			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
+		}
+	})
+
+	t.Run("ASettingThatDoesNotResolveIsNamedWithItsError", func(t *testing.T) {
+		t.Parallel()
+
+		worktree := task
+		worktree.Account = func() (shuttleengine.WorktreeAccount, error) {
+			return shuttleengine.WorktreeAccount{}, errors.New("the prime does not read")
+		}
+		engine, _ := verbsEngine(t, verbsTwoAccounts, worktree, now)
+
+		got, err := engine.ShowAccounts()
+		if err != nil {
+			t.Fatalf("ShowAccounts() error: %v", err)
+		}
+		lines := strings.Split(got, "\n")
+		if want := "beam.account does not resolve: the prime does not read"; len(lines) < 2 || lines[1] != want {
+			t.Errorf("ShowAccounts() =\n%s\nwant its second line %q", got, want)
+		}
+	})
+
+	t.Run("AWorktreeWithNoRowAndNoSettingShowsNoRow", func(t *testing.T) {
+		t.Parallel()
+
+		engine, _ := verbsEngine(t, verbsTwoAccounts, task, now)
+
+		got, err := engine.ShowAccounts()
+		if err != nil {
+			t.Fatalf("ShowAccounts() error: %v", err)
+		}
+		want := strings.Join([]string{
+			"worktree t (task): no row",
+			"account1 (" + numberedConfigDir(engine.home, 1) + "): headroom, 0% used, blocked until none",
+			"account2 (" + numberedConfigDir(engine.home, 2) + "): headroom, 0% used, blocked until none",
 		}, "\n")
 		if got != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)

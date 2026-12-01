@@ -1,5 +1,5 @@
-// accountpick.go holds the rules that pick a numbered account for a worktree and resolve the one it runs under.
-// They are pure functions over the registered accounts, the account file and the usage records.
+// accountpick.go holds the rules that pick a numbered account for a worktree.
+// They are pure functions over the registered accounts and the usage records.
 // The login check is the one exception, since it stats the account's directory.
 
 package claudeengine
@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // credentialsFileName is the file a logged-in Claude account's config directory holds.
@@ -145,17 +143,8 @@ func earliestUnblocked(candidates []numberedAccount, usage map[string]usageRecor
 	return best
 }
 
-// resolveAccount returns the registered account a launch in worktree runs under, and whether it runs under one.
-// It is the account the worktree's entry in file names.
-// A zero worktree, no entry, and an entry naming a number accounts does not hold all count as none.
-func resolveAccount(accounts []numberedAccount, worktree shuttleengine.Worktree, file accountFile) (numberedAccount, bool) {
-	if worktree.Name == "" {
-		return numberedAccount{}, false
-	}
-	number, ok := parseAccountNumber(file.Worktrees[worktree.Name])
-	if !ok {
-		return numberedAccount{}, false
-	}
+// findAccount returns the account of accounts with the number, and whether accounts holds it.
+func findAccount(accounts []numberedAccount, number int) (numberedAccount, bool) {
 	for _, account := range accounts {
 		if account.number == number {
 			return account, true

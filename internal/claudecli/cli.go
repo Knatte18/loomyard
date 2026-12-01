@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
@@ -28,10 +30,11 @@ func Command() *cobra.Command {
 		Use:   "claude",
 		Short: "set or show the Claude account of this worktree, and record usage from the status line",
 		Long: `claude manages the Claude accounts registered for this hub on this machine, for
-the worktree it runs in. account set picks the registered account number the
-worktree's next Claude session runs under, and account show prints the resolved
-account and each registered account's usage. statusline is what Claude Code's
-status line runs to record an account's usage.`,
+the worktree it runs in. account set moves a task worktree to default, auto or a
+registered account number from its next Claude session on, and account show
+prints the worktree's account, the beam.account it follows and each registered
+account's usage. statusline is what Claude Code's status line runs to record an
+account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
 	account := &cobra.Command{
@@ -82,21 +85,44 @@ func withKeeper(cmd *cobra.Command, run func(out io.Writer, keeper shuttleengine
 	return nil
 }
 
+// refuseRunSession refuses `account set` from a session whose strand name, strand, carries a task's slug.
+// A run's agent never moves its own task's account; the operator or the hub orch does.
+// An empty strand, or one with no slug, passes.
+func refuseRunSession(strand string) error {
+	slug := agentname.TaskSlug(strand)
+	if slug == "" {
+		return nil
+	}
+	return fmt.Errorf("account set refuses the session %s of the task %q, since a task's own sessions never move its account; way forward: the operator or the hub orch runs `lym claude account set <value>` in the task's worktree, for example with `env -C <worktree> lym claude account set <value>`",
+		strand, slug)
+}
+
 // accountSetCmd returns the `claude account set` verb.
 func accountSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "set <account>",
-		Short:       "set the Claude account this worktree's next session runs under",
+		Short:       "set the Claude account this task worktree's next session runs under",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set writes the worktree's account entry, a number claude.registered_accounts
-registers, which takes effect at the worktree's next Claude launch; a session
-already running keeps its account. It refuses a number the hub does not register,
-naming the registered ones and lym config claude --layer machine to register it.
+		Long: `set writes the task worktree's account row: default, auto, or a number
+claude.registered_accounts registers whose directory holds a login. auto takes
+the registered account with the most quota left. The row takes effect at the
+worktree's next Claude launch, which carries the session's transcript over; a
+session already running keeps its account. It refuses a number the hub does not
+register, naming lym config claude --layer machine to register it. It refuses the
+prime and a beam worktree, whose account follows beam.account in its beam.yaml,
+and a session of a task's own run.
 
 Example:
-  lym claude account set 2`,
+  lym claude account set 2
+  env -C <worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseRunSession(os.Getenv(agentname.StrandNameEnv)); err != nil {
+				if !clihelp.ShouldAbort(cmd.Context()) {
+					clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
+				}
+				return nil
+			}
 			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
 				if err := keeper.SetAccount(args[0]); err != nil {
 					return output.Err(out, err.Error())
@@ -116,8 +142,8 @@ func accountShowCmd() *cobra.Command {
 		Use:         "show",
 		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `show prints the account the worktree resolves to, and for each registered account
-its directory, whether it has headroom, its quota use, the time a usage limit
+		Long: `show prints the worktree's account row, the beam.account it follows and the file
+that set it, and for each registered account its directory, whether it has headroom, its quota use, the time a usage limit
 blocks it until, and each stored usage window with its percentage, threshold and
 reset time. It writes nothing.
 

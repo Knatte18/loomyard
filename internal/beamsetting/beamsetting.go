@@ -1,6 +1,6 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
-// beam.window_placement and beam.plan_ahead are per-task settings too.
+// beam.window_placement, beam.plan_ahead and beam.account are per-task settings too.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 package beamsetting
 
@@ -22,20 +22,20 @@ const (
 	WindowPlacementKey = "window_placement"
 	// PlanAheadKey decides whether dobby may start a task ahead of unlanded dependencies whose plans are approved.
 	PlanAheadKey = "plan_ahead"
+	// AccountKey decides the Claude account a worktree's sessions run under.
+	// The prime's and a beam's beam.yaml set it.
+	// A board entry holds its own value in its account field, never in its run_settings.
+	AccountKey = "account"
 )
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
-	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey}
+	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, AccountKey}
 }
 
-// AccountKey is the beam key of a run's Claude account.
-// An entry holds that value in its own account field, so it is no key of beam.yaml.
-const AccountKey = "account"
-
-// The named values an entry's account takes besides an account number.
+// The named values beam.account and an entry's account take besides an account number.
 const (
-	// AccountDefault runs the entry on the machine's own Claude login.
+	// AccountDefault runs on the machine's own Claude login.
 	AccountDefault = "default"
 	// AccountAuto lets the owner machine pick the registered account with the most quota left.
 	AccountAuto = "auto"

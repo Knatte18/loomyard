@@ -1,5 +1,5 @@
 // tasksetting.go alone reads the per-task beam settings, the keys TaskSettingKeys returns.
-// A task's value is the one its own worktree's files set.
+// A task's value is the one its own worktree's files set, but for beam.account, which they never set.
 // Failing that, it is the value of the nearest worktree above it that sets one, up to the prime.
 // Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
 
@@ -109,6 +109,9 @@ func lookupTaskSetting(chain TaskSettingChain, key string) (string, error) {
 // so the template decides.
 const TemplateSource = -1
 
+// templatePlace names beam.yaml's template as the place a value was read from.
+const templatePlace = "beam.yaml's template"
+
 // LookupWithSource returns the value of the per-task key for the task at the chain's head, as its run reads it.
 // It also returns the index into the chain's Anchors of the worktree whose own files set the value, or TemplateSource.
 // Each anchor's own files, its worktree file and its local file, are read in chain order,
@@ -118,28 +121,57 @@ const TemplateSource = -1
 // beam.autonomy answers "false", "true" or "full".
 // A value the key does not take is refused, naming the file that set it.
 func LookupWithSource(chain TaskSettingChain, key string) (value string, anchor int, err error) {
+	value, anchor, _, err = lookupWithPlace(chain, key)
+	return value, anchor, err
+}
+
+// LookupAccount returns the beam.account a Claude session in the worktree at the chain's head runs under:
+// default, auto or an account number in decimal.
+// It also returns the place that set the value: the path of the setting file, or beam.yaml's template.
+// task names the task worktree at the chain's head, "" for the prime or a beam.
+// A task's own worktree files never set the value.
+// Its anchors are skipped, and the beams above it and the prime decide.
+// A value the key does not take is refused, naming the file that set it.
+func LookupAccount(chain TaskSettingChain, task string) (value, place string, err error) {
+	if task != "" {
+		var above TaskSettingChain
+		for index, name := range chain.Names {
+			if name != task {
+				above.Anchors = append(above.Anchors, chain.Anchors[index])
+				above.Names = append(above.Names, name)
+			}
+		}
+		chain = above
+	}
+	value, _, place, err = lookupWithPlace(chain, AccountKey)
+	return value, place, err
+}
+
+// lookupWithPlace returns what LookupWithSource returns, and the place that set the value.
+// The place is the path of the setting file, or templatePlace when the template decides.
+func lookupWithPlace(chain TaskSettingChain, key string) (value string, anchor int, place string, err error) {
 	for index, dir := range chain.Anchors {
 		dirs := configengine.Dirs{Anchor: dir}
 		raw, path, set, err := ownTaskSetting(dirs, key)
 		if err != nil {
-			return "", 0, fmt.Errorf("look up %s: %w", keyName(key), err)
+			return "", 0, "", fmt.Errorf("look up %s: %w", keyName(key), err)
 		}
 		if !set {
 			continue
 		}
 		expanded, err := expandEnvMarkers(dir, key, raw)
 		if err != nil {
-			return "", 0, fmt.Errorf("expand %s in %s: %w", keyName(key), path, err)
+			return "", 0, "", fmt.Errorf("expand %s in %s: %w", keyName(key), path, err)
 		}
 		value, err = checkTaskSetting(key, expanded, path, path == configengine.LocalFile(dir, beamsetting.Module))
-		return value, index, err
+		return value, index, path, err
 	}
 	var template map[string]any
 	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &template); err != nil {
-		return "", 0, fmt.Errorf("decode beam.yaml's template: %w", err)
+		return "", 0, "", fmt.Errorf("decode beam.yaml's template: %w", err)
 	}
-	value, err = checkTaskSetting(key, template[key], "beam.yaml's template", false)
-	return value, TemplateSource, err
+	value, err = checkTaskSetting(key, template[key], templatePlace, false)
+	return value, TemplateSource, templatePlace, err
 }
 
 // expandEnvMarkers expands the envsource markers of a text value, with the environment of the worktree at anchor.

@@ -7,15 +7,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
 // TestCommand pins the subtree's verbs, the argument counts they take and the refusal outside a hub.
-// It changes the working directory, which is process-global state, so neither it nor its subtests run in parallel.
+// It pins that set refuses a session of a task's run, naming the env -C route, before it looks for a hub.
+// It changes the working directory and the environment, which are process-global state.
+// Neither it nor its subtests run in parallel.
 func TestCommand(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Chdir(t.TempDir())
+	t.Setenv(agentname.StrandNameEnv, "")
 
 	for path, use := range map[string]string{
 		"account set":  "set <account>",
@@ -54,4 +58,40 @@ func TestCommand(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("SetLetsAStrandWithNoSlugPastTheSessionRefusal", func(t *testing.T) {
+		strand, err := agentname.Format("ly", "", agentname.RoleOrch)
+		if err != nil {
+			t.Fatalf("agentname.Format: %v", err)
+		}
+		t.Setenv(agentname.StrandNameEnv, strand)
+		var out bytes.Buffer
+		args := []string{"account", "set", "2"}
+		code := clihelp.Execute(Command(), &out, args)
+		if code == 0 || !strings.Contains(out.String(), "run the verb from a worktree of a hub") {
+			t.Errorf("Execute(%v) = %d, %q; want the refusal outside a hub", args, code, out.String())
+		}
+		if strings.Contains(out.String(), "for example with `env -C ") {
+			t.Errorf("Execute(%v) = %q; want no session refusal", args, out.String())
+		}
+	})
+
+	t.Run("SetRefusesASessionOfATaskRun", func(t *testing.T) {
+		strand, err := agentname.Format("ly", "some-task", agentname.RoleOrch)
+		if err != nil {
+			t.Fatalf("agentname.Format: %v", err)
+		}
+		t.Setenv(agentname.StrandNameEnv, strand)
+		var out bytes.Buffer
+		args := []string{"account", "set", "2"}
+		code := clihelp.Execute(Command(), &out, args)
+		for _, want := range []string{`"ok":false`, `\"some-task\"`, "for example with `env -C "} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("Execute(%v) = %d, %q; want it to hold %q", args, code, out.String(), want)
+			}
+		}
+		if code == 0 {
+			t.Errorf("Execute(%v) = 0; want a refusal", args)
+		}
+	})
 }

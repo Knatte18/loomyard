@@ -87,6 +87,10 @@
 // So a beam reads as one before its pawl run marks the pair.
 // A failed prime read is taken as the prime and a failed beam read as a task, each logged at Warn.
 //
+// EngineWorktree tells an engine its worktree, with a closure that reads `beam.account` through the per-task lookup.
+// The prime reads its own chain and a beam its chain from its own worktree up.
+// A task reads the beams above it and the prime, never its own worktree files.
+//
 // Standalone CLIs do not call hubgeom:
 // they have no Location to convert, and resolve their own geometry from CLI flags and local paths instead.
 package hubgeom

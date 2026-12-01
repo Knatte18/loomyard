@@ -379,12 +379,14 @@ func TestBuildLaunchCmd(t *testing.T) {
 	}
 }
 
-// openLines returns an open launch's fresh and resume lines with their leading exports of the prompt-cache TTLs stripped.
-// It fails the test unless both lines open with the export of ttl and then the export of the one-hour subagent TTL.
-func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl string) (fresh, resume string) {
+// openLines returns an open launch's fresh and resume lines with their leading statements stripped.
+// It fails the test unless both lines open with three statements in order.
+// They are the export of ttl, the export of the one-hour subagent TTL, and accountStatement.
+// accountStatement is the launch's export or unset of CLAUDE_CONFIG_DIR.
+func openLines(t *testing.T, sh shell.Shell, launch shuttleengine.Launch, ttl, accountStatement string) (fresh, resume string) {
 	t.Helper()
 	const marker = "|"
-	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h"), marker), marker)
+	lead := strings.TrimSuffix(sh.Chain(sh.ExportEnv(promptCacheTTLEnvKey, ttl), sh.ExportEnv("CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "1h"), accountStatement, marker), marker)
 	fresh, freshFound := strings.CutPrefix(launch.Cmd, lead)
 	resume, resumeFound := strings.CutPrefix(launch.ResumeCmd, lead)
 	if !freshFound || !resumeFound {
@@ -423,14 +425,13 @@ func TestOpenLaunch(t *testing.T) {
 		withAgents bool
 		// accounts is the machine-layer claude.yaml the engine loads; empty loads none.
 		accounts string
-		// entry is the number the told worktree's entry names; empty tells the engine no worktree.
+		// entry is the account number the told worktree's row names; empty tells the engine no worktree.
 		entry string
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
-		// wantStatement is what both lines open with after the TTL export.
-		// It is "export" of account 2's directory or "unset" of CLAUDE_CONFIG_DIR.
-		// Empty means neither line touches it.
-		wantStatement string
+		// wantExport makes both lines open, after the TTL exports, with the export of account 2's directory.
+		// Otherwise they open with the unset of CLAUDE_CONFIG_DIR, as every launch on the default account does.
+		wantExport bool
 		// wantRecord is the account.json the launch writes, HOME standing for the engine's home; nil skips the check.
 		wantRecord *launchedAccount
 		// wantStatusLine is the account the settings' lym status line records under; empty means `default`.
@@ -456,15 +457,15 @@ func TestOpenLaunch(t *testing.T) {
 		{name: "a failed append-prompt write removes the directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, obstructAppendPrompt: true, wantErr: "write open append system prompt"},
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
 		{
-			name: "an entry naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "2",
-			wantStatement: "export", wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+			name: "a row naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "2",
+			wantExport: true, wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "an entry on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "1", oneOnDefault: true,
-			wantStatement: "unset", wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
+			name: "a row on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered, entry: "1", oneOnDefault: true,
+			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "a registration with no entry touches neither and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered,
+			name: "a registration with no worktree told unsets the variable and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, accounts: twoRegistered,
 			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "default"},
 		},
 		{name: "a board refusal creates nothing", spec: shuttleengine.OpenSpec{Role: "explore", PermissionMode: "auto"}, board: true, wantErr: "invalid permission mode"},
@@ -598,19 +599,17 @@ func TestOpenLaunch(t *testing.T) {
 				worktree := shuttleengine.Worktree{}
 				if tt.entry != "" {
 					worktree = shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: t.TempDir()}
-					entry := accountFile{Worktrees: map[string]string{"t": tt.entry}}
-					if err := updateAccountFile(worktree.AccountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
-						t.Fatalf("seed the account file: %v", err)
-					}
+					seedRows(t, worktree.AccountDir, map[string]accountRow{"t": {Value: tt.entry, Account: tt.entry}})
 				}
 				engine, boardDir = engineWithAccounts(t, tt.accounts, worktree)
 				if tt.oneOnDefault {
-					if err := os.MkdirAll(filepath.Join(engine.home, claudeConfigDirName), 0o755); err != nil {
-						t.Fatalf("create the default directory: %v", err)
-					}
+					writeClaudeLayer(t, filepath.Join(engine.home, claudeConfigDirName, credentialsFileName), "{}")
 					if err := os.Symlink(filepath.Join(engine.home, claudeConfigDirName), numberedConfigDir(engine.home, 1)); err != nil {
 						t.Fatalf("link account 1 to the default directory: %v", err)
 					}
+					loginAccounts(t, engine.home, 2)
+				} else {
+					loginAccounts(t, engine.home, 1, 2)
 				}
 			case tt.board:
 				boardDir = t.TempDir()
@@ -656,16 +655,11 @@ func TestOpenLaunch(t *testing.T) {
 			if wantTTL == "" {
 				wantTTL = templateConfig(t).PromptCacheTTL
 			}
-			fresh, resume := openLines(t, sh, launch, wantTTL)
-			wantStatement := map[string]string{"": "", "export": sh.ExportEnv(claudeConfigDirEnv, numberedConfigDir(engine.home, 2)), "unset": sh.UnsetEnv(claudeConfigDirEnv)}[tt.wantStatement]
-			for _, line := range []string{fresh, resume} {
-				if wantStatement == "" && strings.Contains(line, claudeConfigDirEnv) {
-					t.Errorf("line = %q; want no %s", line, claudeConfigDirEnv)
-				}
-				if wantStatement != "" && !strings.HasPrefix(line, wantStatement+"; ") {
-					t.Errorf("line = %q; want it to open with %q", line, wantStatement)
-				}
+			wantStatement := sh.UnsetEnv(claudeConfigDirEnv)
+			if tt.wantExport {
+				wantStatement = sh.ExportEnv(claudeConfigDirEnv, numberedConfigDir(engine.home, 2))
 			}
+			fresh, resume := openLines(t, sh, launch, wantTTL, wantStatement)
 			if tt.wantRecord != nil {
 				got, found, err := readLaunchedAccount(dir)
 				want := launchedAccount{ConfigDir: strings.ReplaceAll(tt.wantRecord.ConfigDir, "HOME", engine.home), Account: tt.wantRecord.Account}

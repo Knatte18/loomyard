@@ -1671,6 +1671,14 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
+			name: "default layer refuses beam.account like the other per-task beam keys", module: "beam", layer: "default",
+			setFlags: []string{"account=2"}, seedBoard: "max_runs: 3\n", wantCode: 1, wantErr: "lym config beam --set account=<value>", wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, out string) {
+				assertJSONErrContains(t, out, "beam.account")
+				assertFile(t, configengine.ConfigFile(fx.board, "beam"), "max_runs: 3\n", false)
+			},
+		},
+		{
 			name: "default layer still writes beam.max_runs", module: "beam", layer: "default",
 			setFlags: []string{"max_runs=2"}, seedBoard: "max_runs: 3\n", wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {

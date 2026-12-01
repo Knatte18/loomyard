@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
 // statusLineWindowLengths is the length of each usage window a status line reports.
@@ -31,40 +32,31 @@ var statusBarWindowLabels = map[string]string{
 const numberedAccountLabelPrefix = "account"
 
 // SetAccount implements shuttleengine.AccountKeeper.
-// name is a registered account number in decimal.
-// It writes the told worktree's entry in the account file under one hold of its lock.
-// The entry takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
-// It refuses a number the hub does not register, naming the registered ones and how to register one.
-// An engine told no worktree refuses.
-func (c *Claude) SetAccount(name string) error {
+// value is `default`, `auto` or an account number in decimal.
+// It resolves value into the told task worktree's row as a launch would, under one hold of the account file's lock:
+// a number must be registered and its directory must hold a login, and auto takes the pick of the registered accounts.
+// The row takes effect at the worktree's next launch, and a running strand keeps its account.
+// It refuses the prime and a beam worktree, whose row follows beam.account in their beam.yaml at each launch.
+// It also refuses an engine told no worktree and a value of no other form; a refusal writes nothing.
+func (c *Claude) SetAccount(value string) error {
 	claude, err := loadConfigOrRefuse(c.dirs)
 	if err != nil {
 		return err
 	}
 	worktree := c.worktree
 	if worktree.Name == "" || worktree.AccountDir == "" {
-		return errors.New("claudeengine: no worktree is told, so no account is set for it; way forward: run the verb from a worktree of a hub")
+		return errNoWorktreeTold
 	}
-	home, err := c.homeDir()
-	if err != nil {
-		return fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
+	if worktree.Kind != shuttleengine.WorktreeTask {
+		return fmt.Errorf("claudeengine: worktree %q is the %s worktree, whose account follows %s in its beam.yaml at every launch, so set writes nothing for it; way forward: set %s with `lym config beam --set %s=<value>` in that worktree",
+			worktree.Name, worktree.Kind, accountSettingKeyName, accountSettingKeyName, beamsetting.AccountKey)
 	}
-	accounts := registeredAccounts(claude, home)
-	number, numbered := parseAccountNumber(name)
-	index := -1
-	for i, account := range accounts {
-		if numbered && account.number == number {
-			index = i
-		}
+	if !isAccountValue(value) {
+		return fmt.Errorf("claudeengine: %q is none of %s, %s or an account number such as 2; way forward: give one of those forms",
+			value, beamsetting.AccountDefault, beamsetting.AccountAuto)
 	}
-	if index < 0 {
-		return fmt.Errorf("claudeengine: %q is no account number %s registers; %s; way forward: name a registered number, or register the number with `lym config claude --layer machine`",
-			name, keyName(registeredAccountsKey), registeredNumbersText(accounts))
-	}
-	written := c.now()
-	return updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
-		return withEntry(file, worktree.Name, accounts[index], written), nil
-	})
+	_, err = c.settleRow(claude, rowFresh, func() (string, error) { return value, nil })
+	return err
 }
 
 // CheckAccountNumber implements shuttleengine.AccountKeeper.
@@ -83,8 +75,9 @@ func (c *Claude) CheckAccountNumber(number int) error {
 }
 
 // ShowAccounts implements shuttleengine.AccountKeeper.
-// It returns one line per fact, joined by newlines.
-// The first fact is the told worktree's resolved account.
+// It returns one line per fact, joined by newlines, and writes nothing.
+// The first fact is the told worktree's row: its value and the account it runs under.
+// The second is the worktree's account setting and the place that set it, or why it does not resolve.
 // For each registered account the facts are its directory, whether it has headroom and its quota use.
 // A further fact is when a limit blocks the account until.
 // Under each account come its stored windows, each with the used percentage, the account's threshold and the reset time.
@@ -110,15 +103,22 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	now := c.now()
 
-	resolved := "none"
-	if account, ok := resolveAccount(accounts, c.worktree, file); ok {
-		resolved = numberedAccountLabelPrefix + account.id()
+	row := "no row"
+	if held, ok := file.Rows[c.worktree.Name]; ok && held.usable() {
+		row = fmt.Sprintf("row %s, running on account %s", held.Value, held.Account)
 	}
 	worktree := "no worktree is told"
 	if c.worktree.Name != "" {
 		worktree = fmt.Sprintf("worktree %s (%s)", c.worktree.Name, c.worktree.Kind)
 	}
-	lines := []string{fmt.Sprintf("%s: resolved account %s", worktree, resolved)}
+	lines := []string{fmt.Sprintf("%s: %s", worktree, row)}
+	if c.worktree.Account != nil {
+		if told, err := c.worktree.Account(); err != nil {
+			lines = append(lines, fmt.Sprintf("%s does not resolve: %v", accountSettingKeyName, err))
+		} else {
+			lines = append(lines, fmt.Sprintf("%s %s, set in %s", accountSettingKeyName, told.Value, told.Place))
+		}
+	}
 	if len(accounts) == 0 {
 		lines = append(lines, registeredNumbersText(accounts))
 	}

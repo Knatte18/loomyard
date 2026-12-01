@@ -5,7 +5,9 @@
 // The keeper is built over the worktree's config directories and the worktree geometry hubgeom tells.
 //
 // `set` and `show` carry the operator audience and print their result in the standard envelope.
-// `set` takes a registered account number.
+// `set` takes `default`, `auto` or a registered account number, and writes a task worktree's row only.
+// It refuses a session whose strand name, read from agentname.StrandNameEnv, carries a task's slug.
+// The refusal names the operator's or the hub orch's `env -C <worktree>` route.
 // It reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
 // `statusline` takes `default` or a registered account number.
 // `show` reports its lines under `lines`.

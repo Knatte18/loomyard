@@ -33,6 +33,8 @@ const (
 	LandNoticeKey = beamsetting.LandNoticeKey
 	// AutonomyKey decides how far the orch settles the halts of a task's runs without the operator.
 	AutonomyKey = beamsetting.AutonomyKey
+	// AccountKey decides the Claude account a worktree's sessions run under.
+	AccountKey = beamsetting.AccountKey
 )
 
 // AutonomyLevel is a beam.autonomy level: how far the orch settles the halts of a task's runs without the operator.
@@ -152,6 +154,7 @@ func ConfigSpec() configengine.Spec {
 			RunWatchKey:              configengine.CategoryNone,
 			WindowPlacementKey:       configengine.CategoryNone,
 			PlanAheadKey:             configengine.CategoryNone,
+			AccountKey:               configengine.CategoryNone,
 			"adopt_fix_tries":        configengine.CategoryNone,
 			gateHoldFactorKey:        configengine.CategoryNone,
 			gateHoldMinKey:           configengine.CategoryNone,
@@ -172,6 +175,7 @@ func ConfigSpec() configengine.Spec {
 // beam.pull_request takes review, off, trail or merge-in, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
+// beam.account takes default, auto or a positive account number.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.Load(dirs, ConfigSpec())
@@ -265,7 +269,21 @@ func CheckLocalValues(document []byte) error {
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
 // beam.autonomy takes a YAML boolean, answered "true" or "false", or the text full.
 // beam.plan_ahead takes a YAML boolean alone, answered the same way.
+// beam.account takes default, auto or a positive account number, a YAML integer or text, answered in decimal.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
+	if key == AccountKey {
+		switch typed := value.(type) {
+		case int:
+			if typed > 0 {
+				return strconv.Itoa(typed), nil
+			}
+		case string:
+			if number, err := strconv.Atoi(typed); typed == beamsetting.AccountDefault || typed == beamsetting.AccountAuto || err == nil && number > 0 && strconv.Itoa(number) == typed {
+				return typed, nil
+			}
+		}
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be %s, %s or a positive account number such as 2; way forward: fix it with `%s --set %s=<value>` in that worktree", keyName(key), where, value, beamsetting.AccountDefault, beamsetting.AccountAuto, beamSetCommand(local), key))
+	}
 	if key == PlanAheadKey {
 		if flag, isBool := value.(bool); isBool {
 			return strconv.FormatBool(flag), nil

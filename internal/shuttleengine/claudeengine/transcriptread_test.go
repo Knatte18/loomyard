@@ -556,14 +556,11 @@ func TestLocateSessions(t *testing.T) {
 			wantIDs: []string{"a.jsonl", "h.jsonl"},
 		},
 		{
-			name: "the number the worktree's entry names is searched after it left the registration",
+			name: "the number the worktree's row names is searched after it left the registration",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
 				accountDir := t.TempDir()
 				engine, _ := homedEngine(t, accounts, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, home)
-				entry := accountFile{Worktrees: map[string]string{"t": "3"}}
-				if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
-					t.Fatalf("seed the account file: %v", err)
-				}
+				seedRows(t, accountDir, map[string]accountRow{"t": {Value: "3", Account: "3"}})
 				return engine, []string{writeSession(t, numberedConfigDir(home, 3), "d", earlier)}
 			},
 			wantIDs: []string{"d.jsonl"},
@@ -670,7 +667,7 @@ func TestLocateSessions(t *testing.T) {
 
 // TestClaude_LiveReadersReadTheLaunchedDirectory pins which config directory the live-transcript readers read.
 // A session registered live under account A is read from A.
-// Its worktree's entry has moved to account B, which holds an older copy.
+// Its worktree's row has moved to account B, which holds an older copy.
 // A session with no live entry is read under the worktree's resolution, B.
 // It sets HOME, so it does not run in parallel.
 func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
@@ -703,10 +700,7 @@ func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
 				shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir})
 			engine.now = func() time.Time { return now }
 			dirA, dirB := numberedConfigDir(engine.home, 1), numberedConfigDir(engine.home, 2)
-			entry := accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": now}}
-			if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
-				t.Fatalf("seed the account file: %v", err)
-			}
+			seedRows(t, accountDir, map[string]accountRow{"t": {Value: "2", Account: "2"}})
 
 			writeParentTranscript(t, projectDirUnder(filepath.Join(dirA, projectsDirName), worktree), resumeTestID, []string{forkLaunch})
 			if !tt.noResolvedCopy {

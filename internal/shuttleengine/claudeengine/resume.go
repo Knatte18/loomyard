@@ -34,9 +34,11 @@ type registryEntry struct {
 	ProcStart string `json:"procStart"`
 }
 
-// resumeConfigDir returns the config directory a resume in the told worktree runs under.
+// resumeConfigDir returns the config directory a resume in the told worktree runs under:
+// that of the account the worktree's next launch settles its row to, decided without writing.
+// A launch that would refuse reads as the row as it stands.
 // An engine told no hub board directory takes the first known directory.
-// A claude.yaml or env module that does not load, or an account that does not resolve, is an error.
+// An account file that does not read is an error.
 func (c *Claude) resumeConfigDir() (string, error) {
 	if c.dirs.Board == "" {
 		known := c.knownConfigDirs()
@@ -45,15 +47,11 @@ func (c *Claude) resumeConfigDir() (string, error) {
 		}
 		return known[0], nil
 	}
-	claude, err := LoadConfig(c.dirs)
-	if err != nil {
-		return "", fmt.Errorf("claudeengine: load claude.yaml to resolve the resumed session's account: %w", err)
-	}
-	_, launched, err := c.resolveLaunchAccount(claude)
+	dir, err := c.launchConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("claudeengine: resolve the account the resumed session runs under: %w", err)
 	}
-	return launched.ConfigDir, nil
+	return dir, nil
 }
 
 // CarryTranscript implements shuttleengine.TranscriptCarrier.

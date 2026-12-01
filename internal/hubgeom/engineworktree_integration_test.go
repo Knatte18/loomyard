@@ -1,16 +1,14 @@
 // engineworktree_integration_test.go drives EngineWorktree over one real hub from hubforge:
-// the prime, a task pair, a beam marked through the origin record, a beam known only by the board's flag,
-// and a pair whose directory is gone.
+// the prime, a task pair, a beam marked through the origin record and a beam known only by the board's flag.
 
 package hubgeom_test
 
 import (
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -23,7 +21,8 @@ import (
 
 // TestEngineWorktree pins the name and kind told for each worktree of a hub.
 // It pins the account directory under the Bolt's scratch tree.
-// It pins the worktree names the closure lists, which leave out a pair whose directory was removed.
+// It pins the beam.account each worktree's Account reads and the file that set it:
+// the prime and a beam read their own beam.yaml, and a task reads the prime's, never its own.
 // A pair whose board entry carries the beam flag before any origin mark reads as a beam.
 func TestEngineWorktree(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -36,9 +35,8 @@ func TestEngineWorktree(t *testing.T) {
 		taskSlug   = "ew-task"
 		markedSlug = "ew-beam-marked"
 		boardSlug  = "ew-beam-board"
-		goneSlug   = "ew-gone"
 	)
-	for _, slug := range []string{taskSlug, markedSlug, boardSlug, goneSlug} {
+	for _, slug := range []string{taskSlug, markedSlug, boardSlug} {
 		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	}
 	origin, found, err := fabricengine.ReadOriginFor(prime, markedSlug)
@@ -62,22 +60,24 @@ func TestEngineWorktree(t *testing.T) {
 		}
 		return location
 	}
-	wantNames := []string{prime.WorktreeName, taskSlug, markedSlug, boardSlug}
-	if err := os.RemoveAll(fabricengine.WorktreePath(prime, goneSlug)); err != nil {
-		t.Fatalf("remove the directory of %q: %v", goneSlug, err)
-	}
+	primeFile := configengine.ConfigFile(prime.AnchorPath(), "beam")
+	markedFile := configengine.ConfigFile(locate(markedSlug).AnchorPath(), "beam")
+	writeFile(t, primeFile, "account: 2\n")
+	writeFile(t, markedFile, "account: 3\n")
+	writeFile(t, configengine.ConfigFile(locate(taskSlug).AnchorPath(), "beam"), "account: auto\n")
 	wantAccountDir := filepath.Join(fabriclayout.HubScratchDir(prime.HubPath), lymdirs.ClaudeAccountsDirName)
 
 	tests := []struct {
-		name     string
-		location *lymcwd.Location
-		wantName string
-		wantKind shuttleengine.WorktreeKind
+		name        string
+		location    *lymcwd.Location
+		wantName    string
+		wantKind    shuttleengine.WorktreeKind
+		wantAccount shuttleengine.WorktreeAccount
 	}{
-		{"Prime", prime, prime.WorktreeName, shuttleengine.WorktreePrime},
-		{"TaskPair", locate(taskSlug), taskSlug, shuttleengine.WorktreeTask},
-		{"BeamMarkedThroughTheOriginRecord", locate(markedSlug), markedSlug, shuttleengine.WorktreeBeam},
-		{"BeamKnownOnlyByTheBoardFlag", locate(boardSlug), boardSlug, shuttleengine.WorktreeBeam},
+		{"Prime", prime, prime.WorktreeName, shuttleengine.WorktreePrime, shuttleengine.WorktreeAccount{Value: "2", Place: primeFile}},
+		{"TaskPairReadsThePrimeOverItsOwnFile", locate(taskSlug), taskSlug, shuttleengine.WorktreeTask, shuttleengine.WorktreeAccount{Value: "2", Place: primeFile}},
+		{"BeamMarkedThroughTheOriginRecord", locate(markedSlug), markedSlug, shuttleengine.WorktreeBeam, shuttleengine.WorktreeAccount{Value: "3", Place: markedFile}},
+		{"BeamKnownOnlyByTheBoardFlag", locate(boardSlug), boardSlug, shuttleengine.WorktreeBeam, shuttleengine.WorktreeAccount{Value: "2", Place: primeFile}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,15 +89,12 @@ func TestEngineWorktree(t *testing.T) {
 			if got.AccountDir != wantAccountDir {
 				t.Errorf("EngineWorktree(%q).AccountDir = %q; want %q", tt.wantName, got.AccountDir, wantAccountDir)
 			}
-			names, err := got.Names()
+			account, err := got.Account()
 			if err != nil {
-				t.Fatalf("EngineWorktree(%q).Names() error = %v; want nil", tt.wantName, err)
+				t.Fatalf("EngineWorktree(%q).Account() error = %v; want nil", tt.wantName, err)
 			}
-			sort.Strings(names)
-			want := append([]string(nil), wantNames...)
-			sort.Strings(want)
-			if !reflect.DeepEqual(names, want) {
-				t.Errorf("EngineWorktree(%q).Names() = %v; want %v", tt.wantName, names, want)
+			if account != tt.wantAccount {
+				t.Errorf("EngineWorktree(%q).Account() = %+v; want %+v", tt.wantName, account, tt.wantAccount)
 			}
 		})
 	}

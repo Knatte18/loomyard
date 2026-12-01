@@ -265,6 +265,9 @@
 //     A task's value is the one its own worktree's files set, else each parent worktree's own value up to the prime,
 //     else the template's.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
+//   - `beam.account` is a per-task setting read only through LookupAccount.
+//     A task's own worktree files never set it, so a task takes the value of the beams above it and the prime's.
+//     LookupAccount also names the file that set the value, or the template.
 //   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
 //     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
 //     and drop it from the default file.

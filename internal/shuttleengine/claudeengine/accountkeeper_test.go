@@ -1,96 +1,83 @@
-// accountkeeper_test.go tests the Claude engine's pick of a new worktree's account.
+// accountkeeper_test.go tests the Claude engine's pick of a new worktree's row and the drop of a removed worktree's row.
 
 package claudeengine
 
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// keeperTwoAccounts registers the accounts 1 and 2 with no thresholds.
-const keeperTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
-
-// TestClaude_PickAccount pins when a pick writes, what it writes and what it leaves alone.
+// TestClaude_PickAccount pins when a pick writes the worktree's row, what it writes and what it leaves alone.
 func TestClaude_PickAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	clock := time.Unix(2_000_000, 0)
-	earlier, later := clock.Add(-time.Hour), clock.Add(time.Hour)
-	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
-	entryOn := func(account string, at time.Time) accountFile {
-		return accountFile{Worktrees: map[string]string{"t": account}, Picked: map[string]time.Time{"t": at}}
-	}
 	sevenDay := func(percentage float64) usageRecord {
-		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: later.Unix()}}}
+		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: clock.Add(time.Hour).Unix()}}}
+	}
+	task := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
+	withSetting := func(worktree shuttleengine.Worktree, value string) shuttleengine.Worktree {
+		worktree.Account = toldAccountSetting(value)
+		return worktree
 	}
 
 	tests := []struct {
 		name     string
 		machine  string
 		worktree shuttleengine.Worktree
-		// namesErr is what the hub's worktree names call fails with.
-		namesErr  error
-		file      accountFile
+		// held is the row the worktree holds before the pick; nil holds none.
+		held      *accountRow
 		usage     map[string]usageRecord
 		keepEntry bool
-		// namesUnderLock makes the names call fail the test unless the account file's lock is held while it runs.
-		namesUnderLock bool
-		// noLogin leaves the accounts without config directories.
+		// noLogin leaves the accounts without a login.
 		noLogin bool
 		wantErr bool
-		// want is the account file after the pick; nil demands the file as it was seeded.
-		want *accountFile
+		// wantRow is the worktree's row after the pick; nil demands it as it was seeded.
+		wantRow *accountRow
 	}{
-		{name: "AHubRegisteringNoNumberWritesNothing", machine: "", worktree: task},
-		{name: "AnUnnamedWorktreeWritesNothing", machine: keeperTwoAccounts, worktree: shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}},
+		{name: "AHubRegisteringNoNumberStillResolvesTheSetting", machine: "", worktree: withSetting(task, "default"), wantRow: &accountRow{Value: "default", Account: "default"}},
+		{name: "AnUnnamedWorktreeWritesNothing", machine: rowTwoAccounts, worktree: withSetting(shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}, "2")},
 		{
-			name: "ATaskWorktreeGetsTheAccountWithTheMostQuotaLeft", machine: keeperTwoAccounts, worktree: task,
-			usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)},
-			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
+			name: "AnAutoSettingTakesTheAccountWithTheMostQuotaLeft", machine: rowTwoAccounts, worktree: withSetting(task, "auto"),
+			usage:   map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)},
+			wantRow: &accountRow{Value: "auto", Account: "2"},
+		},
+		{name: "AFixedSettingResolvesToItsNumber", machine: rowTwoAccounts, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "2"), wantRow: &accountRow{Value: "2", Account: "2"}},
+		{
+			name: "WithoutKeepEntryAFreshRowReplacesAUsableOne", machine: rowTwoAccounts, worktree: withSetting(task, "auto"),
+			held: &accountRow{Value: "auto", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(50)},
+			wantRow: &accountRow{Value: "auto", Account: "2"},
 		},
 		{
-			name: "ThePrimeIsPickedLikeAnyWorktree", machine: keeperTwoAccounts, worktree: shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime},
-			want: &accountFile{Worktrees: map[string]string{"prime": "1"}, Picked: map[string]time.Time{"prime": clock}},
+			name: "WithKeepEntryAUsableRowStaysUnchecked", machine: rowTwoAccounts, worktree: withSetting(task, "auto"), keepEntry: true,
+			held: &accountRow{Value: "3", Account: "3"},
 		},
 		{
-			name: "EveryAccountBlockedTakesTheEarliestBlockEnd", machine: keeperTwoAccounts, worktree: task,
-			usage: map[string]usageRecord{"1": {BlockedUntil: clock.Add(2 * time.Hour)}, "2": {BlockedUntil: later}},
-			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
+			name: "WithKeepEntryAWorktreeWithoutARowResolvesItsSetting", machine: rowTwoAccounts, worktree: withSetting(task, "auto"), keepEntry: true,
+			usage:   map[string]usageRecord{"1": sevenDay(20)},
+			wantRow: &accountRow{Value: "auto", Account: "2"},
 		},
 		{
-			name: "AnEntryOfAWorktreeTheHubLacksIsDroppedAndOneItHoldsIsKept", machine: keeperTwoAccounts, worktree: task,
-			file: accountFile{Worktrees: map[string]string{"gone": "1", "other": "2"}, Picked: map[string]time.Time{"gone": earlier, "other": earlier}},
-			want: &accountFile{Worktrees: map[string]string{"other": "2", "t": "1"}, Picked: map[string]time.Time{"other": earlier, "t": clock}},
+			name: "WithKeepEntryAnUnusableRowCountsAsNone", machine: rowTwoAccounts, worktree: withSetting(task, "2"), keepEntry: true,
+			held: &accountRow{Value: "2", Account: "1"}, wantRow: &accountRow{Value: "2", Account: "2"},
+		},
+		{name: "ASettingOfAnUnlistedNumberIsRefusedAndWritesNothing", machine: rowTwoAccounts, worktree: withSetting(task, "3"), wantErr: true},
+		{
+			name: "NoLoggedInAccountIsRefusedAndKeepsTheHeldRow", machine: rowTwoAccounts, worktree: withSetting(task, "auto"), noLogin: true,
+			held: &accountRow{Value: "auto", Account: "1"}, wantErr: true,
 		},
 		{
-			name: "APickOverAnExistingEntryReplacesIt", machine: keeperTwoAccounts, worktree: task, file: entryOn("1", earlier),
-			usage: map[string]usageRecord{"1": sevenDay(50)},
-			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
-		},
-		{name: "APickNotedBeforeAnEarlierPicksWriteKeepsItsEntry", machine: keeperTwoAccounts, worktree: task, file: entryOn("2", later)},
-		{name: "AFailedNamesCallWritesNothing", machine: keeperTwoAccounts, worktree: task, namesErr: errors.New("git worktree list failed"), wantErr: true},
-		{
-			name: "TheHubsWorktreeNamesAreReadUnderTheAccountFilesLock", machine: keeperTwoAccounts, worktree: task, namesUnderLock: true,
-			want: &accountFile{Worktrees: map[string]string{"t": "1"}, Picked: map[string]time.Time{"t": clock}},
-		},
-		{name: "WithKeepEntryAnEntryStays", machine: keeperTwoAccounts, worktree: task, keepEntry: true, file: entryOn("2", earlier)},
-		{
-			name: "WithKeepEntryAWorktreeWithoutAnEntryIsPicked", machine: keeperTwoAccounts, worktree: task, keepEntry: true,
-			usage: map[string]usageRecord{"1": sevenDay(20)},
-			want:  &accountFile{Worktrees: map[string]string{"t": "2"}, Picked: map[string]time.Time{"t": clock}},
-		},
-		{
-			name: "NoLoggedInCandidateRemovesTheEntry", machine: keeperTwoAccounts, worktree: task, noLogin: true, file: entryOn("1", earlier),
-			want: &accountFile{Worktrees: map[string]string{}, Picked: map[string]time.Time{}},
+			name: "ASettingThatDoesNotResolveIsRefusedAndWritesNothing", machine: rowTwoAccounts, wantErr: true,
+			worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: func() (shuttleengine.WorktreeAccount, error) {
+				return shuttleengine.WorktreeAccount{}, errors.New("beam.yaml does not parse")
+			}},
 		},
 	}
 	for _, tt := range tests {
@@ -100,55 +87,68 @@ func TestClaude_PickAccount(t *testing.T) {
 			accountDir := t.TempDir()
 			worktree := tt.worktree
 			worktree.AccountDir = accountDir
-			worktree.Names = func() ([]string, error) {
-				if tt.namesUnderLock {
-					probe, acquired, err := lock.TryAcquireWriteLock(lockPathOf(accountFilePath(accountDir)))
-					switch {
-					case err != nil:
-						t.Errorf("probe the account file's lock: %v", err)
-					case acquired:
-						_ = probe.Release()
-						t.Error("the account file's lock was free while the hub's worktree names were read; want it held")
-					}
-				}
-				return []string{"prime", "t", "other"}, tt.namesErr
-			}
 			engine, _ := engineWithAccounts(t, tt.machine, worktree)
 			engine.now = func() time.Time { return clock }
 			if !tt.noLogin {
-				for _, number := range []int{1, 2} {
-					writeClaudeLayer(t, filepath.Join(numberedConfigDir(engine.home, number), credentialsFileName), "{}")
-				}
+				loginAccounts(t, engine.home, 1, 2)
 			}
-			if !reflect.DeepEqual(tt.file, accountFile{}) {
-				if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return tt.file, nil }); err != nil {
-					t.Fatalf("seed the account file: %v", err)
-				}
+			wantRows := map[string]accountRow{}
+			if tt.held != nil {
+				wantRows[worktree.Name] = *tt.held
+				seedRows(t, accountDir, wantRows)
 			}
-			for id, record := range tt.usage {
-				if err := updateCacheRecord(usageFilePath(accountDir, id), func(usageRecord) (usageRecord, error) { return record, nil }); err != nil {
-					t.Fatalf("seed the usage of account %s: %v", id, err)
-				}
-			}
+			seedUsage(t, accountDir, tt.usage)
 
 			err := engine.PickAccount(tt.keepEntry)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("PickAccount(%v) = %v; want error %v", tt.keepEntry, err, tt.wantErr)
 			}
-			file, readErr := readAccountFile(accountDir)
-			if readErr != nil {
-				t.Fatalf("read the account file: %v", readErr)
+			if tt.wantRow != nil {
+				wantRows[worktree.Name] = *tt.wantRow
 			}
-			want := tt.file
-			if tt.want != nil {
-				want = *tt.want
+			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
+				t.Errorf("rows = %+v; want %+v", got, wantRows)
 			}
-			if !reflect.DeepEqual(file, want) {
-				t.Errorf("account file = %+v; want %+v", file, want)
-			}
-			if _, statErr := os.Stat(accountFilePath(accountDir)); tt.want == nil && reflect.DeepEqual(tt.file, accountFile{}) && !os.IsNotExist(statErr) {
+			if _, statErr := os.Stat(accountFilePath(accountDir)); len(wantRows) == 0 && !os.IsNotExist(statErr) {
 				t.Errorf("account file stat error = %v; want no file written", statErr)
 			}
 		})
 	}
+}
+
+// TestClaude_DropAccount pins that dropping removes the told worktree's row alone.
+// It also pins that dropping writes nothing for an unnamed worktree.
+func TestClaude_DropAccount(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("ItRemovesTheWorktreesRowAndKeepsTheOthers", func(t *testing.T) {
+		t.Parallel()
+
+		accountDir := t.TempDir()
+		engine, _ := engineWithAccounts(t, rowTwoAccounts, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir})
+		other := accountRow{Value: "2", Account: "2"}
+		seedRows(t, accountDir, map[string]accountRow{"t": {Value: "1", Account: "1"}, "other": other})
+
+		if err := engine.DropAccount(); err != nil {
+			t.Fatalf("DropAccount() error: %v", err)
+		}
+		if got, want := readRows(t, accountDir), map[string]accountRow{"other": other}; !reflect.DeepEqual(got, want) {
+			t.Errorf("rows = %+v; want %+v", got, want)
+		}
+	})
+
+	t.Run("AnUnnamedWorktreeWritesNothing", func(t *testing.T) {
+		t.Parallel()
+
+		accountDir := t.TempDir()
+		engine, _ := engineWithAccounts(t, rowTwoAccounts, shuttleengine.Worktree{AccountDir: accountDir})
+
+		if err := engine.DropAccount(); err != nil {
+			t.Fatalf("DropAccount() error: %v", err)
+		}
+		if _, err := os.Stat(accountFilePath(accountDir)); !os.IsNotExist(err) {
+			t.Errorf("account file stat error = %v; want no file written", err)
+		}
+	})
 }

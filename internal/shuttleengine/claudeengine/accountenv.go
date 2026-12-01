@@ -1,4 +1,4 @@
-// accountenv.go resolves the Claude account a launch runs under and renders what the launch does with CLAUDE_CONFIG_DIR.
+// accountenv.go renders what a launch does with CLAUDE_CONFIG_DIR for the account it runs under.
 // It also records the account a run launched under in the run directory.
 
 package claudeengine
@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
-	"github.com/Knatte18/loomyard/internal/envconfig"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/state"
 )
@@ -53,13 +52,20 @@ func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
 type launchedAccount struct {
 	// ConfigDir is the config directory the launch's session reads.
 	ConfigDir string `json:"config_dir"`
-	// Account names the account whose directory ConfigDir is:
-	// a registered number in decimal, `default` for Claude Code's default directory, and empty for neither.
+	// Account names the account whose directory ConfigDir is: a registered number in decimal or `default`.
+	// A record written by an older build may name another account or none.
 	Account string `json:"account"`
 }
 
+// known reports whether the record names `default` or an account number.
+// Any other account, such as a name an older record holds, counts as no recorded account.
+func (l launchedAccount) known() bool {
+	_, numbered := parseAccountNumber(l.Account)
+	return numbered || l.Account == beamsetting.AccountDefault
+}
+
 // statusLineAccount returns the account the session's status line records its usage reading under:
-// the launched account, and `default` for a session on a directory no registered account names.
+// the launched account, and `default` for a session that names none.
 func (l launchedAccount) statusLineAccount() string {
 	if l.Account == "" {
 		return beamsetting.AccountDefault
@@ -81,51 +87,87 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 
 // resolveLaunchAccount resolves the account a launch in the told worktree runs under.
 // It returns what the launch does with CLAUDE_CONFIG_DIR and the account to record.
-// The worktree's entry naming a registered number exports that account's directory.
-// It unsets the variable instead when the directory is Claude Code's default one.
-// With no such entry the launch touches nothing, and the record names the directory the session reads:
-// the env module's CLAUDE_CONFIG_DIR, else the default.
-// The record names the registered number whose directory that is, or `default` for the default directory.
-// A failure to read the env module refuses the launch.
+// A told worktree's row is resolved and written first, and a refused resolution refuses the launch.
+// An engine told no worktree launches on `default`.
+// Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
 func (c *Claude) resolveLaunchAccount(claude Config) (accountEnv, launchedAccount, error) {
+	account := beamsetting.AccountDefault
+	if c.worktree.Name != "" && c.worktree.AccountDir != "" {
+		row, err := c.settleRow(claude, rowAtLaunch, c.accountSetting)
+		if err != nil {
+			return accountEnv{}, launchedAccount{}, err
+		}
+		account = row.Account
+	}
+	return c.accountLaunch(account)
+}
+
+// accountLaunch returns what a launch on account does with CLAUDE_CONFIG_DIR, and the account to record.
+// `default` unsets the variable and records `~/.claude`.
+// A number exports its `~/.claude-account<n>`, expanded.
+// A number whose directory resolves to the default one unsets the variable instead.
+func (c *Claude) accountLaunch(account string) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
 	defaultDir := filepath.Join(home, claudeConfigDirName)
-	accounts := registeredAccounts(claude, home)
-
-	var file accountFile
-	if accountDir := c.worktree.AccountDir; accountDir != "" {
-		if file, err = readAccountFile(accountDir); err != nil {
-			return accountEnv{}, launchedAccount{}, fmt.Errorf("read the Claude account file: %w", err)
-		}
+	number, numbered := parseAccountNumber(account)
+	if !numbered {
+		return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: beamsetting.AccountDefault}, nil
 	}
-	if account, ok := resolveAccount(accounts, c.worktree, file); ok {
-		if canonicalConfigDir(account.configDir) == canonicalConfigDir(defaultDir) {
-			return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: account.id()}, nil
-		}
-		return accountEnv{dir: account.configDir}, launchedAccount{ConfigDir: account.configDir, Account: account.id()}, nil
+	dir := numberedConfigDir(home, number)
+	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {
+		return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: account}, nil
 	}
+	return accountEnv{dir: dir}, launchedAccount{ConfigDir: dir, Account: account}, nil
+}
 
-	env, err := envconfig.LoadConfig(c.dirs)
+// rowConfigDir returns the config directory of the account the told worktree's row names, without writing.
+// A worktree with no usable row reads as the default directory.
+func (c *Claude) rowConfigDir() (string, error) {
+	account, err := c.rowAccount()
 	if err != nil {
-		return accountEnv{}, launchedAccount{}, fmt.Errorf("read the env module for the Claude config directory: %w", err)
+		return "", err
 	}
-	launched := launchedAccount{ConfigDir: defaultDir}
-	if dir := env.Vars[claudeConfigDirEnv]; dir != "" {
-		launched.ConfigDir = dir
+	_, launched, err := c.accountLaunch(account)
+	if err != nil {
+		return "", err
 	}
-	if canonicalConfigDir(launched.ConfigDir) == canonicalConfigDir(defaultDir) {
-		launched.Account = beamsetting.AccountDefault
+	return launched.ConfigDir, nil
+}
+
+// launchConfigDir returns the config directory the told worktree's next launch runs under, without writing.
+// It decides the row the launch would settle from the account file and the account setting.
+// A launch that would refuse reads as the row as it stands, since the launch refuses itself.
+// So does a claude.yaml that does not load.
+// An engine told no worktree reads as the default directory.
+// An auto pick may differ at the launch when the usage records change in between.
+func (c *Claude) launchConfigDir() (string, error) {
+	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
+		return c.rowConfigDir()
 	}
-	for _, account := range accounts {
-		if canonicalConfigDir(account.configDir) == canonicalConfigDir(launched.ConfigDir) {
-			launched.Account = account.id()
-			break
-		}
+	claude, err := LoadConfig(c.dirs)
+	if err != nil {
+		return c.rowConfigDir()
 	}
-	return accountEnv{}, launched, nil
+	home, err := c.homeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve the home directory of the account directories: %w", err)
+	}
+	file, err := readAccountFile(c.worktree.AccountDir)
+	if err != nil {
+		return "", fmt.Errorf("read the Claude account file: %w", err)
+	}
+	row, err := c.decideRow(file, registeredAccounts(claude, home), rowAtLaunch, c.accountSetting)
+	if err != nil {
+		return c.rowConfigDir()
+	}
+	_, launched, err := c.accountLaunch(row.Account)
+	if err != nil {
+		return "", err
+	}
+	return launched.ConfigDir, nil
 }
 
 // canonicalConfigDir returns the form two config directories are compared in:

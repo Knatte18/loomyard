@@ -103,6 +103,8 @@
 // # Relaunch under another account
 //
 // An engine whose AccountSwitcher takes another account relaunches the run's session under it instead of holding.
+// A worktree held to one account gets a false answer, and its run holds as it does without a switcher.
+// The engine is told the worktree's account setting through Worktree.Account, so it reads no hub setting itself.
 // A relaunch keeps the run's run directory, strand and GUID, and changes only the process behind the strand.
 // The record carries RunState.RelaunchingAt while it happens, and an attach reads such a record as live within its bound.
 // A failure of any relaunch step ends the run as a strand that died.

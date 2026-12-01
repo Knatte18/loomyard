@@ -103,8 +103,9 @@ type AccountSwitcher interface {
 	// SwitchAccount records the usage limit the session turnEnd names hit on the account the run in runDir launched under.
 	// It reports whether the worktree now resolves to another account than the launched one,
 	// so the caller relaunches the session under it.
-	// False means the limit is handled by waiting it out, as when no other account can take the worktree.
-	// A session that launched on a directory no account lists records nothing and reports false.
+	// False means the limit is handled by waiting it out:
+	// a worktree held to one account waits, and so does one no other account can take.
+	// A session whose launched account is not recorded records no block.
 	SwitchAccount(runDir string, turnEnd Event) (relaunch bool, err error)
 }
 

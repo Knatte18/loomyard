@@ -103,38 +103,41 @@ func TestMergeUsage(t *testing.T) {
 		}
 	})
 
-	t.Run("UpdateAccountFileKeepsAnUnknownKeyAndReplacesAnUndecodableFile", func(t *testing.T) {
+	t.Run("UpdateAccountFileKeepsTheOldWorktreesKeyAndAnUnknownKeyAndReplacesAnUndecodableFile", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
 		path := accountFilePath(dir)
-		if err := os.WriteFile(path, []byte(`{"counts":{"a":1},"future_key":7}`), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(`{"worktrees":{"t":"1"},"picked":{"t":"2026-01-01T00:00:00Z"},"future_key":7}`), 0o644); err != nil {
 			t.Fatalf("write the account file: %v", err)
 		}
-		setEntry := func(file accountFile) (accountFile, error) {
-			return withEntry(file, "t", numberedAccount{number: 2}, time.Unix(1_000, 0)), nil
+		wantRow := accountRow{Value: "2", Account: "2"}
+		setRow := func(file accountFile) (accountFile, error) {
+			file.Rows = map[string]accountRow{"t": wantRow}
+			return file, nil
 		}
-		if err := updateAccountFile(dir, setEntry); err != nil {
+		if err := updateAccountFile(dir, setRow); err != nil {
 			t.Fatalf("updateAccountFile() = %v; want nil", err)
 		}
 		data, err := os.ReadFile(path)
 		var raw map[string]any
 		if err != nil || json.Unmarshal(data, &raw) != nil || raw["future_key"] != float64(7) ||
-			!reflect.DeepEqual(raw["counts"], map[string]any{"a": float64(1)}) {
-			t.Fatalf("account file after the update = %s, %v; want the unknown keys kept", data, err)
+			!reflect.DeepEqual(raw["worktrees"], map[string]any{"t": "1"}) ||
+			!reflect.DeepEqual(raw["picked"], map[string]any{"t": "2026-01-01T00:00:00Z"}) {
+			t.Fatalf("account file after the update = %s, %v; want the unknown and old keys kept", data, err)
 		}
-		if file, err := readAccountFile(dir); err != nil || file.Worktrees["t"] != "2" {
-			t.Errorf("readAccountFile() = %+v, %v; want t's entry on 2", file, err)
+		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file.Rows, map[string]accountRow{"t": wantRow}) {
+			t.Errorf("readAccountFile() = %+v, %v; want t's row on account 2", file, err)
 		}
 
 		if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
 			t.Fatalf("write the undecodable account file: %v", err)
 		}
-		if err := updateAccountFile(dir, setEntry); err != nil {
+		if err := updateAccountFile(dir, setRow); err != nil {
 			t.Fatalf("updateAccountFile() over an undecodable file = %v; want nil", err)
 		}
-		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file.Worktrees, map[string]string{"t": "2"}) {
-			t.Errorf("readAccountFile() = %+v, %v; want t's entry alone over the zero file", file, err)
+		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file.Rows, map[string]accountRow{"t": wantRow}) {
+			t.Errorf("readAccountFile() = %+v, %v; want t's row alone over the zero file", file, err)
 		}
 	})
 }

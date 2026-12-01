@@ -241,7 +241,7 @@ func TestCheckResumable(t *testing.T) {
 }
 
 // TestClaude_CarryTranscript pins which copy of a session's transcript the resolved account's directory ends up holding.
-// The account 2 is the one every row resolves to.
+// The account 2 is the one every row resolves to, and a carry never writes the account file.
 // Each copy's content names the account it was written under.
 func TestClaude_CarryTranscript(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -251,6 +251,9 @@ func TestClaude_CarryTranscript(t *testing.T) {
 	const two = "registered_accounts:\n  1: {}\n  2: {}\n"
 	tests := []struct {
 		name string
+		// prime tells the engine the prime worktree, told beam.account 2 and holding the row of account 1.
+		// Otherwise the engine is told a task worktree whose row `set` wrote for account 2.
+		prime bool
 		// copies maps an account number to the write time of its copy of the transcript.
 		copies map[int]time.Time
 		// wantCopied is what CarryTranscript reports.
@@ -262,6 +265,7 @@ func TestClaude_CarryTranscript(t *testing.T) {
 		{name: "ANewerCopyReplacesTheResolvedDirectorysOlderOne", copies: map[int]time.Time{1: base.Add(time.Minute), 2: base}, wantCopied: true, wantContent: 1},
 		{name: "TheResolvedDirectorysNewestCopyIsLeftAlone", copies: map[int]time.Time{1: base, 2: base.Add(time.Minute)}, wantContent: 2},
 		{name: "ATranscriptNowhereIsNotCopiedAndTheCheckRefuses"},
+		{name: "APrimeWhoseSettingMovedToAnotherAccountIsCarriedIntoTheAccountItsLaunchSettlesTo", prime: true, copies: map[int]time.Time{1: base}, wantCopied: true, wantContent: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -270,10 +274,19 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			accountDir := t.TempDir()
 			workdir := filepath.Join(t.TempDir(), "work")
 			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
+			if tt.prime {
+				worktree = shuttleengine.Worktree{Name: "p", Kind: shuttleengine.WorktreePrime, AccountDir: accountDir, Account: toldAccountSetting("2")}
+			}
 			engine, _ := engineWithAccounts(t, two, worktree)
-			entry := accountFile{Worktrees: map[string]string{worktree.Name: "2"}}
-			if err := updateAccountFile(accountDir, func(accountFile) (accountFile, error) { return entry, nil }); err != nil {
-				t.Fatalf("seed the account file: %v", err)
+			loginAccounts(t, engine.home, 1, 2)
+			if tt.prime {
+				seedRows(t, accountDir, map[string]accountRow{worktree.Name: {Value: "1", Account: "1"}})
+			} else if err := engine.SetAccount("2"); err != nil {
+				t.Fatalf("SetAccount(2) error: %v", err)
+			}
+			accountBefore, err := os.ReadFile(accountFilePath(accountDir))
+			if err != nil {
+				t.Fatalf("read the seeded account file: %v", err)
 			}
 			transcriptOf := func(number int) string {
 				return filepath.Join(projectDirUnder(filepath.Join(numberedConfigDir(engine.home, number), projectsDirName), workdir), resumeTestID+".jsonl")
@@ -300,6 +313,9 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			}
 
 			_, checkErr := engine.CheckResume(resumeTestID, workdir)
+			if accountAfter, err := os.ReadFile(accountFilePath(accountDir)); err != nil || string(accountAfter) != string(accountBefore) {
+				t.Errorf("account file after the carry and the check = %q, %v; want %q unchanged", accountAfter, err, accountBefore)
+			}
 			if tt.wantContent == 0 {
 				if !errors.Is(checkErr, shuttleengine.ErrNoTranscript) {
 					t.Errorf("CheckResume() error = %v; want ErrNoTranscript", checkErr)

@@ -24,7 +24,16 @@ type Worktree struct {
 	Kind WorktreeKind
 	// AccountDir is the absolute path of the hub's machine-local directory for an engine's account file and usage records.
 	AccountDir string
-	// Names reads the names of the hub's current worktrees, the prime included.
+	// Account resolves the worktree's account setting when called, reading the hub's settings at that moment.
 	// It is nil when the worktree is told none.
-	Names func() ([]string, error)
+	// A non-nil error names the setting that does not resolve.
+	Account func() (WorktreeAccount, error)
+}
+
+// WorktreeAccount is a worktree's account setting as the hub resolves it.
+type WorktreeAccount struct {
+	// Value is `default`, `auto` or an account number in decimal.
+	Value string
+	// Place names where Value was set: a setting file's path, or the template's name.
+	Place string
 }

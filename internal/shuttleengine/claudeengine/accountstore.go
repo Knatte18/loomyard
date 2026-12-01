@@ -14,12 +14,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// accountFile is the account file: which account each worktree runs under.
+// accountFile is the account file: the row of each worktree, naming the account its sessions run under.
+// The file's older `worktrees` and `picked` maps are kept as they are and never read.
 type accountFile struct {
-	// Worktrees maps a worktree name to the number of its account, in decimal.
-	Worktrees map[string]string `json:"worktrees"`
-	// Picked maps a worktree name to the time its entry in Worktrees was written.
-	Picked map[string]time.Time `json:"picked"`
+	// Rows maps a worktree name to its row.
+	Rows map[string]accountRow `json:"rows"`
 }
 
 // usageWindow is one usage window of an account as the status line reported it.

@@ -1,0 +1,293 @@
+// accountrow_test.go tests the row a launch settles in the account file, and that the transcript readers only read it.
+// It also holds the fixtures the other account tests build their account files and logins with.
+
+package claudeengine
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+const (
+	// rowTwoAccounts registers the accounts 1 and 2 with no thresholds.
+	rowTwoAccounts = "registered_accounts:\n  1: {}\n  2: {}\n"
+	// rowOneAccount registers the account 1 alone, as a hub that dropped the number 2.
+	rowOneAccount = "registered_accounts:\n  1: {}\n"
+	// oldWorktreesDocument is an account file an older build wrote: a worktrees map and a picked map, and no rows.
+	oldWorktreesDocument = `{"worktrees":{"task":"1","prime":"1","beam":"1"},"picked":{"task":"2026-01-01T00:00:00Z"}}`
+)
+
+// toldAccountSetting returns the Account of a worktree whose beam.account is value.
+func toldAccountSetting(value string) func() (shuttleengine.WorktreeAccount, error) {
+	return func() (shuttleengine.WorktreeAccount, error) {
+		return shuttleengine.WorktreeAccount{Value: value, Place: "/hub/beam.yaml"}, nil
+	}
+}
+
+// loginAccounts gives each numbered account a credentials file in its config directory under home.
+func loginAccounts(t testing.TB, home string, numbers ...int) {
+	t.Helper()
+	for _, number := range numbers {
+		writeClaudeLayer(t, filepath.Join(numberedConfigDir(home, number), credentialsFileName), "{}")
+	}
+}
+
+// seedRows sets the rows of the account file in dir, keeping every other key the file holds.
+func seedRows(t testing.TB, dir string, rows map[string]accountRow) {
+	t.Helper()
+	if err := updateAccountFile(dir, func(file accountFile) (accountFile, error) {
+		file.Rows = rows
+		return file, nil
+	}); err != nil {
+		t.Fatalf("seed the account file's rows: %v", err)
+	}
+}
+
+// readRows returns the rows of the account file in dir, an empty map when it holds none.
+func readRows(t testing.TB, dir string) map[string]accountRow {
+	t.Helper()
+	file, err := readAccountFile(dir)
+	if err != nil {
+		t.Fatalf("read the account file: %v", err)
+	}
+	if file.Rows == nil {
+		return map[string]accountRow{}
+	}
+	return file.Rows
+}
+
+// seedUsage stores each usage record under its account id in dir.
+func seedUsage(t testing.TB, dir string, usage map[string]usageRecord) {
+	t.Helper()
+	for id, record := range usage {
+		if err := updateCacheRecord(usageFilePath(dir, id), func(usageRecord) (usageRecord, error) { return record, nil }); err != nil {
+			t.Fatalf("seed the usage of account %s: %v", id, err)
+		}
+	}
+}
+
+// TestPrepare_SettlesTheRowAtLaunch pins what a launch resolves into the worktree's row, and what it refuses.
+// Every account file starts with the worktrees map an older build wrote, which a launch never reads and never drops.
+func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	clock := time.Unix(2_000_000, 0)
+	sevenDay := func(percentage float64) usageRecord {
+		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: clock.Add(time.Hour).Unix()}}}
+	}
+	const (
+		task, prime, beam = shuttleengine.WorktreeTask, shuttleengine.WorktreePrime, shuttleengine.WorktreeBeam
+		configWayForward  = "lym config claude --layer machine"
+	)
+
+	tests := []struct {
+		name    string
+		machine string
+		kind    shuttleengine.WorktreeKind
+		// setting is the worktree's beam.account; empty tells the worktree no setting.
+		setting string
+		// held is the row the worktree holds before the launch; nil holds none.
+		held  *accountRow
+		usage map[string]usageRecord
+		// withoutLogin lists the numbers whose account directory holds no login.
+		withoutLogin []int
+		// wantErr lists the texts the refusal holds, {dir2} standing for account 2's directory; empty means the launch resolves.
+		wantErr []string
+		// wantRow is the row the worktree holds after a launch that resolves.
+		wantRow accountRow
+	}{
+		{name: "ATaskWithNoRowResolvesItsSettingBesideAnOldWorktreesEntry", machine: rowTwoAccounts, kind: task, setting: "2", wantRow: accountRow{Value: "2", Account: "2"}},
+		{name: "ATaskWithNoRowAndAutoTakesTheAccountWithTheMostQuotaLeft", machine: rowTwoAccounts, kind: task, setting: "auto", usage: map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)}, wantRow: accountRow{Value: "auto", Account: "2"}},
+		{name: "ATaskToldNoSettingTakesDefault", machine: rowTwoAccounts, kind: task, wantRow: accountRow{Value: "default", Account: "default"}},
+		{
+			name: "ATaskKeepsItsRowWhenTheSettingNamesAnotherValue", machine: rowTwoAccounts, kind: task, setting: "2",
+			held: &accountRow{Value: "default", Account: "default"}, wantRow: accountRow{Value: "default", Account: "default"},
+		},
+		{
+			name: "ARowThatPairsNoValueWithItsAccountCountsAsNone", machine: rowTwoAccounts, kind: task, setting: "2",
+			held: &accountRow{Value: "2", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
+		},
+		{
+			name: "ATaskRowOnADroppedNumberIsRefusedNamingTheWaysForward", machine: rowOneAccount, kind: task, setting: "2",
+			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"lym claude account set", configWayForward},
+		},
+		{
+			name: "ATaskAutoRowOnADroppedNumberTakesANewPick", machine: rowOneAccount, kind: task, setting: "auto",
+			held: &accountRow{Value: "auto", Account: "2"}, wantRow: accountRow{Value: "auto", Account: "1"},
+		},
+		{
+			name: "ATaskRowOnANumberWithNoLoginIsRefusedNamingItsDirectory", machine: rowTwoAccounts, kind: task, setting: "2",
+			held: &accountRow{Value: "2", Account: "2"}, withoutLogin: []int{2}, wantErr: []string{"{dir2}"},
+		},
+		{name: "ATaskWithNoRowAndANumberTheHubDoesNotListIsRefused", machine: rowTwoAccounts, kind: task, setting: "3", wantErr: []string{"lym claude account set", configWayForward}},
+		{name: "AutoWithNoAccountHoldingALoginIsRefused", machine: rowTwoAccounts, kind: task, setting: "auto", withoutLogin: []int{1, 2}, wantErr: []string{"runs on auto", configWayForward}},
+		{name: "ASettingOfNoKnownFormIsRefused", machine: rowTwoAccounts, kind: task, setting: "work", wantErr: []string{`"work"`}},
+		{
+			name: "ThePrimeRewritesAFixedRowToTheProjectsNewValue", machine: rowTwoAccounts, kind: prime, setting: "2",
+			held: &accountRow{Value: "1", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
+		},
+		{
+			name: "ThePrimeKeepsAnAutoRowsAccountWhileTheSettingStaysAuto", machine: rowTwoAccounts, kind: prime, setting: "auto",
+			held: &accountRow{Value: "auto", Account: "2"}, usage: map[string]usageRecord{"1": sevenDay(10), "2": sevenDay(60)},
+			wantRow: accountRow{Value: "auto", Account: "2"},
+		},
+		{
+			name: "ThePrimeTakesANewPickForAnAutoRowOnADroppedNumber", machine: rowOneAccount, kind: prime, setting: "auto",
+			held: &accountRow{Value: "auto", Account: "2"}, wantRow: accountRow{Value: "auto", Account: "1"},
+		},
+		{
+			name: "ThePrimeRefusesANumberTheHubDoesNotListNamingTheSetting", machine: rowOneAccount, kind: prime, setting: "2",
+			held: &accountRow{Value: "2", Account: "2"}, wantErr: []string{"beam.account", configWayForward},
+		},
+		{
+			name: "ThePrimeRefusesAnAutoRowOnARegisteredNumberWithNoLoginNamingItsDirectory", machine: rowTwoAccounts, kind: prime, setting: "auto",
+			held: &accountRow{Value: "auto", Account: "2"}, withoutLogin: []int{2}, wantErr: []string{"{dir2}"},
+		},
+		{
+			name: "ABeamFollowsItsSettingAtEveryLaunch", machine: rowTwoAccounts, kind: beam, setting: "2",
+			held: &accountRow{Value: "1", Account: "1"}, wantRow: accountRow{Value: "2", Account: "2"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			accountDir := t.TempDir()
+			name := string(tt.kind)
+			worktree := shuttleengine.Worktree{Name: name, Kind: tt.kind, AccountDir: accountDir}
+			if tt.setting != "" {
+				worktree.Account = toldAccountSetting(tt.setting)
+			}
+			engine, _ := engineWithAccounts(t, tt.machine, worktree)
+			engine.now = func() time.Time { return clock }
+			for _, number := range []int{1, 2} {
+				if !containsNumber(tt.withoutLogin, number) {
+					loginAccounts(t, engine.home, number)
+				}
+			}
+			if err := os.WriteFile(accountFilePath(accountDir), []byte(oldWorktreesDocument), 0o644); err != nil {
+				t.Fatalf("write the old account file: %v", err)
+			}
+			wantRows := map[string]accountRow{}
+			if tt.held != nil {
+				wantRows[name] = *tt.held
+				seedRows(t, accountDir, wantRows)
+			}
+			seedUsage(t, accountDir, tt.usage)
+
+			runDir := t.TempDir()
+			_, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})
+			if len(tt.wantErr) > 0 {
+				for _, want := range tt.wantErr {
+					want = strings.ReplaceAll(want, "{dir2}", numberedConfigDir(engine.home, 2))
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("Prepare() error = %v; want it to hold %q", err, want)
+					}
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("Prepare() error: %v", err)
+				}
+				wantRows[name] = tt.wantRow
+				if got, found, readErr := readLaunchedAccount(runDir); readErr != nil || !found || got.Account != tt.wantRow.Account {
+					t.Errorf("account.json = %+v, found %v, err %v; want account %q", got, found, readErr, tt.wantRow.Account)
+				}
+			}
+
+			if got := readRows(t, accountDir); !reflect.DeepEqual(got, wantRows) {
+				t.Errorf("rows = %+v; want %+v", got, wantRows)
+			}
+			data, readErr := os.ReadFile(accountFilePath(accountDir))
+			var raw map[string]any
+			if readErr != nil || json.Unmarshal(data, &raw) != nil {
+				t.Fatalf("account file = %s, %v; want a JSON object", data, readErr)
+			}
+			if want := map[string]any{"task": "1", "prime": "1", "beam": "1"}; !reflect.DeepEqual(raw["worktrees"], want) {
+				t.Errorf("worktrees key = %v; want the old map kept as it was", raw["worktrees"])
+			}
+		})
+	}
+}
+
+// containsNumber reports whether numbers holds number.
+func containsNumber(numbers []int, number int) bool {
+	for _, held := range numbers {
+		if held == number {
+			return true
+		}
+	}
+	return false
+}
+
+// TestClaude_ReadersOfTheRowWriteNothing pins that the row's readers never write the account file.
+// The transcript reads read a worktree with no row as the default directory.
+// The resume probe reads the account the next launch settles to, which for a worktree with no row is its setting's.
+// A launch that would refuse, as account 2 holds no login here, reads as the row as it stands.
+func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// held is the row the worktree holds; nil holds none.
+		held *accountRow
+		// wantAccountDir is the number whose directory the transcript reads resolve; 0 is the default directory.
+		wantAccountDir int
+		// wantResumeDir is the number whose directory the resume probe resolves.
+		wantResumeDir int
+	}{
+		{name: "AWorktreeWithNoRowIsReadWithoutWritingAnyFile", wantAccountDir: 0, wantResumeDir: 1},
+		{name: "ARowNamingAnAccountReadsItsDirectoryWithNoLoginCheckAndNoRewrite", held: &accountRow{Value: "2", Account: "2"}, wantAccountDir: 2, wantResumeDir: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			accountDir := t.TempDir()
+			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir, Account: toldAccountSetting("1")}
+			engine, _ := engineWithAccounts(t, rowTwoAccounts, worktree)
+			loginAccounts(t, engine.home, 1)
+			if tt.held != nil {
+				seedRows(t, accountDir, map[string]accountRow{"t": *tt.held})
+			}
+			before, readErr := os.ReadFile(accountFilePath(accountDir))
+			if tt.held != nil && readErr != nil {
+				t.Fatalf("read the seeded account file: %v", readErr)
+			}
+
+			wantDir := filepath.Join(engine.home, claudeConfigDirName)
+			if tt.wantAccountDir != 0 {
+				wantDir = numberedConfigDir(engine.home, tt.wantAccountDir)
+			}
+			if got, ok := engine.resolvedConfigDir(); !ok || got != wantDir {
+				t.Errorf("resolvedConfigDir() = %q, %v; want %q, true", got, ok, wantDir)
+			}
+			wantResume := numberedConfigDir(engine.home, tt.wantResumeDir)
+			if got, err := engine.resumeConfigDir(); err != nil || got != wantResume {
+				t.Errorf("resumeConfigDir() = %q, %v; want %q, nil", got, err, wantResume)
+			}
+			engine.knownConfigDirs()
+
+			after, afterErr := os.ReadFile(accountFilePath(accountDir))
+			if tt.held == nil {
+				if !errors.Is(afterErr, os.ErrNotExist) {
+					t.Errorf("account file after the reads = %q, %v; want no file", after, afterErr)
+				}
+				return
+			}
+			if afterErr != nil || string(after) != string(before) {
+				t.Errorf("account file after the reads = %q, %v; want %q unchanged", after, afterErr, before)
+			}
+		})
+	}
+}
