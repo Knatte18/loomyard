@@ -94,7 +94,7 @@ func parseRecordReplaced(value string) (path, sum string, ok bool) {
 
 // recordHistory returns the seam that reads the committed versions of record in location's worktree, newest first.
 // They are the versions the dropped-entry check holds the record to.
-// With no replace trailer naming the record's path, those are every committed version, read along the path walk.
+// With no replace trailer naming the record's path, those are every version its first-parent history holds.
 // Otherwise they run from the cut of the newest such trailer onward, as cutAtReplace finds it,
 // so an entry a replace dropped is no longer held to the record.
 // A trailer whose sha256 matches no version at or before its commit cuts nothing, and the history is read whole.
@@ -105,35 +105,29 @@ func recordHistory(location *lymcwd.Location, record runRecord) func() ([][]byte
 		if err != nil {
 			return nil, err
 		}
-		return recordHistoryFrom(filepath.ToSlash(record.rel), trailers,
-			func() ([]fabriclayout.AnchoredFileVersion, error) {
-				return fabricengine.AnchoredFileFirstParentHistory(location, record.rel)
-			},
-			func() ([][]byte, error) { return fabricengine.CommittedAnchoredFileHistory(location, record.rel) })
+		versions, err := fabricengine.AnchoredFileFirstParentHistory(location, record.rel)
+		if err != nil {
+			return nil, err
+		}
+		return recordHistoryFrom(filepath.ToSlash(record.rel), trailers, versions), nil
 	}
 }
 
 // recordHistoryFrom returns the versions of the record at rel that the dropped-entry check holds it to, newest first.
-// trailers are the replace trailer commits, newest first.
-// When one names rel, readVersions supplies the versions to cut.
-// If the cut is found, the result is the versions from the cut onward.
-// Otherwise they are the whole history readWhole returns; readVersions is read only when a trailer names rel.
-func recordHistoryFrom(
-	rel string,
-	trailers []fabriclayout.TrailerCommit,
-	readVersions func() ([]fabriclayout.AnchoredFileVersion, error),
-	readWhole func() ([][]byte, error),
-) ([][]byte, error) {
+// trailers are the replace trailer commits and versions the record's first-parent history, both newest first.
+// When a trailer names rel and its cut is found, the result is the versions from the cut onward;
+// otherwise it is every version.
+func recordHistoryFrom(rel string, trailers []fabriclayout.TrailerCommit, versions []fabriclayout.AnchoredFileVersion) [][]byte {
 	if trailer, found := newestReplaceOf(rel, trailers); found {
-		versions, err := readVersions()
-		if err != nil {
-			return nil, err
-		}
 		if cut, found := cutAtReplace(trailer, versions); found {
-			return cut, nil
+			return cut
 		}
 	}
-	return readWhole()
+	whole := make([][]byte, 0, len(versions))
+	for _, version := range versions {
+		whole = append(whole, version.Data)
+	}
+	return whole
 }
 
 // newestReplaceOf returns the newest of trailers whose Lym-Record-Replaced value names the record at rel.

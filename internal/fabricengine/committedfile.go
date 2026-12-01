@@ -1,4 +1,4 @@
-// committedfile.go reads one anchored file as committed, at HEAD or at every commit that touched it.
+// committedfile.go reads one anchored file as committed, at HEAD or at every first-parent commit that changed it.
 // A caller never names the side of the pair that holds the file.
 // Uncommitted edits to the working-tree copy never show.
 
@@ -56,58 +56,22 @@ func CommittedAnchoredFile(l *lymcwd.Location, relPath string) (data []byte, fou
 // every other failure is an error naming the path.
 // It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
 func AnchoredFileFirstParentHistory(l *lymcwd.Location, relPath string) ([]fabriclayout.AnchoredFileVersion, error) {
-	all, err := recordsFirstParentCommits(l)
+	repo, line, err := recordsFirstParentLine(l)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list history for %s: %w", relPath, err)
 	}
 	versions := []fabriclayout.AnchoredFileVersion{}
-	if len(all) == 0 {
+	if len(line) == 0 {
 		return versions, nil
 	}
-	positions := make(map[string]int, len(all))
-	for i, commit := range all {
-		positions[commit.SHA] = len(all) - 1 - i
-	}
 
-	repo := gitrepo.New(RecordsWorktree(l))
 	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
-	changed, err := repo.Log(all[0].SHA, gitrepo.LogQuery{FirstParent: true, PathPrefix: scoped})
+	changed, err := repo.FirstParentPathCommits(line[0], scoped)
 	if err != nil {
 		return nil, fmt.Errorf("fabricengine: list commits that changed %s: %w", relPath, err)
 	}
-	for _, commit := range changed {
-		data, err := repo.FileAtRevision(commit.SHA, scoped)
-		if err != nil {
-			if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
-				continue
-			}
-			return nil, fmt.Errorf("fabricengine: read %s at %s: %w", relPath, commit.SHA, err)
-		}
-		versions = append(versions, fabriclayout.AnchoredFileVersion{SHA: commit.SHA, Position: positions[commit.SHA], Data: data})
-	}
-	return versions, nil
-}
-
-// CommittedAnchoredFileHistory returns relPath's contents at every commit that touched it, newest first.
-// It is unaffected by any uncommitted edit to the working-tree copy.
-//
-// relPath is anchor-relative, and the commit target is the records worktree that l resolves to.
-// A commit that deleted the path holds no contents and is skipped.
-//
-// A path with no history, or an unborn HEAD, returns an empty slice and a nil error;
-// every other failure is an error naming the path.
-// It is read-only, so the Fabric Git Invariant exempts it from the commit seam.
-func CommittedAnchoredFileHistory(l *lymcwd.Location, relPath string) ([][]byte, error) {
-	repo := gitrepo.New(RecordsWorktree(l))
-	scoped := filepath.ToSlash(fabriclayout.ScopedPathspec(l.AnchorRel, []string{relPath})[0])
-
-	revisions, err := repo.PathRevisions(scoped, 0)
-	if err != nil {
-		return nil, fmt.Errorf("fabricengine: list revisions for %s: %w", relPath, err)
-	}
-
-	versions := make([][]byte, 0, len(revisions))
-	for _, sha := range revisions {
+	positions := firstParentPositions(line)
+	for _, sha := range changed {
 		data, err := repo.FileAtRevision(sha, scoped)
 		if err != nil {
 			if errors.Is(err, gitrepo.ErrPathNotAtRevision) {
@@ -115,7 +79,7 @@ func CommittedAnchoredFileHistory(l *lymcwd.Location, relPath string) ([][]byte,
 			}
 			return nil, fmt.Errorf("fabricengine: read %s at %s: %w", relPath, sha, err)
 		}
-		versions = append(versions, data)
+		versions = append(versions, fabriclayout.AnchoredFileVersion{SHA: sha, Position: positions[sha], Data: data})
 	}
 	return versions, nil
 }
