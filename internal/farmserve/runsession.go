@@ -196,8 +196,7 @@ func (s *runSession) startRunner(request farmwire.RunRequest, resultWriter *os.F
 	return cmd, stdin, err
 }
 
-// refusesUserNamespace reports whether err is what a process start answers
-// when the kernel refuses it a new user namespace.
+// refusesUserNamespace reports whether err is a process start's answer to a refused new user namespace.
 // The causes are a host policy, an exhausted limit, or a namespace nesting too deep.
 func refusesUserNamespace(err error) bool {
 	return errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EINVAL)
