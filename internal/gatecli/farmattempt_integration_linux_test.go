@@ -362,6 +362,8 @@ func TestRunFarmAttempt(t *testing.T) {
 			check: noVerdict("sent no result within"),
 		},
 	}
+	// A drains row starts a second farm while the shared one runs.
+	holdHeavyTree(t, 2*farmTreeUnits)
 	shared := newFarmRig(t)
 	shared.startFarm(t)
 	for _, tt := range tests {

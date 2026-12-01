@@ -1504,6 +1504,7 @@ func TestGateTest_Scopes(t *testing.T) {
 	t.Run("RunGate tells its observer each tier it starts and ends, a carried tier ends with no start and a blocked tier ends with its blocked record", func(t *testing.T) {
 		t.Parallel()
 		f := newScopesHub(t)
+		holdHeavyTree(t, gateTreeUnits)
 		recordPath := filepath.Join(t.TempDir(), "standin.json")
 		standInEnv := map[string]string{helperEnv: helperRoleStandIn, helperRecordEnv: recordPath}
 		// writeGate declares the finalize key over gateTiers, with tier1 exiting tier1Exit.

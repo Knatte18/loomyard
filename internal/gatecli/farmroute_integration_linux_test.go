@@ -246,7 +246,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			}
 			if tt.wantLocal == 0 {
 				if want := []string{"slots tier6 " + rig.machine, "running tier6"}; !slices.Equal(phases, want) {
-					t.Errorf("phases = %q; want %q", phases, want)
+					t.Errorf("phases = %q; want %q; stderr %s", phases, want, stderr.String())
 				}
 			}
 			records, err := gateslot.ReadRunRecords(exe.runLogDir)
@@ -260,7 +260,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			}
 			if len(records) == 2 {
 				if records[0].Host != rig.machine || records[0].RunnerCrash != tt.wantCrash || !records[1].Rerun || records[1].RunnerCrash != tt.wantCrash {
-					t.Errorf("records = %+v; want the farm's on %s and a rerun, with runner crash %q", records, rig.machine, tt.wantCrash)
+					t.Errorf("records = %+v; want the farm's on %s and a rerun, with runner crash %q; stderr %s", records, rig.machine, tt.wantCrash, stderr.String())
 				}
 				if got := records[1].SlotWaitSeconds(); got != 1 {
 					t.Errorf("rerun's slot wait = %v s; want the 1 s it waited for its local slots", got)

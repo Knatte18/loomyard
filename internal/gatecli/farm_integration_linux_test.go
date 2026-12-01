@@ -88,7 +88,7 @@ func waitFarmStatus(t *testing.T, bin, dir string, holds func(farmStatusDoc) boo
 	t.Helper()
 	var last string
 	var status farmStatusDoc
-	eventually(t, "gate status shows what the test waits for", func() bool {
+	satisfied := func() bool {
 		out, code, err := lymbin.Run(bin, dir, time.Minute, "gate", "status")
 		if err != nil || code != 0 {
 			t.Fatalf("gate status = exit %d, %v, %s", code, err, out)
@@ -105,7 +105,12 @@ func waitFarmStatus(t *testing.T, bin, dir string, holds func(farmStatusDoc) boo
 		}
 		t.Logf("gate status output with no farm object: %s", last)
 		return false
-	})
+	}
+	for deadline := time.Now().Add(30 * time.Second); !satisfied(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for gate status to show what the test waits for; last output: %s", last)
+		}
+	}
 	return status
 }
 
@@ -207,6 +212,7 @@ func (c *flipConn) Write(p []byte) (int, error) {
 func TestFarmListenAuthenticatesTheFarm(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	holdHeavyTree(t, farmTreeUnits)
 	lym := lymbin.Build(t)
 	built := lymbin.BuildFarm(t)
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})

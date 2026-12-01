@@ -59,6 +59,7 @@ func requireMode(t *testing.T, path string, want fs.FileMode) {
 func TestStartScriptInstallsAndStartsTheServer(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
+	holdHeavyTree(t, farmTreeUnits)
 	binary := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	installDir := filepath.Dir(binary)
 	token := bytes.Repeat([]byte{7}, 32)
@@ -113,15 +114,10 @@ func TestStartScriptInstallsAndStartsTheServer(t *testing.T) {
 func TestFarmPair(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
-	built, err := os.ReadFile(lymbin.Build(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	holdHeavyTree(t, gateTreeUnits)
 	installLym := func(dir string) string {
 		path := filepath.Join(dir, "lym")
-		if err := os.WriteFile(path, built, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		lymbin.CopyExecutable(t, lymbin.Build(t), path)
 		return path
 	}
 	farm := lymbin.InstallFarm(t, lymbin.BuildFarm(t))

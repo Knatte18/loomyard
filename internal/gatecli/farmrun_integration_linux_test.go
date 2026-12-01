@@ -95,18 +95,10 @@ func newShortHub(t *testing.T) *hubforge.Hub {
 // newFarmRig builds the binaries and a hub whose gate config declares tier0 over ./pkg.
 func newFarmRig(t *testing.T) *farmRig {
 	t.Helper()
-	built, err := os.ReadFile(lymbin.Build(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	holdHeavyTree(t, farmTreeUnits)
 	farm := lymbin.InstallFarm(t, lymbin.BuildFarm(t))
 	lym := filepath.Join(filepath.Dir(farm), "lym")
-	syscall.ForkLock.RLock()
-	err = os.WriteFile(lym, built, 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
+	lymbin.CopyExecutable(t, lymbin.Build(t), lym)
 	h := newShortHub(t)
 	// A short path, since unix socket paths of a run lie below the test root.
 	testDir, err := lymtemp.MkdirTemp("t-")
@@ -360,7 +352,8 @@ func TestBlocksOnTheFarm(t *testing.T) {
 	records := rig.records(t)
 	if len(records) != 2 || records[0].Outcome != gateslot.OutcomeNoVerdict || records[0].Host != rig.machine || records[0].Failed != 0 ||
 		records[1].Outcome != "passed" || !records[1].Rerun || records[1].Host != "" {
-		t.Errorf("records = %+v; want a no-verdict one on %s with no failed test, then a passing local rerun", records, rig.machine)
+		t.Errorf("records = %+v; want a no-verdict one on %s with no failed test, then a passing local rerun; the gate call printed:\n%s",
+			records, rig.machine, got.out)
 	}
 }
 
@@ -390,9 +383,9 @@ func TestFarmRunStalledClientIsCancelled(t *testing.T) {
 		t.Errorf("run beside the stalled one = %+v with output %q; want its whole output and exit 3", got, besideOutput.String())
 	}
 
-	rig.mustGate(t, 0, "--tier", "0")
+	out := rig.mustGate(t, 0, "--tier", "0")
 	if records := rig.records(t); len(records) != 1 || records[0].Outcome != "passed" || records[0].Host != rig.machine {
-		t.Errorf("records = %+v; want one passing run on %s", records, rig.machine)
+		t.Errorf("records = %+v; want one passing run on %s; the gate call printed:\n%s", records, rig.machine, out)
 	}
 }
 
@@ -783,7 +776,7 @@ func TestSeesTheWorktree(t *testing.T) {
 		t.Errorf("stat of the stray file in the caller's worktree = %v; want it absent", err)
 	}
 	if records := rig.records(t); len(records) != 1 || records[0].Host != rig.machine || records[0].Passed != 1 {
-		t.Errorf("records = %+v; want one run on %s with its test passed", records, rig.machine)
+		t.Errorf("records = %+v; want one run on %s with its test passed; the gate call printed:\n%s", records, rig.machine, out)
 	}
 	// The RAM root is mounted in the server's own namespace, which its root directory in /proc reaches.
 	serverRoot := filepath.Join("/proc", strconv.Itoa(server.Process.Pid), "root")
@@ -806,12 +799,13 @@ func TestFarmRunPassIsCarried(t *testing.T) {
 	gitkit.Git(t, rig.prime, "commit", "-m", "fixture")
 	rig.startFarm(t)
 
-	rig.mustGate(t, 0, "--tier", "0")
-	out := rig.mustGate(t, 0, "--tier", "0")
+	first := rig.mustGate(t, 0, "--tier", "0")
+	second := rig.mustGate(t, 0, "--tier", "0")
 
 	records := rig.records(t)
 	if len(records) != 2 || records[0].Host != rig.machine || records[0].Carried || !records[1].Carried {
-		t.Errorf("records = %+v after %s; want a run on %s, then a carried tier", records, out, rig.machine)
+		t.Errorf("records = %+v; want a run on %s, then a carried tier; the first gate call printed:\n%s\nthe second:\n%s",
+			records, rig.machine, first, second)
 	}
 }
 
@@ -930,6 +924,11 @@ func TestDir(t *testing.T) {
 	// outcome is what a tier's run gives: its log without elapsed times and its record's verdict.
 	outcome := func(tier, wantCode int, wantHost string) (string, gateslot.RunRecord) {
 		t.Helper()
+		if wantHost != "" {
+			// A tier with runs on record goes to the farm only while the farm is no later than this machine:
+			// a holder of the run before that has not yet left the farm's queue would send the call here.
+			waitFarmStatus(t, rig.lym, rig.prime, func(s farmStatusDoc) bool { return len(s.Holders) == 0 && s.Queue == 0 })
+		}
 		out := rig.mustGate(t, wantCode, "--tier", strconv.Itoa(tier))
 		log, err := os.ReadFile(summaryLogPath(t, out, tier))
 		if err != nil {

@@ -557,6 +557,8 @@ func TestGateTest_DetachedRun(t *testing.T) {
 		t.Parallel()
 		rig := newDetachRig(t)
 
+		// The unit is taken before the clock starts, so a wait for a free unit is not timed.
+		holdHeavyTree(t, gateTreeUnits)
 		// The claim bound outlasts the minute the test allows, so a call that waits it out fails however loaded the machine.
 		started := time.Now()
 		g := rig.call("5s", []string{helperLaunchEnv + "=error", helperClaimBoundEnv + "=10m"}, "./pkg")

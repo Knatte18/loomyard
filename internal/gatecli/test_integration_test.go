@@ -392,6 +392,7 @@ type runningGate struct {
 // startGate starts the test binary in the gate role and returns it running.
 func startGate(t *testing.T, run gateRun) *runningGate {
 	t.Helper()
+	holdHeavyTree(t, gateTreeUnits)
 
 	g := &runningGate{record: filepath.Join(t.TempDir(), "standin.json")}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -2821,6 +2822,8 @@ func TestGateRunner(t *testing.T) {
 	// It starts the runner over that directory.
 	startRunner := func(t *testing.T, length time.Duration, env ...string) (*runningGate, detachRun) {
 		t.Helper()
+		// The unit is taken before the lease starts counting, so a wait for a free unit cannot spend the lease.
+		holdHeavyTree(t, gateTreeUnits)
 		run := detachRun{dir: t.TempDir()}
 		data, err := json.Marshal(detachRequest{Verb: verbTest, Args: []string{"./pkg"}, Cwd: prime})
 		if err != nil {

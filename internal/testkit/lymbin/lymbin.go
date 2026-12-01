@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -204,18 +205,12 @@ func Build(tb testing.TB) string {
 func PutFirstOnPath(t *testing.T) {
 	t.Helper()
 	built := Build(t)
-	data, err := os.ReadFile(built)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	name := "lym"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), data, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	CopyExecutable(t, built, filepath.Join(dir, name))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -258,20 +253,40 @@ func compileFarm() (string, error) {
 // InstallFarm copies the farm server binary bin into a fresh temp install directory and returns the installed path.
 func InstallFarm(tb testing.TB, bin string) string {
 	tb.Helper()
-	data, err := os.ReadFile(bin)
-	if err != nil {
-		tb.Fatal(err)
-	}
 	installed := filepath.Join(tb.TempDir(), filepath.Base(bin))
-	// No process forks while the file is open for writing:
-	// a child forked then holds the write until it execs, and a start of the installed file fails with "text file busy".
-	syscall.ForkLock.RLock()
-	err = os.WriteFile(installed, data, 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
+	CopyExecutable(tb, bin, installed)
+	return installed
+}
+
+// CopyExecutable copies the file src to dst, creating dst with mode 0o755 or truncating an existing dst in place.
+// It streams the file, so a parallel test that installs a binary holds no copy of it in memory.
+// No process forks while dst is open for writing:
+// a child forked then holds the write until it execs, and a start of dst fails with "text file busy".
+func CopyExecutable(tb testing.TB, src, dst string) {
+	tb.Helper()
+	if err := copyExecutable(src, dst); err != nil {
 		tb.Fatal(err)
 	}
-	return installed
+}
+
+// copyExecutable copies src to dst with mode 0o755 under the fork lock.
+func copyExecutable(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return fmt.Errorf("lymbin: copy %s to %s: %w", src, dst, err)
+	}
+	return out.Close()
 }
 
 // BuildWithLDFlags returns the `lym` binary built with the given linker flags.
