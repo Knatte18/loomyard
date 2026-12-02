@@ -59,152 +59,60 @@ func requireMarker(t *testing.T, l *lymcwd.Location, stands bool) {
 	}
 }
 
-func TestRestoreDetached(t *testing.T) {
+// TestRestoreDetached_RemovesIgnoredOutputInADeletedDirectory covers a restore whose checkout deletes a directory.
+// The ignored build output left in it is removed, so the restored worktree reads clean.
+func TestRestoreDetached_RemovesIgnoredOutputInADeletedDirectory(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	tests := []struct {
-		name  string
-		check func(t *testing.T, p *pairFixture)
-	}{
-		{"CleanAtAnEarlierCommitReturnsToTheBranch", func(t *testing.T, p *pairFixture) {
-			earlier := gitkit.RevParse(t, p.warpPath, "HEAD")
-			tip := gitkit.CommitFile(t, p.warpPath, "work.txt", "work\n", "work")
-			gitkit.Git(t, p.warpPath, "checkout", "--detach", earlier)
-			markDetach(t, p.location, p.warpBranch)
+	p := newPairFixture(t, "restore")
+	gitkit.CommitFile(t, p.warpPath, "tool/.gitignore", "out.bin\n", "ignore build output")
+	withTool := gitkit.CommitFile(t, p.warpPath, "tool/main.txt", "main\n", "tool")
+	gitkit.Git(t, p.warpPath, "rm", "-r", "tool")
+	gitkit.Git(t, p.warpPath, "commit", "-m", "drop tool")
+	gitkit.Git(t, p.warpPath, "checkout", "--detach", withTool)
+	writeUntracked(t, p.warpPath, "tool/out.bin", "built\n")
+	markDetach(t, p.location, p.warpBranch)
 
-			state, err := fabricengine.RestoreDetached(p.location)
+	state, err := fabricengine.RestoreDetached(p.location)
 
-			if err != nil || !state.Restored || state.Commit != earlier {
-				t.Errorf("RestoreDetached() = %+v, %v; want restored from %s", state, err, earlier)
-			}
-			requireHead(t, p.warpPath, p.warpBranch)
-			if got := gitkit.RevParse(t, p.warpPath, "HEAD"); got != tip {
-				t.Errorf("branch tip = %s; want unchanged %s", got, tip)
-			}
-			requireMarker(t, p.location, false)
-		}},
-		{"IgnoredOutputInADeletedDirectoryIsRemoved", func(t *testing.T, p *pairFixture) {
-			gitkit.CommitFile(t, p.warpPath, "tool/.gitignore", "out.bin\n", "ignore build output")
-			withTool := gitkit.CommitFile(t, p.warpPath, "tool/main.txt", "main\n", "tool")
-			gitkit.Git(t, p.warpPath, "rm", "-r", "tool")
-			gitkit.Git(t, p.warpPath, "commit", "-m", "drop tool")
-			gitkit.Git(t, p.warpPath, "checkout", "--detach", withTool)
-			writeUntracked(t, p.warpPath, "tool/out.bin", "built\n")
-			markDetach(t, p.location, p.warpBranch)
-
-			state, err := fabricengine.RestoreDetached(p.location)
-
-			if err != nil || !state.Restored {
-				t.Fatalf("RestoreDetached() = %+v, %v; want restored", state, err)
-			}
-			if got := gitkit.Git(t, p.warpPath, "status", "--porcelain"); got != "" {
-				t.Errorf("status after restore = %q; want clean", got)
-			}
-		}},
-		{"OnItsBranchLosesAStaleMarker", func(t *testing.T, p *pairFixture) {
-			markDetach(t, p.location, p.warpBranch)
-
-			if state, err := fabricengine.RestoreDetached(p.location); err != nil || state.Restored {
-				t.Errorf("RestoreDetached() = %+v, %v; want nothing restored", state, err)
-			}
-			requireMarker(t, p.location, false)
-		}},
-		{"AMarkerNamingADeletedBranchErrors", func(t *testing.T, p *pairFixture) {
-			gitkit.Git(t, p.warpPath, "checkout", "--detach")
-			markDetach(t, p.location, "gone-branch")
-
-			_, err := fabricengine.RestoreDetached(p.location)
-
-			marker := fabricengine.DetachMarkerPath(p.location)
-			if err == nil || !strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "lym loom resume") {
-				t.Errorf("RestoreDetached() = %v; want an error naming %s and lym loom resume", err, marker)
-			}
-			requireHead(t, p.warpPath, "")
-		}},
+	if err != nil || !state.Restored {
+		t.Fatalf("RestoreDetached() = %+v, %v; want restored", state, err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			tt.check(t, newPairFixture(t, "restore"))
-		})
+	if got := gitkit.Git(t, p.warpPath, "status", "--porcelain"); got != "" {
+		t.Errorf("status after restore = %q; want clean", got)
 	}
 }
 
-func TestCheckoutDetached(t *testing.T) {
+// TestCheckoutDetached_AMarkedPairOfASubpathAnchorReadsCleanAndByItsBranch covers a detached pair at a subpath anchor.
+// Its marked checkout reads clean, and its run commits are judged by its task branch.
+func TestCheckoutDetached_AMarkedPairOfASubpathAnchorReadsCleanAndByItsBranch(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
-	openPair := func(t *testing.T, p *pairFixture) *fabricengine.Fabric {
-		t.Helper()
-		f, err := fabricengine.Open(p.location)
-		if err != nil {
-			t.Fatalf("Open() = %v; want nil", err)
-		}
-		return f
+	hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
+	path := hub.PairCodeWorktree(hubforge.TemplatePairSlug)
+	location, err := lymcwd.ResolveWorktree(path)
+	if err != nil {
+		t.Fatalf("ResolveWorktree() = %v; want nil", err)
 	}
+	branch := gitkit.CurrentBranch(t, path)
+	f, err := fabricengine.Open(location)
+	if err != nil {
+		t.Fatalf("Open() = %v; want nil", err)
+	}
+	markDetach(t, location, branch)
 
-	t.Run("ACleanCheckoutDetaches", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "cleandetach")
-		earlier := gitkit.RevParse(t, p.warpPath, "HEAD")
-		gitkit.CommitFile(t, p.warpPath, "work.txt", "work\n", "work")
-
-		if err := openPair(t, p).CheckoutDetached(earlier); err != nil {
-			t.Fatalf("CheckoutDetached() = %v; want nil", err)
-		}
-		requireHead(t, p.warpPath, "")
-		if got := gitkit.RevParse(t, p.warpPath, "HEAD"); got != earlier {
-			t.Errorf("HEAD = %s; want %s", got, earlier)
-		}
-	})
-
-	t.Run("ADirtyCheckoutIsRefused", func(t *testing.T) {
-		t.Parallel()
-		p := newPairFixture(t, "dirtydetach")
-		f := openPair(t, p)
-		writeUntracked(t, p.warpPath, "stray.txt", "stray\n")
-
-		err := f.CheckoutDetached("HEAD")
-		if err == nil || !strings.Contains(err.Error(), "stray.txt") {
-			t.Errorf("CheckoutDetached() = %v; want a refusal naming stray.txt", err)
-		}
-		requireHead(t, p.warpPath, p.warpBranch)
-
-		gitkit.Git(t, p.warpPath, "checkout", "--detach")
-		err = f.CheckoutBranch(p.warpBranch)
-		if err == nil || !strings.Contains(err.Error(), "stray.txt") {
-			t.Errorf("CheckoutBranch() = %v; want a refusal naming stray.txt", err)
-		}
-		requireHead(t, p.warpPath, "")
-	})
-
-	t.Run("AMarkedPairOfASubpathAnchorReadsCleanAndByItsBranch", func(t *testing.T) {
-		t.Parallel()
-		hub := hubforge.CopyHub(t, hubforge.Shape{Anchor: "backend", Pairs: []string{hubforge.TemplatePairSlug}})
-		path := hub.PairCodeWorktree(hubforge.TemplatePairSlug)
-		location, err := lymcwd.ResolveWorktree(path)
-		if err != nil {
-			t.Fatalf("ResolveWorktree() = %v; want nil", err)
-		}
-		branch := gitkit.CurrentBranch(t, path)
-		f, err := fabricengine.Open(location)
-		if err != nil {
-			t.Fatalf("Open() = %v; want nil", err)
-		}
-		markDetach(t, location, branch)
-
-		if err := f.CheckoutDetached("HEAD"); err != nil {
-			t.Fatalf("CheckoutDetached() = %v; want nil", err)
-		}
-		if got := gitkit.Git(t, path, "status", "--porcelain"); got != "" {
-			t.Errorf("status of the marked checkout = %q; want clean", got)
-		}
-		gitkit.CommitFile(t, path, "chain.txt", "chain\n", "commit origin lacks")
-		if ahead, err := fabricengine.RunCommitsAhead(location); err != nil || ahead {
-			t.Errorf("RunCommitsAhead() = %v, %v; want the level task branch, false, nil", ahead, err)
-		}
-	})
+	if err := f.CheckoutDetached("HEAD"); err != nil {
+		t.Fatalf("CheckoutDetached() = %v; want nil", err)
+	}
+	if got := gitkit.Git(t, path, "status", "--porcelain"); got != "" {
+		t.Errorf("status of the marked checkout = %q; want clean", got)
+	}
+	gitkit.CommitFile(t, path, "chain.txt", "chain\n", "commit origin lacks")
+	if ahead, err := fabricengine.RunCommitsAhead(location); err != nil || ahead {
+		t.Errorf("RunCommitsAhead() = %v, %v; want the level task branch, false, nil", ahead, err)
+	}
 }
 
 func TestParentHoldsTaskWork_ReadsTheBranchWhileDetached(t *testing.T) {

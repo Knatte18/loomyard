@@ -1,0 +1,398 @@
+// broadflows_test.go drives the engine's pair verbs end to end on real hubs:
+// The flows are add with its rollback and its hook, and remove with its archive and remote teardown.
+// The others are checkout and detach, and prune and cleanup.
+// Each asserts through refs, worktrees, junctions, files, the verbs' errors and the mutation kinds they record.
+
+package fabricengine_test
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// TestAdd_WiresAPairAndRollsBackAFailedOne drives Add on a fresh hub and on a hub whose removed pair origin still holds.
+// The fresh add makes both worktrees and branches, wires the _lym junction and records each step.
+// It also installs the post-checkout hook where core.hooksPath in the global git config points.
+// The second add adopts the pair's code branch from origin, whose tree holds a real _lym directory, so wiring fails.
+// The rollback removes both worktrees and the adopted local branch.
+// It leaves origin's branch and the archive tags as they were.
+// Not parallel: it points GIT_CONFIG_GLOBAL at a config of its own.
+func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
+	tiergate.Require(t, 1)
+
+	t.Run("WiresThePairAndHooksWhereGlobalConfigPoints", func(t *testing.T) {
+		const slug = "add-wired"
+		h := newBroadHub(t)
+		l := h.Location
+		hooksDir := t.TempDir()
+		var global []byte
+		if path := os.Getenv("GIT_CONFIG_GLOBAL"); path != "" {
+			data, err := os.ReadFile(path)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("read the global git config %s: %v", path, err)
+			}
+			global = data
+		}
+		globalPath := filepath.Join(t.TempDir(), "gitconfig")
+		writeFile(t, globalPath, string(global)+"\n[core]\n\thooksPath = "+filepath.ToSlash(hooksDir)+"\n")
+		t.Setenv("GIT_CONFIG_GLOBAL", globalPath)
+
+		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		if err != nil {
+			t.Fatalf("Add(%s) error = %v", slug, err)
+		}
+
+		requireStands(t, h.PairCodeWorktree(slug), true)
+		requireStands(t, h.PairRecordsSibling(slug), true)
+		recordsBranch := fabriclayout.RecordsBranchName(res.Branch)
+		if refAt(t, l.WorktreePath(), "refs/heads/"+res.Branch) == "" || refAt(t, mustRecordsRepoRoot(t, l), "refs/heads/"+recordsBranch) == "" {
+			t.Errorf("after Add, want both %s and %s made", res.Branch, recordsBranch)
+		}
+		requireJunction(t, fabricengine.CodeLymLink(l, slug), fabricengine.WeftLymDirFor(l, slug))
+		requireMutations(t, "Add", res.Mutations,
+			fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: slug},
+			fabriclayout.Mutation{Kind: fabriclayout.KindBranchCreated, Target: res.Branch},
+			fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: slug + "-weft"},
+			fabriclayout.Mutation{Kind: fabriclayout.KindBranchCreated, Target: recordsBranch},
+			fabriclayout.Mutation{Kind: fabriclayout.KindLinkCreated, Target: slug + "/" + lymdirs.LymDirName},
+			fabriclayout.Mutation{Kind: fabriclayout.KindCommitCreated, Target: slug + "-weft"},
+		)
+
+		hook := filepath.Join(hooksDir, "post-checkout")
+		content, err := os.ReadFile(hook)
+		if err != nil {
+			t.Fatalf("read the post-checkout hook where core.hooksPath points: %v", err)
+		}
+		info, err := os.Stat(hook)
+		if err != nil {
+			t.Fatalf("stat %s: %v", hook, err)
+		}
+		if !strings.Contains(string(content), fabricengine.HookSentinelForTest) || info.Mode().Perm()&0o111 == 0 {
+			t.Errorf("%s holds %q with mode %04o; want fabric's executable hook", hook, content, info.Mode().Perm())
+		}
+	})
+
+	t.Run("RollsBackAFailedAddOfAPairOriginHolds", func(t *testing.T) {
+		const slug = "add-rolled-back"
+		h := removedPair(t, slug)
+		l := h.Location
+		recordsRoot := mustRecordsRepoRoot(t, l)
+		// A records branch on origin past its archive tag makes the pair live, so Add adopts both branches from origin.
+		pushCommitToOrigin(t, h.RecordsBare, fabriclayout.RecordsBranchName(slug))
+		clone := t.TempDir()
+		mustGit(clone, "clone", "--quiet", h.CodeBare, ".")
+		mustGit(clone, "checkout", "--quiet", slug)
+		originTip := commitFile(t, clone, lymdirs.LymDirName+"/blocker.txt", "a tracked file where the junction goes\n")
+		mustGit(clone, "push", "--quiet", "origin", slug)
+		tagsBefore := [][]string{archiveTagsAt(t, recordsRoot), archiveTagsAt(t, h.RecordsBare)}
+
+		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{})
+		if err == nil {
+			t.Fatalf("Add(%s) error = nil; want the junction wiring refused over the tracked %s directory", slug, lymdirs.LymDirName)
+		}
+
+		requireMutations(t, "Add", res.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeCreated, Target: slug})
+		requireStands(t, h.PairCodeWorktree(slug), false)
+		requireStands(t, h.PairRecordsSibling(slug), false)
+		if got := refAt(t, l.WorktreePath(), "refs/heads/"+slug); got != "" {
+			t.Errorf("local code branch %s = %s after the rollback; want the adopted copy deleted", slug, got)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+slug); got != originTip {
+			t.Errorf("origin code branch %s = %s after the rollback; want it unchanged at %s", slug, got, originTip)
+		}
+		tagsAfter := [][]string{archiveTagsAt(t, recordsRoot), archiveTagsAt(t, h.RecordsBare)}
+		if !slices.EqualFunc(tagsAfter, tagsBefore, slices.Equal) {
+			t.Errorf("archive tags (local, origin) = %v after the rollback; want them as they were, %v", tagsAfter, tagsBefore)
+		}
+	})
+}
+
+// TestRemove_ArchivesTheRecordsTipAndTearsThePairDown drives Remove over a pushed pair.
+// With remote set, the worktrees and branches go and the records tip is kept under an archive tag on origin.
+// The remote steps then delete origin's records branch.
+// With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
+// Remove then fails with ErrArchiveFailed.
+func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("WithRemote", func(t *testing.T) {
+		t.Parallel()
+		const slug = "remove-remote"
+		h := newBroadHub(t)
+		l := h.Location
+		_, branch := addBroadPair(t, h, slug)
+		recordsBranch := fabriclayout.RecordsBranchName(branch)
+		recordsTip := commitFile(t, h.PairRecordsSibling(slug), "_lym/record.txt", "run record\n")
+
+		res, err := h.Topology.Remove(l, slug, false, true, "")
+		if err != nil {
+			t.Fatalf("Remove(%s) error = %v", slug, err)
+		}
+
+		requireStands(t, h.PairCodeWorktree(slug), false)
+		requireStands(t, h.PairRecordsSibling(slug), false)
+		for _, gone := range []struct{ repo, ref string }{
+			{l.WorktreePath(), "refs/heads/" + branch},
+			{mustRecordsRepoRoot(t, l), "refs/heads/" + recordsBranch},
+			{h.RecordsBare, "refs/heads/" + recordsBranch},
+		} {
+			if got := refAt(t, gone.repo, gone.ref); got != "" {
+				t.Errorf("%s in %s = %s after Remove; want it deleted", gone.ref, gone.repo, got)
+			}
+		}
+		tag := wantArchiveTag(slug, recordsTip)
+		if got := refAt(t, h.RecordsBare, "refs/tags/"+tag); got != recordsTip {
+			t.Errorf("origin's archive tag %s = %q; want the records tip %s", tag, got, recordsTip)
+		}
+		if !res.CodeBranchDeleted || !res.RemoteBranchDeleted {
+			t.Errorf("Remove() CodeBranchDeleted = %v, RemoteBranchDeleted = %v; want both", res.CodeBranchDeleted, res.RemoteBranchDeleted)
+		}
+		requireMutations(t, "Remove", res.Mutations,
+			fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeRemoved, Target: slug},
+			fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeRemoved, Target: slug + "-weft"},
+			fabriclayout.Mutation{Kind: fabriclayout.KindBranchDeleted, Target: branch},
+		)
+	})
+
+	t.Run("OriginUnreachable", func(t *testing.T) {
+		t.Parallel()
+		const slug = "remove-unreachable"
+		h := newBroadHub(t)
+		l := h.Location
+		_, branch := addBroadPair(t, h, slug)
+		recordsRoot := mustRecordsRepoRoot(t, l)
+		recordsTip := refAt(t, recordsRoot, "refs/heads/"+fabriclayout.RecordsBranchName(branch))
+		mustBreakOrigin(t, recordsRoot)
+
+		_, err := h.Topology.Remove(l, slug, false, false, "")
+		if !errors.Is(err, fabricengine.ErrArchiveFailed) {
+			t.Fatalf("Remove(%s) error = %v; want one wrapping ErrArchiveFailed", slug, err)
+		}
+
+		requireStands(t, h.PairCodeWorktree(slug), false)
+		requireStands(t, h.PairRecordsSibling(slug), false)
+		tag := wantArchiveTag(slug, recordsTip)
+		if got := refAt(t, recordsRoot, "refs/tags/"+tag); got != recordsTip {
+			t.Errorf("local archive tag %s = %q; want the records tip %s kept", tag, got, recordsTip)
+		}
+	})
+}
+
+// TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide drives Checkout on a hub's prime and the detach verbs on a pair.
+// Checkout switches both sides to the branch and its forked records branch, and keeps the _lym junction wired.
+// A checkout that fails at junction wiring rolls both sides back and deletes the records branch it adopted from origin.
+// A detach is refused over an untracked file and checks a commit out once the worktree is clean.
+// A restore returns the worktree to the marked branch and removes the marker:
+// a stale marker on a worktree on its branch is only removed.
+// A marker naming no branch is an error naming the marker.
+func TestCheckoutAndDetach_SwitchAndRestoreTheCodeSide(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := newBroadHub(t)
+	l := h.Location
+	prime := l.WorktreePath()
+	primeRecords := fabricengine.RecordsWorktree(l)
+	weftLym := filepath.Join(primeRecords, l.AnchorRel, lymdirs.LymDirName)
+	if err := fabricengine.WireJunctions(l, filepath.Base(prime), []string{lymdirs.LymDirName}); err != nil {
+		t.Fatalf("WireJunctions() error = %v", err)
+	}
+
+	const switched = "checkout-switched"
+	mustGit(prime, "branch", switched)
+	res, err := h.Topology.Checkout(l, switched)
+	if err != nil {
+		t.Fatalf("Checkout(%s) error = %v", switched, err)
+	}
+	if code, records := headBranch(t, prime), headBranch(t, primeRecords); code != switched || records != fabriclayout.RecordsBranchName(switched) {
+		t.Errorf("after Checkout(%s) the sides are on (%s, %s); want (%s, %s)", switched, code, records, switched, fabriclayout.RecordsBranchName(switched))
+	}
+	requireJunction(t, fabricengine.WarpLymLinkHere(l), weftLym)
+	requireMutations(t, "Checkout", res.Mutations,
+		fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeSwitched},
+		fabriclayout.Mutation{Kind: fabriclayout.KindBranchCreated, Target: fabriclayout.RecordsBranchName(switched)},
+	)
+
+	// The target's records branch exists on origin alone, and a real _lym directory makes the junction wiring fail.
+	const target = "checkout-from-origin"
+	targetRecords := fabriclayout.RecordsBranchName(target)
+	mustGit(prime, "branch", target)
+	clone := t.TempDir()
+	mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
+	mustGit(clone, "checkout", "--quiet", "-b", targetRecords)
+	originTip := commitFile(t, clone, "origin-marker.txt", "from origin\n")
+	mustGit(clone, "push", "--quiet", "origin", targetRecords)
+	warpLym := fabricengine.WarpLymLinkHere(l)
+	if err := os.Remove(warpLym); err != nil {
+		t.Fatalf("remove the _lym junction: %v", err)
+	}
+	if err := os.MkdirAll(warpLym, 0o755); err != nil {
+		t.Fatalf("make a real _lym directory: %v", err)
+	}
+
+	failed, err := h.Topology.Checkout(l, target)
+	if err == nil {
+		t.Fatalf("Checkout(%s) error = nil; want the junction wiring refused", target)
+	}
+	if code, records := headBranch(t, prime), headBranch(t, primeRecords); code != switched || records != fabriclayout.RecordsBranchName(switched) {
+		t.Errorf("after the failed Checkout the sides are on (%s, %s); want them back on (%s, %s)", code, records, switched, fabriclayout.RecordsBranchName(switched))
+	}
+	if got := refAt(t, mustRecordsRepoRoot(t, l), "refs/heads/"+targetRecords); got != "" {
+		t.Errorf("local %s = %s after the rollback; want the copy adopted from origin deleted", targetRecords, got)
+	}
+	if got := refAt(t, h.RecordsBare, "refs/heads/"+targetRecords); got != originTip {
+		t.Errorf("origin %s = %s after the rollback; want it unchanged at %s", targetRecords, got, originTip)
+	}
+	requireMutations(t, "Checkout", failed.Mutations, fabriclayout.Mutation{Kind: fabriclayout.KindBranchDeleted, Target: targetRecords})
+
+	pair, branch := addBroadPair(t, h, "detach-pair")
+	code := pair.WorktreePath()
+	f, err := fabricengine.Open(pair)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	earlier := refAt(t, code, "HEAD")
+	tip := commitFile(t, code, "work.txt", "work\n")
+	writeUntracked(t, code, "stray.txt", "stray\n")
+	if err := f.CheckoutDetached(earlier); err == nil || !strings.Contains(err.Error(), "stray.txt") {
+		t.Errorf("CheckoutDetached() over an untracked file = %v; want a refusal naming stray.txt", err)
+	}
+	requireHead(t, code, branch)
+	if err := os.Remove(filepath.Join(code, "stray.txt")); err != nil {
+		t.Fatalf("remove stray.txt: %v", err)
+	}
+	if err := f.CheckoutDetached(earlier); err != nil {
+		t.Fatalf("CheckoutDetached() error = %v", err)
+	}
+	requireHead(t, code, "")
+	markDetach(t, pair, branch)
+
+	state, err := fabricengine.RestoreDetached(pair)
+	if err != nil || !state.Restored || state.Commit != earlier {
+		t.Errorf("RestoreDetached() = %+v, %v; want restored from %s", state, err, earlier)
+	}
+	requireHead(t, code, branch)
+	if got := refAt(t, code, "HEAD"); got != tip {
+		t.Errorf("HEAD after the restore = %s; want the branch tip %s", got, tip)
+	}
+	requireMarker(t, pair, false)
+
+	markDetach(t, pair, branch)
+	if state, err := fabricengine.RestoreDetached(pair); err != nil || state.Restored {
+		t.Errorf("RestoreDetached() on the branch = %+v, %v; want nothing restored", state, err)
+	}
+	requireMarker(t, pair, false)
+
+	if err := f.CheckoutDetached("HEAD"); err != nil {
+		t.Fatalf("CheckoutDetached(HEAD) error = %v", err)
+	}
+	markDetach(t, pair, "gone-branch")
+	_, err = fabricengine.RestoreDetached(pair)
+	if marker := fabricengine.DetachMarkerPath(pair); err == nil || !strings.Contains(err.Error(), marker) || !strings.Contains(err.Error(), "lym loom resume") {
+		t.Errorf("RestoreDetached() under a marker naming no branch = %v; want an error naming %s and lym loom resume", err, marker)
+	}
+	requireHead(t, code, "")
+}
+
+// TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch drives Prune and then Cleanup over a stale pair.
+// The pair's code worktree was removed by hand.
+// Prune protects the records worktree while it holds uncommitted work, until forced.
+// It never removes a directory it does not own.
+// The forced prune leaves the records branch, which Cleanup then reports;
+// under apply, Cleanup archives it on origin and deletes it there and here.
+func TestPruneAndCleanup_RemoveAStalePairThenArchiveItsOrphanBranch(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "stale-pair"
+	h := newBroadHub(t)
+	l := h.Location
+	_, branch := addBroadPair(t, h, slug)
+	recordsBranch := fabriclayout.RecordsBranchName(branch)
+	recordsPath := h.PairRecordsSibling(slug)
+	recordsTip := commitFile(t, recordsPath, "tracked.md", "committed\n")
+	const uncommitted = "committed\nuncommitted work\n"
+	writeFile(t, filepath.Join(recordsPath, "tracked.md"), uncommitted)
+	if err := os.RemoveAll(h.PairCodeWorktree(slug)); err != nil {
+		t.Fatalf("remove the code worktree by hand: %v", err)
+	}
+	userFile := filepath.Join(l.HubPath, "notes-weft", "precious.md")
+	writeFile(t, userFile, "user notes\n")
+
+	for _, run := range []struct {
+		name         string
+		apply, force bool
+	}{
+		{"DryRun", false, false},
+		{"Apply", true, false},
+		{"ApplyForced", true, true},
+	} {
+		res, err := h.Topology.Prune(l, run.apply, run.force)
+		if err != nil {
+			t.Fatalf("Prune(%s) error = %v", run.name, err)
+		}
+		entry := findPruneEntryByWeftPath(t, res.Entries, recordsPath)
+		if user := findPruneEntryByWeftPath(t, res.Entries, filepath.Dir(userFile)); !user.Unowned || user.Removed {
+			t.Errorf("Prune(%s) entry of the user's directory = %+v; want it Unowned and kept", run.name, *user)
+		}
+		requireStands(t, userFile, true)
+		if run.force {
+			if !entry.Removed {
+				t.Errorf("Prune(%s) entry = %+v; want the records worktree removed", run.name, *entry)
+			}
+			requireStands(t, recordsPath, false)
+			requireMutations(t, "Prune", res.Mutations,
+				fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeRemoved, Target: slug + "-weft"},
+				fabriclayout.Mutation{Kind: fabriclayout.KindWorktreeRemoved, Target: slug},
+			)
+			continue
+		}
+		if !entry.Protected || entry.Removed || (run.apply && !strings.Contains(entry.Error, "--force")) {
+			t.Errorf("Prune(%s) entry = %+v; want it protected and kept, an apply naming --force", run.name, *entry)
+		}
+		if got, err := os.ReadFile(filepath.Join(recordsPath, "tracked.md")); err != nil || string(got) != uncommitted {
+			t.Errorf("tracked.md after Prune(%s) = %q, %v; want the uncommitted work kept", run.name, got, err)
+		}
+	}
+
+	recordsRoot := mustRecordsRepoRoot(t, l)
+	dry, err := h.Topology.Cleanup(l, false, false, true)
+	if err != nil {
+		t.Fatalf("Cleanup(dry run) error = %v", err)
+	}
+	if entry := findCleanupEntry(t, dry.Entries, recordsBranch); entry.Deleted || refAt(t, recordsRoot, "refs/heads/"+recordsBranch) != recordsTip {
+		t.Errorf("Cleanup(dry run) entry = %+v; want the orphan reported and kept at %s", *entry, recordsTip)
+	}
+
+	applied, err := h.Topology.Cleanup(l, true, false, true)
+	if err != nil {
+		t.Fatalf("Cleanup(apply) error = %v", err)
+	}
+	entry := findCleanupEntry(t, applied.Entries, recordsBranch)
+	if !entry.Deleted || !entry.RemoteDeleted || entry.Error != "" {
+		t.Errorf("Cleanup(apply) entry = %+v; want the orphan deleted here and on origin", *entry)
+	}
+	if got := refAt(t, h.RecordsBare, "refs/tags/"+entry.ArchiveTag); got != recordsTip {
+		t.Errorf("origin's archive tag %q = %q; want the orphan's tip %s", entry.ArchiveTag, got, recordsTip)
+	}
+	for _, repo := range []string{recordsRoot, h.RecordsBare} {
+		if got := refAt(t, repo, "refs/heads/"+recordsBranch); got != "" {
+			t.Errorf("%s in %s = %s after Cleanup; want it deleted", recordsBranch, repo, got)
+		}
+	}
+	requireMutations(t, "Cleanup", applied.Mutations,
+		fabriclayout.Mutation{Kind: fabriclayout.KindBranchDeleted, Target: recordsBranch},
+		fabriclayout.Mutation{Kind: fabriclayout.KindRemoteBranchDeleted, Target: recordsBranch},
+	)
+}

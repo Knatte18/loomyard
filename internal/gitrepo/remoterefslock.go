@@ -7,6 +7,7 @@ package gitrepo
 import (
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
@@ -20,6 +21,22 @@ const RemoteRefsLockFileName = "lym-remote-refs.lock"
 // remoteRefsGateOp names the pause-gate operation a process marks while it wants or holds the remote-refs lock.
 const remoteRefsGateOp = "remote-refs"
 
+// remoteRefsWaitHook is a test seam, nil in production.
+// When set, it is called with the lock file's path just before a call waits to take the remote-refs lock.
+// An atomic pointer lets parallel tests read it without a race.
+var remoteRefsWaitHook atomic.Pointer[func(lockPath string)]
+
+// SetRemoteRefsWaitHook installs hook, called with the remote-refs lock file's path before each wait on that lock.
+// A nil hook removes it.
+// It lets a test that holds the lock see a call parked on it, without timing the call.
+func SetRemoteRefsWaitHook(hook func(lockPath string)) {
+	if hook == nil {
+		remoteRefsWaitHook.Store(nil)
+		return
+	}
+	remoteRefsWaitHook.Store(&hook)
+}
+
 // HoldRemoteRefs takes the remote-refs lock of the repository this checkout belongs to.
 // It blocks while another holder has the lock, and returns the function that releases it.
 // It passes the process's pause gate before it takes the lock and stays admitted until the release,
@@ -31,8 +48,12 @@ func (r *Repo) HoldRemoteRefs() (release func() error, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)
 	}
+	lockPath := filepath.Join(commonDir, RemoteRefsLockFileName)
 	leaveGate := pauserecord.Admit(remoteRefsGateOp)
-	held, err := lock.AcquireWriteLock(filepath.Join(commonDir, RemoteRefsLockFileName))
+	if hook := remoteRefsWaitHook.Load(); hook != nil {
+		(*hook)(lockPath)
+	}
+	held, err := lock.AcquireWriteLock(lockPath)
 	if err != nil {
 		leaveGate()
 		return nil, fmt.Errorf("gitrepo: hold the remote-refs lock of %s: %w", r.path, err)

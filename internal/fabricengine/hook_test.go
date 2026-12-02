@@ -338,38 +338,3 @@ func TestInstallPostCheckoutHook_ChainedWrapperIsExecutable(t *testing.T) {
 		t.Errorf("chained wrapper does not guard the user hook with an executable test; content:\n%s", wrapper)
 	}
 }
-
-// TestInstallPostCheckoutHook_HonoursCoreHooksPath checks that the hook lands where git looks for it.
-// Composing <git-common-dir>/hooks ignores core.hooksPath.
-// On a repo that sets it, the hook lands in a directory git does not consult, and fabric reports success.
-//
-//testtiming:keep the hook landing where core.hooksPath points; it installs the post-checkout hook script that git runs on checkout, so coverage of its blocks cannot stand in for the assertion
-func TestInstallPostCheckoutHook_HonoursCoreHooksPath(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-
-	customHooksDir := filepath.Join(t.TempDir(), "custom-hooks")
-	if err := os.MkdirAll(customHooksDir, 0o755); err != nil {
-		t.Fatalf("mkdir custom hooks dir: %v", err)
-	}
-	cmd := exec.Command("git", "config", "core.hooksPath", customHooksDir)
-	cmd.Dir = l.WorktreePath()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git config core.hooksPath: %v (%s)", err, out)
-	}
-
-	if err := fabricengine.InstallPostCheckoutHook(l); err != nil {
-		t.Fatalf("InstallPostCheckoutHook: %v", err)
-	}
-
-	installed, err := os.ReadFile(filepath.Join(customHooksDir, "post-checkout"))
-	if err != nil {
-		t.Fatalf("hook not installed into core.hooksPath dir %q: %v", customHooksDir, err)
-	}
-	if !strings.Contains(string(installed), fabricengine.HookSentinelForTest) {
-		t.Errorf("hook installed into core.hooksPath dir lacks the fabric sentinel; content:\n%s", installed)
-	}
-}

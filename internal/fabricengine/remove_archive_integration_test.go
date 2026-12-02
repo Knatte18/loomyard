@@ -1,21 +1,14 @@
-// remove_archive_integration_test.go covers Remove's archive step.
-// It covers the fail-closed shape of an unreachable origin and the retry of a refused archive tag push.
-// A rolled-back Add never archives.
-//
-// Every hub is built through hubforge.NewHub, with the hub's RecordsBare as the weft origin.
-// Package fabricengine_test; shares the single TestMain in testmain_test.go.
+// remove_archive_integration_test.go covers the retry of an archive tag push the remote refuses during Remove.
+// It also holds the archive tag listing the package's tests share.
 
 package fabricengine_test
 
 import (
-	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
-	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
@@ -31,39 +24,6 @@ func archiveTagsAt(t *testing.T, repoRoot string) []string {
 		t.Fatalf("list archive tags in %s: %v", repoRoot, err)
 	}
 	return strings.Fields(out)
-}
-
-// TestRemove_UnreachableOriginFailsClosed covers an unreachable origin.
-// Remove errors, removes both worktrees and keeps the weft tip under its local archive tag.
-func TestRemove_UnreachableOriginFailsClosed(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "remove-archive-unreachable"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
-	topology := h.Topology
-	hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{})
-	weftTip := gitkit.RevParse(t, weftRoot, fabriclayout.RecordsBranchName(slug))
-	mustBreakOrigin(t, weftRoot)
-
-	_, err := topology.Remove(l, slug, false, false, "")
-	if !errors.Is(err, fabricengine.ErrArchiveFailed) {
-		t.Fatalf("Remove with an unreachable origin error = %v; want one wrapping ErrArchiveFailed", err)
-	}
-
-	for _, p := range []string{
-		fabricengine.WorktreePath(l, slug),
-		fabricengine.RecordsWorktreePath(l, slug),
-	} {
-		if _, err := os.Lstat(p); !os.IsNotExist(err) {
-			t.Errorf("%s after a failed remote archive: Lstat error = %v; want the local teardown done", p, err)
-		}
-	}
-	if got := gitkit.RevParse(t, weftRoot, "refs/tags/"+fabriclayout.ArchiveTagName(slug, weftTip)); got != weftTip {
-		t.Errorf("local archive tag points at %s; want the weft tip %s kept", got, weftTip)
-	}
 }
 
 // TestRemove_ArchiveOrder covers the retry of a tag push the remote refuses retryably, with the archive sleep shortened.
@@ -105,32 +65,4 @@ func TestRemove_ArchiveOrder(t *testing.T) {
 			t.Errorf("tag push attempts = %d; want the refused one and its retry", attempts)
 		}
 	})
-}
-
-// TestAddRollback_LeavesNoArchiveTag covers a rolled-back Add: it removes the weft branch it just created without archiving, so no archive/ tag appears locally or on the origin.
-//
-//testtiming:keep no archive tag locally or on origin after a rolled-back Add
-func TestAddRollback_LeavesNoArchiveTag(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	const slug = "add-rollback-no-archive"
-	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
-	l := h.Location
-	weftRoot := mustRecordsRepoRoot(t, l)
-
-	// A blocker directory at the _lym junction path fails Add after its weft branch exists.
-	// The failure triggers Add's inverse action list.
-	topology := h.Topology
-	failAddBeforeWiring(t, topology, l, slug)
-	if _, err := topology.Add(l, slug, fabricengine.AddOptions{}); err == nil {
-		t.Fatalf("Add should have failed (junction blocker)")
-	}
-
-	if tags := archiveTagsAt(t, weftRoot); len(tags) != 0 {
-		t.Errorf("local archive tags after a rolled-back Add = %v; want none", tags)
-	}
-	if tags := archiveTagsAt(t, h.RecordsBare); len(tags) != 0 {
-		t.Errorf("origin archive tags after a rolled-back Add = %v; want none", tags)
-	}
 }

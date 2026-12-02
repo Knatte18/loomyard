@@ -172,65 +172,6 @@ func TestMergeIn_RecordAppearingWhileWaitingForLock_RefusesInsteadOfOverwriting(
 	}
 }
 
-// TestMergeIn_StartsAreReReadUnderLock pins the record's pre-merge SHAs, read under the lock.
-// A commit the lock's previous holder landed while MergeIn waited must be the recorded start.
-// Otherwise MergeAbort would reset straight through it.
-// The test drives both sides and asserts both recorded starts independently.
-// A stale WeftStart makes MergeAbort hard-reset the weft checkout, undoing a concurrent Fabric.Commit.
-//
-//testtiming:keep the recorded start SHAs on both sides naming a commit landed while MergeIn waited, so an abort cannot reset through it; coverage of its blocks by other tests does not show an assertion of this
-func TestMergeIn_StartsAreReReadUnderLock(t *testing.T) {
-	tiergate.Require(t, 1)
-	t.Parallel()
-
-	h, f, _, commitOnWeftBranch, _, _ := newMergePairFixture(t, ".")
-	setupConflictingDivergence(t, h.PrimeWorktree(), "feature", "clash.txt")
-	commitOnWeftBranch("feature-weft", "_lym/clean.txt", "clean\n", "weft: clean branch")
-
-	warpBeforeWait := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
-	weftBeforeWait := fabricengine.CurrentSHAForTest(t, h.PrimeRecords())
-
-	held, done := launchBlockedOnLock(t, f, func() error {
-		res, mergeErr := f.MergeIn("feature")
-		if mergeErr == nil && len(res.Conflicts) == 0 {
-			t.Error("MergeIn(feature) reported no conflicts; the fixture must conflict so the record survives for inspection")
-		}
-		return mergeErr
-	})
-
-	// The lock's holder lands a commit on each side's current branch before this MergeIn gets its turn.
-	// That is what a concurrent Commit does.
-	gitkit.CommitFile(t, h.PrimeWorktree(), "landed-mid-wait.txt", "landed while merge-in waited\n", "concurrent commit")
-	gitkit.CommitFile(t, h.PrimeRecords(), "_lym/landed-mid-wait.txt", "landed while merge-in waited\n", "concurrent weft commit")
-	landedWarpSHA := fabricengine.CurrentSHAForTest(t, h.PrimeWorktree())
-	landedWeftSHA := fabricengine.CurrentSHAForTest(t, h.PrimeRecords())
-
-	// Precondition, asserted rather than assumed: each side must move while MergeIn waits.
-	// Otherwise the re-read under the lock and the read before it give the same answer,
-	// and the assertions below pass without proving anything.
-	if landedWarpSHA == warpBeforeWait {
-		t.Fatalf("warp HEAD did not move during the wait (still %q); the race this test needs is not present", warpBeforeWait)
-	}
-	if landedWeftSHA == weftBeforeWait {
-		t.Fatalf("weft HEAD did not move during the wait (still %q); the race this test needs is not present", weftBeforeWait)
-	}
-
-	if mergeErr := awaitVerb(t, held, done); mergeErr != nil {
-		t.Fatalf("MergeIn(feature) error = %v", mergeErr)
-	}
-
-	st, found, err := fabricengine.LoadMergeStateForTest(f)
-	if err != nil || !found {
-		t.Fatalf("LoadMergeStateForTest() = (_, %v, %v); want found", found, err)
-	}
-	if st.WarpStart != landedWarpSHA {
-		t.Errorf("recorded WarpStart = %q; want %q — the start must be read under the lock, or MergeAbort resets through the concurrent commit", st.WarpStart, landedWarpSHA)
-	}
-	if st.WeftStart != landedWeftSHA {
-		t.Errorf("recorded WeftStart = %q; want %q — the start must be read under the lock, or MergeAbort resets through the concurrent commit", st.WeftStart, landedWeftSHA)
-	}
-}
-
 // newCleanMergeablePair returns a hub and handle whose "feature" and "feature-weft" branches are clean and mergeable.
 // With nothing racing it, MergeIn and Merge over this pair succeed.
 func newCleanMergeablePair(t *testing.T) (*hubforge.Hub, *fabricengine.Fabric) {

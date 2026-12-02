@@ -61,18 +61,6 @@ func FastForwardPairSnapshotForTest(f *Fabric, opts SyncOptions) (fabriccore.Sna
 	return f.runFastForward(opts)
 }
 
-// AddSnapshotForTest runs an add as Add does and returns the snapshot it ended on beside its result.
-func AddSnapshotForTest(t *Topology, l *lymcwd.Location, slug string, opts AddOptions) (fabriccore.Snapshot, fabriclayout.AddResult, error) {
-	rec := NewMutations(l.HubPath)
-	snapshot, err := t.runAdd(rec, l, slug, opts)
-	var result fabriclayout.AddResult
-	if err == nil {
-		result = fabriccore.AddVerdict(snapshot).Result
-	}
-	result.Mutations = rec.Snapshot()
-	return snapshot, result, err
-}
-
 // CheckoutSnapshotForTest runs a checkout as Checkout does and returns the snapshot it ended on beside its result.
 func CheckoutSnapshotForTest(t *Topology, l *lymcwd.Location, branch string) (fabriccore.Snapshot, fabriclayout.CheckoutResult, error) {
 	rec := NewMutations(l.HubPath)
@@ -854,19 +842,6 @@ func RemoteWarpSnapshotForTest(t *Topology, l *lymcwd.Location, apply bool, open
 	return snapshot, nil
 }
 
-// PruneSnapshotForTest reads a prune as Prune does.
-func PruneSnapshotForTest(t *Topology, l *lymcwd.Location, apply, force bool) (fabriccore.Snapshot, error) {
-	worktrees, err := List(l.WorktreePath())
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	run, err := t.readPrune(NewMutations(l.HubPath), l, worktrees, apply, force)
-	if err != nil {
-		return fabriccore.Snapshot{}, err
-	}
-	return run.sweep(succeedingRunners())
-}
-
 // SetTeardownChildReadHookForTest sets the hook that runs just before a teardown job's snapshot is read.
 // It returns the function that restores the previous hook.
 // It changes process-global state, so the calling test must not be parallel.
@@ -1077,7 +1052,8 @@ var lockWaitWaiters sync.Map
 var installLockWaitDispatch sync.Once
 
 // AwaitLockWaitForTest registers lockPath and returns a channel.
-// The channel closes when a merge verb, a pull or a replay is about to wait for the lock at that path.
+// The channel closes when a verb is about to wait for the lock at that path:
+// a fabric lock the package signals the wait on, or a repository's remote-refs lock.
 // Only the registered path is signalled, so parallel tests each wait for their own verb.
 func AwaitLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
 	t.Helper()
@@ -1089,6 +1065,7 @@ func AwaitLockWaitForTest(t *testing.T, lockPath string) <-chan struct{} {
 			}
 		}
 		lockWaitHook.Store(&hook)
+		gitrepo.SetRemoteRefsWaitHook(hook)
 	})
 	signal := make(chan struct{})
 	lockWaitWaiters.Store(lockPath, signal)

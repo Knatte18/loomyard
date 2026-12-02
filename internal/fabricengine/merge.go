@@ -25,7 +25,7 @@ import (
 )
 
 // lockWaitHook is a test seam, nil in production.
-// When set, it is called with a lock's path just before a merge verb, a pull or a replay waits to acquire that lock.
+// When set, it is called with a lock's path just before a verb waits to acquire a lock the package signals its wait on.
 // An atomic pointer lets parallel tests read it without a race.
 var lockWaitHook atomic.Pointer[func(lockPath string)]
 
@@ -37,10 +37,15 @@ func acquireWeftWriteLock(lockDir string) (*lock.FileLock, error) {
 // acquireHookedLock takes the lock at lockPath, waiting while another holder has it.
 // When lockWaitHook is installed, it is called with the lock's path before the wait starts.
 func acquireHookedLock(lockPath string) (*lock.FileLock, error) {
+	signalLockWait(lockPath)
+	return lock.AcquireWriteLock(lockPath)
+}
+
+// signalLockWait calls lockWaitHook, when it is installed, with the path of a lock a verb is about to wait for.
+func signalLockWait(lockPath string) {
 	if hook := lockWaitHook.Load(); hook != nil {
 		(*hook)(lockPath)
 	}
-	return lock.AcquireWriteLock(lockPath)
 }
 
 // mergeNoConflicts is the empty, non-nil Conflicts value of a MergeResult with no conflicts.

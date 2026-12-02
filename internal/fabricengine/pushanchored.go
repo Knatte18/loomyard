@@ -126,6 +126,7 @@ func unpushedUnder(path, ceiling string) (bool, error) {
 // A positive lockWait gives up once it expires, reporting the lock as not acquired.
 func acquirePushLock(lockWait time.Duration) func(lockPath string) (*lock.FileLock, bool, error) {
 	return func(lockPath string) (*lock.FileLock, bool, error) {
+		signalLockWait(lockPath)
 		if lockWait == fabriclayout.LockWaitUnbounded {
 			held, err := lock.AcquireWriteLock(lockPath)
 			if err != nil {
