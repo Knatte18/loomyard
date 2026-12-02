@@ -206,7 +206,8 @@ func (h *hub) greet(conn *farmwire.Conn) (Farm, farmwire.Hello, error) {
 		return Farm{}, farmwire.Hello{}, err
 	}
 	return Farm{
-		Machine: hello.Machine, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Since: time.Now().UTC(),
+		Machine: hello.Machine, BuildID: hello.BuildID, Protocol: hello.Protocol, Slots: hello.Slots, Threads: hello.Threads,
+		Since: time.Now().UTC(),
 	}, hello, nil
 }
 
@@ -232,16 +233,18 @@ func (h *hub) hold(farm Farm, conn *farmwire.Conn) (*heldFarm, bool) {
 		farm: farm, conn: conn, mux: farmwire.NewMux(conn),
 		relays: map[uint32]*runRelay{}, refused: map[string]bool{}, lost: make(chan struct{}),
 	}
-	h.record.Farms = []Farm{farm}
+	h.record.Farms, h.record.Lost = []Farm{farm}, nil
 	h.writeRecord()
 	return h.held, true
 }
 
-// drop forgets the held farm and its queue, and ends every run on it with no result.
+// drop forgets the held farm and its queue, records it as lost, and ends every run on it with no result.
+// The record is written before the runs end, so a gate call that a lost run refuses reads the farm as lost.
 func (h *hub) drop(held *heldFarm) {
 	h.mu.Lock()
 	h.held = nil
 	h.record.Farms, h.record.Queue = []Farm{}, nil
+	h.record.Lost = &LostFarm{Machine: held.farm.Machine, At: time.Now().UTC()}
 	h.writeRecord()
 	relays := held.relays
 	held.relays = nil

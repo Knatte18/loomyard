@@ -8,6 +8,9 @@
 // One farm is held at a time.
 // A second one that connects meanwhile, of the same machine or another, is closed.
 // A farm that lost its connection is dropped once the connection fails, after which its redial is held.
+// A connection fails when the peer sends no frame within the silence bound of farmwire.DefaultTiming.
+// That bound spans tens of seconds, so a farm that load stalls stays held.
+// A farm lost less than RedialGrace ago is expected to dial again, and State.Redialing reports so.
 //
 // # Provisioning
 //
@@ -72,7 +75,9 @@
 //
 // The listener keeps a state record of its pid, its address and a digest of its token.
 // The record also says why the listener could not bind, and holds the connected farm and its last queue report.
-// It names the last farm refused while another was held.
+// The connected farm carries the build id, protocol version, slot count and thread count its Hello names.
+// It names the last farm refused while another was held,
+// and the last farm lost with the time it was lost, until a farm is held again.
 // It counts the runs being relayed, and says why there is no socket and why the listener drains.
 // The record stays after the listener ends, so only the held lock says that one runs.
 // The record, the lock and the log sit in the farm directory of the hub's never-tracked directory,

@@ -75,3 +75,4 @@ farm:
   enabled: false  # true lets the hub send tier runs to a farm
   listen: ""  # this machine's farm listener address, host:port; lym gate farm pair writes it, and it takes a machine override
   packages: [gcc, git, tmux, jq]  # the OS packages a tier run needs on the farm, which installs a missing one from its distribution
+  tier_parallel: {}  # the farm's parallel for a tier, tier name to a count of at least 1, which renders the tier's {parallel} and replaces a GOMAXPROCS the tier's env sets on the farm; a tier with no entry takes the farm machine's thread count; it takes a machine override

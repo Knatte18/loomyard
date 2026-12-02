@@ -227,6 +227,7 @@ func serveOptions(args []string) (farmserve.Options, string) {
 		RAMRoot:          lymdirs.FarmRAMRootDir,
 		RAMRootSize:      lymdirs.FarmRAMRootSize,
 		Slots:            farmserve.DefaultSlots(runtime.NumCPU()),
+		Threads:          runtime.NumCPU(),
 		Steps:            farmserve.DefaultMountSteps(),
 		Probes:           probes,
 		HandshakeVersion: *handshakeVersion,

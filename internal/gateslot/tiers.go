@@ -352,7 +352,7 @@ func applyTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, mach
 		}
 		tier, declared := tiers[name]
 		if !declared {
-			logger.Warn("gate config: a "+keyName("tier_parallel")+" entry names a tier the hub does not declare, so it is dropped", "tier", name, "way_forward", undeclaredTierParallelWayForward(name, machineLayerApplies))
+			logger.Warn("gate config: a "+keyName("tier_parallel")+" entry names a tier the hub does not declare, so it is dropped", "tier", name, "way_forward", undeclaredTierParallelWayForward("tier_parallel", name, machineLayerApplies))
 			continue
 		}
 		tier.Parallel = count
@@ -362,13 +362,14 @@ func applyTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, mach
 	return kept, nil
 }
 
-// undeclaredTierParallelWayForward returns the steps that remove a gate.tier_parallel entry for an undeclared tier.
+// undeclaredTierParallelWayForward returns the steps that remove the entry for the undeclared tier name.
+// The entry sits in the map at key.
 // With a machine layer the stacked document cannot tell which layer holds the entry, so both steps are named.
-func undeclaredTierParallelWayForward(name string, machineLayerApplies bool) string {
+func undeclaredTierParallelWayForward(key, name string, machineLayerApplies bool) string {
 	if !machineLayerApplies {
-		return fmt.Sprintf("remove %s with \"lym config gate\"", keyName("tier_parallel."+name))
+		return fmt.Sprintf("remove %s with \"lym config gate\"", keyName(key+"."+name))
 	}
-	return fmt.Sprintf("remove %s with \"lym config gate\" when the hub file holds it, or in the editor session of \"lym config gate --layer machine\" when the machine file does", keyName("tier_parallel."+name))
+	return fmt.Sprintf("remove %s with \"lym config gate\" when the hub file holds it, or in the editor session of \"lym config gate --layer machine\" when the machine file does", keyName(key+"."+name))
 }
 
 // sortedKeys returns the keys of m in ascending order.

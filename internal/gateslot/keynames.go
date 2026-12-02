@@ -25,6 +25,9 @@ const FarmListenKey = "farm.listen"
 // FarmPackagesKey is the gate.yaml key of the OS packages a tier run of the hub needs on the farm.
 const FarmPackagesKey = "farm.packages"
 
+// FarmTierParallelKey is the gate.yaml mapping of the farm's parallel for each tier it names.
+const FarmTierParallelKey = "farm.tier_parallel"
+
 // The gate.yaml keys of the path risk ranking.
 const (
 	// RiskKey is the gate.yaml mapping that holds the path risk ranking.

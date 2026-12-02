@@ -340,11 +340,11 @@ func TestConn(t *testing.T) {
 		}
 	})
 
-	t.Run("DefaultTimingBeatsEveryFiveSecondsAndWaitsFifteen", func(t *testing.T) {
+	t.Run("DefaultTimingBeatsEveryFiveSecondsAndWaitsAMinute", func(t *testing.T) {
 		t.Parallel()
 		timing := farmwire.DefaultTiming()
-		if timing.Heartbeat != 5*time.Second || timing.Silence != 15*time.Second {
-			t.Errorf("DefaultTiming() = heartbeat %v, silence %v; want 5s and 15s", timing.Heartbeat, timing.Silence)
+		if timing.Heartbeat != 5*time.Second || timing.Silence != time.Minute {
+			t.Errorf("DefaultTiming() = heartbeat %v, silence %v; want 5s and 1m0s", timing.Heartbeat, timing.Silence)
 		}
 	})
 

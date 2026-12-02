@@ -64,6 +64,7 @@
 //
 // The farm's Hello names the Go versions it holds, its git and tmux version lines,
 // and the OS packages it has of those its caller named before.
+// It also names the machine's hardware thread count, by which the caller sizes the parallelism of a run's commands.
 // After the candidates the caller sends a Provision naming its Go version and the packages its runs need.
 // When the Hello lacks that Go version, the caller's Go distribution follows as a tar stream of FrameGoData frames.
 // An empty FrameGoEnd frame ends the stream.

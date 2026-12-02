@@ -169,7 +169,7 @@ func TestDecodePairing(t *testing.T) {
 		}{
 			{farmwire.Pairing{}, []string{"hub", "token", "sha256", "handshake_version", "install_dir", "candidates"}},
 			{farmwire.Hello{}, []string{
-				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages",
+				"build_id", "protocol_version", "slots", "machine", "go_versions", "git_version", "tmux_version", "packages", "threads",
 			}},
 			{farmwire.Provision{}, []string{"go_version", "sends_go", "packages"}},
 			{farmwire.ProvisionState{}, []string{"ready", "installed", "down"}},

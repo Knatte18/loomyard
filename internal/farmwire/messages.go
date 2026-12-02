@@ -53,6 +53,8 @@ type Hello struct {
 	Tmux string `json:"tmux_version"`
 	// Packages are the OS packages the farm has installed of those its caller named on an earlier connection.
 	Packages []string `json:"packages"`
+	// Threads is the farm machine's hardware thread count; 0 from a farm of a build that names none.
+	Threads int `json:"threads"`
 }
 
 // Candidates is the list of addresses the farm may dial the caller at.

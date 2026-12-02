@@ -103,3 +103,39 @@ func TestFarmRunRequest(t *testing.T) {
 		t.Errorf("farmRunRequest(dir outside the worktree) = %d commands, reason %q; want no command and a reason naming %s", len(got.Commands), reason, other)
 	}
 }
+
+func TestFarmTierRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	pinned := map[string]string{"GOFLAGS": "-p={parallel}", "GOMAXPROCS": "4"}
+	tests := []struct {
+		name         string
+		tierEnv      map[string]string
+		tierParallel map[string]int
+		threads      int
+		wantParallel int
+		wantEnv      []string
+	}{
+		{"TheFarmsThreadsSetParallelAndGOMAXPROCS", pinned, nil, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AnEntryForTheTierBeatsTheThreads", pinned, map[string]int{"tier1": 6}, 16, 6, []string{"GOFLAGS=-p=6", "GOMAXPROCS=6"}},
+		{"AnEntryForAnotherTierLeavesTheThreads", pinned, map[string]int{"tier2": 6}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AFarmThatNamesNoThreadsKeepsThisMachinesSettings", pinned, nil, 0, 4, []string{"GOFLAGS=-p=4", "GOMAXPROCS=4"}},
+		{"ATierThatSetsNoGOMAXPROCSIsGivenNone", map[string]string{"GOFLAGS": "-p={parallel}"}, nil, 16, 16, []string{"GOFLAGS=-p=16"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			run := tierRun{number: 1, tier: gateslot.Tier{Parallel: 4, Env: tt.tierEnv}}
+			before := renderTierEnv(run.tier)
+
+			got := farmTierRun(run, gateslot.FarmConfig{TierParallel: tt.tierParallel}, tt.threads)
+
+			if env := renderTierEnv(got.tier); got.tier.Parallel != tt.wantParallel || !slices.Equal(env, tt.wantEnv) {
+				t.Errorf("farmTierRun() = parallel %d, env %q; want parallel %d, env %q", got.tier.Parallel, env, tt.wantParallel, tt.wantEnv)
+			}
+			if after := renderTierEnv(run.tier); !slices.Equal(after, before) {
+				t.Errorf("run's own env after farmTierRun() = %q; want %q, unchanged", after, before)
+			}
+		})
+	}
+}

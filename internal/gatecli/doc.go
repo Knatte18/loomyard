@@ -462,11 +462,22 @@
 // A run that holds its slots never moves.
 // A farm request carries the run time expected on the farm, which the farm's queue report shows other callers.
 // Bound: with no farm up, or a tier that must stay local, the run acquires local slots exactly as with no farm.
+// A farm the listener lost less than `farmlisten.RedialGrace` ago is expected to dial again, so it is not yet down.
+// A run that finds it so before it waits, or whose farm request fails while it is so, prints one line.
+// It then reads the farm once a second until the farm is back or the grace has passed, and only then weighs the machines.
+// A farm request that fails once the farm holds a newer connection than the request was made on is made again as well.
+// A run that already waits on the farm keeps the farm's last weighing while the farm is so.
+// A run that waits on this machine stays here.
 // A run sent to the farm carries the environment the call builds for its tier.
 // Each variable the gate sets goes by name, whatever the session holds, and the last entry of a name wins:
 // the env module's, the tier's, the build-server switches, the run marker and the rewritten `GOFLAGS`.
 // Any other entry goes only when the session does not hold it unchanged.
 // So no variable of the session alone reaches the farm.
+// The tier runs on the farm with the farm's parallel.
+// It is the tier's `gate.farm.tier_parallel` entry, or else the thread count the farm named when it connected.
+// That count renders the tier's `{parallel}` for the commands and the prebuild alike.
+// It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
+// A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.
 // A farm request names the module versions of the worktree's go.sum, and the grant names those the farm lacks.
 // The run sends their files from this machine's module cache before the tree.
 // It first runs `go mod download` for those the cache lacks.

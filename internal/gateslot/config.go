@@ -73,6 +73,18 @@ type FarmConfig struct {
 	Listen string `yaml:"listen"`
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
 	Packages []string `yaml:"packages"`
+	// TierParallel holds the farm's parallel for each tier it names, tier name to count.
+	// A tier with no entry runs on the farm with the farm machine's thread count.
+	TierParallel map[string]int `yaml:"tier_parallel"`
+}
+
+// farmFile is the gate.yaml farm mapping as it is spelled, before validation.
+// A gate.farm.tier_parallel entry is a node because a scalar --set writes it as a string.
+type farmFile struct {
+	Enabled      bool                 `yaml:"enabled"`
+	Listen       string               `yaml:"listen"`
+	Packages     []string             `yaml:"packages"`
+	TierParallel map[string]yaml.Node `yaml:"tier_parallel"`
 }
 
 // RiskConfig is the gate.yaml risk mapping: the path patterns that rank a task's change and each level's run profile.
@@ -173,7 +185,7 @@ type configFile struct {
 	Build              buildFile            `yaml:"build"`
 	InertPaths         []string             `yaml:"inert_paths"`
 	Risk               RiskConfig           `yaml:"risk"`
-	Farm               FarmConfig           `yaml:"farm"`
+	Farm               farmFile             `yaml:"farm"`
 }
 
 // ErrConfigAbsent is LoadConfig's error for a layer stack whose hub gate.yaml is missing.
@@ -184,7 +196,7 @@ var ErrConfigAbsent = errors.New("gate config absent")
 // ConfigOpenMaps returns the gate.yaml keys whose entries the operator owns.
 // configengine carries those entries whole through reconcile and the layer stack.
 func ConfigOpenMaps() []string {
-	return []string{"tiers", "tier_parallel", "build"}
+	return []string{"tiers", "tier_parallel", "build", FarmTierParallelKey}
 }
 
 // ConfigPerNameMaps returns the gate.yaml keys whose entries are named by the operator and merged name by name:
@@ -194,7 +206,7 @@ func ConfigPerNameMaps() []string {
 }
 
 // ConfigSpec returns gate's layered-load spec.
-// `gate.slots`, `gate.tier_parallel` and `gate.farm.listen` take a machine override,
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.tier_parallel` take a machine override,
 // and every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
@@ -237,6 +249,7 @@ func ConfigSpec() configengine.Spec {
 			FarmEnabledKey:          configengine.CategoryGuard,
 			FarmListenKey:           configengine.CategoryMachine,
 			FarmPackagesKey:         configengine.CategoryGuard,
+			FarmTierParallelKey:     configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"cli_wait_sec":          configengine.CategoryCrossPair,
@@ -427,8 +440,14 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if err := checkFarmListen(file.Farm.Listen); err != nil {
 		return Config{}, err
 	}
+	farmParallel, err := decodeFarmTierParallel(file.Farm.TierParallel, tiers, machineLayerApplies)
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
-		Farm:               file.Farm,
+		Farm: FarmConfig{
+			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, Packages: file.Farm.Packages, TierParallel: farmParallel,
+		},
 		Slots:              file.Slots,
 		BusyQuitSec:        file.BusyQuitSec,
 		MemoryQuitMB:       file.MemoryQuitMB,
@@ -443,6 +462,26 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		InertPaths:         file.InertPaths,
 		Risk:               file.Risk,
 	}, nil
+}
+
+// decodeFarmTierParallel reads the gate.farm.tier_parallel entries, each a count of at least 1.
+// A scalar --set writes the entries as strings.
+// An entry for a tier the config does not declare is dropped with a warning that names the steps removing it.
+func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, machineLayerApplies bool) (map[string]int, error) {
+	counts := make(map[string]int, len(entries))
+	for _, name := range sortedKeys(entries) {
+		node := entries[name]
+		count, err := strconv.Atoi(node.Value)
+		if node.Kind != yaml.ScalarNode || err != nil || count < 1 {
+			return nil, fmt.Errorf("config key %q: %q; want an integer of at least 1", keyName(FarmTierParallelKey+"."+name), node.Value)
+		}
+		if _, declared := tiers[name]; !declared {
+			logger.Warn("gate config: a "+keyName(FarmTierParallelKey)+" entry names a tier the hub does not declare, so it is dropped", "tier", name, "way_forward", undeclaredTierParallelWayForward(FarmTierParallelKey, name, machineLayerApplies))
+			continue
+		}
+		counts[name] = count
+	}
+	return counts, nil
 }
 
 // checkFarmListen refuses a non-empty listener address that is no host:port with a port from 1 to 65535.

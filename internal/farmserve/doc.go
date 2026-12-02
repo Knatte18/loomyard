@@ -97,6 +97,7 @@
 // a candidate that refuses the dial or fails the handshake is closed, and the pass goes on.
 // The farm then says Hello and serves the connection until it ends.
 // A lost connection is redialled at once, but never within a second of the previous dial's start.
+// A dial of one candidate gives up after 15 seconds, so an unreachable candidate delays a pass for no longer than that.
 // A pass in which no candidate completes the handshake waits out a doubling backoff.
 //
 // # Leases
@@ -123,6 +124,7 @@
 //
 // The Hello names the Go versions the Go directory holds a distribution of, and the machine's git and tmux version lines.
 // It also names the packages the dpkg status holds as installed of those the caller named on its last connection.
+// It names the machine's hardware thread count too.
 // A connection grants no lease until the caller's Provision is met.
 // A Go distribution the caller sends is spooled and unpacked in a staging directory under the Go directory.
 // It then takes its version's name there, and a distribution that holds no go binary at `bin/go` is refused.

@@ -6,6 +6,7 @@ package gatecli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -29,6 +30,8 @@ type placement struct {
 	cause string
 	// code is the exit code of a wait that ended with no slots and halts the call, 0 otherwise.
 	code int
+	// farmThreads is the thread count of the farm a farm lease is of, 0 when the farm names none.
+	farmThreads int
 }
 
 // machineWait is a tier run's wait for slots on one machine, running in its own goroutine.
@@ -38,6 +41,8 @@ type machineWait struct {
 	// done receives the wait's end once: a lease, or the error the wait ended with.
 	done     chan machineGrant
 	waitPath string
+	// started is when the wait began.
+	started time.Time
 }
 
 // machineGrant is how one machine's wait ended.
@@ -55,15 +60,23 @@ func (g machineGrant) granted() bool {
 }
 
 // placeTier waits for run's slots on the machine expected to finish it first.
+// It first waits out the redial of a farm that was lost a moment ago.
 // A farm that is no candidate returns its cause with nothing held, so the run waits locally exactly as with no farm.
-// While it waits it weighs the two machines once each choiceInterval.
+// While it waits it weighs the two machines once each choice period.
+// A wait on the farm keeps its last weighing while the farm redials, and a wait on this machine stays here.
 // It moves the wait when the chooser says so, cancelling the request it leaves.
 // A grant that arrives meanwhile is kept.
-// A farm request that fails returns its cause; a cancelled call or a failed local acquire returns the exit code.
+// A farm request that fails while the farm redials waits out the redial and weighs the two machines again.
+// So does one that fails once the farm holds a newer connection than the request was made on.
+// A farm request that fails otherwise returns its cause.
+// A cancelled call or a failed local acquire returns the exit code.
 func (e *execution) placeTier(run tierRun) placement {
 	leaser := e.leaser()
-	view, err := leaser.Farm()
-	if err != nil {
+	view, _, err := e.farmAfterRedial(run, leaser)
+	switch {
+	case e.ctx.Err() != nil:
+		return placement{code: 1}
+	case err != nil:
 		return placement{cause: err.Error()}
 	}
 	modules, cause := e.farmModules(run)
@@ -78,7 +91,7 @@ func (e *execution) placeTier(run tierRun) placement {
 	if err != nil {
 		logger.Warn("gate test: could not read this machine's name, so the machine choice reads every record as this machine's", "cause", err)
 	}
-	ticker := time.NewTicker(choiceInterval)
+	ticker := time.NewTicker(e.choiceEvery())
 	defer ticker.Stop()
 
 	var current *machineWait
@@ -88,7 +101,7 @@ func (e *execution) placeTier(run tierRun) placement {
 		if weighed && (current == nil || choice.Machine != current.machine) {
 			if current != nil {
 				if left := e.endWait(current); left.granted() {
-					return e.placed(left)
+					return e.placed(left, view)
 				}
 				printLine(e.request.stderr, moveLine(run, choice, view.machine, farmUp))
 			}
@@ -96,16 +109,63 @@ func (e *execution) placeTier(run tierRun) placement {
 		}
 		select {
 		case grant := <-current.done:
+			started := current.started
 			e.removeWait(current)
-			return e.placed(grant)
+			if grant.fromFarm && !grant.granted() && e.ctx.Err() == nil {
+				// A farm lost while its request waited is redialing or already holds a newer connection,
+				// so the request is made again once the farm is back.
+				if refreshed, waited, err := e.farmAfterRedial(run, leaser); err == nil && (waited || refreshed.since.After(started)) {
+					view, farmUp, current = refreshed, true, nil
+					continue
+				}
+			}
+			return e.placed(grant, view)
 		case <-ticker.C:
 			refreshed, err := leaser.Farm()
-			farmUp = err == nil
-			if farmUp {
-				view = refreshed
+			switch {
+			case err == nil:
+				view, farmUp = refreshed, true
+			case !errors.Is(err, errFarmRedialing) || current.machine != gateslot.MachineFarm:
+				farmUp = false
 			}
 		}
 	}
+}
+
+// farmAfterRedial returns the farm as leaser reads it, first waiting while the farm lost is expected to dial again.
+// Before it waits it prints one line naming run.
+// It then reads the farm once each choice period.
+// It stops when the farm is back, its redial is no longer expected or the call is cancelled.
+// It also stops once farmlisten.RedialGrace has passed, measured on the monotonic clock.
+// So a wall clock stepped back does not extend the wait.
+// waited reports whether it waited; a cancelled call returns the context's error.
+// When the grace passes, it returns the last reading, whose error wraps errFarmRedialing.
+func (e *execution) farmAfterRedial(run tierRun, leaser farmLeaser) (view farmView, waited bool, err error) {
+	view, err = leaser.Farm()
+	if !errors.Is(err, errFarmRedialing) {
+		return view, false, err
+	}
+	printLine(e.request.stderr, fmt.Sprintf("gate test: %s waits up to %s for the farm: %v", tierName(run.number), farmlisten.RedialGrace, err))
+	deadline := time.Now().Add(farmlisten.RedialGrace)
+	ticker := time.NewTicker(e.choiceEvery())
+	defer ticker.Stop()
+	for errors.Is(err, errFarmRedialing) && time.Now().Before(deadline) {
+		select {
+		case <-e.ctx.Done():
+			return farmView{}, true, e.ctx.Err()
+		case <-ticker.C:
+		}
+		view, err = leaser.Farm()
+	}
+	return view, true, err
+}
+
+// choiceEvery returns how often a run that waits for slots weighs the two machines again.
+func (e *execution) choiceEvery() time.Duration {
+	if e.choicePeriod > 0 {
+		return e.choicePeriod
+	}
+	return choiceInterval
 }
 
 // weighMachines returns the chooser's answer for run as the two machines stand now.
@@ -176,7 +236,7 @@ func (e *execution) farmModules(run tierRun) ([]farmwire.Module, string) {
 // A farm request sends the run time the choice expects there, and the module versions modules names.
 func (e *execution) startWait(run tierRun, choice gateslot.Choice, farmMachine string, modules []farmwire.Module) *machineWait {
 	ctx, cancel := context.WithCancel(e.ctx)
-	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1)}
+	wait := &machineWait{machine: choice.Machine, cancel: cancel, done: make(chan machineGrant, 1), started: time.Now()}
 	tier := tierName(run.number)
 	site := tierSite(e.request, tier)
 	host := ""
@@ -228,13 +288,13 @@ func (e *execution) removeWait(wait *machineWait) {
 	}
 }
 
-// placed returns the placement a wait's end gives.
+// placed returns the placement a wait's end gives, with the thread count of the farm view names.
 // A failed farm request gives its cause, and a failed local acquire the exit code of its refusal.
 // Either gives exit code 1 once the call is cancelled.
-func (e *execution) placed(grant machineGrant) placement {
+func (e *execution) placed(grant machineGrant, view farmView) placement {
 	switch {
 	case grant.granted():
-		return placement{local: grant.local, farm: grant.farm}
+		return placement{local: grant.local, farm: grant.farm, farmThreads: view.threads}
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
 	case grant.fromFarm:

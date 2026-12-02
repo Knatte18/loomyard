@@ -19,8 +19,10 @@ type Timing struct {
 }
 
 // DefaultTiming returns the timing every connection uses outside tests.
+// Its silence bound spans many heartbeats,
+// so a live peer that memory pressure stalls for tens of seconds keeps its connection.
 func DefaultTiming() Timing {
-	return Timing{Heartbeat: 5 * time.Second, Silence: 15 * time.Second, After: time.After}
+	return Timing{Heartbeat: 5 * time.Second, Silence: time.Minute, After: time.After}
 }
 
 // heartbeats sends a heartbeat after every heartbeat period in which no other frame was sent.

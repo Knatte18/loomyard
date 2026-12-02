@@ -97,7 +97,7 @@
 // # Config
 //
 // The hub-wide `gate` config module lives at `<BoardDir>/_lym/config/gate.yaml`, seeded from template.yaml by reconcile.
-// `gate.slots`, `gate.tier_parallel` and `gate.farm.listen` take a machine-local override.
+// `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.tier_parallel` take a machine-local override.
 // Its file is `<BoardDir>/.lym/config/gate.machine.yaml`.
 // The override is never reconciled and is read at every acquire; every other key stays hub-file only.
 // The machine override of `gate.tier_parallel` is a sibling map and not a path under `gate.tiers`.
@@ -109,6 +109,8 @@
 // and its way forward unsets the key.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template, and the farm installs any it lacks before it grants a run.
+// `gate.farm.tier_parallel` maps a tier name to the farm's parallel for that tier, a count of at least 1.
+// It is empty in the template, and a tier with no entry runs on the farm with the farm machine's thread count.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.
@@ -144,7 +146,7 @@
 // It ranks a change low when every path matches `gate.risk.low_paths`.
 // Config.RiskProfile names the run profile `gate.risk.high_profile` or `gate.risk.low_profile` gives a level.
 // The profile names are checked where a run reads them, since they name entries of another module.
-// A `gate.tier_parallel` entry for a tier the config does not declare is dropped with a logged warning.
+// An entry of `gate.tier_parallel` or `gate.farm.tier_parallel` for an undeclared tier is dropped with a logged warning.
 //
 // Cross-references are checked at use, never at load.
 // The template and a hub whose gate keys name an undeclared tier therefore both load.

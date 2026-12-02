@@ -654,6 +654,9 @@ type execution struct {
 	executor executor
 	// farmLeaser asks for farm slots; nil asks the hub's farm listener.
 	farmLeaser farmLeaser
+	// choicePeriod is how often a run that waits for slots weighs the two machines and reads a redialing farm;
+	// 0 means choiceInterval.
+	choicePeriod time.Duration
 	// startReported is set when a farm run that ran nothing has told the observer the tier run started.
 	// The run of it on local slots then reports no second start.
 	startReported bool
@@ -741,7 +744,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		case placed.code != 0:
 			return runEnd{code: placed.code, halt: true}
 		case placed.farm != nil:
-			end = e.runFarm(run, placed.farm, wait)
+			end = e.runFarm(run, placed.farm, wait, placed.farmThreads)
 			cause = end.fallback
 			e.startReported = cause != ""
 		case placed.local != nil:

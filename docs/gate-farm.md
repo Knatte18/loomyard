@@ -99,6 +99,20 @@ The farm installs its own packages: the OS packages `gate.farm.packages` names, 
 It installs its own Go toolchain, which the hub's listener sends when the farm lacks the version a run needs.
 It updates its own server: a farm of another build than the hub's takes the hub's `lymfarm` once its active runs end and the binary's probe passes.
 
+## Parallel settings on the farm
+
+A tier run on the farm is sized by the farm machine, not by the caller's tier settings.
+The farm names its hardware thread count when it connects,
+and a run on it renders the tier's `{parallel}` with that count.
+It also replaces a `GOMAXPROCS` the tier's env sets with that count; a tier that sets none keeps Go's default, the farm's thread count.
+`gate.farm.tier_parallel` sets another count for a tier, and it takes a machine override:
+
+```
+lym config gate --layer machine --set farm.tier_parallel.tier1=8
+```
+
+A run that falls back to the caller's machine, or is rerun there, keeps the caller's own settings.
+
 ## When the server refuses to start
 
 The server probes the machine before it starts and refuses while any probe fails:

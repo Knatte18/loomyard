@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -157,6 +159,32 @@ func tierTimeout(run tierRun, request testRequest) time.Duration {
 // wholeSeconds returns d in seconds, rounded up, so a short bound never reads as none.
 func wholeSeconds(d time.Duration) int {
 	return int((d + time.Second - 1) / time.Second)
+}
+
+// goMaxProcsEnv is the variable that bounds how many threads a Go program runs Go code on at once.
+const goMaxProcsEnv = "GOMAXPROCS"
+
+// farmTierRun returns run with the tier settings a farm runs it under, so the farm's size, not this machine's, bounds it.
+// The farm's count is the tier's entry in farm, or else threads, the farm machine's thread count.
+// The count becomes the tier's parallel, which its {parallel} renders.
+// It also replaces a GOMAXPROCS the tier's env sets; a tier that sets none keeps Go's default, the farm's thread count.
+// A run with neither count keeps this machine's settings; run itself is left unchanged.
+func farmTierRun(run tierRun, farm gateslot.FarmConfig, threads int) tierRun {
+	count, named := farm.TierParallel[tierName(run.number)]
+	if !named {
+		count = threads
+	}
+	if count < 1 {
+		return run
+	}
+	tier := run.tier
+	tier.Parallel = count
+	if _, set := tier.Env[goMaxProcsEnv]; set {
+		tier.Env = maps.Clone(tier.Env)
+		tier.Env[goMaxProcsEnv] = strconv.Itoa(count)
+	}
+	run.tier = tier
+	return run
 }
 
 // pathOnFarm returns where the absolute path file under root lies under treeDir on the farm.

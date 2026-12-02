@@ -34,7 +34,7 @@ func connectFarm(t *testing.T, address, machine string, slots int) (*farmwire.Co
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine})
+	hello, err := json.Marshal(farmwire.Hello{BuildID: "build-1", Protocol: farmwire.ProtocolVersion, Slots: slots, Machine: machine, Threads: 16})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	t.Run("AFarmIsRecordedSentTheCandidatesAndDroppedWhenItLeaves", func(t *testing.T) {
+	t.Run("AFarmIsRecordedSentTheCandidatesAndRecordedLostWhenItLeaves", func(t *testing.T) {
 		t.Parallel()
 		address, paths := listening(t)
 
@@ -222,12 +222,21 @@ func TestRun(t *testing.T) {
 		}
 		record := waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 })
 		farm := record.Farms[0]
-		if record.PID != os.Getpid() || record.Address != address || farm.Machine != "septim" || farm.Slots != 3 ||
-			farm.BuildID != "build-1" || farm.Protocol != farmwire.ProtocolVersion || farm.Since.IsZero() {
-			t.Errorf("state = %+v; want this process, the address as given and the farm's Hello", record)
+		if record.PID != os.Getpid() || record.Address != address || farm.Machine != "septim" || farm.Slots != 3 || farm.Threads != 16 ||
+			farm.BuildID != "build-1" || farm.Protocol != farmwire.ProtocolVersion || farm.Since.IsZero() || record.Lost != nil {
+			t.Errorf("state = %+v; want this process, the address as given, the farm's Hello and no farm lost", record)
 		}
 
 		conn.Close()
-		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+		record = waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 0 })
+		if record.Lost == nil || record.Lost.Machine != "septim" || record.Lost.At.IsZero() || !record.Redialing(record.Lost.At) {
+			t.Errorf("state after the farm left = %+v; want septim lost, with the time, and redialing then", record)
+		}
+		if record.Redialing(record.Lost.At.Add(farmlisten.RedialGrace)) {
+			t.Errorf("Redialing(%s after the loss) = true; want false once the grace has passed", farmlisten.RedialGrace)
+		}
+
+		connectFarm(t, address, "septim", 3)
+		waitState(t, paths, func(s farmlisten.State) bool { return len(s.Farms) == 1 && s.Lost == nil })
 	})
 }

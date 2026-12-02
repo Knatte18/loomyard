@@ -27,6 +27,10 @@ import (
 // threadsPerSlot is how many hardware threads one run slot takes.
 const threadsPerSlot = 8
 
+// dialTimeout bounds one dial of a candidate address,
+// so a candidate that does not answer delays a dial pass by no more than this.
+const dialTimeout = 15 * time.Second
+
 // ErrRunning says another farm server holds the install directory's lock.
 var ErrRunning = errors.New("farmserve: a farm server is already running")
 
@@ -53,11 +57,13 @@ type Options struct {
 	Swapped bool
 	// UpdateEvery is the shortest time between two updates; 0 means DefaultUpdateEvery.
 	UpdateEvery time.Duration
-	// BuildID, Machine and Slots are what the server tells each caller about itself.
+	// BuildID, Machine, Slots and Threads are what the server tells each caller about itself.
 	// A caller whose build id differs updates the server.
 	BuildID string
 	Machine string
 	Slots   int
+	// Threads is the machine's hardware thread count, by which a caller sizes the parallelism of its runs.
+	Threads int
 	// RunnerBinary is the farm server binary whose runner mode runs each run.
 	RunnerBinary string
 	// NonRoot selects the mode tests run the server in, as a user other than root.
@@ -143,7 +149,7 @@ func BuildID(path string) (string, error) {
 // When its start probes fail it puts the previous binary back and restarts as it.
 func Run(ctx context.Context, opts Options) error {
 	if opts.Dial == nil {
-		opts.Dial = (&net.Dialer{Timeout: farmwire.DefaultTiming().Silence}).DialContext
+		opts.Dial = (&net.Dialer{Timeout: dialTimeout}).DialContext
 	}
 	if opts.After == nil {
 		opts.After = time.After

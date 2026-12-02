@@ -55,6 +55,8 @@ type State struct {
 	// Refused is the last farm that was closed because another was connected.
 	// Stopping the farm server on that machine, or ending the connected one, is the way past it.
 	Refused *RefusedFarm `json:"refused,omitempty"`
+	// Lost is the last farm whose connection the listener lost, nil once a farm is held again.
+	Lost *LostFarm `json:"lost,omitempty"`
 	// SocketCause says why gate calls cannot reach the listener, with the way forward; empty when they can.
 	SocketCause string `json:"socket_cause,omitempty"`
 	// ActiveRuns is how many runs the listener relays.
@@ -92,8 +94,23 @@ func (s State) DownReason(live bool) string {
 	return ""
 }
 
+// RedialGrace is how long after its connection was lost a farm is expected to have dialled the listener again.
+// A farm that load stalled dials again once it runs, so a gate call waits that long for it before it runs elsewhere.
+const RedialGrace = 30 * time.Second
+
+// Redialing reports whether no farm is connected and the last one was lost less than RedialGrace before now.
+func (s State) Redialing(now time.Time) bool {
+	return len(s.Farms) == 0 && s.Lost != nil && now.Sub(s.Lost.At) < RedialGrace
+}
+
 // RefusedFarm is a farm the listener closed because it already held one.
 type RefusedFarm struct {
+	Machine string    `json:"machine"`
+	At      time.Time `json:"at"`
+}
+
+// LostFarm is a farm whose connection the listener lost, and when it lost it.
+type LostFarm struct {
 	Machine string    `json:"machine"`
 	At      time.Time `json:"at"`
 }
@@ -104,6 +121,8 @@ type Farm struct {
 	BuildID  string `json:"build_id"`
 	Protocol int    `json:"protocol_version"`
 	Slots    int    `json:"slots"`
+	// Threads is the farm machine's hardware thread count, 0 when its Hello names none.
+	Threads int `json:"threads,omitempty"`
 	// Since is when the held connection was made.
 	Since time.Time `json:"since"`
 	// Provisioned is set once the farm holds the Go version and packages the hub's runs need.

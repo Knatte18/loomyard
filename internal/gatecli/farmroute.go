@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -26,11 +27,18 @@ type farmLeaser interface {
 	Request(ctx context.Context, request farmwire.LeaseRequest) (farmLease, error)
 }
 
-// farmView is the connected farm as a caller sees it: its machine name and its last queue report.
+// farmView is the connected farm as a caller sees it: its machine name, its last queue report and its thread count.
 type farmView struct {
 	machine string
 	queue   farmwire.QueueReport
+	// threads is the farm machine's hardware thread count, 0 when the farm names none.
+	threads int
+	// since is when the farm's held connection was made.
+	since time.Time
 }
+
+// errFarmRedialing says no farm is connected but the one lost is expected to dial the listener again.
+var errFarmRedialing = errors.New("the farm is expected to dial again")
 
 // listenerLeaser is the farmLeaser of the farm listener of the hub of location.
 type listenerLeaser struct {
@@ -39,6 +47,7 @@ type listenerLeaser struct {
 
 // Farm implements farmLeaser from the listener's state record.
 // A farm that has sent no queue report yet reads as its slot count with nothing held.
+// With no farm connected, an error wrapping errFarmRedialing says the farm lost is expected to dial again.
 func (l listenerLeaser) Farm() (farmView, error) {
 	record, live, err := readListener(farmPaths(l.location))
 	switch {
@@ -52,10 +61,14 @@ func (l listenerLeaser) Farm() (farmView, error) {
 		return farmView{}, errors.New(record.SocketCause)
 	case record.Draining:
 		return farmView{}, fmt.Errorf("the farm listener is draining: %s", record.DrainCause)
+	case record.Redialing(time.Now()):
+		return farmView{}, fmt.Errorf("the connection to the farm on %s was lost at %s: %w",
+			record.Lost.Machine, record.Lost.At.Format(time.RFC3339), errFarmRedialing)
 	case len(record.Farms) == 0:
 		return farmView{}, errors.New("no farm is connected to the farm listener")
 	}
-	view := farmView{machine: record.Farms[0].Machine, queue: farmwire.QueueReport{Slots: record.Farms[0].Slots}}
+	farm := record.Farms[0]
+	view := farmView{machine: farm.Machine, queue: farmwire.QueueReport{Slots: farm.Slots}, threads: farm.Threads, since: farm.Since}
 	if record.Queue != nil {
 		view.queue = *record.Queue
 	}
@@ -105,11 +118,12 @@ func ensureFarmListener(location *lymcwd.Location) error {
 }
 
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
-// wait is when the wait for the lease started.
+// wait is when the wait for the lease started, and threads is the farm machine's thread count, 0 when unknown.
+// The farm runs the tier with the farm's parallel, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait) runEnd {
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -125,7 +139,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait) runEnd 
 		e.request.observer.Started(run.number)
 	}
 	tree := worktreeTree{root: e.request.root, goBinary: e.request.goBinary, env: e.env}
-	result := runFarmAttempt(e.ctx, e.out, run, e.env, e.request, lease, tree)
+	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, threads), e.env, e.request, lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
 	}

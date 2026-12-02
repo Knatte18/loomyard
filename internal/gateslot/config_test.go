@@ -366,6 +366,17 @@ func TestLoadConfig(t *testing.T) {
 		{"scoper dotnet", baseKeys + "scoper: dotnet\n", hubWith(func(c *Config) { c.Scoper = "dotnet" }), ""},
 		{"farm enabled", baseKeys + "farm: {enabled: true}\n", hubWith(func(c *Config) { c.Farm.Enabled = true }), ""},
 		{
+			"farm tier_parallel loads a count, and one a --set writes as a string",
+			baseKeys + "tiers: {tier1: {command: x, timeout_min: 5, counter: vstest}, tier2: {command: x, timeout_min: 5, counter: vstest}}\nfarm: {tier_parallel: {tier1: 16, tier2: \"8\"}}\n",
+			hubWith(func(c *Config) {
+				c.Tiers["tier1"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1}
+				c.Tiers["tier2"] = Tier{Command: "x", Parallel: 1, TimeoutMin: 5, Counter: "vstest", Slots: 1}
+				c.Farm.TierParallel = map[string]int{"tier1": 16, "tier2": 8}
+			}), "",
+		},
+		{"farm tier_parallel for an undeclared tier loads and is dropped", baseKeys + "farm: {tier_parallel: {tier7: 2}}\n", hubWith(func(c *Config) {}), ""},
+		{"farm tier_parallel 0", baseKeys + "farm: {tier_parallel: {tier1: 0}}\n", Config{}, `config key "gate.farm.tier_parallel.tier1": "0"; want an integer of at least 1` + fixIt},
+		{
 			"a risk mapping loads all four keys", baseKeys + `risk: {high_paths: ["core/*"], low_paths: ["*.md"], high_profile: wide, low_profile: speed}` + "\n",
 			hubWith(func(c *Config) {
 				c.Risk = RiskConfig{HighPaths: []string{"core/*"}, LowPaths: []string{"*.md"}, HighProfile: "wide", LowProfile: "speed"}
