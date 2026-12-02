@@ -98,12 +98,13 @@ func recordsPushCeiling(hubPath, slug string) (hold string, held bool, err error
 
 // recordsCeilingAt returns the newest commit of the records worktree at weftPath that a push of slug's pair may send.
 // It returns "" when nothing is held.
-func recordsCeilingAt(hubPath, weftPath, slug string) (string, error) {
+// It reads the held commit through reader.
+func recordsCeilingAt(reader *snapshotReader, hubPath, weftPath, slug string) (string, error) {
 	hold, held, err := recordsPushCeiling(hubPath, slug)
 	if err != nil || !held {
 		return "", err
 	}
-	return heldCeiling(weftPath, hold)
+	return reader.heldCeiling(weftPath, hold)
 }
 
 // unpushedUnder reports whether a push of the worktree at path that may send nothing past ceiling still has work.
@@ -111,10 +112,15 @@ func recordsCeilingAt(hubPath, weftPath, slug string) (string, error) {
 // With one, only a tracking ref holding the ceiling reads done;
 // a branch with no upstream or a pruned tracking ref is left to the push to judge.
 func unpushedUnder(path, ceiling string) (bool, error) {
+	return unpushedUnderReader(newSnapshotReader("", nil), path, ceiling)
+}
+
+// unpushedUnderReader reports what unpushedUnder does, reading the worktree at path through reader.
+func unpushedUnderReader(reader *snapshotReader, path, ceiling string) (bool, error) {
 	if ceiling == "" {
-		return gitrepo.New(path).HasUnpushed()
+		return reader.repo(path).HasUnpushed()
 	}
-	branch, err := readLocalBranch(path, askCeiling, ceiling)
+	branch, err := reader.localBranch(path, askCeiling, ceiling)
 	if err != nil || branch.Upstream != fabriccore.PushUpstreamTracked {
 		return true, err
 	}
@@ -293,7 +299,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		sideOpts := opts
 		sideOpts.AfterRecords = side == pushSideCode
 		if side == pushSideRecords {
-			if sideOpts.ceiling, err = recordsCeilingAt(l.HubPath, path, slug); err != nil {
+			if sideOpts.ceiling, err = recordsCeilingAt(newSnapshotReader(l.HubPath, nil), l.HubPath, path, slug); err != nil {
 				return fmt.Errorf("fabricengine: push %s side at %s: %w", side, path, err)
 			}
 		} else {
@@ -332,27 +338,30 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 		}
 		var started time.Time
 		var pushErr, notLanded error
-		read := func(_ fabriccore.Phase, _ []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+		var facts fabriccore.RecordsLandingFacts
+		reader := newSnapshotReader(l.HubPath, nil)
+		reader.field(fabriccore.FieldRecordsLanding, func(snapshot *fabriccore.Snapshot) error {
 			// A failed push ends the rule, so nothing more is read.
 			if pushErr != nil {
 				return nil
 			}
 			snapshot.Backoff = gitrepo.PushBackoffDelays()
-			ceiling, err := recordsCeilingAt(l.HubPath, weftPath, slug)
+			ceiling, err := recordsCeilingAt(reader, l.HubPath, weftPath, slug)
 			if err != nil {
 				return err
 			}
-			unpushed, err := unpushedUnder(weftPath, ceiling)
+			unpushed, err := unpushedUnderReader(reader, weftPath, ceiling)
 			if err != nil {
 				return err
 			}
-			snapshot.RecordsLanding = fabriccore.RecordsLandingFacts{Ceiling: ceiling, Unpushed: unpushed}
+			facts = fabriccore.RecordsLandingFacts{Ceiling: ceiling, Unpushed: unpushed}
 			if !unpushed {
 				return nil
 			}
-			notLanded, err = recordsSideNotLanded(l.HubPath, weftPath, started, opts, &snapshot.RecordsLanding)
+			notLanded, err = recordsSideNotLanded(reader, l.HubPath, weftPath, started, opts, &facts)
 			return err
-		}
+		})
+		reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.RecordsLanding = facts })
 		runners := map[fabriccore.ActionKind]actionRunner{
 			fabriccore.ActionSeamCall: func(fabriccore.Action) error {
 				started = time.Now()
@@ -371,7 +380,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			time.Sleep(delay)
 		}
 
-		snapshot, err := runRule(fabriccore.RecordsSideLanding, fabriccore.RecordsSideLanding(fabriccore.Snapshot{}), snapshotRead(read), nil, runners, sleep)
+		snapshot, err := runRule(fabriccore.RecordsSideLanding, fabriccore.RecordsSideLanding(fabriccore.Snapshot{}), reader, nil, runners, sleep)
 		switch {
 		case err != nil:
 			return fmt.Errorf("fabricengine: push records side at %s: %w", weftPath, err)
@@ -431,7 +440,7 @@ func teardownLockOwedError(hubPath, weftPath, slug string, wait time.Duration, o
 var errRecordsUnpushedPastPush = errors.New("fabricengine: the records branch holds commits its push did not carry")
 
 // recordsSideNotLanded explains a records worktree at weftPath left unpushed by a push that returned nil.
-// It reads the reason into facts and returns it as notLanded.
+// It reads the reason into facts through reader and returns it as notLanded.
 // For a push deferred since started it is the *PushFailedError of the deferred record the push wrote.
 // For a branch origin still holds it wraps errRecordsUnpushedPastPush.
 // A branch gone from origin had its entry ended there, since the push skips only such a branch,
@@ -439,8 +448,9 @@ var errRecordsUnpushedPastPush = errors.New("fabricengine: the records branch ho
 // A failed lookup of the branch on origin is the lookup's error.
 // With opts.OwedUnrecorded a deferral came back as the push's own error, so no record is read.
 // err is a failed read of the worktree or of the record, and nothing is told of the branch then.
-func recordsSideNotLanded(hubPath, weftPath string, started time.Time, opts SyncOptions, facts *fabriccore.RecordsLandingFacts) (notLanded, err error) {
-	branch, err := gitrepo.New(weftPath).CurrentBranch()
+func recordsSideNotLanded(reader *snapshotReader, hubPath, weftPath string, started time.Time, opts SyncOptions, facts *fabriccore.RecordsLandingFacts) (notLanded, err error) {
+	repo := reader.repo(weftPath)
+	branch, err := repo.CurrentBranch()
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +464,7 @@ func recordsSideNotLanded(hubPath, weftPath string, started time.Time, opts Sync
 			return &PushFailedError{Record: record, Err: errors.New(record.Error)}, nil
 		}
 	}
-	gone, err := branchGoneOnOrigin(weftPath)
+	gone, err := branchGoneOnOrigin(repo, weftPath)
 	if err != nil {
 		facts.LookupTransport = gitexec.IsTransportFailure(err)
 		facts.LookupFailed = !facts.LookupTransport

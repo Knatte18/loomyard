@@ -199,7 +199,7 @@ func coalescePushSides(req fabriclayout.PushSpawn, opts SyncOptions, here fabric
 			recordsOpts := opts
 			// The records worktree's name carries the slug of the pair whose run may hold a commit.
 			heldSlug, _ := fabriclayout.WeftWarpSlug(filepath.Base(weftPath))
-			if recordsOpts.ceiling, err = recordsCeilingAt(hubPath, weftPath, heldSlug); err != nil {
+			if recordsOpts.ceiling, err = recordsCeilingAt(newSnapshotReader(hubPath, nil), hubPath, weftPath, heldSlug); err != nil {
 				return false, err
 			}
 			retryWeft := func() (bool, error) {

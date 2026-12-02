@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -34,7 +33,7 @@ func (f *Fabric) runLifecycle(rec *Mutations, verb, msg string, paths []string) 
 	run := &mergeRun{f: f, rec: rec}
 	run.facts = fabriccore.MergeFacts{Verb: verb, Message: msg, Paths: paths, Separator: os.PathSeparator}
 
-	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{Merge: run.facts}), snapshotRead(run.read), run.lock, keepingLastError(&run.last, run.runners()), nil)
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{Merge: run.facts}), run.reader(), run.lock, keepingLastError(&run.last, run.runners()), nil)
 	// A flow that read nothing leaves the snapshot without the verb its verdict is picked by.
 	snapshot.Merge = run.facts
 	if err != nil {
@@ -48,11 +47,13 @@ func (f *Fabric) runLifecycle(rec *Mutations, verb, msg string, paths []string) 
 	return snapshot, verdict, f.stopError(verdict, "")
 }
 
-// readConcludeAnswer reads from repo the one answer that a conclude check asked for, into facts.
-func readConcludeAnswer(repo *gitrepo.Repo, ask fabriccore.MergeAsk, facts *fabriccore.ConcludeSideFacts) error {
+// readConcludeAnswer reads from the checkout at dir, through reader, the one answer that a conclude check asked for.
+// The answer goes into facts.
+func readConcludeAnswer(reader *snapshotReader, dir string, ask fabriccore.MergeAsk, facts *fabriccore.ConcludeSideFacts) error {
+	repo := reader.repo(dir)
 	switch ask {
 	case fabriccore.MergeAskHead:
-		head, err := repo.CurrentSHA()
+		head, err := reader.headCommit(dir)
 		if err != nil {
 			return fmt.Errorf("fabricengine: resolve HEAD to classify conclude state: %w", err)
 		}

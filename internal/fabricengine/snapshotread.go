@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Knatte18/loomyard/internal/dotgit"
 	"github.com/Knatte18/loomyard/internal/fabriccore"
@@ -47,6 +48,17 @@ type snapshotReader struct {
 	repos map[string]*gitrepo.Repo
 	// fileRefs caches, per repository directory, whether its ref storage is files.
 	fileRefs map[string]bool
+	// phase is the phase read last.
+	phase fabriccore.Phase
+	// statuses holds the worktree statuses read in the current phase since the last action list.
+	statuses map[statusKey][]gitrepo.StatusEntry
+}
+
+// statusKey names one status read: the worktree and the query's shape.
+type statusKey struct {
+	dir       string
+	untracked gitrepo.UntrackedMode
+	pathspec  string
 }
 
 // newSnapshotReader returns a reader of the hub at hub and of stores, with the read of every hub-wide field registered.
@@ -59,6 +71,7 @@ func newSnapshotReader(hub string, stores map[fabriccore.Store]string) *snapshot
 		done:     map[fabriccore.Phase]map[fabriccore.Field]bool{},
 		repos:    map[string]*gitrepo.Repo{},
 		fileRefs: map[string]bool{},
+		statuses: map[statusKey][]gitrepo.StatusEntry{},
 	}
 	r.field(fabriccore.FieldWorktrees, r.readWorktrees)
 	r.field(fabriccore.FieldLocalRefs, r.readLocalRefs)
@@ -98,16 +111,69 @@ func (r *snapshotReader) repo(dir string) *gitrepo.Repo {
 // begin starts a rule run, so no field counts as read in any phase.
 func (r *snapshotReader) begin() {
 	clear(r.done)
+	clear(r.statuses)
+	r.phase = ""
 }
 
 // read reads the fields of phase that the current rule run has not read in it yet.
+// A phase other than the one read last drops the statuses read, so its fields see the worktrees anew.
 func (r *snapshotReader) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	if phase != r.phase {
+		clear(r.statuses)
+		r.phase = phase
+	}
 	return r.readFields(phase, fields, snapshot, false)
 }
 
 // reread reads the fields of phase again, whether or not the current rule run read them in it.
+// It follows an action list, which may have changed any worktree, so it drops the statuses read.
 func (r *snapshotReader) reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	clear(r.statuses)
+	r.phase = phase
 	return r.readFields(phase, fields, snapshot, true)
+}
+
+// status returns the status of the worktree at dir for query.
+// A worktree's status for one query is read once a phase, and again only after an action list.
+func (r *snapshotReader) status(dir string, query gitrepo.StatusQuery) ([]gitrepo.StatusEntry, error) {
+	key := statusKey{dir: dir, untracked: query.Untracked, pathspec: strings.Join(query.Pathspec, "\x00")}
+	if entries, read := r.statuses[key]; read {
+		return entries, nil
+	}
+	entries, err := r.repo(dir).Status(query)
+	if err != nil {
+		return nil, err
+	}
+	r.statuses[key] = entries
+	return entries, nil
+}
+
+// dirty reports whether the worktree at dir holds uncommitted changes within scope and pathspec.
+// It also returns the listing of the changed paths, one per line.
+// It reads the worktree's status through the reader, so a phase reads it once.
+func (r *snapshotReader) dirty(scope dirtyScope, dir string, pathspec ...string) (dirty bool, detail string, err error) {
+	entries, err := r.status(dir, gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
+	if err != nil {
+		return false, "", fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
+	}
+	return len(entries) > 0, statusListing(entries), nil
+}
+
+// upstream returns the commit of the upstream that the branch checked out at dir tracks, and whether it has one.
+// A detached HEAD, no configured upstream and a missing upstream ref all have none.
+func (r *snapshotReader) upstream(dir string) (sha string, hasUpstream bool, err error) {
+	branch, detached, err := r.headRef(dir)
+	if err != nil {
+		return "", false, fmt.Errorf("fabricengine: resolve upstream in %s: %w", dir, err)
+	}
+	if detached {
+		return "", false, nil
+	}
+	sha, hasUpstream, err = r.repo(dir).Upstream(branch)
+	if err != nil {
+		return "", false, fmt.Errorf("fabricengine: resolve upstream in %s: %w", dir, err)
+	}
+	return sha, hasUpstream, nil
 }
 
 // readFields reads fields in order and counts each one that succeeded as read in phase, then publishes the facts.

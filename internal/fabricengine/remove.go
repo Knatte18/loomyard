@@ -411,7 +411,7 @@ func (r *removeRun) readCommitted(reader *snapshotReader, facts *fabriccore.Remo
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
 	}
-	if facts.HeldTip, err = heldCeiling(root, facts.RecordsHold); err != nil {
+	if facts.HeldTip, err = reader.heldCeiling(root, facts.RecordsHold); err != nil {
 		return fmt.Errorf("%w: %w", ErrArchiveFailed, err)
 	}
 	return nil

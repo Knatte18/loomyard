@@ -247,21 +247,24 @@ func parentHoldsTaskWorkAt(l, pairLocation *lymcwd.Location, slug, refPrefix str
 	if err != nil {
 		return false, err
 	}
+	reader := newSnapshotReader(l.HubPath, nil)
 	var taskHead string
 	if stands {
 		taskHead, err = markedBranchTip(pairLocation, marked)
 	} else {
-		taskHead, err = pair.code.CurrentSHA()
+		taskHead, err = reader.headCommit(pairLocation.WorktreePath())
 	}
 	if err != nil {
 		return false, err
 	}
 	parentRef := refPrefix + origin.ParentBranch
 	if refPrefix == originRefPrefix {
-		if _, err := pair.code.RefSHA(parentRef); errors.Is(err, gitrepo.ErrRefNotFound) {
-			return false, nil
-		} else if err != nil {
+		tip, err := reader.refTip(pairLocation.WorktreePath(), parentRef)
+		if err != nil {
 			return false, err
+		}
+		if tip == "" {
+			return false, nil
 		}
 	}
 	return pair.HoldsWork(parentRef, taskHead)
@@ -323,10 +326,12 @@ func runDirInRecords(l *lymcwd.Location, slug string) string {
 	return pathpkg.Clean(pathpkg.Join(filepath.ToSlash(l.AnchorRel), filepath.ToSlash(runDir)))
 }
 
-// replayAhead returns the commits repo holds over upstream, oldest first, and repo's current tip.
-// It returns no commit when upstream holds nothing repo lacks, since there is nothing to replay then.
-func replayAhead(repo *gitrepo.Repo, upstream string) (tip string, ahead []string, err error) {
-	tip, err = repo.CurrentSHA()
+// replayAhead returns the commits the checkout at dir holds over upstream, oldest first, and its current tip.
+// It reads through reader.
+// It returns no commit when upstream holds nothing the checkout lacks, since there is nothing to replay then.
+func replayAhead(reader *snapshotReader, dir, upstream string) (tip string, ahead []string, err error) {
+	repo := reader.repo(dir)
+	tip, err = reader.headCommit(dir)
 	if err != nil {
 		return "", nil, err
 	}
@@ -538,7 +543,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 		},
 		narrowed: fabriccore.NarrowedSlugs(ended),
 	}
-	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), snapshotRead(run.read), nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), run.reader(), nil, run.runners(), nil)
 	if err != nil {
 		return snapshot, ReplayOutcome{}, err
 	}
@@ -576,48 +581,49 @@ type replaySteps struct {
 	restoreErr error
 }
 
-// read fills the snapshot.
-func (s *replaySteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		var err error
-		switch field {
-		case fabriccore.FieldReplayAhead:
-			err = s.readAhead()
-		case fabriccore.FieldSeams:
-			snapshot.Seams = suppliedSeams()
-		case fabriccore.FieldFinalizePair:
-			s.readFinalizePair()
-		case fabriccore.FieldFinalizeParent:
-			s.readFinalizeParent()
-		case fabriccore.FieldFinalizePrime:
-			s.readFinalizePrime()
-		case fabriccore.FieldReplayCommits:
-			err = s.readCommits()
-		case fabriccore.FieldReplayBaseline:
-			s.readBaseline()
-		case fabriccore.FieldReplayEnd:
-			s.readEnd()
-		}
-		if err != nil {
-			return err
-		}
-	}
-	snapshot.Replay = s.facts
-	return nil
+// reader returns the reader of the replay's fields, which copies the facts into the snapshot after every read.
+// The three finalize fields are cursors, since the walk over the ended runs asks each of them once per run.
+func (s *replaySteps) reader() *snapshotReader {
+	reader := newSnapshotReader("", nil)
+	reader.field(fabriccore.FieldReplayAhead, func(*fabriccore.Snapshot) error { return s.readAhead(reader) })
+	reader.cursorField(fabriccore.FieldFinalizePair, func(*fabriccore.Snapshot) error {
+		s.readFinalizePair()
+		return nil
+	})
+	reader.cursorField(fabriccore.FieldFinalizeParent, func(*fabriccore.Snapshot) error {
+		s.readFinalizeParent()
+		return nil
+	})
+	reader.cursorField(fabriccore.FieldFinalizePrime, func(*fabriccore.Snapshot) error {
+		s.readFinalizePrime()
+		return nil
+	})
+	reader.field(fabriccore.FieldReplayCommits, func(*fabriccore.Snapshot) error { return s.readCommits(reader) })
+	reader.field(fabriccore.FieldReplayBaseline, func(*fabriccore.Snapshot) error {
+		s.readBaseline(reader)
+		return nil
+	})
+	reader.field(fabriccore.FieldReplayEnd, func(*fabriccore.Snapshot) error {
+		s.readEnd(reader)
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Replay = s.facts })
+	return reader
 }
 
-// readAhead reads the upstream's commit and the commits the upstream lacks.
-func (s *replaySteps) readAhead() error {
-	upstreamSHA, err := s.repo.ResolveSHA(s.facts.Upstream)
+// readAhead reads, through reader, the upstream's commit and the commits the upstream lacks.
+func (s *replaySteps) readAhead(reader *snapshotReader) error {
+	repo := reader.repo(s.dir)
+	upstreamSHA, err := repo.ResolveSHA(s.facts.Upstream)
 	if err != nil {
 		return err
 	}
-	start, ahead, err := replayAhead(s.repo, upstreamSHA)
+	start, ahead, err := replayAhead(reader, s.dir, upstreamSHA)
 	if err != nil {
 		return err
 	}
 	if s.facts.Store == fabriccore.StoreBolt && len(ahead) > 0 {
-		if s.facts.MergeBase, err = s.repo.MergeBase(start, upstreamSHA); err != nil {
+		if s.facts.MergeBase, err = repo.MergeBase(start, upstreamSHA); err != nil {
 			return err
 		}
 	}
@@ -659,9 +665,10 @@ func (s *replaySteps) readFinalizePrime() {
 	check.PrimeRead, check.PrimeFound, check.PrimeRows = true, found, rows
 }
 
-// readCommits reads each commit's detail and what its classification needs.
+// readCommits reads, through reader, each commit's detail and what its classification needs.
 // The run ledger is read only once a commit is found whose every path a replayer claims.
-func (s *replaySteps) readCommits() error {
+func (s *replaySteps) readCommits(reader *snapshotReader) error {
+	repo := reader.repo(s.dir)
 	live := fabriccore.ClassifyReplay(s.facts).Live
 	for _, slug := range s.narrowed {
 		if _, stays := live[slug]; !stays {
@@ -670,7 +677,7 @@ func (s *replaySteps) readCommits() error {
 	}
 	var ledger RunLedger
 	for _, sha := range s.facts.Ahead {
-		detail, err := s.repo.CommitDetail(sha)
+		detail, err := repo.CommitDetail(sha)
 		if err != nil {
 			return err
 		}
@@ -688,10 +695,10 @@ func (s *replaySteps) readCommits() error {
 						return err
 					}
 				}
-				if commit.Parent, err = firstParent(s.repo, sha); err != nil {
+				if commit.Parent, err = firstParent(repo, sha); err != nil {
 					return err
 				}
-				if commit.Runs, err = commitLedgerRuns(s.repo, ledger, sha, commit.Parent, detail.Paths); err != nil {
+				if commit.Runs, err = commitLedgerRuns(repo, ledger, sha, commit.Parent, detail.Paths); err != nil {
 					return err
 				}
 			}
@@ -708,24 +715,24 @@ func (s *replaySteps) readCommits() error {
 	return nil
 }
 
-// readBaseline reads the tip after the picks and the files the worktree already holds changed.
+// readBaseline reads, through reader, the tip after the picks and the files the worktree already holds changed.
 // A failure is kept for the rule, which restores the starting tip.
-func (s *replaySteps) readBaseline() {
+func (s *replaySteps) readBaseline(reader *snapshotReader) {
 	s.facts.BaselineRead = true
-	s.facts.AfterPicks, s.facts.BaselineErr = s.repo.CurrentSHA()
+	s.facts.AfterPicks, s.facts.BaselineErr = reader.headCommit(s.dir)
 	if s.facts.BaselineErr == nil {
-		s.facts.Baseline, s.facts.BaselineErr = s.repo.WorktreeChangedFiles()
+		s.facts.Baseline, s.facts.BaselineErr = reader.repo(s.dir).WorktreeChangedFiles()
 	}
 }
 
-// readEnd records the dropped seed commits and reads the tip the replay ended on.
+// readEnd records the dropped seed commits and reads, through reader, the tip the replay ended on.
 // A failure is kept for the rule, which restores the starting tip.
-func (s *replaySteps) readEnd() {
+func (s *replaySteps) readEnd(reader *snapshotReader) {
 	if seed := fabriccore.ClassifyReplay(s.facts).Seed; len(seed) > 0 {
 		s.rec.Append(fabriclayout.KindCommitsDropped, s.dir, strings.Join(seed, " "))
 	}
 	s.facts.EndRead = true
-	s.facts.End, s.facts.EndErr = s.repo.CurrentSHA()
+	s.facts.End, s.facts.EndErr = reader.headCommit(s.dir)
 }
 
 // commit returns the read commit sha.

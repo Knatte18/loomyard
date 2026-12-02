@@ -296,7 +296,7 @@ func (b *Bolt) fetchForPull() (fetchErr, err error) {
 // It also returns the snapshot the flow ended on.
 func (b *Bolt) runPull(rec *Mutations, fetchErr error) (fabriccore.Snapshot, *lock.FileLock, fabriclayout.BoltSkip, string, error) {
 	run := &boltPullSteps{b: b, rec: rec, repo: gitrepo.New(b.path), fetchErr: fetchErr, facts: fabriccore.BoltPullFacts{Path: b.path}}
-	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), snapshotRead(run.read), run.lock, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.BoltPullRule, fabriccore.BoltPullRule(fabriccore.Snapshot{}), run.reader(), run.lock, run.runners(), nil)
 	var outcome fabriccore.BoltPullOutcome
 	if err == nil {
 		outcome = fabriccore.BoltPullVerdict(snapshot)
@@ -367,52 +367,73 @@ func (s *boltPullSteps) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = pushLock.Release() }, nil
 }
 
-// read fills the snapshot.
+// reader returns the reader of the pull's fields, which copies the facts into the snapshot after every read.
 // A failed read is kept in the facts, so it never ends the rule here.
-func (s *boltPullSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldBoltNamespace:
-			s.facts.NamespaceRead = true
-			_, s.facts.NamespaceErr = originNamespaceAt(s.b.path)
-		case fabriccore.FieldBoltFetch:
-			s.facts.FetchRead, s.facts.FetchErr = true, s.fetchErr
-		case fabriccore.FieldBoltUpstream:
-			s.readUpstream()
-		case fabriccore.FieldBoltSides:
-			s.facts.SidesRead = true
-			s.facts.SidesErr = s.readSides()
-		case fabriccore.FieldBoltEnded:
-			s.facts.EndedRead = true
-			s.facts.EndedErr = s.readEndedCandidates()
-		case fabriccore.FieldEndedTip, fabriccore.FieldEndedHistory:
-			s.facts.EndedErr = readEndedStep(s.repo, s.ledger, field, &s.ended)
-		case fabriccore.FieldBoltHub:
-			s.facts.HubRead = true
-			location, err := hubLocationOfBolt(s.b.path)
-			if err != nil {
-				logger.Warn("fabricengine: the hub of the Bolt checkout could not be resolved, so no run origin ended is set aside", "path", s.b.path, "error", err)
-				continue
-			}
-			s.location = location
-		case fabriccore.FieldBoltBranch:
-			s.facts.BranchRead = true
-			branch, err := s.repo.CurrentBranch()
-			if err != nil {
-				branch = "<branch>"
-			}
-			s.facts.Branch = branch
+// The two fields of the ended-set walk are cursors, since each ask reads the walk's next step.
+func (s *boltPullSteps) reader() *snapshotReader {
+	reader := newSnapshotReader("", nil)
+	reader.field(fabriccore.FieldBoltNamespace, func(*fabriccore.Snapshot) error {
+		s.facts.NamespaceRead = true
+		_, s.facts.NamespaceErr = originNamespaceAt(s.b.path)
+		return nil
+	})
+	reader.field(fabriccore.FieldBoltFetch, func(*fabriccore.Snapshot) error {
+		s.facts.FetchRead, s.facts.FetchErr = true, s.fetchErr
+		return nil
+	})
+	reader.field(fabriccore.FieldBoltUpstream, func(*fabriccore.Snapshot) error {
+		s.readUpstream(reader)
+		return nil
+	})
+	reader.field(fabriccore.FieldBoltSides, func(*fabriccore.Snapshot) error {
+		s.facts.SidesRead = true
+		s.facts.SidesErr = s.readSides(reader)
+		return nil
+	})
+	reader.field(fabriccore.FieldBoltEnded, func(*fabriccore.Snapshot) error {
+		s.facts.EndedRead = true
+		s.facts.EndedErr = s.readEndedCandidates(reader)
+		return nil
+	})
+	readEndedWalk := func(field fabriccore.Field) fieldRead {
+		return func(*fabriccore.Snapshot) error {
+			s.facts.EndedErr = readEndedStep(reader.repo(s.b.path), s.ledger, field, &s.ended)
+			return nil
 		}
 	}
-	snapshot.BoltPull = s.facts
-	snapshot.EndedSet = s.ended
-	return nil
+	reader.cursorField(fabriccore.FieldEndedTip, readEndedWalk(fabriccore.FieldEndedTip))
+	reader.cursorField(fabriccore.FieldEndedHistory, readEndedWalk(fabriccore.FieldEndedHistory))
+	reader.field(fabriccore.FieldBoltHub, func(*fabriccore.Snapshot) error {
+		s.facts.HubRead = true
+		location, err := hubLocationOfBolt(s.b.path)
+		if err != nil {
+			logger.Warn("fabricengine: the hub of the Bolt checkout could not be resolved, so no run origin ended is set aside", "path", s.b.path, "error", err)
+			return nil
+		}
+		s.location = location
+		return nil
+	})
+	reader.field(fabriccore.FieldBoltBranch, func(*fabriccore.Snapshot) error {
+		s.facts.BranchRead = true
+		branch, detached, err := reader.headRef(s.b.path)
+		if err != nil || detached {
+			branch = "<branch>"
+		}
+		s.facts.Branch = branch
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) {
+		snapshot.BoltPull = s.facts
+		snapshot.EndedSet = s.ended
+	})
+	return reader
 }
 
-// readUpstream reads the board branch's upstream; a branch with none is no error.
-func (s *boltPullSteps) readUpstream() {
+// readUpstream reads, through reader, the board branch's upstream; a branch with none is no error.
+// An upstream whose tracking ref is gone is an error, which the pull returns.
+func (s *boltPullSteps) readUpstream(reader *snapshotReader) {
 	s.facts.UpstreamRead = true
-	upstream, err := s.repo.UpstreamSHA()
+	upstream, err := reader.repo(s.b.path).UpstreamSHA()
 	switch {
 	case errors.Is(err, gitrepo.ErrNoUpstream):
 	case err != nil:
@@ -422,28 +443,30 @@ func (s *boltPullSteps) readUpstream() {
 	}
 }
 
-// readSides reads the head and the commits each side lacks.
-func (s *boltPullSteps) readSides() (err error) {
-	if s.facts.Head, err = s.repo.CurrentSHA(); err != nil {
+// readSides reads, through reader, the head and the commits each side lacks.
+func (s *boltPullSteps) readSides(reader *snapshotReader) (err error) {
+	if s.facts.Head, err = reader.headCommit(s.b.path); err != nil {
 		return err
 	}
-	if s.facts.Ahead, err = s.repo.CommitsNotIn(s.facts.Head, s.facts.Upstream); err != nil {
+	repo := reader.repo(s.b.path)
+	if s.facts.Ahead, err = repo.CommitsNotIn(s.facts.Head, s.facts.Upstream); err != nil {
 		return err
 	}
-	s.facts.Behind, err = s.repo.CommitsNotIn(s.facts.Upstream, s.facts.Head)
+	s.facts.Behind, err = repo.CommitsNotIn(s.facts.Upstream, s.facts.Head)
 	return err
 }
 
-// readEndedCandidates reads the runs the local commits change, with origin's Bolt tip.
-func (s *boltPullSteps) readEndedCandidates() error {
-	slugs, created, err := localLedgerRuns(s.repo, s.facts.Head, s.facts.Ahead)
+// readEndedCandidates reads, through reader, the runs the local commits change, with origin's Bolt tip.
+func (s *boltPullSteps) readEndedCandidates(reader *snapshotReader) error {
+	repo := reader.repo(s.b.path)
+	slugs, created, err := localLedgerRuns(repo, s.facts.Head, s.facts.Ahead)
 	if err != nil || len(slugs) == 0 {
 		return err
 	}
 	if s.ledger, _, err = runLedger(); err != nil {
 		return err
 	}
-	tip, err := s.repo.ResolveSHA(s.facts.Upstream)
+	tip, err := repo.ResolveSHA(s.facts.Upstream)
 	if err != nil {
 		return fmt.Errorf("read the ended set: %w", err)
 	}

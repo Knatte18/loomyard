@@ -265,7 +265,7 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 	var err error
 	switch {
 	case r.job.RecordsHold != "":
-		tip, err = heldCeiling(root, r.job.RecordsHold)
+		tip, err = r.reads.heldCeiling(root, r.job.RecordsHold)
 	case tip == "":
 		tip, err = localOrFetchedBranchTip(r.reads, root, branch)
 	}

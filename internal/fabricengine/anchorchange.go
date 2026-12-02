@@ -433,7 +433,7 @@ func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 	}
 	var last error
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, snapshotRead(c.read), nil, keepingLastError(&last, c.runners(rec)), nil)
+	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.reader(), nil, keepingLastError(&last, c.runners(rec)), nil)
 	c.applySnapshot = snapshot
 	return cmp.Or(err, last)
 }
@@ -464,7 +464,7 @@ func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 	}
 
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, snapshotRead(c.read), takeLock, runners, nil)
+	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.reader(), takeLock, runners, nil)
 	c.applySnapshot = snapshot
 	if lockFailed {
 		return false, c.rollback(rec, err)
@@ -504,25 +504,27 @@ func (c *AnchorChange) lockWeft() (func(), error) {
 	return func() { _ = writeLock.Release() }, nil
 }
 
-// read fills the snapshot of the change from its facts.
-// A read under the lock also looks for the `.lym` directories again, since the actions before it may have moved them.
-func (c *AnchorChange) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	if phase == fabriccore.PhaseUnderLock {
-		c.recordLymDirs()
-	}
-	for _, field := range fields {
-		if field != fabriccore.FieldAnchorUpstream {
-			return fmt.Errorf("fabricengine: an anchor change read has no field %q", field)
-		}
+// reader returns the reader of the change's fields, which copies the facts into the snapshot after every read.
+// Every read and reread under the lock also looks for the `.lym` directories again.
+// The actions before it may have moved them.
+func (c *AnchorChange) reader() *snapshotReader {
+	reader := newSnapshotReader(c.pair.HubPath, nil)
+	reader.field(fabriccore.FieldAnchorUpstream, func(*fabriccore.Snapshot) error {
 		// The failure is a fact, so that the rule lists the undo for it.
-		upstream, hasUpstream, err := upstreamSHAAt(c.weftPath)
+		upstream, hasUpstream, err := reader.upstream(c.weftPath)
 		if !hasUpstream {
 			upstream = ""
 		}
 		c.facts.UpstreamFetchRead, c.facts.FetchedUpstream, c.facts.FetchedUpstreamErr = true, upstream, err
-	}
-	snapshot.AnchorChange = c.facts
-	return nil
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) {
+		if reader.phase == fabriccore.PhaseUnderLock {
+			c.recordLymDirs()
+		}
+		snapshot.AnchorChange = c.facts
+	})
+	return reader
 }
 
 // runners returns the runner of every action kind an anchor change lists.
@@ -603,7 +605,7 @@ func (c *AnchorChange) rollback(rec *Mutations, cause error) error {
 	c.recordLymDirs()
 	undo := fabriccore.AnchorRollback(fabriccore.Snapshot{AnchorChange: c.facts})
 	done := func(fabriccore.Snapshot) fabriccore.Answer { return fabriccore.Answer{} }
-	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, snapshotRead(c.read), nil, c.runners(rec), nil)
+	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, c.reader(), nil, c.runners(rec), nil)
 	if err != nil {
 		return errors.Join(cause, err)
 	}
@@ -637,7 +639,7 @@ func (c *AnchorChange) undoError(cause error, undo []fabriccore.Outcome) error {
 func (c *AnchorChange) wireAtTarget(rec *Mutations) error {
 	var last error
 	start := fabriccore.AnchorWireRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	_, err := runRule(fabriccore.AnchorWireRule, start, snapshotRead(c.read), nil, keepingLastError(&last, c.runners(rec)), nil)
+	_, err := runRule(fabriccore.AnchorWireRule, start, c.reader(), nil, keepingLastError(&last, c.runners(rec)), nil)
 	return cmp.Or(err, last)
 }
 

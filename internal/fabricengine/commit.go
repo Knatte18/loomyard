@@ -7,11 +7,13 @@
 package fabricengine
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -187,7 +189,7 @@ func (f *Fabric) runCommit(files []string, msg string, snapshotTags []string, tr
 		Read: map[fabriccore.Field]bool{},
 	}}
 	start := fabriccore.CommitRule(fabriccore.Snapshot{Commit: steps.facts})
-	snapshot, err := runRule(fabriccore.CommitRule, start, snapshotRead(steps.read), steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
+	snapshot, err := runRule(fabriccore.CommitRule, start, steps.reader(), steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
 	return steps, snapshot, err
 }
 
@@ -207,23 +209,24 @@ func (s *commitSteps) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = writeLock.Release() }, nil
 }
 
-// read fills the snapshot of a commit, keeping each read's error in the facts.
-func (s *commitSteps) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldCommitPaths:
-			s.facts.PathsErr = s.readPaths()
-		case fabriccore.FieldCommitSecrets:
-			s.facts.SecretsErr = s.readSecrets()
-		case fabriccore.FieldCommitWarpHead:
-			s.readWarpHead()
-		default:
-			return fmt.Errorf("fabricengine: a commit read has no field %q", field)
-		}
-		s.facts.Read[field] = true
+// reader returns the reader of the commit's fields.
+// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+func (s *commitSteps) reader() *snapshotReader {
+	reader := newSnapshotReader("", nil)
+	reads := map[fabriccore.Field]func(){
+		fabriccore.FieldCommitPaths:    func() { s.facts.PathsErr = s.readPaths() },
+		fabriccore.FieldCommitSecrets:  func() { s.facts.SecretsErr = s.readSecrets() },
+		fabriccore.FieldCommitWarpHead: func() { s.readWarpHead(reader) },
 	}
-	snapshot.Commit = s.facts
-	return nil
+	for field, read := range reads {
+		reader.field(field, func(*fabriccore.Snapshot) error {
+			read()
+			s.facts.Read[field] = true
+			return nil
+		})
+	}
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Commit = s.facts })
+	return reader
 }
 
 // readPaths loads the config, builds the push request and classifies the files.
@@ -271,14 +274,18 @@ func (s *commitSteps) readSecrets() error {
 	return nil
 }
 
-// readWarpHead reads the warp HEAD and whether it is unborn.
-func (s *commitSteps) readWarpHead() {
-	sha, unborn, err := s.f.warpHeadSHA()
-	if err != nil {
+// readWarpHead reads, through reader, the warp HEAD and whether it is unborn.
+// An unborn HEAD is no error.
+func (s *commitSteps) readWarpHead(reader *snapshotReader) {
+	sha, err := reader.headCommit(s.f.warpPath)
+	switch {
+	case errors.Is(err, gitrepo.ErrNoCommits):
+		s.facts.WarpHead, s.facts.WarpUnborn = "", true
+	case err != nil:
 		s.facts.WarpHeadErr = fmt.Errorf("fabricengine: warp CurrentSHA: %w", err)
-		return
+	default:
+		s.facts.WarpHead, s.facts.WarpUnborn = sha, false
 	}
-	s.facts.WarpHead, s.facts.WarpUnborn = sha, unborn
 }
 
 // runners returns the runner of each action a commit lists.

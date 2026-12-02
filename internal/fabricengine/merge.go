@@ -131,7 +131,7 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	if verb == fabriclayout.MergeVerbMergeIn {
 		rule = fabriccore.MergeInRule
 	}
-	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), snapshotRead(run.read), run.lock, keepingLastError(&run.last, run.runners()), nil)
+	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), run.reader(), run.lock, keepingLastError(&run.last, run.runners()), nil)
 	if err == nil {
 		if lastFailed(snapshot) {
 			err = run.last
@@ -195,171 +195,244 @@ func (m *mergeRun) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = fileLock.Release() }, nil
 }
 
-// read fills the snapshot of a merge.
-// Under the lock every part is read again, so a read made before the wait never decides what is mutated.
-func (m *mergeRun) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	pair := &m.facts.Early
-	if phase == fabriccore.PhaseUnderLock {
-		pair = &m.facts.Locked
-	}
-	for _, field := range fields {
-		if err := m.readField(field, pair); err != nil {
-			return err
+// reader returns the reader of the merge's fields, which copies the facts into the snapshot after every read.
+// A field of the pair's own state is read into the pair of the phase being read:
+// the early one before the write lock, and the locked one under it,
+// so a read made before the wait never decides what is mutated.
+// The conclude and the lost-merge probes are cursors, since each ask of one reads the next answer a judgement needs.
+func (m *mergeRun) reader() *snapshotReader {
+	reader := newSnapshotReader("", nil)
+	pair := func() *fabriccore.MergePairFacts {
+		if reader.phase == fabriccore.PhaseUnderLock {
+			return &m.facts.Locked
 		}
+		return &m.facts.Early
 	}
-	snapshot.Merge = m.facts
+	reads := map[fabriccore.Field]func() error{
+		fabriccore.FieldMergeGeometry:      m.readGeometry,
+		fabriccore.FieldMergeRecord:        func() error { return m.readRecord(pair()) },
+		fabriccore.FieldMergeForeign:       func() error { return m.readForeign(pair()) },
+		fabriccore.FieldMergeDirty:         func() error { return m.readDirty(reader, pair()) },
+		fabriccore.FieldMergeGuards:        func() error { return m.readGuards(reader) },
+		fabriccore.FieldMergeUpToDate:      func() error { return m.readUpToDate(reader) },
+		fabriccore.FieldMergeFetch:         func() error { return wrapMergeSyncRead(m.fetchForSync(reader)) },
+		fabriccore.FieldMergeSync:          func() error { return wrapMergeSyncRead(m.readSync(reader)) },
+		fabriccore.FieldMergeStarts:        func() error { return m.readStarts(reader) },
+		fabriccore.FieldMergeAttempt:       m.readAttempt,
+		fabriccore.FieldMergeConflicts:     m.readConflicts,
+		fabriccore.FieldMergeHeads:         func() error { return m.readHeads(reader) },
+		fabriccore.FieldMergeBothConflicts: m.readBothConflicts,
+		fabriccore.FieldMergeRemaining: func() error {
+			m.facts.RemainingRead = true
+			m.facts.Remaining = m.f.unifiedRemainingConflicts(m.facts.CodeConflicts, m.facts.RecordsConflicts)
+			return nil
+		},
+	}
+	for field, read := range reads {
+		reader.field(field, func(*fabriccore.Snapshot) error { return read() })
+	}
+	cursors := map[fabriccore.Field]func() error{
+		fabriccore.FieldMergeConclude:      func() error { return m.readConclude(reader) },
+		fabriccore.FieldMergeRecorded:      func() error { return m.readRecorded(reader) },
+		fabriccore.FieldMergeLanded:        func() error { return m.readLanded(reader) },
+		fabriccore.FieldMergeRecordsLanded: func() error { return m.readRecordsLanded(reader) },
+	}
+	for field, read := range cursors {
+		reader.cursorField(field, func(*fabriccore.Snapshot) error { return read() })
+	}
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Merge = m.facts })
+	return reader
+}
+
+// readGeometry reads the anchor and the wired names that map a conflicted path.
+func (m *mergeRun) readGeometry() error {
+	warpPath := m.f.warpPath
+	l, err := lymcwd.ResolveWorktree(warpPath)
+	if err != nil {
+		return fmt.Errorf("fabricengine: resolve layout for %s: %w", warpPath, err)
+	}
+	anchorRel, wiredNames, err := resolveMergeGeometry(l)
+	if err != nil {
+		return fmt.Errorf("fabricengine: resolve merge geometry for %s: %w", warpPath, err)
+	}
+	m.facts.GeometryRead, m.facts.AnchorRel, m.facts.WiredNames = true, anchorRel, wiredNames
 	return nil
 }
 
-// readField reads one part of a merge, the pair's own state into pair.
-func (m *mergeRun) readField(field fabriccore.Field, pair *fabriccore.MergePairFacts) error {
-	f := m.f
-	switch field {
-	case fabriccore.FieldMergeGeometry:
-		l, err := lymcwd.ResolveWorktree(f.warpPath)
-		if err != nil {
-			return fmt.Errorf("fabricengine: resolve layout for %s: %w", f.warpPath, err)
-		}
-		anchorRel, wiredNames, err := resolveMergeGeometry(l)
-		if err != nil {
-			return fmt.Errorf("fabricengine: resolve merge geometry for %s: %w", f.warpPath, err)
-		}
-		m.facts.GeometryRead, m.facts.AnchorRel, m.facts.WiredNames = true, anchorRel, wiredNames
-	case fabriccore.FieldMergeRecord:
-		record, err := f.loadMergeState()
-		if err != nil {
-			return err
-		}
-		pair.RecordRead, pair.Record = true, record
-	case fabriccore.FieldMergeForeign:
-		probes, err := f.readForeignProbes()
-		if err != nil {
-			return err
-		}
-		pair.ForeignRead, pair.Foreign = true, probes
-	case fabriccore.FieldMergeDirty:
-		_, paths, err := pairDirtyReason(f)
-		if err != nil {
-			return err
-		}
-		pair.DirtyRead, pair.DirtyPaths = true, paths
-	case fabriccore.FieldMergeGuards:
-		return m.readGuards()
-	case fabriccore.FieldMergeUpToDate:
-		head := m.facts.CodeStart
-		if !m.facts.StartsRead {
-			var err error
-			if head, err = f.code.CurrentSHA(); err != nil {
-				return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-			}
-		}
-		upToDate, err := f.code.IsAncestor(m.facts.CodeSource, head)
-		if err != nil {
-			return fmt.Errorf("fabricengine: classify merge source: %w", err)
-		}
-		m.facts.UpToDate = &upToDate
-	case fabriccore.FieldMergeFetch:
-		if err := m.fetchForSync(); err != nil {
-			return wrapMergeSyncError(err)
-		}
-	case fabriccore.FieldMergeSync:
-		if err := m.readSync(); err != nil {
-			return wrapMergeSyncError(err)
-		}
-	case fabriccore.FieldMergeStarts:
-		codeStart, err := f.code.CurrentSHA()
-		if err != nil {
+// readRecord reads the pair's merge record into pair.
+func (m *mergeRun) readRecord(pair *fabriccore.MergePairFacts) error {
+	record, err := m.f.loadMergeState()
+	if err != nil {
+		return err
+	}
+	pair.RecordRead, pair.Record = true, record
+	return nil
+}
+
+// readForeign reads the git-level merge state of both sides into pair.
+func (m *mergeRun) readForeign(pair *fabriccore.MergePairFacts) error {
+	probes, err := m.f.readForeignProbes()
+	if err != nil {
+		return err
+	}
+	pair.ForeignRead, pair.Foreign = true, probes
+	return nil
+}
+
+// readDirty reads, through reader, the code checkout's tracked dirty paths into pair.
+func (m *mergeRun) readDirty(reader *snapshotReader, pair *fabriccore.MergePairFacts) error {
+	_, paths, err := pairDirtyReasonThrough(reader, m.f)
+	if err != nil {
+		return err
+	}
+	pair.DirtyRead, pair.DirtyPaths = true, paths
+	return nil
+}
+
+// readUpToDate reads, through reader, whether the code side already holds its source.
+// The head is the one read before the merge, or the checkout's own when none was read yet.
+func (m *mergeRun) readUpToDate(reader *snapshotReader) error {
+	head := m.facts.CodeStart
+	if !m.facts.StartsRead {
+		var err error
+		if head, err = reader.headCommit(m.f.warpPath); err != nil {
 			return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
 		}
-		recordsStart, err := f.records.CurrentSHA()
-		if err != nil {
-			return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
-		}
-		m.facts.StartsRead, m.facts.CodeStart, m.facts.RecordsStart = true, codeStart, recordsStart
-		m.facts.StartedAt = time.Now()
-	case fabriccore.FieldMergeAttempt:
-		m.facts.Attempt = m.attempt
-	case fabriccore.FieldMergeConflicts:
-		conflicts, err := f.code.ConflictedFiles()
-		if err != nil {
-			return err
-		}
-		m.facts.ConflictsRead, m.facts.CodeConflicts = true, conflicts
-	case fabriccore.FieldMergeConclude:
-		m.facts.Concluded = m.concluded
-		side := &m.facts.Conclude
-		// A continue concludes the recorded merge; a merge, which holds no record at its recheck, its own attempt.
-		if record := m.facts.Locked.Record; record != nil {
-			*side = record.CodeSide(*side)
-		} else {
-			side.Start, side.Source, side.Squash = m.facts.CodeStart, m.facts.CodeSource, m.facts.Squash
-		}
-		if _, _, ask := fabriccore.JudgeConcludeAdoption(*side); ask != fabriccore.MergeAskNone {
-			return readConcludeAnswer(f.code, ask, side)
-		}
-	case fabriccore.FieldMergeHeads:
-		wrap := func(err error) error {
-			if m.facts.Verb == fabriccore.MergeVerbContinue {
-				return fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
-			}
-			return err
-		}
-		codeHead, err := f.code.CurrentSHA()
-		if err != nil {
-			return wrap(err)
-		}
-		recordsHead, err := f.records.CurrentSHA()
-		if err != nil {
-			return wrap(err)
-		}
-		m.facts.HeadsRead, m.facts.CodeHead, m.facts.RecordsHead = true, codeHead, recordsHead
-	case fabriccore.FieldMergeBothConflicts:
-		wrap := func(err error) error {
-			if m.facts.Verb == fabriccore.MergeVerbStageResolved {
-				return fmt.Errorf("fabricengine: read conflicted files: %w", err)
-			}
-			return err
-		}
-		code, err := f.code.ConflictedFiles()
-		if err != nil {
-			return wrap(err)
-		}
-		records, err := f.records.ConflictedFiles()
-		if err != nil {
-			return wrap(err)
-		}
-		m.facts.ConflictsRead, m.facts.CodeConflicts, m.facts.RecordsConflicts = true, code, records
-	case fabriccore.FieldMergeRemaining:
-		m.facts.RemainingRead = true
-		m.facts.Remaining = f.unifiedRemainingConflicts(m.facts.CodeConflicts, m.facts.RecordsConflicts)
-	case fabriccore.FieldMergeRecorded:
-		m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
-		_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
-		return readRecordedMergeAnswer(f.code, f.warpPath, ask, &m.facts.Recorded)
-	case fabriccore.FieldMergeLanded:
-		m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
-		_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
-		return readConcludeAnswer(f.code, ask, &m.facts.Conclude)
-	case fabriccore.FieldMergeRecordsLanded:
-		m.facts.RecordsConclude = m.facts.Locked.Record.RecordsSide(m.facts.RecordsConclude)
-		_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.RecordsConclude)
-		return readConcludeAnswer(f.records, ask, &m.facts.RecordsConclude)
-	default:
-		return fmt.Errorf("fabricengine: a merge reads no %q", field)
+	}
+	upToDate, err := m.f.code.IsAncestor(m.facts.CodeSource, head)
+	if err != nil {
+		return fmt.Errorf("fabricengine: classify merge source: %w", err)
+	}
+	m.facts.UpToDate = &upToDate
+	return nil
+}
+
+// readStarts reads, through reader, both sides' heads before the merge, and the time they were read.
+func (m *mergeRun) readStarts(reader *snapshotReader) error {
+	codeStart, err := reader.headCommit(m.f.warpPath)
+	if err != nil {
+		return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
+	}
+	recordsStart, err := reader.headCommit(m.f.weftPath)
+	if err != nil {
+		return fmt.Errorf("fabricengine: resolve checkout HEAD: %w", err)
+	}
+	m.facts.StartsRead, m.facts.CodeStart, m.facts.RecordsStart = true, codeStart, recordsStart
+	m.facts.StartedAt = time.Now()
+	return nil
+}
+
+// readAttempt reads what the merge start ended in.
+func (m *mergeRun) readAttempt() error {
+	m.facts.Attempt = m.attempt
+	return nil
+}
+
+// wrapMergeSyncRead adds the sync-step context to the error of a sync read, and passes nil through.
+func wrapMergeSyncRead(err error) error {
+	if err == nil {
+		return nil
+	}
+	return wrapMergeSyncError(err)
+}
+
+// readConflicts reads the code side's conflicted paths.
+func (m *mergeRun) readConflicts() error {
+	conflicts, err := m.f.code.ConflictedFiles()
+	if err != nil {
+		return err
+	}
+	m.facts.ConflictsRead, m.facts.CodeConflicts = true, conflicts
+	return nil
+}
+
+// readConclude reads, through reader, the next answer the code side's conclude needs, and the commit a conclude made.
+func (m *mergeRun) readConclude(reader *snapshotReader) error {
+	m.facts.Concluded = m.concluded
+	side := &m.facts.Conclude
+	// A continue concludes the recorded merge; a merge, which holds no record at its recheck, its own attempt.
+	if record := m.facts.Locked.Record; record != nil {
+		*side = record.CodeSide(*side)
+	} else {
+		side.Start, side.Source, side.Squash = m.facts.CodeStart, m.facts.CodeSource, m.facts.Squash
+	}
+	if _, _, ask := fabriccore.JudgeConcludeAdoption(*side); ask != fabriccore.MergeAskNone {
+		return readConcludeAnswer(reader, m.f.warpPath, ask, side)
 	}
 	return nil
 }
 
-// readGuards reads the head's attachment first and the source commits last.
+// readHeads reads, through reader, both sides' heads after the conclude.
+func (m *mergeRun) readHeads(reader *snapshotReader) error {
+	wrap := func(err error) error {
+		if m.facts.Verb == fabriccore.MergeVerbContinue {
+			return fmt.Errorf("fabricengine: resolve checkout HEAD after merge: %w", err)
+		}
+		return err
+	}
+	codeHead, err := reader.headCommit(m.f.warpPath)
+	if err != nil {
+		return wrap(err)
+	}
+	recordsHead, err := reader.headCommit(m.f.weftPath)
+	if err != nil {
+		return wrap(err)
+	}
+	m.facts.HeadsRead, m.facts.CodeHead, m.facts.RecordsHead = true, codeHead, recordsHead
+	return nil
+}
+
+// readBothConflicts reads the conflicted paths of both sides.
+func (m *mergeRun) readBothConflicts() error {
+	wrap := func(err error) error {
+		if m.facts.Verb == fabriccore.MergeVerbStageResolved {
+			return fmt.Errorf("fabricengine: read conflicted files: %w", err)
+		}
+		return err
+	}
+	code, err := m.f.code.ConflictedFiles()
+	if err != nil {
+		return wrap(err)
+	}
+	records, err := m.f.records.ConflictedFiles()
+	if err != nil {
+		return wrap(err)
+	}
+	m.facts.ConflictsRead, m.facts.CodeConflicts, m.facts.RecordsConflicts = true, code, records
+	return nil
+}
+
+// readRecorded reads, through reader, the next answer the check for a lost recorded merge needs.
+func (m *mergeRun) readRecorded(reader *snapshotReader) error {
+	m.facts.Recorded = m.facts.Locked.Record.CodeSide(m.facts.Recorded)
+	_, ask := fabriccore.JudgeRecordedMergeGone(m.facts.Recorded)
+	return readRecordedMergeAnswer(reader, m.f.warpPath, ask, &m.facts.Recorded)
+}
+
+// readLanded reads, through reader, the next answer of the code side that the check for a landed conclude needs.
+func (m *mergeRun) readLanded(reader *snapshotReader) error {
+	m.facts.Conclude = m.facts.Locked.Record.CodeSide(m.facts.Conclude)
+	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.Conclude)
+	return readConcludeAnswer(reader, m.f.warpPath, ask, &m.facts.Conclude)
+}
+
+// readRecordsLanded reads, through reader, the same answer of the records side.
+func (m *mergeRun) readRecordsLanded(reader *snapshotReader) error {
+	m.facts.RecordsConclude = m.facts.Locked.Record.RecordsSide(m.facts.RecordsConclude)
+	_, ask := fabriccore.ConcludeMayHaveLanded(m.facts.RecordsConclude)
+	return readConcludeAnswer(reader, m.f.weftPath, ask, &m.facts.RecordsConclude)
+}
+
+// readGuards reads, through reader, the head's attachment first and the source commits last.
 // A merge into a target reads the pre-fetch sync state between the two.
-func (m *mergeRun) readGuards() error {
+func (m *mergeRun) readGuards(reader *snapshotReader) error {
 	f := m.f
-	detached, err := detachedHeadReason(f)
+	detached, err := detachedHeadReasonThrough(reader, f)
 	if err != nil {
 		return err
 	}
 	if m.facts.Verb == fabriclayout.MergeVerbMerge {
-		notSynced, err := sideNotSyncedToUpstream(f.code, f.warpPath)
+		notSynced, err := sideNotSyncedToUpstream(reader, f.warpPath)
 		if err != nil {
 			return err
 		}
@@ -380,12 +453,12 @@ func (m *mergeRun) readGuards() error {
 	return nil
 }
 
-// fetchForSync fetches the code checkout's upstream, best-effort.
+// fetchForSync fetches the code checkout's upstream, best-effort, resolving the upstream through reader.
 // A checkout with no upstream is not fetched.
 // A fetch failure is logged and never fails the read.
-func (m *mergeRun) fetchForSync() error {
+func (m *mergeRun) fetchForSync(reader *snapshotReader) error {
 	f := m.f
-	_, hasUpstream, err := upstreamSHAAt(f.warpPath)
+	_, hasUpstream, err := reader.upstream(f.warpPath)
 	if err != nil {
 		return err
 	}
@@ -398,14 +471,14 @@ func (m *mergeRun) fetchForSync() error {
 	return nil
 }
 
-// readSync classes the code checkout against its upstream as last fetched.
-func (m *mergeRun) readSync() error {
+// readSync classes the code checkout against its upstream as last fetched, resolving the upstream through reader.
+func (m *mergeRun) readSync(reader *snapshotReader) error {
 	f := m.f
-	upstream, hasUpstream, err := upstreamSHAAt(f.warpPath)
+	upstream, hasUpstream, err := reader.upstream(f.warpPath)
 	if err != nil {
 		return err
 	}
-	class, err := readSyncClass(f.code, f.warpPath, fabriccore.SyncFacts{Fetched: true, HasUpstream: hasUpstream, Upstream: upstream})
+	class, err := readSyncClass(reader.repo(f.warpPath), f.warpPath, fabriccore.SyncFacts{Fetched: true, HasUpstream: hasUpstream, Upstream: upstream})
 	if err != nil {
 		return err
 	}

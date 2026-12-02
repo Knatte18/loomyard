@@ -41,20 +41,28 @@ const (
 //
 // pathspec, when given, limits the probe to the paths it matches, relative to dir.
 func worktreeDirty(scope dirtyScope, dir string, pathspec ...string) (dirty bool, detail string, err error) {
-	untracked := gitrepo.UntrackedDefault
-	if scope == scopeTracked {
-		untracked = gitrepo.UntrackedNone
-	}
-	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: untracked, Pathspec: pathspec})
+	entries, err := gitrepo.New(dir).Status(gitrepo.StatusQuery{Untracked: scope.untrackedMode(), Pathspec: pathspec})
 	if err != nil {
 		return false, "", fmt.Errorf("check for uncommitted changes in %s: %w", dir, err)
 	}
+	return len(entries) > 0, statusListing(entries), nil
+}
 
+// untrackedMode returns the untracked mode of a status read within scope.
+func (scope dirtyScope) untrackedMode() gitrepo.UntrackedMode {
+	if scope == scopeTracked {
+		return gitrepo.UntrackedNone
+	}
+	return gitrepo.UntrackedDefault
+}
+
+// statusListing renders entries as the trimmed listing of the changed paths, one per line.
+func statusListing(entries []gitrepo.StatusEntry) string {
 	lines := make([]string, len(entries))
 	for i, entry := range entries {
 		lines[i] = entry.String()
 	}
-	return len(entries) > 0, strings.TrimSpace(strings.Join(lines, "\n")), nil
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // trackedDirtyPaths returns the tracked uncommitted paths of the checkout at dir, as absolute paths under dir.

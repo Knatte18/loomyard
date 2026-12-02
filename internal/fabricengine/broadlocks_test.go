@@ -5,6 +5,7 @@
 package fabricengine_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,15 +60,48 @@ func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
 // TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited holds the records write lock while MergeIn waits on it.
 // MergeIn reads both sides' starts before the lock and again under it.
 // A commit landed on each side during the wait must be the recorded start, or an abort of the merge resets through it.
+// MergeIn also reads the code checkout's dirt before the lock and again under it,
+// so a tracked change made during a wait is refused, and the merge leaves HEAD and the change as they were.
 func TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
 
 	h := newBroadHub(t)
 	f := hubforge.OpenFabric(t, h)
-	setupConflictingDivergence(t, h.PrimeWorktree(), "feature", "clash.txt")
+	prime := h.PrimeWorktree()
+	setupConflictingDivergence(t, prime, "feature", "clash.txt")
 	commitOnBranch(t, h.PrimeRecords(), "feature-weft", "_lym/clean.txt", "clean\n", "weft: clean branch")
+
 	release, held, err := fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
+	if err != nil || !held {
+		t.Fatalf("HoldRecordsWriteLock() = (held %v, %v); want the lock held", held, err)
+	}
+	refusedAt := refAt(t, prime, "HEAD")
+	refusedFinish := parkOnHeldLock(t, fabricengine.WeftWriteLockPathForTest(t, f), release, func() error {
+		_, mergeErr := traced(t, "MergeIn", func() (fabriclayout.MergeResult, error) { return f.MergeIn("feature") })
+		return mergeErr
+	})
+	clashPath := filepath.Join(prime, "clash.txt")
+	const changed = "changed while merge-in waited\n"
+	if err := os.WriteFile(clashPath, []byte(changed), 0o644); err != nil {
+		t.Fatalf("change clash.txt: %v", err)
+	}
+	refusal := refusedFinish()
+	var guard *fabricengine.MergeGuardError
+	if !errors.As(refusal, &guard) || !guard.WorktreeDirty() {
+		t.Fatalf("MergeIn(feature) over a change made during the wait error = %v; want a guard refusal over the dirty worktree", refusal)
+	}
+	if got := refAt(t, prime, "HEAD"); got != refusedAt {
+		t.Errorf("prime HEAD = %s after the refused merge; want it unmoved at %s", got, refusedAt)
+	}
+	if got, err := os.ReadFile(clashPath); err != nil || string(got) != changed {
+		t.Errorf("clash.txt after the refused merge = %q, %v; want the change made during the wait", got, err)
+	}
+	if err := os.WriteFile(clashPath, []byte("current content\n"), 0o644); err != nil {
+		t.Fatalf("restore clash.txt: %v", err)
+	}
+
+	release, held, err = fabricengine.HoldRecordsWriteLock(h.PrimeRecords(), time.Minute)
 	if err != nil || !held {
 		t.Fatalf("HoldRecordsWriteLock() = (held %v, %v); want the lock held", held, err)
 	}

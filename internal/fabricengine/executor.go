@@ -15,34 +15,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
-// fieldReader reads the fields a rule asks for.
-// A read that fails for a field a rule may decide on returns a *fieldReadError, or several of them joined.
-// Any other error ends the rule as it stands.
-type fieldReader interface {
-	// begin starts a rule run.
-	begin()
-	// read reads the fields a phase request names.
-	read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
-	// reread reads again the fields an action list's answer names once the list ends.
-	reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
-}
-
-// snapshotRead reads the named fields of phase into snapshot, on every ask and every reread alike.
-type snapshotRead func(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
-
-// begin implements fieldReader and does nothing.
-func (f snapshotRead) begin() {}
-
-// read implements fieldReader by calling f.
-func (f snapshotRead) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	return f(phase, fields, snapshot)
-}
-
-// reread implements fieldReader by calling f.
-func (f snapshotRead) reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	return f(phase, fields, snapshot)
-}
-
 // actionRunner runs one action of the kind it is registered for.
 type actionRunner func(action fabriccore.Action) error
 
@@ -99,7 +71,7 @@ func (e *fieldReadError) Unwrap() error {
 func runRule(
 	rule fabriccore.Rule,
 	start fabriccore.Answer,
-	reader fieldReader,
+	reader *snapshotReader,
 	lock func(phase fabriccore.Phase) (release func(), err error),
 	runners map[fabriccore.ActionKind]actionRunner,
 	sleep func(time.Duration),

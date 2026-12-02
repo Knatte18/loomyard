@@ -1,4 +1,5 @@
-// pusherreads.go holds the local reads that judge whether a worktree's commits still owe origin a push.
+// snapshotpushowed.go holds the snapshot reader's local reads that judge whether a worktree still owes origin a push,
+// and the exported reads built on them.
 // Each reads only local refs and makes no network call.
 
 package fabricengine
@@ -31,13 +32,13 @@ type localBranch struct {
 	upstreamTip string
 }
 
-// readLocalBranch reads the checked-out branch of the worktree at path against its tracking ref.
+// localBranch reads the checked-out branch of the worktree at path against its tracking ref.
 // A code worktree with a detach marker is read at the marker's branch, whatever its HEAD holds.
 // It also reads the one ancestry answer question asks for.
 // ceiling is the commit askCeiling asks about, and empty for the other questions.
 // The ancestry is read only of a tracked upstream.
-func readLocalBranch(path string, question branchQuestion, ceiling string) (localBranch, error) {
-	branch := localBranch{repo: gitrepo.New(path)}
+func (r *snapshotReader) localBranch(path string, question branchQuestion, ceiling string) (localBranch, error) {
+	branch := localBranch{repo: r.repo(path)}
 	branch.Upstream, branch.Ceiling = fabriccore.PushUpstreamNone, ceiling
 	l, marked, stands, err := markedWorktree(path)
 	if err != nil {
@@ -47,7 +48,7 @@ func readLocalBranch(path string, question branchQuestion, ceiling string) (loca
 	if stands {
 		tip, err = markedBranchTip(l, marked)
 	} else {
-		tip, err = branch.repo.CurrentSHA()
+		tip, err = r.headCommit(path)
 	}
 	if errors.Is(err, gitrepo.ErrNoCommits) {
 		return branch, nil
@@ -116,8 +117,8 @@ func upstreamStateOf(err error) (state fabriccore.PushUpstream, readErr error) {
 
 // heldCeiling returns the first parent of the held commit hold in the repository at path.
 // It is the newest commit a push may send while hold is held.
-func heldCeiling(path, hold string) (string, error) {
-	parents, err := gitrepo.New(path).CommitParents(hold)
+func (r *snapshotReader) heldCeiling(path, hold string) (string, error) {
+	parents, err := r.repo(path).CommitParents(hold)
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: read the held commit %s: %w", hold, err)
 	}
@@ -127,6 +128,18 @@ func heldCeiling(path, hold string) (string, error) {
 	return parents[0], nil
 }
 
+// checkedOutBranch returns the branch checked out in the worktree at dir; a detached HEAD is an error.
+func (r *snapshotReader) checkedOutBranch(dir string) (string, error) {
+	branch, detached, err := r.headRef(dir)
+	if err != nil {
+		return "", err
+	}
+	if detached {
+		return "", fmt.Errorf("HEAD of %s is detached, not on a branch", dir)
+	}
+	return branch, nil
+}
+
 // RunCommitsAhead reports whether the worktree l holds commits origin lacks, reading local refs only.
 // l is the hub's prime or a task pair's code worktree, and its records worktree is the one RecordsWorktree names.
 // The prime is ahead when its records branch is, since its code branch is the operator's.
@@ -134,6 +147,7 @@ func heldCeiling(path, hold string) (string, error) {
 // A records commit of the pair's run may be held back from every push.
 // The records branch then counts only up to that commit's first parent.
 func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
+	reader := newSnapshotReader(l.HubPath, nil)
 	prime, err := IsPrimeWorktree(l)
 	if err != nil {
 		return false, err
@@ -146,12 +160,12 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 		}
 		if held {
 			question = askCeiling
-			if ceiling, err = heldCeiling(RecordsWorktree(l), hold); err != nil {
+			if ceiling, err = reader.heldCeiling(RecordsWorktree(l), hold); err != nil {
 				return false, err
 			}
 		}
 	}
-	records, err := readLocalBranch(RecordsWorktree(l), question, ceiling)
+	records, err := reader.localBranch(RecordsWorktree(l), question, ceiling)
 	if err != nil {
 		return false, err
 	}
@@ -160,7 +174,7 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 	if ahead || prime {
 		return ahead, nil
 	}
-	code, err := readLocalBranch(l.WorktreePath(), askAhead, "")
+	code, err := reader.localBranch(l.WorktreePath(), askAhead, "")
 	if err != nil {
 		return false, err
 	}
@@ -172,7 +186,8 @@ func RunCommitsAhead(l *lymcwd.Location) (bool, error) {
 // Records are keyed by repo side and branch.
 // So a refused push of the prime's records branch stands for every run whose commits that branch carries.
 func RefusedPushStands(l *lymcwd.Location) (bool, error) {
-	recordsBranch, err := gitrepo.New(RecordsWorktree(l)).CurrentBranch()
+	reader := newSnapshotReader(l.HubPath, nil)
+	recordsBranch, err := reader.checkedOutBranch(RecordsWorktree(l))
 	if err != nil {
 		return false, fmt.Errorf("fabricengine: read the records branch of %s: %w", l.WorktreePath(), err)
 	}
@@ -187,7 +202,7 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 			return false, err
 		}
 		if codeBranch = marked; !stands {
-			codeBranch, err = gitrepo.New(l.WorktreePath()).CurrentBranch()
+			codeBranch, err = reader.checkedOutBranch(l.WorktreePath())
 			if err != nil {
 				return false, fmt.Errorf("fabricengine: read the code branch of %s: %w", l.WorktreePath(), err)
 			}
@@ -205,7 +220,8 @@ func RefusedPushStands(l *lymcwd.Location) (bool, error) {
 // It reads local refs with no network call.
 // A branch whose upstream is set and whose tracking ref is absent reads held: origin ended it, so it has nothing to push.
 func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
-	records, err := readLocalBranch(RecordsWorktree(l), askHeld, "")
+	reader := newSnapshotReader(l.HubPath, nil)
+	records, err := reader.localBranch(RecordsWorktree(l), askHeld, "")
 	if err != nil || !fabriccore.BranchHeldOnOrigin(records.BranchReading) {
 		return false, err
 	}
@@ -213,7 +229,7 @@ func TipsOnOrigin(l *lymcwd.Location) (bool, error) {
 	if err != nil || prime {
 		return true, err
 	}
-	code, err := readLocalBranch(l.WorktreePath(), askHeld, "")
+	code, err := reader.localBranch(l.WorktreePath(), askHeld, "")
 	if err != nil {
 		return false, err
 	}

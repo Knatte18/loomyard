@@ -91,9 +91,12 @@ type pushJob struct {
 	side    string
 	path    string
 	opts    SyncOptions
-	repo    *gitrepo.Repo
-	branch  string
-	prime   bool
+	// repo is the handle the job's reads and actions share, which the job's reader supplies.
+	repo   *gitrepo.Repo
+	branch string
+	prime  bool
+	// facts is what the push's reads found, which the reader copies into the snapshot.
+	facts fabriccore.PushSideFacts
 	// unmade is the commit on origin's branch that this machine did not make, which kept the branch from being reset.
 	// unmadeAt is origin's tip at that read. Both are empty when no reset was refused.
 	unmade   string
@@ -136,7 +139,7 @@ type pushJob struct {
 // The code side of a worktree whose detach marker stands is not pushed.
 // It returns a *PushFailedError of class deferred that names the marker, so the push reads as owed.
 func pushClassified(rec *Mutations, hubPath, side, path string, opts SyncOptions, retryRecords func() (deferred bool, err error)) error {
-	job := &pushJob{rec: rec, hubPath: hubPath, side: side, path: path, opts: opts, repo: gitrepo.New(path)}
+	job := &pushJob{rec: rec, hubPath: hubPath, side: side, path: path, opts: opts}
 	if side == fabriclayout.RepoCode {
 		l, marked, stands, err := markedWorktree(path)
 		if err != nil {
@@ -196,7 +199,7 @@ func (j *pushJob) run(retryRecords func() (deferred bool, err error)) (fabriccor
 	if retry == nil {
 		retry = j.repushOverOriginContained
 	}
-	return runRule(fabriccore.PushSide, fabriccore.PushSide(fabriccore.Snapshot{}), snapshotRead(j.read), nil, j.runners(retry), j.sleep)
+	return runRule(fabriccore.PushSide, fabriccore.PushSide(fabriccore.Snapshot{}), j.reader(), nil, j.runners(retry), j.sleep)
 }
 
 // sleep waits one delay of the push backoff through the job's BackoffSleep.
@@ -251,58 +254,62 @@ func (j *pushJob) errOf(snapshot fabriccore.Snapshot, index int) error {
 	return j.actionErrs[ran]
 }
 
-// read fills what the push's rule asks for.
-func (j *pushJob) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldPushSide:
-			switch {
-			case !snapshot.Push.Read:
-				j.readSide(snapshot)
-			case phase == fabriccore.PhaseOrigin:
-				if err := j.checkOrigin(snapshot); err != nil {
-					return err
-				}
-			default:
-				snapshot.Push.Unpushed, snapshot.Push.UnpushedErr = j.repo.HasUnpushed()
-				snapshot.Push.UnpushedRead = true
-			}
-		case fabriccore.FieldPushJudgment:
-			snapshot.Push.Judgment = j.failRejection()
+// reader returns the reader of the push's fields, which copies the facts into the snapshot after every read.
+// It also takes the job's repository handle from the reader.
+// The side field is a cursor.
+// The rule asks it twice in the lock's phase: once for the branch and repository, once for the unpushed commits.
+// The origin phase reads afresh only after the rule's reread.
+func (j *pushJob) reader() *snapshotReader {
+	reader := newSnapshotReader(j.hubPath, nil)
+	j.repo = reader.repo(j.path)
+	reader.cursorField(fabriccore.FieldPushSide, func(snapshot *fabriccore.Snapshot) error {
+		switch {
+		case !j.facts.Read:
+			snapshot.Backoff = gitrepo.PushBackoffDelays()
+			j.readSide()
+		case reader.phase == fabriccore.PhaseOrigin:
+			return j.checkOrigin(reader)
+		default:
+			j.facts.Unpushed, j.facts.UnpushedErr = j.repo.HasUnpushed()
+			j.facts.UnpushedRead = true
 		}
-	}
-	return nil
+		return nil
+	})
+	reader.field(fabriccore.FieldPushJudgment, func(*fabriccore.Snapshot) error {
+		j.facts.Judgment = j.failRejection()
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Push = j.facts })
+	return reader
 }
 
-// readSide reads the push's single-attempt option, branch and repository.
+// readSide reads the push's single-attempt option, branch and repository into the job's facts.
 // A branch that cannot be read ends the reading, since the push then goes out unchecked.
-func (j *pushJob) readSide(snapshot *fabriccore.Snapshot) {
-	snapshot.Backoff = gitrepo.PushBackoffDelays()
-	facts := fabriccore.PushSideFacts{
+func (j *pushJob) readSide() {
+	j.facts = fabriccore.PushSideFacts{
 		Read:          true,
 		Side:          j.side,
 		SingleAttempt: j.opts.SingleAttempt,
 	}
-	defer func() { snapshot.Push = facts }()
 
 	branch, err := j.repo.CurrentBranch()
 	if err != nil {
 		return
 	}
-	j.branch, facts.Branch = branch, branch
+	j.branch, j.facts.Branch = branch, branch
 	if j.side == fabriclayout.RepoCode {
 		j.prime = j.isPrimeWorktree()
-		facts.Prime = j.prime
+		j.facts.Prime = j.prime
 	}
 	if j.side == fabriclayout.RepoBolt {
-		facts.Board, facts.NamespaceErr = j.refuseUnseededBoard()
+		j.facts.Board, j.facts.NamespaceErr = j.refuseUnseededBoard()
 		return
 	}
-	if _, facts.NamespaceErr = originNamespaceAt(j.path); facts.NamespaceErr != nil {
+	if _, j.facts.NamespaceErr = originNamespaceAt(j.path); j.facts.NamespaceErr != nil {
 		return
 	}
 	_, err = j.repo.UpstreamSHA()
-	facts.Upstream, facts.UpstreamErr = upstreamStateOf(err)
+	j.facts.Upstream, j.facts.UpstreamErr = upstreamStateOf(err)
 }
 
 // push runs the side's rebase-free push, under the namespace of the repository it pushes from.
@@ -338,7 +345,7 @@ func (j *pushJob) refuseUnseededBoard() (board fabriccore.PushBoardFacts, nsErr 
 		return board, nil
 	}
 	board = fabriccore.PushBoardFacts{Unseeded: true, Path: j.path, HubPath: j.hubPath, Remote: originRemoteName, DiscardWorkFlag: DiscardWorkFlag}
-	board.OriginTip, board.OriginFound, board.OriginReadErr = originBranchHead(j.path, j.branch)
+	board.OriginTip, board.OriginFound, board.OriginReadErr = originBranchHeadOf(j.repo, j.path, j.branch)
 	if board.OriginReadErr != nil {
 		j.boardErr = board.OriginReadErr
 		return board, nil
@@ -756,22 +763,22 @@ type originView struct {
 	unchecked bool
 }
 
-// checkOrigin looks the job's branch up on origin and fills snapshot's view of it.
+// checkOrigin looks the job's branch up on origin and fills the job's facts with its view of it.
 // A gone branch's entry is judged ended or not, and a task branch origin still holds is checked for a rewind.
 // That check reads the history of the tracking ref, so a pruned ref skips it.
 // A lookup that fails for no reason of reaching origin says nothing of the branch, so the view reads unchecked.
 // A lookup or judgment that fails in transit leaves the view unread and returns a *fieldReadError.
-func (j *pushJob) checkOrigin(snapshot *fabriccore.Snapshot) error {
-	snapshot.Push.Origin = fabriccore.PushOriginView{}
+func (j *pushJob) checkOrigin(reader *snapshotReader) error {
+	j.facts.Origin = fabriccore.PushOriginView{}
 	view, err := j.observeOrigin()
 	if err != nil && !gitexec.IsTransportFailure(err) {
 		logger.Warn("fabricengine: origin's branch not looked up, the push goes on unchecked", "path", j.path, "branch", j.branch, "error", err)
 		view, err = originView{unchecked: true}, nil
 	}
 	if err == nil && view.gone {
-		view.ended, err = goneEntryEnded(j.hubPath, j.branch)
+		view.ended, err = goneEntryEnded(reader, j.hubPath, j.branch)
 		if err != nil && !gitexec.IsTransportFailure(err) {
-			snapshot.Push.Origin = fabriccore.PushOriginView{Read: true, Gone: true, JudgeErr: err}
+			j.facts.Origin = fabriccore.PushOriginView{Read: true, Gone: true, JudgeErr: err}
 			return nil
 		}
 	}
@@ -781,13 +788,13 @@ func (j *pushJob) checkOrigin(snapshot *fabriccore.Snapshot) error {
 	}
 
 	found := fabriccore.PushOriginView{Read: true, Head: view.head, Gone: view.gone, Ended: view.ended, Unchecked: view.unchecked}
-	if j.side == fabriclayout.RepoCode && !j.prime && snapshot.Push.Upstream != fabriccore.PushUpstreamPruned && !view.gone && !view.unchecked {
+	if j.side == fabriclayout.RepoCode && !j.prime && j.facts.Upstream != fabriccore.PushUpstreamPruned && !view.gone && !view.unchecked {
 		found.Rewound, found.Dropped, err = j.holdBackRewound(view.head)
 		if err != nil {
 			return err
 		}
 	}
-	snapshot.Push.Origin = found
+	j.facts.Origin = found
 	return nil
 }
 
@@ -808,10 +815,10 @@ func (j *pushJob) dropTrackingRefOfEndedBranch() error {
 // A code side keeps origin's head, which the rewind check reads.
 func (j *pushJob) observeOrigin() (originView, error) {
 	if j.side == fabriclayout.RepoCode {
-		head, found, err := originBranchHead(j.path, j.branch)
+		head, found, err := originBranchHeadOf(j.repo, j.path, j.branch)
 		return originView{head: head, gone: !found}, err
 	}
-	gone, err := branchGoneOnOrigin(j.path)
+	gone, err := branchGoneOnOrigin(j.repo, j.path)
 	return originView{gone: gone}, err
 }
 
@@ -843,12 +850,17 @@ func (j *pushJob) holdBackRewound(originHead string) (rewound bool, dropped []st
 // originBranchHead returns the commit origin holds for branch, and whether origin has the branch.
 // It asks with one ls-remote run in path.
 func originBranchHead(path, branch string) (head string, found bool, err error) {
+	return originBranchHeadOf(gitrepo.New(path), path, branch)
+}
+
+// originBranchHeadOf returns what originBranchHead does, asking through repo, the handle on the repository at path.
+func originBranchHeadOf(repo *gitrepo.Repo, path, branch string) (head string, found bool, err error) {
 	ns, err := originNamespaceAt(path)
 	if err != nil {
 		return "", false, err
 	}
 	ref := ns.Branch(branch)
-	listing, err := gitrepo.New(path).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ref}})
+	listing, err := repo.ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ref}})
 	if err != nil {
 		return "", false, fmt.Errorf("fabricengine: ls-remote of %s in %s: %w", branch, path, err)
 	}
@@ -856,13 +868,15 @@ func originBranchHead(path, branch string) (head string, found bool, err error) 
 	return head, found, nil
 }
 
-// branchGoneOnOrigin reports whether origin no longer has path's current branch, asked by one ls-remote of that branch.
-func branchGoneOnOrigin(path string) (gone bool, err error) {
-	branch, err := gitrepo.New(path).CurrentBranch()
+// branchGoneOnOrigin reports whether origin no longer has the current branch of the repository at path.
+// It asks one ls-remote of that branch.
+// repo is the handle on that repository.
+func branchGoneOnOrigin(repo *gitrepo.Repo, path string) (gone bool, err error) {
+	branch, err := repo.CurrentBranch()
 	if err != nil {
 		return false, err
 	}
-	_, found, err := originBranchHead(path, branch)
+	_, found, err := originBranchHeadOf(repo, path, branch)
 	return !found, err
 }
 
@@ -870,12 +884,13 @@ func branchGoneOnOrigin(path string) (gone bool, err error) {
 // It fetches origin's Bolt branch once, and reads the ended set from that tip.
 // The run's slug is the branch's last path segment, without the records suffix.
 // A hub with no Bolt checkout, or one with no upstream, ends no run.
-func goneEntryEnded(hubPath, branch string) (bool, error) {
+// The Bolt checkout is read through reader.
+func goneEntryEnded(reader *snapshotReader, hubPath, branch string) (bool, error) {
 	boardDir := fabriclayout.BoltDir(hubPath)
 	if _, err := os.Stat(boardDir); err != nil {
 		return false, nil
 	}
-	board := gitrepo.New(boardDir)
+	board := reader.repo(boardDir)
 	if err := board.Fetch(); err != nil {
 		return false, err
 	}

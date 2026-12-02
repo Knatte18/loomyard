@@ -81,10 +81,11 @@ var keptHeadAnswers = struct {
 // HeadContains reports whether sha is the commit at HEAD of the worktree at worktreePath, or one of its ancestors.
 // It takes a path rather than a *Fabric, so a caller in any worktree of a hub, paired or not, can ask.
 // Asked again for the same sha while HEAD names the same commit, it gives the previous answer and walks no history,
-// so a caller that polls an unchanged worktree reads one ref.
+// so a caller that polls an unchanged worktree reads HEAD alone.
 func HeadContains(worktreePath, sha string) (bool, error) {
-	repo := gitrepo.New(worktreePath)
-	head, err := repo.CurrentSHA()
+	reader := newSnapshotReader("", nil)
+	repo := reader.repo(worktreePath)
+	head, err := reader.headCommit(worktreePath)
 	if errors.Is(err, gitrepo.ErrNoCommits) {
 		return repo.HeadContains(sha)
 	}

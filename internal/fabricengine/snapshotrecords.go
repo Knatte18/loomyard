@@ -1,4 +1,4 @@
-// recordsreads.go holds the read-only reads of another pair's records:
+// snapshotrecords.go holds the exported read-only reads of another pair's records, each through a snapshot reader:
 // the slug's archive and set-aside tags with their files, one file of a records branch, a branch's upstream,
 // and a snapshot of a live pair's records branch at its tip.
 // None of them writes a branch, a tag or a remote-tracking ref; a commit only origin holds is fetched by its SHA alone.
@@ -47,9 +47,10 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 	if err != nil {
 		return RecordsSnapshot{}, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := gitrepo.New(recordsRoot)
+	reader := newSnapshotReader(l.HubPath, nil)
+	repo := reader.repo(recordsRoot)
 
-	snapshot, err := t.pairRecordsTip(l, repo, recordsRoot, slug)
+	snapshot, err := t.pairRecordsTip(l, reader, recordsRoot, slug)
 	if err != nil {
 		return RecordsSnapshot{}, err
 	}
@@ -76,7 +77,8 @@ func (t *Topology) PairRecordsSnapshot(l *lymcwd.Location, slug string, files, d
 
 // pairRecordsTip returns the records branch of slug's pair and the tip PairRecordsSnapshot reads it at.
 // A pair on a worktree here gives its local branch's tip; any other pair gives origin's tip, fetched by SHA when absent.
-func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, recordsRoot, slug string) (RecordsSnapshot, error) {
+func (t *Topology) pairRecordsTip(l *lymcwd.Location, reader *snapshotReader, recordsRoot, slug string) (RecordsSnapshot, error) {
+	repo := reader.repo(recordsRoot)
 	if pathPresent(WorktreePath(l, slug)) {
 		warp, _, err := t.pairTaskBranchLocal(l, slug)
 		if err != nil {
@@ -116,6 +118,7 @@ func (t *Topology) pairRecordsTip(l *lymcwd.Location, repo *gitrepo.Repo, record
 
 // fetchSHAIfMissing fetches sha from origin into repo when repo lacks it.
 // The fetch writes no branch, tag or remote-tracking ref.
+// It is a by-SHA tip fetch, a read of its own, which no once-a-phase bound of a field's fetch covers.
 func fetchSHAIfMissing(repo *gitrepo.Repo, sha string) error {
 	if repo.SHAExists(sha) {
 		return nil
@@ -151,7 +154,7 @@ func SlugRecordsTags(l *lymcwd.Location, slug string, anchoredRels []string) ([]
 	if err != nil {
 		return nil, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := gitrepo.New(recordsRoot)
+	repo := newSnapshotReader(l.HubPath, nil).repo(recordsRoot)
 
 	var local []fabriclayout.RecordsTag
 	for _, prefix := range []string{fabriclayout.ArchiveTagPrefix + slug + "/", setAsideTagPrefix + slug + "/"} {
@@ -213,10 +216,11 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 	if err != nil {
 		return nil, false, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := gitrepo.New(recordsRoot)
+	reader := newSnapshotReader(l.HubPath, nil)
+	repo := reader.repo(recordsRoot)
 
 	rev := "refs/heads/" + branch
-	exists, err := repo.BranchExists(branch)
+	exists, err := reader.branchExists(recordsRoot, branch)
 	if err != nil {
 		return nil, false, fmt.Errorf("look up the records branch %q: %w", branch, err)
 	}
@@ -244,13 +248,14 @@ func RecordsBranchFile(l *lymcwd.Location, branch, anchoredRel string) (content 
 	return content, found, nil
 }
 
-// RecordsBranchHasUpstream reports whether the records repository configures branch.<branch>.remote or branch.<branch>.merge.
+// RecordsBranchHasUpstream reports whether the records repository configures an upstream for branch.
+// It looks for branch.<branch>.remote or branch.<branch>.merge.
 func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	recordsRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return false, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := gitrepo.New(recordsRoot)
+	repo := newSnapshotReader(l.HubPath, nil).repo(recordsRoot)
 	for _, key := range []string{"branch." + branch + ".remote", "branch." + branch + ".merge"} {
 		_, set, err := repo.LocalConfig(key)
 		if err != nil {

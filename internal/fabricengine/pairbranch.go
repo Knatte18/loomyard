@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -77,46 +76,9 @@ func (t *Topology) pairTaskBranchLocal(l *lymcwd.Location, slug string) (branch 
 // More than one branch under another prefix is an error naming every candidate.
 func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (fabriccore.Snapshot, error) {
 	facts := fabriccore.PairBranchFacts{Mode: mode, Prefix: t.cfg.BranchPrefix, Slug: slug, Read: map[fabriccore.Field]bool{}}
-	names := pairBranchNames(t.cfg, slug)
-	reader := newSnapshotReader(l.HubPath, nil)
-
-	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-		if snapshot.PairBranch.Read == nil {
-			snapshot.PairBranch = facts
-		}
-		got := &snapshot.PairBranch
-		for _, field := range fields {
-			var err error
-			switch field {
-			case fabriccore.FieldPairTaskWorktree:
-				err = readPairTaskWorktree(reader, l, slug, names, got)
-			case fabriccore.FieldPairRecordsWorktree:
-				err = readPairRecordsWorktree(reader, l, slug, got)
-			case fabriccore.FieldPairLocalBranches:
-				got.LocalName, err = firstLocalPairName(reader, l, names)
-			case fabriccore.FieldPairOriginTask:
-				got.OriginTaskName, err = firstOnOrigin(l.WorktreePath(), names, func(name string) string { return name })
-			case fabriccore.FieldPairOriginRecords:
-				weftRoot, rootErr := RecordsRepoRoot(l)
-				if rootErr != nil {
-					return fmt.Errorf("resolve weft repo root: %w", rootErr)
-				}
-				got.OriginRecordsName, err = firstOnOrigin(weftRoot, names, fabriclayout.RecordsBranchName)
-			case fabriccore.FieldPairOtherPrefix:
-				err = readPairOtherPrefix(l, slug, got)
-			default:
-				err = fmt.Errorf("fabricengine: a pair branch read has no field %q", field)
-			}
-			if err != nil {
-				return err
-			}
-			got.Read[field] = true
-		}
-		return nil
-	}
 
 	start := fabriccore.PairBranchRule(fabriccore.Snapshot{PairBranch: facts})
-	snapshot, err := runRule(fabriccore.PairBranchRule, start, snapshotRead(read), nil, nil, nil)
+	snapshot, err := runRule(fabriccore.PairBranchRule, start, t.pairBranchReader(l, slug, &facts), nil, nil, nil)
 	if err != nil {
 		return snapshot, err
 	}
@@ -124,6 +86,50 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 		return snapshot, fmt.Errorf("origin holds more than one pair of slug %q under other prefixes: %s", slug, strings.Join(ambiguous, ", "))
 	}
 	return snapshot, nil
+}
+
+// pairBranchReader returns the reader of the pair branch fields, which copies facts into the snapshot after every read.
+// A field read that succeeds is marked in facts as read, so the rule asks it once.
+func (t *Topology) pairBranchReader(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) *snapshotReader {
+	names := pairBranchNames(t.cfg, slug)
+	reader := newSnapshotReader(l.HubPath, nil)
+	register := func(field fabriccore.Field, read func() error) {
+		reader.field(field, func(*fabriccore.Snapshot) error {
+			if err := read(); err != nil {
+				return err
+			}
+			facts.Read[field] = true
+			return nil
+		})
+	}
+
+	register(fabriccore.FieldPairTaskWorktree, func() error {
+		return readPairTaskWorktree(reader, l, slug, names, facts)
+	})
+	register(fabriccore.FieldPairRecordsWorktree, func() error {
+		return readPairRecordsWorktree(reader, l, slug, facts)
+	})
+	register(fabriccore.FieldPairLocalBranches, func() (err error) {
+		facts.LocalName, err = firstLocalPairName(reader, l, names)
+		return err
+	})
+	register(fabriccore.FieldPairOriginTask, func() (err error) {
+		facts.OriginTaskName, err = firstOnOrigin(reader, l.WorktreePath(), names, func(name string) string { return name })
+		return err
+	})
+	register(fabriccore.FieldPairOriginRecords, func() (err error) {
+		weftRoot, err := RecordsRepoRoot(l)
+		if err != nil {
+			return fmt.Errorf("resolve weft repo root: %w", err)
+		}
+		facts.OriginRecordsName, err = firstOnOrigin(reader, weftRoot, names, fabriclayout.RecordsBranchName)
+		return err
+	})
+	register(fabriccore.FieldPairOtherPrefix, func() error {
+		return readPairOtherPrefix(reader, l, slug, facts)
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.PairBranch = *facts })
+	return reader
 }
 
 // readPairTaskWorktree reads, through reader, the task worktree's branch into facts.
@@ -185,13 +191,13 @@ func firstLocalPairName(reader *snapshotReader, l *lymcwd.Location, names []stri
 	return "", nil
 }
 
-// readPairOtherPrefix reads the code origin's branches ending in "/" and slug into facts.
+// readPairOtherPrefix reads, through reader, the code origin's branches ending in "/" and slug into facts.
 // For each, it records whether the records origin holds its records branch.
 // A slug holds no "/", so such a suffix leaves no ambiguity about where a prefix stops.
 // A repository with no origin remote gives none, and the records origin is listed only when a code branch matches.
-func readPairOtherPrefix(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
+func readPairOtherPrefix(reader *snapshotReader, l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
 	repoDir := l.WorktreePath()
-	if _, err := gitrepo.New(repoDir).RemoteURL(originRemoteName); err != nil {
+	if _, err := reader.repo(repoDir).RemoteURL(originRemoteName); err != nil {
 		return nil
 	}
 	facts.CodeHasOrigin = true
@@ -199,7 +205,7 @@ func readPairOtherPrefix(l *lymcwd.Location, slug string, facts *fabriccore.Pair
 	if err != nil {
 		return fmt.Errorf("resolve weft repo root: %w", err)
 	}
-	if _, err := gitrepo.New(weftRoot).RemoteURL(originRemoteName); err != nil {
+	if _, err := reader.repo(weftRoot).RemoteURL(originRemoteName); err != nil {
 		return nil
 	}
 	facts.RecordsHasOrigin = true
@@ -278,11 +284,11 @@ func (t *Topology) originBranchIn(l *lymcwd.Location, slug string, mode fabricco
 	return branch, nil
 }
 
-// firstOnOrigin returns the first of names whose branch, as branchOf maps it, exists on origin.
+// firstOnOrigin returns, reading through reader, the first of names whose branch, as branchOf maps it, exists on origin.
 // The origin is that of the repository at repoDir.
 // It returns "" when none exists or the repository has no origin remote.
-func firstOnOrigin(repoDir string, names []string, branchOf func(string) string) (string, error) {
-	if _, err := gitrepo.New(repoDir).RemoteURL(originRemoteName); err != nil {
+func firstOnOrigin(reader *snapshotReader, repoDir string, names []string, branchOf func(string) string) (string, error) {
+	if _, err := reader.repo(repoDir).RemoteURL(originRemoteName); err != nil {
 		return "", nil
 	}
 	for _, name := range names {

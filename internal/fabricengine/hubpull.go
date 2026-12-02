@@ -50,7 +50,7 @@ func runPullHub(rec *Mutations, prime *lymcwd.Location, opts SyncOptions, lockPa
 		},
 	}
 	start := fabriccore.HubPullRule(fabriccore.Snapshot{HubPull: run.facts})
-	snapshot, err := runRule(fabriccore.HubPullRule, start, snapshotRead(run.read), nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.HubPullRule, start, run.reader(), nil, run.runners(), nil)
 	if err != nil {
 		return snapshot, nil, err
 	}
@@ -68,26 +68,28 @@ type hubPullSteps struct {
 	pairs map[string]*lymcwd.Location
 }
 
-// read fills the snapshot.
+// reader returns the reader of the hub pull flow's fields, which copies the facts into the snapshot after every read.
 // A failed read is kept in the facts, so it never ends the rule here.
-func (s *hubPullSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldHubBeams:
-			s.readBeams()
-		case fabriccore.FieldHubBeamUpstream:
-			for _, beam := range s.facts.Beams {
-				if _, read := s.facts.Upstreams[beam.Path]; read || beam.Err != nil {
-					continue
-				}
-				_, hasUpstream, err := upstreamSHAAt(beam.Path)
-				s.facts.Upstreams[beam.Path] = fabriccore.HubBeamUpstream{HasUpstream: hasUpstream, Err: err}
-				break
+// The beam upstream is a cursor, since each ask probes the next beam.
+func (s *hubPullSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(s.prime.HubPath, nil)
+	reader.field(fabriccore.FieldHubBeams, func(*fabriccore.Snapshot) error {
+		s.readBeams()
+		return nil
+	})
+	reader.cursorField(fabriccore.FieldHubBeamUpstream, func(*fabriccore.Snapshot) error {
+		for _, beam := range s.facts.Beams {
+			if _, read := s.facts.Upstreams[beam.Path]; read || beam.Err != nil {
+				continue
 			}
+			_, hasUpstream, err := reader.upstream(beam.Path)
+			s.facts.Upstreams[beam.Path] = fabriccore.HubBeamUpstream{HasUpstream: hasUpstream, Err: err}
+			break
 		}
-	}
-	snapshot.HubPull = s.facts
-	return nil
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.HubPull = s.facts })
+	return reader
 }
 
 // readBeams lists the local beam pairs.

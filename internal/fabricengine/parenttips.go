@@ -37,17 +37,19 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 	failed := func(step string, err error) error {
 		return fmt.Errorf("fabricengine: read tips of %q: %s%w", branch, step, err)
 	}
-	readTips := func() error {
+	reader := newSnapshotReader("", nil)
+	repo := reader.repo(f.warpPath)
+	reader.field(fabriccore.FieldParentTips, func(*fabriccore.Snapshot) error {
 		if facts.Fetch {
-			if err := f.code.Fetch(); err != nil {
+			if err := repo.Fetch(); err != nil {
 				return failed("", err)
 			}
 		}
-		local, err := f.code.RefSHA("refs/heads/" + branch)
+		local, err := repo.RefSHA("refs/heads/" + branch)
 		if err != nil {
 			return failed("local branch: ", err)
 		}
-		upstream, hasUpstream, err := f.code.Upstream(branch)
+		upstream, hasUpstream, err := repo.Upstream(branch)
 		if err != nil {
 			return failed("upstream: ", err)
 		}
@@ -56,28 +58,21 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 			facts.Upstream = upstream
 		}
 		return nil
-	}
-	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-		for _, field := range fields {
-			switch field {
-			case fabriccore.FieldParentTips:
-				if err := readTips(); err != nil {
-					return err
-				}
-			case fabriccore.FieldParentTipBehind, fabriccore.FieldParentTipAhead:
-				counts, err := f.code.AheadBehind(facts.Local, facts.Upstream)
-				if err != nil {
-					return failed("classify: ", err)
-				}
-				facts.BehindRead, facts.AheadRead = true, true
-				facts.Behind, facts.Ahead = counts.Ahead == 0, counts.Behind == 0
-			}
+	})
+	readAncestry := func(*fabriccore.Snapshot) error {
+		counts, err := repo.AheadBehind(facts.Local, facts.Upstream)
+		if err != nil {
+			return failed("classify: ", err)
 		}
-		snapshot.ParentTips = facts
+		facts.BehindRead, facts.AheadRead = true, true
+		facts.Behind, facts.Ahead = counts.Ahead == 0, counts.Behind == 0
 		return nil
 	}
+	reader.field(fabriccore.FieldParentTipBehind, readAncestry)
+	reader.field(fabriccore.FieldParentTipAhead, readAncestry)
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.ParentTips = facts })
 	start := fabriccore.ParentTipsRule(fabriccore.Snapshot{ParentTips: facts})
-	return runRule(fabriccore.ParentTipsRule, start, snapshotRead(read), nil, nil, nil)
+	return runRule(fabriccore.ParentTipsRule, start, reader, nil, nil, nil)
 }
 
 // ChangedPaths returns the paths that differ between from and to in the pair's code repository.
@@ -368,39 +363,35 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 	defer func() { res.Mutations = rec.Snapshot() }()
 
 	facts := fabriccore.FastForwardFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}
-	readOrigin := func() (err error) {
-		if err := f.code.Fetch(); err != nil {
+	reader := newSnapshotReader("", nil)
+	reader.field(fabriccore.FieldFastForwardRecord, func(*fabriccore.Snapshot) (err error) {
+		facts.RecordRead = true
+		facts.RecordExists, err = f.mergeRecordExists()
+		return err
+	})
+	reader.field(fabriccore.FieldFastForwardOrigin, func(*fabriccore.Snapshot) (err error) {
+		repo := reader.repo(f.warpPath)
+		if err := repo.Fetch(); err != nil {
 			return err
 		}
 		facts.OriginRead = true
-		if facts.Dirty, err = f.warpWorktreeDirty(); err != nil || facts.Dirty {
+		if facts.Dirty, _, err = reader.dirty(scopeTracked, f.warpPath); err != nil || facts.Dirty {
 			return err
 		}
-		if facts.Upstream, err = f.warpUpstreamSHA(); err != nil {
+		var hasUpstream bool
+		if facts.Upstream, hasUpstream, err = reader.upstream(f.warpPath); err != nil {
 			return err
 		}
-		if facts.Head, err = f.code.CurrentSHA(); err != nil {
+		if !hasUpstream {
+			return fmt.Errorf("fabricengine: no upstream tracking ref for the checked-out branch in %s", f.warpPath)
+		}
+		if facts.Head, err = reader.headCommit(f.warpPath); err != nil {
 			return err
 		}
-		facts.FastForward, err = f.code.IsAncestor(facts.Head, facts.Upstream)
+		facts.FastForward, err = repo.IsAncestor(facts.Head, facts.Upstream)
 		return err
-	}
-	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) (err error) {
-		for _, field := range fields {
-			switch field {
-			case fabriccore.FieldFastForwardRecord:
-				facts.RecordRead = true
-				facts.RecordExists, err = f.mergeRecordExists()
-			case fabriccore.FieldFastForwardOrigin:
-				err = readOrigin()
-			}
-			if err != nil {
-				return err
-			}
-		}
-		snapshot.FastForward = facts
-		return nil
-	}
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.FastForward = facts })
 
 	var actionErr error
 	runners := keepingLastError(&actionErr, map[fabriccore.ActionKind]actionRunner{
@@ -420,7 +411,7 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 		},
 	})
 
-	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), snapshotRead(read), nil, runners, nil)
+	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), reader, nil, runners, nil)
 	if err != nil {
 		return snapshot, fabriclayout.FastForwardResult{}, err
 	}

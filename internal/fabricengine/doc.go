@@ -746,7 +746,13 @@
 // A field asked in a later phase is read again then, under that phase's lock.
 // A cursor field, whose every ask reads the item a walk or a retry loop stands on, is read on each ask.
 // The reader opens one repository handle per directory, which its reads and the verb's lock callbacks share.
-// A verb that keeps a read function of its own passes it to the loop as a `snapshotRead`, which reads on every ask.
+// Every verb reads through it; no verb keeps a read function of its own.
+// A field whose read fetches fetches its side at most once a phase.
+// It fetches again only when an answer's reread names it, a rejected push and a backoff wait included.
+// A fetch of one tip by SHA or by ref is a typed read of its own, outside that bound.
+// A worktree's status is read once a phase for each query, and read again only after an action list.
+// An exported read that no verb runs, such as the run listing's, builds a reader for the call.
+// A detached child builds its own reader and reads its own snapshot under its own lock.
 //
 // Each store's ref storage is probed in process before its local refs are read:
 // a `files` store is read in process, and any other through `git for-each-ref`.

@@ -98,7 +98,7 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 		run.facts.PrimeRecordsDir = RecordsWorktree(req.PrimeRecords)
 	}
 
-	snapshot, err := runRule(fabriccore.HandOverRule, fabriccore.HandOverRule(fabriccore.Snapshot{}), snapshotRead(run.read), run.lock,
+	snapshot, err := runRule(fabriccore.HandOverRule, fabriccore.HandOverRule(fabriccore.Snapshot{}), run.reader(), run.lock,
 		keepingLastError(&run.last, run.runners()), nil)
 	verdict := fabriccore.HandOverVerdict(snapshot)
 	result := HandOverResult{Tags: verdict.Tags, TipPushed: verdict.TipPushed}
@@ -144,47 +144,41 @@ func (h *handOverSteps) lock(phase fabriccore.Phase) (func(), error) {
 	return func() { _ = held.Release() }, nil
 }
 
-// read fills the snapshot of the hand-over.
+// reader returns the reader of the hand-over's fields, which copies the facts into the snapshot after every read.
 // The facts read before a failed read stay in the snapshot, so the result reports what was done.
-func (h *handOverSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	defer func() { snapshot.HandOver = h.facts }()
-	for _, field := range fields {
-		var err error
-		switch field {
-		case fabriccore.FieldOwedTip:
-			err = h.readOwedTip()
-		case fabriccore.FieldOwedTipAncestry:
-			err = h.readOwedTipAncestry()
-		case fabriccore.FieldOwedTipNamed:
-			err = h.readOwedTipNamed()
-		case fabriccore.FieldParentAhead:
-			if err = h.readParentAhead(); err != nil {
-				err = fmt.Errorf("%w: parent of %s: %w", ErrArchiveFailed, h.req.Slug, err)
-			}
+// The ancestry and the parent are cursors:
+// each is asked twice in one phase, and each ask reads a step of its own.
+func (h *handOverSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(h.hubPath, nil)
+	reader.field(fabriccore.FieldOwedTip, func(*fabriccore.Snapshot) error { return h.readOwedTip(reader) })
+	reader.cursorField(fabriccore.FieldOwedTipAncestry, func(*fabriccore.Snapshot) error { return h.readOwedTipAncestry(reader) })
+	reader.field(fabriccore.FieldOwedTipNamed, func(*fabriccore.Snapshot) error { return h.readOwedTipNamed(reader) })
+	reader.cursorField(fabriccore.FieldParentAhead, func(*fabriccore.Snapshot) error {
+		if err := h.readParentAhead(reader); err != nil {
+			return fmt.Errorf("%w: parent of %s: %w", ErrArchiveFailed, h.req.Slug, err)
 		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.HandOver = h.facts })
+	return reader
 }
 
 // readOwedTip reads the code tip the run's last transition names and where origin's code branch stands to it.
 // The named tip comes from the records worktree's fetched upstream.
-func (h *handOverSteps) readOwedTip() error {
+func (h *handOverSteps) readOwedTip(reader *snapshotReader) error {
 	owed := &h.facts.Owed
 	owed.Read = true
-	upstream, hasUpstream, err := upstreamSHAAt(h.facts.PairRecordsDir)
+	upstream, hasUpstream, err := reader.upstream(h.facts.PairRecordsDir)
 	if err != nil || !hasUpstream {
 		return err
 	}
 	owed.HasUpstream = true
-	owed.Tip, err = lastTransitionCodeTip(h.facts.PairRecordsDir, upstream, h.req.Slug)
+	owed.Tip, err = lastTransitionCodeTipOn(reader.repo(h.facts.PairRecordsDir), upstream, h.req.Slug)
 	if err != nil || owed.Tip == "" {
 		return err
 	}
 	codeDir := h.facts.PairDir
-	owed.CodeBranch, err = gitrepo.New(codeDir).CurrentBranch()
+	owed.CodeBranch, err = reader.repo(codeDir).CurrentBranch()
 	if err != nil {
 		return fmt.Errorf("read the branch checked out at %s: %w", codeDir, err)
 	}
@@ -192,7 +186,7 @@ func (h *handOverSteps) readOwedTip() error {
 	if err != nil || owed.OriginTip == owed.Tip {
 		return err
 	}
-	owed.Held, err = holdsCommit(codeDir, owed.Tip)
+	owed.Held, err = reader.repo(codeDir).HasCommit(owed.Tip)
 	return err
 }
 
@@ -200,11 +194,11 @@ func (h *handOverSteps) readOwedTip() error {
 // The next call reads whether origin's tip lags the owed tip.
 // Both answers come from the first call's one comparison.
 // A diverged origin is logged, since the owed tip is then left to its archive tag.
-func (h *handOverSteps) readOwedTipAncestry() error {
+func (h *handOverSteps) readOwedTipAncestry(reader *snapshotReader) error {
 	owed := &h.facts.Owed
 	codeDir := h.facts.PairDir
 	if !owed.HoldsRead {
-		if _, err := gitrepo.New(codeDir).FetchWithArgs(originRemoteName, owed.OriginTip); err != nil {
+		if _, err := reader.repo(codeDir).FetchWithArgs(originRemoteName, owed.OriginTip); err != nil {
 			return fmt.Errorf("fetch the tip %s of branch %q from %q: %w", owed.OriginTip, owed.CodeBranch, originRemoteName, err)
 		}
 		owed.HoldsRead = true
@@ -221,27 +215,28 @@ func (h *handOverSteps) readOwedTipAncestry() error {
 }
 
 // readOwedTipNamed fetches the records branch again and reads the tip its last transition names.
-func (h *handOverSteps) readOwedTipNamed() error {
+func (h *handOverSteps) readOwedTipNamed(reader *snapshotReader) error {
 	owed := &h.facts.Owed
 	owed.NamedRead = true
-	if err := gitrepo.New(h.facts.PairRecordsDir).Fetch(); err != nil {
+	recordsRepo := reader.repo(h.facts.PairRecordsDir)
+	if err := recordsRepo.Fetch(); err != nil {
 		return fmt.Errorf("fetch the records branch after the owed tip's push: %w", err)
 	}
-	upstream, hasUpstream, err := upstreamSHAAt(h.facts.PairRecordsDir)
+	upstream, hasUpstream, err := reader.upstream(h.facts.PairRecordsDir)
 	if err != nil || !hasUpstream {
 		return err
 	}
 	owed.NamedHasUpstream = true
-	owed.Named, err = lastTransitionCodeTip(h.facts.PairRecordsDir, upstream, h.req.Slug)
+	owed.Named, err = lastTransitionCodeTipOn(recordsRepo, upstream, h.req.Slug)
 	return err
 }
 
 // readParentAhead reads what the parent branch holds beyond its upstream.
 // On a second call it reads the parents of the one commit the pair's code tip does not hold.
-func (h *handOverSteps) readParentAhead() error {
+func (h *handOverSteps) readParentAhead(reader *snapshotReader) error {
 	facts := &h.facts.Parent
 	parentDir := h.facts.ParentDir
-	parent := gitrepo.New(parentDir)
+	parent := reader.repo(parentDir)
 	if facts.Read {
 		parents, err := parent.CommitParents(facts.Foreign()[0])
 		facts.ParentsRead, facts.Parents = true, len(parents)
@@ -253,7 +248,7 @@ func (h *handOverSteps) readParentAhead() error {
 		return fmt.Errorf("read the branch checked out at %s: %w", parentDir, err)
 	}
 	facts.Branch = branch
-	facts.Tip, err = localBranchTip(parentDir, branch)
+	facts.Tip, err = reader.branchTip(parentDir, branch)
 	if err != nil || facts.Tip == "" {
 		return err
 	}
@@ -265,7 +260,7 @@ func (h *handOverSteps) readParentAhead() error {
 	if err != nil || len(facts.Ahead) == 0 {
 		return err
 	}
-	pairTip, err := gitrepo.New(h.facts.PairDir).CurrentSHA()
+	pairTip, err := reader.headCommit(h.facts.PairDir)
 	if err != nil {
 		return fmt.Errorf("read the tip of the pair at %s: %w", h.facts.PairDir, err)
 	}
@@ -457,7 +452,13 @@ func originRecordRunStatus(location *lymcwd.Location, slug, fetchFailure string)
 // Fabric's other records commits carry a Warp-SHA trailer too and are skipped, as is any other run's transition.
 // It returns an empty tip when no commit on ref's first-parent line marks a transition of slug.
 func lastTransitionCodeTip(weftPath, ref, slug string) (tip string, err error) {
-	commit, found, err := lastTransitionCommit(weftPath, ref, slug)
+	return lastTransitionCodeTipOn(gitrepo.New(weftPath), ref, slug)
+}
+
+// lastTransitionCodeTipOn returns the code tip the newest commit on ref in repo that marks slug's transition names.
+// It reads as lastTransitionCodeTip does, through the handle repo.
+func lastTransitionCodeTipOn(repo *gitrepo.Repo, ref, slug string) (tip string, err error) {
+	commit, found, err := lastTransitionCommitOn(repo, ref, slug)
 	if err != nil || !found {
 		return "", err
 	}
@@ -469,11 +470,18 @@ func lastTransitionCodeTip(weftPath, ref, slug string) (tip string, err error) {
 // It reports found false when no commit on that line marks a transition of slug.
 // The walk ends at that commit, so it reads only the history since the newest transition.
 func lastTransitionCommit(weftPath, ref, slug string) (commit gitrepo.LogCommit, found bool, err error) {
+	return lastTransitionCommitOn(gitrepo.New(weftPath), ref, slug)
+}
+
+// lastTransitionCommitOn returns the newest commit in repo on ref's first-parent line.
+// The commit's Run-Transition trailer is slug.
+// It reads as lastTransitionCommit does, through the handle repo.
+func lastTransitionCommitOn(repo *gitrepo.Repo, ref, slug string) (commit gitrepo.LogCommit, found bool, err error) {
 	marksSlug := func(message string) bool {
 		run, _ := fabriccore.TrailerValue(message, fabriclayout.TransitionTrailerKey)
 		return run == slug
 	}
-	commits, err := gitrepo.New(weftPath).Log(ref, gitrepo.LogQuery{FirstParent: true, MessageFilter: marksSlug, Limit: 1})
+	commits, err := repo.Log(ref, gitrepo.LogQuery{FirstParent: true, MessageFilter: marksSlug, Limit: 1})
 	if err != nil {
 		return gitrepo.LogCommit{}, false, fmt.Errorf("read the records history of %q at %s: %w", slug, ref, err)
 	}

@@ -114,7 +114,7 @@ func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bo
 		recordsDir: RecordsWorktree(pair),
 		facts:      fabriccore.CodeTipSettleFacts{Slug: slug},
 	}
-	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), snapshotRead(run.read), nil,
+	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), run.reader(), nil,
 		keepingLastError(&run.last, run.runners()), nil)
 	if err != nil {
 		return false, err
@@ -137,37 +137,26 @@ type codeTipSettleSteps struct {
 	last       error
 }
 
-// read fills the snapshot.
-func (s *codeTipSettleSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldSeams:
-			snapshot.Seams = suppliedSeams()
-		case fabriccore.FieldCodeTipTransitions:
-			if err := s.readTransitions(); err != nil {
-				return err
-			}
-		case fabriccore.FieldCodeTipStatus:
-			if err := s.readStatus(); err != nil {
-				return err
-			}
-		}
-	}
-	snapshot.CodeTipSettle = s.facts
-	return nil
+// reader returns the reader of the flow's fields, which copies the facts into the snapshot after every read.
+func (s *codeTipSettleSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(s.pair.HubPath, nil)
+	reader.field(fabriccore.FieldCodeTipTransitions, func(*fabriccore.Snapshot) error { return s.readTransitions(reader) })
+	reader.field(fabriccore.FieldCodeTipStatus, func(*fabriccore.Snapshot) error { return s.readStatus() })
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.CodeTipSettle = s.facts })
+	return reader
 }
 
 // readTransitions fetches the records branch and reads the run's two newest transitions on its upstream.
-func (s *codeTipSettleSteps) readTransitions() error {
+func (s *codeTipSettleSteps) readTransitions(reader *snapshotReader) error {
 	slug := s.facts.Slug
 	if _, err := originNamespaceAt(s.recordsDir); err != nil {
 		return err
 	}
-	repo := gitrepo.New(s.recordsDir)
+	repo := reader.repo(s.recordsDir)
 	if err := repo.Fetch(); err != nil {
 		return fmt.Errorf("fetch the records branch of %q: %w", slug, err)
 	}
-	upstream, hasUpstream, err := upstreamSHAAt(s.recordsDir)
+	upstream, hasUpstream, err := reader.upstream(s.recordsDir)
 	if err != nil || !hasUpstream {
 		return err
 	}
