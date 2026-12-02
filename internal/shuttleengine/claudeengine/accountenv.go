@@ -6,6 +6,8 @@ package claudeengine
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
+	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shell"
@@ -52,23 +54,23 @@ func (e accountEnv) wrap(sh shell.Shell, cmd string) string {
 type launchedAccount struct {
 	// ConfigDir is the config directory the launch's session reads.
 	ConfigDir string `json:"config_dir"`
-	// Account names the account whose directory ConfigDir is: a registered number in decimal or `default`.
-	// A record written by an older build may name another account or none.
+	// Account names the account whose directory ConfigDir is: a registered number in decimal.
+	// A record written by an older build may name `default`, another account or none.
 	Account string `json:"account"`
 }
 
-// known reports whether the record names `default` or an account number.
+// known reports whether the record names an account number, or the `default` an older build recorded.
 // Any other account, such as a name an older record holds, counts as no recorded account.
 func (l launchedAccount) known() bool {
 	_, numbered := parseAccountNumber(l.Account)
-	return numbered || l.Account == beamsetting.AccountDefault
+	return numbered || l.Account == beamsetting.AccountLegacyDefault
 }
 
 // statusLineAccount returns the account the session's status line records its usage reading under:
-// the launched account, and `default` for a session that names none.
+// the launched account, and `default` for a session an older build recorded with none.
 func (l launchedAccount) statusLineAccount() string {
 	if l.Account == "" {
-		return beamsetting.AccountDefault
+		return beamsetting.AccountLegacyDefault
 	}
 	return l.Account
 }
@@ -88,49 +90,86 @@ func readLaunchedAccount(dir string) (launchedAccount, bool, error) {
 // resolveLaunchAccount resolves the account a launch in the told worktree runs under.
 // It returns what the launch does with CLAUDE_CONFIG_DIR and the account to record.
 // A told worktree's row is resolved and written first, and a refused resolution refuses the launch.
-// An engine told no worktree launches on `default`.
+// An engine told no worktree runs on auto over every registered account, and refuses when none holds a login.
 // Every launch sets or unsets the variable, so no CLAUDE_CONFIG_DIR of the env module reaches a session.
 func (c *Claude) resolveLaunchAccount() (accountEnv, launchedAccount, error) {
-	account := beamsetting.AccountDefault
 	if c.worktree.Name != "" && c.worktree.AccountDir != "" {
 		row, err := c.settleRow(rowAtLaunch, c.accountSetting)
 		if err != nil {
 			return accountEnv{}, launchedAccount{}, err
 		}
-		account = row.Account
+		return c.accountLaunch(row.number())
 	}
-	return c.accountLaunch(account)
+	account, err := c.unboundAccount()
+	if err != nil {
+		return accountEnv{}, launchedAccount{}, err
+	}
+	return c.accountLaunch(account.number)
 }
 
-// accountLaunch returns what a launch on account does with CLAUDE_CONFIG_DIR, and the account to record.
-// `default` unsets the variable and records `~/.claude`.
-// A number exports its `~/.claude-account<n>`, expanded.
+// unboundAccount returns the account a launch with no worktree row runs under: auto over every registered account.
+// The pick judges the usage records of the told account directory, and with none every account as unread.
+// With no registered account holding a login it refuses, naming the verbs that register and log in one.
+func (c *Claude) unboundAccount() (numberedAccount, error) {
+	accounts, err := c.registeredAccounts()
+	if err != nil {
+		return numberedAccount{}, err
+	}
+	var usage map[string]usageRecord
+	if c.worktree.AccountDir != "" {
+		if usage, err = readUsage(c.worktree.AccountDir, accounts); err != nil {
+			return numberedAccount{}, fmt.Errorf("claudeengine: %w", err)
+		}
+	}
+	account, ok := pickAccount(pickRequest{
+		accounts: accounts,
+		usage:    usage,
+		loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
+		fallback: true,
+		now:      c.now(),
+	})
+	if !ok {
+		return numberedAccount{}, fmt.Errorf("claudeengine: a launch with no worktree account runs on %s over every registered account, but no account registered on this machine holds a login; %s; way forward: register one with `lym claude account register <n>` and log in to it with `lym claude login <n>`",
+			beamsetting.AccountAuto, registeredNumbersText(accounts))
+	}
+	return account, nil
+}
+
+// accountLaunch returns what a launch on account number does with CLAUDE_CONFIG_DIR, and the account to record.
+// The launch exports the number's `~/.claude-account<n>`, expanded.
 // A number whose directory resolves to the default one unsets the variable instead.
-func (c *Claude) accountLaunch(account string) (accountEnv, launchedAccount, error) {
+func (c *Claude) accountLaunch(number int) (accountEnv, launchedAccount, error) {
 	home, err := c.homeDir()
 	if err != nil {
 		return accountEnv{}, launchedAccount{}, fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
 	}
 	defaultDir := filepath.Join(home, claudeConfigDirName)
-	number, numbered := parseAccountNumber(account)
-	if !numbered {
-		return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: beamsetting.AccountDefault}, nil
-	}
 	dir := numberedConfigDir(home, number)
+	launched := launchedAccount{ConfigDir: dir, Account: strconv.Itoa(number)}
 	if canonicalConfigDir(dir) == canonicalConfigDir(defaultDir) {
-		return accountEnv{unset: true}, launchedAccount{ConfigDir: defaultDir, Account: account}, nil
+		launched.ConfigDir = defaultDir
+		return accountEnv{unset: true}, launched, nil
 	}
-	return accountEnv{dir: dir}, launchedAccount{ConfigDir: dir, Account: account}, nil
+	return accountEnv{dir: dir}, launched, nil
 }
 
 // rowConfigDir returns the config directory of the account the told worktree's row names, without writing.
 // A worktree with no usable row reads as the default directory.
+// A session an older build launched with no account keeps its transcript there.
 func (c *Claude) rowConfigDir() (string, error) {
 	account, err := c.rowAccount()
 	if err != nil {
 		return "", err
 	}
-	_, launched, err := c.accountLaunch(account)
+	number, numbered := parseAccountNumber(account)
+	if !numbered {
+		home, err := c.homeDir()
+		if err != nil {
+			return "", fmt.Errorf("resolve the home directory for the Claude config directory: %w", err)
+		}
+		return filepath.Join(home, claudeConfigDirName), nil
+	}
+	_, launched, err := c.accountLaunch(number)
 	if err != nil {
 		return "", err
 	}
@@ -139,15 +178,23 @@ func (c *Claude) rowConfigDir() (string, error) {
 
 // launchConfigDir returns the config directory the told worktree's next launch runs under, without writing.
 // It decides the row the launch would settle from the account file and the account setting.
+// An engine told no worktree decides the account a launch with no row would take.
 // A launch that would refuse reads as the row as it stands, since the launch refuses itself.
-// So does a registry that does not read.
-// An engine told no worktree reads as the default directory.
+// So does a registry or a config that does not read.
 // An auto pick may differ at the launch when the usage records change in between.
 func (c *Claude) launchConfigDir() (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		return c.rowConfigDir()
+		account, err := c.unboundAccount()
+		if err != nil {
+			return c.rowConfigDir()
+		}
+		_, launched, err := c.accountLaunch(account.number)
+		if err != nil {
+			return "", err
+		}
+		return launched.ConfigDir, nil
 	}
-	accounts, err := c.registeredAccounts()
+	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return c.rowConfigDir()
 	}
@@ -155,11 +202,11 @@ func (c *Claude) launchConfigDir() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read the Claude account file: %w", err)
 	}
-	row, err := c.decideRow(file, accounts, rowAtLaunch, c.accountSetting)
+	row, err := c.decideRow(file, accounts, letters, rowAtLaunch, c.accountSetting)
 	if err != nil {
 		return c.rowConfigDir()
 	}
-	_, launched, err := c.accountLaunch(row.Account)
+	_, launched, err := c.accountLaunch(row.number())
 	if err != nil {
 		return "", err
 	}

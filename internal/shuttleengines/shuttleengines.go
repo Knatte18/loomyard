@@ -70,7 +70,7 @@ var registry = map[string]entry{
 			return claudeengine.NewForWorktree(cfg, dirs, worktree)
 		},
 		config: ConfigModule{
-			Name:     "claude",
+			Name:     claudeengine.ConfigSpec().Name,
 			Template: claudeengine.ConfigTemplate,
 			OpenMaps: claudeengine.ConfigOpenMaps(),
 			Spec:     claudeengine.ConfigSpec,

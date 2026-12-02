@@ -117,7 +117,7 @@ func TestMergeUsage(t *testing.T) {
 		if err := os.WriteFile(path, []byte(`{"worktrees":{"t":"1"},"picked":{"t":"2026-01-01T00:00:00Z"},"future_key":7}`), 0o644); err != nil {
 			t.Fatalf("write the account file: %v", err)
 		}
-		wantRow := accountRow{Value: "2", Account: "2"}
+		wantRow := accountRow{Value: "B", Letter: "B", Account: "2"}
 		setRow := func(file accountFile) (accountFile, error) {
 			file.Rows = map[string]accountRow{"t": wantRow}
 			return file, nil

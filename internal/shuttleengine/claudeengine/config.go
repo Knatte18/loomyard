@@ -42,12 +42,18 @@ type Config struct {
 	BatchingNudge BatchingNudgeConfig `yaml:"batching_nudge"`
 	// SessionScope switches the scope lym writes into every session's settings and names the skills it turns off.
 	SessionScope ScopeConfig `yaml:"session_scope"`
+	// AccountLetters is the hub's list of account letters, empty while the hub names none.
+	// Only the hub's default layer sets it.
+	AccountLetters []string `yaml:"account_letters"`
+	// AccountNumbers maps an account letter to the account number it names on this machine.
+	// A letter it leaves out maps to its position in the alphabet; only the machine layer sets it.
+	AccountNumbers map[string]int `yaml:"account_numbers"`
 }
 
 // ConfigOpenMaps returns the claude.yaml keys whose entries are the operator's own.
 // configengine carries those entries whole through reconcile and --set.
 func ConfigOpenMaps() []string {
-	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles"}
+	return []string{"prompt_cache_ttl_roles", "keep_warm_cap_roles", accountNumbersKey}
 }
 
 // retiredAgentDenyKey is a retired key: no run denies the Agent tool, so the key switches nothing.
@@ -58,10 +64,11 @@ const retiredAgentDenyWayForward = "delete the key: no run denies the Agent tool
 
 // ConfigSpec returns claude.yaml's layered-load spec:
 // a per-worktree module whose binary and tool denies a local override may not set.
+// The hub's account letters reach across every pair of the hub, and the letter map is a machine key.
 // The retired account keys stay admitted in the machine layer, which is never reconciled, and read as absent.
 func ConfigSpec() configengine.Spec {
 	return configengine.Spec{
-		Name:     "claude",
+		Name:     configModule,
 		Template: []byte(ConfigTemplate()),
 		OpenMaps: ConfigOpenMaps(),
 		Categories: map[string]configengine.Category{
@@ -73,6 +80,8 @@ func ConfigSpec() configengine.Spec {
 			"keep_warm_cap_roles":    configengine.CategoryNone,
 			batchingNudgeKey:         configengine.CategoryNone,
 			sessionScopeKey:          configengine.CategoryNone,
+			accountLettersKey:        configengine.CategoryCrossPair,
+			accountNumbersKey:        configengine.CategoryMachine,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			retiredAgentDenyKey:          configengine.CategoryGuard,
@@ -87,6 +96,8 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig resolves claude.yaml from the layer stack under dirs.
 // An absent file in every layer resolves the template; a layer file that exists but is invalid is an error.
 // A machine file still holding a retired account key loads as if it did not, and the load warns of it.
+// A hub worktree's own file that sets the account letters is refused.
+// So is an account letter or a letter map entry of no valid form.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	resolved, err := configengine.LoadOrTemplate(dirs, ConfigSpec())
 	if err != nil {
@@ -95,6 +106,9 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	var cfg Config
 	if err := yaml.Unmarshal(resolved, &cfg); err != nil {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("unmarshal claude config: %w", err))
+	}
+	if err := checkAccountLetterKeys(cfg); err != nil {
+		return Config{}, err
 	}
 	if err := checkAccountLayers(dirs); err != nil {
 		return Config{}, err

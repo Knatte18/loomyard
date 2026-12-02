@@ -120,7 +120,8 @@ func writeTestFile(t *testing.T, path, content string) {
 // TestResolveWorktreeAccount_WritesOrRefusesTheRow pins the row the real resolution writes at worktree creation.
 // The machine registers account 1 and the prime's beam.account is 1.
 // An account directory with no login stops the create naming the directory.
-// A worktree made with a login gets the row 1 on 1, and a rebuild keeps it after the prime's value changes.
+// A worktree made with a login gets the row of value 1 on letter A and account 1,
+// and a rebuild keeps it after the prime's value changes.
 // A new worktree under a slug whose old row survives writes its row from the current value.
 // So does one whose create stopped between the add and the resolution, once it is created again.
 // An entry naming a number the machine does not register stops the create naming the way to register it.
@@ -146,7 +147,7 @@ func TestResolveWorktreeAccount_WritesOrRefusesTheRow(t *testing.T) {
 	create := func(slug string) error {
 		return wireForHub(t, h, slug, nil).env.CreateWorktree(context.Background(), holdNothing)
 	}
-	wantFixed := map[string]string{"value": "1", "account": "1"}
+	wantFixed := map[string]string{"value": "1", "letter": "A", "account": "1"}
 
 	const noLogin = "acct-no-login"
 	if err := create(noLogin); err == nil || !strings.Contains(err.Error(), accountDir) {

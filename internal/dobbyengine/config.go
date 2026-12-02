@@ -177,7 +177,9 @@ func ConfigSpec() configengine.Spec {
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
-// beam.account takes default, auto or a positive account number.
+// beam.account takes auto or a letter A to Z.
+// It also takes an older build's default, which reads as auto.
+// An older build's account number 1 to 26 reads as the letter at that position.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
 // no task takes a value from that file, and the hub reconcile reports it with the file to move it to.
@@ -277,20 +279,32 @@ func CheckLocalValues(document []byte) error {
 // A refusal is marked [configengine.ErrInvalid] and names the key, the values it takes and the way forward.
 // beam.autonomy takes a YAML boolean, answered "true" or "false", or the text full.
 // beam.plan_ahead takes a YAML boolean alone, answered the same way.
-// beam.account takes default, auto or a positive account number, a YAML integer or text, answered in decimal.
+// beam.account takes auto or a letter A to Z, answered as auto or the letter.
+// It also takes what an older build wrote: default, answered as auto.
+// It takes an account number from 1 to 26 too, a YAML integer or text, answered as its plain decimal text.
+// The engine reads that text as the letter at that position.
+// It counts as listed even while the hub's list lacks the letter.
+// A larger number has no letter and is refused.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
 	if key == AccountKey {
-		switch typed := value.(type) {
-		case int:
-			if typed > 0 {
-				return strconv.Itoa(typed), nil
-			}
-		case string:
-			if number, err := strconv.Atoi(typed); typed == beamsetting.AccountDefault || typed == beamsetting.AccountAuto || err == nil && number > 0 && strconv.Itoa(number) == typed {
-				return typed, nil
+		text, isText := value.(string)
+		if number, isInt := value.(int); isInt {
+			text, isText = strconv.Itoa(number), true
+		}
+		if isText {
+			switch letter, form := beamsetting.ReadAccount(text); form {
+			case beamsetting.AccountFormAuto:
+				return beamsetting.AccountAuto, nil
+			case beamsetting.AccountFormLetter:
+				return letter, nil
+			case beamsetting.AccountFormLegacyNumber:
+				return text, nil
+			case beamsetting.AccountFormUnlettered:
+				return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v, an account number above 26, which has no letter in %s; way forward: set %s or a letter of that list with `%s --set %s=<value>` in that worktree",
+					keyName(key), where, value, configengine.KeyName(beamsetting.AccountLettersModule, beamsetting.AccountLettersKey), beamsetting.AccountAuto, beamSetCommand(local), key))
 			}
 		}
-		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be %s, %s or a positive account number such as 2; way forward: fix it with `%s --set %s=<value>` in that worktree", keyName(key), where, value, beamsetting.AccountDefault, beamsetting.AccountAuto, beamSetCommand(local), key))
+		return "", configengine.MarkInvalid(fmt.Errorf("config key %q in %s is %v: must be %s; way forward: fix it with `%s --set %s=<value>` in that worktree", keyName(key), where, value, beamsetting.AccountFormsText, beamSetCommand(local), key))
 	}
 	if key == PlanAheadKey {
 		if flag, isBool := value.(bool); isBool {

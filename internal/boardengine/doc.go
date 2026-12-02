@@ -47,7 +47,8 @@
 // It refuses the flag on a project holding an account or run settings, which a beam keeps in its beam.yaml.
 // Board.EndBeam clears it for a beam that ends with no landing, leaving a plain project with its members.
 //
-// The account field names the Claude account an entry's runs take: `default`, `auto` or a positive account number.
+// The account field names the Claude account an entry's runs take: `auto` or a hub letter A to Z.
+// An older build's `default` and account number from 1 to 26 still pass, and a number above 26 is refused.
 // It is stored as text, empty for unset.
 // A task, a note and a plain project carry it, a note keeps it on promotion, and a beam project carries none.
 // It is no scope change, so a run-held entry takes it, and the replay merges it as a field.

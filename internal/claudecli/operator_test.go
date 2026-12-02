@@ -109,7 +109,7 @@ func TestOperatorVerbs_RegisterLoginAndRunOnAnAccount(t *testing.T) {
 
 	for _, verb := range []string{"login", "run"} {
 		want := "lym claude " + verb + " was given no account, and standard input is no terminal to choose one on; " +
-			"way forward: name the account, as in `lym claude " + verb + " 2`"
+			"way forward: name the account, as in `lym claude " + verb + " B` or `lym claude " + verb + " 2`"
 		if got := refusal(verb); got != want {
 			t.Errorf("%s with no account refusal = %q; want %q", verb, got, want)
 		}

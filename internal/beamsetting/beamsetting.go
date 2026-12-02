@@ -2,7 +2,11 @@
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
 // beam.window_placement, beam.plan_ahead and beam.account are per-task settings too.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
+// It also reads the forms an account value is written in.
+// Every validator of beam.account and of a board entry's account field takes those same forms.
 package beamsetting
+
+import "strconv"
 
 // Module is the name of the config module that holds the per-task settings.
 const Module = "beam"
@@ -33,13 +37,95 @@ func TaskKeys() []string {
 	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, AccountKey}
 }
 
-// The named values beam.account and an entry's account take besides an account number.
+// The named values beam.account and an entry's account take besides an account letter.
 const (
-	// AccountDefault runs on the machine's own Claude login.
-	AccountDefault = "default"
-	// AccountAuto lets the owner machine pick the registered account whose quota would go unused first.
+	// AccountAuto lets the owner machine pick, among the hub's letters, the account whose quota would go unused first.
 	AccountAuto = "auto"
+	// AccountLegacyDefault is the value an older build wrote for the machine's own login.
+	// It reads as AccountAuto.
+	AccountLegacyDefault = "default"
 )
+
+// The module and key of the hub's list of account letters.
+const (
+	// AccountLettersModule is the config module that holds the hub's account letters.
+	AccountLettersModule = "claude"
+	// AccountLettersKey is the key of the hub's account letters, single upper-case letters.
+	AccountLettersKey = "account_letters"
+)
+
+// AccountFormsText names the forms an account value takes, for a refusal.
+const AccountFormsText = AccountAuto + ", a letter A to Z, or a legacy account number 1 to 26"
+
+// AccountForm is the form an account value is written in.
+type AccountForm int
+
+const (
+	// AccountFormInvalid is a value in no form an account takes.
+	AccountFormInvalid AccountForm = iota
+	// AccountFormAuto is auto, or the legacy default that reads as auto.
+	AccountFormAuto
+	// AccountFormLetter is a single upper-case letter A to Z.
+	AccountFormLetter
+	// AccountFormLegacyNumber is an account number from 1 to 26 an older build wrote, which reads as its letter.
+	// A legacy number counts as listed even while the hub's letter list lacks its letter.
+	AccountFormLegacyNumber
+	// AccountFormUnlettered is an account number above 26, which has no letter and is refused.
+	AccountFormUnlettered
+)
+
+// accountLetterCount is the number of letters an account can be named by, A to Z.
+const accountLetterCount = 26
+
+// ReadAccount returns the letter value names and the form value is written in.
+// auto and the legacy default read as AccountFormAuto with no letter.
+// A single upper-case letter A to Z reads as itself.
+// A positive number in plain decimal from 1 to 26 reads as the letter at that position, 1 as A.
+// A larger one reads as AccountFormUnlettered, and any other text as AccountFormInvalid, both with no letter.
+func ReadAccount(value string) (letter string, form AccountForm) {
+	switch value {
+	case AccountAuto, AccountLegacyDefault:
+		return "", AccountFormAuto
+	}
+	if _, isLetter := AccountLetterPosition(value); isLetter {
+		return value, AccountFormLetter
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil || number < 1 || strconv.Itoa(number) != value {
+		return "", AccountFormInvalid
+	}
+	if letter, lettered := AccountLetter(number); lettered {
+		return letter, AccountFormLegacyNumber
+	}
+	return "", AccountFormUnlettered
+}
+
+// AccountLetter returns the letter at position in the alphabet, 1 as A, and false outside 1 to 26.
+func AccountLetter(position int) (string, bool) {
+	if position < 1 || position > accountLetterCount {
+		return "", false
+	}
+	return string(rune('A' + position - 1)), true
+}
+
+// AccountLetterPosition returns the position of letter in the alphabet, A as 1.
+// It reports false for anything but one upper-case letter A to Z.
+func AccountLetterPosition(letter string) (int, bool) {
+	if len(letter) != 1 || letter[0] < 'A' || letter[0] > 'Z' {
+		return 0, false
+	}
+	return int(letter[0]-'A') + 1, true
+}
+
+// AccountLetters returns every account letter, A to Z, in order.
+func AccountLetters() []string {
+	letters := make([]string, 0, accountLetterCount)
+	for position := 1; position <= accountLetterCount; position++ {
+		letter, _ := AccountLetter(position)
+		letters = append(letters, letter)
+	}
+	return letters
+}
 
 // The values of beam.window_placement.
 // All but WindowPlacementInherit are also the modes of the machine's desktop.window_placement.

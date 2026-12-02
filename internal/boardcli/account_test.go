@@ -30,9 +30,10 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 // stepAccount pins the account field on upsert and promote --account.
-// default, auto and a number, as text or a JSON number, are stored as text.
-// A malformed value and a beam project's value are refused with their ways forward.
-// So is a number the owner machine does not register; it sets HOME and XDG_STATE_HOME for the registry.
+// default, auto, a letter and a legacy number, as text or a JSON number, are stored as text.
+// A malformed value, a number above 26 and a beam project's value are refused with their ways forward.
+// So is a letter, or a legacy number, whose account the owner machine does not register;
+// it sets HOME and XDG_STATE_HOME for the registry.
 // Another machine's write of that number is stored.
 // run_settings and a run profile refuse beam.account naming the account field, and a task session's change is refused.
 // A change on an entry a run holds returns the notice naming lym claude account set.
@@ -78,8 +79,9 @@ func stepAccount(t *testing.T, f *cliFixture) {
 	}{
 		{"default", `"default"`, "default"},
 		{"auto", `"auto"`, "auto"},
-		{"a registered number", `"2"`, "2"},
-		{"a registered number as a JSON number", `2`, "2"},
+		{"a registered legacy number", `"2"`, "2"},
+		{"a registered legacy number as a JSON number", `2`, "2"},
+		{"a registered letter", `"B"`, "B"},
 	}
 	for _, tt := range stores {
 		t.Run("upsert stores "+tt.name, func(t *testing.T) {
@@ -101,7 +103,7 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		})
 	}
 
-	const formsWayForward = `"default", "auto" or a positive account number`
+	const formsWayForward = "auto, a letter A to Z, or a legacy account number 1 to 26"
 	refusals := []struct {
 		name, value string
 		want        []string
@@ -109,7 +111,9 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		{"zero", `0`, []string{`"0"`, formsWayForward}},
 		{"a negative number", `-1`, []string{`"-1"`, formsWayForward}},
 		{"a word", `"two"`, []string{`"two"`, formsWayForward}},
-		{"a number the owner machine does not register", `"3"`, []string{"account 3", "not registered on this machine", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
+		{"a number above 26", `"27"`, []string{`"27"`, "claude.account_letters"}},
+		{"a letter the owner machine does not register", `"C"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
+		{"a legacy number the owner machine does not register", `"3"`, []string{"account C maps to number 3", "does not register", "the registered numbers are 1, 2", "auto", "lym claude account register 3"}},
 	}
 	for _, tt := range refusals {
 		t.Run("upsert refuses "+tt.name, func(t *testing.T) {
@@ -135,7 +139,7 @@ func stepAccount(t *testing.T, f *cliFixture) {
 		name, value string
 		want        []string
 	}{
-		{"a fraction", `1.5`, []string{"1.5", "positive account number"}},
+		{"a fraction", `1.5`, []string{"1.5", "a letter A to Z"}},
 		{"a value that is neither text nor a number", `true`, []string{"account must be text or a number"}},
 	}
 	for _, tt := range typeRefusals {

@@ -32,7 +32,9 @@ type Worktree struct {
 
 // WorktreeAccount is a worktree's account setting as the hub resolves it.
 type WorktreeAccount struct {
-	// Value is `default`, `auto` or an account number in decimal.
+	// Value is `auto`, a hub letter, or an older build's account number 1 to 26 in decimal.
+	// Such a number reads as the letter at that position.
+	// An older build's `default` reads as `auto`.
 	Value string
 	// Place names where Value was set: a setting file's path, or the template's name.
 	Place string

@@ -110,14 +110,27 @@ const providerlessBinary = "/nonexistent/lym-smoke-has-no-provider"
 
 // claudeConfigWithBinary returns claude.yaml's shipped template with its claude.binary value set to binary.
 // A fixture seeding this config then launches that executable rather than the real claude on PATH.
-// It panics when the template no longer holds the line it rewrites, so drift fails loudly.
+// The account_letters line is left out: the fixture seeds a worktree's own file, which may not set the hub's letters.
+// It panics when the template no longer holds a line it rewrites, so drift fails loudly.
 func claudeConfigWithBinary(binary string) string {
 	const binaryValue = "binary: ${env:LYM_SHUTTLE_CLAUDE:-}"
 	template := claudeengine.ConfigTemplate()
 	if !strings.Contains(template, binaryValue) {
 		panic("claude config template drift: " + binaryValue + " not found")
 	}
-	return strings.Replace(template, binaryValue, "binary: "+binary, 1)
+	var lines []string
+	droppedLetters := false
+	for _, line := range strings.Split(strings.Replace(template, binaryValue, "binary: "+binary, 1), "\n") {
+		if strings.HasPrefix(line, "account_letters:") {
+			droppedLetters = true
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if !droppedLetters {
+		panic("claude config template drift: no account_letters: line found")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // fastDeadlineLoomConfig returns loom's shipped config template with the discussion deadline cut to one minute.

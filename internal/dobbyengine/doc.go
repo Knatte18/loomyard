@@ -335,6 +335,9 @@
 //     With no place setting it, the template's value applies.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
 //   - `beam.account` is a per-task setting read only through LookupAccount.
+//     It takes `auto` or a letter A to Z; an older build's `default` reads as `auto`.
+//     Its account number from 1 to 26 is answered in plain decimal and reads as the letter at that position,
+//     while a larger number is refused.
 //     A board entry's place sets it through the entry's account field, never through its worktree's files.
 //     A beam not on this machine stops its lookup with an AccountBeamAbsentError naming the beam and the ways forward.
 //     LookupAccount also names the place that set the value: a file, a board entry, or the template.

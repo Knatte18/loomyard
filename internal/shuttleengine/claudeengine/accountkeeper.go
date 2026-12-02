@@ -18,8 +18,8 @@ var _ shuttleengine.AccountKeeper = (*Claude)(nil)
 // It loads claude.yaml and returns its error, and does nothing for an engine told no worktree.
 // The resolution replaces any row the worktree holds; with keepEntry set a usable row is kept unchecked.
 // It runs whatever the number of registered accounts.
-// It refuses as a launch does.
-// The refused cases are an unregistered number, a number with no login, and auto with no logged-in registered account.
+// It refuses a letter whose number is unregistered or holds no login, and a letter the hub's list lacks.
+// It also refuses a number above 26, and auto with no logged-in account the hub's letters map to.
 // A refusal writes nothing.
 func (c *Claude) PickAccount(keepEntry bool) error {
 	if _, err := c.loadAccountConfig(); err != nil {
@@ -38,6 +38,7 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 
 // HeldAccount implements shuttleengine.AccountKeeper.
 // It reads the told worktree's row from the account file; a row that is not usable counts as none.
+// The pick is the row's letter and account number.
 // An account file that does not read is an error.
 func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
@@ -51,7 +52,7 @@ func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if !held || !row.usable() {
 		return shuttleengine.HeldAccount{}, false, nil
 	}
-	return shuttleengine.HeldAccount{Value: row.Value, Account: row.Account}, true, nil
+	return shuttleengine.HeldAccount{Value: row.Value, Pick: shuttleengine.AccountPick{Letter: row.Letter, Number: row.number()}}, true, nil
 }
 
 // DropAccount implements shuttleengine.AccountKeeper.

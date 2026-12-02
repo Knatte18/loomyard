@@ -95,8 +95,8 @@ func newParityFixture(t *testing.T) parityFixture {
 	}
 	fx := parityFixture{
 		stencilsDir: stencilkit.Seed(t),
-		// A Claude launch on the default account reads `.claude` under the home directory, which the fixture sets to base.
-		claudeDir: filepath.Join(base, ".claude"),
+		// A Claude launch with no told worktree runs on the registered account 1, seeded from this directory under the home base.
+		claudeDir: filepath.Join(base, ".claude-account1"),
 		skillRoot: filepath.Join(base, "skill-root"),
 		plugins:   map[string]string{},
 	}
@@ -111,6 +111,7 @@ func newParityFixture(t *testing.T) parityFixture {
 		filepath.Join(operatorHome, "auth.json"):                "{}",
 		filepath.Join(operatorHome, "sessions", ".placeholder"): "",
 		filepath.Join(fx.claudeDir, "CLAUDE.md"):                "the global rules of the operator\n",
+		filepath.Join(fx.claudeDir, ".credentials.json"):        "{}",
 		configengine.ConfigFile(anchor, "codex"):                "sandbox_mode: auto\nwritable_roots: []\nskill_roots: [" + fx.skillRoot + "]\n",
 		configengine.LocalFile(anchor, "codex"):                 "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
 		configengine.ConfigFile(anchor, "claude"):               "session_scope:\n  enabled: false\n",

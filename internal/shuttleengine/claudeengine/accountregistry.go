@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/fslink"
@@ -244,15 +243,19 @@ func (c *Claude) UnregisterAccount(number int) error {
 
 // RegisteredAccounts implements shuttleengine.AccountKeeper.
 // An account holds a login as a launch's login check judges it.
+// Its letters are the hub's letters this machine maps to its number;
+// an engine told no config directories reads no hub, so each letter maps to its position.
 func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error) {
-	accounts, err := c.registeredAccounts()
+	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return nil, err
 	}
+	hub := letters.hubLetters(accounts)
 	registered := make([]shuttleengine.RegisteredAccount, 0, len(accounts))
 	for _, account := range accounts {
 		registered = append(registered, shuttleengine.RegisteredAccount{
 			Number: account.number, Dir: account.configDir, LoggedIn: loggedIn(runtime.GOOS, account),
+			Letters: letters.lettersOf(account.number, hub),
 		})
 	}
 	return registered, nil
@@ -273,7 +276,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 			number, registeredNumbersText(accounts), number)
 	}
 	if requireLogin {
-		if err := checkLogin(account); err != nil {
+		if err := checkLogin(account, ""); err != nil {
 			return shuttleengine.OperatorLaunch{}, err
 		}
 	}
@@ -285,7 +288,7 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 		}
 		binary = claudeBinary(claude)
 	}
-	env, _, err := c.accountLaunch(strconv.Itoa(number))
+	env, _, err := c.accountLaunch(number)
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}

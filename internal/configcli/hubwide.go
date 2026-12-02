@@ -25,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fsx"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 )
@@ -383,10 +384,19 @@ func validateHubFile(boardDir string, module configreg.Module) error {
 // checkHubModule loads module's board file alone through its own loader.
 // For a module that declares commands, it checks each command dir, resolving relative dirs against the worktree root.
 // A hub-wide write runs only from the prime, so a dir is checked against the prime.
+// A module with a hub check in hubgeom.HubConfigChecks is checked against the places of the hub that check reads.
 func checkHubModule(dirs configDirs, module configreg.Module) error {
 	boardDirs := configengine.Dirs{Board: dirs.board}
-	if err := module.CheckLoad(boardDirs); err != nil || module.CheckDirs == nil {
+	if err := module.CheckLoad(boardDirs); err != nil {
 		return err
+	}
+	if check, held := hubgeom.HubConfigChecks()[module.Name]; held {
+		if err := check(dirs.board); err != nil {
+			return err
+		}
+	}
+	if module.CheckDirs == nil {
+		return nil
 	}
 	return module.CheckDirs(boardDirs, dirs.root, dirs.worktree)
 }

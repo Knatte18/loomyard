@@ -15,20 +15,21 @@ import (
 var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 
 // SwitchAccount implements shuttleengine.AccountSwitcher.
-// It reads the account the run in runDir launched under: `default` or a number.
+// It reads the account number the run in runDir launched under.
 // It blocks that account until the reset the turn end's usage limit states.
 // A limit that states no reset blocks for shuttleengine.UsageLimitFallback from now.
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
-// A run launched on `default` records no block either, since no usage record is read for `default`.
+// A run an older build launched on `default` records no block either, since no usage record is read for `default`.
 // Only a worktree whose row says auto switches; a fixed row, a missing one and an unnamed worktree report false and wait.
 // An auto row's launched account is the recorded one, or the row's own account when none is recorded.
 // It decides under one hold of the account file's lock.
 // The row may already name another account with headroom, as after a sibling session's switch;
 // then it writes nothing and reports true.
-// Otherwise it picks the registered account, but the launched one, whose quota would go unused first.
+// Otherwise it picks the account whose quota would go unused first.
+// The candidates are the accounts the hub's letters map to, except the launched one.
 // The pick's fallback is off.
-// It writes that account into the row, which keeps auto, and reports true.
+// It writes that account and its letter into the row, which keeps auto, and reports true.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
 	if _, err := c.loadAccountConfig(); err != nil {
@@ -43,7 +44,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if worktree.AccountDir == "" {
 		return false, nil
 	}
-	if recorded && launched.Account != beamsetting.AccountDefault {
+	if recorded && launched.Account != beamsetting.AccountLegacyDefault {
 		until := c.TurnEndActivity(turnEnd).UsageLimit.ResetsAt
 		if until.IsZero() {
 			until = c.now().Add(shuttleengine.UsageLimitFallback)
@@ -55,10 +56,11 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 	if worktree.Name == "" {
 		return false, nil
 	}
-	accounts, err := c.registeredAccounts()
+	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return false, err
 	}
+	candidates, letterOf := letters.hubCandidates(accounts)
 
 	switched := false
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
@@ -84,7 +86,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 		}
 		excluded, _ := parseAccountNumber(launchedAccount)
 		account, ok := pickAccount(pickRequest{
-			accounts: accounts,
+			accounts: candidates,
 			usage:    usage,
 			loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
 			exclude:  excluded,
@@ -94,6 +96,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 			return file, nil
 		}
 		switched = true
+		row.Letter = letterOf[account.number]
 		row.Account = account.id()
 		file.Rows[worktree.Name] = row
 		return file, nil

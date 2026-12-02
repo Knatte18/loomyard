@@ -74,6 +74,8 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		env string
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
+		// withoutLogin lists the numbers whose account directory holds no login.
+		withoutLogin []int
 		// accountPlugins gives account 2's directory a plugins file and a global CLAUDE.md.
 		// The engine then has no config directory of its own.
 		accountPlugins bool
@@ -83,38 +85,61 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		wantRecord launchedAccount
 		// wantStatusLine is the account the status line records under.
 		wantStatusLine string
-		wantErr        bool
+		// wantErr lists the texts the refusal holds; empty means the launch resolves.
+		wantErr []string
 	}{
 		{
-			name: "ARowNamingANumberExportsItsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "2", Account: "2"}, wantDir: "HOME/.claude-account2",
+			name: "ARowNamingALetterExportsItsAccountsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2"}, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "ANumberedDirectoryOnTheDefaultDirectoryUnsetsIt", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "1", Account: "1"}, oneOnDefault: true,
+			name: "ANumberedDirectoryOnTheDefaultDirectoryUnsetsIt", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "A", Letter: "A", Account: "1"}, oneOnDefault: true,
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "TheDefaultSettingUnsetsTheVariableEvenWhenTheEnvModuleSetsIt", registered: registeredOneTwo, worktree: &task, setting: "default", env: envVars,
-			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default",
+			name: "TheLegacyDefaultSettingReadsAsAutoAndExportsANumberedAccountEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, setting: "default", env: envVars,
+			wantDir: "HOME/.claude-account1", wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account1", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "ANumberSettingExportsItsDirectoryEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, setting: "2", env: envVars, wantDir: "HOME/.claude-account2",
-			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
-		},
-		{name: "AnEngineToldNoWorktreeLaunchesOnDefault", registered: registeredOneTwo, wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default"},
-		{
-			name: "TheRetiredAccountKeysReadAsAbsent", machine: retired, worktree: &task, setting: "default",
-			wantRecord: launchedAccount{ConfigDir: "HOME/.claude", Account: "default"}, wantStatusLine: "default",
-		},
-		{
-			name: "TheRetiredAccountKeysBesideTheRegistryLeaveTheRegistry", machine: retired, registered: registeredOneTwo, worktree: &task, setting: "2", wantDir: "HOME/.claude-account2",
+			name: "ALetterSettingExportsItsAccountsDirectoryEvenWhenTheEnvModuleSetsAnother", registered: registeredOneTwo, worktree: &task, setting: "B", env: envVars, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "PluginsAndUserSetupComeFromTheExportedAccountsDirectory", registered: registeredOneTwo, worktree: &task, setting: "2", accountPlugins: true,
+			name: "AnEngineToldNoWorktreeResolvesAutoOverTheRegistry", registered: registeredOneTwo, wantDir: "HOME/.claude-account1",
+			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account1", Account: "1"}, wantStatusLine: "1",
+		},
+		{
+			name: "AnEngineToldNoWorktreeTakesTheRegisteredAccountThatHoldsALogin", registered: registeredOneTwo, withoutLogin: []int{1}, wantDir: "HOME/.claude-account2",
+			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			name: "AnEngineToldNoWorktreeWithNoLoggedInAccountIsRefusedNamingTheVerbsThatFixIt", registered: registeredOneTwo, withoutLogin: []int{1, 2},
+			wantErr: []string{"lym claude account register", "lym claude login"},
+		},
+		{
+			name: "TheRetiredAccountKeysReadAsAbsentSoNoAccountIsRegisteredAndTheLaunchIsRefused", machine: retired, worktree: &task, setting: "default",
+			wantErr: []string{"lym claude account register", "lym claude login"},
+		},
+		{
+			name: "TheRetiredAccountKeysBesideTheRegistryLeaveTheRegistry", machine: retired, registered: registeredOneTwo, worktree: &task, setting: "B", wantDir: "HOME/.claude-account2",
+			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			name: "PluginsAndUserSetupComeFromTheExportedAccountsDirectory", registered: registeredOneTwo, worktree: &task, setting: "B", accountPlugins: true,
 			wantDir: "HOME/.claude-account2", wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
-		{name: "ANumberSettingThatIsNotRegisteredRefusesBeforeAnyArtifact", registered: registeredOneTwo, worktree: &task, setting: "3", wantErr: true},
+		{
+			name: "AMappedLetterExportsTheDirectoryOfItsMappedAccount", machine: "account_numbers:\n  C: 2\n", registered: registeredOneTwo, worktree: &task, setting: "C", wantDir: "HOME/.claude-account2",
+			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+		},
+		{
+			name: "ALetterMappedToAnUnregisteredNumberRefusesNamingTheRegisterVerbAndTheMap", machine: "account_numbers:\n  C: 5\n", registered: registeredOneTwo, worktree: &task, setting: "C",
+			wantErr: []string{"lym claude account register 5", "claude.account_numbers"},
+		},
+		{
+			name: "ALetterOnAnUnregisteredNumberRefusesBeforeAnyArtifactNamingTheRegisterVerbAndTheMap", registered: registeredOneTwo, worktree: &task, setting: "C",
+			wantErr: []string{"lym claude account register 3", "claude.account_numbers"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -143,7 +168,11 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 				}
 				loginAccounts(t, home, 2)
 			} else {
-				loginAccounts(t, home, 1, 2)
+				for _, number := range []int{1, 2} {
+					if !containsNumber(tt.withoutLogin, number) {
+						loginAccounts(t, home, number)
+					}
+				}
 			}
 			if tt.accountPlugins {
 				engine.claudeDir = ""
@@ -156,9 +185,14 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 
 			runDir := t.TempDir()
 			launch, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})
-			if tt.wantErr {
+			if len(tt.wantErr) > 0 {
 				if err == nil {
-					t.Fatal("Prepare() = nil error; want the unregistered number refused")
+					t.Fatalf("Prepare() = nil error; want a refusal holding %q", tt.wantErr)
+				}
+				for _, want := range tt.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("Prepare() error = %v; want it to hold %q", err, want)
+					}
 				}
 				if _, statErr := os.Stat(filepath.Join(runDir, "prompt.md")); !os.IsNotExist(statErr) {
 					t.Errorf("prompt.md exists after a refused Prepare (stat err=%v); want no artifacts written", statErr)

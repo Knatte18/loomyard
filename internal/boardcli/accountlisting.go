@@ -6,6 +6,7 @@ package boardcli
 import (
 	"errors"
 	"os"
+	"strconv"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -87,8 +88,9 @@ func resolveListedAccount(prime *lymcwd.Location, tasks []boardengine.Task, entr
 	if err != nil {
 		return boardengine.ListedAccount{}, err
 	}
-	if present && (held.Account != value || held.Value == beamsetting.AccountAuto) {
-		account.RowAccount = held.Account
+	valueLetter, _ := beamsetting.ReadAccount(value)
+	if present && (held.Pick.Letter != valueLetter || held.Value == beamsetting.AccountAuto) {
+		account.RowAccount = strconv.Itoa(held.Pick.Number)
 	}
 	return account, nil
 }

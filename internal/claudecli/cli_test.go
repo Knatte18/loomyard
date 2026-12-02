@@ -26,8 +26,8 @@ func TestCommand(t *testing.T) {
 		"account show":       "show",
 		"account register":   "register <n>",
 		"account unregister": "unregister <n>",
-		"login":              "login [<n>]",
-		"run":                "run [<n>] [<claude-arg>...]",
+		"login":              "login [<account>]",
+		"run":                "run [<account>] [<claude-arg>...]",
 		"statusline":         "statusline <account>",
 	} {
 		found, _, err := Command().Find(strings.Fields(path))

@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/desktoplauncher"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -149,17 +150,20 @@ func removeAccountLauncher(number int) launcherOutcome {
 // loginCmd returns the `claude login` verb.
 func loginCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         "login [<n>]",
+		Use:         "login [<account>]",
 		Short:       "start Claude on a registered account in this terminal, to log it in",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `login starts Claude in this terminal on account n, with its directory exported as
-CLAUDE_CONFIG_DIR, so you type /login there; lym types nothing. It starts an
-account that holds no login, since logging in is its purpose. Given no account it
-lists the registered accounts, each with whether it holds a login, and asks which
-one; on a standard input that is no terminal it refuses. It refuses a number this
-machine does not register.
+		Long: `login starts Claude in this terminal on an account, with its directory exported as
+CLAUDE_CONFIG_DIR, so you type /login there; lym types nothing. The account is a
+letter of the hub, which this machine maps to its number through
+claude.account_numbers, or an account number n. It starts an account that holds
+no login, since logging in is its purpose. Given no account it lists the
+registered accounts, each with the hub letters that map to it and whether it holds
+a login, and asks which one; on a standard input that is no terminal it refuses.
+It refuses an account whose number this machine does not register.
 
 Example:
+  lym claude login B
   lym claude login 3`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -171,21 +175,23 @@ Example:
 // runCmd returns the `claude run` verb.
 func runCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:         "run [<n>] [<claude-arg>...]",
+		Use:         "run [<account>] [<claude-arg>...]",
 		Short:       "start your own Claude session on a registered account in this terminal",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `run starts your own Claude session in this terminal on account n, with its
+		Long: `run starts your own Claude session in this terminal on an account, with its
 directory exported as CLAUDE_CONFIG_DIR, and passes the words after -- to claude.
-It refuses an account that holds no login, naming lym claude login. Given no
-account it lists the registered accounts and asks which one; on a standard input
-that is no terminal it refuses. It refuses a number this machine does not register.
+The account is a letter of the hub, which this machine maps to its number through
+claude.account_numbers, or an account number n. It refuses an account that holds
+no login, naming lym claude login. Given no account it lists the registered
+accounts and asks which one; on a standard input that is no terminal it refuses.
+It refuses an account whose number this machine does not register.
 
 Example:
-  lym claude run 2
+  lym claude run B
   lym claude run 2 -- --continue`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if before := accountArgs(cmd, args); len(before) > 1 {
-				return fmt.Errorf("run takes at most one account before --, got %d; way forward: name one account before --, as in `lym claude run 2 -- --continue`", len(before))
+				return fmt.Errorf("run takes at most one account before --, got %d; way forward: name one account before --, as in `lym claude run B -- --continue`", len(before))
 			}
 			return nil
 		},
@@ -226,16 +232,33 @@ func runOperatorSession(cmd *cobra.Command, verb string, given, claudeArgs []str
 	})
 }
 
+// accountNumberOf returns the account number text names.
+// A number in decimal names itself, and a hub letter names the number this machine maps it to.
+func accountNumberOf(text string, keeper shuttleengine.AccountKeeper) (int, error) {
+	if _, err := strconv.Atoi(text); err == nil {
+		return parseAccountNumber(text)
+	}
+	if _, form := beamsetting.ReadAccount(text); form == beamsetting.AccountFormAuto {
+		return 0, fmt.Errorf("%q names no account to start a session on; way forward: name a hub letter or an account number, as in `lym claude login B` or `lym claude login 2`", text)
+	}
+	pick, err := keeper.ResolveAccount(text)
+	if err != nil {
+		return 0, err
+	}
+	return pick.Number, nil
+}
+
 // chosenAccount returns the account number given names, or, with none given, the one the operator chooses.
-// The chooser lists the registered accounts on cmd's error output and reads a number from its standard input.
+// The chooser lists the registered accounts on cmd's error output, each with the hub letters that map to it.
+// It reads a letter or a number from its standard input.
 // A standard input that is no terminal is refused, naming the forms that pass an account.
 func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shuttleengine.AccountKeeper) (int, error) {
 	if len(given) == 1 {
-		return parseAccountNumber(given[0])
+		return accountNumberOf(given[0], keeper)
 	}
 	in := cmd.InOrStdin()
 	if !stdinIsTerminal(in) {
-		return 0, fmt.Errorf("lym claude %s was given no account, and standard input is no terminal to choose one on; way forward: name the account, as in `lym claude %s 2`", verb, verb)
+		return 0, fmt.Errorf("lym claude %s was given no account, and standard input is no terminal to choose one on; way forward: name the account, as in `lym claude %s B` or `lym claude %s 2`", verb, verb, verb)
 	}
 	accounts, err := keeper.RegisteredAccounts()
 	if err != nil {
@@ -252,20 +275,24 @@ func chosenAccount(cmd *cobra.Command, verb string, given []string, keeper shutt
 		if account.LoggedIn {
 			login = "logged in"
 		}
-		fmt.Fprintf(prompt, "  %d  %s  (%s)\n", account.Number, account.Dir, login)
+		letters := "no hub letter"
+		if len(account.Letters) > 0 {
+			letters = "letters " + strings.Join(account.Letters, ", ")
+		}
+		fmt.Fprintf(prompt, "  %d  %s  %s  (%s)\n", account.Number, letters, account.Dir, login)
 		numbers = append(numbers, account.Number)
 	}
-	fmt.Fprint(prompt, "Account number: ")
+	fmt.Fprint(prompt, "Account letter or number: ")
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return 0, fmt.Errorf("read the chosen account: %w", err)
 	}
-	number, err := parseAccountNumber(strings.TrimSpace(line))
+	number, err := accountNumberOf(strings.TrimSpace(line), keeper)
 	if err != nil {
 		return 0, err
 	}
 	if !slices.Contains(numbers, number) {
-		return 0, fmt.Errorf("account %d is not registered on this machine; way forward: choose one of the listed numbers, or register it with `lym claude account register %d`", number, number)
+		return 0, fmt.Errorf("account %d is not registered on this machine; way forward: choose one of the listed accounts, or register it with `lym claude account register %d`", number, number)
 	}
 	return number, nil
 }

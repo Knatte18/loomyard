@@ -69,6 +69,7 @@ func templateConfig(t testing.TB) Config {
 // engineWithAnchor returns an engine that loads its claude.yaml from the temp anchor it returns alongside.
 // Its Claude Code config directory is an empty temp directory.
 // So the scope it writes names no plugin of the machine running the test.
+// It holds a temp home and registry with the logged-in account 1, which a launch with no told worktree runs on.
 func engineWithAnchor(t testing.TB) (*Claude, string) {
 	t.Helper()
 	shuttleCfg, err := shuttleengine.LoadConfig(configengine.Dirs{Anchor: t.TempDir()}, "shuttle")
@@ -78,10 +79,12 @@ func engineWithAnchor(t testing.TB) (*Claude, string) {
 	anchor := t.TempDir()
 	engine := NewFromConfig(shuttleCfg, configengine.Dirs{Anchor: anchor})
 	engine.claudeDir = t.TempDir()
+	useLoggedInAccount(t, engine)
 	return engine, anchor
 }
 
 // engineWith returns an engine whose claude.yaml holds claude, written as the worktree layer of a temp anchor.
+// The file leaves out the empty account letters, which only the hub's default layer may hold.
 func engineWith(t testing.TB, claude Config) *Claude {
 	t.Helper()
 	engine, anchor := engineWithAnchor(t)
@@ -89,6 +92,7 @@ func engineWith(t testing.TB, claude Config) *Claude {
 	if err != nil {
 		t.Fatalf("marshal claude config: %v", err)
 	}
+	document = []byte(strings.Replace(string(document), "account_letters: []\n", "", 1))
 	writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), string(document))
 	return engine
 }

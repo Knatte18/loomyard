@@ -87,11 +87,11 @@ func Command() *cobra.Command {
 		return fabricengine.NewTopology(fabricConfig).RecordsBranchLive(location, slug, fabricengine.AddOptions{SkipGit: skip.SkipGit, SkipPush: skip.SkipPush})
 	}
 	// checks is what an entry's run_settings, profile and account are judged against.
-	// Its account check reads the account numbers registered on this machine through the engine that keeps accounts;
-	// under --board-path no worktree resolves, so it checks nothing there.
+	// Its account check reads the hub's letters and the registered accounts through the engine that keeps accounts.
+	// Under --board-path no worktree resolves, so it checks nothing there.
 	checks := entrySettingsChecks{
 		profiles: profiles,
-		accountNumber: func(number int) error {
+		accountValue: func(value string, requireRegistered bool) error {
 			if location == nil {
 				return nil
 			}
@@ -99,7 +99,7 @@ func Command() *cobra.Command {
 			if !ok {
 				return nil
 			}
-			return keeper.CheckAccountNumber(number)
+			return keeper.CheckAccountValue(value, requireRegistered)
 		},
 	}
 
@@ -277,7 +277,7 @@ Examples:
 		}),
 	}
 	promoteCmd.Flags().StringVar(&promoteRecipe, "recipe", "", "set the promoted task's recipe in the same write; a Sketch takes raddle when none is given, and no other")
-	promoteCmd.Flags().StringVar(&promoteAccount, "account", "", `set the promoted task's Claude account in the same write: "default", "auto" or a registered account number`)
+	promoteCmd.Flags().StringVar(&promoteAccount, "account", "", `set the promoted task's Claude account in the same write: "auto" or a letter of claude.account_letters`)
 
 	renameCmd := &cobra.Command{
 		Use:         "rename {slug|id|handle, to}",
@@ -748,7 +748,7 @@ Optional fields:
     beam.pull_request, beam.land_notice, beam.autonomy, beam.run_watch,
     beam.window_placement and beam.plan_ahead are per task
   "profile"    string — a "lym board profiles" name; "" clears it
-  "account"    string — "default", "auto" or a number; "" clears it
+  "account"    string — "auto" or a letter of claude.account_letters; "" clears it
   "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order

@@ -47,6 +47,8 @@ func TestLoadConfig(t *testing.T) {
 		PromptCacheTTLRoles: map[string]string{"driver": "5m", "webster": "1h", "orch": "1h"},
 		KeepWarmCap:         "250s",
 		KeepWarmCapRoles:    map[string]string{},
+		AccountLetters:      []string{},
+		AccountNumbers:      map[string]int{},
 		BatchingNudge: BatchingNudgeConfig{
 			Enabled:       true,
 			LookupChain:   true,
@@ -197,6 +199,42 @@ func TestLoadConfig(t *testing.T) {
 				if want := "lym config claude --layer machine --unset accounts --unset account_pins"; !strings.Contains(logs.String(), want) {
 					t.Errorf("log after the key set changed = %q; want a new warning naming %q", logs.String(), want)
 				}
+			}
+		})
+	}
+
+	// The hub names its account letters once, in its default layer; a hub worktree's own file may not set them.
+	letterLayers := []struct {
+		name string
+		// worktreeFile is the worktree's own file; empty sets the list in the hub's default layer instead.
+		worktreeFile string
+		wantErr      bool
+	}{
+		{name: "the hub's default layer sets the account letters", wantErr: false},
+		{name: "a hub worktree's own file that sets the account letters is refused", worktreeFile: "account_letters: [A, B]\n", wantErr: true},
+		{name: "a hub worktree's own file that sets an empty list is refused", worktreeFile: "account_letters: []\n", wantErr: true},
+	}
+	for _, row := range letterLayers {
+		t.Run(row.name, func(t *testing.T) {
+			clearMarker(t)
+			board, anchor := t.TempDir(), t.TempDir()
+			const letters = "account_letters: [A, B]"
+			writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), ConfigTemplate())
+			writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), "")
+			if row.worktreeFile != "" {
+				writeClaudeLayer(t, configengine.ConfigFile(anchor, "claude"), row.worktreeFile)
+			} else {
+				writeClaudeLayer(t, configengine.ConfigFile(board, "claude"), strings.Replace(ConfigTemplate(), "account_letters: []", letters, 1))
+			}
+			cfg, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board})
+			if row.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "claude.account_letters") || !strings.Contains(err.Error(), configengine.ConfigFile(anchor, "claude")) {
+					t.Errorf("LoadConfig() = _, %v; want a refusal naming claude.account_letters and the worktree file", err)
+				}
+				return
+			}
+			if want := []string{"A", "B"}; err != nil || !reflect.DeepEqual(cfg.AccountLetters, want) {
+				t.Errorf("LoadConfig() account letters = %v, %v; want %v, nil", cfg.AccountLetters, err, want)
 			}
 		})
 	}

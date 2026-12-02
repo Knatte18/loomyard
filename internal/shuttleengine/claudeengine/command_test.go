@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/shell"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -424,16 +423,16 @@ func TestOpenLaunch(t *testing.T) {
 		withAgents bool
 		// registered is the registry's numbers; none gives the engine no account hub.
 		registered []int
-		// entry is the account number the told worktree's row names; empty tells the engine no worktree.
-		entry string
+		// entry is the row the told worktree holds; nil tells the engine no worktree.
+		entry *accountRow
 		// oneOnDefault makes account 1's directory a symlink to the default directory.
 		oneOnDefault bool
-		// wantExport makes both lines open, after the TTL exports, with the export of account 2's directory.
-		// Otherwise they open with the unset of CLAUDE_CONFIG_DIR, as every launch on the default account does.
-		wantExport bool
+		// wantExport is the number of the account whose directory both lines export after the TTL exports; 0 means account 1.
+		// Both lines unset CLAUDE_CONFIG_DIR instead when oneOnDefault links the account's directory to the default one.
+		wantExport int
 		// wantRecord is the account.json the launch writes, HOME standing for the engine's home; nil skips the check.
 		wantRecord *launchedAccount
-		// wantStatusLine is the account the settings' lym status line records under; empty means `default`.
+		// wantStatusLine is the account the settings' lym status line records under; empty means account 1.
 		wantStatusLine string
 		// check gets the launch and its two lines with the TTL export stripped.
 		check func(t *testing.T, launch shuttleengine.Launch, fresh, resume string)
@@ -456,16 +455,18 @@ func TestOpenLaunch(t *testing.T) {
 		{name: "a failed append-prompt write removes the directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, obstructAppendPrompt: true, wantErr: "write open append system prompt"},
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
 		{
-			name: "a row naming a registered number exports its directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo, entry: "2",
-			wantExport: true, wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
+			name: "a row naming a letter exports its account's directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
+			entry:      &accountRow{Value: "B", Letter: "B", Account: "2"},
+			wantExport: 2, wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{
-			name: "a row on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo, entry: "1", oneOnDefault: true,
+			name: "a row on a directory linked to the default one unsets it ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
+			entry: &accountRow{Value: "A", Letter: "A", Account: "1"}, oneOnDefault: true,
 			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "1"}, wantStatusLine: "1",
 		},
 		{
-			name: "a registration with no worktree told unsets the variable and shows the default status line", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
-			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude", Account: "default"},
+			name: "a registration with no worktree told exports the first logged-in account's directory", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
+			wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account1", Account: "1"}, wantStatusLine: "1",
 		},
 		{name: "a board refusal creates nothing", spec: shuttleengine.OpenSpec{Role: "explore", PermissionMode: "auto"}, board: true, wantErr: "invalid permission mode"},
 		{
@@ -596,9 +597,9 @@ func TestOpenLaunch(t *testing.T) {
 			switch {
 			case len(tt.registered) > 0:
 				worktree := shuttleengine.Worktree{}
-				if tt.entry != "" {
+				if tt.entry != nil {
 					worktree = shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: t.TempDir()}
-					seedRows(t, worktree.AccountDir, map[string]accountRow{"t": {Value: tt.entry, Account: tt.entry}})
+					seedRows(t, worktree.AccountDir, map[string]accountRow{"t": *tt.entry})
 				}
 				engine, boardDir = engineWithAccounts(t, "", worktree, tt.registered...)
 				if tt.oneOnDefault {
@@ -654,9 +655,9 @@ func TestOpenLaunch(t *testing.T) {
 			if wantTTL == "" {
 				wantTTL = templateConfig(t).PromptCacheTTL
 			}
-			wantStatement := sh.UnsetEnv(claudeConfigDirEnv)
-			if tt.wantExport {
-				wantStatement = sh.ExportEnv(claudeConfigDirEnv, numberedConfigDir(engine.home, 2))
+			wantStatement := sh.ExportEnv(claudeConfigDirEnv, numberedConfigDir(engine.home, max(tt.wantExport, 1)))
+			if tt.oneOnDefault {
+				wantStatement = sh.UnsetEnv(claudeConfigDirEnv)
 			}
 			fresh, resume := openLines(t, sh, launch, wantTTL, wantStatement)
 			if tt.wantRecord != nil {
@@ -669,7 +670,7 @@ func TestOpenLaunch(t *testing.T) {
 			if tt.board {
 				statusLineAccount := tt.wantStatusLine
 				if statusLineAccount == "" {
-					statusLineAccount = beamsetting.AccountDefault
+					statusLineAccount = "1"
 				}
 				checkOpenCreelFiles(t, launch, dir, boardDir, sh, fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, statusLineAccount))
 				return

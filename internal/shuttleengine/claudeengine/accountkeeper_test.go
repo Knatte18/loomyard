@@ -43,36 +43,36 @@ func TestClaude_PickAccount(t *testing.T) {
 		// wantRow is the worktree's row after the pick; nil demands it as it was seeded.
 		wantRow *accountRow
 	}{
-		{name: "AMachineRegisteringNoNumberStillResolvesTheSetting", worktree: withSetting(task, "default"), wantRow: &accountRow{Value: "default", Account: "default"}},
+		{name: "AMachineRegisteringNoNumberRefusesTheSettingAndWritesNothing", worktree: withSetting(task, "default"), wantErr: true},
 		{name: "AnUnnamedWorktreeWritesNothing", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Kind: shuttleengine.WorktreeTask}, "2")},
 		{
 			name: "AnAutoSettingTakesTheAccountWithTheMostQuotaLeft", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
 			usage:   map[string]usageRecord{"1": sevenDay(60), "2": sevenDay(10)},
-			wantRow: &accountRow{Value: "auto", Account: "2"},
+			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
-		{name: "AFixedSettingResolvesToItsNumber", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "2"), wantRow: &accountRow{Value: "2", Account: "2"}},
+		{name: "AFixedSettingResolvesToItsLetterAndNumber", registered: registeredOneTwo, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "B"), wantRow: &accountRow{Value: "B", Letter: "B", Account: "2"}},
 		{
 			name: "WithoutKeepEntryAFreshRowReplacesAUsableOne", registered: registeredOneTwo, worktree: withSetting(task, "auto"),
-			held: &accountRow{Value: "auto", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(95)},
-			wantRow: &accountRow{Value: "auto", Account: "2"},
+			held: &accountRow{Value: "auto", Letter: "A", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(95)},
+			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
 		{
 			name: "WithKeepEntryAUsableRowStaysUnchecked", registered: registeredOneTwo, worktree: withSetting(task, "auto"), keepEntry: true,
-			held: &accountRow{Value: "3", Account: "3"},
+			held: &accountRow{Value: "C", Letter: "C", Account: "3"},
 		},
 		{
 			name: "WithKeepEntryAWorktreeWithoutARowResolvesItsSetting", registered: registeredOneTwo, worktree: withSetting(task, "auto"), keepEntry: true,
 			usage:   map[string]usageRecord{"1": sevenDay(95)},
-			wantRow: &accountRow{Value: "auto", Account: "2"},
+			wantRow: &accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
 		{
-			name: "WithKeepEntryAnUnusableRowCountsAsNone", registered: registeredOneTwo, worktree: withSetting(task, "2"), keepEntry: true,
-			held: &accountRow{Value: "2", Account: "1"}, wantRow: &accountRow{Value: "2", Account: "2"},
+			name: "WithKeepEntryAnUnusableRowCountsAsNone", registered: registeredOneTwo, worktree: withSetting(task, "B"), keepEntry: true,
+			held: &accountRow{Value: "B", Letter: "A", Account: "1"}, wantRow: &accountRow{Value: "B", Letter: "B", Account: "2"},
 		},
-		{name: "ASettingOfAnUnlistedNumberIsRefusedAndWritesNothing", registered: registeredOneTwo, worktree: withSetting(task, "3"), wantErr: true},
+		{name: "ALetterOnAnUnregisteredNumberIsRefusedAndWritesNothing", registered: registeredOneTwo, worktree: withSetting(task, "C"), wantErr: true},
 		{
 			name: "NoLoggedInAccountIsRefusedAndKeepsTheHeldRow", registered: registeredOneTwo, worktree: withSetting(task, "auto"), noLogin: true,
-			held: &accountRow{Value: "auto", Account: "1"}, wantErr: true,
+			held: &accountRow{Value: "auto", Letter: "A", Account: "1"}, wantErr: true,
 		},
 		{
 			name: "ASettingThatDoesNotResolveIsRefusedAndWritesNothing", registered: registeredOneTwo, wantErr: true,

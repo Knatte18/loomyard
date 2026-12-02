@@ -274,14 +274,14 @@ func TestClaude_CarryTranscript(t *testing.T) {
 			workdir := filepath.Join(t.TempDir(), "work")
 			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}
 			if tt.prime {
-				worktree = shuttleengine.Worktree{Name: "p", Kind: shuttleengine.WorktreePrime, AccountDir: accountDir, Account: toldAccountSetting("2")}
+				worktree = shuttleengine.Worktree{Name: "p", Kind: shuttleengine.WorktreePrime, AccountDir: accountDir, Account: toldAccountSetting("B")}
 			}
 			engine, _ := engineWithAccounts(t, "", worktree, registeredOneTwo...)
 			loginAccounts(t, engine.home, 1, 2)
 			if tt.prime {
-				seedRows(t, accountDir, map[string]accountRow{worktree.Name: {Value: "1", Account: "1"}})
-			} else if err := engine.SetAccount("2"); err != nil {
-				t.Fatalf("SetAccount(2) error: %v", err)
+				seedRows(t, accountDir, map[string]accountRow{worktree.Name: {Value: "A", Letter: "A", Account: "1"}})
+			} else if err := engine.SetAccount("B"); err != nil {
+				t.Fatalf("SetAccount(B) error: %v", err)
 			}
 			accountBefore, err := os.ReadFile(accountFilePath(accountDir))
 			if err != nil {

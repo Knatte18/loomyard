@@ -41,7 +41,9 @@ type BeamMode struct {
 	WindowPlacement SettingValue
 	// MaxRuns is beam.max_runs, the most runs the worktree drives at once, as the worktree's own config resolves it.
 	MaxRuns SettingValue
-	// Account is beam.account as it resolves for the root or the beam itself: default, auto or an account number.
+	// Account is beam.account as it resolves for the root or the beam itself: auto or a hub letter.
+	// An older build's account number 1 to 26 stays in decimal and reads as the letter at that position.
+	// An older build's `default` reads as auto.
 	Account SettingValue
 	// ParentBranch is the branch the beam lands on.
 	// It is empty when the beam's origin record is not on this machine or did not read.

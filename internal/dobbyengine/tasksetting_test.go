@@ -64,6 +64,10 @@ func lookupAsText(key string, chain TaskSettingChain) (string, error) {
 	if key == WindowPlacementKey {
 		return LookupWindowPlacement(chain)
 	}
+	if key == AccountKey {
+		got, _, err := LookupAccount(chain)
+		return got, err
+	}
 	got, err := LookupPullRequest(chain)
 	if got == PullRequestReview {
 		return LandNoticeOn, err
@@ -473,7 +477,7 @@ func TestLookupAccount(t *testing.T) {
 			want: "2", wantSource: 1, wantFrom: fromFile,
 		},
 		{
-			name: "a beam's own local file wins over its worktree file",
+			name: "a beam's own local file wins over its worktree file, text of a number answered as its decimal text",
 			specs: []placeSpec{
 				{name: "beam", worktree: true, file: "account: 2\n", local: "account: \"3\"\n"},
 				{worktree: true, file: "account: 4\n"},
@@ -481,9 +485,19 @@ func TestLookupAccount(t *testing.T) {
 			want: "3", wantSource: 0, wantFrom: fromLocal,
 		},
 		{
-			name:  "the prime reads its own worktree file, an integer answered as text",
-			specs: []placeSpec{{worktree: true, file: "account: 3\n"}},
-			want:  "3", wantSource: 0, wantFrom: fromFile,
+			name:  "the prime reads its own worktree file, an integer answered as its decimal text",
+			specs: []placeSpec{{worktree: true, file: "account: 2\n"}},
+			want:  "2", wantSource: 0, wantFrom: fromFile,
+		},
+		{
+			name:  "a letter is answered as itself",
+			specs: []placeSpec{{worktree: true, file: "account: B\n"}},
+			want:  "B", wantSource: 0, wantFrom: fromFile,
+		},
+		{
+			name:  "the legacy default is answered as auto",
+			specs: []placeSpec{{worktree: true, file: "account: default\n"}},
+			want:  beamsetting.AccountAuto, wantSource: 0, wantFrom: fromFile,
 		},
 		{
 			name:  "a beam that sets nothing takes the prime's value",
@@ -493,7 +507,7 @@ func TestLookupAccount(t *testing.T) {
 		{
 			name:  "a prime that sets nothing takes the template's default",
 			specs: []placeSpec{{worktree: true}},
-			want:  beamsetting.AccountDefault, wantFrom: fromTemplate,
+			want:  beamsetting.AccountAuto, wantFrom: fromTemplate,
 		},
 		{
 			name: "a beam not on this machine is never reached past an entry that sets the account",
@@ -632,6 +646,7 @@ func TestLookupTaskSettings_RefusesAValueTheKeyDoesNotTake(t *testing.T) {
 		{name: "pull_request merge, renamed to trail, in a local file", key: PullRequestKey, value: "merge", local: true},
 		{name: "pull_request unknown in a local file", key: PullRequestKey, value: "maybe", local: true},
 		{name: "autonomy yes in a worktree file", key: AutonomyKey, value: "yes"},
+		{name: "account above 26 in a worktree file", key: AccountKey, value: "27", wantValues: "claude.account_letters"},
 		{name: "autonomy on in a local file", key: AutonomyKey, value: "on", local: true},
 	}
 	for _, tt := range tests {

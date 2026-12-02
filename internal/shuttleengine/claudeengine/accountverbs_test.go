@@ -63,12 +63,12 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 			wantLine:    "account2: [5h: 1%] [7d: 0%]",
 		},
 		{
-			name: "TheDefaultAccountShowsItsWindowAndWritesNoRecord", registered: registeredOneTwo, account: beamsetting.AccountDefault,
+			name: "TheDefaultAccountShowsItsWindowAndWritesNoRecord", registered: registeredOneTwo, account: beamsetting.AccountLegacyDefault,
 			input:    limits(`"five_hour":` + window(3, 2*time.Hour)),
 			wantLine: "default: [5h: 3%]",
 		},
 		{
-			name: "TheDefaultAccountShowsItsWindowOnAMachineRegisteringNone", account: beamsetting.AccountDefault,
+			name: "TheDefaultAccountShowsItsWindowOnAMachineRegisteringNone", account: beamsetting.AccountLegacyDefault,
 			input:    limits(`"seven_day":` + window(12.5, 72*time.Hour)),
 			wantLine: "default: [7d: 12.5%]",
 		},
@@ -132,7 +132,7 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 }
 
 // TestClaude_SetAccount pins what a set writes into a worktree's row and what it refuses.
-// Every worktree holds the row of account 1 beforehand, which a refusal leaves as it was.
+// Every worktree holds the row of account A beforehand, which a refusal leaves as it was.
 func TestClaude_SetAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -141,7 +141,7 @@ func TestClaude_SetAccount(t *testing.T) {
 	seven := func(percentage float64) usageRecord {
 		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: now.Add(time.Hour).Unix()}}}
 	}
-	held := accountRow{Value: "1", Account: "1"}
+	held := accountRow{Value: "A", Letter: "A", Account: "1"}
 	tests := []struct {
 		name  string
 		kind  shuttleengine.WorktreeKind
@@ -156,18 +156,22 @@ func TestClaude_SetAccount(t *testing.T) {
 		// wantRow is the row the worktree holds after a set that succeeds.
 		wantRow accountRow
 	}{
-		{name: "ARegisteredNumberIsWritten", kind: shuttleengine.WorktreeTask, value: "2", wantRow: accountRow{Value: "2", Account: "2"}},
-		{name: "DefaultIsWritten", kind: shuttleengine.WorktreeTask, value: "default", wantRow: accountRow{Value: "default", Account: "default"}},
+		{name: "ALetterIsWrittenWithItsNumber", kind: shuttleengine.WorktreeTask, value: "B", wantRow: accountRow{Value: "B", Letter: "B", Account: "2"}},
+		{name: "ALegacyNumberIsWrittenAsItsNumberWithItsLetter", kind: shuttleengine.WorktreeTask, value: "2", wantRow: accountRow{Value: "2", Letter: "B", Account: "2"}},
 		{
-			name: "AutoIsWrittenWithThePickedAccount", kind: shuttleengine.WorktreeTask, value: "auto",
-			usage: map[string]usageRecord{"1": seven(95)}, wantRow: accountRow{Value: "auto", Account: "2"},
+			name: "TheLegacyDefaultIsWrittenAsAutoOnANumberedAccount", kind: shuttleengine.WorktreeTask, value: "default",
+			wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
 		},
 		{
-			name: "AnUnregisteredNumberIsRefusedNamingTheRegisteredOnes", kind: shuttleengine.WorktreeTask, value: "3",
-			wantErr: []string{"account 3", "the registered numbers are 1, 2", "lym claude account register 3"},
+			name: "AutoIsWrittenWithThePickedLetterAndAccount", kind: shuttleengine.WorktreeTask, value: "auto",
+			usage: map[string]usageRecord{"1": seven(95)}, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
-		{name: "ANumberWithNoLoginIsRefusedNamingItsDirectory", kind: shuttleengine.WorktreeTask, value: "2", withoutLogin: []int{2}, wantErr: []string{"{dir2}"}},
-		{name: "ANameIsRefused", kind: shuttleengine.WorktreeTask, value: "work", wantErr: []string{`"work"`, "an account number"}},
+		{
+			name: "ALetterOnAnUnregisteredNumberIsRefusedNamingTheRegisteredOnesAndTheMap", kind: shuttleengine.WorktreeTask, value: "C",
+			wantErr: []string{"account C", "the registered numbers are 1, 2", "lym claude account register 3", "claude.account_numbers"},
+		},
+		{name: "ALetterOnANumberWithNoLoginIsRefusedNamingItsDirectory", kind: shuttleengine.WorktreeTask, value: "B", withoutLogin: []int{2}, wantErr: []string{"{dir2}"}},
+		{name: "ANameIsRefused", kind: shuttleengine.WorktreeTask, value: "work", wantErr: []string{`"work"`, "a letter A to Z"}},
 		{name: "ALeadingZeroIsRefused", kind: shuttleengine.WorktreeTask, value: "02", wantErr: []string{`"02"`}},
 		{name: "ThePrimeIsRefusedNamingItsSetting", kind: shuttleengine.WorktreePrime, value: "2", wantErr: []string{"beam.account"}},
 		{name: "ABeamIsRefusedNamingItsSetting", kind: shuttleengine.WorktreeBeam, value: "2", wantErr: []string{"beam.account"}},
@@ -319,14 +323,14 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		want := strings.Join([]string{
-			"worktree t (task): row 1, running on account 1",
+			"worktree t (task): row 1, running on account A, number 1",
 			"beam.account auto, set in /hub/beam.yaml",
-			"account1 (" + numberedConfigDir(engine.home, 1) + "): no headroom, passed over, blocked until " +
+			"account1, letters A (" + numberedConfigDir(engine.home, 1) + "): no headroom, passed over, blocked until " +
 				blockedFirst.UTC().Format(time.RFC3339),
 			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339),
-			"account2 (" + numberedConfigDir(engine.home, 2) + "): no headroom, passed over, blocked until " +
+			"account2, letters B (" + numberedConfigDir(engine.home, 2) + "): no headroom, passed over, blocked until " +
 				blocked.UTC().Format(time.RFC3339),
-			"a new auto worktree gets account1: every account is blocked by a usage limit, and its block ends first",
+			"a new auto worktree gets A (account1): every account is blocked by a usage limit, and its block ends first",
 		}, "\n")
 		if got != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant\n%s", got, want)
@@ -367,7 +371,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		lines := strings.Split(got, "\n")
-		if want := "a new auto worktree gets account1: no headroom expires unused"; lines[len(lines)-1] != want {
+		if want := "a new auto worktree gets A (account1): no headroom expires unused"; lines[len(lines)-1] != want {
 			t.Errorf("ShowAccounts() last line = %q; want %q", lines[len(lines)-1], want)
 		}
 	})
@@ -383,8 +387,8 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		}
 		want := strings.Join([]string{
 			"worktree t (task): no row",
-			"account1 (" + numberedConfigDir(engine.home, 1) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
-			"account2 (" + numberedConfigDir(engine.home, 2) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
+			"account1, letters A (" + numberedConfigDir(engine.home, 1) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
+			"account2, letters B (" + numberedConfigDir(engine.home, 2) + "): headroom, five_hour: 100% headroom, a fresh window of 5h00m, 20.0%/h, blocked until none",
 			"a new auto worktree gets no account: no registered account holds a login",
 		}, "\n")
 		if got != want {

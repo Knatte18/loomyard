@@ -561,7 +561,7 @@ func TestLocateSessions(t *testing.T) {
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
 				accountDir := t.TempDir()
 				engine, _ := homedEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, home, registeredOneTwo...)
-				seedRows(t, accountDir, map[string]accountRow{"t": {Value: "3", Account: "3"}})
+				seedRows(t, accountDir, map[string]accountRow{"t": {Value: "C", Letter: "C", Account: "3"}})
 				return engine, []string{writeSession(t, numberedConfigDir(home, 3), "d", earlier)}
 			},
 			wantIDs: []string{"d.jsonl"},
@@ -702,7 +702,7 @@ func TestClaude_LiveReadersReadTheLaunchedDirectory(t *testing.T) {
 				shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, AccountDir: accountDir}, registeredOneTwo...)
 			engine.now = func() time.Time { return now }
 			dirA, dirB := numberedConfigDir(engine.home, 1), numberedConfigDir(engine.home, 2)
-			seedRows(t, accountDir, map[string]accountRow{"t": {Value: "2", Account: "2"}})
+			seedRows(t, accountDir, map[string]accountRow{"t": {Value: "B", Letter: "B", Account: "2"}})
 
 			writeParentTranscript(t, projectDirUnder(filepath.Join(dirA, projectsDirName), worktree), resumeTestID, []string{forkLaunch})
 			if !tt.noResolvedCopy {

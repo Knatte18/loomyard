@@ -39,20 +39,20 @@ func TestListedAccountCells(t *testing.T) {
 	for _, slug := range []string{"under", "own", "same", "idea"} {
 		hubforge.AddPairWith(t, h, slug, fabricengine.AddOptions{SkipPush: true})
 	}
-	write(configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: 3\n")
+	write(configengine.LocalFile(h.Location.AnchorPath(), "beam"), "account: C\n")
 	write(filepath.Join(h.BoardDir(), "board.json"), `{"version":1,"entries":[`+
 		`{"id":0,"slug":"grp","title":"Grp","kind":"project","labels":["bug"],"account":"auto"},`+
 		`{"id":1,"slug":"under","title":"Under","kind":"task","labels":["bug"],"project":"grp"},`+
-		`{"id":2,"slug":"own","title":"Own","kind":"task","labels":["bug"],"account":"2"},`+
-		`{"id":3,"slug":"same","title":"Same","kind":"task","labels":["bug"],"account":"2"},`+
-		`{"id":4,"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"account":"2"},`+
+		`{"id":2,"slug":"own","title":"Own","kind":"task","labels":["bug"],"account":"B"},`+
+		`{"id":3,"slug":"same","title":"Same","kind":"task","labels":["bug"],"account":"B"},`+
+		`{"id":4,"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"account":"B"},`+
 		`{"id":5,"slug":"far-beam","title":"Far","kind":"project","labels":["bug"],"beam":true},`+
 		`{"id":6,"slug":"far","title":"Far task","kind":"task","labels":["bug"],"project":"far-beam"}]}`)
 	write(filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName), `{"rows":{`+
-		`"under":{"value":"auto","account":"1"},`+
-		`"own":{"value":"1","account":"1"},`+
-		`"same":{"value":"2","account":"2"},`+
-		`"idea":{"value":"1","account":"1"}}}`)
+		`"under":{"value":"auto","letter":"A","account":"1"},`+
+		`"own":{"value":"A","letter":"A","account":"1"},`+
+		`"same":{"value":"B","letter":"B","account":"2"},`+
+		`"idea":{"value":"A","letter":"A","account":"1"}}}`)
 
 	listed := []boardengine.BriefTask{
 		{Slug: boardengine.RootSubject, Kind: boardengine.KindProject},
@@ -64,12 +64,12 @@ func TestListedAccountCells(t *testing.T) {
 		{Slug: "far", Kind: boardengine.KindTask},
 	}
 	want := map[string]string{
-		boardengine.RootSubject: "account 3",
+		boardengine.RootSubject: "account C",
 		"grp":                   "account auto",
 		"under":                 "account auto (inherited), runs on 1",
-		"own":                   "account 2, runs on 1",
-		"same":                  "account 2",
-		"idea":                  "account 2",
+		"own":                   "account B, runs on 1",
+		"same":                  "account B",
+		"idea":                  "account B",
 		"far":                   "account unresolved (beam far-beam not on this machine)",
 	}
 	if diff := cmp.Diff(want, listedAccountCells(h.Location, h.BoardDir(), listed)); diff != "" {

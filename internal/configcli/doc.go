@@ -65,6 +65,8 @@
 //
 // A `--set` or `--unset` write on any layer and a hub-wide editor save are then checked by the module's own loader.
 // This is `configreg.Module.CheckLoad`, and the written file is put back when the load fails.
+// A hub-wide write of a module that `hubgeom.HubConfigChecks` names also runs that check over the hub's places.
+// One such check compares the account letter list with every letter a board entry or a beam.yaml names.
 // A write is refused only when the load after it fails with a different error than the load before it.
 // A refused hub-wide editor save keeps the staging copy, and its refusal names the copy's path.
 //

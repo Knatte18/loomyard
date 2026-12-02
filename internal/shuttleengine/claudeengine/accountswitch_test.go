@@ -88,7 +88,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	switch number, numbered := parseAccountNumber(row.launched); {
 	case numbered:
 		launched.ConfigDir = numberedConfigDir(engine.home, number)
-	case row.launched == beamsetting.AccountDefault:
+	case row.launched == beamsetting.AccountLegacyDefault:
 		launched.ConfigDir = filepath.Join(engine.home, claudeConfigDirName)
 	}
 	if err := writeLaunchedAccount(runDir, launched); err != nil {
@@ -113,7 +113,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 func (rig *switchRig) state(t *testing.T) switchState {
 	t.Helper()
 	usage := map[string]usageRecord{}
-	for _, id := range []string{"1", "2", beamsetting.AccountDefault} {
+	for _, id := range []string{"1", "2", beamsetting.AccountLegacyDefault} {
 		record, err := readCacheRecord[usageRecord](usageFilePath(rig.accountDir, id))
 		if err != nil {
 			t.Fatalf("read the usage record of %s: %v", id, err)
@@ -129,8 +129,14 @@ func TestClaude_SwitchAccount(t *testing.T) {
 	t.Parallel()
 
 	statedReset := time.Date(2026, 10, 28, 13, 0, 0, 0, time.UTC)
-	autoOn := func(account string) *accountRow { return &accountRow{Value: beamsetting.AccountAuto, Account: account} }
-	fixedOn := func(account string) *accountRow { return &accountRow{Value: account, Account: account} }
+	// letters names the hub letter each registered number takes while the hub sets no list and maps none.
+	letters := map[string]string{"1": "A", "2": "B"}
+	autoOn := func(account string) *accountRow {
+		return &accountRow{Value: beamsetting.AccountAuto, Letter: letters[account], Account: account}
+	}
+	fixedOn := func(account string) *accountRow {
+		return &accountRow{Value: letters[account], Letter: letters[account], Account: account}
+	}
 	// blockedUntil fails unless account's stored block ends at want.
 	blockedUntil := func(t *testing.T, after switchState, account string, want time.Time) {
 		t.Helper()
@@ -187,11 +193,11 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "ADefaultRowRecordsNoBlockAndReportsFalse", registered: registeredOneTwo, launched: beamsetting.AccountDefault,
-			row: &accountRow{Value: beamsetting.AccountDefault, Account: beamsetting.AccountDefault},
+			name: "ARunLaunchedOnTheLegacyDefaultRecordsNoBlockAndLeavesAnOldDefaultRowAsItWas", registered: registeredOneTwo, launched: beamsetting.AccountLegacyDefault,
+			row: &accountRow{Value: beamsetting.AccountLegacyDefault, Account: beamsetting.AccountLegacyDefault},
 			check: func(t *testing.T, after switchState) {
-				blockedUntil(t, after, beamsetting.AccountDefault, time.Time{})
-				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountDefault, Account: beamsetting.AccountDefault}})
+				blockedUntil(t, after, beamsetting.AccountLegacyDefault, time.Time{})
+				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountLegacyDefault, Account: beamsetting.AccountLegacyDefault}})
 			},
 		},
 		{
@@ -213,11 +219,11 @@ func TestClaude_SwitchAccount(t *testing.T) {
 			},
 		},
 		{
-			name: "AnAutoRowOnDefaultIsUnusableSoItRecordsTheBlockLeavesTheRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
-			row: &accountRow{Value: beamsetting.AccountAuto, Account: beamsetting.AccountDefault},
+			name: "AnAutoRowWithNoLetterIsUnusableSoItRecordsTheBlockLeavesTheRowAndReportsFalse", registered: registeredOneTwo, launched: "1",
+			row: &accountRow{Value: beamsetting.AccountAuto, Account: "1"},
 			check: func(t *testing.T, after switchState) {
 				blockedUntil(t, after, "1", statedReset)
-				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountAuto, Account: beamsetting.AccountDefault}})
+				rowIs(t, after, map[string]accountRow{"t": {Value: beamsetting.AccountAuto, Account: "1"}})
 			},
 		},
 		{

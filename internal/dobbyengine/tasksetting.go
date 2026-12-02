@@ -143,7 +143,8 @@ func LookupPlanAhead(chain TaskSettingChain) (bool, error) {
 }
 
 // LookupAccount returns the beam.account a Claude session in the worktree at the chain's head runs under:
-// default, auto or an account number in decimal.
+// auto, a letter, or an older build's account number from 1 to 26 in plain decimal, which reads as its letter.
+// An older build's default is answered as auto.
 // It also returns the place that set the value: the path of a setting file, the board entry, or beam.yaml's template.
 // A board entry's worktree files never set the value; the entry's account field does.
 // A beam whose worktree is not on this machine stops the lookup with an *AccountBeamAbsentError.

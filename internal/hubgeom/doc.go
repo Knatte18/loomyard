@@ -89,6 +89,9 @@
 // A beam is left out only when its worktree is not on this machine or cannot be looked up,
 // so the board files never show its parent's values as its own runs' values.
 // BoardSettingKeys names the config keys those settings come from.
+// HubConfigChecks names, by module, the check a hub-wide config write runs over the hub's places.
+// The account letter list's check refuses a list that lacks a letter a board entry's account field names,
+// or that the prime's or a beam's own beam.yaml on this machine names; it reads the list through the account keeper.
 // It finds the prime from the board directory alone:
 // the Bolt checkout is a worktree of the records repository, whose main worktree is the prime's records sibling.
 //

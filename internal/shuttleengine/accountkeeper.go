@@ -23,8 +23,17 @@ type AccountKeeper interface {
 	// It takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
 	// A non-nil error refuses the change, naming the way forward.
 	SetAccount(value string) error
-	// CheckAccountNumber refuses an account number this machine does not register, naming the way forward.
-	CheckAccountNumber(number int) error
+	// CheckAccountValue refuses an account setting value in no form the engine takes, or one the hub does not list.
+	// With requireRegistered set it also refuses a value whose account this machine does not register.
+	// A refusal names the way forward.
+	CheckAccountValue(value string, requireRegistered bool) error
+	// ResolveAccount resolves an account setting value to the letter and account number it runs under on this machine.
+	// A value that lets the engine pick resolves to the account a new worktree would take now.
+	// It writes no worktree's account, and a non-nil error names why the value resolves to none and the way forward.
+	ResolveAccount(value string) (AccountPick, error)
+	// HubLetters returns the letters the hub names its accounts by, in order.
+	// listed reports that the hub sets its own list; without one the letters are those whose accounts this machine registers.
+	HubLetters() (letters []string, listed bool, err error)
 	// RegisterAccount registers the account number on this machine, for every hub.
 	// It creates the account's directory when it is absent, sharing the default login's settings with it.
 	// A non-nil error refuses the number, naming the way forward, and registers nothing.
@@ -58,6 +67,16 @@ type RegisteredAccount struct {
 	Dir string
 	// LoggedIn reports whether the directory holds a login.
 	LoggedIn bool
+	// Letters are the hub letters that map to the account on this machine, in order.
+	Letters []string
+}
+
+// AccountPick is the account a worktree runs under, as the hub letter it was reached by and its number here.
+type AccountPick struct {
+	// Letter is the hub letter.
+	Letter string
+	// Number is the account number the letter maps to on this machine.
+	Number int
 }
 
 // OperatorLaunch is the operator's own interactive session on one account, run in the foreground of a terminal.
@@ -108,7 +127,7 @@ type UsageWindow struct {
 type HeldAccount struct {
 	// Value is the account setting the account was resolved from, in the engine's own terms.
 	Value string
-	// Account is the account the worktree runs under.
-	// It differs from Value only when Value lets the engine pick.
-	Account string
+	// Pick is the letter and account number the worktree runs under.
+	// Its letter differs from Value only when Value lets the engine pick.
+	Pick AccountPick
 }

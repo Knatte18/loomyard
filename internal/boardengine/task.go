@@ -11,11 +11,11 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
+	"github.com/Knatte18/loomyard/internal/configengine"
 )
 
 // Task is the canonical record stored in board.json.
@@ -55,8 +55,8 @@ type Task struct {
 	RunSettings map[string]any `json:"run_settings,omitempty"`
 	// Profile names the hub run profile whose settings lie under RunSettings at seeding; empty means none.
 	Profile string `json:"profile,omitempty"`
-	// Account names the Claude account the entry's runs take:
-	// beamsetting.AccountDefault, beamsetting.AccountAuto or an account number in decimal.
+	// Account names the Claude account the entry's runs take: beamsetting.AccountAuto or a hub letter.
+	// It may hold the legacy default or account number an older build wrote.
 	// Empty means unset.
 	Account string `json:"account,omitempty"`
 	// OwnerMachine names the machine that owns the entry; empty means none is recorded, and a note never carries one.
@@ -308,18 +308,23 @@ const (
 // a task of the project starts ahead of the rest of the release queue while the project has no run going.
 const LaneFast = "fast"
 
-// CheckAccount refuses an entry account value that is none of its three forms:
-// beamsetting.AccountDefault, beamsetting.AccountAuto, or a positive account number in plain decimal.
+// CheckAccount refuses an entry account value that is in no form beamsetting.ReadAccount takes.
+// It also refuses an account number above 26, which has no letter.
+// It passes auto, a letter A to Z, and the legacy default and account number from 1 to 26 an older build wrote.
 // The empty value, unset, passes.
 func CheckAccount(value string) error {
-	if value == "" || value == beamsetting.AccountDefault || value == beamsetting.AccountAuto {
+	if value == "" {
 		return nil
 	}
-	if number, err := strconv.Atoi(value); err == nil && number > 0 && strconv.Itoa(number) == value {
-		return nil
+	switch _, form := beamsetting.ReadAccount(value); form {
+	case beamsetting.AccountFormInvalid:
+		return fmt.Errorf("account %q is none of %s; way forward: give one of those forms, or \"\" to clear it",
+			value, beamsetting.AccountFormsText)
+	case beamsetting.AccountFormUnlettered:
+		return fmt.Errorf("account %q is an account number above 26, which has no letter in %s; way forward: give %s or a letter of that list, or \"\" to clear it",
+			value, configengine.KeyName(beamsetting.AccountLettersModule, beamsetting.AccountLettersKey), beamsetting.AccountAuto)
 	}
-	return fmt.Errorf("account %q is none of %q, %q or a positive account number such as 2; way forward: give one of those forms, or \"\" to clear it",
-		value, beamsetting.AccountDefault, beamsetting.AccountAuto)
+	return nil
 }
 
 // normalizeTask puts t into its stored form, or refuses it when its fields do not fit its kind.

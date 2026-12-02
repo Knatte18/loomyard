@@ -5,7 +5,7 @@ package boardengine
 
 // ListedAccount is the account one listed entry runs under, as the listing's account cell shows it.
 type ListedAccount struct {
-	// Value is the account the entry resolves: default, auto or an account number.
+	// Value is the account the entry resolves: auto or a letter.
 	Value string
 	// Inherited reports that a place above the entry, or the template, sets Value.
 	Inherited bool
@@ -14,7 +14,7 @@ type ListedAccount struct {
 	UnresolvedBeam string
 	// Unread reports that the account did not read.
 	Unread bool
-	// RowAccount is the account the entry's worktree runs under on this machine, empty when the cell has none to show.
+	// RowAccount is the account number the entry's worktree runs under on this machine, empty when the cell has none to show.
 	RowAccount string
 }
 

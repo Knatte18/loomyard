@@ -25,8 +25,9 @@ import (
 type entrySettingsChecks struct {
 	// profiles loads the hub's run profiles.
 	profiles func() (runprofile.Profiles, error)
-	// accountNumber refuses an account number this machine does not register for the hub, naming the way forward.
-	accountNumber func(number int) error
+	// accountValue refuses an account value the hub does not list, naming the way forward.
+	// With requireRegistered set it also refuses a value whose account this machine does not register.
+	accountValue func(value string, requireRegistered bool) error
 }
 
 // prepareEntrySettings validates the run_settings, profile and account of one task payload before the store write.
@@ -35,7 +36,8 @@ type entrySettingsChecks struct {
 // run_settings must be an object of module name to keys, and profile must be a string;
 // a non-empty profile must name a run profile that checks.profiles returns.
 // account is text or a whole number, in one of the forms boardengine.CheckAccount takes.
-// A changed account number is refused when this machine owns the entry and does not register the number for the hub;
+// A changed account written as a letter that the hub's letter list lacks is refused.
+// So is one whose account this machine does not register, when this machine owns the entry;
 // a write from another machine leaves that check to the owner machine.
 // A session that may not change the stored values is refused, and the check reads outside the board's write lock:
 // it guards a mistaken write, not a determined one.
@@ -102,7 +104,7 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 		return "", err
 	}
 	if accountChanged {
-		if err := checkAccountRegistered(b, fields, stored, account, checks.accountNumber); err != nil {
+		if err := checkAccountValue(b, fields, stored, account, checks.accountValue); err != nil {
 			return "", err
 		}
 	}
@@ -127,22 +129,21 @@ func accountText(value any) (string, error) {
 		text = typed
 	case float64:
 		if typed != math.Trunc(typed) || math.Abs(typed) >= 1<<53 {
-			return "", fmt.Errorf("account %v is no account number; way forward: give %q, %q or a positive account number such as 2", typed, beamsetting.AccountDefault, beamsetting.AccountAuto)
+			return "", fmt.Errorf("account %v is no account number; way forward: give %s", typed, beamsetting.AccountFormsText)
 		}
 		text = strconv.FormatInt(int64(typed), 10)
 	default:
-		return "", fmt.Errorf("account must be text or a number, got %T; way forward: give %q, %q or a positive account number such as 2", value, beamsetting.AccountDefault, beamsetting.AccountAuto)
+		return "", fmt.Errorf("account must be text or a number, got %T; way forward: give %s", value, beamsetting.AccountFormsText)
 	}
 	return text, boardengine.CheckAccount(text)
 }
 
-// checkAccountRegistered refuses an account number this machine does not register for the hub.
-// It refuses only when this machine owns the entry.
+// checkAccountValue refuses an account written as a letter that the hub's letter list lacks.
+// It also refuses one whose account this machine does not register, but only when this machine owns the entry.
 // The entry's owner is its stored one, or for a new entry the owner of the project the payload names, else the prime's.
-// A value that is no number, default, auto or the empty clear, passes.
-func checkAccountRegistered(b *boardengine.Board, fields map[string]any, stored boardengine.Task, account string, accountNumber func(number int) error) error {
-	number, err := strconv.Atoi(account)
-	if err != nil {
+// The empty clear passes.
+func checkAccountValue(b *boardengine.Board, fields map[string]any, stored boardengine.Task, account string, accountValue func(value string, requireRegistered bool) error) error {
+	if account == "" {
 		return nil
 	}
 	here, err := machinename.ReadIdentity()
@@ -155,10 +156,10 @@ func checkAccountRegistered(b *boardengine.Board, fields map[string]any, stored 
 		project, _ = value.(string)
 	}
 	elsewhere, err := b.EntryOwnedElsewhere(slug, project, here)
-	if err != nil || elsewhere {
+	if err != nil {
 		return err
 	}
-	return accountNumber(number)
+	return accountValue(account, !elsewhere)
 }
 
 // refuseRunSettingsCaller refuses a run_settings, profile or account change on one entry from a session that may not.

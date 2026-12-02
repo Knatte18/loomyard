@@ -118,7 +118,8 @@ and `lym help index` lists every command meant for you.
   A run's state is pushed with the records repository.
   Each board entry has one owner machine, and `lym adopt` takes a beam, or the prime's work,
   and its runs over from another of your machines.
-  An entry's `account` field holds the Claude account its sessions run under: `default`, `auto` or an account number.
+  An entry's `account` field holds the Claude account its sessions run under: `auto` or a hub letter.
+  An older build's `default` reads as `auto`, and its account number 1 to 26 as the letter at that position.
   An entry without one inherits it up its project chain.
 - **Interactive sessions.** Every agent runs in an interactive terminal session, in
   [Claude Code](https://claude.ai/code) or Codex; attach with `lym reed attach`, or open a worktree with `lym ide`.

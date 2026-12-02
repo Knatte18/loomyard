@@ -983,9 +983,11 @@ func TestPrepare_WritesArtifactsAndReturnsConsistentLaunch(t *testing.T) {
 	if want := envFileContentFor(runtime.GOOS); string(envBytes) != want {
 		t.Errorf("bash-env.sh = %q; want %q", envBytes, want)
 	}
-	// A launch with no told worktree runs on the default account, so its line unsets CLAUDE_CONFIG_DIR ahead of the env file.
+	// A launch with no told worktree runs on the registered account 1.
+	// Its line exports that account's directory ahead of the env file.
 	const marker = "|"
-	wantLead := strings.TrimSuffix(shell.ForGOOS().Chain(shell.ForGOOS().UnsetEnv(claudeConfigDirEnv), shell.ForGOOS().WithEnv(envFileKey, envFilePath, "")+marker), marker)
+	envFileLead := shell.ForGOOS().WithEnv(envFileKey, envFilePath, "") + marker
+	wantLead := strings.TrimSuffix(shell.ForGOOS().WithEnv(claudeConfigDirEnv, numberedConfigDir(c.home, 1), envFileLead), marker)
 	if !strings.HasPrefix(launch.Cmd, wantLead) {
 		t.Errorf("Launch.Cmd = %q; want it to lead with %q", launch.Cmd, wantLead)
 	}

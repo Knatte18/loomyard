@@ -319,6 +319,43 @@ func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 	}
 }
 
+// TestCheckAccount pins which entry account values pass and which are refused.
+// A number above 26 is refused naming the hub's letter list, and any other bad value names the forms.
+func TestCheckAccount(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name  string
+		value string
+		// wantErr is the text the refusal holds, empty for a value that passes.
+		wantErr string
+	}{
+		{"TheEmptyClearPasses", "", ""},
+		{"AutoPasses", "auto", ""},
+		{"TheLegacyDefaultPasses", "default", ""},
+		{"ALetterPasses", "B", ""},
+		{"ALegacyNumberPasses", "26", ""},
+		{"ANumberAbove26IsRefusedNamingTheLetterList", "27", "claude.account_letters"},
+		{"ALowerCaseLetterIsRefusedNamingTheForms", "b", "a letter A to Z"},
+		{"ANumberWithALeadingZeroIsRefused", "02", "a letter A to Z"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := boardengine.CheckAccount(tt.value)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("CheckAccount(%q) = %v; want nil", tt.value, err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("CheckAccount(%q) = %v; want an error containing %q", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestShortNameOrSlug(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Run("falls back to Slug when ShortName is empty", func(t *testing.T) {

@@ -15,29 +15,39 @@ import (
 )
 
 // accountRow is one worktree's row of the account file.
+// Its Letter and Account are the pick record: the hub letter and the account number the worktree took.
 type accountRow struct {
-	// Value is the account setting the row was resolved from: `default`, `auto` or an account number in decimal.
+	// Value is the account setting the row was resolved from: `auto`, a hub letter, or a legacy account number as written.
 	Value string `json:"value"`
-	// Account is the account the worktree runs under: `default` or an account number in decimal.
-	// It is Value but for an `auto` row, whose Account is the number a pick took.
+	// Letter is the hub letter the worktree runs under: Value, or for an `auto` row the letter of the account a pick took.
+	Letter string `json:"letter,omitempty"`
+	// Account is the account number the worktree runs under, in decimal.
 	Account string `json:"account"`
 }
 
-// usable reports whether the row pairs a value the setting takes with a numbered account that value can run under.
-// A row that names `default` reads as no row.
+// usable reports whether the row pairs a value the setting takes with a lettered, numbered account that value runs under.
+// A value that reads as a letter or a legacy number must read as the row's own letter.
+// A row an older build wrote, which names `default` as its account or holds no letter, reads as no row.
 func (r accountRow) usable() bool {
 	_, numbered := parseAccountNumber(r.Account)
-	switch r.Value {
-	case beamsetting.AccountAuto:
-		return numbered
+	_, lettered := beamsetting.AccountLetterPosition(r.Letter)
+	if !numbered || !lettered {
+		return false
 	}
-	return numbered && r.Account == r.Value
+	letter, form := beamsetting.ReadAccount(r.Value)
+	switch form {
+	case beamsetting.AccountFormAuto:
+		return r.Value == beamsetting.AccountAuto
+	case beamsetting.AccountFormLetter, beamsetting.AccountFormLegacyNumber:
+		return letter == r.Letter
+	}
+	return false
 }
 
-// isAccountValue reports whether value is one the account setting takes: `default`, `auto` or an account number.
-func isAccountValue(value string) bool {
-	_, numbered := parseAccountNumber(value)
-	return numbered || value == beamsetting.AccountDefault || value == beamsetting.AccountAuto
+// number returns the account number the row runs under, 0 for a row that names none.
+func (r accountRow) number() int {
+	number, _ := parseAccountNumber(r.Account)
+	return number
 }
 
 // accountSettingKeyName is the full name of the beam setting a worktree's account follows.
@@ -61,7 +71,7 @@ const (
 // A refused resolution writes nothing and returns the refusal.
 // The worktree is told and has an account directory.
 func (c *Claude) settleRow(mode rowMode, setting func() (string, error)) (accountRow, error) {
-	accounts, err := c.registeredAccounts()
+	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return accountRow{}, err
 	}
@@ -69,7 +79,7 @@ func (c *Claude) settleRow(mode rowMode, setting func() (string, error)) (accoun
 	var settled accountRow
 	err = updateAccountFile(worktree.AccountDir, func(file accountFile) (accountFile, error) {
 		var err error
-		settled, err = c.decideRow(file, accounts, mode, setting)
+		settled, err = c.decideRow(file, accounts, letters, mode, setting)
 		if err != nil {
 			return accountFile{}, err
 		}
@@ -89,14 +99,15 @@ func (c *Claude) settleRow(mode rowMode, setting func() (string, error)) (accoun
 // It writes nothing.
 // setting is called only when the row is resolved from the setting.
 // A row the worktree holds that is not usable counts as none.
-func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, mode rowMode, setting func() (string, error)) (accountRow, error) {
+// A task worktree's usable row is checked at launch against its own value, so a fixed letter follows the machine's map.
+func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func() (string, error)) (accountRow, error) {
 	held, holds := file.Rows[c.worktree.Name]
 	holds = holds && held.usable()
 	switch {
 	case holds && mode == rowKeep:
 		return held, nil
 	case holds && mode == rowAtLaunch && c.worktree.Kind == shuttleengine.WorktreeTask:
-		return c.checkHeldRow(accounts, held)
+		return c.resolveSetting(accounts, letters, held.Value, held)
 	}
 	if !holds || mode == rowFresh {
 		held = accountRow{}
@@ -105,107 +116,95 @@ func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, mode ro
 	if err != nil {
 		return accountRow{}, err
 	}
-	return c.resolveSetting(accounts, value, held)
-}
-
-// checkHeldRow checks the account a task worktree's usable row names against the accounts this machine registers.
-// An auto row whose number the machine no longer registers takes a new pick.
-// A fixed row whose number the machine no longer registers is refused, naming the ways forward.
-// A registered number whose directory holds no login is refused, naming the directory.
-func (c *Claude) checkHeldRow(accounts []numberedAccount, row accountRow) (accountRow, error) {
-	number, _ := parseAccountNumber(row.Account)
-	account, registered := findAccount(accounts, number)
-	switch {
-	case registered:
-		return row, checkLogin(account)
-	case row.Value == beamsetting.AccountAuto:
-		return c.pickRow(accounts)
-	}
-	return accountRow{}, c.unregisteredRefusal(accounts, number)
+	return c.resolveSetting(accounts, letters, value, held)
 }
 
 // resolveSetting resolves the account setting value into a row.
-// default runs on the machine's own login.
-// A number runs on its registered account, whose directory must hold a login.
-// auto keeps held's account while held says auto and the machine registers that account, and picks otherwise.
-// A number the machine does not register is refused, naming the ways forward.
-// So is a value the setting does not take.
-func (c *Claude) resolveSetting(accounts []numberedAccount, value string, held accountRow) (accountRow, error) {
-	switch value {
-	case beamsetting.AccountDefault:
-		return accountRow{Value: value, Account: value}, nil
-	case beamsetting.AccountAuto:
-		if held.Value == beamsetting.AccountAuto {
-			number, _ := parseAccountNumber(held.Account)
-			if account, registered := findAccount(accounts, number); registered {
-				return held, checkLogin(account)
+// A letter, or a legacy number read as its letter, runs on the account number the machine maps it to.
+// That number must be registered and hold a login.
+// The row keeps value as written, so a legacy number is read again as one at the next launch.
+// auto keeps held's account while held says auto, held's letter is still the hub's and maps to that registered number.
+// Otherwise auto picks among the accounts the hub's letters map to.
+// A value in no form, a number above 26 and a letter the hub's list lacks are refused, naming the ways forward.
+// So is a letter whose number the machine does not register.
+func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, value string, held accountRow) (accountRow, error) {
+	choice, err := letters.readChoice(value)
+	if err != nil {
+		return accountRow{}, fmt.Errorf("claudeengine: the account setting of worktree %q: %w", c.worktree.Name, err)
+	}
+	if choice.auto {
+		if held.Value == beamsetting.AccountAuto && letters.isListed(held.Letter) && letters.number(held.Letter) == held.number() {
+			if account, registered := findAccount(accounts, held.number()); registered {
+				return held, checkLogin(account, held.Letter)
 			}
 		}
-		return c.pickRow(accounts)
+		return c.pickRow(accounts, letters)
 	}
-	number, numbered := parseAccountNumber(value)
-	if !numbered {
-		return accountRow{}, fmt.Errorf("claudeengine: account setting %q of worktree %q is none of %s, %s or an account number such as 2; way forward: give one of those forms",
-			value, c.worktree.Name, beamsetting.AccountDefault, beamsetting.AccountAuto)
-	}
-	account, registered := findAccount(accounts, number)
+	account, registered := findAccount(accounts, choice.number)
 	if !registered {
-		return accountRow{}, c.unregisteredRefusal(accounts, number)
+		return accountRow{}, c.unregisteredRefusal(accounts, choice)
 	}
-	if err := checkLogin(account); err != nil {
+	if err := checkLogin(account, choice.letter); err != nil {
 		return accountRow{}, err
 	}
-	return accountRow{Value: value, Account: value}, nil
+	return accountRow{Value: value, Letter: choice.letter, Account: account.id()}, nil
 }
 
-// pickRow returns the auto row of the registered account whose quota would go unused first, the pick's fallback on.
-// With no registered account whose directory holds a login it refuses, naming the verbs that register and log in one.
-func (c *Claude) pickRow(accounts []numberedAccount) (accountRow, error) {
+// pickRow returns the auto row of the account whose quota would go unused first, the pick's fallback on.
+// The candidates are the registered accounts the hub's letters map to, and the row's letter is the first that maps there.
+// With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
+func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap) (accountRow, error) {
+	candidates, letterOf := letters.hubCandidates(accounts)
 	usage, err := readUsage(c.worktree.AccountDir, accounts)
 	if err != nil {
 		return accountRow{}, fmt.Errorf("claudeengine: %w", err)
 	}
 	account, ok := pickAccount(pickRequest{
-		accounts: accounts,
+		accounts: candidates,
 		usage:    usage,
 		loggedIn: func(account numberedAccount) bool { return loggedIn(runtime.GOOS, account) },
 		fallback: true,
 		now:      c.now(),
 	})
 	if !ok {
-		return accountRow{}, fmt.Errorf("claudeengine: worktree %q runs on %s, but no account number registered on this machine holds a login; %s; way forward: log in to a registered account with `lym claude login <n>`, or register one with `lym claude account register <n>`",
-			c.worktree.Name, beamsetting.AccountAuto, registeredNumbersText(accounts))
+		return accountRow{}, fmt.Errorf("claudeengine: worktree %q runs on %s, but no account the hub's letters map to holds a login on this machine; %s; way forward: log in to a registered account with `lym claude login <letter>`, or register one with `lym claude account register <n>`",
+			c.worktree.Name, beamsetting.AccountAuto, letters.hubLettersText(accounts))
 	}
-	return accountRow{Value: beamsetting.AccountAuto, Account: account.id()}, nil
+	return accountRow{Value: beamsetting.AccountAuto, Letter: letterOf[account.number], Account: account.id()}, nil
 }
 
 // checkLogin refuses an account whose directory holds no login, naming the directory.
-func checkLogin(account numberedAccount) error {
+// letter is the hub letter the account was reached by, empty for an account named by its number;
+// a refusal of a letter also names the map that moves the letter to another account.
+func checkLogin(account numberedAccount, letter string) error {
 	if loggedIn(runtime.GOOS, account) {
 		return nil
+	}
+	if letter != "" {
+		return fmt.Errorf("claudeengine: account %s, number %d on this machine, has no login in %s; way forward: log in with `lym claude login %s`, or %s",
+			letter, account.number, account.configDir, letter, mapWayForward(letter))
 	}
 	return fmt.Errorf("claudeengine: account %d has no login in %s; way forward: log in with `lym claude login %d`, or move to another account",
 		account.number, account.configDir, account.number)
 }
 
-// unregisteredRefusal refuses the account number for the told worktree, since the machine does not register it.
+// unregisteredRefusal refuses the letter of choice for the told worktree, since the machine does not register its number.
 // A task worktree moves off it with `lym claude account set`, and the prime or a beam through its beam.yaml.
-// Either may register the number instead.
-func (c *Claude) unregisteredRefusal(accounts []numberedAccount, number int) error {
-	move := fmt.Sprintf("move the worktree off it with `lym claude account set <%s|%s|number>` run in the worktree",
-		beamsetting.AccountDefault, beamsetting.AccountAuto)
+// Either may register the number, or map the letter to another number, instead.
+func (c *Claude) unregisteredRefusal(accounts []numberedAccount, choice accountChoice) error {
+	move := fmt.Sprintf("move the worktree off it with `lym claude account set <%s|letter>` run in the worktree", beamsetting.AccountAuto)
 	if c.worktree.Kind != shuttleengine.WorktreeTask {
 		move = fmt.Sprintf("set %s in the worktree's beam.yaml to another value with `lym config beam --set %s=<value>`",
 			accountSettingKeyName, beamsetting.AccountKey)
 	}
-	return fmt.Errorf("claudeengine: account %d of worktree %q is not registered on this machine; %s; way forward: %s, or register %d with `"+accountRegisterCommand+"`",
-		number, c.worktree.Name, registeredNumbersText(accounts), move, number, number)
+	return fmt.Errorf("claudeengine: account %s of worktree %q maps to number %d, which this machine does not register; %s; way forward: register %d with `"+accountRegisterCommand+"` and log in with `lym claude login %s`, %s, or %s",
+		choice.letter, c.worktree.Name, choice.number, registeredNumbersText(accounts), choice.number, choice.number, choice.letter, mapWayForward(choice.letter), move)
 }
 
-// accountSetting returns the told worktree's account setting, `default` for a worktree told none.
+// accountSetting returns the told worktree's account setting, `auto` for a worktree told none.
 func (c *Claude) accountSetting() (string, error) {
 	if c.worktree.Account == nil {
-		return beamsetting.AccountDefault, nil
+		return beamsetting.AccountAuto, nil
 	}
 	told, err := c.worktree.Account()
 	if err != nil {
@@ -214,11 +213,11 @@ func (c *Claude) accountSetting() (string, error) {
 	return told.Value, nil
 }
 
-// rowAccount returns the account the told worktree's row names, without writing.
-// A worktree told none, or one with no usable row, reads as `default`.
+// rowAccount returns the account number the told worktree's row names, in decimal, without writing.
+// A worktree told none, or one with no usable row, reads as no account, the empty text.
 func (c *Claude) rowAccount() (string, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
-		return beamsetting.AccountDefault, nil
+		return "", nil
 	}
 	file, err := readAccountFile(c.worktree.AccountDir)
 	if err != nil {
@@ -227,7 +226,7 @@ func (c *Claude) rowAccount() (string, error) {
 	if row, held := file.Rows[c.worktree.Name]; held && row.usable() {
 		return row.Account, nil
 	}
-	return beamsetting.AccountDefault, nil
+	return "", nil
 }
 
 // errNoWorktreeTold is the refusal of a verb that writes a worktree's row when the engine is told no worktree.

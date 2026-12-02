@@ -110,8 +110,12 @@ func readMachineAccountKeys(dirs configengine.Dirs) (machineAccountKeys, string,
 	return machineAccountKeys{}, "", nil
 }
 
-// checkAccountLayers warns of each retired account key the machine layer under dirs still holds.
+// checkAccountLayers refuses a hub worktree's own file that sets the account letters.
+// It warns of each retired account key the machine layer under dirs still holds.
 func checkAccountLayers(dirs configengine.Dirs) error {
+	if err := refuseWorktreeAccountLetters(dirs); err != nil {
+		return err
+	}
 	keys, path, err := readMachineAccountKeys(dirs)
 	if err != nil {
 		return err

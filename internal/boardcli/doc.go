@@ -46,10 +46,11 @@
 //
 // A payload's `run_settings` is validated by `configreg.PrepareRunSettings` before the store write.
 // A payload's `profile` must name a run profile in the hub's `profiles.yaml`, and `""` clears it.
-// A payload's `account` is `default`, `auto` or a positive account number, as text or a JSON number, stored as text,
-// and `""` clears it.
-// On the entry's owner machine a number the machine does not register there is refused.
-// That check reads `shuttleengines.AccountKeeper`; a write from another machine leaves it to the owner machine.
+// A payload's `account` is `auto` or a hub letter, as text, stored as text, and `""` clears it.
+// An older build's `default` and account number from 1 to 26, as text or a JSON number, still pass.
+// A letter the hub's `claude.account_letters` lacks is refused.
+// On the entry's owner machine a value whose account the machine does not register there is refused too.
+// Both checks read `shuttleengines.AccountKeeper`; a write from another machine leaves the second to the owner machine.
 // A session whose `LYM_STRAND_NAME` carries a slug cannot change any of the three stored values.
 // The exception is a beam's orch, on an entry that belongs to its beam both as stored and after the write.
 // The guard stops a mistaken write, not a determined one.

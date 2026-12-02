@@ -36,12 +36,13 @@ func Command() *cobra.Command {
 		Short: "manage this machine's Claude accounts, start Claude on one, and record usage from the status line",
 		Long: `claude manages the Claude accounts registered on this machine. account register
 and account unregister add and remove an account number for every hub, with its
-desktop launcher. login starts Claude on an account in this terminal so you can
-type /login, and run starts your own session on one. account set moves a task
-worktree to default, auto or a registered number from its next Claude session on,
-and account show prints the worktree's account, the beam.account it follows and
-each registered account's usage. statusline is what Claude Code's status line
-runs to record an account's usage.`,
+desktop launcher. A hub names its accounts by letter, and each machine maps a
+letter to its own account number. login starts Claude on an account in this
+terminal so you can type /login, and run starts your own session on one; both
+take a letter or a number. account set moves a task worktree to auto or a letter
+from its next Claude session on, and account show prints the worktree's account,
+the beam.account it follows and each registered account's letters and usage.
+statusline is what Claude Code's status line runs to record an account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
 	account := &cobra.Command{
@@ -138,17 +139,18 @@ func accountSetCmd() *cobra.Command {
 		Use:         "set <account>",
 		Short:       "set the Claude account this task worktree's next session runs under",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set writes the task worktree's account row: default, auto, or a number
-registered on this machine whose directory holds a login. auto takes the
-registered account whose quota would go unused first. The row takes effect at the
-worktree's next Claude launch, which carries the session's transcript over; a
-session already running keeps its account. It refuses a number the machine does
-not register, naming lym claude account register to register it. It refuses the
-prime and a beam worktree, whose account follows beam.account in its beam.yaml,
-and a session of a task's own run.
+		Long: `set writes the task worktree's account row: auto, or a letter of the hub whose
+number, through claude.account_numbers, is registered on this machine and holds a
+login. auto takes, among the accounts the hub's letters map to, the one whose
+quota would go unused first. The row takes effect at the worktree's next Claude
+launch, which carries the session's transcript over; a session already running
+keeps its account. It refuses a letter claude.account_letters lacks, and a letter
+whose number the machine does not register, naming lym claude account register
+and the map. It refuses the prime and a beam worktree, whose account follows
+beam.account in its beam.yaml, and a session of a task's own run.
 
 Example:
-  lym claude account set 2
+  lym claude account set B
   env -C <worktree> lym claude account set auto`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -178,7 +180,8 @@ func accountShowCmd() *cobra.Command {
 		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `show prints the worktree's account row, the beam.account it follows and the file
-that set it, and for each registered account its directory, whether a usage limit
+that set it, and for each registered account the hub letters that map to it, its
+directory, whether a usage limit
 blocks it, the window whose headroom a reset would discard fastest (or that it is
 passed over), the time a usage limit blocks it until, and each stored usage window
 with its percentage and reset time. Its last line names the account a new auto
