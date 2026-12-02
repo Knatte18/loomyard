@@ -137,7 +137,8 @@ func (d *daemon) declaredWait(slug string, run RunView, child ChildReading) (wai
 // A declared wait holds the idle and row-overrun stalls off.
 // A read that fails keeps the recorded stalls of the kinds it decides, and those kinds are returned as unread.
 // A kept stall carries no detail, so the caller chases no stall of an unread kind.
-// Each stall carries over the recorded one of its key; one with no record that began before lifted counts from lifted.
+// Each stall carries over the recorded one of its key.
+// One with no record takes the child's row as its place, and counts from lifted when it began before lifted.
 func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunView, child ChildReading, paused []pauserecord.Interval, recorded SevereState, tick stallTick, lifted time.Time) (stalls []StallState, sight RowSight, unread []string) {
 	slug := run.Slug
 	sight = recorded.Row
@@ -160,8 +161,11 @@ func (d *daemon) readRunningStalls(ctx context.Context, now time.Time, run RunVi
 		detail := stall.detail
 		if i := slices.IndexFunc(recorded.Stalls, func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key }); i >= 0 {
 			stall = liftStall(recorded.Stalls[i], now)
-		} else if lifted.After(stall.Since) {
-			stall.LiftedAt = lifted
+		} else {
+			stall.Place = stallPlace(child)
+			if lifted.After(stall.Since) {
+				stall.LiftedAt = lifted
+			}
 		}
 		stall.detail = detail
 		found = append(found, stall)

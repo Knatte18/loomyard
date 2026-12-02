@@ -249,11 +249,13 @@
 //   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through Severe.Arbiters,
 //     has no envelope and recorded no strand or is past its deadline,
 //     while no driver holds the stop's driver lock and no arbiter strand of the run reads live through Severe.ArbiterLive.
-//     It is chased once it has stood the driver-dead notice's start grace of awake time, with no `beam.halt_chase_min` wait,
-//     and it comes before any other stall of the stop.
+//     It is chased once it has stood the driver-dead notice's start grace of awake time,
+//     with no `beam.halt_chase_min` wait.
 //   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
 //     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
 //   - Under full autonomy either is posted as severe once its chase has stood `beam.halt_chase_min` of awake time.
+//     The chase line of either names the stop, since when it stands and its way forward:
+//     `lym loom resume`, a `goto` or a circling verb, or at a batten row `lym batten run` or `lym batten goto`.
 //   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
 //     or Severe.AwaitRows, or at a row whose task worktree's records Severe.DeclaredWait reads as a wait:
 //     the plan-ahead record's park mark, or a raddle split proposal waiting on the operator's approval.
@@ -282,9 +284,17 @@
 //   - Under full autonomy a gate or verify stall is posted as severe.
 //     The post follows its chase by `beam.halt_chase_min` of awake time.
 //     An idle or row-overrun stall is never posted.
+//   - Each stall takes a place when it opens: the stop the run stands at, by row, history length and repeats,
+//     or the row a running child stands at, by row and history length.
+//     A chased stall that stands and no pause holds covers each stall at its place not yet chased:
+//     the covered stall is recorded as covered, and is neither chased nor posted.
+//     A chased idle or row-overrun stall covers only another idle or row-overrun stall.
+//     Once nothing covers a stall its chase interval counts anew from that tick,
+//     and under full autonomy its post follows its chase as any other's does.
 //   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
 //     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
-//     One already chased stays held, so a stall gets one chase and at most one severe post.
+//     One already chased stays held, so a stall gets one chase and at most one severe post,
+//     and it covers nothing once the pause lifts.
 //   - State.Runs keeps each run's open posts, its stalls and when a pause last covered and left it,
 //     so a restarted dobby sends no post or chase twice.
 //     A post ends when the run leaves its halt, or its stall ends or is held.

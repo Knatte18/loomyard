@@ -621,9 +621,10 @@ func TestSevereHalts_StallChase(t *testing.T) {
 func TestSevereHalts_ArbiterStall(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	chase := func(key, row string, minutes int) string {
-		return fmt.Sprintf("[dobby chase] task %s: blocked at %s with its arbiter missing for %d minutes, no driver holding the run and no arbiter strand live; "+
-			"way forward: settle the stop yourself as a hand-back of the arbiter", key, row, minutes)
+	// chase is the chase line of the arbiter stall key at row, first read seen after the harness clock's start.
+	chase := func(key, row string, seen time.Duration, wayForward string) string {
+		return fmt.Sprintf("[dobby chase] task %s: blocked at %s with its arbiter missing since %s, no driver holding the run and no arbiter strand live; "+
+			"way forward: %s", key, row, newLoopClock().now().Add(seen).Format(time.RFC3339), wayForward)
 	}
 	// unspawned is attempt number at the child's Code-Review stop, with no strand recorded and its deadline an hour out.
 	unspawned := func(t0 time.Time, number int) ArbiterAttemptReading {
@@ -653,7 +654,7 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 				h.probeAfter(50 * time.Second)
 				h.probeAfter(time.Hour)
 			},
-			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 10*time.Second, stopWayForward)},
 		},
 		{
 			name: "NotBeforeTheGrace",
@@ -671,7 +672,7 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 				h.probeAfter(30 * time.Second)
 				h.probeAfter(0)
 			},
-			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 6)},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 10*time.Second, stopWayForward)},
 		},
 		{
 			name:  "AHeldDriverLockLeavesTheAttemptToTheDriver",
@@ -693,7 +694,7 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 				h.probeAfter(2 * time.Minute)
 				h.probeAfter(time.Minute)
 			},
-			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 2*time.Minute+20*time.Second, stopWayForward)},
 		},
 		{
 			name:  "AnAttemptWithItsStrandRecordedInsideItsDeadlineIsTheDrivers",
@@ -731,7 +732,7 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 				h.probeAfter(0)
 				h.probeAfter(50 * time.Second)
 			},
-			want: []string{chase("arbiter-Land-1", "Land", 1)},
+			want: []string{chase("arbiter-Land-1", "Land", 10*time.Second, battenStopWayForward)},
 		},
 		{
 			name: "ABattenRunsHeldDriverLockHoldsIt",
@@ -743,15 +744,6 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 			act: briefly,
 		},
 		{
-			name: "AnOrphanedAttemptBesideAHaltStampedOrchIsChasedAsTheArbiterStall",
-			halt: HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"},
-			act: func(h *passHarness) {
-				h.probeAfter(0)
-				h.probeAfter(50 * time.Second)
-			},
-			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
-		},
-		{
 			name:  "UnderFullTheArbiterStallIsPostedOneIntervalAfterItsChase",
 			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.level = AutonomyFull },
 			act: func(h *passHarness) {
@@ -759,7 +751,7 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 				h.probeAfter(50 * time.Second)
 				h.probeAfter(10 * time.Minute)
 			},
-			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 10*time.Second, stopWayForward)},
 			wantSlack: func(t0 time.Time) []string {
 				return []string{fmt.Sprintf("[operator] severe halt task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing for 11 minutes; "+
 					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
@@ -806,9 +798,11 @@ func TestSevereHalts_ArbiterStall(t *testing.T) {
 func TestSevereHalts_UnsettledHalt(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	unsettled := func(key, state, row string) string {
-		return fmt.Sprintf("[dobby chase] task %s: %s at %s for 10 minutes with no settle stamp, no driver holding the run and no arbiter strand live; "+
-			"way forward: settle the halt", key, state, row)
+	// unsettled is the chase line of the unsettled-halt stall key in state at row.
+	// The stall is first read ten seconds after the clock's start.
+	unsettled := func(key, state, row, wayForward string) string {
+		return fmt.Sprintf("[dobby chase] task %s: %s at %s since %s with no settle stamp, no driver holding the run and no arbiter strand live; "+
+			"way forward: %s", key, state, row, newLoopClock().now().Add(10*time.Second).Format(time.RFC3339), wayForward)
 	}
 	orchHalt := func(key, row string) string {
 		return fmt.Sprintf("[dobby chase] task %s: blocked at %s for 10 minutes with settle: orch, and nothing settled it; way forward: settle the halt", key, row)
@@ -838,7 +832,7 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 		{
 			// A driver that died before tracking its stop leaves its park marker and no stop record, which read as no stamp.
 			name:     "AHaltWhoseDriverDiedBeforeTrackingItIsChased",
-			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review")},
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review", stopWayForward)},
 		},
 		{
 			name: "NotBeforeTheInterval",
@@ -850,17 +844,17 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 		{
 			name:     "ARestepOrNetworkFailureHaltWithNoStampIsChased",
 			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "failed", "Code-Fix") },
-			wantOrch: []string{unsettled("unsettled-Code-Fix-4-0", "failed", "Code-Fix")},
+			wantOrch: []string{unsettled("unsettled-Code-Fix-4-0", "failed", "Code-Fix", stopWayForward)},
 		},
 		{
 			name:     "AnEscalationTheArbiterRefusedHandedBackWithNoStampIsChased",
 			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "awaiting", "Plan-Review") },
-			wantOrch: []string{unsettled("unsettled-Plan-Review-4-0", "awaiting", "Plan-Review")},
+			wantOrch: []string{unsettled("unsettled-Plan-Review-4-0", "awaiting", "Plan-Review", stopWayForward)},
 		},
 		{
 			name:     "AHandBackAfterAHandOverFailedOnAnUnreadableBuildIsChased",
 			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "blocked", "Code-Bouncer") },
-			wantOrch: []string{unsettled("unsettled-Code-Bouncer-4-0", "blocked", "Code-Bouncer")},
+			wantOrch: []string{unsettled("unsettled-Code-Bouncer-4-0", "blocked", "Code-Bouncer", stopWayForward)},
 		},
 		{
 			name: "AHaltAtARowTheWaitRemindersReadAsAWaitIsChased",
@@ -868,7 +862,7 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 				h.d.deps.WaitReminders.Rows = []string{"PR-Review"}
 				stoppedAt(h, f, "blocked", "PR-Review")
 			},
-			wantOrch: []string{unsettled("unsettled-PR-Review-4-0", "blocked", "PR-Review")},
+			wantOrch: []string{unsettled("unsettled-PR-Review-4-0", "blocked", "PR-Review", stopWayForward)},
 		},
 		{
 			name:  "AHeldDriverLockHoldsIt",
@@ -900,7 +894,7 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 				h.probeAfter(9 * time.Minute)
 				h.probeAfter(time.Minute)
 			},
-			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review")},
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review", stopWayForward)},
 			wantSlack: func(t0 time.Time) []string {
 				return []string{fmt.Sprintf("[operator] severe halt task unsettled-Code-Review-4-0: blocked at Code-Review with no settle stamp for 20 minutes; "+
 					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
@@ -910,7 +904,7 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 		{
 			name:     "ABattenRunBlockedAtLandWithNoStampIsChased",
 			setup:    func(h *passHarness, _ *noticeFake, _ *severeFake) { haltedBattenRun(h, "blocked", "Land") },
-			wantOrch: []string{unsettled("unsettled-Land-7-0", "blocked", "Land")},
+			wantOrch: []string{unsettled("unsettled-Land-7-0", "blocked", "Land", battenStopWayForward)},
 		},
 		{
 			name: "ABattenRunStampedOrchIsChased",
@@ -935,7 +929,7 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 				// The child's driver lock is the task pair's, not the batten run's own.
 				s.childLocked = true
 			},
-			wantOrch: []string{unsettled("unsettled-Worktree-Create-7-0", "awaiting", "Worktree-Create")},
+			wantOrch: []string{unsettled("unsettled-Worktree-Create-7-0", "awaiting", "Worktree-Create", battenStopWayForward)},
 		},
 		{
 			name: "ABattenRunWithItsDriverLockHeldIsNot",
@@ -967,12 +961,12 @@ func TestSevereHalts_UnsettledHalt(t *testing.T) {
 				h.probeAfter(9 * time.Minute)
 				h.probeAfter(time.Minute)
 			},
-			wantOrch: []string{strings.Replace(unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review"), "for 10 minutes", "for 40 minutes", 1)},
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review", stopWayForward)},
 		},
 		{
 			name:  "AParentDecisionAfterTheHaltNamesLymLoomResume",
 			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.decision = true },
-			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review") +
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review", stopWayForward) +
 				`; a parent decision was recorded after the halt and the run was not resumed: run "lym loom resume" in the task worktree`},
 		},
 		{
@@ -1036,11 +1030,207 @@ func TestSevereHalts_ARecordedArbiterStallKeepsItsMemoryThroughAFailedRead(t *te
 	s.arbitersErr = nil
 	h.probeAfter(time.Minute)
 
-	want := []string{"[dobby chase] task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing for 1 minutes, " +
-		"no driver holding the run and no arbiter strand live; way forward: settle the stop yourself as a hand-back of the arbiter"}
+	want := []string{"[dobby chase] task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing since " +
+		t0.Add(10*time.Second).Format(time.RFC3339) + ", no driver holding the run and no arbiter strand live; way forward: " + stopWayForward}
 	if diff := cmp.Diff(want, s.orch); diff != "" {
 		t.Errorf("orch lines mismatch (-want +got):\n%s", diff)
 	}
+}
+
+func TestSevereHalts_ChasePrecedence(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	// stalledArbiter makes the child blocked at Code-Review with history length 4 and no settle stamp, written now.
+	// Beside it stands attempt 1 at that stop with no strand recorded.
+	stalledArbiter := func(h *passHarness, f *noticeFake, s *severeFake) {
+		stoppedAt(h, f, "blocked", "Code-Review")
+		s.attempts = []ArbiterAttemptReading{{Number: 1, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: h.clock.now().Add(time.Hour)}}
+	}
+	// verifying makes the run's tree run a verify started now, past the harness's zero beam.gate_hold_min at once.
+	verifying := func(h *passHarness, st *stallFake) {
+		st.verify, st.verifyRunning = VerifyReading{Started: h.clock.now(), PID: 300}, true
+	}
+	// asks makes an agent of the run ask question 7 now.
+	asks := func(h *passHarness, s *severeFake) {
+		s.questions = []QuestionReading{{ID: 7, From: "ly:task:driver", Asked: h.clock.now()}}
+	}
+	// chasedIdle ticks the run, idle since the clock's start, to the chase of its idle stall at 57m20s.
+	chasedIdle := func(t *testing.T, h *passHarness, s *severeFake) {
+		h.probeAfter(46 * time.Minute)
+		h.probeAfter(11 * time.Minute)
+		requireChases(t, s, 1)
+	}
+	idleKey := func(row string, since time.Time) string { return fmt.Sprintf("task idle-%s-%d", row, since.Unix()) }
+	verifyKey := func(started time.Time) string { return fmt.Sprintf("task verify-300-%d", started.Unix()) }
+
+	tests := []struct {
+		name string
+		// full runs the row under full autonomy; quiet keeps the idle stall on, which a zero quiet window keeps off.
+		full, quiet bool
+		// act drives the harness, whose child runs at Plan-Write since the clock's start with no agent run.
+		act func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, st *stallFake)
+		// wantChases and wantPosts are the slug and key each chase and severe post names, given the clock's start.
+		wantChases, wantPosts func(t0 time.Time) []string
+	}{
+		{
+			name: "AnArbiterChaseCoversTheOrchHaltAtItsStopAcrossARestart",
+			act: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, _ *stallFake) {
+				stalledArbiter(h, f, s)
+				f.child.Halt = HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"}
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+				requireChases(t, s, 1)
+				h.probeAfter(11 * time.Minute)
+				h.restartDobby()
+				h.probeAfter(time.Hour)
+			},
+			wantChases: func(time.Time) []string { return []string{"task arbiter-Code-Review-1"} },
+		},
+		{
+			name: "AnIdleChaseCoversNoLaterQuestion", full: true, quiet: true,
+			act: func(t *testing.T, h *passHarness, _ *noticeFake, s *severeFake, _ *stallFake) {
+				chasedIdle(t, h, s)
+				asks(h, s)
+				h.probeAfter(11 * time.Minute)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantChases: func(t0 time.Time) []string { return []string{idleKey("Plan-Write", t0), "task question-7"} },
+			wantPosts:  func(time.Time) []string { return []string{"task question-7"} },
+		},
+		{
+			name: "AnIdleChaseCoversNoLaterVerifyStall", full: true, quiet: true,
+			act: func(t *testing.T, h *passHarness, _ *noticeFake, s *severeFake, st *stallFake) {
+				chasedIdle(t, h, s)
+				verifying(h, st)
+				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantChases: func(t0 time.Time) []string {
+				return []string{idleKey("Plan-Write", t0), verifyKey(t0.Add(57*time.Minute + 20*time.Second))}
+			},
+			wantPosts: func(t0 time.Time) []string { return []string{verifyKey(t0.Add(57*time.Minute + 20*time.Second))} },
+		},
+		{
+			name: "AnIdleStallAfterAnEndedArbiterStallIsChasedAndNeverPosted", full: true, quiet: true,
+			act: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, _ *stallFake) {
+				stalledArbiter(h, f, s)
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+				requireChases(t, s, 1)
+				f.child = ChildReading{State: childStateRunning, CurrentProducer: "Code-Review", HistoryLen: 4, Modified: h.clock.now(), PairDir: "/wt/task"}
+				h.probeAfter(46 * time.Minute)
+				h.probeAfter(11 * time.Minute)
+				h.probeAfter(time.Hour)
+			},
+			wantChases: func(t0 time.Time) []string {
+				return []string{"task arbiter-Code-Review-1", idleKey("Code-Review", t0.Add(70*time.Second))}
+			},
+		},
+		{
+			name: "AnAnsweredQuestionCoversNoLaterIdleStall", quiet: true,
+			act: func(t *testing.T, h *passHarness, _ *noticeFake, s *severeFake, _ *stallFake) {
+				asks(h, s)
+				h.probeAfter(11 * time.Minute)
+				requireChases(t, s, 1)
+				s.questions = nil
+				h.probeAfter(35 * time.Minute)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantChases: func(t0 time.Time) []string { return []string{"task question-7", idleKey("Plan-Write", t0)} },
+		},
+		{
+			name: "AnUnsettledHaltCoveredByAnArbiterStallIsChasedOnAwakeTimeOnceItEnds",
+			act: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, _ *stallFake) {
+				stalledArbiter(h, f, s)
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+				h.probeAfter(15 * time.Minute)
+				requireChases(t, s, 1)
+				s.attempts[0].Settled = true
+				h.probeAfter(0)
+				h.clock.suspend(30 * time.Minute)
+				h.probeAfter(0)
+				h.probeAfter(9 * time.Minute)
+				requireChases(t, s, 1)
+				h.probeAfter(time.Minute)
+			},
+			wantChases: func(time.Time) []string {
+				return []string{"task arbiter-Code-Review-1", "task unsettled-Code-Review-4-0"}
+			},
+		},
+		{
+			name: "AQuestionCoveredByAVerifyChaseIsChasedOnceTheVerifyEnds", full: true,
+			act: func(t *testing.T, h *passHarness, _ *noticeFake, s *severeFake, st *stallFake) {
+				verifying(h, st)
+				h.probeAfter(0)
+				requireChases(t, s, 1)
+				asks(h, s)
+				h.probeAfter(11 * time.Minute)
+				requireChases(t, s, 1)
+				st.verifyRunning = false
+				h.probeAfter(0)
+				h.probeAfter(9 * time.Minute)
+				requireChases(t, s, 1)
+				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantChases: func(t0 time.Time) []string { return []string{verifyKey(t0), "task question-7"} },
+			wantPosts:  func(t0 time.Time) []string { return []string{verifyKey(t0), "task question-7"} },
+		},
+		{
+			name: "AQuestionCoveredByAVerifyChaseIsChasedFromTheLiftOfAPauseThatHeldBoth", full: true,
+			act: func(t *testing.T, h *passHarness, f *noticeFake, s *severeFake, st *stallFake) {
+				verifying(h, st)
+				h.probeAfter(0)
+				asks(h, s)
+				h.probeAfter(time.Minute)
+				f.pause.Covered = true
+				h.probeAfter(time.Hour)
+				f.pause.Covered = false
+				h.probeAfter(0)
+				h.probeAfter(9 * time.Minute)
+				requireChases(t, s, 1)
+				h.probeAfter(time.Minute)
+				h.probeAfter(11 * time.Minute)
+			},
+			wantChases: func(t0 time.Time) []string { return []string{verifyKey(t0), "task question-7"} },
+			wantPosts:  func(time.Time) []string { return []string{"task question-7"} },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, s, st := newStallHarness(t)
+			t0 := h.clock.now()
+			if tt.full {
+				s.level = AutonomyFull
+			}
+			if !tt.quiet {
+				h.d.deps.RunNotices.Quiet = 0
+			}
+			tt.act(t, h, f, s, st)
+			if diff := cmp.Diff(tt.wantChases(t0), chaseKeys(s.orch)); diff != "" {
+				t.Errorf("chased stalls mismatch (-want +got):\n%s", diff)
+			}
+			var wantPosts []string
+			if tt.wantPosts != nil {
+				wantPosts = tt.wantPosts(t0)
+			}
+			if diff := cmp.Diff(wantPosts, postKeys(s.slack)); diff != "" {
+				t.Errorf("posted stalls mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// postKeys returns the slug and stall key each severe post names, in order.
+func postKeys(lines []string) []string {
+	var keys []string
+	for _, line := range lines {
+		head, _, _ := strings.Cut(strings.TrimPrefix(line, severeHaltPrefix+" "), ":")
+		keys = append(keys, head)
+	}
+	return keys
 }
 
 // driverChase is the chase line of a dead driver at Plan-Write keyed key, chased eleven minutes after it began.

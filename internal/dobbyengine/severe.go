@@ -4,6 +4,8 @@
 // It also chases an arbiter attempt left without a driver once the driver start grace has passed,
 // and a gate hold or a verify past its budget on the tick it passes it.
 // Under full autonomy it also posts such a stall as severe; an idle or row-overrun stall is chased and never posted.
+// A chased stall covers the later stalls at its stop or row while it stands;
+// a chased idle or row-overrun stall covers only those two kinds.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
 // It also warns the orch once per episode when autonomy is on and nothing lym posts can reach the operator on Slack.
 
@@ -28,11 +30,17 @@ const chasePrefix = "[dobby chase]"
 // severeHaltPrefix opens every severe post; the Slack relay mentions the operator on a post that opens with it.
 const severeHaltPrefix = "[operator] severe halt"
 
-// The ways forward the chase lines of a running child's stalls name.
+// The ways forward the chase lines name, by the kind of stall.
 const (
-	idleWayForward    = "ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move"
-	gateWayForward    = "read the processes the gate holds, end the one that hangs, and hold the run with `lym tender pause --hold` when it does not move"
-	overrunWayForward = "read the run's agents, nudge the one at work through creel, and hold the run with `lym tender pause --hold` when it does not move"
+	// stopWayForward is that of an arbiter or unsettled-halt stall at a child's stop.
+	stopWayForward = "settle the stop as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb; " +
+		"for an escalation the drive handed back, rule on it as its relay notice or its escalation record says, " +
+		"with a circling verb, `lym loom resume` or a `goto`"
+	// battenStopWayForward is that of an arbiter or unsettled-halt stall at a batten run's own stop.
+	battenStopWayForward = "settle it from the prime with `lym batten run` or `lym batten goto`, as its hand-back notice says"
+	idleWayForward       = "ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move"
+	gateWayForward       = "read the processes the gate holds, end the one that hangs, and hold the run with `lym tender pause --hold` when it does not move"
+	overrunWayForward    = "read the run's agents, nudge the one at work through creel, and hold the run with `lym tender pause --hold` when it does not move"
 )
 
 // The kinds of stall the dobby chases.
@@ -148,7 +156,7 @@ type SevereDeps struct {
 type SevereState struct {
 	// Posts are the severe posts whose end event has not come, which the wait reminders remind of.
 	Posts []SeverePost `json:"posts,omitempty"`
-	// Stalls are the stalls the run stands in: at most one of its stop or driver, each open question,
+	// Stalls are the stalls the run stands in: those of its stop and its driver, each open question,
 	// and those of a running child's agents, gate holds, verify and row.
 	Stalls []StallState `json:"stalls,omitempty"`
 	// Row is the row the running child stood at when first seen there, zero while the child is not running.
@@ -189,6 +197,10 @@ type StallState struct {
 	Kind string `json:"kind"`
 	// Row is the row the stop stood at when the stall opened.
 	Row string `json:"row"`
+	// Place is the stop or row visit the stall opened at, which a chase of it covers.
+	// A stop's is `stop-<row>-<history length>-<repeats>`, and a running child's row's is `row-<row>-<history length>`.
+	// A record that predates it holds none, and such a stall covers nothing and is covered by nothing.
+	Place string `json:"place,omitempty"`
 	// Since is when the stall began.
 	// That is the halt's status write, the first reading of the driver dead past its cap or the question's send time.
 	// An arbiter, unsettled-halt, idle or row-overrun stall begins at its first reading.
@@ -213,8 +225,11 @@ type StallState struct {
 	// HeldAt is when a pause first covered the stall.
 	// A stall that holds it is neither chased nor posted.
 	HeldAt time.Time `json:"held_at,omitzero"`
-	// LiftedAt is when the pause over a stall not yet chased was lifted, from which its chase interval counts anew.
+	// LiftedAt is when the pause or the cover over a stall not yet chased ended, from which its chase interval counts anew.
 	LiftedAt time.Time `json:"lifted_at,omitzero"`
+	// CoveredAt is when a chased stall at the same place first covered this one, zero while none covers it.
+	// A covered stall is neither chased nor posted.
+	CoveredAt time.Time `json:"covered_at,omitzero"`
 }
 
 // severeHalts runs the severe posts and the stall chase of each listed run.
@@ -285,6 +300,7 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 // Under full autonomy a stall that is not slowness alone is posted as severe.
 // The post comes once the chase has stood beam.halt_chase_min.
 // Every stall but a halt, driver or question stall counts awake time, net of the machine sleeps the state record holds.
+// A stall that a chased stall at its place covers is neither chased nor posted.
 // A post stays in the memory until its end event: the run leaving the halt, or the stall ending or being held.
 // A stop, a pause record or a liveness that does not read keeps the recorded memory.
 func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded SevereState, tick stallTick) SevereState {
@@ -322,9 +338,7 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 		if !ok {
 			return recorded
 		}
-		if own != nil {
-			next.Stalls = append(next.Stalls, *own)
-		}
+		next.Stalls = append(next.Stalls, own...)
 		var questions []StallState
 		questions, unasked = d.readQuestionStalls(ctx, now, slug, child, recorded.Stalls, next.LiftedAt)
 		next.Stalls = append(next.Stalls, questions...)
@@ -344,15 +358,38 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 		}
 	}
 	for i := range next.Stalls {
-		if unasked && next.Stalls[i].Kind == stallKindQuestion {
+		stall := &next.Stalls[i]
+		if (unasked && stall.Kind == stallKindQuestion) || slices.Contains(unreadKinds, stall.Kind) {
 			continue
 		}
-		if slices.Contains(unreadKinds, next.Stalls[i].Kind) {
+		if coverStall(next.Stalls, i, now) {
 			continue
 		}
-		d.chaseStall(ctx, now, slug, level, child, &next.Stalls[i], &next.Posts, chaseAfter, tick.sleeps)
+		d.chaseStall(ctx, now, slug, level, stop, stall, &next.Posts, chaseAfter, tick.sleeps)
 	}
 	return next
+}
+
+// coverStall reports whether a chased stall covers stalls[i] at now, and records on it when the cover began or ended.
+// A stall not yet chased nor held is covered while another stall at its place stands chased and not held.
+// A chased stall that is slowness alone covers only a stall that is slowness alone.
+// Once the cover ends, the stall's chase interval counts anew from now.
+func coverStall(stalls []StallState, i int, now time.Time) bool {
+	stall := &stalls[i]
+	if !stall.ChasedAt.IsZero() || !stall.HeldAt.IsZero() {
+		return false
+	}
+	covered := slices.ContainsFunc(stalls, func(by StallState) bool {
+		return by.Place != "" && by.Place == stall.Place && !by.ChasedAt.IsZero() && by.HeldAt.IsZero() &&
+			(!slowKind(by.Kind) || slowKind(stall.Kind))
+	})
+	switch {
+	case covered && stall.CoveredAt.IsZero():
+		stall.CoveredAt = now
+	case !covered && !stall.CoveredAt.IsZero():
+		stall.CoveredAt, stall.LiftedAt = time.Time{}, now
+	}
+	return covered
 }
 
 // holdSevere returns memory with the run and every stall held since now, unless held already.
@@ -401,64 +438,77 @@ func openPosts(recorded []SeverePost, stalls []StallState, haltKey string) []Sev
 	return open
 }
 
-// readRunStall returns the stall of its own the stop of slug stands in, nil for none.
-// It carries over the recorded one when it is the same stall.
-// A stall with no record that began before lifted, when the last pause over the run lifted, counts from lifted.
+// readRunStall returns the stalls of its own the stop of slug stands in, in the order they are chased.
+// It carries over the recorded one of each that is the same stall.
+// A new stall takes the place the stop stands at.
+// One that began before lifted, when the last pause over the run lifted, counts from lifted.
 // haltKey is the key of the halt the stop stands at, empty for none.
-// At a halted stop the stalls come in this order: an arbiter stall, a halt stall, an unsettled-halt stall.
-// A halt stall is a halt whose verdict is orch.
+// At a halted stop the stalls are an arbiter stall, an unsettled-halt stall and a halt stall:
+// a halt whose verdict is orch.
 // A driver stall is a running child whose driver is dead past its respawn cap.
-// ok is false when a liveness, lock or arbiter read the stall needs failed.
-// A halt stamped with who settles it goes on without a stop stall instead, unless recorded holds one,
-// so its own chase and severe post survive the failed read and a recorded stop stall keeps its memory.
-func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop severeStop, haltKey string, recorded []StallState, lifted time.Time) (*StallState, bool) {
+// ok is false when a liveness, lock or arbiter read the stalls need failed.
+// A halt stamped with who settles it goes on without an arbiter or unsettled-halt stall instead.
+// An exception is a halt whose recorded stalls hold one:
+// its own chase and severe post survive the failed read, and a recorded stop stall keeps its memory.
+func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop severeStop, haltKey string, recorded []StallState, lifted time.Time) ([]StallState, bool) {
 	child := stop.reading
-	var stall StallState
-	same := func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key }
-	var stopStall *StallState
+	var stalls []StallState
+	carry := func(stall StallState, same func(StallState) bool) {
+		if i := slices.IndexFunc(recorded, same); i >= 0 {
+			stall = liftStall(recorded[i], now)
+		} else {
+			stall.Place = stallPlace(child)
+			if lifted.After(stall.Since) {
+				stall.LiftedAt = lifted
+			}
+		}
+		stalls = append(stalls, stall)
+	}
+	var found []StallState
 	if haltedState(child.State) {
 		var ok bool
-		if stopStall, ok = d.readStopStall(ctx, now, slug, stop); !ok && (child.Halt.Settle == "" || holdsStopStall(recorded)) {
+		if found, ok = d.readStopStall(ctx, now, slug, stop); !ok && (child.Halt.Settle == "" || holdsStopStall(recorded)) {
 			return nil, false
 		}
 	}
-	switch {
-	case stopStall != nil && stopStall.Kind == stallKindArbiter:
-		stall = *stopStall
-	case haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOrch):
+	if haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOrch) {
 		since := child.Modified
 		if since.IsZero() {
 			since = now
 		}
-		stall = StallState{Key: haltKey, Kind: stallKindHalt, Row: child.CurrentProducer, Since: since}
-	case stopStall != nil:
-		stall = *stopStall
-	case child.State == childStateRunning && child.RespawnCap > 0:
-		alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
-		if err != nil {
-			d.severeFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
-			return nil, false
-		}
-		d.severeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
-		if alive {
-			return nil, true
-		}
-		stall = StallState{
+		found = append(found, StallState{Key: haltKey, Kind: stallKindHalt, Row: child.CurrentProducer, Since: since})
+	}
+	for _, stall := range found {
+		carry(stall, func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key })
+	}
+	if child.State != childStateRunning || child.RespawnCap == 0 {
+		return stalls, true
+	}
+	alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
+	if err != nil {
+		d.severeFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no driver chase", "slug", slug, "error", err)
+		return nil, false
+	}
+	d.severeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again for the driver chase", "slug", slug)
+	if !alive {
+		driver := StallState{
 			Key:  fmt.Sprintf("driver-%s-%d", child.CurrentProducer, now.Unix()),
 			Kind: stallKindDriver, Row: child.CurrentProducer, Since: now, StatusModified: child.Modified,
 		}
-		same = func(held StallState) bool {
+		carry(driver, func(held StallState) bool {
 			return held.Kind == stallKindDriver && held.Row == child.CurrentProducer && held.StatusModified.Equal(child.Modified)
-		}
-	default:
-		return nil, true
+		})
 	}
-	if i := slices.IndexFunc(recorded, same); i >= 0 {
-		stall = liftStall(recorded[i], now)
-	} else if lifted.After(stall.Since) {
-		stall.LiftedAt = lifted
+	return stalls, true
+}
+
+// stallPlace returns the place a stall takes that opens while the stop reads as child.
+// A running child's place is its row and history length, and any other's its stop: row, history length and repeats.
+func stallPlace(child ChildReading) string {
+	if child.State == childStateRunning {
+		return fmt.Sprintf("row-%s-%d", child.CurrentProducer, child.HistoryLen)
 	}
-	return &stall, true
+	return fmt.Sprintf("stop-%s-%d-%d", child.CurrentProducer, child.HistoryLen, child.LastRepeats)
 }
 
 // holdsStopStall reports whether recorded holds an arbiter or unsettled-halt stall.
@@ -470,7 +520,8 @@ func holdsStopStall(recorded []StallState) bool {
 
 // readQuestionStalls returns one stall for each open question of the agents of slug.
 // It carries over the recorded one of the same question.
-// A question with no record that was asked before lifted, when the last pause over the run lifted, counts from lifted.
+// A question with no record takes the place child stands at.
+// One asked before lifted, when the last pause over the run lifted, counts from lifted.
 // unread is true when the questions do not read; the recorded question stalls are then returned as they go on.
 func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug string, child ChildReading, recorded []StallState, lifted time.Time) (stalls []StallState, unread bool) {
 	if d.deps.Severe.Questions == nil {
@@ -494,8 +545,11 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 		}
 		if i := slices.IndexFunc(recorded, func(held StallState) bool { return held.Key == stall.Key }); i >= 0 {
 			stall = liftStall(recorded[i], now)
-		} else if lifted.After(stall.Since) {
-			stall.LiftedAt = lifted
+		} else {
+			stall.Place = stallPlace(child)
+			if lifted.After(stall.Since) {
+				stall.LiftedAt = lifted
+			}
 		}
 		stalls = append(stalls, stall)
 	}
@@ -513,8 +567,9 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 // The relay drops the post while the button is off.
 // A send that fails is tried again on the next probe tick.
 // A held stall is left alone.
-func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, child ChildReading, stall *StallState, posts *[]SeverePost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
+func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, stop severeStop, stall *StallState, posts *[]SeverePost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
 	seams := d.deps.Severe
+	child := stop.reading
 	if !stall.HeldAt.IsZero() {
 		return
 	}
@@ -527,7 +582,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		if stood(from) < chaseDue(stall.Kind, chaseAfter) {
 			return
 		}
-		err := d.sendOrch(ctx, slug, d.chaseLine(now, slug, child, *stall))
+		err := d.sendOrch(ctx, slug, d.chaseLine(now, slug, stop, *stall))
 		if err == nil || (level == AutonomyFull && errors.Is(err, ErrNoOrchStrand)) {
 			stall.ChasedAt = now
 		}
@@ -568,11 +623,18 @@ func (d *daemon) sendOrch(ctx context.Context, slug, line string) error {
 	return nil
 }
 
-// chaseLine renders the chase line of stall: what stands unsettled, for how long, and the way forward.
+// chaseLine renders the chase line of stall at stop:
+// what stands unsettled, since when or for how long, and the way forward.
 // A halt or unsettled-halt stall whose run's decision record took a parent decision after the halt says so.
 // It then names `lym loom resume`.
-func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall StallState) string {
+func (d *daemon) chaseLine(now time.Time, slug string, stop severeStop, stall StallState) string {
+	child := stop.reading
 	minutes := int(now.Sub(stall.Since).Minutes())
+	since := stall.Since.UTC().Format(time.RFC3339)
+	stopWay := stopWayForward
+	if stop.battenRun {
+		stopWay = battenStopWayForward
+	}
 	var line string
 	switch stall.Kind {
 	case stallKindDriver:
@@ -582,8 +644,8 @@ func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall
 		return fmt.Sprintf("%s %s %s: the question #%d from %s is unanswered for %d minutes; way forward: answer it with `lym creel post --reply %d \"<text>\"` when you hold it, else read it with `lym creel log --id %d`",
 			chasePrefix, slug, stall.Key, stall.QuestionID, stall.Asker, minutes, stall.QuestionID, stall.QuestionID)
 	case stallKindArbiter:
-		return fmt.Sprintf("%s %s %s: %s at %s with its arbiter missing for %d minutes, no driver holding the run and no arbiter strand live; way forward: settle the stop yourself as a hand-back of the arbiter",
-			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
+		return fmt.Sprintf("%s %s %s: %s at %s with its arbiter missing since %s, no driver holding the run and no arbiter strand live; way forward: %s",
+			chasePrefix, slug, stall.Key, child.State, stall.Row, since, stopWay)
 	case stallKindIdle:
 		return fmt.Sprintf("%s %s %s: running at %s with every agent idle since %s, its driver alive and no wait recorded; way forward: %s",
 			chasePrefix, slug, stall.Key, stall.Row, stall.detail, idleWayForward)
@@ -594,8 +656,8 @@ func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall
 	case stallKindOverrun:
 		return fmt.Sprintf("%s %s %s: running at %s %s; way forward: %s", chasePrefix, slug, stall.Key, stall.Row, stall.detail, overrunWayForward)
 	case stallKindUnsettled:
-		line = fmt.Sprintf("%s %s %s: %s at %s for %d minutes with no settle stamp, no driver holding the run and no arbiter strand live; way forward: settle the halt",
-			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
+		line = fmt.Sprintf("%s %s %s: %s at %s since %s with no settle stamp, no driver holding the run and no arbiter strand live; way forward: %s",
+			chasePrefix, slug, stall.Key, child.State, stall.Row, since, stopWay)
 	default:
 		line = fmt.Sprintf("%s %s %s: %s at %s for %d minutes with settle: orch, and nothing settled it; way forward: settle the halt",
 			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
@@ -749,7 +811,8 @@ func sameSevere(a, b SevereState) bool {
 
 // sameStall reports whether two stalls hold the same facts, comparing times as instants.
 func sameStall(x, y StallState) bool {
-	return x.Key == y.Key && x.Kind == y.Kind && x.Row == y.Row && x.QuestionID == y.QuestionID && x.Asker == y.Asker &&
+	return x.Key == y.Key && x.Kind == y.Kind && x.Row == y.Row && x.Place == y.Place && x.QuestionID == y.QuestionID && x.Asker == y.Asker &&
 		x.Since.Equal(y.Since) && x.StatusModified.Equal(y.StatusModified) && x.ChasedAt.Equal(y.ChasedAt) &&
-		x.PostedAt.Equal(y.PostedAt) && x.OrchSentAt.Equal(y.OrchSentAt) && x.HeldAt.Equal(y.HeldAt) && x.LiftedAt.Equal(y.LiftedAt)
+		x.PostedAt.Equal(y.PostedAt) && x.OrchSentAt.Equal(y.OrchSentAt) && x.HeldAt.Equal(y.HeldAt) && x.LiftedAt.Equal(y.LiftedAt) &&
+		x.CoveredAt.Equal(y.CoveredAt)
 }

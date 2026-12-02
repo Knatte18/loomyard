@@ -63,19 +63,40 @@ and each `[operator] severe halt` line the dobby sends you for a stall.
 
 ## Chases
 
-A line opening `[dobby chase]` names a stall you left unsettled for `beam.halt_chase_min` minutes:
-a halt handed to you with `settle: orch`, a driver dead past its respawn cap,
-or a question an agent of a run asked in creel that is still unanswered.
-It also names a halt that carries no settle stamp with no driver holding the run and no arbiter strand live,
-chased after `beam.halt_chase_min` minutes of awake time,
-and an arbiter attempt at a halted stop left with no driver and no live arbiter,
-chased once the driver start grace of awake time has passed.
-A run halted at one of its own batten rows is chased the same way.
-Settle it as its way forward says.
-One that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
+A line opening `[dobby chase]` names a stall you left unsettled, what is stuck, since when, and its way forward.
+Settle it as its way forward says:
+
+- A halt handed to you with `settle: orch`, a driver dead past its respawn cap,
+  or a question an agent of a run asked in creel that is still unanswered, chased after `beam.halt_chase_min` minutes.
+- A halt that carries no settle stamp with no driver holding the run and no arbiter strand live,
+  chased after `beam.halt_chase_min` minutes of awake time,
+  and an arbiter attempt at a halted stop left with no driver and no live arbiter,
+  chased once the driver start grace of awake time has passed.
+  Settle the stop as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb.
+  Rule on an escalation the drive handed back as its relay notice or its escalation record says,
+  with a circling verb, `lym loom resume` or a `goto`.
+  Settle a halt at one of a run's own batten rows from the prime with `lym batten run` or `lym batten goto`,
+  as its hand-back notice says.
+- A running run whose agents all stand idle past the quiet window with no wait recorded,
+  chased after `beam.halt_chase_min` minutes of awake time:
+  ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move.
+- A gate slot the run holds past its bound,
+  or a verify of its tree running past `beam.gate_hold_min` minutes of awake time, chased on the probe tick it passes:
+  read the processes the gate holds, end the one that hangs, and hold the run when it does not move.
+- A run standing at one row past its usual time, chased after `beam.halt_chase_min` minutes of awake time:
+  read the run's agents, nudge the one at work through creel, and hold the run when it does not move.
+
+A chase that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
+A chased stall covers its stop, or the row a running run stands at, while it stands:
+any other stall there not yet chased gets no chase of its own,
+and is chased on its own interval once the covering stall ends.
+A chase of idle agents or of a row past its time covers only those two; any other stall there is still chased.
+Under `full`, idle agents and a row past its time are never posted as severe;
+any other stall is posted one `beam.halt_chase_min` interval after its chase.
 A hold, or any other pause of the run, ends the chase:
 a stall already chased gets no further chase or severe post, even once the pause lifts,
-and one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
+and covers nothing after the lift;
+one not yet chased is chased `beam.halt_chase_min` minutes after the lift.
 
 ## Full autonomy
 

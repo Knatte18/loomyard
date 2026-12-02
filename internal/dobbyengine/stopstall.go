@@ -78,12 +78,13 @@ func (d *daemon) readSevereStop(slug string, run RunView) (severeStop, bool) {
 	return severeStop{reading: child}, true
 }
 
-// readStopStall returns the arbiter or unsettled-halt stall the halted stop of slug stands in at now, nil for none.
+// readStopStall returns the arbiter and unsettled-halt stalls the halted stop of slug stands in at now.
+// The arbiter stall comes first.
 // An arbiter stall is a newest attempt at the stop left without its arbiter, with nothing at work to settle the stop.
 // An unsettled-halt stall is a stop whose halt carries no settle stamp, with nothing at work to settle it.
 // Each new stall begins now, so its interval counts only the time it was seen standing.
 // ok is false when a read it needs failed; a nil Arbiters, ArbiterLive or ChildDriverLock reads no stall.
-func (d *daemon) readStopStall(ctx context.Context, now time.Time, slug string, stop severeStop) (*StallState, bool) {
+func (d *daemon) readStopStall(ctx context.Context, now time.Time, slug string, stop severeStop) ([]StallState, bool) {
 	seams := d.deps.Severe
 	if seams.Arbiters == nil || seams.ArbiterLive == nil || seams.ChildDriverLock == nil {
 		return nil, true
@@ -104,12 +105,16 @@ func (d *daemon) readStopStall(ctx context.Context, now time.Time, slug string, 
 	if !ok || settling {
 		return nil, ok
 	}
+	var stalls []StallState
 	if orphaned {
 		key := fmt.Sprintf("arbiter-%s-%d", reading.CurrentProducer, attempt.Number)
-		return &StallState{Key: key, Kind: stallKindArbiter, Row: reading.CurrentProducer, Since: now}, true
+		stalls = append(stalls, StallState{Key: key, Kind: stallKindArbiter, Row: reading.CurrentProducer, Since: now})
 	}
-	key := fmt.Sprintf("unsettled-%s-%d-%d", reading.CurrentProducer, reading.HistoryLen, reading.LastRepeats)
-	return &StallState{Key: key, Kind: stallKindUnsettled, Row: reading.CurrentProducer, Since: now}, true
+	if unstamped {
+		key := fmt.Sprintf("unsettled-%s-%d-%d", reading.CurrentProducer, reading.HistoryLen, reading.LastRepeats)
+		stalls = append(stalls, StallState{Key: key, Kind: stallKindUnsettled, Row: reading.CurrentProducer, Since: now})
+	}
+	return stalls, true
 }
 
 // orphanedAttempt returns the newest of attempts at the stop of reading; attempts are sorted by number.
