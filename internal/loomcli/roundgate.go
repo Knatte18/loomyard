@@ -34,6 +34,18 @@ func gateRunsWholeLookup(dirs configengine.Dirs) func(gate string) (bool, error)
 	}
 }
 
+// gateNarrowingTrustedLookup returns a lookup of whether a gate narrowed to the import graph may judge a change of paths.
+// The lookup loads the config over dirs at each call.
+func gateNarrowingTrustedLookup(dirs configengine.Dirs) func(paths []string) (bool, error) {
+	return func(paths []string) (bool, error) {
+		cfg, err := gateslot.LoadConfig(dirs)
+		if err != nil {
+			return false, err
+		}
+		return cfg.NarrowingTrusted(paths), nil
+	}
+}
+
 // gateTiersLookup returns a lookup of a named gate's tier list that loads the config over dirs at each call.
 func gateTiersLookup(dirs configengine.Dirs) func(gate string) ([]int, error) {
 	return func(gate string) ([]int, error) {

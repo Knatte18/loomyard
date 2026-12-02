@@ -81,6 +81,12 @@ func TestLandingDeps_VerifyCommandReadsPlanAtCallTime(t *testing.T) {
 			t.Errorf("GateRunsWhole(%s) = (%t, %v), want (%t, nil)", gate, got, err, want)
 		}
 	}
+	writeHubGateConfig(t, loc.HubPath, strings.Replace(gateConfigWithTwoTiers(), "scoper: none", "scoper: go", 1))
+	for path, want := range map[string]bool{"internal/a/a.go": true, "internal/a/template.yaml": false} {
+		if got, err := deps.GateNarrowingTrusted([]string{path}); err != nil || got != want {
+			t.Errorf("GateNarrowingTrusted([%s]) under scoper go = (%t, %v), want (%t, nil)", path, got, err, want)
+		}
+	}
 
 	// An edit between two calls is seen: the finalize key names a tier the hub does not declare.
 	edited := strings.NewReplacer("  finalize: {tiers: [0, 1]", "  finalize: {tiers: [0, 7]").Replace(gateConfigWithTwoTiers())

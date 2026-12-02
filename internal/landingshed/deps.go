@@ -388,6 +388,12 @@ type Deps struct {
 	// Nil, or an error, keeps the gate's call as it is.
 	// `internal/loomcli`'s `landingDeps` fills it.
 	GateRunsWhole func(gate string) (bool, error)
+	// GateNarrowingTrusted reports whether a gate narrowed to the import graph may judge a change of the given paths.
+	// The paths are worktree-relative, and the hub's gate config rules.
+	// It is read at each narrowing decision the key's scope allows.
+	// Nil, false or an error keeps the gate's call as it is.
+	// `internal/loomcli`'s `landingDeps` fills it.
+	GateNarrowingTrusted func(paths []string) (bool, error)
 	// VerifyWaitMark sets or clears the pane mark of the run's driver strand around the post-merge verify.
 	// It lets the wait show on screen.
 	// The gate clears the mark before each verify.

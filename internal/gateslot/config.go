@@ -177,6 +177,43 @@ func (c Config) RedFirstMode() RedFirstMode {
 	return scoperRedFirstMode[c.Scoper]
 }
 
+// docsDir is the worktree-relative directory of prose that no test reads.
+const docsDir = "docs/"
+
+// scoperSource names the source files whose tests a scoper's import graph reaches.
+type scoperSource struct {
+	// extension is the file extension of the scoper's source files.
+	extension string
+	// fixtureDir is the name of a directory whose files tests read by path, outside the import graph.
+	fixtureDir string
+}
+
+// scoperSources holds, per scoper, the source files a gate narrowed to its import graph is trusted over.
+// A scoper with no row is trusted over no change.
+var scoperSources = map[string]scoperSource{ScoperGo: {extension: ".go", fixtureDir: "testdata"}}
+
+// NarrowingTrusted reports whether a gate narrowed to the scoper's import graph may judge a change of paths.
+// The paths are worktree-relative with forward slashes.
+// It holds when every path lies under docs/ or is a source file of the scoper outside a fixture directory.
+// Any other file may be read by a test the import graph does not reach from the change.
+// Such a file is a template, a skill, a config file or a module file, and a narrowed gate could miss it.
+// A scoper with no source row is never trusted.
+func (c Config) NarrowingTrusted(paths []string) bool {
+	source, ok := scoperSources[c.Scoper]
+	if !ok {
+		return false
+	}
+	for _, changed := range paths {
+		if strings.HasPrefix(changed, docsDir) {
+			continue
+		}
+		if path.Ext(changed) != source.extension || slices.Contains(strings.Split(path.Dir(changed), "/"), source.fixtureDir) {
+			return false
+		}
+	}
+	return true
+}
+
 // BuildStep is the build a gate call runs once for every tier that sets shared_build.
 type BuildStep struct {
 	// About is one line saying what the build produces.

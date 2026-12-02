@@ -171,6 +171,37 @@ func TestConfig_RedFirstMode(t *testing.T) {
 	}
 }
 
+// TestConfig_NarrowingTrusted pins which changes a narrowed gate is trusted over:
+// under the go scoper, Go files outside testdata and files under docs/ alone; under any other scoper, none.
+func TestConfig_NarrowingTrusted(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name   string
+		scoper string
+		paths  []string
+		want   bool
+	}{
+		{"GoFilesAndDocs", "go", []string{"cmd/lym/main.go", "docs/overview.md", "internal/a/a_test.go"}, true},
+		{"NoChange", "go", nil, true},
+		{"TemplateBesideGoFile", "go", []string{"internal/a/a.go", "internal/a/template.yaml"}, false},
+		{"MarkdownOutsideDocs", "go", []string{"internal/a/SKILL.md"}, false},
+		{"ModuleFile", "go", []string{"go.mod"}, false},
+		{"GoFileUnderTestdata", "go", []string{"internal/a/testdata/fixture/b.go"}, false},
+		{"DocsUnderAPackage", "go", []string{"internal/docs/a.txt"}, false},
+		{"NoneScoper", "none", []string{"internal/a/a.go"}, false},
+		{"DotnetScoper", "dotnet", []string{"src/A.cs"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := (Config{Scoper: tt.scoper}).NarrowingTrusted(tt.paths); got != tt.want {
+				t.Errorf("Config{Scoper: %q}.NarrowingTrusted(%q) = %t; want %t", tt.scoper, tt.paths, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestResolveCommandDir pins the one base every hub command's dir resolves against:
 // the anchor for no dir, the worktree root for a relative dir, and an absolute dir as written.
 func TestResolveCommandDir(t *testing.T) {

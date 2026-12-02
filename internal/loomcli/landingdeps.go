@@ -328,17 +328,18 @@ func landingDeps(
 			_, err := orchcli.NotifyParent(l, loomProgram, line)
 			return err
 		},
-		VerifyCommand:  verify.command,
-		BaseCommand:    verify.baseCommand,
-		GateTiers:      verify.gateTiers,
-		GateRunsWhole:  verify.gateRunsWhole,
-		FailingTests:   failingTestsOf,
-		TraceFailure:   traceFailure,
-		VerifyDir:      verifytree.Dir(l.AnchorPath()),
-		VerifyWaitMark: verifyWaitMark,
-		VerifyHold:     verifytree.NewPauseHold(runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
-		Shuttle:        runner,
-		EnginesRun:     runner.EnginesRun,
+		VerifyCommand:        verify.command,
+		BaseCommand:          verify.baseCommand,
+		GateTiers:            verify.gateTiers,
+		GateRunsWhole:        verify.gateRunsWhole,
+		GateNarrowingTrusted: verify.gateNarrowingTrusted,
+		FailingTests:         failingTestsOf,
+		TraceFailure:         traceFailure,
+		VerifyDir:            verifytree.Dir(l.AnchorPath()),
+		VerifyWaitMark:       verifyWaitMark,
+		VerifyHold:           verifytree.NewPauseHold(runner.PauseGeometry(), holdsParentLock(lock.Store, l.WorktreeName)),
+		Shuttle:              runner,
+		EnginesRun:           runner.EnginesRun,
 		// DriftVerdict reads the committed drift records at call time, so it renders the check recorded after bootstrap.
 		DriftVerdict: func() (string, error) { return driftengine.Verdict(driftRecordsDeps(l)) },
 		Registry:     registry,
@@ -926,6 +927,9 @@ type verifySource struct {
 	gateTiers func(gate string) ([]int, error)
 	// gateRunsWhole reports whether a named gate has scope all, read from the hub's gate config at each call.
 	gateRunsWhole func(gate string) (bool, error)
+	// gateNarrowingTrusted reports whether a narrowed gate may judge a change of paths.
+	// It is read from the hub's gate config at each call.
+	gateNarrowingTrusted func(paths []string) (bool, error)
 }
 
 // planVerifySource returns loom's verify source.
@@ -937,10 +941,11 @@ func planVerifySource(l *lymcwd.Location) verifySource {
 	dirs := fabricengine.ConfigDirs(l)
 	call := gateCallSource(dirs)
 	return verifySource{
-		command:       call,
-		baseCommand:   func() (string, error) { return call("code-burler-fix") },
-		gateTiers:     gateTiersLookup(dirs),
-		gateRunsWhole: gateRunsWholeLookup(dirs),
+		command:              call,
+		baseCommand:          func() (string, error) { return call("code-burler-fix") },
+		gateTiers:            gateTiersLookup(dirs),
+		gateRunsWhole:        gateRunsWholeLookup(dirs),
+		gateNarrowingTrusted: gateNarrowingTrustedLookup(dirs),
 	}
 }
 

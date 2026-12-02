@@ -16,6 +16,7 @@ var intentionallyNil = map[string]string{
 	"Landing.VerifyHold":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.GateTiers":                   "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.GateRunsWhole":               "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
+	"Landing.GateNarrowingTrusted":        "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.OpenFabric":                  "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.OpenParentFabric":            "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",
 	"Landing.TaskHead":                    "Env.Landing is assembled in run.go, because its constructors open the fabric pair eagerly",

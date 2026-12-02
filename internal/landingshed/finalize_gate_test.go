@@ -1279,3 +1279,49 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 	})
 }
+
+// TestFinalize_ChangeTrustsNarrowing pins which landings may narrow their gate.
+// The change is read from the merge base kept before the merge-in to the task head,
+// and the gate config's rule judges it, here under the go scoper.
+// A beam's landing and a change that cannot be read never narrow.
+func TestFinalize_ChangeTrustsNarrowing(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name       string
+		mergeBase  string
+		beam       bool
+		changed    []string
+		changedErr error
+		want       bool
+	}{
+		{name: "GoFilesAndDocs", mergeBase: "base-1", changed: []string{"docs/a.md", "internal/a/a.go"}, want: true},
+		{name: "BeamLanding", mergeBase: "base-1", beam: true, changed: []string{"internal/a/a.go"}},
+		{name: "UnreadableChange", mergeBase: "base-1", changedErr: errors.New("git failed")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			deps := newTestDeps(t)
+			var asked []string
+			deps.ChangedPaths = func(from, to string) ([]string, error) {
+				asked = append(asked, from+".."+to)
+				return tt.changed, tt.changedErr
+			}
+			deps.GateNarrowingTrusted = func(paths []string) (bool, error) {
+				return gateslot.Config{Scoper: gateslot.ScoperGo}.NarrowingTrusted(paths), nil
+			}
+			if tt.beam {
+				deps.PullRequest.BeamRecord = func() (BeamPullRequest, bool, error) { return BeamPullRequest{}, true, nil }
+			}
+			fz := &Finalize{deps: deps, mergeInBase: tt.mergeBase}
+
+			if got := fz.changeTrustsNarrowing(); got != tt.want {
+				t.Errorf("changeTrustsNarrowing() = %t; want %t", got, tt.want)
+			}
+			if tt.want && strings.Join(asked, ",") != "base-1..task-head" {
+				t.Errorf("ChangedPaths calls = %q; want the diff from the kept merge base to the task head", asked)
+			}
+		})
+	}
+}

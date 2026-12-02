@@ -388,7 +388,7 @@ func recipeIsLoom(recipe string) bool {
 // darn.yaml's for a recipe whose verify_source is tree_scope, and the hub's gate-call source otherwise.
 // A pawl run sets verify_source to plan and reads no plan.
 // Its Finalize therefore runs the `finalize` gate key over the merged tree.
-// That run is whole unless Finalize narrows the call with `--diff` or `--tier0-base`.
+// That run is always whole, since Finalize never narrows a beam's landing on its parent.
 // A recipe that selects no embedded recipe reads as the tapestry recipe.
 func (c *loomCLI) verifySource() verifySource {
 	source, err := loomrecipe.VerifySource(c.recipe)

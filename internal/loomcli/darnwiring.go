@@ -55,9 +55,10 @@ func darnVerifySource(l *lymcwd.Location, trees func() (map[string]string, error
 			}
 			return call(gateKey)
 		},
-		baseCommand:   func() (string, error) { return call("code-burler-fix") },
-		gateTiers:     gateTiersLookup(dirs),
-		gateRunsWhole: gateRunsWholeLookup(dirs),
+		baseCommand:          func() (string, error) { return call("code-burler-fix") },
+		gateTiers:            gateTiersLookup(dirs),
+		gateRunsWhole:        gateRunsWholeLookup(dirs),
+		gateNarrowingTrusted: gateNarrowingTrustedLookup(dirs),
 	}
 }
 

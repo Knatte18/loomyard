@@ -95,9 +95,13 @@
 // tier0 then runs over the packages the run's whole change and the parent commits merged by that merge reach,
 // and the key's other tiers run whole.
 // A darn tree-scoped call keeps its targets, which that narrowing does not touch.
+// Neither narrowing applies to a beam's landing on its parent, or when no merge base was read before the merge.
+// Neither applies when the diff from that merge base to the task head touches an untrusted file.
+// A trusted file is a source file of the scoper outside a fixture directory, or a file under `docs/`.
+// A template, a skill, a config file or testdata may be read by a test the import graph does not reach.
 // Otherwise it runs the key's call as it is.
 // Bound: no such landing runs a test the import graph cannot reach from the change in a tier it narrows.
-// A test reading another package's files is one example.
+// A test that reads another package's source files is one example.
 // Bound: such a landing trusts the parent's tip as it stands, however that tip was made.
 // A whole gate, a narrowed one or a commit outside Finalize may have made it.
 // Finalize holds the lock until every way out of its locked pass.

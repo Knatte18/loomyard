@@ -130,6 +130,9 @@ the `landing` gate's at Parent-Align, Finalize, Code-Burler-Fix and Darn-Write.
   tier0 runs over what the run's whole change and the parent commits merged by that merge reach,
   and the other tiers whole.
   A darn Finalize's tree-scoped call keeps its targets, which the flag does not narrow.
+  Neither flag is added for a beam's landing on its parent,
+  nor when the diff from that merge base to the task head touches a file `gateslot.Config.NarrowingTrusted` does not trust:
+  any file but the scoper's source files outside a fixture directory and the files under `docs/`.
   The call is resolved each time it runs and is one `lym gate test --wait` call;
   an empty one, rendered when no touched tree contributes a target, runs nothing.
   A Finalize gate failure whose report lists tier and guard runs alone reruns once on the same head before any fixer,
