@@ -58,7 +58,6 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			logger.SetDurableSinkDir(fabriclayout.HubLogsDir(window.hubPath))
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			placeHandedWindow(ctx, window)
@@ -83,16 +82,20 @@ func (c *reedCLI) placeWindowCmd() *cobra.Command {
 }
 
 // placeHandedWindow places the window, logging whatever fails.
+// Its trace goes among the logs of the window's worktree, so a run's logs show where its window went and why.
+// A worktree that does not resolve has its trace go among the hub's logs.
 // A window not moved into a desktop's grid gets the window command of its worktree.
 // A window whose placement cannot be resolved is still recorded and settled, so no other window waits on it.
 func placeHandedWindow(ctx context.Context, window handedWindow) {
 	location, err := lymcwd.NamedWorktree(window.hubPath, window.worktree)
 	if err != nil {
+		logger.SetDurableSinkDir(fabriclayout.HubLogsDir(window.hubPath))
 		recordUnplacedWindow(window)
 		logger.Warn("reed place-window: the worktree does not resolve; the window is left where it opened and no window command runs",
 			"worktree", window.worktree, "hub", window.hubPath, "error", err)
 		return
 	}
+	logger.SetDurableSinkDir(logger.LogsDir(location))
 	dirs := fabricengine.ConfigDirs(location)
 	afterPlace := func(ctx context.Context) error {
 		return desktophook.AfterPlacement(ctx, dirs, location.AnchorPath())
@@ -199,6 +202,7 @@ func placementRequest(location *lymcwd.Location, dirs configengine.Dirs, window 
 		Title:         window.title,
 		PID:           window.pid,
 		Prime:         window.prime,
+		PrimeWorktree: primeName,
 		Parent:        parent,
 		ParentTitle:   parentTitle,
 		Mode:          mode,

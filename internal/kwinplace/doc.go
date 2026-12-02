@@ -52,8 +52,15 @@
 // A parent with no entry in the places file is waited for only briefly.
 // A parent whose window was never placed never gets one.
 // A parent wait that gives up logs why, and the window is then counted from a stand-in anchor:
-// the desktop KWin shows the parent's window on, else the parent's home, else the current desktop.
+// the desktop KWin shows the parent's window on, else the parent's home.
+// Failing both, the window starts at the first desktop that is home to a counted window of the hub.
+// The mode takes no step from it.
+// Only an open window the next mode placed counts.
+// The prime's window, a window under another mode, and a closed window or one off its home do not.
+// Failing that too, the mode counts from the current desktop.
 // A parent with no entry is known by the title its window opens with, when exactly one Konsole window bears it.
+// A shell that retitles the window hides it so.
+// Each plan is logged with its anchor, where the anchor came from, the desktop it chose and why.
 // It then takes the placement lock, kwinplace.lock beside the script lock.
 // Under that lock it queries, plans, applies and records.
 // A placement that fails because the window did not appear or a lock stayed taken is tried again a few times.

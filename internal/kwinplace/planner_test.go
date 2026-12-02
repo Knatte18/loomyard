@@ -102,21 +102,30 @@ func TestStandInAnchor(t *testing.T) {
 	orchOnEvery.Desktops = []string{"d1", "d2", "d3"}
 	notKonsole := orch
 	notKonsole.ResourceClass = "com.microsoft.VSCode"
+	hubHomes := Places{"t2": homed(2, "d3", 0), "t3": homed(3, "d2", 0)}
+	parentAndHubHomes := Places{"parent": homeless, "t2": homed(2, "d3", 0)}
 	tests := []struct {
 		name    string
 		windows []Window
 		places  Places
 		want    string
+		counted bool
 	}{
-		{"TheParentsWindowWhereKWinShowsIt", []Window{live}, Places{"parent": unsettled}, "d2"},
-		{"TheParentsHomeWhileItsWindowIsNotShown", nil, Places{"parent": unsettled}, "d3"},
-		{"TheParentsHomeWhileItsWindowIsOnEveryDesktop", []Window{onEvery}, Places{"parent": unsettled}, "d3"},
-		{"TheCurrentDesktopWithNeither", nil, Places{"parent": homeless}, "d1"},
-		{"TheParentsTitledWindowWithNoEntry", []Window{live, orch}, Places{}, "d3"},
-		{"TheCurrentDesktopWithNoEntryAndNoTitledWindow", []Window{live}, Places{}, "d1"},
-		{"TheCurrentDesktopWithNoEntryAndTwoTitledWindows", []Window{orch, orchAgain}, Places{}, "d1"},
-		{"TheCurrentDesktopWithNoEntryAndTheTitledWindowOnEveryDesktop", []Window{orchOnEvery}, Places{}, "d1"},
-		{"TheCurrentDesktopWithNoEntryAndOnlyANonKonsoleWindowTitled", []Window{notKonsole}, Places{}, "d1"},
+		{"TheParentsWindowWhereKWinShowsIt", []Window{live}, Places{"parent": unsettled}, "d2", false},
+		{"TheParentsHomeWhileItsWindowIsNotShown", nil, Places{"parent": unsettled}, "d3", false},
+		{"TheParentsHomeWhileItsWindowIsOnEveryDesktop", []Window{onEvery}, Places{"parent": unsettled}, "d3", false},
+		{"TheCurrentDesktopWithNeither", nil, Places{"parent": homeless}, "d1", false},
+		{"TheParentsTitledWindowWithNoEntry", []Window{live, orch}, Places{}, "d3", false},
+		{"TheCurrentDesktopWithNoEntryAndNoTitledWindow", []Window{live}, Places{}, "d1", false},
+		{"TheCurrentDesktopWithNoEntryAndTwoTitledWindows", []Window{orch, orchAgain}, Places{}, "d1", false},
+		{"TheCurrentDesktopWithNoEntryAndTheTitledWindowOnEveryDesktop", []Window{orchOnEvery}, Places{}, "d1", false},
+		{"TheCurrentDesktopWithNoEntryAndOnlyANonKonsoleWindowTitled", []Window{notKonsole}, Places{}, "d1", false},
+		{"TheHubsFirstHomeWithNoEntryAndNoTitledWindow", []Window{live, planWindow(2, "d3"), planWindow(3, "d2")}, hubHomes, "d2", true},
+		{"TheHubsFirstHomeWhenTheParentHasNeitherWindowNorHome", []Window{planWindow(2, "d3")}, parentAndHubHomes, "d3", true},
+		{"AHomeWhoseWindowIsClosedIsNotCounted", []Window{planWindow(3, "d3")}, Places{"t2": homed(2, "d2", 0), "t3": homed(3, "d3", 0)}, "d3", true},
+		{"AHomeWhoseWindowLeftItIsNotCounted", []Window{planWindow(2, "d3")}, Places{"t2": homed(2, "d2", 0)}, "d1", false},
+		{"ThePrimesHomeIsNotCounted", []Window{planWindow(5, "d2")}, Places{"prime": homed(5, "d2", 0)}, "d1", false},
+		{"AHomeOfASameModeWorktreeIsNotCounted", []Window{planWindow(5, "d2")}, Places{"same": homed(5, "d2", 0)}, "d1", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -126,8 +135,10 @@ func TestStandInAnchor(t *testing.T) {
 				Desktops:       []Desktop{{ID: "d1", Order: 0}, {ID: "d2", Order: 1}, {ID: "d3", Order: 2}},
 				Windows:        tt.windows,
 			}
-			if got := StandInAnchor(snap, tt.places, "parent", "ORCH [ly:P0] root"); got != tt.want {
-				t.Errorf("StandInAnchor() = %q; want %q", got, tt.want)
+			countsHome := func(worktree string) bool { return worktree != "prime" && worktree != "same" }
+			got := StandInAnchor(snap, tt.places, "parent", "ORCH [ly:P0] root", countsHome)
+			if got.Desktop != tt.want || got.Counted != tt.counted {
+				t.Errorf("StandInAnchor() = %q, counted %v; want %q, counted %v", got.Desktop, got.Counted, tt.want, tt.counted)
 			}
 		})
 	}
@@ -408,6 +419,8 @@ func TestPlan(t *testing.T) {
 				}
 				return
 			}
+			// Only a person reads the reason, in the placement's log.
+			got.Reason = ""
 			want := Placement{Placed: "w1", Create: tt.create}
 			if tt.create == nil {
 				want = Placement{

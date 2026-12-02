@@ -85,9 +85,9 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-// logsHold reports whether any log of the hub's logs directory holds every one of the wanted texts on one line.
-func logsHold(hubPath string, wanted ...string) bool {
-	logs, _ := filepath.Glob(filepath.Join(fabriclayout.HubLogsDir(hubPath), "*"))
+// logsHold reports whether any log of the logs directory dir holds every one of the wanted texts on one line.
+func logsHold(dir string, wanted ...string) bool {
+	logs, _ := filepath.Glob(filepath.Join(dir, "*"))
 	return slices.ContainsFunc(logs, func(log string) bool {
 		data, _ := os.ReadFile(log)
 		return slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool {
@@ -178,7 +178,7 @@ func TestWindowWatch(t *testing.T) {
 
 	closeWindow()
 	eventually(t, "the failed regrid's warning", func() bool {
-		return logsHold(hubPath, "WARN", "the desktop the window left was not retiled", "read the tiling screen")
+		return logsHold(fabriclayout.HubLogsDir(hubPath), "WARN", "the desktop the window left was not retiled", "read the tiling screen")
 	})
 	eventually(t, "the watch to end", func() bool { return !proc.IsAlive(watchPID) })
 }
@@ -336,6 +336,9 @@ func TestPlacementRequest(t *testing.T) {
 			}
 			if mode, err := got.ModeOf("task"); err != nil || mode != "next" {
 				t.Errorf("ModeOf(task) = %q, %v; want next", mode, err)
+			}
+			if got.PrimeWorktree != primeName {
+				t.Errorf("placementRequest() prime worktree = %q; want %q", got.PrimeWorktree, primeName)
 			}
 			if got.ParentTitle != tt.wantParentTitle {
 				t.Errorf("placementRequest() parent title = %q; want %q", got.ParentTitle, tt.wantParentTitle)
@@ -508,7 +511,12 @@ func TestPlaceWindowChild(t *testing.T) {
 				t.Errorf("entry = %+v; want title %q and pid %d", entry, "title", window.Process.Pid)
 			}
 			if tt.wantLog != "" {
-				eventually(t, "a warning naming "+tt.wantLog, func() bool { return logsHold(hubPath, "WARN", tt.wantLog) })
+				// The child's trace goes among the logs of the window's worktree.
+				location, err := lymcwd.NamedWorktree(hubPath, tt.worktree)
+				if err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "a warning naming "+tt.wantLog, func() bool { return logsHold(logger.LogsDir(location), "WARN", tt.wantLog) })
 			}
 			owners := []string{tt.worktree}
 			if tt.prime {

@@ -1,5 +1,5 @@
 // recordings_test.go runs the readers over every recording of KWin and kscreen-doctor.
-// It also plans placements and runs a retile over the recordings of a desktop over its capacity.
+// It also plans and places windows and runs a retile over the recordings of a desktop at and over its capacity.
 
 package kwinplace
 
@@ -80,7 +80,7 @@ func requireTiledUnderPanel(t *testing.T, report ApplyReport, windowID string, z
 // TestRecordings_PlanPassesADesktopOverCapacity plans two placements over recorded states of desktop B3.
 // B3 holds more of the hub's windows than its screen's grid takes in both states.
 // It holds three tiled and two loose windows in the first, and six windows in the second.
-// No window titled as the prime's is shown in either state.
+// No window titled as the prime's is shown in either state, so the window starts at B3, the hub's first home.
 // The places entries are not recorded.
 // Their titles are taken from the recorded captions, and their homes and order keys list the windows homed on B3.
 func TestRecordings_PlanPassesADesktopOverCapacity(t *testing.T) {
@@ -146,9 +146,9 @@ func TestRecordings_PlanPassesADesktopOverCapacity(t *testing.T) {
 			if got, want := Capacity(snap.Outputs[0].Geometry, 500, 600), (Grid{Rows: 1, Cols: 4}); got != want {
 				t.Errorf("Capacity(%+v) = %+v; want %+v", snap.Outputs[0].Geometry, got, want)
 			}
-			anchor := StandInAnchor(snap, places, "loomyard", "ORCH [ly:P0] root")
-			if anchor != b2 {
-				t.Errorf("StandInAnchor() = %q; want the current desktop %q", anchor, b2)
+			anchor := StandInAnchor(snap, places, "loomyard", "ORCH [ly:P0] root", func(string) bool { return true })
+			if anchor.Desktop != b3 || !anchor.Counted {
+				t.Errorf("StandInAnchor() = %+v; want the hub's first home %q, counted", anchor, b3)
 			}
 
 			got := Plan(PlanInput{
@@ -161,16 +161,74 @@ func TestRecordings_PlanPassesADesktopOverCapacity(t *testing.T) {
 				Worktree:       tt.worktree,
 				PID:            tt.pid,
 				Title:          tt.title,
-				Anchor:         anchor,
+				Anchor:         anchor.Desktop,
+				AnchorCounted:  anchor.Counted,
 				AnchorFallback: true,
 			})
 
+			// Only a person reads the reason, in the placement's log.
+			got.Reason = ""
 			want := Placement{Target: b4, Placed: tt.placed, Grid: Grid{Rows: 1, Cols: 1}, Zones: []string{tt.placed}, Homeless: true}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("Plan() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
+}
+
+// TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom places a window over a recorded state of desktop B3 with room.
+// B3's grid holds three tiled windows and an empty zone, on a screen whose grid takes four.
+// The hub remembers the three tiled windows, homed on B3, and B3's two loose windows belong to no hub.
+// The parent's window bears a caption its shell has retitled and has no entry, so its place is never known.
+// The places entries and the current desktop are not recorded: the operator is taken to view B3.
+func TestRecordings_PlaceFillsTheHubsFirstDesktopWithRoom(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const (
+		b3     = "5d6bb87b-8f11-4cb4-b721-297136f4e2c2"
+		placed = "{f485327c-de7e-4910-b038-470f594f95e0}"
+	)
+	lines, ended := ReportLines(readRecording(t, "neve-query-over-capacity/journal.txt"), "488818c1ef66")
+	if !ended {
+		t.Fatal("ReportLines() did not end")
+	}
+	snap, err := ParseQueryReport(lines)
+	if err != nil {
+		t.Fatalf("ParseQueryReport() error = %v", err)
+	}
+	snap.CurrentDesktop = b3
+
+	h := newFlowHarness(t)
+	h.req.Worktree, h.req.PID, h.req.Title = "kwinplace-shared-desktop-hubs", 1497621, "T33 [ly:P0] kwinplace-shared-desktop-hubs"
+	h.req.Mode, h.req.ParentTitle = "next", "ORCH [ly:P0] root"
+	h.req.ModeOf = func(string) (string, error) { return "next", nil }
+	for key, window := range []struct {
+		worktree string
+		pid      int
+		title    string
+	}{
+		{"fabric-core-pull-replay", 2926639, "T26 [ly:P4] fabric-core-pull-replay"},
+		{"farm-core-connect", 10058, "T6 [ly:P8] farm-core-connect"},
+		{"ahead-await-merge", 3208202, "T13 [ly:P5] ahead-await-merge"},
+	} {
+		h.seed(Entry{Worktree: window.worktree, PID: window.pid, Title: window.title, SettledBy: window.pid, Home: b3, OrderKey: key, LastDesktop: b3})
+	}
+	h.flow.ReadTilingOutput = func(context.Context) (string, error) { return "DP-2", nil }
+	h.flow.Query = func(context.Context, string, time.Time, time.Duration) (Snapshot, time.Time, error) {
+		shown := snap
+		shown.Windows = slices.Clone(snap.Windows)
+		return shown, h.now, nil
+	}
+
+	if err := h.place(); err != nil {
+		t.Fatalf("Place() error = %v", err)
+	}
+	zones := []string{
+		"{1253cbe5-5e2b-4a1b-8875-4b1a09a5e549}", "{606ad68b-f214-42e0-8582-c5ea6de119ea}",
+		"{1539c39c-befc-48a7-bf63-969018a6d131}", placed,
+	}
+	h.wantApplies([]ApplyOrder{{TilingOutput: "DP-2", Desktop: b3, Rows: 1, Cols: 4, Zones: zones, Moved: []string{placed}}})
 }
 
 // TestRecordings_RetileLeavesNoDesktopOverCapacity retiles a recorded state of desktop B3.

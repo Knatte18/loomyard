@@ -56,26 +56,62 @@ func Anchor(snap Snapshot, places Places, parent string) (string, bool) {
 	return entry.LastDesktop, true
 }
 
-// StandInAnchor returns the desktop a window counts from while its parent's place is not known:
-// the one desktop the parent's window sits on when KWin shows it, else the parent's home, else the current desktop.
+// StandIn is the desktop a window counts from while its parent's place is not known.
+type StandIn struct {
+	Desktop string
+	// Counted reports that Desktop is where the hub's windows already start, so the mode takes no step from it.
+	Counted bool
+	// From says which rule chose Desktop, for the placement's log.
+	From string
+}
+
+// StandInAnchor returns the desktop a window counts from while its parent's place is not known.
+// It is the one desktop the parent's window sits on when KWin shows it, else the parent's home.
+// Failing both it is the first desktop that is home to a counted window of the hub.
+// The mode has counted to that desktop already.
+// Failing that too it is the current desktop.
 // parentTitle is the title the parent's window opened with.
 // While places hold no entry of the parent, its window is the one Konsole window whose caption holds that title.
-// The current desktop stands in when no such window, or more than one, is shown.
-func StandInAnchor(snap Snapshot, places Places, parent, parentTitle string) string {
+// A caption the window's shell has since retitled holds it no longer.
+// A window is counted when countsHome names its worktree and the window is open on its home desktop alone.
+// countsHome reports whether a worktree's home lies one step past its parent's desktop.
+// That holds only for a window the next mode placed.
+func StandInAnchor(snap Snapshot, places Places, parent, parentTitle string, countsHome func(worktree string) bool) StandIn {
 	entry, found := places[parent]
 	if !found {
 		if window, titled := onlyWindowTitled(snap, parentTitle); titled && desktopOf(window) != "" {
-			return desktopOf(window)
+			return StandIn{Desktop: desktopOf(window), From: "the parent's window, found by its title"}
 		}
-		return snap.CurrentDesktop
+	} else {
+		if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) != "" {
+			return StandIn{Desktop: desktopOf(window), From: "the parent's window"}
+		}
+		if home := snap.homeOf(entry); home != "" {
+			return StandIn{Desktop: home, From: "the parent's home"}
+		}
 	}
-	if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) != "" {
-		return desktopOf(window)
+	// The current desktop is wherever the operator looks, so the hub's windows place a window better.
+	if home := firstHubHome(snap, places, countsHome); home != "" {
+		return StandIn{Desktop: home, Counted: true, From: "the first desktop that is home to a window of the hub"}
 	}
-	if home := snap.homeOf(entry); home != "" {
-		return home
+	return StandIn{Desktop: snap.CurrentDesktop, From: "the current desktop"}
+}
+
+// firstHubHome returns the first desktop, in position order, that is home to a counted window, "" when none is.
+// A window is counted when countsHome names its worktree and the window is open on that desktop alone.
+func firstHubHome(snap Snapshot, places Places, countsHome func(worktree string) bool) string {
+	for _, desktop := range snap.orderedDesktops() {
+		for worktree, entry := range places {
+			if snap.homeOf(entry) != desktop.ID {
+				continue
+			}
+			// countsHome may read the worktree's settings from disk, so it is asked last.
+			if window, open := windowIn(snap, entry.PID, entry.Title); open && desktopOf(window) == desktop.ID && countsHome(worktree) {
+				return desktop.ID
+			}
+		}
 	}
-	return snap.CurrentDesktop
+	return ""
 }
 
 // onlyWindowTitled returns the one Konsole window whose caption holds title, and whether exactly one does.
@@ -139,6 +175,8 @@ type PlanInput struct {
 	Prime bool
 	// Anchor is the desktop the mode counts from.
 	Anchor string
+	// AnchorCounted reports that the mode has already counted to Anchor, so it takes no step from it.
+	AnchorCounted bool
 	// AnchorFallback reports that Anchor stands in for a parent's unknown place.
 	AnchorFallback bool
 }
@@ -160,12 +198,15 @@ type Placement struct {
 	Create []NewDesktop
 	// Warning says why the window is left where it is, "" when it is placed or desktops are to be created.
 	Warning string
+	// Reason says, for the placement's log, which desktop the plan started at and which full ones it passed.
+	Reason string
 }
 
 // Plan returns where the placed window goes.
 // The window starts at its home while that desktop exists.
 // A home that stood past the last desktop is to be created first.
 // Otherwise the window starts at a desktop counted from the anchor by the mode.
+// When the mode has already counted to the anchor, the window starts at the anchor itself.
 // It passes on to later desktops while one is full, so a full desktop is never the target.
 // A desktop after the last one is to be created when no desktop is left:
 // the mode counts past the last one, or each desktop from the start on is full.
@@ -193,24 +234,36 @@ func Plan(in PlanInput) Placement {
 	}
 	entry := in.Places[in.Worktree]
 	if in.Snapshot.wantsNewHome(entry) {
-		return Placement{Placed: placed.InternalID, Create: missingDesktops(len(desktops), entry.HomeNumber-1, in.Places)}
+		return Placement{
+			Placed: placed.InternalID,
+			Create: missingDesktops(len(desktops), entry.HomeNumber-1, in.Places),
+			Reason: fmt.Sprintf("its home, desktop %d, stood past the last desktop", entry.HomeNumber),
+		}
 	}
 	start := indexOf(in.Snapshot.homeOf(entry))
 	fromHome := start >= 0
-	if !fromHome {
-		start = indexOf(in.Anchor)
-		if start < 0 {
-			start = max(0, indexOf(in.Snapshot.CurrentDesktop))
+	var reason string
+	if fromHome {
+		reason = "starts at its home " + in.Snapshot.desktopLabel(desktops[start].ID)
+	} else {
+		anchor := in.Anchor
+		if indexOf(anchor) < 0 {
+			anchor = in.Snapshot.CurrentDesktop
 		}
-		if !in.Prime && in.Mode == beamsetting.WindowPlacementNext {
+		start = max(0, indexOf(anchor))
+		reason = "starts at the anchor " + in.Snapshot.desktopLabel(anchor)
+		if !in.Prime && !in.AnchorCounted && in.Mode == beamsetting.WindowPlacementNext {
 			start++
+			reason = fmt.Sprintf("starts after the anchor %s, the mode being %s", in.Snapshot.desktopLabel(anchor), in.Mode)
 		}
 	}
 
+	size := capacity.Rows * capacity.Cols
 	for i := start; i < len(desktops); i++ {
 		target := desktops[i].ID
 		windows := hubWindowsOn(in, placed, target)
-		if len(windows) >= capacity.Rows*capacity.Cols {
+		if len(windows) >= size {
+			reason += fmt.Sprintf("; passed %s, full at %d windows of the hubs", in.Snapshot.desktopLabel(target), len(windows))
 			continue
 		}
 		grid := GridFor(len(windows)+1, capacity)
@@ -225,9 +278,14 @@ func Plan(in PlanInput) Placement {
 			Zones:      zones,
 			Overflowed: fromHome && i != start,
 			Homeless:   !fromHome && in.AnchorFallback,
+			Reason:     fmt.Sprintf("%s; %s has room for %d of %d windows", reason, in.Snapshot.desktopLabel(target), len(windows)+1, size),
 		}
 	}
-	return Placement{Placed: placed.InternalID, Create: missingDesktops(len(desktops), len(desktops), in.Places)}
+	return Placement{
+		Placed: placed.InternalID,
+		Create: missingDesktops(len(desktops), len(desktops), in.Places),
+		Reason: reason + "; no desktop from there on has room",
+	}
 }
 
 // hubWindowsOn returns the windows on desktop that belong to the hub's other worktrees or to the machine's other hubs.

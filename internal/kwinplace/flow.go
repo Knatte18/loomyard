@@ -48,6 +48,9 @@ type Request struct {
 	PID      int
 	// Prime reports that the window is the prime worktree's own.
 	Prime bool
+	// PrimeWorktree is the name of the hub's prime worktree.
+	// Its window is homed where it was planned with no step from a parent, so it never marks where the hub's windows start.
+	PrimeWorktree string
 	// Parent is the name of the worktree whose window this one is placed from, "" only for the prime's own window.
 	Parent string
 	// ParentTitle is the title the parent's window opens with, "" when it is not known.
@@ -67,6 +70,17 @@ type Request struct {
 	// It is nil for none.
 	// It is told that desktop's id.
 	WhenPlaced func(desktop string)
+}
+
+// homeIsCounted reports whether the home of the worktree's window lies one step past its parent's desktop:
+// the worktree is not the prime and its window placement mode is next.
+// A worktree whose mode cannot be read does not count.
+func (r Request) homeIsCounted(worktree string) bool {
+	if worktree == r.PrimeWorktree || r.ModeOf == nil {
+		return false
+	}
+	mode, err := r.ModeOf(worktree)
+	return err == nil && mode == beamsetting.WindowPlacementNext
 }
 
 // Mode returns the window placement mode in force: the task's own value unless it is empty, else the machine's.
@@ -320,17 +334,22 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 	}
 
 	*needsAnchor = *needsAnchor || run.needsAnchor(snap, places)
-	anchor, fallback := snap.CurrentDesktop, false
+	anchor, anchorFrom, counted, fallback := snap.CurrentDesktop, "the current desktop", false, false
 	if *needsAnchor {
 		parentDesktop, known := Anchor(snap, places, req.Parent)
 		switch {
 		case known && snap.hasDesktop(parentDesktop):
-			anchor = parentDesktop
+			anchor, anchorFrom = parentDesktop, "the parent's place"
 		case !known && (run.parentDeadline.IsZero() || f.now().Before(run.parentDeadline)):
 			return true, nil
 		default:
-			anchor, fallback = StandInAnchor(snap, places, req.Parent, req.ParentTitle), true
+			standIn := StandInAnchor(snap, places, req.Parent, req.ParentTitle, req.homeIsCounted)
+			anchor, anchorFrom, counted, fallback = standIn.Desktop, standIn.From, standIn.Counted, true
 		}
+	}
+	anchorLabel := snap.desktopLabel(anchor)
+	if !*needsAnchor && !req.Prime {
+		anchorLabel, anchorFrom = "", "none, the window starts at its home"
 	}
 
 	plan := Plan(PlanInput{
@@ -346,8 +365,12 @@ func (f Flow) placeLocked(ctx context.Context, run *flowRun, needsAnchor *bool) 
 		Title:          req.Title,
 		Prime:          req.Prime,
 		Anchor:         anchor,
+		AnchorCounted:  counted,
 		AnchorFallback: fallback,
 	})
+	logger.Info("kwinplace: planned the window's place",
+		"worktree", req.Worktree, "mode", req.Mode, "anchor", anchorLabel, "anchor_from", anchorFrom,
+		"target", snap.desktopLabel(plan.Target), "reason", plan.Reason)
 	if len(plan.Create) > 0 {
 		if run.created {
 			return false, fmt.Errorf("kwinplace: window left where it is: KWin did not create the desktops %+v", plan.Create)

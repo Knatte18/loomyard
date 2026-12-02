@@ -85,6 +85,14 @@ func (s Snapshot) hasDesktop(id string) bool {
 	return slices.ContainsFunc(s.Desktops, func(d Desktop) bool { return d.ID == id })
 }
 
+// desktopLabel returns the name of the snapshot's desktop of id desktop, for a log, else the id itself.
+func (s Snapshot) desktopLabel(desktop string) string {
+	if i := slices.IndexFunc(s.Desktops, func(d Desktop) bool { return d.ID == desktop }); i >= 0 && s.Desktops[i].Name != "" {
+		return s.Desktops[i].Name
+	}
+	return desktop
+}
+
 // homeOf returns the id of the snapshot's desktop that the entry's home is, "" when none is.
 func (s Snapshot) homeOf(entry Entry) string {
 	return homeIn(s.Desktops, entry)
