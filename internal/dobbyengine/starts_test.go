@@ -1031,10 +1031,12 @@ func TestStartReady_FastLaneSpawnRefused(t *testing.T) {
 // It is posted once per dry episode and kept across a restart.
 // A fast-lane project whose released task waits on no dependency gets none.
 // A project whose last task runs is dry too, and a new notice follows once a task of it could start again.
+// The notice names the member runs going and each released task waiting with what it waits on.
 func TestStartReady_DryFastLane(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const want = "p1: the fast-lane project has no released task that can start before another entry is done; way forward: propose its next task to the operator"
+	const want = "p1: held waits on dep; no other released task can start; way forward: propose the next task to the operator"
+	const wantRunning = "p1: held runs; waiter waits on held, dep; no other released task can start; way forward: propose the next task to the operator"
 	held := memberTask("held", "p1")
 	held.PendingDependencies = []string{"dep"}
 	owned := memberTask("owned", "p2")
@@ -1042,6 +1044,8 @@ func TestStartReady_DryFastLane(t *testing.T) {
 	running := "running · Run-Shed"
 	started := held
 	started.Status = &running
+	waiter := memberTask("waiter", "p1")
+	waiter.PendingDependencies = []string{"held", "dep"}
 
 	h := newPassHarness(t)
 	h.fake.tasks = []TaskView{held, owned, laneProject("p1"), laneProject("p2")}
@@ -1066,10 +1070,10 @@ func TestStartReady_DryFastLane(t *testing.T) {
 	h.fake.tasks = []TaskView{held, paused, owned, laneProject("p1"), laneProject("p2")}
 	h.tick(true)
 	h.fake.runs = []RunView{haltedRun("held", producerRunShed)}
-	h.fake.tasks = []TaskView{started, owned, laneProject("p1"), laneProject("p2")}
+	h.fake.tasks = []TaskView{started, waiter, owned, laneProject("p1"), laneProject("p2")}
 	h.tick(true)
-	if !slices.Equal(h.fake.notices, []string{want, want, want}) {
-		t.Errorf("notices with the project's only task running = %q; want a third %q", h.fake.notices, want)
+	if !slices.Equal(h.fake.notices, []string{want, want, wantRunning}) {
+		t.Errorf("notices with a task running and the other waiting on it = %q; want a third %q", h.fake.notices, wantRunning)
 	}
 }
 

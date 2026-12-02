@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -279,21 +280,26 @@ func memberProjects(tasks []TaskView) map[string]string {
 	return projectOf
 }
 
-// projectRunGoing reports whether a member task of project has a run going under this dobby:
-// a listed run that is not done and whose board entry has not ended, or a pass in flight.
+// projectRunGoing reports whether a member task of project has a run going under this dobby.
 // projectOf maps an entry's slug to its project's, and project is never empty.
 func (d *daemon) projectRunGoing(project string, projectOf map[string]string) bool {
-	for _, run := range d.runs {
-		if projectOf[run.Slug] == project && run.State != runStateDone && !run.EntryEnded {
-			return true
-		}
-	}
-	for slug := range d.flights {
-		if projectOf[slug] == project {
+	for slug, of := range projectOf {
+		if of == project && d.runGoing(slug) {
 			return true
 		}
 	}
 	return false
+}
+
+// runGoing reports whether slug has a run going under this dobby:
+// a listed run that is not done and whose board entry has not ended, or a pass in flight.
+func (d *daemon) runGoing(slug string) bool {
+	if _, flying := d.flights[slug]; flying {
+		return true
+	}
+	return slices.ContainsFunc(d.runs, func(run RunView) bool {
+		return run.Slug == slug && run.State != runStateDone && !run.EntryEnded
+	})
 }
 
 // startableIn reports whether a member task of project released to this dobby is not held by its dependencies.
@@ -320,8 +326,7 @@ func (d *daemon) noticeDryLanes(ctx context.Context, tasks []TaskView, noticed [
 		if slices.Contains(kept, project) {
 			continue
 		}
-		line := fmt.Sprintf("%s: the fast-lane project has no released task that can start before another entry is done; way forward: propose its next task to the operator", project)
-		if err := d.deps.Notice(ctx, line); err != nil {
+		if err := d.deps.Notice(ctx, d.dryLaneLine(tasks, project)); err != nil {
 			d.lanePost.Fail("dobbyengine: a dry fast-lane project's notice did not go out; the next tick tries again", "worktree", d.geom.WorktreeName, "project", project, "error", err)
 			continue
 		}
@@ -338,6 +343,36 @@ func (d *daemon) noticeDryLanes(ctx context.Context, tasks []TaskView, noticed [
 	if err != nil {
 		logger.Warn("dobbyengine: the noticed dry fast-lane projects could not be recorded; the next tick notices them again", "worktree", d.geom.WorktreeName, "error", err)
 	}
+}
+
+// dryLaneLine returns the notice of project, a fast-lane project of this dobby that runs dry.
+// It names the member tasks with a run going, and each released member task with the entries it waits on,
+// so the notice does not read as a lane with nothing going while one of its tasks runs.
+func (d *daemon) dryLaneLine(tasks []TaskView, project string) string {
+	var going, clauses []string
+	for _, task := range tasks {
+		if task.Kind == boardengine.KindTask && task.Project == project && d.runGoing(task.Slug) {
+			going = append(going, task.Slug)
+		}
+	}
+	switch len(going) {
+	case 0:
+	case 1:
+		clauses = append(clauses, going[0]+" runs")
+	default:
+		clauses = append(clauses, strings.Join(going, ", ")+" run")
+	}
+	for _, task := range tasks {
+		if task.Project == project && released(task, d.geom.WorktreeName) && dependenciesHold(task) {
+			clauses = append(clauses, task.Slug+" waits on "+strings.Join(task.PendingDependencies, ", "))
+		}
+	}
+	if len(clauses) == 0 {
+		clauses = append(clauses, "no task of it runs or is released")
+	} else {
+		clauses = append(clauses, "no other released task can start")
+	}
+	return fmt.Sprintf("%s: %s; way forward: propose the next task to the operator", project, strings.Join(clauses, "; "))
 }
 
 // holdReadyBeam reports whether the beam of this dobby is flagged ready, so the tick starts no task under it.
