@@ -672,6 +672,74 @@ func stepProjects(t *testing.T, f *cliFixture) {
 	}
 }
 
+// stepProjectMembers drives the verbs that say what a project holds.
+// get on the project lists its members, open apart from done.
+// list --project keeps only its members, in JSON and --text.
+// list --text shows each member's project; remove refuses the project while a member is open, naming it.
+func stepProjectMembers(t *testing.T, f *cliFixture) {
+	mustUpsert(t, `{"slug":"proj","title":"Proj","kind":"project","labels":["bug"]}`)
+	mustUpsert(t, `{"slug":"open-task","title":"Open","kind":"task","labels":["bug"],"project":"proj"}`)
+	mustUpsert(t, `{"slug":"idea","title":"Idea","kind":"note","labels":["bug"],"project":"proj"}`)
+	mustUpsert(t, `{"slug":"landed","title":"Landed","kind":"task","labels":["bug"],"project":"proj"}`)
+	runJSON(t, 0, "set-status", `{"slug":"landed","status":"done"}`)
+	mustUpsert(t, `{"slug":"outside","title":"Outside","kind":"task","labels":["bug"]}`)
+
+	membersOf := func(group any) (slugs, kinds []string) {
+		for _, entry := range group.([]any) {
+			member := entry.(map[string]any)
+			if handle, _ := member["handle"].(string); handle == "" {
+				t.Errorf("get proj: member %v has no handle", member)
+			}
+			slugs = append(slugs, member["slug"].(string))
+			kinds = append(kinds, member["kind"].(string))
+		}
+		return slugs, kinds
+	}
+	members, _ := runJSON(t, 0, "get", "proj")["members"].(map[string]any)
+	if slugs, kinds := membersOf(members["open"]); !slices.Equal(slugs, []string{"open-task", "idea"}) || !slices.Equal(kinds, []string{"task", "note"}) {
+		t.Errorf("get proj: open members = %v %v; want [open-task idea] [task note]", slugs, kinds)
+	}
+	done := members["done"].([]any)
+	if len(done) != 1 || done[0].(map[string]any)["slug"] != "landed" || done[0].(map[string]any)["status"] != "done" {
+		t.Errorf("get proj: done members = %v; want landed with status done", done)
+	}
+	if _, has := runJSON(t, 0, "get", "outside")["members"]; has {
+		t.Errorf("get outside: envelope has members; want none for a task")
+	}
+
+	if got := slugsOf(t, runJSON(t, 0, "list", "--project", "proj")); !slices.Equal(got, []string{"open-task", "idea", "landed"}) {
+		t.Errorf("list --project proj: slugs = %v; want [open-task idea landed]", got)
+	}
+	if got := slugsOf(t, runJSON(t, 0, "list", "--project", "root")); !slices.Equal(got, []string{"outside", "proj"}) {
+		t.Errorf("list --project root: slugs = %v; want [outside proj]", got)
+	}
+
+	exitCode, stdout := runCLI(t, "list", "--text", "--project", "proj")
+	lines := strings.Split(strings.TrimRight(stdout, "\n"), "\n")
+	if exitCode != 0 || len(lines) != 4 {
+		t.Fatalf("list --text --project proj: exit %d, stdout %q; want exit 0, the prime-owner line and three member rows", exitCode, stdout)
+	}
+	for _, line := range lines[1:] {
+		if !strings.Contains(line, "project proj") {
+			t.Errorf("list --text --project proj: row %q; want it to show project proj", line)
+		}
+	}
+	_, stdout = runCLI(t, "list", "--text")
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.Contains(line, " outside ") && strings.Contains(line, "project ") {
+			t.Errorf("list --text: row %q of an entry under no project shows a project", line)
+		}
+	}
+
+	msg, _ := runJSON(t, 1, "remove", "proj")["error"].(string)
+	if !strings.Contains(msg, "open-task") || !strings.Contains(msg, "idea") || strings.Contains(msg, "landed") {
+		t.Errorf("remove proj: error = %q; want it to name open-task and idea and not the done landed", msg)
+	}
+	runJSON(t, 0, "upsert", `{"slug":"open-task","project":""}`)
+	runJSON(t, 0, "remove", "idea")
+	runJSON(t, 0, "remove", "proj")
+}
+
 // formatNumber renders a decoded JSON integer without a fractional part.
 func formatNumber(f float64) string {
 	b, _ := json.Marshal(int(f))

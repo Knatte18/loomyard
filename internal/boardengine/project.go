@@ -7,6 +7,7 @@ package boardengine
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // checkProjectRules refuses a write that leaves a project in a state its rules forbid.
@@ -15,6 +16,7 @@ import (
 // pairExists reports whether an entry's pair exists on this machine; nil reads every pair as absent.
 // An entry is judged only for a field the write sets or changes, an entry new to the board counting as set,
 // so a stored state that is now refused keeps taking unrelated writes.
+// A project the write removes, or changes to another kind, is judged against the members the write leaves.
 func checkProjectRules(loaded, after []Task, pairExists func(slug string) bool) error {
 	loadedBySlug := make(map[string]Task, len(loaded))
 	for _, task := range loaded {
@@ -41,7 +43,36 @@ func checkProjectRules(loaded, after []Task, pairExists func(slug string) bool) 
 			}
 		}
 	}
+	for _, project := range loaded {
+		kept, stays := afterBySlug[project.Slug]
+		if project.Kind != KindProject || (stays && kept.Kind == KindProject) {
+			continue
+		}
+		if err := checkRemovedProject(project.Slug, after); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// checkRemovedProject refuses taking the project slug off the board when an entry in after names it as its project.
+// A removal and a change of kind both take it off.
+// Only an entry that is not done counts, and the refusal names each such member by handle and slug.
+// A done member does not hold the removal back, and it keeps its project field.
+func checkRemovedProject(slug string, after []Task) error {
+	var open []string
+	for _, task := range after {
+		if task.Project == slug && !isDone(task) {
+			open = append(open, strings.TrimSpace(task.Handle+" "+task.Slug))
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return fmt.Errorf("project %q has open members %s, which would be left naming no project: "+
+		"move each to another project with `lym board upsert '{\"slug\":\"<member>\",\"project\":\"<project>\"}'`, "+
+		"or out of every project with \"project\":\"\", or remove it, then remove the project or change its kind",
+		slug, strings.Join(open, ", "))
 }
 
 // checkBeamPayload judges the beam key of an upsert payload against the entry's stored flag.

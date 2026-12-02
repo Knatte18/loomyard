@@ -30,6 +30,11 @@
 // A change of project on an entry whose pair exists is refused naming `lym batten cancel <slug> --remove`.
 // Config.PairExists reports whether a pair exists, and nil reads as absent for every entry.
 // Prune keeps a done project while an entry the same prune does not remove names it in project.
+// A remove of a project, or a change of its kind away from project, is refused while a member is not done.
+// A member is an entry the write leaves that names the project, and the refusal names each one.
+// A merge whose remove_slugs names a project is refused while any surviving entry, done or not, names it.
+// Board.ListMembersBrief lists a project's members, or the root's under RootSubject, read from the project field alone.
+// The root's members also include an entry whose project names no project on the board.
 //
 // The beam flag marks a project as a beam, and only the beam verbs write it.
 // A payload may carry beam only as the entry's stored value, which is dropped as a no-op; any other value is refused.

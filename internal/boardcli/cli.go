@@ -937,6 +937,8 @@ Examples:
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Remove a task by slug, numeric ID or handle. Errors if the task is not found.
 Its handle's number is free for the next entry of its letter.
+A project is refused while a member that is not done names it, and the refusal names each such member.
+A change of its kind away from project, by upsert, is judged the same way.
 
 Fields:
   "slug"   string  — task slug (one of slug, id or handle)
@@ -971,6 +973,8 @@ Examples:
 		Long: `Fetch a single task by slug, numeric ID or handle. Returns {"task":null} if not found (not an error).
 The result is the envelope {"task": {...}}, which the discussion stencil reads.
 A task's "owner_machine" is the machine that owns it: the owner it reads as through its beam, or through root.
+A project's envelope also carries "members", the entries whose project is this one, in README order:
+"open" holds those not done and "done" the done ones, each member as its handle, slug, kind and status.
 --body writes the entry's body alone, verbatim, with no envelope; an empty body writes nothing.
 With --body a target that does not exist is an error, since there is no task:null to print.
 A task whose run's Discussion was approved carries "discussed": true, and --record writes its stored
@@ -1044,9 +1048,17 @@ Examples:
 					if err != nil {
 						return outputError(out, err.Error())
 					}
-					return outputGetTask(out, &task, parentBeam)
+					var members *projectMembers
+					if task.Kind == boardengine.KindProject {
+						listed, err := board().ListMembersBrief(task.Slug, nil)
+						if err != nil {
+							return outputError(out, err.Error())
+						}
+						members = splitMembers(listed)
+					}
+					return outputGetTask(out, &task, parentBeam, members)
 				}
-				return outputGetTask(out, nil, "") // task: null in JSON output
+				return outputGetTask(out, nil, "", nil) // task: null in JSON output
 			})(cmd, args)
 		},
 	}
@@ -1055,7 +1067,7 @@ Examples:
 
 	var listText bool
 	var listLabels []string
-	var listSort string
+	var listSort, listProject string
 	listCmd := &cobra.Command{
 		Use:         "list",
 		Short:       "list all tasks with computed fields",
@@ -1065,17 +1077,16 @@ beside "prime_owner", the machine that owns the hub's prime ("" when none is rec
 A task's "owner_machine" is its effective owner, its beam's or root's; only a beam project records one.
 With --text, print a "prime owner: <machine>" line ("none" when none is recorded),
 then the compact one-line-per-task listing (handle, kind, priority, age, time since last revision, slug, title, labels,
-the account, "after <slugs>" naming the dependencies not yet met,
+"project <slug>" for an entry under a project, the account, "after <slugs>" naming the dependencies not yet met,
 "q<n>" for a released task's place in its release queue, [status]) instead of JSON; errors stay JSON.
-The account column reads "account <value>", marked "(inherited)" when set above the entry,
-and ", runs on <n>" when its worktree here runs under another account or under "auto";
-a lookup that does not resolve says so there.
-A released task's "queue" is its 1-based place in its parent's release queue, the order its parent starts tasks in;
-"lym board queue" moves it.
+A released task's "queue" is its 1-based place in its parent's release queue; "lym board queue" moves it.
 An entry's "pending" lists its dependencies not yet met, a note's included.
-Without --label, the --text listing shows the root project, the prime, as a P0 row with slug root
+An entry's "project" is the slug of its project, absent when it has none.
+Without --label or --project, the --text listing shows the root project, the prime, as a P0 row with slug root
 before the first project, note or done entry, and last under --sort; the JSON "tasks" array holds no root row.
 An entry's "parent_beam" is the slug of the beam above it, "root" when the prime is its parent.
+--project <slug> keeps only that project's members, open and done, and refuses a slug that names no project;
+--project root keeps the entries under no project or a project not on the board.
 --label <name> keeps only entries carrying that label; repeat it to require several (AND).
 A label that is in neither ` + boardKeyName("types") + ` nor ` + boardKeyName("labels") + ` and that no entry carries is refused.
 --sort age lists the oldest entries first, --sort revised the longest unrevised first;
@@ -1085,9 +1096,16 @@ Examples:
   lym board list
   lym board list --text
   lym board list --text --sort age
+  lym board list --text --project my-project
   lym board list --label bug --label enhancement`,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
-			tasks, err := board().ListTasksBrief(listLabels)
+			var tasks []boardengine.BriefTask
+			var err error
+			if listProject != "" {
+				tasks, err = board().ListMembersBrief(listProject, listLabels)
+			} else {
+				tasks, err = board().ListTasksBrief(listLabels)
+			}
 			if err != nil {
 				return outputError(out, err.Error())
 			}
@@ -1101,9 +1119,10 @@ Examples:
 			if !listText {
 				return output.Ok(out, map[string]any{"prime_owner": primeOwner, "tasks": tasks})
 			}
-			// A label filter keeps only entries carrying the label, and the root carries none.
+			// A label filter keeps only entries carrying the label, and the root carries none;
+			// a project filter keeps only that project's members, and the root is no entry's member.
 			// The root has no dates, so a date-sorted listing puts it last, as it does any undated entry.
-			if len(listLabels) == 0 {
+			if len(listLabels) == 0 && listProject == "" {
 				if listSort != "" {
 					tasks = append(tasks, boardengine.RootProjectBrief())
 				} else {
@@ -1119,6 +1138,7 @@ Examples:
 	listCmd.Flags().BoolVar(&listText, "text", false, "print the compact one-line-per-task listing instead of JSON")
 	listCmd.Flags().StringVar(&listSort, "sort", "", "order by date instead of README order: age (oldest first) or revised (longest unrevised first)")
 	listCmd.Flags().StringArrayVar(&listLabels, "label", nil, "keep only entries carrying this label; repeatable, all must match")
+	listCmd.Flags().StringVar(&listProject, "project", "", "keep only the members of this project, or with root the entries under no project or a project not on the board")
 
 	listFullCmd := &cobra.Command{
 		Use:         "list-full",
@@ -1514,7 +1534,8 @@ func outputSuccessWithTask(out io.Writer, task boardengine.Task, notice string) 
 // parentBeam is the slug of the beam the entry belongs to, empty when the prime is its parent;
 // the envelope prints the prime as boardengine.RootSubject, since an empty value reads as no beam.
 // The task carries "discussed": true when its run's Discussion was approved, and no discussed key otherwise.
-func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string) int {
+// A non-nil members is written as "members", and a nil one writes no members key.
+func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string, members *projectMembers) int {
 	envelope := map[string]any{"task": task}
 	if task != nil {
 		if parentBeam == "" {
@@ -1522,7 +1543,39 @@ func outputGetTask(out io.Writer, task *boardengine.Task, parentBeam string) int
 		}
 		envelope["parent_beam"] = parentBeam
 	}
+	if members != nil {
+		envelope["members"] = members
+	}
 	return output.Ok(out, envelope)
+}
+
+// projectMember is one member of a project as `get` prints it.
+type projectMember struct {
+	Handle string  `json:"handle,omitempty"`
+	Slug   string  `json:"slug"`
+	Kind   string  `json:"kind"`
+	Status *string `json:"status,omitempty"`
+}
+
+// projectMembers is a project's members as `get` prints them, the done ones apart from the open ones.
+// Both lists print as arrays, empty for none, so an empty project reads as such.
+type projectMembers struct {
+	Open []projectMember `json:"open"`
+	Done []projectMember `json:"done"`
+}
+
+// splitMembers returns members split into the open ones and the done ones, each list keeping the order given.
+func splitMembers(members []boardengine.BriefTask) *projectMembers {
+	split := &projectMembers{Open: []projectMember{}, Done: []projectMember{}}
+	for _, member := range members {
+		row := projectMember{Handle: member.Handle, Slug: member.Slug, Kind: member.Kind, Status: member.Status}
+		if boardengine.IsDoneStatus(member.Status) {
+			split.Done = append(split.Done, row)
+		} else {
+			split.Open = append(split.Open, row)
+		}
+	}
+	return split
 }
 
 // outputListBrief writes {"ok":true,"tasks":[...]} with BriefTask objects with exit code 0.

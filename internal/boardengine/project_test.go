@@ -213,3 +213,91 @@ func TestProjectRules_Membership(t *testing.T) {
 		}
 	})
 }
+
+// TestProjectMembers pins that ListMembersBrief lists the entries whose project field names a project or the root.
+// It also pins that ListMembersBrief refuses a name that is no project.
+// Removing a project is refused while a member is open, naming each.
+// The removal passes once every member is done.
+func TestProjectMembers(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	sortedSlugs := func(briefs []boardengine.BriefTask) []string {
+		slugs := make([]string, len(briefs))
+		for i, brief := range briefs {
+			slugs[i] = brief.Slug
+		}
+		slices.Sort(slugs)
+		return slugs
+	}
+	listed := []struct {
+		name    string
+		project string
+		want    []string
+	}{
+		{"AProjectsMembers", "p1", []string{"m", "p2", "paired"}},
+		{"TheRootsMembers", boardengine.RootSubject, []string{"a", "b", "p1", "pa", "pd", "ph", "pp"}},
+		{"AProjectWithNoMembers", "pd", []string{}},
+	}
+	for _, tt := range listed {
+		t.Run("Listed_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := newMembershipBoard(t).ListMembersBrief(tt.project, nil)
+			if err != nil || !slices.Equal(sortedSlugs(got), tt.want) {
+				t.Errorf("ListMembersBrief(%s) = %v, %v; want %v", tt.project, sortedSlugs(got), err, tt.want)
+			}
+		})
+	}
+	for _, name := range []string{"ghost", "a"} {
+		t.Run("Refused_"+name, func(t *testing.T) {
+			t.Parallel()
+			_, err := newMembershipBoard(t).ListMembersBrief(name, nil)
+			if err == nil || !strings.Contains(err.Error(), `"`+name+`" names no project`) {
+				t.Errorf("ListMembersBrief(%s) error = %v; want a refusal naming %q as no project", name, err, name)
+			}
+		})
+	}
+
+	t.Run("KindChangeAwayFromProjectWaitsForEveryMemberToBeDone", func(t *testing.T) {
+		t.Parallel()
+		_, err := newMembershipBoard(t).UpsertTask(map[string]any{"slug": "p1", "kind": "task"})
+		if err == nil {
+			t.Fatal("UpsertTask(p1 kind task) error = nil; want a refusal naming its open members")
+		}
+		for _, want := range []string{`project "p1" has open members`, " p2,", " m,", " paired,"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("UpsertTask(p1 kind task) error = %q; want it to contain %q", err, want)
+			}
+		}
+	})
+
+	t.Run("RemovalWaitsForEveryMemberToBeDone", func(t *testing.T) {
+		t.Parallel()
+		b := newMembershipBoard(t)
+		err := b.RemoveTask("p1")
+		if err == nil {
+			t.Fatal("RemoveTask(p1) error = nil; want a refusal naming its open members")
+		}
+		for _, want := range []string{`project "p1" has open members`, " p2,", " m,", " paired,", `"project":""`} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("RemoveTask(p1) error = %q; want it to contain %q", err, want)
+			}
+		}
+		for _, member := range []string{"m", "p2", "paired"} {
+			if err := b.SetStatus(member, strPtr("done")); err != nil {
+				t.Fatalf("SetStatus(%s, done) error = %v; want nil", member, err)
+			}
+		}
+		if err := b.RemoveTask("p1"); err != nil {
+			t.Errorf("RemoveTask(p1) with every member done error = %v; want nil", err)
+		}
+		got, err := b.ListMembersBrief(boardengine.RootSubject, nil)
+		if err != nil {
+			t.Fatalf("ListMembersBrief(root) error = %v; want nil", err)
+		}
+		for _, member := range []string{"m", "p2", "paired"} {
+			if !slices.Contains(sortedSlugs(got), member) {
+				t.Errorf("ListMembersBrief(root) = %v; want it to list %s, whose project was removed", sortedSlugs(got), member)
+			}
+		}
+	})
+}

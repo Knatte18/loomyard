@@ -24,6 +24,11 @@
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
 // `list` names the machine that owns the hub's prime as `prime_owner`.
 // `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.
+// The release queue is the order its parent starts tasks in.
+// `get` on a project carries its `members`, open apart from done, read from each entry's `project` field.
+// `list --project <slug>` keeps only that project's members, `root` naming the entries under no project,
+// and those whose project names no project on the board.
+// `remove` refuses a project while a member that is not done names it.
 //
 // `upsert --body-file <path>` reads `body` from a file, or from stdin when the path is `-`;
 // it is refused beside a payload `body`, and refused when the file holds a CLI error envelope line.
@@ -51,7 +56,8 @@
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
-// It also shows each entry's resolved account after the labels, as `account <value>`.
+// It shows an entry's project after the labels, as `project <slug>`,
+// and each entry's resolved account after that, as `account <value>`.
 // The cell is marked `(inherited)` when a place above the entry sets the value.
 // A task's cell may end in `, runs on <n>`, for a task whose worktree is on this machine.
 // It does so when that worktree runs under another account than the value, or under `auto`.

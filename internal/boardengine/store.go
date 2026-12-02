@@ -55,6 +55,8 @@ type BriefTask struct {
 	Revised     time.Time `json:"revised,omitzero"`
 	Layer       string    `json:"layer"`
 	HasProposal bool      `json:"has_proposal"`
+	// Project is the slug of the project the entry belongs to, empty for an entry under no project.
+	Project string `json:"project,omitempty"`
 	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
 	// zero, stored as no key, for every other entry.
 	Queue int `json:"queue,omitempty"`
@@ -962,6 +964,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Revised:      t.Revised,
 			Layer:        layerMap[t.Slug],
 			HasProposal:  t.Body != "",
+			Project:      t.Project,
 			Queue:        queue[t.Slug],
 			OwnerMachine: owner,
 			ParentBeam:   parentBeam,

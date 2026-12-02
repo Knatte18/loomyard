@@ -172,10 +172,14 @@ lym board find --label bug retry
 List every entry and fetch one in full.
 `--text` prints one line per entry, opening with its handle and showing its age and time since its last revision.
 A released task's line also shows `q<n>`, its place in its release queue.
+`--text` also shows each entry's project as `project <slug>`, left out when no listed entry has one.
+`--project <slug>` keeps only that project's members, open and done; `--project root` keeps the entries under no project, or whose project names no project on the board.
+`get` on a project carries `members`, the open ones apart from the done ones.
 `--sort age` or `--sort revised` puts the longest-lying entries first:
 
 ```
 lym board list --text
+lym board list --text --project my-project
 lym board list --text --sort age
 lym board list --label bug --label enhancement
 lym board get '{"slug":"my-task"}'

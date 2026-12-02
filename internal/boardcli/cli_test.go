@@ -151,6 +151,7 @@ func TestCLI(t *testing.T) {
 		{"Profiles", stepProfiles},
 		{"SiblingWarning", stepSiblingWarning},
 		{"Projects", stepProjects},
+		{"ProjectMembers", stepProjectMembers},
 		{"ProjectRelease", stepProjectRelease},
 	}
 	for _, step := range steps {

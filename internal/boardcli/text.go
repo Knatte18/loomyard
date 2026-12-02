@@ -22,6 +22,7 @@ const sketchesHeading = "sketches:"
 // RenderCompact renders the entries as a compact listing, one line per entry, in the order given.
 // Each line holds the handle, kind, priority, age, time since last revision, slug and title;
 // the labels follow, joined by commas.
+// An entry under a project then shows "project" and the project's slug, a column left out when no entry has a project.
 // An entry that waits on a dependency not yet met then shows "after" and those dependencies' slugs, joined by commas;
 // the column is left out when no entry waits.
 // A released task then shows "q" and its place in its release queue, a column left out when no entry is queued.
@@ -35,7 +36,7 @@ const sketchesHeading = "sketches:"
 // The ages are as of now, blank for an unknown date, and each age column is left out when no entry has that date.
 // Empty input renders as the empty string.
 func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, now time.Time) string {
-	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, accountWidth, afterWidth, queueWidth int
+	var handleWidth, kindWidth, priorityWidth, ageWidth, revisedWidth, slugWidth, titleWidth, labelsWidth, projectWidth, accountWidth, afterWidth, queueWidth int
 	for _, t := range tasks {
 		handleWidth = max(handleWidth, utf8.RuneCountInString(t.Handle))
 		kindWidth = max(kindWidth, utf8.RuneCountInString(t.Kind))
@@ -45,6 +46,7 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		slugWidth = max(slugWidth, utf8.RuneCountInString(t.Slug))
 		titleWidth = max(titleWidth, utf8.RuneCountInString(t.Title))
 		labelsWidth = max(labelsWidth, utf8.RuneCountInString(strings.Join(t.Labels, ",")))
+		projectWidth = max(projectWidth, utf8.RuneCountInString(projectText(t)))
 		accountWidth = max(accountWidth, utf8.RuneCountInString(accounts[t.Slug]))
 		afterWidth = max(afterWidth, utf8.RuneCountInString(afterText(t)))
 		queueWidth = max(queueWidth, len(queueText(t)))
@@ -69,6 +71,9 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		line += pad(t.Slug, slugWidth) + columnGap +
 			pad(t.Title, titleWidth) + columnGap +
 			pad(strings.Join(t.Labels, ","), labelsWidth)
+		if projectWidth > 0 {
+			line += columnGap + pad(projectText(t), projectWidth)
+		}
 		if accountWidth > 0 {
 			line += columnGap + pad(accounts[t.Slug], accountWidth)
 		}
@@ -93,6 +98,15 @@ func RenderCompact(tasks []boardengine.BriefTask, accounts map[string]string, no
 		sb.WriteString(sketches.String())
 	}
 	return sb.String()
+}
+
+// projectText returns the listing's project cell of t:
+// "project" and its project's slug, or "" when it is under no project.
+func projectText(t boardengine.BriefTask) string {
+	if t.Project == "" {
+		return ""
+	}
+	return "project " + t.Project
 }
 
 // afterText returns the listing's after cell of t:

@@ -495,6 +495,44 @@ func (b *Board) ListTasksBrief(labels []string) ([]BriefTask, error) {
 	return store.ListTasksBrief(labels), nil
 }
 
+// ListMembersBrief returns the members of project that carry every label in labels, in README order.
+// A member is an entry whose project field names project.
+// RootSubject names the root, whose members name no project or a project the board no longer holds.
+// A done member of a removed project is such a member.
+// It refuses a project that is neither RootSubject nor the slug of a project entry.
+func (b *Board) ListMembersBrief(project string, labels []string) ([]BriefTask, error) {
+	store := NewStore("")
+	if _, statErr := os.Stat(b.boardPath); !os.IsNotExist(statErr) {
+		loadedStore, err := b.loadStore()
+		if err != nil {
+			return nil, err
+		}
+		store = loadedStore
+	}
+	projectSlugs := make(map[string]bool)
+	for _, task := range store.Tasks() {
+		if task.Kind == KindProject {
+			projectSlugs[task.Slug] = true
+		}
+	}
+	isMember := func(brief BriefTask) bool { return brief.Project == project }
+	if project == RootSubject {
+		isMember = func(brief BriefTask) bool { return !projectSlugs[brief.Project] }
+	} else if !projectSlugs[project] {
+		return nil, fmt.Errorf("%q names no project on the board: name a project's slug, or %s for the entries under no project; `lym board list --text` lists the projects", project, RootSubject)
+	}
+	if err := b.checkFilterLabels(store, labels); err != nil {
+		return nil, err
+	}
+	members := []BriefTask{}
+	for _, brief := range store.ListTasksBrief(labels) {
+		if isMember(brief) {
+			members = append(members, brief)
+		}
+	}
+	return members, nil
+}
+
 // ListTasksFull returns every task with all its fields, or nil when the board directory is absent.
 func (b *Board) ListTasksFull() ([]Task, error) {
 	if _, err := os.Stat(b.boardPath); os.IsNotExist(err) {
