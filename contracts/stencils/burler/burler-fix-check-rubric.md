@@ -19,3 +19,8 @@ Text the fix did not touch and does not reach is out of scope, however wrong it 
 - A finding names the changed text it concerns (file and section, decision, card or line), what is wrong, and the evidence: a quote from the artifact, a `path:line` or glyph in the code, a `PATTERN` entry, or a test.
 - A finding that only repeats a review finding the fixer already fixed is not a finding.
 - A finding that proposes a further improvement the review never asked for, and that the fix did not make worse, is not a finding.
+- A fix that adds no test for a single case, branch, refusal or key is not a finding,
+  unless that case broke before or guards something critical and no test catches its break:
+  a break that lands wrong code, loses data, or corrupts a record or run state.
+- A fix that merges narrow tests into one broad test, or drops a narrow test a broad one already catches, is not a finding,
+  unless it leaves such a case uncaught.

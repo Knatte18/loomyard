@@ -1,7 +1,7 @@
 # Refusal contract: every refusal names its way forward
 
-> **Status: Contract — kept on landing.** This doc defines the way forward a refusal names, the classes a refusal falls in, and which refusals a test must reach; `PATTERN-refusal-way-forward` names the modules it binds.
-> The refusal messages themselves live in the code, each ending in its `way forward:` clause, and the test that reaches a refusal pins its message; this doc lists no refusal.
+> **Status: Contract — kept on landing.** This doc defines the way forward a refusal names, the classes a refusal falls in, and which refusals get a test of their own; `PATTERN-refusal-way-forward` names the modules it binds.
+> The refusal messages themselves live in the code, each ending in its `way forward:` clause; this doc lists no refusal.
 > It is plain markdown, not registered in `contracts/specs/specs.go`.
 
 ## What a way forward is
@@ -40,9 +40,13 @@ A test run that ends in go's own exit code is not a refusal either.
 
 ## Reaching tests
 
-Every refusal a verb can return has a test that reaches it and asserts its message, way forward included;
+Refusals are tested broadly, never one test per refusal.
+A broad test drives a verb through the states a run produces and asserts the message of each refusal it meets, way forward included;
 one table-driven test may reach many refusals.
-Two kinds of refusal need no test of their own:
+A refusal gets a test or a row of its own only when it broke before, or when it guards something critical:
+a correctness halt whose miss would land wrong code, lose data or corrupt a record or run state.
+A refusal no test reaches is never a blocking review finding.
+Two kinds of refusal take no reaching test at all:
 
 - a transient raw I/O failure (`stat`, `mkdir`, `read`, `write`, `rename`, `remove`) propagated with its context;
 - a fail-loud wiring guard, which no on-disk state a run can produce reaches.

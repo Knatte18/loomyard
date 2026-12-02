@@ -23,6 +23,12 @@ Do not flag any of the following as a finding:
   their absence from `decision-record.md` is by design, not an omission.
 - **Incomplete call-site or cross-reference enumeration.**
   That enumeration belongs to the compiler and to `Plan-Write`'s own quarry lookups, not to `Discussion-Review`.
+- **A missing test for a single case.**
+  A record that asks for no test of a single case, branch, refusal or key is not deficient,
+  unless that case broke before or guards something critical:
+  a break that lands wrong code, loses data, or corrupts a record or run state;
+  the finding it then raises is never BLOCKING.
+  The repository keeps few broad tests, never one test per case.
 
 ## Also flag
 
@@ -52,6 +58,10 @@ Do not flag any of the following as a finding:
 - **A check left for the reviewer to infer.**
   A record whose change must measure a figure, make a doc statement true or add a test, and whose `## Acceptance criteria` does not name the figure and its measured case, the doc statement, or the test's intent and tier, is a finding.
   The fix names each in the criteria, as the discussion spec says.
+- **A test asked per case.**
+  A Decision or acceptance criterion that asks for a test of its own for each case, branch, refusal or key is a finding,
+  and so is one that asks for narrow tests one broad test could hold.
+  Its fix asks for the broad test, keeping a test of its own only for a case that broke before or guards something critical.
 - **A Decision that edits the task's own board entry.**
   A Decision that asks the run to change this task's own board entry's body or scope, through `lym board` or otherwise, is a finding, because the run's board lock refuses such a change.
   A Decision that writes another entry, the entry's status or its `run_settings`, or changes board-module code is not flagged by this bullet.

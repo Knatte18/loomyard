@@ -108,6 +108,11 @@ and the paths of the round's focus file, the charter, and of the decision record
 - **Record every finding, large or small.**
   Severity decides how a finding is reported, never whether it is fixed.
   A finding whose fix is large, such as a feature, a subsystem or a refactor outside the modules, is recorded like any other.
+- **No finding for a missing test alone.**
+  A case the drive found no fault in needs no test of its own, so a missing test is never a finding by itself.
+  A fault the drive found broke, so its fix carries a regression test,
+  as a row of an existing broad test where one fits.
+  A finding may ask to merge narrow tests into one broad test, or to drop a narrow test a broad one already catches.
 
 ## The judge
 
@@ -119,7 +124,7 @@ and the paths of the round's focus file, the charter, and of the decision record
   It reads both from the round's facts.
 - **Re-seed from the residue.**
   The focus file derives the next round's assignment from what this round left standing, never "review it again":
-  - the residual to close: each open finding with its site and scenario, fixed at the right layer with a regression test;
+  - the residual to close: each open finding with its site and scenario, fixed at the right layer with a regression test, a row of an existing broad test where one fits;
   - an enumeration sweep when the open findings repeat a shape: every site of that shape counted, before the judge rules CIRCLING;
   - the regions no round has driven, once the countable classes are closed;
   - a safety pass once no residual is known: a clean-room pass to find what every round missed, or to confirm the campaign converged,

@@ -137,6 +137,9 @@ Do not flag any of the following as a finding:
   With a plan, the criteria are the decision record's `## Acceptance criteria`; with a decision record alone, they are what the amended board entry expects.
   A wording the criterion asks for that the text does not carry is a finding naming the criterion; a test asserting the prose never stands in for this check.
 - **Test economy.**
+  The repository keeps few broad tests, never one test per case.
+  A case gets a test of its own only when it broke before or guards something critical:
+  a break that lands wrong code, loses data, or corrupts a record or run state.
   Each of these is a finding, and each names what grounds it:
   - a new test that duplicates an existing test's coverage, naming the covering test;
   - a per-helper test the public surface's test already covers, naming that public-surface test;
@@ -145,8 +148,13 @@ Do not flag any of the following as a finding:
   - a tautological test, whose expected value is computed the way the code computes it,
     by calling the code under test, a helper it shares or the same formula,
     naming the test and the independent value it should assert, from a literal, a worked example or the spec;
-  - a behavior the diff adds with no coverage, naming the uncovered behavior; the static prose of a stencil, spec, doc or other text is exempt.
+  - narrow tests the diff adds or changes that one broad test could hold,
+    naming the tests and the broad test to merge them into, or the test that already catches what one to drop pins;
+  - a behavior the diff adds or fixes that broke before or guards something critical, with no test that would catch its break,
+    naming the uncovered behavior; the static prose of a stencil, spec, doc or other text is exempt;
+    such a finding is MEDIUM at most, never BLOCKING.
 
+  A missing test for any other single case, branch, refusal or key is no finding, so it is never BLOCKING.
   A redundancy finding is raised only by naming the existing test that covers the behavior, so it cannot block on a vague suspicion.
 
 ## Amendment
