@@ -193,7 +193,7 @@ const FarmListenerSocketName = "listener.sock"
 
 // FarmInstallDir is the absolute install directory on the farm machine, inside its Linux file system.
 // It holds the installed farm server and that server's lock, pid file and handoff socket.
-// It also holds the stored pairings and each hub's start script.
+// It also holds the stored pairings, each hub's start script, the server an update replaced and the update record.
 // A server run as root keeps it readable by root alone.
 const FarmInstallDir = "/var/lib/lymfarm"
 
@@ -222,6 +222,13 @@ const FarmPreviousServerName = "lymfarm.previous"
 
 // FarmFetchPrefix opens the temporary name a start script fetches the farm server to in the farm's install directory.
 const FarmFetchPrefix = ".fetch-"
+
+// FarmUpdatePrefix opens the temporary name the farm server receives an update's binary under in its install directory.
+const FarmUpdatePrefix = ".update-"
+
+// FarmUpdateRecordName is the file under the farm's install directory that records the farm server's updates:
+// when it last put one in place, and the build it last refused, with the cause.
+const FarmUpdateRecordName = "update.json"
 
 // FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.
 const FarmPairingsDirName = "pairings"

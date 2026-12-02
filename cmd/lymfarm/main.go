@@ -13,6 +13,11 @@
 // It exits 3 when the running server's handoff socket does not answer.
 // It exits 4 when the machine fails a start probe, and 1 on any other failure.
 // It also exits 0 once it has drained for a later start.
+// A caller of another build updates it.
+// The server probes the caller's binary and puts it in place, keeping its own as the previous binary.
+// It then restarts as the new binary with `-swapped`.
+// `-swapped` starts a server that reads no pairing and serves the stored ones.
+// When its start probes fail it puts the previous binary back and restarts as it.
 //
 // `lymfarm --probe` checks the binary and the machine without starting a server.
 // It runs the handshake between a farm end and a caller end of this binary over a fixed test token.
@@ -51,6 +56,8 @@
 // `-test-handshake-version <n>` makes the server speak, and the probe print, handshake version n instead of its own.
 // `-test-apt-get <path>` replaces the package tool the server installs with,
 // and `-test-dpkg-status <path>` the dpkg status file it reads the installed packages from.
+// `-test-fail-start <sha256>` fails the start probes of a server whose own build id it names.
+// A broken update's start fails them the same way.
 package main
 
 import (
@@ -65,6 +72,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"syscall"
 
 	"golang.org/x/term"
@@ -91,6 +99,9 @@ const testGoDirName = "go"
 
 // testSelfCheckMismatchFlag is the probe mode's test-only flag that makes its handshake self-check fail.
 const testSelfCheckMismatchFlag = "-test-self-check-mismatch"
+
+// testFailStartFlag is the serve mode's test-only flag that fails the start probes of the build it names.
+const testFailStartFlag = "test-fail-start"
 
 // resultDescriptor is the file descriptor the run and commands modes write their result to.
 const resultDescriptor = 3
@@ -131,13 +142,13 @@ func exitUnknown(args []string) {
 
 // serveCommand runs the serve mode over args, whose first element is the mode word.
 func serveCommand(args []string) {
-	opts := serveOptions(args)
+	opts, failStart := serveOptions(args)
 	// Only root may raise a hard limit, and the server runs as root in production.
 	if err := farmserve.LimitCoreDumps(opts.NonRoot || os.Geteuid() != 0); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		os.Exit(exitFailure)
 	}
-	if err := serve(opts); err != nil {
+	if err := serve(opts, failStart); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		switch {
 		case errors.Is(err, farmserve.ErrRunning):
@@ -160,7 +171,7 @@ func probeCommand(args []string) {
 		callerToken[0] ^= 0xff
 		args = slices.Delete(slices.Clone(args), mismatch, mismatch+1)
 	}
-	opts := serveOptions(args)
+	opts, _ := serveOptions(args)
 	if err := farmserve.SelfCheck(context.Background(), callerToken); err != nil {
 		fmt.Fprintln(os.Stderr, "lymfarm:", err)
 		os.Exit(exitBinary)
@@ -179,8 +190,9 @@ func probeCommand(args []string) {
 }
 
 // serveOptions returns the options of a server from the flags in args, whose first element is the mode word or flag.
+// It also returns the build id whose start probes the test-only flag fails, "" without the flag.
 // It ends the program on a command line it does not know.
-func serveOptions(args []string) farmserve.Options {
+func serveOptions(args []string) (farmserve.Options, string) {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	// The flags are for tests, so no usage text lists them.
 	flags.SetOutput(io.Discard)
@@ -206,6 +218,8 @@ func serveOptions(args []string) farmserve.Options {
 	handshakeVersion := flags.Int("test-handshake-version", farmwire.HandshakeVersion, "")
 	aptGet := flags.String("test-apt-get", "", "")
 	dpkgStatus := flags.String("test-dpkg-status", "", "")
+	failStart := flags.String(testFailStartFlag, "", "")
+	swapped := flags.Bool(strings.TrimPrefix(farmwire.SwappedFlag, "-"), false, "")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 {
 		exitUnknown(args)
 	}
@@ -218,6 +232,8 @@ func serveOptions(args []string) farmserve.Options {
 		HandshakeVersion: *handshakeVersion,
 		AptGet:           *aptGet,
 		DpkgStatus:       *dpkgStatus,
+		Args:             slices.Clone(args[1:]),
+		Swapped:          *swapped,
 	}
 	if *testRoot != "" {
 		opts.RAMRoot, opts.NonRoot, opts.Steps = filepath.Join(*testRoot, testRAMRootName), true, testSteps
@@ -230,7 +246,7 @@ func serveOptions(args []string) farmserve.Options {
 		}
 		opts.CacheBoundMB = *testBound
 	}
-	return opts
+	return opts, *failStart
 }
 
 // initCommand runs the run mode over args, whose first element is the mode word.
@@ -284,19 +300,25 @@ func runAttempt(runDir, goDir string) error {
 // serve runs the serve mode of opts from the directory of this executable, which serves as its runner too.
 // It refuses to start on a machine that fails a start probe, and otherwise runs until a signal ends it.
 // A start that finds another server running hands it the pairing instead.
-func serve(opts farmserve.Options) error {
+// failStart, when it names this executable's build id, fails the start probes.
+func serve(opts farmserve.Options, failStart string) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return fmt.Errorf("find the executable: %w", err)
 	}
 	opts.RunnerBinary = executable
-	probed := opts
-	opts.Probe = func() error { return farmserve.ProbeMachine(probed) }
-	opts.Notices = os.Stderr
 	buildID, err := farmserve.BuildID(executable)
 	if err != nil {
 		return fmt.Errorf("read the executable: %w", err)
 	}
+	probed := opts
+	opts.Probe = func() error {
+		if failStart != "" && failStart == buildID {
+			return fmt.Errorf("%w: -%s names this build", farmserve.ErrMachineProbe, testFailStartFlag)
+		}
+		return farmserve.ProbeMachine(probed)
+	}
+	opts.Notices = os.Stderr
 	machine, err := machinename.Name()
 	if err != nil {
 		return err

@@ -1018,6 +1018,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener and prints the one command to paste on the farm machine.
   The command's start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
+  At each connection the listener sends a farm of another build the `lymfarm` beside `lym`,
+  and the farm puts it in place once its active runs end and its probe passes, keeping its own binary as the previous one until it has connected again.
   `lym gate farm listen` serves the hub's farm on the `gate.farm.listen` address, holding the connection of one farm that proves it holds the hub's token
   and relaying gate calls' runs to it over a unix socket in the hub,
   and `lym gate status` shows each held slot's host and whether that farm is up.

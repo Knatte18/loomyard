@@ -17,6 +17,7 @@ func TestDownReason(t *testing.T) {
 	connected := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion}}
 	otherProtocol := []farmlisten.Farm{{Machine: "septim", Protocol: 1}}
 	down := []farmlisten.Farm{{Machine: "septim", Protocol: farmwire.ProtocolVersion, Down: "the farm could not install jq"}}
+	updating := []farmlisten.Farm{{Machine: "septim", Protocol: 1, Down: "the farm runs lymfarm build aaaa"}}
 	tests := []struct {
 		name   string
 		record farmlisten.State
@@ -32,6 +33,7 @@ func TestDownReason(t *testing.T) {
 		{"SocketCause", farmlisten.State{Farms: connected, SocketCause: "no socket"}, true, "no socket"},
 		{"AnotherProtocol", farmlisten.State{Farms: otherProtocol}, true, "the farm on septim speaks protocol 1 and this lym protocol 4"},
 		{"AFailedInstall", farmlisten.State{Farms: down}, true, "the farm on septim takes no run of this hub: the farm could not install jq"},
+		{"AnUpdateOfAFarmOfAnotherProtocol", farmlisten.State{Farms: updating}, true, "takes no run of this hub: the farm runs lymfarm build aaaa"},
 		{"Up", farmlisten.State{Farms: connected}, true, ""},
 	}
 	for _, tt := range tests {

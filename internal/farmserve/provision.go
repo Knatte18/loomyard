@@ -290,6 +290,71 @@ type machine struct {
 
 	// goStoring makes the check that a version is kept and the keeping of it one step.
 	goStoring sync.Mutex
+
+	// provisionsMu guards provisions, swapReleased and provisionsIdle.
+	provisionsMu sync.Mutex
+	// provisions counts the provisions in progress.
+	provisions int
+	// swapReleased is non-nil while an update is put in place, which no provision may run beside.
+	// It is closed once that update was not put in place.
+	swapReleased chan struct{}
+	// provisionsIdle is closed once no provision runs while an update is put in place; nil once closed.
+	provisionsIdle chan struct{}
+}
+
+// enterProvision counts a provision in progress once no update is being put in place.
+// It waits while one is, and reports false when ctx ends first.
+func (m *machine) enterProvision(ctx context.Context) bool {
+	for {
+		m.provisionsMu.Lock()
+		released := m.swapReleased
+		if released == nil {
+			m.provisions++
+			m.provisionsMu.Unlock()
+			return true
+		}
+		m.provisionsMu.Unlock()
+		select {
+		case <-released:
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// leaveProvision ends the count of a provision that enterProvision counted.
+func (m *machine) leaveProvision() {
+	m.provisionsMu.Lock()
+	defer m.provisionsMu.Unlock()
+	m.provisions--
+	if m.provisions == 0 && m.provisionsIdle != nil {
+		close(m.provisionsIdle)
+		m.provisionsIdle = nil
+	}
+}
+
+// holdProvisions holds off every later provision for an update and returns a channel closed once none runs.
+func (m *machine) holdProvisions() <-chan struct{} {
+	m.provisionsMu.Lock()
+	defer m.provisionsMu.Unlock()
+	m.swapReleased = make(chan struct{})
+	idle := make(chan struct{})
+	if m.provisions == 0 {
+		close(idle)
+	} else {
+		m.provisionsIdle = idle
+	}
+	return idle
+}
+
+// releaseProvisions lets the provisions that wait run, once an update was not put in place.
+func (m *machine) releaseProvisions() {
+	m.provisionsMu.Lock()
+	defer m.provisionsMu.Unlock()
+	if m.swapReleased != nil {
+		close(m.swapReleased)
+	}
+	m.swapReleased, m.provisionsIdle = nil, nil
 }
 
 // state returns the machine's provisioning as a Hello reports it, with the installed packages of named.
@@ -359,7 +424,19 @@ func readTmuxLine() string {
 // stream, when not nil, is the Go distribution of request's version, which is kept in the Go directory.
 // staging is the directory the stream is spooled and unpacked in, removed before it returns.
 // It returns why the farm takes no run of the caller, with the way forward, when a step fails.
+// It starts nothing while an update is put in place, and that update waits for it to end.
+// A provision that arrives during an update waits for it, and fails once ctx ends first.
 func (m *machine) provision(ctx context.Context, request farmwire.Provision, stream *spool, staging string) ([]string, string) {
+	if !m.enterProvision(ctx) {
+		if stream != nil {
+			_ = stream.Close()
+		}
+		if err := os.RemoveAll(staging); err != nil {
+			logger.Warn("farmserve: a Go distribution's staging directory is left behind", "dir", staging, "err", err)
+		}
+		return nil, "the farm server is restarting into an update; way forward: its next connection to the caller provisions it"
+	}
+	defer m.leaveProvision()
 	if stream != nil {
 		err := m.storeGo(request.GoVersion, stream, staging)
 		if err != nil {

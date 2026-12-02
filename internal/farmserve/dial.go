@@ -38,6 +38,8 @@ type dialer struct {
 	sched *scheduler
 	// machine is the farm machine's provisioning, which every pairing shares.
 	machine *machine
+	// updates takes the updates of every pairing's caller.
+	updates *updater
 	// root holds the run directories; nil when the server has none, and then sched grants nothing.
 	root *ramRoot
 	// connections counts the connections served.
@@ -47,11 +49,11 @@ type dialer struct {
 }
 
 // newDialer returns the dial loop state of pairing, whose runs take sched's slots and root's directories.
-// Its caller's Provisions are met on machine.
-func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, pairing farmwire.Pairing) *dialer {
+// Its caller's Provisions are met on machine, and its updates taken by updates.
+func newDialer(opts Options, sched *scheduler, root *ramRoot, machine *machine, updates *updater, pairing farmwire.Pairing) *dialer {
 	return &dialer{
 		opts: opts, hub: pairing.Hub, pairing: pairing, token: pairingToken(pairing),
-		sched: sched, root: root, machine: machine,
+		sched: sched, root: root, machine: machine, updates: updates,
 	}
 }
 
@@ -156,6 +158,7 @@ func (d *dialer) pass(ctx context.Context) (*farmwire.Conn, time.Time) {
 		}
 		d.proofWarned = false
 		logger.Info("farmserve: connected", "hub", d.hub, "address", address)
+		d.updates.connected()
 		return conn, started
 	}
 	return nil, time.Time{}

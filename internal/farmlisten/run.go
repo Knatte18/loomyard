@@ -39,6 +39,9 @@ type Options struct {
 	// Each is kept under its SHA-256 in hex.
 	// The bootstrap request is answered from it; empty answers none.
 	Binaries string
+	// FarmBinary is the farm server binary installed beside this hub's lym.
+	// A farm whose Hello names another build id is sent it; empty sends none.
+	FarmBinary string
 	// Register records the running listener process; it is called once the lock is held.
 	Register func() error
 	// Timing is the timing of every connection.

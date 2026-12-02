@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
+	"github.com/Knatte18/loomyard/internal/proc"
 )
 
 // threadsPerSlot is how many hardware threads one run slot takes.
@@ -42,7 +43,18 @@ type Options struct {
 	CacheBoundMB int64
 	// Pairing yields the one pairing this start stores.
 	Pairing io.Reader
+	// Args are the serve mode's flags this server was started with, past the mode word.
+	// An update's probe and the restart into it take them too.
+	Args []string
+	// Swapped says this start follows an update that put the server's binary in place.
+	// It reads no pairing and serves the stored ones.
+	// It waits on the children the replaced image left, before it starts a child of its own.
+	// When its start probes fail, it puts the previous binary back and restarts as it.
+	Swapped bool
+	// UpdateEvery is the shortest time between two updates; 0 means DefaultUpdateEvery.
+	UpdateEvery time.Duration
 	// BuildID, Machine and Slots are what the server tells each caller about itself.
+	// A caller whose build id differs updates the server.
 	BuildID string
 	Machine string
 	Slots   int
@@ -124,6 +136,11 @@ func BuildID(path string) (string, error) {
 // It returns ErrRunning, with the way to stop the holder, when that server's handoff socket answers no try.
 // It returns an error naming the field for a pairing it cannot serve,
 // and an error wrapping ctx's error when ctx ends before the pairing is read.
+// A caller of another build may update the server.
+// Run then replaces the process with a swapped start of the binary the update put in place.
+// It returns only when that fails.
+// A swapped start reads no pairing, and returns ErrRunning when another server holds the lock.
+// When its start probes fail it puts the previous binary back and restarts as it.
 func Run(ctx context.Context, opts Options) error {
 	if opts.Dial == nil {
 		opts.Dial = (&net.Dialer{Timeout: farmwire.DefaultTiming().Silence}).DialContext
@@ -155,62 +172,104 @@ func Run(ctx context.Context, opts Options) error {
 	if opts.CacheBoundMB == 0 {
 		opts.CacheBoundMB = DefaultCacheBoundMB
 	}
+	if opts.UpdateEvery == 0 {
+		opts.UpdateEvery = DefaultUpdateEvery
+	}
 
+	restart, err := serveHeld(ctx, opts)
+	if err != nil || restart == "" {
+		return err
+	}
+	// After serveHeld, so the lock is released and the pid file removed before the process is replaced.
+	return restartAs(restart, opts.Args)
+}
+
+// serveHeld serves under the install directory's lock until ctx ends, a drain does or an update is put in place.
+// It returns the binary to restart as once the server ended for an update, or a swapped start put the previous one back.
+func serveHeld(ctx context.Context, opts Options) (string, error) {
 	lockPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerLockName)
 	pidPath := filepath.Join(opts.InstallDir, lymdirs.FarmServerPidName)
 	held, ok, err := lock.TryAcquireWriteLock(lockPath)
 	if err != nil {
-		return fmt.Errorf("farmserve: lock %s: %w", lockPath, err)
+		return "", fmt.Errorf("farmserve: lock %s: %w", lockPath, err)
 	}
 	// A start that hands its pairing over reads it first; one that holds the lock reads it once the root is ready.
 	var handed *farmwire.Pairing
 	if !ok {
+		// A swapped start has no pairing to hand over, so the server that took the lock meanwhile serves alone.
+		if opts.Swapped {
+			return "", runningError(lockPath, pidPath)
+		}
 		pairing, err := readPairingUntilDone(ctx, opts)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if held, err = handOff(ctx, opts, pairing, lockPath, pidPath); held == nil {
-			return err
+			return "", err
 		}
 		handed = &pairing
 	}
 	defer held.Release()
+	if opts.Swapped {
+		// Before the start probes, which spawn the runner's probe.
+		reapReplacedImageChildren()
+	}
 	if opts.Probe != nil {
 		if err := opts.Probe(); err != nil {
-			return err
+			if !opts.Swapped {
+				return "", err
+			}
+			restored, restoreErr := restorePrevious(opts, err)
+			if restored == "" {
+				return "", errors.Join(err, restoreErr)
+			}
+			return restored, nil
 		}
 	}
 	if !opts.NonRoot {
 		prepareInstallDirs(opts.InstallDir, opts.GoDir, opts.RunnerBinary)
 	}
 	removeGoStaging(opts.GoDir)
+	removeUpdateLeftovers(opts.InstallDir)
 	// Before the pid file, so a pid file names a server whose root is already mounted and swept.
 	var root *ramRoot
 	if opts.RAMRoot != "" {
 		root = prepareRAMRoot(opts)
 	}
 	if err := fsx.AtomicWriteBytes(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
-		return fmt.Errorf("farmserve: write the pid file: %w", err)
+		return "", fmt.Errorf("farmserve: write the pid file: %w", err)
 	}
 	// Deferred after the lock's release, so it runs before it and never removes a later holder's file.
 	defer os.Remove(pidPath)
 
-	if handed == nil {
+	if handed == nil && !opts.Swapped {
 		pairing, err := readPairingUntilDone(ctx, opts)
 		if err != nil {
-			return err
+			return "", err
 		}
 		handed = &pairing
 	}
-	if err := storePairing(opts.InstallDir, *handed); err != nil {
-		return err
+	if handed != nil {
+		if err := storePairing(opts.InstallDir, *handed); err != nil {
+			return "", err
+		}
 	}
 	stored, err := loadPairings(opts.InstallDir)
 	if err != nil {
-		return err
+		return "", err
 	}
-	serveStored(ctx, opts, root, stored)
-	return nil
+	return serveStored(ctx, opts, root, stored), nil
+}
+
+// reapReplacedImageChildren waits in the background on every child the replaced image left, so none stays a zombie.
+// A failure to list the children is warned about, and the start goes on.
+func reapReplacedImageChildren() {
+	pids, err := proc.ReapInheritedChildren()
+	if err != nil {
+		logger.Warn("farmserve: the children of the replaced image are not waited on", "err", err)
+		return
+	}
+	logger.Info("farmserve: waiting on the children of the replaced image", "pids", pids)
 }
 
 // readPairingUntilDone reads the pairing opts yields and refuses one this server cannot serve.
@@ -227,24 +286,28 @@ type server struct {
 	sched   *scheduler
 	root    *ramRoot
 	machine *machine
+	updates *updater
 	// ctx ends the server, and stop ends ctx.
 	ctx  context.Context
 	stop context.CancelFunc
 	// loops counts the dial loops and the server's other goroutines.
 	loops sync.WaitGroup
 
-	// mu guards dialers, draining and closed.
+	// mu guards dialers, draining, closed and restart.
 	mu      sync.Mutex
 	dialers map[string]*dialer
 	// draining is set once the server drains for a server of another handshake version.
 	draining bool
 	// closed is set once ctx has ended, after which no dial loop starts.
 	closed bool
+	// restart is the binary an update put in place, which the server restarts as once it has ended.
+	restart string
 }
 
-// serveStored holds a connection per stored pairing and takes the handoffs of later starts.
-// It runs until ctx ends or a drain does, and returns once every dial loop and the runs of each have ended.
-func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) {
+// serveStored holds a connection per stored pairing and takes the handoffs of later starts and the updates of callers.
+// It runs until ctx ends, a drain does or an update is put in place.
+// It returns once every dial loop and the runs of each have ended, with the binary an update put in place, if any.
+func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farmwire.Pairing) string {
 	var gauge rootGauge = noRoot{dir: opts.RAMRoot}
 	if root != nil {
 		gauge = root
@@ -258,6 +321,9 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 			installer: &installer{program: opts.AptGet, after: opts.After, now: opts.Now},
 		},
 		ctx: serving, stop: stop, dialers: map[string]*dialer{},
+	}
+	s.updates = &updater{
+		opts: opts, sched: s.sched, machine: s.machine, ctx: serving, restart: s.restartInto, goroutines: &s.loops,
 	}
 	s.mu.Lock()
 	for _, pairing := range stored {
@@ -275,13 +341,24 @@ func serveStored(ctx context.Context, opts Options, root *ramRoot, stored []farm
 	s.closed = true
 	s.mu.Unlock()
 	s.loops.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.restart
 }
 
 // startLocked starts the dial loop of pairing, which is stored already; the caller holds mu.
 func (s *server) startLocked(pairing farmwire.Pairing) {
-	d := newDialer(s.opts, s.sched, s.root, s.machine, pairing)
+	d := newDialer(s.opts, s.sched, s.root, s.machine, s.updates, pairing)
 	s.dialers[pairing.Hub] = d
 	s.loops.Go(func() { d.loop(s.ctx) })
+}
+
+// restartInto ends the server, which then restarts as binary.
+func (s *server) restartInto(binary string) {
+	s.mu.Lock()
+	s.restart = binary
+	s.mu.Unlock()
+	s.stop()
 }
 
 // join stores pairing and serves it from now on, beside the server's other pairings.

@@ -35,6 +35,30 @@
 // A start whose handoff the socket answers on none of its tries, a second apart, returns ErrRunning.
 // The error names the holder's pid and the command that stops it.
 //
+// # Update
+//
+// A caller whose farm server binary is of another build than the server's asks for an update by the binary's SHA-256.
+// The server grants that caller no run from then on.
+// It takes one update at a time, and at most one per DefaultUpdateEvery.
+// While it takes one, every new grant of every caller waits, and the queue report names the update as its hold.
+// The binary arrives in chunks into a file in the install directory, and must match the SHA-256 asked for.
+// Once no run holds slots and no provision runs, the server runs the binary's probe mode with its own flags.
+// A probe that passes and prints the server's handshake version puts the binary in place.
+// The new binary takes the installed server's path, the server's own binary is kept as the previous one,
+// and the process restarts as the new one with the swapped flag.
+// A server the start script started as the previous binary keeps it in place.
+// The restart keeps the pid, the namespaces and the RAM root, reads no pairing and serves the stored ones.
+// It removes the previous binary once it has connected to a caller.
+// A swapped start whose start probes fail puts the previous binary back and restarts as it.
+// An update whose probe fails, or whose swapped start failed so, is refused for good, and its caller is told the cause.
+// That refusal lasts until the caller's build changes.
+// The install directory's update record keeps the last swap's time and the refused build across restarts.
+// An update asked for within the bound of the last swap is refused until the bound has passed;
+// the farm then closes that caller's connection, so its next one asks again.
+// An update asked for while another is taken is refused, and its connection is closed once that one ends.
+// A lost connection, a chunk out of order or a binary that does not match gives an update up before it arrived whole.
+// A start removes the files of updates an earlier server left in the install directory.
+//
 // # RAM root
 //
 // The files of a run live in a tmpfs the server mounts, once it holds its lock.
@@ -114,6 +138,8 @@
 // One install runs at a time, and a lost connection does not cut it short.
 // A Provision that fails refuses every lease of its connection, and the farm's answer names the packages and the cause.
 // No run starts an install.
+// No provision starts while an update is put in place, and the update waits for those in progress.
+// A provision that arrives meanwhile waits for the update to end, and fails once the server ends first.
 //
 // # Runs
 //

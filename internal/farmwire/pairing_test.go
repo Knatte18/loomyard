@@ -137,6 +137,14 @@ func TestDecodePairing(t *testing.T) {
 		}
 	})
 
+	// A server of one build restarts a server of another with the swapped flag, so its spelling is fixed.
+	t.Run("SwappedFlagIsFrozen", func(t *testing.T) {
+		t.Parallel()
+		if farmwire.SwappedFlag != "-swapped" {
+			t.Errorf("SwappedFlag = %q; want %q", farmwire.SwappedFlag, "-swapped")
+		}
+	})
+
 	// Both ends of a connection may be different builds, so each frame type's number is fixed.
 	t.Run("FrameTypeValues", func(t *testing.T) {
 		t.Parallel()

@@ -73,6 +73,16 @@
 // The farm answers with a ProvisionState once it holds what the Provision named, or once it failed to.
 // A run request names the Go version its builds and commands use.
 //
+// # Update
+//
+// A caller whose farm server binary has another SHA-256 than the Hello's build id sends an UpdateRequest naming it.
+// It sends that in place of a Provision.
+// The binary follows in UpdateChunk frames, in order from offset 0, and the last chunk is marked.
+// A farm that takes no run of the caller answers with a ProvisionState that is down.
+// It takes none when its build differs or its update is refused.
+// The update's frames and their order are frozen with the handshake, so a farm of any build takes an update.
+// SwappedFlag starts a farm server that a server of another build put in place, so it is frozen too.
+//
 // # Frozen messages
 //
 // The messages travel as JSON bodies whose field names are fixed.

@@ -18,6 +18,16 @@
 // A farm that failed to provision is held but given no lease, and its failure is the record's down reason.
 // Each run the listener relays asks for that Go version.
 //
+// # Update
+//
+// At each connection the listener reads the SHA-256 of the farm server binary installed beside this hub's lym.
+// A farm whose Hello names another build id is sent that binary in place of a Provision, and is down for the hub,
+// so no run is leased of it.
+// The farm takes the binary once its active runs end, restarts as it and connects again.
+// A farm that refuses the update says why, and that cause is the record's down reason.
+// A binary that cannot be read keeps the farm down with the cause, and the farm is sent nothing.
+// The down reason of a farm that is down names its cause even when the farm speaks another protocol version.
+//
 // # Bootstrap request
 //
 // The listener's address also answers the bootstrap request, through which a farm's start script fetches the server.

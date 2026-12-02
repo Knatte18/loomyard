@@ -50,13 +50,14 @@ func sendsGo(hello farmwire.Hello, version string) bool {
 }
 
 // provision sends held's farm the Provision of this hub's runs, whose Hello was hello.
+// A farm of another build is sent this hub's farm server binary instead.
 // A farm of another protocol version is sent nothing, since every run on it is refused.
 // When the farm lacks the Go version, this machine's Go distribution follows, ended by an end frame.
 // A failure is logged.
 // A failure within the distribution closes the connection and sends no end frame.
 // A stream cut at an entry boundary would read to the farm as a whole one.
 func (h *hub) provision(held *heldFarm, hello farmwire.Hello) {
-	if hello.Protocol != farmwire.ProtocolVersion {
+	if h.update(held, hello) || hello.Protocol != farmwire.ProtocolVersion {
 		return
 	}
 	want := h.opts.Provision

@@ -479,9 +479,15 @@ func TestRunSession(t *testing.T) {
 // leaseOn returns a lease of one slot on farm, released with the test.
 func leaseOn(t *testing.T, farm farmkit.Farm[*exec.Cmd]) *gateslot.FarmLease {
 	t.Helper()
+	return leaseThrough(t, farm.Paths)
+}
+
+// leaseThrough returns a lease of one slot through the listener of paths, released with the test.
+func leaseThrough(t *testing.T, paths farmlisten.Paths) *gateslot.FarmLease {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), sessionDeadline)
 	defer cancel()
-	lease, err := gateslot.RequestFarmLease(ctx, farm.Paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
+	lease, err := gateslot.RequestFarmLease(ctx, paths.Socket, farmwire.LeaseRequest{Slots: 1, Tier: "tier1"})
 	if err != nil {
 		t.Fatalf("RequestFarmLease() error = %v", err)
 	}

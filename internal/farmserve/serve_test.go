@@ -441,6 +441,23 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	t.Run("AnUpdateFileAnEarlierServerLeftIsRemoved", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		leftover := filepath.Join(dir, lymdirs.FarmUpdatePrefix+"x")
+		if err := os.WriteFile(leftover, []byte("partial"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := storeOnly(t, dir, pairingJSON(t, "hub", tokenOne, 1, "a:1")); err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+
+		if _, err := os.Stat(leftover); !os.IsNotExist(err) {
+			t.Errorf("update file stat error = %v; want it removed", err)
+		}
+	})
+
 	t.Run("AHelloListsTheKeptGoAndThePackagesTheCallerNamedBefore", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()

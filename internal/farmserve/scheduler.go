@@ -68,6 +68,10 @@ type scheduler struct {
 	// idle is made once the scheduler drains, and closed once no run holds slots after that; nil while it does not drain.
 	idle       chan struct{}
 	idleClosed bool
+	// update names the update every new grant waits for, "" while none is pending.
+	// updateIdle is closed once no run holds slots while update is set; nil once closed and while none is pending.
+	update     string
+	updateIdle chan struct{}
 }
 
 // drainRefusal is the refusal of every request a draining scheduler answers.
@@ -158,7 +162,7 @@ func (s *scheduler) measure() measurement {
 	for _, held := range s.holders {
 		free -= held.slots
 	}
-	needed := len(s.queue) > 0 && s.idle == nil && !s.trimming && s.queue[0].slots <= free
+	needed := len(s.queue) > 0 && s.idle == nil && s.update == "" && !s.trimming && s.queue[0].slots <= free
 	s.mu.Unlock()
 	if !needed {
 		return measurement{}
@@ -172,9 +176,20 @@ func (s *scheduler) measure() measurement {
 // It reports true when the caller is to run a trim, which it has marked as running.
 // It also reports true for again when the queue's head needed a measurement that measured did not take.
 // The caller then measures again.
+// A pending update answers nothing: it holds the queue, and is told once no run holds slots.
 func (s *scheduler) grantHeads(measured measurement) (trim, again bool) {
 	var answers []func()
 	s.mu.Lock()
+	if s.update != "" && s.idle == nil {
+		s.hold = s.update
+		if len(s.holders) == 0 && s.updateIdle != nil {
+			close(s.updateIdle)
+			s.updateIdle = nil
+		}
+		s.signalWatchersLocked()
+		s.mu.Unlock()
+		return false, false
+	}
 	free := s.slots
 	for _, held := range s.holders {
 		free -= held.slots
@@ -221,17 +236,50 @@ func (s *scheduler) grantHeads(measured measurement) (trim, again bool) {
 		close(s.idle)
 		s.idleClosed = true
 	}
+	s.signalWatchersLocked()
+	s.mu.Unlock()
+	for _, answer := range answers {
+		answer()
+	}
+	return trim, again
+}
+
+// signalWatchersLocked signals every watcher that the holders, the queue or the hold may have changed.
+// The caller holds mu.
+func (s *scheduler) signalWatchersLocked() {
 	for watcher := range s.watchers {
 		select {
 		case watcher <- struct{}{}:
 		default:
 		}
 	}
+}
+
+// holdForUpdate holds every new grant for the update reason names, which the queue report names as its hold.
+// The granted runs go on.
+// It returns a channel that is closed once no run holds slots.
+func (s *scheduler) holdForUpdate(reason string) <-chan struct{} {
+	idle := make(chan struct{})
+	s.mu.Lock()
+	s.update, s.updateIdle = reason, idle
 	s.mu.Unlock()
-	for _, answer := range answers {
-		answer()
-	}
-	return trim, again
+	s.grant()
+	return idle
+}
+
+// endUpdateHold lifts the hold of a pending update and grants what then fits.
+func (s *scheduler) endUpdateHold() {
+	s.mu.Lock()
+	s.update, s.updateIdle, s.hold = "", nil, ""
+	s.mu.Unlock()
+	s.grant()
+}
+
+// draining reports whether the scheduler drains.
+func (s *scheduler) draining() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.idle != nil
 }
 
 // admission is how the head of the queue is answered: held for a trim, refused, or granted when both are empty.

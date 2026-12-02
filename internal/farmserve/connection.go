@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/logger"
@@ -37,12 +38,18 @@ type connection struct {
 	// whether the caller's Provision arrived, and the spool its Go distribution's stream fills.
 	provisionSeen bool
 	goStream      *spool
+	// updateSeen and incoming belong to the goroutine that reads the frames too:
+	// whether the caller asked for an update, and the update it sends, nil while it sends none.
+	updateSeen bool
+	incoming   *incomingUpdate
 
-	// mu guards runs, waiting and the fields of each run.
+	// mu guards runs, waiting, mismatch and the fields of each run.
 	mu   sync.Mutex
 	runs map[uint32]*callerRun
 	// waiting are the lease requests that arrived before provisioned closed and are not yet queued, in arrival order.
 	waiting []waitingLease
+	// mismatch says why the farm grants no run of the caller, whose build differs from the farm's; empty while it may.
+	mismatch string
 }
 
 // waitingLease is a lease request that waits for the caller's Provision to end, and the run it makes.
@@ -98,6 +105,7 @@ func (d *dialer) serveRuns(ctx context.Context, conn *farmwire.Conn) error {
 	for _, id := range ids {
 		c.cancelRun(id)
 	}
+	d.updates.leave(c)
 	return err
 }
 
@@ -119,7 +127,65 @@ func (c *connection) control(frame farmwire.Frame) {
 		if c.goStream != nil {
 			c.goStream.receive(frame)
 		}
+	case farmwire.FrameUpdateRequest:
+		c.requestUpdate(frame.Body)
+	case farmwire.FrameUpdateChunk:
+		if c.incoming != nil {
+			c.dialer.updates.receive(c.incoming, frame.Body)
+		}
 	}
+}
+
+// requestUpdate takes the caller's request to update the farm to the build its body names; a later one is ignored.
+// A caller of another build than the farm's is granted no run from then on.
+// The farm takes its binary when it can, and otherwise tells the caller why it takes no run of it.
+func (c *connection) requestUpdate(body []byte) {
+	if c.updateSeen {
+		return
+	}
+	c.updateSeen = true
+	var request farmwire.UpdateRequest
+	if err := json.Unmarshal(body, &request); err != nil || !farmwire.IsHex256(request.SHA256) {
+		logger.Warn("farmserve: ignored an update request that names no SHA-256", "hub", c.dialer.hub, "err", err)
+		return
+	}
+	own := c.dialer.opts.BuildID
+	if request.SHA256 == own {
+		return
+	}
+	c.mu.Lock()
+	c.mismatch = fmt.Sprintf("the farm runs lymfarm build %s and the caller's is build %s, so it grants the caller no run; "+
+		"way forward: the farm takes the caller's build once its active runs end", shortBuild(own), shortBuild(request.SHA256))
+	c.mu.Unlock()
+	incoming, refusal := c.dialer.updates.begin(c, request.SHA256)
+	if refusal != "" {
+		logger.Warn("farmserve: a caller of another build is refused its update", "hub", c.dialer.hub, "cause", refusal)
+		// Sent aside, since a send can block on the peer.
+		c.dialer.running.Go(func() { c.refuseRuns(refusal) })
+		return
+	}
+	c.incoming = incoming
+}
+
+// refuseRuns makes the farm grant no run of the caller from now on, for cause, and tells the caller why.
+// It sends, so it never runs on the goroutine that reads the frames.
+func (c *connection) refuseRuns(cause string) {
+	c.mu.Lock()
+	c.mismatch = cause
+	c.mu.Unlock()
+	c.send(farmwire.FrameProvisionState, 0, farmwire.ProvisionState{Down: cause})
+}
+
+// closeAt closes the connection at until, so the caller connects again then; a connection that ended first is left alone.
+func (c *connection) closeAt(until time.Time) {
+	wait := until.Sub(c.dialer.opts.Now())
+	c.dialer.running.Go(func() {
+		select {
+		case <-c.dialer.opts.After(wait):
+			c.conn.Close()
+		case <-c.ctx.Done():
+		}
+	})
 }
 
 // beginProvision starts meeting the caller's Provision in body; a later one on the connection is ignored.
@@ -187,6 +253,7 @@ func (c *connection) finishProvision(installed []string, down string) {
 
 // requestLease queues the lease request in body once the caller's Provision has ended.
 // A request that arrives while earlier ones still wait joins them, so requests are queued in arrival order.
+// A caller of another build than the farm's is refused at once.
 func (c *connection) requestLease(body []byte) {
 	var request farmwire.LeaseRequest
 	if err := json.Unmarshal(body, &request); err != nil {
@@ -195,6 +262,13 @@ func (c *connection) requestLease(body []byte) {
 	}
 	run := &callerRun{}
 	c.mu.Lock()
+	if c.mismatch != "" {
+		refusal := farmwire.LeaseAnswer{RunID: request.RunID, Machine: c.dialer.opts.Machine, Refusal: c.mismatch}
+		c.mu.Unlock()
+		// Sent aside, since a send can block on the peer.
+		c.dialer.running.Go(func() { c.send(farmwire.FrameLeaseAnswer, request.RunID, refusal) })
+		return
+	}
 	if _, known := c.runs[request.RunID]; known {
 		c.mu.Unlock()
 		return

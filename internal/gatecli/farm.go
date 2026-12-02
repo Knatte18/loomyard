@@ -149,6 +149,10 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 	if err != nil {
 		logger.Warn("gate farm listen: the farm's runs use the farm's own go, since this machine's is unknown", "err", err)
 	}
+	farmBinary, err := selfexec.FarmBinary()
+	if err != nil {
+		logger.Warn("gate farm listen: the farm is not brought up to this build, since the lymfarm beside lym is not found", "err", err)
+	}
 	err = farmlisten.Run(ctx, farmlisten.Options{
 		Addr:      cfg.Farm.Listen,
 		Token:     token,
@@ -163,8 +167,9 @@ func runFarmListen(ctx context.Context, out io.Writer, candidates []string) int 
 			}
 			return own
 		},
-		Paths:    farmPaths(location),
-		Binaries: farmServerBinDir(location),
+		Paths:      farmPaths(location),
+		Binaries:   farmServerBinDir(location),
+		FarmBinary: farmBinary,
 		Register: func() error {
 			return runproc.Register(fabriclayout.RunProcDir(location.HubPath), runproc.HubOwner, runproc.SelfRecord(runproc.RoleFarmListener))
 		},

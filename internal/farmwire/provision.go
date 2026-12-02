@@ -14,7 +14,8 @@ type Provision struct {
 	Packages []string `json:"packages"`
 }
 
-// ProvisionState is the farm's answer to a Provision: whether the caller's runs may be granted.
+// ProvisionState is the farm's answer to a Provision, or to a caller of another build.
+// It says whether the caller's runs may be granted.
 type ProvisionState struct {
 	// Ready says the farm holds what the Provision named, so it grants the caller's leases.
 	Ready bool `json:"ready"`

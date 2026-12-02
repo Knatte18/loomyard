@@ -25,6 +25,11 @@ const (
 	ProbeBinaryExit = 5
 )
 
+// SwappedFlag is the serve mode's flag with which a farm server restarts as the binary an update put in place.
+// A server started with it reads no pairing and serves the stored ones.
+// A server of one build passes it to a server of another, so it never changes in a later build.
+const SwappedFlag = "-swapped"
+
 // BootstrapRequest opens the one line a start script sends the listener's address to fetch a farm server binary.
 // The binary's SHA-256 in hex and a newline follow it.
 // The listener answers with the binary's bytes and then closes the connection.
