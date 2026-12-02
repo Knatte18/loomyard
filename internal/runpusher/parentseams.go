@@ -4,7 +4,9 @@
 package runpusher
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -51,6 +53,20 @@ func beamPair(t Target) bool {
 		}
 	}
 	return false
+}
+
+// landingSettled reports whether the run's board entry is done or gone and origin's parent of t already holds tip.
+// Such a landing needs no push and no done write.
+func landingSettled(t Target, run, tip string) (bool, error) {
+	tasks, err := boardengine.ReadTasks(fabriclayout.BoardDir(t.Location.HubPath))
+	if err != nil {
+		return false, err
+	}
+	at := slices.IndexFunc(tasks, func(task boardengine.Task) bool { return task.Slug == run })
+	if at >= 0 && (tasks[at].Status == nil || *tasks[at].Status != boardengine.StatusDone) {
+		return false, nil
+	}
+	return parentSeams(t).OriginHolds(tip)
 }
 
 // pairOf returns the location of the run's pair.
@@ -219,7 +235,11 @@ func parentSeams(t Target) ParentDeps {
 				return err
 			}
 			done := boardengine.StatusDone
-			return board.SetStatusPushed(run, &done)
+			// A board sync prunes only a done entry, so an entry gone from the board was settled already.
+			if err := board.SetStatusPushed(run, &done); err != nil && !errors.Is(err, boardengine.ErrTaskNotFound) {
+				return err
+			}
+			return nil
 		},
 		WakePair: func(run string) error {
 			pair, standing, err := pairOf(hubPath, run)

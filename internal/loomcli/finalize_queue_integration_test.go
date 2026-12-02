@@ -1128,6 +1128,7 @@ func TestFinalizeQueue_LandsABatch(t *testing.T) {
 		q := newQueueHub(t, "one", "two")
 		entry := q.join("two", true)
 		gitkit.CommitFile(t, q.h.PairRecordsSibling("two"), "later.txt", "later\n", "records after the join")
+		q.addRun("other", "", false)
 		standing := pushledger.Landing{Run: "other", Tip: q.primeHead(), ParentBranch: q.branch, At: time.Now()}
 		if err := runpusher.RecordLanding(runpusher.LandingTarget(q.h.Location), standing, time.Now()); err != nil {
 			t.Fatalf("RecordLanding: %v", err)

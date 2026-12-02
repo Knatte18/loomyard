@@ -37,6 +37,7 @@
 // The board's pause read is the pause gate's, so its pusher yields to a pause that covers the hub.
 // An owed push doubles the interval up to the ceiling, and a push that lands returns it to the base.
 // No owed push posts a notice.
+// Owed attempts that fail in a row with one cause are logged at Warn with it once they repeat, so a stuck retry shows.
 // A refused push, a hand-over, a pause and a guard stop end the pusher; the next commit, tick or resume starts it again.
 // A commit made while the pusher exits is pushed by it or by the pusher that commit started.
 //
@@ -52,8 +53,11 @@
 // Runs land on the prime's code branch and on a beam pair's code branch.
 // The target of the first is the landing target, and the target of the second is the beam pair's own.
 // RecordLanding adds a landing to that target's entry.
+// It records nothing when origin's parent already holds the tip and the run's board entry is done or gone.
 // A parent pass brings the owners up from origin and records again a landing the ledger lost.
 // It then settles each landing origin's parent holds, with the run's done write.
+// A run whose board entry is gone, as a board sync prunes a done one, counts as done.
+// A landing whose settle fails is left for a later pass and holds back no push of the others.
 // It drops a landing whose work origin holds under another commit.
 // The reset and the hand-over a landing leaves owing are made again on every pass until they succeed.
 // It pushes the newest tip nothing holds back, and never a commit the parent no longer holds.

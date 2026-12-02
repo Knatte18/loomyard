@@ -93,6 +93,29 @@ func (f *parentFixture) addRun(slug, parent string, beam bool) {
 	}
 }
 
+// prune removes the board entry of slug, as a board sync prunes a done one, and pushes the board.
+func (f *parentFixture) prune(slug string) {
+	f.t.Helper()
+	board := f.board()
+	if err := board.RemoveTask(slug); err != nil {
+		f.t.Fatalf("remove the board entry %s: %v", slug, err)
+	}
+	if err := board.PusherSync(); err != nil {
+		f.t.Fatalf("push the board: %v", err)
+	}
+}
+
+// makeBoardOriginRefusePushes installs a pre-receive hook on the board's origin that rejects every push.
+// Fetches from it, and so the board's pulls, still succeed.
+func (f *parentFixture) makeBoardOriginRefusePushes() {
+	f.t.Helper()
+	url := strings.TrimSpace(gitkit.Git(f.t, f.h.BoardDir(), "config", "--get", "remote.origin.url"))
+	hook := filepath.Join(url, "hooks", "pre-receive")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\necho 'pushes are refused' >&2\nexit 1\n"), 0o755); err != nil {
+		f.t.Fatalf("write the pre-receive hook: %v", err)
+	}
+}
+
 func (f *parentFixture) setOwners(request boardengine.OwnerRequest) {
 	f.t.Helper()
 	if _, err := boardengine.SetOwners(f.h.BoardDir(), request); err != nil {
@@ -704,4 +727,142 @@ func TestParentPush(t *testing.T) {
 			t.Errorf("origin tip = %s, done = %v; want nothing pushed and no done write", got, f.done("one"))
 		}
 	})
+
+	t.Run("ALandingOnOriginWhoseEntryWasPrunedIsSettled", func(t *testing.T) {
+		t.Parallel()
+		f := newParentFixture(t)
+		f.addRun("one", "", false)
+		target := runpusher.LandingTarget(f.h.Location)
+		f.land("one", target)
+		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
+		f.prune("one")
+
+		f.pass(target)
+
+		if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != 0 {
+			t.Errorf("landings = %+v; want the pruned run's landing settled", landings)
+		}
+		f.requireRefusal()
+	})
+
+	t.Run("AFailedDoneWriteHoldsBackNoPushOfALaterLanding", func(t *testing.T) {
+		t.Parallel()
+		f := newParentFixture(t)
+		f.addRun("one", "", false)
+		f.addRun("two", "", false)
+		target := runpusher.LandingTarget(f.h.Location)
+		f.land("one", target)
+		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
+		tip, _ := f.land("two", target)
+		deps := f.deps(target)
+		doneWrite := deps.Parent.DoneWrite
+		deps.Parent.DoneWrite = func(run string) error {
+			if run == "one" {
+				return errors.New("the board is busy")
+			}
+			return doneWrite(run)
+		}
+		if err := markPushNow(deps, target); err != nil {
+			t.Fatalf("mark the push now: %v", err)
+		}
+
+		if err := runpusher.Run(context.Background(), target, deps); !errors.Is(err, errPassWaits) {
+			t.Fatalf("Run() = %v; want the wait before the owed done write is made again", err)
+		}
+
+		landings := f.entry(pushledger.LandingKey).Landings
+		if got := f.originTip(f.branch); got != tip || !f.done("two") || len(landings) != 1 || landings[0].Run != "one" {
+			t.Errorf("origin tip = %s, two done = %v, landings = %+v; want %s pushed, two done and one's landing standing",
+				got, f.done("two"), landings, tip)
+		}
+		// Only an owed result doubles the interval; a landed push writes the base of one minute.
+		if got := f.entry(pushledger.LandingKey).IntervalS; got != 120 {
+			t.Errorf("interval after the pass = %ds; want 120s, the base doubled for the owed done write", got)
+		}
+	})
+
+	t.Run("ALandingOnOriginWithItsDoneWriteFailedIsNotPushedBehindOrigin", func(t *testing.T) {
+		t.Parallel()
+		f := newParentFixture(t)
+		f.addRun("one", "", false)
+		target := runpusher.LandingTarget(f.h.Location)
+		f.land("one", target)
+		gitkit.Git(t, f.h.PrimeWorktree(), "push", "-q")
+		f.makeBoardOriginRefusePushes()
+		f.landUnderAnotherCommit("elsewhere", f.branch)
+		ahead := f.originTip(f.branch)
+
+		f.pass(target)
+
+		landings := f.entry(pushledger.LandingKey).Landings
+		if got := f.originTip(f.branch); got != ahead || len(landings) != 1 || landings[0].Run != "one" {
+			t.Errorf("origin tip = %s, landings = %+v; want %s kept and one's landing standing", got, landings, ahead)
+		}
+		records, err := fabricengine.ListFailedPushes(f.h.Path)
+		if err != nil {
+			t.Fatalf("ListFailedPushes: %v", err)
+		}
+		if codeRecords := slices.DeleteFunc(records, func(r fabriclayout.FailedPush) bool { return r.Repo != fabriclayout.RepoCode }); len(codeRecords) != 0 {
+			t.Errorf("failed code-push records = %+v; want none, since no push behind origin is made", codeRecords)
+		}
+	})
+
+	t.Run("ADoneWriteThatFailsOtherThanForAMissingEntryReturnsTheError", func(t *testing.T) {
+		t.Parallel()
+		f := newParentFixture(t)
+		f.addRun("one", "", false)
+		target := runpusher.LandingTarget(f.h.Location)
+		f.makeBoardOriginRefusePushes()
+
+		err := f.deps(target).Parent.DoneWrite("one")
+
+		if err == nil || errors.Is(err, boardengine.ErrTaskNotFound) {
+			t.Errorf("DoneWrite(one) = %v; want an error that is no missing entry", err)
+		}
+	})
+
+	settledAgain := []struct {
+		name         string
+		prune        bool
+		offOrigin    bool
+		wantLandings int
+	}{
+		{"ALandingRecordedAgainAfterItsDoneWriteRecordsNothing", false, false, 0},
+		{"ALandingRecordedAgainAfterItsEntryWasPrunedRecordsNothing", true, false, 0},
+		{"ALandingOfADoneRunOriginLacksIsRecorded", false, true, 1},
+	}
+	for _, tt := range settledAgain {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newParentFixture(t)
+			f.addRun("one", "", false)
+			target := runpusher.LandingTarget(f.h.Location)
+			var tip string
+			if tt.offOrigin {
+				tip = f.merge("one", f.h.PrimeWorktree())
+				done := boardengine.StatusDone
+				if err := f.board().SetStatusPushed("one", &done); err != nil {
+					t.Fatalf("mark one done: %v", err)
+				}
+			} else {
+				tip, _ = f.land("one", target)
+				f.pass(target)
+				if !f.done("one") {
+					t.Fatalf("one done = false after the pass; want the landing settled")
+				}
+			}
+			if tt.prune {
+				f.prune("one")
+			}
+
+			landing := pushledger.Landing{Run: "one", Tip: tip, ParentBranch: f.branch, At: time.Now()}
+			if err := runpusher.RecordLanding(target, landing, time.Now()); err != nil {
+				t.Fatalf("RecordLanding: %v", err)
+			}
+
+			if landings := f.entry(pushledger.LandingKey).Landings; len(landings) != tt.wantLandings {
+				t.Errorf("landings = %+v; want %d", landings, tt.wantLandings)
+			}
+		})
+	}
 }

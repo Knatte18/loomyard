@@ -10,6 +10,7 @@ package boardengine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -808,15 +809,17 @@ func (s *Store) removeEntry(selector any, stripDependencies bool) error {
 	return nil
 }
 
+// ErrTaskNotFound is wrapped by a status write that names an entry the board does not hold, such as one a sync pruned.
+var ErrTaskNotFound = errors.New("task not found")
+
 // SetStatus sets or clears the status field of the entry that selector identifies.
 // The selector is a slug string, a numeric id or a Handle.
 // A status that is not a run status also clears the entry's ahead_of.
-// It returns an error when no entry matches.
+// It returns an error wrapping ErrTaskNotFound when no entry matches.
 func (s *Store) SetStatus(selector any, status *string) error {
 	i, found := s.index(selector)
 	if !found {
-		// An error, so callers get clear feedback instead of a silent no-op.
-		return fmt.Errorf("task not found: %v", selector)
+		return fmt.Errorf("%w: %v", ErrTaskNotFound, selector)
 	}
 	incoming := s.tasks[i]
 	incoming.Status = status

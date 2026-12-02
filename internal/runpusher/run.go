@@ -24,7 +24,31 @@ const (
 	defaultCeiling = 5 * time.Minute
 	// markWakeFloor is the least time from a wait's start to an early wake.
 	markWakeFloor = time.Second
+	// owedRepeatsLogged is the count of owed attempts in a row failing with one cause from which each is logged.
+	owedRepeatsLogged = 3
 )
+
+// owedStreak counts the owed attempts in a row that failed with one cause, so a retry stuck on it shows in the log.
+type owedStreak struct {
+	cause string
+	count int
+}
+
+// note counts the result of one attempt, a landed push or an owed failure.
+// It logs pushErr at Warn once owedRepeatsLogged attempts in a row failed with its cause.
+func (s *owedStreak) note(key pushledger.Key, pushErr error) {
+	if pushErr == nil {
+		*s = owedStreak{}
+		return
+	}
+	if cause := pushErr.Error(); cause != s.cause {
+		*s = owedStreak{cause: cause}
+	}
+	s.count++
+	if s.count >= owedRepeatsLogged {
+		logger.Warn("runpusher: an owed push keeps failing with one cause", "target", key, "attempts", s.count, "error", pushErr)
+	}
+}
 
 // errPauseCovers ends an attempt before the guard and the push, since a pause covers the run.
 var errPauseCovers = errors.New("runpusher: a pause covers the run")
@@ -178,7 +202,8 @@ func waitForPushNow(hubPath string, key pushledger.Key) func(context.Context, ti
 // A pause covering the run ends the pusher before the guard and the push.
 // A guard stop returns its error, pushing nothing.
 // A failure deps.Owed does not read as owed returns, a refused push and a hand-over among them.
-// An owed push is retried after an interval that doubles up to the ceiling, quietly.
+// An owed push is retried quietly after an interval that doubles up to the ceiling.
+// Once a few attempts in a row fail with one cause, each further such attempt is logged at Warn with it.
 // Once level it releases the lock and reads again.
 // A commit made while it exits is pushed by it or by that commit's pusher.
 func Run(ctx context.Context, t Target, deps Deps) error {
@@ -213,6 +238,7 @@ func Run(ctx context.Context, t Target, deps Deps) error {
 // It reports stopped when a condition, the pause or the guard ended the pass, and the failure of a push or a read as err.
 func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, err error) {
 	onMark := false
+	var streak owedStreak
 	for {
 		if err := ctx.Err(); err != nil {
 			return true, err
@@ -262,6 +288,7 @@ func pushUntilLevel(ctx context.Context, t Target, deps Deps) (stopped bool, err
 		if pushErr != nil && !deps.Owed(pushErr) {
 			return true, pushErr
 		}
+		streak.note(deps.Key, pushErr)
 
 		onMark = false
 		if pushErr == nil && deps.Key == pushledger.LandingKey {

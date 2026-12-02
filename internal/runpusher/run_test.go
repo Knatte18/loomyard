@@ -5,13 +5,16 @@ package runpusher_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/runpusher"
+	"github.com/Knatte18/loomyard/internal/testkit/logcapture"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -339,6 +342,42 @@ func TestRun(t *testing.T) {
 			}
 			if tt.check != nil {
 				tt.check(t, f)
+			}
+		})
+	}
+}
+
+// TestRun_LogsAnOwedCauseThatRepeats covers the log line of owed attempts in a row that fail with one cause.
+// It is not parallel, since it points the process-wide logger at its own buffer.
+func TestRun_LogsAnOwedCauseThatRepeats(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	unreachable := fmt.Errorf("%w: origin unreachable", errOwed)
+	lockHeld := fmt.Errorf("%w: lock held", errOwed)
+	tests := []struct {
+		name       string
+		pushErrs   []error
+		wantLogged bool
+	}{
+		{"TwoFailuresWithOneCauseStayQuiet", []error{unreachable, unreachable}, false},
+		{"ThreeFailuresWithOneCauseAreLogged", []error{unreachable, unreachable, unreachable}, true},
+		{"ThreeFailuresWithChangingCausesStayQuiet", []error{unreachable, lockHeld, unreachable}, false},
+		{"ALandedPushEndsTheStreak", []error{unreachable, unreachable, nil, unreachable}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := logcapture.Capture(t)
+			f := &runFake{hub: t.TempDir(), now: fakeStart, ahead: aheadTimes(len(tt.pushErrs)), pushErrs: tt.pushErrs}
+			target := runpusher.Target{Location: &lymcwd.Location{HubPath: f.hub, WorktreeName: "wt"}}
+
+			if err := runpusher.Run(context.Background(), target, f.deps(false)); err != nil {
+				t.Fatalf("Run() = %v; want nil", err)
+			}
+
+			got := logs.String()
+			logged := strings.Contains(got, "an owed push keeps failing") && strings.Contains(got, "origin unreachable")
+			if logged != tt.wantLogged {
+				t.Errorf("logged the repeated cause = %v; want %v, log:\n%s", logged, tt.wantLogged, got)
 			}
 		})
 	}

@@ -244,6 +244,7 @@ func (b *Board) SetStatus(idOrSlug any, status *string) error {
 // SetStatusPushed sets or clears the status of the task slug names and pushes the change before it returns.
 // It brings the Bolt up to date with origin first, then commits the write and waits for the push, and it spawns no sync.
 // A landing's done mark takes this path, since the run acts on a status only once origin holds it.
+// An entry the board does not hold returns an error wrapping ErrTaskNotFound.
 // An unreachable origin returns an error wrapping ErrOwnerOriginUnreachable; a push that failed leaves the commit local.
 // BOARD_SKIP_GIT writes board.json with no pull, commit or push, and BOARD_SKIP_PUSH commits with no pull or push.
 func (b *Board) SetStatusPushed(slug string, status *string) error {

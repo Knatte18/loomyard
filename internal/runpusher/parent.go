@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 )
 
@@ -62,7 +63,7 @@ type ParentDeps struct {
 	HoldPair func(run, records string) error
 	// HandOver hands the run over to the machine that owns it.
 	HandOver func(run, owner string) error
-	// DoneWrite marks the run's board entry done and pushes the board.
+	// DoneWrite marks the run's board entry done and pushes the board; an entry the board no longer holds counts as done.
 	DoneWrite func(run string) error
 	// WakePair asks the run's pair target to push now.
 	WakePair func(run string) error
@@ -250,17 +251,18 @@ func refreshTips(t Target, deps Deps) error {
 
 // settleOnOrigin settles, oldest first, every landing whose tip origin's parent holds:
 // a run of this machine is marked done, and any other is left owing its hand-over with its records held.
-func settleOnOrigin(t Target, deps Deps) error {
+// unsettled joins the failed owner reads and done writes of the landings left for a later pass.
+func settleOnOrigin(t Target, deps Deps) (unsettled, err error) {
 	p := deps.Parent
 	landings, err := orderedLandings(deps)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var pending []error
 	for _, landing := range landings {
 		holds, err := p.OriginHolds(landing.Tip)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !holds {
 			continue
@@ -272,39 +274,36 @@ func settleOnOrigin(t Target, deps Deps) error {
 		}
 		if owner != "" {
 			if err := p.HoldPair(landing.Run, landing.RecordsCommit); err != nil {
-				return err
+				return nil, err
 			}
 			err := updateEntry(t, deps, func(entry *pushledger.Entry) {
 				entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
 				oweHandOver(entry, landing.Run, owner)
 			})
 			if err != nil {
-				return err
+				return nil, err
 			}
 			// The landing is settled however it reached origin; a later pass records again any cause that still stands.
 			if err := clearUnlessDropped(deps); err != nil {
-				return err
+				return nil, err
 			}
 			continue
 		}
 		if err := p.DoneWrite(landing.Run); err != nil {
-			pending = append(pending, err)
+			pending = append(pending, fmt.Errorf("mark run %s done: %w", landing.Run, err))
 			continue
 		}
 		if err := removeLanding(t, deps, landing.Run); err != nil {
-			return err
+			return nil, err
 		}
 		if err := p.WakePair(landing.Run); err != nil {
-			return err
+			return nil, err
 		}
 		if err := clearUnlessDropped(deps); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	if len(pending) > 0 {
-		return owed(errors.Join(pending...))
-	}
-	return nil
+	return errors.Join(pending...), nil
 }
 
 func oweHandOver(entry *pushledger.Entry, run, owner string) {
@@ -323,6 +322,14 @@ func dropLandedElsewhere(t Target, deps Deps) error {
 		return err
 	}
 	for _, landing := range slices.Backward(landings) {
+		// A landing whose tip origin holds waits on its settle, and its work under that tip is no other commit's.
+		onOrigin, err := p.OriginHolds(landing.Tip)
+		if err != nil {
+			return err
+		}
+		if onOrigin {
+			continue
+		}
 		under, err := p.WorkUnderOtherCommit(landing.Run)
 		if err != nil {
 			return err
@@ -423,31 +430,23 @@ func droppedRefusal(p ParentDeps, run, commit string) (reason, wayForward string
 
 // settleLandings fetches the parent and then settles and drops the landings origin already answers.
 // It also makes the steps those still owe.
-func settleLandings(t Target, deps Deps) (refusal, error) {
+// unsettled joins the failures of the landings origin holds that are left for a later pass; they hold back no push.
+func settleLandings(t Target, deps Deps) (held refusal, unsettled, err error) {
 	if err := deps.Parent.Fetch(); err != nil {
-		return refusal{}, owed(err)
+		return refusal{}, nil, owed(err)
 	}
 	if err := refreshTips(t, deps); err != nil {
-		return refusal{}, err
+		return refusal{}, nil, err
 	}
-	if err := settleOnOrigin(t, deps); err != nil {
-		return refusal{}, err
+	unsettled, err = settleOnOrigin(t, deps)
+	if err != nil {
+		return refusal{}, nil, err
 	}
 	if err := dropLandedElsewhere(t, deps); err != nil {
-		return refusal{}, err
+		return refusal{}, nil, err
 	}
-	return payOwedSteps(t, deps)
-}
-
-// removedFromParent reports whether neither the parent's head nor origin holds the landing commit tip.
-// A rebase or reset of the parent that dropped the commit leaves it so.
-func removedFromParent(p ParentDeps, tip string) (bool, error) {
-	carried, err := p.Carries("", tip)
-	if err != nil || carried {
-		return false, err
-	}
-	holds, err := p.OriginHolds(tip)
-	return !holds && err == nil, err
+	held, err = payOwedSteps(t, deps)
+	return held, unsettled, err
 }
 
 // blocker is a commit no parent push may carry, with why and the way forward.
@@ -557,12 +556,20 @@ func pushParent(t Target, deps Deps) (held refusal, pushed bool, err error) {
 
 	allowed, wholeHeld := "", false
 	for _, landing := range landings {
-		removed, err := removedFromParent(p, landing.Tip)
+		onOrigin, err := p.OriginHolds(landing.Tip)
+		if err != nil {
+			return held, false, err
+		}
+		// A landing origin holds waits on its settle alone, and a push of its tip behind origin's would be refused.
+		if onOrigin {
+			continue
+		}
+		carried, err := p.Carries("", landing.Tip)
 		if err != nil {
 			return held, false, err
 		}
 		// A push by SHA would put a commit the parent no longer holds onto origin.
-		if removed {
+		if !carried {
 			held.add(fmt.Sprintf("landing commit %s of run %s was removed from the parent", landing.Tip, landing.Run),
 				fmt.Sprintf("run `git merge --no-ff %s` in the parent's worktree, then run %s", landing.Tip, p.PushStep))
 			continue
@@ -626,6 +633,7 @@ func hasParentWork(deps Deps) (bool, error) {
 // pushed reports whether the parent branch was pushed.
 // A held-back push records its refusal and returns errParentRefused;
 // a step to retry returns an error wrapping errParentOwed, or the push's own owed failure.
+// A landing left unsettled holds back no push of the others, and its retry is returned once the pass pushed.
 func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -633,7 +641,7 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 	if err := prepareParent(t, deps); err != nil {
 		return false, err
 	}
-	held, err := settleLandings(t, deps)
+	held, unsettled, err := settleLandings(t, deps)
 	if err != nil {
 		return false, err
 	}
@@ -642,28 +650,31 @@ func settleParent(ctx context.Context, t Target, deps Deps) (pushed bool, err er
 		return false, err
 	}
 	if pushed {
-		again, err := settleLandings(t, deps)
+		// The second settle reads every owed step again, so what the first one held or left unsettled is stale.
+		held, unsettled, err = settleLandings(t, deps)
 		if err != nil {
 			return true, err
 		}
-		// The second settle reads every owed step again, so what the first one held is stale.
-		held = again
 	}
 	for i, reason := range pushHeld.reasons {
 		held.add(reason, pushHeld.waysForward[i])
 	}
-	if !held.standing() {
-		return pushed, nil
+	if held.standing() {
+		if err := held.record(deps.Parent); err != nil {
+			return pushed, err
+		}
+		return pushed, errParentRefused
 	}
-	if err := held.record(deps.Parent); err != nil {
-		return pushed, err
+	if unsettled != nil {
+		return pushed, owed(unsettled)
 	}
-	return pushed, errParentRefused
+	return pushed, nil
 }
 
 // SettleRefused settles and drops the landings of a refused parent target and pushes nothing,
 // so a way forward a hand ran clears the refusal.
 // It also clears a refusal over unrecorded landing commits once each is recorded or gone.
+// A landing left unsettled returns an error wrapping errParentOwed only while the refusal stands and is recorded.
 // A target with no parent seams is left alone.
 func SettleRefused(ctx context.Context, t Target, deps Deps) error {
 	if deps.Parent.Fetch == nil {
@@ -675,14 +686,17 @@ func SettleRefused(ctx context.Context, t Target, deps Deps) error {
 	if err := prepareParent(t, deps); err != nil {
 		return err
 	}
-	held, err := settleLandings(t, deps)
+	held, unsettled, err := settleLandings(t, deps)
 	if err != nil {
 		return err
 	}
-	if held.standing() {
-		return held.record(deps.Parent)
+	if !held.standing() {
+		return clearRecordedGap(deps)
 	}
-	return clearRecordedGap(deps)
+	if err := held.record(deps.Parent); err != nil || unsettled == nil {
+		return err
+	}
+	return owed(unsettled)
 }
 
 // clearRecordedGap clears a held-back record whose every reason is a landing commit since recorded or removed.
@@ -715,9 +729,21 @@ func clearRecordedGap(deps Deps) error {
 
 // RecordLanding adds landing to the entry of the parent target with the push-now mark, and starts or wakes its pusher.
 // A landing of a run already recorded replaces it.
+// A landing is settled and records nothing when origin's parent already holds its tip.
+// That applies only to a run whose board entry is done or gone.
+// A failed read of that is logged and the landing recorded.
 // A pusher that does not start is logged, since the next tick starts it.
 func RecordLanding(parent Target, landing pushledger.Landing, now time.Time) error {
-	err := pushledger.Update(parent.Location.HubPath, ledgerKey(parent), now, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
+	settled, err := landingSettled(parent, landing.Run, landing.Tip)
+	if err != nil {
+		logger.Warn("runpusher: could not tell whether the landing is settled already, so it is recorded",
+			"run", landing.Run, "tip", landing.Tip, "error", err)
+	}
+	if settled {
+		logger.Info("runpusher: the landing is settled already, so it is not recorded", "run", landing.Run, "tip", landing.Tip)
+		return nil
+	}
+	err = pushledger.Update(parent.Location.HubPath, ledgerKey(parent), now, func(entry pushledger.Entry, _ bool) (pushledger.Entry, bool, error) {
 		entry.Landings = slices.DeleteFunc(entry.Landings, func(l pushledger.Landing) bool { return l.Run == landing.Run })
 		entry.Landings = append(entry.Landings, landing)
 		delete(entry.Dropped, landing.Run)
