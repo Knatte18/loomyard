@@ -28,6 +28,9 @@ type BeamModes struct {
 	Beams map[string]BeamMode
 	// Hub holds the settings the hub holds once for every beam.
 	Hub HubSettings
+	// Accounts holds the account each task and note uses, by slug, as its account cell shows it.
+	// An entry it lacks shows the account its own entry names.
+	Accounts map[string]ListedAccount
 }
 
 // BeamMode is how one beam, or the root, runs its members.
@@ -45,6 +48,9 @@ type BeamMode struct {
 	// An older build's account number 1 to 26 stays in decimal and reads as the letter at that position.
 	// An older build's `default` reads as auto.
 	Account SettingValue
+	// TaskAccount is the account the tasks directly below the root or the beam run under:
+	// the nearest beam.task_account, else the nearest beam.account, in Account's forms.
+	TaskAccount SettingValue
 	// ParentBranch is the branch the beam lands on.
 	// It is empty when the beam's origin record is not on this machine or did not read.
 	ParentBranch string
@@ -56,7 +62,7 @@ type BeamMode struct {
 
 // settings returns the mode's settings in the order the board files show them, the order of settingLabels.
 func (m BeamMode) settings() []SettingValue {
-	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account}
+	return []SettingValue{m.Autonomy, m.PullRequest, m.WindowPlacement, m.MaxRuns, m.Account, m.TaskAccount}
 }
 
 // HubSettings are the settings the hub holds once for every beam, as read on this machine.
@@ -175,6 +181,7 @@ const (
 	windowLabel          = "Window"
 	maxRunsLabel         = "Max runs"
 	accountLabel         = "Account"
+	taskAccountLabel     = "Tasks' account"
 	parentBranchLabel    = "Parent branch"
 	beamPRLabel          = "Beam PR"
 	gateSlotsLabel       = "Gate slots"
@@ -197,7 +204,7 @@ const (
 const resetTimeLayout = "Jan 2 15:04 UTC"
 
 // settingLabels label a BeamMode's settings, in the order its settings method returns them.
-var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel, accountLabel}
+var settingLabels = []string{autonomyLabel, pullRequestLabel, windowLabel, maxRunsLabel, accountLabel, taskAccountLabel}
 
 // settingsHeading is the heading of the README's Settings section.
 const settingsHeading = "Settings"

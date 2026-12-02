@@ -58,7 +58,8 @@ func (b *Board) checkExpected(loaded []Task, primeOwner string) error {
 		return fmt.Errorf("slug %q is taken by a project, so nothing was written: way forward: pick another slug", slug)
 	}
 
-	view, err := buildView(loaded, withMissingRecordsUndiscussed(b.boardPath, loaded), primeOwner, b.out, b.now())
+	modes := readBeamModes(b.boardPath, loaded, b.out)
+	view, err := buildView(loaded, withMissingRecordsUndiscussed(b.boardPath, loaded), primeOwner, b.out, b.now(), modes)
 	if err != nil {
 		return fmt.Errorf("project entry %q for the stale refusal: %w", slug, err)
 	}

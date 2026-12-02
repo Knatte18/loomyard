@@ -35,6 +35,8 @@ const (
 	AutonomyKey = beamsetting.AutonomyKey
 	// AccountKey decides the Claude account a worktree's sessions run under.
 	AccountKey = beamsetting.AccountKey
+	// TaskAccountKey decides the Claude account the tasks below the prime or a beam run under, apart from its orch's.
+	TaskAccountKey = beamsetting.TaskAccountKey
 )
 
 // AutonomyLevel is a beam.autonomy level: how far the orch settles the halts of a task's runs without the operator.
@@ -161,6 +163,7 @@ func ConfigSpec() configengine.Spec {
 			PlanAheadKey:             configengine.CategoryNone,
 			GateHostKey:              configengine.CategoryNone,
 			AccountKey:               configengine.CategoryNone,
+			TaskAccountKey:           configengine.CategoryNone,
 			"adopt_fix_tries":        configengine.CategoryNone,
 			gateHoldFactorKey:        configengine.CategoryNone,
 			gateHoldMinKey:           configengine.CategoryNone,
@@ -184,6 +187,7 @@ func ConfigSpec() configengine.Spec {
 // beam.gate_host takes auto, local or farm, and beam.account takes auto or a letter A to Z.
 // beam.account also takes an older build's default, which reads as auto.
 // An older build's account number 1 to 26 reads as the letter at that position.
+// beam.task_account takes what beam.account takes, or "" to leave the tasks on beam.account.
 // A write the per-task lookup would refuse is therefore refused when it is made.
 // A per-task value that only the hub's default file holds is not checked:
 // no task takes a value from that file, and the hub reconcile reports it with the file to move it to.
@@ -289,8 +293,12 @@ func CheckLocalValues(document []byte) error {
 // The engine reads that text as the letter at that position.
 // It counts as listed even while the hub's list lacks the letter.
 // A larger number has no letter and is refused.
+// beam.task_account takes the same, and "" too, answered as "", which sets nothing.
 func checkTaskSetting(key string, value any, where string, local bool) (string, error) {
-	if key == AccountKey {
+	if key == TaskAccountKey && value == "" {
+		return "", nil
+	}
+	if key == AccountKey || key == TaskAccountKey {
 		text, isText := value.(string)
 		if number, isInt := value.(int); isInt {
 			text, isText = strconv.Itoa(number), true

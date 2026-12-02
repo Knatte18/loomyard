@@ -281,6 +281,7 @@ func TestNewTask(t *testing.T) {
 
 // TestNewTask_PlainProjectRunSettings pins which run_settings a plain project takes: the per-task beam keys alone.
 // A refusal of any other key names the project, the key and the per-task keys.
+// beam.task_account is refused naming the beam.yaml that sets it instead.
 func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -290,11 +291,15 @@ func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 		settings map[string]any
 		// offending is the text naming what is refused, empty for settings the project takes.
 		offending string
+		// wayForward is the text the refusal's way forward holds in place of the per-task keys, empty for those keys.
+		wayForward string
 	}{
-		{"APerTaskBeamKeyIsTaken", map[string]any{"beam": map[string]any{"autonomy": true}}, ""},
-		{"ABeamKeyThatIsNoPerTaskKeyIsRefused", map[string]any{"beam": map[string]any{"max_runs": 2}}, "beam.max_runs"},
-		{"AnotherModuleIsRefused", map[string]any{"loom": map[string]any{"autonomy": true}}, `for "loom"`},
-		{"TheAccountIsRefused", map[string]any{"beam": map[string]any{"account": "2"}}, "beam.account"},
+		{"APerTaskBeamKeyIsTaken", map[string]any{"beam": map[string]any{"autonomy": true}}, "", ""},
+		{"ABeamKeyThatIsNoPerTaskKeyIsRefused", map[string]any{"beam": map[string]any{"max_runs": 2}}, "beam.max_runs", ""},
+		{"AnotherModuleIsRefused", map[string]any{"loom": map[string]any{"autonomy": true}}, `for "loom"`, ""},
+		{"TheAccountIsRefused", map[string]any{"beam": map[string]any{"account": "2"}}, "beam.account", ""},
+		{"TheTasksAccountIsRefused", map[string]any{"beam": map[string]any{"task_account": "B"}}, "beam.task_account",
+			"lym config beam --set task_account=<value>"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -310,7 +315,11 @@ func TestNewTask_PlainProjectRunSettings(t *testing.T) {
 			if err == nil {
 				t.Fatalf("NewTask(%v) error = nil; want a refusal", tt.settings)
 			}
-			for _, want := range append([]string{`"grp"`, tt.offending}, perTaskKeys...) {
+			wants := append([]string{`"grp"`, tt.offending}, perTaskKeys...)
+			if tt.wayForward != "" {
+				wants = []string{`"grp"`, tt.offending, tt.wayForward}
+			}
+			for _, want := range wants {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("NewTask(%v) error = %q; want it to contain %q", tt.settings, err, want)
 				}

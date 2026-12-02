@@ -72,7 +72,9 @@
 // TaskSettingChainFromBoard builds it from entries a caller already read.
 //
 // BeamModes is the board's settings reader.
-// It reads beam.autonomy, beam.pull_request, beam.window_placement and beam.account for the root and each beam.
+// For the root and each beam it reads beam.autonomy, beam.pull_request and beam.window_placement.
+// It reads beam.account and beam.task_account for them too.
+// It also reads the account each open task and note uses, through ListedAccounts.
 // It reads them the way their runs do.
 // That read goes through TaskSettingChain and the per-task lookup, and each value carries the place that set it.
 // A window placement of "" reads as this machine's desktop.window_placement.
@@ -99,8 +101,10 @@
 // So a beam reads as one before its pawl run marks the pair.
 // A failed prime read is taken as the prime and a failed beam read as a task, each logged at Warn.
 //
-// EngineWorktree tells an engine its worktree, with a closure that reads `beam.account` through the per-task lookup.
-// The prime reads its own chain and a beam or a task its chain up the board's project links.
+// EngineWorktree tells an engine its worktree.
+// Its closure resolves the worktree's account through the per-task lookup.
+// A task's account is its pin, else the one its chain up the board's project links gives it.
+// The prime's or a beam's orch account is its own beam.account, else the nearest place above's.
 // A task's entry sets it through its account field, and a task's own worktree files never do.
 //
 // Standalone CLIs do not call hubgeom:

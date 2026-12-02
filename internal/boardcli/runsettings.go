@@ -114,7 +114,7 @@ func prepareEntrySettings(b *boardengine.Board, fields map[string]any, strandNam
 		settingsNotice = fmt.Sprintf("the run_settings or profile change of %q applies to the next run's Seed-Child; the running pair takes it through `lym config <module> --layer local --set` in the pair", slug)
 	}
 	if accountChanged && running {
-		accountNotice = fmt.Sprintf("the account change of %q leaves the running worktree on the account it has; `lym claude account set` in the pair moves it", slug)
+		accountNotice = fmt.Sprintf("the account change of %q reaches the running pair at its next Claude launch, and a session already running keeps its account; a pair pinned with `lym claude account set <letter>` keeps its pin until `lym claude account set auto` is run in the pair", slug)
 	}
 	return joinNotices(settingsNotice, accountNotice), nil
 }

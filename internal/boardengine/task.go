@@ -335,6 +335,7 @@ func CheckAccount(value string) error {
 // Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
 // A project carries none of depends_on, profile or priority, and a beam project carries no run_settings.
 // A plain project's run_settings hold only the per-task beam keys other than account.
+// No entry's run_settings hold beam.task_account, which only the prime's and a beam's beam.yaml set.
 // An account takes one of its forms, and a beam project carries none.
 func normalizeTask(t *Task) error {
 	clearEndedRunFacts(t)
@@ -363,6 +364,12 @@ func normalizeTask(t *Task) error {
 	}
 	if err := CheckAccount(t.Account); err != nil {
 		return fmt.Errorf("entry %q: %w", t.Slug, err)
+	}
+	if beam, isMap := t.RunSettings[beamsetting.Module].(map[string]any); isMap {
+		if _, set := beam[beamsetting.TaskAccountKey]; set {
+			return fmt.Errorf("%s %q has run_settings %s.%s, which only the prime's or a beam's beam.yaml sets; way forward: drop it, and set the account of the entry's tasks in its account field, or set %s with `lym config beam --set %s=<value>` in the worktree of the prime or a beam",
+				t.Kind, t.Slug, beamsetting.Module, beamsetting.TaskAccountKey, configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey), beamsetting.TaskAccountKey)
+		}
 	}
 	if t.Kind == KindProject {
 		return checkProjectFields(*t)
@@ -428,9 +435,11 @@ func checkProjectFields(t Task) error {
 }
 
 // checkProjectRunSettings refuses run_settings on a plain project that hold anything but per-task beam keys.
-// The account is no such key: a project keeps it in its account field.
+// The account keys are no such keys: a project keeps its tasks' account in its account field.
 func checkProjectRunSettings(t Task) error {
-	perTaskKeys := slices.DeleteFunc(slices.Clone(beamsetting.TaskKeys()), func(key string) bool { return key == beamsetting.AccountKey })
+	perTaskKeys := slices.DeleteFunc(slices.Clone(beamsetting.TaskKeys()), func(key string) bool {
+		return key == beamsetting.AccountKey || key == beamsetting.TaskAccountKey
+	})
 	for _, module := range slices.Sorted(maps.Keys(t.RunSettings)) {
 		keys, isObject := t.RunSettings[module].(map[string]any)
 		if module != beamsetting.Module || !isObject {

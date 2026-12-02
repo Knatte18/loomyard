@@ -23,12 +23,18 @@ import (
 // ModuleName is the config module name of the profiles file, profiles.yaml.
 const ModuleName = "profiles"
 
-// RefuseAccountSetting refuses keys, the settings of module, that carry beamsetting.AccountKey in the beam module.
+// RefuseAccountSetting refuses keys, the settings of module, that carry an account key in the beam module.
 // An entry holds its account in its own account field, so neither a run profile nor an entry's run settings carries it.
-// The refusal is marked configengine.ErrInvalid and names the entry's account field as the way forward.
+// beam.task_account is set only in the prime's or a beam's beam.yaml.
+// The refusal is marked configengine.ErrInvalid and names the way forward.
 func RefuseAccountSetting(module string, keys map[string]any) error {
 	if module != beamsetting.Module {
 		return nil
+	}
+	if _, carried := keys[beamsetting.TaskAccountKey]; carried {
+		return configengine.MarkInvalid(fmt.Errorf(
+			"key %s is set only in the prime's or a beam's beam.yaml; way forward: drop the key, and set it with `lym config beam --set %s=<value>` in that worktree, or set the entry's account with `lym board upsert`",
+			configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey), beamsetting.TaskAccountKey))
 	}
 	if _, carried := keys[beamsetting.AccountKey]; !carried {
 		return nil

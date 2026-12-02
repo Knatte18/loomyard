@@ -59,10 +59,9 @@
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
 // It shows an entry's project after the labels, as `project <slug>`, then a project's lane, as `lane <lane>`,
-// and each entry's resolved account after that, as `account <value>`.
+// and the account each entry uses after that, as `account <value>`, read by hubgeom.ListedAccounts.
 // The cell is marked `(inherited)` when a place above the entry sets the value.
-// A task's cell may end in `, runs on <n>`, for a task whose worktree is on this machine.
-// It does so when that worktree runs under another account than the value, or under `auto`.
+// An `auto` task whose worktree holds a row on this machine shows the letter its latest session took, as `auto → B`.
 // A beam whose worktree is on another machine stops the lookup,
 // and the cell reads `account unresolved (beam <slug> not on this machine)`.
 // A lookup that fails reads `account not read`.

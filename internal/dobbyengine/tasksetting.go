@@ -1,9 +1,10 @@
 // tasksetting.go alone reads the per-task beam settings, the keys TaskSettingKeys returns.
 // The value is read place by place up the chain the caller tells, nearest first.
 // The first place that sets it decides.
-// A board entry's place reads its worktree's own files, but for beam.account, then the entry's own values.
+// A board entry's place reads its worktree's own files, but for the account keys, then the entry's own values.
 // A beam's and the prime's place read only their worktree's own files.
 // Failing all of those, it is the template's: the prime's value is the hub's, and the hub's default layer takes no part.
+// A task's account and an orch's account each have their own walk over the same chain.
 
 package dobbyengine
 
@@ -26,6 +27,9 @@ type TaskSettingChain struct {
 	// Places are the places the setting is read from, nearest first.
 	// The last is the prime's.
 	Places []TaskSettingPlace
+	// Pin is the account the head task's worktree is pinned to on this machine, "" when it is not pinned.
+	// A pin wins over every place of the chain for the task's account, and is no setting of the orch's.
+	Pin string
 }
 
 // TaskSettingPlace is one place of a TaskSettingChain: a board entry, a beam or the prime.
@@ -35,21 +39,21 @@ type TaskSettingPlace struct {
 	// Anchor is the anchor directory of the place's worktree on this machine, "" when it has none here.
 	Anchor string
 	// Entry marks the place of a task, note or plain project.
-	// Its worktree's own files never set beam.account, and RunSettings and Account are its board entry's values.
+	// Its worktree's own files never set the account keys, and RunSettings and Account are its board entry's values.
 	Entry bool
 	// RunSettings is the entry's run_settings, module name to keys.
 	RunSettings map[string]any
 	// Account is the entry's account field, "" when unset.
 	Account string
 	// Absent marks a beam whose worktree is not on this machine.
-	// The lookup passes it over for every key but beam.account, which it refuses with an *AccountBeamAbsentError.
+	// The lookup passes it over for every key but the two account keys, which it refuses with an *AccountBeamAbsentError.
 	Absent bool
 	// MergeTask marks an entry whose slug names a merge task, the task that merges a beam's parent branch into the beam.
 	// The caller judges the slug, since the merge task's naming belongs to the darn recipe.
 	MergeTask bool
 }
 
-// AccountBeamAbsentError is the refusal of a beam.account lookup that reaches an absent beam.
+// AccountBeamAbsentError is the refusal of a beam.account or beam.task_account lookup that reaches an absent beam.
 // An absent beam is one whose worktree is not on this machine.
 // The value the beam's own files would give is not here to read.
 type AccountBeamAbsentError struct {
@@ -149,16 +153,86 @@ func LookupGateHost(chain TaskSettingChain) (string, error) {
 	return lookupTaskSetting(chain, GateHostKey)
 }
 
-// LookupAccount returns the beam.account a Claude session in the worktree at the chain's head runs under:
+// LookupAccount returns the account a Claude session in the worktree at the chain's head runs under.
+// A head that is a board entry is a task, whose account LookupTaskAccount gives;
+// the prime's or a beam's head is an orch, whose account LookupOrchAccount gives.
+func LookupAccount(chain TaskSettingChain) (value, place string, err error) {
+	if chain.Places[0].Entry {
+		return LookupTaskAccount(chain)
+	}
+	return LookupOrchAccount(chain)
+}
+
+// LookupTaskAccount returns the account the tasks at the chain's head run under:
 // auto, a letter, or an older build's account number from 1 to 26 in plain decimal, which reads as its letter.
 // An older build's default is answered as auto.
-// It also returns the place that set the value: the path of a setting file, the board entry, or beam.yaml's template.
-// A board entry's worktree files never set the value; the entry's account field does.
+// The chain's pin decides first.
+// Then it reads each place, nearest first.
+// A place gives a board entry's account field, or the prime's or a beam's beam.task_account.
+// Absent that, a place gives its beam.account.
+// Failing all of those, the template's beam.account decides.
+// A head that is the prime or a beam answers the account of the tasks directly below it.
+// It also returns the place that set the value: the pin, the path of a setting file, the board entry, or the template.
+// A board entry's worktree files never set the value.
 // A beam whose worktree is not on this machine stops the lookup with an *AccountBeamAbsentError.
 // A value the key does not take is refused, naming the place that set it.
-func LookupAccount(chain TaskSettingChain) (value, place string, err error) {
-	value, _, place, err = lookupWithPlace(chain, AccountKey)
+func LookupTaskAccount(chain TaskSettingChain) (value, place string, err error) {
+	value, _, place, err = lookupAccountWithPlace(chain, true)
 	return value, place, err
+}
+
+// LookupOrchAccount returns the account the orch of the prime or beam at the chain's head runs under:
+// its own beam.account, else the nearest place above's beam.account, else the template's.
+// beam.task_account and board entries' account fields never decide it.
+// The forms, the place returned and the refusals are those of LookupTaskAccount.
+func LookupOrchAccount(chain TaskSettingChain) (value, place string, err error) {
+	value, _, place, err = lookupAccountWithPlace(chain, false)
+	return value, place, err
+}
+
+// pinPlace names a task worktree's pin as the place an account was read from.
+const pinPlace = "the account pin of the task's worktree on this machine"
+
+// lookupAccountWithPlace walks chain for a task's account when forTasks is set, and for an orch's otherwise.
+// It returns what lookupWithPlace returns; a pin answers the head's index.
+func lookupAccountWithPlace(chain TaskSettingChain, forTasks bool) (value string, source int, place string, err error) {
+	if forTasks && chain.Pin != "" {
+		value, err = checkTaskSetting(AccountKey, chain.Pin, pinPlace, false)
+		return value, 0, pinPlace, err
+	}
+	keys := []string{AccountKey}
+	if forTasks {
+		keys = []string{TaskAccountKey, AccountKey}
+	}
+	for index, at := range chain.Places {
+		if at.Absent {
+			head := chain.Places[0]
+			return "", 0, "", &AccountBeamAbsentError{Task: head.Name, TaskIsBeam: !head.Entry, Beam: at.Name}
+		}
+		if at.Entry {
+			if !forTasks || at.Account == "" {
+				continue
+			}
+			where := fmt.Sprintf("the account of the board entry %q", at.Name)
+			value, err = checkTaskSetting(AccountKey, at.Account, where, false)
+			return value, index, where, err
+		}
+		if at.Anchor == "" {
+			continue
+		}
+		for _, key := range keys {
+			value, path, set, err := fileTaskSetting(at.Anchor, key)
+			if err != nil || (set && value != "") {
+				return value, index, path, err
+			}
+		}
+	}
+	var template map[string]any
+	if err := yaml.Unmarshal([]byte(ConfigTemplate()), &template); err != nil {
+		return "", 0, "", fmt.Errorf("decode beam.yaml's template: %w", err)
+	}
+	value, err = checkTaskSetting(AccountKey, template[AccountKey], templatePlace, false)
+	return value, TemplateSource, templatePlace, err
 }
 
 // ownTaskSetting returns the value the files of the one place dirs names set for the per-task key.
@@ -186,8 +260,9 @@ const templatePlace = "beam.yaml's template"
 // It also returns the index into the chain's Places of the place that set the value, or TemplateSource.
 // The places are read in chain order, and the first that sets the key decides.
 // A place reads its worktree's own files, its worktree file and its local file, where it has a worktree here;
-// a board entry's place reads its entry's values after them, and never its files for beam.account.
+// a board entry's place reads its entry's values after them.
 // With none set, the template decides.
+// beam.account answers the account LookupAccount gives, and beam.task_account the one LookupTaskAccount gives.
 // An envsource marker in a file's winning value is expanded the way a load of beam.yaml expands it.
 // beam.autonomy answers "false", "true" or "full".
 // A value the key does not take is refused, naming the place that set it.
@@ -199,15 +274,17 @@ func LookupWithSource(chain TaskSettingChain, key string) (value string, source 
 // lookupWithPlace returns what LookupWithSource returns, and the place that set the value.
 // The place is the path of the setting file, the board entry's field, or templatePlace when the template decides.
 func lookupWithPlace(chain TaskSettingChain, key string) (value string, source int, place string, err error) {
+	switch key {
+	case AccountKey:
+		return lookupAccountWithPlace(chain, chain.Places[0].Entry)
+	case TaskAccountKey:
+		return lookupAccountWithPlace(chain, true)
+	}
 	for index, at := range chain.Places {
 		if at.Absent {
-			if key == AccountKey {
-				head := chain.Places[0]
-				return "", 0, "", &AccountBeamAbsentError{Task: head.Name, TaskIsBeam: !head.Entry, Beam: at.Name}
-			}
 			continue
 		}
-		if at.Anchor != "" && !(at.Entry && key == AccountKey) {
+		if at.Anchor != "" {
 			value, path, set, err := fileTaskSetting(at.Anchor, key)
 			if err != nil || set {
 				return value, index, path, err
@@ -248,13 +325,10 @@ func fileTaskSetting(anchor, key string) (value, path string, set bool, err erro
 	return value, path, true, err
 }
 
-// entryTaskSetting returns the unchecked value the board entry of place at sets for key, and where it is set.
-// beam.account is the entry's account field, and every other key its run_settings' beam key.
+// entryTaskSetting returns the unchecked value the board entry of place at sets for key in its run_settings' beam key.
+// It also returns where the value is set.
 // set is false when the entry sets none.
 func entryTaskSetting(at TaskSettingPlace, key string) (value any, where string, set bool) {
-	if key == AccountKey {
-		return at.Account, fmt.Sprintf("the account of the board entry %q", at.Name), at.Account != ""
-	}
 	beam, isMap := at.RunSettings[beamsetting.Module].(map[string]any)
 	if !isMap {
 		return nil, "", false
@@ -263,7 +337,7 @@ func entryTaskSetting(at TaskSettingPlace, key string) (value any, where string,
 	return value, fmt.Sprintf("the run_settings of the board entry %q", at.Name), set
 }
 
-// IsAccountBeamAbsent reports whether err is a beam.account lookup's stop at an absent beam.
+// IsAccountBeamAbsent reports whether err is an account lookup's stop at an absent beam.
 // An absent beam is one whose worktree is not on this machine.
 // It also returns that beam's slug.
 func IsAccountBeamAbsent(err error) (beam string, absent bool) {

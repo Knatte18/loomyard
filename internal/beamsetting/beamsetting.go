@@ -1,6 +1,6 @@
 // Package beamsetting names the module, keys and values of beam.yaml's per-task settings.
 // Those settings are beam.pull_request, beam.land_notice, beam.autonomy and beam.run_watch.
-// beam.window_placement, beam.plan_ahead, beam.gate_host and beam.account are per-task settings too.
+// beam.window_placement, beam.plan_ahead, beam.gate_host, beam.account and beam.task_account are per-task settings too.
 // Every package that reads, writes or refuses one of them takes its name from here, so each is declared once.
 // It also reads the forms an account value is written in.
 // Every validator of beam.account and of a board entry's account field takes those same forms.
@@ -33,11 +33,16 @@ const (
 	// The prime's and a beam's beam.yaml set it.
 	// A board entry holds its own value in its account field, never in its run_settings.
 	AccountKey = "account"
+	// TaskAccountKey decides the Claude account the tasks below a place run under, apart from the place's own orch.
+	// Only the prime's and a beam's beam.yaml set it; no board entry carries it.
+	TaskAccountKey = "task_account"
 )
 
 // TaskKeys returns the keys of beam.yaml's per-task settings.
 func TaskKeys() []string {
-	return []string{PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey}
+	return []string{
+		PullRequestKey, LandNoticeKey, AutonomyKey, RunWatchKey, WindowPlacementKey, PlanAheadKey, GateHostKey, AccountKey, TaskAccountKey,
+	}
 }
 
 // The values of beam.gate_host.

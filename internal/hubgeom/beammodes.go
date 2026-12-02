@@ -43,7 +43,7 @@ func BoardSettingKeys() map[string][]string {
 	return map[string][]string{
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
-			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey,
+			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey, gateslot.FarmKey},
@@ -54,6 +54,8 @@ func BoardSettingKeys() map[string][]string {
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
 // It also reads the settings the hub holds once, the accounts registered on this machine and the name of this machine.
+// It reads the account each open task and note uses too, through ListedAccounts.
+// A board that does not read leaves them out.
 // Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
 // beam.max_runs is read through the worktree's own config stack, and the hub's settings through the prime's.
 // A beam is left out only when its worktree is absent on this machine or, with a warning, cannot be looked up.
@@ -76,6 +78,7 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 		Hub:     readHubSettings(primeDirs),
 	}
 	modes.Hub.Accounts = readAccounts(prime)
+	modes.Accounts = readEntryAccounts(prime, boardDir)
 	for _, slug := range beams {
 		mode, err := readBeamMode(prime, slug, desktop)
 		if errors.Is(err, errBeamWorktreeAbsent) {
@@ -126,7 +129,7 @@ func readTaskSettings(prime *lymcwd.Location, slug string, desktop boardengine.S
 	if err != nil {
 		logger.Warn("hubgeom: the beam settings did not read, the board files show them as not read", "beam", slug, "error", err)
 		unread := boardengine.SettingValue{Unread: true}
-		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread, Account: unread}
+		return boardengine.BeamMode{Autonomy: unread, PullRequest: unread, WindowPlacement: unread, Account: unread, TaskAccount: unread}
 	}
 	return readBeamSettings(chain, desktop)
 }
@@ -167,7 +170,9 @@ func readBeamMode(prime *lymcwd.Location, slug string, desktop boardengine.Setti
 	return mode, nil
 }
 
-// readBeamSettings reads beam.autonomy, beam.pull_request, beam.window_placement and beam.account over chain.
+// readBeamSettings reads each beam setting over chain.
+// They are beam.autonomy, beam.pull_request, beam.window_placement, beam.account and beam.task_account.
+// beam.account is the orch's account, and beam.task_account the account of the tasks directly below.
 // Each value carries the place that set it.
 // Autonomy reads as off, on or full.
 // A window placement of "" hands the decision to this machine's desktop placement, which desktop holds.
@@ -185,7 +190,30 @@ func readBeamSettings(chain dobbyengine.TaskSettingChain, desktop boardengine.Se
 		PullRequest:     readBeamSetting(chain, dobbyengine.PullRequestKey),
 		WindowPlacement: window,
 		Account:         readBeamSetting(chain, dobbyengine.AccountKey),
+		TaskAccount:     readBeamSetting(chain, dobbyengine.TaskAccountKey),
 	}
+}
+
+// readEntryAccounts reads the account each open task and note of the board at boardDir uses, by slug.
+// A board that does not read gives none.
+// An entry whose account does not resolve is marked unread, with a warning.
+func readEntryAccounts(prime *lymcwd.Location, boardDir string) map[string]boardengine.ListedAccount {
+	tasks, err := boardengine.ReadTasks(boardDir)
+	if err != nil {
+		logger.Warn("hubgeom: the board did not read, the board files show each entry's own account", "error", err)
+		return nil
+	}
+	var entries []ListedEntry
+	for _, task := range tasks {
+		if task.Kind != boardengine.KindProject && !boardengine.IsDoneStatus(task.Status) {
+			entries = append(entries, ListedEntry{Slug: task.Slug, Kind: task.Kind})
+		}
+	}
+	accounts, failures := ListedAccounts(prime, tasks, entries)
+	if failures != nil {
+		logger.Warn("hubgeom: some accounts did not read, the board files show them as not read", "error", failures)
+	}
+	return accounts
 }
 
 // readBeamSetting reads the per-task key over chain.

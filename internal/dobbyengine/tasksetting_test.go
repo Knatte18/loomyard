@@ -433,21 +433,87 @@ func TestLookupAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	// The value comes from a file, a local file, an entry's account field or the template.
+	// The value comes from a file, a local file, an entry's account field, the head's pin or the template.
 	const (
 		fromFile = iota
 		fromLocal
 		fromEntry
+		fromPin
 		fromTemplate
 	)
 	tests := []struct {
 		name  string
 		specs []placeSpec
+		// pin is the chain's pin.
+		pin string
+		// tasks looks up the account of the tasks at the head, which for a beam's or the prime's head is not its own.
+		tasks bool
 		want  string
 		// wantSource is the place index that set the value, unused for fromTemplate.
 		wantSource int
 		wantFrom   int
 	}{
+		{
+			name: "a beam's task_account decides the account of a task below it, over the beam's own account",
+			specs: []placeSpec{
+				{name: "task", entry: true},
+				{name: "beam", worktree: true, file: "account: B\ntask_account: C\n"},
+				{worktree: true, file: "account: D\n"},
+			},
+			want: "C", wantSource: 1, wantFrom: fromFile,
+		},
+		{
+			name: "a nearer place setting only account decides over a farther place's task_account",
+			specs: []placeSpec{
+				{name: "task", entry: true},
+				{name: "beam", worktree: true, file: "account: B\n"},
+				{worktree: true, file: "task_account: C\n"},
+			},
+			want: "B", wantSource: 1, wantFrom: fromFile,
+		},
+		{
+			name: "a task_account of \"\" leaves the tasks on the place's account",
+			specs: []placeSpec{
+				{name: "task", entry: true},
+				{worktree: true, file: "account: B\ntask_account: \"\"\n"},
+			},
+			want: "B", wantSource: 1, wantFrom: fromFile,
+		},
+		{
+			name: "a pin wins over the task's entry and every place's task_account",
+			specs: []placeSpec{
+				{name: "task", entry: true, account: "A"},
+				{name: "beam", worktree: true, file: "task_account: C\n"},
+				{worktree: true},
+			},
+			pin:  "D",
+			want: "D", wantSource: 0, wantFrom: fromPin,
+		},
+		{
+			name: "a beam's orch runs on its own account, whatever its task_account",
+			specs: []placeSpec{
+				{name: "beam", worktree: true, file: "account: B\ntask_account: C\n"},
+				{worktree: true, file: "account: D\ntask_account: E\n"},
+			},
+			want: "B", wantSource: 0, wantFrom: fromFile,
+		},
+		{
+			name: "a beam's orch that sets no account takes the account above, never its task_account",
+			specs: []placeSpec{
+				{name: "beam", worktree: true, file: "task_account: C\n"},
+				{worktree: true, file: "account: D\ntask_account: E\n"},
+			},
+			want: "D", wantSource: 1, wantFrom: fromFile,
+		},
+		{
+			name: "the tasks of a beam's head take its task_account",
+			specs: []placeSpec{
+				{name: "beam", worktree: true, file: "account: B\ntask_account: C\n"},
+				{worktree: true},
+			},
+			tasks: true,
+			want:  "C", wantSource: 0, wantFrom: fromFile,
+		},
 		{
 			name: "a task's own worktree and local files never set it, and its entry's account does",
 			specs: []placeSpec{
@@ -523,6 +589,7 @@ func TestLookupAccount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			chain := buildChain(t, tt.specs)
+			chain.Pin = tt.pin
 			var wantPlace string
 			switch tt.wantFrom {
 			case fromFile:
@@ -531,13 +598,30 @@ func TestLookupAccount(t *testing.T) {
 				wantPlace = configengine.LocalFile(chain.Places[tt.wantSource].Anchor, "beam")
 			case fromEntry:
 				wantPlace = fmt.Sprintf("the account of the board entry %q", chain.Places[tt.wantSource].Name)
+			case fromPin:
+				wantPlace = "the account pin of the task's worktree on this machine"
 			case fromTemplate:
 				wantPlace = "beam.yaml's template"
 			}
 
-			got, place, err := LookupAccount(chain)
+			lookup, lookupName := LookupAccount, "LookupAccount"
+			if tt.tasks {
+				lookup, lookupName = LookupTaskAccount, "LookupTaskAccount"
+			}
+			got, place, err := lookup(chain)
 			if err != nil || got != tt.want || place != wantPlace {
-				t.Errorf("LookupAccount() = %q, %q, %v; want %q, %q, nil", got, place, err, tt.want, wantPlace)
+				t.Errorf("%s() = %q, %q, %v; want %q, %q, nil", lookupName, got, place, err, tt.want, wantPlace)
+			}
+			wantSource := tt.wantSource
+			if tt.wantFrom == fromTemplate {
+				wantSource = TemplateSource
+			}
+			key := AccountKey
+			if tt.tasks {
+				key = TaskAccountKey
+			}
+			if gotValue, gotSource, err := LookupWithSource(chain, key); err != nil || gotValue != tt.want || gotSource != wantSource {
+				t.Errorf("LookupWithSource(%q) = %q, %d, %v; want %q, %d, nil", key, gotValue, gotSource, err, tt.want, wantSource)
 			}
 		})
 	}

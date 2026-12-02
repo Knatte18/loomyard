@@ -19,7 +19,8 @@ type AccountKeeper interface {
 	// DropAccount removes the account the told worktree holds, when the worktree is removed from this machine.
 	// It writes only machine-local state, and a worktree that holds none is left as it is.
 	DropAccount() error
-	// SetAccount sets the told worktree's account setting to value, in the engine's own terms.
+	// SetAccount pins the told task worktree to value, in the engine's own terms.
+	// A value that lets the engine pick clears the pin instead.
 	// It takes effect at the worktree's next launch the engine builds, and a running strand keeps its account.
 	// A non-nil error refuses the change, naming the way forward.
 	SetAccount(value string) error
@@ -130,4 +131,7 @@ type HeldAccount struct {
 	// Pick is the letter and account number the worktree runs under.
 	// Its letter differs from Value only when Value lets the engine pick.
 	Pick AccountPick
+	// Pinned reports that the worktree is pinned to Value, which then decides its setting over every place of the hub.
+	// An account that is not pinned only records the latest pick, for display.
+	Pinned bool
 }

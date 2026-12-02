@@ -20,8 +20,11 @@ import (
 )
 
 // TestListedAccountCells pins the account cell the listing resolves for each entry.
-// A value from above is marked inherited, and a task also shows its row's account when that differs or the row says auto.
-// An entry that is no task shows no row account, and a beam not on this machine is named.
+// A value from above is marked inherited, and an auto task with a row also shows the letter its latest session took.
+// A task's pinned row wins over its entry.
+// A row that is no pin shows nothing beside a letter.
+// An entry that is no task shows no row.
+// A beam not on this machine is named.
 func TestListedAccountCells(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -50,7 +53,7 @@ func TestListedAccountCells(t *testing.T) {
 		`{"id":6,"slug":"far","title":"Far task","kind":"task","labels":["bug"],"project":"far-beam"}]}`)
 	write(filepath.Join(fabriclayout.ClaudeAccountsDir(h.Location.HubPath), lymdirs.ClaudeAccountsFileName), `{"rows":{`+
 		`"under":{"value":"auto","letter":"A","account":"1"},`+
-		`"own":{"value":"A","letter":"A","account":"1"},`+
+		`"own":{"value":"A","letter":"A","account":"1","pinned":true},`+
 		`"same":{"value":"B","letter":"B","account":"2"},`+
 		`"idea":{"value":"A","letter":"A","account":"1"}}}`)
 
@@ -66,8 +69,8 @@ func TestListedAccountCells(t *testing.T) {
 	want := map[string]string{
 		boardengine.RootSubject: "account C",
 		"grp":                   "account auto",
-		"under":                 "account auto (inherited), runs on 1",
-		"own":                   "account B, runs on 1",
+		"under":                 "account auto → A (inherited)",
+		"own":                   "account A",
 		"same":                  "account B",
 		"idea":                  "account B",
 		"far":                   "account unresolved (beam far-beam not on this machine)",

@@ -36,9 +36,9 @@ const numberedAccountLabelPrefix = "account"
 // SetAccount implements shuttleengine.AccountKeeper.
 // value is `auto` or a hub letter.
 // The legacy `default` reads as auto, and a legacy number from 1 to 26 as its letter.
-// It resolves value into the told task worktree's row as a launch would, under one hold of the account file's lock.
-// A letter's number must be registered and its directory must hold a login.
-// auto takes the pick of the accounts the hub's letters map to.
+// It resolves the told task worktree's row as a launch would, under one hold of the account file's lock.
+// A letter pins the worktree to it: its number must be registered and its directory must hold a login.
+// auto clears the pin, and the row resolves the worktree's setting up the hub as a launch with no pin would.
 // The row takes effect at the worktree's next launch, and a running strand keeps its account.
 // It refuses the prime and a beam worktree, whose row follows beam.account in their beam.yaml at each launch.
 // It also refuses an engine told no worktree, a value of no form, and a letter the hub's list lacks;
@@ -55,7 +55,11 @@ func (c *Claude) SetAccount(value string) error {
 		return fmt.Errorf("claudeengine: worktree %q is the %s worktree, whose account follows %s in its beam.yaml at every launch, so set writes nothing for it; way forward: set %s with `lym config beam --set %s=<value>` in that worktree",
 			worktree.Name, worktree.Kind, accountSettingKeyName, accountSettingKeyName, beamsetting.AccountKey)
 	}
-	_, err := c.settleRow(rowFresh, func() (string, error) { return value, nil })
+	if _, form := beamsetting.ReadAccount(value); form == beamsetting.AccountFormAuto {
+		_, err := c.settleRow(rowFresh, c.accountSetting)
+		return err
+	}
+	_, err := c.settleRow(rowPin, func(string) (string, error) { return value, nil })
 	return err
 }
 
@@ -167,9 +171,14 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	now := c.now()
 
-	row := "no row"
+	row, pin := "no row", ""
 	if held, ok := file.Rows[c.worktree.Name]; ok && held.usable() {
-		row = fmt.Sprintf("row %s, running on account %s, number %s", held.Value, held.Letter, held.Account)
+		pin = held.pinOf(c.worktree.Kind)
+		value := held.Value
+		if pin != "" {
+			value += " (pinned)"
+		}
+		row = fmt.Sprintf("row %s, running on account %s, number %s", value, held.Letter, held.Account)
 	}
 	worktree := "no worktree is told"
 	if c.worktree.Name != "" {
@@ -177,10 +186,14 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	lines := []string{fmt.Sprintf("%s: %s", worktree, row)}
 	if c.worktree.Account != nil {
-		if told, err := c.worktree.Account(); err != nil {
-			lines = append(lines, fmt.Sprintf("%s does not resolve: %v", accountSettingKeyName, err))
+		label := accountSettingKeyName
+		if c.worktree.Kind == shuttleengine.WorktreeTask {
+			label = "account"
+		}
+		if told, err := c.worktree.Account(pin); err != nil {
+			lines = append(lines, fmt.Sprintf("%s does not resolve: %v", label, err))
 		} else {
-			lines = append(lines, fmt.Sprintf("%s %s, set in %s", accountSettingKeyName, told.Value, told.Place))
+			lines = append(lines, fmt.Sprintf("%s %s, set in %s", label, told.Value, told.Place))
 		}
 	}
 	if len(accounts) == 0 {

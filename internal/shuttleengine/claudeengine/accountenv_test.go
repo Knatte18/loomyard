@@ -89,7 +89,7 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 		wantErr []string
 	}{
 		{
-			name: "ARowNamingALetterExportsItsAccountsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2"}, wantDir: "HOME/.claude-account2",
+			name: "ARowNamingALetterExportsItsAccountsDirectory", registered: registeredOneTwo, worktree: &task, held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, wantDir: "HOME/.claude-account2",
 			wantRecord: launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{

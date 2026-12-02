@@ -16,6 +16,7 @@ import (
 
 // accountRow is one worktree's row of the account file.
 // Its Letter and Account are the pick record: the hub letter and the account number the worktree took.
+// A row that is not pinned is read only for display and for keeping an auto pick's account.
 type accountRow struct {
 	// Value is the account setting the row was resolved from: `auto`, a hub letter, or a legacy account number as written.
 	Value string `json:"value"`
@@ -23,6 +24,18 @@ type accountRow struct {
 	Letter string `json:"letter,omitempty"`
 	// Account is the account number the worktree runs under, in decimal.
 	Account string `json:"account"`
+	// Pinned marks a task worktree pinned to Value, which then wins over the worktree's setting up the hub.
+	// Only `lym claude account set <letter>` in a task worktree writes it, and `set auto` there clears it.
+	Pinned bool `json:"pinned,omitempty"`
+}
+
+// pinOf returns the account the worktree of kind holding row is pinned to, "" for none.
+// Only a usable task row pins.
+func (r accountRow) pinOf(kind shuttleengine.WorktreeKind) string {
+	if !r.Pinned || kind != shuttleengine.WorktreeTask || !r.usable() {
+		return ""
+	}
+	return r.Value
 }
 
 // usable reports whether the row pairs a value the setting takes with a lettered, numbered account that value runs under.
@@ -53,24 +66,30 @@ func (r accountRow) number() int {
 // accountSettingKeyName is the full name of the beam setting a worktree's account follows.
 var accountSettingKeyName = configengine.KeyName(beamsetting.Module, beamsetting.AccountKey)
 
+// taskAccountSettingKeyName is the full name of the beam setting that sets the account of the tasks below a place.
+var taskAccountSettingKeyName = configengine.KeyName(beamsetting.Module, beamsetting.TaskAccountKey)
+
 // rowMode says how settleRow treats a row the worktree already holds.
 type rowMode int
 
 const (
-	// rowAtLaunch keeps and checks a task worktree's row, and resolves the prime's or a beam's setting afresh.
+	// rowAtLaunch resolves the setting with a task worktree's pin, keeping an auto row's account while it stays usable.
 	rowAtLaunch rowMode = iota
 	// rowKeep keeps a usable row unchecked, and resolves the setting only for a worktree that holds none.
 	rowKeep
-	// rowFresh resolves the setting over any row the worktree holds.
+	// rowFresh resolves the setting over any row the worktree holds, its pin dropped.
 	rowFresh
+	// rowPin resolves the setting over any row the worktree holds and pins the worktree to it.
+	rowPin
 )
 
 // settleRow resolves the told worktree's row and writes it to the account file, under one hold of the file's lock.
-// setting returns the account setting to resolve, and is called only when the row is resolved from the setting.
+// setting returns the account setting to resolve given the worktree's pin, "" for none.
+// It is called only when the row is resolved from the setting.
 // A row the worktree holds that is not usable counts as none.
 // A refused resolution writes nothing and returns the refusal.
 // The worktree is told and has an account directory.
-func (c *Claude) settleRow(mode rowMode, setting func() (string, error)) (accountRow, error) {
+func (c *Claude) settleRow(mode rowMode, setting func(pin string) (string, error)) (accountRow, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
 		return accountRow{}, err
@@ -99,24 +118,30 @@ func (c *Claude) settleRow(mode rowMode, setting func() (string, error)) (accoun
 // It writes nothing.
 // setting is called only when the row is resolved from the setting.
 // A row the worktree holds that is not usable counts as none.
-// A task worktree's usable row is checked at launch against its own value, so a fixed letter follows the machine's map.
-func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func() (string, error)) (accountRow, error) {
+// At launch a pinned task row passes its pin to setting, so the pin decides and a fixed letter follows the machine's map.
+// The settled row stays pinned only then, or when mode is rowPin.
+func (c *Claude) decideRow(file accountFile, accounts []numberedAccount, letters letterMap, mode rowMode, setting func(pin string) (string, error)) (accountRow, error) {
 	held, holds := file.Rows[c.worktree.Name]
 	holds = holds && held.usable()
-	switch {
-	case holds && mode == rowKeep:
+	if holds && mode == rowKeep {
 		return held, nil
-	case holds && mode == rowAtLaunch && c.worktree.Kind == shuttleengine.WorktreeTask:
-		return c.resolveSetting(accounts, letters, held.Value, held)
 	}
-	if !holds || mode == rowFresh {
+	pin := ""
+	if holds && mode == rowAtLaunch {
+		pin = held.pinOf(c.worktree.Kind)
+	} else {
 		held = accountRow{}
 	}
-	value, err := setting()
+	value, err := setting(pin)
 	if err != nil {
 		return accountRow{}, err
 	}
-	return c.resolveSetting(accounts, letters, value, held)
+	row, err := c.resolveSetting(accounts, letters, value, held)
+	if err != nil {
+		return accountRow{}, err
+	}
+	row.Pinned = pin != "" || mode == rowPin
+	return row, nil
 }
 
 // resolveSetting resolves the account setting value into a row.
@@ -189,10 +214,15 @@ func checkLogin(account numberedAccount, letter string) error {
 }
 
 // unregisteredRefusal refuses the letter of choice for the told worktree, since the machine does not register its number.
-// A task worktree moves off it with `lym claude account set`, and the prime or a beam through its beam.yaml.
+// A task worktree moves off it by pinning another letter with `lym claude account set <letter>`.
+// It may also change the account the hub gives the task.
+// The prime or a beam moves off it through its beam.yaml.
 // Either may register the number, or map the letter to another number, instead.
 func (c *Claude) unregisteredRefusal(accounts []numberedAccount, choice accountChoice) error {
-	move := fmt.Sprintf("move the worktree off it with `lym claude account set <%s|letter>` run in the worktree", beamsetting.AccountAuto)
+	move := fmt.Sprintf("pin the worktree to another letter with `lym claude account set <letter>` run in the worktree, "+
+		"or change the account the hub gives the task: its entry's account with `lym board upsert`, or %s in the beam.yaml of the prime or the beam above it; "+
+		"`lym claude account set %s` only leaves a pinned letter",
+		taskAccountSettingKeyName, beamsetting.AccountAuto)
 	if c.worktree.Kind != shuttleengine.WorktreeTask {
 		move = fmt.Sprintf("set %s in the worktree's beam.yaml to another value with `lym config beam --set %s=<value>`",
 			accountSettingKeyName, beamsetting.AccountKey)
@@ -201,12 +231,16 @@ func (c *Claude) unregisteredRefusal(accounts []numberedAccount, choice accountC
 		choice.letter, c.worktree.Name, choice.number, registeredNumbersText(accounts), choice.number, choice.number, choice.letter, mapWayForward(choice.letter), move)
 }
 
-// accountSetting returns the told worktree's account setting, `auto` for a worktree told none.
-func (c *Claude) accountSetting() (string, error) {
+// accountSetting returns the told worktree's account setting given its pin, "" for none.
+// A pin decides over any setting, and a worktree told no setting and no pin reads as `auto`.
+func (c *Claude) accountSetting(pin string) (string, error) {
 	if c.worktree.Account == nil {
+		if pin != "" {
+			return pin, nil
+		}
 		return beamsetting.AccountAuto, nil
 	}
-	told, err := c.worktree.Account()
+	told, err := c.worktree.Account(pin)
 	if err != nil {
 		return "", fmt.Errorf("claudeengine: resolve the account setting of worktree %q: %w", c.worktree.Name, err)
 	}

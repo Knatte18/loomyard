@@ -36,9 +36,12 @@ func registerNumbers(t testing.TB, engine *Claude, numbers ...int) {
 	}
 }
 
-// toldAccountSetting returns the Account of a worktree whose beam.account is value.
-func toldAccountSetting(value string) func() (shuttleengine.WorktreeAccount, error) {
-	return func() (shuttleengine.WorktreeAccount, error) {
+// toldAccountSetting returns the Account of a worktree whose beam.account is value, which a pin decides over.
+func toldAccountSetting(value string) func(pin string) (shuttleengine.WorktreeAccount, error) {
+	return func(pin string) (shuttleengine.WorktreeAccount, error) {
+		if pin != "" {
+			return shuttleengine.WorktreeAccount{Value: pin, Place: "the pin"}, nil
+		}
 		return shuttleengine.WorktreeAccount{Value: value, Place: "/hub/beam.yaml"}, nil
 	}
 }
@@ -148,6 +151,19 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 		{
 			name: "ARowThatPairsItsValueWithAnotherLetterCountsAsNone", registered: registeredOneTwo, kind: task, setting: "B",
 			held: &accountRow{Value: "B", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
+		},
+		{
+			name: "ATaskRowThatIsNoPinFollowsTheSetting", registered: registeredOneTwo, kind: task, setting: "B",
+			held: &accountRow{Value: "A", Letter: "A", Account: "1"}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
+		},
+		{
+			name: "ATasksPinWinsOverTheSettingAndStaysPinned", registered: registeredOneTwo, kind: task, setting: "B", twice: true,
+			held:    &accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true},
+			wantRow: accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true},
+		},
+		{
+			name: "ThePrimeIsNeverPinned", registered: registeredOneTwo, kind: prime, setting: "B",
+			held: &accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true}, wantRow: accountRow{Value: "B", Letter: "B", Account: "2"},
 		},
 		{
 			name: "ATaskRowOnADroppedNumberIsRefusedNamingTheWaysForward", registered: registeredOne, kind: task, setting: "B",
@@ -288,7 +304,7 @@ func TestClaude_ReadersOfTheRowWriteNothing(t *testing.T) {
 	}{
 		{name: "AWorktreeWithNoRowIsReadWithoutWritingAnyFile", wantAccountDir: 0, wantResumeDir: 1},
 		{name: "ALegacyDefaultRowReadsAsNoRowAndIsNotRewritten", held: &accountRow{Value: "default", Account: "default"}, wantAccountDir: 0, wantResumeDir: 1},
-		{name: "ARowNamingAnAccountReadsItsDirectoryWithNoLoginCheckAndNoRewrite", held: &accountRow{Value: "B", Letter: "B", Account: "2"}, wantAccountDir: 2, wantResumeDir: 2},
+		{name: "ARowNamingAnAccountReadsItsDirectoryWithNoLoginCheckAndNoRewrite", held: &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}, wantAccountDir: 2, wantResumeDir: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

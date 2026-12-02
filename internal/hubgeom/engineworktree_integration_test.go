@@ -89,12 +89,23 @@ func TestEngineWorktree(t *testing.T) {
 			if got.AccountDir != wantAccountDir {
 				t.Errorf("EngineWorktree(%q).AccountDir = %q; want %q", tt.wantName, got.AccountDir, wantAccountDir)
 			}
-			account, err := got.Account()
+			account, err := got.Account("")
 			if err != nil {
 				t.Fatalf("EngineWorktree(%q).Account() error = %v; want nil", tt.wantName, err)
 			}
 			if account != tt.wantAccount {
 				t.Errorf("EngineWorktree(%q).Account() = %+v; want %+v", tt.wantName, account, tt.wantAccount)
+			}
+			wantPinned := tt.wantAccount
+			if tt.wantKind == shuttleengine.WorktreeTask {
+				wantPinned = shuttleengine.WorktreeAccount{Value: "B", Place: "the account pin of the task's worktree on this machine"}
+			}
+			pinned, err := got.Account("B")
+			if err != nil {
+				t.Fatalf("EngineWorktree(%q).Account(%q) error = %v; want nil", tt.wantName, "B", err)
+			}
+			if pinned != wantPinned {
+				t.Errorf("EngineWorktree(%q).Account(%q) = %+v; want %+v", tt.wantName, "B", pinned, wantPinned)
 			}
 		})
 	}

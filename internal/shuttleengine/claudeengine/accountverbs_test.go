@@ -141,7 +141,7 @@ func TestClaude_SetAccount(t *testing.T) {
 	seven := func(percentage float64) usageRecord {
 		return usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: percentage, ResetsAt: now.Add(time.Hour).Unix()}}}
 	}
-	held := accountRow{Value: "A", Letter: "A", Account: "1"}
+	held := accountRow{Value: "A", Letter: "A", Account: "1", Pinned: true}
 	tests := []struct {
 		name  string
 		kind  shuttleengine.WorktreeKind
@@ -156,14 +156,14 @@ func TestClaude_SetAccount(t *testing.T) {
 		// wantRow is the row the worktree holds after a set that succeeds.
 		wantRow accountRow
 	}{
-		{name: "ALetterIsWrittenWithItsNumber", kind: shuttleengine.WorktreeTask, value: "B", wantRow: accountRow{Value: "B", Letter: "B", Account: "2"}},
-		{name: "ALegacyNumberIsWrittenAsItsNumberWithItsLetter", kind: shuttleengine.WorktreeTask, value: "2", wantRow: accountRow{Value: "2", Letter: "B", Account: "2"}},
+		{name: "ALetterPinsTheWorktreeWithItsNumber", kind: shuttleengine.WorktreeTask, value: "B", wantRow: accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true}},
+		{name: "ALegacyNumberPinsAsItsNumberWithItsLetter", kind: shuttleengine.WorktreeTask, value: "2", wantRow: accountRow{Value: "2", Letter: "B", Account: "2", Pinned: true}},
 		{
-			name: "TheLegacyDefaultIsWrittenAsAutoOnANumberedAccount", kind: shuttleengine.WorktreeTask, value: "default",
+			name: "TheLegacyDefaultClearsThePinAsAutoDoes", kind: shuttleengine.WorktreeTask, value: "default",
 			wantRow: accountRow{Value: "auto", Letter: "A", Account: "1"},
 		},
 		{
-			name: "AutoIsWrittenWithThePickedLetterAndAccount", kind: shuttleengine.WorktreeTask, value: "auto",
+			name: "AutoClearsThePinAndResolvesTheSettingUpTheHub", kind: shuttleengine.WorktreeTask, value: "auto",
 			usage: map[string]usageRecord{"1": seven(95)}, wantRow: accountRow{Value: "auto", Letter: "B", Account: "2"},
 		},
 		{
@@ -297,9 +297,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		t.Parallel()
 
 		worktree := task
-		worktree.Account = func() (shuttleengine.WorktreeAccount, error) {
-			return shuttleengine.WorktreeAccount{Value: "auto", Place: "/hub/beam.yaml"}, nil
-		}
+		worktree.Account = toldAccountSetting("auto")
 		engine, accountDir := verbsEngine(t, "", worktree, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1, 2)
 		if err := engine.SetAccount("1"); err != nil {
@@ -323,8 +321,8 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		want := strings.Join([]string{
-			"worktree t (task): row 1, running on account A, number 1",
-			"beam.account auto, set in /hub/beam.yaml",
+			"worktree t (task): row 1 (pinned), running on account A, number 1",
+			"account 1, set in the pin",
 			"account1, letters A (" + numberedConfigDir(engine.home, 1) + "): no headroom, passed over, blocked until " +
 				blockedFirst.UTC().Format(time.RFC3339),
 			"  five_hour: 90% used, resets " + reset.UTC().Format(time.RFC3339),
@@ -341,7 +339,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 		t.Parallel()
 
 		worktree := task
-		worktree.Account = func() (shuttleengine.WorktreeAccount, error) {
+		worktree.Account = func(string) (shuttleengine.WorktreeAccount, error) {
 			return shuttleengine.WorktreeAccount{}, errors.New("the prime does not read")
 		}
 		engine, _ := verbsEngine(t, "", worktree, now, registeredOneTwo...)
@@ -351,7 +349,7 @@ func TestClaude_ShowAccounts(t *testing.T) {
 			t.Fatalf("ShowAccounts() error: %v", err)
 		}
 		lines := strings.Split(got, "\n")
-		if want := "beam.account does not resolve: the prime does not read"; len(lines) < 2 || lines[1] != want {
+		if want := "account does not resolve: the prime does not read"; len(lines) < 2 || lines[1] != want {
 			t.Errorf("ShowAccounts() =\n%s\nwant its second line %q", got, want)
 		}
 	})

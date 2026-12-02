@@ -39,9 +39,9 @@ and account unregister add and remove an account number for every hub, with its
 desktop launcher. A hub names its accounts by letter, and each machine maps a
 letter to its own account number. login starts Claude on an account in this
 terminal so you can type /login, and run starts your own session on one; both
-take a letter or a number. account set moves a task worktree to auto or a letter
-from its next Claude session on, and account show prints the worktree's account,
-the beam.account it follows and each registered account's letters and usage.
+take a letter or a number. account set pins a task worktree to a letter, or
+clears the pin with auto, from its next Claude session on, and account show prints the worktree's account,
+the account setting it follows and where it is set, and each registered account's letters and usage.
 statusline is what Claude Code's status line runs to record an account's usage.`,
 		RunE: clihelp.GroupRunE,
 	}
@@ -137,17 +137,21 @@ func refuseRunSession(strand string) error {
 func accountSetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "set <account>",
-		Short:       "set the Claude account this task worktree's next session runs under",
+		Short:       "pin this task worktree's Claude account to a letter, or clear the pin with auto",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `set writes the task worktree's account row: auto, or a letter of the hub whose
-number, through claude.account_numbers, is registered on this machine and holds a
-login. auto takes, among the accounts the hub's letters map to, the one whose
-quota would go unused first. The row takes effect at the worktree's next Claude
-launch, which carries the session's transcript over; a session already running
-keeps its account. It refuses a letter claude.account_letters lacks, and a letter
-whose number the machine does not register, naming lym claude account register
-and the map. It refuses the prime and a beam worktree, whose account follows
-beam.account in its beam.yaml, and a session of a task's own run.
+		Long: `set with a letter pins the task worktree to that letter on this machine: its
+account row is marked as a pin, which wins over the task's board entry and every
+beam.task_account and beam.account above it. The letter's number, through
+claude.account_numbers, must be registered on this machine and hold a login.
+set auto clears the pin, so the task takes its account from the hub again: its
+entry's account, else the nearest beam.task_account, else the nearest
+beam.account. A row without the pin only records the account a launch took.
+The change takes effect at the worktree's next Claude launch, which carries the
+session's transcript over; a session already running keeps its account. It
+refuses a letter claude.account_letters lacks, and a letter whose number the
+machine does not register, naming lym claude account register and the map. It
+refuses the prime and a beam worktree, whose account follows beam.account in its
+beam.yaml, and a session of a task's own run.
 
 Example:
   lym claude account set B
@@ -179,7 +183,7 @@ func accountShowCmd() *cobra.Command {
 		Use:         "show",
 		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
-		Long: `show prints the worktree's account row, the beam.account it follows and the file
+		Long: `show prints the worktree's account row, the account setting it follows and the place
 that set it, and for each registered account the hub letters that map to it, its
 directory, whether a usage limit
 blocks it, the window whose headroom a reset would discard fastest (or that it is

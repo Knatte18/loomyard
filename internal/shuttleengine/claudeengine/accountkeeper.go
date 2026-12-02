@@ -38,7 +38,7 @@ func (c *Claude) PickAccount(keepEntry bool) error {
 
 // HeldAccount implements shuttleengine.AccountKeeper.
 // It reads the told worktree's row from the account file; a row that is not usable counts as none.
-// The pick is the row's letter and account number.
+// The pick is the row's letter and account number, and a task worktree's pinned row reads as pinned.
 // An account file that does not read is an error.
 func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if c.worktree.Name == "" || c.worktree.AccountDir == "" {
@@ -52,7 +52,11 @@ func (c *Claude) HeldAccount() (shuttleengine.HeldAccount, bool, error) {
 	if !held || !row.usable() {
 		return shuttleengine.HeldAccount{}, false, nil
 	}
-	return shuttleengine.HeldAccount{Value: row.Value, Pick: shuttleengine.AccountPick{Letter: row.Letter, Number: row.number()}}, true, nil
+	return shuttleengine.HeldAccount{
+		Value:  row.Value,
+		Pick:   shuttleengine.AccountPick{Letter: row.Letter, Number: row.number()},
+		Pinned: row.pinOf(c.worktree.Kind) != "",
+	}, true, nil
 }
 
 // DropAccount implements shuttleengine.AccountKeeper.

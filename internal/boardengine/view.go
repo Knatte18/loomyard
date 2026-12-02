@@ -84,7 +84,10 @@ type ViewEntry struct {
 	// Owner is the effective owner the README shows.
 	Owner string `json:"owner"`
 	// Recipe is a task's recipe with the default applied, empty for a note.
-	Recipe  string `json:"recipe"`
+	Recipe string `json:"recipe"`
+	// Account is the account the entry uses, as the README's account column shows it in plain text, such as auto → B.
+	// It is the entry's own account field when the projection was built with no settings read.
+	Account string `json:"account"`
 	Created string `json:"created"`
 	Revised string `json:"revised"`
 	// DesignFile and DecisionFile are the file names that exist for the entry, empty when it has none.
@@ -120,12 +123,14 @@ func BoardRevision(boardPath string) (string, error) {
 
 // buildView projects the board for a viewer.
 // Every entry's revision is taken over its stored copy in stored, while its decision file follows the copy in rendered.
-func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time.Time) (BoardView, error) {
+// modes are the settings the render read, which give each entry's account; nil leaves each its own account field.
+func buildView(stored, rendered []Task, primeOwner string, out Outputs, now time.Time, modes *BeamModes) (BoardView, error) {
 	ordered, err := RenderOrder(rendered)
 	if err != nil {
 		return BoardView{}, err
 	}
 	board := newBoardView(ordered, primeOwner, out, now)
+	board.modes = modes
 	storedBySlug := make(map[string]Task, len(stored))
 	for _, task := range stored {
 		storedBySlug[task.Slug] = task
@@ -217,6 +222,7 @@ func (b boardView) viewEntry(twl TaskWithLayer, storedEntry Task) ViewEntry {
 		Brief:      twl.Brief,
 		Body:       twl.Body,
 		Owner:      b.ownerOf(twl.Slug),
+		Account:    b.accountText(twl.Task),
 		Created:    timeText(twl.Created),
 		Revised:    timeText(twl.Revised),
 		DesignFile: b.designFile(twl.Task),

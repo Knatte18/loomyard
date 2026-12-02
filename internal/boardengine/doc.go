@@ -169,7 +169,11 @@
 // Every project, open or done, renders to project-<slug>.md beside it, and the root to project-root.md.
 // The split is rendering only: every entry stays in the one store, and handles stay numbered across the hub.
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
-// The Account column of each entry table holds the entry's own account, empty when it names none.
+// The Account column of each entry table holds the account the entry uses, from the render's BeamModes.Accounts.
+// It shows the entry's resolved setting.
+// An auto task with a row on the rendering machine also shows its latest session's letter, as `auto → B`.
+// A task set to a letter shows the letter, and an entry the modes lack shows its own account field.
+// board.html shows the same account in each entry's head, from the view projection's account.
 // An open plain project has no row, so its facts line names its own account.
 // A project's facts line also names its lane when it has one.
 //
@@ -178,7 +182,9 @@
 // the lym root installs it, and a test binary installs none.
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
-// A row shows autonomy, the pull-request setting, the window mode in force, max runs, the account and the hub's max runs.
+// A row shows autonomy, the pull-request setting, the window mode in force and max runs.
+// It also shows the account, the tasks' account and the hub's max runs.
+// The account is the orch's; the tasks' account is beam.task_account, else beam.account, with the place that set it.
 // A hub settings table under it has a row each for the gate slots, the farm and the default recipe.
 // It has a row too for each recipe's default run profile.
 // It goes on with a row for each account registered on the rendering machine.

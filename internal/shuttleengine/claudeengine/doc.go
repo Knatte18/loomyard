@@ -95,22 +95,25 @@
 // A row holds the account setting, `auto` or a letter.
 // It also holds the pick record, the letter and account number the worktree runs under.
 // For `auto` they are the ones a pick took.
+// A task worktree's row may carry the pin marker, which SetAccount alone writes for a letter and clears for `auto`.
+// A pinned row's setting wins over the worktree's setting up the hub; a row without it is read only for display.
 // A row an older build wrote, naming `default`, a number as its setting or no letter, reads as none.
 // The older `worktrees` map stays in the file unread, so an older build still decodes it.
 // The engine never reads the board.
-// shuttleengine.Worktree.Account tells it the worktree's `beam.account` and the place that set it.
+// shuttleengine.Worktree.Account tells it the worktree's account setting and the place that set it.
+// That setting is given the task worktree's pin, which the hub's lookup returns over every place.
 // The setting's `default` reads as `auto`.
 // A number from 1 to 26 reads as the letter at that position, which counts as listed.
 // A number above 26 is refused, and so is a letter written as a letter that a set list lacks.
 // Only a launch, PickAccount and SetAccount write a row or run a pick;
 // a transcript read only reads the row, and reads a worktree with none under `~/.claude`,
 // and a resume probe decides the row its next launch settles and writes nothing.
-// A task worktree with no row resolves its setting at its next launch and writes the row, which then holds.
-// The prime and a beam resolve their setting at each launch.
-// Every launch checks the row against the setting it holds, so a fixed letter follows the machine's map,
+// Every worktree resolves its setting at each launch, a pinned task row through its pin, and writes the row.
+// Every launch checks the row against the setting, so a fixed letter follows the machine's map,
 // and `auto` keeps the row's account while its letter still maps to that registered number.
 // A letter whose number the machine does not register refuses the launch.
-// The refusal names `lym claude account set` for a task worktree and `beam.account` for the prime or a beam.
+// For a task worktree the refusal names `lym claude account set <letter>`, `lym board upsert` and `beam.task_account`.
+// For the prime or a beam it names `beam.account`.
 // It also names `lym claude account register`, `lym claude login` and `claude.account_numbers`.
 // An `auto` row on such a number takes a new pick among the accounts the hub's letters map to.
 // A number whose directory holds no login refuses the launch naming the directory, and `auto` with no candidate refuses;
@@ -137,7 +140,7 @@
 // It also gives the account a new `auto` worktree would take, with the reason.
 // It warns of no registration and of a retired key.
 // A status line reading stamps each window with the time it was read.
-// SetAccount writes a task worktree's row and refuses the prime and a beam.
+// SetAccount pins or unpins a task worktree's row and refuses the prime and a beam.
 // RecordStatusLine never writes or clears the blocked-until time.
 // Every launch the engine builds resolves the told worktree's account first.
 // A launch whose config does not load is refused; a bad account list never degrades to none.

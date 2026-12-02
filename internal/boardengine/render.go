@@ -145,7 +145,7 @@ func renderFiles(stored, rendered []Task, primeOwner string, holds []Hold, out O
 		result[name] = content
 	}
 
-	view, err := buildView(stored, rendered, primeOwner, out, now)
+	view, err := buildView(stored, rendered, primeOwner, out, now, modes)
 	if err != nil {
 		return nil, err
 	}
@@ -717,7 +717,7 @@ func (b boardView) table(entries []TaskWithLayer, table readmeTable) []string {
 			row = append(row, priorityCell(twl.Priority))
 		}
 		row = append(row, slices.Insert(table.cells(twl.Task), 1, slugColumnCell(twl.Task, b.out.DesignPrefix))...)
-		row = append(row, accountCell(twl.Task), ageCell(twl.Task, b.now), labelsCell(twl.Task, b.out.Types))
+		row = append(row, b.accountCell(twl.Task), ageCell(twl.Task, b.now), labelsCell(twl.Task, b.out.Types))
 		lines = append(lines, tableRow(row))
 	}
 	return append(lines, "")
@@ -999,12 +999,37 @@ func runFieldLines(t Task) []string {
 	return lines
 }
 
-// accountCell is the account the entry itself names, as a code span, empty when it names none.
-func accountCell(t Task) string {
-	if t.Account == "" {
+// accountCell is the account t uses as the README shows it, a resolved account as a code span.
+// It is the account the render's modes resolve for t, such as `auto → B`, or why that did not resolve.
+// With no such account it is the account t itself names, empty when it names none.
+func (b boardView) accountCell(t Task) string {
+	account, found := b.listedAccount(t)
+	switch {
+	case !found && t.Account == "":
 		return ""
+	case !found:
+		return codeSpan(t.Account)
+	case !account.resolved():
+		return cellText(account.Cell())
 	}
-	return codeSpan(t.Account)
+	return codeSpan(account.Cell())
+}
+
+// accountText is the account t uses as board.html shows it, plain text in accountCell's terms.
+func (b boardView) accountText(t Task) string {
+	if account, found := b.listedAccount(t); found {
+		return account.Cell()
+	}
+	return t.Account
+}
+
+// listedAccount returns the account the render's modes resolve for t, and whether they hold one.
+func (b boardView) listedAccount(t Task) (ListedAccount, bool) {
+	if b.modes == nil {
+		return ListedAccount{}, false
+	}
+	account, found := b.modes.Accounts[t.Slug]
+	return account, found
 }
 
 // settingLines is one `<module>: <key path> <value>` line per leaf of a task's run settings.

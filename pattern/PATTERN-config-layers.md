@@ -125,20 +125,20 @@ a caller adopts exactly one, except `runprofile` and the per-task lookup.
 
 ## Per-task beam settings
 
-Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead`, `beam.gate_host` or `beam.account`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` builds from the board's project links.
+Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, `beam.autonomy`, `beam.run_watch`, `beam.window_placement`, `beam.plan_ahead`, `beam.gate_host`, `beam.account` or `beam.task_account`: only `dobbyengine`'s one lookup, at call time, over the chain `hubgeom.TaskSettingChain` builds from the board's project links.
 
 - The chain runs from the entry through its project and on up to the root, then P0, the prime.
   The nearest place that sets the key decides, in both directions; absence means the next place up.
-- A task with a worktree on this machine reads that worktree's own files first, for every key but `beam.account`:
+- A task with a worktree on this machine reads that worktree's own files first, for every key but the two account keys:
   its worktree file and its local file, through `configengine.TopLevelValue`.
   A merged value never counts.
 - A task then reads its entry's values: `run_settings` `beam.<key>`, or the `account` field for `beam.account`.
   A note or a plain project reads its entry's values.
 - A beam, open or done, reads its worktree's own files when the worktree is on this machine and is passed over otherwise.
   Its entry's values are never read.
-  `beam.account` is the exception to the pass:
+  `beam.account` and `beam.task_account` are the exception to the pass:
   a beam whose worktree is not on this machine stops the resolution with an error naming the beam.
-  Its way forward is to set `account` on the task's own entry or to make the beam's worktree on this machine.
+  Its way forward is to make the beam's worktree on this machine, and for `beam.account` also to set `account` on the task's own entry.
   A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
 - P0 reads the prime's worktree files.
 - With no place setting the key, the template applies.
@@ -147,9 +147,23 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 - A loop among project links ends at P0.
 - A task moved to another project reads the new project's chain, while `hubgeom.ParentOf` still lands it on its recorded parent.
 - The chain is built from one board read per chain.
-- A plain project's entry may carry `run_settings` holding only the per-task beam keys, `beam.account` excepted:
-  that value is the `account` field.
+- A plain project's entry may carry `run_settings` holding only the per-task beam keys, the two account keys excepted:
+  its tasks' account is the `account` field.
   Anything else is refused.
+- The accounts take `auto` or a hub letter, which each machine maps to its own account number through `claude.account_numbers`;
+  an older build's `default` and account number 1 to 26 still read, as `auto` and as the letter at that position.
+- `beam.account` and `beam.task_account` are two settings over the same chain:
+  - The prime's or a beam's `beam.account` is its own orch's account,
+    and its `beam.task_account` is the account of the tasks below it, apart from the orch's.
+    `beam.task_account` is set only in the prime's or a beam's `beam.yaml`;
+    a board entry's or a run profile's `run_settings` that carry it are refused.
+    Its template value `""` sets nothing, so the tasks follow `beam.account`.
+  - A task's account is its worktree's pin on this machine, which the caller tells as the chain's pin.
+    Failing that, nearest place first, it is a board entry's `account` field, or a place's `beam.task_account`, else its `beam.account`.
+  - An orch's account is its own `beam.account`, else the nearest place above's; `beam.task_account` never reaches an orch.
+  - A pin is the pin marker of the task worktree's row in the engine's machine-local account file.
+    Only `lym claude account set <letter>` run in a task worktree writes it, and `lym claude account set auto` clears it.
+    A row without it, every row an older build wrote included, is read only for display.
 - Every value is checked by the same check wherever it is read from.
 - The hub's default `beam.yaml` takes none of these keys, which `configreg`'s `DefaultDenied` names for the module.
   `lym config beam --layer default` refuses to set one, naming the prime's worktree file,
@@ -168,8 +182,10 @@ Rule: Reading a per-task beam setting, `beam.pull_request`, `beam.land_notice`, 
 - `beam.max_runs` and the other worktree-wide keys still stack the hub's default file under each worktree's own file.
   The prime's file reaches no beam's stack, so the default file is the one place that sets every worktree's value at once.
 - The board files show the root's and each beam's value, and the place that set it, through the same lookup:
-  `hubgeom.BeamModes` reads them with `LookupWithSource`, `beam.account` included.
+  `hubgeom.BeamModes` reads them with `LookupWithSource`, `beam.account` and `beam.task_account` included.
   A beam whose worktree is not on the rendering machine shows no value.
+- The account each entry uses, which the board files and `lym board list --text` show, is read only by `hubgeom.ListedAccounts`,
+  through the same lookup and the pin of the task's worktree row.
 
 ## Sparse hub base
 

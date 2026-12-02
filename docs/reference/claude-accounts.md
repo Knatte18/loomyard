@@ -67,16 +67,26 @@ The registry is the machine's own: it is never committed, and no other machine r
 
 ## Where an entry's account comes from
 
-`beam.account` resolves up the board's project chain, nearest first:
+Two settings decide the accounts: `beam.account` and `beam.task_account`.
+The prime's and a beam's `beam.account` is the account of its own orch,
+and its `beam.task_account` the account of the tasks below it, so the orch and its tasks can run on different accounts.
+`beam.task_account` is set only in the prime's or a beam's `beam.yaml`, with `lym config beam --set task_account=<value>`;
+a board entry's `run_settings` that carry it are refused.
+Its template value `""` leaves the tasks on `beam.account`.
 
-1. The entry's own top-level `account` field, on a task, a note or a plain project.
-2. Its project's `account`, then that project's project, up to the root.
-   A beam on the way contributes the `account` in its worktree's `beam.yaml`,
-   set with `lym config beam --set account=<value>` in the beam's worktree.
-3. The prime's `beam.yaml`, which is the root's value.
-4. With nothing set, the template's `auto`.
+A task's account resolves up the board's project chain, nearest first:
 
-A task's own worktree files never set it.
+1. The task worktree's pin on this machine, which `lym claude account set <letter>` writes.
+2. The entry's own top-level `account` field, on a task, a note or a plain project.
+3. Its project's `account`, then that project's project, up to the root.
+   A beam on the way contributes the `task_account` in its worktree's `beam.yaml`, else its `account`.
+4. The prime's `beam.yaml`: its `task_account`, else its `account`.
+5. With nothing set, the template's `auto`.
+
+The prime's or a beam's orch runs on its own `account`, else the nearest `account` above, else `auto`;
+`task_account` never reaches an orch.
+
+A task's own worktree files never set either key.
 A beam whose worktree is not on this machine stops the resolution with an error naming the beam.
 The way forward is to set `account` on the task's own entry or to make the beam's worktree on this machine.
 A beam takes no `account` on its entry, so a beam under an absent beam sets it in its own `beam.yaml` instead.
@@ -87,12 +97,15 @@ Each worktree holds a row in the hub's machine-local account file: the resolved 
 and the pick record, the letter and the account number the worktree runs under.
 For `auto` they are the account whose quota would go unused first, picked when the row is written, and the first hub letter that maps to it.
 
-- A task worktree takes its account when it is made, and the row holds for the worktree's life.
+- Every worktree resolves its setting at each launch, and the launch writes the row's pick record.
+  While the setting stays `auto`, the launch keeps the row's account as long as it stays usable.
+- A row is read only for display, unless it carries the pin marker.
+  `lym claude account set <letter>` in a task worktree pins the row to the letter, which then wins over every place of the chain;
+  `lym claude account set auto` there clears the pin and returns the task to the chain.
+  A row an older build wrote carries no pin.
 - A rebuild keeps the row.
   A new worktree under a reused name resolves afresh, and removing the pair drops the row.
-- `lym claude account set <auto|letter>` in a task worktree moves it.
 - A worktree that a machine takes over resolves its account afresh there, since rows are machine-local.
-- The prime and a beam resolve their value at each launch.
 - A row an older build wrote, which names `default` as its account or holds no letter, reads as no row,
   and so does a usage record under `default`.
 
@@ -142,12 +155,14 @@ Neither falls back to `~/.claude` or to an unregistered number.
 
 ## What the views show
 
-- `lym board list --text` shows each entry's resolved account, marked `(inherited)` when it comes from a place above.
-  For a task with a row on this machine, it adds the account number the row runs under when the letter differs or the row says auto,
-  such as `account auto (inherited), runs on 1`.
-- The board README's entry tables hold each entry's own `account` in their Account column.
+- `lym board list --text`, the board README's Account column and each entry's head in `board.html`
+  show the account each entry uses: its resolved setting,
+  and for an `auto` task with a row on the rendering machine the letter its latest session took, such as `auto → B`.
+  A task set to a letter shows the letter, and one with no row there shows its setting alone.
+  The listing marks a value from a place above `(inherited)`.
   An open plain project has no row, so its facts line names its account.
-  Its Settings table shows the root's and each beam's value in the Account column.
+- The README's Settings table shows, for the root and each beam, its orch's account in the Account column,
+  and its tasks' account, `task_account` else `account`, in the Tasks' account column, each with the place that set it.
   The hub settings table under it has a row for each account registered on the rendering machine:
   each window's use, its reset and the age of the reading, or that the account has not reported the window.
   A row names the account a new `auto` worktree gets now and why,
@@ -159,7 +174,7 @@ Neither falls back to `~/.claude` or to an unregistered number.
 - Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
   It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`.
 
-`lym claude account set` takes effect at the worktree's next Claude launch,
+`lym claude account set` pins or unpins at the worktree's next Claude launch,
 which carries the session's transcript into the new account's directory.
 A running session keeps its account.
 It refuses the prime and a beam, whose account follows their `beam.yaml`,

@@ -86,6 +86,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
 .handle { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); min-width: 2.5rem; }
 .title { font-weight: 600; }
 .status { color: var(--warn); font-size: 0.85rem; }
+.account { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); font-size: 0.85rem; }
 .chip { background: var(--chip); border-radius: 999px; padding: 0 0.5rem; font-size: 0.8rem; }
 .detail { padding: 0.25rem 0.75rem 0.75rem; border-top: 1px solid var(--line); }
 .facts { color: var(--muted); font-size: 0.85rem; margin: 0.4rem 0; }
@@ -482,6 +483,9 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
     ];
     if (entry.status) {
       headParts.push(h('span', { class: 'status', text: entry.status }));
+    }
+    if (entry.account) {
+      headParts.push(h('span', { class: 'account', title: 'account', text: 'account ' + entry.account }));
     }
     entry.types.concat(entry.areas).forEach(function (label) {
       headParts.push(h('span', { class: 'chip', text: label }));

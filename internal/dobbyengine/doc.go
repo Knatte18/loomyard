@@ -335,13 +335,20 @@
 //     A beam's place and the prime's read their worktree's own files; a beam not on this machine is passed over.
 //     With no place setting it, the template's value applies.
 //     The prime's value is the hub's, and the hub's default beam.yaml takes no part.
-//   - `beam.account` is a per-task setting read only through LookupAccount.
-//     It takes `auto` or a letter A to Z; an older build's `default` reads as `auto`.
+//   - `beam.account` and `beam.task_account` are per-task settings read only through LookupAccount,
+//     LookupTaskAccount, LookupOrchAccount and LookupWithSource.
+//     Each takes `auto` or a letter A to Z; an older build's `default` reads as `auto`.
 //     Its account number from 1 to 26 is answered in plain decimal and reads as the letter at that position,
 //     while a larger number is refused.
-//     A board entry's place sets it through the entry's account field, never through its worktree's files.
-//     A beam not on this machine stops its lookup with an AccountBeamAbsentError naming the beam and the ways forward.
-//     LookupAccount also names the place that set the value: a file, a board entry, or the template.
+//     `beam.task_account` also takes "", which sets nothing.
+//   - A task's account is its worktree's pin on this machine, which the caller tells as the chain's Pin.
+//     Failing that it is, nearest place first, a board entry's account field,
+//     or the prime's or a beam's `beam.task_account`, else that place's `beam.account`.
+//     An orch's account, the prime's or a beam's, is its own `beam.account`, else the nearest place above's;
+//     `beam.task_account` never reaches an orch.
+//     A board entry's worktree files never set either key.
+//     A beam not on this machine stops either lookup with an AccountBeamAbsentError naming the beam and the ways forward.
+//     Each lookup also names the place that set the value: the pin, a file, a board entry, or the template.
 //   - HubDefaultSettings, MoveHubDefaultsToPrime and DropHubDefaults carry a per-task value
 //     the hub's default beam.yaml still holds into the prime's own beam.yaml, where the prime leaves the key unset,
 //     and drop it from the default file.

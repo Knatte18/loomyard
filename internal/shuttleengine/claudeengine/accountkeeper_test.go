@@ -76,7 +76,7 @@ func TestClaude_PickAccount(t *testing.T) {
 		},
 		{
 			name: "ASettingThatDoesNotResolveIsRefusedAndWritesNothing", registered: registeredOneTwo, wantErr: true,
-			worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: func() (shuttleengine.WorktreeAccount, error) {
+			worktree: shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask, Account: func(string) (shuttleengine.WorktreeAccount, error) {
 				return shuttleengine.WorktreeAccount{}, errors.New("beam.yaml does not parse")
 			}},
 		},

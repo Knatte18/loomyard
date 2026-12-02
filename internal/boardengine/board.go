@@ -425,7 +425,9 @@ func (b *Board) View() (BoardView, error) {
 	if err != nil {
 		return BoardView{}, err
 	}
-	return buildView(store.Tasks(), withMissingRecordsUndiscussed(b.boardPath, store.Tasks()), store.primeOwner, b.out, b.now())
+	tasks := store.Tasks()
+	modes := readBeamModes(b.boardPath, tasks, b.out)
+	return buildView(tasks, withMissingRecordsUndiscussed(b.boardPath, tasks), store.primeOwner, b.out, b.now(), modes)
 }
 
 // GetTask returns the task identified by idOrSlug and reports whether one was found.

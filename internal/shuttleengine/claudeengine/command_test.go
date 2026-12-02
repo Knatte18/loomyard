@@ -456,7 +456,7 @@ func TestOpenLaunch(t *testing.T) {
 		{name: "a board writes the creel settings and the append prompt", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true},
 		{
 			name: "a row naming a letter exports its account's directory ahead of both lines", spec: shuttleengine.OpenSpec{Role: "explore"}, board: true, registered: registeredOneTwo,
-			entry:      &accountRow{Value: "B", Letter: "B", Account: "2"},
+			entry:      &accountRow{Value: "B", Letter: "B", Account: "2", Pinned: true},
 			wantExport: 2, wantRecord: &launchedAccount{ConfigDir: "HOME/.claude-account2", Account: "2"}, wantStatusLine: "2",
 		},
 		{

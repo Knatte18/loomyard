@@ -118,6 +118,7 @@ func TestBeamModes(t *testing.T) {
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
 			Account:         boardengine.SettingValue{Value: "auto"},
+			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
 			Autonomy:          boardengine.SettingValue{Value: "full", SetBy: beam},
@@ -125,6 +126,7 @@ func TestBeamModes(t *testing.T) {
 			WindowPlacement:   boardengine.SettingValue{Value: "next", SetBy: boardengine.MachineSubject},
 			MaxRuns:           boardengine.SettingValue{Value: "2", SetBy: beam},
 			Account:           boardengine.SettingValue{Value: "auto"},
+			TaskAccount:       boardengine.SettingValue{Value: "auto"},
 			ParentBranch:      primeBranch,
 			PullRequestNumber: 12,
 			PullRequestURL:    pullRequestURL,
@@ -139,6 +141,7 @@ func TestBeamModes(t *testing.T) {
 					"way forward: register one with `lym claude account register <n>`",
 			}},
 		},
+		Accounts: map[string]boardengine.ListedAccount{},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)
@@ -242,6 +245,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			WindowPlacement: boardengine.SettingValue{Value: "same", SetBy: boardengine.RootSubject},
 			MaxRuns:         boardengine.SettingValue{Value: "5"},
 			Account:         boardengine.SettingValue{Value: "auto"},
+			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 		},
 		Beams: map[string]boardengine.BeamMode{beam: {
 			Autonomy:        unread,
@@ -249,6 +253,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			WindowPlacement: unread,
 			MaxRuns:         unread,
 			Account:         boardengine.SettingValue{Value: "auto"},
+			TaskAccount:     boardengine.SettingValue{Value: "auto"},
 			ParentBranch:    primeBranch,
 		}},
 		Hub: boardengine.HubSettings{
@@ -261,6 +266,7 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 					"way forward: register one with `lym claude account register <n>`",
 			}},
 		},
+		Accounts: map[string]boardengine.ListedAccount{},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)

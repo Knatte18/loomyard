@@ -14,10 +14,13 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestRenderToDisk_ShowsTheAccounts pins where the README shows an account.
-// A task, note or done plain project shows its own in its entry table's Account column.
+// TestRenderToDisk_ShowsTheAccounts pins where the README and board.html show an account.
+// A task or note the modes resolve shows that account in its entry table's Account column:
+// the setting, and for an auto task with a row the letter its latest session took.
+// A task, note or done plain project the modes lack shows its own.
 // An open plain project shows its own in its facts line.
-// The root's shows in the Settings table's Account column.
+// The root's own account and its tasks' account show in the Settings table.
+// board-data.js carries each entry's account, and board.html shows it.
 func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -27,6 +30,8 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 		{ID: 1, Handle: "P1", Slug: "grouping", Title: "Grouping", Kind: boardengine.KindProject, Account: "auto"},
 		{ID: 2, Handle: "N1", Slug: "acct-note", Title: "Acct note", Kind: boardengine.KindNote, Labels: []string{"enhancement"}, Account: "5"},
 		{ID: 3, Handle: "P2", Slug: "done-group", Title: "Done group", Kind: boardengine.KindProject, Status: &done, Account: "6"},
+		{ID: 4, Handle: "T2", Slug: "picked-task", Title: "Picked task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
+		{ID: 5, Handle: "T3", Slug: "rowless-task", Title: "Rowless task", Kind: boardengine.KindTask, Labels: []string{"enhancement"}},
 	}
 	rootSet := func(value string) boardengine.SettingValue {
 		return boardengine.SettingValue{Value: value, SetBy: boardengine.RootSubject}
@@ -35,8 +40,12 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 		return boardengine.BeamModes{
 			Machine: "box",
 			Root: boardengine.BeamMode{Autonomy: rootSet("off"), PullRequest: rootSet("merge"), WindowPlacement: rootSet("same"),
-				MaxRuns: rootSet("3"), Account: rootSet("1")},
+				MaxRuns: rootSet("3"), Account: rootSet("A"), TaskAccount: rootSet("C")},
 			Hub: boardengine.HubSettings{MaxRuns: rootSet("4")},
+			Accounts: map[string]boardengine.ListedAccount{
+				"picked-task":  {Value: "auto", Inherited: true, RowLetter: "B"},
+				"rowless-task": {Value: "D", Inherited: true},
+			},
 		}, nil
 	}
 	dir := t.TempDir()
@@ -57,8 +66,10 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 		{"NoteOwnAccountCell", "| `5` |"},
 		{"DonePlainProjectAccountCell", "| `6` |"},
 		{"PlainProjectFactsLine", "Account `auto`"},
-		{"SettingsTableAccountColumn", "| Max runs | Account | Hub max runs |"},
-		{"RootAccountCell", "| **3** | **1** | `4` |"},
+		{"AutoTaskWithARowShowsTheLetterItsLatestSessionTook", "| `auto → B` |"},
+		{"TaskWithNoRowShowsItsSettingAlone", "| `D` |"},
+		{"SettingsTableAccountColumns", "| Max runs | Account | Tasks' account | Hub max runs |"},
+		{"RootAccountCells", "| **3** | **A** | **C** | `4` |"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -67,6 +78,18 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 				t.Errorf("README.md = %q; want it to hold %q", readme, tt.want)
 			}
 		})
+	}
+	data, err := os.ReadFile(filepath.Join(dir, boardengine.BoardDataFile))
+	if err != nil {
+		t.Fatalf("read %s: %v", boardengine.BoardDataFile, err)
+	}
+	for _, want := range []string{`"slug":"picked-task"`, `"account":"auto → B"`, `"account":"2"`} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s = %q; want it to hold %q", boardengine.BoardDataFile, data, want)
+		}
+	}
+	if page := string(boardengine.ViewerPage()); !strings.Contains(page, "entry.account") {
+		t.Errorf("ViewerPage() does not show entry.account; want board.html to show each entry's account")
 	}
 }
 

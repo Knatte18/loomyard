@@ -25,9 +25,11 @@ type Worktree struct {
 	// AccountDir is the absolute path of the hub's machine-local directory for an engine's account file and usage records.
 	AccountDir string
 	// Account resolves the worktree's account setting when called, reading the hub's settings at that moment.
+	// pin is the account a task worktree is pinned to on this machine, in the engine's own terms, "" for none;
+	// a pin decides a task's setting over every place of the hub.
 	// It is nil when the worktree is told none.
 	// A non-nil error names the setting that does not resolve.
-	Account func() (WorktreeAccount, error)
+	Account func(pin string) (WorktreeAccount, error)
 }
 
 // WorktreeAccount is a worktree's account setting as the hub resolves it.
@@ -36,6 +38,6 @@ type WorktreeAccount struct {
 	// Such a number reads as the letter at that position.
 	// An older build's `default` reads as `auto`.
 	Value string
-	// Place names where Value was set: a setting file's path, or the template's name.
+	// Place names where Value was set: the pin, a setting file's path, a board entry, or the template's name.
 	Place string
 }
