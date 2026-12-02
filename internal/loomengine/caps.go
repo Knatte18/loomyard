@@ -3,8 +3,6 @@
 package loomengine
 
 import (
-	"fmt"
-
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 )
 
@@ -34,51 +32,6 @@ func reviewPerchNames() []string {
 		names[i] = string(perch)
 	}
 	return names
-}
-
-// The leaf keys of a perch's bounce budget.
-const (
-	maxBouncesLeaf     = "max_bounces"
-	hardMaxBouncesLeaf = "hard_max_bounces"
-)
-
-// ApplyCodeBudget returns cfg with the Code-Review perch's bounce budget taken from settings.
-// settings is a run profile's block for one recipe: module name to that module's keys.
-// Each of the loom module's `code.max_bounces` and `code.hard_max_bounces` the block holds replaces cfg's value.
-// That includes a null soft cap.
-// A key the block leaves out, and a null hard cap, keep cfg's value.
-// A value that is negative, or neither null nor an integer, is an error that starts with the key's path in the block.
-func ApplyCodeBudget(cfg Config, settings map[string]any) (Config, error) {
-	module, _ := settings[loomModule].(map[string]any)
-	code, _ := module[string(PerchCode)].(map[string]any)
-	soft, held, err := codeBudgetValue(code, maxBouncesLeaf)
-	if err != nil {
-		return Config{}, err
-	}
-	if held {
-		cfg.Code.MaxBounces = soft
-	}
-	hard, _, err := codeBudgetValue(code, hardMaxBouncesLeaf)
-	if err != nil {
-		return Config{}, err
-	}
-	if hard != nil {
-		cfg.Code.HardMaxBounces = *hard
-	}
-	return cfg, nil
-}
-
-// codeBudgetValue returns the bounce count code holds at leaf, nil for a null one, and whether code holds the leaf.
-func codeBudgetValue(code map[string]any, leaf string) (value *int, held bool, err error) {
-	raw, held := code[leaf]
-	if raw == nil {
-		return nil, held, nil
-	}
-	number, isInt := raw.(int)
-	if !isInt || number < 0 {
-		return nil, held, fmt.Errorf("%s.%s.%s: want a non-negative integer or null, got %#v", loomModule, PerchCode, leaf, raw)
-	}
-	return &number, held, nil
 }
 
 // Caps resolves p's soft and hard bounce caps.

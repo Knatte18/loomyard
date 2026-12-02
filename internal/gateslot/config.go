@@ -82,9 +82,9 @@ type RiskConfig struct {
 	HighPaths []string `yaml:"high_paths"`
 	// LowPaths are the patterns of paths a low-risk change stays inside.
 	LowPaths []string `yaml:"low_paths"`
-	// HighProfile names the run profile a high-risk run takes its Code-Review budget from; empty keeps the run's own.
+	// HighProfile names the run profile a high-risk run takes its Code-Review settings from; empty keeps the run's own.
 	HighProfile string `yaml:"high_profile"`
-	// LowProfile names the run profile a low-risk run takes its Code-Review budget from; empty keeps the run's own.
+	// LowProfile names the run profile a low-risk run takes its Code-Review settings from; empty keeps the run's own.
 	LowProfile string `yaml:"low_profile"`
 }
 

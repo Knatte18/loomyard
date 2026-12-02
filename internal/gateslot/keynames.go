@@ -30,9 +30,9 @@ const (
 	RiskHighPathsKey = "risk.high_paths"
 	// RiskLowPathsKey lists the path patterns a low-risk change stays inside.
 	RiskLowPathsKey = "risk.low_paths"
-	// RiskHighProfileKey names the run profile a high-risk run takes its Code-Review budget from.
+	// RiskHighProfileKey names the run profile a high-risk run takes its Code-Review settings from.
 	RiskHighProfileKey = "risk.high_profile"
-	// RiskLowProfileKey names the run profile a low-risk run takes its Code-Review budget from.
+	// RiskLowProfileKey names the run profile a low-risk run takes its Code-Review settings from.
 	RiskLowProfileKey = "risk.low_profile"
 )
 

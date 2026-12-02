@@ -681,7 +681,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 	} else if !errors.Is(err, gateslot.ErrConfigAbsent) {
 		return err
 	}
-	// The risk level of the task's change sets the Code-Review budget before any reader of it.
+	// The risk level of the task's change sets the Code-Review settings before any reader of them.
 	if loomCfg, _, err = withRiskBudget(location, c.recipe, gateCfg, loomCfg); err != nil {
 		return err
 	}

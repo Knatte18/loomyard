@@ -139,6 +139,49 @@ func TestRetireHardenLiveCopies(t *testing.T) {
 	}
 }
 
+// TestFlagRiskProfileSettings pins which gate.risk profile values the reinterpretation flags.
+// It also pins that the file is never rewritten.
+func TestFlagRiskProfileSettings(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const wayForward = "drop the keys the level should not change from that profile's block with `lym config profiles` from the prime"
+	tests := []struct {
+		name        string
+		input       string
+		wantFlagged []string
+	}{
+		{"BothProfilesAreFlagged", "risk:\n  high_profile: wide\n  low_profile: speed\n", []string{"gate.risk.high_profile names the profile \"wide\"", "gate.risk.low_profile names the profile \"speed\""}},
+		{"OneProfileIsFlagged", "risk:\n  high_profile: \"\"\n  low_profile: light\n", []string{"gate.risk.low_profile names the profile \"light\""}},
+		{"EmptyProfilesAreUnflagged", "risk:\n  high_profile: \"\"\n  low_profile: \"\"\n", nil},
+		{"NullProfilesAreUnflagged", "risk:\n  high_profile: null\n  low_profile: ~\n", nil},
+		{"NoProfileKeysAreUnflagged", "risk:\n  high_paths: [\"a/*\"]\n", nil},
+		{"NoRiskIsUnflagged", "scoper: go\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.FlagRiskProfileSettings([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("FlagRiskProfileSettings() error = %v; want nil", err)
+			}
+			if string(got) != tt.input {
+				t.Errorf("FlagRiskProfileSettings() rewrote the file to %q; want it unchanged", got)
+			}
+			if len(rewrote) != 0 {
+				t.Errorf("FlagRiskProfileSettings() rewrote %q; want none", rewrote)
+			}
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagRiskProfileSettings() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+			}
+			for i, want := range tt.wantFlagged {
+				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], wayForward) || !strings.Contains(flagged[i], "loom.code.reviewer_model") {
+					t.Errorf("flagged line = %q; want it to hold %q, %q and loom.code.reviewer_model", flagged[i], want, wayForward)
+				}
+			}
+		})
+	}
+}
+
 // TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)

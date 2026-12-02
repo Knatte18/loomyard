@@ -1,5 +1,6 @@
 // reinterpret.go carries a hub's gate.yaml across the retirement of the harden-live-copies gate key.
 // It also carries the file across the move of the darn-write and code-burler-fix keys to scope own.
+// It also carries the file across the widening of the risk profile keys from the bounce budget to every loom.code key.
 
 package gateslot
 
@@ -7,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -132,6 +134,50 @@ func MoveWriterKeysToOwnScope(existing []byte, _ []configengine.HubWorktree) (re
 		return nil, nil, nil, fmt.Errorf("write the gate config: %w", err)
 	}
 	return out.Bytes(), rewrote, nil, nil
+}
+
+// RiskProfileSettingsReinterpretationID names the change that made a risk level's profile lay every loom.code key.
+const RiskProfileSettingsReinterpretationID = "gate-risk-profile-lays-code-settings"
+
+// FlagRiskProfileSettings flags each non-empty gate.risk.high_profile and gate.risk.low_profile of a hub gate.yaml.
+// Such a key used to give a run only the profile's Code-Review bounce budget.
+// It now gives every loom.code key of the profile's block for the run's recipe, models and fans included.
+// The file is never rewritten, since the hub's value is a valid choice under the new meaning.
+// Each flagged line names the way forward.
+// A file with no such value is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagRiskProfileSettings(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	risk := mappingValue(document.Content[0], RiskKey)
+	if risk == nil || risk.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	profileKeys := []struct {
+		level RiskLevel
+		path  string
+	}{{RiskHigh, RiskHighProfileKey}, {RiskLow, RiskLowProfileKey}}
+	for _, profileKey := range profileKeys {
+		level := profileKey.level
+		profile := mappingValue(risk, strings.TrimPrefix(profileKey.path, RiskKey+"."))
+		if profile == nil || profile.Kind != yaml.ScalarNode || profile.Tag == "!!null" || profile.Value == "" {
+			continue
+		}
+		flagged = append(flagged, fmt.Sprintf(
+			"%s names the profile %q, and a run of that level now takes every loom.code key of that profile's block for the run's recipe, "+
+				"such as %s and %s, in place of its own, not only %s and %s; "+
+				"way forward: drop the keys the level should not change from that profile's block with `lym config profiles` from the prime, "+
+				"or point the key at another profile",
+			RiskProfileKeyName(level), profile.Value,
+			configengine.KeyName("loom", "code.reviewer_model"), configengine.KeyName("loom", "code.reviewer_fan"),
+			configengine.KeyName("loom", "code.max_bounces"), configengine.KeyName("loom", "code.hard_max_bounces")))
+	}
+	return existing, nil, flagged, nil
 }
 
 // decodeGateKey returns the gates entry decoded and whether it decoded.

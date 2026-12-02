@@ -1039,7 +1039,7 @@ User-facing modules each get one `lym <module>` namespace:
   `gate.risk` ranks a task's change by the paths it touches:
   a high-risk change widens the scope-`own` keys to the packages that depend on it,
   a low-risk change narrows the scope-`diff` keys to the changed packages alone,
-  and each level may name the run profile whose Code-Review budget the run takes.
+  and each level may name the run profile whose Code-Review settings, every `loom.code` key of its block, the run takes.
   [dotnet-hub.md](dotnet-hub.md) sets a .NET hub up.
   ✅ Implemented.
   See the `internal/gatecli` package documentation.

@@ -1213,13 +1213,14 @@ func TestLandingAndApprovalAccessors(t *testing.T) {
 	}
 }
 
-// TestApplyCodeBudget pins that a run profile block's Code-Review budget keys replace the layered ones.
+// TestApplyCodeProfile pins that every Code-Review key a run profile block holds replaces the layered one.
 // That includes a null soft cap.
 // A key the block leaves out keeps its layered value.
 // A value that is no bounce count is refused naming its key.
-func TestApplyCodeBudget(t *testing.T) {
+func TestApplyCodeProfile(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	dirs := configengine.Dirs{Anchor: t.TempDir()}
 	two, five := 2, 5
 	layered := Config{Code: CodeConfig{MaxBounces: &two, HardMaxBounces: 3, ReviewAskParent: true}}
 	codeBlock := func(keys map[string]any) map[string]any {
@@ -1235,20 +1236,38 @@ func TestApplyCodeBudget(t *testing.T) {
 		{"both keys replace the layered budget", codeBlock(map[string]any{"max_bounces": 5, "hard_max_bounces": 6}), Config{Code: CodeConfig{MaxBounces: &five, HardMaxBounces: 6, ReviewAskParent: true}}, ""},
 		{"a null soft cap replaces the layered one", codeBlock(map[string]any{"max_bounces": nil}), Config{Code: CodeConfig{HardMaxBounces: 3, ReviewAskParent: true}}, ""},
 		{"the hard cap alone keeps the layered soft cap", codeBlock(map[string]any{"hard_max_bounces": 1}), Config{Code: CodeConfig{MaxBounces: &two, HardMaxBounces: 1, ReviewAskParent: true}}, ""},
+		{
+			"the reviewer model and fan replace the layered ones",
+			codeBlock(map[string]any{"reviewer_model": "opus[medium]", "reviewer_fan": []any{"review-code", ""}}),
+			Config{Code: CodeConfig{MaxBounces: &two, HardMaxBounces: 3, ReviewAskParent: true, ReviewerModel: burlerengine.ModelSpecList{"opus[medium]"}, ReviewerFan: lenses.FanList{"review-code", ""}}},
+			"",
+		},
 		{"a block without the keys keeps the layered budget", map[string]any{"darn": map[string]any{"writer": "sonnet"}}, layered, ""},
+		{"an unknown key is refused", codeBlock(map[string]any{"reviewr_fan": ""}), Config{}, "loom.code.reviewr_fan: yaml: unmarshal errors:\n  line 1: field reviewr_fan not found in type loomengine.CodeConfig"},
+		{"a model entry that is no model-spec is refused", codeBlock(map[string]any{"reviewer_model": "bad spec"}), Config{}, `loom.code.reviewer_model entry 1: modelspec: whitespace character ' ' at position 3 in spec "bad spec"`},
+		{"a reviewer model list with an empty entry is refused", codeBlock(map[string]any{"reviewer_model": []any{"opus", ""}}), Config{}, "loom.code.reviewer_model entry 2: modelspec: empty spec string"},
+		{
+			"an undefined fan is refused",
+			codeBlock(map[string]any{"reviewer_fan": "no-such-fan"}),
+			Config{},
+			`loom.code.reviewer_fan entry 1: lenses: unknown fan "no-such-fan" (known fans: discussion, fix-code, fix-discussion, fix-plan, full, plan, review-code, review-discussion, review-plan, standard, twill-discussion, twill-plan)`,
+		},
+		{"a parent review timeout below one is refused", codeBlock(map[string]any{"review_parent_timeout_min": 0}), Config{}, "loom.code.review_parent_timeout_min: must be at least 1, got 0"},
+		{"a null parent review timeout keeps the layered value", codeBlock(map[string]any{"review_parent_timeout_min": nil}), layered, ""},
+		{"a code area that is no mapping is refused", map[string]any{"loom": map[string]any{"code": 5}}, Config{}, "loom.code: want a mapping, got 5"},
 		{"a negative soft cap is refused", codeBlock(map[string]any{"max_bounces": -1}), Config{}, "loom.code.max_bounces: want a non-negative integer or null, got -1"},
 		{"a hard cap that is no integer is refused", codeBlock(map[string]any{"hard_max_bounces": "3"}), Config{}, `loom.code.hard_max_bounces: want a non-negative integer or null, got "3"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ApplyCodeBudget(layered, tt.settings)
+			got, err := ApplyCodeProfile(dirs, layered, tt.settings)
 			message := ""
 			if err != nil {
 				message = err.Error()
 			}
 			if message != tt.wantErr || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("ApplyCodeBudget(layered, %v) = %+v, %q; want %+v, %q", tt.settings, got.Code, message, tt.want.Code, tt.wantErr)
+				t.Errorf("ApplyCodeProfile(dirs, layered, %v) = %+v, %q; want %+v, %q", tt.settings, got.Code, message, tt.want.Code, tt.wantErr)
 			}
 		})
 	}
