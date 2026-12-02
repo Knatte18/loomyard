@@ -15,3 +15,5 @@ and no card carries work a snapshot plan holds.
 A snapshot plan creates symbols and files the tree does not hold yet, and the plan gate reads each of them as present.
 Name such a symbol by its plain glyph or path, never by the dependency's `plan:` handle:
 write `<unit>#<Member>` for the dependency's `plan:<unit>#<Member>`.
+A card may rename a member a snapshot plan creates through a `Create` declaration;
+a member it creates any other way, as a glyph `Create` target or a `Rename` `New` side, is renamed only after that dependency merges.

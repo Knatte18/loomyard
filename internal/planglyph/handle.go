@@ -73,58 +73,25 @@ func renameSignature(signature, oldName, newName string) (string, bool) {
 	return signature[:start] + newName + signature[end:], true
 }
 
-// renameDeclSource derives a Rename pair's to-side declaration from its resolved Old glyph: the
-// Old side's own found declaration text (Symbol.Signature, verbatim), with the declared identifier
-// (Symbol.Glyph.Name) swapped for the bare identifier the draft to-side handle itself carries, via
-// renameSignature. The derived Declaration's Unit is Old's own resolved unit (Symbol.Glyph.Unit) —
-// a Rename keeps its symbol in the same package — never the draft handle's own unit half, so a
-// draft that misspells the unit is corrected by canonicalization rather than propagated. Only the
-// identifier is taken from the draft handle, never its glyph spelling — the spelling is what
-// quarry.Name computes.
+// renameDeclSource derives a Rename pair's to-side declaration from the Old side's declaration renameOldSymbol finds.
+// It takes that declaration's text (Symbol.Signature) verbatim.
+// renameSignature swaps its declared identifier (Symbol.Glyph.Name) for the bare identifier of the draft handle.
+// The derived Declaration's Unit is Old's resolved unit (Symbol.Glyph.Unit), never the draft handle's unit half.
+// A Rename keeps its symbol in its package, and a draft that misspells the unit is corrected by canonicalization.
+// Only the identifier comes from the draft handle; quarry.Name computes the glyph spelling.
 // A var or const carries its whole spec as its signature, which can declare several names and which quarry.Name rejects then;
 // its declaration is derived as a one-name spec from the kind and the new identifier alone, since the declaration only feeds quarry.Name's glyph prediction.
 // An interface method's signature is its bare method spec, with no "func" and no receiver, which quarry.Name rejects;
 // the declaration is then derived as a method on the symbol's owner, "func (Owner) Spec".
 // A C# symbol takes none of those paths: its head is derived by renameCSharpHead and the declaration is the head under the old symbol's unit and owner chain.
-// It reports ok false, with a rename-old-unresolved Finding, when Old did not resolve found, when Old resolved found but carries no symbol declaration (a self glyph's answer — a file or unit, not a symbol), when the new-side handle carries no member name, or when Old's own signature carries no occurrence of the identifier it is supposed to declare.
-//
-// The r.Status != quarry.StatusFound check below is Found-only by design, not an oversight left
-// over from before the vocabulary was widened: StatusMultipart is deliberately excluded alongside
-// StatusNotFound/StatusAmbiguous/the fail-closed default, because accepting a multipart answer would
-// mean arbitrarily choosing r.Symbols[0] as "the" declaration to rename from, out of several
-// declarations the language itself allows to differ from each other. A Rename pair's old side must
-// name exactly one declaration for renameSignature to have anything unambiguous to derive from.
+// It reports ok false with a rename-old-unresolved Finding when renameOldSymbol finds no declaration.
+// It does the same when the new-side handle carries no member name or Old's signature does not hold Old's identifier.
 func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRoot string, results map[string]quarry.ResolveResult) (declSource, Finding, bool) {
-	r, resolved := results[oldRef]
-	if !resolved || r.Status != quarry.StatusFound {
-		detail := fmt.Sprintf("Rename pair's old side %q did not resolve found; nothing to derive the new declaration from", oldRef)
-		if resolved && r.Status == quarry.StatusAmbiguous {
-			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
-				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
-			}
-		}
-		return declSource{}, Finding{
-			Check:    "rename-old-unresolved",
-			Card:     card,
-			Detail:   detail,
-			Severity: SeverityBlocking,
-		}, false
-	}
-	if len(r.Symbols) == 0 {
-		// A found answer with no Symbols is a SELF glyph's answer (a found self glyph carries a
-		// Listing instead) — a shape mistake, not a resolution failure, and the old detail's "did
-		// not resolve found" sent the operator at a resolution problem for what was a wrong-shaped
-		// pair. checkRenamePairShape now refuses this pair up front; this arm stays as the resolve
-		// pass's own accurate fail-closed answer (crucible round fable-high-r10, F5).
-		return declSource{}, Finding{
-			Check:    "rename-old-unresolved",
-			Card:     card,
-			Detail:   fmt.Sprintf("Rename pair's old side %q resolved found but names a file or unit, not a symbol; a symbol rename's old side must be a member glyph", oldRef),
-			Severity: SeverityBlocking,
-		}, false
+	sym, finding, ok := renameOldSymbol(plan, card, oldRef, worktreeRoot, results)
+	if !ok {
+		return declSource{}, finding, false
 	}
 
-	sym := r.Symbols[0]
 	if sym.Glyph.Lang == glyph.CSharp {
 		head, finding, ok := renameCSharpHead(plan, card, oldRef, newHandle, sym)
 		if !ok {
@@ -164,6 +131,61 @@ func renameDeclSource(plan *planparser.Plan, card, oldRef, newHandle, worktreeRo
 		}, false
 	}
 	return declSource{handle: newHandle, decl: quarry.Declaration{Lang: sym.Glyph.Lang, Unit: sym.Glyph.Unit, Decl: decl}}, Finding{}, true
+}
+
+// renameOldSymbol returns the one declaration a Rename pair's Old side names.
+// It reports ok false, with a rename-old-unresolved Finding, when it names none.
+// A member a dependency's snapshot plan creates is not in the tree yet.
+// When plan's ahead scope holds a Create declaration for oldRef, the symbol is built from that declaration.
+// Its signature is the declaration's head and its kind stays unset.
+// Otherwise the symbol is the resolved answer's own.
+// Old must then resolve found with a symbol declaration, not a self glyph's file or unit.
+//
+// The r.Status != quarry.StatusFound check below is Found-only by design, not an oversight left
+// over from before the vocabulary was widened: StatusMultipart is deliberately excluded alongside
+// StatusNotFound/StatusAmbiguous/the fail-closed default, because accepting a multipart answer would
+// mean arbitrarily choosing r.Symbols[0] as "the" declaration to rename from, out of several
+// declarations the language itself allows to differ from each other. A Rename pair's old side must
+// name exactly one declaration for renameSignature to have anything unambiguous to derive from.
+func renameOldSymbol(plan *planparser.Plan, card, oldRef, worktreeRoot string, results map[string]quarry.ResolveResult) (quarry.Symbol, Finding, bool) {
+	if head, ok := plan.Ahead.Declaration(oldRef); ok {
+		if g, err := planparser.ParseRef(plan, oldRef); err == nil && !g.IsSelf() {
+			return quarry.Symbol{Glyph: g, Signature: head}, Finding{}, true
+		}
+	}
+
+	r, resolved := results[oldRef]
+	if !resolved || r.Status != quarry.StatusFound {
+		detail := fmt.Sprintf("Rename pair's old side %q did not resolve found; nothing to derive the new declaration from", oldRef)
+		if resolved && r.Status == quarry.StatusAmbiguous {
+			if classified := classifyAmbiguity(worktreeRoot, r.Candidates); classified.Partitioned {
+				detail = partitionedRenameOldDetail(oldRef, classified.Candidates)
+			}
+		} else if plan.Ahead.Creates(oldRef) {
+			detail = fmt.Sprintf("Rename pair's old side %q is created by a dependency's snapshot plan with no declaration head to derive the new declaration from; "+
+				"rename it once that dependency merges", oldRef)
+		}
+		return quarry.Symbol{}, Finding{
+			Check:    "rename-old-unresolved",
+			Card:     card,
+			Detail:   detail,
+			Severity: SeverityBlocking,
+		}, false
+	}
+	if len(r.Symbols) == 0 {
+		// A found answer with no Symbols is a SELF glyph's answer (a found self glyph carries a
+		// Listing instead) — a shape mistake, not a resolution failure, and the old detail's "did
+		// not resolve found" sent the operator at a resolution problem for what was a wrong-shaped
+		// pair. checkRenamePairShape now refuses this pair up front; this arm stays as the resolve
+		// pass's own accurate fail-closed answer (crucible round fable-high-r10, F5).
+		return quarry.Symbol{}, Finding{
+			Check:    "rename-old-unresolved",
+			Card:     card,
+			Detail:   fmt.Sprintf("Rename pair's old side %q resolved found but names a file or unit, not a symbol; a symbol rename's old side must be a member glyph", oldRef),
+			Severity: SeverityBlocking,
+		}, false
+	}
+	return r.Symbols[0], Finding{}, true
 }
 
 // renameCSharpHead derives the declaration head of a C# Rename pair's to-side from its resolved old symbol, and reports ok false, with a rename-old-unresolved Finding, when no head can be derived.

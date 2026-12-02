@@ -135,6 +135,10 @@ Under `language: none` the glyph checks are skipped:
 - `rename-old-unresolved` *(planglyph)* — a pair's `Old` side does not resolve in the tree.
   A symbol the same plan creates does not resolve either.
   Way forward: give the `Create` target its final name.
+  Under an unmerged plan-ahead record, an `Old` side a dependency's snapshot plan creates through a `Create` declaration
+  takes its declaration head from that plan.
+  One the snapshot plan creates with no declaration head, as a glyph `Create` target or a `Rename` `New` side, stays unresolved:
+  a card renames it only after that dependency merges.
 - `rename-mechanic-missing` — a `Rename` group, but no `## Rename mechanic` section.
 - `rename-leaves-test` — under `go`, a pair renames `unit#Name` or the method `unit#T.M` and leaves its test:
   a card lists a test named after it under `Edit` in the same unit, and no pair renames that test.

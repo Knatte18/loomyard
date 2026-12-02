@@ -74,7 +74,8 @@ var allowedStatusConsumers = []scankit.Entry{
 	{Key: "internal/planglyph/donecheck.go:signatureMismatchFinding", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/donecheck.go:declarationList", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/deleteorder.go:answerSymbols", Why: "fail-closed status reader"},
-	{Key: "internal/planglyph/handle.go:renameDeclSource", Why: "fail-closed status reader"},
+	{Key: "internal/planglyph/handle.go:renameOldSymbol", Why: "fail-closed status reader"},
+	{Key: "internal/planglyph/handle.go:renameDeclSource", Why: "reads glyph.Glyph.Unit, a name-shape match for the status vocabulary's Unit selector that is no resolve status"},
 	{Key: "internal/planglyph/resign.go:RebindResigns", Why: "fail-closed status reader: only found passes, every other answer is resign-not-done"},
 	{
 		Key: "internal/planglyph/resign.go:nameResigns",

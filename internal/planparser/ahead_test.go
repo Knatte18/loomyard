@@ -13,13 +13,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAheadCreates asserts the scope holds each created glyph, file and Go unit.
+// TestAheadCreates asserts the scope holds each created glyph, file and Go unit, and each Create declaration's head.
 // It holds nothing a plan only edits or renames away.
 func TestAheadCreates(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	create := cardOfType(1, "create", planparser.CardTypeCreate, []string{"plan:internal/dep#Widget", "internal/dep/new.go#", "internal/dep#Helper"})
+	create.Declarations = []planparser.CardDeclaration{{Handle: "plan:internal/dep#Widget", Decl: "type Widget struct{}"}}
 	rename := cardOfType(2, "rename", planparser.CardTypeRename, nil)
 	rename.TargetGroups[0].Pairs = []planparser.MovePair{{Old: "internal/dep#Old", New: "plan:internal/dep#Renamed"}}
 	edit := cardOfType(3, "edit", planparser.CardTypeEdit, []string{"internal/other#Edited"})
@@ -55,6 +56,21 @@ func TestAheadCreates(t *testing.T) {
 	}
 	if none.CreatesPath("internal/dep/new.go") {
 		t.Error("CreatesPath on a nil scope = true; want false")
+	}
+
+	for _, tt := range []struct {
+		scope    *planparser.AheadScope
+		ref      string
+		wantHead string
+		wantOK   bool
+	}{
+		{scope, "internal/dep#Widget", "type Widget struct{}", true},
+		{scope, "internal/dep#Helper", "", false},
+		{none, "internal/dep#Widget", "", false},
+	} {
+		if head, ok := tt.scope.Declaration(tt.ref); head != tt.wantHead || ok != tt.wantOK {
+			t.Errorf("Declaration(%q) on scope %v = %q, %v; want %q, %v", tt.ref, tt.scope, head, ok, tt.wantHead, tt.wantOK)
+		}
 	}
 }
 

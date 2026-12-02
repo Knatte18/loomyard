@@ -439,6 +439,69 @@ func TestCanonicalizeHandles_RenameOldSelfGlyphNamesTheShapeMistake(t *testing.T
 	}
 }
 
+// TestCanonicalizeHandles_RenameOldAheadCreated covers a Rename whose Old side a dependency's snapshot plan creates.
+// The tree does not hold the Old side, so the new declaration derives from the snapshot plan's Create declaration.
+// It takes the Old side's unit, for a type and a method alike.
+// A member the snapshot plan creates with no declaration head stays unresolved.
+// That covers a glyph Create target and a Rename New side.
+// Its finding says to rename it once the dependency merges.
+func TestCanonicalizeHandles_RenameOldAheadCreated(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	_, dependency := writePlanFixture(t, map[int]string{
+		1: "**Create:**\n- `plan:sub#Widget` -> `type Widget struct{}`\n- `plan:sub#Counter.Count` -> `func (c *Counter) Count() int`\n\n**Intent:** create\n",
+	})
+	dir, plan := writePlanFixture(t, map[int]string{
+		1: "**Rename:**\n- `sub#Widget` -> `plan:other#Gadget`\n- `sub#Counter.Count` -> `plan:other#Counter.Tally`\n\n**Intent:** rename\n\n## Rename mechanic\n",
+	})
+	plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
+
+	findings, rewrote, err := CanonicalizeHandles(plan, "", nil)
+	if err != nil {
+		t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Errorf("CanonicalizeHandles(...) findings = %+v; want none", findings)
+	}
+	if !rewrote {
+		t.Errorf("CanonicalizeHandles(...) rewrote = false; want true")
+	}
+	got := readCardFile(t, dir, 1, "card1")
+	for _, want := range []string{"`plan:sub#Gadget`", "`plan:sub#Counter.Tally`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("card file = %q; want it to contain %s", got, want)
+		}
+	}
+
+	t.Run("created with no declaration head", func(t *testing.T) {
+		t.Parallel()
+		_, dependency := writePlanFixture(t, map[int]string{
+			1: "**Create:**\n- `sub#Helper`\n\n**Rename:**\n- `sub#Old` -> `plan:sub#Fresh`\n\n**Intent:** create\n\n## Rename mechanic\n",
+		})
+		_, plan := writePlanFixture(t, map[int]string{
+			1: "**Rename:**\n- `sub#Helper` -> `plan:sub#Aid`\n- `sub#Fresh` -> `plan:sub#Newer`\n\n**Intent:** rename\n\n## Rename mechanic\n",
+		})
+		plan.Ahead = planparser.AheadCreates([]*planparser.Plan{dependency})
+
+		findings, _, err := CanonicalizeHandles(plan, "", nil)
+		if err != nil {
+			t.Fatalf("CanonicalizeHandles(...) returned error: %v", err)
+		}
+		if len(findings) != 2 {
+			t.Fatalf("findings = %+v; want exactly two rename-old-unresolved findings", findings)
+		}
+		for _, finding := range findings {
+			if finding.Check != "rename-old-unresolved" {
+				t.Errorf("finding = %+v; want check rename-old-unresolved", finding)
+			}
+			if want := "rename it once that dependency merges"; !strings.Contains(finding.Detail, want) {
+				t.Errorf("finding detail = %q; want it to contain %q", finding.Detail, want)
+			}
+		}
+	})
+}
+
 func TestCanonicalizeHandles_OneFailingDeclarationLeavesOthersRewritten(t *testing.T) {
 	tiergate.Require(t, 0)
 	// Card 1's draft handle misspells the declared identifier ("Good" versus the declaration head's own "ActualGood"),

@@ -16,13 +16,18 @@ type AheadScope struct {
 	Refs []string
 	// Paths are the worktree-relative paths the plans create: each created file, and the unit of each created Go member.
 	Paths []string
+	// Declarations maps the glyph each Create declaration's handle names to that declaration's head,
+	// so a plan can rename a member the scope creates.
+	Declarations map[string]string
 }
 
 // AheadCreates returns the scope of what plans create, each ref read in its own plan's alphabet.
-// It reads each Create target and each Rename pair's New side, and nothing a plan only edits or uses.
+// It reads each Create target, each Create declaration and each Rename pair's New side.
+// It reads nothing a plan only edits or uses.
 func AheadCreates(plans []*Plan) *AheadScope {
 	refs := make(map[string]bool)
 	paths := make(map[string]bool)
+	declarations := make(map[string]string)
 	for _, plan := range plans {
 		add := func(raw string) {
 			if body, ok := HandleBody(raw); ok {
@@ -53,9 +58,24 @@ func AheadCreates(plans []*Plan) *AheadScope {
 					}
 				}
 			}
+			for _, d := range c.Declarations {
+				body, _ := HandleBody(d.Handle)
+				if _, err := ParseRef(plan, body); err == nil {
+					declarations[body] = d.Decl
+				}
+			}
 		}
 	}
-	return &AheadScope{Refs: slices.Sorted(maps.Keys(refs)), Paths: slices.Sorted(maps.Keys(paths))}
+	return &AheadScope{Refs: slices.Sorted(maps.Keys(refs)), Paths: slices.Sorted(maps.Keys(paths)), Declarations: declarations}
+}
+
+// Declaration returns the declaration head the scope's plans give the member ref names, and whether they give one.
+func (s *AheadScope) Declaration(ref string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	head, ok := s.Declarations[ref]
+	return head, ok
 }
 
 // CreatesPath reports whether the scope creates the worktree-relative path p.

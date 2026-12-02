@@ -59,6 +59,7 @@
 //     a declaration that fails to parse, or two draft handles that canonicalize to the same glyph.
 //   - rename-old-unresolved (blocking): a Rename pair's Old side that does not resolve found,
 //     so no declaration can be derived for its handle-shaped New side.
+//     An Old side the plan's ahead scope creates through a Create declaration derives from that declaration's head instead.
 //   - bind-count-mismatch (blocking): BindHandles, a card whose record-batch delta matched fewer handles than it owns.
 //   - plan-references-deleted-symbol (blocking), rename-candidate (informational): DetectDrift,
 //     the exact-tier and evidence-tier halves of drift detection.
