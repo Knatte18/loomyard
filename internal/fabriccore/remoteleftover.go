@@ -109,11 +109,12 @@ func judgeLiveLocalWeft(facts WeftLeftoverFacts) WeftLeftoverVerdict {
 // The results are the origin tip to adopt, whether origin holds the branch and whether the branch is refused.
 // An empty adoptTip means a fork from the base.
 // A refused branch is the leftover of a removed pair.
-func JudgeWarpLeftover(tip string, live, ancestorOfHead bool) (adoptTip string, onOrigin, refused bool) {
+// A branch named to be taken from origin is adopted at its tip, as a live pair's is.
+func JudgeWarpLeftover(tip string, live, fromOrigin, ancestorOfHead bool) (adoptTip string, onOrigin, refused bool) {
 	switch {
 	case tip == "":
 		return "", false, false
-	case live:
+	case live || fromOrigin:
 		return tip, true, false
 	}
 	return "", true, !ancestorOfHead

@@ -35,7 +35,8 @@ const (
 	// LeftoverHandedOver is the local pair of a run this machine handed over and another machine owns.
 	// It is removed in local mode, which takes no origin step.
 	LeftoverHandedOver LeftoverKind = "handed_over"
-	// LeftoverOrphan is a pair that neither a board entry nor a batten record names, idle past the orphan grace.
+	// LeftoverOrphan is a pair that no board entry, batten record or open pull request's review pair names.
+	// It is left over once idle past the orphan grace.
 	LeftoverOrphan LeftoverKind = "orphan"
 )
 

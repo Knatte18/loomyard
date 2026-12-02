@@ -42,6 +42,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymtemp"
 	"github.com/Knatte18/loomyard/internal/machinecli"
 	"github.com/Knatte18/loomyard/internal/orchcli"
+	"github.com/Knatte18/loomyard/internal/prcli"
 	"github.com/Knatte18/loomyard/internal/quarrycli"
 	"github.com/Knatte18/loomyard/internal/reedcli"
 	"github.com/Knatte18/loomyard/internal/reportcli"
@@ -237,6 +238,7 @@ Shortcuts, declared in internal/shortcutcli's embedded file, are listed under th
 		machinecli.Command(),
 		claudecli.Command(),
 		hardencli.Command(),
+		prcli.Command(),
 	)
 
 	// SetHelpCommand replaces cobra's built-in help command;

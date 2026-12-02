@@ -4,12 +4,15 @@
 package battencli
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/prreview"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -59,6 +62,50 @@ func TestDobbyOrphans_ListsOnlyAPairNoBoardEntryAndNoRunDirectoryNames(t *testin
 				t.Errorf("DobbyOrphans() ProcessLive = %v; want %v", got[0].ProcessLive, tt.wantProcessLive)
 			}
 		})
+	}
+}
+
+// stateHeads answers each pull request's read with the state it holds for that number.
+// It notes the numbers it was asked for.
+type stateHeads struct {
+	states map[int]prreview.State
+	asked  []int
+}
+
+func (s *stateHeads) Head(_ context.Context, number int) (prreview.Head, error) {
+	s.asked = append(s.asked, number)
+	return prreview.Head{State: s.states[number]}, nil
+}
+
+func TestDobbyOrphans_KeepsAReviewPairWhosePullRequestIsOpen(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+	for number, state := range map[int]prreview.State{1: prreview.StateOpen, 2: prreview.StateClosed} {
+		slug := prreview.Slug(number)
+		hubforge.AddPair(t, h, slug)
+		if err := prreview.RecordPair(h.Location, slug, prreview.Pair{Number: number}); err != nil {
+			t.Fatalf("record the review pair %s (%s): %v", slug, state, err)
+		}
+	}
+	// The entry of a pair that does not stand is recorded last, since a later record write drops it.
+	if err := prreview.RecordPair(h.Location, "pr-3", prreview.Pair{Number: 3}); err != nil {
+		t.Fatalf("record the review pair pr-3: %v", err)
+	}
+	reader := &stateHeads{states: map[int]prreview.State{1: prreview.StateOpen, 2: prreview.StateClosed, 3: prreview.StateOpen}}
+
+	got, err := dobbyOrphans(h.Location, h.BoardDir(), func() (prreview.HeadReader, error) { return reader, nil })
+
+	if err != nil {
+		t.Fatalf("dobbyOrphans() error = %v; want nil", err)
+	}
+	if len(got) != 1 || got[0].Slug != "pr-2" {
+		t.Errorf("dobbyOrphans() = %+v; want the closed pull request's pair pr-2 alone", got)
+	}
+	slices.Sort(reader.asked)
+	if want := []int{1, 2}; !slices.Equal(reader.asked, want) {
+		t.Errorf("pull requests read = %v; want %v, none of a pair that does not stand", reader.asked, want)
 	}
 }
 

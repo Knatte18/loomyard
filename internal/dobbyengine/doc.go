@@ -186,7 +186,8 @@
 //     its driver lock is free and no cancel is under way, and its run is handed over, landed,
 //     cancelled without the cancel keeping it, or ended on the board.
 //     A paused run whose work reached its parent is not left over, since its Land is unfinished.
-//   - An orphan pair is one that neither a board entry nor a batten record names; only the prime's dobby reads them.
+//   - An orphan pair is one that no board entry, batten record or open pull request's review-pair record names.
+//     Only the prime's dobby reads them.
 //     It is left over once OrphanGrace has passed since its first sight and its last commit,
 //     with no process of its slug alive.
 //     The first-sight record keeps the grace across a restart.

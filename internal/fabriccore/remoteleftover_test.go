@@ -60,25 +60,26 @@ func TestRemoteLeftover(t *testing.T) {
 	}
 
 	warp := []struct {
-		name                 string
-		tip                  string
-		live, ancestorOfHead bool
-		wantAdopt            string
-		wantOnOrigin         bool
-		wantRefused          bool
+		name                             string
+		tip                              string
+		live, fromOrigin, ancestorOfHead bool
+		wantAdopt                        string
+		wantOnOrigin                     bool
+		wantRefused                      bool
 	}{
-		{"Absent", "", true, false, "", false, false},
-		{"LiveAdopts", tip, true, false, tip, true, false},
-		{"AncestorOfBaseForks", tip, false, true, "", true, false},
-		{"LeftoverRefused", tip, false, false, "", true, true},
+		{"Absent", "", true, false, false, "", false, false},
+		{"LiveAdopts", tip, true, false, false, tip, true, false},
+		{"NamedOriginBranchAdopts", tip, false, true, false, tip, true, false},
+		{"AncestorOfBaseForks", tip, false, false, true, "", true, false},
+		{"LeftoverRefused", tip, false, false, false, "", true, true},
 	}
 	for _, tt := range warp {
 		t.Run("Code_"+tt.name, func(t *testing.T) {
 			t.Parallel()
-			adopt, onOrigin, refused := fabriccore.JudgeWarpLeftover(tt.tip, tt.live, tt.ancestorOfHead)
+			adopt, onOrigin, refused := fabriccore.JudgeWarpLeftover(tt.tip, tt.live, tt.fromOrigin, tt.ancestorOfHead)
 			if adopt != tt.wantAdopt || onOrigin != tt.wantOnOrigin || refused != tt.wantRefused {
-				t.Errorf("JudgeWarpLeftover(%q, %v, %v) = (%q, %v, %v); want (%q, %v, %v)",
-					tt.tip, tt.live, tt.ancestorOfHead, adopt, onOrigin, refused, tt.wantAdopt, tt.wantOnOrigin, tt.wantRefused)
+				t.Errorf("JudgeWarpLeftover(%q, %v, %v, %v) = (%q, %v, %v); want (%q, %v, %v)",
+					tt.tip, tt.live, tt.fromOrigin, tt.ancestorOfHead, adopt, onOrigin, refused, tt.wantAdopt, tt.wantOnOrigin, tt.wantRefused)
 			}
 		})
 	}

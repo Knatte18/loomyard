@@ -204,10 +204,16 @@
 //
 // RemoveHandedOverPair serves the dobby for a run this machine handed over from inside its pair.
 // It ends the run's processes and the pair's reed session, then removes the pair in local mode with force.
-// RemoveOrphanPair serves the dobby for a pair no board entry or batten run names.
+// RemoveOrphanPair serves the dobby for a pair no board entry, batten run or open pull request's review pair names.
 // It rechecks that the pair is an orphan with no live process.
 // It then archives the code and records tips under owner archive tags and tears the pair down.
-// Neither settles a board claim or touches a batten record, and a failed archive removes nothing.
+// A pair the review-pair record names is torn down by RemoveReviewPair instead, which has no origin step.
+// None of the three settles a board claim or touches a batten record, and a failed archive removes nothing.
+//
+// RemoveReviewPair removes a review pair in local mode, so no push reaches origin.
+// Its records branch is named after the pull request's head branch, which origin may hold for the author's own pair.
+// An ordinary removal pushes that branch.
+// The local removal keeps the pair's records under a local set-aside tag instead.
 //
 // RemoveBenchPairs serves a run's teardown for the bench pairs its darn writer made, slugs `<slug>-b<N>`.
 // It archives and removes each the orphan way, but it ends a live process instead of refusing it.

@@ -83,6 +83,8 @@ const (
 	AddRefusalRecordsNotLive AddRefusalKind = "records_not_live"
 	// AddRefusalTaskNotLive is an adopt-only add whose code branch is neither local nor on origin.
 	AddRefusalTaskNotLive AddRefusalKind = "task_not_live"
+	// AddRefusalOriginBranchMissing is an add over a named origin branch that origin does not hold.
+	AddRefusalOriginBranchMissing AddRefusalKind = "origin_branch_missing"
 )
 
 // AddFacts is what an add is handed and reads, and what its actions record about what they made.
@@ -96,6 +98,8 @@ type AddFacts struct {
 	// Anchor is the anchor asked for, empty for the fork point's own.
 	Anchor string
 	Beam   bool
+	// FromOrigin is set when the code branch is a named branch the add takes from origin as origin holds it.
+	FromOrigin bool
 	// RunsRootRel is the directory run records sit under, relative to an anchor.
 	RunsRootRel string
 	// ActingWorktree is the name of the worktree the add runs from.
@@ -236,6 +240,9 @@ func addStop(facts AddFacts) (AddOutcome, bool) {
 			return failed(facts.JudgeErr)
 		case facts.AdoptOnly && !facts.CodeBranchExists && facts.CodeAdoptTip == "":
 			return kind(AddRefusalTaskNotLive)
+		case facts.FromOrigin && facts.CodeAdoptTip == "":
+			// A pair over a named origin branch never forks a branch of that name from the acting worktree.
+			return kind(AddRefusalOriginBranchMissing)
 		case facts.Anchor != "" && facts.RecordsLive:
 			// A live records branch is adopted at the anchor it records, which no flag of this add moves.
 			return text(fmt.Sprintf("the weft branch %q already exists, so the pair is made over it at the anchor it records and cannot take the anchor %s; run the verb without the anchor, then `lym fabric anchor %s --set %s`",

@@ -1,6 +1,7 @@
-// leftover.go removes three kinds of pair that no run's own pair removal takes:
-// the local pair of a run this machine handed over, an orphan pair no board entry or batten record names,
-// and the bench pairs a run's darn writer made, which the run's teardown removes.
+// leftover.go removes three kinds of pair that no run's own pair removal takes.
+// One is the local pair of a run this machine handed over.
+// One is an orphan pair that no board entry, batten record or open pull request's review pair names.
+// One is the bench pairs a run's darn writer made, which the run's teardown removes.
 
 package pairteardown
 
@@ -19,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/prreview"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
@@ -45,7 +47,8 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 	return Result{Session: session, Removal: removal}, err
 }
 
-// RemoveOrphanPair tears down the pair of slug, which neither a board entry nor a batten record names.
+// RemoveOrphanPair tears down the pair of slug.
+// No board entry, batten record or open pull request's review pair names the pair.
 // It first archives the pair's code and records tips that origin lacks under owner archive tags pushed to origin.
 // It commits the pair's uncommitted files onto the archived tip.
 // It then ends the pair's session and removes the pair, leaving its branches on origin and settling no board claim.
@@ -53,9 +56,17 @@ func RemoveHandedOverPair(prime *lymcwd.Location, slug string) (Result, error) {
 // It first reads again that the pair is still an orphan.
 // It returns an error naming the reason, with nothing touched, when a board entry names the slug.
 // It does the same when a batten run directory names the slug or a process registered under it lives.
+// A pair the review-pair record names is removed as RemoveReviewPair removes it, with force and no archive push.
 func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) (Result, error) {
 	if err := requireStillOrphan(prime, slug); err != nil {
 		return Result{}, err
+	}
+	recorded, err := reviewPairRecorded(prime, slug)
+	if err != nil {
+		return Result{}, err
+	}
+	if recorded {
+		return removeReviewPair(ctx, prime, slug, true)
 	}
 	pair, err := lymcwd.NamedWorktree(prime.HubPath, slug)
 	if err != nil {
@@ -70,6 +81,42 @@ func RemoveOrphanPair(ctx context.Context, prime *lymcwd.Location, slug string) 
 		return Result{}, err
 	}
 	return td.Run(ctx, Request{Slug: slug, Force: true, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
+}
+
+// RemoveReviewPair removes the pair of slug, a review pair the hub's review-pair record names.
+// The removal is local: it takes no origin step, so the pair's records branch is never pushed.
+// Its records branch is named after the pull request's head branch, which origin may hold for the author's own pair.
+// Its records are kept under a local set-aside tag.
+// force answers dirtiness, and the uncommitted paths it overrides are first kept under a local snapshot tag.
+// It returns an error, with nothing touched, when the record does not name slug.
+func RemoveReviewPair(ctx context.Context, prime *lymcwd.Location, slug string, force bool) (Result, error) {
+	recorded, err := reviewPairRecorded(prime, slug)
+	if err != nil {
+		return Result{}, err
+	}
+	if !recorded {
+		return Result{}, fmt.Errorf("pairteardown: %q is no review pair: the hub's review-pair record does not name it", slug)
+	}
+	return removeReviewPair(ctx, prime, slug, force)
+}
+
+// reviewPairRecorded reports whether the review-pair record of prime's hub names slug.
+func reviewPairRecorded(prime *lymcwd.Location, slug string) (bool, error) {
+	rec, err := prreview.ReadRecord(prime.HubPath)
+	if err != nil {
+		return false, fmt.Errorf("pairteardown: read the review-pair record before removing %q: %w", slug, err)
+	}
+	_, recorded := rec.Pairs[slug]
+	return recorded, nil
+}
+
+// removeReviewPair ends the session of the review pair slug and removes the pair in local mode.
+func removeReviewPair(ctx context.Context, prime *lymcwd.Location, slug string, force bool) (Result, error) {
+	td, err := New(prime)
+	if err != nil {
+		return Result{}, err
+	}
+	return td.Run(ctx, Request{Slug: slug, Force: force, Local: true, Snapshot: force, LeaveClaim: true, Verdict: fabriclayout.EntryEnded})
 }
 
 // RemoveBenchPairs tears down every bench pair of the task taskSlug in the hub and returns their slugs.

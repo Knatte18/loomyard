@@ -331,6 +331,19 @@ func TestOrphans(t *testing.T) {
 		}
 	})
 
+	t.Run("a review pair's orphan notice names the verb that removes it with no origin step", func(t *testing.T) {
+		t.Parallel()
+		record := filepath.Join(t.TempDir(), "orphan", "first-sight.json")
+		listing := []OrphanView{{Slug: "pr-7", ReviewPullRequest: 7}}
+		h, _ := orphanHarness(t, record, &listing)
+
+		h.tick(true)
+
+		if len(h.fake.notices) != 1 || !strings.Contains(h.fake.notices[0], "run `lym pr remove 7` to remove it now") || strings.Contains(h.fake.notices[0], "fabric remove") {
+			t.Errorf("notices = %q; want one naming `lym pr remove 7` and no `lym fabric remove`", h.fake.notices)
+		}
+	})
+
 	t.Run("an orphan with a commit inside the grace or a live process stays", func(t *testing.T) {
 		t.Parallel()
 		for _, orphan := range []func(now time.Time) OrphanView{

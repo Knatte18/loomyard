@@ -52,6 +52,12 @@ type AddOptions struct {
 	// AdoptOnly makes Add re-make a live pair and never fork one.
 	// It is set only together with AdoptLocal.
 	AdoptOnly bool
+	// OriginBranch names a branch origin holds that the pair is made over, in place of the slug's own branch.
+	// The pair's code branch is then a local branch tracking origin's at its tip.
+	// Nothing is forked for it, whatever that tip's relation to the acting worktree's HEAD.
+	// Origin not holding the branch is refused with *ErrOriginBranchMissing, and so is an add that skips origin.
+	// A local branch of that name is refused with ErrBranchExists.
+	OriginBranch string
 	// Anchor is the directory of the warp checkout the new pair takes as its anchor, relative to the warp root.
 	// Empty, or equal to the fork point's anchor, keeps the fork point's own.
 	// It is set only by a command naming the flag, and a pair over an existing weft branch refuses it.
@@ -120,6 +126,17 @@ func (e *ErrBranchExists) Error() string {
 		"branch %q already exists; switch a pair onto it with \"lym fabric checkout %s\", or delete it first with \"git branch -D %s\" if it is a leftover from a removed pair; or make a pair over it with \"lym fabric add <slug> --adopt-local\"",
 		e.Branch, e.Branch, e.Branch,
 	)
+}
+
+// ErrOriginBranchMissing reports that origin does not hold the branch an add was told to make the pair over.
+type ErrOriginBranchMissing struct {
+	// Branch is the branch origin lacks.
+	Branch string
+}
+
+// Error implements the error interface, naming the branch and the way forward.
+func (e *ErrOriginBranchMissing) Error() string {
+	return fmt.Sprintf("origin holds no branch %q to make the pair over; push the branch to origin or name one origin holds, then run the command again", e.Branch)
 }
 
 // ErrSourceDirty reports that the source worktree has tracked uncommitted changes.
@@ -202,6 +219,8 @@ func SourceDirtyPaths(l *lymcwd.Location) ([]string, error) {
 // Add deletes such a directory, the output a build left at a removed pair's path, and goes on.
 // It deletes it only once its pre-flight refusals have passed, so a refused Add leaves the directory.
 // A delete that fails returns an error wrapping ErrStrayPathKept and leaves the path on disk.
+// With opts.OriginBranch, the code branch is that origin branch, fetched and tracked at its tip;
+// the records branch is paired with it and forked from the acting worktree's as for any other pair.
 // With opts.AdoptOnly, Add re-makes a live pair and forks nothing.
 // It takes the pair's warp branch from the pair itself, so a pair made under another machine's prefix keeps its name;
 // a pair nothing names gets the current prefix's name.
@@ -260,6 +279,7 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 		Parent:         opts.Parent,
 		Anchor:         opts.Anchor,
 		Beam:           opts.Beam,
+		FromOrigin:     opts.OriginBranch != "",
 		RunsRootRel:    installedRunRecordPaths.Load().RunsRootRel(),
 		ActingWorktree: l.WorktreeName,
 		CodePath:       WorktreePath(l, slug),
@@ -333,6 +353,8 @@ func (s *addSteps) verdictError(snapshot fabriccore.Snapshot) error {
 		return &ErrNotLive{Branch: facts.RecordsBranch, Records: true}
 	case fabriccore.AddRefusalTaskNotLive:
 		return &ErrNotLive{Branch: facts.CodeBranch}
+	case fabriccore.AddRefusalOriginBranchMissing:
+		return &ErrOriginBranchMissing{Branch: facts.CodeBranch}
 	}
 	if outcome.Text != "" {
 		return errors.New(outcome.Text)
@@ -377,6 +399,9 @@ func (s *addSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot 
 func (s *addSteps) readBranches() error {
 	l, slug, opts := s.l, s.facts.Slug, s.opts
 	codeBranch := s.t.cfg.BranchPrefix + slug
+	if opts.OriginBranch != "" {
+		codeBranch = opts.OriginBranch
+	}
 	if opts.AdoptOnly {
 		// A re-made pair keeps the branch it was made under, which another machine's prefix may have named.
 		adopted, err := s.t.PairTaskBranchOrOrigin(l, slug)
@@ -592,7 +617,7 @@ func (s *addSteps) readProbes() {
 	if s.facts.CodeProbeErr = s.codeTipErr; s.codeTipErr != nil {
 		return
 	}
-	adoptTip, onOrigin, err := judgeWarpLeftover(s.l, s.facts.Slug, s.facts.CodeBranch, s.codeTip, weft.live)
+	adoptTip, onOrigin, err := judgeWarpLeftover(s.l, s.facts.Slug, s.facts.CodeBranch, s.codeTip, weft.live, s.facts.FromOrigin)
 	if err != nil {
 		s.facts.JudgeErr = err
 		return

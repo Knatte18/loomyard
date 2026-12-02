@@ -16,6 +16,7 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -26,6 +27,8 @@ import (
 // The second add adopts the pair's code branch from origin, whose tree holds a real _lym directory, so wiring fails.
 // The rollback removes both worktrees and the adopted local branch.
 // It leaves origin's branch and the archive tags as they were.
+// An add over a named origin branch tracks that branch at origin's tip and pushes nothing;
+// one over a branch origin lacks is refused with nothing made.
 // Not parallel: it points GIT_CONFIG_GLOBAL at a config of its own.
 func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 	tiergate.Require(t, 1)
@@ -117,6 +120,44 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 		tagsAfter := [][]string{archiveTagsAt(t, recordsRoot), archiveTagsAt(t, h.RecordsBare)}
 		if !slices.EqualFunc(tagsAfter, tagsBefore, slices.Equal) {
 			t.Errorf("archive tags (local, origin) = %v after the rollback; want them as they were, %v", tagsAfter, tagsBefore)
+		}
+	})
+
+	t.Run("MakesThePairOverANamedOriginBranch", func(t *testing.T) {
+		const slug, branch = "add-origin-branch", "feature/review-me"
+		h := newBroadHub(t)
+		l := h.Location
+		// The branch carries a commit HEAD lacks, as another author's branch does.
+		clone := t.TempDir()
+		mustGit(clone, "clone", "--quiet", h.CodeBare, ".")
+		mustGit(clone, "checkout", "--quiet", "-b", branch)
+		originTip := commitFile(t, clone, "review.txt", "the change under review\n")
+		mustGit(clone, "push", "--quiet", "origin", branch)
+
+		if _, err := h.Topology.Add(l, "add-origin-missing", fabricengine.AddOptions{OriginBranch: "feature/absent"}); !errors.As(err, new(*fabricengine.ErrOriginBranchMissing)) {
+			t.Errorf("Add over an absent origin branch error = %v; want *ErrOriginBranchMissing", err)
+		}
+		requireStands(t, h.PairCodeWorktree("add-origin-missing"), false)
+
+		res, err := h.Topology.Add(l, slug, fabricengine.AddOptions{OriginBranch: branch})
+		if err != nil {
+			t.Fatalf("Add(%s) over origin branch %s error = %v", slug, branch, err)
+		}
+		if res.Branch != branch {
+			t.Errorf("Add result branch = %q; want %q", res.Branch, branch)
+		}
+		if got := refAt(t, l.WorktreePath(), "refs/heads/"+branch); got != originTip {
+			t.Errorf("local %s = %s; want origin's tip %s", branch, got, originTip)
+		}
+		upstream, err := gitexec.Run([]string{"rev-parse", "--abbrev-ref", branch + "@{upstream}"}, l.WorktreePath())
+		if got := strings.TrimSpace(upstream); err != nil || got != "origin/"+branch {
+			t.Errorf("upstream of %s = %q, %v; want origin/%s", branch, got, err, branch)
+		}
+		if got := refAt(t, h.RecordsBare, "refs/heads/"+fabriclayout.RecordsBranchName(branch)); got != "" {
+			t.Errorf("origin's records branch of %s = %s after Add; want none, since Add pushes nothing", branch, got)
+		}
+		if got := refAt(t, h.CodeBare, "refs/heads/"+branch); got != originTip {
+			t.Errorf("origin %s = %s after Add; want it unchanged at %s", branch, got, originTip)
 		}
 	})
 }

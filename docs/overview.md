@@ -309,6 +309,8 @@ github.com/Knatte18/loomyard/
 ├── internal/boardserve/          the board's loopback server: the viewer page, the board's view projection, its live changes and the page's writes
 ├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
+├── internal/prcli/               the pr CLI command (`lym pr review <number>`, a colleague's pull request in a review pair of its own; `lym pr remove <number>`, that pair's removal with no origin step)
+├── internal/prreview/            the review pair: its pair over a pull request's head branch, its review agent and its record the dobby keeps it by
 ├── internal/cleanupcli/          the cleanup CLI command (`lym cleanup`, the routine cleanups of the hub prime's leftover state, a dry run by default)
 ├── internal/buildcache/          the trim of the hub scoper's shared build cache, such as the go command's GOCACHE, of entries unused for a day
 ├── internal/fabriccli/           the fabric CLI command (git coordination of code and records)

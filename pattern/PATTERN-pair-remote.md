@@ -75,8 +75,9 @@ and its removal leaves the board claim to the cancel, which clears it.
 - The dobby tears down the leftover pairs of its runs through `internal/pairteardown` alone:
   a landed run's pair, a cancelled run's pair its cancel did not keep, an ended run's pair through the origin reconcile,
   and a handed-over run's local pair in local mode.
-  The prime's dobby also tears down an orphan pair, one no board entry or batten record names,
+  The prime's dobby also tears down an orphan pair, one no board entry, batten record or open pull request's review-pair record names,
   once it has gone idle for `dobbyengine.OrphanGrace`, its tips archived first.
+  A review pair becomes an orphan once its pull request closes or merges, and a failed GitHub read keeps it.
 - A run's Worktree-Teardown tears down the bench pairs its darn writer made, through `internal/pairteardown`,
   before it hands on the push of the run's own pair and with no prime lock held.
   It ends each bench pair's live processes first, then archives its tips and removes it with the driver checks skipped.

@@ -218,19 +218,20 @@ func weftLeftoverOf(verdict fabriccore.WeftLeftoverVerdict) weftLeftover {
 
 // judgeWarpLeftover judges tip, the origin tip of warpBranch as the caller read it; "" means origin lacks the branch.
 // It returns the origin tip to adopt, or "" to fork from HEAD, and onOrigin, whether origin holds the branch at all.
-// For a live pair a present origin branch is adopted whatever its relation to HEAD.
-// For a pair that is not live it returns "" when the branch is absent or its tip equals or is an ancestor of HEAD;
+// A live pair's present origin branch is adopted whatever its relation to HEAD.
+// So is a branch named to be taken from origin.
+// For any other pair it returns "" when the branch is absent or its tip equals or is an ancestor of HEAD;
 // otherwise it refuses.
 // It touches no remote.
-func judgeWarpLeftover(l *lymcwd.Location, slug, warpBranch, tip string, live bool) (adoptTip string, onOrigin bool, err error) {
+func judgeWarpLeftover(l *lymcwd.Location, slug, warpBranch, tip string, live, fromOrigin bool) (adoptTip string, onOrigin bool, err error) {
 	ancestorOfHead := false
-	if tip != "" && !live {
+	if tip != "" && !live && !fromOrigin {
 		ancestorOfHead, err = isAncestorOrEqual(l.WorktreePath(), tip, "HEAD")
 		if err != nil {
 			return "", true, err
 		}
 	}
-	adoptTip, onOrigin, refused := fabriccore.JudgeWarpLeftover(tip, live, ancestorOfHead)
+	adoptTip, onOrigin, refused := fabriccore.JudgeWarpLeftover(tip, live, fromOrigin, ancestorOfHead)
 	if refused {
 		return "", onOrigin, &ErrRemoteLeftover{Slug: slug, Branch: warpBranch, RemoteTip: tip, kind: leftoverDivergedWarp}
 	}

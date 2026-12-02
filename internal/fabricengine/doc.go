@@ -254,8 +254,9 @@
 // `Add` pushes neither branch; its callers spawn the pair's detached push.
 // A failed `Add` rolls back by the core's inverse action list, `fabriccore.AddRollback`.
 // A rollback deletes only the local branches this `Add` created and never an adopted warp branch or an origin branch.
-// `AddOptions` carries `Parent`, `AdoptLocal`, `AdoptOnly` and `Beam`.
-// `ErrSourceDirty`, `ErrBranchExists` and `*ErrNotLive` are the refusals their callers act on.
+// `AddOptions` carries `Parent`, `AdoptLocal`, `AdoptOnly`, `Beam` and `OriginBranch`.
+// `OriginBranch` makes a pair over a branch origin holds, adopted at origin's tip and never forked.
+// `ErrSourceDirty`, `ErrBranchExists`, `*ErrNotLive` and `*ErrOriginBranchMissing` are the refusals their callers act on.
 // The weft branch is forked with the parent's shed run records dropped from the new worktree.
 // Its first weft commit records the pair's origin (`_lym/fabric/origin.json`).
 // The record has write-once `parent_branch` and `parent_worktree` fields and an optional `beam` mark.

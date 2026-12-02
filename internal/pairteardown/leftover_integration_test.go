@@ -20,6 +20,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubforge"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pairteardown"
+	"github.com/Knatte18/loomyard/internal/prreview"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -206,6 +207,83 @@ func TestRemoveOrphanPair(t *testing.T) {
 				if got := gitkit.Git(t, h.CodeBare, "show", tags[0]+":"+file); got != want {
 					t.Errorf("%s at the archive tag = %q; want %q", file, got, want)
 				}
+			}
+		})
+	}
+}
+
+// TestRemoveReviewPair drives both removals of a review pair over a pair the review-pair record names.
+// Neither pushes a branch or an archive tag to origin, and RemoveReviewPair refuses a pair the record does not name.
+func TestRemoveReviewPair(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "pr-7"
+	tests := []struct {
+		name     string
+		recorded bool
+		remove   func(t *testing.T, h *hubforge.Hub) error
+		// wantErr is a substring of the expected error, empty when the removal succeeds.
+		wantErr string
+	}{
+		{
+			name:     "RemoveReviewPairRemovesARecordedPairLocally",
+			recorded: true,
+			remove: func(t *testing.T, h *hubforge.Hub) error {
+				_, err := pairteardown.RemoveReviewPair(context.Background(), h.Location, slug, false)
+				return err
+			},
+		},
+		{
+			name:     "RemoveOrphanPairRemovesARecordedPairLocally",
+			recorded: true,
+			remove: func(t *testing.T, h *hubforge.Hub) error {
+				_, err := pairteardown.RemoveOrphanPair(context.Background(), h.Location, slug)
+				return err
+			},
+		},
+		{
+			name: "RemoveReviewPairRefusesAPairTheRecordDoesNotName",
+			remove: func(t *testing.T, h *hubforge.Hub) error {
+				_, err := pairteardown.RemoveReviewPair(context.Background(), h.Location, slug, false)
+				return err
+			},
+			wantErr: "no review pair",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
+			hubforge.AddPair(t, h, slug)
+			gitkit.CommitFile(t, h.PairCodeWorktree(slug), "local.txt", "local\n", "a commit origin lacks")
+			if tt.recorded {
+				if err := prreview.RecordPair(h.Location, slug, prreview.Pair{Number: 7, Branch: "feature/colleague"}); err != nil {
+					t.Fatalf("RecordPair() error = %v", err)
+				}
+			}
+			codeBefore := gitkit.Git(t, h.CodeBare, "for-each-ref")
+			recordsBefore := gitkit.Git(t, h.RecordsBare, "for-each-ref")
+
+			err := tt.remove(t, h)
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("removal error = %v; want one containing %q", err, tt.wantErr)
+				}
+				requirePairStanding(t, h, slug)
+				return
+			}
+			if err != nil {
+				t.Fatalf("removal error = %v; want nil", err)
+			}
+			requirePairGone(t, h, slug)
+			if got := gitkit.Git(t, h.CodeBare, "for-each-ref"); got != codeBefore {
+				t.Errorf("the code origin's refs after the removal = %q; want them as before, %q", got, codeBefore)
+			}
+			if got := gitkit.Git(t, h.RecordsBare, "for-each-ref"); got != recordsBefore {
+				t.Errorf("the records origin's refs after the removal = %q; want them as before, %q", got, recordsBefore)
 			}
 		})
 	}

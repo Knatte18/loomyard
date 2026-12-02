@@ -317,6 +317,7 @@ func TestAddFlow(t *testing.T) {
 			{name: "CodeProbe", change: func(f *fabriccore.AddFacts) { f.CodeProbeErr = codeFailure }, wantErr: codeFailure},
 			{name: "Judge", change: func(f *fabriccore.AddFacts) { f.JudgeErr = codeFailure }, wantErr: codeFailure},
 			{name: "TaskNotLive", change: func(f *fabriccore.AddFacts) { f.AdoptOnly, f.RecordsLive = true, true }, want: fabriccore.AddRefusalTaskNotLive},
+			{name: "OriginBranchMissing", change: func(f *fabriccore.AddFacts) { f.FromOrigin = true }, want: fabriccore.AddRefusalOriginBranchMissing},
 			{
 				name:     "AnchorOverALiveRecordsBranch",
 				change:   func(f *fabriccore.AddFacts) { f.Anchor, f.RecordsLive = "sub", true },
