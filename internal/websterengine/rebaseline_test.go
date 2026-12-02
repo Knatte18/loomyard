@@ -144,11 +144,13 @@ func rebaselineDeps(t *testing.T, planCards []planparser.Card, partition []webst
 }
 
 // TestRebaseline_CardSet proves Rebaseline compares each batch's cards up to the last begun one with the edited plan's.
+// A kept batch takes its cards by id, so its cards need not be adjacent in the plan.
 // A removed, renumbered, reordered or inserted card at or before the last begun card refuses.
 // The refusal names the batch, the card and the fresh-restart steps, whether or not the record carries a StartSHA.
 // Cards after it are re-batched by the told batchifier.
 // The begun batch keeps its recorded profile and estimate, and the new partition replaces the old only on accept.
 // A tail whose order breaks a dependency refuses with ErrBatchOrder.
+// A kept card that depends on a tail card numbered below it refuses with ErrRebaselineCardSetChanged.
 // A state without a partition regroups by identity and records none.
 // A legacy record with no card set is accepted and restamped.
 func TestRebaseline_CardSet(t *testing.T) {
@@ -193,7 +195,7 @@ func TestRebaseline_CardSet(t *testing.T) {
 		step string
 		// prepare adjusts the deps before the call.
 		prepare func(t *testing.T, deps *websterengine.RebaselineDeps)
-		// wantText lists what a refusal names beyond the default fresh-restart steps, which a row under a set step lacks;
+		// wantText lists what a refusal names, in place of the default fresh-restart steps a card-set refusal otherwise names;
 		// a row with wantText expects an error even without wantErr.
 		wantText []string
 	}{
@@ -235,8 +237,42 @@ func TestRebaseline_CardSet(t *testing.T) {
 			wantPartition: recorded,
 		},
 		{
+			name:  "a kept batch of cards apart in the plan keeps them, and only the cards between them are regrouped",
+			cards: []planparser.Card{card(1, "json-flag"), card(2, "list-tests"), card(3, "added")},
+			partition: []websterengine.PartitionBatch{
+				{Cards: []string{"01-json-flag", "03-added"}, Profile: "dag", Estimate: 3.5},
+				{Cards: []string{"02-list-tests"}, Profile: "dag", Estimate: 1.5},
+			},
+			active: batcher.Identity(),
+			edit:   func(rec *websterengine.BatchState) { rec.Cards = []string{"01-json-flag", "03-added"} },
+			wantPartition: []websterengine.PartitionBatch{
+				{Cards: []string{"01-json-flag", "03-added"}, Profile: "dag", Estimate: 3.5},
+				{Cards: []string{"02-list-tests"}, Profile: "identity"},
+			},
+		},
+		{
+			name: "a kept card that depends on a tail card numbered below it refuses",
+			cards: []planparser.Card{
+				card(1, "json-flag"),
+				{Number: 2, Slug: "list-tests", Targets: []string{"x.go"}},
+				{Number: 3, Slug: "added", Uses: []string{"x.go"}},
+			},
+			partition: []websterengine.PartitionBatch{
+				{Cards: []string{"01-json-flag", "03-added"}, Profile: "dag", Estimate: 3.5},
+				{Cards: []string{"02-list-tests"}, Profile: "dag", Estimate: 1.5},
+			},
+			active:  batcher.Identity(),
+			edit:    func(rec *websterengine.BatchState) { rec.Cards = []string{"01-json-flag", "03-added"} },
+			wantErr: websterengine.ErrRebaselineCardSetChanged,
+			wantPartition: []websterengine.PartitionBatch{
+				{Cards: []string{"01-json-flag", "03-added"}, Profile: "dag", Estimate: 3.5},
+				{Cards: []string{"02-list-tests"}, Profile: "dag", Estimate: 1.5},
+			},
+			wantText: []string{"batch 1 card 03-added now depends on card 02-list-tests", "or 1) lym webster reset --to start; 2) lym webster run"},
+		},
+		{
 			name:          "a card inserted before the last begun card refuses",
-			cards:         []planparser.Card{card(3, "added"), card(1, "json-flag"), card(2, "list-tests")},
+			cards:         []planparser.Card{card(1, "added"), card(2, "json-flag"), card(3, "list-tests")},
 			partition:     recorded,
 			active:        grouped,
 			wantErr:       websterengine.ErrRebaselineCardSetChanged,
@@ -244,7 +280,7 @@ func TestRebaseline_CardSet(t *testing.T) {
 		},
 		{
 			name:          "a reordered card at the last begun card refuses",
-			cards:         []planparser.Card{card(2, "list-tests"), card(1, "json-flag")},
+			cards:         []planparser.Card{card(1, "list-tests"), card(2, "json-flag")},
 			partition:     recorded,
 			active:        grouped,
 			wantErr:       websterengine.ErrRebaselineCardSetChanged,
@@ -445,7 +481,7 @@ func TestRebaseline_CardSet(t *testing.T) {
 				t.Fatalf("Rebaseline() error = %v; want errors.Is(err, %v)", err, tc.wantErr)
 			}
 			wantText := tc.wantText
-			if tc.wantErr == websterengine.ErrRebaselineCardSetChanged && tc.step == "" {
+			if tc.wantErr == websterengine.ErrRebaselineCardSetChanged && tc.step == "" && len(tc.wantText) == 0 {
 				wantText = []string{"batch 1", "01-json-flag", "or 1) lym webster reset --to start; 2) lym webster run"}
 			}
 			for _, want := range wantText {

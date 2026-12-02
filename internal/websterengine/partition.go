@@ -29,7 +29,7 @@ func formBatches(plan *planparser.Plan, active batcher.Batcher, sizes batcher.Si
 	return batches, nil
 }
 
-// batchCards batches cards, a contiguous run of plan.Cards, with active.
+// batchCards batches cards, plan.Cards or a subset of them in plan order, with active.
 // It tells active that `before` batches run ahead of these cards, and that the master session starts at base.
 // A batchifier failure is refused as transient, naming the plan.
 func batchCards(plan *planparser.Plan, cards []planparser.Card, active batcher.Batcher, sizes batcher.SizeSource, before int, base batcher.StartBase) ([]batcher.Batch, error) {

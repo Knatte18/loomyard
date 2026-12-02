@@ -24,7 +24,7 @@ func (c *websterCLI) rebaselineCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceRole},
 		Long: `rebaseline accepts the plan on disk as the run's plan after a mid-run edit,
 keeping every batch record.
-Batches up to the last begun one stay as recorded; the cards after them are
+Batches up to the last begun one stay as recorded; the cards outside them are
 re-batched by the batcher.yaml profile webster.batch_profile names.
 It refuses, leaving state.json untouched, when the edit changes the cards of a
 batch the run already begun (a begun card's content counts, not only its id),

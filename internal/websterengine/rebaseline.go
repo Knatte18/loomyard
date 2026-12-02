@@ -135,9 +135,14 @@ type RebaselineResult struct {
 
 // rebaselineBatches returns the batches the edited plan runs as, and whether they replace the recorded partition.
 // With a recorded partition, the batches through the last begun one are kept as recorded.
-// Each keeps its profile and estimate, and every plan card after them is batched by deps.Active;
-// a plan whose first cards are not exactly the kept batches' recorded cards wraps ErrRebaselineCardSetChanged.
+// Each takes its recorded cards from the plan by id and keeps its profile and estimate,
+// so a kept batch may hold cards that are not adjacent in the plan.
+// Every plan card no kept batch holds is batched by deps.Active, in plan order;
+// a recorded card id the plan no longer holds wraps ErrRebaselineCardSetChanged.
+// Plan card numbers run consecutively, so a card inserted, removed or moved at or before a kept card changes its id.
 // A state without a partition is grouped by the identity batchifier and records none.
+// A kept batch holding a card that depends on a tail card refuses, wrapping ErrRebaselineCardSetChanged.
+// The tail runs after the kept batches.
 // Either way the result is asserted with CheckBatchOrder.
 // The tail is batched knowing how many batches precede it, the number kept,
 // so its first batch is priced at the position after them.
@@ -162,12 +167,21 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 		}
 	}
 
+	cardsByID := make(map[string]planparser.Card, len(plan.Cards))
+	for _, c := range plan.Cards {
+		cardsByID[runplan.CardID(c)] = c
+	}
+	kept := make(map[string]bool)
 	var changed []string
 	var batches []batcher.Batch
-	offset := 0
 	for _, pb := range st.Partition[:keptCount] {
-		end := min(offset+len(pb.Cards), len(plan.Cards))
-		batch := batcher.Batch{Cards: plan.Cards[offset:end], Profile: pb.Profile, Estimate: pb.Estimate, Breakdown: pb.Breakdown}
+		batch := batcher.Batch{Profile: pb.Profile, Estimate: pb.Estimate, Breakdown: pb.Breakdown}
+		for _, id := range pb.Cards {
+			if c, ok := cardsByID[id]; ok {
+				batch.Cards = append(batch.Cards, c)
+				kept[id] = true
+			}
+		}
 		if now := runplan.BatchCardIDs(batch); !slices.Equal(now, pb.Cards) {
 			nowText := "no longer in the plan"
 			if len(now) > 0 {
@@ -176,13 +190,23 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 			changed = append(changed, fmt.Sprintf("batch %d recorded [%s], plan now %s", cardNumberInt(pb.Cards[0]), strings.Join(pb.Cards, ", "), nowText))
 		}
 		batches = append(batches, batch)
-		offset = end
 	}
 	if len(changed) > 0 {
 		return nil, false, fmt.Errorf("%w: %s; way forward: restore those cards in the plan, or %s", ErrRebaselineCardSetChanged, strings.Join(changed, "; "), freshRestartSteps(stepOrRun(deps.Step)))
 	}
 
-	if tail := plan.Cards[offset:]; len(tail) > 0 {
+	var tail []planparser.Card
+	for _, c := range plan.Cards {
+		if !kept[runplan.CardID(c)] {
+			tail = append(tail, c)
+		}
+	}
+	for _, batch := range batches {
+		if dependant, dependency, found := batcher.UnmetDependency(plan, batch.Cards, tail); found {
+			return nil, false, fmt.Errorf("%w: batch %d card %s now depends on card %s, which runs after it; way forward: restore those cards in the plan, or %s", ErrRebaselineCardSetChanged, cardNumberInt(runplan.CardID(batch.Cards[0])), runplan.CardID(dependant), runplan.CardID(dependency), freshRestartSteps(stepOrRun(deps.Step)))
+		}
+	}
+	if len(tail) > 0 {
 		tailBatches, err := batchCards(plan, tail, deps.Active, deps.Sizes, len(batches), deps.Base)
 		if err != nil {
 			return nil, false, err
@@ -197,11 +221,12 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 
 // Rebaseline accepts the on-disk plan as the run's plan without discarding any batch record.
 // With a recorded partition, it keeps every batch up to the last begun one as recorded.
-// It re-batches the plan's cards after that batch with the batchifier of the profile webster.batch_profile names,
+// It re-batches the plan's cards outside those batches with the batchifier of the profile webster.batch_profile names,
 // and it replaces State.Partition with the result once every check passes.
-// Cards added, removed or reordered after the last begun batch are accepted.
+// Cards outside the kept batches may be added, removed or reordered while every kept card keeps its number and slug.
 // It refuses, wrapping ErrRebaselineCardSetChanged, when a begun batch's card set changed in the plan:
 // the plan no longer has that batch's number, or its batch of that number holds a different card set.
+// It refuses the same way when a card of a begun batch now depends on a card outside every begun batch.
 // It also refuses when a begun card's file content differs from the hash recorded at begin.
 // A record without hashes compares ids only.
 // A card named in deps.Cards is accepted instead when its batch is in flight or terminal failed, dead or stuck.
@@ -212,7 +237,7 @@ func rebaselineBatches(deps RebaselineDeps) ([]batcher.Batch, bool, error) {
 // The recorded overview frame must still equal the file's frame hash.
 // That frame is State.PlanOverviewFrameHash, or else the frame of the stored baseline copy.
 // The index change then falls under the same card-set rule:
-// only cards after the last begun batch can be added, removed or reordered.
+// every card of a kept batch keeps its number and slug.
 // A change outside the Card Index, and any overview change in a run with no recorded frame, is refused.
 // The start commit a refusal names is picked by git ancestry.
 // A begun card's reworded one-line intent in the Card Index passes.

@@ -33,9 +33,12 @@
 // Any layer may hold the profiles: key, so a retired key in any layer reaches the retired-key refusal.
 // A hub's base file loses its active key through RetireActive, which the hub-wide reconcile applies once.
 // An empty profile name and identity both resolve to the identity batchifier, one card per batch.
-// The template's wide profile is the cost batchifier at the budget a webster fork holds;
-// its cautious profile is the same cost batchifier at a tighter budget, kept for a repo that chooses it;
-// its dag profile is the dag batchifier, for an implementer whose every batch is a cold session.
+// The template's wide profile is the dag batchifier at the budget a webster fork holds.
+// It uses the start coefficients of a fork that inherits the orchestrating session's growing context.
+// The template's cautious profile is the cost batchifier with the same coefficients at a tighter budget.
+// It is kept for a repo that chooses it.
+// The template's dag profile is the dag batchifier with coefficients fitted to cold sessions.
+// It is for an implementer whose every batch is one.
 //
 // The identity batcher (identity.go), one card per batch, is a production library entry.
 //
@@ -50,7 +53,7 @@
 // A file two cards share counts once, and adding a card never lowers the peak.
 // The coefficients are a Weights value, read by ProfileWeights from a profile's weights: map in batcher.yaml.
 //
-// The template's cost profiles share their coefficients.
+// The template's wide and cautious profiles share their coefficients.
 // The start coefficients are measured, and the in-fork coefficients are not.
 // orientation is the measured first-fork start minus the measured Merriam session start.
 // It is the context Merriam gains reading the codebase and plan before its first fork.
@@ -99,8 +102,12 @@
 // No card lands in an earlier batch than a card it depends on, and plan order holds inside a batch.
 // A batch of two or more cards keeps to MaxCards and Budget, priced at its own position,
 // and a card over Budget runs alone.
-// Each batch is a cold session that inherits no context, so its profile's start does not grow with position.
-// The profile's coefficients are fitted to the peaks one Weaver run's batches measured.
+// The profile's start coefficients decide whether a batch's start grows with its position.
+// Under the template's wide profile a fork inherits the orchestrating session's context,
+// so its start grows by batcher.profiles.wide.weights.batch_growth per finished batch.
+// Under the template's dag profile each batch is a cold session that inherits no context.
+// So batcher.profiles.dag.weights.batch_growth is zero.
+// The dag profile's coefficients are fitted to the peaks one Weaver run's batches measured.
 // The coefficient batcher.profiles.dag.weights.orientation is a cold session's start as measured.
 // That start includes the session's skills and the plan and run records it reads.
 // The coefficient batcher.profiles.dag.weights.message_context is the measured mean context a model call adds.

@@ -21,8 +21,9 @@ type dagBatcher struct {
 }
 
 // NewDAG returns a dependency-graph batcher that reports name as its profile name.
-// It is for an implementer whose every batch is a cold session,
-// so a batch's start context does not depend on its neighbours.
+// Each batch is priced at its position in the run with p's start coefficients:
+// a non-zero p.Weights.BatchGrowth fits forks that inherit a session growing per batch.
+// A zero one fits cold sessions.
 // A card whose own estimated peak context exceeds the budget runs alone, so no input leaves the grouping infeasible.
 func NewDAG(name string, p CostParams) Batcher {
 	return dagBatcher{name: name, params: p}

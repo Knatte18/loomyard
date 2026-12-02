@@ -4,7 +4,7 @@
 
 A structured test-loop for exercising `lym webster` against a **live tmux server and a logged-in claude** in the sandbox Hub's Fabric repo. `webster` is the implementer module, with its own plan format and report contract.
 Instead of spawning a fresh reed/tmux strand per batch, one long-lived **Master** session reads the whole flat card-list plan and the repo's rules once, never the code.
-`internal/planparser` parses the plan, and `internal/batcher`'s config-selected batchifier (the `wide` cost profile by default) groups it into execution batches.
+`internal/planparser` parses the plan, and `internal/batcher`'s config-selected batchifier (the `wide` profile by default) groups it into execution batches.
 Master then forks one implementer per batch in-session (Claude Code's Agent tool, `subagent_type: "fork"`), and each fork reads its cards' code itself.
 Master brackets each fork with `begin-batch`, `await-batch` and `record-batch` calls.
 Forks are BACKGROUNDED agents on current Claude Code: the Agent call returns immediately.

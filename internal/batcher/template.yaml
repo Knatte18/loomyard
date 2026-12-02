@@ -1,8 +1,8 @@
 profiles:   # named batchifier settings; each implementer names the one it batches with in its own config (webster.batch_profile, weaver.batch_profile); the operator may add profiles of their own
   identity:   # one card, one batch
     batchifier: identity
-  wide:   # the cost batchifier: the fewest contiguous batches whose estimated peak fork context fits the budget
-    batchifier: cost
+  wide:   # the dag batchifier at the budget a Webster fork holds: cards grouped by dependency order and shared code, out of plan order where no dependency forbids it; each batch is priced at its position, since a fork inherits Merriam's context, which grows per batch
+    batchifier: dag
     max_cards: 6   # most cards one batch holds, at least 2
     budget: 300000  # a batch of two or more cards never exceeds this peak context, in tokens; a card over it runs alone
     weights:   # the estimator's coefficients, in context tokens or messages
@@ -16,7 +16,7 @@ profiles:   # named batchifier settings; each implementer names the one it batch
       context_per_line: 12   # context a read file adds per line
       package_context: 2000   # context a target directory adds, once for its package and once for its tests
       write_per_card_line: 12   # context a card's output adds per line of its card text, which carries the code the fork writes
-  cautious:   # the cost batchifier with the wide profile's estimator at a tighter budget
+  cautious:   # the cost batchifier, which groups only cards adjacent in the plan into the fewest batches that fit, with the wide profile's estimator at a tighter budget
     batchifier: cost
     max_cards: 6
     budget: 200000
@@ -31,7 +31,7 @@ profiles:   # named batchifier settings; each implementer names the one it batch
       context_per_line: 12
       package_context: 2000
       write_per_card_line: 12
-  dag:   # the dag batchifier: cards grouped by dependency order and shared code, for an implementer whose every batch is a cold session
+  dag:   # the dag batchifier with an estimator fitted to cold sessions, for an implementer whose every batch is one
     batchifier: dag
     max_cards: 6
     budget: 200000

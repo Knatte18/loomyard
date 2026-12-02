@@ -118,8 +118,9 @@
 // # Rebaseline
 //
 // A foreign edit an operator means to keep is accepted with `lym webster rebaseline --card NN` (Rebaseline).
-// It keeps every batch up to the last begun one as recorded.
-// It regroups the cards after it with the profile webster.batch_profile names, and replaces State.Partition.
+// It keeps every batch up to the last begun one as recorded, taking each one's cards from the plan by id.
+// It regroups every card outside those batches with the profile webster.batch_profile names.
+// It then replaces State.Partition.
 // The operator names every changed card; a changed card file not named is refused.
 // A named card of a failed, dead or stuck batch has its CardHashes entry restamped.
 // A named card of a dead batch or of an in-flight one is also recorded in AmendedCards with Rendered false.
@@ -128,7 +129,7 @@
 // A dead batch's amendment earns it one uncounted recovery, so an edit to its cards clears its dead end.
 // An edit to a done batch's card is refused, with a follow-up card as the way forward.
 // Only the Card Index of 00-overview.md may change, held to the card-set rule:
-// cards before the last begun batch keep their number and slug.
+// every card of a kept batch keeps its number and slug.
 // Every refusal is keyed on RebaselineDeps.Step, so no text on the loom path names a verb to run by hand.
 // Only the loom's Weave row sets RunOptions.AutoRebaseline.
 // It runs Rebaseline on entry for every changed card file; its errors wrap ErrAutoRebaseline.

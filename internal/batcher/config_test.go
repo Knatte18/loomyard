@@ -569,7 +569,8 @@ func TestProfileWeights(t *testing.T) {
 		}
 	})
 	// No accessor exposes a profile's budget or max_cards, so the template is decoded directly.
-	t.Run("templateWideDiffersFromCautiousOnlyByBudget", func(t *testing.T) {
+	// wide groups by the dependency graph and cautious keeps contiguous batches; both share max_cards.
+	t.Run("templateWideDiffersFromCautiousByBudgetAndBatchifier", func(t *testing.T) {
 		t.Parallel()
 		var template struct {
 			Profiles map[string]struct {
@@ -585,8 +586,11 @@ func TestProfileWeights(t *testing.T) {
 		if wide.Budget != 300000 || cautious.Budget != 200000 {
 			t.Errorf("template budgets = wide %d, cautious %d; want 300000, 200000", wide.Budget, cautious.Budget)
 		}
-		if wide.MaxCards != cautious.MaxCards || wide.Batchifier != cautious.Batchifier {
-			t.Errorf("template wide = batchifier %q, max_cards %d; want cautious's %q, %d", wide.Batchifier, wide.MaxCards, cautious.Batchifier, cautious.MaxCards)
+		if wide.Batchifier != "dag" || cautious.Batchifier != "cost" {
+			t.Errorf("template batchifiers = wide %q, cautious %q; want dag, cost", wide.Batchifier, cautious.Batchifier)
+		}
+		if wide.MaxCards != cautious.MaxCards {
+			t.Errorf("template wide max_cards = %d; want cautious's %d", wide.MaxCards, cautious.MaxCards)
 		}
 	})
 }
