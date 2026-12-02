@@ -1148,6 +1148,15 @@ func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAuto
 			return agentQuestions(open, run), nil
 		},
 		DecisionAfter: func(run string, since time.Time) (bool, error) { return decisionRecordedAfter(prime, run, since) },
+		Arbiters: func(run string, battenRun bool) ([]dobbyengine.ArbiterAttemptReading, error) {
+			return battencli.ArbiterAttempts(prime, run, battenRun)
+		},
+		// The lookup goes through shuttle, by run and the arbiter role, in the reed session the arbiter runs in.
+		ArbiterLive: func(_ context.Context, run string, battenRun bool) (bool, error) {
+			return battencli.ArbiterStrandLive(prime, run, battenRun)
+		},
+		ChildDriverLock: func(run string) (bool, error) { return battencli.ChildDriverLocked(prime, run) },
+		BattenHalt:      func(run string) (dobbyengine.HaltReading, error) { return battencli.BattenRunHalt(prime, run) },
 	}
 }
 

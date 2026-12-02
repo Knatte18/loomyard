@@ -224,8 +224,12 @@
 //
 // The severe posts and the stall chase:
 //
-//   - On each probe tick dobby reads Severe.Level for every running, non-cancelling run;
+//   - On each probe tick dobby reads Severe.Level for every non-cancelling run that is running,
+//     or halted at one of its own batten rows: its batten status is blocked, failed or awaiting;
 //     only a run whose `beam.autonomy` is true or full gets a post or a chase.
+//   - A run halted at a batten row, such as Worktree-Create, Land or Worktree-Teardown, is read as its own stop:
+//     its halt facts come from its stop record through Severe.BattenHalt, and its driver lock is its batten driver lock.
+//     Any other run is read as its child, whose driver lock Severe.ChildDriverLock reads.
 //   - The child read carries the halt facts the hand-back of the child's current halt recorded.
 //     A halt whose verdict is operator is posted once, by its halt key, through Severe.Slack to the hub's Slack program,
 //     as one line opening `[operator] severe halt <slug> <key>:`; the post does not depend on a recorded orch strand.
@@ -239,6 +243,14 @@
 //     The line of a post made while the orch's slack button is off or unreadable also goes to the orch,
 //     tried until it lands.
 //     Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
+//   - An arbiter stall is a halted stop whose newest arbiter attempt at its stop key, read through Severe.Arbiters,
+//     has no envelope and recorded no strand or is past its deadline,
+//     while no driver holds the stop's driver lock and no arbiter strand of the run reads live through Severe.ArbiterLive.
+//     It is chased once it has stood the driver-dead notice's start grace of awake time, with no `beam.halt_chase_min` wait,
+//     and it comes before any other stall of the stop.
+//   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
+//     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
+//   - Under full autonomy either is posted as severe once its chase has stood `beam.halt_chase_min` of awake time.
 //   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
 //     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
 //     One already chased stays held, so a stall gets one chase and at most one severe post.
@@ -246,6 +258,7 @@
 //     so a restarted dobby sends no post or chase twice.
 //     A post ends when the run leaves its halt, or its stall ends or is held.
 //     A halt stall ends at any transition, a driver stall at a revive and a question stall at its answer or settle.
+//     An arbiter or unsettled-halt stall also ends while a driver holds the lock or an arbiter strand reads live.
 //     The memory outlives a pause, a cancel under way,
 //     and a failed read of the child status, the stop record, the autonomy level or the pause record.
 //     It ends with the run's state entry, once the run is done or left the listing,

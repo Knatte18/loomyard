@@ -38,4 +38,6 @@ The dobby now posts a `settle: operator` halt to the hub's Slack program, the re
 the dobby chases a `settle: orch` halt, a driver dead past its respawn cap and an agent's open question in creel
 after `beam.halt_chase_min`,
 posts such a stall as severe under `full`, reminds of an open severe post and warns when Slack cannot reach the operator.
+It later chased an arbiter attempt left without a driver and a halt with no settle stamp that nothing works to settle,
+and a batten run halted at one of its own rows the same way.
 `role-autonomy.md` carries the three rules above.

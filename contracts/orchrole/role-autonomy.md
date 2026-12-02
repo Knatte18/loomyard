@@ -66,6 +66,11 @@ and each `[operator] severe halt` line the dobby sends you for a stall.
 A line opening `[dobby chase]` names a stall you left unsettled for `beam.halt_chase_min` minutes:
 a halt handed to you with `settle: orch`, a driver dead past its respawn cap,
 or a question an agent of a run asked in creel that is still unanswered.
+It also names a halt that carries no settle stamp with no driver holding the run and no arbiter strand live,
+chased after `beam.halt_chase_min` minutes of awake time,
+and an arbiter attempt at a halted stop left with no driver and no live arbiter,
+chased once the driver start grace of awake time has passed.
+A run halted at one of its own batten rows is chased the same way.
 Settle it as its way forward says.
 One that names `lym loom resume` means a parent decision was recorded after the halt and the run was not resumed.
 A hold, or any other pause of the run, ends the chase:

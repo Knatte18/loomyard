@@ -23,6 +23,14 @@ type severeFake struct {
 	reach     SlackReach
 	decision  bool
 	questions []QuestionReading
+	// attempts and battenAttempts are the arbiter attempts of the run's child and of the batten run itself.
+	attempts, battenAttempts []ArbiterAttemptReading
+	// arbiterLive and childLocked are what the arbiter strand lookup and the child's driver lock read.
+	arbiterLive, childLocked bool
+	// arbitersErr and arbiterLiveErr fail the arbiter attempt and arbiter strand reads while set.
+	arbitersErr, arbiterLiveErr error
+	// battenHalt is the halt facts of the batten run's own stop.
+	battenHalt HaltReading
 	// levelErr, reachErr and questionsErr fail their reads while set.
 	levelErr, reachErr, questionsErr error
 	// slackFails, orchFails and noticeFails are consumed one per call of their send, a nil entry succeeding.
@@ -77,8 +85,32 @@ func newSevereHarness(t *testing.T) (*passHarness, *noticeFake, *severeFake) {
 			return s.questions, s.questionsErr
 		},
 		DecisionAfter: func(string, time.Time) (bool, error) { return s.decision, nil },
+		Arbiters: func(_ string, battenRun bool) ([]ArbiterAttemptReading, error) {
+			if s.arbitersErr != nil {
+				return nil, s.arbitersErr
+			}
+			if battenRun {
+				return s.battenAttempts, nil
+			}
+			return s.attempts, nil
+		},
+		ArbiterLive:     func(context.Context, string, bool) (bool, error) { return s.arbiterLive, s.arbiterLiveErr },
+		ChildDriverLock: func(string) (bool, error) { return s.childLocked, nil },
+		BattenHalt:      func(string) (HaltReading, error) { return s.battenHalt, nil },
 	}
 	return h, f, s
+}
+
+// stoppedAt makes the harness's child halted in state at row with history length 4 and no settle stamp, written now.
+func stoppedAt(h *passHarness, f *noticeFake, state, row string) {
+	f.child = ChildReading{State: state, CurrentProducer: row, HistoryLen: 4, Modified: h.clock.now(), PairDir: "/wt/task"}
+}
+
+// haltedBattenRun lists the harness's one run halted in state at its own batten row, with history length 7, written now.
+func haltedBattenRun(h *passHarness, state, row string) {
+	run := runningRun("task")
+	run.State, run.Producer, run.HistoryLen, run.StatusModified = state, row, 7, h.clock.now()
+	h.fake.runs = []RunView{run}
 }
 
 // haltAt makes the harness's child halted at Code-Review under key, with settle as its verdict, written now.
@@ -580,6 +612,431 @@ func TestSevereHalts_StallChase(t *testing.T) {
 				t.Errorf("Slack posts mismatch (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestSevereHalts_ArbiterStall(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	chase := func(key, row string, minutes int) string {
+		return fmt.Sprintf("[dobby chase] task %s: blocked at %s with its arbiter missing for %d minutes, no driver holding the run and no arbiter strand live; "+
+			"way forward: settle the stop yourself as a hand-back of the arbiter", key, row, minutes)
+	}
+	// unspawned is attempt number at the child's Code-Review stop, with no strand recorded and its deadline an hour out.
+	unspawned := func(t0 time.Time, number int) ArbiterAttemptReading {
+		return ArbiterAttemptReading{Number: number, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: t0.Add(time.Hour)}
+	}
+	// briefly ticks for five minutes, inside the unsettled-halt chase's interval.
+	briefly := func(h *passHarness) {
+		h.probeAfter(0)
+		h.probeAfter(5 * time.Minute)
+	}
+
+	tests := []struct {
+		name string
+		// setup runs on a harness whose child is blocked at Code-Review with no stamp beside attempt 1 left unspawned.
+		setup func(h *passHarness, s *severeFake, t0 time.Time)
+		// halt is the halt facts of the child, none when zero.
+		halt HaltReading
+		act  func(h *passHarness)
+		want []string
+		// wantSlack is the Slack posts, none when nil.
+		wantSlack func(t0 time.Time) []string
+	}{
+		{
+			name: "AnAttemptWithNoStrandAndNoDriverIsChasedOnceTheGraceHasPassed",
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+				h.probeAfter(time.Hour)
+			},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+		},
+		{
+			name: "NotBeforeTheGrace",
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(40 * time.Second)
+			},
+		},
+		{
+			name: "AMachineSleepCountsNothingTowardTheGrace",
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.clock.suspend(5 * time.Minute)
+				h.probeAfter(0)
+				h.probeAfter(30 * time.Second)
+				h.probeAfter(0)
+			},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 6)},
+		},
+		{
+			name:  "AHeldDriverLockLeavesTheAttemptToTheDriver",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.childLocked = true },
+			act:   briefly,
+		},
+		{
+			name:  "ALiveArbiterStrandHoldsIt",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.arbiterLive = true },
+			act:   briefly,
+		},
+		{
+			name: "AnAttemptPastItsDeadlineIsChased",
+			setup: func(_ *passHarness, s *severeFake, t0 time.Time) {
+				s.attempts[0].StrandGUID, s.attempts[0].Deadline = "g1", t0.Add(time.Minute)
+			},
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(2 * time.Minute)
+				h.probeAfter(time.Minute)
+			},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+		},
+		{
+			name:  "AnAttemptWithItsStrandRecordedInsideItsDeadlineIsTheDrivers",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.attempts[0].StrandGUID = "g1" },
+			act:   briefly,
+		},
+		{
+			name:  "AnAttemptAtAnEarlierStopKeyIsNot",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.attempts[0].HistoryLen = 3 },
+			act:   briefly,
+		},
+		{
+			name:  "AnAttemptWithItsEnvelopeWrittenIsNot",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.attempts[0].Settled = true },
+			act:   briefly,
+		},
+		{
+			name: "OnlyTheNewestAttemptAtTheStopCounts",
+			setup: func(_ *passHarness, s *severeFake, t0 time.Time) {
+				newer := unspawned(t0, 2)
+				newer.StrandGUID = "g2"
+				s.attempts = append(s.attempts, newer)
+			},
+			act: briefly,
+		},
+		{
+			name: "AnAttemptOfABattenRunBlockedAtABattenRowIsChased",
+			setup: func(h *passHarness, s *severeFake, t0 time.Time) {
+				haltedBattenRun(h, "blocked", "Land")
+				// The child's attempts and lock belong to the task pair, not to the batten run's own stop.
+				s.childLocked = true
+				s.battenAttempts = []ArbiterAttemptReading{{Number: 1, Row: "Land", HistoryLen: 7, State: "blocked", Deadline: t0.Add(time.Hour)}}
+			},
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+			},
+			want: []string{chase("arbiter-Land-1", "Land", 1)},
+		},
+		{
+			name: "ABattenRunsHeldDriverLockHoldsIt",
+			setup: func(h *passHarness, s *severeFake, t0 time.Time) {
+				haltedBattenRun(h, "blocked", "Land")
+				h.fake.runs[0].DriverLockHeld = true
+				s.battenAttempts = []ArbiterAttemptReading{{Number: 1, Row: "Land", HistoryLen: 7, State: "blocked", Deadline: t0.Add(time.Hour)}}
+			},
+			act: briefly,
+		},
+		{
+			name: "AnOrphanedAttemptBesideAHaltStampedOrchIsChasedAsTheArbiterStall",
+			halt: HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"},
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+			},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+		},
+		{
+			name:  "UnderFullTheArbiterStallIsPostedOneIntervalAfterItsChase",
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.level = AutonomyFull },
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(50 * time.Second)
+				h.probeAfter(10 * time.Minute)
+			},
+			want: []string{chase("arbiter-Code-Review-1", "Code-Review", 1)},
+			wantSlack: func(t0 time.Time) []string {
+				return []string{fmt.Sprintf("[operator] severe halt task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing for 11 minutes; "+
+					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
+					t0.Add(70*time.Second).UTC().Format(time.RFC3339))}
+			},
+		},
+		{
+			name:  "AFailedArbiterStrandReadLeavesAStampedHaltItsOrchChase",
+			halt:  HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"},
+			setup: func(_ *passHarness, s *severeFake, _ time.Time) { s.arbiterLiveErr = errors.New("unread") },
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(11 * time.Minute)
+			},
+			want: []string{"[dobby chase] task Code-Review/k1: blocked at Code-Review for 11 minutes with settle: orch, and nothing settled it; way forward: settle the halt"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, s := newSevereHarness(t)
+			t0 := h.clock.now()
+			stoppedAt(h, f, "blocked", "Code-Review")
+			f.child.Halt = tt.halt
+			s.attempts = []ArbiterAttemptReading{unspawned(t0, 1)}
+			if tt.setup != nil {
+				tt.setup(h, s, t0)
+			}
+			tt.act(h)
+			if diff := cmp.Diff(tt.want, s.orch); diff != "" {
+				t.Errorf("orch lines mismatch (-want +got):\n%s", diff)
+			}
+			var wantSlack []string
+			if tt.wantSlack != nil {
+				wantSlack = tt.wantSlack(t0)
+			}
+			if diff := cmp.Diff(wantSlack, s.slack); diff != "" {
+				t.Errorf("Slack posts mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestSevereHalts_UnsettledHalt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	unsettled := func(key, state, row string) string {
+		return fmt.Sprintf("[dobby chase] task %s: %s at %s for 10 minutes with no settle stamp, no driver holding the run and no arbiter strand live; "+
+			"way forward: settle the halt", key, state, row)
+	}
+	orchHalt := func(key, row string) string {
+		return fmt.Sprintf("[dobby chase] task %s: blocked at %s for 10 minutes with settle: orch, and nothing settled it; way forward: settle the halt", key, row)
+	}
+	operatorPost := func(key, row string) string {
+		return fmt.Sprintf("[operator] severe halt task %s: blocked at %s, class unnamed, halt 1 at this row; "+
+			"lym settled what its bounds allow and handed the halt back; way forward: reply here with how to settle it", key, row)
+	}
+	stamped := func(settle, key string) HaltReading {
+		return HaltReading{Class: "unnamed", Settle: settle, HaltsAtRow: 1, Key: key}
+	}
+	// pastTheInterval ticks to the first probe tick past beam.halt_chase_min after the first sight.
+	pastTheInterval := func(h *passHarness) {
+		h.probeAfter(0)
+		h.probeAfter(9 * time.Minute)
+		h.probeAfter(time.Minute)
+	}
+
+	tests := []struct {
+		name string
+		// setup runs on a harness whose child is blocked at Code-Review with no stamp; act defaults to pastTheInterval.
+		setup     func(h *passHarness, f *noticeFake, s *severeFake)
+		act       func(h *passHarness)
+		wantOrch  []string
+		wantSlack func(t0 time.Time) []string
+	}{
+		{
+			// A driver that died before tracking its stop leaves its park marker and no stop record, which read as no stamp.
+			name:     "AHaltWhoseDriverDiedBeforeTrackingItIsChased",
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review")},
+		},
+		{
+			name: "NotBeforeTheInterval",
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.probeAfter(9 * time.Minute)
+			},
+		},
+		{
+			name:     "ARestepOrNetworkFailureHaltWithNoStampIsChased",
+			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "failed", "Code-Fix") },
+			wantOrch: []string{unsettled("unsettled-Code-Fix-4-0", "failed", "Code-Fix")},
+		},
+		{
+			name:     "AnEscalationTheArbiterRefusedHandedBackWithNoStampIsChased",
+			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "awaiting", "Plan-Review") },
+			wantOrch: []string{unsettled("unsettled-Plan-Review-4-0", "awaiting", "Plan-Review")},
+		},
+		{
+			name:     "AHandBackAfterAHandOverFailedOnAnUnreadableBuildIsChased",
+			setup:    func(h *passHarness, f *noticeFake, _ *severeFake) { stoppedAt(h, f, "blocked", "Code-Bouncer") },
+			wantOrch: []string{unsettled("unsettled-Code-Bouncer-4-0", "blocked", "Code-Bouncer")},
+		},
+		{
+			name: "AHaltAtARowTheWaitRemindersReadAsAWaitIsChased",
+			setup: func(h *passHarness, f *noticeFake, _ *severeFake) {
+				h.d.deps.WaitReminders.Rows = []string{"PR-Review"}
+				stoppedAt(h, f, "blocked", "PR-Review")
+			},
+			wantOrch: []string{unsettled("unsettled-PR-Review-4-0", "blocked", "PR-Review")},
+		},
+		{
+			name:  "AHeldDriverLockHoldsIt",
+			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.childLocked = true },
+		},
+		{
+			name:  "ALiveArbiterStrandHoldsIt",
+			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.arbiterLive = true },
+		},
+		{
+			name: "AHandOverWhoseSuccessorFailedIsStampedAndStaysTheHaltChases",
+			setup: func(_ *passHarness, f *noticeFake, _ *severeFake) {
+				f.child.Halt = stamped("orch", "Code-Review/k1")
+			},
+			wantOrch: []string{orchHalt("Code-Review/k1", "Code-Review")},
+		},
+		{
+			name: "AHaltStampedOperatorIsPostedAndNotChased",
+			setup: func(_ *passHarness, f *noticeFake, _ *severeFake) {
+				f.child.Halt = stamped("operator", "Code-Review/k1")
+			},
+			wantSlack: func(time.Time) []string { return []string{operatorPost("Code-Review/k1", "Code-Review")} },
+		},
+		{
+			name:  "UnderFullItIsPostedOneIntervalAfterItsChase",
+			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.level = AutonomyFull },
+			act: func(h *passHarness) {
+				pastTheInterval(h)
+				h.probeAfter(9 * time.Minute)
+				h.probeAfter(time.Minute)
+			},
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review")},
+			wantSlack: func(t0 time.Time) []string {
+				return []string{fmt.Sprintf("[operator] severe halt task unsettled-Code-Review-4-0: blocked at Code-Review with no settle stamp for 20 minutes; "+
+					"nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
+					t0.Add(10*time.Minute+30*time.Second).UTC().Format(time.RFC3339))}
+			},
+		},
+		{
+			name:     "ABattenRunBlockedAtLandWithNoStampIsChased",
+			setup:    func(h *passHarness, _ *noticeFake, _ *severeFake) { haltedBattenRun(h, "blocked", "Land") },
+			wantOrch: []string{unsettled("unsettled-Land-7-0", "blocked", "Land")},
+		},
+		{
+			name: "ABattenRunStampedOrchIsChased",
+			setup: func(h *passHarness, _ *noticeFake, s *severeFake) {
+				haltedBattenRun(h, "blocked", "Land")
+				s.battenHalt = stamped("orch", "Land/k1")
+			},
+			wantOrch: []string{orchHalt("Land/k1", "Land")},
+		},
+		{
+			name: "ABattenRunStampedOperatorIsPostedAsSevere",
+			setup: func(h *passHarness, _ *noticeFake, s *severeFake) {
+				haltedBattenRun(h, "blocked", "Land")
+				s.battenHalt = stamped("operator", "Land/k1")
+			},
+			wantSlack: func(time.Time) []string { return []string{operatorPost("Land/k1", "Land")} },
+		},
+		{
+			name: "ABattenRunAwaitingAtABattenRowWithNoStampIsChased",
+			setup: func(h *passHarness, _ *noticeFake, s *severeFake) {
+				haltedBattenRun(h, "awaiting", "Worktree-Create")
+				// The child's driver lock is the task pair's, not the batten run's own.
+				s.childLocked = true
+			},
+			wantOrch: []string{unsettled("unsettled-Worktree-Create-7-0", "awaiting", "Worktree-Create")},
+		},
+		{
+			name: "ABattenRunWithItsDriverLockHeldIsNot",
+			setup: func(h *passHarness, _ *noticeFake, _ *severeFake) {
+				haltedBattenRun(h, "blocked", "Land")
+				h.fake.runs[0].DriverLockHeld = true
+			},
+		},
+		{
+			name: "ABattenRunWithACancelUnderWayIsNot",
+			setup: func(h *passHarness, _ *noticeFake, _ *severeFake) {
+				haltedBattenRun(h, "blocked", "Land")
+				h.fake.runs[0].CancelMarker = true
+			},
+		},
+		{
+			name: "ABattenRunAPauseCoversIsNot",
+			setup: func(h *passHarness, f *noticeFake, _ *severeFake) {
+				haltedBattenRun(h, "blocked", "Land")
+				f.pause.Covered = true
+			},
+		},
+		{
+			name: "AMachineSleepCountsNothingTowardTheInterval",
+			act: func(h *passHarness) {
+				h.probeAfter(0)
+				h.clock.suspend(30 * time.Minute)
+				h.probeAfter(0)
+				h.probeAfter(9 * time.Minute)
+				h.probeAfter(time.Minute)
+			},
+			wantOrch: []string{strings.Replace(unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review"), "for 10 minutes", "for 40 minutes", 1)},
+		},
+		{
+			name:  "AParentDecisionAfterTheHaltNamesLymLoomResume",
+			setup: func(_ *passHarness, _ *noticeFake, s *severeFake) { s.decision = true },
+			wantOrch: []string{unsettled("unsettled-Code-Review-4-0", "blocked", "Code-Review") +
+				`; a parent decision was recorded after the halt and the run was not resumed: run "lym loom resume" in the task worktree`},
+		},
+		{
+			name: "AStampedOrchHaltWhoseArbiterAttemptsDoNotReadIsStillChased",
+			setup: func(_ *passHarness, f *noticeFake, s *severeFake) {
+				f.child.Halt = stamped("orch", "Code-Review/k1")
+				s.arbitersErr = errors.New("unread")
+			},
+			wantOrch: []string{orchHalt("Code-Review/k1", "Code-Review")},
+		},
+		{
+			name: "AStampedOperatorHaltWhoseArbiterAttemptsDoNotReadIsStillPosted",
+			setup: func(_ *passHarness, f *noticeFake, s *severeFake) {
+				f.child.Halt = stamped("operator", "Code-Review/k1")
+				s.arbitersErr = errors.New("unread")
+			},
+			wantSlack: func(time.Time) []string { return []string{operatorPost("Code-Review/k1", "Code-Review")} },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, f, s := newSevereHarness(t)
+			t0 := h.clock.now()
+			stoppedAt(h, f, "blocked", "Code-Review")
+			if tt.setup != nil {
+				tt.setup(h, f, s)
+			}
+			act := tt.act
+			if act == nil {
+				act = pastTheInterval
+			}
+			act(h)
+			var wantSlack []string
+			if tt.wantSlack != nil {
+				wantSlack = tt.wantSlack(t0)
+			}
+			if diff := cmp.Diff(tt.wantOrch, s.orch); diff != "" {
+				t.Errorf("orch lines mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(wantSlack, s.slack); diff != "" {
+				t.Errorf("Slack posts mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestSevereHalts_ARecordedArbiterStallKeepsItsMemoryThroughAFailedRead(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h, f, s := newSevereHarness(t)
+	t0 := h.clock.now()
+	stoppedAt(h, f, "blocked", "Code-Review")
+	f.child.Halt = HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 3, Key: "Code-Review/k1"}
+	s.attempts = []ArbiterAttemptReading{{Number: 1, Row: "Code-Review", HistoryLen: 4, State: "blocked", Deadline: t0.Add(time.Hour)}}
+
+	h.probeAfter(0)
+	h.probeAfter(50 * time.Second)
+	s.arbitersErr = errors.New("unread")
+	h.probeAfter(11 * time.Minute)
+	s.arbitersErr = nil
+	h.probeAfter(time.Minute)
+
+	want := []string{"[dobby chase] task arbiter-Code-Review-1: blocked at Code-Review with its arbiter missing for 1 minutes, " +
+		"no driver holding the run and no arbiter strand live; way forward: settle the stop yourself as a hand-back of the arbiter"}
+	if diff := cmp.Diff(want, s.orch); diff != "" {
+		t.Errorf("orch lines mismatch (-want +got):\n%s", diff)
 	}
 }
 

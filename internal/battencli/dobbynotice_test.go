@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/battenshed"
 	"github.com/Knatte18/loomyard/internal/creelengine"
@@ -343,6 +345,136 @@ func TestReadNoticeChild_HaltFacts(t *testing.T) {
 			}
 			if child.Halt != tt.want || child.HaltUnread != tt.wantUnread {
 				t.Errorf("readNoticeChild() Halt = %+v, HaltUnread = %v; want %+v, %v", child.Halt, child.HaltUnread, tt.want, tt.wantUnread)
+			}
+		})
+	}
+}
+
+func TestBattenRunHalt(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const slug = "run-a"
+	stamped := shedengine.HaltFacts{Class: "unnamed", Settle: "orch", HaltsAtRow: 2, Halt: "Land/k1"}
+	status := func(runState shedengine.State) shedengine.Status {
+		return shedengine.Status{
+			State: runState, CurrentProducer: "Land",
+			History: []shedengine.HistoryEntry{{Producer: "Land", HaltFacts: stamped}},
+		}
+	}
+	entryIndex := 0
+	record := shedrun.StopRecord{Open: true, Stop: shedrun.RecordedStop{
+		ID: "s", StopKey: shedrun.StopKey{CurrentProducer: "Land", HistoryLength: 1, State: "blocked"}, HistoryIndex: &entryIndex,
+	}}
+
+	tests := []struct {
+		name   string
+		status shedengine.Status
+		// noStatus writes no status, and corrupt writes a stop record that does not parse.
+		noStatus, corrupt bool
+		want              dobbyengine.HaltReading
+		wantErr           bool
+	}{
+		{
+			name:   "ABlockedRunReadsTheFactsOfItsHaltEntry",
+			status: status(shedengine.StateBlocked),
+			want:   dobbyengine.HaltReading{Class: "unnamed", Settle: "orch", HaltsAtRow: 2, Key: "Land/k1"},
+		},
+		{name: "ARunningRunReadsNone", status: status(shedengine.StateRunning)},
+		{name: "ARunWithNoStatusReadsNone", noStatus: true},
+		{name: "AnUnreadableStopRecordIsAnError", status: status(shedengine.StateBlocked), corrupt: true, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := noticeTaskWorktree(t, slug)
+			statusPath, statusLockPath := shedrun.StatusFile(prime, slug), shedrun.StatusLock(prime, slug)
+			recordPath, recordLockPath := shedrun.StopRecordFile(prime, slug), shedrun.StopRecordLock(prime, slug)
+			for _, dir := range []string{filepath.Dir(statusPath), filepath.Dir(statusLockPath), filepath.Dir(recordPath), filepath.Dir(recordLockPath)} {
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tt.noStatus {
+				if err := state.WriteJSON(statusPath, statusLockPath, tt.status); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.corrupt {
+				if err := os.WriteFile(recordPath, []byte("{not json"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := state.WriteJSON(recordPath, recordLockPath, record); err != nil {
+				t.Fatal(err)
+			}
+
+			got, err := BattenRunHalt(prime, slug)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("BattenRunHalt() error = %v; want error %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("BattenRunHalt() = %+v; want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestArbiterAttempts_BattenRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const slug = "run-a"
+	deadline := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	attempt := loomengine.ArbiterAttempt{
+		Number: 2, StopKey: shedrun.StopKey{CurrentProducer: "Land", HistoryLength: 7, State: "blocked"},
+		StrandGUID: "g1", Deadline: deadline,
+	}
+	reading := dobbyengine.ArbiterAttemptReading{
+		Number: 2, Row: "Land", HistoryLen: 7, State: "blocked", StrandGUID: "g1", Deadline: deadline,
+	}
+	settled := reading
+	settled.Settled = true
+
+	tests := []struct {
+		name string
+		// written writes the attempt, and envelope its envelope, into the batten run's arbiter directory.
+		written, envelope bool
+		// unreadable adds an attempt directory with no attempt record.
+		unreadable bool
+		want       []dobbyengine.ArbiterAttemptReading
+		wantErr    bool
+	}{
+		{name: "NoAttemptReadsNone", want: []dobbyengine.ArbiterAttemptReading{}},
+		{name: "AnAttemptWithNoEnvelopeReadsItsStopKeyUnsettled", written: true, want: []dobbyengine.ArbiterAttemptReading{reading}},
+		{name: "AnAttemptWithItsEnvelopeReadsSettled", written: true, envelope: true, want: []dobbyengine.ArbiterAttemptReading{settled}},
+		{name: "AnAttemptDirectoryWithNoRecordIsAnError", unreadable: true, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := noticeTaskWorktree(t, slug)
+			arbiterDir := shedrun.ArbiterDir(prime, slug)
+			attemptDir := filepath.Join(arbiterDir, "attempt-2")
+			if tt.written {
+				if err := loomengine.WriteArbiterAttempt(attemptDir, attempt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.envelope {
+				if err := loomengine.WriteArbiterEnvelope(loomengine.ArbiterEnvelopePath(attemptDir), loomengine.ArbiterEnvelope{Verdict: loomengine.ArbiterVerdictResume}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.unreadable {
+				if err := os.MkdirAll(attemptDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			got, err := ArbiterAttempts(prime, slug, true)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ArbiterAttempts() error = %v; want error %v", err, tt.wantErr)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("ArbiterAttempts() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

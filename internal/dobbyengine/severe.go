@@ -1,7 +1,9 @@
 // severe.go implements what reaches the operator of a run the dobby drives under autonomy.
 // It posts each halt the settlement table makes severe to the hub's Slack program.
 // It chases the orch about a stall it leaves unsettled past beam.halt_chase_min.
-// Under full autonomy it also posts that stall as severe.
+// It also chases an arbiter attempt left without a driver once the driver start grace has passed.
+// Under full autonomy it also posts such a stall as severe.
+// A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
 // It also warns the orch once per episode when autonomy is on and nothing lym posts can reach the operator on Slack.
 
 package dobbyengine
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/stopclass"
 )
 
@@ -32,6 +35,10 @@ const (
 	stallKindDriver = "driver"
 	// stallKindQuestion is an agent's question in creel that is neither answered nor settled.
 	stallKindQuestion = "question"
+	// stallKindArbiter is an arbiter attempt at a halted stop left without its arbiter, with no driver at work.
+	stallKindArbiter = "arbiter"
+	// stallKindUnsettled is a halt with no settle stamp, with no driver and no arbiter at work.
+	stallKindUnsettled = "unsettled"
 )
 
 // ErrNoOrchStrand is what the Orch seam returns when no orch strand is recorded to receive a line.
@@ -89,6 +96,18 @@ type SevereDeps struct {
 	// DecisionAfter reports whether a parent decision was recorded in the decision record of the run slug after since.
 	// A nil DecisionAfter reads none.
 	DecisionAfter func(slug string, since time.Time) (bool, error)
+	// Arbiters reads the arbiter attempts of the run slug, lowest number first:
+	// the batten run's own when battenRun is set, else its child's.
+	// A nil Arbiters, ArbiterLive or ChildDriverLock reads no arbiter or unsettled-halt stall.
+	Arbiters func(slug string, battenRun bool) ([]ArbiterAttemptReading, error)
+	// ArbiterLive reports whether a strand of the arbiter role of the run slug is live:
+	// the batten run's own arbiter when battenRun is set, else its child's.
+	ArbiterLive func(ctx context.Context, slug string, battenRun bool) (bool, error)
+	// ChildDriverLock reports whether the driver, run or bootstrap lock of the child of the run slug is held.
+	ChildDriverLock func(slug string) (bool, error)
+	// BattenHalt reads the halt facts of the batten run slug's own stop at one of its rows, from its stop record.
+	// A nil BattenHalt reads no batten run's own stop, so none is posted or chased.
+	BattenHalt func(slug string) (HaltReading, error)
 }
 
 // SevereState is the dobby's memory of what it posted and chased about one run, and of the pauses over it.
@@ -97,7 +116,7 @@ type SevereDeps struct {
 type SevereState struct {
 	// Posts are the severe posts whose end event has not come, which the wait reminders remind of.
 	Posts []SeverePost `json:"posts,omitempty"`
-	// Stalls are the stalls the run stands in: at most one of its own, a halt or a driver, and each open question.
+	// Stalls are the stalls the run stands in: at most one of its own, and each open question.
 	Stalls []StallState `json:"stalls,omitempty"`
 	// HeldAt is when a pause first covered the run, zero while none is seen to cover it.
 	HeldAt time.Time `json:"held_at,omitzero"`
@@ -115,18 +134,23 @@ type SeverePost struct {
 }
 
 // StallState is one stall of a run that nobody settles.
-// It is a halt handed to the orch, a dead driver past its cap or an agent's open question.
+// It is a halt handed to the orch or a dead driver past its cap.
+// It is an agent's open question or an arbiter attempt left without a driver.
+// It is also a halt with no settle stamp that nothing works to settle.
 type StallState struct {
 	// Key names the stall.
 	// A halt stall takes the halt's key.
 	// A dead driver's is `driver-<row>-<unix seconds>` and a question's is `question-<id>`.
+	// An arbiter stall's is `arbiter-<row>-<attempt number>`.
+	// An unsettled halt's is `unsettled-<row>-<history length>-<repeats>`.
 	Key string `json:"key"`
-	// Kind is the stall's kind: a halt, a driver or a question.
+	// Kind is the stall's kind: a halt, a driver, a question, an arbiter or an unsettled halt.
 	Kind string `json:"kind"`
-	// Row is the row the child stood at when the stall opened.
+	// Row is the row the stop stood at when the stall opened.
 	Row string `json:"row"`
 	// Since is when the stall began.
 	// That is the halt's status write, the first reading of the driver dead past its cap or the question's send time.
+	// An arbiter or unsettled-halt stall begins at its first reading with nothing at work to settle its stop.
 	Since time.Time `json:"since"`
 	// StatusModified is the child status's write time when a driver stall opened.
 	// A later write means a revived driver wrote it.
@@ -148,11 +172,12 @@ type StallState struct {
 	LiftedAt time.Time `json:"lifted_at,omitzero"`
 }
 
-// severeHalts runs the severe posts and the stall chase of every listed run running with no cancel under way.
+// severeHalts runs the severe posts and the stall chase of each listed run.
+// It covers a run with no cancel under way that is running or halted at one of its own batten rows.
 // The Slack reach warning runs after them.
 // It runs on a probe tick only.
-// A running run whose level reads off keeps no memory, so nothing it did under autonomy is chased or reminded of.
-// A listed run that is not running, or has a cancel under way, keeps its memory.
+// Such a run whose level reads off keeps no memory, so nothing it did under autonomy is chased or reminded of.
+// Any other listed run keeps its memory.
 // A paused one has its stalls held and the pause recorded, whatever its level.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
@@ -181,6 +206,8 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 		next := recorded
 		// A parked run has no driver at work by design, so its dead driver is no stall.
 		driven := run.State == runStateRunning && !run.CancelMarker && !parked(run)
+		// A batten run halted at one of its own rows stands at a stop its own driver handed back.
+		battenHalted := haltedState(run.State) && !run.CancelMarker && seams.BattenHalt != nil
 		level, err := seams.Level(run.Slug)
 		if err != nil {
 			d.severeFailures.Fail(run.Slug+"|level", "dobbyengine: the run's autonomy level is unreadable; no severe post or chase", "slug", run.Slug, "error", err)
@@ -191,11 +218,11 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 		switch {
 		case run.State == runStatePaused:
 			next = holdSevere(recorded, now)
-		case driven && err == nil:
+		case (driven || battenHalted) && err == nil:
 			next = SevereState{}
 			if level.On() {
 				autonomous = append(autonomous, run.Slug)
-				next = d.severeRun(ctx, now, run.Slug, level, recorded, chaseAfter)
+				next = d.severeRun(ctx, now, run, level, recorded, chaseAfter, current.Sleeps)
 			}
 		}
 		if !sameSevere(recorded, next) {
@@ -205,27 +232,20 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 	d.warnSlackReach(ctx, autonomous, mayBeOn, current.SlackReachWarned)
 }
 
-// severeRun returns the memory of the run slug after this tick's severe post, chases and stall posts, given recorded.
+// severeRun returns the memory of run after this tick's severe post, chases and stall posts, given recorded.
 // A halt whose verdict is operator is posted at once.
-// A stall is chased once it has stood chaseAfter.
+// A stall is chased once it has stood chaseAfter, an arbiter stall once it has stood driverStartGrace.
 // Under full autonomy it is posted as severe once the chase has stood chaseAfter.
+// An arbiter or unsettled-halt stall counts awake time, net of sleeps, the machine sleeps the state record holds.
 // A post stays in the memory until its end event: the run leaving the halt, or the stall ending or being held.
-// A child, a pause record or a driver liveness that does not read keeps the recorded memory.
-func (d *daemon) severeRun(ctx context.Context, now time.Time, slug string, level AutonomyLevel, recorded SevereState, chaseAfter time.Duration) SevereState {
-	child, found, err := d.deps.RunNotices.ReadChild(slug)
-	if err != nil {
-		d.severeFailures.Fail(slug+"|child", "dobbyengine: the child is unreadable; no severe post or chase", "slug", slug, "error", err)
+// A stop, a pause record or a liveness that does not read keeps the recorded memory.
+func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded SevereState, chaseAfter time.Duration, sleeps []pauserecord.Interval) SevereState {
+	slug := run.Slug
+	stop, ok := d.readSevereStop(slug, run)
+	if !ok {
 		return recorded
 	}
-	d.severeFailures.Recover(slug+"|child", "dobbyengine: the child reads again for the severe posts", "slug", slug)
-	if !found {
-		return recorded
-	}
-	if child.HaltUnread {
-		d.severeFailures.Fail(slug+"|halt", "dobbyengine: the child's stop record is unreadable; no severe post or chase", "slug", slug)
-		return recorded
-	}
-	d.severeFailures.Recover(slug+"|halt", "dobbyengine: the child's stop record reads again for the severe posts", "slug", slug)
+	child := stop.reading
 	pause, err := d.deps.RunNotices.Pause(slug)
 	if err != nil {
 		d.severeFailures.Fail(slug+"|pause", "dobbyengine: the pause record is unreadable; no severe post or chase", "slug", slug, "error", err)
@@ -247,12 +267,12 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, slug string, leve
 		if !recorded.HeldAt.IsZero() {
 			next.LiftedAt = now
 		}
-		run, ok := d.readRunStall(ctx, now, slug, child, haltKey, recorded.Stalls, next.LiftedAt)
+		own, ok := d.readRunStall(ctx, now, slug, stop, haltKey, recorded.Stalls, next.LiftedAt)
 		if !ok {
 			return recorded
 		}
-		if run != nil {
-			next.Stalls = append(next.Stalls, *run)
+		if own != nil {
+			next.Stalls = append(next.Stalls, *own)
 		}
 		var questions []StallState
 		questions, unasked = d.readQuestionStalls(ctx, now, slug, child, recorded.Stalls, next.LiftedAt)
@@ -271,7 +291,7 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, slug string, leve
 		if unasked && next.Stalls[i].Kind == stallKindQuestion {
 			continue
 		}
-		d.chaseStall(ctx, now, slug, level, child, &next.Stalls[i], &next.Posts, chaseAfter)
+		d.chaseStall(ctx, now, slug, level, child, &next.Stalls[i], &next.Posts, chaseAfter, sleeps)
 	}
 	return next
 }
@@ -321,24 +341,38 @@ func openPosts(recorded []SeverePost, stalls []StallState, haltKey string) []Sev
 	return open
 }
 
-// readRunStall returns the stall of its own the child of slug stands in, nil for none.
+// readRunStall returns the stall of its own the stop of slug stands in, nil for none.
 // It carries over the recorded one when it is the same stall.
 // A stall with no record that began before lifted, when the last pause over the run lifted, counts from lifted.
-// haltKey is the key of the halt the child stands at, empty for none.
-// A halt stall is a halt whose verdict is orch;
-// a driver stall is a running child whose driver is dead past its respawn cap.
-// ok is false when the driver's liveness could not be read.
-func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, child ChildReading, haltKey string, recorded []StallState, lifted time.Time) (*StallState, bool) {
+// haltKey is the key of the halt the stop stands at, empty for none.
+// At a halted stop the stalls come in this order: an arbiter stall, a halt stall, an unsettled-halt stall.
+// A halt stall is a halt whose verdict is orch.
+// A driver stall is a running child whose driver is dead past its respawn cap.
+// ok is false when a liveness, lock or arbiter read the stall needs failed.
+// A halt stamped with who settles it goes on without a stop stall instead, unless recorded holds one,
+// so its own chase and severe post survive the failed read and a recorded stop stall keeps its memory.
+func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, stop severeStop, haltKey string, recorded []StallState, lifted time.Time) (*StallState, bool) {
+	child := stop.reading
 	var stall StallState
-	var same func(StallState) bool
+	same := func(held StallState) bool { return held.Kind == stall.Kind && held.Key == stall.Key }
+	var stopStall *StallState
+	if haltedState(child.State) {
+		var ok bool
+		if stopStall, ok = d.readStopStall(ctx, now, slug, stop); !ok && (child.Halt.Settle == "" || holdsStopStall(recorded)) {
+			return nil, false
+		}
+	}
 	switch {
+	case stopStall != nil && stopStall.Kind == stallKindArbiter:
+		stall = *stopStall
 	case haltKey != "" && child.Halt.Settle == string(stopclass.VerdictOrch):
 		since := child.Modified
 		if since.IsZero() {
 			since = now
 		}
 		stall = StallState{Key: haltKey, Kind: stallKindHalt, Row: child.CurrentProducer, Since: since}
-		same = func(held StallState) bool { return held.Kind == stallKindHalt && held.Key == haltKey }
+	case stopStall != nil:
+		stall = *stopStall
 	case child.State == childStateRunning && child.RespawnCap > 0:
 		alive, err := d.deps.RunNotices.DriverAlive(ctx, slug)
 		if err != nil {
@@ -365,6 +399,13 @@ func (d *daemon) readRunStall(ctx context.Context, now time.Time, slug string, c
 		stall.LiftedAt = lifted
 	}
 	return &stall, true
+}
+
+// holdsStopStall reports whether recorded holds an arbiter or unsettled-halt stall.
+func holdsStopStall(recorded []StallState) bool {
+	return slices.ContainsFunc(recorded, func(stall StallState) bool {
+		return stall.Kind == stallKindArbiter || stall.Kind == stallKindUnsettled
+	})
 }
 
 // readQuestionStalls returns one stall for each open question of the agents of slug.
@@ -402,24 +443,27 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 }
 
 // chaseStall sends stall its chase line once it has stood chaseAfter.
+// An arbiter stall is chased once it has stood driverStartGrace.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
 // Under full autonomy it posts the stall as severe once the chase has stood chaseAfter more.
+// An arbiter or unsettled-halt stall counts awake time net of sleeps, and any other wall time.
 // It appends that post to posts.
 // The line of a post made while the orch's slack button is off or unreadable goes to the orch too.
 // The relay drops the post while the button is off.
 // A send that fails is tried again on the next probe tick.
 // A held stall is left alone.
-func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, child ChildReading, stall *StallState, posts *[]SeverePost, chaseAfter time.Duration) {
+func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, level AutonomyLevel, child ChildReading, stall *StallState, posts *[]SeverePost, chaseAfter time.Duration, sleeps []pauserecord.Interval) {
 	seams := d.deps.Severe
 	if !stall.HeldAt.IsZero() {
 		return
 	}
+	stood := func(from time.Time) time.Duration { return stallElapsed(stall.Kind, from, now, sleeps) }
 	if stall.ChasedAt.IsZero() {
 		from := stall.Since
 		if stall.LiftedAt.After(from) {
 			from = stall.LiftedAt
 		}
-		if now.Sub(from) < chaseAfter {
+		if stood(from) < chaseDue(stall.Kind, chaseAfter) {
 			return
 		}
 		err := d.sendOrch(ctx, slug, d.chaseLine(now, slug, child, *stall))
@@ -429,7 +473,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		return
 	}
 	if stall.PostedAt.IsZero() {
-		if level != AutonomyFull || now.Sub(stall.ChasedAt) < chaseAfter {
+		if level != AutonomyFull || stood(stall.ChasedAt) < chaseAfter {
 			return
 		}
 		if err := seams.Slack(ctx, stallPostLine(now, slug, child, *stall)); err != nil {
@@ -464,9 +508,11 @@ func (d *daemon) sendOrch(ctx context.Context, slug, line string) error {
 }
 
 // chaseLine renders the chase line of stall: what stands unsettled, for how long, and the way forward.
-// A halt stall whose run's decision record took a parent decision after the halt says so and names `lym loom resume`.
+// A halt or unsettled-halt stall whose run's decision record took a parent decision after the halt says so.
+// It then names `lym loom resume`.
 func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall StallState) string {
 	minutes := int(now.Sub(stall.Since).Minutes())
+	var line string
 	switch stall.Kind {
 	case stallKindDriver:
 		return fmt.Sprintf("%s %s %s: the driver at %s is dead past its respawn cap for %d minutes; way forward: %s",
@@ -474,9 +520,16 @@ func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall
 	case stallKindQuestion:
 		return fmt.Sprintf("%s %s %s: the question #%d from %s is unanswered for %d minutes; way forward: answer it with `lym creel post --reply %d \"<text>\"` when you hold it, else read it with `lym creel log --id %d`",
 			chasePrefix, slug, stall.Key, stall.QuestionID, stall.Asker, minutes, stall.QuestionID, stall.QuestionID)
+	case stallKindArbiter:
+		return fmt.Sprintf("%s %s %s: %s at %s with its arbiter missing for %d minutes, no driver holding the run and no arbiter strand live; way forward: settle the stop yourself as a hand-back of the arbiter",
+			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
+	case stallKindUnsettled:
+		line = fmt.Sprintf("%s %s %s: %s at %s for %d minutes with no settle stamp, no driver holding the run and no arbiter strand live; way forward: settle the halt",
+			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
+	default:
+		line = fmt.Sprintf("%s %s %s: %s at %s for %d minutes with settle: orch, and nothing settled it; way forward: settle the halt",
+			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
 	}
-	line := fmt.Sprintf("%s %s %s: %s at %s for %d minutes with settle: orch, and nothing settled it; way forward: settle the halt",
-		chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
 	if d.decisionAfter(slug, stall.Since) {
 		line += `; a parent decision was recorded after the halt and the run was not resumed: run "lym loom resume" in the task worktree`
 	}
@@ -519,6 +572,10 @@ func stallPostLine(now time.Time, slug string, child ChildReading, stall StallSt
 		what = fmt.Sprintf("the driver at %s is dead past its respawn cap", stall.Row)
 	case stallKindQuestion:
 		what = fmt.Sprintf("the question #%d from %s is unanswered", stall.QuestionID, stall.Asker)
+	case stallKindArbiter:
+		what = fmt.Sprintf("%s at %s with its arbiter missing", child.State, stall.Row)
+	case stallKindUnsettled:
+		what = fmt.Sprintf("%s at %s with no settle stamp", child.State, stall.Row)
 	}
 	return fmt.Sprintf("%s %s %s: %s for %d minutes; nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
 		severeHaltPrefix, slug, stall.Key, what, int(now.Sub(stall.Since).Minutes()), stall.ChasedAt.UTC().Format(time.RFC3339))
