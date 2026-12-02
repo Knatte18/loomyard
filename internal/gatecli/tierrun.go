@@ -473,6 +473,9 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 	record.Launches = counter.Launches()
 	failures := counter.Failures()
 	record.Failures = testFailures(failures)
+	for _, kill := range stops.GuardKills {
+		record.GuardKills = append(record.GuardKills, kill.Killed)
+	}
 	return tierResult{
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,

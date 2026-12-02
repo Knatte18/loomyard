@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/proc"
 )
@@ -110,11 +111,10 @@ type memoryKill struct {
 	slicePressure bool
 }
 
-// GuardKill is the line of one kill the memory guard made.
+// GuardKill is one kill the memory guard made: the line it printed and the kill as a run record lists it.
 type GuardKill struct {
-	Line string
-	// SlicePressure is set when other load filled the memory limit that drove the kill, so the kill judged no code.
-	SlicePressure bool
+	Line   string
+	Killed gateslot.GuardKill
 }
 
 // run samples the tree under root once per period until ctx ends, and returns each kill.
@@ -341,10 +341,13 @@ func (g memoryGuard) killTree(kill memoryKill) GuardKill {
 			logger.Debug("gate: the memory guard could not kill a process", "pid", pid, "cause", err)
 		}
 	}
-	line := memoryGuardLine(filepath.Base(binary.Path), binary.PID, dir, filter, kill.reason, kill.slicePressure)
+	name := filepath.Base(binary.Path)
+	line := memoryGuardLine(name, binary.PID, dir, filter, kill.reason, kill.slicePressure)
 	logger.Warn("gate: the memory guard killed a test binary and every process it started", "binary", binary.Path, "pid", binary.PID, "dir", dir, "filter", filter, "held_mb", kill.tree.held>>20, "reason", kill.reason, "slice_pressure", kill.slicePressure)
 	printLine(g.out, line)
-	return GuardKill{Line: line, SlicePressure: kill.slicePressure}
+	return GuardKill{Line: line, Killed: gateslot.GuardKill{
+		Binary: name, PID: binary.PID, Dir: dir, Filter: filter, HeldMB: kill.tree.held >> 20, SlicePressure: kill.slicePressure,
+	}}
 }
 
 // memoryGuardLine is the line a memory guard kill prints and logs.

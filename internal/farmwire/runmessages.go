@@ -97,6 +97,16 @@ type GuardKill struct {
 	Line string `json:"line"`
 	// SlicePressure is set when other load drove the kill, so it judged no code.
 	SlicePressure bool `json:"slice_pressure"`
+	// Binary is the killed test binary's file name; a farm of an older build sends none.
+	Binary string `json:"binary"`
+	// PID is the killed binary's pid on the farm.
+	PID int `json:"pid"`
+	// Dir is the binary's working directory on the farm, empty when it could not be read.
+	Dir string `json:"dir"`
+	// Filter is the binary's -test.run value, empty when it was given none.
+	Filter string `json:"filter"`
+	// HeldMB is the resident memory, in MB, that the binary and the processes it started held together when killed.
+	HeldMB int64 `json:"held_mb"`
 }
 
 // RunResult is how a run ended on the farm: the exit code and the facts only the farm can observe.

@@ -128,6 +128,10 @@ type RunRecord struct {
 	// MemoryPressure is set on the record of a tier run, the first or the rerun, that judged no code.
 	// The memory guard's only stops of such a run were for a memory limit other load filled.
 	MemoryPressure bool `json:"memory_pressure,omitempty"`
+	// GuardKills lists, in kill order, each test binary the memory guard killed in the run;
+	// it is empty for a run in which the guard killed none.
+	// A record written before the field existed lacks it whatever the guard did.
+	GuardKills []GuardKill `json:"guard_kills,omitempty"`
 	// Rerun is set on the record of a tier's one rerun.
 	// The rerun follows a first run that judged no code:
 	// a runner crash, a resource shortage or a stop for a memory limit other load filled.
@@ -155,6 +159,21 @@ func (r RunRecord) HostOr(caller string) string {
 		return caller
 	}
 	return r.Host
+}
+
+// GuardKill is one test binary the memory guard killed in a tier run, together with every process it started.
+type GuardKill struct {
+	// Binary is the killed test binary's file name, such as `gaterun.test`.
+	Binary string `json:"binary"`
+	PID    int    `json:"pid"`
+	// Dir is the binary's working directory, its package's own under go test, and is empty when it could not be read.
+	Dir string `json:"dir,omitempty"`
+	// Filter is the binary's -test.run value, empty when it was given none.
+	Filter string `json:"filter,omitempty"`
+	// HeldMB is the resident memory, in MB, that the binary and the processes it started held together when killed.
+	HeldMB int64 `json:"held_mb"`
+	// SlicePressure is set when other load filled the memory limit that drove the kill, so the kill judged no code.
+	SlicePressure bool `json:"slice_pressure,omitempty"`
 }
 
 // TestFailure is one failed test of a tier run.

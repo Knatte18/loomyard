@@ -78,6 +78,9 @@
 // The rerun's result is the tier's.
 // The first run's record carries `runner_crash` for a crash; the rerun's record carries `rerun`.
 // The record of a run the guard stopped so, the first or the rerun, carries `memory_pressure`.
+// Every tier run's record lists the memory guard's kills in it under `guard_kills`, whatever their cause.
+// Each entry names the killed test binary, its pid, package directory and test filter.
+// It also gives the memory the killed tree held and whether other load drove the kill.
 // A call closes with `gateslot.RunnerCrashLine` when every failed run of it crashed so.
 // It closes with `gateslot.MemoryPressureLine` instead when the guard stopped one of them so twice,
 // and every other failed run crashed or was stopped so too.

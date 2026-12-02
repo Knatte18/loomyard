@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
@@ -40,10 +41,10 @@ func guardTree(binaryRSS, childRSS int64) []proc.ProcessSample {
 type guardRun struct {
 	killed []int
 	lines  []string
-	// pressureKills counts the kills the guard made as slice-pressure kills.
-	pressureKills int
-	out           string
-	samples       int
+	// kills are the kills the guard returned, as a run record lists them.
+	kills   []gateslot.GuardKill
+	out     string
+	samples int
 }
 
 // runGuardScripted runs a memory guard over script and returns once the script's last sample has been handled.
@@ -94,9 +95,7 @@ func runGuardScripted(t *testing.T, script []scriptedSample, limit proc.MemoryLi
 
 	for _, kill := range g.run(ctx, 1) {
 		result.lines = append(result.lines, kill.Line)
-		if kill.SlicePressure {
-			result.pressureKills++
-		}
+		result.kills = append(result.kills, kill.Killed)
 	}
 	result.out = out.String()
 	return result
@@ -109,6 +108,10 @@ func TestMemoryGuard(t *testing.T) {
 	overCap := guardTree(3000<<20, 2000<<20)
 	overLine := memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "it held 5000 MB, over gate.memory_quit_mb's 4096 MB, a limit the processes a test binary starts count toward: "+
 		"the binary held 3000 MB itself and the 1 process it started 2000 MB; by executable: sleep (1 process) at 2000 MB", false)
+	// pkgKill is the recorded kill of the test binary at testBinaryPID, the one binary the scripted guard can describe.
+	pkgKill := func(heldMB int64, slicePressure bool) gateslot.GuardKill {
+		return gateslot.GuardKill{Binary: "pkg.test", PID: testBinaryPID, Dir: guardTestDir, Filter: guardFilter, HeldMB: heldMB, SlicePressure: slicePressure}
+	}
 	// spawningTree is a test binary under the cap whose started processes, of three executables, take the tree over it.
 	spawningTree := []proc.ProcessSample{
 		{PID: 1, Path: "/bin/sh", RSS: 1 << 20},
@@ -155,17 +158,19 @@ func TestMemoryGuard(t *testing.T) {
 		limited bool
 		holders func(cgroup string) ([]proc.ProcessSample, error)
 		// own answers the read of the gate call's processes; nil answers with the sampled tree.
-		own               func() ([]proc.ProcessSample, error)
-		wantKilled        []int
-		wantLines         []string
-		wantPressureKills int
-		wantSamples       int
+		own        func() ([]proc.ProcessSample, error)
+		wantKilled []int
+		wantLines  []string
+		// wantKills are the kills as a run record lists them.
+		wantKills   []gateslot.GuardKill
+		wantSamples int
 	}{
 		{
 			name:       "a tree over the cap is killed whole, once",
 			script:     []scriptedSample{{tree: overCap}, {tree: overCap}},
 			wantKilled: []int{testBinaryPID, guardChildPID},
 			wantLines:  []string{overLine},
+			wantKills:  []gateslot.GuardKill{pkgKill(5000, false)},
 		},
 		{
 			name:       "a tree its started processes take over the cap names their share and their largest executables",
@@ -177,6 +182,7 @@ func TestMemoryGuard(t *testing.T) {
 				"by executable: sleep (3 processes) at 4500 MB, go (1 process) at 600 MB, an executable that could not be read (1 process) at 50 MB; " +
 				"its tests fail; way forward: find the test that holds memory without bound, in the binary or in the processes it starts, fix it and re-run the same command; " +
 				"raise gate.memory_quit_mb through \"lym config gate\" from the prime only for a package whose tests need that much"},
+			wantKills: []gateslot.GuardKill{pkgKill(5250, false)},
 		},
 		{
 			name:   "a tree at the cap is left alone",
@@ -195,6 +201,7 @@ func TestMemoryGuard(t *testing.T) {
 			wantKilled: []int{innerPID},
 			wantLines: []string{memoryGuardLine("averylongpackagenamethatpassesfifteen.test", innerPID, "", "",
 				"it held 5000 MB, over gate.memory_quit_mb's 4096 MB, a limit the processes a test binary starts count toward: the binary held 5000 MB itself and started no process", false)},
+			wantKills: []gateslot.GuardKill{{Binary: "averylongpackagenamethatpassesfifteen.test", PID: innerPID, HeldMB: 5000}},
 		},
 		{
 			name: "a short memory limit the run fills kills the largest tree at or above the floor",
@@ -208,6 +215,7 @@ func TestMemoryGuard(t *testing.T) {
 			holders:    otherLoad,
 			wantKilled: []int{testBinaryPID},
 			wantLines:  []string{memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "the memory limit of /user.slice had 512 MB left of 16384 MB, and it was the largest test binary at 1500 MB", false)},
+			wantKills:  []gateslot.GuardKill{pkgKill(1500, false)},
 		},
 		{
 			name:       "a short memory limit other load fills kills the largest tree as an infrastructure stop naming the other holders",
@@ -223,7 +231,7 @@ func TestMemoryGuard(t *testing.T) {
 				"it was the largest test binary at 1500 MB; " +
 				"an infrastructure stop, not a test failure: other load filled the memory limit, and no change to the code under test frees it; " +
 				"way forward: wait for that load to end, then re-run the same command"},
-			wantPressureKills: 1,
+			wantKills: []gateslot.GuardKill{pkgKill(1500, true)},
 		},
 		{
 			name:       "a gate call holding most of the use beside a small guarded tree is an ordinary pressure kill",
@@ -234,6 +242,7 @@ func TestMemoryGuard(t *testing.T) {
 			own:        siblingRun(6000 << 20),
 			wantKilled: []int{testBinaryPID},
 			wantLines:  []string{memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "the memory limit of /user.slice had 512 MB left of 16384 MB, and it was the largest test binary at 1500 MB", false)},
+			wantKills:  []gateslot.GuardKill{pkgKill(1500, false)},
 		},
 		{
 			name:       "a gate call whose processes cannot be sampled makes an ordinary pressure kill",
@@ -244,16 +253,17 @@ func TestMemoryGuard(t *testing.T) {
 			own:        func() ([]proc.ProcessSample, error) { return nil, errors.New("proc listing failed") },
 			wantKilled: []int{testBinaryPID},
 			wantLines:  []string{memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "the memory limit of /user.slice had 512 MB left of 16384 MB, and it was the largest test binary at 1500 MB", false)},
+			wantKills:  []gateslot.GuardKill{pkgKill(1500, false)},
 		},
 		{
-			name:              "a slice-pressure kill whose cgroup cannot be read says its other holders could not be read",
-			script:            []scriptedSample{{tree: smallRun}},
-			limit:             short,
-			limited:           true,
-			holders:           unreadable,
-			wantKilled:        []int{testBinaryPID},
-			wantLines:         []string{memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "the memory limit of /user.slice had 512 MB left of 16384 MB, and this run's processes held only 2700 MB of the 15872 MB in use; the other holders of its memory could not be read; it was the largest test binary at 1500 MB", true)},
-			wantPressureKills: 1,
+			name:       "a slice-pressure kill whose cgroup cannot be read says its other holders could not be read",
+			script:     []scriptedSample{{tree: smallRun}},
+			limit:      short,
+			limited:    true,
+			holders:    unreadable,
+			wantKilled: []int{testBinaryPID},
+			wantLines:  []string{memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "the memory limit of /user.slice had 512 MB left of 16384 MB, and this run's processes held only 2700 MB of the 15872 MB in use; the other holders of its memory could not be read; it was the largest test binary at 1500 MB", true)},
+			wantKills:  []gateslot.GuardKill{pkgKill(1500, true)},
 		},
 		{
 			name:    "a short memory limit spares a tree under the floor",
@@ -272,6 +282,7 @@ func TestMemoryGuard(t *testing.T) {
 			script:     []scriptedSample{{err: errors.New("proc listing failed")}, {tree: overCap}},
 			wantKilled: []int{testBinaryPID, guardChildPID},
 			wantLines:  []string{overLine},
+			wantKills:  []gateslot.GuardKill{pkgKill(5000, false)},
 		},
 		{
 			name:        "an unsupported platform ends the guard after its first sample",
@@ -289,8 +300,8 @@ func TestMemoryGuard(t *testing.T) {
 			if !slices.Equal(got.lines, tt.wantLines) {
 				t.Errorf("lines = %q; want %q", got.lines, tt.wantLines)
 			}
-			if got.pressureKills != tt.wantPressureKills {
-				t.Errorf("slice-pressure kills = %d; want %d", got.pressureKills, tt.wantPressureKills)
+			if !slices.Equal(got.kills, tt.wantKills) {
+				t.Errorf("recorded kills = %+v; want %+v", got.kills, tt.wantKills)
 			}
 			wantOut := ""
 			if len(tt.wantLines) > 0 {

@@ -37,7 +37,7 @@ func (s Stops) SlicePressureOnly() bool {
 		return false
 	}
 	for _, kill := range s.GuardKills {
-		if !kill.SlicePressure {
+		if !kill.Killed.SlicePressure {
 			return false
 		}
 	}

@@ -227,7 +227,10 @@ func replaceEnv(sent, replacements []string) []string {
 func wireResult(ran gaterun.AttemptResult) farmwire.RunResult {
 	var kills []farmwire.GuardKill
 	for _, kill := range ran.Stops.GuardKills {
-		kills = append(kills, farmwire.GuardKill{Line: kill.Line, SlicePressure: kill.SlicePressure})
+		kills = append(kills, farmwire.GuardKill{
+			Line: kill.Line, SlicePressure: kill.Killed.SlicePressure,
+			Binary: kill.Killed.Binary, PID: kill.Killed.PID, Dir: kill.Killed.Dir, Filter: kill.Killed.Filter, HeldMB: kill.Killed.HeldMB,
+		})
 	}
 	return farmwire.RunResult{
 		Started:         ran.Started,

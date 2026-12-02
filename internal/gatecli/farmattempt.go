@@ -357,10 +357,19 @@ func runFarmAttempt(ctx context.Context, out io.Writer, run tierRun, env []strin
 	var farm tierResult
 	if noVerdict != "" {
 		farm = noVerdictResult(run, request, counter, commands, granted, noVerdict, &logBuffer)
+		if finished {
+			for _, kill := range result.GuardKills {
+				farm.record.GuardKills = append(farm.record.GuardKills, gateslot.GuardKill{
+					Binary: kill.Binary, PID: kill.PID, Dir: kill.Dir, Filter: kill.Filter, HeldMB: kill.HeldMB, SlicePressure: kill.SlicePressure,
+				})
+			}
+		}
 	} else {
 		stops := gaterun.Stops{ProcessCap: result.ProcessCap, MemoryCap: result.MemoryCap}
 		for _, kill := range result.GuardKills {
-			stops.GuardKills = append(stops.GuardKills, gaterun.GuardKill{Line: kill.Line, SlicePressure: kill.SlicePressure})
+			stops.GuardKills = append(stops.GuardKills, gaterun.GuardKill{Line: kill.Line, Killed: gateslot.GuardKill{
+				Binary: kill.Binary, PID: kill.PID, Dir: kill.Dir, Filter: kill.Filter, HeldMB: kill.HeldMB, SlicePressure: kill.SlicePressure,
+			}})
 			// The kill's line is in the farm's output; a local guard also prints it here as it kills.
 			printLine(request.stderr, kill.Line)
 		}

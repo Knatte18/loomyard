@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
@@ -14,7 +15,7 @@ func TestStops(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	pressure := GuardKill{Line: "pressure kill", SlicePressure: true}
+	pressure := GuardKill{Line: "pressure kill", Killed: gateslot.GuardKill{SlicePressure: true}}
 	overCap := GuardKill{Line: "over-cap kill"}
 	tests := []struct {
 		name  string

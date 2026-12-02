@@ -384,6 +384,7 @@ func TestRunTierProcessCap(t *testing.T) {
 // TestRunTierMemoryGuard pins the tier run's wiring of the memory guard.
 // A guard kill fails a command that exited 0.
 // It puts the kill's line and the tests it left running in the log and the causes.
+// It lists each kill in the run's record.
 // It marks the result of a kill over the cap so no rerun follows, and that of a slice-pressure kill so one does.
 // A slice-pressure kill beside a failed test, or beside a failed package whose binary was not killed, is not marked so.
 // A request that turns the guard off builds none.
@@ -441,6 +442,7 @@ func TestRunTierMemoryGuard(t *testing.T) {
 			if tt.slicePressure {
 				wantLine = pressureLine
 			}
+			wantKill := gateslot.GuardKill{Binary: "pkg.test", PID: 42, Dir: "/work/p", HeldMB: 5000, SlicePressure: tt.slicePressure}
 			killed := filepath.Join(dir, "killed")
 			command := "echo " + shortage
 			if tt.guarding {
@@ -459,7 +461,7 @@ func TestRunTierMemoryGuard(t *testing.T) {
 					if err := os.WriteFile(killed, nil, 0o644); err != nil {
 						t.Error(err)
 					}
-					return []gaterun.GuardKill{{Line: wantLine, SlicePressure: tt.slicePressure}}
+					return []gaterun.GuardKill{{Line: wantLine, Killed: wantKill}}
 				},
 			}
 			run := tierRun{
@@ -477,13 +479,17 @@ func TestRunTierMemoryGuard(t *testing.T) {
 				t.Errorf("runTier() memoryStopped = %v; want %v", result.memoryStopped, tt.wantKilled)
 			}
 			if !tt.wantKilled {
-				if result.record.ExitCode != 0 || stderr.Len() != 0 {
-					t.Errorf("runTier() exit = %d, stderr = %q; want exit 0 and no stderr", result.record.ExitCode, stderr.String())
+				if result.record.ExitCode != 0 || stderr.Len() != 0 || result.record.GuardKills != nil {
+					t.Errorf("runTier() exit = %d, stderr = %q, record guard kills = %+v; want exit 0, no stderr and no kill",
+						result.record.ExitCode, stderr.String(), result.record.GuardKills)
 				}
 				return
 			}
 			if result.record.ExitCode != 1 {
 				t.Errorf("runTier() exit = %d; want 1 for a command that exited 0 after a guard kill", result.record.ExitCode)
+			}
+			if want := []gateslot.GuardKill{wantKill}; !slices.Equal(result.record.GuardKills, want) {
+				t.Errorf("runTier() record guard kills = %+v; want %+v", result.record.GuardKills, want)
 			}
 			if !slices.Contains(result.causes, wantLine) || !strings.Contains(stderr.String(), wantLine) || !strings.Contains(string(result.log), wantLine+"\n") {
 				t.Errorf("runTier() causes = %q, stderr = %q, log = %q; want the kill line %q in each", result.causes, stderr.String(), result.log, wantLine)
