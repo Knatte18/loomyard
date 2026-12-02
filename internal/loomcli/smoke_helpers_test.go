@@ -61,6 +61,23 @@ func runLoomCLIWithEnvNoFatal(exe, dir string, extraEnv []string, timeout time.D
 	return lymbin.RunWithEnv(exe, dir, extraEnv, timeout, args...)
 }
 
+// loggedInAccountEnv returns HOME and XDG_STATE_HOME entries for a fresh home that holds Claude account 1 with a login.
+// The empty state directory's account registry seeds itself from that home on its first read,
+// so a launch on auto runs on account 1 whatever accounts the machine running the test registers.
+// The login is a credentials file alone, which serves a launch of a stub provider.
+func loggedInAccountEnv(t *testing.T) []string {
+	t.Helper()
+	home := t.TempDir()
+	accountDir := filepath.Join(home, ".claude-account1")
+	if err := os.MkdirAll(accountDir, 0o755); err != nil {
+		t.Fatalf("create the account directory: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(accountDir, ".credentials.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatalf("write the account's login: %v", err)
+	}
+	return []string{"HOME=" + home, "XDG_STATE_HOME=" + t.TempDir()}
+}
+
 // newWiredPairFixture builds a real fabric hub and seeds every module's config template into it.
 // It then adds one worktree pair, the shape every test in this suite needs before it can bootstrap loom.
 // AddPair writes and commits the pair's origin record, so a caller's first "loom start" call needs no --parent flag.

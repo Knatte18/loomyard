@@ -81,14 +81,32 @@ func TestProcessOOMKills_ReadsTheCgroupOfARunningProcess(t *testing.T) {
 	}
 }
 
-// The tests below empty PATH with t.Setenv, so they do not run in parallel.
+// The tests below set PATH and the user bus variables with t.Setenv, so they do not run in parallel.
 
-func TestCapProcessMemory_WithoutBusctlOnPathIsACapError(t *testing.T) {
+func TestCapProcessMemory_AHostThatCannotReachTheUserManagerIsACapError(t *testing.T) {
 	tiergate.Require(t, 0)
-	t.Setenv("PATH", t.TempDir())
-	_, err := proc.CapProcessMemory(os.Getpid(), "lym-pane-1.scope", 1<<30)
-	if !errors.Is(err, proc.ErrMemoryCap) || !strings.Contains(err.Error(), "is not on PATH") {
-		t.Errorf("CapProcessMemory() with no busctl = %v; want an error wrapping ErrMemoryCap that names the missing busctl", err)
+	tests := []struct {
+		name          string
+		runtimeDir    string
+		emptyPath     bool
+		wantNoUserBus bool
+		wantText      string
+	}{
+		{"NoUserBus", "", false, true, "names no user bus"},
+		{"NoBusctlOnPath", t.TempDir(), true, false, "is not on PATH"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("XDG_RUNTIME_DIR", tt.runtimeDir)
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
+			if tt.emptyPath {
+				t.Setenv("PATH", t.TempDir())
+			}
+			_, err := proc.CapProcessMemory(os.Getpid(), "lym-pane-1.scope", 1<<30)
+			if !errors.Is(err, proc.ErrMemoryCap) || errors.Is(err, proc.ErrNoUserBus) != tt.wantNoUserBus || !strings.Contains(err.Error(), tt.wantText) {
+				t.Errorf("CapProcessMemory() = %v; want an error wrapping ErrMemoryCap, wrapping ErrNoUserBus %t, naming %q", err, tt.wantNoUserBus, tt.wantText)
+			}
+		})
 	}
 }
 

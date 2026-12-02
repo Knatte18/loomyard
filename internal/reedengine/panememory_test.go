@@ -1,10 +1,12 @@
-// panememory_test.go pins the pane memory cap's size and that a pane the cap cannot reach still launches with a warning.
+// panememory_test.go pins the pane memory cap's size.
+// It also pins that a pane the cap cannot reach still launches, logging the cause at the level its cause takes.
 
 package reedengine
 
 import (
 	"errors"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -36,30 +38,44 @@ func TestPaneMemoryMax(t *testing.T) {
 	}
 }
 
-// TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunchesWithAWarning pins the degraded path.
-// It captures the process-global logger and empties PATH in one row, so it does not run in parallel.
+// TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches pins the degraded path and the level it logs at.
+// It captures the process-global logger and sets PATH and the user bus variables in some rows,
+// so it does not run in parallel.
 // With PATH empty the cap's busctl lookup fails on Linux, and Windows has no cap at all;
 // either way the cap returns an error wrapping proc.ErrMemoryCap.
-func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunchesWithAWarning(t *testing.T) {
+// A Linux host with no user bus logs at Info, so no warning lands in a verb's JSON output.
+func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunches(t *testing.T) {
 	tiergate.Require(t, 0)
 	tests := []struct {
 		name      string
 		answer    string
 		err       error
 		emptyPath bool
+		noUserBus bool
 		wantLog   string
 		wantCause string
+		wantLevel string
 	}{
-		{"TheShellPidCannotBeRead", "", errors.New("no such pane"), false, "its shell's pid could not be read", ""},
-		{"TheShellPidIsNotANumber", "not-a-pid\n", nil, false, "named no shell pid", ""},
-		{"TheShellPidIsZero", "0\n", nil, false, "named no shell pid", ""},
-		{"TheUserManagerCannotCapThePane", strconv.Itoa(os.Getpid()) + "\n", nil, true, "cause=", proc.ErrMemoryCap.Error()},
+		{"TheShellPidCannotBeRead", "", errors.New("no such pane"), false, false, "its shell's pid could not be read", "", "WARN"},
+		{"TheShellPidIsNotANumber", "not-a-pid\n", nil, false, false, "named no shell pid", "", "WARN"},
+		{"TheShellPidIsZero", "0\n", nil, false, false, "named no shell pid", "", "WARN"},
+		{"TheUserManagerCannotCapThePane", strconv.Itoa(os.Getpid()) + "\n", nil, true, false, "cause=", proc.ErrMemoryCap.Error(), "WARN"},
+		{"TheHostHasNoUserBus", strconv.Itoa(os.Getpid()) + "\n", nil, false, true, "cause=", proc.ErrNoUserBus.Error(), "INFO"},
 	}
 	for _, tt := range tests {
+		if tt.noUserBus && runtime.GOOS != "linux" {
+			continue
+		}
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.emptyPath {
 				t.Setenv("PATH", "")
 			}
+			runtimeDir := t.TempDir()
+			if tt.noUserBus {
+				runtimeDir = ""
+			}
+			t.Setenv("XDG_RUNTIME_DIR", runtimeDir)
+			t.Setenv("DBUS_SESSION_BUS_ADDRESS", "")
 			e := newTestEngine(t)
 			fake := launchFake(t, e, nil)
 			fake.answerFormat("#{pane_pid}", tt.answer, tt.err)
@@ -78,6 +94,9 @@ func TestLaunchStrandLocked_APaneThatCannotBeCappedStillLaunchesWithAWarning(t *
 			}
 			if !strings.Contains(log, tt.wantCause) {
 				t.Errorf("log %q; want it to name the cap's cause %q", log, tt.wantCause)
+			}
+			if want := "level=" + tt.wantLevel + " msg=\"reed: the pane runs with no memory cap"; !strings.Contains(log, want) {
+				t.Errorf("log %q; want the no-cap line at %s", log, tt.wantLevel)
 			}
 			sends := fake.ArgvFor("send-keys")
 			if len(sends) == 0 || sends[len(sends)-1][len(sends[len(sends)-1])-1] != "Enter" {

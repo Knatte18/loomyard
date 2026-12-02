@@ -70,6 +70,8 @@
 //
 // CapProcessMemory moves a process that is already running into a new transient scope with a memory cap and no swap.
 // It asks the systemd user manager over D-Bus through `busctl`.
+// Where the environment names no user bus it spawns nothing, and its error wraps `ErrNoUserBus` beside `ErrMemoryCap`,
+// so a caller tells a host that never caps from a cap that failed.
 // It waits until the process has joined the scope and checks the scope's `memory.max`.
 // The scope's `OOMPolicy` is `continue`, so a kill at the cap ends one process and leaves the rest running.
 // ProcessOOMKills reads a process's cgroup and the OOM kills its `memory.events` counts.

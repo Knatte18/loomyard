@@ -19,9 +19,10 @@ type OOMKill struct {
 // The scope is collected once it empties.
 // It returns the scope's cgroup path below the cgroup v2 mount.
 // An error wraps ErrMemoryCap and names its cause.
-// A cause is no `busctl` on PATH.
-// Another is a user manager that refuses the scope or never moves the process.
-// A third is a user manager that does not hand the memory controller to its scopes.
+// A cause is an environment that names no user bus, whose error also wraps ErrNoUserBus.
+// Another is no `busctl` on PATH.
+// A third is a user manager that refuses the scope or never moves the process.
+// A fourth is a user manager that does not hand the memory controller to its scopes.
 // On Windows it always returns an error that wraps ErrMemoryCap and errors.ErrUnsupported.
 func CapProcessMemory(pid int, unit string, limit int64) (cgroup string, err error) {
 	return capProcessMemoryPlatform(pid, unit, limit)

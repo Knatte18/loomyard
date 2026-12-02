@@ -30,7 +30,10 @@ const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 // runShell is the SHELL of a run's commands.
 // The farm's run user has no login shell.
 // Tmux starts a session's first pane with SHELL or else that login shell, so the pane would exit at once.
-const runShell = "/bin/sh"
+// It is bash, which replaces itself with the last command of a `-c` string.
+// Dash runs that command as a child and stays the pane's process.
+// Tmux would then never name the command a pane runs.
+const runShell = "/bin/bash"
 
 // runLocale is the LANG of a run's commands.
 // Without a UTF-8 locale tmux writes a tab in its -F output as `_`, which breaks tab-separated pane lists.

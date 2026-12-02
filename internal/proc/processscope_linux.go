@@ -48,6 +48,9 @@ const oomKillCountKey = "oom_kill"
 // The answer comes before the scope has started, so it waits until pid's cgroup is the scope's.
 // It then checks that the scope's memory.max is limit rounded down to a whole page.
 func capProcessMemoryPlatform(pid int, unit string, limit int64) (string, error) {
+	if !namesUserBus(nil) {
+		return "", fmt.Errorf("%w: %w: the environment names no user bus", ErrMemoryCap, ErrNoUserBus)
+	}
 	starter, err := exec.LookPath(busctl)
 	if err != nil {
 		return "", fmt.Errorf("%w: %s is not on PATH: %w", ErrMemoryCap, busctl, err)

@@ -235,7 +235,7 @@ func TestRunnerMode(t *testing.T) {
 			"GOTELEMETRY":       "off",
 			"GOFLAGS":           "-count=1 -trimpath -mod=readonly",
 			"PATH":              sentPath,
-			"SHELL":             "/bin/sh",
+			"SHELL":             "/bin/bash",
 			"LANG":              "C.UTF-8",
 			"LYM_GATE_TEST_PID": vars["PPID"],
 			"SENT_ONLY":         "kept",

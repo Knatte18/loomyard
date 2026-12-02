@@ -116,9 +116,14 @@ func waitForDriveReport(t *testing.T, dir string, timeout time.Duration) string 
 // The started run's persisted state file exists under the run directory the handle reports.
 // The drive report the stubbed driver writes once released lands under the run's durable drive-reports directory.
 // It never lands in the ephemeral scratch directory.
+//
+// It is not parallel: the launch runs in this process and reads the account from HOME and XDG_STATE_HOME, which it sets.
 func TestIntegrationDriverBootstrap_ReturnsWithoutWaitingOnTheDriver(t *testing.T) {
 	tiergate.Require(t, 2)
-	t.Parallel()
+	for _, entry := range loggedInAccountEnv(t) {
+		name, value, _ := strings.Cut(entry, "=")
+		t.Setenv(name, value)
+	}
 	releasePath := filepath.Join(t.TempDir(), "release-driver")
 	stubPath := integrationWriteStubDriverScript(t, releasePath)
 

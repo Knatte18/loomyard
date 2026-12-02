@@ -14,6 +14,10 @@ type StartFunc func(cmd *exec.Cmd) (wait func() error, err error)
 // An error that wraps it is no verdict on the command, and one that does not is the command's own or its start's.
 var ErrMemoryCap = errors.New("the memory cap could not be set")
 
+// ErrNoUserBus is wrapped, beside ErrMemoryCap, by the error of a cap asked for where no user bus is reachable.
+// Such a host, as a headless or sandboxed one, never caps a process, so the error is its normal state and no fault.
+var ErrNoUserBus = errors.New("no user bus is reachable")
+
 // RunMemoryCapped runs cmd as cmd.Run does, with a cap of limit bytes on the memory cmd and the processes it starts hold.
 // It exists so a runaway command is ended alone, before it takes the memory of everything beside it.
 // On Linux, cmd runs in a transient scope of the systemd user manager.

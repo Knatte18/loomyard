@@ -58,8 +58,9 @@
 // It does so before it types anything, through `proc.CapProcessMemory`.
 // The scope is capped at `reed.pane_memory_max_mib` with no swap.
 // A kill at the cap ends the process the kernel picks, and the pane lives on.
-// A pane the cap cannot reach launches uncapped with a Warn naming the cause.
+// A pane the cap cannot reach launches uncapped, with a Warn naming the cause.
 // Such a pane runs on a host whose user manager holds no memory controller, or on Windows.
+// On a host whose environment names no user bus the cause is logged at Info instead, since such a host never caps a pane.
 //
 // A strand's full name is formed once, in AddStrand under the state lock, from the told prefix and the role.
 // The name is a birth attribute and the only lookup key; a lookup matches the full name or its role segment.

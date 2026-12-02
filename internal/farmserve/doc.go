@@ -191,7 +191,8 @@
 // The commands' process reads one run request from its input and runs the request's commands in the run's tree.
 // The commands run under the guards and the timeout the request sends, with its grace added.
 // A command's environment starts from a PATH of Go's directory and the distribution's program directories.
-// It starts with a SHELL of /bin/sh and a LANG of C.UTF-8 too, which tmux needs to start a pane and to write tabs.
+// It starts with a SHELL of /bin/bash and a LANG of C.UTF-8 too, which tmux needs to start a pane and to write tabs.
+// Bash replaces itself with a pane's command, so tmux names the command a pane runs.
 // Go's directory is that of the Go version the request names, in the Go directory;
 // a request that names none takes the go on the server's PATH.
 // It then takes the entries the caller sent.

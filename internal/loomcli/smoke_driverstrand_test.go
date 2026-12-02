@@ -200,9 +200,10 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	seedLLMDriver(t, loc)
 
 	eng := probeReedEngine(t, loc)
+	startEnv := append(append([]string{}, skipWalkPush...), loggedInAccountEnv(t)...)
 
 	// (1) a first bootstrap leaves exactly one strand under the driver name, live.
-	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+	firstOut, firstExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("first loom start: %v; output: %s", err, firstOut)
 	}
@@ -234,7 +235,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	}
 	clientsBefore := reedAttachedClients(t, tmuxPath, eng)
 	// The subprocess alone gets the variable, so the test stays parallel.
-	secondEnv := append(append([]string{}, skipWalkPush...), "TMUX="+strings.TrimSpace(string(tmuxEnv)))
+	secondEnv := append(append([]string{}, startEnv...), "TMUX="+strings.TrimSpace(string(tmuxEnv)))
 	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, secondEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("second loom start: %v; output: %s", err, secondOut)
@@ -277,7 +278,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	// That is the case the random suffix in driverReportPath exists for:
 	// Two attempts composing a report path in the same clock second would otherwise collide.
 	// Spec.validate would then refuse the second.
-	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+	thirdOut, thirdExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, startEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("third loom start: %v; output: %s", err, thirdOut)
 	}
