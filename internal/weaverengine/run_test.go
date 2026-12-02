@@ -566,6 +566,9 @@ func TestRun(t *testing.T) {
 		if st := fx.loadState(); st.Stop == nil || st.Stop.Kind != "needs_parent" {
 			t.Errorf("Stop = %+v; want a needs_parent stop", st.Stop)
 		}
+		if got := fx.loadState().Batches[1].Status; got != runplan.DigestStatusWaiting {
+			t.Errorf("batch status = %q; want %q", got, runplan.DigestStatusWaiting)
+		}
 	})
 
 	t.Run("FailedStopStartsNothingAndNamesTheGUID", func(t *testing.T) {

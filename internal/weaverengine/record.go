@@ -59,6 +59,8 @@ type recordInputs struct {
 	CommitRecords func(msg string) error
 	// ReentryStep is the step that re-enters the run, and an empty one means defaultReentryStep.
 	ReentryStep string
+	// Clock stamps the end of a batch the attempt records done.
+	Clock runplan.Clock
 }
 
 // recordOutcome is what endAttempt recorded about one attempt.
@@ -93,6 +95,7 @@ func endAttempt(in recordInputs) (recordOutcome, error) {
 		out = recordOutcome{Outcome: outcomeLost, Cause: in.Verdict.Cause}
 	case verdictNeedsParent:
 		out = recordOutcome{Outcome: outcomeNeedsParent, Cause: in.Verdict.Need}
+		in.Record.Status = runplan.DigestStatusWaiting
 	default:
 		return recordOutcome{}, fmt.Errorf("weaver: attempt %d of batch %s ended with unknown verdict %q", in.Attempt.Number, in.Label, in.Verdict.Kind)
 	}
@@ -203,8 +206,7 @@ func checkRecordable(in recordInputs) (recordOutcome, error) {
 	digest.SignatureChanges = runplan.MergeSignatureChanges(in.Record.EarlierSignatureChanges, digest.SignatureChanges)
 	in.Record.Digest = &digest
 	in.Record.CardSHAs = []string{head}
-	in.Record.Terminal = true
-	in.Record.Status = digest.Status
+	in.Record.MarkTerminal(digest.Status, in.Clock.Now())
 	in.State.Stop = nil
 	return recordOutcome{Outcome: outcomeDone}, nil
 }

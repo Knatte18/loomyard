@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/batcher"
 	"github.com/Knatte18/loomyard/internal/lock"
@@ -147,6 +148,13 @@ type BatchState struct {
 	Kind string `json:"kind"`
 	// SpawnedAt is the RFC3339 UTC timestamp at which this batch's attempt was forked or spawned.
 	SpawnedAt string `json:"spawnedAt"`
+	// BegunAt is the RFC3339 UTC timestamp at which the batch's first attempt started.
+	// Every record that replaces the batch's carries it, so it times the whole batch, its retries included.
+	// A record written before the field existed has none, and its SpawnedAt stands in.
+	BegunAt string `json:"begunAt,omitempty"`
+	// EndedAt is the RFC3339 UTC timestamp at which the batch last reached a terminal classification.
+	// It is empty while the batch is not terminal, and in a record written before the field existed.
+	EndedAt string `json:"endedAt,omitempty"`
 	// SessionID is the master session that opened this batch, for an implementer whose batches are forks of one session.
 	// A run-exit audit scopes its begun-batch count to the current master session through this field.
 	// A crash-resumed run's whole-session audit covers only the fresh session's own forks.
@@ -237,6 +245,25 @@ type BatchState struct {
 	// It is empty for a fork record and for a record written before the field existed.
 	// A dead recovery's retry reads it to tell whether that recovery committed work of its own.
 	RecoveryStartSHA string `json:"recoveryStartSha,omitempty"`
+}
+
+// MarkTerminal records the batch terminal with status, ended at now.
+func (b *BatchState) MarkTerminal(status string, now time.Time) {
+	b.Terminal = true
+	b.Status = status
+	b.EndedAt = now.UTC().Format(time.RFC3339)
+}
+
+// CarriedBegunAt returns the BegunAt a fresh record of a batch carries over from prior, the record it replaces.
+// It is prior's BegunAt, else prior's SpawnedAt, else now when prior is nil or holds neither.
+func CarriedBegunAt(prior *BatchState, now time.Time) string {
+	if prior != nil && prior.BegunAt != "" {
+		return prior.BegunAt
+	}
+	if prior != nil && prior.SpawnedAt != "" {
+		return prior.SpawnedAt
+	}
+	return now.UTC().Format(time.RFC3339)
 }
 
 // CardID returns the NN-<slug> id of c.

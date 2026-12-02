@@ -50,6 +50,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/reedengine"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -822,7 +823,7 @@ func gateProcessLive(taskLocation *lymcwd.Location, now time.Time) (bool, error)
 func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Duration, bounded bool, err error) {
 	dirs := fabricengine.ConfigDirs(taskLocation)
 	if agentname.MatchesRole(role, gatefixer.RoleVerifyFixer) {
-		implementer, fallbackReason := pairImplementer(taskLocation)
+		implementer, _, fallbackReason := pairImplementer(taskLocation)
 		if fallbackReason != "" {
 			logger.Warn("battencli: active implementer unreadable, bounding the verify fixer by the setting's implementer", "reason", fallbackReason)
 		}
@@ -849,12 +850,13 @@ func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Dura
 	return cfg.FixerTimeout(), true, nil
 }
 
-// pairImplementer returns the active implementer of the task worktree at taskLocation.
-// It reads it through the advisory form of the implementer seam over the worktree's own `tapestry.implementer` setting.
+// pairImplementer returns the active implementer of the task worktree at taskLocation and its run-plan state.
+// It reads both through the advisory form of the implementer seam over the worktree's own `tapestry.implementer` setting.
+// The state is nil when the implementer's state file is missing or does not load.
 // The reason is the seam's refusal text when the setting's implementer stands in for the active one, and empty otherwise.
-func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, string) {
+func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *runplan.State, string) {
 	lookup := configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))
-	implementer, _, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
+	implementer, runState, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
 		AnchorRoot: taskLocation.AnchorPath(),
 		Setting: func() (string, error) {
 			value, err := lookup("tapestry", "implementer")
@@ -864,7 +866,7 @@ func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, s
 			return fmt.Sprint(value), nil
 		},
 	})
-	return implementer, fallbackReason
+	return implementer, runState, fallbackReason
 }
 
 // readNewestAgentEnd reads when the task worktree's newest ended shuttle run ended, or the zero time when none has.

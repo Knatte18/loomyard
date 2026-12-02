@@ -448,12 +448,14 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 		priorRecoveryStart = prior.RecoveryStartSHA
 	}
 
+	spawnedAt := time.Now()
 	deps.State.Batches[number] = &BatchState{
 		Slug:                    slug,
 		Cards:                   runplan.BatchCardIDs(batch),
 		CardHashes:              cardHashes,
 		StartSHA:                startSHA,
 		Kind:                    "fork",
+		BegunAt:                 runplan.CarriedBegunAt(prior, spawnedAt),
 		AuditWarnings:           priorWarnings,
 		ForkTranscripts:         priorTranscripts,
 		Recoveries:              priorRecoveries,
@@ -463,7 +465,7 @@ func BeginBatch(deps BeginDeps, batchNumber int) (*BeginResult, error) {
 		ParentAnswers:           priorAnswers,
 		EarlierSignatureChanges: recordedSignatureChanges(prior),
 		EarlierBatchGates:       recordedBatchGates(prior),
-		SpawnedAt:               time.Now().UTC().Format(time.RFC3339),
+		SpawnedAt:               spawnedAt.UTC().Format(time.RFC3339),
 		// Stamp the opening Master session.
 		// The run-exit audit cross-check scopes its begun-batch count to that session;
 		// the whole-session audit covers that session's forks.

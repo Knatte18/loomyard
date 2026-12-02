@@ -4,6 +4,11 @@
 // It also holds the recorded partition and the batch records.
 // An implementer's own state type embeds State beside its own fields, so the run-plan part keeps one schema.
 // A batch-record field only one implementer fills is optional and stays empty under another.
+// Every batch record carries when the batch first began.
+// That time is carried across the records that replace it.
+// A record also carries when the batch last turned terminal.
+// Progress reads the state into one entry per batch with its cards, phase and times.
+// A display of how far a run has come uses it.
 //
 // The machinery covers the batch report contract and its parser, and the plan fingerprint and its re-baseline.
 // It also covers the plan re-resolution at dispatch, the post-batch checks and the card gate rendering.

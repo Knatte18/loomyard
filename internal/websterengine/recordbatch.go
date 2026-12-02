@@ -666,8 +666,7 @@ func RecordBatch(deps RecordDeps, batchNumber int) (*RecordResult, error) {
 
 	bs.Digest = &digest
 	bs.CardSHAs = []string{report.HeadSHA}
-	bs.Terminal = true
-	bs.Status = digest.Status
+	bs.MarkTerminal(digest.Status, time.Now())
 	deps.State.CurrentBatch = 0
 
 	return &RecordResult{Digest: &digest, Warnings: warnings}, nil

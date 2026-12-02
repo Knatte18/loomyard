@@ -340,13 +340,15 @@ func beginBatch(deps RunDeps, st *State) (plan *planparser.Plan, batch batcher.B
 			return nil, batcher.Batch{}, false, err
 		}
 		_, slug := runplan.BatchIdentity(batch)
+		begunAt := deps.clock().Now().UTC().Format(time.RFC3339)
 		st.Batches[number] = &runplan.BatchState{
 			Slug:       slug,
 			Cards:      runplan.BatchCardIDs(batch),
 			CardHashes: hashes,
 			StartSHA:   head,
 			Kind:       "strand",
-			SpawnedAt:  deps.clock().Now().UTC().Format(time.RFC3339),
+			SpawnedAt:  begunAt,
+			BegunAt:    begunAt,
 		}
 	}
 	if st.PlanRecordsCommit == "" {
@@ -444,6 +446,9 @@ func runBatch(deps RunDeps, st *State, plan *planparser.Plan, batch batcher.Batc
 			}
 		}
 		firstOfCall = false
+		if record.Status == runplan.DigestStatusWaiting {
+			record.Status = ""
+		}
 		st.Attempts = append(st.Attempts, attempt)
 		if err := saveRunState(geom, st, false); err != nil {
 			return batchEnd{}, err
@@ -556,6 +561,7 @@ func settleAttempt(in settleInputs) (out recordOutcome, stopErr, err error) {
 		ParentBranch:  deps.ParentBranch,
 		CommitRecords: deps.CommitRecords,
 		ReentryStep:   deps.ReentryStep,
+		Clock:         deps.clock(),
 	})
 	if out.Outcome == outcomeDone && endErr == nil {
 		return out, nil, nil

@@ -33,6 +33,7 @@ var dobbyLandNotice = configengine.KeyName(beamsetting.Module, dobbyengine.LandN
 // Otherwise it says the dobby is not running and how to start it.
 // Each run it drives takes one line, with its cells and its last pass.
 // What a run's cells say it owes ends its pass cell.
+// The batch lines of a run's cells follow its line, indented one step further.
 // Each released task it has not started takes one line, naming everything that holds it back.
 // A run that asks for a landing notice ends its line with beam.land_notice.
 // Each pair a cancel kept takes one line with its age and the verb that removes it.
@@ -86,6 +87,9 @@ func DobbyLines(label string, view dobbyengine.View, runCells map[string]RunCell
 		}
 		drawn = append(drawn, pass)
 		lines = append(lines, dobbyIndent+strings.Join(drawn, overviewColumnGap))
+		for _, batch := range cells.Batches {
+			lines = append(lines, dobbyIndent+dobbyIndent+batch)
+		}
 	}
 	for _, task := range view.Waiting {
 		lines = append(lines, dobbyIndent+padRight(task.Slug, slugWidth)+overviewColumnGap+dobbyTaskWait(task, view.MaxRuns, view.HubMaxRuns, now))

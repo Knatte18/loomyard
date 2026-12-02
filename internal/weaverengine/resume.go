@@ -509,8 +509,7 @@ func recordDoneWithoutSpawn(deps RunDeps, st *State, batch *runplan.BatchState, 
 	}
 	batch.Digest = &runplan.Digest{Batch: label, Status: runplan.DigestStatusDone, HeadSHA: head, Deviations: deviations, Departures: departures, SignatureChanges: batch.EarlierSignatureChanges}
 	batch.CardSHAs = []string{head}
-	batch.Terminal = true
-	batch.Status = runplan.DigestStatusDone
+	batch.MarkTerminal(runplan.DigestStatusDone, deps.clock().Now())
 	if st.BatchEnds == nil {
 		st.BatchEnds = map[int]string{}
 	}

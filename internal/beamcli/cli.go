@@ -339,7 +339,8 @@ func statusCmd() *cobra.Command {
 		Long: `Prints, once, what a beam's window draws for a dobby, for the hub's prime and
 for every local beam: whether the dobby is alive with its ` + maxRunsName() + ` and ` + hubMaxRunsName() + `, each run it
 drives with its state, stage, time in the stage, last pass and whether it owes a
-landing notice, and each released task it has not
+landing notice, and under a run at the implementer row its batches: how many are done and left, then each batch
+with its state, its time and its cards, and each released task it has not
 started with what the task waits on -- open dependencies (unless it may start
 ahead of them), another machine's ownership, a pause, a start batten refuses,
 a refused start and its retry, ` + maxRunsName() + `, runs ahead of their

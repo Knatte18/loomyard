@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/runplan"
 )
@@ -120,8 +121,7 @@ func RecheckFailedBatch(deps RecoverDeps, batchNumber int) (*Digest, []string, e
 	digest.SignatureChanges = runplan.MergeSignatureChanges(bs.EarlierSignatureChanges, digest.SignatureChanges)
 
 	bs.Digest = &digest
-	bs.Terminal = true
-	bs.Status = digest.Status
+	bs.MarkTerminal(digest.Status, time.Now())
 	bs.AmendedCards = nil
 	bs.DoneCheckReport = ""
 	bs.CardSHAs = []string{head}

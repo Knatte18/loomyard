@@ -832,6 +832,9 @@ User-facing modules each get one `lym <module>` namespace:
   and webster partitions the plan itself at the row's start.
   The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
   the shown implementer is display only, and every decision reads the row alone.
+  Under that row the batten overview lists the implementer's batches, the same way for both:
+  how many are done and left, then each batch with its cards and whether it is done, running or waits,
+  with how long it took or has run.
   See [webster-spec.md](../contracts/specs/webster-spec.md) and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract every implementer of that row keeps.
 - **planparser** — the sole parser of the on-disk flat card-list plan format (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
@@ -892,7 +895,7 @@ User-facing modules each get one `lym <module>` namespace:
   Start brings up a beam's dobby and orch, the one the acting worktree is or the one a slug names, or with `--all` the prime and every beam this machine owns, each part only when it is not live.
   Stop takes a beam's orch and dobby down.
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
-  alive or not, the runs it drives with their state, stage, time in stage and last pass, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
+  alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
@@ -1815,6 +1818,8 @@ User-facing modules each get one `lym <module>` namespace:
   A failure to add, replace or record it is a warning on the bring-up report, never a stop.
   It draws the dobby of its own worktree first, alive or not, as the lines `lym beam status` prints.
   It draws each run it drives once, with its state, stage, time in stage and last pass.
+  Under a run whose child stands at the implementer row it draws how many batches are done and left,
+  then each batch with its state, its time and its cards.
   It draws each released task it has not started with what the task waits on.
   The stage cell carries the stage's entry number, such as `7. Land`.
   A child stage under Run-Shed carries one like `6.5 Plan-Write`.

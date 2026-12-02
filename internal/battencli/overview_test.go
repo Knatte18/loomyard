@@ -22,6 +22,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/statuspane"
@@ -114,6 +115,44 @@ func TestOverviewRunCells(t *testing.T) {
 				Child:  foundStatus(shedengine.StateRunning, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
 			},
 			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m"},
+		},
+		{
+			name: "a child at the implementer row lists its batches with their state, time and cards after the count left",
+			run: overviewRun{
+				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Weaver",
+				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
+				Child:  foundStatus(shedengine.StateRunning, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(60))}),
+				ChildBatches: []runplan.BatchProgress{
+					{Number: 1, Cards: []string{"01-a", "02-b"}, Begun: true, Terminal: true, Status: "done", BegunAt: minutesAgo(50), EndedAt: minutesAgo(36)},
+					{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
+					{Number: 4, Cards: []string{"04-d"}, Begun: true, Status: "waiting", BegunAt: minutesAgo(10)},
+					{Number: 5, Cards: []string{"05-e"}},
+				},
+			},
+			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "1h00m", Batches: []string{
+				"batches: 1 of 4 done, 3 left",
+				"01  done 14m         01-a, 02-b",
+				"03  running 20m      03-c",
+				"04  asks the parent  04-d",
+				"05  waits            05-e",
+			}},
+		},
+		{
+			name: "a begun batch of a child row that does not run is stopped, and a failed batch is left",
+			run: overviewRun{
+				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Webster",
+				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
+				Child:  foundStatus(shedengine.StateBlocked, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
+				ChildBatches: []runplan.BatchProgress{
+					{Number: 1, Cards: []string{"01-a"}, Begun: true, Terminal: true, Status: "failed", BegunAt: minutesAgo(50)},
+					{Number: 3, Cards: []string{"03-c"}, Begun: true, BegunAt: minutesAgo(20)},
+				},
+			},
+			want: RunCells{State: "running", Stage: "6.17 Weave · Webster", InStage: "30m", Batches: []string{
+				"batches: 0 of 2 done, 2 left",
+				"01  failed   01-a",
+				"03  stopped  03-c",
+			}},
 		},
 		{
 			name: "a child row shows alone when the child recipe is unknown",
@@ -209,8 +248,8 @@ func TestOverviewRunCells(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := overviewRunCells(tt.run, overviewNow); got != tt.want {
-				t.Errorf("overviewRunCells() = %+v; want %+v", got, tt.want)
+			if diff := cmp.Diff(tt.want, overviewRunCells(tt.run, overviewNow)); diff != "" {
+				t.Errorf("overviewRunCells() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/runfsm"
+	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/statuspane"
@@ -48,6 +49,17 @@ const (
 	overviewCodeTipLength = 12
 	// overviewImplementerSeparator joins the implementer row and its implementer in a stage cell.
 	overviewImplementerSeparator = " · "
+	// overviewBatchCountFormat is the first batch line of a run at the implementer row;
+	// it takes the done batches, all batches and the batches left.
+	overviewBatchCountFormat = "batches: %d of %d done, %d left"
+	// overviewBatchWaits is the state of a batch not begun yet.
+	overviewBatchWaits = "waits"
+	// overviewBatchAsksParent is the state of a batch that waits on an answer from the run's parent.
+	overviewBatchAsksParent = "asks the parent"
+	// overviewBatchRunning is the state of a begun batch while the child's row runs.
+	overviewBatchRunning = "running"
+	// overviewBatchStopped is the state of a begun batch while the child's row does not run.
+	overviewBatchStopped = "stopped"
 )
 
 // overviewRun is what one poll learned about one batten run.
@@ -69,6 +81,9 @@ type overviewRun struct {
 	// ChildImplementer is the name of the child's active implementer while the child stands at the implementer row;
 	// empty at every other row.
 	ChildImplementer string
+	// ChildBatches is the progress of the active implementer's batches while the child stands at the implementer row;
+	// empty at every other row and before the implementer records its batches.
+	ChildBatches []runplan.BatchProgress
 }
 
 // RunCells is what a dobby's lines draw of one run between its slug and its pass cell.
@@ -87,6 +102,10 @@ type RunCells struct {
 	// the push with its last error, or the tip with the machine that owes it.
 	// It is empty when the run waits on neither.
 	Owes string
+	// Batches is drawn under the run while its child stands at the implementer row with batches recorded:
+	// how many batches are done and left, then one line per batch with its number, state and cards.
+	// It is empty otherwise.
+	Batches []string
 }
 
 // overviewRunCells builds the cells of run at now.
@@ -102,6 +121,7 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 
 	state, stage := overviewStarting, overviewUnknown
 	var stageStarted time.Time
+	var batches []string
 	if run.Batten.Found {
 		status := run.Batten.Status
 		state, stage = string(status.State), overviewStage(run.Recipe, status.CurrentProducer)
@@ -110,6 +130,9 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 			stage = overviewChildStage(run)
 			if childStarted, ok := lastEntryEnd(run.Child.Status); ok {
 				stageStarted = childStarted
+			}
+			if len(run.ChildBatches) > 0 {
+				batches = overviewBatchLines(run.ChildBatches, run.Child.Status.State, now)
 			}
 		}
 	}
@@ -120,7 +143,54 @@ func overviewRunCells(run overviewRun, now time.Time) RunCells {
 	if !run.PausedAt.IsZero() && (state == string(shedengine.StateRunning) || state == string(shedengine.StatePaused) || state == overviewStarting) {
 		state = fmt.Sprintf(overviewPausedFormat, overviewSince(run.PausedAt, now))
 	}
-	return RunCells{State: state, Stage: stage, InStage: overviewSince(stageStarted, now)}
+	return RunCells{State: state, Stage: stage, InStage: overviewSince(stageStarted, now), Batches: batches}
+}
+
+// overviewBatchLines draws the batches of the implementer row at now, childState being the shed state of the child's row:
+// how many are done and left, then one line per batch with its number, its state and its cards.
+// A batch is left until it is done, so a failed batch awaiting its retry counts as left.
+func overviewBatchLines(batches []runplan.BatchProgress, childState shedengine.State, now time.Time) []string {
+	done, stateWidth := 0, 0
+	states := make([]string, len(batches))
+	for i, batch := range batches {
+		if batch.Terminal && batch.Status == runplan.DigestStatusDone {
+			done++
+		}
+		states[i] = overviewBatchState(batch, childState, now)
+		stateWidth = max(stateWidth, len([]rune(states[i])))
+	}
+	lines := []string{fmt.Sprintf(overviewBatchCountFormat, done, len(batches), len(batches)-done)}
+	for i, batch := range batches {
+		cells := []string{fmt.Sprintf("%02d", batch.Number), padRight(states[i], stateWidth), strings.Join(batch.Cards, ", ")}
+		lines = append(lines, strings.Join(cells, overviewColumnGap))
+	}
+	return lines
+}
+
+// overviewBatchState words the state of batch at now, childState being the shed state of the child's row.
+// A terminal batch shows its status and how long it took, and a running one how long it has run.
+// A begun batch that is not terminal shows as stopped while the child's row does not run.
+// A time that cannot be read leaves the duration out.
+func overviewBatchState(batch runplan.BatchProgress, childState shedengine.State, now time.Time) string {
+	switch {
+	case !batch.Begun:
+		return overviewBatchWaits
+	case batch.Terminal:
+		return withBatchDuration(batch.Status, batch.BegunAt, batch.EndedAt)
+	case batch.Status == runplan.DigestStatusWaiting:
+		return overviewBatchAsksParent
+	case childState != shedengine.StateRunning:
+		return overviewBatchStopped
+	}
+	return withBatchDuration(overviewBatchRunning, batch.BegunAt, now)
+}
+
+// withBatchDuration follows word with the whole minutes from start to end, and returns word alone when either is zero.
+func withBatchDuration(word string, start, end time.Time) string {
+	if start.IsZero() || end.IsZero() {
+		return word
+	}
+	return word + " " + durfmt.FormatMinutes(end.Sub(start))
 }
 
 // overviewState returns the word the board shows for status: the run FSM's display state of its shed state and row.
@@ -217,8 +287,9 @@ type DobbyRunCells struct {
 	childStatus func(slug string) (string, error)
 	// childPair returns the task worktree location of slug; a test replaces it.
 	childPair func(slug string) (*lymcwd.Location, error)
-	// childImplementer returns the name of the active implementer of the task worktree of slug; a test replaces it.
-	childImplementer func(slug string) string
+	// childImplementer returns the name of the active implementer of the task worktree of slug and its batches' progress;
+	// a test replaces it.
+	childImplementer func(slug string) (string, []runplan.BatchProgress)
 
 	battenCaches map[string]*statuspane.StatusCache
 	childCaches  map[string]*statuspane.StatusCache
@@ -324,20 +395,21 @@ func (r *DobbyRunCells) resolveChildStatus(slug string) (string, error) {
 	return shedrun.StatusFile(pair, shedrun.SelfRunID), nil
 }
 
-// resolveChildImplementer returns the name of the active implementer of the task worktree of slug.
-// It is empty when the worktree does not resolve.
-// A seam refusal shows the setting's implementer and is logged.
-func (r *DobbyRunCells) resolveChildImplementer(slug string) string {
+// resolveChildImplementer returns the name of the active implementer of the task worktree of slug,
+// and the progress of the batches its state file records.
+// Both are empty when the worktree does not resolve, and the progress is empty when the state file does not load.
+// A seam refusal shows the setting's implementer, with that implementer's batches, and is logged.
+func (r *DobbyRunCells) resolveChildImplementer(slug string) (string, []runplan.BatchProgress) {
 	pair, err := r.childPair(slug)
 	if err != nil {
 		logger.Debug("batten: resolving a task worktree for the overview's implementer failed", "slug", slug, "err", err)
-		return ""
+		return "", nil
 	}
-	implementer, fallbackReason := pairImplementer(pair)
+	implementer, runState, fallbackReason := pairImplementer(pair)
 	if fallbackReason != "" {
 		logger.Debug("batten: the overview shows the setting's implementer, the active one is unreadable", "slug", slug, "reason", fallbackReason)
 	}
-	return implementer.Title()
+	return implementer.Title(), runplan.Progress(runState)
 }
 
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
@@ -361,7 +433,7 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 
 // poll builds the overviewRun of slug from its seed and from batten's status.
 // While batten's current producer is `battenrecipe.NameRunShed`, it adds the child's status and recipe,
-// and the child's implementer while the child stands at the implementer row.
+// and the child's implementer and its batches while the child stands at the implementer row.
 // Otherwise it drops the cached child pair and recipe.
 func (r *DobbyRunCells) poll(slug string) overviewRun {
 	run := overviewRun{Slug: slug}
@@ -397,7 +469,7 @@ func (r *DobbyRunCells) poll(slug string) overviewRun {
 			run.Child = cacheFor(r.childCaches, slug).Poll(path)
 		}
 		if run.Child.Found && run.Child.Status.CurrentProducer == loomshed.NameWeave {
-			run.ChildImplementer = r.childImplementer(slug)
+			run.ChildImplementer, run.ChildBatches = r.childImplementer(slug)
 		}
 		recipe, err := r.resolveChildRecipe(slug)
 		if err != nil {
@@ -599,7 +671,9 @@ func (c *battenCLI) overviewCmd() *cobra.Command {
 First comes the worktree's dobby: whether it is alive, its ` + maxRunsName() + `, each
 run it drives with its state, stage, time in the stage and last pass, and each
 released task it has not started with what the task waits on; a run that asks
-for a landing notice shows ` + dobbyLandNotice + `. Below it comes one
+for a landing notice shows ` + dobbyLandNotice + `. A run at the implementer
+row lists its batches under it: how many are done and left, then each batch
+with its state, its time and its cards. Below it comes one
 orch line per orch -- the session's context reading against the soft and hard
 thresholds, its cycle phase and cycle count -- for the worktree's own orch and
 the orch of every beam below it; the prime's window shows every orch. It redraws

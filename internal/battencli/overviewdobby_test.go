@@ -51,12 +51,14 @@ func TestDobbyLines(t *testing.T) {
 				},
 			},
 			cells: map[string]RunCells{
-				"flying":  {State: "running", Stage: "6.5 Plan-Write", InStage: "30m"},
+				"flying":  {State: "running", Stage: "6.5 Plan-Write", InStage: "30m", Batches: []string{"batches: 0 of 1 done, 1 left", "01  running 5m  01-a"}},
 				"failing": {State: "blocked", Stage: "7. Land", InStage: "1h12m"},
 			},
 			want: []string{
 				"dobby prime: alive, beam.max_runs 2",
 				"  flying   running  6.5 Plan-Write  30m    pass in flight, beam.land_notice",
+				"    batches: 0 of 1 done, 1 left",
+				"    01  running 5m  01-a",
 				"  failing  blocked  7. Land         1h12m  last pass 12m ago, full pass owed, failing 2× in a row: pre-run refused",
 				"  ready    ready to start",
 				"  deps     waits on dependencies x, y; a pause",

@@ -423,6 +423,7 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 	recoverySessions = append(recoverySessions, runState.SessionID)
 	recoveryEngines[runState.SessionID] = runState.Engine
 
+	spawnedAt := clk.Now()
 	return &BatchState{
 		Slug:                    slug,
 		Cards:                   runplan.BatchCardIDs(batch),
@@ -434,7 +435,8 @@ func recoverSpawn(deps RecoverDeps, batch batcher.Batch, prior *BatchState, prev
 		SuspectPaths:            priorSuspects,
 		ForkTranscripts:         priorTranscripts,
 		Kind:                    "recovery",
-		SpawnedAt:               clk.Now().UTC().Format(time.RFC3339),
+		SpawnedAt:               spawnedAt.UTC().Format(time.RFC3339),
+		BegunAt:                 runplan.CarriedBegunAt(prior, spawnedAt),
 		StrandGUID:              run.StrandGUID(),
 		ShuttleRunDir:           runDir,
 		EventsPath:              runState.EventsPath,
@@ -898,8 +900,7 @@ func PersistRecoveryTerminal(deps RecoverDeps, st *State, batchNumber int, diges
 	digest.Renames = mergeRenames(bs.EarlierRenames, digest.Renames)
 	digest.SignatureChanges = runplan.MergeSignatureChanges(bs.EarlierSignatureChanges, digest.SignatureChanges)
 	bs.Digest = digest
-	bs.Terminal = true
-	bs.Status = digest.Status
+	bs.MarkTerminal(digest.Status, time.Now())
 	// A recovery recorded done has built every amended card, so none stays to be rendered again.
 	if digest.Status == DigestStatusDone {
 		bs.AmendedCards = nil

@@ -157,8 +157,7 @@ func failBatch(in failBatchInput) (*BatchFailedError, error) {
 		batchGate = in.Batch.Digest.BatchGate
 		signatureChanges = in.Batch.Digest.SignatureChanges
 	}
-	in.Batch.Terminal = true
-	in.Batch.Status = DigestStatusFailed
+	in.Batch.MarkTerminal(DigestStatusFailed, in.Now())
 	in.Batch.DoneCheckReport = ""
 	in.Batch.Digest = &Digest{
 		Batch:            batchName,
