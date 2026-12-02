@@ -8,6 +8,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -90,6 +91,8 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		wantRecords  []string
 		wantCrash    string
 		wantShortage string
+		// overBudget gives the call a package budget of 1 s and counts the fixture package as touched.
+		overBudget bool
 	}{
 		{
 			name: "no farm up", noFarm: true,
@@ -108,6 +111,14 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			wantLine: "resource shortage", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantShortage: "resource temporarily unavailable",
 		},
 		{name: "a passing farm run", slots: 3, wantRecords: []string{"passed"}},
+		{
+			name: "a passing farm run over the package budget, re-run on local slots", overBudget: true,
+			piece: func(*testing.T, *farmRig) string {
+				return `echo '{"Action":"start","Package":"` + farmFixturePackage + `"}'; ` +
+					`echo '{"Action":"pass","Package":"` + farmFixturePackage + `","Elapsed":5}'`
+			},
+			wantLine: "running it once more alone with the test cache off", wantLocal: 1, wantRecords: []string{"failed"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -187,6 +198,10 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 					return gaterun.UntrackedFiles(root)
 				},
 			}
+			if tt.overBudget {
+				exe.budget = newBudgetPolicy(gateslot.Config{PackageBudgetSec: 1}, exe.request)
+				exe.touched = map[string]bool{filepath.Join(rig.prime, "pkg"): true}
+			}
 			slots := max(tt.slots, 1)
 			run := tierRun{
 				number:      6,
@@ -233,6 +248,18 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			records, err := gateslot.ReadRunRecords(exe.runLogDir)
 			if err != nil || len(records) != len(tt.wantRecords) {
 				t.Fatalf("ReadRunRecords() = %+v, %v; want %d records, stderr %s", records, err, len(tt.wantRecords), stderr.String())
+			}
+			if tt.overBudget {
+				// The farm run's phases, then the re-run's own wait for local slots and its run.
+				wantPhases := []string{"slots tier6 " + rig.machine, "running tier6", "slots tier6", "running tier6"}
+				if !slices.Equal(phases, wantPhases) {
+					t.Errorf("phases = %q; want %q; stderr %s", phases, wantPhases, stderr.String())
+				}
+				findings := records[0].BudgetFindings
+				if len(findings) != 1 || findings[0].Package != farmFixturePackage || findings[0].FirstHost != rig.machine ||
+					findings[0].FirstSeconds != 5 || findings[0].RerunSeconds != 5 || findings[0].RerunVoid != "" {
+					t.Errorf("BudgetFindings = %+v; want one for %s, 5 s on %s first and in the re-run", findings, farmFixturePackage, rig.machine)
+				}
 			}
 			for i, record := range records {
 				if record.Outcome != tt.wantRecords[i] || record.Failed != 0 {

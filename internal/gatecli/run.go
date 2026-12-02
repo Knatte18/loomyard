@@ -153,10 +153,12 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		request:   request,
 		cfg:       cfg,
 		location:  location,
+		inHub:     inHub,
 		runLogDir: runLogDirOf(location, inHub),
 		tierList:  tierNumbers(plan),
 		guards:    sc.guards,
 		callID:    fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid()),
+		budget:    newBudgetPolicy(cfg, request),
 	}
 	if inHub {
 		exe.pool = hubgeom.GateSlots(location)
@@ -196,6 +198,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	code, firstFailed := 0, ""
 	buildNamed := false
 	var unjudged unjudgedRuns
+	var budget budgetRuns
 	for i, run := range plan {
 		var end runEnd
 		if run.guardStep {
@@ -203,6 +206,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 		} else {
 			end = exe.runListed(run)
 		}
+		budget.add(end)
 		if end.blocked {
 			unjudged.judged = true
 			// The build is a failed run counted before the first tier it blocked.
@@ -227,6 +231,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 			}
 			exe.printReport(inHub)
 			printFailedRuns(request.stderr, failures, firstFailed, true)
+			budget.printLine(request.stderr)
 			return exitAfterSignal(caught, haltExitCode(end, code))
 		}
 		if request.stopOnFail && stopsCall(end) && i+1 < len(plan) {
@@ -242,6 +247,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if request.gate != "" && runCtx.Err() == nil {
 		for _, lint := range runLints(request.root, cfg.Gates[request.gate].Lints) {
 			unjudged.judged = true
+			budget.othersStand = true
 			exe.failed = append(exe.failed, lint)
 			failures = append(failures, fmt.Sprintf("%s (%s)", lint.label, lint.outcome))
 			if code == 0 {
@@ -254,6 +260,7 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if line := unjudged.closingLine(); line != "" {
 		printLine(request.stderr, line)
 	}
+	budget.printLine(request.stderr)
 	if code == 0 && sc.form == scopeCard {
 		printNotRunTiers(request.stderr, notRunTiers(cfg, plan))
 	}
@@ -396,6 +403,10 @@ type runEnd struct {
 	log string
 	// fallback is why a farm run ran nothing, so the tier still has to run on this machine.
 	fallback string
+	// budget names the packages the run's budget findings name, sorted; empty when it has none.
+	budget []string
+	// budgetOnly is set when the run's only failure is a budget finding.
+	budgetOnly bool
 }
 
 // runLabel names a run in the closing line of failed runs: its tier.
@@ -622,6 +633,8 @@ type execution struct {
 	request  testRequest
 	cfg      gateslot.Config
 	location *lymcwd.Location
+	// inHub is whether the call runs inside a hub.
+	inHub bool
 	// pool is the hub's slot pool; nil outside a hub, where the tiers run unslotted.
 	pool *gateslot.Pool
 	// inherited is whether an enclosing gate run's slot is held, so no tier acquires one.
@@ -662,6 +675,12 @@ type execution struct {
 	startReported bool
 	// listUntracked lists the untracked files a local attempt is checked against; nil means gaterun.UntrackedFiles.
 	listUntracked func(root string) (map[string]bool, bool)
+	// budget is the call's package time budget.
+	budget budgetPolicy
+	// touched holds the directories of the packages the change under test touches, once a budget check read them.
+	touched map[string]bool
+	// host is this machine's name, once a budget check read it.
+	host string
 }
 
 // slotWait is when a tier's wait for its gate slots started, and when it ended with the tier free to run.
@@ -766,13 +785,14 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 				}
 			}
 			before, listed := e.untrackedFiles(run)
-			return retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
+			result := retryTier(e.ctx, e.request.stderr, runLabel(run), e.request.rerunDelay, func() tierResult {
 				return e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed)
 			}, func(first tierResult) {
 				first.record.WaitStart, first.record.SlotsHeld = wait.start, wait.held
 				first.record.ReusedFrom = run.reusedFrom
 				e.writeRecord(first.record, first.log, tierName(run.number))
 			})
+			return e.checkBudget(run, result, e.rerunInSlots(env))
 		})
 	}
 	if end.code == 0 && !end.halt && e.green != nil {
@@ -910,7 +930,14 @@ func (e *execution) report(run tierRun, result tierResult, wait slotWait) runEnd
 	if endLog == recordNotWritten {
 		endLog = ""
 	}
-	return runEnd{code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog}
+	var budget []string
+	for _, finding := range record.BudgetFindings {
+		budget = append(budget, finding.Package)
+	}
+	return runEnd{
+		code: record.ExitCode, halt: e.ctx.Err() != nil, ran: true, shortage: result.shortage, crash: result.crash, pressureStop: result.pressureStop, log: endLog,
+		budget: budget, budgetOnly: result.budgetOnly,
+	}
 }
 
 // recordNotWritten stands where a log path is printed for a run record that could not be written.

@@ -273,6 +273,24 @@ so every run takes its slots, its timeout and its log.
   so an agent's raw test run is steered to the gate.
 - The plan gate's `verify-raw-command` finding flags a card `**Verify:**` line that starts with a `gate.refuse_raw` prefix.
 
+## A package stays within its time budget
+
+Each Go test package has a time budget in one tier run of `lym gate test`:
+its test binaries' run times summed over the run's commands, builds and cached results left out.
+
+- `gate.package_budget_sec` is the default budget, and 0 turns the check off.
+- `gate.package_budget_exempt` lists the packages with a budget of their own, each `{package, budget_sec}`.
+  An entry is a ceiling, not a lift: the package still fails past it, so it cannot grow while its tests wait to be cut.
+  Both keys are guard keys, so a run's agent never lifts its own package's budget.
+- A package the change touches that runs over its budget runs once more alone with the test cache off,
+  and the lower of its two times counts.
+  Still over, it fails the call with a budget finding that names both times, the budget and its slowest tests.
+  The way forward is to cut its tests to fewer, broader ones under [Test economy](#test-economy).
+- A package over its budget that the change does not touch passes with a notice,
+  so a slow package fails only the change that touches it.
+- A `finalize` call over the whole tree notices an exempt package that ran within the default,
+  and `lym gate report` lists those exemptions, which can go.
+
 ## Test economy
 
 The repository keeps few broad tests that catch most breaks, never a test for every corner.

@@ -1,0 +1,235 @@
+// budget_test.go covers the package time budget of a tier run.
+// It covers the measured times, their judgment against the budget and the re-run of a touched package over it.
+
+package gatecli
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// budgetTestEvent renders one test-level `go test -json` event line of test in pkg, without its newline.
+func budgetTestEvent(pkg, test, action string, elapsed float64) string {
+	line, err := json.Marshal(map[string]any{"Action": action, "Package": pkg, "Test": test, "Elapsed": elapsed})
+	if err != nil {
+		panic(err)
+	}
+	return string(line)
+}
+
+// measuredTimes returns the package times a go-json counter measures over lines.
+func measuredTimes(t *testing.T, lines ...string) map[string]packageTime {
+	t.Helper()
+	counter, err := newCounter(counterGoJSON, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(counter, strings.Join(lines, "\n")+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := counter.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	return counter.PackageTimes()
+}
+
+func TestBudgetJudgment(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const (
+		pkgA   = "example.com/m/a"
+		pkgB   = "example.com/m/b"
+		exempt = "example.com/m/x"
+	)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/m\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := gateslot.Config{PackageBudgetSec: 1, PackageBudgetExempt: []gateslot.BudgetExemption{{Package: exempt, BudgetSec: 600}}}
+	run := tierRun{
+		number: 0, tier: gateslot.Tier{Command: "go test -json {targets} {args}", Counter: counterGoJSON, TestCache: true},
+		invocations: []invocation{{dir: root, targets: []string{"./..."}}},
+	}
+	// Package a is the one the change touches.
+	touched := map[string]bool{filepath.Join(root, "a"): true}
+	slowA := func(seconds, test float64) []string {
+		return []string{
+			goPackageEvent(pkgA, "start", "", 0, 0),
+			budgetTestEvent(pkgA, "TestFast", "pass", 0.01),
+			budgetTestEvent(pkgA, "TestSlow/case", "pass", test),
+			budgetTestEvent(pkgA, "TestSlow", "pass", test),
+			goPackageEvent(pkgA, "pass", "", 0, seconds),
+		}
+	}
+	slowestA := func(test float64) []gateslot.TestTime {
+		return []gateslot.TestTime{{Test: "TestSlow", Seconds: test}, {Test: "TestFast", Seconds: 0.01}}
+	}
+
+	tests := []struct {
+		name string
+		gate string
+		diff bool
+		// first is the tier run's output, and rerun the budget re-run's; a nil rerun fails the test when one runs.
+		first []string
+		rerun func(t *testing.T) (tierResult, string)
+		// wantRerunTargets are the targets the re-run is narrowed to; nil when none runs.
+		wantRerunTargets []string
+		wantFindings     []gateslot.BudgetFinding
+		wantNotices      []gateslot.BudgetNotice
+		wantExit         int
+		wantBudgetOnly   bool
+		wantFailures     int
+		// wantOthersStand is whether the call's budget line says another failure stands.
+		wantOthersStand bool
+	}{
+		{
+			name: "a touched package over its budget whose re-run comes in within it passes with a notice", first: slowA(2, 1.5),
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{packageTimes: measuredTimes(t, slowA(0.8, 0.7)...)}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantNotices:      []gateslot.BudgetNotice{{Package: pkgA, Kind: gateslot.BudgetNoticeRerunUnder, Seconds: 2, Host: "neve", RerunSeconds: 0.8, RerunHost: "neve", BudgetSec: 1}},
+		},
+		{
+			name: "a touched package over in both runs fails on the lower time, naming that run's slowest tests", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{packageTimes: measuredTimes(t, slowA(2.5, 2.4)...)}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunSeconds: 2.5, RerunHost: "neve", SlowestTests: slowestA(2.4),
+			}},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name: "a re-run killed by the tier timeout leaves the first time standing", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				return tierResult{record: gateslot.RunRecord{ExitCode: 1, TimedOut: true}, packageTimes: measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0))}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it outlived the tier's timeout", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantBudgetOnly: true,
+		},
+		{
+			name: "a failing test in the re-run fails the call beside the first time's finding", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0), budgetTestEvent(pkgA, "TestSlow", "fail", 1), goPackageEvent(pkgA, "fail", "", 0, 1))
+				record := gateslot.RunRecord{ExitCode: 1, Failed: 1, Failures: []gateslot.TestFailure{{Package: pkgA, Test: "TestSlow"}}}
+				return tierResult{record: record, packageTimes: times, failures: []runFailure{{pkg: pkgA, test: "TestSlow"}}}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it failed in the re-run", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantFailures: 1, wantOthersStand: true,
+		},
+		{
+			name: "a re-run that fails at package level with no failed test fails the call beside the first time's finding", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0), goPackageEvent(pkgA, "fail", "", 0, 1))
+				return tierResult{record: gateslot.RunRecord{ExitCode: 1}, packageTimes: times, failures: []runFailure{{pkg: pkgA}}}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it failed in the re-run", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantFailures: 1, wantOthersStand: true,
+		},
+		{
+			name: "a stopped re-run that left a stray file fails the call beside the first time's finding", first: slowA(3, 2.9),
+			rerun: func(t *testing.T) (tierResult, string) {
+				record := gateslot.RunRecord{ExitCode: 1, TimedOut: true}
+				times := measuredTimes(t, goPackageEvent(pkgA, "start", "", 0, 0))
+				return tierResult{record: record, packageTimes: times, strayLine: "gate test: tier0 left a stray file"}, ""
+			},
+			wantRerunTargets: []string{"./a"},
+			wantFindings: []gateslot.BudgetFinding{{
+				Package: pkgA, BudgetSec: 1, FirstSeconds: 3, FirstHost: "neve", RerunVoid: "it outlived the tier's timeout", SlowestTests: slowestA(2.9),
+			}},
+			wantExit: 1, wantOthersStand: true,
+		},
+		{
+			name: "an untouched package's time sums over two commands and gets a notice with no re-run",
+			first: []string{
+				goPackageEvent(pkgB, "start", "", 0, 0), goPackageEvent(pkgB, "pass", "", 0, 0.6),
+				goPackageEvent(pkgB, "start", "", 1, 0), goPackageEvent(pkgB, "pass", "", 1, 0.6),
+			},
+			wantNotices: []gateslot.BudgetNotice{{Package: pkgB, Kind: gateslot.BudgetNoticeUntouched, Seconds: 1.2, Host: "neve", BudgetSec: 1}},
+		},
+		{
+			name: "a cached result is unmeasured",
+			first: []string{
+				goPackageEvent(pkgA, "start", "", 0, 0), goPackageEvent(pkgA, "output", "ok  \texample.com/m/a\t(cached)\n", 0, 0), goPackageEvent(pkgA, "pass", "", 0, 5),
+			},
+		},
+		{
+			name:  "a failed package gets no finding",
+			first: []string{goPackageEvent(pkgA, "start", "", 0, 0), goPackageEvent(pkgA, "fail", "", 0, 5)},
+		},
+		{
+			name: "an exempt package within the default in a finalize call over the whole tree can drop its exemption", gate: gateslot.FinalizeGateKey,
+			first:       []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
+			wantNotices: []gateslot.BudgetNotice{{Package: exempt, Kind: gateslot.BudgetNoticeDroppable, Seconds: 0.5, Host: "neve", BudgetSec: 600, Exempt: true}},
+		},
+		{
+			name: "a narrowed finalize call notices no droppable exemption", gate: gateslot.FinalizeGateKey, diff: true,
+			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
+		},
+		{
+			name: "another key's call notices no droppable exemption", gate: "card",
+			first: []string{goPackageEvent(exempt, "start", "", 0, 0), goPackageEvent(exempt, "pass", "", 0, 0.5)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			request := testRequest{gate: tt.gate, diff: tt.diff, root: root, stderr: io.Discard}
+			e := &execution{ctx: t.Context(), request: request, budget: newBudgetPolicy(cfg, request), touched: touched, host: "neve", runLogDir: t.TempDir()}
+			var rerunTargets []string
+			rerunner := func(narrowed tierRun) (tierResult, string) {
+				if tt.rerun == nil {
+					t.Fatalf("a budget re-run of %+v ran; want none", narrowed.invocations)
+				}
+				if narrowed.tier.TestCache {
+					t.Errorf("the re-run keeps the test cache; want it off")
+				}
+				rerunTargets = narrowed.invocations[0].targets
+				return tt.rerun(t)
+			}
+
+			got := e.checkBudget(run, tierResult{packageTimes: measuredTimes(t, tt.first...)}, rerunner)
+			if diff := cmp.Diff(tt.wantRerunTargets, rerunTargets); diff != "" {
+				t.Errorf("re-run targets mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantFindings, got.record.BudgetFindings); diff != "" {
+				t.Errorf("BudgetFindings mismatch (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(tt.wantNotices, got.record.BudgetNotices); diff != "" {
+				t.Errorf("BudgetNotices mismatch (-want +got):\n%s", diff)
+			}
+			if got.record.ExitCode != tt.wantExit || got.budgetOnly != tt.wantBudgetOnly || len(got.failures) != tt.wantFailures {
+				t.Errorf("checkBudget() exit %d, budget-only %v, %d failures; want %d, %v, %d",
+					got.record.ExitCode, got.budgetOnly, len(got.failures), tt.wantExit, tt.wantBudgetOnly, tt.wantFailures)
+			}
+
+			var runs budgetRuns
+			runs.add(e.report(run, got, slotWait{}))
+			if runs.othersStand != tt.wantOthersStand {
+				t.Errorf("budgetRuns.othersStand after report = %v; want %v", runs.othersStand, tt.wantOthersStand)
+			}
+		})
+	}
+}

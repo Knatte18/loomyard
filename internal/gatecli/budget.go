@@ -1,0 +1,488 @@
+// budget.go holds the package time budget of a tier run.
+// It reads the policy from the call's gate config and judges each Go test package's measured time against it.
+// It also re-runs the touched packages over their budget once and renders the budget line that closes a call.
+
+package gatecli
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/impactset"
+	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/machinename"
+)
+
+// packageTime is one Go test package's measured time in a tier run.
+type packageTime struct {
+	// seconds sums the elapsed time of the package's test binary runs; builds and cached results add nothing.
+	seconds float64
+	// measured is set once a test binary of the package ran and passed outside the test cache.
+	measured bool
+	// failed is set when a run of the package failed.
+	failed bool
+	// tests sums each top-level test's elapsed time over its passes outside the test cache.
+	tests map[string]float64
+}
+
+// slowestTestsListed caps the tests a budget finding names.
+const slowestTestsListed = 5
+
+// budgetPolicy is a call's package time budget.
+type budgetPolicy struct {
+	// off is set when the call checks no budget: the default budget is 0, or the call runs copies or a temp checkout.
+	off        bool
+	defaultSec int
+	// exempt maps each package with a budget of its own to that budget.
+	exempt map[string]int
+	// droppable is set for a finalize call over the whole tree, which notices an exempt package within the default.
+	droppable bool
+}
+
+// newBudgetPolicy returns the package time budget of a call of request under cfg.
+func newBudgetPolicy(cfg gateslot.Config, request testRequest) budgetPolicy {
+	exempt := map[string]int{}
+	for _, entry := range cfg.PackageBudgetExempt {
+		exempt[entry.Package] = entry.BudgetSec
+	}
+	return budgetPolicy{
+		off:        cfg.PackageBudgetSec == 0 || request.copies > 0 || request.checkoutRoot != "",
+		defaultSec: cfg.PackageBudgetSec,
+		exempt:     exempt,
+		droppable:  request.gate == gateslot.FinalizeGateKey && !request.diff && request.tier0Base == "",
+	}
+}
+
+// budgetOf returns the budget of pkg in seconds, and whether it is the package's own exemption.
+func (p budgetPolicy) budgetOf(pkg string) (int, bool) {
+	if seconds, ok := p.exempt[pkg]; ok {
+		return seconds, true
+	}
+	return p.defaultSec, false
+}
+
+// overBudget returns the packages of times measured past their budget in a run with no failed package run, sorted.
+func (p budgetPolicy) overBudget(times map[string]packageTime) []string {
+	var over []string
+	for pkg, measured := range times {
+		budget, _ := p.budgetOf(pkg)
+		if measured.measured && !measured.failed && measured.seconds > float64(budget) {
+			over = append(over, pkg)
+		}
+	}
+	slices.Sort(over)
+	return over
+}
+
+// measurement is the package times of one run of a tier and the machine it ran on.
+type measurement struct {
+	times map[string]packageTime
+	host  string
+	// void says why the run judged no package's time, such as a kill; empty when it judged them.
+	void string
+}
+
+// judgeBudget judges the packages of first, a tier run's measurement, against policy.
+// touched holds the packages over their budget that the change under test touches.
+// rerun is their budget re-run, nil when none ran.
+// A package that failed or was never measured is not judged.
+// An untouched package over its budget gets a notice, and so does a touched one whose re-run came in within it.
+// A touched package whose lower time is over its budget is a finding;
+// a re-run that judged no time of it leaves the first time standing.
+// An exempt package a droppable policy measured within the default budget gets a notice that its exemption can go.
+// Both lists come sorted by package.
+func judgeBudget(policy budgetPolicy, first measurement, touched map[string]bool, rerun *measurement) ([]gateslot.BudgetFinding, []gateslot.BudgetNotice) {
+	var findings []gateslot.BudgetFinding
+	var notices []gateslot.BudgetNotice
+	for _, pkg := range slices.Sorted(maps.Keys(first.times)) {
+		measured := first.times[pkg]
+		if !measured.measured || measured.failed {
+			continue
+		}
+		budget, exempt := policy.budgetOf(pkg)
+		notice := gateslot.BudgetNotice{Package: pkg, Seconds: measured.seconds, Host: first.host, BudgetSec: budget, Exempt: exempt}
+		switch {
+		case policy.droppable && exempt && measured.seconds <= float64(policy.defaultSec):
+			notice.Kind = gateslot.BudgetNoticeDroppable
+			notices = append(notices, notice)
+			continue
+		case measured.seconds <= float64(budget):
+			continue
+		case !touched[pkg]:
+			notice.Kind = gateslot.BudgetNoticeUntouched
+			notices = append(notices, notice)
+			continue
+		}
+		finding := gateslot.BudgetFinding{
+			Package: pkg, BudgetSec: budget, Exempt: exempt, FirstSeconds: measured.seconds, FirstHost: first.host,
+			SlowestTests: slowestTests(measured.tests),
+		}
+		again, void := rerunTime(rerun, pkg)
+		if void != "" {
+			finding.RerunVoid = void
+			findings = append(findings, finding)
+			continue
+		}
+		if again.seconds <= float64(budget) {
+			notice.Kind, notice.RerunSeconds, notice.RerunHost = gateslot.BudgetNoticeRerunUnder, again.seconds, rerun.host
+			notices = append(notices, notice)
+			continue
+		}
+		finding.RerunSeconds, finding.RerunHost = again.seconds, rerun.host
+		if again.seconds < measured.seconds {
+			finding.SlowestTests = slowestTests(again.tests)
+		}
+		findings = append(findings, finding)
+	}
+	return findings, notices
+}
+
+// rerunTime returns the time of pkg in rerun, or why rerun judged none.
+func rerunTime(rerun *measurement, pkg string) (packageTime, string) {
+	switch {
+	case rerun == nil:
+		return packageTime{}, "no re-run took place"
+	case rerun.void != "":
+		return packageTime{}, rerun.void
+	}
+	again := rerun.times[pkg]
+	switch {
+	case again.failed:
+		return packageTime{}, "it failed in the re-run"
+	case !again.measured:
+		return packageTime{}, "the re-run measured no time of it"
+	}
+	return again, ""
+}
+
+// slowestTests returns the slowestTestsListed slowest tests of tests, slowest first and by name among equals.
+func slowestTests(tests map[string]float64) []gateslot.TestTime {
+	slowest := make([]gateslot.TestTime, 0, len(tests))
+	for test, seconds := range tests {
+		slowest = append(slowest, gateslot.TestTime{Test: test, Seconds: seconds})
+	}
+	slices.SortFunc(slowest, func(a, b gateslot.TestTime) int {
+		return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), strings.Compare(a.Test, b.Test))
+	})
+	return slowest[:min(len(slowest), slowestTestsListed)]
+}
+
+// noticeLine renders the stderr line of notice in the tier or guard run labelled run.
+func (p budgetPolicy) noticeLine(run string, notice gateslot.BudgetNotice) string {
+	source := "the default"
+	if notice.Exempt {
+		source = "its exemption"
+	}
+	took := fmt.Sprintf("gate test: budget notice: %s %s took %.1fs on %s", run, notice.Package, notice.Seconds, notice.Host)
+	switch notice.Kind {
+	case gateslot.BudgetNoticeDroppable:
+		return fmt.Sprintf("%s, within the default budget of %ds, so its exemption of %ds in %s can go",
+			took, p.defaultSec, notice.BudgetSec, gateslot.PackageBudgetExemptKeyName())
+	case gateslot.BudgetNoticeRerunUnder:
+		return fmt.Sprintf("%s, over its budget of %ds, %s, and %.1fs on %s in its re-run, within it, so it passes",
+			took, notice.BudgetSec, source, notice.RerunSeconds, notice.RerunHost)
+	}
+	return fmt.Sprintf("%s, over its budget of %ds, %s; the change touches no file of it, so it passes", took, notice.BudgetSec, source)
+}
+
+// budgetRerunner runs a tier run narrowed to the touched packages once, and returns its result or why it could not run.
+type budgetRerunner func(run tierRun) (tierResult, string)
+
+// checkBudget judges the package times of result, the run of run whose verdict stands, against the call's budget.
+// It runs the touched packages over their budget once more through rerunner.
+// It writes the findings and notices into the result's record.
+// The result then fails on a finding, as a budget-only result when nothing else failed it.
+// Each finding's line joins its causes and log.
+// A result that judged no code, a vet run and a run that measured no package are left as they are.
+func (e *execution) checkBudget(run tierRun, result tierResult, rerunner budgetRerunner) tierResult {
+	if e.budget.off || run.vetStep || result.packageTimes == nil || result.refusal != "" || result.buildFailed || result.noVerdict != "" ||
+		result.shortage != "" || result.crash != "" || result.pressureStop || e.ctx.Err() != nil {
+		return result
+	}
+	first := measurement{times: result.packageTimes, host: e.hostOf(result.record)}
+	touched := e.touchedPackages(run, e.budget.overBudget(first.times))
+	var rerun *measurement
+	if len(touched) > 0 {
+		measured := e.budgetRerun(run, slices.Sorted(maps.Keys(touched)), rerunner, &result)
+		rerun = &measured
+	}
+	findings, notices := judgeBudget(e.budget, first, touched, rerun)
+	label := runLabel(run)
+	for _, notice := range notices {
+		line := e.budget.noticeLine(label, notice)
+		result.log = append(result.log, line+"\n"...)
+		printLine(e.request.stderr, line)
+	}
+	result.record.BudgetFindings, result.record.BudgetNotices = findings, notices
+	if len(findings) == 0 {
+		return result
+	}
+	for _, finding := range findings {
+		line := gateslot.BudgetFindingLine(label, finding)
+		result.log = append(result.log, line+"\n"...)
+		result.causes = append(result.causes, line)
+	}
+	if result.record.ExitCode == 0 {
+		result.record.ExitCode, result.record.Outcome = 1, "failed"
+		result.budgetOnly = true
+	}
+	return result
+}
+
+// budgetRerun runs packages, the touched packages of run over their budget, once more alone with the test cache off.
+// It returns their measurement, which names why it judged no time when the re-run could not run or was stopped.
+// The re-run's log and launches join result's.
+// A re-run that failed, or any re-run that left a file, fails result as a failure of its own.
+func (e *execution) budgetRerun(run tierRun, packages []string, rerunner budgetRerunner, result *tierResult) measurement {
+	narrowed, ok := narrowToPackages(run, e.request.root, packages)
+	if !ok {
+		return measurement{void: "the tier's command takes no package targets, so the package could not run alone"}
+	}
+	line := fmt.Sprintf("gate test: %s ran %s over its time budget, and the change touches it; running it once more alone with the test cache off",
+		runLabel(run), strings.Join(packages, ", "))
+	printLine(e.request.stderr, line)
+	result.log = append(result.log, line+"\n"...)
+	again, cause := rerunner(narrowed)
+	if cause != "" {
+		return measurement{void: cause}
+	}
+	result.log = append(result.log, again.log...)
+	result.record.BudgetRerun = again.record.Launches
+	if void := budgetRerunVoid(e, again); void != "" {
+		if again.strayLine != "" {
+			result.causes = append(result.causes, again.strayLine)
+			if result.record.ExitCode == 0 {
+				result.record.ExitCode, result.record.Outcome = 1, "failed"
+			}
+		}
+		return measurement{void: void}
+	}
+	if again.record.ExitCode != 0 {
+		result.failures = append(result.failures, again.failures...)
+		result.record.Failures = append(result.record.Failures, again.record.Failures...)
+		result.record.Failed += again.record.Failed
+		result.causes = append(result.causes, fmt.Sprintf("gate test: %s's budget re-run of %s failed with exit %d", runLabel(run), strings.Join(packages, ", "), again.record.ExitCode))
+		result.causes = append(result.causes, again.causes...)
+		if result.record.ExitCode == 0 {
+			result.record.ExitCode, result.record.Outcome = again.record.ExitCode, "failed"
+		}
+	}
+	return measurement{times: again.packageTimes, host: e.hostOf(again.record)}
+}
+
+// budgetRerunVoid returns why the budget re-run that ended as again judged no package's time, or "" when it judged them.
+func budgetRerunVoid(e *execution, again tierResult) string {
+	switch {
+	case e.ctx.Err() != nil:
+		return "the call was cancelled"
+	case again.refusal != "":
+		return "it could not run: " + again.refusal
+	case again.noVerdict != "":
+		return "it had no verdict"
+	case again.record.TimedOut:
+		return "it outlived the tier's timeout"
+	case again.processCapped:
+		return "the process cap stopped it"
+	case again.memoryStopped:
+		return "a memory guard stopped it"
+	case failedOnShortage(again) != "":
+		return "it failed on a resource shortage"
+	case runnerCrash(again) != "":
+		return "its test runner crashed"
+	case again.packageTimes == nil:
+		return "its counter measured no package"
+	}
+	return ""
+}
+
+// narrowToPackages returns run narrowed to packages, as one invocation per module that targets them by directory.
+// A package is the import path of a package in a module that run's invocations run in.
+// The narrowed run keeps run's args, so its filters and skips, and keeps no test result cache or covered tier.
+// It reports false when the tier's command takes no targets or no package lies in those modules.
+func narrowToPackages(run tierRun, root string, packages []string) (tierRun, bool) {
+	if !gateslot.HoldsTargets(run.tier.Command) {
+		return run, false
+	}
+	modules := runModules(run, root)
+	var invocations []invocation
+	for _, inv := range run.invocations {
+		module := modulePathOf(resolveRunDir(root, inv.dir))
+		if module == "" || slices.ContainsFunc(invocations, func(kept invocation) bool { return kept.dir == inv.dir }) {
+			continue
+		}
+		var targets []string
+		for _, pkg := range packages {
+			if moduleOf(modules, pkg) != module {
+				continue
+			}
+			target := "."
+			if rel := strings.TrimPrefix(pkg, module+"/"); rel != pkg {
+				target = "./" + rel
+			}
+			targets = append(targets, target)
+		}
+		if len(targets) > 0 {
+			invocations = append(invocations, invocation{dir: inv.dir, targets: targets})
+		}
+	}
+	if len(invocations) == 0 {
+		return run, false
+	}
+	run.invocations, run.coveredTiers, run.reusedFrom = invocations, nil, nil
+	run.tier.TestCache = false
+	return run, true
+}
+
+// rerunInSlots returns the budget rerunner that runs inside slots the caller holds, with env.
+func (e *execution) rerunInSlots(env []string) budgetRerunner {
+	return func(run tierRun) (tierResult, string) {
+		before, listed := e.untrackedFiles(run)
+		return e.attempter().attempt(e.ctx, e.out, run, env, e.request, before, listed), ""
+	}
+}
+
+// rerunOnOwnSlots is the budget rerunner of a run whose slots are gone, such as a farm run's:
+// it takes the tier's slots on this machine for the re-run alone, with a wait record and the slots phase while it waits.
+func (e *execution) rerunOnOwnSlots(run tierRun) (tierResult, string) {
+	lease, _ := acquireSlot(e.ctx, io.Discard, e.pool, e.location, e.request, tierName(run.number), run.tier.Slots, e.priority)
+	if lease == nil {
+		if e.ctx.Err() != nil {
+			return tierResult{}, "the call was cancelled"
+		}
+		return tierResult{}, "its slots on this machine could not be taken"
+	}
+	defer releaseSlot(lease, e.request.root)
+	if e.request.phase != nil {
+		e.request.phase(runPhase{State: phaseRunning, Tier: tierName(run.number)})
+	}
+	return e.rerunInSlots(lease.InheritEnv(e.env))(run)
+}
+
+// hostOf returns the machine the run of record ran on: the record's own host, else this machine's name.
+func (e *execution) hostOf(record gateslot.RunRecord) string {
+	if record.Host != "" {
+		return record.Host
+	}
+	if e.host == "" {
+		name, err := machinename.Name()
+		if err != nil {
+			logger.Warn("gate test: this machine's name did not read; budget lines name it this machine", "cause", err)
+			name = "this machine"
+		}
+		e.host = name
+	}
+	return e.host
+}
+
+// touchedPackages returns the packages of packages whose directory holds a file the change under test touches.
+// The change is the diff from the merge base with the parent branch, so a call with no parent branch touches none.
+func (e *execution) touchedPackages(run tierRun, packages []string) map[string]bool {
+	if len(packages) == 0 {
+		return nil
+	}
+	dirs := e.touchedDirs()
+	modules := runModules(run, e.request.root)
+	touched := map[string]bool{}
+	for _, pkg := range packages {
+		if dir := packageDir(modules, pkg); dir != "" && dirs[dir] {
+			touched[pkg] = true
+		}
+	}
+	return touched
+}
+
+// touchedDirs returns the package directories that hold a file the change under test touches, read once per call.
+// A file in a directory no package owns, such as testdata, counts for the package directory above it.
+func (e *execution) touchedDirs() map[string]bool {
+	if e.touched != nil {
+		return e.touched
+	}
+	e.touched = map[string]bool{}
+	if !e.inHub {
+		return e.touched
+	}
+	base, found, err := parentMergeBase(e.location)
+	if err != nil {
+		logger.Warn("gate test: could not read the merge base, so the budget counts no package as touched", "cause", err)
+	}
+	if err != nil || !found {
+		return e.touched
+	}
+	paths, err := impactset.ChangedPaths(e.ctx, e.request.root, base)
+	if err != nil {
+		logger.Warn("gate test: could not list the changed files, so the budget counts no package as touched", "base", base, "cause", err)
+		return e.touched
+	}
+	for _, path := range paths {
+		e.touched[owningPackageDir(e.request.root, path)] = true
+	}
+	return e.touched
+}
+
+// owningPackageDir returns the directory of the package that owns the file at the worktree-relative path rel under root.
+// It is the file's directory, cut at a testdata, underscore or dot directory.
+// A Go file that no such directory cuts owns its own directory, which is no package's once it is deleted.
+// Any other file climbs to the nearest directory holding a Go file, and is root when none does.
+func owningPackageDir(root, rel string) string {
+	parts := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
+	cut := false
+	for i, part := range parts {
+		if part == "testdata" || strings.HasPrefix(part, "_") || (strings.HasPrefix(part, ".") && part != ".") {
+			parts, cut = parts[:i], true
+			break
+		}
+	}
+	dir := filepath.Join(root, filepath.FromSlash(strings.Join(parts, "/")))
+	if strings.HasSuffix(rel, ".go") && !cut {
+		return dir
+	}
+	for dir != root && strings.HasPrefix(dir, root) && !holdsGoFile(dir) {
+		dir = filepath.Dir(dir)
+	}
+	return dir
+}
+
+// holdsGoFile reports whether dir holds a Go source file; a directory that cannot be read holds none.
+func holdsGoFile(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go")
+	})
+}
+
+// budgetRuns collects a call's budget findings for the budget line that closes it.
+type budgetRuns struct {
+	// packages names the packages of every finding, in plan order.
+	packages []string
+	// othersStand is set once a failure other than a budget finding happened.
+	othersStand bool
+}
+
+// add records the run that ended as end.
+func (b *budgetRuns) add(end runEnd) {
+	switch {
+	case len(end.budget) > 0:
+		b.packages = append(b.packages, end.budget...)
+		b.othersStand = b.othersStand || !end.budgetOnly
+	case end.blocked || end.code != 0:
+		b.othersStand = true
+	}
+}
+
+// printLine writes the budget line to stderr when a run of the call had a finding, and nothing otherwise.
+func (b budgetRuns) printLine(stderr io.Writer) {
+	if len(b.packages) == 0 {
+		return
+	}
+	printLine(stderr, gateslot.BudgetLine(b.packages, b.othersStand))
+}

@@ -52,6 +52,9 @@ const (
 // farmFixtureModule is the module file of the fixture, whose path is the one a linked build identity names.
 const farmFixtureModule = "module github.com/Knatte18/loomyard\n\ngo 1.24\n"
 
+// farmFixturePackage is the import path of the fixture's one package.
+const farmFixturePackage = "github.com/Knatte18/loomyard/pkg"
+
 // farmPassingTest is the fixture package's one passing test.
 const farmPassingTest = "package pkg\n\nimport \"testing\"\n\nfunc TestPasses(t *testing.T) {}\n"
 

@@ -146,6 +146,11 @@
 // A tier's command may hold TestTimeoutPlaceholder, rendered from `gate.tiers.<tier>.test_timeout_min`.
 // It may also hold TestTargetsPlaceholder, which HoldsTargets counts as taking targets.
 // `gate.inert_paths` lists glob patterns of files no test reads; a pattern `path.Match` rejects matches nothing.
+// `gate.package_budget_sec` is the default time budget of one Go test package in one tier run, 0 turning it off,
+// and `gate.package_budget_exempt` lists the packages with a budget of their own, each a package and a `budget_sec`.
+// Both are guard keys, so no run's agent lifts its own package's budget.
+// LoadConfig refuses a negative budget and a package listed twice.
+// It drops an entry whose budget is not above the default, with a warning that it can go.
 // `gate.risk` ranks a task's change by the paths it touches, with patterns that match as the inert ones do.
 // Config.RiskOf ranks a change high when one path matches `gate.risk.high_paths`.
 // It ranks a change low when every path matches `gate.risk.low_paths`.
@@ -171,8 +176,10 @@
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.
-// FindBudgetFindings finds the budget line, which names the test packages over their time budget.
-// It says whether another failure stands beside them, so a site tells a result whose only failures they are.
+// BudgetLine renders the budget line, which names the test packages over their time budget.
+// FindBudgetFindings finds it.
+// The line says whether another failure stands beside them, so a site tells a result whose only failures they are.
+// BudgetFindingLine renders the line of one package's finding, and WithoutBudgetLines drops both kinds of line.
 //
 // # Red-first call
 //
@@ -188,6 +195,7 @@
 // WriteRunRecord writes one RunRecord per tier run, and the build step's record has its `build` field set.
 // A record names the machine a farm run ran on, and a record that names none reads as the caller's machine.
 // A farm attempt that judged no code has the outcome OutcomeNoVerdict.
+// A record holds its run's budget findings and notices, and the launches of its budget re-run apart from Launches.
 // ReadRunRecords skips a file that does not decode.
 // The record is a domain log that no run reads to proceed.
 // Each write first sweeps the directory, and SweepRunLog runs the same sweep for a cleanup's dry run or apply.

@@ -30,6 +30,11 @@ import (
 func TestConfigSpec_SetNestedKeys(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
+	for _, key := range []string{PackageBudgetSecKey, PackageBudgetExemptKey} {
+		if got := ConfigSpec().Categories[key]; got != configengine.CategoryGuard {
+			t.Errorf("ConfigSpec().Categories[%q] = %v; want the guard category, so no run's agent lifts its package's budget", key, got)
+		}
+	}
 	dirs := configengine.Dirs{Board: seedGateConfig(t, baseKeys+tier0Flow)}
 	pairs := []yamlengine.KV{
 		{Key: "tiers.tier0.env.LYM_TEST_TIER", Value: "0"},
@@ -68,7 +73,7 @@ func TestConfigSpec_SetNestedKeys(t *testing.T) {
 }
 
 var templateDefaults = Config{
-	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60,
+	Slots: 2, BusyQuitSec: 120, MemoryQuitMB: 4096, FixerTimeoutMin: 30, PlanTier0BudgetSec: 60, PackageBudgetSec: 60,
 	Gates: map[string]GateKey{
 		"card":            {Tiers: []int{0}, Scope: "card", Lints: []string{"comments", "pattern"}, Fixer: "sonnet[medium]"},
 		"batch":           {Tiers: []int{0}, Scope: "card"},
@@ -318,6 +323,23 @@ func TestLoadConfig(t *testing.T) {
 		{"an unparsable fixer on the card key", baseKeys + "gates:\n  card: {fixer: \"???\"}\n", Config{}, unparsableFixerRefusal("???")},
 		{"fixer_timeout_min zero", baseKeys + "fixer_timeout_min: 0\n", Config{}, `config key "gate.fixer_timeout_min": 0; want at least 1` + fixIt},
 		{"plan_tier0_budget_sec negative", baseKeys + "plan_tier0_budget_sec: -1\n", Config{}, `config key "gate.plan_tier0_budget_sec": -1; want at least 0` + fixIt},
+		{"package_budget_sec negative", baseKeys + "package_budget_sec: -1\n", Config{}, `config key "gate.package_budget_sec": -1; want at least 0` + fixIt},
+		{
+			"a negative exemption budget", baseKeys + "package_budget_exempt: [{package: example.com/m/a, budget_sec: -5}]\n", Config{},
+			`config key "gate.package_budget_exempt": package "example.com/m/a" has budget_sec "-5"; want an integer of at least 0` + fixIt,
+		},
+		{
+			"a package exempted twice", baseKeys + "package_budget_exempt: [{package: example.com/m/a, budget_sec: 300}, {package: example.com/m/a, budget_sec: 400}]\n", Config{},
+			`config key "gate.package_budget_exempt": package "example.com/m/a" is listed twice; want one entry per package` + fixIt,
+		},
+		{
+			"exemptions load in order, one at or under the default dropped",
+			baseKeys + "package_budget_sec: 30\npackage_budget_exempt: [{package: example.com/m/slow, budget_sec: 300}, {package: example.com/m/cut, budget_sec: 30}, {package: example.com/m/slower, budget_sec: \"600\"}]\n",
+			hubWith(func(c *Config) {
+				c.PackageBudgetSec = 30
+				c.PackageBudgetExempt = []BudgetExemption{{Package: "example.com/m/slow", BudgetSec: 300}, {Package: "example.com/m/slower", BudgetSec: 600}}
+			}), "",
+		},
 		{
 			"a tuned key still holding a reports list loads, the list ignored",
 			baseKeys + "gates:\n  darn-write: {tiers: [0, 1], scope: diff, reports: [reach, redundancy, mutation]}\n  pr-review: {reports: [], tiers: [0], scope: diff}\n",
@@ -750,7 +772,7 @@ func TestLoadConfig_StandaloneAbsentNamesTheWorktreeWrite(t *testing.T) {
 }
 
 // The logger's output is process-global, so this test does not run in parallel.
-func TestLoadConfig_DropsTierParallelOfUndeclaredTier(t *testing.T) {
+func TestLoadConfig_DropsIgnoredEntriesWithAWarning(t *testing.T) {
 	tiergate.Require(t, 0)
 	const machineStep = `lym config gate --layer machine`
 	tests := []struct {
@@ -797,6 +819,23 @@ func TestLoadConfig_DropsTierParallelOfUndeclaredTier(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("an exemption at or under the default is dropped with a warning that it can go", func(t *testing.T) {
+		logs := logcapture.Capture(t)
+		cfg, err := LoadConfig(configengine.Dirs{Board: seedGateConfig(t, baseKeys+"package_budget_exempt: [{package: example.com/m/cut, budget_sec: 60}]\n")})
+		if err != nil {
+			t.Fatalf("LoadConfig() error = %v; want the load to succeed", err)
+		}
+		if len(cfg.PackageBudgetExempt) != 0 {
+			t.Errorf("LoadConfig() PackageBudgetExempt = %v; want the entry dropped", cfg.PackageBudgetExempt)
+		}
+		warning := logs.String()
+		for _, want := range []string{"example.com/m/cut", "gate.package_budget_exempt", "can go"} {
+			if !strings.Contains(warning, want) {
+				t.Errorf("warning = %q; want it to name %q", warning, want)
+			}
+		}
+	})
 }
 
 func TestConfig_Inert(t *testing.T) {

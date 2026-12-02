@@ -45,6 +45,11 @@ type Config struct {
 	// PlanTier0BudgetSec is the seconds a plan's new and changed tier0 tests may add to one tier0 run; 0 sets no budget.
 	// The planner and the plan review read it through TiersValue.
 	PlanTier0BudgetSec int `yaml:"plan_tier0_budget_sec"`
+	// PackageBudgetSec is the seconds one Go test package may run in one tier run; 0 turns the package budget off.
+	PackageBudgetSec int `yaml:"package_budget_sec"`
+	// PackageBudgetExempt holds the packages with a budget of their own above PackageBudgetSec, in file order.
+	// The load drops an entry whose budget is not above PackageBudgetSec, with a warning that it can go.
+	PackageBudgetExempt []BudgetExemption `yaml:"package_budget_exempt"`
 	// Tiers are the declared test tiers keyed tier0, tier1, and so on.
 	Tiers map[string]Tier `yaml:"tiers"`
 	// Gates maps a gate key to the tiers and scope that site runs.
@@ -63,6 +68,32 @@ type Config struct {
 	Risk RiskConfig `yaml:"risk"`
 	// Farm is the gate farm's settings.
 	Farm FarmConfig `yaml:"farm"`
+}
+
+// BudgetExemption is one Go test package whose time budget in a tier run is its own, above the default.
+type BudgetExemption struct {
+	// Package is the import path as `go test -json` names it.
+	Package string `yaml:"package"`
+	// BudgetSec is the seconds the package may run in one tier run.
+	BudgetSec int `yaml:"budget_sec"`
+}
+
+// budgetExemptionFile is one gate.package_budget_exempt entry as it is spelled, before validation.
+// Its budget is a node, because a value written through --set may arrive as a string.
+type budgetExemptionFile struct {
+	Package   string    `yaml:"package"`
+	BudgetSec yaml.Node `yaml:"budget_sec"`
+}
+
+// PackageBudgetSecKey is the gate.yaml key of the default time budget of one Go test package in one tier run.
+const PackageBudgetSecKey = "package_budget_sec"
+
+// PackageBudgetExemptKey is the gate.yaml key of the packages whose time budget is their own.
+const PackageBudgetExemptKey = "package_budget_exempt"
+
+// PackageBudgetExemptKeyName returns the full name of the gate.yaml key of the packages whose time budget is their own.
+func PackageBudgetExemptKeyName() string {
+	return keyName(PackageBudgetExemptKey)
 }
 
 // FarmConfig is the gate.yaml farm mapping; its zero value sends no run to a farm.
@@ -172,20 +203,22 @@ type buildFile struct {
 // A gate.tier_parallel entry is a node because a scalar --set writes it as a string.
 // A gate.gates entry is a node so decodeGates names the key a bad entry sits under.
 type configFile struct {
-	Slots              int                  `yaml:"slots"`
-	BusyQuitSec        int                  `yaml:"busy_quit_sec"`
-	MemoryQuitMB       int                  `yaml:"memory_quit_mb"`
-	FixerTimeoutMin    int                  `yaml:"fixer_timeout_min"`
-	PlanTier0BudgetSec int                  `yaml:"plan_tier0_budget_sec"`
-	Tiers              map[string]tierFile  `yaml:"tiers"`
-	Gates              map[string]yaml.Node `yaml:"gates"`
-	Scoper             string               `yaml:"scoper"`
-	RefuseRaw          []string             `yaml:"refuse_raw"`
-	TierParallel       map[string]yaml.Node `yaml:"tier_parallel"`
-	Build              buildFile            `yaml:"build"`
-	InertPaths         []string             `yaml:"inert_paths"`
-	Risk               RiskConfig           `yaml:"risk"`
-	Farm               farmFile             `yaml:"farm"`
+	Slots              int                   `yaml:"slots"`
+	BusyQuitSec        int                   `yaml:"busy_quit_sec"`
+	MemoryQuitMB       int                   `yaml:"memory_quit_mb"`
+	FixerTimeoutMin    int                   `yaml:"fixer_timeout_min"`
+	PlanTier0BudgetSec int                   `yaml:"plan_tier0_budget_sec"`
+	PackageBudgetSec   int                   `yaml:"package_budget_sec"`
+	PackageBudget      []budgetExemptionFile `yaml:"package_budget_exempt"`
+	Tiers              map[string]tierFile   `yaml:"tiers"`
+	Gates              map[string]yaml.Node  `yaml:"gates"`
+	Scoper             string                `yaml:"scoper"`
+	RefuseRaw          []string              `yaml:"refuse_raw"`
+	TierParallel       map[string]yaml.Node  `yaml:"tier_parallel"`
+	Build              buildFile             `yaml:"build"`
+	InertPaths         []string              `yaml:"inert_paths"`
+	Risk               RiskConfig            `yaml:"risk"`
+	Farm               farmFile              `yaml:"farm"`
 }
 
 // ErrConfigAbsent is LoadConfig's error for a layer stack whose hub gate.yaml is missing.
@@ -209,6 +242,7 @@ func ConfigPerNameMaps() []string {
 // `gate.slots`, `gate.tier_parallel`, `gate.farm.listen` and `gate.farm.tier_parallel` take a machine override,
 // and every key stays closed to the local layer.
 // `gate.farm.enabled` and `gate.farm.packages` are guard keys, so only the hub file sets them.
+// So are `gate.package_budget_sec` and `gate.package_budget_exempt`, so no run's agent lifts its own package's budget.
 // `gate.fixer_timeout_min` and `gate.memory_quit_mb` are cross-pair like `gate.busy_quit_sec`;
 // a gate key's `fixer` sits inside `gate.gates`, a guard key.
 // `gate.tiers` and `gate.build` run any shell command in a task worktree, so they are executable.
@@ -237,6 +271,8 @@ func ConfigSpec() configengine.Spec {
 			"memory_quit_mb":        configengine.CategoryCrossPair,
 			"fixer_timeout_min":     configengine.CategoryCrossPair,
 			"plan_tier0_budget_sec": configengine.CategoryGuard,
+			PackageBudgetSecKey:     configengine.CategoryGuard,
+			PackageBudgetExemptKey:  configengine.CategoryGuard,
 			"tiers":                 configengine.CategoryExecutable,
 			"gates":                 configengine.CategoryGuard,
 			"scoper":                configengine.CategoryGuard,
@@ -411,6 +447,13 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	if file.FixerTimeoutMin < 1 {
 		return Config{}, fmt.Errorf("config key %q: %d; want at least 1", keyName("fixer_timeout_min"), file.FixerTimeoutMin)
 	}
+	if file.PackageBudgetSec < 0 {
+		return Config{}, fmt.Errorf("config key %q: %d; want at least 0", keyName(PackageBudgetSecKey), file.PackageBudgetSec)
+	}
+	exempt, err := decodeBudgetExemptions(file.PackageBudget, file.PackageBudgetSec)
+	if err != nil {
+		return Config{}, err
+	}
 	tiers, err := decodeTiers(file.Tiers)
 	if err != nil {
 		return Config{}, err
@@ -449,20 +492,52 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 		Farm: FarmConfig{
 			Enabled: file.Farm.Enabled, Listen: file.Farm.Listen, Packages: file.Farm.Packages, TierParallel: farmParallel,
 		},
-		Slots:              file.Slots,
-		BusyQuitSec:        file.BusyQuitSec,
-		MemoryQuitMB:       file.MemoryQuitMB,
-		FixerTimeoutMin:    file.FixerTimeoutMin,
-		PlanTier0BudgetSec: file.PlanTier0BudgetSec,
-		Tiers:              tiers,
-		Gates:              gates,
-		Scoper:             file.Scoper,
-		RefuseRaw:          file.RefuseRaw,
-		TierParallel:       tierParallel,
-		Build:              build,
-		InertPaths:         file.InertPaths,
-		Risk:               file.Risk,
+		Slots:               file.Slots,
+		BusyQuitSec:         file.BusyQuitSec,
+		MemoryQuitMB:        file.MemoryQuitMB,
+		FixerTimeoutMin:     file.FixerTimeoutMin,
+		PlanTier0BudgetSec:  file.PlanTier0BudgetSec,
+		PackageBudgetSec:    file.PackageBudgetSec,
+		PackageBudgetExempt: exempt,
+		Tiers:               tiers,
+		Gates:               gates,
+		Scoper:              file.Scoper,
+		RefuseRaw:           file.RefuseRaw,
+		TierParallel:        tierParallel,
+		Build:               build,
+		InertPaths:          file.InertPaths,
+		Risk:                file.Risk,
 	}, nil
+}
+
+// decodeBudgetExemptions reads the gate.package_budget_exempt entries against the default budget defaultSec.
+// It refuses an entry that names no package, a budget that is no integer of at least 0 and a package listed twice.
+// An entry whose budget is not above defaultSec is dropped with a warning that it can go,
+// so a raised default never stops the gate.
+func decodeBudgetExemptions(entries []budgetExemptionFile, defaultSec int) ([]BudgetExemption, error) {
+	key := keyName(PackageBudgetExemptKey)
+	var exempt []BudgetExemption
+	seen := map[string]bool{}
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.Package) == "" {
+			return nil, fmt.Errorf("config key %q: an entry names no package; want entries such as {package: example.com/m/p, budget_sec: 300}", key)
+		}
+		budget, err := strconv.Atoi(entry.BudgetSec.Value)
+		if entry.BudgetSec.Kind != yaml.ScalarNode || err != nil || budget < 0 {
+			return nil, fmt.Errorf("config key %q: package %q has budget_sec %q; want an integer of at least 0", key, entry.Package, entry.BudgetSec.Value)
+		}
+		if seen[entry.Package] {
+			return nil, fmt.Errorf("config key %q: package %q is listed twice; want one entry per package", key, entry.Package)
+		}
+		seen[entry.Package] = true
+		if budget <= defaultSec {
+			logger.Warn("gate config: a "+key+" entry's budget is not above "+keyName(PackageBudgetSecKey)+", so the entry is ignored and can go",
+				"package", entry.Package, "budget_sec", budget, "default_sec", defaultSec)
+			continue
+		}
+		exempt = append(exempt, BudgetExemption{Package: entry.Package, BudgetSec: budget})
+	}
+	return exempt, nil
 }
 
 // decodeFarmTierParallel reads the gate.farm.tier_parallel entries:

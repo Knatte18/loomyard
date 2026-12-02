@@ -69,6 +69,9 @@ type counter interface {
 	// Launches returns, per package whose test binary ran, its launch and elapsed seconds.
 	// They are in the order the packages started; the result is nil for a counter that does not read packages.
 	Launches() []gateslot.PackageLaunch
+	// PackageTimes returns, per package the events named, its measured time summed over every command the counter read.
+	// It is nil for a counter that does not read packages.
+	PackageTimes() map[string]packageTime
 	// Failures returns the failures so far in the order they failed:
 	// the failed tests, leaves only, and the failed packages no failed test of theirs explains.
 	// It is nil for a counter that does not read tests.
@@ -213,6 +216,12 @@ type goJSONCounter struct {
 	failures []runFailure
 	// unparsed holds the first non-empty lines that were no JSON event.
 	unparsed []string
+	// times holds the measured time of each package any event named.
+	times map[string]*packageTime
+	// cachedRun holds the packages whose output since their latest start event said the test cache answered them.
+	cachedRun map[string]bool
+	// pendingTests holds, per package, the top-level test times since its latest start event, until its closing event.
+	pendingTests map[string]map[string]float64
 }
 
 // testKey names one test of one package.
@@ -282,6 +291,70 @@ func (c *goJSONCounter) Launches() []gateslot.PackageLaunch {
 		launches = append(launches, gateslot.PackageLaunch{Package: name, LaunchSeconds: timing.gapSeconds, ElapsedSeconds: timing.elapsedSeconds})
 	}
 	return launches
+}
+
+// PackageTimes returns a copy of the measured time of each package any event named.
+func (c *goJSONCounter) PackageTimes() map[string]packageTime {
+	c.lines.mu.Lock()
+	defer c.lines.mu.Unlock()
+	if c.times == nil {
+		return nil
+	}
+	times := make(map[string]packageTime, len(c.times))
+	for pkg, timing := range c.times {
+		copied := *timing
+		copied.tests = maps.Clone(timing.tests)
+		times[pkg] = copied
+	}
+	return times
+}
+
+// observeBudget folds event into the measured time of its package.
+// A package's closing pass marks it measured and adds its elapsed time, the test binary's run time.
+// A package whose output since its latest start event said `(cached)` adds no time and stays unmeasured.
+// A closing fail marks the package failed.
+// A top-level test's pass is held until its package closes, since `(cached)` follows the replayed passes.
+// A closing pass outside a cached result adds the held times to the package's tests; a cached or failed close drops them.
+func (c *goJSONCounter) observeBudget(event goTestEvent) {
+	if event.Package == "" {
+		return
+	}
+	if c.times == nil {
+		c.times, c.cachedRun, c.pendingTests = map[string]*packageTime{}, map[string]bool{}, map[string]map[string]float64{}
+	}
+	timing := c.times[event.Package]
+	if timing == nil {
+		timing = &packageTime{}
+		c.times[event.Package] = timing
+	}
+	cached := c.cachedRun[event.Package]
+	switch {
+	case event.Test == "" && event.Action == "start":
+		c.cachedRun[event.Package] = false
+		delete(c.pendingTests, event.Package)
+	case event.Test == "" && event.Action == "output" && strings.Contains(event.Output, "(cached)"):
+		c.cachedRun[event.Package] = true
+	case event.Test == "" && event.Action == "pass":
+		if !cached {
+			timing.seconds += event.Elapsed
+			timing.measured = true
+			if timing.tests == nil {
+				timing.tests = map[string]float64{}
+			}
+			for test, seconds := range c.pendingTests[event.Package] {
+				timing.tests[test] += seconds
+			}
+		}
+		delete(c.pendingTests, event.Package)
+	case event.Test == "" && event.Action == "fail":
+		timing.failed = true
+		delete(c.pendingTests, event.Package)
+	case event.Test != "" && event.Action == "pass" && !strings.Contains(event.Test, "/"):
+		if c.pendingTests[event.Package] == nil {
+			c.pendingTests[event.Package] = map[string]float64{}
+		}
+		c.pendingTests[event.Package][event.Test] += event.Elapsed
+	}
 }
 
 // Failures returns the failures, leaving out a test with a failed subtest in the same package.
@@ -461,6 +534,7 @@ func (c *goJSONCounter) handle(line []byte, terminated bool) error {
 	}
 	c.observePackage(event)
 	c.observePackageOutcome(event)
+	c.observeBudget(event)
 	if event.Package != "" {
 		if c.testsRun == nil {
 			c.testsRun = map[string]int{}
@@ -560,6 +634,9 @@ func (c *vstestCounter) TestsRun() map[string]int { return nil }
 
 // Launches returns nil: a VSTest run reports no per-package launch timing.
 func (c *vstestCounter) Launches() []gateslot.PackageLaunch { return nil }
+
+// PackageTimes returns nil: a VSTest run reports no per-package time.
+func (c *vstestCounter) PackageTimes() map[string]packageTime { return nil }
 
 // Failures returns a copy of the failed tests read so far.
 // Each keeps the first failureKeptLines lines of its block, section headings left out, and counts the rest.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -40,6 +41,7 @@ A partly carried tier ran only what no earlier pass covered; it counts in partly
 The build step's records count apart, in build_runs and build_seconds, and add nothing to tier_runs or wall_seconds.
 A record written after its call was cancelled counts apart, in abandoned_runs, abandoned_wait_seconds and abandoned_wall_seconds, and adds nothing to the other totals, the build step's included.
 A record from before --gate has no key and groups under its tier list and scope form, such as "tiers 0,1 all".
+After the rows, droppable_exemptions lists each package whose gate.package_budget_exempt entry can go: a finalize call over the whole tree measured it within gate.package_budget_sec, and the list gives the newest such time.
 --slug keeps one slug's records, and --since YYYY-MM-DD drops the records started before that day.
 It takes no slot and changes nothing.`,
 		Args: cobra.NoArgs,
@@ -146,11 +148,19 @@ func recordLabel(record gateslot.RunRecord) string {
 // A row also carries the summed slot wait and wall time in seconds.
 // It carries the build step's runs and seconds and the records of cancelled calls too, each counted apart;
 // when a record holds a launch list, the row adds the launch time and its share of the packages' summed time.
+// After the rows, droppable_exemptions lists each package whose exemption a kept record noticed can go.
+// It is sorted by package, with each one's newest such measurement.
 func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since time.Time, caller string) int {
 	var groups []*reportGroup
+	droppable := map[string]droppableExemption{}
 	for _, record := range records {
 		if (slug != "" && record.Slug != slug) || record.Start.Before(since) {
 			continue
+		}
+		for _, notice := range record.BudgetNotices {
+			if kept, seen := droppable[notice.Package]; notice.Kind == gateslot.BudgetNoticeDroppable && (!seen || record.Start.After(kept.measured)) {
+				droppable[notice.Package] = droppableExemption{notice: notice, measured: record.Start}
+			}
 		}
 		label, host := recordLabel(record), record.HostOr(caller)
 		index := slices.IndexFunc(groups, func(group *reportGroup) bool {
@@ -219,5 +229,20 @@ func runReport(out io.Writer, records []gateslot.RunRecord, slug string, since t
 		}
 		rows[i] = row
 	}
-	return output.Ok(out, map[string]any{"rows": rows})
+	exemptions := make([]map[string]any, 0, len(droppable))
+	for _, pkg := range slices.Sorted(maps.Keys(droppable)) {
+		kept := droppable[pkg]
+		exemptions = append(exemptions, map[string]any{
+			"package": pkg, "budget_sec": kept.notice.BudgetSec, "seconds": kept.notice.Seconds,
+			"host": kept.notice.Host, "measured": kept.measured.Format(time.RFC3339),
+		})
+	}
+	return output.Ok(out, map[string]any{"rows": rows, "droppable_exemptions": exemptions})
+}
+
+// droppableExemption is the newest measurement of an exempt package that ran within the default budget.
+type droppableExemption struct {
+	notice gateslot.BudgetNotice
+	// measured is when the run that measured it started.
+	measured time.Time
 }

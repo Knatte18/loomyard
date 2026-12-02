@@ -4,6 +4,7 @@
 package gateslot
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,8 @@ func TestWatchdogLine(t *testing.T) {
 		{"the line beside a failed test", FailedRunsPrefix + "tier0 (exit 1)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\n", "example.com/m/a", true, true},
 		{"a line naming neither word reads as standing", "budget findings: example.com/m/a; way forward: cut the tests\n", "example.com/m/a", true, true},
 		{"a log with no budget line", crashLine + "\n", "", false, false},
+		{"the rendered line names each package once, sorted", BudgetLine([]string{"example.com/m/b", "example.com/m/a", "example.com/m/b"}, false) + "\n", "example.com/m/a, example.com/m/b", false, true},
+		{"the rendered line beside another failure", "--- FAIL: TestA (0.00s)\n" + BudgetLine([]string{"example.com/m/a"}, true), "example.com/m/a", true, true},
 	}
 	for _, tt := range budgetTests {
 		t.Run("Budget_"+tt.name, func(t *testing.T) {
@@ -114,7 +117,24 @@ func TestWatchdogLine(t *testing.T) {
 		})
 	}
 
-	withBudget := "--- FAIL: TestA (0.00s)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\r\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
+	findingLine := BudgetFindingLine("tier0", BudgetFinding{
+		Package: "example.com/m/a", BudgetSec: 60, FirstSeconds: 75, FirstHost: "neve", RerunVoid: "its test runner crashed",
+		SlowestTests: []TestTime{{Test: "TestSlow", Seconds: 70}},
+	})
+	// The finding is one of its run's cause lines, so the failed-test readers a flaky rerun uses must name none of its tests.
+	report := FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  " + findingLine + "\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
+	if got := NamedFailedTests(report); got != nil {
+		t.Errorf("NamedFailedTests(report with a finding) = %+v; want none", got)
+	}
+	if got, ok := FailedTests(report); ok {
+		t.Errorf("FailedTests(report with a finding) = %+v, true; want false", got)
+	}
+	mixed := FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  example.com/m/a TestA:\n  " + findingLine + "\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
+	wantMixed := []FailedTest{{Tier: 0, Package: "example.com/m/a", Test: "TestA"}}
+	if got, ok := FailedTests(mixed); !ok || !slices.Equal(got, wantMixed) {
+		t.Errorf("FailedTests(report with a failed test and a finding) = %+v, %v; want %+v, true", got, ok, wantMixed)
+	}
+	withBudget := "--- FAIL: TestA (0.00s)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\r\n" + "  " + findingLine + "\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
 	if got, want := WithoutBudgetLines(withBudget), "--- FAIL: TestA (0.00s)\n"+FailedRunsPrefix+"tier0 (exit 1)\n"; got != want {
 		t.Errorf("WithoutBudgetLines() = %q; want %q", got, want)
 	}

@@ -78,6 +78,10 @@ type tierResult struct {
 	// rerunWait is the slot wait of a rerun that took local slots of its own after a farm attempt.
 	// It is zero for any other result.
 	rerunWait slotWait
+	// packageTimes holds the measured time of each package the run's counter read; nil for a counter that reads none.
+	packageTimes map[string]packageTime
+	// budgetOnly is set when the run's only failure is a budget finding.
+	budgetOnly bool
 }
 
 // needsPrebuiltLym reports whether run's tier asks for a prebuilt `lym` and a test the run executes may use it.
@@ -480,7 +484,7 @@ func finishTierRun(run tierRun, request testRequest, counter counter, end tierEn
 		record: record, log: logBuffer.Bytes(), trimpathNote: end.trimpathNote,
 		processCapped: stops.ProcessCap != "", memoryStopped: len(stops.MemoryLines()) > 0,
 		slicePressure: stops.SlicePressureOnly() && record.Failed == 0 && !failedBeyondKills(failures),
-		failures:      failures, causes: causes, unparsed: counter.Unparsed(),
+		failures:      failures, causes: causes, unparsed: counter.Unparsed(), packageTimes: counter.PackageTimes(),
 	}
 }
 
@@ -950,13 +954,7 @@ func emptyTierFailure(run tierRun, root string, ran map[string]int, args []strin
 	if len(ran) == 0 || slices.ContainsFunc(args, isFilterFlag) {
 		return ""
 	}
-	modules := map[string]string{}
-	for _, invocation := range run.invocations {
-		dir := resolveRunDir(root, invocation.dir)
-		if path := modulePathOf(dir); path != "" {
-			modules[path] = dir
-		}
-	}
+	modules := runModules(run, root)
 
 	tag := tierName(run.number)
 	tagged := build.Default
@@ -1009,20 +1007,39 @@ func modulePathOf(dir string) string {
 	return ""
 }
 
-// packageDir returns the directory of the package with import path pkg, looked up in modules.
+// runModules returns the modules run's invocations run in: each module path, its go.mod's, mapped to its directory.
+// root is the worktree root the invocation directories resolve against; a directory with no readable go.mod is left out.
+func runModules(run tierRun, root string) map[string]string {
+	modules := map[string]string{}
+	for _, invocation := range run.invocations {
+		dir := resolveRunDir(root, invocation.dir)
+		if path := modulePathOf(dir); path != "" {
+			modules[path] = dir
+		}
+	}
+	return modules
+}
+
+// moduleOf returns the module path of modules that holds the package with import path pkg, or "" when none does.
 // modules maps module paths to directories, and the longest module path that prefixes pkg wins.
-// It returns "" when no module holds pkg.
-func packageDir(modules map[string]string, pkg string) string {
+func moduleOf(modules map[string]string, pkg string) string {
 	best := ""
 	for path := range modules {
 		if (pkg == path || strings.HasPrefix(pkg, path+"/")) && len(path) > len(best) {
 			best = path
 		}
 	}
-	if best == "" {
+	return best
+}
+
+// packageDir returns the directory of the package with import path pkg, looked up in modules as moduleOf does.
+// It returns "" when no module holds pkg.
+func packageDir(modules map[string]string, pkg string) string {
+	module := moduleOf(modules, pkg)
+	if module == "" {
 		return ""
 	}
-	return filepath.Join(modules[best], filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(pkg, best), "/")))
+	return filepath.Join(modules[module], filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(pkg, module), "/")))
 }
 
 // holdsTierTest reports whether a `_test.go` file in dir matches the build tags of tagged and declares a Test function.

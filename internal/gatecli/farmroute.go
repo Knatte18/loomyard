@@ -124,6 +124,8 @@ func ensureFarmListener(location *lymcwd.Location) error {
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
+// The budget re-run of an attempt whose verdict stands runs on this machine's slots too.
+// It does so because the farm lease ends with the attempt's run.
 func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
@@ -152,7 +154,11 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine
 		result.record.MemoryPressure = stoppedOnSlicePressure(result)
 	}
 	cause, signal, pressured := farmRerunCause(result)
-	if cause == "" || e.ctx.Err() != nil {
+	if cause == "" {
+		release()
+		return e.report(run, e.checkBudget(run, result, e.rerunOnOwnSlots), wait)
+	}
+	if e.ctx.Err() != nil {
 		return e.report(run, result, wait)
 	}
 
@@ -213,7 +219,7 @@ func (e *execution) rerunAfterFarm(run tierRun, wait slotWait, line, signal stri
 	retried.pressureStop = pressured && stoppedOnSlicePressure(retried)
 	retried.record.MemoryPressure = stoppedOnSlicePressure(retried)
 	retried.log = append([]byte(line+"\n"), retried.log...)
-	return e.report(run, retried, wait)
+	return e.report(run, e.checkBudget(run, retried, e.rerunInSlots(lease.InheritEnv(e.env))), wait)
 }
 
 // attempter returns the executor that runs the call's local attempts.

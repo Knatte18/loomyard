@@ -3,6 +3,12 @@ busy_quit_sec: 120  # seconds a Go test binary under lym gate test may keep a CP
 memory_quit_mb: 4096  # megabytes a Go test binary that lym gate test runs may hold, with every process it starts, before the memory guard kills them all and names its package; the guard also kills the largest test binary of 1024 MB or more once the memory limit lym sits under has less than a tenth left; 0 turns the guard off
 fixer_timeout_min: 30  # minutes a cold gate fixer may run before the call that spawned it stops waiting; it bounds the card gate's fixer and the row gate fixers, and webster's fix-verify keeps webster.recovery_timeout_min
 plan_tier0_budget_sec: 60  # seconds a plan's new and changed tier0 tests may add to one tier0 run; the planner states each card's estimate in its test Intent and the plan review flags a plan past it; 0 sets no budget
+package_budget_sec: 60  # seconds one Go test package may run in one tier run of lym gate test, its test binaries' run times summed over the run's go test commands, builds and cached results left out; a package the change touches that runs over its budget runs once more alone with the test cache off, and fails the call when that run is over too; one the change does not touch gets a notice; 0 turns the check off
+
+# Go test packages whose budget is their own, each {package: <import path as go test -json names it>, budget_sec: <seconds>}; the list is written whole as one flow sequence, such as lym config gate --set 'package_budget_exempt=[{package: example.com/m/slow, budget_sec: 300}]'.
+# An entry is a ceiling, not a lift: the package still fails past its own budget, so it cannot grow while it waits for its tests to be cut.
+# An entry whose budget is not above package_budget_sec is ignored, with a load warning that it can go; a Finalize call over the whole tree notices an exempt package that ran within package_budget_sec, and lym gate report lists those exemptions.
+package_budget_exempt: []
 
 # The hub's test tiers, keyed tier0, tier1, and so on; the template declares none.
 # A tier is written whole with one flow mapping: lym config gate --set 'tiers.tier0={command: "go test -json {targets} {args}", all_targets: ./..., timeout_min: 60, counter: go-json}'

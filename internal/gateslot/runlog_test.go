@@ -38,6 +38,12 @@ func TestWriteRunRecord(t *testing.T) {
 			Failures: []TestFailure{{Package: "example.com/p", Test: "TestA/sub", FirstLine: "a_test.go:12: got 1; want 2"}, {Package: "example.com/q", Test: "TestB"}},
 			CallID:   "1700000000000000000-4242", Abandoned: true,
 			Host: "septim", TransferSec: 1.5,
+			BudgetFindings: []BudgetFinding{{
+				Package: "example.com/p", BudgetSec: 60, FirstSeconds: 75, FirstHost: "septim", RerunSeconds: 70, RerunHost: "neve",
+				SlowestTests: []TestTime{{Test: "TestSlow", Seconds: 68}},
+			}},
+			BudgetNotices: []BudgetNotice{{Package: "example.com/q", Kind: BudgetNoticeDroppable, Seconds: 5, Host: "septim", BudgetSec: 300, Exempt: true}},
+			BudgetRerun:   []PackageLaunch{{Package: "example.com/p", LaunchSeconds: 0.2, ElapsedSeconds: 70}},
 		}
 		path, err := WriteRunRecord(dir, want, []byte("FAIL\n"), now)
 		if err != nil {

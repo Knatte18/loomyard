@@ -1,5 +1,6 @@
 // runlog.go writes the diagnostic record and log of each tier run under the gate directory.
 // It also renders and finds the timeout, runner crash, memory pressure, budget and tier summary lines of a log.
+// It renders the line of one package's budget finding too.
 
 package gateslot
 
@@ -137,6 +138,67 @@ type RunRecord struct {
 	// a runner crash, a resource shortage or a stop for a memory limit other load filled.
 	// The first run has its own record.
 	Rerun bool `json:"rerun,omitempty"`
+	// BudgetFindings lists the Go test packages the run fails for running over their time budget, sorted by package.
+	BudgetFindings []BudgetFinding `json:"budget_findings,omitempty"`
+	// BudgetNotices lists the packages whose time the run reports without failing on it, sorted by package.
+	BudgetNotices []BudgetNotice `json:"budget_notices,omitempty"`
+	// BudgetRerun lists the launches of the run's budget re-run of the touched packages over their budget.
+	// The re-run writes no record of its own, and its launches are never in Launches.
+	BudgetRerun []PackageLaunch `json:"budget_rerun,omitempty"`
+}
+
+// BudgetFinding is one Go test package that ran over its time budget in a tier run and in that run's budget re-run.
+// A re-run that judged no time leaves the first run's time standing.
+type BudgetFinding struct {
+	Package string `json:"package"`
+	// BudgetSec is the budget the package was judged against.
+	BudgetSec int `json:"budget_sec"`
+	// Exempt says the budget is the package's own gate.package_budget_exempt entry rather than the default.
+	Exempt bool `json:"exempt,omitempty"`
+	// FirstSeconds is the package's time in the tier run, and FirstHost the machine it ran on.
+	FirstSeconds float64 `json:"first_seconds"`
+	FirstHost    string  `json:"first_host"`
+	// RerunSeconds is the package's time in the re-run, and RerunHost the machine it ran on; unset when RerunVoid is set.
+	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
+	RerunHost    string  `json:"rerun_host,omitempty"`
+	// RerunVoid says why the re-run judged no time of the package, such as a kill or a failed test; empty when it did.
+	RerunVoid string `json:"rerun_void,omitempty"`
+	// SlowestTests are the slowest top-level tests of the measurement whose time counted, slowest first.
+	SlowestTests []TestTime `json:"slowest_tests,omitempty"`
+}
+
+// TestTime is one top-level test's elapsed time in a tier run.
+type TestTime struct {
+	Test    string  `json:"test"`
+	Seconds float64 `json:"seconds"`
+}
+
+// The kinds of a BudgetNotice.
+const (
+	// BudgetNoticeUntouched is a package over its budget that the change under test touches no file of, so it passes.
+	BudgetNoticeUntouched = "untouched"
+	// BudgetNoticeRerunUnder is a touched package over its budget whose re-run came in within it, so it passes.
+	BudgetNoticeRerunUnder = "rerun-under"
+	// BudgetNoticeDroppable is an exempt package a whole Finalize call measured within the default budget,
+	// so its exemption can go.
+	BudgetNoticeDroppable = "droppable"
+)
+
+// BudgetNotice is one Go test package whose time a tier run reports without failing on it.
+type BudgetNotice struct {
+	Package string `json:"package"`
+	// Kind is BudgetNoticeUntouched, BudgetNoticeRerunUnder or BudgetNoticeDroppable.
+	Kind string `json:"kind"`
+	// Seconds is the package's time in the tier run, and Host the machine it ran on.
+	Seconds float64 `json:"seconds"`
+	Host    string  `json:"host"`
+	// RerunSeconds and RerunHost are its time in the budget re-run and that machine, set for BudgetNoticeRerunUnder alone.
+	RerunSeconds float64 `json:"rerun_seconds,omitempty"`
+	RerunHost    string  `json:"rerun_host,omitempty"`
+	// BudgetSec is the budget the package was judged against, its exemption's for BudgetNoticeDroppable.
+	BudgetSec int `json:"budget_sec"`
+	// Exempt says BudgetSec is the package's own gate.package_budget_exempt entry.
+	Exempt bool `json:"exempt,omitempty"`
 }
 
 // SlotWaitSeconds returns how long the run waited for its gate slots.
@@ -422,6 +484,58 @@ const budgetOthersClause = " other failures: "
 // budgetOthersNone is the second clause's word when no other failure stands beside the findings.
 const budgetOthersNone = "none"
 
+// budgetOthersStand is the second clause's word when another failure stands beside the findings.
+const budgetOthersStand = "stand"
+
+// budgetFindingPrefix opens the line of one package's budget finding.
+const budgetFindingPrefix = "gate test: budget finding: "
+
+// budgetWayForward is the way forward of a budget finding and of the budget line.
+// It names no exemption, since a run's agent cannot write one.
+const budgetWayForward = "cut each over-budget package's tests to fewer, broader ones, as PATTERN-test-speed asks, until it runs within its time budget"
+
+// BudgetLine renders the budget line a gate call prints for a result holding a budget finding.
+// packages are the import paths of the packages over their budget, which the line names sorted and once each.
+// othersStand says another failure stands beside the findings, such as a failed test, build or lint step.
+func BudgetLine(packages []string, othersStand bool) string {
+	others := budgetOthersNone
+	if othersStand {
+		others = budgetOthersStand
+	}
+	named := slices.Compact(slices.Sorted(slices.Values(packages)))
+	return fmt.Sprintf("%s%s;%s%s; way forward: %s", budgetFindingsPrefix, strings.Join(named, ", "), budgetOthersClause, others, budgetWayForward)
+}
+
+// BudgetFindingLine renders the line of finding in the tier or guard run labelled run.
+// It names the package, each measured time with its host, the budget and the slowest tests of the time that counted.
+// It never ends with a colon, so no failure report reader takes it for a failed test.
+func BudgetFindingLine(run string, finding BudgetFinding) string {
+	took := fmt.Sprintf("%s took %.1fs on %s", finding.Package, finding.FirstSeconds, finding.FirstHost)
+	if finding.RerunVoid != "" {
+		took += fmt.Sprintf(" and its re-run judged no time, since %s, so that time stands", finding.RerunVoid)
+	} else {
+		took += fmt.Sprintf(" and %.1fs on %s in its re-run", finding.RerunSeconds, finding.RerunHost)
+	}
+	slowest := "no top-level test of it passed"
+	if len(finding.SlowestTests) > 0 {
+		tests := make([]string, len(finding.SlowestTests))
+		for i, test := range finding.SlowestTests {
+			tests[i] = fmt.Sprintf("%s %.1fs", test.Test, test.Seconds)
+		}
+		slowest = "slowest tests: " + strings.Join(tests, ", ")
+	}
+	return fmt.Sprintf("%s%s %s, over its budget of %ds, %s; %s; way forward: %s",
+		budgetFindingPrefix, run, took, finding.BudgetSec, budgetSource(finding.Exempt), slowest, budgetWayForward)
+}
+
+// budgetSource names where a budget comes from: the package's own exemption or the default.
+func budgetSource(exempt bool) string {
+	if exempt {
+		return "its exemption"
+	}
+	return "the default"
+}
+
 // FindBudgetFindings reads the first budget line in log.
 // A gate call prints it for every result holding a test package over its time budget, with or without other failures.
 // The line opens with budgetFindingsPrefix and names the over-budget packages' import paths joined by ", ".
@@ -443,11 +557,14 @@ func FindBudgetFindings(log string) (packages string, othersStand bool, ok bool)
 	return "", false, false
 }
 
-// WithoutBudgetLines returns log with every budget line left out.
+// WithoutBudgetLines returns log with every budget line and every budget finding's line left out.
+// That includes the indented ones of a failure report.
 // It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.
 func WithoutBudgetLines(log string) string {
 	lines := strings.SplitAfter(log, "\n")
-	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, budgetFindingsPrefix) })
+	lines = slices.DeleteFunc(lines, func(line string) bool {
+		return strings.HasPrefix(line, budgetFindingsPrefix) || strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix)
+	})
 	return strings.Join(lines, "")
 }
 
@@ -502,18 +619,22 @@ type FailedTest struct {
 // ok is false unless every failure of the report is a named test of a tier or guard run.
 // So a build, vet or lint step, a run that names no failed test and a failure outside any test give false.
 // So do a cause line such as a timeout, output no test event carried, a cut report and a log with no report.
+// A budget finding line names no failure and is passed over, so a run that also failed a test still gives that test.
 func FailedTests(log string) (failed []FailedTest, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
 	start := slices.Index(lines, FailureReportHeader)
 	if start < 0 {
 		return nil, false
 	}
-	tier, named := -1, 0
+	tier, named, budgetLines, namedTotal := -1, 0, 0, 0
 	for _, line := range lines[start+1:] {
 		if line == "" || strings.HasPrefix(line, failureReportEnd) {
 			break
 		}
 		switch {
+		case strings.HasPrefix(strings.TrimLeft(line, " "), budgetFindingPrefix):
+			// A budget finding is no failed test, and it leaves the run's failed tests as they are.
+			budgetLines++
 		case strings.HasPrefix(line, "    "):
 			// A failure's own output.
 		case strings.HasPrefix(line, "  "):
@@ -523,18 +644,19 @@ func FailedTests(log string) (failed []FailedTest, ok bool) {
 			}
 			test.Tier = tier
 			named++
+			namedTotal++
 			if !slices.Contains(failed, test) {
 				failed = append(failed, test)
 			}
 		default:
 			number, isRun := reportRunTier(line)
-			if !isRun || (tier >= 0 && named == 0) {
+			if !isRun || (tier >= 0 && named == 0 && budgetLines == 0) {
 				return nil, false
 			}
-			tier, named = number, 0
+			tier, named, budgetLines = number, 0, 0
 		}
 	}
-	if named == 0 {
+	if namedTotal == 0 || (named == 0 && budgetLines == 0) {
 		return nil, false
 	}
 	return failed, true
