@@ -35,6 +35,8 @@ type Board struct {
 	validateSlug func(slug string) error
 	// strandName is the writing session's agent name, which the write's task-creation check judges.
 	strandName string
+	// intakeListing reads the intake agent's record for an intake strand's board, nil for every other board.
+	intakeListing func() (IntakeListing, bool, error)
 	// expected is the entry revision the write section checks, nil for a board that expects none; Expecting sets it.
 	expected *expectedRevision
 }
@@ -46,17 +48,18 @@ func New(cfg Config) *Board {
 		now = time.Now
 	}
 	return &Board{
-		boardPath:    cfg.Path,
-		out:          cfg.Outputs(),
-		vocab:        cfg.Vocabulary(),
-		skipGit:      cfg.SkipGit,
-		skipPush:     cfg.SkipPush,
-		now:          now,
-		backoffSleep: cfg.BackoffSleep,
-		parentOf:     cfg.ParentOf,
-		pairExists:   cfg.PairExists,
-		validateSlug: cfg.ValidateSlug,
-		strandName:   cfg.StrandName,
+		boardPath:     cfg.Path,
+		out:           cfg.Outputs(),
+		vocab:         cfg.Vocabulary(),
+		skipGit:       cfg.SkipGit,
+		skipPush:      cfg.SkipPush,
+		now:           now,
+		backoffSleep:  cfg.BackoffSleep,
+		parentOf:      cfg.ParentOf,
+		pairExists:    cfg.PairExists,
+		validateSlug:  cfg.ValidateSlug,
+		strandName:    cfg.StrandName,
+		intakeListing: cfg.IntakeListing,
 	}
 }
 
@@ -85,6 +88,8 @@ func (b *Board) boardCriticalSection(fn func(store *Store) (any, error), afterSa
 // It stamps the release of each task the write releases and the entry dates.
 // It assigns the handles the mutation left missing or of another letter;
 // it refuses a net change to a run-held entry's scope and a run agent's new task.
+// It refuses an intake strand's net change its listing does not allow.
+// It marks what that strand writes when its listing holds outsider text.
 // It saves board.json and runs afterSave when non-nil.
 // It then moves or removes the decision record files of the entries the write renamed or removed;
 // it renders the outputs and starts the board's background pusher.
@@ -164,6 +169,13 @@ func (b *Board) boardCriticalSectionRollingBack(fn func(store *Store) (any, erro
 	stampReleases(loaded, store.tasks, now)
 	stampDates(loaded, store.tasks, now, promotedSlug)
 	assignHandles(store.tasks, store.vocab)
+	importedIssue := 0
+	if r, ok := result.(ImportResult); ok {
+		importedIssue = r.issue
+	}
+	if err := b.checkIntakeStrand(loaded, store, importedIssue, renamedFrom); err != nil {
+		return nil, err
+	}
 	// A returned entry was copied before the stamp, so it is read again to carry its dates and handle.
 	switch r := result.(type) {
 	case Task:

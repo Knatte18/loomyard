@@ -307,7 +307,8 @@ github.com/Knatte18/loomyard/
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
 ├── internal/boardserve/          the board's loopback server: the viewer page, the board's view projection, its live changes and the page's writes
-├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes
+├── internal/hubissues/           the GitHub issues of the hub's own repository that `lym board intake` lists, reads, comments on and closes, with each issue's trust verdict from its authors
+├── internal/intakeagent/         the intake agent, which takes the hub repository's open issues onto the board in its own window, and its record of the strand and the issues it works
 ├── internal/pullrequest/         the run's pull-request record and its GitHub calls, for PR-Review, Finalize and pair teardown
 ├── internal/prcli/               the pr CLI command (`lym pr review <number>`, a colleague's pull request in a review pair of its own; `lym pr remove <number>`, that pair's removal with no origin step)
 ├── internal/prreview/            the review pair: its pair over a pull request's head branch, its review agent and its record the dobby keeps it by
@@ -403,7 +404,7 @@ github.com/Knatte18/loomyard/
 ├── internal/gitexec/             shared git operations
 ├── internal/toolfloor/           the git and tmux version floor and its version-line parser, a stdlib-only leaf
 ├── internal/gitrepo/             typed Repo over one local git checkout: go-git for local reads, gitexec for remote-auth/mutation
-├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction — auth only, no per-operation wrappers
+├── internal/githubclient/        GitHub token resolution, caching, and authenticated *github.Client construction, and the token's own login — no other per-operation wrappers
 ├── internal/lock/                shared file locking
 ├── internal/lymtemp/             lym's per-user temp root in the system temp directory, one locked run directory per process and the sweep of dead owners' run directories, a leaf over the standard library and `internal/lock`
 ├── internal/gateslot/            the hub-wide pool of gate slots: file-lock slots, holder records, the inherited-slot environment and wait records
@@ -501,6 +502,9 @@ User-facing modules each get one `lym <module>` namespace:
   The hub's repository is the one its recorded binding names, else its origin remote,
   so only the loomyard hub's intake reads LoomYard's issues.
   Intake never goes through selfreport.
+  `lym board intake start` starts the intake agent, which triages every open issue in its own window.
+  The board bounds that agent's strand to its listing's four outcomes,
+  and marks `outsider_text` on an entry holding text from an issue an outsider wrote to.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Sketches first, and leaves out every section with no entry.

@@ -1,11 +1,13 @@
 // githubclient.go constructs the authenticated *github.Client this package hands to every consumer:
-// New and NewWithBaseURL, plus the request timeout they share.
+// New and NewWithBaseURL, plus the request timeout they share, and Login, the token's own login.
 // See doc.go for the package's full design record:
 // resolution chain, cache, authenticating transport, and the GitHub surface consumers need.
 
 package githubclient
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -53,4 +55,17 @@ func NewWithBaseURL(baseURL string, httpClient *http.Client) (*github.Client, er
 	client.BaseURL = u
 
 	return client, nil
+}
+
+// Login returns the login of the account client's token belongs to, read fresh from GitHub's authenticated-user endpoint.
+// A caller judges an author against it, so a response that names no login is an error.
+func Login(ctx context.Context, client *github.Client) (string, error) {
+	user, _, err := client.Users.Get(ctx, "")
+	if err != nil {
+		return "", err
+	}
+	if user.GetLogin() == "" {
+		return "", errors.New("githubclient: GitHub named no login for the token")
+	}
+	return user.GetLogin(), nil
 }

@@ -3,8 +3,10 @@
 //
 // # Scope
 //
-// The package exposes no per-operation wrapper methods, only auth and client construction.
+// The package exposes auth, client construction and one read, Login.
 // Consumers call go-github's typed API directly on the returned *github.Client.
+// Login returns the login of the account the token belongs to, the auth's own identity.
+// A consumer judges authors against it.
 //
 // # Token resolution order and the cache
 //

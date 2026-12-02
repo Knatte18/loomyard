@@ -480,8 +480,8 @@ an agent of yours only reads and answers within your turn's scope, such as a qui
 - A bug in a third repository is filed to that repository's own issues.
 - Design, features and hardening go to the board.
 - An issue of this hub's own repository reaches the board through intake, so no issue body enters your context.
-  Intake runs only when the operator asks:
-  never run `lym board intake` or start an intake fork on your own, at a wake, a landing or any other time.
+  Intake runs only when the operator asks, and then you run `lym board intake start` and no other `lym board intake` verb:
+  never start it on your own, at a wake, a landing or any other time.
 
 When you work around a lym bug by hand, file it in the same turn.
 The issue states what was seen, the workaround and the expected behaviour.

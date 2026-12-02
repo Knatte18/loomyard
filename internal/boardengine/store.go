@@ -629,6 +629,7 @@ type MergeStatusUpdate struct {
 // "record_body_sha256" is output only in the same way: a write that stores the entry's decision record stamps it.
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
+// "outsider_text" is output only too: an intake import, an intake strand's write and a merge set it.
 func UpsertPayloadKeys() (required, optional []string) {
 	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed"}
 }
@@ -1209,6 +1210,16 @@ func (s *Store) UpsertTasksBatch(tasks []map[string]any) error {
 	return nil
 }
 
+// anyOutsiderText reports whether an entry the store holds under one of slugs carries the outsider mark.
+func (s *Store) anyOutsiderText(slugs []string) bool {
+	for _, t := range s.tasks {
+		if t.OutsiderText && slices.Contains(slugs, t.Slug) {
+			return true
+		}
+	}
+	return false
+}
+
 // carriedIssues returns own followed by the issues of each removeSlugs entry, in removeSlugs order.
 // A number already present is not added again,
 // and a slug that matches nothing adds nothing.
@@ -1397,6 +1408,7 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 	// A removed entry the merge upserts again keeps its discussed flag and record stamp, as it keeps its record file.
 	removedEntry, upsertedAgain := s.GetTask(slugStr)
 	keepDiscussed := upsertedAgain && removedEntry.Discussed && slices.Contains(removeSlugs, slugStr)
+	outsider := s.anyOutsiderText(append([]string{slugStr}, removeSlugs...))
 
 	for _, slug := range removeSlugs {
 		s.removeEntry(slug, slug != slugStr)
@@ -1412,6 +1424,12 @@ func (s *Store) MergeTasks(removeSlugs []string, upsert map[string]any, setStatu
 		s.tasks[i].RecordBodySHA256 = removedEntry.RecordBodySHA256
 		upserted.Discussed = true
 		upserted.RecordBodySHA256 = removedEntry.RecordBodySHA256
+	}
+	// The kept entry holds every merged entry's text, so it carries the outsider mark when any of them did.
+	if outsider {
+		i, _ := s.index(upserted.Slug)
+		s.tasks[i].OutsiderText = true
+		upserted.OutsiderText = true
 	}
 	// It keeps its place in the release queue too.
 	// A queued entry with no release stamp is placed by its creation date, which the merge may move.

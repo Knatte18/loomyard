@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -417,10 +418,131 @@ func TestCalls_TokenNotResolvable(t *testing.T) {
 	_, getErr := repo.GetIssue(1)
 	_, commentsErr := repo.ListIssueComments(1)
 	closeErr := repo.CommentAndClose(1, "c", true)
+	_, readErr := repo.ReadIssue(1)
 
-	for name, err := range map[string]error{"ListOpenIssues": listErr, "GetIssue": getErr, "ListIssueComments": commentsErr, "CommentAndClose": closeErr} {
+	for name, err := range map[string]error{"ListOpenIssues": listErr, "GetIssue": getErr, "ListIssueComments": commentsErr, "CommentAndClose": closeErr, "ReadIssue": readErr} {
 		if !errors.Is(err, githubclient.ErrTokenUnresolvable) || !strings.Contains(err.Error(), "github token not resolvable") {
 			t.Errorf("%s() error = %v; want the token-not-resolvable error", name, err)
 		}
+	}
+}
+
+// trustServer serves the token's login, issues by number with their authors, and each issue's comments.
+// A login of "" answers the login read with a server error.
+type trustServer struct {
+	login string
+	// authors maps an issue number to its author, then each comment's author, oldest first.
+	authors map[int][]string
+}
+
+func (s trustServer) handle(w http.ResponseWriter, r *http.Request) {
+	user := func(login string) map[string]any {
+		if login == "" {
+			return nil
+		}
+		return map[string]any{"login": login}
+	}
+	if r.URL.Path == "/user" {
+		if s.login == "" {
+			http.Error(w, `{"message":"boom"}`, http.StatusInternalServerError)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(user(s.login))
+		return
+	}
+	issueJSON := func(number int) map[string]any {
+		authors := s.authors[number]
+		return map[string]any{"number": number, "title": fmt.Sprintf("Issue %d", number), "state": "open", "user": user(authors[0]), "comments": len(authors) - 1}
+	}
+	rest := strings.TrimPrefix(r.URL.Path, issuesPath)
+	if rest == "" {
+		views := []map[string]any{}
+		for number := 1; number <= len(s.authors); number++ {
+			views = append(views, issueJSON(number))
+		}
+		_ = json.NewEncoder(w).Encode(views)
+		return
+	}
+	numberText, isComments := strings.CutSuffix(strings.TrimPrefix(rest, "/"), "/comments")
+	var number int
+	_, _ = fmt.Sscan(numberText, &number)
+	if !isComments {
+		_ = json.NewEncoder(w).Encode(issueJSON(number))
+		return
+	}
+	comments := []map[string]any{}
+	for _, author := range s.authors[number][1:] {
+		comments = append(comments, map[string]any{"body": "c", "user": user(author)})
+	}
+	_ = json.NewEncoder(w).Encode(comments)
+}
+
+// TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin pins the trust verdict of one fresh read.
+// An issue is untrusted when its author or a comment's is not the token's login, or is not named;
+// a login that does not read fails the read.
+func TestReadIssue_JudgesEveryAuthorAgainstTheTokenLogin(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name          string
+		login         string
+		authors       []string
+		wantUntrusted bool
+		wantErr       bool
+	}{
+		{name: "AllByTheToken", login: "lym-bot", authors: []string{"lym-bot", "lym-bot"}},
+		{name: "OutsiderComment", login: "lym-bot", authors: []string{"lym-bot", "lym-bot", "stranger"}, wantUntrusted: true},
+		{name: "OutsiderAuthor", login: "lym-bot", authors: []string{"stranger"}, wantUntrusted: true},
+		{name: "UnnamedCommentAuthor", login: "lym-bot", authors: []string{"lym-bot", ""}, wantUntrusted: true},
+		{name: "LoginUnread", login: "", authors: []string{"lym-bot"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(trustServer{login: tt.login, authors: map[int][]string{1: tt.authors}}.handle))
+			t.Cleanup(server.Close)
+
+			got, err := newRepo(t, server).ReadIssue(1)
+
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("ReadIssue(1) = %+v; want an error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ReadIssue(1) error = %v; want nil", err)
+			}
+			if got.Untrusted != tt.wantUntrusted {
+				t.Errorf("ReadIssue(1).Untrusted = %v; want %v", got.Untrusted, tt.wantUntrusted)
+			}
+			if len(got.Comments) != len(tt.authors)-1 || got.Issue.Author != tt.authors[0] {
+				t.Errorf("ReadIssue(1) = %+v; want author %q and %d comments", got, tt.authors[0], len(tt.authors)-1)
+			}
+		})
+	}
+}
+
+// TestReadOpenIssues_JudgesEachIssueApart pins that a mixed listing carries each issue's own verdict.
+func TestReadOpenIssues_JudgesEachIssueApart(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(trustServer{login: "lym-bot", authors: map[int][]string{
+		1: {"lym-bot", "lym-bot"},
+		2: {"lym-bot", "stranger"},
+	}}.handle))
+	t.Cleanup(server.Close)
+
+	got, err := newRepo(t, server).ReadOpenIssues()
+	if err != nil {
+		t.Fatalf("ReadOpenIssues() error = %v; want nil", err)
+	}
+
+	verdicts := map[int]bool{}
+	for _, read := range got {
+		verdicts[read.Issue.Number] = read.Untrusted
+	}
+	if want := map[int]bool{1: false, 2: true}; !reflect.DeepEqual(verdicts, want) {
+		t.Errorf("ReadOpenIssues() verdicts = %v; want %v", verdicts, want)
 	}
 }

@@ -220,8 +220,13 @@ var replayFields = entrymerge.Table[Task]{
 		{Name: "record_body_sha256", Get: func(t Task) any { return t.RecordBodySHA256 }, Set: func(dst *Task, src Task) { dst.RecordBodySHA256 = src.RecordBodySHA256 }},
 		{Name: "beam_color", Get: func(t Task) any { return t.BeamColor }, Set: func(dst *Task, src Task) { dst.BeamColor = src.BeamColor }},
 		{Name: "released", Get: func(t Task) any { return t.Released }, Set: func(dst *Task, src Task) { dst.Released = src.Released }},
+		// The outsider mark is sticky: a side that set it wins, since no write clears it.
+		{Name: outsiderTextKey, Get: func(t Task) any { return t.OutsiderText }, Set: func(dst *Task, src Task) { dst.OutsiderText = dst.OutsiderText || src.OutsiderText }},
 	},
 }
+
+// outsiderTextKey is the board.json key of Task.OutsiderText.
+const outsiderTextKey = "outsider_text"
 
 // orEmpty returns values, or an empty slice for nil, so a nil and an empty slice compare equal.
 func orEmpty[T any](values []T) []T {
@@ -651,11 +656,19 @@ func (r *replayRun) refusedDependency(entry Task) (string, bool) {
 
 // addEntry appends commit's entry with a fresh id and no handle when origin holds no entry of its slug.
 // Where origin holds one, each field commit's entry carries differently is reported lost.
+// The outsider mark is no loss, since it is sticky and the commit's entry sets it on origin's.
 func (r *replayRun) addEntry(commit Task) {
-	if origin, _, held := r.originEntry(commit.Slug); held {
+	if origin, index, held := r.originEntry(commit.Slug); held {
 		for _, clash := range replayFields.AddClash(origin, commit) {
+			if clash.Field == outsiderTextKey {
+				continue
+			}
 			r.lostAdds[commit.Slug] = true
 			r.lost(clash.Entry, clash.Field, clash.Reason, clash.Local)
+		}
+		if commit.OutsiderText && !origin.OutsiderText {
+			r.store.tasks[index].OutsiderText = true
+			r.applied = true
 		}
 		return
 	}

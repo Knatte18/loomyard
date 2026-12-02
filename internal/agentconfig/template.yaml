@@ -20,6 +20,7 @@ skills:  # the skills each role lym starts loads in its first turn, in order, ke
   fix-review: [scribe:prose, scribe:code-quality, scribe:testing]
   friction: [scribe:prose]
   gate-fixer: [scribe:prose, scribe:code-quality, scribe:testing]
+  intake: [scribe:prose, ly:board]
   merge-fixer: [scribe:prose, scribe:code-quality, scribe:testing]
   orch: [scribe:prose, scribe:conversation, ly:board, board-policy]
   plan: [scribe:prose, scribe:testing]

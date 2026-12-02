@@ -44,6 +44,9 @@ type ImportRequest struct {
 	Brief  string
 	Labels []string
 	Into   string
+	// Untrusted marks the entry the import writes as holding outsider text.
+	// The caller judges it from the same read that fetched Issue, so the mark always covers the text written.
+	Untrusted bool
 }
 
 // ImportResult reports what an import did.
@@ -59,6 +62,8 @@ type ImportResult struct {
 	Dropped    []string
 	EmptyBody  bool
 	LocalPaths []string
+	// issue is the number of the issue the import wrote, which the write section judges an intake strand's import by.
+	issue int
 }
 
 // RecordingEntries returns the slugs of the entries whose issues list number, in board order.
@@ -145,8 +150,14 @@ func (s *Store) importIssue(req ImportRequest) (ImportResult, error) {
 	if err != nil {
 		return ImportResult{}, err
 	}
+	if req.Untrusted {
+		i, _ := s.index(res.Entry.Slug)
+		s.tasks[i].OutsiderText = true
+		res.Entry.OutsiderText = true
+	}
 	res.EmptyBody = issueBodyEmpty(issue)
 	res.LocalPaths = localPathsNamed(issue)
+	res.issue = issue.Number
 	return res, nil
 }
 

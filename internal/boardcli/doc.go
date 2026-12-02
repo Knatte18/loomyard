@@ -81,4 +81,11 @@
 // The intake verbs work on the hub's own GitHub repository, read through `internal/hubissues`.
 // The repository is resolved by `fabricengine.HubRepoURL`.
 // Only an intake verb resolves that repository, so every other verb works offline.
+// `intake import` judges the issue's authors from the read that fetched its text and passes the verdict to the board.
+// The board marks the entry `outsider_text`; a read that cannot judge them writes nothing.
+// `intake start` starts the intake agent through `internal/intakeagent` over every open issue no entry records.
+// It starts only on the prime's owner machine and never beside a live intake strand.
+// A session of the intake agent's role gets a board that reads the intake record as `boardengine.Config.IntakeListing`.
+// Its `intake list`, `import` and `close` take only issues of its listing,
+// and its reads write their trust verdicts into the record before any issue text prints or the board is written.
 package boardcli

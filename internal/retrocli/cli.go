@@ -6,6 +6,7 @@
 // It then releases the task, so the hub's dobby starts it as a darn run.
 // It runs from the hub's prime worktree only, in a repository that holds the retro's scripts.
 // The board write carries the caller's strand name, so a run's agent is refused a new task as on `lym board`.
+// The intake agent's strand is bounded to its listing, so it files no task through the verb.
 package retrocli
 
 import (
@@ -26,6 +27,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/reportcli"
@@ -242,6 +245,7 @@ func landedRuns(location *lymcwd.Location, since time.Time) ([]retroengine.Run, 
 
 // openBoard opens the hub's board with the caller's strand name,
 // so the board's guard judges a new task as it does on `lym board`.
+// An intake agent's strand also carries its listing, so the board bounds its writes as it does on `lym board`.
 func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	cfg, err := boardengine.LoadConfig(fabricengine.ConfigDirs(location), "board")
 	if err != nil {
@@ -250,5 +254,12 @@ func openBoard(location *lymcwd.Location) (*boardengine.Board, error) {
 	cfg.Path = fabriclayout.BoardDir(location.HubPath)
 	cfg = boardengine.ApplySkipEnv(cfg)
 	cfg.StrandName = os.Getenv(agentname.StrandNameEnv)
+	if intakeagent.IsStrand(cfg.StrandName) {
+		recordPath, err := hubgeom.IntakeRecordPath(location)
+		if err != nil {
+			return nil, err
+		}
+		cfg.IntakeListing = intakeagent.BoardListing(recordPath)
+	}
 	return boardengine.New(cfg), nil
 }

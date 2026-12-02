@@ -29,6 +29,10 @@ import (
 
 const fakeIssuesPath = "/repos/owner/hub-repo/issues"
 
+// fakeLogin is the login of the account the fake inbox's token belongs to.
+// It is the author of every issue and comment by default.
+const fakeLogin = "lym-bot"
+
 // fakeIssue is one issue the fake inbox serves.
 type fakeIssue struct {
 	number      int
@@ -40,6 +44,8 @@ type fakeIssue struct {
 	body *string
 	// thread holds the issue's comments, oldest first; each is dated 2026-01-02 plus its index in days.
 	thread []string
+	// threadAuthors holds the author of each comment of thread by index; a missing or empty one is fakeLogin.
+	threadAuthors []string
 	// failThread makes the comments endpoint answer with a server error.
 	failThread bool
 }
@@ -92,6 +98,7 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 		"labels":       labels,
 		"comments":     len(issue.thread),
 		"created_at":   "2026-01-02T03:04:05Z",
+		"user":         map[string]string{"login": fakeLogin},
 	}
 	if issue.pullRequest {
 		view["pull_request"] = map[string]any{"url": "https://example.test/pr"}
@@ -100,6 +107,10 @@ func (f *fakeInbox) issueJSON(issue fakeIssue) map[string]any {
 }
 
 func (f *fakeInbox) handle(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/user" {
+		_ = json.NewEncoder(w).Encode(map[string]string{"login": fakeLogin})
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, fakeIssuesPath)
 	switch {
 	case rest == "" && r.Method == http.MethodGet:
@@ -155,9 +166,14 @@ func (f *fakeInbox) serveComments(w http.ResponseWriter, r *http.Request, number
 	}
 	views := []map[string]any{}
 	for i := start; i < end; i++ {
+		author := fakeLogin
+		if i < len(issue.threadAuthors) && issue.threadAuthors[i] != "" {
+			author = issue.threadAuthors[i]
+		}
 		views = append(views, map[string]any{
 			"body":       issue.thread[i],
 			"created_at": fmt.Sprintf("2026-01-%02dT12:00:00Z", 2+i),
+			"user":       map[string]string{"login": author},
 		})
 	}
 	_ = json.NewEncoder(w).Encode(views)
@@ -316,7 +332,7 @@ func TestIntakeList_ExcludesPullRequestsRecordedAndClosedAcrossPages(t *testing.
 					return nil, tt.repoErr
 				}
 				return inbox.repo, nil
-			})
+			}, func() (intakeGeometry, error) { return intakeGeometry{}, errors.New("no prime in this test") })
 			var out bytes.Buffer
 			cmd.SetArgs(tt.args)
 			cmd.SetOut(&out)
@@ -411,7 +427,7 @@ func TestIntakeImport_NewNoteCommentsAndCloses(t *testing.T) {
 	b, path := newIntakeBoard(t)
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"from-inbox"}`)
+		return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"from-inbox"}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, envelope)
@@ -470,7 +486,7 @@ func TestIntakeImport_FlagsEvidenceGaps(t *testing.T) {
 			b, _ := newIntakeBoard(t)
 
 			code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-				return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"gap"}`)
+				return intakeImport(out, b, inbox.repo, `{"issue":7,"slug":"gap"}`, intakeCaller{})
 			})
 			if code != 0 {
 				t.Fatalf("exit %d: %v", code, envelope)
@@ -495,7 +511,7 @@ func TestIntakeImport_FoldIntoEntry(t *testing.T) {
 	}
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":8,"into":"target"}`)
+		return intakeImport(out, b, inbox.repo, `{"issue":8,"into":"target"}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, envelope)
@@ -537,7 +553,7 @@ func TestIntakeImport_RecordedIssueIsNoOp(t *testing.T) {
 	before := readBoard(t, path)
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":9,"slug":"again"}`)
+		return intakeImport(out, b, inbox.repo, `{"issue":9,"slug":"again"}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, envelope)
@@ -584,7 +600,7 @@ func TestIntakeImport_RefusedBeforeAnyWrite(t *testing.T) {
 			}
 			before := readBoard(t, path)
 
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeImport(out, b, inbox.repo, tc.payload) })
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeImport(out, b, inbox.repo, tc.payload, intakeCaller{}) })
 			if code != 1 || !strings.Contains(fmt.Sprint(envelope["error"]), tc.want) {
 				t.Fatalf("exit %d, envelope %v, want an error containing %q", code, envelope, tc.want)
 			}
@@ -606,7 +622,7 @@ func TestIntakeImport_CloseFailureReportsShortResultAndClosePayload(t *testing.T
 	b, path := newIntakeBoard(t)
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeImport(out, b, inbox.repo, `{"issue":16,"slug":"half-done"}`)
+		return intakeImport(out, b, inbox.repo, `{"issue":16,"slug":"half-done"}`, intakeCaller{})
 	})
 	if code != 1 || envelope["ok"] != false {
 		t.Fatalf("exit %d, envelope %v, want a failure", code, envelope)
@@ -657,7 +673,7 @@ func TestIntakeClose(t *testing.T) {
 			_, path := newIntakeBoard(t)
 			before := readBoard(t, path)
 
-			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeClose(out, inbox.repo, tc.payload) })
+			code, envelope := runHandler(t, func(out *bytes.Buffer) int { return intakeClose(out, inbox.repo, tc.payload, intakeCaller{}) })
 			if tc.want == "" {
 				if code != 0 {
 					t.Fatalf("exit %d: %v", code, envelope)
@@ -686,7 +702,7 @@ func TestIntakeClose_RecordedOpenIssue(t *testing.T) {
 	before := readBoard(t, path)
 
 	code, envelope := runHandler(t, func(out *bytes.Buffer) int {
-		return intakeClose(out, inbox.repo, `{"issue":30,"reason":"Imported into the board as `+"`has-it`"+`.","completed":true}`)
+		return intakeClose(out, inbox.repo, `{"issue":30,"reason":"Imported into the board as `+"`has-it`"+`.","completed":true}`, intakeCaller{})
 	})
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, envelope)

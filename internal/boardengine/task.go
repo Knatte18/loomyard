@@ -85,6 +85,10 @@ type Task struct {
 	// empty when no write has stamped it.
 	// Only a write that stores the record sets it, and a payload naming it is refused as an unknown field.
 	RecordBodySHA256 string `json:"record_body_sha256,omitempty"`
+	// OutsiderText marks an entry holding text from a GitHub issue whose author, or a commenter, is not the hub's own token.
+	// Only an intake import, an intake strand's write and a merge set it; no write clears it,
+	// and a payload naming it is refused as an unknown field.
+	OutsiderText bool `json:"outsider_text,omitempty"`
 
 	// Unknown holds the decoded entry's keys this binary does not know, each with its raw JSON value, nil when there are none.
 	// Encoding writes them back after the known fields in key order, and no step decodes a value into a Go type.

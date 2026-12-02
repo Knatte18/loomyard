@@ -237,6 +237,7 @@ Intake takes the GitHub issues of the hub's own repository onto the board, the o
 the repository the hub's recorded binding names, else its origin remote.
 It never reads the repository `selfreport` files LoomYard bugs to, unless that is the hub's own.
 Run intake only when the operator asks for it.
+The orch runs `lym board intake start`, which starts the intake agent, and only that agent runs `list --full`, `import` and `close`.
 Take each open issue onto the board, then close it:
 
 ```
@@ -260,6 +261,8 @@ lym board intake close '{"issue":15,"reason":"Already fixed by 6fa7f1740 on main
   the entry's import note then says the named files are deleted with their worktree, so do not search for them;
   only what the entry body quotes or attaches of them is available.
   A label `upsert` on a folded entry carries the entry's whole label list, since `labels` replaces it.
+  - From the intake agent's strand, `list`, `import` and `close` take only the strand's issues, a fold goes only into a note,
+    and a note split from a comment names its issue in `"issues"`.
 - `close` ends a noise issue with a stated `reason` and writes nothing to the board.
   An issue the main branch already fixed is closed with `"completed":true`, its `reason` naming the fixing commit.
 

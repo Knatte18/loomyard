@@ -45,12 +45,25 @@ type Issue struct {
 	PullRequest bool      `json:"pull_request"`
 	// Comments is the issue's comment count as GitHub reports it on the issue itself.
 	Comments int `json:"comments"`
+	// Author is the login of the account that opened the issue, empty when GitHub names none.
+	Author string `json:"author"`
 }
 
-// IssueComment is one comment on an issue, its author not recorded.
+// IssueComment is one comment on an issue.
 type IssueComment struct {
 	Body      string
 	CreatedAt time.Time
+	// Author is the login of the account that wrote the comment, empty when GitHub names none.
+	Author string
+}
+
+// IssueRead is one fresh read of an issue: the issue, its comments oldest first, and the trust verdict on them.
+type IssueRead struct {
+	Issue    Issue
+	Comments []IssueComment
+	// Untrusted reports whether the issue or a comment has an author other than the token's own login.
+	// An author GitHub does not name counts as other.
+	Untrusted bool
 }
 
 // Open returns the Repo of the GitHub repository remoteURL names, authenticated through githubclient.
@@ -136,13 +149,81 @@ func (r *Repo) ListIssueComments(number int) ([]IssueComment, error) {
 			return nil, r.classifyCallError("list issue comments", "github issue comment list failed", err)
 		}
 		for _, raw := range page {
-			comments = append(comments, IssueComment{Body: raw.GetBody(), CreatedAt: raw.GetCreatedAt().Time})
+			comments = append(comments, IssueComment{Body: raw.GetBody(), CreatedAt: raw.GetCreatedAt().Time, Author: raw.GetUser().GetLogin()})
 		}
 		if resp.NextPage == 0 {
 			return comments, nil
 		}
 		opts.ListOptions.Page = resp.NextPage
 	}
+}
+
+// TokenLogin returns the login of the account the repository's token belongs to, read fresh from GitHub.
+func (r *Repo) TokenLogin() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), r.perRequest)
+	defer cancel()
+	login, err := githubclient.Login(ctx, r.client)
+	if err != nil {
+		return "", r.classifyCallError("read the token's login", "github token login read failed", err)
+	}
+	return login, nil
+}
+
+// ReadIssue reads the issue numbered number and all its comments fresh.
+// It judges their authors against the token's login.
+// The login is read first, so the verdict covers every comment the read returns.
+func (r *Repo) ReadIssue(number int) (IssueRead, error) {
+	login, err := r.TokenLogin()
+	if err != nil {
+		return IssueRead{}, err
+	}
+	issue, err := r.GetIssue(number)
+	if err != nil {
+		return IssueRead{}, err
+	}
+	comments, err := r.ListIssueComments(number)
+	if err != nil {
+		return IssueRead{}, err
+	}
+	return IssueRead{Issue: issue, Comments: comments, Untrusted: untrusted(login, issue, comments)}, nil
+}
+
+// ReadOpenIssues reads every open issue with its comments fresh, pull requests excluded.
+// It judges each issue against the token's login.
+// Comments are fetched only for an issue GitHub counts comments on.
+func (r *Repo) ReadOpenIssues() ([]IssueRead, error) {
+	login, err := r.TokenLogin()
+	if err != nil {
+		return nil, err
+	}
+	issues, err := r.ListOpenIssues()
+	if err != nil {
+		return nil, err
+	}
+	reads := make([]IssueRead, 0, len(issues))
+	for _, issue := range issues {
+		var comments []IssueComment
+		if issue.Comments > 0 {
+			if comments, err = r.ListIssueComments(issue.Number); err != nil {
+				return nil, fmt.Errorf("issue #%d: %w", issue.Number, err)
+			}
+		}
+		reads = append(reads, IssueRead{Issue: issue, Comments: comments, Untrusted: untrusted(login, issue, comments)})
+	}
+	return reads, nil
+}
+
+// untrusted reports whether issue or one of comments has an author other than login, an unnamed author included.
+func untrusted(login string, issue Issue, comments []IssueComment) bool {
+	if issue.Author != login {
+		return true
+	}
+	for _, comment := range comments {
+		if comment.Author != login {
+			return true
+		}
+	}
+	return false
 }
 
 // CommentAndClose posts comment on the issue, then closes it.
@@ -188,6 +269,7 @@ func toIssue(raw *github.Issue) Issue {
 		StateReason: raw.GetStateReason(),
 		PullRequest: raw.IsPullRequest(),
 		Comments:    raw.GetComments(),
+		Author:      raw.GetUser().GetLogin(),
 	}
 }
 

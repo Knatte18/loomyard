@@ -677,6 +677,12 @@ var TwillJudgePlain []byte
 //go:embed beam/beam-template-board-tidy.md
 var BeamTemplateBoardTidy []byte
 
+// BeamTemplateIntake is the intake agent's shipped-default opening prompt:
+// the cold session that takes the hub repository's open issues onto the board in its own window.
+//
+//go:embed beam/beam-template-intake.md
+var BeamTemplateIntake []byte
+
 // BeamFragmentBoardTidyUpkeep is the board-tidy prompt's upkeep step for the prime's agent, on the main branch.
 // It has the agent run the upkeep gate call and file a board note for each failure.
 //
@@ -1139,6 +1145,7 @@ var entries = []registryEntry{
 	{"beam-template-board-tidy", &BeamTemplateBoardTidy},
 	{"beam-fragment-board-tidy-upkeep", &BeamFragmentBoardTidyUpkeep},
 	{"beam-fragment-board-tidy-no-upkeep", &BeamFragmentBoardTidyNoUpkeep},
+	{"beam-template-intake", &BeamTemplateIntake},
 	{"beam-template-describe", &BeamTemplateDescribe},
 	{"retro-template-task", &RetroTemplateTask},
 	{"gatefix-frame-cold", &GatefixFrameCold},
@@ -1187,6 +1194,7 @@ var roleOpeningStencils = map[string][]string{
 	"drift-judge":          {"drift-template-judge"},
 	"ahead-check":          {"loom-template-ahead-check"},
 	"board-tidy":           {"beam-template-board-tidy"},
+	"intake":               {"beam-template-intake"},
 	"beam-describe":        {"beam-template-describe"},
 }
 

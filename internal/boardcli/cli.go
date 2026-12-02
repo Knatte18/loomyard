@@ -3,7 +3,8 @@
 // Command() returns the root "board" command over one store, board.json, whose entries carry a kind and labels.
 // The verbs upsert, upsert-batch, set-status, remove, get, list, list-full, merge and set-deps come from storeVerbs.
 // Command itself builds the remaining verbs, such as promote, queue, rename, raddle and sync.
-// The intake group (list, import, close) comes from intakeCommand in intake.go, over the hub repository the hubRepo closure opens from the resolved location.
+// The intake group (list, import, close, start) comes from intakeCommand in intake.go.
+// It works over the hub repository the hubRepo closure opens from the resolved location.
 // list and find take --text to print the compact listing from text.go instead of JSON.
 // Configuration resolution happens once in a PersistentPreRunE.
 // The config file (board.readme, board.design_prefix) is loaded from the Bolt checkout's _lym/config/board.yaml.
@@ -33,6 +34,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/hubissues"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
@@ -70,6 +72,13 @@ func Command() *cobra.Command {
 			return nil, err
 		}
 		return hubissues.Open(url)
+	}
+	// intakePlaces places the intake agent's files under the prime, resolved only when an intake verb or strand asks.
+	intakePlaces := func() (intakeGeometry, error) {
+		if location == nil {
+			return intakeGeometry{}, fmt.Errorf("the intake record is resolved only from a hub worktree, not under --board-path: run the verb from a worktree of the hub")
+		}
+		return resolveIntakeGeometry(location)
 	}
 	// recordsBranchLive reports whether a slug's records branch is live.
 	// It applies the test a raddle start's pair creation adopts the branch by.
@@ -193,6 +202,15 @@ available subcommands without requiring a git repo.
 
 		cfg = boardengine.ApplySkipEnv(cfg)
 		cfg.StrandName = strandNameFromEnv()
+		if intakeagent.IsStrand(cfg.StrandName) {
+			cfg.IntakeListing = func() (boardengine.IntakeListing, bool, error) {
+				places, err := intakePlaces()
+				if err != nil {
+					return boardengine.IntakeListing{}, false, err
+				}
+				return intakeagent.BoardListing(places.recordPath)()
+			}
+		}
 		config = cfg
 		b = boardengine.New(cfg)
 		return nil
@@ -568,7 +586,7 @@ Examples:
 		findCmd,
 		rerenderCmd,
 		syncCmd,
-		intakeCommand(board, hubRepo),
+		intakeCommand(board, hubRepo, intakePlaces),
 		serveCommand(func() boardengine.Config { return config }, func() *lymcwd.Location { return location }),
 		openCommand(func() *lymcwd.Location { return location }),
 	)

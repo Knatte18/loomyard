@@ -316,6 +316,26 @@
 // The guard trusts the name its caller passes, so it stops a mistaken write, not a determined one.
 // The replay of a local commit never runs it.
 //
+// # The intake strand
+//
+// The intake agent's strand writes the board only within the four outcomes of its listing.
+// Config.IntakeListing reads the intake record for such a session,
+// and the write critical section judges the write's net change against it.
+// While the record names the strand, three changes pass.
+// The first is a new note naming only issues of the listing.
+// The second is a label-only change that adds module labels to a note.
+// The third is an import of an issue of the listing as a new note or folded into a note.
+// Every other change is refused naming its way forward, and so is every write once the record no longer names the strand.
+// The guard trusts the strand name its caller passes,
+// so it bounds an agent steered through lym's verbs, not a process that forges its name.
+//
+// An entry holding text from an issue with an author other than the hub's own token carries `outsider_text`.
+// An import sets it from the read that fetched the text, the caller passing the verdict in.
+// Every entry an intake strand writes takes it while the strand's listing holds an untrusted issue.
+// A merge sets it on the kept entry when any merged entry carries it.
+// No write clears it, and a payload naming it is refused as an unknown field.
+// The replay merges it as sticky: a side that set it wins.
+//
 // # Rename
 //
 // Rename changes one entry's slug in one write, and the entry keeps its id, its handle and every other field.

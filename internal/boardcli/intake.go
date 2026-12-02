@@ -1,8 +1,12 @@
-// intake.go holds the `lym board intake` verb group: list, import and close against the hub's own repository.
+// intake.go holds the `lym board intake` verb group: list, import and close against the hub's own repository, and start.
 //
 // It does the mechanics of intake and never triages: the caller decides what each issue becomes.
 // boardengine owns the store side and hubissues the GitHub side; this file only wires the two.
-// The board is written before GitHub is touched, and GitHub is touched after the board lock is released.
+// Every GitHub read runs before the board write and passes its trust verdict in.
+// No write waits on GitHub under the board lock.
+// The board is written before GitHub is touched again, and GitHub is touched after the board lock is released.
+// For the intake agent's strand each verb is bounded to the strand's listing,
+// and each read writes its verdicts into the intake record before any issue text prints or the board is written.
 
 package boardcli
 
@@ -34,15 +38,31 @@ var intakeClosePayload = payloadKeys{required: []string{"issue", "reason"}, opti
 
 // intakeCommand builds the `intake` command group. It writes to the board that board returns,
 // and it opens the hub's GitHub repository through hubRepo each time a verb runs.
-func intakeCommand(board func() *boardengine.Board, hubRepo func() (*hubissues.Repo, error)) *cobra.Command {
+// geometry places the intake agent's files under the prime, resolved only when a verb needs them.
+func intakeCommand(board func() *boardengine.Board, hubRepo func() (*hubissues.Repo, error), geometry func() (intakeGeometry, error)) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "intake",
 		Short: "bring the hub repository's GitHub issues onto the board",
 		Long: `intake moves issues from the hub's own GitHub repository onto the board: the repository its
 recorded binding names, else its origin remote. It does the mechanics and never
 triages: list shows the open issues no entry records yet, import records one as a note or folds it
-into an entry and closes it with a pointer, and close closes noise with a stated reason.`,
+into an entry and closes it with a pointer, and close closes noise with a stated reason.
+start starts the intake agent, which triages every open issue in its own window.`,
 		RunE: clihelp.GroupRunE,
+	}
+
+	// caller resolves the session a verb runs for; only an intake strand's verbs need the record's path.
+	caller := func() (intakeCaller, error) {
+		strand := intakeCaller{strandName: strandNameFromEnv()}
+		if !strand.isIntakeStrand() {
+			return strand, nil
+		}
+		places, err := geometry()
+		if err != nil {
+			return intakeCaller{}, err
+		}
+		strand.recordPath = places.recordPath
+		return strand, nil
 	}
 
 	var listFull bool
@@ -58,17 +78,23 @@ With --full, each issue also carries body, labels, url, comments and created_at.
 Its comments are each comment's body and created_at, oldest first and without lym's own import pointers:
 the comments import carries into the entry's body.
 The filtering is the same in both modes.
+From the intake agent's strand it lists only the issues of the strand's listing,
+and only once the read's trust verdicts are written into the intake record.
 
 Examples:
   lym board intake list
   lym board intake list --full`,
 		Args: cobra.NoArgs,
 		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			session, err := caller()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 			repo, err := hubRepo()
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return intakeList(out, board(), repo, listFull)
+			return intakeList(out, board(), repo, listFull, session)
 		}),
 	}
 	listCmd.Flags().BoolVar(&listFull, "full", false, "print body, labels, url, the comments and created_at too")
@@ -96,6 +122,9 @@ the comment or close then fails, the error carries the slug, issue, labels and d
 An issue whose body is blank adds "empty_body": true, and one that names files under ` + lymdirs.DotLymDirName + `/ adds
 "local_paths"; the entry body carries an import note for each. The named files are deleted with their worktree, so do not
 search for them: only what the entry body quotes or attaches of them is available.
+An issue that the issue's author or a commenter other than the hub's own GitHub account wrote to marks the entry
+"outsider_text", judged from the same read that fetched the text; a read that cannot judge it writes nothing.
+From the intake agent's strand only an issue of the strand's listing is imported, into a note.
 
 Examples:
   lym board intake import '{"issue":12,"slug":"retry-backoff"}'
@@ -104,11 +133,15 @@ Examples:
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
 			}
+			session, err := caller()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 			repo, err := hubRepo()
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return intakeImport(out, board(), repo, args[0])
+			return intakeImport(out, board(), repo, args[0], session)
 		}),
 	}
 
@@ -119,6 +152,7 @@ Examples:
 		Long: `Comment on an open issue of the hub's repository with the reason and close it.
 It writes nothing to the board and never edits the issue's content. A pull request and an
 already closed issue are refused. It also closes an issue left open by a failed import close.
+From the intake agent's strand only an issue of the strand's listing is closed.
 
 Fields:
   "issue"     integer — issue number (required)
@@ -134,15 +168,50 @@ Examples:
 			if len(args) == 0 {
 				return outputError(out, "json payload required")
 			}
+			session, err := caller()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
 			repo, err := hubRepo()
 			if err != nil {
 				return outputError(out, err.Error())
 			}
-			return intakeClose(out, repo, args[0])
+			return intakeClose(out, repo, args[0], session)
 		}),
 	}
 
-	cmd.AddCommand(listCmd, importCmd, closeCmd)
+	startCmd := &cobra.Command{
+		Use:         "start",
+		Short:       "start the intake agent over every open issue of the hub repository",
+		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
+		Long: `Start the intake agent in its own window over every open issue of the hub's repository that no entry records.
+Takes no payload.
+
+The agent takes each issue to a new note, a fold into a note, a close as noise or a close as already fixed,
+writes its report under the prime's ` + lymdirs.DotLymDirName + `/` + lymdirs.BeamDirName + `/` + lymdirs.IntakeReportDirName + `/ directory, its last line done,
+and sends no message. The intake record names its strand and its issues while it runs,
+and the board refuses every write of the strand those outcomes do not need.
+Refused while the record names a live strand, and on any machine but the one that owns the prime.
+
+Prints {"strand":...,"report":...,"issues":[...]}; with no issue to take in it prints {"issues":[]} and starts nothing.
+
+Example:
+  lym board intake start`,
+		Args: cobra.NoArgs,
+		RunE: clihelp.WrapRun(func(out io.Writer, args []string) int {
+			places, err := geometry()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			repo, err := hubRepo()
+			if err != nil {
+				return outputError(out, err.Error())
+			}
+			return intakeStart(out, board(), repo, places)
+		}),
+	}
+
+	cmd.AddCommand(listCmd, importCmd, closeCmd, startCmd)
 	return cmd
 }
 
@@ -188,34 +257,32 @@ type intakeCommentView struct {
 
 // intakeList prints the open issues of repo that no board entry records, as number and title unless full is set.
 // With full set it also prints each issue's comments, fetching them only for an issue GitHub counts comments on.
-func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full bool) int {
-	issues, err := repo.ListOpenIssues()
+// For an intake strand it prints only the issues of the strand's listing, once their verdicts are in the intake record.
+func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full bool, caller intakeCaller) int {
+	recorded, err := b.RecordedIssues()
 	if err != nil {
 		return outputError(out, err.Error())
 	}
-	recorded, err := b.RecordedIssues()
+	var reads []hubissues.IssueRead
+	if caller.isIntakeStrand() {
+		reads, err = strandListing(repo, caller, recorded)
+	} else {
+		reads, err = unrecordedOpenIssues(repo, recorded, full)
+	}
 	if err != nil {
 		return outputError(out, err.Error())
 	}
 	summaries := []intakeIssueSummary{}
 	views := []intakeIssueView{}
-	for _, issue := range issues {
-		if _, done := recorded[issue.Number]; done {
-			continue
-		}
+	for _, read := range reads {
+		issue := read.Issue
 		if !full {
 			summaries = append(summaries, intakeIssueSummary{Number: issue.Number, Title: issue.Title})
 			continue
 		}
 		comments := []intakeCommentView{}
-		if issue.Comments > 0 {
-			fetched, err := repo.ListIssueComments(issue.Number)
-			if err != nil {
-				return outputError(out, fmt.Sprintf("issue #%d: %v", issue.Number, err))
-			}
-			for _, comment := range carriedComments(fetched) {
-				comments = append(comments, intakeCommentView{Body: comment.Body, CreatedAt: comment.CreatedAt})
-			}
+		for _, comment := range carriedComments(read.Comments) {
+			comments = append(comments, intakeCommentView{Body: comment.Body, CreatedAt: comment.CreatedAt})
 		}
 		views = append(views, intakeIssueView{
 			Number:    issue.Number,
@@ -231,6 +298,59 @@ func intakeList(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, full 
 		return output.Ok(out, map[string]any{"issues": summaries})
 	}
 	return output.Ok(out, map[string]any{"issues": views})
+}
+
+// unrecordedOpenIssues reads the open issues of repo that no entry in recorded records.
+// With withComments set it reads the comments of each one GitHub counts comments on.
+func unrecordedOpenIssues(repo *hubissues.Repo, recorded map[int][]string, withComments bool) ([]hubissues.IssueRead, error) {
+	issues, err := repo.ListOpenIssues()
+	if err != nil {
+		return nil, err
+	}
+	var reads []hubissues.IssueRead
+	for _, issue := range issues {
+		if _, done := recorded[issue.Number]; done {
+			continue
+		}
+		read := hubissues.IssueRead{Issue: issue}
+		if withComments && issue.Comments > 0 {
+			if read.Comments, err = repo.ListIssueComments(issue.Number); err != nil {
+				return nil, fmt.Errorf("issue #%d: %v", issue.Number, err)
+			}
+		}
+		reads = append(reads, read)
+	}
+	return reads, nil
+}
+
+// strandListing reads the open issues of the intake strand's listing that no entry in recorded records.
+// Each issue comes with its comments.
+// It writes the read's trust verdicts into the intake record before it returns any issue,
+// so the strand never sees text whose verdict the record lacks.
+func strandListing(repo *hubissues.Repo, caller intakeCaller, recorded map[int][]string) ([]hubissues.IssueRead, error) {
+	record, err := caller.record()
+	if err != nil {
+		return nil, err
+	}
+	open, err := repo.ReadOpenIssues()
+	if err != nil {
+		return nil, err
+	}
+	verdicts := map[int]bool{}
+	var reads []hubissues.IssueRead
+	for _, read := range open {
+		if !record.Listed(read.Issue.Number) {
+			continue
+		}
+		verdicts[read.Issue.Number] = read.Untrusted
+		if _, done := recorded[read.Issue.Number]; !done {
+			reads = append(reads, read)
+		}
+	}
+	if err := caller.recordVerdicts(verdicts); err != nil {
+		return nil, err
+	}
+	return reads, nil
 }
 
 // decodeIntakePayload decodes payload into a map, refusing any key keys does not declare.
@@ -301,7 +421,9 @@ func inboxIssue(issue hubissues.Issue, comments []hubissues.IssueComment) boarde
 }
 
 // intakeImport records the issue of repo named by payload on the board, then comments on it and closes it as completed.
-func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string) int {
+// One fresh read fetches the issue's text and judges its authors, and the verdict marks the entry the import writes.
+// For an intake strand the issue must be in its listing, and the read's verdict is written into the intake record first.
+func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeImportPayload)
 	if err != nil {
 		return outputError(out, err.Error())
@@ -318,16 +440,23 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 			return outputError(out, err.Error())
 		}
 	}
+	if caller.isIntakeStrand() {
+		if err := caller.checkListed(number); err != nil {
+			return outputError(out, err.Error())
+		}
+	}
 
-	issue, err := repo.GetIssue(number)
+	read, err := repo.ReadIssue(number)
 	if err != nil {
-		return outputError(out, err.Error())
+		return outputError(out, fmt.Sprintf("issue #%d was not read, so nothing is written: %v; way forward: retry the import", number, err))
 	}
-	comments, err := repo.ListIssueComments(number)
-	if err != nil {
-		return outputError(out, err.Error())
+	if caller.isIntakeStrand() {
+		if err := caller.recordVerdicts(map[int]bool{number: read.Untrusted}); err != nil {
+			return outputError(out, err.Error())
+		}
 	}
-	req.Issue = inboxIssue(issue, comments)
+	req.Issue = inboxIssue(read.Issue, read.Comments)
+	req.Untrusted = read.Untrusted
 
 	result, err := b.ImportIssue(req)
 	if err != nil {
@@ -362,7 +491,8 @@ func intakeImport(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, pay
 }
 
 // intakeClose comments on the open issue of repo named by payload with the reason and closes it.
-func intakeClose(out io.Writer, repo *hubissues.Repo, payload string) int {
+// For an intake strand the issue must be in its listing.
+func intakeClose(out io.Writer, repo *hubissues.Repo, payload string, caller intakeCaller) int {
 	fields, err := decodeIntakePayload(payload, intakeClosePayload)
 	if err != nil {
 		return outputError(out, err.Error())
@@ -381,6 +511,11 @@ func intakeClose(out io.Writer, repo *hubissues.Repo, payload string) int {
 	}
 	if reason == "" {
 		return outputError(out, "missing required field: reason, the comment to post before closing: say why the issue is closed")
+	}
+	if caller.isIntakeStrand() {
+		if err := caller.checkListed(number); err != nil {
+			return outputError(out, err.Error())
+		}
 	}
 
 	issue, err := repo.GetIssue(number)

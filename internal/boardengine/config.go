@@ -60,6 +60,10 @@ type Config struct {
 	// StrandName is the full agent name of the session making the writes, "" for the operator at a terminal;
 	// a run agent's name makes every write that creates or promotes a task refused.
 	StrandName string `yaml:"-"`
+	// IntakeListing reads the intake agent's record, reporting false when none stands.
+	// The caller sets it for a session of the intake agent's role and leaves it nil for every other session.
+	// A board with it set judges every write against the strand's listing and refuses what the listing does not allow.
+	IntakeListing func() (IntakeListing, bool, error) `yaml:"-"`
 }
 
 // Label is one configured label with its description, which is empty when board.yaml gives none.

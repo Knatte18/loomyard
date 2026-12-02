@@ -6,6 +6,12 @@
 // The hub's own repository comes from `fabricengine.HubRepoURL`, its recorded binding or else its origin remote.
 // Each hub's intake therefore reads its own repository.
 //
+// ReadIssue and ReadOpenIssues read issues with their comments and a trust verdict.
+// An issue is untrusted when the issue or a comment has an author other than the token's own login.
+// githubclient reads that login fresh; an author GitHub does not name counts as other.
+// Intake marks the board text it writes from an untrusted issue.
+// The verdict always comes from the read that fetched the text.
+//
 // The package never files an issue: filing LoomYard bugs belongs to selfreportengine, and intake never goes through it.
 // Each request carries its own deadline, so a call that spans pages gives each page a fresh one.
 // A failed call is logged and returned as an operator-facing error.

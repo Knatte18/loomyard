@@ -106,6 +106,13 @@ const DetachMarkerName = "detach-marker"
 // BeamDirName is the directory under a worktree's `.lym` that holds dobby's lock, state record and markers.
 const BeamDirName = "beam"
 
+// IntakeRecordName is the intake agent's record in the prime's `.lym/beam/` directory.
+// It names the agent's strand and the issues it works, and stands only while the agent does.
+const IntakeRecordName = "intake.json"
+
+// IntakeReportDirName is the directory in the prime's `.lym/beam/` directory that holds the intake agent's reports.
+const IntakeReportDirName = "intake"
+
 // CreelFlagDirName is the directory under the `creel` directory that holds one flag file per strand with unread mail.
 const CreelFlagDirName = "flags"
 

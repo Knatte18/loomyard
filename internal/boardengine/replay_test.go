@@ -85,6 +85,8 @@ func asBeam(task *Task) { task.Beam = true }
 
 func asDiscussed(task *Task) { task.Discussed = true }
 
+func asOutsider(task *Task) { task.OutsiderText = true }
+
 func withRecordStamp(stamp string) func(*Task) {
 	return func(task *Task) { task.RecordBodySHA256 = stamp }
 }
@@ -250,6 +252,32 @@ func TestFabricReplay(t *testing.T) {
 				t.Helper()
 				if got["a"].Account != "2" {
 					t.Errorf("entry a account = %q; want 2 kept beside origin's title", got["a"].Account)
+				}
+			},
+		},
+		{
+			name:        "ACommitThatSetsTheOutsiderMarkKeepsItOnAMovedOrigin",
+			base:        []Task{replayEntry("a", withTitle("A"))},
+			origin:      []Task{replayEntry("a", withTitle("origin"))},
+			parent:      []Task{replayEntry("a", withTitle("A"))},
+			commit:      []Task{replayEntry("a", withTitle("A"), withBody("from an outsider"), asOutsider)},
+			wantEntries: map[string]string{"a": "origin"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				if !got["a"].OutsiderText || got["a"].Body != "from an outsider" {
+					t.Errorf("entry a = %+v; want the commit's body kept with the outsider mark", got["a"])
+				}
+			},
+		},
+		{
+			name:        "ACommitThatAddsAnEntryOriginAddedTooCarriesTheOutsiderMark",
+			origin:      []Task{replayEntry("a", withTitle("A"))},
+			commit:      []Task{replayEntry("a", withTitle("A"), asOutsider)},
+			wantEntries: map[string]string{"a": "A"},
+			check: func(t *testing.T, _ string, got map[string]Task) {
+				t.Helper()
+				if !got["a"].OutsiderText {
+					t.Errorf("entry a = %+v; want the outsider mark carried onto origin's entry", got["a"])
 				}
 			},
 		},

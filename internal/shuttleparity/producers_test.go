@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
 	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomcli"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -107,6 +108,7 @@ func producers(t *testing.T, fx parityFixture) []producer {
 		{"internal/loomcli#driverSpec", buildDriver},
 		{"internal/dobbyengine#TidySpec", buildBoardTidy},
 		{"internal/dobbyengine#BeamDescribeSpec", buildBeamDescribe},
+		{"internal/intakeagent#Spec", buildIntakeAgent},
 		{"internal/mergeresolve#buildConflictSpec", buildConflict},
 		{"internal/shedarbiter#Spec", buildArbiter},
 		{"internal/weaverengine#attemptSpec", buildWeaverAttempt},
@@ -336,6 +338,22 @@ func buildBoardTidy(fx parityFixture, engine string) (shuttleengine.Spec, error)
 	return promptSpec(engine, prompt, shuttleengine.Spec{
 		ConfigRole: agentconfig.RoleBoardTidy,
 		Role:       dobbyengine.BoardTidyRole,
+	}), nil
+}
+
+func buildIntakeAgent(fx parityFixture, engine string) (shuttleengine.Spec, error) {
+	env := fx.env
+	prompt, err := intakeagent.Prompt(env.StencilsDir, engine, intakeagent.PromptInput{
+		Issues:     []intakeagent.ListedIssue{{Number: 1}},
+		ReportPath: standInPath(env, "intake-report.md"),
+		Parent:     env.ParentName,
+	})
+	if err != nil {
+		return shuttleengine.Spec{}, err
+	}
+	return promptSpec(engine, prompt, shuttleengine.Spec{
+		ConfigRole: agentconfig.RoleIntake,
+		Role:       intakeagent.Role,
 	}), nil
 }
 

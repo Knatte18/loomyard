@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battenrecipe"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -24,6 +25,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/retrocli"
@@ -221,4 +223,43 @@ func TestRetro_FilesAndReleasesTheTaskOfALandedRun(t *testing.T) {
 		t.Fatalf("create a report directory: %v", err)
 	}
 	requireRefused(prime, []string{"no run landed after 2999-01-01T00:00:00Z"})
+}
+
+// TestRetro_FilesNothingFromTheIntakeAgentsStrand pins that the intake agent's strand files no task through retro.
+// No intake record stands in the hub, so the board refuses the strand's write.
+func TestRetro_FilesNothingFromTheIntakeAgentsStrand(t *testing.T) {
+	tiergate.Require(t, 1)
+	// t.Setenv names the strand for the whole process, so this test is not parallel.
+	slug := hubforge.TemplatePairSlug
+	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: ".", Pairs: []string{slug}})
+	prime := h.PrimeWorktree()
+	boltDir := fabriclayout.BoltDir(h.Path)
+	writeFile(t, configengine.ConfigFile(boltDir, "board"), "types: [bug, "+retroengine.TaskLabel+"]\n")
+	if _, _, err := fabricengine.NewBolt(boltDir).Commit("test: the board vocabulary", fabricengine.SyncOptions{SkipPush: true}); err != nil {
+		t.Fatalf("commit the board vocabulary: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(prime, filepath.FromSlash(retroengine.ToolsDirRel)), 0o755); err != nil {
+		t.Fatalf("create the scripts directory: %v", err)
+	}
+	stencilkit.SeedInto(t, fabriclayout.StencilsDir(h.Path))
+	commitBoardIfDirty(t, h, "board: seed the stencils")
+	seedLandedRun(t, h, slug)
+	t.Setenv(agentname.StrandNameEnv, "ly:"+intakeagent.Role)
+
+	var out bytes.Buffer
+	code := clihelp.ExecuteIn(retrocli.Command(), prime, &out, []string{slug})
+
+	if code != 1 {
+		t.Errorf("retro from the intake strand: exit %d, output %s; want a refusal with exit 1", code, out.String())
+	}
+	envelope.RequireErr(t, out.String(), "no longer names the intake strand")
+	tasks, err := boardengine.ReadTasks(h.BoardDir())
+	if err != nil {
+		t.Fatalf("read the board: %v", err)
+	}
+	for _, task := range tasks {
+		if strings.HasPrefix(task.Slug, retroengine.SlugPrefix) {
+			t.Errorf("the board holds the retro task %s; want none filed from the intake strand", task.Slug)
+		}
+	}
 }

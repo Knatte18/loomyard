@@ -341,6 +341,8 @@ type Reed struct {
 	RemoveErr error
 	// AddErr makes AddStrand fail without minting a strand.
 	AddErr error
+	// Shortname, when set, names a minted strand <Shortname>:<role> as a hub's reed does, in place of the bare role.
+	Shortname string
 
 	// EndedGUIDs, ReleasedGUIDs and RelaunchedStrands record the calls that found their strand, in call order.
 	// They cover EndStrandProcess, ReleaseStrandHold and RelaunchStrand respectively.
@@ -431,6 +433,9 @@ func (r *Reed) AddStrand(spec reedengine.AddSpec) (reedengine.Strand, error) {
 	name := spec.NameOverride
 	if name == "" {
 		name = spec.Role
+		if r.Shortname != "" {
+			name = r.Shortname + ":" + name
+		}
 	}
 	strand := reedengine.Strand{
 		GUID:      fmt.Sprintf("fake-guid-%d", r.next),

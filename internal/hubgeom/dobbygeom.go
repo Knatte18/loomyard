@@ -77,6 +77,17 @@ func DobbyBeamDir(worktree *lymcwd.Location) string {
 	return filepath.Join(worktree.HubPath, worktree.WorktreeName, worktree.AnchorRel, lymdirs.DotLymDirName, lymdirs.BeamDirName)
 }
 
+// IntakeRecordPath returns the path of the intake agent's record.
+// It lies in the `.lym/beam/` directory of the prime of location's hub.
+// The board reads it to bound the writes of the intake agent's strand.
+func IntakeRecordPath(location *lymcwd.Location) (string, error) {
+	prime, err := PrimeWithoutGit(location)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(DobbyBeamDir(prime), lymdirs.IntakeRecordName), nil
+}
+
 // PawlPaths returns the paths the pawl producers use for the beam whose pair is at beam.
 // They are the land request, dobby-stop, await, hand-off and drain markers.
 // They all lie directly in the `.lym/beam/` directory of the beam worktree, at its own anchor.
