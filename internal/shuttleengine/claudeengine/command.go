@@ -441,7 +441,11 @@ func buildOpenCmd(sh shell.Shell, bin, firstTurn, sessionID, model, effort, sett
 // so the session gets its mail through its hooks, as a run session does.
 // It also writes account.json there, naming the config directory and the account the session launched under.
 // The settings run lym's account status line, whatever account the session runs under.
-// Without a hub board directory, it writes nothing, creates no dir and marks nothing.
+// It names the session's kind from spec.Role, its model key and the session id as its launch, and no activity stamp,
+// so the status line reads the session's activity from its transcripts.
+// Without a hub board directory, it creates dir and writes a settings.json into it.
+// That file holds the status line alone, both lines name it, and nothing is marked.
+// When the running lym binary does not resolve, it writes nothing and the session runs without the status line.
 // A failure after dir is created removes it.
 // Bypass is the default, and spec.PermissionMode "prompt" opts out per call.
 // "prompt" adds nothing, so it cannot override a default mode the settings set.
@@ -500,14 +504,28 @@ func (c *Claude) OpenLaunch(dir string, spec shuttleengine.OpenSpec, cfg shuttle
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("mint session id: %w", err)
 	}
-	settingsPath, appendPromptPath := "", ""
-	if creelFlagDirForHook != "" {
-		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
-		lymPath, err := LymBinary()
-		if err != nil {
-			return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the status line runs: %w", err)
+	lymPath, lymErr := LymBinary()
+	if lymErr != nil {
+		if creelFlagDirForHook != "" {
+			return shuttleengine.Launch{}, fmt.Errorf("resolve the lym binary the status line runs: %w", lymErr)
 		}
-		statusLine := statusLineCommand(lymPath, launched.statusLineAccount())
+		logger.Warn("claudeengine: the open session runs without lym's status line, since the running lym binary does not resolve", "error", lymErr)
+	}
+	statusLine := ""
+	if lymErr == nil {
+		statusLine = statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
+			kind: sessionKind(spec.Role, ""), model: modelKey(spec.Model), id: sessionID,
+		})
+	}
+	settingsPath, appendPromptPath := "", ""
+	if creelFlagDirForHook == "" {
+		if statusLine != "" {
+			if settingsPath, err = writeStatusLineSettings(dir, statusLine); err != nil {
+				return shuttleengine.Launch{}, err
+			}
+		}
+	} else {
+		scope := c.sessionScopeFor(claude.SessionScope, spec.Skills, spec.Role, launched.ConfigDir)
 		settingsPath, appendPromptPath, err = writeOpenFiles(dir, creelFlagDirForHook, scope, statusLine)
 		if err != nil {
 			return shuttleengine.Launch{}, err
@@ -569,6 +587,34 @@ func writeOpenFiles(dir, creelFlagDirPosix string, scope sessionScope, statusLin
 		return "", "", fmt.Errorf("write open append system prompt: %w", err)
 	}
 	return settingsPath, appendPromptPath, nil
+}
+
+// writeStatusLineSettings creates dir and writes a settings.json into it.
+// The file holds the status line command statusLine alone.
+// It returns the file's absolute path.
+// A failure after the directory is created removes it, so a failed launch leaves nothing behind.
+func writeStatusLineSettings(dir, statusLine string) (settingsPath string, err error) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve the open session directory: %w", err)
+	}
+	if err := os.MkdirAll(absDir, 0o755); err != nil {
+		return "", fmt.Errorf("create the open session directory: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(absDir)
+		}
+	}()
+	settingsJSON, err := addStatusLine([]byte("{}"), statusLine)
+	if err != nil {
+		return "", fmt.Errorf("build the status line settings of the open session: %w", err)
+	}
+	settingsPath = filepath.Join(absDir, settingsFileName)
+	if err := os.WriteFile(settingsPath, settingsJSON, 0o644); err != nil {
+		return "", fmt.Errorf("write open settings: %w", err)
+	}
+	return settingsPath, nil
 }
 
 // Compile-time proof that Claude can open a session with no prompt.

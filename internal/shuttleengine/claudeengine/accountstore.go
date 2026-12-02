@@ -1,11 +1,12 @@
 // accountstore.go reads and rewrites the machine-local Claude account file and the per-account usage records.
-// Both are caches under the hub's `.lym`, so an absent or undecodable file reads as the zero record.
+// The account file is a cache under the hub's `.lym`.
+// The usage records sit in the machine-wide Claude account directory.
+// Both are caches, so an absent or undecodable file reads as the zero record.
 
 package claudeengine
 
 import (
 	"errors"
-	"fmt"
 	"path/filepath"
 	"time"
 
@@ -37,6 +38,9 @@ type usageRecord struct {
 	Windows map[string]usageWindow `json:"windows"`
 	// BlockedUntil is the time before which a usage limit blocks the account; the zero time means no block.
 	BlockedUntil time.Time `json:"blocked_until,omitzero"`
+	// HubReadingTaken marks a machine-wide record that has taken the newest reading of the per-hub records once.
+	// A record holding it never takes one again.
+	HubReadingTaken bool `json:"hub_reading_taken,omitempty"`
 }
 
 // accountFilePath returns the path of the account file in dir.
@@ -101,27 +105,14 @@ func updateAccountFile(dir string, mutate func(accountFile) (accountFile, error)
 	return updateCacheRecord(accountFilePath(dir), mutate)
 }
 
-// readUsage reads from dir the usage record of each account accounts holds, keyed by the account's id.
-// An account with no record, or an undecodable one, maps to the zero usageRecord.
-func readUsage(dir string, accounts []numberedAccount) (map[string]usageRecord, error) {
-	usage := make(map[string]usageRecord, len(accounts))
-	for _, account := range accounts {
-		record, err := readCacheRecord[usageRecord](usageFilePath(dir, account.id()))
-		if err != nil {
-			return nil, fmt.Errorf("read the usage record of account %s: %w", account.id(), err)
-		}
-		usage[account.id()] = record
-	}
-	return usage, nil
-}
-
 // mergeUsage merges the reading read into the stored record and returns the result.
 // Per window a later reset replaces the stored window, the same reset replaces it only with a higher percentage,
 // and an earlier reset is dropped.
 // A same-reset reading that does not replace the stored window still moves its ReadAt to the later of the two.
-// A window only one side holds is kept, and the stored BlockedUntil is always kept.
+// A window only one side holds is kept, and every other field of stored, its BlockedUntil among them, is always kept.
 func mergeUsage(stored, read usageRecord) usageRecord {
-	merged := usageRecord{Windows: make(map[string]usageWindow, len(stored.Windows)+len(read.Windows)), BlockedUntil: stored.BlockedUntil}
+	merged := stored
+	merged.Windows = make(map[string]usageWindow, len(stored.Windows)+len(read.Windows))
 	for name, window := range stored.Windows {
 		merged.Windows[name] = window
 	}

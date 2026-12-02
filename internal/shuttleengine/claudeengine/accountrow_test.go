@@ -59,9 +59,20 @@ func loginAccounts(t testing.TB, home string, numbers ...int) {
 func useLoggedInAccount(t testing.TB, engine *Claude) {
 	t.Helper()
 	engine.home = t.TempDir()
-	engine.registryDir = t.TempDir()
+	engine.stateDir = t.TempDir()
 	registerNumbers(t, engine, 1)
 	loginAccounts(t, engine.home, 1)
+}
+
+// machineDirOf returns engine's machine-wide Claude account directory.
+// It holds the usage records, the ledger and the sample logs.
+func machineDirOf(t testing.TB, engine *Claude) string {
+	t.Helper()
+	dir, err := engine.machineDir()
+	if err != nil {
+		t.Fatalf("resolve the machine-wide Claude account directory: %v", err)
+	}
+	return dir
 }
 
 // seedRows sets the rows of the account file in dir, keeping every other key the file holds.
@@ -88,9 +99,10 @@ func readRows(t testing.TB, dir string) map[string]accountRow {
 	return file.Rows
 }
 
-// seedUsage stores each usage record under its account id in dir.
-func seedUsage(t testing.TB, dir string, usage map[string]usageRecord) {
+// seedUsage stores each usage record under its account id in engine's machine-wide usage records.
+func seedUsage(t testing.TB, engine *Claude, usage map[string]usageRecord) {
 	t.Helper()
+	dir := machineDirOf(t, engine)
 	for id, record := range usage {
 		if err := updateCacheRecord(usageFilePath(dir, id), func(usageRecord) (usageRecord, error) { return record, nil }); err != nil {
 			t.Fatalf("seed the usage of account %s: %v", id, err)
@@ -234,7 +246,7 @@ func TestPrepare_SettlesTheRowAtLaunch(t *testing.T) {
 				wantRows[name] = *tt.held
 				seedRows(t, accountDir, wantRows)
 			}
-			seedUsage(t, accountDir, tt.usage)
+			seedUsage(t, engine, tt.usage)
 
 			runDir := t.TempDir()
 			_, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "do the thing", PromptEngine: engineName}, shuttleengine.Config{})

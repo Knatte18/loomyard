@@ -617,7 +617,7 @@ func TestLocateSessions(t *testing.T) {
 			name: "a registry that fails to read still reads the default directory",
 			run: func(t *testing.T, root, home string) (*Claude, []string) {
 				engine, _ := homedEngine(t, "", shuttleengine.Worktree{}, home, registeredOneTwo...)
-				writeClaudeLayer(t, filepath.Join(engine.registryDir, lymdirs.ClaudeRegistryFileName), "not json")
+				writeClaudeLayer(t, filepath.Join(engine.stateDir, lymdirs.ClaudeRegistryDirName, lymdirs.ClaudeRegistryFileName), "not json")
 				writeSession(t, numberedConfigDir(home, 1), "x", earlier)
 				return engine, []string{writeSession(t, filepath.Join(home, ".claude"), "h", earlier)}
 			},

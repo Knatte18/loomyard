@@ -261,13 +261,8 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// statusLineCommand returns the command Claude Code runs as a session's status line on account, a number or `default`.
-// It is the lym binary at lymPath running `claude statusline` for the account, each value single-quoted.
-func statusLineCommand(lymPath, account string) string {
-	return shQuote(lymPath) + " claude statusline " + shQuote(account)
-}
-
 // addStatusLine returns the settings document with its `statusLine` key set to a command entry running command.
+// The entry also runs command every statusLineRefreshSeconds.
 // Every other key of the document is kept.
 func addStatusLine(settings []byte, command string) ([]byte, error) {
 	var doc map[string]json.RawMessage
@@ -275,9 +270,10 @@ func addStatusLine(settings []byte, command string) ([]byte, error) {
 		return nil, fmt.Errorf("decode the settings document: %w", err)
 	}
 	statusLine, err := json.Marshal(struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-	}{Type: "command", Command: command})
+		Type            string `json:"type"`
+		Command         string `json:"command"`
+		RefreshInterval int    `json:"refreshInterval"`
+	}{Type: "command", Command: command, RefreshInterval: statusLineRefreshSeconds})
 	if err != nil {
 		return nil, fmt.Errorf("marshal the status line: %w", err)
 	}

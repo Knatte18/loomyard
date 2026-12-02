@@ -16,7 +16,8 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 
 // SwitchAccount implements shuttleengine.AccountSwitcher.
 // It reads the account number the run in runDir launched under.
-// It blocks that account until the reset the turn end's usage limit states.
+// It blocks that account in its machine-wide usage record until the reset the turn end's usage limit states,
+// so a pick in every hub of the machine passes it over.
 // A limit that states no reset blocks for shuttleengine.UsageLimitFallback from now.
 // A block already stored for a later time stays.
 // A run that recorded no account, or one an older build named otherwise, blocks nothing.
@@ -40,20 +41,21 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 		return false, fmt.Errorf("claudeengine: read the account the run in %s launched under: %w", runDir, err)
 	}
 	recorded = recorded && launched.known()
-	worktree := c.worktree
-	if worktree.AccountDir == "" {
-		return false, nil
-	}
 	if recorded && launched.Account != beamsetting.AccountLegacyDefault {
 		until := c.TurnEndActivity(turnEnd).UsageLimit.ResetsAt
 		if until.IsZero() {
 			until = c.now().Add(shuttleengine.UsageLimitFallback)
 		}
-		if err := recordBlocked(worktree.AccountDir, launched.Account, until); err != nil {
+		dir, err := c.machineDir()
+		if err != nil {
+			return false, err
+		}
+		if err := recordBlocked(dir, launched.Account, until); err != nil {
 			return false, fmt.Errorf("claudeengine: record the usage limit of account %s: %w", launched.Account, err)
 		}
 	}
-	if worktree.Name == "" {
+	worktree := c.worktree
+	if worktree.Name == "" || worktree.AccountDir == "" {
 		return false, nil
 	}
 	accounts, letters, err := c.accountContext()
@@ -72,7 +74,7 @@ func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool
 		if recorded {
 			launchedAccount = launched.Account
 		}
-		usage, err := readUsage(worktree.AccountDir, accounts)
+		usage, err := c.accountUsage(accounts)
 		if err != nil {
 			return accountFile{}, err
 		}

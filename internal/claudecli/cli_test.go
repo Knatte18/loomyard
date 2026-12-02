@@ -52,7 +52,6 @@ func TestCommand(t *testing.T) {
 		{name: "RunTakesAtMostOneAccountBeforeTheDashes", args: []string{"run", "2", "3"}, wantMessage: "run takes at most one account before --, got 2"},
 		{name: "SetRefusesOutsideAHub", args: []string{"account", "set", "a"}, wantMessage: "run the verb from a worktree of a hub"},
 		{name: "ShowRefusesOutsideAHub", args: []string{"account", "show"}, wantMessage: "Claude accounts belong to a hub"},
-		{name: "StatuslineRefusesOutsideAHub", args: []string{"statusline", "a"}, wantMessage: "run the verb from a worktree of a hub"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

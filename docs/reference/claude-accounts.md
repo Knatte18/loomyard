@@ -148,7 +148,9 @@ A list naming no numbered directory is left as it is, and so is its warning.
 
 ## At a usage limit
 
-The limit is recorded against the account number the run launched under.
+The limit is recorded against the account number the run launched under, in the usage record every hub on the machine reads,
+so no hub picks the account again before the limit resets.
+A block an older build recorded in a hub's own usage record still counts until it passes.
 An `auto` row switches to the best other logged-in account the hub's letters map to with headroom, and stays `auto`.
 A fixed row waits out the limit's reset, as does an `auto` row with no other candidate.
 Neither falls back to `~/.claude` or to an unregistered number.
@@ -171,8 +173,13 @@ Neither falls back to `~/.claude` or to an unregistered number.
   and for each registered account the hub letters that map to it, its directory, headroom,
   fastest-expiring window or that it is passed over, the time a usage limit blocks it until, and each usage window.
   Its last line names the account a new `auto` worktree would take now, and why.
-- Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
+- Every session lym launches, your own `lym claude login` and `lym claude run` sessions included, runs lym's status line.
+  It records the account's usage windows as the session works, in one record per account that every hub on the machine shares.
   It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`.
+- The status line also stamps its launch in the machine's session ledger with the account, hub, kind of session, model and last activity,
+  and samples the account's windows with the kind and model of each session active on it in the last ten minutes.
+  It samples when a window changes or a minute has passed, and drops entries and samples older than a day.
+  Both live under `claude-accounts` in the per-user lym state directory.
 
 `lym claude account set` pins or unpins at the worktree's next Claude launch,
 which carries the session's transcript into the new account's directory.

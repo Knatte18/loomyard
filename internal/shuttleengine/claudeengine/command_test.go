@@ -481,10 +481,8 @@ func TestOpenLaunch(t *testing.T) {
 				if !strings.HasPrefix(fresh, sh.Invoke("claude")) {
 					t.Errorf("fresh line = %q; want it to start with the invoked binary", fresh)
 				}
-				for _, banned := range []string{"--settings", "Read "} {
-					if strings.Contains(fresh, banned) {
-						t.Errorf("fresh line = %q; want no %q", fresh, banned)
-					}
+				if strings.Contains(fresh, "Read ") {
+					t.Errorf("fresh line = %q; want no %q", fresh, "Read ")
 				}
 				if got := strings.Count(resume, "--dangerously-skip-permissions"); got != 2 {
 					t.Errorf("resume line = %q holds --dangerously-skip-permissions %d times; want 2, the empty mode's bypass default", resume, got)
@@ -681,11 +679,27 @@ func TestOpenLaunch(t *testing.T) {
 			if strings.Contains(launch.Cmd+launch.ResumeCmd, "--append-system-prompt-file") {
 				t.Errorf("launch = %+v; want no --append-system-prompt-file on an open session without a board", launch)
 			}
-			if strings.Contains(launch.Cmd+launch.ResumeCmd, "--settings") {
-				t.Errorf("launch = %+v; want no --settings on an open session without a board", launch)
+			settingsPath := filepath.Join(dir, settingsFileName)
+			for _, line := range []string{launch.Cmd, launch.ResumeCmd} {
+				if want := "--settings " + sh.Quote(settingsPath); !strings.Contains(line, want) {
+					t.Errorf("line = %q; want it to hold %q, the status line settings of a session without a board", line, want)
+				}
 			}
-			if _, statErr := os.Stat(dir); !os.IsNotExist(statErr) {
-				t.Errorf("Stat(%s) error = %v; want the directory uncreated without a board", dir, statErr)
+			settingsData, readErr := os.ReadFile(settingsPath)
+			var settingsDoc struct {
+				StatusLine struct {
+					Command string `json:"command"`
+				} `json:"statusLine"`
+			}
+			var settingsKeys map[string]json.RawMessage
+			if readErr != nil || json.Unmarshal(settingsData, &settingsDoc) != nil || json.Unmarshal(settingsData, &settingsKeys) != nil {
+				t.Fatalf("read the status line settings %s = %q, %v; want a JSON document", settingsPath, settingsData, readErr)
+			}
+			if wantEnd := " --launch '" + launch.SessionID + "'"; len(settingsKeys) != 1 || !strings.Contains(settingsDoc.StatusLine.Command, "claude statusline") || !strings.HasSuffix(settingsDoc.StatusLine.Command, wantEnd) {
+				t.Errorf("settings = %s; want the status line alone, a command running claude statusline and ending %q", settingsData, wantEnd)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, appendPromptFileName)); !os.IsNotExist(statErr) {
+				t.Errorf("Stat(append prompt) error = %v; want no append-system-prompt file without a board", statErr)
 			}
 			if tt.check != nil {
 				tt.check(t, launch, fresh, resume)
@@ -697,7 +711,10 @@ func TestOpenLaunch(t *testing.T) {
 // checkOpenCreelFiles asserts what an open launch with a board directory leaves:
 // CreelHooks is set, and both launch lines name the settings and append-prompt files in dir.
 // The settings document holds creel's hooks and the session scope.
-// It also holds wantStatusLine as the status line command when that is set.
+// It also holds a status line command when wantStatusLine is set.
+// That command is wantStatusLine followed by the kind `explore` and the model `default`.
+// Every board row's spec gives both.
+// It then names the launch's session id as its launch, with no activity stamp.
 // The append prompt holds the trust sentence alone.
 func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDir string, sh shell.Shell, wantStatusLine string) {
 	t.Helper()
@@ -753,8 +770,9 @@ func checkOpenCreelFiles(t *testing.T, launch shuttleengine.Launch, dir, boardDi
 			Type    string `json:"type"`
 			Command string `json:"command"`
 		}
-		if err := json.Unmarshal(keys["statusLine"], &statusLine); err != nil || statusLine.Type != "command" || statusLine.Command != wantStatusLine {
-			t.Errorf("statusLine = %s, err %v; want a command entry running %q", keys["statusLine"], err, wantStatusLine)
+		wantCommand := wantStatusLine + " --kind 'explore' --model 'default' --launch '" + launch.SessionID + "'"
+		if err := json.Unmarshal(keys["statusLine"], &statusLine); err != nil || statusLine.Type != "command" || statusLine.Command != wantCommand {
+			t.Errorf("statusLine = %s, err %v; want a command entry running %q", keys["statusLine"], err, wantCommand)
 		}
 	}
 	if len(doc.Hooks) != 2 {

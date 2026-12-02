@@ -108,18 +108,16 @@ func (c *Claude) resolveLaunchAccount() (accountEnv, launchedAccount, error) {
 }
 
 // unboundAccount returns the account a launch with no worktree row runs under: auto over every registered account.
-// The pick judges the usage records of the told account directory, and with none every account as unread.
+// The pick judges the machine-wide usage records.
 // With no registered account holding a login it refuses, naming the verbs that register and log in one.
 func (c *Claude) unboundAccount() (numberedAccount, error) {
 	accounts, err := c.registeredAccounts()
 	if err != nil {
 		return numberedAccount{}, err
 	}
-	var usage map[string]usageRecord
-	if c.worktree.AccountDir != "" {
-		if usage, err = readUsage(c.worktree.AccountDir, accounts); err != nil {
-			return numberedAccount{}, fmt.Errorf("claudeengine: %w", err)
-		}
+	usage, err := c.accountUsage(accounts)
+	if err != nil {
+		return numberedAccount{}, err
 	}
 	account, ok := pickAccount(pickRequest{
 		accounts: accounts,

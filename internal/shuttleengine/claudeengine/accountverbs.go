@@ -1,11 +1,10 @@
 // accountverbs.go implements the operator verbs of shuttleengine.AccountKeeper for the Claude engine:
-// setting the told worktree's account, showing the accounts, and recording a status line's usage reading.
+// setting the told worktree's account, showing the accounts, and recording a status line's usage reading and launch.
 
 package claudeengine
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -92,9 +91,9 @@ func (c *Claude) CheckAccountValue(value string, requireRegistered bool) error {
 // ResolveAccount implements shuttleengine.AccountKeeper.
 // A letter, or a legacy number from 1 to 26, resolves to its letter and the number this machine maps it to.
 // It does so whether or not the machine registers that number.
-// auto resolves to the account a new auto worktree would take now, judged on the told worktree's usage records.
+// auto resolves to the account a new auto worktree would take now, judged on the machine-wide usage records.
 // It refuses a value the account setting refuses, and auto with no logged-in account the hub's letters map to.
-// It writes nothing but the registry's one-time seed.
+// It writes nothing but the registry's one-time seed and a usage record's one-time take of the hubs' reading.
 func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error) {
 	accounts, letters, err := c.accountContext()
 	if err != nil {
@@ -107,11 +106,9 @@ func (c *Claude) ResolveAccount(value string) (shuttleengine.AccountPick, error)
 	if !choice.auto {
 		return shuttleengine.AccountPick{Letter: choice.letter, Number: choice.number}, nil
 	}
-	var usage map[string]usageRecord
-	if dir := c.worktree.AccountDir; dir != "" {
-		if usage, err = readUsage(dir, accounts); err != nil {
-			return shuttleengine.AccountPick{}, fmt.Errorf("claudeengine: %w", err)
-		}
+	usage, err := c.accountUsage(accounts)
+	if err != nil {
+		return shuttleengine.AccountPick{}, err
 	}
 	candidates, letterOf := letters.hubCandidates(accounts)
 	account, _, ok := nextAutoPick(candidates, usage, c.now())
@@ -160,14 +157,14 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	hub := letters.hubLetters(accounts)
 	var file accountFile
-	usage := map[string]usageRecord{}
 	if dir := c.worktree.AccountDir; dir != "" {
 		if file, err = readAccountFile(dir); err != nil {
 			return "", fmt.Errorf("claudeengine: read the Claude account file: %w", err)
 		}
-		if usage, err = readUsage(dir, accounts); err != nil {
-			return "", fmt.Errorf("claudeengine: %w", err)
-		}
+	}
+	usage, err := c.accountUsage(accounts)
+	if err != nil {
+		return "", err
 	}
 	now := c.now()
 
@@ -249,11 +246,9 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 	if err != nil {
 		return shuttleengine.AccountOverview{}, err
 	}
-	usage := map[string]usageRecord{}
-	if dir := c.worktree.AccountDir; dir != "" {
-		if usage, err = readUsage(dir, accounts); err != nil {
-			return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: %w", err)
-		}
+	usage, err := c.accountUsage(accounts)
+	if err != nil {
+		return shuttleengine.AccountOverview{}, err
 	}
 	var overview shuttleengine.AccountOverview
 	for _, account := range accounts {
@@ -296,43 +291,70 @@ func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
 }
 
 // RecordStatusLine implements shuttleengine.AccountKeeper.
-// name is a registered account number in decimal, or the `default` a session an older build launched names.
-// It merges the usage windows of the status line payload input into a number's usage record.
-// The record's blocked-until time is kept.
-// A reading on `default` is shown and never recorded, since a usage record on `default` reads as none.
+// call.Account is a registered account number in decimal, or the `default` a session an older build launched names.
+// A call on `default` records nothing, since a usage record on `default` reads as none.
+// Otherwise the payload's usage windows merge into the number's machine-wide usage record.
+// That holds whichever hub the session runs in, or none, and the record's blocked-until time is kept.
+// A call naming its launch then stamps the launch in the session ledger.
+// The entry holds the launch's account, hub, kind, model and last activity.
+// It also samples the account's windows and active launches when the payload holds a reading.
+// The last activity is the modification time of call.Activity, the launch's activity stamp.
+// Without a stamp it is the newest write of the payload's transcript_path or of the session's subagents' transcripts.
+// A call naming no launch, from a session an older build launched, records the reading alone.
 // It returns the status bar's line, `<account>: [5h: <n>%] [7d: <n>%]`.
 // `<account>` is `account<n>` for a number and `default` for a session an older build launched with no account.
-// It refuses any other name, and writes nothing.
-// A payload with no readable window writes nothing and returns the account alone.
-func (c *Claude) RecordStatusLine(name string, input []byte) (string, error) {
-	if _, err := c.loadAccountConfig(); err != nil {
-		return "", err
+// It refuses any other account, and writes nothing.
+// A payload with no readable window records no reading and returns the account alone.
+func (c *Claude) RecordStatusLine(call shuttleengine.StatusLineCall) (string, error) {
+	now := c.now()
+	record, read := parseStatusLine(call.Input, now)
+	if call.Account == beamsetting.AccountLegacyDefault {
+		return statusBarLine(beamsetting.AccountLegacyDefault, record), nil
 	}
-	label := beamsetting.AccountLegacyDefault
-	if name != beamsetting.AccountLegacyDefault {
-		accounts, err := c.registeredAccounts()
-		if err != nil {
+	if c.dirs.Board != "" || c.dirs.Anchor != "" {
+		if _, err := c.loadAccountConfig(); err != nil {
 			return "", err
 		}
-		number, numbered := parseAccountNumber(name)
-		_, registered := findAccount(accounts, number)
-		if !numbered || !registered {
-			return "", fmt.Errorf("claudeengine: %q is neither %s nor a number registered on this machine, so nothing is recorded; %s; way forward: run the status line with %s or a registered number",
-				name, beamsetting.AccountLegacyDefault, registeredNumbersText(accounts), beamsetting.AccountLegacyDefault)
+	}
+	accounts, err := c.registeredAccounts()
+	if err != nil {
+		return "", err
+	}
+	number, numbered := parseAccountNumber(call.Account)
+	if _, registered := findAccount(accounts, number); !numbered || !registered {
+		return "", fmt.Errorf("claudeengine: %q is neither %s nor a number registered on this machine, so nothing is recorded; %s; way forward: run the status line with %s or a registered number",
+			call.Account, beamsetting.AccountLegacyDefault, registeredNumbersText(accounts), beamsetting.AccountLegacyDefault)
+	}
+	dir, err := c.machineDir()
+	if err != nil {
+		return "", err
+	}
+	if read {
+		if err := writeUsage(dir, call.Account, record); err != nil {
+			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", call.Account, err)
 		}
-		label = fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number)
 	}
-	dir := c.worktree.AccountDir
-	if dir == "" {
-		return "", errors.New("claudeengine: no worktree is told, so no usage is recorded; way forward: run the verb from a worktree of a hub")
-	}
-	record, ok := parseStatusLine(input, c.now())
-	if ok && name != beamsetting.AccountLegacyDefault {
-		if err := writeUsage(dir, name, record); err != nil {
-			return "", fmt.Errorf("claudeengine: record the usage of account %s: %w", name, err)
+	if call.Launch != "" {
+		entry := ledgerEntry{
+			Account: call.Account, Hub: call.Hub, Kind: call.Kind, Model: call.Model,
+			LastActivity: launchActivity(call.Activity, statusLineTranscript(call.Input)),
+		}
+		if err := recordLaunch(dir, call.Launch, entry, read, now); err != nil {
+			return "", fmt.Errorf("claudeengine: record launch %s of account %s in the session ledger: %w", call.Launch, call.Account, err)
 		}
 	}
-	return statusBarLine(label, record), nil
+	return statusBarLine(fmt.Sprintf("%s%d", numberedAccountLabelPrefix, number), record), nil
+}
+
+// statusLineTranscript returns the transcript_path of a status line payload, empty when it names none or does not decode.
+func statusLineTranscript(input []byte) string {
+	var payload struct {
+		TranscriptPath string `json:"transcript_path"`
+	}
+	if json.Unmarshal(input, &payload) != nil {
+		return ""
+	}
+	return payload.TranscriptPath
 }
 
 // statusBarLine returns the status bar's line for the account label and its reading:

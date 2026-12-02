@@ -51,13 +51,34 @@ type AccountKeeper interface {
 	OperatorLaunch(number int, requireLogin bool, args []string) (OperatorLaunch, error)
 	// ShowAccounts returns a readable report of the told worktree's account, its setting and each account's usage.
 	ShowAccounts() (string, error)
-	// RecordStatusLine records the usage the provider's status line payload input reports for the account name names.
+	// RecordStatusLine records, machine-wide, the usage that a status line call's payload reports for the account it names.
+	// A call naming its launch also stamps the launch in the machine's session ledger and samples the account's use.
 	// It returns one short line for the status line to show.
-	// A non-nil error refuses a name the engine knows no account by, and nothing is recorded.
-	RecordStatusLine(name string, input []byte) (string, error)
-	// AccountOverview returns the accounts registered on this machine and their latest usage in the hub.
+	// A non-nil error refuses an account the engine knows by no name, and nothing is recorded.
+	RecordStatusLine(call StatusLineCall) (string, error)
+	// AccountOverview returns the accounts registered on this machine and their latest usage.
 	// It writes nothing but the registry's one-time seed on a machine that has no registry yet.
 	AccountOverview() (AccountOverview, error)
+}
+
+// StatusLineCall is one run of a session's status line.
+// It carries the account and launch its command names, and the provider's payload.
+type StatusLineCall struct {
+	// Account names the account the session runs under, in the engine's own terms.
+	Account string
+	// Launch is the id of the launch the session belongs to.
+	// It is empty for a session an older build launched, whose call records its reading alone.
+	Launch string
+	// Kind is the kind of session: a run's row name, `orch`, `operator` for the operator's own session, or the role name.
+	Kind string
+	// Model is the model key the launch resolved.
+	Model string
+	// Activity is the path of the launch's activity stamp; empty for a launch whose hooks touch none.
+	Activity string
+	// Hub is the path of the hub the session runs in; empty outside any hub.
+	Hub string
+	// Input is the provider's status line payload.
+	Input []byte
 }
 
 // RegisteredAccount is one account registered on a machine.

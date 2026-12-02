@@ -95,22 +95,28 @@ func TestClaude_RecordStatusLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engine, accountDir := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
+			engine, _ := verbsEngine(t, "", shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
+			usageDir := machineDirOf(t, engine)
 			blockedUntil := now.Add(time.Hour)
 			if tt.blocked {
-				if err := recordBlocked(accountDir, tt.account, blockedUntil); err != nil {
+				if err := recordBlocked(usageDir, tt.account, blockedUntil); err != nil {
 					t.Fatalf("seed the block: %v", err)
 				}
 			}
 
-			line, err := engine.RecordStatusLine(tt.account, []byte(tt.input))
+			line, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: tt.account, Input: []byte(tt.input)})
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("RecordStatusLine(%q) error = %v; want error %v", tt.account, err, tt.wantErr)
 			}
 			if line != tt.wantLine {
 				t.Errorf("RecordStatusLine(%q) = %q; want %q", tt.account, line, tt.wantLine)
 			}
-			path := usageFilePath(accountDir, tt.account)
+			for _, path := range []string{ledgerPath(usageDir), samplePath(usageDir, tt.account)} {
+				if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+					t.Errorf("stat %s error = %v; want nothing written by a call naming no launch", path, statErr)
+				}
+			}
+			path := usageFilePath(usageDir, tt.account)
 			if tt.wantWindows == nil && !tt.blocked {
 				if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
 					t.Errorf("usage record stat error = %v; want no record written", statErr)
@@ -196,7 +202,7 @@ func TestClaude_SetAccount(t *testing.T) {
 				wantRows[name] = held
 				seedRows(t, accountDir, wantRows)
 			}
-			seedUsage(t, accountDir, tt.usage)
+			seedUsage(t, engine, tt.usage)
 
 			err := engine.SetAccount(tt.value)
 			for _, want := range tt.wantErr {
@@ -268,7 +274,7 @@ func TestClaude_AccountOverview(t *testing.T) {
 			engine, _ := verbsEngine(t, tt.machine, shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}, now, tt.registered...)
 			loginAccounts(t, engine.home, 1, 2)
 			if len(tt.want.Accounts) > 0 {
-				if _, err := engine.RecordStatusLine("1", []byte(reading)); err != nil {
+				if _, err := engine.RecordStatusLine(shuttleengine.StatusLineCall{Account: "1", Input: []byte(reading)}); err != nil {
 					t.Fatalf("RecordStatusLine: %v", err)
 				}
 			}
@@ -298,21 +304,22 @@ func TestClaude_ShowAccounts(t *testing.T) {
 
 		worktree := task
 		worktree.Account = toldAccountSetting("auto")
-		engine, accountDir := verbsEngine(t, "", worktree, now, registeredOneTwo...)
+		engine, _ := verbsEngine(t, "", worktree, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1, 2)
 		if err := engine.SetAccount("1"); err != nil {
 			t.Fatalf("SetAccount: %v", err)
 		}
+		usageDir := machineDirOf(t, engine)
 		reset := now.Add(time.Hour)
-		if err := writeUsage(accountDir, "1", usageRecord{Windows: map[string]usageWindow{"five_hour": {UsedPercentage: 90, ResetsAt: reset.Unix()}}}); err != nil {
+		if err := writeUsage(usageDir, "1", usageRecord{Windows: map[string]usageWindow{"five_hour": {UsedPercentage: 90, ResetsAt: reset.Unix()}}}); err != nil {
 			t.Fatalf("seed usage: %v", err)
 		}
 		blockedFirst := now.Add(time.Hour)
-		if err := recordBlocked(accountDir, "1", blockedFirst); err != nil {
+		if err := recordBlocked(usageDir, "1", blockedFirst); err != nil {
 			t.Fatalf("seed the block of account 1: %v", err)
 		}
 		blocked := now.Add(2 * time.Hour)
-		if err := recordBlocked(accountDir, "2", blocked); err != nil {
+		if err := recordBlocked(usageDir, "2", blocked); err != nil {
 			t.Fatalf("seed the block: %v", err)
 		}
 
@@ -357,10 +364,10 @@ func TestClaude_ShowAccounts(t *testing.T) {
 	t.Run("AnAccountWithEveryWindowUsedIsTakenWithNothingToDiscard", func(t *testing.T) {
 		t.Parallel()
 
-		engine, accountDir := verbsEngine(t, "", task, now, registeredOneTwo...)
+		engine, _ := verbsEngine(t, "", task, now, registeredOneTwo...)
 		loginAccounts(t, engine.home, 1)
 		used := usageRecord{Windows: map[string]usageWindow{"seven_day": {UsedPercentage: 100, ResetsAt: now.Add(time.Hour).Unix()}}}
-		if err := writeUsage(accountDir, "1", used); err != nil {
+		if err := writeUsage(machineDirOf(t, engine), "1", used); err != nil {
 			t.Fatalf("seed usage: %v", err)
 		}
 

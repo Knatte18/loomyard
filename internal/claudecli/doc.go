@@ -2,7 +2,7 @@
 // It holds the account verbs, the operator's own sessions and the status line verb.
 // The package reaches the provider only through shuttleengines.AccountKeeper.
 //
-// `account set <account>`, `account show` and `statusline <account>` run from a worktree of a hub.
+// `account set <account>` and `account show` run from a worktree of a hub.
 // Each refuses anywhere else, naming that accounts belong to a hub.
 // Their keeper is built over the worktree's config directories and the worktree geometry hubgeom tells.
 // `set` and `show` carry the operator audience and print their result in the standard envelope.
@@ -10,9 +10,12 @@
 // It refuses a session whose strand name, read from agentname.StrandNameEnv, carries a task's slug.
 // The refusal names the operator's or the hub orch's `env -C <worktree>` route.
 // It reports the account it wrote under `set`, with the note that it takes effect at the worktree's next launch.
-// `statusline` takes a registered account number, or the `default` a session an older build launched names.
 // `show` reports its lines under `lines`.
-// `statusline` is hidden, carries the internal audience, and reads the provider's status line payload on standard input.
+// `statusline <account>` runs anywhere, since an account's usage is the machine's.
+// It takes a registered account number, or the `default` a session an older build launched names.
+// Its `--kind`, `--model`, `--launch` and `--activity` flags name the launch it stamps in the machine's session ledger,
+// and it passes the hub the working directory lies in, or none outside every hub.
+// It is hidden, carries the internal audience, and reads the provider's status line payload on standard input.
 // It prints one short line to standard output for the provider to show, and a refusal goes through output.Err.
 //
 // The machine-wide verbs run anywhere; in a worktree of a hub their keeper reads that hub's claude.yaml.

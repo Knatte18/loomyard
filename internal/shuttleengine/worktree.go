@@ -22,7 +22,8 @@ type Worktree struct {
 	Name string
 	// Kind is whether the worktree is the prime, a beam or a task worktree.
 	Kind WorktreeKind
-	// AccountDir is the absolute path of the hub's machine-local directory for an engine's account file and usage records.
+	// AccountDir is the absolute path of the hub's machine-local directory for an engine's account file.
+	// It also holds the per-hub usage records an older build wrote.
 	AccountDir string
 	// Account resolves the worktree's account setting when called, reading the hub's settings at that moment.
 	// pin is the account a task worktree is pinned to on this machine, in the engine's own terms, "" for none;

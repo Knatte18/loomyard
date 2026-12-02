@@ -1,6 +1,6 @@
 # PATTERN-lym-files
 
-Placing a file, temp dir, lock or link: tracked under `_lym`, never-tracked under `.lym` as a cache a fresh machine rebuilds or starts without; named only by `lymdirs`; temp under `lymtemp`, lock paths via `lock`, links via `fslink`.
+Placing a file, temp dir, lock or link: tracked under `_lym`, never-tracked under `.lym` as a cache a fresh machine rebuilds or starts without, machine-wide state under the user state dir; named only by `lymdirs`; temp under `lymtemp`, lock paths via `lock`, links via `fslink`.
 
 ## Durable and ephemeral state
 
@@ -52,6 +52,27 @@ Every never-tracked file lives under `.lym`, at the mirrored subpath of the `_ly
 
 Only `internal/lymdirs` names `_lym` or `.lym` in a path.
 The one exception is a `tools/` script's variable block.
+
+## Machine-wide state
+
+Rule: Placing state that is a fact of the machine rather than of one hub: under the per-user lym state directory, in a directory `lymdirs` names.
+
+Held by review alone; no test enforces it.
+
+A fact every hub on the machine shares lives once, outside every hub, so no hub reads a stale or missing copy of it.
+
+- The per-user lym state directory is `standalonestate.UserStateDir`.
+  Its subdirectories are named only by `internal/lymdirs`, beside the worktree and hub names.
+- The hub directory `lymdirs.HubsDirName` holds the machine record of hubs and the area registry.
+- The machine-wide Claude account directory `lymdirs.ClaudeRegistryDirName` holds the account registry,
+  each account's usage record, the session ledger and each account's sample log.
+  An account's usage, its window readings and its usage-limit block, is the machine's:
+  every hub's status line and usage-limit switch write the one record, and every hub's pick reads it.
+- What lives there is still a cache a fresh machine starts without, and an absent file reads as empty.
+  It is Go-written JSON read and rewritten through `internal/state`, so an unknown key survives a rewrite.
+- Each file's lock sits beside it, since the directory belongs to no checkout and holds no tracked file.
+- A move of state from a hub's `.lym` to the machine-wide directory keeps every hub's older copy readable across the upgrade.
+  The Claude usage record takes the newest per-hub reading once, and a per-hub usage-limit block counts until it passes.
 
 ## Temp root
 

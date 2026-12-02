@@ -98,7 +98,7 @@ func TestClaude_PickAccount(t *testing.T) {
 				wantRows[worktree.Name] = *tt.held
 				seedRows(t, accountDir, wantRows)
 			}
-			seedUsage(t, accountDir, tt.usage)
+			seedUsage(t, engine, tt.usage)
 
 			err := engine.PickAccount(tt.keepEntry)
 			if (err != nil) != tt.wantErr {

@@ -35,15 +35,33 @@ var sharedAccountEntries = []string{"settings.json", "plugins", "CLAUDE.md"}
 // accountRegisterCommand is the verb that registers an account number, with `%d` standing for the number.
 const accountRegisterCommand = "lym claude account register %d"
 
+// userStateDir returns the per-user lym state directory.
+func (c *Claude) userStateDir() (string, error) {
+	if c.stateDir != "" {
+		return c.stateDir, nil
+	}
+	stateDir, err := standalonestate.UserStateDir()
+	if err != nil {
+		return "", fmt.Errorf("claudeengine: resolve the per-user lym state directory: %w", err)
+	}
+	return stateDir, nil
+}
+
+// machineDir returns the machine-wide Claude account directory under the per-user lym state directory.
+// It holds the account registry, the usage records, the session ledger and the sample logs.
+func (c *Claude) machineDir() (string, error) {
+	stateDir, err := c.userStateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(stateDir, lymdirs.ClaudeRegistryDirName), nil
+}
+
 // registryPath returns the path of the machine-wide account registry.
 func (c *Claude) registryPath() (string, error) {
-	dir := c.registryDir
-	if dir == "" {
-		stateDir, err := standalonestate.UserStateDir()
-		if err != nil {
-			return "", fmt.Errorf("claudeengine: resolve the per-user lym state directory of the account registry: %w", err)
-		}
-		dir = filepath.Join(stateDir, lymdirs.ClaudeRegistryDirName)
+	dir, err := c.machineDir()
+	if err != nil {
+		return "", err
 	}
 	return filepath.Join(dir, lymdirs.ClaudeRegistryFileName), nil
 }
@@ -264,6 +282,7 @@ func (c *Claude) RegisteredAccounts() ([]shuttleengine.RegisteredAccount, error)
 // OperatorLaunch implements shuttleengine.AccountKeeper.
 // It refuses a number this machine does not register, naming the verb that registers it.
 // The session exports the account's directory as CLAUDE_CONFIG_DIR.
+// Its arguments open with the settings that run lym's status line as an `operator` session, ahead of args.
 // The executable is claude.binary when the engine is told a hub's directories, and `claude` on PATH otherwise.
 func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (shuttleengine.OperatorLaunch, error) {
 	accounts, err := c.registeredAccounts()
@@ -292,5 +311,9 @@ func (c *Claude) OperatorLaunch(number int, requireLogin bool, args []string) (s
 	if err != nil {
 		return shuttleengine.OperatorLaunch{}, err
 	}
-	return shuttleengine.OperatorLaunch{Binary: binary, Args: args, Env: map[string]string{claudeConfigDirEnv: env.dir}}, nil
+	launchArgs, err := operatorStatusLineArgs(number, args)
+	if err != nil {
+		return shuttleengine.OperatorLaunch{}, err
+	}
+	return shuttleengine.OperatorLaunch{Binary: binary, Args: append(launchArgs, args...), Env: map[string]string{claudeConfigDirEnv: env.dir}}, nil
 }

@@ -180,9 +180,9 @@ func (c *Claude) resolveSetting(accounts []numberedAccount, letters letterMap, v
 // With no candidate whose directory holds a login it refuses, naming the verbs that register and log in one.
 func (c *Claude) pickRow(accounts []numberedAccount, letters letterMap) (accountRow, error) {
 	candidates, letterOf := letters.hubCandidates(accounts)
-	usage, err := readUsage(c.worktree.AccountDir, accounts)
+	usage, err := c.accountUsage(accounts)
 	if err != nil {
-		return accountRow{}, fmt.Errorf("claudeengine: %w", err)
+		return accountRow{}, err
 	}
 	account, ok := pickAccount(pickRequest{
 		accounts: candidates,

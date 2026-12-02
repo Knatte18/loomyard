@@ -86,7 +86,14 @@
 // NewFromConfig keeps the zero Worktree, which means no worktree is told.
 //
 // The told worktree's account directory holds the account file `accounts.json`.
-// It also holds the usage records `usage/<n>.json`, one per account number.
+// The usage records `usage/<n>.json`, one per account number, are the machine's, in the registry's directory:
+// every hub reads them, and the status line and the usage-limit switch of every hub write them.
+// An account whose machine-wide record holds no reading takes the newest per-hub reading by its read time.
+// It does so once, on its first read.
+// It looks in the `usage/<n>.json` an older build kept in the account directory of each hub.
+// Those hubs are the ones the machine's hub record names.
+// After that the per-hub readings stay unread, but a per-hub block still counts:
+// an account's block reads as the latest of the machine-wide one and every such hub's.
 // A row or a usage record that names `default` reads as none.
 // Both are caches a fresh machine starts without:
 // a missing, empty or undecodable file reads as the zero record.
@@ -154,8 +161,25 @@
 // With none holding a login it refuses, naming `lym claude account register` and `lym claude login`.
 // A strand relaunched from its stored line keeps the account it launched under.
 // Every session gets the lym status line, which replaces the operator's own.
-// It records the usage reading under the launched number;
+// That includes the operator's own `lym claude` sessions.
+// Its command names the launched number, the session's kind, the model key the launch resolved and the launch's id.
+// It also names a run's activity stamp, which every tool call, a fork's included, and every compaction touch.
+// The kind is a run's row name, `orch`, `operator` for the operator's own session, or the role name.
+// Its refreshInterval is the sample spacing, a minute, since the event-driven runs can go quiet while forks work.
+// It records the usage reading under the launched number in the machine-wide record;
 // a reading on the `default` a session an older build launched names is shown and not recorded.
+// A call naming its launch also stamps the launch in the machine-wide session ledger `ledger.json`.
+// The entry holds its account, hub, kind, model, last activity and the time of its newest call.
+// Neither time moves back.
+// The last activity is the activity stamp's modification time.
+// For a launch with no stamp it is the newest write of the session's transcript and its subagents' transcripts.
+// With a reading the call then appends a sample to the account's log `samples/<n>.json`.
+// A sample holds the time and each window's percentage and reset.
+// It also holds the kind and model of each launch on the account active within ten minutes.
+// A sample is appended only when a window changed or a minute has passed since the last one.
+// Ledger entries and samples older than a day are pruned on write.
+// The sample log is written only under the ledger's lock.
+// A call naming no launch, from a session an older build launched, records the reading alone.
 // It shows `<account>: [5h: <n>%] [7d: <n>%]`, `<account>` being `account<n>` or `default`.
 // ScrubbedEnv names `CLAUDE_CONFIG_DIR`,
 // so a server spawned from a pane on one account never hands it to a pane with no export.
@@ -358,7 +382,8 @@
 // Settings render at spawn, so a running session keeps the list it started with.
 //
 // The open launch (Claude.OpenLaunch) starts a named interactive session with no prompt.
-// An engine told no board directory passes no `--settings`, so the session takes the worktree's own settings.
+// An engine told no board directory writes a settings.json holding the status line alone.
+// Every other setting stays the worktree's.
 // An engine told one writes a settings.json holding creel's hook delivery and the session scope.
 // It also writes an append-system-prompt file holding the creel trust sentence alone.
 // Both go into the directory Runner.Open names.
@@ -379,7 +404,7 @@
 // A session whose strand role is the orch's alone keeps its auto-memory.
 // The scope denies no tool, since every agent keeps the same tool set.
 // A config directory or plugins file the engine cannot read is logged and names no plugin.
-// An opened session outside a hub writes no settings and gets no scope.
+// An opened session outside a hub gets no scope; its settings hold the status line alone.
 //
 // A replay corpus of real turn ends lives under testdata/corpus, one directory per case:
 // transcript.jsonl, events.jsonl and case.yaml, which gives the reading each turn end must get.

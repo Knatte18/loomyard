@@ -180,7 +180,7 @@ func TestClaude_AccountRegistry(t *testing.T) {
 			home := t.TempDir()
 			engine := New()
 			engine.home = home
-			engine.registryDir = t.TempDir()
+			engine.stateDir = t.TempDir()
 			tt.setup(t, home, engine)
 
 			if tt.act != nil {

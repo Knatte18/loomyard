@@ -80,7 +80,7 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 		seedRows(t, accountDir, map[string]accountRow{"t": *row.row})
 	}
 	for account, until := range row.blocked {
-		if err := recordBlocked(accountDir, account, until); err != nil {
+		if err := recordBlocked(machineDirOf(t, engine), account, until); err != nil {
 			t.Fatalf("seed the block of account %s: %v", account, err)
 		}
 	}
@@ -109,12 +109,12 @@ func newSwitchRig(t *testing.T, row switchRow) *switchRig {
 	return &switchRig{accountDir: accountDir, runDir: runDir, engine: engine, turnEnd: shuttleengine.Event{Kind: shuttleengine.EventStop, Raw: raw}, now: now}
 }
 
-// state reads the account file and the usage records the switches left.
+// state reads the account file and the machine-wide usage records the switches left.
 func (rig *switchRig) state(t *testing.T) switchState {
 	t.Helper()
 	usage := map[string]usageRecord{}
 	for _, id := range []string{"1", "2", beamsetting.AccountLegacyDefault} {
-		record, err := readCacheRecord[usageRecord](usageFilePath(rig.accountDir, id))
+		record, err := readCacheRecord[usageRecord](usageFilePath(machineDirOf(t, rig.engine), id))
 		if err != nil {
 			t.Fatalf("read the usage record of %s: %v", id, err)
 		}

@@ -209,24 +209,31 @@ Example:
 
 // statuslineCmd returns the `claude statusline` verb Claude Code's status line runs.
 func statuslineCmd() *cobra.Command {
-	return &cobra.Command{
+	var call shuttleengine.StatusLineCall
+	cmd := &cobra.Command{
 		Use:         "statusline <account>",
-		Short:       "record an account's usage from the status line payload on standard input",
+		Short:       "record an account's usage and the session's launch from the status line payload on standard input",
 		Hidden:      true,
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceInternal},
 		Long: `statusline reads Claude Code's status line payload on standard input and records the
-usage windows it reports for a registered account number; a reading on default is
-shown and not recorded. It prints the status bar's line, such as
+usage windows it reports for a registered account number in this machine's usage
+record, from a worktree of any hub or from outside every hub. With --launch it also
+stamps the launch in the machine's session ledger with its account, hub, kind, model
+and last activity, and samples the account's windows and the launches active on it.
+The last activity is the --activity stamp's modification time, or without one the
+newest write of the session's transcripts. A call on default records nothing and
+shows the reading. It prints the status bar's line, such as
 account2: [5h: 1%] [7d: 0%]. It refuses any other account and writes nothing, and
 it never writes or clears a usage limit's block.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
+			return withMachineKeeper(cmd, func(out io.Writer, keeper shuttleengine.AccountKeeper) int {
 				input, err := io.ReadAll(cmd.InOrStdin())
 				if err != nil {
 					return output.Err(out, fmt.Sprintf("read the status line payload: %v", err))
 				}
-				line, err := keeper.RecordStatusLine(args[0], input)
+				call.Account, call.Input, call.Hub = args[0], input, currentHubPath()
+				line, err := keeper.RecordStatusLine(call)
 				if err != nil {
 					return output.Err(out, err.Error())
 				}
@@ -235,4 +242,22 @@ it never writes or clears a usage limit's block.`,
 			})
 		},
 	}
+	cmd.Flags().StringVar(&call.Kind, "kind", "", "the kind of session: a run's row name, orch, operator or the role name")
+	cmd.Flags().StringVar(&call.Model, "model", "", "the model key the launch resolved")
+	cmd.Flags().StringVar(&call.Launch, "launch", "", "the launch's id; without it only the usage reading is recorded")
+	cmd.Flags().StringVar(&call.Activity, "activity", "", "the path of the launch's activity stamp, for a launch whose hooks touch one")
+	return cmd
+}
+
+// currentHubPath returns the path of the hub the working directory lies in, empty outside every hub.
+func currentHubPath() string {
+	cwd, err := lymcwd.Getwd()
+	if err != nil {
+		return ""
+	}
+	location, err := lymcwd.Resolve(cwd)
+	if err != nil {
+		return ""
+	}
+	return location.HubPath
 }

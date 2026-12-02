@@ -76,13 +76,13 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 
 			worktree := shuttleengine.Worktree{Name: "t", Kind: shuttleengine.WorktreeTask}
 			var engine *Claude
-			accountDir := t.TempDir()
 			if tt.noAccountDir {
 				engine, _ = engineWithAccounts(t, tt.machine, worktree, tt.registered...)
 				engine.now = func() time.Time { return now }
 			} else {
-				engine, accountDir = verbsEngine(t, tt.machine, worktree, now, tt.registered...)
+				engine, _ = verbsEngine(t, tt.machine, worktree, now, tt.registered...)
 			}
+			usageDir := machineDirOf(t, engine)
 			if tt.linkedToDefault != 0 {
 				defaultDir := filepath.Join(engine.home, claudeConfigDirName)
 				if err := os.MkdirAll(defaultDir, 0o755); err != nil {
@@ -92,7 +92,7 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 					t.Skipf("link account %d to the default directory: %v", tt.linkedToDefault, err)
 				}
 			}
-			if err := updateCacheRecord(usageFilePath(accountDir, "work"), func(usageRecord) (usageRecord, error) { return kept, nil }); err != nil {
+			if err := updateCacheRecord(usageFilePath(usageDir, "work"), func(usageRecord) (usageRecord, error) { return kept, nil }); err != nil {
 				t.Fatalf("seed the usage kept under the retired name: %v", err)
 			}
 
@@ -118,12 +118,20 @@ func TestClaude_MigratesTheRetiredAccounts(t *testing.T) {
 			if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, tt.wantKeys) {
 				t.Errorf("machine file keys = %v; want %v\n%s", got, tt.wantKeys, document)
 			}
-			seeded, err := readCacheRecord[usageRecord](usageFilePath(accountDir, "2"))
+			seeded, err := readCacheRecord[usageRecord](usageFilePath(usageDir, "2"))
 			if err != nil {
 				t.Fatalf("read the usage record of account 2: %v", err)
 			}
-			if !reflect.DeepEqual(seeded, usageRecord{}) {
-				t.Errorf("account 2's usage = %+v; want no record seeded from the retired one", seeded)
+			// A registered account 2 is read once on the show, which marks its empty record as having taken the hubs' reading.
+			want := usageRecord{}
+			if slices.Contains(tt.wantRegistered, 2) {
+				want = usageRecord{HubReadingTaken: true}
+			}
+			if len(seeded.Windows) == 0 {
+				seeded.Windows = nil
+			}
+			if !reflect.DeepEqual(seeded, want) {
+				t.Errorf("account 2's usage = %+v; want %+v, nothing seeded from the retired one", seeded, want)
 			}
 		})
 	}

@@ -70,8 +70,9 @@ type Claude struct {
 	worktree shuttleengine.Worktree
 	// home, when set, replaces the process's home directory as the parent of the default and numbered config directories.
 	home string
-	// registryDir, when set, replaces the directory under the per-user lym state directory that holds the account registry.
-	registryDir string
+	// stateDir, when set, replaces the per-user lym state directory.
+	// The machine-wide account registry, usage records, session ledger and sample logs sit under it, beside the hub record.
+	stateDir string
 }
 
 // homeDir returns the directory the default config directory `.claude` and each numbered `.claude-account<n>` sit in.
@@ -168,6 +169,8 @@ func validateSessionID(id string) error {
 // account.json records the directory and account the run launched under.
 // The scope's installed plugins and the manifest's user setup are read from that directory.
 // The settings run lym's account status line, whatever account the session runs under.
+// It names the session's kind, from spec.Role else spec.ConfigRole.
+// It also names the model key, the session id as its launch, and the run's activity stamp, which its hooks touch.
 // Last it writes the launch manifest, read back from the artifacts above and the launch line.
 // It refuses the launch when that write fails.
 func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengine.Config) (shuttleengine.Launch, error) {
@@ -290,7 +293,13 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("build settings: %w", err)
 	}
-	settingsJSON, err = addStatusLine(settingsJSON, statusLineCommand(lymPath, launched.statusLineAccount()))
+	statusLine := statusLineCommand(lymPath, launched.statusLineAccount(), statusLineLaunch{
+		kind:     sessionKind(spec.Role, spec.ConfigRole),
+		model:    modelKey(spec.Model),
+		id:       sessionID,
+		activity: filepath.Join(filepath.Dir(promptPath), shuttleengine.ActivityStampFileName),
+	})
+	settingsJSON, err = addStatusLine(settingsJSON, statusLine)
 	if err != nil {
 		return shuttleengine.Launch{}, fmt.Errorf("add the status line to the settings: %w", err)
 	}

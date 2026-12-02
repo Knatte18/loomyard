@@ -35,7 +35,7 @@ func engineWithAccounts(t testing.TB, machineDocument string, worktree shuttleen
 	engine := NewForWorktree(shuttleCfg, configengine.Dirs{Board: board, Anchor: anchor}, worktree)
 	engine.claudeDir = t.TempDir()
 	engine.home = t.TempDir()
-	engine.registryDir = t.TempDir()
+	engine.stateDir = t.TempDir()
 	registerNumbers(t, engine, numbers...)
 	return engine, board
 }
@@ -223,17 +223,19 @@ func TestPrepare_ExportsTheResolvedAccount(t *testing.T) {
 			}
 			var document struct {
 				StatusLine *struct {
-					Type    string `json:"type"`
-					Command string `json:"command"`
+					Type            string `json:"type"`
+					Command         string `json:"command"`
+					RefreshInterval int    `json:"refreshInterval"`
 				} `json:"statusLine"`
 				Hooks map[string]json.RawMessage `json:"hooks"`
 			}
 			if err := json.Unmarshal(settings, &document); err != nil {
 				t.Fatalf("parse settings.json %q: %v", settings, err)
 			}
-			wantCommand := fmt.Sprintf("'%s' claude statusline '%s'", testLymPath, tt.wantStatusLine)
-			if document.StatusLine == nil || document.StatusLine.Type != "command" || document.StatusLine.Command != wantCommand {
-				t.Errorf("settings.json statusLine = %+v; want a command entry running %q", document.StatusLine, wantCommand)
+			wantCommand := fmt.Sprintf("'%s' claude statusline '%s' --kind 'session' --model 'default' --launch '%s' --activity '%s'",
+				testLymPath, tt.wantStatusLine, launch.SessionID, filepath.Join(runDir, shuttleengine.ActivityStampFileName))
+			if document.StatusLine == nil || document.StatusLine.Type != "command" || document.StatusLine.Command != wantCommand || document.StatusLine.RefreshInterval != 60 {
+				t.Errorf("settings.json statusLine = %+v; want a command entry running %q every 60 seconds", document.StatusLine, wantCommand)
 			}
 			for _, hook := range []string{"PostToolUse", "Stop"} {
 				if _, ok := document.Hooks[hook]; !ok {

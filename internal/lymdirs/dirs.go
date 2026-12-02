@@ -1,6 +1,6 @@
 // dirs.go declares the names of lym's directories.
-// They are the two worktree-level directories and the Bolt checkout;
-// the subdirectories under a worktree's `.lym` and under a hub's `.lym` are declared here too.
+// They are the two worktree-level directories and the Bolt checkout.
+// The subdirectories of a worktree's `.lym`, a hub's `.lym` and the per-user lym state directory are declared here too.
 // The gate farm's directories and files on the calling machine and on the farm machine are declared here as well.
 // internal/lymdirs is the sole declarer of the worktree-level and Bolt literals;
 // TestEnforcement_GeometryLiterals in internal/lymcwd/enforcement_test.go enforces it.
@@ -50,14 +50,16 @@ const RunProcDirName = "runproc"
 const AdoptDirName = "adopt"
 
 // ClaudeAccountsDirName is the directory under the hub's board-level `.lym`.
-// It holds the Claude account file and usage records.
+// It holds the Claude account file and the per-hub usage records an older build wrote.
 const ClaudeAccountsDirName = "claude"
 
 // ClaudeAccountsFileName is the name of the Claude account file under that directory.
 // It maps each worktree to its account and holds the pick counters.
 const ClaudeAccountsFileName = "accounts.json"
 
-// ClaudeUsageDirName is the directory under the Claude accounts directory that holds one usage record per account.
+// ClaudeUsageDirName is the directory that holds one usage record per Claude account.
+// It sits under the machine-wide Claude account directory.
+// It also sits under a hub's Claude accounts directory, for an older build's records.
 const ClaudeUsageDirName = "usage"
 
 // FrontTaskDirName is the directory under the hub's board-level `.lym` that holds the front-task record and its lock.
@@ -118,12 +120,22 @@ const CreelSocketName = "creel.sock"
 // It holds the machine record of hubs and the area registry with their locks, and nothing else.
 const HubsDirName = "hubs"
 
-// ClaudeRegistryDirName is the directory under the per-user lym state directory, a sibling of the hub directory.
-// It holds the machine-wide registry of Claude account numbers and its lock.
+// ClaudeRegistryDirName is the machine-wide Claude account directory under the per-user lym state directory.
+// It is a sibling of the hub directory.
+// It holds the registry of Claude account numbers, the usage records, the session ledger and the sample logs.
+// It holds their locks too.
 const ClaudeRegistryDirName = "claude-accounts"
 
 // ClaudeRegistryFileName is the name of the machine-wide Claude account registry under that directory.
 const ClaudeRegistryFileName = "registry.json"
+
+// ClaudeLedgerFileName is the name of the session ledger under the machine-wide Claude account directory.
+// It holds one entry per launch that ran a status line: its account, hub, kind, model and last activity.
+const ClaudeLedgerFileName = "ledger.json"
+
+// ClaudeSamplesDirName is the directory that holds one sample log per account.
+// It sits under the machine-wide Claude account directory.
+const ClaudeSamplesDirName = "samples"
 
 // ParentReviewDirName is the directory under a worktree's `.lym` that holds a run's parent-review asks.
 // It holds the ask record and the parent orch's report for each answered ask.

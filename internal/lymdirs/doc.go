@@ -8,6 +8,8 @@
 // The other constants name the directories modules keep under a worktree's or the hub's never-tracked directory.
 // HandOverDirName sits beside the other hub-level names and holds a machine's hand-over marks.
 // HubsDirName and ClaudeRegistryDirName sit under the per-user lym state directory, outside every hub.
+// ClaudeRegistryDirName is the machine-wide Claude account directory:
+// the account registry, the usage records, the session ledger and the sample logs, which every hub of the machine shares.
 // FarmDirName sits there too and, with the other `Farm` constants, names the gate farm's files:
 // the listener's side under the hub's directory, and the install, memory and Go directories on the farm machine.
 // The memory directory holds one directory per run, beside the prebuilt binaries and Go caches the runs share.

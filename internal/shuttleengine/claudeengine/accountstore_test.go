@@ -23,7 +23,6 @@ func TestMergeUsage(t *testing.T) {
 	}
 	record := func(windows map[string]usageWindow) usageRecord { return usageRecord{Windows: windows} }
 	blockedUntil := time.Unix(5_000, 0).UTC()
-	accountOne := []numberedAccount{{number: 1}}
 
 	merges := []struct {
 		name         string
@@ -56,9 +55,9 @@ func TestMergeUsage(t *testing.T) {
 	t.Run("AMissingUsageFileReadsAsTheZeroRecord", func(t *testing.T) {
 		t.Parallel()
 
-		got, err := readUsage(t.TempDir(), accountOne)
-		if want := map[string]usageRecord{"1": {}}; err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("readUsage() = %+v, %v; want %+v, nil", got, err, want)
+		got, err := readCacheRecord[usageRecord](usageFilePath(t.TempDir(), "1"))
+		if err != nil || !reflect.DeepEqual(got, usageRecord{}) {
+			t.Errorf("readCacheRecord() = %+v, %v; want the zero record, nil", got, err)
 		}
 	})
 
@@ -77,8 +76,8 @@ func TestMergeUsage(t *testing.T) {
 		if file, err := readAccountFile(dir); err != nil || !reflect.DeepEqual(file, accountFile{}) {
 			t.Errorf("readAccountFile() = %+v, %v; want the zero file, nil", file, err)
 		}
-		if usage, err := readUsage(dir, accountOne); err != nil || !reflect.DeepEqual(usage["1"], usageRecord{}) {
-			t.Errorf("readUsage() = %+v, %v; want the zero record, nil", usage, err)
+		if usage, err := readCacheRecord[usageRecord](usageFilePath(dir, "1")); err != nil || !reflect.DeepEqual(usage, usageRecord{}) {
+			t.Errorf("readCacheRecord() = %+v, %v; want the zero record, nil", usage, err)
 		}
 	})
 
@@ -102,10 +101,10 @@ func TestMergeUsage(t *testing.T) {
 				t.Fatalf("step %d: %v", i, err)
 			}
 		}
-		got, err := readUsage(dir, accountOne)
+		got, err := readCacheRecord[usageRecord](usageFilePath(dir, "1"))
 		want := usageRecord{Windows: map[string]usageWindow{"five_hour": window(50, 100)}, BlockedUntil: later}
-		if err != nil || !got["1"].BlockedUntil.Equal(later) || !reflect.DeepEqual(got["1"].Windows, want.Windows) {
-			t.Errorf("readUsage() = %+v, %v; want %+v", got["1"], err, want)
+		if err != nil || !got.BlockedUntil.Equal(later) || !reflect.DeepEqual(got.Windows, want.Windows) {
+			t.Errorf("readCacheRecord() = %+v, %v; want %+v", got, err, want)
 		}
 	})
 
