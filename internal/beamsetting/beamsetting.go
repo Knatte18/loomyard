@@ -75,8 +75,10 @@ const (
 	// PullRequestTrail lands through a pull request squash-merged on GitHub at once, with no review,
 	// so the parent branch keeps a trail of pull requests to backtrack through.
 	PullRequestTrail = "trail"
-	// PullRequestMergeIn lands a task that merges its parent's parent branch into its parent with no pull request.
+	// PullRequestMergeIn lands a beam's merge task with no pull request.
+	// That task merges the beam's parent branch into the beam.
 	// It is a true merge that keeps the merged commit as a parent.
+	// No layer and no run_settings may set it: the per-task lookup answers it for a beam's merge task alone.
 	PullRequestMergeIn = "merge-in"
 )
 
@@ -105,9 +107,9 @@ func AutonomyValues() []string {
 	return []string{AutonomyOff, AutonomyOn, AutonomyFull}
 }
 
-// PullRequestValues returns every value beam.pull_request takes.
+// PullRequestValues returns every value a layer or a task's run_settings may set for beam.pull_request.
 func PullRequestValues() []string {
-	return []string{PullRequestReview, PullRequestOff, PullRequestTrail, PullRequestMergeIn}
+	return []string{PullRequestReview, PullRequestOff, PullRequestTrail}
 }
 
 // LandNoticeValues returns every value beam.land_notice takes.

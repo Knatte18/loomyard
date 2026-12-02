@@ -24,13 +24,14 @@ import (
 type chainPlace struct {
 	Name, Anchor, Account string
 	Entry, Absent         bool
+	MergeTask             bool
 }
 
 // placesOf returns the compared form of chain's places.
 func placesOf(chain dobbyengine.TaskSettingChain) []chainPlace {
 	var places []chainPlace
 	for _, place := range chain.Places {
-		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Account: place.Account, Entry: place.Entry, Absent: place.Absent})
+		places = append(places, chainPlace{Name: place.Name, Anchor: place.Anchor, Account: place.Account, Entry: place.Entry, Absent: place.Absent, MergeTask: place.MergeTask})
 	}
 	return places
 }
@@ -60,6 +61,7 @@ func TestTaskSettingChain(t *testing.T) {
 		moved       = "ts-moved"
 		offBoard    = "ts-off-board"
 		danglingRef = "ts-dangling"
+		mergeTask   = beam + "-merge-in"
 	)
 	hubforge.AddPairWith(t, h, beam, fabricengine.AddOptions{SkipPush: true})
 	beamLocation, err := lymcwd.Resolve(fabricengine.WorktreePath(l, beam))
@@ -86,6 +88,7 @@ func TestTaskSettingChain(t *testing.T) {
 		entry(`"id":9,"slug":"` + otherPlain + `","kind":"project"`),
 		entry(`"id":10,"slug":"` + moved + `","kind":"task","project":"` + otherPlain + `"`),
 		entry(`"id":11,"slug":"` + danglingRef + `","kind":"task","project":"ts-gone"`),
+		entry(`"id":12,"slug":"` + mergeTask + `","kind":"task","project":"` + beam + `"`),
 	}, ",") + `]}`
 	if err := os.WriteFile(filepath.Join(h.BoardDir(), "board.json"), []byte(board), 0o644); err != nil {
 		t.Fatalf("write board.json: %v", err)
@@ -108,6 +111,7 @@ func TestTaskSettingChain(t *testing.T) {
 		{"MovedTaskReadsItsNewProjectsChain", moved, []chainPlace{{Name: moved, Anchor: fabricengine.WorktreePath(l, moved), Entry: true}, {Name: otherPlain, Entry: true}, prime}},
 		{"ProjectLinkTheBoardLacksEndsTheChainAtThePrime", danglingRef, []chainPlace{{Name: danglingRef, Entry: true}, prime}},
 		{"SlugTheBoardLacksWalksTheWorktreeParents", offBoard, []chainPlace{{Name: offBoard, Anchor: fabricengine.WorktreePath(l, offBoard), Entry: true}, beamPlace, prime}},
+		{"MergeTaskOfABeamIsMarkedOnItsHead", mergeTask, []chainPlace{{Name: mergeTask, Entry: true, MergeTask: true}, beamPlace, prime}},
 		{"EmptySlugIsThePrimeAlone", "", []chainPlace{prime}},
 	}
 	for _, tt := range tests {

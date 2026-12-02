@@ -112,7 +112,7 @@ var pullRequestImportAllowlist = []scankit.Entry{
 	{Key: "internal/landingshed/", Why: "PR-Review and Finalize hold the API"},
 	{Key: "internal/pairteardown/", Why: "a teardown closes the run's open pull request"},
 	{Key: "internal/loomcli/", Why: "wires the producers' seams and owns the pr-continue verb"},
-	{Key: "internal/beamcli/", Why: "`lym beam pr` opens, edits and reopens a beam's pull request and never merges one"},
+	{Key: "internal/beamcli/", Why: "`lym beam pr`, and `lym beam ready` under a review pull request mode, open, edit and reopen a beam's pull request and never merge one"},
 	{Key: "internal/testkit/envkit/", Why: "its LandingDeps stub names pullrequest.API in the API seam's func literal"},
 	{Key: "internal/testkit/prkit/", Why: "the shared fake of pullrequest.API"},
 }
@@ -151,7 +151,7 @@ func TestPullRequestGuard_OnlyLandingAndTeardown(t *testing.T) {
 				failures = append(failures, fmt.Sprintf("%s: calls %s -- a pull request closes through its issue, so route it through internal/pullrequest instead", f.Rel, issueEditCall))
 			}
 			if strings.Contains(line, pullRequestImportLine) && !imports.Allowed(f.Rel) {
-				failures = append(failures, fmt.Sprintf("%s: imports internal/pullrequest -- only PR-Review, Finalize and pair teardown, with the wiring that serves them, may open, merge or close a pull request", f.Rel))
+				failures = append(failures, fmt.Sprintf("%s: imports internal/pullrequest -- only PR-Review, Finalize, `lym beam pr`, `lym beam ready` and pair teardown, with the wiring that serves them, may open, merge or close a pull request", f.Rel))
 			}
 		}
 	})

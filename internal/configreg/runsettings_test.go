@@ -270,8 +270,8 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:     "a task's beam pull_request and land_notice prepare into a beam local document",
-			settings: map[string]any{"beam": map[string]any{"pull_request": "merge-in", "land_notice": "on"}},
-			wantDocs: map[string]string{"beam": "land_notice: \"on\"\npull_request: merge-in\n"},
+			settings: map[string]any{"beam": map[string]any{"pull_request": "trail", "land_notice": "on"}},
+			wantDocs: map[string]string{"beam": "land_notice: \"on\"\npull_request: trail\n"},
 		},
 		{
 			name:     "a task's retired loom pr area is admitted",

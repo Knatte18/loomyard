@@ -244,11 +244,20 @@ func TestLand(t *testing.T) {
 		name  string
 		slug  string
 		setup func(w *landWorld)
+		// strand is the calling session's agent name, empty for the operator's shell.
+		strand string
 		// wantErr is empty for a land that writes its request, else every substring the refusal names.
 		wantErr []string
 		// wantRefusalRead says the work-remaining refusal was applied.
 		wantRefusalRead bool
 	}{
+		{
+			name:    "NonOrchAgentSessionRefusedBeforeAnyReadNamingTheOperator",
+			slug:    "b",
+			strand:  "ly:b:driver",
+			wantErr: []string{"ly:b:driver", "approving or merging it on GitHub", "lym beam land b"},
+		},
+		{name: "OrchSessionWritesOneRequest", slug: "b", strand: "ly:b:orch", wantRefusalRead: true},
 		{name: "AbsentEntryRefused", slug: "ghost", wantErr: []string{"not a beam", "lym board list"}},
 		{name: "NoteRefused", slug: "note1", wantErr: []string{"not a beam"}},
 		{name: "TaskRefusedNamingItsOwnLanding", slug: "task1", wantErr: []string{"lym batten run task1", "lym board upsert", "lym beam create <that slug>"}},
@@ -385,7 +394,7 @@ func TestLand(t *testing.T) {
 				tt.setup(w)
 			}
 
-			got, err := land(w.deps(), tt.slug)
+			got, err := land(w.deps(), tt.strand, tt.slug)
 
 			if len(tt.wantErr) > 0 {
 				if err == nil {
@@ -445,6 +454,10 @@ func TestMarkReady(t *testing.T) {
 		wantMarkCalls int
 		// stripDeps removes seams from the deps, so a call to one panics.
 		stripDeps func(d *landDeps)
+		// wantUntouched asserts a refusal that pushed the beam and edited no pull request on GitHub.
+		wantUntouched bool
+		// check, when set, judges the fake hub after a ready that succeeds.
+		check func(t *testing.T, w *landWorld)
 	}{
 		{name: "TaskRefusedNamingItsOwnLanding", slug: "task1", wantErr: []string{"lym beam ready:", "lym batten run task1"}},
 		{name: "GroupingProjectRefusedNamingCreate", slug: "group", wantErr: []string{"lym beam ready:", "lym beam create group"}},
@@ -520,10 +533,77 @@ func TestMarkReady(t *testing.T) {
 			name: "RulesRequiredOnParentWithNoneRecordedRefusedNamingOpen",
 			slug: "b",
 			setup: unflagged(func(w *landWorld) {
-				w.mode = "review"
 				w.rulesRequired = true
 			}),
 			wantErr: []string{"lym beam pr open b"},
+		},
+		{
+			name: "ReviewWithNoneRecordedOpensThePullRequestAndWritesTheRecord",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				w.api.Script(prkit.MethodCreate, prkit.Answer{Ref: pullrequest.Ref{Number: 9, URL: "https://github.com/o/r/pull/9"}})
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: openPullRequestAtBeamHead})
+			}),
+			wantMarkCalls: 1,
+			check: func(t *testing.T, w *landWorld) {
+				if calls := w.api.Calls(prkit.MethodCreate); len(calls) != 1 {
+					t.Errorf("Create calls = %q; want the beam's pull request opened once", calls)
+				}
+				if got := w.landing["b"].PullRequest; got == nil || got.Number != 9 || got.PushedHead != "head1" {
+					t.Errorf("landing pull request = %+v; want #9 recorded at the pushed head head1", got)
+				}
+			},
+		},
+		{
+			name: "ReviewWithARecordedOneBehindTheBeamsHeadPushesAndUpdatesIt",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				recordPullRequest(w)
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: openPullRequestAtBeamHead})
+			}),
+			wantMarkCalls: 1,
+			check: func(t *testing.T, w *landWorld) {
+				if w.pushed != 1 || len(w.api.Calls(prkit.MethodEdit)) != 1 {
+					t.Errorf("pushes, Edit calls = %d, %q; want the beam pushed and the pull request's text set once", w.pushed, w.api.Calls(prkit.MethodEdit))
+				}
+				if got := w.landing["b"].PullRequest; got == nil || got.PushedHead != "head1" {
+					t.Errorf("landing pull request = %+v; want the pushed head head1 recorded", got)
+				}
+			},
+		},
+		{
+			name: "ReviewBlockedForItsApprovalWritesTheRecord",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				recordPullRequest(w)
+				w.landing["b"].PullRequest.PushedHead = "head1"
+				blocked := openPullRequestAtBeamHead
+				blocked.MergeableState = "blocked"
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: blocked})
+			}),
+			wantMarkCalls: 1,
+			check: func(t *testing.T, w *landWorld) {
+				if w.pushed != 0 || len(w.api.Calls(prkit.MethodEdit)) != 0 {
+					t.Errorf("pushes, Edit calls = %d, %q; want a pull request already at the beam's head left as it is", w.pushed, w.api.Calls(prkit.MethodEdit))
+				}
+			},
+		},
+		{
+			name: "ReviewWithAnOriginThatAllowsNoPullRequestWritesTheRecordWithNone",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				w.origin = landingshed.Origin{URL: "/srv/hub.git", Upstream: true}
+			}),
+			wantMarkCalls: 1,
+			check: func(t *testing.T, w *landWorld) {
+				if calls := w.api.Calls(prkit.MethodCreate); len(calls) != 0 || w.landing["b"].PullRequest != nil {
+					t.Errorf("Create calls, landing pull request = %q, %+v; want none opened", calls, w.landing["b"].PullRequest)
+				}
+			},
 		},
 		{
 			name: "RulesRequiredWithNoUpstreamRefusedNamingTheFactAndReady",
@@ -600,6 +680,51 @@ func TestMarkReady(t *testing.T) {
 				w.api.Script(prkit.MethodRequiredChecks, prkit.Answer{Checks: []pullrequest.Check{{Name: "ci"}}})
 			}),
 			wantErr: []string{"required check ci", "lym beam pr status b"},
+		},
+		{
+			name: "ReviewBlockedDraftRefusedNamingUpdate",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				recordPullRequest(w)
+				w.landing["b"].PullRequest.PushedHead = "head1"
+				draft := openPullRequestAtBeamHead
+				draft.MergeableState = "blocked"
+				draft.Draft = true
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: draft})
+			}),
+			wantErr: []string{"lym beam pr update b"},
+		},
+		{
+			name: "ReviewWithAFailingOpenRefusedNamingTheCauseAndReady",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				w.api.Script(prkit.MethodCreate, prkit.Answer{Err: errors.New("GitHub is down")})
+			}),
+			wantErr: []string{"GitHub is down", "then run `lym beam ready b` again"},
+		},
+		{
+			name: "ReviewWithAFailingUpdateRefusedNamingTheCauseAndReady",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				recordPullRequest(w)
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: openPullRequestAtBeamHead})
+				w.api.Script(prkit.MethodEdit, prkit.Answer{Err: errors.New("GitHub is down")})
+			}),
+			wantErr: []string{"GitHub is down", "then run `lym beam ready b` again"},
+		},
+		{
+			name: "ReviewWithAClosedRecordedOneBehindTheHeadChangesNothingOnGitHub",
+			slug: "b",
+			setup: unflagged(func(w *landWorld) {
+				w.mode = "review"
+				recordPullRequest(w)
+				w.api.Script(prkit.MethodStatus, prkit.Answer{Status: pullrequest.Status{State: pullrequest.StateClosed, HeadSHA: "old"}})
+			}),
+			wantErr:       []string{"lym beam pr open b"},
+			wantUntouched: true,
 		},
 		{
 			name: "ClosedRefusedNamingOpenAndClose",
@@ -710,6 +835,9 @@ func TestMarkReady(t *testing.T) {
 				if len(w.marked) != 0 {
 					t.Errorf("markReady(%q) wrote %d records on a refusal; want none", tt.slug, len(w.marked))
 				}
+				if tt.wantUntouched && (w.pushed != 0 || len(w.api.Calls(prkit.MethodEdit)) != 0) {
+					t.Errorf("markReady(%q) pushes, Edit calls = %d, %q; want a refused pull request left as it is", tt.slug, w.pushed, w.api.Calls(prkit.MethodEdit))
+				}
 				if w.markCalls != tt.wantMarkCalls {
 					t.Errorf("markReady(%q) ran MarkReady %d times; want %d", tt.slug, w.markCalls, tt.wantMarkCalls)
 				}
@@ -730,6 +858,73 @@ func TestMarkReady(t *testing.T) {
 			}
 			if !reflect.DeepEqual(w.marked, want) {
 				t.Errorf("markReady(%q) wrote records %v; want %v", tt.slug, w.marked, want)
+			}
+			if tt.check != nil {
+				tt.check(t, w)
+			}
+		})
+	}
+}
+
+func TestReviewWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	approved := openPullRequestAtBeamHead
+	approved.Approved = true
+	approvedOlderHead := approved
+	approvedOlderHead.HeadSHA = "old"
+	changesRequested := approved
+	changesRequested.ChangesRequested = true
+	// reviewing records the beam's pull request under review, whose status GitHub answers with status.
+	reviewing := func(status pullrequest.Status) func(w *landWorld) {
+		return func(w *landWorld) {
+			w.mode = "review"
+			recordPullRequest(w)
+			w.api.Script(prkit.MethodStatus, prkit.Answer{Status: status})
+		}
+	}
+	tests := []struct {
+		name  string
+		setup func(w *landWorld)
+		// want is the address the landing waits at, "" for none; wantErr says the read fails.
+		want    string
+		wantErr bool
+	}{
+		{name: "TrailNeverWaits", setup: func(w *landWorld) {
+			w.mode = "trail"
+			recordPullRequest(w)
+		}},
+		{name: "ReviewWithNoneRecordedDoesNotWait", setup: func(w *landWorld) { w.mode = "review" }},
+		{name: "ReviewWaitsAtAnOpenPullRequestWithNoApproval", setup: reviewing(openPullRequestAtBeamHead), want: recordedPullRequest.URL},
+		{name: "ReviewWaitsAtAnApprovalOfAnOlderHead", setup: reviewing(approvedOlderHead), want: recordedPullRequest.URL},
+		{name: "ReviewWaitsWhileAChangeIsRequested", setup: reviewing(changesRequested), want: recordedPullRequest.URL},
+		{name: "ReviewWaitsAtAClosedPullRequest", setup: reviewing(pullrequest.Status{State: pullrequest.StateClosed, HeadSHA: "head1"}), want: recordedPullRequest.URL},
+		{name: "ReviewEndsAtAnApprovalOfTheBeamsHead", setup: reviewing(approved)},
+		{name: "ReviewEndsAtAMergedPullRequest", setup: reviewing(pullrequest.Status{State: pullrequest.StateMerged, HeadSHA: "old"})},
+		{name: "ReviewWithAnOriginThatAllowsNoPullRequestDoesNotWait", setup: func(w *landWorld) {
+			reviewing(openPullRequestAtBeamHead)(w)
+			w.origin = landingshed.Origin{URL: "/srv/hub.git", Upstream: true}
+		}},
+		{name: "ReviewWithNoPullRequestAPIIsAnError", setup: func(w *landWorld) {
+			reviewing(openPullRequestAtBeamHead)(w)
+			w.apiErr = errors.New("no token")
+		}, wantErr: true},
+		{name: "AFailedStatusReadIsAnError", setup: func(w *landWorld) {
+			reviewing(openPullRequestAtBeamHead)(w)
+			w.api.Script(prkit.MethodStatus, prkit.Answer{Err: errors.New("GitHub is down")})
+		}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newLandWorld()
+			tt.setup(w)
+
+			got, err := reviewWait(context.Background(), w.deps(), "b")
+
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Errorf("reviewWait(b) = %q, %v; want %q, error %v", got, err, tt.want, tt.wantErr)
 			}
 		})
 	}

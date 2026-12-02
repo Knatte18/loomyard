@@ -110,6 +110,16 @@ func TestCarryMovedRunSettings_RenamedBeamValuesAreRewritten(t *testing.T) {
 		{"pull_request_merge", `"pull_request":"merge"`, map[string]any{"pull_request": "trail"}, []string{"pull_request: merge"}},
 		{"autonomy_unattended", `"autonomy":"unattended"`, map[string]any{"autonomy": "full"}, []string{"autonomy: unattended"}},
 		{
+			"pull_request_merge_in_is_dropped", `"autonomy":"unattended","pull_request":"merge-in"`,
+			map[string]any{"autonomy": "full"},
+			[]string{"autonomy: unattended", "pull_request: merge-in"},
+		},
+		{
+			"pull_request_merge_in_alone_leaves_an_accepted_empty_beam", `"pull_request":"merge-in"`,
+			map[string]any{},
+			[]string{"pull_request: merge-in"},
+		},
+		{
 			"both_keys", `"autonomy":"unattended","pull_request":"merge"`,
 			map[string]any{"pull_request": "trail", "autonomy": "full"},
 			[]string{"pull_request: merge", "autonomy: unattended"},
@@ -177,13 +187,13 @@ func TestCarryBeamTaskSettings_RunsOncePerMachine(t *testing.T) {
 	t.Parallel()
 
 	geom, worktrees := carryHub(t, `{"version":1,"entries":[{"id":0,"slug":"task-a","title":"A","kind":"task",`+
-		`"run_settings":{"beam":{"pull_request":"merge-in"}}}]}`)
+		`"run_settings":{"beam":{"pull_request":"trail"}}}]}`)
 	local := configengine.LocalFile(worktrees[1].Anchor, "beam")
 
 	carryBeamTaskSettings(geom, worktrees, "build")
 
-	if got, err := os.ReadFile(local); err != nil || !strings.Contains(string(got), "pull_request: merge-in") {
-		t.Fatalf("local beam.yaml = %q, %v after the first carry; want it to set pull_request: merge-in", got, err)
+	if got, err := os.ReadFile(local); err != nil || !strings.Contains(string(got), "pull_request: trail") {
+		t.Fatalf("local beam.yaml = %q, %v after the first carry; want it to set pull_request: trail", got, err)
 	}
 	if _, err := os.Stat(geom.carriedMarker(dobbyengine.PerTaskSettingsReinterpretationID)); err != nil {
 		t.Errorf("Stat(marker) = %v; want the marker written", err)

@@ -64,6 +64,11 @@ Close one only when the operator chooses to land without it.
 Run `lym beam ready <slug>` only when the operator is satisfied.
 It is final: no verb takes the beam back to Beam-Await, and a member filed after it never starts.
 It refuses what you can still fix, each refusal naming its way forward.
+Under `beam.pull_request: review` it opens or updates the beam's pull request,
+and the beam's dobby lands the beam once the operator approves or merges that pull request on GitHub.
+Under `trail` and `off` the dobby lands the beam at once.
+`lym beam land <slug>` merges the beam into its parent at once and ends that review:
+run it only on the operator's word, whatever the beam's autonomy.
 Follow a halted Finalize with `lym beam start <slug>`, which brings your orch back and leaves the dobby down.
 Then run `lym loom resume` in the beam's worktree after the fix the halt names.
 

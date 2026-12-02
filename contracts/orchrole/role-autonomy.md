@@ -162,6 +162,8 @@ On `[beam drained] <slug>`, take these steps from the first not done, for the be
 4. Read `lym beam pr status <slug>` and notify `[operator] merge ready <slug>:` with the pull request's URL and any blocker.
 
 `lym beam ready <slug>` waits for the operator's word to land.
+Under `beam.pull_request: review` the landing then waits for the operator's approval of the beam's pull request,
+and `lym beam land <slug>` waits for the operator's word too.
 
 ## Reaching Slack
 

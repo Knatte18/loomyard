@@ -201,6 +201,7 @@ type Deps struct {
 	// Severe are the seams of the severe posts, the stall chase and the Slack reach warning; a nil Severe.Level runs none.
 	Severe SevereDeps
 	// CanLand reads whether the beam of this dobby is flagged ready with nothing working under it, and who owns its parent.
+	// It also reads whether the landing waits at the beam's pull request for the operator's review.
 	// A nil CanLand takes no landing step; the prime's dobby takes none whatever it returns.
 	CanLand func() (LandReading, error)
 	// Land asks the beam's pawl run to land the beam by writing its land request.

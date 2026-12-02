@@ -5,7 +5,8 @@
 // PR-Review and Finalize therefore cannot disagree.
 // It reads no file: its callers tell it the `beam.pull_request` mode that the per-task lookup found for the landing.
 // They also tell it the origin facts and whether the task branch has commits beyond its parent.
-// A yes marked MergeAtOnce is opened and squash-merged at once with no review.
+// A yes marked MergeAtOnce is opened if need be and squash-merged at once when the landing runs.
+// The lookup answers a `merge-in` mode for a beam's merge task alone, and no layer may set it.
 // A `merge-in` mode on a landing that is no beam's is a no marked TrueMerge.
 // So the beam keeps the parent's commit as an ancestor.
 // GitHub's rules that require a pull request count as required whatever beam.pull_request says.

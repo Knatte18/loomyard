@@ -59,6 +59,17 @@
 // A beam whose `beam.pull_request` is `trail` passes with none recorded, since Finalize opens its own.
 // That value is found by the per-task lookup up the board's project chain from the beam, as for any run.
 // A beam with no commits beyond its parent also passes, since Finalize lands it with no pull request.
+//
+// Under `review`, the verb first brings the beam's pull request to the beam's head.
+// It does so before it checks the pull request conditions.
+// With none recorded it opens one through the `pr open` sequence.
+// A recorded one whose pushed head is not the beam's head is brought up to it through the `pr update` sequence.
+// A beam with no commits beyond its parent gets none, as a task does.
+// So does a beam whose origin lacks a fact a pull request needs.
+// A recorded pull request GitHub reports blocked then passes, since the approval it owes is what the landing waits for.
+// The beam's dobby holds the landing while its recorded pull request is neither merged nor approved at the beam's head.
+// It posts one notice naming the pull request and `lym beam land <slug>`, which ends the wait on the operator's word.
+// Under `trail` and `off` the dobby asks for the landing as soon as nothing works under the beam.
 // The record names its beam because a pair forked from the beam inherits the beam's `_lym` records.
 // The beam's orch or the operator runs it; dobby never does.
 //
@@ -123,6 +134,8 @@
 // It never uses `battencli.ResolveBattenPrime`, which refuses a worktree that is neither the prime nor a beam.
 // The request is a `pawlengine.LandRequest` that Beam-Await consumes.
 // The beam's pair is removed only at the run's teardown.
+// It reads no review: under `beam.pull_request` `review` it ends the dobby's wait for the operator's approval,
+// so it runs only on the operator's word.
 //
 // It refuses, in order, each naming its way forward:
 //   - an entry that is not an open beam project of this machine with a pair that carries the mark;
@@ -157,7 +170,8 @@
 // and a beam that holds an open merge task.
 // A merge task is found by its project and its slug's `-merge-in` suffix.
 // The new one takes the first such slug that no board entry, batten run directory or task branch holds.
-// Its run_settings set `beam.pull_request` to `merge-in`, so it lands with no pull request by a true merge.
+// The per-task lookup reads its `beam.pull_request` as `merge-in`, so it lands with no pull request by a true merge.
+// No layer and no run_settings may set `merge-in`: the lookup answers it for a beam's merge task alone.
 // The beam's dobby starts it as any member, and the orch runs it before `ready`, which refuses while the parent is ahead.
 // Finalize brings the parent in again at the landing.
 //

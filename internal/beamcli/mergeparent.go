@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
-	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/reviewbudget"
 	"github.com/Knatte18/loomyard/internal/shedrun"
@@ -27,8 +25,8 @@ const mergeParentMinRounds = 1
 // so the beam's dobby starts it as any member.
 // Its run settings set the Code-Review budget to the hub's, or to one round when the hub's is lower.
 // A hard cap sits above it.
-// Its run settings also set beam.pull_request to merge-in, which lands it with no pull request, by a true merge,
-// so the beam keeps the parent's commit as an ancestor.
+// The per-task lookup reads beam.pull_request as merge-in for a merge task.
+// That lands the task with no pull request, by a true merge, so the beam keeps the parent's commit as an ancestor.
 func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 	const verb = "lym beam merge-parent"
 	owners, err := deps.ReadOwners()
@@ -84,9 +82,6 @@ func mergeParent(deps landDeps, slug string) (map[string]any, error) {
 				reviewbudget.SoftKey(perch): rounds,
 				reviewbudget.HardKey(perch): max(caps.Hard, rounds+1),
 			}),
-			beamsetting.Module: map[string]any{
-				dobbyengine.PullRequestKey: dobbyengine.PullRequestMergeIn,
-			},
 		},
 	}
 	if err := deps.FileTask(fields); err != nil {

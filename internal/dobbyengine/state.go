@@ -79,9 +79,12 @@ type ReadyHoldState struct {
 // LandState is the landing step a beam's dobby took, which a restarted dobby reads so it takes no second one.
 // Refused reports that Land refused and the refusal was posted.
 // The step stays open: the next tick asks again, as a refusal may only wait on the run, and posts nothing more.
+// ReviewWait reports that the notice of a landing waiting for the operator's review was posted.
+// The step stays open too: the landing is asked once a reading passes, and the wait's notice is not posted again.
 type LandState struct {
-	At      time.Time `json:"at"`
-	Refused bool      `json:"refused,omitempty"`
+	At         time.Time `json:"at"`
+	Refused    bool      `json:"refused,omitempty"`
+	ReviewWait bool      `json:"review_wait,omitempty"`
 }
 
 // RunState is dobby's record of one run it drives.

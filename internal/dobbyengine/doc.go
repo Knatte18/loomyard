@@ -193,6 +193,9 @@
 //     A refusal leaves the episode open and Land is asked again each tick.
 //     A reading that does not pass clears the episode.
 //     A failed post leaves the episode open.
+//   - A reading that awaits the operator's review of the beam's pull request asks for no landing.
+//     It posts one notice naming the pull request and `lym beam land <slug>`, and the episode stays open,
+//     so the landing is asked once a later reading passes.
 //   - The step lands nothing by itself: Beam-Await re-checks the beam before anything lands.
 //   - While Deps.BeamReady reads true, the start step starts no task of the worktree,
 //     and each open member of the beam gets one notice naming `lym batten cancel <member> --remove`.

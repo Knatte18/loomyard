@@ -67,7 +67,8 @@ const (
 	PullRequestOff = beamsetting.PullRequestOff
 	// PullRequestTrail lands through a pull request squash-merged on GitHub at once, with no review.
 	PullRequestTrail = beamsetting.PullRequestTrail
-	// PullRequestMergeIn lands a task that merges its parent's parent branch into its parent with no pull request.
+	// PullRequestMergeIn lands a beam's merge task by a true merge with no pull request.
+	// No layer may set it: LookupPullRequest answers it for a beam's merge task alone.
 	PullRequestMergeIn = beamsetting.PullRequestMergeIn
 )
 
@@ -172,7 +173,7 @@ func ConfigSpec() configengine.Spec {
 // A negative value is refused, naming its key.
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
 // A resolved per-task key holding a value it does not take is refused too.
-// beam.pull_request takes review, off, trail or merge-in, and beam.land_notice takes on or off.
+// beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
 // beam.window_placement takes "", off, same or next, and beam.plan_ahead takes true or false.
 // beam.account takes default, auto or a positive account number.

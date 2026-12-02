@@ -341,10 +341,12 @@ func TestFinalizeQueue_EntryAndOutcome(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			q := newQueueHub(t, "one")
-			if tt.mode != "" {
-				q.setPullRequestMode("one", tt.mode)
-			}
 			deps := q.deps("one", tt.squash, "true")
+			// No layer takes merge-in, which the lookup answers for a beam's merge task alone, so the row tells it.
+			if tt.mode != "" {
+				mode := tt.mode
+				deps.PullRequest.Mode = func() (string, error) { return mode, nil }
+			}
 			head := q.taskHead("one")
 			var entry landingqueue.Entry
 			var records string

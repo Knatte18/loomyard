@@ -208,15 +208,48 @@ func TestLookupTaskSettings(t *testing.T) {
 		}
 	})
 
-	t.Run("pull_request merge-in and trail pass through as set", func(t *testing.T) {
+	t.Run("pull_request trail passes through as set and a set merge-in is refused", func(t *testing.T) {
 		t.Parallel()
-		for _, value := range []string{PullRequestMergeIn, PullRequestTrail} {
-			anchor := t.TempDir()
-			writeBeamLayer(t, anchor, settingDocument(PullRequestKey, value))
-			got, err := LookupPullRequest(anchorChain(anchor))
-			if err != nil || got != value {
-				t.Errorf("LookupPullRequest with %q set = %q, %v; want %q", value, got, err, value)
-			}
+		anchor := t.TempDir()
+		writeBeamLayer(t, anchor, settingDocument(PullRequestKey, PullRequestTrail))
+		if got, err := LookupPullRequest(anchorChain(anchor)); err != nil || got != PullRequestTrail {
+			t.Errorf("LookupPullRequest with trail set = %q, %v; want trail", got, err)
+		}
+		refused := t.TempDir()
+		writeBeamLayer(t, refused, settingDocument(PullRequestKey, PullRequestMergeIn))
+		if got, err := LookupPullRequest(anchorChain(refused)); err == nil || !strings.Contains(err.Error(), "[review off trail]") {
+			t.Errorf("LookupPullRequest with merge-in set = %q, %v; want a refusal naming [review off trail]", got, err)
+		}
+	})
+
+	t.Run("a merge-in set in a board entry's run_settings is refused", func(t *testing.T) {
+		t.Parallel()
+		chain := TaskSettingChain{Places: []TaskSettingPlace{{Name: "t", Entry: true, RunSettings: beamRunSettings(PullRequestKey, PullRequestMergeIn)}, {}}}
+		if got, err := LookupPullRequest(chain); err == nil || !strings.Contains(err.Error(), "[review off trail]") {
+			t.Errorf("LookupPullRequest with merge-in in run_settings = %q, %v; want a refusal naming [review off trail]", got, err)
+		}
+	})
+
+	t.Run("a beam's merge task lands by merge-in whatever its places set", func(t *testing.T) {
+		t.Parallel()
+		setsOff := map[string]any{"beam": map[string]any{"pull_request": "off"}}
+		tests := []struct {
+			name  string
+			chain TaskSettingChain
+			want  string
+		}{
+			{"AMergeTaskInABeam", TaskSettingChain{Places: []TaskSettingPlace{{Name: "b-merge-in-2", Entry: true, MergeTask: true, RunSettings: setsOff}, {Name: "b"}, {}}}, PullRequestMergeIn},
+			{"AMergeTaskInAGroupingProjectReadsItsSetting", TaskSettingChain{Places: []TaskSettingPlace{{Name: "g-merge-in", Entry: true, MergeTask: true, RunSettings: setsOff}, {Name: "g", Entry: true}, {}}}, PullRequestOff},
+			{"AMergeTaskWithNoProjectReadsTheTemplate", TaskSettingChain{Places: []TaskSettingPlace{{Name: "x-merge-in", Entry: true, MergeTask: true}, {}}}, PullRequestReview},
+			{"AnEntryNotMarkedAMergeTaskInABeamReadsItsSetting", TaskSettingChain{Places: []TaskSettingPlace{{Name: "b-task", Entry: true, RunSettings: setsOff}, {Name: "b"}, {}}}, PullRequestOff},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				if got, err := LookupPullRequest(tt.chain); err != nil || got != tt.want {
+					t.Errorf("LookupPullRequest() = %q, %v; want %q", got, err, tt.want)
+				}
+			})
 		}
 	})
 

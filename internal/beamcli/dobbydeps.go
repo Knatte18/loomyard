@@ -641,7 +641,8 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		deps.PrimeTidyShuttle = &runnerAgentShuttle{worktree: prime}
 		deps.CanLand = func() (dobbyengine.LandReading, error) { return beamLandReading(prime, geom.Slug) }
 		deps.Land = func() error {
-			_, err := land(hubLandDeps(prime), geom.Slug)
+			// The dobby asks for the landing only once the review is over, so no agent strand judges the call.
+			_, err := land(hubLandDeps(prime), "", geom.Slug)
 			return err
 		}
 		deps.BeamReady = func() (bool, error) { return hubLandDeps(prime).Ready(geom.Slug) }
@@ -1256,10 +1257,13 @@ func ensureSlackRelay(prime *lymcwd.Location, episodes *logger.EpisodeSet) error
 
 // beamLandReading reads whether the beam slug can land.
 // A beam can land once it is flagged ready and nothing works under it.
+// Under beam.pull_request review, it also waits for the operator's review of its recorded pull request,
+// and the reading then carries that pull request's address.
 // For a beam that can land, it reports the owner of its parent when another machine holds it.
 // That report also carries the subject `lym adopt` takes to move the beam.
 func beamLandReading(prime *lymcwd.Location, slug string) (dobbyengine.LandReading, error) {
-	ready, err := hubLandDeps(prime).Ready(slug)
+	deps := hubLandDeps(prime)
+	ready, err := deps.Ready(slug)
 	if err != nil || !ready {
 		return dobbyengine.LandReading{}, err
 	}
@@ -1269,6 +1273,13 @@ func beamLandReading(prime *lymcwd.Location, slug string) (dobbyengine.LandReadi
 	}
 	if !blockers.Empty() {
 		return dobbyengine.LandReading{}, nil
+	}
+	awaits, err := reviewWait(context.Background(), deps, slug)
+	if err != nil {
+		return dobbyengine.LandReading{}, err
+	}
+	if awaits != "" {
+		return dobbyengine.LandReading{AwaitsReview: awaits}, nil
 	}
 	here, err := machinename.ReadIdentity()
 	if err != nil {

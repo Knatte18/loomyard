@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/adoptcli"
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/battencli"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/clihelp"
@@ -279,10 +280,9 @@ func mergeParentCmd() *cobra.Command {
 parent branch into the beam: its writer runs "lym fabric merge-in <parent branch>"
 in the task's own worktree, settles the conflicts and the gate failures, and its
 Code-Review perch, turned on through the task's run_settings, reviews the merge
-alone. The task's run_settings set ` + pullRequestName() + ` to merge-in, so its landing
-brings the merge into the beam as a true merge, with no pull request, whatever
-the beam's own ` + pullRequestName() + `, so the beam keeps the parent's commit as an
-ancestor; the beam's own pull request reviews the merge again. The
+alone. Its landing brings the merge into the beam as a true merge, with no pull
+request, whatever the beam's own ` + pullRequestName() + `, so the beam keeps the parent's
+commit as an ancestor; the beam's own pull request reviews the merge again. The
 beam's dobby starts it as any member, at any time. The orch runs it before
 "lym beam ready", which refuses while the parent holds commits the beam lacks;
 Finalize merges the parent in again at landing.
@@ -894,13 +894,19 @@ Example:
 func landCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "land <slug>",
-		Short:       "ask a beam's pawl run to land the beam into its parent",
+		Short:       "merge a beam into its parent now, through its pawl run, ending any wait for review",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Asks the pawl run of the beam <slug> to land it: the verb writes a land request
 naming that run into the beam worktree's .lym/beam directory, which the run's
 Beam-Await row consumes. The run then lands what the orch described: it merges the
-beam into its parent worktree's branch and removes the beam's pair, whose board entry
-is then done. Follow the landing with "lym batten status <slug>".
+beam into its parent worktree's branch, through the beam's recorded pull request
+on GitHub when there is one, and removes the beam's pair, whose board entry is
+then done. Follow the landing with "lym batten status <slug>".
+
+Under ` + pullRequestName() + ` review the beam's dobby waits for the operator's
+approval of the beam's pull request before it asks for the landing; this verb
+asks at once, so it ends that review and runs only on the operator's word, from their
+shell or an orch; every other lym agent session is refused.
 
 It runs anywhere in the hub, a task pair and the beam itself included, and refuses,
 each naming its way forward:
@@ -919,7 +925,9 @@ Example:
 			if clihelp.ShouldAbort(cmd.Context()) {
 				return nil
 			}
-			result, err := onHubLandDeps(cmd, "lym beam land", func(deps landDeps) (map[string]any, error) { return land(deps, args[0]) })
+			result, err := onHubLandDeps(cmd, "lym beam land", func(deps landDeps) (map[string]any, error) {
+				return land(deps, os.Getenv(agentname.StrandNameEnv), args[0])
+			})
 			return finishVerb(cmd, result, err)
 		},
 	}
@@ -929,21 +937,28 @@ Example:
 func readyCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:         "ready <slug>",
-		Short:       "flag a beam ready to be merged into its parent, so its dobby lands it",
+		Short:       "flag a beam ready to be merged into its parent, so its dobby lands it, under review once the operator approves",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Flags the beam <slug> ready to be merged into its parent: the verb writes a
 ready record naming the beam into the beam worktree's _lym/landing directory,
 beside the beam's change description, and commits it. The flag is final: no verb
 removes the record, only Finalize's landing, Beam-Down and the retired-row move
-end it, and a member filed after it never starts. The flag does not say the
-project is finished: once it is set and nothing works under the beam, the beam's
-dobby asks its pawl run to land it, as "lym beam land" does, and the landing
-removes the beam's pair. Without the flag the dobby never lands the beam, and
-"lym beam land" refuses it. A beam already flagged is reported as such.
+end it, and a member filed after it never starts. Once it is set and nothing
+works under the beam, the beam's dobby asks its pawl run to land it, as "lym beam
+land" does, and the landing merges the beam into its parent and removes the
+beam's pair. Without the flag the dobby never lands the beam.
+
+When the landing merges follows the beam's ` + pullRequestName() + `:
+  - trail and off: the dobby asks for the landing at once, which merges the
+    beam's pull request on GitHub, or merges the beam with no pull request
+  - review: the verb first opens the beam's pull request, or brings the recorded
+    one to the beam's head, and the dobby then waits until the operator approves
+    or merges it on GitHub; "lym beam land <slug>", run on the operator's word,
+    ends that wait. A beam with no commit beyond its parent, or no pull request
+    possible on its origin, lands with none
 
 The beam's orch runs it with the operator, only when the operator is satisfied;
-dobby never does. It runs from anywhere in the hub and refuses, each naming its
-way forward:
+dobby never does. It runs anywhere in the hub and refuses, naming the way forward:
   - an entry that is not an open beam project with a pair here
   - a run that is not at Beam-Await
   - open members or child pairs under the beam
@@ -951,8 +966,9 @@ way forward:
     brings them in
   - a change description that is not written or fails validation
   - a pull request that GitHub's rules demand, with none recorded
-  - a recorded pull request that is closed, at a head other than the beam's, in a
-    state that cannot merge now, or merged without a beam commit
+  - a recorded pull request that is closed, at another head, in a state that
+    cannot merge now, or merged without a beam commit; under review a pull
+    request GitHub blocks for the approval it still owes passes
 
 Example:
   lym beam ready payments`,

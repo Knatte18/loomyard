@@ -120,7 +120,6 @@ func TestMergeParent(t *testing.T) {
 			}
 			wantSettings := map[string]any{
 				"loom": map[string]any{"code": map[string]any{"max_bounces": tt.wantRounds, "hard_max_bounces": tt.wantHard}},
-				"beam": map[string]any{"pull_request": "merge-in"},
 			}
 			// Seed-Child runs this step over the filed settings, so they must load as a loom document.
 			documents, err := configreg.PrepareRunSettings(fields["run_settings"].(map[string]any))

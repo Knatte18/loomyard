@@ -66,7 +66,7 @@ type BeamPullRequest struct {
 
 // ResolvePullRequest decides whether a landing goes through a pull request.
 // mode is beam.pull_request for this landing, found by the per-task lookup:
-// one of review, off, trail or merge-in.
+// one of review, off or trail, or merge-in for a beam's merge task.
 // A merge-in mode on a landing that is no beam's wants no pull request, whatever GitHub's rules say, and marks TrueMerge:
 // a pull request squashes away the merged commit, and the merge is reviewed again in the beam's own pull request.
 // On a beam, merge-in reads as off.
@@ -77,7 +77,7 @@ type BeamPullRequest struct {
 // It is also wanted when the mode is review and the landing is no beam's.
 // Under review or off, a beam whose record holds none wants none.
 // A pull request is marked MergeAtOnce when the mode is trail or the landing is a beam's.
-// A beam always lands by squash on GitHub with no review.
+// A beam's pull request is squash-merged on GitHub at once once its landing is asked for.
 // A wanted pull request needs, in this order:
 // an origin on github.com, an origin whose URL names owner and repository, an upstream for the parent and no push skip.
 // A missing fact is a Halt when a pull request is required or the beam's record holds one.

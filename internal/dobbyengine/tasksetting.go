@@ -44,6 +44,9 @@ type TaskSettingPlace struct {
 	// Absent marks a beam whose worktree is not on this machine.
 	// The lookup passes it over for every key but beam.account, which it refuses with an *AccountBeamAbsentError.
 	Absent bool
+	// MergeTask marks an entry whose slug names a merge task, the task that merges a beam's parent branch into the beam.
+	// The caller judges the slug, since the merge task's naming belongs to the darn recipe.
+	MergeTask bool
 }
 
 // AccountBeamAbsentError is the refusal of a beam.account lookup that reaches an absent beam.
@@ -74,11 +77,26 @@ func TaskSettingKeys() []string {
 	return beamsetting.TaskKeys()
 }
 
-// LookupPullRequest returns the beam.pull_request the task at the chain's head lands by:
-// on, off, merge or merge-in.
+// LookupPullRequest returns the beam.pull_request the task at the chain's head lands by: review, off or trail.
+// A beam's merge task lands by merge-in, a true merge with no pull request, whatever any place sets.
+// No place may set merge-in itself.
 // A value the key does not take is refused, naming the place that set it.
 func LookupPullRequest(chain TaskSettingChain) (string, error) {
+	if isBeamMergeTask(chain) {
+		return PullRequestMergeIn, nil
+	}
 	return lookupTaskSetting(chain, PullRequestKey)
+}
+
+// isBeamMergeTask reports whether the chain's head is a beam's merge task:
+// an entry marked MergeTask, in a beam's project.
+// A beam's place is the one place in a chain that is neither a board entry's nor the prime's.
+func isBeamMergeTask(chain TaskSettingChain) bool {
+	if len(chain.Places) < 2 {
+		return false
+	}
+	head, project := chain.Places[0], chain.Places[1]
+	return head.Entry && head.MergeTask && !project.Entry && project.Name != ""
 }
 
 // LookupLandNotice reports whether beam.land_notice is on for the task at the chain's head.

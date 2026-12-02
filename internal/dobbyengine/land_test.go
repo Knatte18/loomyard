@@ -62,6 +62,49 @@ func TestLandBeam(t *testing.T) {
 		}
 	})
 
+	t.Run("a reading that awaits review posts one notice and asks for the landing once a reading passes", func(t *testing.T) {
+		t.Parallel()
+		const url = "https://github.com/o/r/pull/5"
+		awaiting := landStep{reading: LandReading{AwaitsReview: url}}
+		h := newLandHarness(t, awaiting, awaiting, passing)
+		h.tick(false)
+		h.tick(false)
+		got := h.fake.notices
+		if h.lands != 0 || len(got) != 1 || !strings.Contains(got[0], url) || !strings.Contains(got[0], "lym beam land b") {
+			t.Fatalf("lands, notices = %d, %q; want no land and one notice naming %s and `lym beam land b`", h.lands, got, url)
+		}
+		h.tick(false)
+		h.tick(false)
+		if h.lands != 1 || len(h.fake.notices) != 1 {
+			t.Errorf("lands, notices = %d, %q after the review ended; want one land and no further notice", h.lands, h.fake.notices)
+		}
+	})
+
+	t.Run("a reading that awaits review after the landing was asked for posts nothing and asks for no second landing", func(t *testing.T) {
+		t.Parallel()
+		awaiting := landStep{reading: LandReading{AwaitsReview: "https://github.com/o/r/pull/5"}}
+		h := newLandHarness(t, passing, awaiting, passing)
+		h.tick(false)
+		h.tick(false)
+		h.tick(false)
+		if h.lands != 1 || len(h.fake.notices) != 0 {
+			t.Errorf("lands, notices = %d, %q; want the one landing and no review notice", h.lands, h.fake.notices)
+		}
+	})
+
+	t.Run("a landing refused after a review-wait notice posts its refusal", func(t *testing.T) {
+		t.Parallel()
+		const url = "https://github.com/o/r/pull/5"
+		h := newLandHarness(t, landStep{reading: LandReading{AwaitsReview: url}}, passing)
+		h.refusal = errors.New("lym beam land: refused")
+		h.tick(false)
+		h.tick(false)
+		got := h.fake.notices
+		if len(got) != 2 || !strings.Contains(got[0], url) || !strings.Contains(got[1], "lym beam land: refused") {
+			t.Errorf("notices = %q; want the review-wait notice, then one naming the landing's refusal", got)
+		}
+	})
+
 	t.Run("a reading that does not pass, as an unflagged beam's, asks for nothing and posts nothing", func(t *testing.T) {
 		t.Parallel()
 		h := newLandHarness(t, blocked)

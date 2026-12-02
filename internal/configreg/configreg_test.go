@@ -41,7 +41,7 @@ func TestLookup_BeamCarriesThePullRequestModesReinterpretationAfterThePerTaskOne
 			t.Errorf("reinterpretation %q has Rewrite nil %t, RunsWithoutFile %t; want a Rewrite and RunsWithoutFile set", change.ID, change.Rewrite == nil, change.RunsWithoutFile)
 		}
 	}
-	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full"}
+	want := []string{"beam-per-task-settings", "beam-pull-request-modes", "beam-autonomy-full", "beam-pull-request-merge-in"}
 	if !slices.Equal(ids, want) {
 		t.Errorf("Lookup(beam).Reinterpretations IDs = %q; want %q", ids, want)
 	}

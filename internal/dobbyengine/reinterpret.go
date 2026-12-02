@@ -2,6 +2,8 @@
 // It also carries a hub across the renaming of beam.pull_request's on to review and merge to trail.
 // It carries a hub across the renaming of beam.autonomy's unattended to full as well.
 // Each rewrites the hub's beam.yaml and flags each beam.yaml in the hub that still holds a retired value.
+// The withdrawal of beam.pull_request's merge-in as a settable value flags the worktree files that still set it.
+// It also drops the value from the run settings of the board's entries.
 // The move also carries the beam settings the board's entries hold into the live worktrees that need them.
 // The renaming of unattended also rewrites the local beam.yaml of a machine's worktrees.
 // A renaming also renames the values the board's entries and the hub's run profiles hold in their run settings.
@@ -85,6 +87,34 @@ func ReinterpretPullRequestModes(existing []byte, worktrees []configengine.HubWo
 	}
 	worktreeFlags, _ := flagRetiredValues(worktrees, renamedModes())
 	return rewritten, rewrote, append(flagged, worktreeFlags...), nil
+}
+
+// PullRequestMergeInReinterpretationID names the change that took merge-in from the values a layer may set.
+// The key is beam.pull_request.
+const PullRequestMergeInReinterpretationID = "beam-pull-request-merge-in"
+
+// ReinterpretPullRequestMergeIn reports each worktree's own beam.yaml file that still sets beam.pull_request to merge-in.
+// No value stands in for merge-in, so nothing is rewritten:
+// each such file is flagged with the values the key takes and the command that sets one.
+// A merge-in in the hub file is reported by the hub reconcile's check of the per-task values that file holds.
+// A worktree whose files cannot be read is flagged too and never fails the reinterpretation.
+// The hub file's bytes come back unchanged.
+func ReinterpretPullRequestMergeIn(existing []byte, worktrees []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	for _, worktree := range worktrees {
+		label := worktreeLabel(worktree)
+		value, path, set, err := ownTaskSetting(configengine.Dirs{Anchor: worktree.Anchor}, PullRequestKey)
+		if err != nil {
+			flagged = append(flagged, fmt.Sprintf("the beam.yaml files of %s could not be read: %v; way forward: fix the file the error names", label, err))
+			continue
+		}
+		if !set || value != PullRequestMergeIn {
+			continue
+		}
+		local := path == configengine.LocalFile(worktree.Anchor, beamsetting.Module)
+		flagged = append(flagged, fmt.Sprintf("%s sets %s: %s, which no layer takes now, so beam.yaml stops loading there; way forward: run `%s --set %s=<%s>` in %s",
+			path, keyName(PullRequestKey), PullRequestMergeIn, beamSetCommand(local), PullRequestKey, strings.Join(beamsetting.PullRequestValues(), "|"), label))
+	}
+	return existing, nil, flagged, nil
 }
 
 // AutonomyFullReinterpretationID names the change that renamed beam.autonomy's unattended to full.
@@ -304,7 +334,10 @@ func RenameWorktreeValues(boardDir, anchor string) ([]string, error) {
 // RenameRunSettingsValues replaces a renamed beam.pull_request or beam.autonomy value in run settings.
 // It looks in the beam settings of a board entry's run_settings.
 // The replacement is the value that now means the same, and no layer admits the renamed one.
-// It returns the settings and one line per replaced value; settings with none come back as they were, with no line.
+// A beam.pull_request of merge-in has no replacement and is deleted.
+// The per-task lookup answers merge-in for a beam's merge task itself.
+// It returns the settings and one line per replaced or deleted value.
+// Settings with none come back as they were, with no line.
 func RenameRunSettingsValues(settings map[string]any) (map[string]any, []string) {
 	beam, isMapping := settings[beamsetting.Module].(map[string]any)
 	if !isMapping {
@@ -321,6 +354,10 @@ func RenameRunSettingsValues(settings map[string]any) (map[string]any, []string)
 			beam[key] = replacement
 			lines = append(lines, rewriteLine(key, value, replacement))
 		}
+	}
+	if beam[PullRequestKey] == PullRequestMergeIn {
+		delete(beam, PullRequestKey)
+		lines = append(lines, fmt.Sprintf("%s: %s is dropped, since the per-task lookup answers it for a beam's merge task itself", keyName(PullRequestKey), PullRequestMergeIn))
 	}
 	return settings, lines
 }
@@ -470,6 +507,7 @@ func retiredMeaning(key, retired string) string {
 // An entry's settings are the beam.pull_request and beam.land_notice of its beam run settings,
 // and its retired pull_request and notify_on_land entry keys while a save has not dropped them.
 // A renamed beam.pull_request value is carried as the value that now means the same.
+// A merge-in is not carried, since no layer takes it.
 // They go into the worktree named after the entry, among worktrees, and a project's into its own worktree.
 // A setting the worktree's own files already set is left as it is.
 // It returns one line per setting written.
@@ -493,6 +531,9 @@ func CarryBeamTaskSettings(boardDir string, worktrees []configengine.HubWorktree
 		}
 		if replacement, renamed := renamedModes()[PullRequestKey][settings[PullRequestKey]]; renamed {
 			settings[PullRequestKey] = replacement
+		}
+		if settings[PullRequestKey] == PullRequestMergeIn {
+			delete(settings, PullRequestKey)
 		}
 		dirs := configengine.Dirs{Anchor: worktree.Anchor}
 		for _, key := range slices.Sorted(maps.Keys(settings)) {

@@ -70,8 +70,8 @@ func TestReinterpretPerTaskSettings(t *testing.T) {
 		},
 		{
 			name:       "current values are left alone beside a retired one",
-			existing:   "pull_request: merge-in\nland_notice: per-task\n",
-			wantValues: map[string]any{"pull_request": "merge-in", "land_notice": "off"},
+			existing:   "pull_request: trail\nland_notice: per-task\n",
+			wantValues: map[string]any{"pull_request": "trail", "land_notice": "off"},
 			wantRewrote: []string{
 				"land_notice: per-task is retired",
 			},
@@ -229,6 +229,78 @@ func TestReinterpretPerTaskSettings_ToldWorktrees(t *testing.T) {
 	}
 }
 
+func TestReinterpretPullRequestMergeIn(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	const existing = "max_runs: 3\npull_request: merge-in\n"
+	tests := []struct {
+		name string
+		// worktreeFile and localFile are the own files of a worktree called beam-a, the local one written when set.
+		worktreeFile, localFile string
+		// wantFlagged holds the flagged lines, in order.
+		// {worktree} and {local} stand for the paths of the worktree's own file and local file.
+		wantFlagged []string
+	}{
+		{
+			name:         "a merge-in in a worktree's own file is flagged with the values the key takes",
+			worktreeFile: "pull_request: merge-in\n",
+			wantFlagged: []string{
+				"{worktree} sets beam.pull_request: merge-in, which no layer takes now, so beam.yaml stops loading there; " +
+					"way forward: run `lym config beam --set pull_request=<review|off|trail>` in the worktree beam-a",
+			},
+		},
+		{
+			name:      "a merge-in in a worktree's local file is flagged with the local layer's command",
+			localFile: "pull_request: merge-in\n",
+			wantFlagged: []string{
+				"{local} sets beam.pull_request: merge-in, which no layer takes now, so beam.yaml stops loading there; " +
+					"way forward: run `lym config beam --layer local --set pull_request=<review|off|trail>` in the worktree beam-a",
+			},
+		},
+		{name: "a kept value is not flagged", worktreeFile: "pull_request: trail\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			anchor := t.TempDir()
+			writeBeamLayer(t, anchor, tt.worktreeFile)
+			if tt.localFile != "" {
+				writeBeamLocalLayer(t, anchor, tt.localFile)
+			}
+			worktrees := []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}}
+
+			got, rewrote, flagged, err := ReinterpretPullRequestMergeIn([]byte(existing), worktrees)
+			if err != nil || string(got) != existing || len(rewrote) != 0 {
+				t.Errorf("ReinterpretPullRequestMergeIn() = %q, rewrote %q, %v; want the hub file back unchanged with nothing rewritten", got, rewrote, err)
+			}
+			replacer := strings.NewReplacer("{worktree}", configengine.ConfigFile(anchor, "beam"), "{local}", configengine.LocalFile(anchor, "beam"))
+			var wantFlagged []string
+			for _, line := range tt.wantFlagged {
+				wantFlagged = append(wantFlagged, replacer.Replace(line))
+			}
+			if !slices.Equal(flagged, wantFlagged) {
+				t.Errorf("ReinterpretPullRequestMergeIn() flagged = %q; want %q", flagged, wantFlagged)
+			}
+		})
+	}
+}
+
+func TestReinterpretPullRequestMergeIn_UnreadableFileIsFlagged(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	anchor := t.TempDir()
+	writeBeamLayer(t, anchor, "pull_request: [unclosed\n")
+
+	_, _, flagged, err := ReinterpretPullRequestMergeIn([]byte("max_runs: 3\n"), []configengine.HubWorktree{{Name: "beam-a", Anchor: anchor}})
+
+	const want = "the beam.yaml files of the worktree beam-a could not be read: "
+	if err != nil || len(flagged) != 1 || !strings.HasPrefix(flagged[0], want) {
+		t.Errorf("ReinterpretPullRequestMergeIn() flagged = %q, %v; want one line opening %q", flagged, err, want)
+	}
+}
+
 func TestReinterpretPullRequestModes(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -271,8 +343,8 @@ func TestReinterpretPullRequestModes(t *testing.T) {
 		},
 		{
 			name:       "a hub file with only current values comes back unchanged",
-			existing:   "# keep this\nmax_runs:   3\npull_request: merge-in\nland_notice: on\n",
-			wantValues: map[string]any{"max_runs": 3, "pull_request": "merge-in", "land_notice": "on"},
+			existing:   "# keep this\nmax_runs:   3\npull_request: trail\nland_notice: on\n",
+			wantValues: map[string]any{"max_runs": 3, "pull_request": "trail", "land_notice": "on"},
 		},
 		{
 			name:       "a land_notice of on is not a renamed pull_request value",
@@ -641,7 +713,6 @@ func TestCarryBeamTaskSettings(t *testing.T) {
 			}
 
 			wantCarried := [][]string{
-				{"task-merge-parent", "pull_request: merge-in"},
 				{"task-merge-parent", "land_notice: on"},
 				{"proj", "land_notice: on"},
 				{"task-seeded", "land_notice: on"},
@@ -666,7 +737,7 @@ func TestCarryBeamTaskSettings(t *testing.T) {
 				name, worktree, key, want string
 				set                       bool
 			}{
-				{"merge-in carried to the merge-parent task", "task-merge-parent", PullRequestKey, "merge-in", true},
+				{"a merge-in carries nothing, since no layer takes it", "task-merge-parent", PullRequestKey, "", false},
 				{"the notice carried to the same task", "task-merge-parent", LandNoticeKey, "on", true},
 				{"the notice carried to the project's worktree", "proj", LandNoticeKey, "on", true},
 				{"the notice of the seeded task's run settings carried", "task-seeded", LandNoticeKey, "on", true},

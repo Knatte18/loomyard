@@ -53,8 +53,8 @@ func TestLoadConfig(t *testing.T) {
 	}{
 		{name: "the template defaults", want: defaultsWith(func(*Config) {})},
 		{name: "a worktree layer's max_runs of 0 starts none", worktree: "max_runs: 0\n", want: defaultsWith(func(c *Config) { c.MaxRuns = 0 })},
-		{name: "a worktree layer's pull_request of merge-in loads", worktree: "pull_request: merge-in\n", want: defaultsWith(func(*Config) {})},
-		{name: "a local layer's pull_request of merge-in loads", local: "pull_request: merge-in\n", want: defaultsWith(func(*Config) {})},
+		{name: "a worktree layer's pull_request of merge-in is refused naming the values the key takes", worktree: "pull_request: merge-in\n", wantErr: []string{`"beam.pull_request"`, "merge-in", "[review off trail]", "lym config beam --set pull_request="}},
+		{name: "a local layer's pull_request of merge-in is refused naming the local layer's command", local: "pull_request: merge-in\n", wantErr: []string{`"beam.pull_request"`, "merge-in", "[review off trail]", "lym config beam --layer local --set pull_request="}},
 		{name: "a worktree layer's land_notice of on loads", worktree: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
 		{name: "a local layer's land_notice of on loads", local: "land_notice: \"on\"\n", want: defaultsWith(func(*Config) {})},
 		{name: "a per-task value the default layer alone holds loads unchecked", board: "autonomy: unattended\nrun_watch: all\n", want: defaultsWith(func(*Config) {})},

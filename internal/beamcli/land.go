@@ -1,7 +1,8 @@
 // land.go holds the `lym beam land` and `lym beam ready` sequences, which judge the named beam.
 // land applies the refusals that stop a landing of a beam not flagged ready or with work remaining under it,
 // and it writes the land request the beam's pawl run consumes at Beam-Await.
-// ready writes the ready record.
+// ready writes the ready record, after opening or updating the beam's pull request when the beam lands under review.
+// reviewWait reads whether a flagged beam's landing waits at that pull request for the operator's review.
 
 package beamcli
 
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -110,7 +112,13 @@ type landDeps struct {
 // It returns the request's path and the command that follows the landing.
 // The request is only a file: Beam-Await consumes it, and the beam's pair is removed at the run's teardown.
 // So the verb runs from any worktree, the beam itself included.
-func land(deps landDeps, slug string) (map[string]any, error) {
+// strand is the caller's agent name as reed exported it, empty for a shell reed did not spawn.
+// The verb ends a beam's wait for the operator's review.
+// A strand that is neither empty nor an orch is therefore refused before any read.
+func land(deps landDeps, strand, slug string) (map[string]any, error) {
+	if !landAdmitsStrand(strand) {
+		return nil, fmt.Errorf("lym beam land: this call runs in the lym agent session %s, and only the operator or an orch lands a beam on the operator's word; way forward: tell the operator the beam's pull request waits for their review, which they end by approving or merging it on GitHub, or by having the orch run `lym beam land %s`", strand, slug)
+	}
 	here, err := deps.Machine()
 	if err != nil {
 		return nil, fmt.Errorf("lym beam land: read this machine's name: %w", err)
@@ -155,6 +163,20 @@ func land(deps landDeps, slug string) (map[string]any, error) {
 	}, nil
 }
 
+// landAdmitsStrand reports whether the session strand names may land a beam on the operator's word.
+// The operator's shell, which carries no strand name, is admitted, and so is an orch, by the role its name carries.
+// A guardrail against a mistaken call, not a barrier.
+func landAdmitsStrand(strand string) bool {
+	if strand == "" {
+		return true
+	}
+	name, err := agentname.Parse(strand)
+	if err != nil {
+		return false
+	}
+	return agentname.MatchesRole(name.Role, agentname.RoleOrch)
+}
+
 // markReady flags the beam slug ready to be merged into its parent.
 // It returns the ready record's path and the command that follows the landing.
 // A beam already flagged is reported as such and its record is not rewritten,
@@ -180,9 +202,10 @@ func markReady(deps landDeps, slug string) (map[string]any, error) {
 		}
 	}
 	result := map[string]any{
-		"slug":        slug,
-		"already":     ready,
-		"way_forward": fmt.Sprintf("the beam's dobby lands %s once nothing works under it; run `lym batten status %s` to follow the landing", slug, slug),
+		"slug":    slug,
+		"already": ready,
+		"way_forward": fmt.Sprintf("the beam's dobby merges %s into its parent, through its pull request when one is recorded, once nothing works under it; under %s review it first waits until the operator approves or merges the beam's pull request on GitHub, or runs `lym beam land %s` on their word; run `lym batten status %s` to follow the landing",
+			slug, pullRequestName(), slug, slug),
 	}
 	path, err := deps.MarkReady(slug, pawlengine.ReadyRecord{Slug: slug, SetAt: deps.Now().UTC()})
 	if err != nil {
@@ -202,9 +225,12 @@ const (
 // judgeReadyLanding refuses a beam whose landing the orch can still fix, each refusal naming its way forward.
 // The checks run in this order:
 // a run not at Beam-Await; open members and child pairs; a parent holding commits the beam lacks;
-// a missing or invalid description; the pull request conditions.
+// a missing or invalid description; under beam.pull_request review, the opening or update of the pull request;
+// the pull request conditions.
 // With no pull request recorded, GitHub's rules refuse the landing, naming `lym beam pr open`;
 // with one recorded, it must be able to merge now or already be merged.
+// Under review, a pull request GitHub reports blocked passes too:
+// the approval GitHub's rules ask for is what the landing waits for.
 func judgeReadyLanding(ctx context.Context, deps landDeps, slug string) error {
 	const verb = "lym beam ready"
 	if err := judgeAwaitingRun(deps, verb, slug); err != nil {
@@ -220,10 +246,129 @@ func judgeReadyLanding(ctx context.Context, deps landDeps, slug string) error {
 	if err != nil {
 		return err
 	}
-	if record.PullRequest == nil {
-		return judgeNoPullRequest(deps, verb, slug)
+	mode, rulesRequired, err := deps.PullRequestMode(slug)
+	if err != nil {
+		return rerunRefusal(verb, slug, "read the beam's "+pullRequestName(), err)
 	}
-	return judgeRecordedPullRequest(ctx, deps, verb, slug, *record.PullRequest)
+	if mode == beamsetting.PullRequestReview {
+		if record, err = openForReview(ctx, deps, verb, slug, record); err != nil {
+			return err
+		}
+	}
+	if record.PullRequest == nil {
+		return judgeNoPullRequest(deps, verb, slug, mode, rulesRequired)
+	}
+	return judgeRecordedPullRequest(ctx, deps, verb, slug, *record.PullRequest, mode)
+}
+
+// openForReview brings the beam's pull request to the beam's head for the operator's review.
+// It returns the landing record as it then stands.
+// With none recorded it opens one through the `pr open` sequence.
+// A beam with no commit beyond its parent gets none, and lands without one, as a task under review does.
+// So does a beam whose origin lacks a fact a pull request needs.
+// A recorded one whose pushed head is not the beam's head is updated through the `pr update` sequence.
+// That pushes the head and gives the pull request the description's text.
+// One GitHub reports closed or merged is left as it is, for the landing's own refusal.
+// A refusal of either step names the verb to run again.
+func openForReview(ctx context.Context, deps landDeps, verb, slug string, record pawlengine.LandingRecord) (pawlengine.LandingRecord, error) {
+	if record.PullRequest != nil {
+		head, err := deps.BeamHead(slug)
+		if err != nil {
+			return record, rerunRefusal(verb, slug, "read the beam's head", err)
+		}
+		if head == record.PullRequest.PushedHead {
+			return record, nil
+		}
+		updatable, err := recordedPullRequestUpdatable(ctx, deps, verb, slug, record.PullRequest.Number)
+		if err != nil {
+			return record, err
+		}
+		if !updatable {
+			return record, nil
+		}
+		if _, err := prUpdate(ctx, deps, slug); err != nil {
+			return record, fmt.Errorf("%s: update the beam's pull request for the operator's review: %w; then run `%s %s` again", verb, err, verb, slug)
+		}
+	} else {
+		hasCommits, err := deps.BeamHasCommits(slug)
+		if err != nil {
+			return record, rerunRefusal(verb, slug, "read the beam's commits", err)
+		}
+		side, err := deps.PullRequestSide(slug)
+		if err != nil {
+			return record, rerunRefusal(verb, slug, "read the beam's origin", err)
+		}
+		if !hasCommits || landingshed.OriginMissing(side.Origin) != "" {
+			return record, nil
+		}
+		if _, err := prOpen(ctx, deps, slug); err != nil {
+			return record, fmt.Errorf("%s: open the beam's pull request for the operator's review: %w; then run `%s %s` again", verb, err, verb, slug)
+		}
+	}
+	updated, _, err := deps.Landing(slug)
+	if err != nil {
+		return record, rerunRefusal(verb, slug, "read the landing record", err)
+	}
+	return updated, nil
+}
+
+// recordedPullRequestUpdatable reports whether an update has anything to change on the recorded pull request number.
+// It is false only for a pull request GitHub reports closed or merged.
+// An origin that allows no pull request, or a side with no API, reports true, so the update gives its own refusal.
+func recordedPullRequestUpdatable(ctx context.Context, deps landDeps, verb, slug string, number int) (bool, error) {
+	side, err := deps.PullRequestSide(slug)
+	if err != nil {
+		return false, rerunRefusal(verb, slug, "read the beam's origin", err)
+	}
+	if side.API == nil || landingshed.OriginMissing(side.Origin) != "" {
+		return true, nil
+	}
+	status, err := side.API.Status(ctx, number)
+	if err != nil {
+		return false, rerunRefusal(verb, slug, fmt.Sprintf("read pull request #%d", number), err)
+	}
+	return status.State == pullrequest.StateOpen, nil
+}
+
+// reviewWait returns the web address of the beam's pull request when the beam's landing waits there.
+// It returns "" when the landing need not wait.
+// A landing waits only under beam.pull_request review, with a pull request recorded and an origin it can reach.
+// It waits until GitHub reports that pull request merged.
+// It also ends the wait when the pull request is open and approved at the beam's head with no change requested.
+// A closed one keeps the landing waiting, since only the operator reopens it or lands the beam on their word.
+// It changes nothing.
+func reviewWait(ctx context.Context, deps landDeps, slug string) (string, error) {
+	mode, _, err := deps.PullRequestMode(slug)
+	if err != nil || mode != beamsetting.PullRequestReview {
+		return "", err
+	}
+	record, found, err := deps.Landing(slug)
+	if err != nil || !found || record.PullRequest == nil {
+		return "", err
+	}
+	side, err := deps.PullRequestSide(slug)
+	if err != nil {
+		return "", err
+	}
+	if landingshed.OriginMissing(side.Origin) != "" {
+		return "", nil
+	}
+	if side.API == nil {
+		return "", fmt.Errorf("open the pull request API: %w", side.APIErr)
+	}
+	head, err := deps.BeamHead(slug)
+	if err != nil {
+		return "", err
+	}
+	status, err := side.API.Status(ctx, record.PullRequest.Number)
+	if err != nil {
+		return "", err
+	}
+	approved := status.State == pullrequest.StateOpen && status.Approved && !status.ChangesRequested && status.HeadSHA == head
+	if status.State == pullrequest.StateMerged || approved {
+		return "", nil
+	}
+	return record.PullRequest.URL, nil
 }
 
 // judgeParentMerged refuses a beam whose parent branch holds commits the beam lacks.
@@ -267,15 +412,12 @@ func judgeDescribed(deps landDeps, verb, slug string) (pawlengine.LandingRecord,
 }
 
 // judgeNoPullRequest refuses a beam with no pull request recorded when its landing needs one.
-// GitHub's rules for the parent branch demand a pull request;
-// an origin that lacks a fact the demand needs refuses the beam too.
+// mode is the beam's beam.pull_request.
+// rulesRequired reports whether GitHub's rules for the parent branch demand a pull request.
+// An origin that lacks a fact the demand needs refuses the beam too.
 // A beam whose beam.pull_request is trail passes, since its landing opens its own pull request.
 // A beam with no commits beyond its parent passes too.
-func judgeNoPullRequest(deps landDeps, verb, slug string) error {
-	mode, rulesRequired, err := deps.PullRequestMode(slug)
-	if err != nil {
-		return rerunRefusal(verb, slug, "read the beam's "+pullRequestName(), err)
-	}
+func judgeNoPullRequest(deps landDeps, verb, slug, mode string, rulesRequired bool) error {
 	hasCommits, err := deps.BeamHasCommits(slug)
 	if err != nil {
 		return rerunRefusal(verb, slug, "read the beam's commits", err)
@@ -301,7 +443,9 @@ func judgeNoPullRequest(deps landDeps, verb, slug string) error {
 // judgeRecordedPullRequest refuses a beam whose recorded pull request GitHub would not merge now.
 // That is a closed pull request, or an open one at a head other than the beam's or in a state that cannot merge;
 // a merged pull request that lacks beam commits is refused too.
-func judgeRecordedPullRequest(ctx context.Context, deps landDeps, verb, slug string, recorded pawlengine.LandingPullRequest) error {
+// Under mode review, an open one GitHub reports blocked and not a draft passes:
+// the beam's dobby holds the landing until the operator approves it, and the merge on GitHub judges any check still owed.
+func judgeRecordedPullRequest(ctx context.Context, deps landDeps, verb, slug string, recorded pawlengine.LandingPullRequest, mode string) error {
 	side, err := deps.PullRequestSide(slug)
 	if err != nil {
 		return rerunRefusal(verb, slug, "read the beam's origin", err)
@@ -337,6 +481,9 @@ func judgeRecordedPullRequest(ctx context.Context, deps landDeps, verb, slug str
 		return fmt.Errorf("%s: pull request #%d is at %s, not the beam's head %s; way forward: run `lym beam pr update %s`, then `%s %s` again", verb, recorded.Number, merge.Head, head, slug, verb, slug)
 	}
 	if merge.MergeableNow {
+		return nil
+	}
+	if mode == beamsetting.PullRequestReview && merge.MergeableState == mergeableBlocked && !merge.Draft {
 		return nil
 	}
 	var actions []string
