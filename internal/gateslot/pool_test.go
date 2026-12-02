@@ -183,6 +183,62 @@ func TestAcquire_ReadsLimitsAtEveryAcquire(t *testing.T) {
 	}
 }
 
+func TestAcquire_FailedLimitsReadFallsBackToKeptLimits(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name string
+		// kept is what KeepLimits tells the pool before the reads; nil tells nothing.
+		kept *Limits
+		// readFirst lets one read succeed with two slots before the reads start failing.
+		readFirst bool
+		wantErr   bool
+	}{
+		{name: "NothingKept", wantErr: true},
+		{name: "KeptAtStart", kept: &Limits{Slots: 1}},
+		{name: "LastSuccessfulRead", readFirst: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			failing := !tt.readFirst
+			pool := newPool(t, func() (Limits, error) {
+				if failing {
+					return Limits{}, errors.New("config key \"gate.gates.x\": scope \"newer\"")
+				}
+				return Limits{Slots: 2}, nil
+			})
+			if tt.kept != nil {
+				pool.KeepLimits(*tt.kept)
+			}
+			if tt.readFirst {
+				lease, err := pool.Acquire(shortContext(t), Holder{Site: "before"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := lease.Release(); err != nil {
+					t.Fatal(err)
+				}
+				failing = true
+			}
+
+			lease, err := pool.Acquire(shortContext(t), Holder{Site: "after"})
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "read gate limits") {
+					t.Errorf("Acquire() error = %v; want the failed read of the gate limits", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Acquire() error = %v; want a slot under the kept limits", err)
+			}
+			if err := lease.Release(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestHolders_NamesLiveHoldersAndDropsRecordsOfFreeLocks(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()

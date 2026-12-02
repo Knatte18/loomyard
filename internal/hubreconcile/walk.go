@@ -4,6 +4,7 @@
 package hubreconcile
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/configsync"
@@ -310,12 +312,32 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 	if res.Skipped != "" {
 		return true, false, nil, nil
 	}
+	recordConfigWriter(boardDir)
 	notifyReinterpretations(boardDir, label, notices)
 	notifyTemplateFollowed(boardDir, label, followed)
 	if err := spawnBoardSync(boardDir); err != nil {
 		logger.Warn("hubreconcile: the detached board sync did not start, so the board's commits wait for the board's next push", "board", boardDir, "committed", res.Committed, "error", err)
 	}
 	return false, beamDeferred, movedKeys, nil
+}
+
+// recordConfigWriter writes the running build's identity to the config writer file of the hub at boardDir.
+// A file that names a newer build is kept, so a build older than the one that wrote the hub's config never erases it.
+// A failed write is logged and leaves the file as it was,
+// so a refusal on the hub's config stays classed as a config at fault until the next hub-wide commit.
+func recordConfigWriter(boardDir string) {
+	running := buildvcs.Running()
+	if configengine.ConfigWriterIsNewer(boardDir, running) {
+		return
+	}
+	data, err := json.MarshalIndent(running, "", "  ")
+	if err == nil {
+		err = fsx.AtomicWriteBytes(configengine.ConfigWriterPath(boardDir), append(data, '\n'))
+	}
+	if err != nil {
+		logger.Warn("hubreconcile: the config writer file was not written, so a newer build's config refusal is not told apart from a config at fault",
+			"board", boardDir, "error", err)
+	}
 }
 
 // renderHeddleOverview renders the heddle overview in boardDir afresh and reports whether its bytes changed.

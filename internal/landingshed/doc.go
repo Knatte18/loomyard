@@ -116,8 +116,11 @@
 // When a pull request is wanted, Finalize merges it on GitHub under the lock instead of landing by a local push.
 //
 // Each row gates the merged tree through internal/verifytree under its own told gate key.
-// A gate whose result is a runner crash or a memory pressure stop judged no code:
+// A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
+// A gate call that ran no test because its gate config did not load runs once more first, on the current lym binary.
+// A newer build may have reconciled the config during the first call.
+// A rerun that refuses again halts the same way.
 // A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
 // cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
 // A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.

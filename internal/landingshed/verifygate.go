@@ -361,13 +361,18 @@ func (g verifyGate) runMarked(ctx context.Context, producer string, site verifyt
 // It returns a non-empty Stuck reason naming the gate when the call fails or the tree is dirty.
 // It returns a non-nil error for an infrastructure fault or a cancellation.
 // It returns ("", false, nil) when the producer may proceed.
-// halting is set when the failed call's result is unjudged, a runner crash or a memory pressure stop.
+// halting is set when the failed call's result is unjudged.
+// That is a runner crash, a memory pressure stop or a gate config refusal.
 // It is also set when the result is budget-only, its only failures being test packages over their time budget.
 // The reason is then a halt reason opening with `LandingStopPrefix`,
 // and the producer halts with it instead of spawning a fixer.
 // A pass, and a skip over a tree already recorded as passed, remove a landing failure record an earlier failed call left.
 // A gate told onFlakyPass runs a failure once more on the same head when its report lists tier and guard runs alone.
 // It then judges the rerun's result in its place.
+// A call that ran no test because its gate config did not load also runs once more, whatever the gate was told,
+// and the rerun's result is judged in its place:
+// the rerun starts on the current lym binary, which reads a config a newer build reconciled during the first call.
+// A rerun that refuses again halts the row as an unjudged result, so no fixer turn is spent on it.
 func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch string) (reason string, halting bool, result verifytree.Result, err error) {
 	command, site, ok, err := g.gateCall(producer, "landingshed: post-merge verify skipped because no verify command is configured", "parentBranch", parentBranch)
 	if !ok {
@@ -377,6 +382,12 @@ func (g verifyGate) checkResult(ctx context.Context, producer, parentBranch stri
 	result, err = g.runMarked(ctx, producer, site, command)
 	if err != nil {
 		return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
+	}
+	if result.Status == verifytree.StatusFailed && result.ConfigRefused {
+		logger.Warn("landingshed: the verify ran no test because its gate config did not load; it runs once more before the row is judged", "producer", producer, "detail", result.Detail, "log", result.Log)
+		if result, err = g.runMarked(ctx, producer, site, command); err != nil {
+			return "", false, result, fmt.Errorf("landingshed: %s: %w", producer, err)
+		}
 	}
 	if g.onFlakyPass != nil {
 		if result, err = g.rerunTestFailure(ctx, producer, site, command, result); err != nil {
@@ -453,7 +464,8 @@ func (g verifyGate) rerunTestFailure(ctx context.Context, producer string, site 
 // It returns the reason the gate refuses the head, written for whoever made the commit to act on in a new one.
 // It returns an error for an infrastructure fault or a cancellation, and ("", false, nil) on a pass or a skip.
 // A dirty result returns the dirty reason.
-// halting is set when the failed call's result is unjudged, a runner crash or a memory pressure stop.
+// halting is set when the failed call's result is unjudged.
+// That is a runner crash, a memory pressure stop or a gate config refusal.
 // It is also set when the result is budget-only, its only failures being test packages over their time budget.
 // No commit of a fix mends any of them, so the reason is a halt reason opening with `LandingStopPrefix`.
 // The caller halts the row with that reason as it stands.

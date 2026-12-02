@@ -39,7 +39,26 @@ const (
 	runnerCrashPrefix = "lym gate test: runner crash: "
 
 	memoryPressurePrefix = "lym gate test: memory pressure stop: "
+
+	configRefusalPrefix = "lym gate test: config refusal: "
 )
+
+// ConfigRefusalLine renders the line a gate call closes with when it ran no test because its gate config did not load.
+// cause is the load's error, written on the line with every run of whitespace as one space.
+// A site reads the line as a call that judged no code, since a call that cannot read its config runs no test.
+func ConfigRefusalLine(cause string) string {
+	return configRefusalPrefix + strings.Join(strings.Fields(cause), " ")
+}
+
+// FindConfigRefusal returns the cause the first config refusal line in log names, and false when log holds none.
+func FindConfigRefusal(log string) (cause string, ok bool) {
+	for _, line := range strings.Split(log, "\n") {
+		if cause, found := strings.CutPrefix(strings.TrimRight(line, "\r"), configRefusalPrefix); found {
+			return cause, true
+		}
+	}
+	return "", false
+}
 
 // TimeoutKeyName returns the full name of the gate.yaml key bounding the run named tier, a tier or the build.
 func TimeoutKeyName(tier string) string {

@@ -177,4 +177,14 @@ Rule: Writing a hub base file, from any package: only the units the hub tuned, n
 
 ## Config reinterpretation
 
-Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
+Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, moves a value the hub pinned only by holding a whole per-name entry forward to the new template default and reports each move, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
+
+A hub pins a value only by holding a whole per-name entry when it tuned another key of that entry, such as a gate key's tiers.
+The entry then carries the template's old value of every other key with it, and the template's new default never reaches it.
+A reinterpretation may move such a value forward to the new default, since the hub never chose it;
+a value the hub chose keeps its meaning or is flagged.
+
+A newer build's reconcile can write a value an older build still running on the machine does not know.
+That older build's refusal is a build skew, not a config at fault:
+`configengine.RefusalOfNewerBuild` marks a refusal on a hub whose config writer file names a newer build as the last to commit its hub-wide config,
+and its way forward is the current binary.

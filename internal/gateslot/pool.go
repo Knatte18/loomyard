@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -105,6 +106,17 @@ type Pool struct {
 	Limits func() (Limits, error)
 	// Poll is the pause between attempts while every slot is held; zero means two seconds.
 	Poll time.Duration
+	// kept is the limits a failed read of Limits falls back to: the last read that succeeded, or KeepLimits's.
+	kept atomic.Pointer[Limits]
+	// warnedKept is whether the fallback to kept has been warned about since the last read that succeeded.
+	warnedKept atomic.Bool
+}
+
+// KeepLimits tells the pool the limits its caller loaded at its start.
+// A later read of Limits that fails falls back to them, or to a newer read that succeeded, with a warning.
+// A config another lym build rewrites during a call therefore never fails the call's slot wait.
+func (p *Pool) KeepLimits(limits Limits) {
+	p.kept.Store(&limits)
 }
 
 // Lease is the slots one holder holds, in ascending slot order.
@@ -268,14 +280,25 @@ func (p *Pool) prepare(h *Holder) (time.Duration, error) {
 }
 
 // readLimits returns the current limits, refusing a count of slots below 1.
+// A failed read returns the kept limits when the pool has some, and the read's error otherwise.
+// The fallback warns once per run of failed reads, so a long slot wait polls without repeating the warning.
 func (p *Pool) readLimits() (Limits, error) {
 	limits, err := p.Limits()
 	if err != nil {
-		return Limits{}, fmt.Errorf("read gate limits: %w", err)
+		kept := p.kept.Load()
+		if kept == nil {
+			return Limits{}, fmt.Errorf("read gate limits: %w", err)
+		}
+		if p.warnedKept.CompareAndSwap(false, true) {
+			logger.Warn("gate slot: the gate limits did not read, so the wait keeps the limits it read last", "slots", kept.Slots, "error", err)
+		}
+		return *kept, nil
 	}
 	if limits.Slots < 1 {
 		return Limits{}, fmt.Errorf("gate limits name %d slots; want at least 1", limits.Slots)
 	}
+	p.kept.Store(&limits)
+	p.warnedKept.Store(false)
 	return limits, nil
 }
 

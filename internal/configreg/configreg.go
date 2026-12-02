@@ -103,7 +103,9 @@ type Module struct {
 }
 
 // Reinterpretation records one change a binary made to what a value in a module's hub base file means.
-// It carries the rewrite that keeps the meaning each hub gave the value.
+// It carries the rewrite that keeps the meaning each hub gave the value, or flags a value it cannot settle.
+// A value a hub holds only through a whole per-name entry was never chosen by that hub.
+// Such a value may instead move forward to the new template default, the rewrite reporting each move.
 type Reinterpretation struct {
 	// ID names the change; once applied, the hub-wide reconcile records it as a board marker, so each hub applies it once.
 	ID string

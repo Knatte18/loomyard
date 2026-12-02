@@ -1306,7 +1306,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 //
 // A failing gate spawns the fixer while the entry has attempts left under landing.finalize_fix_attempts.
 // The attempts are read from the attempt record under the row's entry.
-// A gate whose result is a runner crash or a memory pressure stop judged no code;
+// A gate whose result is a runner crash, a memory pressure stop or a gate config refusal judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
 // So does a gate whose only failures are test packages over their time budget.
 // A pass after the lock was taken again spends from the same attempts,

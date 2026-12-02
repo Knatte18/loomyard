@@ -63,8 +63,9 @@ const (
 	// fixerEndPushed is a session during which the task branch's remote ref was deleted or moved.
 	// A move counts only when the new tip holds commits that the task head after the session lacks.
 	fixerEndPushed fixerEnd = "pushed"
-	// fixerEndGateHalt is a landing gate after a turn whose result no turn mends:
-	// a runner crash or a memory pressure stop, which judged no code, or failures that are all over a time budget.
+	// fixerEndGateHalt is a landing gate after a turn whose result no turn mends.
+	// That is a result that judged no code, a runner crash, a memory pressure stop or a gate config refusal.
+	// It is also a result whose failures are all over a time budget.
 	fixerEndGateHalt fixerEnd = "gate-halt"
 )
 

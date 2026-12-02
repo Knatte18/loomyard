@@ -15,7 +15,9 @@ import (
 // GateSlots returns the gate-slot pool of l's hub.
 // Its slot directory is the Bolt checkout's.
 // Its limits are read strictly from the Bolt checkout's gate.yaml and this machine's override at every acquire.
-// A gate config that cannot be loaded surfaces at acquire as an error naming each file in the stack.
+// While the pool holds no kept limits, a gate config that cannot be loaded surfaces at acquire.
+// It surfaces as an error naming each file in the stack.
+// Once it holds some, from an earlier read or from Pool.KeepLimits, the acquire uses them and logs a warning.
 func GateSlots(l *lymcwd.Location) *gateslot.Pool {
 	boltDir := fabriclayout.BoltDir(l.HubPath)
 	return &gateslot.Pool{

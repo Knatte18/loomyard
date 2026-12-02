@@ -16,6 +16,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Knatte18/loomyard/internal/buildvcs"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/modelspec"
@@ -322,6 +323,8 @@ func ConfigFiles(dirs configengine.Dirs) []string {
 // Its absence names `lym config gate` as the way to write it.
 // Every other failure names each file that can hold the value and its way forward;
 // each gate site that wraps it carries the clause.
+// A failure on a hub that a lym build newer than the running one reconciled is a *configengine.NewerBuildError.
+// Its way forward is the current binary instead of a config fix.
 func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	spec := ConfigSpec()
 	files := ConfigFiles(dirs)
@@ -344,18 +347,28 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 	}
 	resolved, err := configengine.Load(dirs, spec)
 	if err != nil {
-		return Config{}, withConfigWayForward(err, files, local)
+		return Config{}, classRefusal(dirs, err, files, local, true)
 	}
 	_, machineLayerApplies := configengine.LayerFile(dirs, spec, configengine.LayerMachine)
 	cfg, err := decodeConfig(resolved, machineLayerApplies)
 	if err != nil {
 		var guided guidedError
-		if errors.As(err, &guided) {
-			return Config{}, err
-		}
-		return Config{}, withConfigWayForward(err, files, local)
+		return Config{}, classRefusal(dirs, err, files, local, !errors.As(err, &guided))
 	}
 	return cfg, nil
+}
+
+// classRefusal returns the config refusal err as a *configengine.NewerBuildError when a newer build reconciled the hub.
+// Its way forward is the current binary, so it carries no config fix.
+// Any other refusal is returned with the config's way forward appended when needsWayForward is set.
+// Otherwise it is returned as it is.
+func classRefusal(dirs configengine.Dirs, err error, files []string, local string, needsWayForward bool) error {
+	refused := configengine.RefusalOfNewerBuild(dirs, buildvcs.Running(), err)
+	var newer *configengine.NewerBuildError
+	if errors.As(refused, &newer) || !needsWayForward {
+		return refused
+	}
+	return withConfigWayForward(err, files, local)
 }
 
 // LoadRefuseRaw returns the gate.refuse_raw list of the gate config under dirs, for a session launch's shell guard.

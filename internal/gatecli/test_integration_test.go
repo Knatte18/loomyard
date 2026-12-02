@@ -2327,6 +2327,9 @@ func TestGateTest_Scenario(t *testing.T) {
 		env   []string
 		// wantError lists text the refusal must hold, given the row's hub.
 		wantError func(f *scenarioHub) []string
+		// wantConfigRefusal is whether the call closes its stderr with the config refusal line.
+		// It does so for a gate config that is present but does not load.
+		wantConfigRefusal bool
 	}{
 		{
 			name: "an absent gate.yaml names lym fabric reconcile",
@@ -2346,7 +2349,8 @@ func TestGateTest_Scenario(t *testing.T) {
 				f.writeConfig(t, []byte("slots: 0\n"))
 				return func() { f.writeConfig(t, f.defaultConfig) }
 			},
-			wantError: func(*scenarioHub) []string { return []string{`fix it with "lym config gate" from the prime`} },
+			wantError:         func(*scenarioHub) []string { return []string{`fix it with "lym config gate" from the prime`} },
+			wantConfigRefusal: true,
 		},
 		{
 			name: "a machine tier_parallel below 1 names both files and both ways forward",
@@ -2374,6 +2378,7 @@ func TestGateTest_Scenario(t *testing.T) {
 					"a session that is not the prime takes none of these steps; it reports status: FAILED and the orch runs them",
 				}
 			},
+			wantConfigRefusal: true,
 		},
 		{
 			name: "a hub with no tier names lym config gate",
@@ -2461,8 +2466,11 @@ func TestGateTest_Scenario(t *testing.T) {
 				OK    bool   `json:"ok"`
 				Error string `json:"error"`
 			}
-			if err := json.Unmarshal(g.stdout.Bytes(), &envelope); err != nil {
-				t.Fatalf("stdout %q is not a JSON envelope: %v", g.stdout.String(), err)
+			// The gate helper hands the verb's stdout as its error stream,
+			// so a refusal on a gate config that does not load puts its config refusal line before the envelope.
+			outputLines := strings.Split(strings.TrimSpace(g.stdout.String()), "\n")
+			if err := json.Unmarshal([]byte(outputLines[len(outputLines)-1]), &envelope); err != nil {
+				t.Fatalf("stdout %q does not end in a JSON envelope: %v", g.stdout.String(), err)
 			}
 			if code != 1 || envelope.OK {
 				t.Errorf("gate = exit %d, %+v; want exit 1 and ok false", code, envelope)
@@ -2471,6 +2479,9 @@ func TestGateTest_Scenario(t *testing.T) {
 				if !strings.Contains(envelope.Error, want) {
 					t.Errorf("gate error = %q; want it to hold %q", envelope.Error, want)
 				}
+			}
+			if _, refused := gateslot.FindConfigRefusal(g.stdout.String()); refused != tc.wantConfigRefusal {
+				t.Errorf("config refusal line in stdout %q = %t; want %t", g.stdout.String(), refused, tc.wantConfigRefusal)
 			}
 			if _, err := os.Stat(g.record); err == nil {
 				t.Error("the stand-in ran although the gate refused")
@@ -2525,6 +2536,9 @@ func TestGateTest_Scenario(t *testing.T) {
 		code := g.wait(t)
 		if code != 1 || !strings.Contains(g.stdout.String(), `lym config gate`) {
 			t.Errorf("gate = exit %d, stdout %q; want exit 1 and a refusal naming lym config gate", code, g.stdout.String())
+		}
+		if _, refused := gateslot.FindConfigRefusal(g.stdout.String()); refused {
+			t.Errorf("stdout %q holds a config refusal line; want none for a worktree with no gate.yaml", g.stdout.String())
 		}
 	})
 

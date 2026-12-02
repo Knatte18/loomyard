@@ -12,6 +12,8 @@
 // A tier run's record also carries the environment marker of the processes the run starts.
 // Limits is a closure read at every attempt.
 // A lowered count takes effect on the next acquire, while a running holder of a higher slot finishes.
+// A read that fails falls back to the limits the pool last read or was told through Pool.KeepLimits, with a warning,
+// so a gate config another lym build rewrites during a call never fails that call's slot wait.
 // Acquire imposes no deadline: a caller wanting a bound passes a deadline context.
 // Polling gives no FIFO order among waiters.
 //
@@ -173,6 +175,7 @@
 // # Watchdog and timeout lines
 //
 // The gate prints a line after a CPU-watchdog quit, a tier or build timeout, a runner crash or a memory pressure stop.
+// It prints one too when a call runs no test because its gate config did not load.
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.

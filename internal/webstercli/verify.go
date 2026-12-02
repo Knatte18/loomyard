@@ -4,8 +4,9 @@
 // A passing or skipped run is an ok envelope.
 // A dirty tree or a failing command is an error envelope carrying a `findings` key;
 // the gate-parity test maps that shape onto a stuck verdict.
-// A command that judged no code, by a runner crash or a memory pressure stop, is an error envelope too;
-// it names those runs and says to run the verb again rather than fix the code.
+// A command that judged no code is an error envelope too.
+// That is a runner crash, a memory pressure stop or a gate config refusal.
+// The envelope names those runs and says to run the verb again rather than fix the code.
 // A command whose only failures are test packages over their time budget is an error envelope too;
 // it names those packages under `findings.budget_findings`, and the way forward is to cut their tests.
 

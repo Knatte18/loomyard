@@ -63,7 +63,10 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	preCtx, cancelPre := context.WithTimeout(runCtx, request.preTierCeiling)
 	defer cancelPre()
 
-	location, inHub, cfg, refusal := loadGate(dir)
+	location, inHub, cfg, refusal, loadErr := loadGate(dir)
+	if loadErr != nil {
+		printLine(request.stderr, gateslot.ConfigRefusalLine(loadErr.Error()))
+	}
 	if refusal != "" {
 		return output.Err(out, refusal)
 	}
@@ -162,6 +165,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	}
 	if inHub {
 		exe.pool = hubgeom.GateSlots(location)
+		// The slot waits keep the limits of the config loaded above when a later read fails.
+		// That happens after a newer lym build reconciles the hub's gate.yaml during the call.
+		exe.pool.KeepLimits(cfg.Limits())
 		exe.request.prebuiltStore = exe.pool.PrebuiltDir()
 		exe.slug = originSlug(location)
 		exe.priority = gateslot.SlotPriority(request.gate, holdsParentLock(location, exe.slug))
@@ -546,33 +552,38 @@ func configDirs(location *lymcwd.Location, inHub bool) configengine.Dirs {
 // loadGate resolves the worktree that contains dir and loads its gate config.
 // Inside a hub the config is the hub's, with this machine's override; outside every hub it is the worktree's own.
 // A refusal is returned as its message, with the other results unset.
-func loadGate(dir string) (location *lymcwd.Location, inHub bool, cfg gateslot.Config, refusal string) {
+// loadErr is the load's error when a gate config is present and does not load, and nil otherwise.
+func loadGate(dir string) (location *lymcwd.Location, inHub bool, cfg gateslot.Config, refusal string, loadErr error) {
 	location, inHub, err := resolveHub(dir)
 	if err != nil {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %v; way forward: re-run the same command", err)
+		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %v; way forward: re-run the same command", err), nil
 	}
 	if !inHub {
 		location, err = lymcwd.ResolveWorktree(dir)
 		if errors.Is(err, lymcwd.ErrNotAGitRepo) {
-			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %s is in no git worktree, so no gate.yaml applies; way forward: run \"lym config gate\" in a git worktree to write its own gate.yaml, then run the same command from there%s", dir, roleClause)
+			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: %s is in no git worktree, so no gate.yaml applies; way forward: run \"lym config gate\" in a git worktree to write its own gate.yaml, then run the same command from there%s", dir, roleClause), nil
 		}
 		if err != nil {
-			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: resolve the worktree of %s: %v; way forward: re-run the same command", dir, err)
+			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: resolve the worktree of %s: %v; way forward: re-run the same command", dir, err), nil
 		}
 		cfg, err = gateslot.LoadConfig(configDirs(location, false))
 		if err != nil {
-			return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: cannot read the worktree's gate config: %v; way forward: take the step it names, then re-run the same command", err)
+			refusal := fmt.Sprintf("gate test: cannot read the worktree's gate config: %v; way forward: take the step it names, then re-run the same command", err)
+			if errors.Is(err, gateslot.ErrConfigAbsent) {
+				return nil, false, gateslot.Config{}, refusal, nil
+			}
+			return nil, false, gateslot.Config{}, refusal, err
 		}
-		return location, false, cfg, ""
+		return location, false, cfg, "", nil
 	}
 	cfg, err = gateslot.LoadConfig(configDirs(location, true))
 	if errors.Is(err, gateslot.ErrConfigAbsent) {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: the hub has no gate config: %v; way forward: run \"lym fabric reconcile\", then re-run the same command; a session lym refuses the verb from reports status: FAILED and the orch runs it", err)
+		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: the hub has no gate config: %v; way forward: run \"lym fabric reconcile\", then re-run the same command; a session lym refuses the verb from reports status: FAILED and the orch runs it", err), nil
 	}
 	if err != nil {
-		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err)
+		return nil, false, gateslot.Config{}, fmt.Sprintf("gate test: cannot read the hub's gate config: %v; way forward: take the step it names, then re-run the same command", err), err
 	}
-	return location, true, cfg, ""
+	return location, true, cfg, "", nil
 }
 
 // preTierExpiry returns the refusal for the work before the first tier outliving request.preTierCeiling at step.

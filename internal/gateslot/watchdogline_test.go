@@ -80,6 +80,12 @@ func TestWatchdogLine(t *testing.T) {
 		{"RunnerCrash_a memory pressure line is no crash", FindRunnerCrash, pressureLine + "\n", "", false},
 		{"MemoryPressure_the pressure line after the closing line of failed runs", FindMemoryPressureStop, "signal: killed\n" + FailedRunsPrefix + "tier1 (exit 1)\r\n" + pressureLine + "\r\n", "tier1 (exit 1), guard tier1 (exit 1)", true},
 		{"MemoryPressure_a crash line is no memory pressure stop", FindMemoryPressureStop, crashLine + "\n", "", false},
+		{
+			"ConfigRefusal_the refusal line names its cause on one line", FindConfigRefusal,
+			"{\"error\":\"gate test: cannot read the hub's gate config\"}\r\n" + ConfigRefusalLine("config key \"gate.gates.x\": scope \"newer\";\n  fix it") + "\r\n",
+			"config key \"gate.gates.x\": scope \"newer\"; fix it", true,
+		},
+		{"ConfigRefusal_a crash line is no config refusal", FindConfigRefusal, crashLine + "\n", "", false},
 	}
 	for _, tt := range closingTests {
 		t.Run(tt.name, func(t *testing.T) {

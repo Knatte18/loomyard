@@ -113,4 +113,12 @@
 // The layer merge and the template fill need no declaration.
 // The local and machine layers judge a path under a per-name map against the template entry holding the rest of it.
 // This holds whatever the name.
+//
+// # Build skew
+//
+// [ConfigWriterPath] names the file the hub-wide reconcile writes once its hub-wide commit lands.
+// The file names the lym build that last committed the hub-wide config.
+// [RefusalOfNewerBuild] turns a module's config refusal into a [NewerBuildError].
+// It does so only when that build is newer than the running one, since a newer build may write a value only it reads.
+// The way forward is the current binary, and a caller classes the stop as a build skew, never as a config at fault.
 package configengine

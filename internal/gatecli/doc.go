@@ -348,6 +348,10 @@
 // Every verb acts on code, so a directory in a records worktree resolves to the code worktree it pairs with.
 // Inside a hub the config is `gateslot.LoadConfig` over the hub, this machine's override included.
 // An absent gate.yaml, an invalid one and a hub with no tier are refused with a way forward.
+// A present config that does not load also closes the call's stderr with `gateslot.ConfigRefusalLine`,
+// so a site reads the call as one that ran no test.
+// The call loads the config once, at its start: its slot waits keep the limits of that load when a later read fails.
+// A gate.yaml another lym build rewrites during the call therefore never fails it.
 // Outside every hub, in a git worktree whose hub carries no board, the run is unslotted.
 // It reads the worktree's own gate.yaml.
 // With none, or in no git worktree, the call is refused naming `lym config gate`.

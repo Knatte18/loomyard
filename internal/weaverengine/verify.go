@@ -138,7 +138,7 @@ type verifyOutcome struct {
 	// Findings is the failure rendered for a fixer, or the halt's reason; empty when the verify passed.
 	Findings string
 	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
-	// it judged no code, by a runner crash or a memory pressure stop,
+	// it judged no code, by a runner crash, a memory pressure stop or a gate config refusal,
 	// or its only failures are test packages over their time budget.
 	Halts bool
 }

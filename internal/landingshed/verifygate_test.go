@@ -390,6 +390,7 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 // It also pins the log each outcome of the rerun is judged on, and that an error of the rerun is the gate's error.
 // A first result carrying budget findings halts on its own log when the rerun passes,
 // and a rerun of the whole call drops the call's verified-tree entry first.
+// A call refused on its gate config runs once more whatever the gate was told, and halts when it refuses again.
 func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -410,6 +411,7 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	timedOut := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, TimedOut: true, Detail: "gate tier0 exceeded timeout_min 30m0s and was killed"}
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "tier0 (exit 134, SIGABRT)"}
 	cannotStart := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: -1, Detail: "exec: sh not found"}
+	configRefused := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, ConfigRefused: true, Detail: `gate test ran no test, as its gate config did not load: scope "newer"`}
 	skipped := verifytree.Result{Status: verifytree.StatusSkipped}
 	budgetOnly := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow"}
 	mixed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", OtherFailuresStand: true}
@@ -451,6 +453,18 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		{name: "a timed-out failure is not rerun", log: goFailure, results: []verifytree.Result{timedOut}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
 		{name: "a gate told no flaky sink runs no rerun", log: goFailure, results: []verifytree.Result{failed}, noSink: true, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
 		{name: "a runner crash is not rerun", log: goFailure, results: []verifytree.Result{crashed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantHalting: true},
+		{
+			name: "a call refused on its gate config runs once more, and a pass there passes the gate", log: "FAIL\n",
+			results: []verifytree.Result{configRefused, passed}, wantCommands: []string{gateLandingCall, gateLandingCall},
+		},
+		{
+			name: "a call refused on its gate config runs once more even with no flaky sink", log: "FAIL\n",
+			results: []verifytree.Result{configRefused, passed}, noSink: true, wantCommands: []string{gateLandingCall, gateLandingCall},
+		},
+		{
+			name: "a call whose gate config refuses again halts on the rerun's log with no fixer", log: "FAIL\n",
+			results: []verifytree.Result{configRefused, configRefused}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2, wantHalting: true,
+		},
 		{name: "a budget-only failure is not rerun and halts", log: goFailure, results: []verifytree.Result{budgetOnly}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantHalting: true},
 		{
 			name: "budget findings beside a Go test failure whose tests pass alone halt on the first log and drop nothing", log: goFailure,

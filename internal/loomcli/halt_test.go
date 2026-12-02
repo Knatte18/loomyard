@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
@@ -555,6 +556,7 @@ func TestStep_EscalationHaltSkipsReflectionAndKeepsBothNotes(t *testing.T) {
 // TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection drives step with a producer that returns an error.
 // The error envelope reports friction skipped, the halt note is on disk and no reflection ran.
 // The note's anomaly kind is a build skew for a board stencil a newer lym build wrote.
+// It is also a build skew for a config refusal of a hub such a build reconciled.
 // It is a transient stop for an error marked transient, and a producer failure otherwise.
 func TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -570,6 +572,12 @@ func TestStep_ProducerErrorWritesTheHaltNoteAndNoReflection(t *testing.T) {
 			name: "BoardStencilFromANewerBuild",
 			err: fmt.Errorf("shedadapters: Code-Burler-Review (burler-review): round 1 attempt 1b: review: %w",
 				&stencilstore.NewerBoardCopyError{Stencil: "burler-assist-consolidation", WrittenBy: "newer", Running: "running"}),
+			wantAnomaly: "anomaly: build-skew",
+		},
+		{
+			name: "ConfigRefusalOnAHubANewerBuildReconciled",
+			err: fmt.Errorf("shedadapters: Darn-Write (seats): loomshed: verify gate: read the verify command: %w",
+				&configengine.NewerBuildError{ReconciledBy: "newer", Running: "running", Err: errors.New(`config key "gate.gates.code-burler-fix": scope "own"`)}),
 			wantAnomaly: "anomaly: build-skew",
 		},
 		{

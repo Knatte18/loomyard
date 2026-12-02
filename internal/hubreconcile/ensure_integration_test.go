@@ -46,6 +46,15 @@ func runningKey() string {
 	return hubreconcile.BuildKey(buildvcs.Running(), configreg.Fingerprint())
 }
 
+// removeConfigWriter removes the config writer file a hub's forging may have left, so a walk's write of it shows.
+func removeConfigWriter(t *testing.T, geom hubreconcile.Geometry) {
+	t.Helper()
+
+	if err := os.Remove(configengine.ConfigWriterPath(geom.BoardDir)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("remove config writer file: %v", err)
+	}
+}
+
 // stampKey returns the build key the hub's stamp holds, and whether a stamp exists.
 func stampKey(t *testing.T, geom hubreconcile.Geometry) (string, bool) {
 	t.Helper()
@@ -362,6 +371,7 @@ func TestEnsure_MidMergePairIsLeftAloneAndRetried(t *testing.T) {
 			h := newStaleHub(t)
 			geom := geometryOf(h)
 			clear := tc.mark(t, h)
+			removeConfigWriter(t, geom)
 
 			if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
 				t.Fatalf("Ensure: %v", err)
@@ -369,6 +379,9 @@ func TestEnsure_MidMergePairIsLeftAloneAndRetried(t *testing.T) {
 
 			if _, found := stampKey(t, geom); found {
 				t.Errorf("stamp written while a worktree was skipped")
+			}
+			if _, err := os.Stat(configengine.ConfigWriterPath(geom.BoardDir)); err != nil {
+				t.Errorf("config writer file after a walk that skipped a worktree: %v; want it written once the hub-wide commit landed", err)
 			}
 
 			clear()
@@ -777,6 +790,7 @@ func TestEnsure_UnreachableBoardRemoteSkipsHubWideConfigAndLeavesStampAbsent(t *
 	deleteBoardLoomDefault(t, h)
 	commitOldRunSettings(t, h)
 	gitkit.Git(t, h.BoardDir(), "remote", "set-url", "origin", filepath.Join(t.TempDir(), "missing.git"))
+	removeConfigWriter(t, geom)
 	before := commitCount(t, h.BoardDir())
 
 	if err := hubreconcile.Ensure(geom, hubreconcile.Options{}); err != nil {
@@ -792,6 +806,9 @@ func TestEnsure_UnreachableBoardRemoteSkipsHubWideConfigAndLeavesStampAbsent(t *
 	}
 	if _, found := stampKey(t, geom); found {
 		t.Errorf("stamp written although the hub-wide config was skipped")
+	}
+	if _, err := os.Stat(configengine.ConfigWriterPath(geom.BoardDir)); err == nil {
+		t.Errorf("config writer file written although the hub-wide config was skipped")
 	}
 	if got := boardRunSettings(t, h); !strings.Contains(got, "code_max_bounces") {
 		t.Errorf("entry run_settings = %s; want the old key kept, since a skipped hub-wide write runs no carry", got)

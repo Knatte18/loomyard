@@ -14,7 +14,8 @@
 // A failed command whose log holds a tier timeout line is a failed result with TimedOut set.
 // One whose log holds the runner crash line is a failed result with RunnerCrash set.
 // One whose log holds the memory pressure line is a failed result with MemoryPressure set.
-// Either judged no code, which Result.Unjudged reports.
+// One whose log holds the gate's config refusal line is a failed result with ConfigRefused set.
+// Each judged no code, which Result.Unjudged reports.
 // A site stops on an unjudged result rather than hand it to a fixer.
 // A failed command whose log holds the budget line carries the over-budget packages in Result.BudgetFindings.
 // Result.BudgetOnly reports a result whose only failures they are.

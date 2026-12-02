@@ -27,7 +27,7 @@ const (
 	AnomalyBudgetExhausted AnomalyKind = "bounce-budget-exhausted"
 	// AnomalyProducerFailure marks a failed halt, an engine-level producer error.
 	AnomalyProducerFailure AnomalyKind = "producer-hard-failure"
-	// AnomalyBuildSkew marks a failed halt of a step whose lym build is older than a board stencil it read.
+	// AnomalyBuildSkew marks a failed halt of a step whose lym build is older than a board stencil or a config it read.
 	// The driver hands such a run to a fresh driver when a newer build is on disk,
 	// so no producer is at fault.
 	AnomalyBuildSkew AnomalyKind = "build-skew"
@@ -89,7 +89,8 @@ func DetectCrashResume(entry EntryObservation) bool {
 
 // ClassifyHalt names the kind of a run's final halt, and reports whether one applies.
 // It reads the final state, the reason the state was persisted with, and whether the stop was interrupted.
-// buildSkew reports whether the failure is a board stencil that a lym build newer than the running one wrote.
+// buildSkew reports whether the failure is a board stencil that a lym build newer than the running one wrote,
+// or a config refusal of a hub such a build reconciled.
 // transient reports whether the failure carries a transient class.
 // At most one kind fires, since the cases partition the state.
 // A blocked state with shedengine.ReasonBounceBudgetExhausted is budget-exhausted.

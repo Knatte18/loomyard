@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/frictionengine"
 	"github.com/Knatte18/loomyard/internal/haltnote"
@@ -33,6 +34,7 @@ type haltNote struct {
 	// Interrupted is true for the halt of a step that ended without an envelope.
 	Interrupted bool
 	// BuildSkew is true for a failed halt on a board stencil that a lym build newer than the running one wrote.
+	// It is also true for one on a config refusal of a hub such a build reconciled.
 	BuildSkew bool
 	// Transient is true for a failed halt whose status records a transient class.
 	Transient bool
@@ -103,7 +105,8 @@ func (c *loomCLI) reflectHalt(n haltNote) string {
 // Otherwise it is one only when the status file reads `failed` with a persisted error equal to err.Error().
 // That is how shedengine persists the producer-error and unrecognised-outcome arms.
 // A stale `failed` status left by an earlier invocation therefore never writes a second note.
-// The halt is a build skew when err's chain holds a board stencil that a newer lym build wrote.
+// The halt is a build skew when err's chain holds a board stencil that a newer lym build wrote,
+// or a config refusal of a hub such a build reconciled.
 // It is transient when the status records a transient class.
 // A network-class stop is no halt while a Go driver holds the run's driver lock, since that driver waits it out.
 func (c *loomCLI) failedHalt(err error) (haltNote, bool) {
@@ -127,13 +130,14 @@ func (c *loomCLI) failedHalt(err error) (haltNote, bool) {
 		}
 	}
 	var skew *stencilstore.NewerBoardCopyError
+	var newerConfig *configengine.NewerBuildError
 	return haltNote{
 		Producer:  st.CurrentProducer,
 		State:     shedengine.StateFailed,
 		Reason:    st.Error,
 		History:   st.History,
 		TraceFile: logger.TraceFile(),
-		BuildSkew: errors.As(err, &skew),
+		BuildSkew: errors.As(err, &skew) || errors.As(err, &newerConfig),
 		Transient: st.Transient != "",
 	}, true
 }

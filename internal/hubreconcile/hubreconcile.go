@@ -25,7 +25,7 @@ type Geometry struct {
 
 // StampPath returns the build stamp file, in the untracked scratch dir of the hub-wide config.
 func (g Geometry) StampPath() string {
-	return filepath.Join(configengine.ScratchDir(g.BoardDir), "build-stamp.json")
+	return configengine.BuildStampPath(g.BoardDir)
 }
 
 // carriedMarker returns the untracked marker, beside the build stamp.
