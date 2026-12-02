@@ -53,6 +53,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/planparser"
 	"github.com/Knatte18/loomyard/internal/raddleparser"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/samplerengine"
 	"github.com/Knatte18/loomyard/internal/shedadapters"
@@ -1773,6 +1774,24 @@ func (s *decisionState) preRun(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// runArbiterStrand returns the check of whether a strand name is the arbiter strand of target's run.
+// A geometry that does not read answers false for every name.
+func runArbiterStrand(target *lymcwd.Location) func(name string) bool {
+	return func(name string) bool {
+		geometry, err := hubgeom.ReedGeometry(target)
+		if err != nil {
+			return false
+		}
+		return isArbiterStrandOfRun(geometry, name)
+	}
+}
+
+// isArbiterStrandOfRun reports whether name is an arbiter strand of the run whose reed geometry is geometry.
+func isArbiterStrandOfRun(geometry reedengine.Geometry, name string) bool {
+	parsed, err := agentname.Parse(name)
+	return err == nil && parsed.Shortname == geometry.NameShortname && parsed.Slug == geometry.NameSlug && loomengine.IsArbiterStrand(name)
+}
+
 // newDecisionDeps builds the side effects of a decision call on target's run of recipe.
 // strandName names the strand that makes the call.
 // An empty strandName is a caller reed did not spawn.
@@ -1785,18 +1804,11 @@ func newDecisionDeps(target *lymcwd.Location, recipe, strandName string) (decisi
 		return decisionDeps{}, err
 	}
 	return decisionDeps{
-		strandName:  strandName,
-		programName: loomProgramName(target),
-		parent:      func() (hubgeom.Parent, error) { return decisionParent(target, record, orchcli.OrchLive) },
-		orchChain:   func() ([]hubgeom.Parent, error) { return decisionOrchChain(target, record) },
-		arbiterStrand: func(name string) bool {
-			geometry, err := hubgeom.ReedGeometry(target)
-			if err != nil {
-				return false
-			}
-			parsed, err := agentname.Parse(name)
-			return err == nil && parsed.Shortname == geometry.NameShortname && parsed.Slug == geometry.NameSlug && loomengine.IsArbiterStrand(name)
-		},
+		strandName:     strandName,
+		programName:    loomProgramName(target),
+		parent:         func() (hubgeom.Parent, error) { return decisionParent(target, record, orchcli.OrchLive) },
+		orchChain:      func() ([]hubgeom.Parent, error) { return decisionOrchChain(target, record) },
+		arbiterStrand:  runArbiterStrand(target),
 		samplerStrand:  samplerStrandReader(target, recipe),
 		readStatus:     circlingStatusReader(shedrun.StatusFile(target, shedrun.SelfRunID), shedrun.StatusLock(target, shedrun.SelfRunID)),
 		recordPath:     recordPath,

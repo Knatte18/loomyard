@@ -72,6 +72,7 @@ Settle it as its way forward says:
   chased after `beam.halt_chase_min` minutes of awake time,
   and an arbiter attempt at a halted stop left with no driver and no live arbiter,
   chased once the driver start grace of awake time has passed.
+  The circling verbs refuse you at such a stop until the deadline their refusal names.
   Settle the stop as its hand-back notice says, by `lym loom resume`, a `goto` or a circling verb.
   Rule on an escalation the drive handed back as its relay notice or its escalation record says,
   with a circling verb, `lym loom resume` or a `goto`.

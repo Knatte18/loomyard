@@ -353,6 +353,10 @@ func (r *Runner) SessionIdle(guid string) (IdleProbe, error) {
 	if err := requireLiveStrand(r.reed, guid); err != nil {
 		return IdleProbe{}, err
 	}
+	if findErr == nil && gateHolds(runDir) {
+		logger.Debug("shuttle: session idle probe held", "strandGUID", guid, "reason", gateHoldReason)
+		return IdleProbe{Reason: gateHoldReason}, nil
+	}
 	capture, err := boxCapture(r.reed, engine, guid)
 	if err != nil {
 		return IdleProbe{}, fmt.Errorf("shuttle: capture strand %q's pane to probe idleness: %w", guid, err)

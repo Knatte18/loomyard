@@ -301,6 +301,7 @@ func (run *Run) Wait() (Result, error) {
 	// A mark left by a crashed step is gone at the next touch,
 	// and every return leaves none behind.
 	run.clearWait()
+	run.endGateHold()
 	defer run.endWait()
 	run.armHoldGuard()
 
@@ -1927,9 +1928,11 @@ func (run *Run) evaluateGate(final bool) (*GateOutcome, error) {
 				closure = entry.Final
 			}
 			run.beginGateWait(entry.Name)
+			run.beginGateHold()
 			closureStart := run.clock.Now()
 			result, err := closure()
 			closureEnd := run.clock.Now()
+			run.endGateHold()
 			run.endGateWait()
 			if err != nil {
 				return nil, err

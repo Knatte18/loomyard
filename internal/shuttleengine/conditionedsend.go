@@ -30,7 +30,8 @@ type SendCondition struct {
 // and with a *SessionBusyError when:
 // the pane is too short or shows no input box;
 // the input box holds any text, a draft or a lone stray character;
-// and when an operator was active in the pane.
+// and when an operator was active in the pane;
+// and with a *SessionBusyError while a gate entry of the run is evaluating.
 // A refused send types nothing.
 //
 // It never clears a stray character, never closes the picker and never clears a text that did not land,
@@ -46,6 +47,9 @@ func (r *Runner) SendConditioned(guid, text string, want SendCondition) (turnSta
 	state, runDir, err := FindRun(r.cfg, r.anchorPath, guid)
 	if err != nil {
 		return false, fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
+	}
+	if err := gateHoldRefusal(guid, runDir); err != nil {
+		return false, err
 	}
 	sc, err := r.newSendContext(state, runDir)
 	if err != nil {

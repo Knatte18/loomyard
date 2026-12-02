@@ -7,9 +7,11 @@ package shuttleengine
 
 import (
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1058,6 +1060,101 @@ func TestGate_WaitMarkAroundEntry(t *testing.T) {
 			}
 			if got := reed.WaitMarkCalls; len(got) != 2 || got[1].Label != "" {
 				t.Errorf("mark calls = %+v; want a set then a clear", got)
+			}
+		})
+	}
+}
+
+// TestGate_HoldsWriterInputWhileEntryRuns pins that the writer takes no line typed from outside while a gate entry runs.
+// The runner's idle probe reads the session busy, naming the gate.
+// Send refuses with ErrSessionBusy and types nothing.
+// Once the entry has run, the hold is gone.
+func TestGate_HoldsWriterInputWhileEntryRuns(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
+	fx := newFixture(t, reed, readyCyclerEngine(), withStrand("strand-1"))
+	runDir := filepath.Dir(fx.EventsPath)
+	var probe IdleProbe
+	var probeErr, sendErr error
+	gate := func() (GateResult, error) {
+		probe, probeErr = fx.Runner.SessionIdle("strand-1")
+		sendErr = fx.Runner.Send("strand-1", "mail for the writer")
+		return GateResult{Passed: true}, nil
+	}
+	run := fx.newRun(Spec{}, withRunDir(runDir), withRunGate(GateSpec{{Name: "verify", Gate: gate, Attempts: 3}}))
+
+	if _, err := run.evaluateGate(false); err != nil {
+		t.Fatalf("evaluateGate error = %v; want nil", err)
+	}
+
+	if want := (IdleProbe{Reason: gateHoldReason}); probeErr != nil || probe != want {
+		t.Errorf("SessionIdle during the gate = %+v, %v; want %+v", probe, probeErr, want)
+	}
+	if !errors.Is(sendErr, ErrSessionBusy) {
+		t.Errorf("Send during the gate = %v; want ErrSessionBusy", sendErr)
+	}
+	if len(reed.SendTextCalls) != 0 {
+		t.Errorf("SendText calls = %+v; want none", reed.SendTextCalls)
+	}
+	if _, err := os.Stat(filepath.Join(runDir, gateHoldFileName)); !os.IsNotExist(err) {
+		t.Errorf("gate hold survives the entry: stat error %v; want it absent", err)
+	}
+}
+
+// TestGate_HoldRefusesSendPastTheIdleWait pins that a gate hold standing when a send reaches its paste refuses it.
+// The refusal holds whether or not the send read the hold before its idle wait.
+func TestGate_HoldRefusesSendPastTheIdleWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	reed := &fakeReed{StatusQueue: liveStrandStatus(true)}
+	fx := newFixture(t, reed, readyCyclerEngine(), withStrand("strand-1"))
+	runDir := filepath.Dir(fx.EventsPath)
+	run := fx.newRun(Spec{}, withRunDir(runDir))
+	if err := os.WriteFile(filepath.Join(runDir, gateHoldFileName), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
+		t.Fatalf("write the gate hold: %v", err)
+	}
+
+	err := run.Send("mail for the writer")
+
+	if !errors.Is(err, ErrSessionBusy) {
+		t.Errorf("Send under a gate hold = %v; want ErrSessionBusy", err)
+	}
+	if len(reed.SendTextCalls) != 0 {
+		t.Errorf("SendText calls = %+v; want none", reed.SendTextCalls)
+	}
+}
+
+// TestGateHolds_ReadsOnlyALiveHolder pins that only a gate hold naming a live process holds the writer.
+func TestGateHolds_ReadsOnlyALiveHolder(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// content is the hold file's content; nil leaves the file absent.
+		content []byte
+		want    bool
+	}{
+		{"LiveProcess", []byte(strconv.Itoa(os.Getpid())), true},
+		// No process holds a pid above the largest a system hands out.
+		{"DeadProcess", []byte(strconv.Itoa(math.MaxInt32)), false},
+		{"Unparsable", []byte("not a pid"), false},
+		{"Absent", nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runDir := t.TempDir()
+			if tt.content != nil {
+				if err := os.WriteFile(filepath.Join(runDir, gateHoldFileName), tt.content, 0o644); err != nil {
+					t.Fatalf("write the gate hold: %v", err)
+				}
+			}
+			if got := gateHolds(runDir); got != tt.want {
+				t.Errorf("gateHolds(%q) = %v; want %v", tt.content, got, tt.want)
 			}
 		})
 	}

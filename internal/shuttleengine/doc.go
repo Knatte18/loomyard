@@ -224,6 +224,9 @@
 // The run directory and gate state are kept.
 // A pending answer holds the run at a turn boundary without re-prompting or counting a failure.
 // A deadline or liveness finalize evaluates each entry's optional Final closure in place of Gate.
+// While an entry's closure runs, Runner.SessionIdle reads the writer's session busy.
+// Runner.Send then refuses the session with ErrSessionBusy.
+// So no line typed from outside starts a writer turn beside a gate fixer working in its worktree.
 //
 // # Background work
 //

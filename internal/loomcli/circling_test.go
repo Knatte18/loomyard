@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
 	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
@@ -56,7 +58,18 @@ type circlingFake struct {
 	// fixFindings and fixFindingsErr are what the read of Finalize's open fix review findings returns.
 	fixFindings    []string
 	fixFindingsErr error
+	// arbiterCaller makes the caller the run's arbiter; arbiterCallerErr is the failure to tell.
+	// arbiterMarker makes a marker with a deadline of arbiterDeadline stand, and arbiterPastDeadline moves the clock past it.
+	// arbiterErr is the failure of the marker read.
+	arbiterCaller       bool
+	arbiterCallerErr    error
+	arbiterMarker       bool
+	arbiterPastDeadline bool
+	arbiterErr          error
 }
+
+// arbiterDeadline is the deadline of the marker circlingFake stands when arbiterMarker is set.
+var arbiterDeadline = time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 
 func (f *circlingFake) deps() circlingDeps {
 	bouncerSubdir := loomrecipe.BouncerRunSubdir
@@ -92,6 +105,17 @@ func (f *circlingFake) deps() circlingDeps {
 			return f.facts, f.factsFound, f.factsErr
 		},
 		fixReviewFindings: func(int) ([]string, error) { return f.fixFindings, f.fixFindingsErr },
+		arbiterCaller:     f.arbiterCaller,
+		arbiterCallerErr:  f.arbiterCallerErr,
+		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
+			return loomengine.ArbiterMarker{Attempt: 2, Deadline: arbiterDeadline}, f.arbiterMarker, f.arbiterErr
+		},
+		now: func() time.Time {
+			if f.arbiterPastDeadline {
+				return arbiterDeadline.Add(time.Minute)
+			}
+			return arbiterDeadline.Add(-time.Minute)
+		},
 	}
 }
 
@@ -118,6 +142,10 @@ func TestCirclingVerb_Records(t *testing.T) {
 	acceptOnOverBlocking := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyOn, openBlocking)
 	fullContinue := withFacts(escalated(3, shedadapters.EscalationBudget), dobbyengine.AutonomyFull, openBlocking)
 	fullClean := withFacts(escalated(2, shedadapters.EscalationDecision), dobbyengine.AutonomyFull, shedadapters.EscalationFacts{Round: 2, Cause: shedadapters.EscalationDecision})
+	arbiterHolding := escalated(2, shedadapters.EscalationDecision)
+	arbiterHolding.arbiterCaller, arbiterHolding.arbiterMarker = true, true
+	arbiterExpired := escalated(2, shedadapters.EscalationDecision)
+	arbiterExpired.arbiterMarker, arbiterExpired.arbiterPastDeadline = true, true
 	tests := []struct {
 		name      string
 		decision  shedadapters.CirclingDecision
@@ -136,6 +164,8 @@ func TestCirclingVerb_Records(t *testing.T) {
 		{"full-autonomy accept of a round with nothing held", shedadapters.CirclingAccept, nil, fullClean, 2, "decision", "accept"},
 		{"accept at level true over open BLOCKING findings", shedadapters.CirclingAccept, nil, acceptOnOverBlocking, 3, "budget", "accept"},
 		{"full-autonomy continue over open BLOCKING findings", shedadapters.CirclingContinue, nil, fullContinue, 3, "budget", "continue"},
+		{"the arbiter ruling in scope while it holds the stop", shedadapters.CirclingContinue, []string{"F4"}, arbiterHolding, 2, "decision", "continue:F4"},
+		{"another caller once the arbiter's marker is past its deadline", shedadapters.CirclingAccept, nil, arbiterExpired, 2, "decision", "accept"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -269,6 +299,32 @@ func TestCirclingVerb_Refusals(t *testing.T) {
 		{"accept at a Finalize halt on another cause", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: landingshed.ErrNoFixReviewHalt}, []string{"not after its fix reviews ran out of rounds"}},
 		{"accept at Finalize whose description commit fails", "", circlingFake{status: blockedAtFinalize(), found: true, acceptErr: errors.New("commit: index locked")}, []string{"commit: index locked", "re-run the verb"}},
 		{"latest round not escalated", "", circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: shedadapters.ErrNotEscalated}, []string{"is not escalated"}},
+		{
+			"continue from another caller while the arbiter holds the stop", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterMarker: true},
+			[]string{"the run's arbiter holds the stop at " + loomshed.NameCodeBouncer + " (attempt 2, until 2026-11-30T10:00:00Z)", "wait for the arbiter's verdict"},
+		},
+		{
+			"accept from another caller while the arbiter holds the stop", "",
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterMarker: true},
+			[]string{"the run's arbiter holds the stop", "wait for the arbiter's verdict"},
+		},
+		{
+			"continue from the arbiter whose marker is past its deadline", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterCaller: true, arbiterMarker: true, arbiterPastDeadline: true},
+			[]string{"no arbiter attempt holds the stop at " + loomshed.NameCodeBouncer},
+		},
+		{
+			"geometry unreadable for a strand caller", "",
+			circlingFake{status: atPlanBouncer, found: true, arbiterCallerErr: errors.New("read geometry: boom")},
+			[]string{"read the run's reed geometry to tell whether the caller is the run's arbiter: read geometry: boom", "re-run the verb"},
+		},
+		{
+			"continue from the arbiter once its hold ended", shedadapters.CirclingContinue,
+			circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, arbiterCaller: true},
+			[]string{"no arbiter attempt holds the stop at " + loomshed.NameCodeBouncer, "hand the stop on in your verdict"},
+		},
+		{"arbiter marker unreadable", "", circlingFake{status: atPlanBouncer, found: true, arbiterErr: errors.New("decode marker: boom")}, []string{"read the run's arbiter marker: decode marker: boom", "re-run the verb"}},
 		{"malformed escalation record", "", circlingFake{status: atPlanBouncer, found: true, recordErr: fmt.Errorf("%w: round-2-escalation.md: bad cause", shedadapters.ErrEscalationMalformed)}, []string{"fix or delete the named escalation file"}},
 		{"second decision", "", circlingFake{status: awaitingAt(loomshed.NameDiscussionBouncer), found: true, recordErr: shedadapters.ErrCirclingDecided}, []string{`already recorded for the escalated round at Discussion-Bouncer; way forward: the decision for this round is recorded and stays; run "lym loom resume"`}},
 		{"in-scope ruling on another cause", shedadapters.CirclingContinue, circlingFake{status: awaitingAt(loomshed.NameCodeBouncer), found: true, recordErr: fmt.Errorf("%w: round 2's escalation cause is budget", shedadapters.ErrInScopeCause)}, []string{"answers only a decision escalation", `run "lym loom circling continue task-a" without it`}},

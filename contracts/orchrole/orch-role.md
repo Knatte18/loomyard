@@ -182,6 +182,8 @@ is a board note for a new task like any other late call.
   The envelope carries verdict `hand-on` and an empty `cause`.
   Read only the envelope's `question` and settle it yourself, never in a fork;
   record your answer and resume by the escalation brief's steps.
+  While the run's arbiter still holds a stop, the circling verbs refuse you and name its attempt and deadline;
+  settle the stop once its hand-on reaches you or that deadline has passed.
   A design question goes to the operator in plain words instead:
   a repeat notice for the slug asks nothing again while it is with the operator,
   and the orch note names the slug until the operator answers.
@@ -329,6 +331,9 @@ Answer before the deadline: a late answer is refused, and the judge's rulings st
 Every autonomous agent of a run, a drift judge, Drift-Expect agent or review fixer included,
 puts each question it would ask the operator to you, its parent, as creel mail expecting a reply.
 Answer it with `lym creel post --reply <id> "<text>"`.
+When the answer is a call you record with `lym loom decision add`, record it first and reply after,
+and send no reply that only promises a later one:
+the agent's turn end is held only until it reads your reply, and its row's gate then runs on its output.
 Settle a run-level call yourself; put a design question to the operator first, then answer the agent with the operator's answer.
 Under `autonomy: full`, `role-autonomy.md` says how you answer instead.
 An agent that asked in its pane instead reaches you as a hold notice; answer it as Messaging says.

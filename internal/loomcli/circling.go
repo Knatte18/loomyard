@@ -6,7 +6,9 @@
 // Without the skip, arm would run for the group and read the slug as a run-id.
 // It resolves the target worktree through the shared resolver `review.go` holds.
 //
-// The verbs check no caller identity: any shell addressing the run can record a decision.
+// At a Bouncer row the verbs admit one settler per stop.
+// While the run's arbiter holds the stop, only the arbiter's call passes.
+// Once its hold ends, only another caller's call passes.
 // They refuse unless the run awaits a pending escalation at a Bouncer row, or a halt at Finalize.
 // The full autonomy level narrows `accept`.
 // There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
@@ -23,7 +25,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -57,6 +61,10 @@ const (
 	circlingWayRecipe    = `way forward: the embedded tapestry recipe failed to parse, so this lym build is broken; rebuild or reinstall lym, then re-run the verb`
 	circlingWayFinalize  = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; or run "lym loom circling accept %s" to land the change as it stands`
 	circlingWayInScope   = `way forward: "--in-scope" answers a decision escalation only; run "lym loom circling continue %s" without it, or read the brief's decision findings and name only their ids`
+	// circlingWayArbiterDone answers the arbiter when another caller holds the stop.
+	// circlingWayArbiterHolds answers every other caller when the arbiter holds it.
+	circlingWayArbiterDone  = `way forward: hand the stop on in your verdict, quoting this refusal`
+	circlingWayArbiterHolds = `way forward: wait for the arbiter's verdict, or for the deadline named here to pass; the verbs admit you once the run's driver hands the stop on or that deadline has passed, with or without a hand-on`
 	// circlingWayFull and circlingWayFinalizeFull take the slug or the autonomy key's name as their verbs need.
 	circlingWayFull         = `way forward: run "lym loom circling continue %s" for another round below the perch's hard cap; at or past it the round waits for the operator, and an accept passes only once %s reads as a level other than full for the task`
 	circlingWayFinalizeFull = `way forward: fix the findings on the task branch, then run "lym loom resume", which runs the fix reviews afresh; an accept passes only once %s reads as a level other than full for the task`
@@ -88,6 +96,14 @@ type circlingDeps struct {
 	escalationFacts func(subdir string) (facts shedadapters.EscalationFacts, found bool, err error)
 	// fixReviewFindings returns the findings Finalize's fix reviews left open at history index entry.
 	fixReviewFindings func(entry int) ([]string, error)
+	// arbiterCaller reports whether the calling session is the run's own arbiter strand.
+	arbiterCaller bool
+	// arbiterCallerErr is the failure to tell whether the calling session is the run's arbiter, nil when it could tell.
+	arbiterCallerErr error
+	// arbiterHold reads the run's arbiter in-flight marker; found is false when no marker stands.
+	arbiterHold func() (marker loomengine.ArbiterMarker, found bool, err error)
+	// now reads the clock the marker's deadline is judged against.
+	now func() time.Time
 }
 
 // circlingVerb records decision for the escalated round of the run, or refuses with a way forward.
@@ -97,10 +113,8 @@ type circlingDeps struct {
 // `continue` also refuses a round at or past its perch's hard cap, whoever asks; `accept` is never refused by the cap.
 // The full autonomy level narrows `accept`, whoever asks.
 // There it refuses a round with an open BLOCKING finding, a red live gate or an unread input.
-// It checks no caller identity:
-// any shell that addresses the run can record a decision, an agent's tmux session in the task worktree included.
-// That reach is limited only by what names the verbs:
-// the Bouncer escalation brief, the arbiter stencil and Finalize's halt at its fix review round cap.
+// At a Bouncer row it admits one settler:
+// the run's arbiter while its attempt holds the stop, any other caller once that hold has ended.
 // The decision file in the committed run directory records the decision and the escalation's cause for that round.
 // inScope, set only on `continue`, names the round's decision-class findings the task's record already asks for.
 // The next round carries them as fixer work; a round whose cause is not decision, or an id that names none, is refused.
@@ -129,6 +143,9 @@ func circlingVerb(out io.Writer, slug string, deps circlingDeps, decision shedad
 	}
 	if !isBouncer {
 		return refuse("the run is awaiting at %s, which is not a review segment's Bouncer row; %s", st.CurrentProducer, circlingWayNotAtHalt)
+	}
+	if refusal := settlerRefusal(deps, st.CurrentProducer); refusal != "" {
+		return refuse("%s", refusal)
 	}
 
 	if decision == shedadapters.CirclingAccept && deps.autonomy() == dobbyengine.AutonomyFull {
@@ -230,6 +247,27 @@ func finalizeCirclingVerb(out io.Writer, slug string, deps circlingDeps, decisio
 	})
 }
 
+// settlerRefusal returns the refusal of a caller that may not settle the stop at row, and "" when it may.
+// One settler decides a stop, so two never record against it at once:
+// the run's arbiter while its in-flight marker stands before its deadline, and any other caller otherwise.
+func settlerRefusal(deps circlingDeps, row string) string {
+	if deps.arbiterCallerErr != nil {
+		return fmt.Sprintf("read the run's reed geometry to tell whether the caller is the run's arbiter: %s; %s", deps.arbiterCallerErr, circlingWayRetry)
+	}
+	marker, found, err := deps.arbiterHold()
+	if err != nil {
+		return fmt.Sprintf("read the run's arbiter marker: %s; %s", err, circlingWayRetry)
+	}
+	held := found && deps.now().Before(marker.Deadline)
+	switch {
+	case deps.arbiterCaller && !held:
+		return fmt.Sprintf("the caller is the run's arbiter, but no arbiter attempt holds the stop at %s, so the run's parent holds it; %s", row, circlingWayArbiterDone)
+	case !deps.arbiterCaller && held:
+		return fmt.Sprintf("the run's arbiter holds the stop at %s (attempt %d, until %s); %s", row, marker.Attempt, marker.Deadline.UTC().Format(time.RFC3339), circlingWayArbiterHolds)
+	}
+	return ""
+}
+
 // fullAutonomyAcceptHold returns what in an escalated round no accept of a run at full autonomy passes.
 // That is an open BLOCKING finding, a red live gate or an input that could not be read.
 // It returns "" when the round holds none of them.
@@ -296,6 +334,17 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	s.slug = target.WorktreeName
+	strand := os.Getenv(agentname.StrandNameEnv)
+	arbiterCaller := false
+	var arbiterCallerErr error
+	if strand != "" {
+		if geometry, err := hubgeom.ReedGeometry(target); err != nil {
+			arbiterCallerErr = err
+		} else {
+			arbiterCaller = isArbiterStrandOfRun(geometry, strand)
+		}
+	}
+	markerPath := shedrun.ArbiterMarker(target, shedrun.SelfRunID)
 	statusPath := shedrun.StatusFile(target, shedrun.SelfRunID)
 	statusLock := shedrun.StatusLock(target, shedrun.SelfRunID)
 	reviewsDir := loomengine.LoomReviewsDir(target)
@@ -346,6 +395,12 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 		fixReviewFindings: func(entry int) ([]string, error) {
 			return landingshed.FixReviewOpenFindings(loomengine.LoomDurableDir(target), entry)
 		},
+		arbiterCaller:    arbiterCaller,
+		arbiterCallerErr: arbiterCallerErr,
+		arbiterHold: func() (loomengine.ArbiterMarker, bool, error) {
+			return loomengine.ReadArbiterMarker(markerPath)
+		},
+		now: time.Now,
 	}
 	return nil
 }
@@ -437,8 +492,9 @@ Each verb takes an optional slug naming the task worktree. A task worktree
 addresses itself; from the prime the slug is required. A verb records the
 decision for the escalated round, with the escalation's cause, and nothing
 else: run "lym loom resume" in the task worktree afterwards to resume the run.
-The verbs check no caller identity; a second decision for the same round is
-refused.
+One settler decides a stop: while the run's arbiter judges it only the
+arbiter's call passes, and once its attempt ends only another caller's does.
+A second decision for the same round is refused.
 
 Example:
   lym loom circling accept <slug>

@@ -1512,6 +1512,9 @@ func (r *Runner) Send(guid, text string) error {
 	if err != nil {
 		return fmt.Errorf("shuttle: %q is not a shuttle strand: %w", guid, err)
 	}
+	if err := gateHoldRefusal(guid, runDir); err != nil {
+		return err
+	}
 	sc, err := r.newSendContext(state, runDir)
 	if err != nil {
 		return err
@@ -1821,10 +1824,15 @@ func deliveredBelowBaseline(current, baseline paneNeedleScan) bool {
 
 // sendVerified waits for an idle session, then types text and verifies delivery.
 // A busy session fails the send with ErrSessionBusy before anything is typed.
+// A gate hold in the run's directory, read after the idle wait, fails it the same way.
+// That honours a gate entry that began during the wait.
 // A target a pause covers, read after the idle wait, fails it with a *PausedError before anything is typed.
 // On the paste path a retry of a text whose pending-send record shows it went out types nothing; a strand with no run record keeps no such record.
 func sendVerified(sc sendContext, text string) error {
 	if err := awaitIdleSession(sc); err != nil {
+		return err
+	}
+	if err := gateHoldRefusal(sc.guid, sc.runDir); err != nil {
 		return err
 	}
 	if err := sc.pausedRefusal(); err != nil {
