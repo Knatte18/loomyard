@@ -40,13 +40,13 @@ func TestRenderTierCommand(t *testing.T) {
 		{
 			name: "terms past the budget keep a filter among the args", command: "t {filter} {args}", filter: "Category!=Slow",
 			terms: []string{strings.Repeat("A", greenCommandBudget)}, args: []string{"--filter", "Name=X"},
-			want: "t --filter '(Category!=Slow)&(Name=X)' ",
+			want: "t --filter 'Name=X' ",
 		},
 		{name: "terms given to a command without a filter placeholder filter nothing", command: "t {targets}", targets: []string{"p"}, terms: []string{"FullyQualifiedName~A"}, want: "t 'p'"},
 		{
-			name: "a filter among the args leaves them and composes with the tier filter and the terms", command: "t {filter} {args}", filter: "Category!=Slow",
+			name: "a filter among the args leaves them, replaces the tier filter and composes with the terms", command: "t {filter} {args}", filter: "Category!=Slow",
 			terms: []string{"FullyQualifiedName~A"}, args: []string{"--filter", "Name=X", "-v", "--filter=Name!=Y", "--filter:Name!=Z"},
-			want: "t --filter '(Category!=Slow)&(Name=X)&(Name!=Y)&(Name!=Z)&(FullyQualifiedName~A)' '-v'",
+			want: "t --filter '(Name=X)&(Name!=Y)&(Name!=Z)&(FullyQualifiedName~A)' '-v'",
 		},
 		{name: "a filter among the args alone", command: "t {filter} {args}", args: []string{"--filter", "Name=X"}, want: "t --filter 'Name=X' "},
 		{name: "a filter among the args stays there for a command without a filter placeholder", command: "t {args}", args: []string{"--filter", "Name=X"}, want: "t '--filter' 'Name=X'"},

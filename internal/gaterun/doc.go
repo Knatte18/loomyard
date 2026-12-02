@@ -93,6 +93,8 @@
 // Its line names the largest other holders of the limit's cgroup, which `proc.ResidentInCgroup` lists.
 // It calls the kill an infrastructure stop, whose way forward is to wait for that load to end.
 // Each kill prints a line naming the binary, its package directory and the reason.
+// An over-limit kill's reason says the processes a test binary starts count toward the limit.
+// It splits the tree's memory between the binary and those processes, and names the largest of them by executable.
 // Bound: a command in a scope of its own counts toward the caller's limit only at the cgroup levels both share.
 // The guard is off when `gate.memory_quit_mb` is 0 or when `LYM_GATE_TEST_PID` names a live ancestor.
 // It is also off where `proc.TreeSample` is unsupported.

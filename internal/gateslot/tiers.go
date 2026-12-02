@@ -51,6 +51,7 @@ type Tier struct {
 	// Manual keeps the tier out of a tier range, so it runs only when named by number, such as a tier that spends tokens.
 	Manual bool
 	// Filter is the tier's own test-filter expression, which a run renders into the command's {filter} placeholder.
+	// A `--filter` among a call's words after `--` replaces it.
 	Filter string
 	// SharedBuild makes the tier run after the hub's build step, which the first such tier of a call runs once for all.
 	SharedBuild bool

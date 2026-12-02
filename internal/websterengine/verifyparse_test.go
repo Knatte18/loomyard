@@ -17,6 +17,14 @@ func TestParseVerifyFailures(t *testing.T) {
 		longTail = append(longTail, fmt.Sprintf("    line %d", i))
 	}
 	wantLong := strings.Join(longTail[10:], "\n")
+	reportedLines := make([]string, 0, 45)
+	wantReportedHead := make([]string, 0, 40)
+	for i := 1; i <= 45; i++ {
+		reportedLines = append(reportedLines, fmt.Sprintf("    line %d", i))
+		if i <= 40 {
+			wantReportedHead = append(wantReportedHead, fmt.Sprintf("line %d", i))
+		}
+	}
 
 	tests := []struct {
 		name   string
@@ -93,6 +101,24 @@ func TestParseVerifyFailures(t *testing.T) {
 				gateslot.FailedRunsPrefix + "tier0 (exit 1)\n",
 			want: []VerifyFailure{
 				{ID: "pkg/a.TestA/sub", Kind: FailureKindTest, Tail: "a_test.go:5: boom"},
+			},
+		},
+		{
+			name: "a reported failure's tail keeps its first lines and leaves out the hidden-lines count",
+			output: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  pkg/a TestA:\n" + strings.Join(reportedLines, "\n") +
+				"\n    " + gateslot.ReportCutPrefix + "5" + gateslot.HiddenLinesMid + " the log named above holds them\n" +
+				gateslot.FailedRunsPrefix + "tier0 (exit 1)\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA", Kind: FailureKindTest, Tail: strings.Join(wantReportedHead, "\n")},
+			},
+		},
+		{
+			name: "a short reported failure's tail leaves out the hidden-lines count",
+			output: gateslot.FailureReportHeader + "\ntier0 (exit 1), log /runs/a.log:\n  pkg/a TestA:\n    a_test.go:5: boom\n    got 1\n" +
+				"    " + gateslot.ReportCutPrefix + "5" + gateslot.HiddenLinesMid + " the log named above holds them\n" +
+				gateslot.FailedRunsPrefix + "tier0 (exit 1)\n",
+			want: []VerifyFailure{
+				{ID: "pkg/a.TestA", Kind: FailureKindTest, Tail: "a_test.go:5: boom\ngot 1"},
 			},
 		},
 		{

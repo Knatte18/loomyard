@@ -6,6 +6,7 @@ package gatecli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -61,6 +62,27 @@ running: A</Text></RunInfo>
 		wantMessage := "host crashed; running: A"
 		if diff := cmp.Diff([]string{wantMessage, wantMessage}, got.runMessages); diff != "" {
 			t.Errorf("readTRXResults() run messages mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("keeps the first failureKeptLines lines of a long failure and counts the rest", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		long := numberedLines(failureKeptLines + 3)
+		writeTRX(t, dir, "long.trx", `<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>`+
+			`<UnitTestResult testName="L" outcome="Failed"><Output><ErrorInfo><Message>`+strings.Join(long, "\n")+
+			`</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>`)
+
+		got, read := readTRXResults(dir)
+
+		if !read || len(got.failures) != 1 {
+			t.Fatalf("readTRXResults() read = %v, failures = %d; want true, 1", read, len(got.failures))
+		}
+		if diff := cmp.Diff(long[:failureKeptLines], got.failures[0].lines); diff != "" {
+			t.Errorf("readTRXResults() kept lines mismatch (-want +got):\n%s", diff)
+		}
+		if got.failures[0].dropped != 3 {
+			t.Errorf("readTRXResults() dropped = %d; want 3", got.failures[0].dropped)
 		}
 	})
 

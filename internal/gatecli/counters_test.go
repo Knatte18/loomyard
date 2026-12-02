@@ -58,6 +58,25 @@ func goPackageEvent(pkg, action, output string, offset, elapsed float64) string 
 	return string(line)
 }
 
+// numberedLines returns the n lines l1 through l<n>.
+func numberedLines(n int) []string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("l%d", i+1)
+	}
+	return lines
+}
+
+// outputEvents renders one output event per line of test, each without its newline.
+// An empty test renders package-level events.
+func outputEvents(test string, lines []string) []string {
+	events := make([]string, len(lines))
+	for i, line := range lines {
+		events[i] = goEvent("output", test, line+"\n")
+	}
+	return events
+}
+
 // TestVSTestCounterInvocationClosesAnOpenSummary pins that an invocation boundary closes a `Total tests:` summary.
 // An outcome line after the boundary then adds nothing, whether the invocation starts or its results file replaces it.
 func TestVSTestCounterInvocationClosesAnOpenSummary(t *testing.T) {
@@ -113,6 +132,9 @@ func TestCounters(t *testing.T) {
 		"  Failed Ns.Tests.EnumeratesTree [12 ms]\n  Error Message:\n   System.UnauthorizedAccessException : Access to the path '/r/bin/t' is denied.\n" +
 		"  Stack Trace:\n     at System.IO.Enumeration.FileSystemEnumerator`1.Init()\n\n" +
 		"  Failed Ns.Tests.Second(x: 1) [< 1 ms]\n  Error Message:\n   Assert.Equal() Failure\n"
+	// long is two lines more than one failure keeps.
+	long := numberedLines(failureKeptLines + 2)
+	vstestLongBlock := "  Failed Ns.Tests.Long [1 ms]\n  Error Message:\n   " + strings.Join(long, "\n   ") + "\n"
 
 	tests := []struct {
 		name string
@@ -216,17 +238,25 @@ func TestCounters(t *testing.T) {
 			wantFailures: []runFailure{{pkg: "example.com/p", test: "TestA/sub", lines: []string{"a_test.go:12: got 1; want 2", "a_test.go:13: second"}}},
 		},
 		{
-			name: "a failed test keeps its first failureLines lines",
+			name: "a failed test keeps its first failureKeptLines lines and counts the rest",
 			kind: "go-json",
-			writes: []string{strings.Join(append(
-				[]string{goEvent("run", "TestA", "")},
-				goEvent("output", "TestA", "l1\n"), goEvent("output", "TestA", "l2\n"), goEvent("output", "TestA", "l3\n"), goEvent("output", "TestA", "l4\n"), goEvent("output", "TestA", "l5\n"),
-				goEvent("output", "TestA", "l6\n"), goEvent("output", "TestA", "l7\n"), goEvent("output", "TestA", "l8\n"), goEvent("output", "TestA", "l9\n"), goEvent("fail", "TestA", ""),
+			writes: []string{strings.Join(slices.Concat(
+				[]string{goEvent("run", "TestA", "")}, outputEvents("TestA", long), []string{goEvent("fail", "TestA", "")},
 			), "\n") + "\n"},
-			wantOut:      "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\n",
+			wantOut:      strings.Join(long, "\n") + "\n",
 			wantCounts:   tierCounts{discovered: 1, failed: 1},
 			wantTestsRun: map[string]int{"example.com/p": 1},
-			wantFailures: []runFailure{{pkg: "example.com/p", test: "TestA", lines: []string{"l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"}}},
+			wantFailures: []runFailure{{pkg: "example.com/p", test: "TestA", lines: long[:failureKeptLines], dropped: 2}},
+		},
+		{
+			name: "a package that fails outside any test keeps its first failureKeptLines lines and counts the rest",
+			kind: "go-json",
+			writes: []string{strings.Join(slices.Concat(
+				[]string{goEvent("start", "", "")}, outputEvents("", long), []string{goEvent("fail", "", "")},
+			), "\n") + "\n"},
+			wantOut:      strings.Join(long, "\n") + "\n",
+			wantTestsRun: map[string]int{"example.com/p": 0},
+			wantFailures: []runFailure{{pkg: "example.com/p", lines: long[:failureKeptLines], dropped: 2}},
 		},
 		{
 			name: "a package whose build failed is a failure with its build output",
@@ -334,12 +364,12 @@ func TestCounters(t *testing.T) {
 			},
 		},
 		{
-			name:    "a VSTest failed test keeps its first failureLines lines",
+			name:    "a VSTest failed test keeps its first failureKeptLines lines and counts the rest",
 			kind:    "vstest",
-			writes:  []string{"  Failed Ns.Tests.Long [1 ms]\n  Error Message:\n   l1\n   l2\n   l3\n   l4\n   l5\n   l6\n   l7\n   l8\n   l9\n   l10\n"},
-			wantOut: "  Failed Ns.Tests.Long [1 ms]\n  Error Message:\n   l1\n   l2\n   l3\n   l4\n   l5\n   l6\n   l7\n   l8\n   l9\n   l10\n",
+			writes:  []string{vstestLongBlock},
+			wantOut: vstestLongBlock,
 			wantFailures: []runFailure{
-				{test: "Ns.Tests.Long", lines: []string{"l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"}},
+				{test: "Ns.Tests.Long", lines: long[:failureKeptLines], dropped: 2},
 			},
 		},
 		{

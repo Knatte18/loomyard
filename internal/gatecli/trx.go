@@ -96,7 +96,8 @@ type trxTestResult struct {
 // readTRXResults sums the `.trx` files directly under dir and reports whether any of them could be read.
 // A test counts as passed for the outcome Passed.
 // It counts as failed for Failed, Error, Timeout and Aborted, and as skipped otherwise.
-// A failed test keeps the first failureLines non-empty lines of its error message and stack trace.
+// A failed test keeps the first failureKeptLines non-empty lines of its error message and stack trace;
+// it counts the rest.
 // A file that cannot be read or parsed is left out with a warning, so the console counts stand when none is read.
 func readTRXResults(dir string) (trxResults, bool) {
 	entries, err := os.ReadDir(dir)
@@ -144,7 +145,9 @@ func (r *trxResults) add(file trxFile) {
 			r.counts.passed++
 		case "Failed", "Error", "Timeout", "Aborted":
 			r.counts.failed++
-			r.failures = append(r.failures, runFailure{test: result.TestName, lines: firstLines(failureLines, result.Message, result.StackTrace)})
+			lines := nonEmptyLines(result.Message, result.StackTrace)
+			kept := min(len(lines), failureKeptLines)
+			r.failures = append(r.failures, runFailure{test: result.TestName, lines: lines[:kept], dropped: len(lines) - kept})
 		default:
 			r.counts.skipped++
 		}
@@ -153,20 +156,17 @@ func (r *trxResults) add(file trxFile) {
 		if info.Outcome != "Error" {
 			continue
 		}
-		if lines := firstLines(-1, info.Text); len(lines) > 0 {
+		if lines := nonEmptyLines(info.Text); len(lines) > 0 {
 			r.runMessages = append(r.runMessages, strings.Join(lines, "; "))
 		}
 	}
 }
 
-// firstLines returns the trimmed non-empty lines of texts in order, at most limit of them, or all when limit is negative.
-func firstLines(limit int, texts ...string) []string {
+// nonEmptyLines returns the trimmed non-empty lines of texts in order.
+func nonEmptyLines(texts ...string) []string {
 	var lines []string
 	for _, text := range texts {
 		for _, line := range strings.Split(text, "\n") {
-			if limit >= 0 && len(lines) == limit {
-				return lines
-			}
 			if line = strings.TrimSpace(line); line != "" {
 				lines = append(lines, line)
 			}

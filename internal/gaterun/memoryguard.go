@@ -1,5 +1,6 @@
 // memoryguard.go samples the memory of the Go test binaries under a process and kills a runaway one whole.
 // It names the killed binary's package directory and the tests it was told to run.
+// An over-limit kill splits the tree's memory between the binary and the processes it started.
 // It tells a memory limit other load filled apart from the run's own growth, naming the other holders.
 
 package gaterun
@@ -40,6 +41,9 @@ const pressureOwnShareDivisor = 2
 
 // pressureHoldersShown caps the other holders of memory a slice-pressure kill's line names.
 const pressureHoldersShown = 3
+
+// startedHoldersShown caps the executables an over-limit kill's line names among the processes the binary started.
+const startedHoldersShown = 3
 
 // testRunFlagPrefix opens the argument that tells a test binary which tests to run.
 const testRunFlagPrefix = "-test.run="
@@ -92,6 +96,8 @@ type testTree struct {
 	binary proc.ProcessSample
 	// pids are the binary's pid followed by its descendants'.
 	pids []int
+	// started are the binary's descendants at any depth.
+	started []proc.ProcessSample
 	// held is the resident memory of the binary and its descendants together.
 	held int64
 }
@@ -163,6 +169,9 @@ func testTrees(tree []proc.ProcessSample) []testTree {
 			pending = pending[1:]
 			found.pids = append(found.pids, next.PID)
 			found.held += next.RSS
+			if next.PID != process.PID {
+				found.started = append(found.started, next)
+			}
 			pending = append(pending, children[next.PID]...)
 		}
 		trees = append(trees, found)
@@ -193,7 +202,9 @@ func (g memoryGuard) kills(trees []testTree, killed map[int]bool) []memoryKill {
 			}
 		}
 		if !holdsInner {
-			kills = append(kills, memoryKill{tree: tree, reason: fmt.Sprintf("it held %d MB, over %s's %d MB", tree.held>>20, keyName(MemoryQuitMBKey), g.limit>>20)})
+			reason := fmt.Sprintf("it held %d MB, over %s's %d MB, a limit the processes a test binary starts count toward: %s",
+				tree.held>>20, keyName(MemoryQuitMBKey), g.limit>>20, treeSplit(tree))
+			kills = append(kills, memoryKill{tree: tree, reason: reason})
 		}
 	}
 	if len(kills) > 0 {
@@ -230,6 +241,54 @@ func (g memoryGuard) kills(trees []testTree, killed map[int]bool) []memoryKill {
 	reason := fmt.Sprintf("the memory limit of %s had %d MB left of %d MB, and this run's processes held only %d MB of the %d MB in use; %s; it was the largest test binary at %d MB",
 		limit.Cgroup, headroom, limit.Max>>20, own>>20, limit.Used>>20, g.otherHolders(limit.Cgroup, call), largest.held>>20)
 	return []memoryKill{{tree: *largest, reason: reason, slicePressure: true}}
+}
+
+// treeSplit returns the clause splitting the memory tree holds between its binary and the processes the binary started.
+// It names the largest of those by executable, at most startedHoldersShown, each with its process count.
+func treeSplit(tree testTree) string {
+	if len(tree.started) == 0 {
+		return fmt.Sprintf("the binary held %d MB itself and started no process", tree.binary.RSS>>20)
+	}
+	type executable struct {
+		name      string
+		processes int
+		held      int64
+	}
+	var executables []*executable
+	byName := map[string]*executable{}
+	var startedHeld int64
+	for _, process := range tree.started {
+		startedHeld += process.RSS
+		name := "an executable that could not be read"
+		if process.Path != "" {
+			name = filepath.Base(process.Path)
+		}
+		found := byName[name]
+		if found == nil {
+			found = &executable{name: name}
+			byName[name] = found
+			executables = append(executables, found)
+		}
+		found.processes++
+		found.held += process.RSS
+	}
+	slices.SortStableFunc(executables, func(a, b *executable) int {
+		return cmp.Or(cmp.Compare(b.held, a.held), strings.Compare(a.name, b.name))
+	})
+	named := make([]string, 0, startedHoldersShown)
+	for _, shown := range executables[:min(len(executables), startedHoldersShown)] {
+		named = append(named, fmt.Sprintf("%s (%s) at %d MB", shown.name, processCount(shown.processes), shown.held>>20))
+	}
+	return fmt.Sprintf("the binary held %d MB itself and the %s it started %d MB; by executable: %s",
+		tree.binary.RSS>>20, processCount(len(tree.started)), startedHeld>>20, strings.Join(named, ", "))
+}
+
+// processCount renders count processes, such as `1 process` or `3 processes`.
+func processCount(count int) string {
+	if count == 1 {
+		return "1 process"
+	}
+	return fmt.Sprintf("%d processes", count)
 }
 
 // otherHolders returns the clause naming the processes under cgroup, outside call, that hold the most memory resident.
@@ -302,7 +361,7 @@ func memoryGuardLine(binary string, pid int, dir, filter, reason string, slicePr
 	if filter != "" {
 		tests = ", running the tests -test.run=" + filter + " selects"
 	}
-	outcome := fmt.Sprintf("its tests fail; way forward: find the test that holds memory without bound, fix it and re-run the same command; "+
+	outcome := fmt.Sprintf("its tests fail; way forward: find the test that holds memory without bound, in the binary or in the processes it starts, fix it and re-run the same command; "+
 		"raise %s through \"lym config gate\" from the prime only for a package whose tests need that much", keyName(MemoryQuitMBKey))
 	if slicePressure {
 		outcome = "an infrastructure stop, not a test failure: other load filled the memory limit, and no change to the code under test frees it; " +

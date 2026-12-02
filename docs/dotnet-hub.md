@@ -50,6 +50,8 @@ tiers:
 Under a narrowed scope the expression is the tier's `filter` ANDed with the selected classes,
 and for a whole run it is the tier's `filter` alone,
 so `{filter}` renders empty for a tier with none.
+A `--filter` among the words after `--` replaces the tier's `filter`,
+so a call that names one test runs it whatever its category, an NUnit `[Explicit]` class included.
 A `filter` is allowed only when the command holds `{filter}`.
 A landing tier uses its `filter` only to exclude categories, such as `Category!=Slow`.
 The filter applies at whole scope too,

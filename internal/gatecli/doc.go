@@ -91,7 +91,9 @@
 // Each target and arg is quoted for the platform shell.
 // `{filter}` renders as `--filter ` and the tier's filter expression, or as nothing when there is none.
 // A narrowed dotnet invocation combines the tier's filter with the class terms the scoper chose.
-// A `--filter` among the words after `--` leaves `{args}` and is ANDed into `{filter}` too.
+// A `--filter` among the words after `--` leaves `{args}`,
+// and it replaces the tier's filter in `{filter}`, still ANDed with the class terms.
+// It names the tests to run, so a test the tier's filter leaves out, such as an NUnit `[Explicit]` class, runs too.
 // The reason is that `dotnet test` refuses a second `--filter`.
 // A command without `{filter}` renders no filter whatever terms it is given, and keeps a `--filter` in its `{args}`.
 // Planning refuses a `--filter` after `--` for a command that holds a `--filter` of its own.
@@ -137,9 +139,11 @@
 // `--tags`; a negative `--upto`; `-C` without explicit targets; `--gate` beside `--tier`, `--upto`, `--all` or `--base`;
 // more than one scope form; and `--main-packages` without `--card`.
 // A run agent is a call whose environment names a strand through `agentname.StrandNameEnv`.
-// Its call is refused too when `--tier` or a reaching `--upto` lists `gateslot.TmuxTier`,
+// Under the `go` scoper, once the config is loaded, its call is refused in one case:
+// `--tier` or a reaching `--upto` lists `gateslot.TmuxTier`, that tier's command takes targets,
 // and the call names no explicit target free of `...`; a filter after `--` alone does not open the call.
 // The refusal names `lym gate test --tier <n> <package> -- <filter>` as the way forward.
+// Under any other scoper that tier is an ordinary tier, so a run agent selects one of its tests by a filter alone.
 // A `--gate` key that lists the tier is not refused, since `gate.yaml` sets its scope.
 //
 // # Scoper
@@ -657,7 +661,9 @@
 // It opens with `gate test: failure report, every failure of this call:`.
 // It names each failed run in plan order, lint steps last, with its outcome and log path.
 // Under a run each failure follows: a failed test as its package and test path, a package that failed outside any test,
-// and a lint finding as its `file:line`, each with the first lines it printed.
+// and a lint finding as its `file:line`, each with the lines it printed.
+// Each failure shows all of them while every failure shown whole fits the report's bound, else only its first few;
+// a line then counts the lines it does not show and points at the log.
 // The report holds a bounded number of lines and names the lines each run lost.
 // It points at the logs, or at the standalone lint verb for a lint step.
 // It closes with the files the change touches.

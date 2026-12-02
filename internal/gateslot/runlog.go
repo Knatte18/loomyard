@@ -421,6 +421,10 @@ const failureReportEnd = "gate test: "
 // ReportCutPrefix opens the line that closes a failure report cut at its line cap.
 const ReportCutPrefix = "... "
 
+// HiddenLinesMid follows the count in the line that counts a failure's lines the report does not show.
+// That line opens with ReportCutPrefix.
+const HiddenLinesMid = " more lines of this failure;"
+
 // ReportOutputLine, indented under a run, opens the output lines no test event carried; it names no failure.
 const ReportOutputLine = "its output:"
 
@@ -551,9 +555,11 @@ func ReportedFailures(log string) (failures []ReportedFailure, complete bool) {
 		}
 		switch {
 		case strings.HasPrefix(line, "    "):
-			if inFailure {
+			text := strings.TrimPrefix(line, "    ")
+			hiddenCount := strings.HasPrefix(text, ReportCutPrefix) && strings.Contains(text, HiddenLinesMid)
+			if inFailure && !hiddenCount {
 				last := &failures[len(failures)-1]
-				last.Lines = append(last.Lines, strings.TrimPrefix(line, "    "))
+				last.Lines = append(last.Lines, text)
 			}
 		case strings.HasPrefix(line, "  "):
 			var failure ReportedFailure

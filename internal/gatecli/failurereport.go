@@ -29,6 +29,9 @@ const (
 	failureReportHeader = gateslot.FailureReportHeader
 	// failureReportLines caps the lines below the header; the closing line of a cut report says where the rest is.
 	failureReportLines = 80
+	// failureShownLines caps the lines one failure shows when the report would pass failureReportLines otherwise.
+	// It is enough for an error with its got and want, or a panic with its first frames.
+	failureShownLines = 8
 	// failureReportLineBytes caps one report line so a long panic or diff line cannot crowd out later failures.
 	failureReportLineBytes = 300
 	// touchedFilesListed caps the files the report's touched-files line names.
@@ -189,6 +192,9 @@ func touchedFiles(ctx context.Context, location *lymcwd.Location, root string, i
 // Then each failure names its package and test.
 // A failure the counter read no package for names its test alone.
 // A failure outside any test names its package alone.
+// Each failure shows every line its counter kept while every failure shown whole fits failureReportLines;
+// otherwise each shows its first failureShownLines.
+// A line then counts the lines a failure does not show, the counter's dropped ones included, and points at the log.
 // A path a run printed relative to its directory is prefixed with the directory's worktree-relative path.
 // A run lists its cause lines, such as a timeout.
 // Then, when no failure was read, it lists the first lines of output no test event carried,
@@ -199,11 +205,22 @@ func renderFailureReport(runs []failedRun, touched []string) []string {
 	if len(runs) == 0 {
 		return nil
 	}
+	blocks := make([][]string, len(runs))
+	total := 0
+	for i, run := range runs {
+		blocks[i] = run.reportLines(false)
+		total += len(blocks[i])
+	}
+	if total > failureReportLines {
+		for i, run := range runs {
+			blocks[i] = run.reportLines(true)
+		}
+	}
 	lines := []string{failureReportHeader}
 	budget := failureReportLines
 	var cut []cutRun
-	for _, run := range runs {
-		block := run.reportLines()
+	for i, run := range runs {
+		block := blocks[i]
 		kept := min(len(block), budget)
 		for _, line := range block[:kept] {
 			lines = append(lines, capLine(line))
@@ -237,7 +254,9 @@ type cutRun struct {
 
 // reportLines returns the report's lines for the run: its header, its failures, then its causes.
 // The output no test event carried follows them.
-func (run failedRun) reportLines() []string {
+// shortened caps each failure at failureShownLines lines.
+// A failure with lines not shown, or lines its counter dropped, gets a line counting them.
+func (run failedRun) reportLines(shortened bool) []string {
 	header := fmt.Sprintf("%s (%s)", run.label, run.outcome)
 	if run.wayForward != "" {
 		header += "; way forward: " + run.wayForward
@@ -256,8 +275,16 @@ func (run failedRun) reportLines() []string {
 			body = append(body, fmt.Sprintf("  %s%s:", failure.pkg, gateslot.ReportOutsideAnyTestSuffix))
 			indent = "    "
 		}
-		for _, line := range failure.lines {
+		shown, hidden := failure.lines, failure.dropped
+		if shortened && len(shown) > failureShownLines {
+			hidden += len(shown) - failureShownLines
+			shown = shown[:failureShownLines]
+		}
+		for _, line := range shown {
 			body = append(body, indent+run.qualify(failure, line))
+		}
+		if hidden > 0 {
+			body = append(body, indent+hiddenLinesLine(hidden, run.log))
 		}
 	}
 	for _, cause := range run.causes {
@@ -274,6 +301,16 @@ func (run failedRun) reportLines() []string {
 		body = append(body, "  no failing test or error line was read from its output; its log holds the cause")
 	}
 	return body
+}
+
+// hiddenLinesLine returns the line counting the hidden lines of one failure and naming where they are.
+// log is the failed run's log, empty when it has none.
+func hiddenLinesLine(hidden int, log string) string {
+	where := "its run's output held them"
+	if log != "" {
+		where = "the log named above holds them"
+	}
+	return fmt.Sprintf("%s%d%s %s", gateslot.ReportCutPrefix, hidden, gateslot.HiddenLinesMid, where)
 }
 
 // cutLine returns the line that closes a report which lost the lines of the runs in cut.

@@ -107,7 +107,18 @@ func TestMemoryGuard(t *testing.T) {
 	t.Parallel()
 
 	overCap := guardTree(3000<<20, 2000<<20)
-	overLine := memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "it held 5000 MB, over gate.memory_quit_mb's 4096 MB", false)
+	overLine := memoryGuardLine("pkg.test", testBinaryPID, guardTestDir, guardFilter, "it held 5000 MB, over gate.memory_quit_mb's 4096 MB, a limit the processes a test binary starts count toward: "+
+		"the binary held 3000 MB itself and the 1 process it started 2000 MB; by executable: sleep (1 process) at 2000 MB", false)
+	// spawningTree is a test binary under the cap whose started processes, of three executables, take the tree over it.
+	spawningTree := []proc.ProcessSample{
+		{PID: 1, Path: "/bin/sh", RSS: 1 << 20},
+		{PID: testBinaryPID, Parent: 1, Path: testBinaryPath, RSS: 100 << 20},
+		{PID: 43, Parent: testBinaryPID, Path: "/bin/sleep", RSS: 1500 << 20},
+		{PID: 44, Parent: testBinaryPID, Path: "/usr/local/go/bin/go", RSS: 600 << 20},
+		{PID: 45, Parent: testBinaryPID, Path: "/bin/sleep", RSS: 1500 << 20},
+		{PID: 46, Parent: 44, RSS: 50 << 20},
+		{PID: 47, Parent: 44, Path: "/bin/sleep", RSS: 1500 << 20},
+	}
 	short := proc.MemoryLimit{Used: 16384<<20 - 512<<20, Max: 16384 << 20, Cgroup: "/user.slice"}
 	ample := proc.MemoryLimit{Used: 8192 << 20, Max: 16384 << 20, Cgroup: "/user.slice"}
 	// smallRun is a run of two test binaries holding 2700 MB together, under half of short's use.
@@ -157,6 +168,17 @@ func TestMemoryGuard(t *testing.T) {
 			wantLines:  []string{overLine},
 		},
 		{
+			name:       "a tree its started processes take over the cap names their share and their largest executables",
+			script:     []scriptedSample{{tree: spawningTree}},
+			wantKilled: []int{testBinaryPID, 43, 44, 45, 46, 47},
+			wantLines: []string{"lym gate: memory guard: killed the test binary pkg.test (pid 42) of the package in /work/internal/foo, running the tests -test.run=^TestHog$ selects, with every process it started: " +
+				"it held 5250 MB, over gate.memory_quit_mb's 4096 MB, a limit the processes a test binary starts count toward: " +
+				"the binary held 100 MB itself and the 5 processes it started 5150 MB; " +
+				"by executable: sleep (3 processes) at 4500 MB, go (1 process) at 600 MB, an executable that could not be read (1 process) at 50 MB; " +
+				"its tests fail; way forward: find the test that holds memory without bound, in the binary or in the processes it starts, fix it and re-run the same command; " +
+				"raise gate.memory_quit_mb through \"lym config gate\" from the prime only for a package whose tests need that much"},
+		},
+		{
 			name:   "a tree at the cap is left alone",
 			script: []scriptedSample{{tree: guardTree(3000<<20, 1096<<20)}},
 		},
@@ -171,7 +193,8 @@ func TestMemoryGuard(t *testing.T) {
 				{PID: innerPID, Parent: testBinaryPID, Path: longBinaryPath, RSS: 5000 << 20},
 			}}},
 			wantKilled: []int{innerPID},
-			wantLines:  []string{memoryGuardLine("averylongpackagenamethatpassesfifteen.test", innerPID, "", "", "it held 5000 MB, over gate.memory_quit_mb's 4096 MB", false)},
+			wantLines: []string{memoryGuardLine("averylongpackagenamethatpassesfifteen.test", innerPID, "", "",
+				"it held 5000 MB, over gate.memory_quit_mb's 4096 MB, a limit the processes a test binary starts count toward: the binary held 5000 MB itself and started no process", false)},
 		},
 		{
 			name: "a short memory limit the run fills kills the largest tree at or above the floor",

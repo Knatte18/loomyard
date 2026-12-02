@@ -88,19 +88,36 @@ type runFailure struct {
 	pkg string
 	// test is the failed test's path, subtests included; empty for a package failure and a lint finding.
 	test string
-	// lines are the failure's first printed lines, trimmed and without go test's status lines, at most failureLines.
+	// lines are the failure's first printed lines, trimmed and without go test's status lines, at most failureKeptLines.
 	// A lint finding has its one line.
 	lines []string
+	// dropped counts the printed lines past those kept, which only the run's log holds.
+	dropped int
 	// killed is set on a package failure whose test binary go test reported as ended by SIGKILL.
 	killed bool
 }
 
 const (
-	// failureLines caps the lines one failure keeps: enough for an error with its got and want, or a panic with its first frames.
-	failureLines = 8
+	// failureKeptLines caps the lines one failure keeps; the failure report never shows more lines than that.
+	failureKeptLines = failureReportLines
 	// unparsedLines caps the lines a counter keeps of output no test event carried.
 	unparsedLines = 12
 )
+
+// keptLines holds the first failureKeptLines lines of one failure's output and counts the lines past them.
+type keptLines struct {
+	lines   []string
+	dropped int
+}
+
+// add keeps line, or counts it once failureKeptLines lines are kept.
+func (k *keptLines) add(line string) {
+	if len(k.lines) < failureKeptLines {
+		k.lines = append(k.lines, line)
+		return
+	}
+	k.dropped++
+}
 
 // killedBinaryLine is the output go test adds to a package whose test binary SIGKILL ended.
 // The event carries the test that was running, when one was.
@@ -182,12 +199,12 @@ type goJSONCounter struct {
 	// testsRun holds, per package any event named, the number of tests that sent a run event.
 	testsRun map[string]int
 	// testLines holds, per test in flight, its first printed lines except go test's status lines, until it ends.
-	testLines map[testKey][]string
+	testLines map[testKey]keptLines
 	// running holds each test that sent a run event and has sent no pass, fail or skip event yet.
 	running map[testKey]bool
 	// packageLines and buildLines hold the first lines outside tests and of build output, per package and import path.
-	packageLines map[string][]string
-	buildLines   map[string][]string
+	packageLines map[string]keptLines
+	buildLines   map[string]keptLines
 	// failedPackages holds the packages with a failed test, whose own fail event the test explains.
 	failedPackages map[string]bool
 	// killedPackages holds the packages whose output carried killedBinaryLine.
@@ -318,14 +335,17 @@ func (c *goJSONCounter) observeTest(event goTestEvent) {
 		}
 		c.running[key] = true
 	case "output":
-		if line := strings.TrimSpace(event.Output); !isStatusLine(line) && len(c.testLines[key]) < failureLines {
+		if line := strings.TrimSpace(event.Output); !isStatusLine(line) {
 			if c.testLines == nil {
-				c.testLines = map[testKey][]string{}
+				c.testLines = map[testKey]keptLines{}
 			}
-			c.testLines[key] = append(c.testLines[key], line)
+			kept := c.testLines[key]
+			kept.add(line)
+			c.testLines[key] = kept
 		}
 	case "fail":
-		c.failures = append(c.failures, runFailure{pkg: event.Package, test: event.Test, lines: c.testLines[key]})
+		kept := c.testLines[key]
+		c.failures = append(c.failures, runFailure{pkg: event.Package, test: event.Test, lines: kept.lines, dropped: kept.dropped})
 		if c.failedPackages == nil {
 			c.failedPackages = map[string]bool{}
 		}
@@ -350,29 +370,34 @@ func (c *goJSONCounter) observePackageOutcome(event goTestEvent) {
 	}
 	switch {
 	case event.Action == "build-output" && event.ImportPath != "":
-		c.buildLines = appendCapped(c.buildLines, event.ImportPath, strings.TrimSpace(event.Output))
+		c.buildLines = appendKept(c.buildLines, event.ImportPath, strings.TrimSpace(event.Output))
 	case event.Package == "" || event.Test != "":
 	case event.Action == "output":
-		c.packageLines = appendCapped(c.packageLines, event.Package, strings.TrimSpace(event.Output))
+		c.packageLines = appendKept(c.packageLines, event.Package, strings.TrimSpace(event.Output))
 	case event.Action == "fail" && !c.failedPackages[event.Package]:
-		lines := slices.Concat(c.packageLines[event.Package], c.buildLines[event.FailedBuild])
-		if len(lines) > failureLines {
-			lines = lines[:failureLines]
+		own, build := c.packageLines[event.Package], c.buildLines[event.FailedBuild]
+		lines := slices.Concat(own.lines, build.lines)
+		dropped := own.dropped + build.dropped
+		if len(lines) > failureKeptLines {
+			dropped += len(lines) - failureKeptLines
+			lines = lines[:failureKeptLines]
 		}
-		c.failures = append(c.failures, runFailure{pkg: event.Package, lines: lines, killed: c.killedPackages[event.Package]})
+		c.failures = append(c.failures, runFailure{pkg: event.Package, lines: lines, dropped: dropped, killed: c.killedPackages[event.Package]})
 	}
 }
 
-// appendCapped appends line to the lines held under key and returns the map, made when nil.
-// It drops a status or summary line, and any line for a key that already holds failureLines lines.
-func appendCapped(held map[string][]string, key, line string) map[string][]string {
-	if isStatusLine(line) || strings.HasPrefix(line, "# ") || len(held[key]) >= failureLines {
+// appendKept adds line to the lines kept under key and returns the map, made when nil.
+// It drops a status or summary line.
+func appendKept(held map[string]keptLines, key, line string) map[string]keptLines {
+	if isStatusLine(line) || strings.HasPrefix(line, "# ") {
 		return held
 	}
 	if held == nil {
-		held = map[string][]string{}
+		held = map[string]keptLines{}
 	}
-	held[key] = append(held[key], line)
+	kept := held[key]
+	kept.add(line)
+	held[key] = kept
 	return held
 }
 
@@ -537,8 +562,7 @@ func (c *vstestCounter) TestsRun() map[string]int { return nil }
 func (c *vstestCounter) Launches() []gateslot.PackageLaunch { return nil }
 
 // Failures returns a copy of the failed tests read so far.
-// Each keeps the first failureLines lines of its block, section headings left out,
-// so its error message and the first frames of its stack trace show.
+// Each keeps the first failureKeptLines lines of its block, section headings left out, and counts the rest.
 func (c *vstestCounter) Failures() []runFailure {
 	c.lines.mu.Lock()
 	defer c.lines.mu.Unlock()
@@ -609,7 +633,8 @@ func (c *vstestCounter) observeSummary(line []byte) {
 // observeFailure folds line into the failed tests.
 // A `Failed` result line opens a failed test's block;
 // any other result line, a blank line or a summary line closes it.
-// A line inside the block is kept, trimmed, unless it is a section heading or the test already holds failureLines lines.
+// A line inside the block is kept, trimmed, unless it is a section heading;
+// past failureKeptLines lines it is counted instead.
 func (c *vstestCounter) observeFailure(line string) {
 	text := strings.TrimSpace(line)
 	if match := vstestResult.FindStringSubmatch(line); match != nil {
@@ -623,8 +648,13 @@ func (c *vstestCounter) observeFailure(line string) {
 		c.inFailure = false
 		return
 	}
-	last := len(c.failures) - 1
-	if c.inFailure && !slices.Contains(vstestSections, text) && len(c.failures[last].lines) < failureLines {
-		c.failures[last].lines = append(c.failures[last].lines, text)
+	if !c.inFailure || slices.Contains(vstestSections, text) {
+		return
 	}
+	failure := &c.failures[len(c.failures)-1]
+	if len(failure.lines) < failureKeptLines {
+		failure.lines = append(failure.lines, text)
+		return
+	}
+	failure.dropped++
 }

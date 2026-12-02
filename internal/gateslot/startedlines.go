@@ -15,6 +15,7 @@ import (
 const BilledTier = 3
 
 // TmuxTier is the number of the tier whose tests drive a real tmux server and start no LLM session.
+// Only a hub under the go scoper has such a tier; under any other scoper the number names an ordinary tier.
 const TmuxTier = 2
 
 // startedLinePattern matches the line FormatStartedLine renders.

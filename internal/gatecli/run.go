@@ -77,6 +77,9 @@ func runTest(ctx context.Context, out io.Writer, request testRequest) int {
 	if refusal := gateKeyRefusal(cfg, request); refusal != "" {
 		return output.Err(out, refusal)
 	}
+	if refusal := tmuxTierRefusal(cfg, request); refusal != "" {
+		return output.Err(out, refusal)
+	}
 	if request.gate != "" && len(cfg.Tiers) == 0 {
 		printLine(request.stderr, fmt.Sprintf("gate test: the hub declares no tier, so --gate %q runs no tier, only its lints; once the repository has tests, declare tier0 with \"lym config gate\" from the prime", request.gate))
 		request.root = buildRoot(location, dir)
@@ -459,10 +462,24 @@ func flagShapeRefusal(request testRequest) string {
 	if request.mainPackages && len(request.cards) == 0 {
 		return fmt.Sprintf("gate test: --%s adds to a --card scope, and the call names no card; way forward: pass --card <id> once per card, or drop --%s, then re-run the same command", gateslot.MainPackagesFlag, gateslot.MainPackagesFlag)
 	}
-	if request.runAgent && runsTmuxTier(request) && !namesPackage(request) {
-		return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>", gateslot.TmuxTier, gateslot.TmuxTier)
-	}
 	return ""
+}
+
+// tmuxTierRefusal returns the refusal for a run agent's call that would start every tmux test of its scope.
+// It returns "" for any other call.
+// Only a hub under the go scoper has a tmux tier, gateslot.TmuxTier.
+// A call that lists it and names no package is refused when the tier's command takes targets,
+// so that naming one package narrows the call.
+// A tier the hub does not declare is left to planning's refusal.
+func tmuxTierRefusal(cfg gateslot.Config, request testRequest) string {
+	if !request.runAgent || cfg.Scoper != gateslot.ScoperGo || !runsTmuxTier(request) || namesPackage(request) {
+		return ""
+	}
+	tier, err := cfg.Tier(gateslot.TmuxTier)
+	if err != nil || !gateslot.HoldsTargets(tier.Command) {
+		return ""
+	}
+	return fmt.Sprintf("gate test: a run agent's call of tier%d, the tmux tier, names no package, so it would start every tmux test of its scope; way forward: run one test with lym gate test --tier %d <the package that holds the test> -- <a filter selecting one test>", gateslot.TmuxTier, gateslot.TmuxTier)
 }
 
 // runsTmuxTier reports whether the call's flags list the tmux tier, through --tier or an --upto range that reaches it.

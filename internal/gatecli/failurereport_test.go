@@ -94,6 +94,20 @@ func TestRenderFailureReport(t *testing.T) {
 			},
 		},
 		{
+			name: "a failure shows every kept line while the report fits, and a line counts the lines its counter dropped",
+			runs: []failedRun{{
+				label: "tier0", outcome: "exit 1", log: "/logs/tier0.log",
+				failures: []runFailure{{test: "Ns.Tests.Links", lines: []string{"l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8", "l9", "l10"}, dropped: 3}},
+			}},
+			want: []string{
+				failureReportHeader,
+				"tier0 (exit 1), log /logs/tier0.log:",
+				"  Ns.Tests.Links:",
+				"    l1", "    l2", "    l3", "    l4", "    l5", "    l6", "    l7", "    l8", "    l9", "    l10",
+				"    ... 3 more lines of this failure; the log named above holds them",
+			},
+		},
+		{
 			name: "a run's cause lines are listed beside its failures, and alone when nothing else was read",
 			runs: []failedRun{
 				{
@@ -166,6 +180,29 @@ func TestRenderFailureReport(t *testing.T) {
 		}
 		if last := got[len(got)-1]; !strings.HasSuffix(last, fmt.Sprintf("f%d.go and 3 more", touchedFilesListed-1)) {
 			t.Errorf("touched line = %q; want the first %d files and the count of the rest", last, touchedFilesListed)
+		}
+	})
+
+	t.Run("a report too long with every failure whole shows each failure's first failureShownLines lines and counts the rest", func(t *testing.T) {
+		t.Parallel()
+		lines := numberedLines(failureShownLines + 12)
+		failures := make([]runFailure, 5)
+		for i := range failures {
+			failures[i] = runFailure{pkg: "example.com/p", test: fmt.Sprintf("Test%d", i), lines: lines, dropped: 1}
+		}
+		got := renderFailureReport([]failedRun{{label: "tier0", outcome: "exit 1", log: "/l", failures: failures}}, nil)
+
+		// The header, the run's line, then per failure its name, its shown lines and the line counting the rest.
+		if want := 2 + len(failures)*(failureShownLines+2); len(got) != want {
+			t.Fatalf("renderFailureReport() = %d lines; want %d", len(got), want)
+		}
+		want := []string{"  example.com/p Test0:"}
+		for _, line := range lines[:failureShownLines] {
+			want = append(want, "    "+line)
+		}
+		want = append(want, "    ... 13 more lines of this failure; the log named above holds them")
+		if diff := cmp.Diff(want, got[2:2+len(want)]); diff != "" {
+			t.Errorf("first failure mismatch (-want +got):\n%s", diff)
 		}
 	})
 

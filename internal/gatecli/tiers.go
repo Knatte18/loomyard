@@ -430,7 +430,8 @@ func ranWhole(runs []tierRun, number int, sc scope) bool {
 // Each target and each arg is quoted for the platform shell.
 // number is the tier's number and terms are the class filter terms of the invocation.
 // testTargets fill {test_targets}: the targets narrowed to the packages that hold a test of the tier.
-// {filter} renders the tier's filter ANDed with each `--filter` of args and with the terms ORed together.
+// {filter} renders each `--filter` of args, or the tier's filter when args carry none.
+// The renderings are ANDed together and with the terms ORed together.
 // Those `--filter` words then leave {args}, since `dotnet test` refuses a second `--filter`.
 // A placeholder the command does not hold is not added, so terms given to a command without {filter} filter nothing.
 func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, terms, args []string) (string, error) {
@@ -467,11 +468,18 @@ func renderTierCommand(number int, tier gateslot.Tier, targets, testTargets, ter
 }
 
 // filterArgument returns the `--filter` argument for the shell of goos, or "" when there is no expression.
-// The expression ANDs the tier's filter, each of callerFilters and the terms ORed together, leaving out what is empty.
+// The expression ANDs each of callerFilters, or the tier's filter when there are none,
+// and the terms ORed together, leaving out what is empty.
+// A caller's filter names the tests to run, so it replaces the tier's:
+// NUnit runs an `[Explicit]` test only when every part of the expression selects it, which a category filter does not.
 // Terms that push the expression past greenCommandBudget are dropped.
 // The other filters then stand alone, so the project runs whole within them.
 func filterArgument(goos string, number int, tier gateslot.Tier, callerFilters, terms []string) (string, error) {
-	filters := slices.DeleteFunc(append([]string{tier.Filter}, callerFilters...), func(filter string) bool { return filter == "" })
+	filters := slices.Clone(callerFilters)
+	if len(filters) == 0 {
+		filters = []string{tier.Filter}
+	}
+	filters = slices.DeleteFunc(filters, func(filter string) bool { return filter == "" })
 	expression := andFilters(filters)
 	if len(terms) > 0 {
 		composed := andFilters(append(slices.Clone(filters), strings.Join(terms, "|")))

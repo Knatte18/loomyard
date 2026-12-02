@@ -255,8 +255,13 @@ func (p runPhase) String() string {
 // cappedCall decides whether request is a capped call.
 // When it is, the call comes back with its verb, words and directory filled.
 // A call whose flags are malformed is never capped, so the in-process run refuses it.
+// A run agent's call of the tmux tier that names no package is never capped either:
+// the detached runner has no strand name, so only the in-process run can refuse it.
 func cappedCall(ctx context.Context, request testRequest, wait bool, seams detachSeams) (frontCall, bool) {
 	if flagShapeRefusal(request) != "" {
+		return frontCall{}, false
+	}
+	if request.runAgent && runsTmuxTier(request) && !namesPackage(request) {
 		return frontCall{}, false
 	}
 	cwd, err := lymcwd.CwdFrom(ctx)

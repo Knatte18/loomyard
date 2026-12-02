@@ -102,7 +102,7 @@ The exit code is the first failing run's own, or 0.
 Each tier's stderr summary shows its slot wait as wait and its run time without it as wall.
 Without --gate the scope is the explicit <targets>, --all, --card <id>, --base <rev>, or the diff from the pair's parent branch merge base.
 Arguments after "--" fill each tier's {args}.
-A --filter among them is ANDed with the tier's filter where the command holds {filter}.
+A --filter among them replaces the tier's filter where the command holds {filter}.
 --guards, and a narrower scope while ` + keyName(scoperKey) + ` is go, also run the //lym:guard tests outside the scope;
 a --gate card call without --guards runs only those of the tiers it lists or they cover.
 

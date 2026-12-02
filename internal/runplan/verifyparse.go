@@ -93,7 +93,7 @@ func ParseVerifyRun(output string, passed bool) []VerifyFailure {
 
 	reported, complete := gateslot.ReportedFailures(output)
 	for _, r := range reported {
-		f := VerifyFailure{ID: r.Package, Kind: FailureKindPackage, Package: r.Package, Tail: capTail(r.Lines)}
+		f := VerifyFailure{ID: r.Package, Kind: FailureKindPackage, Package: r.Package, Tail: capHead(r.Lines)}
 		if r.Test != "" {
 			f.ID, f.Kind = r.Package+"."+r.Test, FailureKindTest
 		}
@@ -255,6 +255,15 @@ func outputTail(lines []string) string {
 		end--
 	}
 	return capTail(lines[:end])
+}
+
+// capHead keeps the first failureTailMaxLines of lines and joins them with newlines.
+// A failure's opening error and first frames are what a reader needs first.
+func capHead(lines []string) string {
+	if len(lines) > failureTailMaxLines {
+		lines = lines[:failureTailMaxLines]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // capTail keeps the last failureTailMaxLines of lines and joins them with newlines.

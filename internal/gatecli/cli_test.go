@@ -1,51 +1,102 @@
-// cli_test.go covers the parts of `lym gate test` that spawn nothing: the refusals that precede hub resolution.
+// cli_test.go covers the parts of `lym gate test` that spawn nothing: the refusals that precede any slot.
 
 package gatecli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
+	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestFlagShapeRefusal_RunAgentTmuxTier pins one refusal.
-// A run agent's call that lists the tmux tier and names no package target is refused.
+// TestTmuxTierRefusal pins one refusal.
+// Under the go scoper, a run agent's call that lists the tmux tier and names no package target is refused.
 // A filter alone and a wildcard target name no package.
 // The refusal names the single-test form as its way forward.
 // An operator's call, a call naming a package, and a call of another tier pass.
-func TestFlagShapeRefusal_RunAgentTmuxTier(t *testing.T) {
+// So does a call of a tier whose command takes no targets, and any call under another scoper.
+func TestTmuxTierRefusal(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const wantRefusal = "gate test: a run agent's call of tier2, the tmux tier, names no package, so it would start every tmux test of its scope; way forward: run one test with lym gate test --tier 2 <the package that holds the test> -- <a filter selecting one test>"
+	goHub := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "go test {test_targets} {args}"}}}
+	goHubWholeTier := gateslot.Config{Scoper: gateslot.ScoperGo, Tiers: map[string]gateslot.Tier{"tier2": {Command: "make tmux-tests {args}"}}}
+	dotnetHub := gateslot.Config{Scoper: gateslot.ScoperDotnet, Tiers: map[string]gateslot.Tier{"tier2": {Command: "dotnet test {targets} {filter} {args}"}}}
 	tests := []struct {
 		name    string
+		cfg     gateslot.Config
 		request testRequest
 		want    string
 	}{
-		{"tier_flag_with_no_target_and_no_filter", testRequest{runAgent: true, tiers: []int{2}}, wantRefusal},
-		{"tier_flag_among_others", testRequest{runAgent: true, tiers: []int{0, 2}}, wantRefusal},
-		{"upto_reaching_the_tier", testRequest{runAgent: true, upto: 3, uptoGiven: true}, wantRefusal},
-		{"all_scope_of_the_tier", testRequest{runAgent: true, tiers: []int{2}, all: true}, wantRefusal},
-		{"package_target", testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, ""},
-		{"wildcard_target", testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./..."}}, wantRefusal},
-		{"filter_after_dashes_alone", testRequest{runAgent: true, tiers: []int{2}, args: []string{"-run", "TestAttach"}}, wantRefusal},
-		{"package_and_filter", testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}, args: []string{"-run", "TestAttach"}}, ""},
-		{"operator_call", testRequest{tiers: []int{2}}, ""},
-		{"tier_below_the_tmux_tier", testRequest{runAgent: true, tiers: []int{1}}, ""},
-		{"upto_below_the_tmux_tier", testRequest{runAgent: true, upto: 1, uptoGiven: true}, ""},
-		{"default_tier", testRequest{runAgent: true}, ""},
+		{"tier_flag_with_no_target_and_no_filter", goHub, testRequest{runAgent: true, tiers: []int{2}}, wantRefusal},
+		{"tier_flag_among_others", goHub, testRequest{runAgent: true, tiers: []int{0, 2}}, wantRefusal},
+		{"upto_reaching_the_tier", goHub, testRequest{runAgent: true, upto: 3, uptoGiven: true}, wantRefusal},
+		{"all_scope_of_the_tier", goHub, testRequest{runAgent: true, tiers: []int{2}, all: true}, wantRefusal},
+		{"package_target", goHub, testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, ""},
+		{"wildcard_target", goHub, testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./..."}}, wantRefusal},
+		{"filter_after_dashes_alone", goHub, testRequest{runAgent: true, tiers: []int{2}, args: []string{"-run", "TestAttach"}}, wantRefusal},
+		{"package_and_filter", goHub, testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}, args: []string{"-run", "TestAttach"}}, ""},
+		{"operator_call", goHub, testRequest{tiers: []int{2}}, ""},
+		{"tier_below_the_tmux_tier", goHub, testRequest{runAgent: true, tiers: []int{1}}, ""},
+		{"upto_below_the_tmux_tier", goHub, testRequest{runAgent: true, upto: 1, uptoGiven: true}, ""},
+		{"default_tier", goHub, testRequest{runAgent: true}, ""},
+		{"tier_whose_command_takes_no_targets", goHubWholeTier, testRequest{runAgent: true, tiers: []int{2}}, ""},
+		{"dotnet_hub_filter_alone", dotnetHub, testRequest{runAgent: true, tiers: []int{2}, args: []string{"--filter", "FullyQualifiedName~HookloadDetection"}}, ""},
+		{"dotnet_hub_upto_reaching_the_tier", dotnetHub, testRequest{runAgent: true, upto: 2, uptoGiven: true}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := flagShapeRefusal(tt.request); got != tt.want {
-				t.Errorf("flagShapeRefusal() = %q; want %q", got, tt.want)
+			if got := tmuxTierRefusal(tt.cfg, tt.request); got != tt.want {
+				t.Errorf("tmuxTierRefusal() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCappedCall_LeavesAnUnrefusedTmuxTierCallToTheInProcessRun pins one rule.
+// A run agent's call of the tmux tier that names no package is never capped.
+// Only the in-process run can refuse it.
+// A call naming a package is capped, so the first row cannot pass for want of a cap.
+func TestCappedCall_LeavesAnUnrefusedTmuxTierCallToTheInProcessRun(t *testing.T) {
+	tiergate.Require(t, 0)
+	// t.Setenv sets the strand name a capped call needs and clears the enclosing gate's slot, so this test is not parallel.
+	t.Setenv(agentname.StrandNameEnv, "lym:implementer")
+	t.Setenv(gateslot.InheritEnv, "")
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := lymcwd.WithCwd(context.Background(), cwd)
+	seams := detachSeams{keepWarm: func(configengine.Dirs, string) shuttleengines.KeepWarmAnswer {
+		return shuttleengines.KeepWarmAnswer{Cap: time.Minute}
+	}}
+	tests := []struct {
+		name    string
+		request testRequest
+		want    bool
+	}{
+		{"tmux_tier_naming_no_package", testRequest{runAgent: true, tiers: []int{2}}, false},
+		{"tmux_tier_naming_a_package", testRequest{runAgent: true, tiers: []int{2}, targets: []string{"./internal/reedengine"}}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, got := cappedCall(ctx, tt.request, false, seams); got != tt.want {
+				t.Errorf("cappedCall() capped = %v; want %v", got, tt.want)
 			}
 		})
 	}
