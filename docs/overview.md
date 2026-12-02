@@ -1015,6 +1015,9 @@ User-facing modules each get one `lym <module>` namespace:
   `--gate <key>` runs the tiers and scope `gate.yaml`'s gate key names,
   and with `--guards` the verb also runs every `//lym:guard` test of the module under the command of the tier its file belongs to).
   `lym gate card-verify <card id>` runs a plan card's `**Verify:**` line through the shared `internal/cardverify` runner and exits with the line's code.
+  `gate.farm.enabled`, false in the hub's template, lets the hub send tier runs to a farm,
+  and `gate.farm.listen` is the machine's farm listener address, which `lym gate farm pair` writes.
+  The operator's one-time setup of a farm machine is in [gate-farm.md](gate-farm.md).
   `lym gate farm pair` creates the hub's farm token, writes `gate.farm.listen`, starts the listener and prints the one command to paste on the farm machine.
   The command's start script runs the installed `lymfarm` once its probe passes, and otherwise fetches it from the listener by its SHA-256 and checks it first;
   a start that finds a farm server running hands that server its pairing.
