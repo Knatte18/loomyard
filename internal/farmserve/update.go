@@ -50,13 +50,48 @@ const shortBuildDigits = 12
 const refusedWayForward = "the farm takes this build again only once the caller's build changes: " +
 	"fix each cause it names, then deploy a new lym and lymfarm"
 
+// maxRefusedBuilds bounds how many refused builds the update record keeps; a further refusal drops the oldest.
+const maxRefusedBuilds = 8
+
+// updateRetryAfter is how long the farm waits before it closes the caller's connection.
+// The wait follows a refusal caused on the farm machine.
+// The caller's next connection then sends the update again.
+const updateRetryAfter = 5 * time.Minute
+
 // updateRecord is what the install directory keeps of the farm's updates across restarts.
 type updateRecord struct {
 	// Swapped is when the farm last put an update in place.
 	Swapped time.Time `json:"swapped"`
-	// Refused is the build id of the update the farm last refused for good, and Cause says why, with the way forward.
-	Refused string `json:"refused,omitempty"`
-	Cause   string `json:"cause,omitempty"`
+	// Refused are the builds the farm refused for good, oldest first, at most maxRefusedBuilds of them.
+	Refused []refusedBuild `json:"refused_builds,omitempty"`
+}
+
+// refusedBuild is one build the farm refused for good.
+type refusedBuild struct {
+	// Build is the build id of the refused update.
+	Build string `json:"build"`
+	// Cause says why the farm refused it, with the way forward.
+	Cause string `json:"cause"`
+}
+
+// refusal returns why the record refuses build for good, "" when it does not.
+func (r updateRecord) refusal(build string) string {
+	for _, refused := range r.Refused {
+		if refused.Build == build {
+			return refused.Cause
+		}
+	}
+	return ""
+}
+
+// refuse records build as refused for good, for cause.
+// A build refused before takes the new cause and becomes the newest; past maxRefusedBuilds the oldest are dropped.
+func (r *updateRecord) refuse(build, cause string) {
+	r.Refused = slices.DeleteFunc(r.Refused, func(refused refusedBuild) bool { return refused.Build == build })
+	r.Refused = append(r.Refused, refusedBuild{Build: build, Cause: cause})
+	if excess := len(r.Refused) - maxRefusedBuilds; excess > 0 {
+		r.Refused = r.Refused[excess:]
+	}
 }
 
 // updateRecordPath returns the update record's path in installDir.
@@ -104,8 +139,8 @@ func removeUpdateLeftovers(installDir string) {
 // An update the farm refused for good stays refused.
 // One asked for within every of the last swap is refused until that time has passed, which it also returns.
 func updateRefusal(record updateRecord, build string, now time.Time, every time.Duration) (refusal string, until time.Time) {
-	if build == record.Refused {
-		return record.Cause, time.Time{}
+	if cause := record.refusal(build); cause != "" {
+		return cause, time.Time{}
 	}
 	if next := record.Swapped.Add(every); now.Before(next) {
 		return fmt.Sprintf("the farm took an update at %s and takes at most one per %s, so it keeps its build for now; "+
@@ -113,6 +148,14 @@ func updateRefusal(record updateRecord, build string, now time.Time, every time.
 			record.Swapped.UTC().Format(time.RFC3339), every, shortBuild(build), next.UTC().Format(time.RFC3339)), next
 	}
 	return "", time.Time{}
+}
+
+// retryClause returns the way forward of a refusal whose cause lies on the farm machine, and the time the refusal lifts.
+// The farm closes the caller's connection at that time, so the caller's next connection sends the update again.
+func (u *updater) retryClause() (string, time.Time) {
+	at := u.opts.Now().Add(updateRetryAfter)
+	return fmt.Sprintf("the farm closes this caller's connection at %s, and its next connection sends the update again",
+		at.UTC().Format(time.RFC3339)), at
 }
 
 // shortBuild returns the first hex digits of build id, as a message names it.
@@ -189,8 +232,9 @@ func (u *updater) begin(c *connection, build string) (*incomingUpdate, string) {
 	}
 	file, err := os.CreateTemp(u.opts.InstallDir, lymdirs.FarmUpdatePrefix+"*")
 	if err != nil {
-		return nil, fmt.Sprintf("the farm cannot receive an update: %v; "+
-			"way forward: free space on the farm machine's disk, then start the farm again from its shortcut", err)
+		clause, at := u.retryClause()
+		c.closeAt(at)
+		return nil, fmt.Sprintf("the farm cannot receive an update: %v; way forward: free space on the farm machine's disk; %s", err, clause)
 	}
 	p := &incomingUpdate{
 		build: build, conn: c, path: file.Name(), file: file, digest: sha256.New(),
@@ -281,13 +325,16 @@ func (u *updater) await(p *incomingUpdate, idle <-chan struct{}) {
 		u.giveUp(p, "")
 		return
 	}
-	binary, refusal := u.swap(p)
+	binary, refusal, retryAt := u.swap(p)
 	if binary != "" {
 		u.restart(binary)
 		return
 	}
 	u.machine.releaseProvisions()
 	u.giveUp(p, refusal)
+	if !retryAt.IsZero() {
+		p.conn.closeAt(retryAt)
+	}
 }
 
 // giveUp ends p without putting it in place.
@@ -350,17 +397,20 @@ func (u *updater) connected() {
 // Once the probe passes, it puts p's at the installed server's path.
 // It keeps the server's own binary as the previous one, unless that is the binary it runs as already.
 // It returns the binary to restart as.
-// Otherwise it returns why the farm refused the update, with the way forward, and records that refusal for good.
+// Otherwise it returns why the farm refused the update, with the way forward.
+// A failed probe's refusal is recorded for good.
+// A failed rename of the server's own binary or of the received one is not.
+// Then retryAt is when the caller's connection is to close for a retry.
 // A server that ends during the probe returns neither.
-func (u *updater) swap(p *incomingUpdate) (binary, refusal string) {
+func (u *updater) swap(p *incomingUpdate) (binary, refusal string, retryAt time.Time) {
 	if cause := u.probe(p.path); cause != "" {
 		if u.ctx.Err() != nil {
-			return "", ""
+			return "", "", time.Time{}
 		}
 		refusal = "the farm refused lymfarm build " + shortBuild(p.build) + ": " + cause
-		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.Refused, record.Cause = p.build, refusal })
+		changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.refuse(p.build, refusal) })
 		logger.Warn("farmserve: refused an update", "build", p.build, "cause", cause)
-		return "", refusal
+		return "", refusal, time.Time{}
 	}
 	own := u.opts.RunnerBinary
 	installed := filepath.Join(u.opts.InstallDir, selfexec.FarmBinaryName)
@@ -369,8 +419,9 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string) {
 	keepsOwn := own != previous
 	if keepsOwn {
 		if err := os.Rename(own, previous); err != nil {
+			clause, at := u.retryClause()
 			return "", fmt.Sprintf("the farm could not keep its own binary as the previous one: %v; "+
-				"way forward: start the farm again from its shortcut, and this caller's next connection sends the update again", err)
+				"way forward: fix the cause on the farm machine; %s", err, clause), at
 		}
 	}
 	if err := os.Rename(p.path, installed); err != nil {
@@ -379,13 +430,13 @@ func (u *updater) swap(p *incomingUpdate) (binary, refusal string) {
 				logger.Warn("farmserve: the server's own binary stays as the previous one", "path", previous, "err", restoreErr)
 			}
 		}
+		clause, at := u.retryClause()
 		return "", fmt.Sprintf("the farm could not put lymfarm build %s in place: %v; "+
-			"way forward: start the farm again from its shortcut, and this caller's next connection sends the update again",
-			shortBuild(p.build), err)
+			"way forward: fix the cause on the farm machine; %s", shortBuild(p.build), err, clause), at
 	}
 	changeUpdateRecord(u.opts.InstallDir, func(record *updateRecord) { record.Swapped = u.opts.Now() })
 	logger.Info("farmserve: put an update in place", "build", p.build, "previous", previous)
-	return installed, ""
+	return installed, "", time.Time{}
 }
 
 // probe runs the binary at path in its probe mode with the server's own flags.
@@ -430,7 +481,7 @@ func restorePrevious(opts Options, cause error) (string, error) {
 	}
 	refusal := fmt.Sprintf("the farm refused lymfarm build %s: its start probes failed once it was put in place: %v; "+
 		"way forward: %s", shortBuild(opts.BuildID), cause, refusedWayForward)
-	changeUpdateRecord(opts.InstallDir, func(record *updateRecord) { record.Refused, record.Cause = opts.BuildID, refusal })
+	changeUpdateRecord(opts.InstallDir, func(record *updateRecord) { record.refuse(opts.BuildID, refusal) })
 	if err := os.Rename(previous, opts.RunnerBinary); err != nil {
 		return "", fmt.Errorf("farmserve: put the previous binary back: %w", err)
 	}

@@ -474,7 +474,8 @@
 // Any other entry goes only when the session does not hold it unchanged.
 // So no variable of the session alone reaches the farm.
 // The tier runs on the farm with the farm's parallel.
-// It is the tier's `gate.farm.tier_parallel` entry, or else the thread count the farm named when it connected.
+// It is the tier's `gate.farm.tier_parallel` entry for the machine the farm named when it connected.
+// Without that entry it is the thread count the farm named then.
 // That count renders the tier's `{parallel}` for the commands and the prebuild alike.
 // It also replaces a `GOMAXPROCS` the tier's env sets, and a tier that sets none keeps Go's default on the farm.
 // A farm that names no thread count runs the tier with this machine's settings, and a rerun here always does.

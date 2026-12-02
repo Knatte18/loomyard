@@ -182,6 +182,49 @@ func TestFlagRiskProfileSettings(t *testing.T) {
 	}
 }
 
+// TestFlagFarmTierParallelPerTier pins which gate.farm.tier_parallel entries the reinterpretation flags.
+// It also pins that the file is never rewritten.
+func TestFlagFarmTierParallelPerTier(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const wayForward = ", with `lym config gate` from the prime; otherwise remove the entry"
+	tests := []struct {
+		name        string
+		input       string
+		wantFlagged []string
+	}{
+		{"ATierAloneIsFlagged", "farm:\n  tier_parallel:\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\", which is no mapping of tier name to count"}},
+		{"OnlyTheTierAloneIsFlaggedBesideAFarm", "farm:\n  tier_parallel:\n    septim: {tier2: 4}\n    tier1: 8\n", []string{"gate.farm.tier_parallel.tier1 holds \"8\""}},
+		{"ANullEntryIsFlagged", "farm:\n  tier_parallel:\n    septim:\n", []string{"gate.farm.tier_parallel.septim holds \"\", which is no mapping of tier name to count"}},
+		{"AFarmMappingIsUnflagged", "farm:\n  tier_parallel:\n    septim: {tier1: 8}\n", nil},
+		{"AnEmptyMappingIsUnflagged", "farm:\n  tier_parallel: {}\n", nil},
+		{"NoFarmIsUnflagged", "scoper: go\n", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, rewrote, flagged, err := gateslot.FlagFarmTierParallelPerTier([]byte(tt.input), nil)
+			if err != nil {
+				t.Fatalf("FlagFarmTierParallelPerTier() error = %v; want nil", err)
+			}
+			if string(got) != tt.input {
+				t.Errorf("FlagFarmTierParallelPerTier() rewrote the file to %q; want it unchanged", got)
+			}
+			if len(rewrote) != 0 {
+				t.Errorf("FlagFarmTierParallelPerTier() rewrote %q; want none", rewrote)
+			}
+			if len(flagged) != len(tt.wantFlagged) {
+				t.Fatalf("FlagFarmTierParallelPerTier() flagged %d lines; want %d: %v", len(flagged), len(tt.wantFlagged), flagged)
+			}
+			for i, want := range tt.wantFlagged {
+				if !strings.Contains(flagged[i], want) || !strings.Contains(flagged[i], wayForward) {
+					t.Errorf("flagged line = %q; want it to hold %q and %q", flagged[i], want, wayForward)
+				}
+			}
+		})
+	}
+}
+
 // TestMoveWriterKeysToOwnScope pins which darn-write and code-burler-fix entries the rewrite moves to scope own.
 func TestMoveWriterKeysToOwnScope(t *testing.T) {
 	tiergate.Require(t, 0)

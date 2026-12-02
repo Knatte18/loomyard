@@ -227,7 +227,7 @@ const FarmFetchPrefix = ".fetch-"
 const FarmUpdatePrefix = ".update-"
 
 // FarmUpdateRecordName is the file under the farm's install directory that records the farm server's updates:
-// when it last put one in place, and the build it last refused, with the cause.
+// when it last put one in place, and each build it refused for good, with its cause, within a bound.
 const FarmUpdateRecordName = "update.json"
 
 // FarmPairingsDirName is the directory under the farm's install directory that holds one stored pairing per hub.

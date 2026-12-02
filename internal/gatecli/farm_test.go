@@ -181,7 +181,7 @@ func TestRereadListenerConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	last := gateslot.Config{Farm: gateslot.FarmConfig{Enabled: true, Listen: "0.0.0.0:7"}}
-	template := gateslot.FarmConfig{Enabled: false, Listen: "", Packages: []string{"gcc", "git", "tmux", "jq"}, TierParallel: map[string]int{}}
+	template := gateslot.FarmConfig{Enabled: false, Listen: "", Packages: []string{"gcc", "git", "tmux", "jq"}, TierParallel: map[string]map[string]int{}}
 	tests := []struct {
 		name    string
 		hubFile string

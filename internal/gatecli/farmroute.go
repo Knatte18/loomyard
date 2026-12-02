@@ -118,12 +118,13 @@ func ensureFarmListener(location *lymcwd.Location) error {
 }
 
 // runFarm runs run on the farm under lease, which it releases, and returns how the run ended.
-// wait is when the wait for the lease started, and threads is the farm machine's thread count, 0 when unknown.
+// wait is when the wait for the lease started.
+// machine names the farm machine, and threads is its thread count, 0 when unknown.
 // The farm runs the tier with the farm's parallel, and a rerun here with this machine's.
 // A runEnd with fallback set says nothing ran, and the lease is already released.
 // An attempt with no verdict keeps its own record and is rerun once on this machine.
 // So is one that ends in a shortage, a runner crash or a slice-pressure stop.
-func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, threads int) runEnd {
+func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, machine string, threads int) runEnd {
 	release := sync.OnceFunc(func() {
 		if err := lease.Release(); err != nil {
 			logger.Warn("gate test: could not release the farm lease", "dir", e.request.root, "cause", err)
@@ -139,7 +140,7 @@ func (e *execution) runFarm(run tierRun, lease farmLease, wait slotWait, threads
 		e.request.observer.Started(run.number)
 	}
 	tree := worktreeTree{root: e.request.root, goBinary: e.request.goBinary, env: e.env}
-	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, threads), e.env, e.request, lease, tree)
+	result := runFarmAttempt(e.ctx, e.out, farmTierRun(run, e.cfg.Farm, machine, threads), e.env, e.request, lease, tree)
 	if result.fallback != "" {
 		return runEnd{fallback: result.fallback}
 	}

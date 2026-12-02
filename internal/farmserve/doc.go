@@ -52,7 +52,10 @@
 // A swapped start whose start probes fail puts the previous binary back and restarts as it.
 // An update whose probe fails, or whose swapped start failed so, is refused for good, and its caller is told the cause.
 // That refusal lasts until the caller's build changes.
-// The install directory's update record keeps the last swap's time and the refused build across restarts.
+// An update the farm cannot receive or put in place, for a cause on the farm machine, is refused for a retry span.
+// The farm then closes that caller's connection, so its next one sends the update again.
+// The install directory's update record keeps the last swap's time and each build refused for good across restarts.
+// It keeps the latest refused builds within a bound, each with its own cause, and drops the oldest past it.
 // An update asked for within the bound of the last swap is refused until the bound has passed;
 // the farm then closes that caller's connection, so its next one asks again.
 // An update asked for while another is taken is refused, and its connection is closed once that one ends.

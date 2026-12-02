@@ -1,6 +1,7 @@
 // reinterpret.go carries a hub's gate.yaml across the retirement of the harden-live-copies gate key.
 // It also carries the file across the move of the darn-write and code-burler-fix keys to scope own.
 // It also carries the file across the widening of the risk profile keys from the bounce budget to every loom.code key.
+// It also flags a farm tier_parallel entry left in the shape that keyed counts by tier alone.
 
 package gateslot
 
@@ -176,6 +177,48 @@ func FlagRiskProfileSettings(existing []byte, _ []configengine.HubWorktree) (rew
 			RiskProfileKeyName(level), profile.Value,
 			configengine.KeyName("loom", "code.reviewer_model"), configengine.KeyName("loom", "code.reviewer_fan"),
 			configengine.KeyName("loom", "code.max_bounces"), configengine.KeyName("loom", "code.hard_max_bounces")))
+	}
+	return existing, nil, flagged, nil
+}
+
+// FarmTierParallelPerFarmReinterpretationID names the change that keyed gate.farm.tier_parallel by farm machine.
+const FarmTierParallelPerFarmReinterpretationID = "gate-farm-tier-parallel-per-farm"
+
+// FlagFarmTierParallelPerTier flags each gate.farm.tier_parallel entry of a hub gate.yaml that is no mapping.
+// Such an entry is a count for a tier alone.
+// The key used to map a tier name to a count for every farm.
+// It now maps a farm machine's name to a mapping of tier name to count, and a file in the old shape fails to load.
+// The file is never rewritten, since the hub's file does not know the farm machine's name.
+// Each flagged line names the per-farm form as the way forward.
+// A file with no such entry is returned unchanged with nothing flagged.
+// The worktrees argument is unused, as the rewrite judges the file alone.
+func FlagFarmTierParallelPerTier(existing []byte, _ []configengine.HubWorktree) (rewritten []byte, rewrote, flagged []string, err error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(existing, &document); err != nil {
+		return nil, nil, nil, fmt.Errorf("parse the gate config: %w", err)
+	}
+	if document.Kind != yaml.DocumentNode || len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	farmKey, tierParallelKey, _ := strings.Cut(FarmTierParallelKey, ".")
+	farm := mappingValue(document.Content[0], farmKey)
+	if farm == nil || farm.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	tierParallel := mappingValue(farm, tierParallelKey)
+	if tierParallel == nil || tierParallel.Kind != yaml.MappingNode {
+		return existing, nil, nil, nil
+	}
+	for i := 0; i+1 < len(tierParallel.Content); i += 2 {
+		name, entry := tierParallel.Content[i].Value, tierParallel.Content[i+1]
+		if entry.Kind == yaml.MappingNode {
+			continue
+		}
+		flagged = append(flagged, fmt.Sprintf(
+			"%s holds %q, which is no mapping of tier name to count, and the key now names a farm machine whose value is one; "+
+				"way forward: when it is a count for the tier %q, move it under the farm machine's name, as %s, with `lym config gate` from the prime; "+
+				"otherwise remove the entry",
+			keyName(FarmTierParallelKey+"."+name), entry.Value, name, keyName(FarmTierParallelKey+".<farm machine>."+name)))
 	}
 	return existing, nil, flagged, nil
 }

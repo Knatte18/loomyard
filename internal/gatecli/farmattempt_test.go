@@ -111,14 +111,15 @@ func TestFarmTierRun(t *testing.T) {
 	tests := []struct {
 		name         string
 		tierEnv      map[string]string
-		tierParallel map[string]int
+		tierParallel map[string]map[string]int
 		threads      int
 		wantParallel int
 		wantEnv      []string
 	}{
 		{"TheFarmsThreadsSetParallelAndGOMAXPROCS", pinned, nil, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
-		{"AnEntryForTheTierBeatsTheThreads", pinned, map[string]int{"tier1": 6}, 16, 6, []string{"GOFLAGS=-p=6", "GOMAXPROCS=6"}},
-		{"AnEntryForAnotherTierLeavesTheThreads", pinned, map[string]int{"tier2": 6}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AnEntryForTheTierOnThisFarmBeatsTheThreads", pinned, map[string]map[string]int{"septim": {"tier1": 6}}, 16, 6, []string{"GOFLAGS=-p=6", "GOMAXPROCS=6"}},
+		{"AnEntryForAnotherTierLeavesTheThreads", pinned, map[string]map[string]int{"septim": {"tier2": 6}}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
+		{"AnEntryForAnotherFarmLeavesTheThreads", pinned, map[string]map[string]int{"octavia": {"tier1": 6}}, 16, 16, []string{"GOFLAGS=-p=16", "GOMAXPROCS=16"}},
 		{"AFarmThatNamesNoThreadsKeepsThisMachinesSettings", pinned, nil, 0, 4, []string{"GOFLAGS=-p=4", "GOMAXPROCS=4"}},
 		{"ATierThatSetsNoGOMAXPROCSIsGivenNone", map[string]string{"GOFLAGS": "-p={parallel}"}, nil, 16, 16, []string{"GOFLAGS=-p=16"}},
 	}
@@ -128,7 +129,7 @@ func TestFarmTierRun(t *testing.T) {
 			run := tierRun{number: 1, tier: gateslot.Tier{Parallel: 4, Env: tt.tierEnv}}
 			before := renderTierEnv(run.tier)
 
-			got := farmTierRun(run, gateslot.FarmConfig{TierParallel: tt.tierParallel}, tt.threads)
+			got := farmTierRun(run, gateslot.FarmConfig{TierParallel: tt.tierParallel}, "septim", tt.threads)
 
 			if env := renderTierEnv(got.tier); got.tier.Parallel != tt.wantParallel || !slices.Equal(env, tt.wantEnv) {
 				t.Errorf("farmTierRun() = parallel %d, env %q; want parallel %d, env %q", got.tier.Parallel, env, tt.wantParallel, tt.wantEnv)

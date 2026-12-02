@@ -105,10 +105,12 @@ A tier run on the farm is sized by the farm machine, not by the caller's tier se
 The farm names its hardware thread count when it connects,
 and a run on it renders the tier's `{parallel}` with that count.
 It also replaces a `GOMAXPROCS` the tier's env sets with that count; a tier that sets none keeps Go's default, the farm's thread count.
-`gate.farm.tier_parallel` sets another count for a tier, and it takes a machine override:
+`gate.farm.tier_parallel` sets another count for a tier on one farm, under the farm machine's name, and it takes a machine override.
+The name is the farm's `machine` that `lym gate status` shows; a farm paired later takes none of another farm's counts.
+A layer's entry for a farm replaces that farm's whole tier mapping from the layer below, so a machine file sets every tier count it wants for that farm:
 
 ```
-lym config gate --layer machine --set farm.tier_parallel.tier1=8
+lym config gate --layer machine --set farm.tier_parallel.<farm machine>.tier1=8
 ```
 
 A run that falls back to the caller's machine, or is rerun there, keeps the caller's own settings.

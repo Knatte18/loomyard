@@ -5,6 +5,7 @@ package farmserve
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
@@ -133,6 +135,55 @@ func checkRuns(t *testing.T, paths farmlisten.Paths) {
 	if got := outcomeOf(t, runOn(lease, commandRequest(lease.Answer().Tree, "true"), noTree)); !got.ok || got.err != nil {
 		t.Errorf("Run() = %+v; want a result", got)
 	}
+}
+
+// TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts runs a real probe, a script that passes it,
+// so the update reaches the renames that fail on the farm machine.
+func TestACallerWhoseUpdateTheFarmCannotPutInPlaceIsClosedWhenTheRefusalLifts(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	installDir := t.TempDir()
+	u := updaterIn(t, installDir)
+	u.opts.Now = func() time.Time { return now }
+	// The server's own binary is absent, so keeping it as the previous one fails after the probe passes.
+	u.opts.RunnerBinary = filepath.Join(installDir, "absent-lymfarm")
+	binary, err := os.ReadFile(scriptRunner(t, "echo "+strconv.Itoa(u.opts.HandshakeVersion)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(binary)
+	farmEnd, callerEnd := callerPair(t)
+	c := connectionOn(farmEnd, &machine{goDir: t.TempDir()})
+	c.dialer.updates = u
+	c.dialer.opts.Now = u.opts.Now
+	lifted, waits := make(chan time.Time), make(chan time.Duration, 1)
+	c.dialer.opts.After = func(wait time.Duration) <-chan time.Time {
+		waits <- wait
+		return lifted
+	}
+	closed := closedBy(callerEnd)
+	p, refusal := u.begin(c, hex.EncodeToString(digest[:]))
+	if p == nil {
+		t.Fatalf("begin() refused: %q; want the update taken", refusal)
+	}
+	body, err := json.Marshal(farmwire.UpdateChunk{Offset: 0, Data: binary, Last: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u.receive(p, body)
+
+	if wait := awaited(t, waits, "wait for the refusal to lift"); wait != updateRetryAfter {
+		t.Errorf("wait for the refusal to lift = %v; want %v", wait, updateRetryAfter)
+	}
+	select {
+	case <-closed:
+		t.Fatal("the caller's connection closed before the refusal lifted; want it open")
+	default:
+	}
+	lifted <- now.Add(updateRetryAfter)
+	awaited(t, closed, "close of the caller's connection")
 }
 
 func TestUpdate(t *testing.T) {

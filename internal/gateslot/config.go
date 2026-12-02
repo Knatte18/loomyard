@@ -73,13 +73,13 @@ type FarmConfig struct {
 	Listen string `yaml:"listen"`
 	// Packages are the OS packages a tier run of the hub needs on the farm, which the farm installs when it lacks one.
 	Packages []string `yaml:"packages"`
-	// TierParallel holds the farm's parallel for each tier it names, tier name to count.
-	// A tier with no entry runs on the farm with the farm machine's thread count.
-	TierParallel map[string]int `yaml:"tier_parallel"`
+	// TierParallel holds each farm's parallel for each tier it names: farm machine name to tier name to count.
+	// A tier with no entry for the farm a run goes to runs there with that farm machine's thread count.
+	TierParallel map[string]map[string]int `yaml:"tier_parallel"`
 }
 
 // farmFile is the gate.yaml farm mapping as it is spelled, before validation.
-// A gate.farm.tier_parallel entry is a node because a scalar --set writes it as a string.
+// A gate.farm.tier_parallel entry is a node, decoded per farm machine, because a scalar --set writes a count as a string.
 type farmFile struct {
 	Enabled      bool                 `yaml:"enabled"`
 	Listen       string               `yaml:"listen"`
@@ -224,8 +224,9 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		OpenMaps: ConfigOpenMaps(),
 		OpenMapShapes: map[string]*yamlengine.Shape{
-			"tiers": yamlengine.ShapeOf(map[string]tierFile{}),
-			"build": yamlengine.ShapeOf(buildFile{}),
+			"tiers":             yamlengine.ShapeOf(map[string]tierFile{}),
+			"build":             yamlengine.ShapeOf(buildFile{}),
+			FarmTierParallelKey: yamlengine.ShapeOf(map[string]map[string]yaml.Node{}),
 		},
 		PerNameMaps: ConfigPerNameMaps(),
 		HubWide:     true,
@@ -464,22 +465,37 @@ func decodeConfig(data []byte, machineLayerApplies bool) (Config, error) {
 	}, nil
 }
 
-// decodeFarmTierParallel reads the gate.farm.tier_parallel entries, each a count of at least 1.
-// A scalar --set writes the entries as strings.
-// An entry for a tier the config does not declare is dropped with a warning that names the steps removing it.
-func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, machineLayerApplies bool) (map[string]int, error) {
-	counts := make(map[string]int, len(entries))
-	for _, name := range sortedKeys(entries) {
-		node := entries[name]
-		count, err := strconv.Atoi(node.Value)
-		if node.Kind != yaml.ScalarNode || err != nil || count < 1 {
-			return nil, fmt.Errorf("config key %q: %q; want an integer of at least 1", keyName(FarmTierParallelKey+"."+name), node.Value)
+// decodeFarmTierParallel reads the gate.farm.tier_parallel entries:
+// per farm machine name, a mapping of tier name to a count of at least 1.
+// A scalar --set writes the counts as strings.
+// An entry for a tier the config does not declare is dropped with a warning that names the steps removing it,
+// and a farm left with no entry is left out.
+func decodeFarmTierParallel(entries map[string]yaml.Node, tiers map[string]Tier, machineLayerApplies bool) (map[string]map[string]int, error) {
+	counts := make(map[string]map[string]int, len(entries))
+	for _, farm := range sortedKeys(entries) {
+		farmKey := FarmTierParallelKey + "." + farm
+		node := entries[farm]
+		var perTier map[string]yaml.Node
+		if node.Kind != yaml.MappingNode || node.Decode(&perTier) != nil {
+			return nil, fmt.Errorf("config key %q: %q; want a mapping of tier name to count under the farm machine's name, such as %s",
+				keyName(farmKey), node.Value, keyName(FarmTierParallelKey+".<farm machine>.<tier>"))
 		}
-		if _, declared := tiers[name]; !declared {
-			logger.Warn("gate config: a "+keyName(FarmTierParallelKey)+" entry names a tier the hub does not declare, so it is dropped", "tier", name, "way_forward", undeclaredTierParallelWayForward(FarmTierParallelKey, name, machineLayerApplies))
-			continue
+		farmCounts := make(map[string]int, len(perTier))
+		for _, name := range sortedKeys(perTier) {
+			tierNode := perTier[name]
+			count, err := strconv.Atoi(tierNode.Value)
+			if tierNode.Kind != yaml.ScalarNode || err != nil || count < 1 {
+				return nil, fmt.Errorf("config key %q: %q; want an integer of at least 1", keyName(farmKey+"."+name), tierNode.Value)
+			}
+			if _, declared := tiers[name]; !declared {
+				logger.Warn("gate config: a "+keyName(FarmTierParallelKey)+" entry names a tier the hub does not declare, so it is dropped", "farm", farm, "tier", name, "way_forward", undeclaredTierParallelWayForward(farmKey, name, machineLayerApplies))
+				continue
+			}
+			farmCounts[name] = count
 		}
-		counts[name] = count
+		if len(farmCounts) > 0 {
+			counts[farm] = farmCounts
+		}
 	}
 	return counts, nil
 }

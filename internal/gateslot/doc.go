@@ -109,8 +109,13 @@
 // and its way forward unsets the key.
 // `gate.farm.packages` is a guard key naming the OS packages a tier run needs on the farm.
 // It is `[gcc, git, tmux, jq]` in the template, and the farm installs any it lacks before it grants a run.
-// `gate.farm.tier_parallel` maps a tier name to the farm's parallel for that tier, a count of at least 1.
-// It is empty in the template, and a tier with no entry runs on the farm with the farm machine's thread count.
+// `gate.farm.tier_parallel` maps a farm machine's name, as its Hello names it, to that farm's parallel per tier:
+// `gate.farm.tier_parallel.<farm machine>.<tier>`, a count of at least 1.
+// So a farm paired later never takes another farm's counts.
+// A layer's entry for a farm replaces that farm's whole tier mapping from the layer below,
+// so a machine file sets every tier count it wants for that farm.
+// It is empty in the template, and a tier with no entry for its farm runs there with the farm machine's thread count.
+// An entry under a farm machine that is no mapping of tiers is refused, naming the per-farm form.
 // LoadConfig reads the file strictly and refuses a retired key naming it.
 // It also refuses an invalid or inconsistent tier, build, gate key or bound naming the key and `lym config gate`.
 // An absent hub file is ErrConfigAbsent with the way forward `lym fabric reconcile`.

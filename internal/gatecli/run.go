@@ -744,7 +744,7 @@ func (e *execution) runGreenAware(run tierRun) runEnd {
 		case placed.code != 0:
 			return runEnd{code: placed.code, halt: true}
 		case placed.farm != nil:
-			end = e.runFarm(run, placed.farm, wait, placed.farmThreads)
+			end = e.runFarm(run, placed.farm, wait, placed.farmMachine, placed.farmThreads)
 			cause = end.fallback
 			e.startReported = cause != ""
 		case placed.local != nil:

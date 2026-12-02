@@ -30,6 +30,8 @@ type placement struct {
 	cause string
 	// code is the exit code of a wait that ended with no slots and halts the call, 0 otherwise.
 	code int
+	// farmMachine names the farm machine a farm lease is of.
+	farmMachine string
 	// farmThreads is the thread count of the farm a farm lease is of, 0 when the farm names none.
 	farmThreads int
 }
@@ -288,13 +290,13 @@ func (e *execution) removeWait(wait *machineWait) {
 	}
 }
 
-// placed returns the placement a wait's end gives, with the thread count of the farm view names.
+// placed returns the placement a wait's end gives, with the machine name and thread count of the farm view names.
 // A failed farm request gives its cause, and a failed local acquire the exit code of its refusal.
 // Either gives exit code 1 once the call is cancelled.
 func (e *execution) placed(grant machineGrant, view farmView) placement {
 	switch {
 	case grant.granted():
-		return placement{local: grant.local, farm: grant.farm, farmThreads: view.threads}
+		return placement{local: grant.local, farm: grant.farm, farmMachine: view.machine, farmThreads: view.threads}
 	case e.ctx.Err() != nil:
 		return placement{code: 1}
 	case grant.fromFarm:
