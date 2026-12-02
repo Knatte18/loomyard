@@ -23,6 +23,9 @@ const (
 	ComparedEngine = "codex"
 )
 
+// MissingItemWayForward is the way forward for a compared item the Codex manifest lacks of Claude's.
+const MissingItemWayForward = "way forward: give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine"
+
 // editDirectiveKey is the key of the prompt-side edit directive item.
 const editDirectiveKey = "edit-directive"
 

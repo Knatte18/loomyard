@@ -58,6 +58,27 @@ const (
 // It belongs to fork support, so a comparison asks for it only of an engine that meets the fork requirement.
 const WebsterForkDenyKey = "webster-fork-deny"
 
+// The keys of the compared manifest items that are no skill, passage, file or shell-guard row.
+// Every engine keys its items with these, since the comparison matches items by channel and key.
+const (
+	// PromptEngineKey is the prompt-engine item of a prompt rendered for the launch's engine.
+	PromptEngineKey = "prompt-engine"
+	// HandWrittenPromptKey is the prompt-engine item of a prompt written by hand for no one engine.
+	HandWrittenPromptKey = "hand-written"
+	// QuestionDenyKey is the guard item of the deny on asking the operator a question.
+	QuestionDenyKey = "question-deny"
+	// BatchingNudgeKey is the batching-nudge item of the hook that nudges the session to batch its calls.
+	BatchingNudgeKey = "batching-nudge"
+	// DenyNoticeKey is the notice item of the sentence that lists the session's denies.
+	DenyNoticeKey = "deny-notice"
+	// CreelTrustKey is the notice item of the sentence that says which creel mail the session trusts.
+	CreelTrustKey = "creel-trust"
+	// SubagentPassageKey is the notice item of the passage that governs the subagents the session spawns.
+	SubagentPassageKey = "subagent-passage"
+	// HeddleFileKeyPrefix opens the instruction-source key of a heddle file entry, which its slug follows.
+	HeddleFileKeyPrefix = "heddle-file/"
+)
+
 // ManifestFileName is the file name of the manifest a launch writes into its run directory.
 const ManifestFileName = "manifest.json"
 

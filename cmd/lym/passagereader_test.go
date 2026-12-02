@@ -3,8 +3,10 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/heddleengine"
@@ -49,5 +51,20 @@ func TestReadHeddleStanding(t *testing.T) {
 	wantFile := shuttleengine.Passage{Slug: "reader-test-file", Text: "file text"}
 	if entry, ok := find(got.FileEntries, wantFile.Slug); !ok || entry != wantFile {
 		t.Errorf("readHeddleStanding() file entries = %+v; want one %+v", got.FileEntries, wantFile)
+	}
+}
+
+// TestStandingFromHeddle_AFailedFileEntryReadKeepsThePassages pins what a failed read of the file entries keeps.
+// The standing holds the passages and no file entries.
+func TestStandingFromHeddle_AFailedFileEntryReadKeepsThePassages(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	passages := []heddleengine.Passage{{Slug: "kept", Text: "prompt text", Engine: "claude"}}
+	fileEntries := []heddleengine.Passage{{Slug: "dropped", Text: "file text"}}
+	got := standingFromHeddle(passages, fileEntries, errors.New("the Bolt checkout stayed locked"))
+	want := shuttleengine.Standing{Passages: []shuttleengine.Passage{{Slug: "kept", Text: "prompt text", Engine: "claude"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("standingFromHeddle() = %+v; want %+v, the passages and no file entries", got, want)
 	}
 }

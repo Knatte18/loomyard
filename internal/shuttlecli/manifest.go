@@ -26,8 +26,7 @@ import (
 const manifestStandInSlug = "task"
 
 // manifestMissingWayForward ends the refusal of a seat whose Codex manifest lacks an item of Claude's.
-const manifestMissingWayForward = "way forward: give the Codex engine a delivery for each missing item in internal/shuttleengine/codexengine, " +
-	"and run no Codex bench of this seat until the verb passes"
+const manifestMissingWayForward = shuttleparity.MissingItemWayForward + ", and run no Codex bench of this seat until the verb passes"
 
 // manifestCmd builds the `manifest` subcommand, which prints both engines' manifests for one seat of the seat catalog.
 func (c *shuttleCLI) manifestCmd() *cobra.Command {
@@ -106,9 +105,15 @@ func manifestFields(result shuttleparity.ManifestReport) map[string]any {
 	return map[string]any{"seat": result.Seat, "manifests": manifests, "missing": missing, "unrun": unrun, "unmet": unmet}
 }
 
+// manifestEngines builds the engine set the verb prepares seats on, for the config layers of dirs.
+// The set runs under the manifest-only seams, so a Prepare runs no plugin hook or sandbox probe:
+// each plugin context is listed unrun, and the sandbox setting is the mode codex.yaml configures.
+func manifestEngines(cfg shuttleengine.Config, dirs configengine.Dirs) (shuttleengine.EngineSet, error) {
+	return shuttleengines.NewWithSeams(cfg, dirs, shuttleengines.LaunchSeams{RunHook: shuttleparity.UnrunHooks, SandboxProbe: shuttleparity.ConfiguredSandbox})
+}
+
 // manifestReportOf prepares the seat called name on both engines for the worktree layout resolves to.
 // It then compares the manifests.
-// The engines run under the manifest-only seams, so no plugin hook or sandbox probe runs.
 func manifestReportOf(layout *lymcwd.Location, cfg shuttleengine.Config, dirs configengine.Dirs, name string) (shuttleparity.ManifestReport, error) {
 	registry, err := modelspec.LoadRegistry(dirs)
 	if err != nil {
@@ -122,7 +127,7 @@ func manifestReportOf(layout *lymcwd.Location, cfg shuttleengine.Config, dirs co
 	if err != nil {
 		return shuttleparity.ManifestReport{}, err
 	}
-	engines, err := shuttleengines.NewWithSeams(cfg, dirs, shuttleengines.LaunchSeams{RunHook: shuttleparity.UnrunHooks, SandboxProbe: shuttleparity.ConfiguredSandbox})
+	engines, err := manifestEngines(cfg, dirs)
 	if err != nil {
 		return shuttleparity.ManifestReport{}, err
 	}

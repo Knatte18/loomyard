@@ -124,6 +124,8 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 		unreadableGlobalFile bool
 		// noRepository removes the anchor's repository.
 		noRepository bool
+		// subFolderAnchor moves the anchor to a sub folder of the repository holding its own CLAUDE.md.
+		subFolderAnchor bool
 		// blockedManifest plants a directory where manifest.json is written, so the write fails.
 		blockedManifest bool
 		// want and wantAbsent key "<global>" and "<hooks>" stand for the global file and the hooks file paths.
@@ -228,6 +230,13 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 			name: "AnchorWithNoRepositoryKeysItsInstructionFileAsCLAUDEmd", spec: base, noRepository: true,
 			want: []shuttleengine.ManifestItem{item(shuttleengine.ChannelInstructionSource, "CLAUDE.md", shuttleengine.DeliveryNative)},
 		},
+		{
+			name: "SubFolderAnchorKeysEachInstructionFileFromTheRepositoryRoot", spec: base, subFolderAnchor: true,
+			want: []shuttleengine.ManifestItem{
+				item(shuttleengine.ChannelInstructionSource, "CLAUDE.md", shuttleengine.DeliveryNative),
+				item(shuttleengine.ChannelInstructionSource, "sub/CLAUDE.md", shuttleengine.DeliveryNative),
+			},
+		},
 		{name: "UnwritableManifestRefusesTheLaunch", spec: base, blockedManifest: true},
 	}
 	for _, tt := range tests {
@@ -248,6 +257,11 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				if err := os.RemoveAll(filepath.Join(f.anchor, ".git")); err != nil {
 					t.Fatalf("RemoveAll: %v", err)
 				}
+			}
+			if tt.subFolderAnchor {
+				sub := filepath.Join(f.anchor, "sub")
+				writeUserSetupFile(t, filepath.Join(sub, instructionFileName), "sub-folder rules\n")
+				f.engine.dirs.Anchor = sub
 			}
 			resolveKey := func(key string) string {
 				switch key {

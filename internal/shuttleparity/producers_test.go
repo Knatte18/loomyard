@@ -601,8 +601,8 @@ func TestProducers_CodexManifestHoldsClaudes(t *testing.T) {
 				t.Fatalf("producer %s: %v", entry.Function, err)
 			}
 			for _, missing := range Compare(set, manifests) {
-				t.Errorf("producer %s: the Codex manifest lacks %s %q that Claude's holds; way forward: give the Codex engine a delivery for it in internal/shuttleengine/codexengine",
-					entry.Function, missing.Channel, missing.Key)
+				t.Errorf("producer %s: the Codex manifest lacks %s %q that Claude's holds; %s",
+					entry.Function, missing.Channel, missing.Key, MissingItemWayForward)
 			}
 		})
 	}

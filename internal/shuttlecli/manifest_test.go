@@ -5,15 +5,22 @@ package shuttlecli
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/claudeengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengine/codexengine"
 	"github.com/Knatte18/loomyard/internal/shuttleparity"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // TestManifestReportOf_RefusesAHubWithNoShortname checks the refusal of a hub that records no shortname.
@@ -26,6 +33,84 @@ func TestManifestReportOf_RefusesAHubWithNoShortname(t *testing.T) {
 	_, err := manifestReportOf(layout, shuttleengine.Config{}, configengine.Dirs{Anchor: t.TempDir()}, "darn")
 	if err == nil || !strings.Contains(err.Error(), "lym fabric shortname") {
 		t.Errorf("manifestReportOf() error = %v; want a refusal naming `lym fabric shortname`", err)
+	}
+}
+
+// TestManifestEngines_CodexPrepareRunsNoHook prepares a launch on the Codex engine of the verb's engine set.
+// The fixture machine has a plugin with a session-start hook and sets codex.sandbox_mode auto.
+// The manifest lists the hook unrun, so the hook did not run, and the configured workspace-write sandbox.
+// It sets CLAUDE_CONFIG_DIR and HOME, so it does not run in parallel.
+func TestManifestEngines_CodexPrepareRunsNoHook(t *testing.T) {
+	tiergate.Require(t, 0)
+
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve temp dir: %v", err)
+	}
+	anchor := filepath.Join(base, "worktree")
+	lymHome, operatorHome, configDir := filepath.Join(base, "lym-home"), filepath.Join(base, "operator-home"), filepath.Join(base, "claude-config")
+	pluginRoot := filepath.Join(configDir, "plugins", "p")
+	files := map[string]string{
+		filepath.Join(anchor, ".git", "HEAD"):                         "ref: refs/heads/main\n",
+		filepath.Join(anchor, ".git", "objects", ".placeholder"):      "",
+		filepath.Join(anchor, ".git", "refs", ".placeholder"):         "",
+		filepath.Join(operatorHome, "auth.json"):                      "{}",
+		filepath.Join(operatorHome, "sessions", ".placeholder"):       "",
+		filepath.Join(anchor, lymdirs.LymDirName, ".placeholder"):     "",
+		filepath.Join(configDir, "plugins", "installed_plugins.json"): `{"plugins":{"p@m":[{"scope":"user","installPath":"` + pluginRoot + `"}]}}`,
+		filepath.Join(pluginRoot, "hooks", "hooks.json"):              `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"emit"}]}]}}`,
+	}
+	for path, content := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("MkdirAll: %v", err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatalf("write %s: %v", path, err)
+		}
+	}
+	dirs := configengine.Dirs{Anchor: anchor}
+	settings := []struct {
+		spec  configengine.Spec
+		layer configengine.Layer
+		pairs []yamlengine.KV
+	}{
+		{codexengine.ConfigSpec(), configengine.LayerWorktree, []yamlengine.KV{{Key: "sandbox_mode", Value: "auto"}, {Key: "writable_roots", Value: "[]"}}},
+		{codexengine.ConfigSpec(), configengine.LayerLocal, []yamlengine.KV{{Key: "home", Value: lymHome}, {Key: "operator_home", Value: operatorHome}}},
+		{claudeengine.ConfigSpec(), configengine.LayerWorktree, []yamlengine.KV{{Key: "session_scope.enabled", Value: "false"}}},
+	}
+	for _, setting := range settings {
+		if _, err := configengine.Set(dirs, setting.spec, setting.layer, setting.pairs); err != nil {
+			t.Fatalf("set the %s %s layer: %v", setting.spec.Name, setting.layer, err)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	t.Setenv("HOME", base)
+
+	set, err := manifestEngines(shuttleengine.Config{Engine: shuttleparity.ReferenceEngine}, configengine.Dirs{Anchor: anchor})
+	if err != nil {
+		t.Fatalf("manifestEngines() error: %v", err)
+	}
+	engine, err := set.Lookup(shuttleparity.ComparedEngine)
+	if err != nil {
+		t.Fatalf("Lookup(%s) error: %v", shuttleparity.ComparedEngine, err)
+	}
+	runDir := t.TempDir()
+	if _, err := engine.Prepare(runDir, shuttleengine.Spec{Prompt: "p", PromptEngine: shuttleparity.ComparedEngine}, shuttleengine.Config{}); err != nil {
+		t.Fatalf("Prepare() error: %v", err)
+	}
+	manifest, found, err := shuttleengine.ReadManifest(filepath.Join(runDir, shuttleengine.ManifestFileName))
+	if err != nil || !found {
+		t.Fatalf("ReadManifest() = found %v, error %v; want the manifest Prepare wrote", found, err)
+	}
+
+	want := []shuttleengine.ManifestItem{
+		{Channel: shuttleengine.ChannelPluginContext, Key: "p@m/emit", Delivery: shuttleengine.DeliveryOmitted, Reason: shuttleengine.ErrHookUnrun.Error()},
+		{Channel: shuttleengine.ChannelSettings, Key: "sandbox-mode", Engine: shuttleparity.ComparedEngine, Delivery: shuttleengine.DeliveryDelivered, Detail: "workspace-write"},
+	}
+	for _, wantItem := range want {
+		if !slices.Contains(manifest.Items, wantItem) {
+			t.Errorf("manifest items = %+v; want one %+v", manifest.Items, wantItem)
+		}
 	}
 }
 

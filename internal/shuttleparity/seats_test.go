@@ -11,18 +11,23 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Knatte18/loomyard/internal/burlerengine"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/darnengine"
 	"github.com/Knatte18/loomyard/internal/driftengine"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/heddleengine"
 	"github.com/Knatte18/loomyard/internal/landingshed"
 	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/modelspec"
+	"github.com/Knatte18/loomyard/internal/seatengine"
+	"github.com/Knatte18/loomyard/internal/shellguard"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/testkit/stencilkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // fixtureFileEntryText is the text of the heddle file entry both engines' marked instruction files hold.
@@ -30,6 +35,38 @@ const fixtureFileEntryText = "house file text"
 
 // fixtureMarketplace is the marketplace folder of every plugin the fixture installs.
 const fixtureMarketplace = "market"
+
+// fixtureRefuseRaw is the command prefix the fixture hub's gate.refuse_raw lists, so both engines install the refuse row.
+const fixtureRefuseRaw = "go test"
+
+// comparedChannels are the manifest channels the comparison checks; the fixture makes Claude's manifests hold each.
+var comparedChannels = []shuttleengine.ManifestChannel{
+	shuttleengine.ChannelPromptEngine,
+	shuttleengine.ChannelEditDirective,
+	shuttleengine.ChannelStandingPassage,
+	shuttleengine.ChannelInstructionSource,
+	shuttleengine.ChannelSkillLoad,
+	shuttleengine.ChannelSkillListing,
+	shuttleengine.ChannelPluginContext,
+	shuttleengine.ChannelGuard,
+	shuttleengine.ChannelBatchingNudge,
+	shuttleengine.ChannelNotice,
+}
+
+// refuseRawRowNames returns the names of the shell guard rows a non-empty refuse list adds.
+func refuseRawRowNames() []string {
+	without := map[string]bool{}
+	for _, row := range shellguard.Rows("", nil) {
+		without[row.Name] = true
+	}
+	var names []string
+	for _, row := range shellguard.Rows("", []string{fixtureRefuseRaw}) {
+		if !without[row.Name] {
+			names = append(names, row.Name)
+		}
+	}
+	return names
+}
 
 // parityFixture is a fake machine: a worktree, a Claude config directory, a Codex skill root and a hub board.
 type parityFixture struct {
@@ -46,8 +83,8 @@ type parityFixture struct {
 // newParityFixture seeds the stencils and writes the fake machine.
 // The worktree holds a CLAUDE.md, a marked CLAUDE.local.md and a marked AGENTS.override.md with the file entry's text.
 // The Claude config directory holds a global CLAUDE.md and a plugin with a session-start hook.
-// The hub's language.yaml lists one language skill,
-// and the codex.yaml layer sets codex.sandbox_mode auto and the skill root.
+// The hub's language.yaml lists one language skill, and its gate.yaml lists one gate.refuse_raw prefix.
+// The codex.yaml layer sets codex.sandbox_mode auto and the skill root.
 // It sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader,
 // so a test that calls it does not run in parallel.
 func newParityFixture(t *testing.T) parityFixture {
@@ -58,9 +95,10 @@ func newParityFixture(t *testing.T) parityFixture {
 	}
 	fx := parityFixture{
 		stencilsDir: stencilkit.Seed(t),
-		claudeDir:   filepath.Join(base, "claude-config"),
-		skillRoot:   filepath.Join(base, "skill-root"),
-		plugins:     map[string]string{},
+		// A Claude launch on the default account reads `.claude` under the home directory, which the fixture sets to base.
+		claudeDir: filepath.Join(base, ".claude"),
+		skillRoot: filepath.Join(base, "skill-root"),
+		plugins:   map[string]string{},
 	}
 	anchor := filepath.Join(base, "worktree")
 	board := filepath.Join(base, "board")
@@ -78,6 +116,7 @@ func newParityFixture(t *testing.T) parityFixture {
 		configengine.ConfigFile(anchor, "claude"):               "session_scope:\n  enabled: false\n",
 		configengine.ConfigFile(board, "codex"):                 "home: " + lymHome + "\noperator_home: " + operatorHome + "\n",
 		configengine.ConfigFile(board, "language"):              "skills:\n  - scribe:prose\n",
+		configengine.ConfigFile(board, "gate"):                  gateslot.ConfigTemplate(),
 		configengine.ConfigFile(board, "darn"):                  darnengine.ConfigTemplate(),
 		configengine.ConfigFile(board, "landing"):               landingshed.ConfigTemplate(),
 		configengine.ConfigFile(board, "drift"):                 driftengine.ConfigTemplate(),
@@ -86,6 +125,10 @@ func newParityFixture(t *testing.T) parityFixture {
 	}
 	for path, content := range files {
 		writeFixtureFile(t, path, content)
+	}
+	refuse := []yamlengine.KV{{Key: "refuse_raw", Value: "[" + fixtureRefuseRaw + "]"}}
+	if _, err := configengine.Set(configengine.Dirs{Anchor: anchor, Board: board}, gateslot.ConfigSpec(), configengine.LayerDefault, refuse); err != nil {
+		t.Fatalf("set gate.refuse_raw: %v", err)
 	}
 	for _, name := range []string{"objects", "refs"} {
 		if err := os.MkdirAll(filepath.Join(anchor, ".git", name), 0o755); err != nil {
@@ -187,6 +230,9 @@ func (fx parityFixture) addSkills(t *testing.T, names []string) {
 // It fails for each builder that cannot run on its stand-ins.
 // It fails for each compared item of Claude's manifest that Codex's lacks.
 // It covers a seat Codex cannot start too, since Prepare refuses no requirement.
+// It fails when the burler builder stops building a profile's assistant seat or a fanned seat that forks.
+// It fails when no Claude manifest holds a compared channel or the refuse row.
+// Without one the comparison would pass unseen.
 // It sets CLAUDE_CONFIG_DIR and HOME and installs the process passage reader, so it does not run in parallel.
 //
 //lym:guard
@@ -227,25 +273,72 @@ func TestSeats_CodexManifestHoldsClaudes(t *testing.T) {
 	slices.Sort(skills)
 	fx.addSkills(t, slices.Compact(skills))
 
+	built := map[string]bool{}
+	for _, seat := range seats {
+		built[seat.Name] = true
+	}
+	for _, prefix := range []string{"", fannedBurlerPrefix} {
+		if assist := seatengine.SeatRole(burlerengine.ReviewChairRole(prefix), burlerengine.AssistSeatName); !built[assist] {
+			t.Errorf("seatsOf() built no seat %s; want the burler builder to build each profile's assistant seat", assist)
+		}
+	}
+	fannedAssist := seatengine.SeatRole(burlerengine.ReviewChairRole(fannedBurlerPrefix), burlerengine.AssistSeatName)
+	var fannedForks int
+	for i, seat := range seats {
+		if !strings.HasPrefix(seat.Name, fannedBurlerPrefix+"-") || seat.Name == fannedAssist {
+			continue
+		}
+		if !specsOf[i][ReferenceEngine].ForkSubagents {
+			t.Errorf("seat %s: ForkSubagents is unset; want every fanned burler seat but the assistant to fork its lenses", seat.Name)
+		}
+		fannedForks++
+	}
+	if fannedForks == 0 {
+		t.Errorf("seatsOf() built no fanned burler seat besides the assistant; want the fanned review and fix seats")
+	}
+
 	set, err := shuttleengines.NewWithSeams(fx.cfg, fx.env.Dirs, shuttleengines.LaunchSeams{RunHook: UnrunHooks, SandboxProbe: ConfiguredSandbox})
 	if err != nil {
 		t.Fatalf("NewWithSeams() error: %v", err)
 	}
+	// The subtests do not run in parallel, so they fill these without a lock.
+	referenceChannels := map[shuttleengine.ManifestChannel]bool{}
+	referenceGuards := map[string]bool{}
 	for i, seat := range seats {
 		t.Run(seat.Name, func(t *testing.T) {
 			manifests, err := PrepareEach(set, specsOf[i], fx.stencilsDir, t.TempDir(), fx.cfg)
 			if err != nil {
 				t.Fatalf("seat %s (builder %s): %v", seat.Name, seat.Builder, err)
 			}
+			for _, item := range manifests[ReferenceEngine].Items {
+				referenceChannels[item.Channel] = true
+				if item.Channel == shuttleengine.ChannelGuard {
+					referenceGuards[item.Key] = true
+				}
+			}
 			for _, missing := range Compare(set, manifests) {
-				t.Errorf("seat %s (builder %s): the Codex manifest lacks %s %q that Claude's holds; way forward: give the Codex engine a delivery for it in internal/shuttleengine/codexengine",
-					seat.Name, seat.Builder, missing.Channel, missing.Key)
+				t.Errorf("seat %s (builder %s): the Codex manifest lacks %s %q that Claude's holds; %s",
+					seat.Name, seat.Builder, missing.Channel, missing.Key, MissingItemWayForward)
 			}
 			settings := manifestSettings(manifests[ComparedEngine], "sandbox-mode")
 			if settings != "workspace-write" {
 				t.Errorf("seat %s: the Codex sandbox settings item = %q; want the mode ConfiguredSandbox settles to, workspace-write", seat.Name, settings)
 			}
 		})
+	}
+	for _, channel := range comparedChannels {
+		if !referenceChannels[channel] {
+			t.Errorf("no seat's %s manifest holds a %s item; want the fixture to make each compared channel reach the comparison", ReferenceEngine, channel)
+		}
+	}
+	refuseRows := refuseRawRowNames()
+	if len(refuseRows) == 0 {
+		t.Fatalf("shellguard adds no row for the fixture's gate.refuse_raw prefix %q; the refuse-row pin checks nothing", fixtureRefuseRaw)
+	}
+	for _, name := range refuseRows {
+		if !referenceGuards[name] {
+			t.Errorf("no seat's %s manifest holds the guard %s; want the fixture's gate.refuse_raw to install it", ReferenceEngine, name)
+		}
 	}
 }
 

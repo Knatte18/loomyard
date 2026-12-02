@@ -824,6 +824,7 @@ func TestRunner_Start_AddStrandFailure_CleansRunDir(t *testing.T) {
 // TestRunner_Start_KeepsTheManifestCopy drives a run to done and reads what the launch kept at the run-directory root.
 // A copy of the manifest the engine wrote outlives the run directory a done run's cleanup removes;
 // an engine that writes none leaves no manifests directory, and a copy that cannot be kept or read never fails the run.
+// A start that fails to register its strand keeps no copy.
 func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -838,6 +839,8 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 		plant func(t *testing.T, root string)
 		// hook is the engine's Prepare step, with the run directory.
 		hook func(t *testing.T, runDir string)
+		// addStrandErr fails the strand registration, so Start fails.
+		addStrandErr error
 		// wantCopy says whether the run's manifest copy exists once the run is done.
 		wantCopy bool
 		// wantNoManifestsDir says the root holds no manifests entry at all.
@@ -882,11 +885,21 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 			},
 			wantNoManifestsDir: true,
 		},
+		{
+			name: "AFailedStrandRegistrationLeavesNoCopy",
+			hook: func(t *testing.T, runDir string) {
+				if err := WriteManifest(runDir, written); err != nil {
+					t.Fatalf("WriteManifest: %v", err)
+				}
+			},
+			addStrandErr:       errors.New("reed: no session"),
+			wantNoManifestsDir: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}}
+			reed := &fakeReed{AddStrandResult: reedengine.Strand{GUID: "strand-1"}, AddStrandErr: tt.addStrandErr}
 			engine := &fakeEngine{
 				PrepareLaunch: Launch{Cmd: "cmd", SessionID: "session-1"},
 				PrepareHook:   func(runDir string) { tt.hook(t, runDir) },
@@ -898,7 +911,17 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 			}
 			outputFile := filepath.Join(fx.Worktree, "out.md")
 
+			manifestsPath := filepath.Join(fx.RunRoot, manifestsDirName)
 			run, err := fx.Runner.Start(Spec{Prompt: "x", OutputFiles: []string{outputFile}})
+			if tt.addStrandErr != nil {
+				if err == nil {
+					t.Fatalf("Start() error = nil; want the strand registration's failure")
+				}
+				if _, err := os.Stat(manifestsPath); !os.IsNotExist(err) {
+					t.Errorf("manifests path stat error = %v; want no manifests entry after a failed start", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("Start() error: %v", err)
 			}
@@ -912,7 +935,6 @@ func TestRunner_Start_KeepsTheManifestCopy(t *testing.T) {
 			if _, err := os.Stat(runDir); !os.IsNotExist(err) {
 				t.Errorf("run dir stat error = %v; want a done run's cleanup to have removed it", err)
 			}
-			manifestsPath := filepath.Join(fx.RunRoot, manifestsDirName)
 			copyPath := filepath.Join(manifestsPath, filepath.Base(runDir)+".json")
 			if tt.wantCopy {
 				want := written

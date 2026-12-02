@@ -305,6 +305,10 @@ func buildFixReview(env SeatEnv) ([]seatengine.Table, error) {
 // burlerFan names the lens fan the fanned burler profile and its assistant run.
 const burlerFan = "standard"
 
+// fannedBurlerPrefix is the role prefix of the fanned burler profile.
+// It keeps the profile's seat names apart from the solo profile's.
+const fannedBurlerPrefix = "fanned"
+
 // buildBurler builds the review and fix tables of a solo round and of a fanned round, each with an assistant seat.
 // The two profiles carry different role prefixes, so no two seats of the catalog share a name.
 func buildBurler(env SeatEnv) ([]seatengine.Table, error) {
@@ -333,7 +337,7 @@ func buildBurler(env SeatEnv) ([]seatengine.Table, error) {
 		LanguageSkills:  true,
 	}
 	fanned := burlerengine.Profile{
-		RolePrefix:      "fanned",
+		RolePrefix:      fannedBurlerPrefix,
 		ClusterFan:      burlerFan,
 		FixFan:          burlerFan,
 		ReviewPath:      standInPath(env, "fanned-review.md"),

@@ -22,18 +22,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
-// The keys of the manifest items that are no skill, passage, file or shell-guard row.
-const (
-	promptEngineKey      = "prompt-engine"
-	handWrittenPromptKey = "hand-written"
-	questionDenyKey      = "question-deny"
-	batchingNudgeItemKey = "batching-nudge"
-	denyNoticeKey        = "deny-notice"
-	creelTrustKey        = "creel-trust"
-	subagentPassageKey   = "subagent-passage"
-	settingsKey          = "settings"
-	heddleFileKeyPrefix  = "heddle-file/"
-)
+// settingsKey is the key of the settings item, which Claude alone records.
+const settingsKey = "settings"
 
 // artifact names the place a candidate item's delivery is read back from.
 type artifact int
@@ -204,7 +194,7 @@ func (c *Claude) manifestInputsFor(launched launchArtifacts) (manifestInputs, er
 	in.candidates = append(in.candidates, noticeCandidates(launched)...)
 	in.candidates = append(in.candidates, guardCandidates(launched.cfg.RefuseRaw, launched.lymPath)...)
 	in.candidates = append(in.candidates, manifestCandidate{
-		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: batchingNudgeItemKey, Delivery: shuttleengine.DeliveryDelivered},
+		item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelBatchingNudge, Key: shuttleengine.BatchingNudgeKey, Delivery: shuttleengine.DeliveryDelivered},
 		in:    inPostToolUseHooks,
 		proof: batchingNudgeHookCommand(shQuote(path.Join(path.Dir(launched.eventsPathPosix), batchingNudgeStateFileName))),
 	})
@@ -238,9 +228,9 @@ func repositoryRoot(workDir string) (string, error) {
 
 // promptEngineCandidate returns the item naming how the spec's prompt was fitted to this engine.
 func promptEngineCandidate(spec shuttleengine.Spec) manifestCandidate {
-	key := promptEngineKey
+	key := shuttleengine.PromptEngineKey
 	if spec.HandWrittenPrompt {
-		key = handWrittenPromptKey
+		key = shuttleengine.HandWrittenPromptKey
 	}
 	return manifestCandidate{item: shuttleengine.ManifestItem{Channel: shuttleengine.ChannelPromptEngine, Key: key, Delivery: shuttleengine.DeliveryDelivered}}
 }
@@ -258,7 +248,7 @@ func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
 	}
 	for _, entry := range standing.FileEntries {
 		candidates = append(candidates, manifestCandidate{
-			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: heddleFileKeyPrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
+			item:  shuttleengine.ManifestItem{Channel: shuttleengine.ChannelInstructionSource, Key: shuttleengine.HeddleFileKeyPrefix + entry.Slug, Engine: entry.Engine, Delivery: shuttleengine.DeliveryDelivered},
 			in:    inMarkedLocalInstructions,
 			proof: entry.Text,
 		})
@@ -269,9 +259,9 @@ func standingCandidates(standing shuttleengine.Standing) []manifestCandidate {
 // noticeCandidates returns the fixed sentences the appended system prompt carries.
 func noticeCandidates(launched launchArtifacts) []manifestCandidate {
 	notices := []struct{ key, text string }{
-		{denyNoticeKey, launched.notice},
-		{creelTrustKey, shuttleengine.CreelTrustSentence},
-		{subagentPassageKey, launched.subagentPassage},
+		{shuttleengine.DenyNoticeKey, launched.notice},
+		{shuttleengine.CreelTrustKey, shuttleengine.CreelTrustSentence},
+		{shuttleengine.SubagentPassageKey, launched.subagentPassage},
 	}
 	var candidates []manifestCandidate
 	for _, notice := range notices {
@@ -298,7 +288,7 @@ func guardCandidates(refuseRaw []string, lymPath string) []manifestCandidate {
 			proof: command,
 		}
 	}
-	claudeKeys := map[string]string{steerWebsterForkDeny: shuttleengine.WebsterForkDenyKey, steerAskUserQuestionDeny: questionDenyKey}
+	claudeKeys := map[string]string{steerWebsterForkDeny: shuttleengine.WebsterForkDenyKey, steerAskUserQuestionDeny: shuttleengine.QuestionDenyKey}
 	var candidates []manifestCandidate
 	for _, deny := range claudeDenies() {
 		candidates = append(candidates, guard(claudeKeys[deny.steer], deny.command))
