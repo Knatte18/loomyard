@@ -145,7 +145,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 			Name:        advisor.Name,
 			Stencil:     discussionAdvisorStencil,
 			ModelChoice: choice,
-			ModelKey:    shuttleengine.ModelKey{Module: loomModule, Key: discussionAdvisorsKey, Entry: advisor.Name},
+			ModelKey:    shuttleengine.ModelKey{Module: MotifModule, Key: discussionAdvisorsKey, Entry: advisor.Name},
 			Outputs:     []string{path},
 			ConfigRole:  agentconfig.RoleDiscussionAdvisor,
 		})
@@ -158,7 +158,7 @@ func DiscussionTable(layout *lymcwd.Location, dirs configengine.Dirs, stencilsDi
 		ConfigRole:    agentconfig.RoleDiscussion,
 		Values:        leadValues,
 		ForkSubagents: forks,
-		ModelKey:      shuttleengine.ModelKey{Module: loomModule, Key: discussionModelKey},
+		ModelKey:      shuttleengine.ModelKey{Module: MotifModule, Key: discussionModelKey},
 	}
 	if forks {
 		// The lens directive tells the lead to fork and to end its turn while forks are outstanding.

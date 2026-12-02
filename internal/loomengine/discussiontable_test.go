@@ -174,12 +174,12 @@ func TestDiscussionTable(t *testing.T) {
 				if role := seatengine.SeatRole(table.RolePrefix, chair.Name); chair.Name != "" || role != "discussion" {
 					t.Errorf("lead name %q and role %q; want no name and the role discussion", chair.Name, role)
 				}
-				if want := (shuttleengine.ModelKey{Module: "loom", Key: "discussion.model"}); chair.ModelKey != want {
+				if want := (shuttleengine.ModelKey{Module: "motif", Key: "discussion.model"}); chair.ModelKey != want {
 					t.Errorf("chair ModelKey = %+v; want %+v", chair.ModelKey, want)
 				}
 				for n, want := range discussionTableAdvisors[:advisors] {
 					advisor := table.Seats[n+1]
-					if wantKey := (shuttleengine.ModelKey{Module: "loom", Key: "discussion.advisors", Entry: want.Name}); advisor.ModelKey != wantKey {
+					if wantKey := (shuttleengine.ModelKey{Module: "motif", Key: "discussion.advisors", Entry: want.Name}); advisor.ModelKey != wantKey {
 						t.Errorf("advisor %q ModelKey = %+v; want %+v", want.Name, advisor.ModelKey, wantKey)
 					}
 					if advisor.Name != want.Name || advisor.Stencil != discussionAdvisorStencil || !slices.Equal(advisor.Outputs, []string{DiscussionAdvisorNotes(layout, want.Name)}) || advisor.ConfigRole != agentconfig.RoleDiscussionAdvisor || len(advisor.Skills) != 0 || advisor.Engine != "claude" || advisor.Model == "" || advisor.ForkSubagents {
@@ -485,7 +485,7 @@ func TestDiscussionTable(t *testing.T) {
 		}
 		tests := []struct {
 			name string
-			// fan is the loom.discussion.lenses value; empty takes the template's fan.
+			// fan is the motif.discussion.lenses value; empty takes the template's fan.
 			fan        string
 			lensesYAML string
 			// defaultYAML, when non-empty, is planted as the lenses.yaml of a temp board dir,

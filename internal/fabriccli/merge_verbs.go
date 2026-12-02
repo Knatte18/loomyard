@@ -14,6 +14,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
 	"github.com/Knatte18/loomyard/internal/weaverengine"
@@ -31,7 +32,7 @@ const (
 
 // websterInFlightWarnings returns the merge-in warning list for the worktree at l.
 // It names the active implementer's run, read through the advisory form of the implementer seam;
-// a seam refusal falls back to the `tapestry.implementer` setting and is logged,
+// a seam refusal falls back to the `jacquard.implementer` setting and is logged,
 // so a corrupt state never blocks the warning.
 // It is nil when no run is in flight.
 // An error from the in-flight check degrades to nil plus a logged warning, never a failure.
@@ -40,7 +41,7 @@ func websterInFlightWarnings(l *lymcwd.Location) []string {
 	implementer, _, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
 		AnchorRoot: l.AnchorPath(),
 		Setting: func() (string, error) {
-			value, err := lookup("tapestry", "implementer")
+			value, err := lookup(loomengine.JacquardModule, "implementer")
 			if err != nil {
 				return "", err
 			}

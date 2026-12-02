@@ -16,6 +16,7 @@ import (
 
 // prepareRunSettings returns the local-layer document of each module for a board task's run settings.
 // Each document lays the task's keys over the block its run profile holds for the task's recipe.
+// An old key name in either is moved in memory before any check, and nothing is written back.
 // The profile is the task's own, else that recipe's default from the run profiles under dirs;
 // with neither, the task's settings stand alone.
 // A refusal wraps battenshed.ErrInvalidRunSettings.
@@ -38,15 +39,26 @@ func prepareRunSettings(dirs configengine.Dirs, settings battenshed.RunSettings)
 			return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())
 		}
 	}
+	// The old names of the task's settings and the profile's block move in memory.
+	// An entry or profile an older build wrote still seeds its run under the new names.
+	// Nothing is written back.
+	taskSettings, _, err := configreg.MoveRunSettings(settings.Settings)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, err.Error())
+	}
 	var documents map[string][]byte
 	if name == "" {
-		documents, err = configreg.PrepareRunSettings(settings.Settings)
+		documents, err = configreg.PrepareRunSettings(taskSettings)
 	} else {
 		profile, lookupErr := profiles.Settings(name, recipe)
 		if lookupErr != nil {
 			return nil, fmt.Errorf("%w: %s", battenshed.ErrInvalidRunSettings, lookupErr.Error())
 		}
-		documents, err = configreg.LayerRunSettings(name, profile, settings.Settings)
+		profile, _, moveErr := configreg.MoveRunSettings(profile)
+		if moveErr != nil {
+			return nil, fmt.Errorf("%w: run profile %q: %s", battenshed.ErrInvalidRunSettings, name, moveErr.Error())
+		}
+		documents, err = configreg.LayerRunSettings(name, profile, taskSettings)
 	}
 	var refusal *configreg.RunSettingsError
 	if errors.As(err, &refusal) {

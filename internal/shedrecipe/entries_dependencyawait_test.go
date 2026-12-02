@@ -235,7 +235,7 @@ func TestDependencyAwaitEntry_RealignCap(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const setting = "tapestry.plan_ahead.realign_cap"
+	const setting = "jacquard.plan_ahead.realign_cap"
 	for _, tt := range []struct {
 		name    string
 		cfg     Config
@@ -245,7 +245,7 @@ func TestDependencyAwaitEntry_RealignCap(t *testing.T) {
 	}{
 		{name: "TheSettingsValue", cfg: Config{realignCapSettingKey: setting}, value: 8, want: 8},
 		{name: "NoSettingNamed", cfg: Config{}, wantErr: []string{`config key "realign_cap_setting" names no setting`, "way forward"}},
-		{name: "Zero", cfg: Config{realignCapSettingKey: setting}, value: 0, wantErr: []string{"tapestry.plan_ahead.realign_cap holds 0", `"lym config tapestry --set plan_ahead.realign_cap=<cards>"`}},
+		{name: "Zero", cfg: Config{realignCapSettingKey: setting}, value: 0, wantErr: []string{"jacquard.plan_ahead.realign_cap holds 0", `"lym config jacquard --set plan_ahead.realign_cap=<cards>"`}},
 		{name: "NotANumber", cfg: Config{realignCapSettingKey: setting}, value: "many", wantErr: []string{"holds many, want a whole number of cards"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

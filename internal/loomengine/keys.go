@@ -1,4 +1,4 @@
-// keys.go declares the dotted loom.yaml and tapestry.yaml key paths that readers and messages cite.
+// keys.go declares the dotted loom.yaml, jacquard.yaml and motif.yaml key paths that readers and messages cite.
 // Each path is built from its area and leaf constants, and a message names it in full.
 
 package loomengine
@@ -30,17 +30,31 @@ func DarnVerifyAttemptsName() string {
 	return configengine.KeyName("darn", "verify_attempts")
 }
 
-// FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml or tapestry.yaml key at path.
-// A path under the plan, parts or plan_ahead area belongs to tapestry, and every other path to loom.
+// JacquardModule is the config module whose YAML file holds the plan perch's keys.
+const JacquardModule = "jacquard"
+
+// MotifModule is the config module whose YAML file holds the discussion perch's keys.
+const MotifModule = "motif"
+
+// retiredTapestryModule is the name the jacquard module's keys went by before it replaced the tapestry module.
+// Only the jacquard module's cross-module move table names it.
+const retiredTapestryModule = "tapestry"
+
+// FullKeyName returns the full name, `<module>.<path>`, of the loom.yaml, jacquard.yaml or motif.yaml key at path.
+// A path under the plan, parts or plan_ahead area belongs to jacquard.
+// A path under discussion belongs to motif, and every other path to loom.
 func FullKeyName(path string) string {
 	module := loomModule
-	if area, _, _ := strings.Cut(path, "."); area == areaPlan || area == areaParts || area == areaPlanAhead {
-		module = tapestryModule
+	switch area, _, _ := strings.Cut(path, "."); area {
+	case areaPlan, areaParts, areaPlanAhead:
+		module = JacquardModule
+	case areaDiscussion:
+		module = MotifModule
 	}
 	return configengine.KeyName(module, path)
 }
 
-// The areas, each one mapping of loom.yaml or tapestry.yaml.
+// The areas, each one mapping of loom.yaml, jacquard.yaml or motif.yaml.
 const (
 	areaDiscussion = "discussion"
 	areaCode       = "code"
@@ -87,7 +101,7 @@ const (
 	leafRealignCap             = "realign_cap"
 )
 
-// The loom.yaml paths.
+// The loom.yaml paths, and the motif.yaml paths under the discussion area.
 const (
 	discussionModelKey               = areaDiscussion + "." + leafModel
 	discussionTimeoutMinKey          = areaDiscussion + "." + leafTimeoutMin
@@ -116,7 +130,7 @@ const (
 	subagentModelKey = "subagent_model"
 )
 
-// The tapestry.yaml paths.
+// The jacquard.yaml paths.
 const (
 	planModelKey            = areaPlan + "." + leafModel
 	planTimeoutMinKey       = areaPlan + "." + leafTimeoutMin
@@ -130,7 +144,7 @@ const (
 	partsChairKey           = areaParts + "." + leafChair
 	partsChairTimeoutMinKey = areaParts + "." + leafChairTimeoutMin
 
-	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the tapestry.yaml paths of the Ahead-Check row's settings.
+	// PlanAheadCheckModelKey and PlanAheadSnapshotWaitKey are the jacquard.yaml paths of the Ahead-Check row's settings.
 	// PlanAheadRealignCapKey is the path of the Dependency-Await row's setting.
 	// The recipe's rows name them, so their setting lookup and this module's load read the same keys.
 	PlanAheadCheckModelKey   = areaPlanAhead + "." + leafCheckModel

@@ -371,7 +371,7 @@ func parityLightweightWiringStatusSucceedsWhenRunRefuses(t *testing.T, h *hubfor
 	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o755); err != nil {
 		t.Fatalf("create the pair's config dir: %v", err)
 	}
-	if err := os.WriteFile(cfgPath, []byte("discussion: \"::not-a-valid-modelspec::\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("driver: \"::not-a-valid-modelspec::\"\n"), 0o644); err != nil {
 		t.Fatalf("write broken loom.yaml: %v", err)
 	}
 

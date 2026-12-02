@@ -90,7 +90,7 @@ func TestImplementerGuard(t *testing.T) {
 		{
 			name: "WeaverRowRefusesOverWebstersBegunBatches", this: weaverengine.ImplementerWeaver, setting: "weaver",
 			plant:       plantWebsterBegun,
-			wantRefusal: []string{"`lym webster reset --to start`", "`lym config tapestry --set implementer=webster`"},
+			wantRefusal: []string{"`lym webster reset --to start`", "`lym config jacquard --set implementer=webster`"},
 		},
 		{
 			name: "WeaverRowProceedsOnceWebstersRecordIsArchived", this: weaverengine.ImplementerWeaver, setting: "weaver",
@@ -102,7 +102,7 @@ func TestImplementerGuard(t *testing.T) {
 		{
 			name: "WebsterRowRefusesOverWeaversBegunBatches", this: weaverengine.ImplementerWebster, setting: "webster",
 			plant:       plantWeaverBegun,
-			wantRefusal: []string{"`lym weaver reset`", "`lym config tapestry --set implementer=weaver`"},
+			wantRefusal: []string{"`lym weaver reset`", "`lym config jacquard --set implementer=weaver`"},
 		},
 		{
 			name: "WebsterRowProceedsOnceWeaversRecordIsArchived", this: weaverengine.ImplementerWebster, setting: "webster",

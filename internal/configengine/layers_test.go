@@ -656,6 +656,8 @@ func TestValidateLocal(t *testing.T) {
 
 	moved := configengine.Spec{Name: "mod", Template: []byte(areaTemplate), MovedKeys: areaMoves()}
 
+	movedAway := configengine.Spec{Name: "loom", Template: []byte("name: x\n"), MovedAway: map[string]string{"discussion": "motif.discussion"}}
+
 	profiles := configengine.Spec{
 		Name:        "profiles",
 		Template:    []byte("profiles:\n  plain:\n    kind: identity\n  costed:\n    kind: cost\n    budget: 200\n"),
@@ -696,6 +698,7 @@ func TestValidateLocal(t *testing.T) {
 		{name: "longest retired key admits its none entry", spec: retired, doc: "old:\n  open:\n    a: 1\n"},
 		{name: "longest retired key refuses the guard remainder", spec: retired, doc: "old:\n  shut: 1\n", wantErr: "old"},
 		{name: "moved key", spec: moved, doc: "old_key: 2\n", wantErr: "mod.old_key", wantMore: []string{"mod.area.key", `"lym config reconcile --apply"`}},
+		{name: "a key another module took away names its new full name", spec: movedAway, doc: "discussion:\n  max_bounces: 1\n", wantErr: "motif.discussion.max_bounces", wantMore: []string{`lym config reconcile --apply`, `lym config motif --layer local`}},
 		{name: "a scalar under a key that became its own area", spec: moved, doc: "area: x\n", wantErr: "mod.area was moved to mod.area.model"},
 		{name: "a mapping under a key that became its own area", spec: moved, doc: "area:\n  key: 1\n"},
 		{name: "empty document", spec: layerSpec(), doc: ""},

@@ -126,7 +126,7 @@ func newAwaitFixture(t *testing.T) *awaitFixture {
 			fixture.realigns = append(fixture.realigns, request)
 			return fixture.proposal, nil
 		},
-		RealignCap: func() (int, string, error) { return fixture.cap, "tapestry.plan_ahead.realign_cap", nil },
+		RealignCap: func() (int, string, error) { return fixture.cap, "jacquard.plan_ahead.realign_cap", nil },
 		StuckCount: func(string) (int, error) { return fixture.stucks, nil },
 		RecordRealign: func(entries []RealignEntry) (string, error) {
 			if fixture.recordErr != nil {
@@ -626,7 +626,7 @@ func TestDependencyAwait_Call_Stucks(t *testing.T) {
 		{
 			name: "the re-align cap", row: NameDependencyAwait, phase: DependencyAwaitAfterPlan, record: ahead,
 			setup: func(f *awaitFixture) { f.proposal.Entries = threeCards },
-			want: []string{"/scratch/report.yaml", "changing 3 plan cards, over tapestry.plan_ahead.realign_cap of 2", "no entry is recorded",
+			want: []string{"/scratch/report.yaml", "changing 3 plan cards, over jacquard.plan_ahead.realign_cap of 2", "no entry is recorded",
 				`"lym loom decision add --amends-plan"`, `"lym loom resume"`, "Plan-Burler-Review", `"lym loom goto --to Plan-Write"`, "drops the report's proposals"},
 			check: func(t *testing.T, f *awaitFixture) {
 				record := f.record(t)

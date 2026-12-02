@@ -110,11 +110,21 @@ func TestEditOne(t *testing.T) {
 		wantOKModule string
 		// wantErr are substrings the JSON error envelope's error field must hold.
 		wantErr []string
+		// wantFile is the whole worktree file after the edit; empty skips the check.
+		wantFile string
 	}{
+		{
+			name:     "an editor save holding a moved-away key is refused, runs no sync and restores the file",
+			module:   "loom",
+			editor:   fakeEditor("discussion:\n  max_bounces: 1\n", nil),
+			wantCode: 1,
+			wantErr:  []string{"motif.discussion.max_bounces", "unchanged"},
+			wantFile: "# temp\n",
+		},
 		{
 			name:         "valid edit is synced and reported",
 			module:       "loom",
-			editor:       fakeEditor("discussion:\n  timeout_min: 1\n", nil),
+			editor:       fakeEditor("friction:\n  timeout_min: 1\n", nil),
 			wantCode:     0,
 			wantSynced:   true,
 			wantOut:      []string{"edited and synced"},
@@ -137,7 +147,7 @@ func TestEditOne(t *testing.T) {
 		{
 			name:       "failing sync is reported with its output",
 			module:     "loom",
-			editor:     fakeEditor("discussion:\n  timeout_min: 1\n", nil),
+			editor:     fakeEditor("friction:\n  timeout_min: 1\n", nil),
 			syncExit:   1,
 			syncOutput: "sync error: something went wrong",
 			wantCode:   1,
@@ -181,6 +191,11 @@ func TestEditOne(t *testing.T) {
 			for _, want := range tt.wantErr {
 				assertJSONErrContains(t, out.String(), want)
 			}
+			if tt.wantFile != "" {
+				if got, err := os.ReadFile(configengine.ConfigFile(baseDir, "loom")); err != nil || string(got) != tt.wantFile {
+					t.Errorf("worktree loom.yaml = %q, %v; want %q", got, err, tt.wantFile)
+				}
+			}
 		})
 	}
 }
@@ -212,6 +227,12 @@ func TestCommand_FromNonGitDirectory(t *testing.T) {
 			args:     []string{"bogus"},
 			wantCode: 1,
 			wantErr:  []string{"unknown subcommand", "bogus", `run "lym config" to list modules and verbs`},
+		},
+		{
+			name:     "a retired module name is refused naming the module that took it over",
+			args:     []string{"tapestry", "--set", "implementer=weaver"},
+			wantCode: 1,
+			wantErr:  []string{"jacquard", "lym config jacquard"},
 		},
 		{
 			name:     "menu rejects an argument before resolving any cwd",
@@ -445,7 +466,7 @@ func assertJSONOkContains(t *testing.T, output string, wantFields map[string]any
 func TestPrint(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const loomYAML = "discussion:\n  timeout_min: 60\n"
+	const loomYAML = "friction:\n  timeout_min: 60\n"
 	aggregateWants := []string{loomYAML[:len(loomYAML)-1]}
 	for _, name := range configreg.Names() {
 		aggregateWants = append(aggregateWants, "# "+name)
@@ -556,21 +577,21 @@ func TestDispatchSet(t *testing.T) {
 		},
 		{
 			name:      "set on a clean file syncs once and reports nothing preserved",
-			seed:      "discussion:\n  timeout_min: 480\n",
+			seed:      "friction:\n  timeout_min: 480\n",
 			args:      []string{"loom"},
-			setFlags:  []string{"discussion.timeout_min=60"},
+			setFlags:  []string{"friction.timeout_min=60"},
 			wantSyncs: 1,
 		},
 		{
 			name:      "orphan key in a sparse worktree file is kept and left to reconcile to report",
-			seed:      "discussion:\n  timeout_min: 480\nlegacy_key: keepme\n",
+			seed:      "friction:\n  timeout_min: 480\nlegacy_key: keepme\n",
 			args:      []string{"loom"},
-			setFlags:  []string{"discussion.timeout_min=60"},
+			setFlags:  []string{"friction.timeout_min=60"},
 			wantSyncs: 1,
 		},
 		{
 			name:     "unknown key never syncs",
-			seed:     "discussion:\n  timeout_min: 480\n",
+			seed:     "friction:\n  timeout_min: 480\n",
 			args:     []string{"loom"},
 			setFlags: []string{"bogus_key=x"},
 			wantCode: 1,
@@ -580,13 +601,13 @@ func TestDispatchSet(t *testing.T) {
 			name:      "print and set are mutually exclusive",
 			args:      []string{"loom"},
 			printOnly: true,
-			setFlags:  []string{"discussion.timeout_min=60"},
+			setFlags:  []string{"friction.timeout_min=60"},
 			wantCode:  1,
 			wantErr:   "mutually exclusive",
 		},
 		{
 			name:     "set with no module is refused",
-			setFlags: []string{"discussion.timeout_min=60"},
+			setFlags: []string{"friction.timeout_min=60"},
 			wantCode: 1,
 			wantErr:  "module required with --set",
 		},
@@ -599,15 +620,15 @@ func TestDispatchSet(t *testing.T) {
 		},
 		{
 			name:       "unset on a worktree file syncs once",
-			seed:       "discussion:\n  timeout_min: 480\n",
+			seed:       "friction:\n  timeout_min: 480\n",
 			args:       []string{"loom"},
-			unsetFlags: []string{"discussion.timeout_min"},
+			unsetFlags: []string{"friction.timeout_min"},
 			wantSyncs:  1,
 			wantGone:   "timeout_min",
 		},
 		{
 			name:     "set of a moved key is refused naming the set of its new path",
-			seed:     "discussion:\n  timeout_min: 480\n",
+			seed:     "friction:\n  timeout_min: 480\n",
 			args:     []string{"loom"},
 			setFlags: []string{"code_max_bounces=2"},
 			wantCode: 1,
@@ -615,21 +636,21 @@ func TestDispatchSet(t *testing.T) {
 		},
 		{
 			name:       "unset removes a moved key from the file that holds it",
-			seed:       "discussion:\n  timeout_min: 480\ncode_max_bounces: 2\n",
+			seed:       "friction:\n  timeout_min: 480\ncode_max_bounces: 2\n",
 			args:       []string{"loom"},
 			unsetFlags: []string{"code_max_bounces"},
 			wantGone:   "code_",
 		},
 		{
 			name:       "one unset removes every old key of a file holding two",
-			seed:       "discussion:\n  timeout_min: 480\ncode_max_bounces: 2\ncode_judge: opus\n",
+			seed:       "friction:\n  timeout_min: 480\ncode_max_bounces: 2\ncode_judge: opus\n",
 			args:       []string{"loom"},
 			unsetFlags: []string{"code_max_bounces", "code_judge"},
 			wantGone:   "code_",
 		},
 		{
 			name:       "unset with no module is refused",
-			unsetFlags: []string{"discussion.timeout_min"},
+			unsetFlags: []string{"friction.timeout_min"},
 			wantCode:   1,
 			wantErr:    "module required with --unset",
 		},
@@ -637,15 +658,15 @@ func TestDispatchSet(t *testing.T) {
 			name:       "unset of a key the worktree file does not hold is refused",
 			seed:       "# no units\n",
 			args:       []string{"loom"},
-			unsetFlags: []string{"discussion.timeout_min"},
+			unsetFlags: []string{"friction.timeout_min"},
 			wantCode:   1,
-			wantErr:    "no key discussion.timeout_min",
+			wantErr:    "no key friction.timeout_min",
 		},
 		{
 			name:       "set and unset are mutually exclusive",
 			args:       []string{"loom"},
-			setFlags:   []string{"discussion.timeout_min=60"},
-			unsetFlags: []string{"discussion.timeout_min"},
+			setFlags:   []string{"friction.timeout_min=60"},
+			unsetFlags: []string{"friction.timeout_min"},
 			wantCode:   1,
 			wantErr:    "--set and --unset are mutually exclusive",
 		},
@@ -653,7 +674,7 @@ func TestDispatchSet(t *testing.T) {
 			name:       "print and unset are mutually exclusive",
 			args:       []string{"loom"},
 			printOnly:  true,
-			unsetFlags: []string{"discussion.timeout_min"},
+			unsetFlags: []string{"friction.timeout_min"},
 			wantCode:   1,
 			wantErr:    "--print and --unset are mutually exclusive",
 		},
@@ -669,6 +690,11 @@ func TestDispatchSet(t *testing.T) {
 			}
 			if tt.seed != "" {
 				seedModuleConfig(t, baseDir, module, tt.seed)
+			}
+			if module == "loom" && tt.seed != "" {
+				// loom's load reads motif.yaml for the discussion keys.
+				motifTemplate, _ := configreg.Template("motif")
+				seedModuleConfig(t, baseDir, "motif", motifTemplate())
 			}
 
 			// A board dir marks the worktree as a hub, and a hub keeps its fabric sync.
@@ -1195,6 +1221,21 @@ func TestDispatchHubWideBoard(t *testing.T) {
 			},
 		},
 		{
+			name:   "loom editor save at the default layer holding a moved-away key is refused and the staging copy kept",
+			module: "loom",
+			seed:   loomRival,
+			layer:  "default",
+			editor: func(fx hubFixture) configengine.EditorFunc {
+				return fakeEditor("discussion: {max_bounces: 1}\n", nil)
+			},
+			wantCode:    1,
+			wantCommits: 1,
+			check: func(t *testing.T, fx hubFixture, hubFile, out string) {
+				assertSaveRefused(t, fx, "loom", hubFile, out, loomRival, "discussion: {max_bounces: 1}\n",
+					[]string{"motif.discussion.max_bounces"}, nil)
+			},
+		},
+		{
 			name:   "darn editor save emptying tree_scope is written",
 			module: "darn",
 			seed:   darnSeeded,
@@ -1261,6 +1302,11 @@ func TestDispatchHubWideBoard(t *testing.T) {
 			}
 			if !row.absent {
 				seedModuleConfig(t, fx.board, module, seed)
+			}
+			if module == "loom" {
+				// loom's load reads motif.yaml for the discussion keys, so the hub holds one.
+				motifTemplate, _ := configreg.Template("motif")
+				seedModuleConfig(t, fx.board, "motif", motifTemplate())
 			}
 			edit := makeNeverCalledEditor(t)
 			if row.editor != nil {
@@ -1356,7 +1402,7 @@ func TestDispatchSetProfiles(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	const seeded = "# operator notes\nlight:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\n"
+	const seeded = "# operator notes\nlight:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n"
 	rows := []struct {
 		name string
 		// absent leaves the hub file unwritten instead of seeded.
@@ -1379,7 +1425,7 @@ func TestDispatchSetProfiles(t *testing.T) {
 		{
 			name:     "a new profile is added beside the existing one",
 			setFlag:  `broad={"loom":{"loom":{"code":{"max_bounces":2}}}}`,
-			wantFile: "# operator notes\nlight:\n    tapestry:\n        tapestry: {plan: {max_bounces: 1}}\nbroad:\n    loom: {loom: {code: {max_bounces: 2}}}\n",
+			wantFile: "# operator notes\nlight:\n    tapestry:\n        jacquard: {plan: {max_bounces: 1}}\nbroad:\n    loom: {loom: {code: {max_bounces: 2}}}\n",
 		},
 		{
 			name:     "an existing profile is replaced whole",
@@ -1415,8 +1461,15 @@ func TestDispatchSetProfiles(t *testing.T) {
 		},
 		{
 			name:     "a dotted key changes one value and keeps the rest of the profile",
-			setFlag:  `light.tapestry.tapestry.plan.max_bounces=2`,
-			wantFile: "# operator notes\nlight:\n    tapestry:\n        tapestry: {plan: {max_bounces: 2}}\n",
+			setFlag:  `light.tapestry.jacquard.plan.max_bounces=2`,
+			wantFile: "# operator notes\nlight:\n    tapestry:\n        jacquard: {plan: {max_bounces: 2}}\n",
+		},
+		{
+			name:     "a dotted key naming an old cross-module module is refused with the new key and the file restored",
+			setFlag:  `light.tapestry.tapestry.implementer=weaver`,
+			wantCode: 1,
+			wantFile: seeded,
+			wantErr:  "jacquard.implementer",
 		},
 		{
 			name:     "a dotted key leaving the profile in a wrong shape is refused and the file restored",
@@ -1474,7 +1527,7 @@ func TestDispatchLayers(t *testing.T) {
 	t.Parallel()
 
 	loomTemplate, _ := configreg.Template("loom")
-	tapestryTemplateFunc, _ := configreg.Template("tapestry")
+	tapestryTemplateFunc, _ := configreg.Template("jacquard")
 	// tapestryTemplate is the tapestry board file.
 	// loomBoard is the loom board file that tapestry's load reads for the run-wide review keys.
 	tapestryTemplate, loomBoard := tapestryTemplateFunc(), loomTemplate()
@@ -1605,60 +1658,60 @@ func TestDispatchLayers(t *testing.T) {
 			},
 		},
 		{
-			name: "local layer refuses a value the loader rejects naming the key and leaves no file", module: "tapestry", layer: "local",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "tapestry.plan.model"`,
+			name: "local layer refuses a value the loader rejects naming the key and leaves no file", module: "jacquard", layer: "local",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				if _, err := os.Stat(configengine.LocalFile(fx.worktree, "tapestry")); !os.IsNotExist(err) {
-					t.Errorf("local tapestry.yaml exists after a refused value; stat err = %v", err)
+				if _, err := os.Stat(configengine.LocalFile(fx.worktree, "jacquard")); !os.IsNotExist(err) {
+					t.Errorf("local jacquard.yaml exists after a refused value; stat err = %v", err)
 				}
 			},
 		},
 		{
-			name: "local layer refusing a value puts the present file back", module: "tapestry", layer: "local",
-			setFlags: []string{"plan.model=opus[medium] x"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  timeout_min: 5\n", wantCode: 1, wantErr: `config key "tapestry.plan.model"`,
+			name: "local layer refusing a value puts the present file back", module: "jacquard", layer: "local",
+			setFlags: []string{"plan.model=opus[medium] x"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  timeout_min: 5\n", wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "tapestry"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
 				if err != nil || string(data) != "plan:\n  timeout_min: 5\n" {
-					t.Errorf("local tapestry.yaml = %q, %v; want the file as seeded", data, err)
+					t.Errorf("local jacquard.yaml = %q, %v; want the file as seeded", data, err)
 				}
 			},
 		},
 		{
-			name: "local layer still writes a per-round list the loader takes", module: "tapestry", layer: "local",
+			name: "local layer still writes a per-round list the loader takes", module: "jacquard", layer: "local",
 			setFlags: []string{`plan.reviewer_model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "tapestry"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
 				if err != nil || !strings.Contains(string(data), "reviewer_model: [\"opus[medium]\", \"sonnet[high]\"]\n") {
-					t.Errorf("local tapestry.yaml = %q, %v; want plan.reviewer_model as a list", data, err)
+					t.Errorf("local jacquard.yaml = %q, %v; want plan.reviewer_model as a list", data, err)
 				}
 			},
 		},
 		{
-			name: "a write onto a stack already failing to load the same way still goes through", module: "tapestry", layer: "local",
+			name: "a write onto a stack already failing to load the same way still goes through", module: "jacquard", layer: "local",
 			setFlags: []string{"plan.timeout_min=2"}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, seedLocal: "plan:\n  model: opus[medium] x\n",
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "tapestry"))
+				data, err := os.ReadFile(configengine.LocalFile(fx.worktree, "jacquard"))
 				if err != nil || !strings.Contains(string(data), "timeout_min: 2") {
-					t.Errorf("local tapestry.yaml = %q, %v; want plan.timeout_min: 2", data, err)
+					t.Errorf("local jacquard.yaml = %q, %v; want plan.timeout_min: 2", data, err)
 				}
 			},
 		},
 		{
-			name: "worktree layer refuses a value the loader rejects and never syncs", module: "tapestry",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "tapestry.plan.model"`,
+			name: "worktree layer refuses a value the loader rejects and never syncs", module: "jacquard",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				if _, err := os.Stat(configengine.ConfigFile(fx.worktree, "tapestry")); !os.IsNotExist(err) {
-					t.Errorf("worktree tapestry.yaml exists after a refused value; stat err = %v", err)
+				if _, err := os.Stat(configengine.ConfigFile(fx.worktree, "jacquard")); !os.IsNotExist(err) {
+					t.Errorf("worktree jacquard.yaml exists after a refused value; stat err = %v", err)
 				}
 			},
 		},
 		{
-			name: "default layer refuses a value the loader rejects and leaves the board file as it was", module: "tapestry", layer: "default",
-			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "tapestry.plan.model"`, wantCommits: 1,
+			name: "default layer refuses a value the loader rejects and leaves the board file as it was", module: "jacquard", layer: "default",
+			setFlags: []string{`plan.model=["opus[medium]", "sonnet[high]"]`}, seedBoard: tapestryTemplate, seedLoomBoard: loomBoard, wantCode: 1, wantErr: `config key "jacquard.plan.model"`, wantCommits: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
-				data, _ := os.ReadFile(configengine.ConfigFile(fx.board, "tapestry"))
+				data, _ := os.ReadFile(configengine.ConfigFile(fx.board, "jacquard"))
 				if string(data) != tapestryTemplate {
-					t.Errorf("board tapestry.yaml changed by a refused value")
+					t.Errorf("board jacquard.yaml changed by a refused value")
 				}
 			},
 		},
@@ -2043,10 +2096,10 @@ func TestDispatchLayers(t *testing.T) {
 		},
 		{
 			name: "no terminal still sets", module: "loom", noTerminal: true,
-			setFlags: []string{"discussion.timeout_min=60"}, wantSyncs: 1,
+			setFlags: []string{"friction.timeout_min=60"}, wantSyncs: 1,
 			check: func(t *testing.T, fx hubFixture, out string) {
 				data, err := os.ReadFile(configengine.ConfigFile(fx.worktree, "loom"))
-				if err != nil || string(data) != "discussion:\n    timeout_min: 60\n" {
+				if err != nil || string(data) != "friction:\n    timeout_min: 60\n" {
 					t.Errorf("worktree loom.yaml = %q, %v; want the value written", data, err)
 				}
 			},
@@ -2136,7 +2189,7 @@ func TestPrintResolved(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(localFile), 0o755); err != nil {
 			t.Fatalf("mkdir local dir: %v", err)
 		}
-		if err := os.WriteFile(localFile, []byte("discussion: {timeout_min: 7}\n"), 0o644); err != nil {
+		if err := os.WriteFile(localFile, []byte("friction: {timeout_min: 7}\n"), 0o644); err != nil {
 			t.Fatalf("write local file: %v", err)
 		}
 
@@ -2153,14 +2206,14 @@ func TestPrintResolved(t *testing.T) {
 			t.Errorf("output holds no default-layer unit; output:\n%s", out.String())
 		}
 
-		tapestryTemplate, _ := configreg.Template("tapestry")
-		seedModuleConfig(t, fx.board, "tapestry", tapestryTemplate())
+		tapestryTemplate, _ := configreg.Template("jacquard")
+		seedModuleConfig(t, fx.board, "jacquard", tapestryTemplate())
 		out.Reset()
-		if code := printResolved(configDirs{worktree: fx.worktree, board: fx.board}, &out, "tapestry"); code != 0 {
-			t.Fatalf("printResolved(tapestry) = %d; output: %s", code, out.String())
+		if code := printResolved(configDirs{worktree: fx.worktree, board: fx.board}, &out, "jacquard"); code != 0 {
+			t.Fatalf("printResolved(jacquard) = %d; output: %s", code, out.String())
 		}
 		if !strings.Contains(out.String(), "chair_timeout_min:") {
-			t.Errorf("tapestry listing missing parts.chair_timeout_min; output:\n%s", out.String())
+			t.Errorf("jacquard listing missing parts.chair_timeout_min; output:\n%s", out.String())
 		}
 	})
 

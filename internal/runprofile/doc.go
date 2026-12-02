@@ -33,7 +33,7 @@
 // A default for either recipe naming a profile left with no block for it would then keep the file from loading.
 // A one-time reinterpretation per recipe drops that default.
 // Each profile holding a `tapestry` block also holds a `jacquard` block.
-// The two hold the same settings, except that the jacquard block holds no `loom.discussion`.
+// The two hold the same settings, except that the jacquard block holds no `motif` module and no `loom.discussion`.
 // The reason is that a jacquard run holds tapestry's rows after Discussion.
 // The reconcile would give a starting profile the template's jacquard block whatever the hub tuned in its tapestry block.
 // A one-time reinterpretation therefore sets each profile's jacquard block from its tapestry block.
@@ -43,7 +43,8 @@
 // A round count of 0 turns a perch off, since its Bouncer then settles approved with no review round.
 // A darn run has no Discussion or Plan review,
 // so its Code-Review reviewer also judges whether the run did what the entry asks.
-// The tapestry recipe's plan perch keys are set under the `tapestry` module, not under `loom`.
+// The tapestry recipe's plan perch keys are set under the `jacquard` module,
+// and its Discussion perch keys under `motif`, not under `loom`.
 //
 // The module is hub-wide and seed-only.
 // The hub reconcile seeds an absent file with the template's entries.

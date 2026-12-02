@@ -51,6 +51,13 @@
 // Each walked worktree's own beam.yaml has such a value renamed too, on every walk, committed with its reconcile;
 // the mail and the pair call treat those lines as moves.
 //
+// Keys that move between modules take the same path.
+// The pass that moves them can create, rewrite or remove a file of a module no longer registered.
+// A failed step's snapshot therefore covers two files of every module that a registered module's moves name.
+// Those are the module's config file and its local override file.
+// A restore then puts back a file the pass emptied and removes one it created.
+// A commit lists each file once, though the pass and the owning module's own turn may both report it.
+//
 // # Reinterpretations
 //
 // A binary that changes what a base-file value means registers a configreg.Reinterpretation.

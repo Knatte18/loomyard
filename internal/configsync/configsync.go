@@ -15,6 +15,7 @@
 // A retired key is such a key like any other.
 // An old key a module's move table names is moved to its new path before any merge, prune or strip.
 // That holds for every file a reconcile reads, bar a seed-only module's.
+// A cross-module table moves keys first of all, from one module's file into another's, ahead of every module's own move.
 // Every prune, reconcile and template-equal drop judges a file against its base layer's effective template.
 // That is the module's template with the overlay its selector names laid over it.
 // Reconcile failures are *FileError values naming the file that failed.
@@ -147,6 +148,10 @@ type HubWideOptions struct {
 	PruneUnknown bool
 	// SeedDefaults seeds a per-worktree module's absent repo default; false leaves an absent default absent.
 	SeedDefaults bool
+	// RemoveRetiredStubs removes a hub base file of a retired module that holds no key.
+	// A stub already there and a file the cross-module move empties alike go, and each is reported as one applied removal.
+	// Without it such a file is left as a comment-only stub.
+	RemoveRetiredStubs bool
 }
 
 // FileError is a reconcile failure for one module, naming the config file it is about.
@@ -220,18 +225,39 @@ func primeSeedError(m configreg.Module, primeBaseDir string, err error) error {
 // standalone, an absent worktree file materializes the template verbatim.
 // A hub-wide module has no worktree file, so only its local file is reconciled.
 // A file emptied by a prune is deleted.
+// The keys that a registered module's cross-module table takes from another module's worktree and local files move first,
+// and their results lead the returned slice.
 // When opts.Apply is false, files are never written or removed.
 func ReconcileAll(baseDir, boardDir string, opts Options) ([]Result, error) {
 	var results []Result
 	dirs := configengine.Dirs{Anchor: baseDir, Board: boardDir}
+	pending := pendingFiles{}
+	layers := []crossLayer{
+		{
+			Layer: configengine.LayerWorktree,
+			Path:  func(module string) string { return configengine.ConfigFile(baseDir, module) },
+			Base:  boardDir == "",
+		},
+		{
+			Layer: configengine.LayerLocal,
+			Path:  func(module string) string { return configengine.LocalFile(baseDir, module) },
+		},
+	}
+	for _, layer := range layers {
+		crossResults, err := moveAcrossModules(layer, opts.Apply, pending)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, crossResults...)
+	}
 	for _, m := range configreg.Modules() {
 		if !m.HubWide {
 			var result Result
 			var err error
 			if boardDir == "" {
-				result, err = reconcileBaseWorktreeFile(m, baseDir, opts.Apply)
+				result, err = reconcileBaseWorktreeFile(m, baseDir, opts.Apply, pending)
 			} else {
-				result, _, err = reconcileSparseFile(m, dirs, configengine.ConfigFile(baseDir, m.Name), configengine.LayerWorktree, opts.Apply, opts.PruneUnknown)
+				result, _, err = reconcileSparseFile(m, dirs, configengine.ConfigFile(baseDir, m.Name), configengine.LayerWorktree, opts.Apply, opts.PruneUnknown, pending)
 			}
 			if err != nil {
 				return nil, err
@@ -239,7 +265,7 @@ func ReconcileAll(baseDir, boardDir string, opts Options) ([]Result, error) {
 			results = append(results, result)
 		}
 
-		localResult, present, err := reconcileSparseFile(m, dirs, configengine.LocalFile(baseDir, m.Name), configengine.LayerLocal, opts.Apply, true)
+		localResult, present, err := reconcileSparseFile(m, dirs, configengine.LocalFile(baseDir, m.Name), configengine.LayerLocal, opts.Apply, true, pending)
 		if err != nil {
 			return nil, err
 		}
@@ -282,10 +308,11 @@ func moveOldKeys(m configreg.Module, file string, document []byte) ([]byte, []st
 // That file is the base layer of a standalone stack.
 // Its old keys are moved first.
 // A seed-only module's present file is reported untouched and an absent one materializes the template verbatim.
-func reconcileBaseWorktreeFile(m configreg.Module, baseDir string, apply bool) (Result, error) {
+// The file is read through pending, so it is judged as the cross-module move leaves it.
+func reconcileBaseWorktreeFile(m configreg.Module, baseDir string, apply bool, pending pendingFiles) (Result, error) {
 	cfgPath := configengine.ConfigFile(baseDir, m.Name)
 
-	existing, err := os.ReadFile(cfgPath)
+	existing, err := pending.read(cfgPath)
 	fileAbsent := os.IsNotExist(err)
 	if err != nil && !fileAbsent {
 		return Result{}, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("read config for %s: %w", m.Name, err)}
@@ -351,9 +378,10 @@ func reconcileBaseWorktreeFile(m configreg.Module, baseDir string, apply bool) (
 // An absent file stays absent and reports present false.
 // A seed-only module's present file is untouched.
 // A file emptied by a prune is deleted and reported applied.
-func reconcileSparseFile(m configreg.Module, dirs configengine.Dirs, path string, layer configengine.Layer, apply, pruneUnknown bool) (result Result, present bool, err error) {
+// The file is read through pending, so it is judged as the cross-module move leaves it.
+func reconcileSparseFile(m configreg.Module, dirs configengine.Dirs, path string, layer configengine.Layer, apply, pruneUnknown bool, pending pendingFiles) (result Result, present bool, err error) {
 	result = Result{Module: m.Name, Layer: layer}
-	original, err := os.ReadFile(path)
+	original, err := pending.read(path)
 	if os.IsNotExist(err) {
 		return result, false, nil
 	}
@@ -499,14 +527,27 @@ func primeConfig(primeBaseDir, module string) []byte {
 // A seed from the prime's copy leaves out every key the module's DefaultDenied names.
 // Without opts.SeedDefaults it stays absent.
 // A file the prune leaves with no unit is written as the header-only base, never deleted.
+// The keys that a registered module's cross-module table takes from another module's file move first of all.
+// That holds whatever opts.SeedDefaults says, and their results lead the returned slice.
+// The old file stays as a comment-only stub when a retired module's, and goes under opts.RemoveRetiredStubs.
 // When opts.Apply is false, nothing is written or removed.
 func ReconcileHubWideAt(boardDir, primeBaseDir string, opts HubWideOptions) ([]Result, error) {
-	var results []Result
+	pending := pendingFiles{}
+	hubBase := crossLayer{
+		Layer:              configengine.LayerDefault,
+		Path:               func(module string) string { return configengine.ConfigFile(boardDir, module) },
+		Base:               true,
+		RemoveRetiredStubs: opts.RemoveRetiredStubs,
+	}
+	results, err := moveAcrossModules(hubBase, opts.Apply, pending)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, m := range configreg.Modules() {
 		cfgPath := configengine.ConfigFile(boardDir, m.Name)
 
-		existing, err := os.ReadFile(cfgPath)
+		existing, err := pending.read(cfgPath)
 		fileAbsent := os.IsNotExist(err)
 		if err != nil && !fileAbsent {
 			return nil, &FileError{Module: m.Name, Path: cfgPath, Err: fmt.Errorf("read config for %s: %w", m.Name, err)}

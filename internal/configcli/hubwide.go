@@ -28,6 +28,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/output"
+	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
 
 // configDirs holds what a config verb addresses:
@@ -198,7 +199,7 @@ func reconcileDefaultLayer(l *lymcwd.Location, out io.Writer, apply bool, guard 
 			primeAnchor = w.Anchor
 		}
 	}
-	opts := configsync.HubWideOptions{SeedDefaults: true, PruneUnknown: true}
+	opts := configsync.HubWideOptions{SeedDefaults: true, PruneUnknown: true, RemoveRetiredStubs: true}
 
 	if !apply {
 		results, err := configsync.ReconcileHubWideAt(board, primeAnchor, opts)
@@ -375,6 +376,29 @@ func refuseDefaultDeniedEdit(module configreg.Module, before, after []byte) erro
 	return nil
 }
 
+// refuseMovedAwayEdit refuses an editor save holding a key the spec's MovedAway names.
+// The refusal names the first such key, in path order, and the new full key, and gives the new module as its way forward.
+// A spec with no MovedAway passes every document.
+// So does a document that does not parse, which the strict load that follows refuses.
+func refuseMovedAwayEdit(spec configengine.Spec, saved []byte) error {
+	if len(spec.MovedAway) == 0 {
+		return nil
+	}
+	paths, err := yamlengine.LeafPaths(saved, nil, false)
+	if err != nil {
+		return nil
+	}
+	for _, path := range paths {
+		newName, moved := configengine.MovedAwayName(spec, path)
+		if !moved {
+			continue
+		}
+		newModule, _, _ := strings.Cut(newName, ".")
+		return fmt.Errorf("key %s was moved to %s; way forward: set it with \"lym config %s\"", configengine.KeyName(spec.Name, path), newName, newModule)
+	}
+	return nil
+}
+
 // validateHubFile loads module's board file strictly, alone, so a malformed edit never reaches the Bolt checkout.
 func validateHubFile(boardDir string, module configreg.Module) error {
 	_, err := configengine.Load(configengine.Dirs{Board: boardDir}, module.Spec())
@@ -387,7 +411,7 @@ func validateHubFile(boardDir string, module configreg.Module) error {
 // A module with a hub check in hubgeom.HubConfigChecks is checked against the places of the hub that check reads.
 func checkHubModule(dirs configDirs, module configreg.Module) error {
 	boardDirs := configengine.Dirs{Board: dirs.board}
-	if err := module.CheckLoad(boardDirs); err != nil {
+	if err := checkModuleWrite(module, boardDirs); err != nil {
 		return err
 	}
 	if check, held := hubgeom.HubConfigChecks()[module.Name]; held {
@@ -527,6 +551,9 @@ func copyStagedToHub(path, staging string, base []byte, template string, dirs co
 	}
 	if err := refuseDefaultDeniedEdit(module, current, staged); err != nil {
 		return err
+	}
+	if err := refuseMovedAwayEdit(module.Spec(), staged); err != nil {
+		return fmt.Errorf("%w: %w", errHubFileLoad, err)
 	}
 	before := checkHubModule(dirs, module)
 	if err := fsx.AtomicWriteBytes(path, staged); err != nil {

@@ -122,7 +122,8 @@ func newParityFixture(t *testing.T) parityFixture {
 		configengine.ConfigFile(board, "landing"):               landingshed.ConfigTemplate(),
 		configengine.ConfigFile(board, "drift"):                 driftengine.ConfigTemplate(),
 		configengine.ConfigFile(board, "loom"):                  loomengine.ConfigTemplate(),
-		configengine.ConfigFile(board, "tapestry"):              loomengine.TapestryConfigTemplate(),
+		configengine.ConfigFile(board, "motif"):                 loomengine.MotifConfigTemplate(),
+		configengine.ConfigFile(board, "jacquard"):              loomengine.TapestryConfigTemplate(),
 	}
 	for path, content := range files {
 		writeFixtureFile(t, path, content)

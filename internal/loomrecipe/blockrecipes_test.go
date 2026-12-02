@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/loomshed"
@@ -17,6 +18,51 @@ import (
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// withCurrentSettingNames returns row with every setting reference of its config and entry gate renamed.
+// Each takes the name of the module that owns it now.
+// The pre-block fixture names tapestry.* and loom.discussion.*, which jacquard and motif replaced.
+func withCurrentSettingNames(row shedbuild.Row) shedbuild.Row {
+	row.Config = renameSettingRefs(row.Config).(map[string]any)
+	if len(row.EntryGate) > 0 {
+		gate := make(shedbuild.EntryChecks, len(row.EntryGate))
+		for i, check := range row.EntryGate {
+			gate[i] = renameSettingRefs(check).(string)
+		}
+		row.EntryGate = gate
+	}
+	return row
+}
+
+// renameSettingRefs returns value with each string that begins with an old module prefix renamed, through maps and lists.
+func renameSettingRefs(value any) any {
+	switch typed := value.(type) {
+	case string:
+		if rest, ok := strings.CutPrefix(typed, "tapestry."); ok {
+			return "jacquard." + rest
+		}
+		if rest, ok := strings.CutPrefix(typed, "loom.discussion."); ok {
+			return "motif.discussion." + rest
+		}
+		return typed
+	case map[string]any:
+		if typed == nil {
+			return typed
+		}
+		renamed := make(map[string]any, len(typed))
+		for key, entry := range typed {
+			renamed[key] = renameSettingRefs(entry)
+		}
+		return renamed
+	case []any:
+		renamed := make([]any, len(typed))
+		for i, entry := range typed {
+			renamed[i] = renameSettingRefs(entry)
+		}
+		return renamed
+	}
+	return value
+}
 
 // tapestryBeforeMotifFile names the testdata file holding the tapestry recipe rows that precede its blocks.
 const tapestryBeforeMotifFile = "tapestry-rows-before-motif.yaml"
@@ -41,6 +87,9 @@ func TestTapestryBlocks(t *testing.T) {
 	before, err := shedbuild.Parse(source)
 	if err != nil {
 		t.Fatalf("shedbuild.Parse(%s) = _, %v; want nil", tapestryBeforeMotifFile, err)
+	}
+	for i := range before.Producers {
+		before.Producers[i] = withCurrentSettingNames(before.Producers[i])
 	}
 	expanded, err := parseEmbeddedRecipe(shedrun.RecipeTapestry)
 	if err != nil {
@@ -78,7 +127,7 @@ func TestTapestryBlocks(t *testing.T) {
 					jacquardRows = append(jacquardRows, shedbuild.Row{
 						Name: loomshed.NameDependencyAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftAwait,
 						OnReroute: loomshed.NamePlanBurlerReview, BlockPath: loomshed.NameJacquard,
-						Config: map[string]any{"phase": "after-plan", "realign_cap_setting": "tapestry.plan_ahead.realign_cap"},
+						Config: map[string]any{"phase": "after-plan", "realign_cap_setting": "jacquard.plan_ahead.realign_cap"},
 					})
 				}
 				jacquardRows = append(jacquardRows, row)
@@ -97,9 +146,9 @@ func TestTapestryBlocks(t *testing.T) {
 			preflight,
 			shedbuild.Row{Name: loomshed.NameRecordSeed, Engine: shedrecipe.LoomSeedEngine, OnDone: loomshed.NameAheadCheck, BlockPath: loomshed.NameJacquard},
 			shedbuild.Row{Name: loomshed.NameAheadCheck, Engine: "AheadCheck", OnDone: loomshed.NameAheadAwait, BlockPath: loomshed.NameJacquard, Config: map[string]any{
-				"model_setting":          "tapestry.plan_ahead.check_model",
-				"fallback_model_setting": "tapestry.plan.reviewer_model",
-				"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
+				"model_setting":          "jacquard.plan_ahead.check_model",
+				"fallback_model_setting": "jacquard.plan.reviewer_model",
+				"snapshot_wait_setting":  "jacquard.plan_ahead.snapshot_wait_min",
 			}},
 			shedbuild.Row{Name: loomshed.NameAheadAwait, Engine: "DependencyAwait", OnDone: loomshed.NameDriftBaseline, BlockPath: loomshed.NameJacquard, Config: map[string]any{
 				"phase": "before-plan",

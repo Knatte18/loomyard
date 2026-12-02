@@ -108,7 +108,8 @@ func parentReviewTimeout(cfg Config, perch Perch) (string, time.Duration) {
 
 // CapParentReviewWait returns the time from a parent-review ask of perch's review round to its deadline.
 // The wait is capped so the chair keeps room to consolidate before its own timeout.
-// The uncapped wait is the perch's own, loom.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
+// The uncapped wait is the perch's own timeout key.
+// That is motif.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
 // The room is the chair's timeout less startAllowance, one awaitCap and ParentConsolidationMargin.
 // The chair's timeout is loom.review.timeout_min, or runTimeout, shuttle.run_timeout_min, when that key is 0.
 // startAllowance is what shuttle grants a launch and its start retries; awaitCap is the chair's keep-warm cap.
@@ -123,7 +124,8 @@ func CapParentReviewWait(cfg Config, perch Perch, runTimeout, startAllowance, aw
 // CapParentJudgeWait returns the time from a parent-review ask made for perch's Bouncer judge to its deadline.
 // The judge waits for the parent inside its own session, which shuttle bounds by runTimeout, shuttle.run_timeout_min.
 // The wait is capped so the judge keeps room to finish before that timeout.
-// The uncapped wait is the perch's own, loom.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
+// The uncapped wait is the perch's own timeout key.
+// That is motif.discussion.review_parent_timeout_min or loom.code.review_parent_timeout_min.
 // The room is runTimeout less startAllowance, one awaitCap and ParentConsolidationMargin.
 // A capped wait logs one Warn naming the perch's timeout key and shuttle.run_timeout_min.
 // A room of zero or less returns a zero wait and a non-empty reason naming both keys, and logs a Warn:
@@ -165,18 +167,27 @@ type segmentModelSource struct {
 
 // loomSegmentModelSource returns the model lists of the review segment named segment.
 // They are held by reviewer_model and fixer_model of the segment's area.
-// The plan segment's keys live in tapestry.yaml; every other segment's live in loom.yaml.
+// The plan segment's keys live in jacquard.yaml and the discussion segment's in motif.yaml.
+// Every other segment's keys live in loom.yaml.
 func loomSegmentModelSource(segment string, review, fix burlerengine.ModelSpecList) segmentModelSource {
-	module := loomModule
-	if Perch(segment) == PerchPlan {
-		module = tapestryModule
-	}
+	module := segmentModule(segment)
 	return segmentModelSource{
 		reviewKey: shuttleengine.ModelKey{Module: module, Key: segmentKey(segment, leafReviewerModel)},
 		fixKey:    shuttleengine.ModelKey{Module: module, Key: segmentKey(segment, leafFixerModel)},
 		review:    review,
 		fix:       fix,
 	}
+}
+
+// segmentModule returns the config module that holds the keys of the review segment named segment.
+func segmentModule(segment string) string {
+	switch Perch(segment) {
+	case PerchPlan:
+		return JacquardModule
+	case PerchDiscussion:
+		return MotifModule
+	}
+	return loomModule
 }
 
 // sharedSegmentKeys names loom.yaml's shared reviewer and fixer model keys.
@@ -333,11 +344,7 @@ func ResolveReview(cfg Config, reg modelspec.Registry) (ReviewSettings, error) {
 // It pairs the resolved choices with the segment's assistant fan list and the keys both came from.
 // An empty entry resolves to the zero choice, which runs no assistant that round.
 func resolveAssistModels(segment string, models burlerengine.ModelSpecList, fans lenses.FanList, reg modelspec.Registry) (AssistModels, error) {
-	module := loomModule
-	if Perch(segment) == PerchPlan {
-		module = tapestryModule
-	}
-	key := shuttleengine.ModelKey{Module: module, Key: segmentKey(segment, leafAssistReviewerModel)}
+	key := shuttleengine.ModelKey{Module: segmentModule(segment), Key: segmentKey(segment, leafAssistReviewerModel)}
 	choices := make([]shuttleengine.ModelChoice, 0, len(models))
 	for i, raw := range models {
 		if raw == "" {

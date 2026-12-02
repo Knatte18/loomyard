@@ -1,7 +1,8 @@
 // config.go loads loom's configuration: the Config type mirrors the keys of loom.yaml.
 // LoadConfig validates and resolves those keys.
 // A bad value fails at load time, not hours into a run when its producer first spawns.
-// The plan perch's keys live in tapestry.yaml, which LoadConfig never reads.
+// The discussion perch's keys live in motif.yaml, which LoadConfig reads through LoadMotifConfig.
+// The plan perch's keys live in jacquard.yaml, which LoadConfig never reads.
 // Config.WithTapestry copies them in for the callers that serve the Plan-Review segment.
 
 package loomengine
@@ -417,10 +418,11 @@ func LoomFrictionLock(l *lymcwd.Location) string {
 }
 
 // Config represents the resolved loom.yaml configuration, one nested struct per area of the file.
-// Its Plan and Parts areas hold the plan perch's values, which tapestry.yaml owns;
-// they stay at their zero value until tapestry.yaml is applied to the config.
+// Its Plan and Parts areas hold the plan perch's values, which jacquard.yaml owns;
+// they stay at their zero value until jacquard.yaml is applied to the config.
+// Its Discussion area holds the discussion perch's values, which motif.yaml owns and LoadConfig fills from it.
 type Config struct {
-	Discussion DiscussionConfig `yaml:"discussion"`
+	Discussion DiscussionConfig `yaml:"-"`
 	Code       CodeConfig       `yaml:"code"`
 	Split      SplitConfig      `yaml:"split"`
 	Raddle     RaddleConfig     `yaml:"raddle"`
@@ -443,7 +445,7 @@ type Config struct {
 	NotifyParentOn []string `yaml:"notify_parent_on"`
 }
 
-// DiscussionConfig is the discussion area: the Discussion-Write agent and the Discussion-Review perch.
+// DiscussionConfig is the discussion area of motif.yaml: the Discussion-Write agent and the Discussion-Review perch.
 type DiscussionConfig struct {
 	// Model is the model-spec of the discussion agent.
 	Model       string `yaml:"model"`
@@ -563,7 +565,7 @@ type ReviewConfig struct {
 	AmendMaxBounces int `yaml:"amend_max_bounces"`
 }
 
-// The loom keys the run's autonomy forces.
+// The keys the run's autonomy forces: the discussion key in motif.yaml, the raddle key in loom.yaml.
 const (
 	keyDiscussionInteractive = discussionInteractiveKey
 	keyRaddleAutoApprove     = raddleAutoApproveKey
@@ -580,13 +582,13 @@ func ApplyAutonomy(cfg Config, autonomous bool) Config {
 	return cfg
 }
 
-// AutonomyForcedSetting answers the value the run's autonomy forces on the loom key, and whether it forces one.
-// It forces the two keys ApplyAutonomy forces and no other.
-func AutonomyForcedSetting(key string) (value bool, forced bool) {
-	switch key {
-	case keyRaddleAutoApprove:
+// AutonomyForcedSetting answers the value the run's autonomy forces on the key of module, and whether it forces one.
+// It forces loom.raddle.auto_approve and motif.discussion.interactive, the two keys ApplyAutonomy forces, and no other.
+func AutonomyForcedSetting(module, key string) (value bool, forced bool) {
+	switch {
+	case module == loomModule && key == keyRaddleAutoApprove:
 		return true, true
-	case keyDiscussionInteractive:
+	case module == MotifModule && key == keyDiscussionInteractive:
 		return false, true
 	}
 	return false, false
@@ -598,16 +600,16 @@ type DiscussionAdvisor struct {
 	Model string `yaml:"model"`
 }
 
-// DiscussionAdvisorList is the loom.discussion.advisors value: a sequence of {name, model} mappings.
+// DiscussionAdvisorList is the motif.discussion.advisors value: a sequence of {name, model} mappings.
 type DiscussionAdvisorList []DiscussionAdvisor
 
-// advisorWayForward is the way forward every loom.discussion.advisors refusal about its entries ends with.
+// advisorWayForward is the way forward every motif.discussion.advisors refusal about its entries ends with.
 const advisorWayForward = "set the key to a list of {name, model} entries, each with a distinct seat name and a model-spec the registry defines, or to an empty list for no advisors"
 
 // advisorEntryWayForward is the way forward of an entry that is not a {name, model} mapping.
 const advisorEntryWayForward = "rewrite the entry as {name: <seat name>, model: <model-spec>}"
 
-// advisorShapeError is the error for a loom.discussion.advisors value that is not a sequence of {name, model} mappings.
+// advisorShapeError is the error for a motif.discussion.advisors value that is not a sequence of {name, model} mappings.
 // Its text names the entry or the line and gives the way forward.
 type advisorShapeError struct {
 	text string
@@ -639,14 +641,12 @@ func (l *DiscussionAdvisorList) UnmarshalYAML(node *yaml.Node) error {
 func ConfigOpenMaps() []string {
 	return []string{
 		"review.reviewer_model", "review.fixer_model",
-		"discussion.reviewer_model", "discussion.fixer_model",
 		"code.reviewer_model", "code.fixer_model",
 		"split.reviewer_model", "split.fixer_model",
-		"discussion.reviewer_fan", "code.reviewer_fan", "split.reviewer_fan",
-		"discussion.fixer_fan", "code.fixer_fan", "split.fixer_fan",
-		"discussion.assist_reviewer_model", "code.assist_reviewer_model",
-		"discussion.assist_reviewer_fan", "code.assist_reviewer_fan",
-		"discussion.advisors",
+		"code.reviewer_fan", "split.reviewer_fan",
+		"code.fixer_fan", "split.fixer_fan",
+		"code.assist_reviewer_model",
+		"code.assist_reviewer_fan",
 	}
 }
 
@@ -654,8 +654,8 @@ func ConfigOpenMaps() []string {
 // Only the keys that can switch off or hollow a review or approval gate are barred from the local layer.
 // The budget, hard-cap and auto-accept keys come from reviewbudget.
 // A budget of 0 is the per-run off switch and no guard; the auto-accept keys are guards.
-// loom.discussion.advisors and loom.discussion.lenses are barred too.
-// No local override or task run_settings can start advisors, turn Discussion-Write's lens forks off or change their fan.
+// The discussion area lives in motif.yaml, and its keys are barred there on the same terms.
+// A key a discussion area held in loom.yaml is refused naming its new name in motif.yaml.
 // loom.code.reviewer_fan is the one reviewer fan key open to the local layer.
 // It is open because its value names only a fan the guarded lenses.yaml defines, or "" for a solo round.
 // The perch's round count, rubric and whole-diff read stay barred.
@@ -671,41 +671,27 @@ func ConfigSpec() configengine.Spec {
 		Template: []byte(ConfigTemplate()),
 		OpenMaps: ConfigOpenMaps(),
 		Categories: map[string]configengine.Category{
-			"discussion.model":          none,
-			"discussion.timeout_min":    none,
-			"discussion.interactive":    none,
-			"raddle.model":              none,
-			"raddle.auto_approve":       none,
-			"discussion.advisors":       guard,
-			"discussion.lenses":         guard,
-			"discussion.gate_fixer":     none,
-			subagentModelKey:            none,
-			"review.reviewer_model":     none,
-			"review.fixer_model":        none,
-			"discussion.reviewer_model": none,
-			"discussion.fixer_model":    none,
-			"code.reviewer_model":       none,
-			"code.fixer_model":          none,
-			"discussion.reviewer_fan":   guard,
-			"code.reviewer_fan":         none,
-			"discussion.fixer_fan":      guard,
-			"code.fixer_fan":            guard,
-			"split.reviewer_model":      none,
-			"split.fixer_model":         none,
-			"split.reviewer_fan":        guard,
-			"split.fixer_fan":           guard,
-			"split.judge":               none,
+			"raddle.model":          none,
+			"raddle.auto_approve":   none,
+			subagentModelKey:        none,
+			"review.reviewer_model": none,
+			"review.fixer_model":    none,
+			"code.reviewer_model":   none,
+			"code.fixer_model":      none,
+			"code.reviewer_fan":     none,
+			"code.fixer_fan":        guard,
+			"split.reviewer_model":  none,
+			"split.fixer_model":     none,
+			"split.reviewer_fan":    guard,
+			"split.fixer_fan":       guard,
+			"split.judge":           none,
 
-			"discussion.assist_reviewer_model":   none,
 			"code.assist_reviewer_model":         none,
-			"discussion.assist_reviewer_fan":     none,
 			"code.assist_reviewer_fan":           none,
 			"review.assist_reviewer_timeout_min": none,
 			"review.judge":                       none,
 			"review.seed":                        none,
-			"discussion.judge":                   none,
 			"code.judge":                         none,
-			"discussion.seed":                    none,
 			"code.seed":                          none,
 			"review.timeout_min":                 none,
 			"friction.model":                     none,
@@ -715,11 +701,9 @@ func ConfigSpec() configengine.Spec {
 			"review.circling_checkpoint":         none,
 			"review.stalemate_rounds":            none,
 
-			"discussion.review_ask_parent":         none,
-			"discussion.review_parent_timeout_min": none,
-			"code.review_ask_parent":               none,
-			"code.review_parent_timeout_min":       none,
-			"notify_parent_on":                     none,
+			"code.review_ask_parent":         none,
+			"code.review_parent_timeout_min": none,
+			"notify_parent_on":               none,
 		},
 		// The pr area and its old flat names set the PR-Review row's parent ask and in-place fixes.
 		// Both are gone: the parent orch never reviews a pull request.
@@ -734,6 +718,7 @@ func ConfigSpec() configengine.Spec {
 		},
 		RetiredWayForward: map[string]string{},
 		MovedKeys:         loomMovedKeys(),
+		MovedAway:         loomMovedAway(),
 	}
 	for key, category := range reviewbudget.Categories(reviewPerchNames()) {
 		spec.Categories[key] = category
@@ -760,7 +745,7 @@ var shedOnlyKeys = []string{
 // shedOnlyKeyWayForward is the way forward a refusal of a shedOnlyKeys key ends with.
 const shedOnlyKeyWayForward = "remove the key from the refused local file, profile block or run_settings object, and set it under the shed module instead: in a local file, in the pair's local shed.yaml; in a profile block or run_settings, in the shed object"
 
-// tapestryPlanKeys are the plan perch keys and the tapestry.implementer key that live in tapestry.yaml alone.
+// tapestryPlanKeys are the plan perch keys and the jacquard.implementer key that live in jacquard.yaml alone.
 // loom.yaml does not read them, and a local file, profile block or run_settings object that sets one is refused.
 var tapestryPlanKeys = []string{
 	"plan", "plan_timeout_min", "implementer", "plan_lenses",
@@ -769,7 +754,7 @@ var tapestryPlanKeys = []string{
 }
 
 // tapestryPlanKeyWayForward returns the way forward a refusal of the tapestryPlanKeys key key ends with.
-// It names the full name the key has in the tapestry module.
+// It names the full name the key has in the jacquard module.
 func tapestryPlanKeyWayForward(key string) string {
 	path := key
 	if rest, ok := strings.CutPrefix(key, areaPlan+"_"); ok {
@@ -777,20 +762,19 @@ func tapestryPlanKeyWayForward(key string) string {
 	} else if key == areaPlan {
 		path = planModelKey
 	}
-	return fmt.Sprintf("set it under the tapestry module as %s instead: in a local file, in the pair's local tapestry.yaml; in a profile block or run_settings, in the tapestry object", configengine.KeyName(tapestryModule, path))
+	return fmt.Sprintf("set it under the jacquard module as %s instead: in a local file, in the pair's local jacquard.yaml; in a profile block or run_settings, in the jacquard object", configengine.KeyName(JacquardModule, path))
 }
 
-// segmentModelList is one per-segment reviewer or fixer model-spec list with the loom.yaml key it came from.
+// segmentModelList is one per-segment reviewer or fixer model-spec list with the key it came from.
 type segmentModelList struct {
 	key   string
 	specs burlerengine.ModelSpecList
 }
 
-// segmentModelKeys returns the per-segment reviewer and fixer model-spec lists of cfg, each optional.
+// segmentModelKeys returns the per-segment reviewer and fixer model-spec lists of cfg's loom.yaml segments.
+// Each list is optional.
 func segmentModelKeys(cfg Config) []segmentModelList {
 	return []segmentModelList{
-		{segmentKey(areaDiscussion, leafReviewerModel), cfg.Discussion.ReviewerModel},
-		{segmentKey(areaDiscussion, leafFixerModel), cfg.Discussion.FixerModel},
 		{segmentKey(areaCode, leafReviewerModel), cfg.Code.ReviewerModel},
 		{segmentKey(areaCode, leafFixerModel), cfg.Code.FixerModel},
 		{segmentKey(string(PerchSplit), leafReviewerModel), cfg.Split.ReviewerModel},
@@ -833,16 +817,13 @@ func validateDiscussionAdvisors(advisors DiscussionAdvisorList, reg modelspec.Re
 	return nil
 }
 
-// fanKeys returns the review perches' reviewer and fixer fan keys of cfg.
+// fanKeys returns the reviewer and fixer fan keys of the review perches whose keys loom.yaml holds, from cfg.
 func fanKeys(cfg Config) []lenses.FanKey {
 	return []lenses.FanKey{
-		{Key: segmentKey(areaDiscussion, leafReviewerFan), Fans: cfg.Discussion.ReviewerFan},
 		{Key: segmentKey(areaCode, leafReviewerFan), Fans: cfg.Code.ReviewerFan},
-		{Key: segmentKey(areaDiscussion, leafFixerFan), Fans: cfg.Discussion.FixerFan},
 		{Key: segmentKey(areaCode, leafFixerFan), Fans: cfg.Code.FixerFan},
 		{Key: segmentKey(string(PerchSplit), leafReviewerFan), Fans: cfg.Split.ReviewerFan},
 		{Key: segmentKey(string(PerchSplit), leafFixerFan), Fans: cfg.Split.FixerFan},
-		{Key: segmentKey(areaDiscussion, leafAssistReviewerFan), Fans: cfg.Discussion.AssistReviewerFan},
 		{Key: segmentKey(areaCode, leafAssistReviewerFan), Fans: cfg.Code.AssistReviewerFan},
 	}
 }
@@ -860,6 +841,7 @@ func ValidateLocalValues(document []byte) error {
 
 // LoadConfig loads and unmarshals configuration for the loom module strictly through the layer stack under dirs.
 // It validates model-spec grammar at load time, and reads lenses.yaml and models.yaml through the same dirs.
+// It fills Config.Discussion from the motif module under the same dirs, through LoadMotifConfig.
 // loom.review.max_bounces and the per-perch budgets are refused below 0:
 // null taking loom.review.max_bounces and 0 giving zero rounds,
 // and each refusal names the command for the layer its value comes from.
@@ -881,15 +863,7 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		if errors.As(err, &fanShape) {
 			return Config{}, fmt.Errorf("config key %q: %w", configengine.KeyName(loomModule, configengine.KeyAtLine(resolved, fanShape.Line)), err)
 		}
-		var advisorShape *advisorShapeError
-		if errors.As(err, &advisorShape) {
-			return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(discussionAdvisorsKey), err)
-		}
 		return Config{}, fmt.Errorf("unmarshal loom config: %w", err)
-	}
-
-	if _, err := modelspec.Parse(cfg.Discussion.Model); err != nil {
-		return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(discussionModelKey), err)
 	}
 
 	if _, err := modelspec.Parse(cfg.Raddle.Model); err != nil {
@@ -917,29 +891,12 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 	}
 
-	for _, assist := range []segmentModelList{
-		{segmentKey(areaDiscussion, leafAssistReviewerModel), cfg.Discussion.AssistReviewerModel},
-		{segmentKey(areaCode, leafAssistReviewerModel), cfg.Code.AssistReviewerModel},
-	} {
-		if err := burlerengine.ValidateAssistModelList(loomModule, assist.key, assist.specs); err != nil {
-			return Config{}, err
-		}
+	if err := burlerengine.ValidateAssistModelList(loomModule, segmentKey(areaCode, leafAssistReviewerModel), cfg.Code.AssistReviewerModel); err != nil {
+		return Config{}, err
 	}
 
 	if err := lenses.ValidateFanKeys(dirs, "loom", fanKeys(cfg)); err != nil {
 		return Config{}, err
-	}
-
-	if len(cfg.Discussion.Advisors) == 0 {
-		cfg.Discussion.Advisors = nil
-	} else {
-		reg, err := modelspec.LoadRegistry(dirs)
-		if err != nil {
-			return Config{}, fmt.Errorf("config key %q: %w; fix models.yaml, or set the key to an empty list for no advisors", FullKeyName(discussionAdvisorsKey), err)
-		}
-		if err := validateDiscussionAdvisors(cfg.Discussion.Advisors, reg); err != nil {
-			return Config{}, err
-		}
 	}
 
 	if _, err := modelspec.Parse(cfg.Review.Judge); err != nil {
@@ -953,10 +910,8 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		value string
 	}{
 		{reviewSeedKey, cfg.Review.Seed},
-		{segmentKey(areaDiscussion, leafJudge), cfg.Discussion.Judge},
 		{segmentKey(areaCode, leafJudge), cfg.Code.Judge},
 		{segmentKey(string(PerchSplit), leafJudge), cfg.Split.Judge},
-		{segmentKey(areaDiscussion, leafSeed), cfg.Discussion.Seed},
 		{segmentKey(areaCode, leafSeed), cfg.Code.Seed},
 	} {
 		if override.value == "" {
@@ -964,13 +919,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 		if _, err := modelspec.Parse(override.value); err != nil {
 			return Config{}, fmt.Errorf("config key %q: %w", FullKeyName(override.key), err)
-		}
-	}
-
-	// An empty loom.discussion.gate_fixer turns the fixer off and must load cleanly.
-	if cfg.Discussion.GateFixer != "" {
-		if _, err := modelspec.Parse(cfg.Discussion.GateFixer); err != nil {
-			return Config{}, fmt.Errorf("config key %q: %w; set a model-spec with \"lym config loom\", or \"\" to turn the fixer off", FullKeyName(discussionGateFixerKey), err)
 		}
 	}
 
@@ -991,11 +939,11 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		}
 	}
 
-	// The four timeouts are checked here, so a value that can only be a mistake fails at load time.
+	// The three timeouts are checked here, so a value that can only be a mistake fails at load time.
 	// A negative minute count flows into time.Duration(n) * time.Minute on a shuttleengine.Spec:
 	// it is caught only when the producer it governs first spawns or resumes.
 	// Zero is accepted and means something per key.
-	// For three of them Spec.Timeout treats 0 as "defer to shuttle.run_timeout_min".
+	// For two of them Spec.Timeout treats 0 as "defer to shuttle.run_timeout_min".
 	// For loom.review.assist_reviewer_timeout_min, 0 takes the whole room left before loom.review.timeout_min.
 	deferToShuttle := "defer to " + shuttleRunTimeoutName()
 	for _, knob := range []struct {
@@ -1003,7 +951,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		minutes   int
 		zeroMeans string
 	}{
-		{discussionTimeoutMinKey, cfg.Discussion.TimeoutMin, deferToShuttle},
 		{reviewTimeoutMinKey, cfg.Review.TimeoutMin, deferToShuttle},
 		{reviewAssistTimeoutMinKey, cfg.Review.AssistReviewerTimeoutMin, "take the whole room left before " + FullKeyName(reviewTimeoutMinKey)},
 		{frictionTimeoutMinKey, cfg.Friction.TimeoutMin, deferToShuttle},
@@ -1034,9 +981,6 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		return Config{}, fmt.Errorf("config key %q: must not be negative, got %d; set it to 0 to turn the check off or to a positive integer; way forward: %s", FullKeyName(reviewStalemateRoundsKey), cfg.Review.StalemateRounds, route)
 	}
 
-	if cfg.Discussion.ReviewParentTimeoutMin < 1 {
-		return Config{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to a positive integer in loom.yaml", FullKeyName(discussionReviewParentTimeoutKey), cfg.Discussion.ReviewParentTimeoutMin)
-	}
 	if cfg.Code.ReviewParentTimeoutMin < 1 {
 		return Config{}, fmt.Errorf("config key %q: must be at least 1, got %d; set it to a positive integer in loom.yaml", FullKeyName(codeReviewParentTimeoutKey), cfg.Code.ReviewParentTimeoutMin)
 	}
@@ -1047,18 +991,22 @@ func LoadConfig(dirs configengine.Dirs, module string) (Config, error) {
 		RunAmend: cfg.Review.AmendMaxBounces,
 		Perches:  reviewPerchNames(),
 		PerchSoft: map[string]*int{
-			string(PerchDiscussion): cfg.Discussion.MaxBounces,
-			string(PerchCode):       cfg.Code.MaxBounces,
-			string(PerchSplit):      cfg.Split.MaxBounces,
+			string(PerchCode):  cfg.Code.MaxBounces,
+			string(PerchSplit): cfg.Split.MaxBounces,
 		},
 		PerchHard: map[string]int{
-			string(PerchDiscussion): cfg.Discussion.HardMaxBounces,
-			string(PerchCode):       cfg.Code.HardMaxBounces,
-			string(PerchSplit):      cfg.Split.HardMaxBounces,
+			string(PerchCode):  cfg.Code.HardMaxBounces,
+			string(PerchSplit): cfg.Split.HardMaxBounces,
 		},
 	}); err != nil {
 		return Config{}, err
 	}
+
+	motif, err := LoadMotifConfig(dirs, MotifModule)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Discussion = motif.Discussion
 
 	return cfg, nil
 }

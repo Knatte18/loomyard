@@ -1,34 +1,28 @@
-// movedkeys.go declares the move tables of loom.yaml and tapestry.yaml: each flat key name and the nested path it took.
+// movedkeys.go declares the move tables of loom.yaml and jacquard.yaml: each flat key name and the nested path it took.
+// It also declares the keys loom.yaml lost to motif.yaml.
 // Each table is written out key by key, so a later template key never joins it.
 
 package loomengine
 
-import "github.com/Knatte18/loomyard/internal/reviewbudget"
+import (
+	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/reviewbudget"
+)
+
+// loomMovedAway returns the loom.yaml keys that the motif module's move tables took, each mapped to its full new name.
+// They are the discussion area and every flat discussion_* name.
+func loomMovedAway() map[string]string {
+	away := map[string]string{areaDiscussion: configengine.KeyName(MotifModule, areaDiscussion)}
+	for flat, nested := range motifMovedKeys() {
+		away[flat] = configengine.KeyName(MotifModule, nested)
+	}
+	return away
+}
 
 // loomMovedKeys returns the loom.yaml move table, each old key mapped to its new dotted path.
 func loomMovedKeys() map[string]string {
-	discussion, code, split := string(PerchDiscussion), string(PerchCode), string(PerchSplit)
+	code, split := string(PerchCode), string(PerchSplit)
 	return map[string]string{
-		"discussion":                           discussionModelKey,
-		"discussion_timeout_min":               discussionTimeoutMinKey,
-		"discussion_interactive":               discussionInteractiveKey,
-		"discussion_advisors":                  discussionAdvisorsKey,
-		"discussion_lenses":                    discussionLensesKey,
-		"discussion_gate_fixer":                discussionGateFixerKey,
-		"discussion_reviewer_model":            segmentKey(areaDiscussion, leafReviewerModel),
-		"discussion_fixer_model":               segmentKey(areaDiscussion, leafFixerModel),
-		"discussion_reviewer_fan":              segmentKey(areaDiscussion, leafReviewerFan),
-		"discussion_fixer_fan":                 segmentKey(areaDiscussion, leafFixerFan),
-		"discussion_assist_reviewer_model":     segmentKey(areaDiscussion, leafAssistReviewerModel),
-		"discussion_assist_reviewer_fan":       segmentKey(areaDiscussion, leafAssistReviewerFan),
-		"discussion_judge":                     segmentKey(areaDiscussion, leafJudge),
-		"discussion_seed":                      segmentKey(areaDiscussion, leafSeed),
-		"discussion_max_bounces":               reviewbudget.SoftKey(discussion),
-		"discussion_hard_max_bounces":          reviewbudget.HardKey(discussion),
-		"discussion_auto_accept":               reviewbudget.AutoAcceptKey(discussion),
-		"discussion_review_ask_parent":         segmentKey(areaDiscussion, leafReviewAskParent),
-		"discussion_review_parent_timeout_min": discussionReviewParentTimeoutKey,
-
 		"code_reviewer_model":            segmentKey(areaCode, leafReviewerModel),
 		"code_fixer_model":               segmentKey(areaCode, leafFixerModel),
 		"code_reviewer_fan":              segmentKey(areaCode, leafReviewerFan),
@@ -72,7 +66,7 @@ func loomMovedKeys() map[string]string {
 	}
 }
 
-// tapestryMovedKeys returns the tapestry.yaml move table, each old key mapped to its new dotted path.
+// tapestryMovedKeys returns the jacquard.yaml move table, each old key mapped to its new dotted path.
 func tapestryMovedKeys() map[string]string {
 	plan := string(PerchPlan)
 	return map[string]string{

@@ -86,6 +86,9 @@ type Module struct {
 	// CheckLoad runs the module's loader over the layer stack under dirs and returns its error, discarding the config.
 	// Every module sets it, so a write is checked against what a later reader refuses.
 	CheckLoad func(dirs configengine.Dirs) error
+	// CheckWrite, when non-nil, checks a write to the module's file where that is stricter than CheckLoad.
+	// A module that reads old names of other modules' keys in memory sets it, so a write refuses them.
+	CheckWrite func(dirs configengine.Dirs) error
 	// CheckDirs, when non-nil, loads the module under dirs and refuses a command dir the worktree at worktreeRoot lacks.
 	// A module with command keys sets it, so a hub-wide write refuses a dir that would fail every run in the prime.
 	CheckDirs func(dirs configengine.Dirs, worktreeRoot, anchorDir string) error
@@ -166,21 +169,22 @@ func Modules() []Module {
 		{Name: "heddle", Template: heddleengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(heddleengine.LoadConfig), Spec: heddleengine.ConfigSpec},
 		{Name: "hibernate", Template: hibernateconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(hibernateconfig.LoadConfig), Spec: hibernateconfig.ConfigSpec},
 		{Name: "ide", Template: ideconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(ideconfig.LoadConfig), Spec: ideconfig.ConfigSpec},
+		{Name: loomengine.JacquardModule, Template: loomengine.TapestryConfigTemplate, OpenMaps: loomengine.TapestryConfigOpenMaps(), CheckValues: loomengine.ValidateTapestryLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadTapestryConfig, loomengine.JacquardModule), Spec: loomengine.TapestryConfigSpec},
 		{Name: "landing", Template: landingshed.ConfigTemplate, OpenMaps: landingshed.ConfigOpenMaps(), HubWide: true, SeedsFromPrime: true, CheckLoad: checkLoadNamed(landingshed.LoadConfig, "landing"), Spec: landingshed.ConfigSpec},
 		{Name: "language", Template: languageconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(languageconfig.Load), Spec: languageconfig.ConfigSpec},
 		{Name: "lenses", Template: lenses.ConfigTemplate, PerNameMaps: lenses.ConfigPerNameMaps(), CheckLoad: lenses.CheckLoad, Spec: lenses.ConfigSpec},
 		{Name: "logger", Template: loggerconfig.ConfigTemplate, CheckLoad: checkLoad(loggerconfig.Load), Spec: loggerconfig.ConfigSpec},
 		{Name: "loom", Template: loomengine.ConfigTemplate, OpenMaps: loomengine.ConfigOpenMaps(), CheckValues: loomengine.ValidateLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadConfig, "loom"), Reinterpretations: []Reinterpretation{{ID: loomengine.CodeAutoAcceptBlockingReinterpretationID, Rewrite: loomengine.FlagCodeAutoAccept, RunsWithoutFile: true}}, Spec: loomengine.ConfigSpec},
 		{Name: "models", Template: modelspec.ConfigTemplate, SeedOnly: true, CheckLoad: checkLoad(modelspec.LoadRegistry), Spec: modelspec.ConfigSpec},
+		{Name: loomengine.MotifModule, Template: loomengine.MotifConfigTemplate, OpenMaps: loomengine.MotifConfigOpenMaps(), CheckValues: loomengine.ValidateMotifLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadMotifConfig, loomengine.MotifModule), Spec: loomengine.MotifConfigSpec},
 		{Name: "orch", Template: orchengine.ConfigTemplate, CheckLoad: checkLoadNamed(orchengine.LoadConfig, "orch"), Reinterpretations: []Reinterpretation{{ID: orchengine.RemoteControlOffReinterpretationID, Rewrite: orchengine.FlagRemoteControlDefault}}, Spec: orchengine.ConfigSpec},
-		{Name: runprofile.ModuleName, Template: runprofile.ConfigTemplate, HubWide: true, SeedOnly: true, RunSettingsBlocks: true, CheckLoad: checkProfiles, Reinterpretations: []Reinterpretation{{ID: dobbyengine.ProfilePullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretProfilePullRequestModes}, {ID: dobbyengine.ProfileAutonomyFullReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyFull}, {ID: runprofile.ArrasDefaultReinterpretationID, Rewrite: runprofile.ReinterpretArrasDefault}, {ID: runprofile.PawlDefaultReinterpretationID, Rewrite: runprofile.ReinterpretPawlDefault}, {ID: runprofile.JacquardBlocksReinterpretationID, Rewrite: runprofile.ReinterpretJacquardBlocks}}, Spec: runprofile.ConfigSpec},
+		{Name: runprofile.ModuleName, Template: runprofile.ConfigTemplate, HubWide: true, SeedOnly: true, RunSettingsBlocks: true, CheckLoad: checkProfiles, CheckWrite: checkProfilesWrite, Reinterpretations: []Reinterpretation{{ID: dobbyengine.ProfilePullRequestModesReinterpretationID, Rewrite: dobbyengine.ReinterpretProfilePullRequestModes}, {ID: dobbyengine.ProfileAutonomyFullReinterpretationID, Rewrite: dobbyengine.ReinterpretProfileAutonomyFull}, {ID: runprofile.ArrasDefaultReinterpretationID, Rewrite: runprofile.ReinterpretArrasDefault}, {ID: runprofile.PawlDefaultReinterpretationID, Rewrite: runprofile.ReinterpretPawlDefault}, {ID: runprofile.JacquardBlocksReinterpretationID, Rewrite: runprofile.ReinterpretJacquardBlocks}}, Spec: runprofile.ConfigSpec},
 		{Name: "reed", Template: reedengine.ConfigTemplate, OpenMaps: reedengine.ConfigOpenMaps(), CheckLoad: checkLoadNamed(reedengine.LoadConfig, "reed"), Reinterpretations: []Reinterpretation{{ID: reedengine.BoardPolicySkillReinterpretationID, Rewrite: reedengine.RenameBoardPolicySkill, RunsWithoutFile: true}}, Spec: reedengine.ConfigSpec},
 		{Name: "report", Template: reportconfig.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(reportconfig.LoadConfig), Spec: reportconfig.ConfigSpec},
 		{Name: "sampler", Template: samplerengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoadNamed(samplerengine.LoadConfig, "sampler"), Spec: samplerengine.ConfigSpec},
 		{Name: "shed", Template: sheddriver.ConfigTemplate, CheckValues: sheddriver.ValidateLocalValues, CheckLoad: checkLoad(sheddriver.LoadConfig), Spec: sheddriver.ConfigSpec},
 		{Name: "shuttle", Template: shuttleengine.ConfigTemplate, CheckLoad: checkLoadNamed(shuttleengine.LoadConfig, "shuttle"), Spec: shuttleengine.ConfigSpec},
 		{Name: "slack", Template: slackengine.ConfigTemplate, HubWide: true, CheckLoad: checkLoad(slackengine.LoadConfig), Spec: slackengine.ConfigSpec},
-		{Name: "tapestry", Template: loomengine.TapestryConfigTemplate, OpenMaps: loomengine.TapestryConfigOpenMaps(), CheckValues: loomengine.ValidateTapestryLocalValues, CheckLoad: checkLoadNamed(loomengine.LoadTapestryConfig, "tapestry"), Spec: loomengine.TapestryConfigSpec},
 		{Name: "weaver", Template: weaverengine.ConfigTemplate, OpenMaps: weaverengine.ConfigOpenMaps(), CheckLoad: checkLoadNamed(weaverengine.LoadConfig, "weaver"), Spec: weaverengine.ConfigSpec},
 		{Name: "webster", Template: websterengine.ConfigTemplate, CheckLoad: checkLoadNamed(websterengine.LoadConfig, "webster"), Spec: websterengine.ConfigSpec},
 	}

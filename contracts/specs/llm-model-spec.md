@@ -144,16 +144,16 @@ The cold plan fixer `fix-plan` spawns runs on `webster.master` too.
 Stack-wide roles elsewhere (burler reviewers, Bouncer judges, loom producers) use the same notation.
 Each lives in its own config section, and loom's config section overrides per role when loom drives the module.
 
-loom.yaml gives the Bouncer judge and seed passes keys of their own, each a model-spec validated only when non-empty:
+loom.yaml and motif.yaml give the Bouncer judge and seed passes keys of their own, each a model-spec validated only when non-empty:
 
-- A per-segment judge key (`loom.discussion.judge`, `loom.code.judge`) left empty takes `loom.review.judge`.
-- A per-segment seed key (`loom.discussion.seed`, `loom.code.seed`) left empty takes `loom.review.seed`,
+- A per-segment judge key (`motif.discussion.judge`, `loom.code.judge`) left empty takes `loom.review.judge`.
+- A per-segment seed key (`motif.discussion.seed`, `loom.code.seed`) left empty takes `loom.review.seed`,
   and `loom.review.seed` left empty takes that segment's resolved judge.
 
-tapestry.yaml gives the plan segment's Bouncer passes `tapestry.plan.judge` and `tapestry.plan.seed`,
+jacquard.yaml gives the plan segment's Bouncer passes `jacquard.plan.judge` and `jacquard.plan.seed`,
 each validated only when non-empty.
-An empty `tapestry.plan.judge` takes `loom.review.judge`.
-An empty `tapestry.plan.seed` takes `loom.review.seed`, and that left empty takes the segment's resolved judge.
+An empty `jacquard.plan.judge` takes `loom.review.judge`.
+An empty `jacquard.plan.seed` takes `loom.review.seed`, and that left empty takes the segment's resolved judge.
 
 `landing.fixer` is the model-spec of the merge fixer session that Parent-Align and Finalize run.
 It also serves the fix review session Finalize runs over an over-cap fixer change, and defaults to `opus[high]`.

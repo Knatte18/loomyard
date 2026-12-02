@@ -807,6 +807,9 @@ func TestHubLandDeps_FileTaskReleasesTheTaskAndCodeReviewCapsReadTheHubConfig(t 
 	if err := os.WriteFile(loomPath, []byte("code: {max_bounces: 7, hard_max_bounces: 9}\n"), 0o644); err != nil {
 		t.Fatalf("write the anchor loom.yaml: %v", err)
 	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(loomPath), "motif.yaml"), []byte(loomengine.MotifConfigTemplate()), 0o644); err != nil {
+		t.Fatalf("write the anchor motif.yaml: %v", err)
+	}
 
 	err := deps.FileTask(map[string]any{"slug": "b-merge-in", "title": "Merge main into the beam b", "kind": boardengine.KindTask, "project": "b", "recipe": "darn", "labels": []string{"bug"}})
 	if err != nil {

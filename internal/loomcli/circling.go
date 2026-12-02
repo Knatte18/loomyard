@@ -406,8 +406,9 @@ func (s *circlingState) preRun(cmd *cobra.Command, args []string) error {
 }
 
 // perchHardCap returns the hard cap of the Bouncer row's perch and the way forward that raises it.
-// Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan perch's.
-// The plan perch's cap is tapestry.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
+// Every perch's cap is in loom.yaml, a darn run's Code-Review perch's included, except the plan and discussion perches'.
+// The plan perch's cap is jacquard.plan.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
+// The discussion perch's cap is motif.discussion.hard_max_bounces, or loom.review.hard_max_bounces while that is 0.
 // The way forward is routed through the module that owns the key the cap resolves from,
 // and a load failure of either file is returned as is.
 // The Code-Review cap of a run of recipe is that of the run profile the task's risk level picks, where it sets one,
@@ -427,7 +428,7 @@ func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, e
 		return 0, "", err
 	}
 	if perch == loomengine.PerchPlan {
-		tapestry, err := loomengine.LoadTapestryConfig(dirs, "tapestry")
+		tapestry, err := loomengine.LoadTapestryConfig(dirs, loomengine.JacquardModule)
 		if err != nil {
 			return 0, "", err
 		}
@@ -445,8 +446,11 @@ func perchHardCap(location *lymcwd.Location, recipe, row string) (int, string, e
 	}
 	caps := cfg.Caps(perch)
 	owner := loomengine.ConfigSpec()
-	if caps.HardKey == reviewbudget.HardKey(string(loomengine.PerchPlan)) {
+	switch caps.HardKey {
+	case reviewbudget.HardKey(string(loomengine.PerchPlan)):
 		owner = loomengine.TapestryConfigSpec()
+	case reviewbudget.HardKey(string(loomengine.PerchDiscussion)):
+		owner = loomengine.MotifConfigSpec()
 	}
 	raise, err := reviewbudget.Route(dirs, owner, caps.HardKey)
 	if err != nil {

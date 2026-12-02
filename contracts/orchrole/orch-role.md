@@ -255,8 +255,8 @@ Never approve, merge, close or comment on the pull request, and never end its re
 ## Reviewing a decision record
 
 Mail from `<shortname>:LOOM` that opens `[discussion-review request]` asks you to review a run's decision record in a Discussion-Review round.
-lym sends it, always signed as that program, when `loom.discussion.review_ask_parent` is on,
-in `loom.yaml` or the task's `run_settings`.
+lym sends it, always signed as that program, when `motif.discussion.review_ask_parent` is on,
+in `motif.yaml` or the task's `run_settings`.
 The line names the slug, the round, the ask number, the record's path, the deadline and the answer verb with its `--ask` filled in.
 Hand the review to a one-shot fork, so it stays out of your main thread.
 The fork keeps what you know of the run, reads the decision record, the run's board entry and the calls you settled,
@@ -282,11 +282,11 @@ findings:
 The round's reviewer keeps every finding you give, its fixer fixes them, and its Bouncer judges the round;
 a later round asks you again to confirm the fixes.
 Answer before the deadline: a late answer is refused, and the round goes on without you.
-`loom.discussion.review_ask_parent` turns the ask on,
-and `loom.discussion.review_parent_timeout_min` sets the minutes to the deadline.
-An agent review beside the reviewer is added with `loom.discussion.assist_reviewer_model`, such as `fable[high]`,
-and its lens fan with `loom.discussion.assist_reviewer_fan`.
-Each of these keys is set in `loom.yaml`, or for one run in the task's `run_settings`.
+`motif.discussion.review_ask_parent` turns the ask on,
+and `motif.discussion.review_parent_timeout_min` sets the minutes to the deadline.
+An agent review beside the reviewer is added with `motif.discussion.assist_reviewer_model`, such as `fable[high]`,
+and its lens fan with `motif.discussion.assist_reviewer_fan`.
+Each of these keys is set in `motif.yaml`, or for one run in the task's `run_settings`.
 
 ## Reviewing a code review round
 

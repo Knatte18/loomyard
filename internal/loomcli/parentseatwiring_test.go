@@ -17,7 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestAskParentSetting_ReadsTheBooleanSetting proves askParentSetting asks loom for the key it is told.
+// TestAskParentSetting_ReadsTheBooleanSetting proves askParentSetting asks the module it is told for the key it is told.
 // It answers true only for a boolean true; an error or a non-boolean reads as false.
 func TestAskParentSetting_ReadsTheBooleanSetting(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -44,13 +44,13 @@ func TestAskParentSetting_ReadsTheBooleanSetting(t *testing.T) {
 				return tt.value, tt.err
 			}
 
-			got := askParentSetting(lookup, codeAskParentKey)
+			got := askParentSetting(lookup, "motif", discussionAskParentKey)
 
 			if got != tt.want {
 				t.Errorf("askParentSetting() = %v; want %v", got, tt.want)
 			}
-			if gotModule != "loom" || gotKey != "code.review_ask_parent" {
-				t.Errorf("lookup called with (%q, %q); want (%q, %q)", gotModule, gotKey, "loom", "code.review_ask_parent")
+			if gotModule != "motif" || gotKey != "discussion.review_ask_parent" {
+				t.Errorf("lookup called with (%q, %q); want (%q, %q)", gotModule, gotKey, "motif", "discussion.review_ask_parent")
 			}
 		})
 	}
@@ -170,6 +170,7 @@ func TestParentSeats_BuildEachSeatFromItsOwnPerch(t *testing.T) {
 	tests := []struct {
 		name               string
 		perch              loomengine.Perch
+		module             string
 		tag                string
 		subject            string
 		askBeforeJudge     bool
@@ -178,12 +179,12 @@ func TestParentSeats_BuildEachSeatFromItsOwnPerch(t *testing.T) {
 		wantWait           time.Duration
 	}{
 		{
-			name: "Discussion", perch: loomengine.PerchDiscussion, tag: shedadapters.DiscussionParentAskLineTag,
+			name: "Discussion", perch: loomengine.PerchDiscussion, module: "motif", tag: shedadapters.DiscussionParentAskLineTag,
 			subject:            "the decision record " + loomengine.DiscussionDecisionRecord(location),
 			hasRecordWrittenAt: true, key: "discussion.review_ask_parent", wantWait: 30 * time.Minute,
 		},
 		{
-			name: "Code", perch: loomengine.PerchCode, tag: shedadapters.CodeParentAskLineTag,
+			name: "Code", perch: loomengine.PerchCode, module: "loom", tag: shedadapters.CodeParentAskLineTag,
 			subject:        "the task's code change in the task worktree " + location.WorktreePath(),
 			askBeforeJudge: true, key: "code.review_ask_parent", wantWait: 23 * time.Minute,
 		},
@@ -213,8 +214,8 @@ func TestParentSeats_BuildEachSeatFromItsOwnPerch(t *testing.T) {
 				t.Errorf("seat = tag %q, subject %q, AskBeforeJudge %v, RecordWrittenAt set %v; want %q, %q, %v, %v",
 					seat.Tag, seat.Subject, seat.AskBeforeJudge, seat.RecordWrittenAt != nil, tt.tag, tt.subject, tt.askBeforeJudge, tt.hasRecordWrittenAt)
 			}
-			if !seat.AskEnabled() || gotModule != "loom" || gotKey != tt.key {
-				t.Errorf("AskEnabled() read (%q, %q); want (%q, %q)", gotModule, gotKey, "loom", tt.key)
+			if !seat.AskEnabled() || gotModule != tt.module || gotKey != tt.key {
+				t.Errorf("AskEnabled() read (%q, %q); want (%q, %q)", gotModule, gotKey, tt.module, tt.key)
 			}
 			if wait, reason := seat.Wait(); wait != tt.wantWait || reason != "" {
 				t.Errorf("Wait() = %s, %q; want %s with no reason", wait, reason, tt.wantWait)

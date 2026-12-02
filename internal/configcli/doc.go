@@ -70,6 +70,16 @@
 // A write is refused only when the load after it fails with a different error than the load before it.
 // A refused hub-wide editor save keeps the staging copy, and its refusal names the copy's path.
 //
+// A module name a registered module took over, such as `tapestry`, is refused (`configreg.CheckModuleName`).
+// The refusal names the new module as its way forward.
+// A write to the profiles module passes through its `configreg.Module.CheckWrite`.
+// That check refuses an old cross-module name.
+// An editor save at the worktree or default layer is refused if it holds a moved key.
+// A moved key is one the module's `configengine.Spec.MovedAway` names.
+// The refusal names the new full key; a worktree file is put back, and a default-layer save keeps its staging copy.
+// A load keeps warning of such a key and never refuses it.
+// `lym config reconcile --layer default --apply` also removes a retired module's hub file that holds no key.
+//
 // A write that succeeds through `--set`, `--unset`, the editor or `lym config menu`, on any layer, re-renders the board.
 // It does so only when the write may change a value the board's settings show, as `hubgeom.BoardSettingKeys` names them.
 // An editor save counts as a write of every key of its module.

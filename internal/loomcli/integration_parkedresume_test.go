@@ -33,7 +33,7 @@ func TestIntegrationParkedResume_ReopensTheSession(t *testing.T) {
 	a := newAwaitHub(t)
 	hubforge.SeedConfig(t, a.h, map[string]string{
 		"claude":  claudeConfigWithBinary(providerlessBinary),
-		"loom":    fastDeadlineLoomConfig(),
+		"motif":   fastDeadlineMotifConfig(),
 		"reed":    reedengine.ConfigTemplate(),
 		"shuttle": providerlessShuttleConfig(),
 		"webster": websterengine.ConfigTemplate(),

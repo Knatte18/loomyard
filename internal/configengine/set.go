@@ -46,6 +46,9 @@ func layerPath(dirs Dirs, spec Spec, layer Layer) (path, owner string, err error
 // A pair whose key is an old name of the spec's MovedKeys is refused, naming the set of the new path.
 // An old name that is also the area its new path lies under is not refused as moved when its value is a flow mapping;
 // the template judges that pair as any other pair naming the area.
+// A pair whose key is a MovedAway key or lies under one is refused too.
+// Another module's move table took that key out of the module.
+// The refusal names the set of the new full name in its module.
 // A spec with an overlay is judged against its effective template:
 // the one the written base document picks, or for a layer above the base the one the base file picks.
 // An unknown selector value fails before anything is written,
@@ -68,6 +71,10 @@ func Set(dirs Dirs, spec Spec, layer Layer, pairs []yamlengine.KV) ([]string, er
 		setsNewArea := strings.HasPrefix(newPath, pair.Key+".") && strings.HasPrefix(strings.TrimSpace(pair.Value), "{")
 		if moved && !setsNewArea {
 			return nil, movedKeyError(spec.Name, pair.Key, newPath, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, spec.Name, layer, newPath, pair.Value))
+		}
+		if newName, movedAway := MovedAwayName(spec, pair.Key); movedAway {
+			newModule, newPath := splitFullName(newName)
+			return nil, movedAwayError(spec.Name, pair.Key, newName, fmt.Sprintf(`run "lym config %s --layer %s --set %s=%s"`, newModule, layer, newPath, pair.Value))
 		}
 	}
 	effective, err := writeTemplate(dirs, spec, layer, path, pairs)

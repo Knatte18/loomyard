@@ -283,7 +283,7 @@ func (s runnerMasterStarter) StartMaster(spec shuttleengine.Spec, gate shuttleen
 //
 // It reconciles the hub's config after a binary change, ahead of any config load.
 // The reconcile comes before the groups' skip, so their verbs are covered too.
-// The bare group, checklist and pusher load no loom or tapestry config and reconcile nothing.
+// The bare group, checklist and pusher load no loom or jacquard config and reconcile nothing.
 // A cwd that is no git repository reconciles nothing either.
 func (c *loomCLI) resolvePersistentPreRun(cmd *cobra.Command, args []string) error {
 	if cmd.Name() == "loom" || cmd.Name() == "checklist" || cmd.Name() == "pusher" {

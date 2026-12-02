@@ -183,7 +183,7 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	h := hubforge.CopyHub(t, hubforge.Shape{Anchor: "."})
 	hubforge.SeedConfig(t, h, map[string]string{
 		"claude":  claudeConfigWithBinary(stubPath),
-		"loom":    fastDeadlineLoomConfig(),
+		"motif":   fastDeadlineMotifConfig(),
 		"reed":    reedengine.ConfigTemplate(),
 		"shuttle": driverShuttleConfig(t),
 		"webster": websterengine.ConfigTemplate(),

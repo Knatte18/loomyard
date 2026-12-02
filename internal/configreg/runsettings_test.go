@@ -44,9 +44,21 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantNoWayForward: true,
 		},
 		{
+			name:     "an empty retired module and an empty old area are read without a refusal",
+			settings: map[string]any{"tapestry": map[string]any{"plan": map[string]any{}}, "loom": map[string]any{"discussion": map[string]any{}}},
+			wantDocs: map[string]string{},
+		},
+		{
 			name:     "the area an old key names is admitted as an object",
-			settings: map[string]any{"loom": map[string]any{"discussion": map[string]any{"timeout_min": float64(60)}}},
-			wantDocs: map[string]string{"loom": "discussion:\n    timeout_min: 60\n"},
+			settings: map[string]any{"motif": map[string]any{"discussion": map[string]any{"timeout_min": float64(60)}}},
+			wantDocs: map[string]string{"motif": "discussion:\n    timeout_min: 60\n"},
+		},
+		{
+			name:        "a key loom handed to motif is refused naming its new full name",
+			settings:    map[string]any{"loom": map[string]any{"discussion": map[string]any{"timeout_min": float64(60)}}},
+			wantRefusal: "motif.discussion.timeout_min",
+			wantModule:  "loom",
+			wantInvalid: true,
 		},
 		{
 			name:     "whole number becomes a YAML integer",
@@ -59,9 +71,9 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantDocs: map[string]string{"loom": "review:\n    hard_max_bounces: 3\n    max_bounces: 2\n"},
 		},
 		{
-			name:     "a tapestry plan.max_bounces keeps its zero-rounds meaning",
-			settings: map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(0)}}},
-			wantDocs: map[string]string{"tapestry": "plan:\n    max_bounces: 0\n"},
+			name:     "a jacquard plan.max_bounces keeps its zero-rounds meaning",
+			settings: map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(0)}}},
+			wantDocs: map[string]string{"jacquard": "plan:\n    max_bounces: 0\n"},
 		},
 		{
 			name:             "a loom plan_max_bounces is refused with the tapestry way forward, since it lives in tapestry's config",
@@ -263,9 +275,9 @@ func TestPrepareRunSettings(t *testing.T) {
 		},
 		{
 			name:        "D4-closed key of a per-worktree module",
-			settings:    map[string]any{"loom": map[string]any{"discussion": map[string]any{"advisors": []any{}}}},
+			settings:    map[string]any{"motif": map[string]any{"discussion": map[string]any{"advisors": []any{}}}},
 			wantRefusal: "discussion.advisors",
-			wantModule:  "loom",
+			wantModule:  "motif",
 			wantInvalid: true,
 		},
 		{
@@ -458,6 +470,34 @@ func TestMoveSettings(t *testing.T) {
 			want:      "a: {loom: {code: {max_bounces: 3}}}\nloom: {code_max_bounces: 1}\n",
 			wantLines: []string{line},
 		},
+		{
+			name:      "a tapestry block moves to jacquard leaf by leaf",
+			document:  "{tapestry: {plan: {max_bounces: 1}}}\n",
+			want:      "{jacquard: {plan: {max_bounces: 1}}}\n",
+			wantLines: []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces"},
+		},
+		{
+			name:      "a loom discussion leaf moves to motif and the rest of loom stays",
+			document:  "{loom: {discussion: {max_bounces: 1}, code: {max_bounces: 2}}}\n",
+			want:      "{motif: {discussion: {max_bounces: 1}}, loom: {code: {max_bounces: 2}}}\n",
+			wantLines: []string{"moved loom.discussion.max_bounces to motif.discussion.max_bounces"},
+		},
+		{
+			name:     "a scalar discussion and a flat discussion name land nested in motif",
+			document: "{loom: {discussion: opus, discussion_max_bounces: 2}}\n",
+			want:     "{motif: {discussion: {model: opus, max_bounces: 2}}}\n",
+			wantLines: []string{
+				"moved loom.discussion to motif.discussion.model",
+				"moved loom.discussion_max_bounces to motif.discussion_max_bounces",
+				"moved motif.discussion_max_bounces to motif.discussion.max_bounces",
+			},
+		},
+		{
+			name:      "an old discussion leaf whose motif leaf is set is dropped",
+			document:  "{loom: {discussion: {max_bounces: 1}}, motif: {discussion: {max_bounces: 3}}}\n",
+			want:      "{motif: {discussion: {max_bounces: 3}}}\n",
+			wantLines: []string{"dropped loom.discussion.max_bounces, since motif.discussion.max_bounces is set"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -509,15 +549,15 @@ func TestLayerRunSettings(t *testing.T) {
 	}{
 		{
 			name:     "a task key replaces the profile's and a profile key the task lacks stays",
-			profile:  map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(1)}}, "loom": map[string]any{"code": map[string]any{"max_bounces": float64(1)}}},
-			settings: map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(3)}}},
-			wantDocs: map[string]string{"loom": "code:\n    max_bounces: 1\n", "tapestry": "plan:\n    max_bounces: 3\n"},
+			profile:  map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(1)}}, "loom": map[string]any{"code": map[string]any{"max_bounces": float64(1)}}},
+			settings: map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(3)}}},
+			wantDocs: map[string]string{"loom": "code:\n    max_bounces: 1\n", "jacquard": "plan:\n    max_bounces: 3\n"},
 		},
 		{
 			name:     "a module only one side names is written as that side has it",
 			profile:  map[string]any{"darn": map[string]any{"verify_attempts": float64(2)}},
-			settings: map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(2)}}},
-			wantDocs: map[string]string{"darn": "verify_attempts: 2\n", "tapestry": "plan:\n    max_bounces: 2\n"},
+			settings: map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(2)}}},
+			wantDocs: map[string]string{"darn": "verify_attempts: 2\n", "jacquard": "plan:\n    max_bounces: 2\n"},
 		},
 		{
 			name:     "no task settings writes the profile alone",
@@ -536,9 +576,9 @@ func TestLayerRunSettings(t *testing.T) {
 		},
 		{
 			name:        "a refused task key names the module and the key",
-			profile:     map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(1)}}},
-			settings:    map[string]any{"loom": map[string]any{"discussion": map[string]any{"lenses": []any{}}}},
-			wantRefusal: []string{"loom", "discussion.lenses"},
+			profile:     map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(1)}}},
+			settings:    map[string]any{"motif": map[string]any{"discussion": map[string]any{"lenses": []any{}}}},
+			wantRefusal: []string{"motif", "discussion.lenses"},
 		},
 	}
 	for _, tt := range tests {
@@ -583,10 +623,10 @@ func TestProfilesCheckLoad(t *testing.T) {
 		wantRefusal []string
 	}{
 		{name: "the template's starting profiles pass"},
-		{name: "a valid hub file passes", hubFile: "light:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\n  darn:\n    darn: {writer: opus}\n"},
-		{name: "a moved key is refused naming the profile, the recipe and both full names", hubFile: "odd:\n  tapestry:\n    loom: {code_max_bounces: 2}\n", wantRefusal: []string{`run profile "odd", recipe "tapestry"`, "loom.code_max_bounces", "loom.code.max_bounces"}},
+		{name: "a valid hub file passes", hubFile: "light:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n  darn:\n    darn: {writer: opus}\n"},
+		{name: "a moved key passes, moved in memory", hubFile: "odd:\n  tapestry:\n    loom: {code_max_bounces: 2}\n"},
 		{name: "a plan key under loom is refused naming the profile and the recipe", hubFile: "odd:\n  tapestry:\n    loom: {plan_max_bounces: 1}\n", wantRefusal: []string{`run profile "odd", recipe "tapestry"`, "plan_max_bounces"}},
-		{name: "an unknown key is refused naming the profile and the recipe", hubFile: "light:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\nodd:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\n  darn:\n    loom: {no_such_key: 1}\n", wantRefusal: []string{`run profile "odd", recipe "darn"`, "no_such_key"}},
+		{name: "an unknown key is refused naming the profile and the recipe", hubFile: "light:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\nodd:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n  darn:\n    loom: {no_such_key: 1}\n", wantRefusal: []string{`run profile "odd", recipe "darn"`, "no_such_key"}},
 		{name: "an unknown module is refused naming the profile and the recipe", hubFile: "odd:\n  tapestry:\n    bogus: {x: 1}\n", wantRefusal: []string{`run profile "odd", recipe "tapestry"`, "bogus"}},
 	}
 	module, _ := Lookup(runprofile.ModuleName)
@@ -604,6 +644,15 @@ func TestProfilesCheckLoad(t *testing.T) {
 				}
 			}
 			err := module.CheckLoad(dirs)
+			if tt.hubFile != "" {
+				written, readErr := os.ReadFile(configengine.ConfigFile(dirs.Board, runprofile.ModuleName))
+				if readErr != nil {
+					t.Fatal(readErr)
+				}
+				if string(written) != tt.hubFile {
+					t.Errorf("CheckLoad rewrote profiles.yaml to %q; want it untouched", written)
+				}
+			}
 			if tt.wantRefusal == nil {
 				if err != nil {
 					t.Fatalf("CheckLoad error = %v; want none", err)

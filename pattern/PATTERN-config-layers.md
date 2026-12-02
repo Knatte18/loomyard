@@ -1,10 +1,10 @@
 # PATTERN-config-layers
 
-Changing config: layers only via `configengine`; a hub base file holds only tuned units; a meaning change ships a reinterpretation, a key move a move table, both run by `hubreconcile`; a per-task setting is read only by `dobbyengine`'s one lookup up the board's project chain.
+Changing config: layers only via `configengine`; a hub base file holds only tuned units; a meaning change ships a reinterpretation, a key move a move table, across modules too, run by `hubreconcile`; a per-task setting is read only via `dobbyengine`'s lookup up the project chain.
 
 ## Layers
 
-Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template; callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup; only `hubreconcile.Ensure` reconciles on a binary change; no step removes an unknown base-layer key but the operator's `lym config reconcile` or `lym config <module> --unset <key>`, save that every reconcile, the hub walk included, moves a key the module's move table names, or drops it when it is null or its new path is set.
+Rule: Loading config: only `configengine` reads, stacks, locates and judges layers against the template; callers use `Load` or `LoadOrTemplate`, bar `runprofile` and the per-task lookup; only `hubreconcile.Ensure` reconciles on a binary change; no step removes an unknown base-layer key but the operator's `lym config reconcile` or `lym config <module> --unset <key>`, save that every reconcile, the hub walk included, moves a key that any module's move table names, across modules too, or drops it when it is null or its new path is set.
 
 Only `internal/configengine` reads or stacks a module's layer files and forms their paths.
 Every category but None closes a key to the local override layer.
@@ -25,9 +25,9 @@ Machine alone opens a key to the machine layer.
   `loom.code.reviewer_fan` is the one reviewer fan key open to the local layer:
   its value names only a fan the guarded `lenses.yaml` defines, or `""` for a solo round,
   and the perch's rounds, rubric and whole-diff read are unchanged.
-  `tapestry.plan.lenses`, the plan writer's own lens fan, is open to the local layer on the same ground:
+  `jacquard.plan.lenses`, the plan writer's own lens fan, is open to the local layer on the same ground:
   its value names only a fan the guarded `lenses.yaml` defines, or `""` for a plan written with no lens forks.
-  `loom.discussion.lenses` stays closed.
+  `motif.discussion.lenses` stays closed.
 - **Machine**: the key's value is a property of the machine.
   It is a bound on a resource every worktree of the hub on that machine shares, or a fact of the machine.
   It may also be a convention of the person working on that machine.
@@ -59,7 +59,8 @@ A key meeting no category is `CategoryNone` and the local layer may hold it.
 
 - No cleanup, `lym-cleanup` included, deletes a local override file.
   The only removals are Seed-Child rewriting the pair's local layer to equal the task's run settings;
-  and reconcile deleting a local file whose unknown keys it pruned to nothing.
+  reconcile deleting a local file whose unknown keys it pruned to nothing;
+  and reconcile deleting a local file that a key move emptied.
 - The git-ignored per-worktree `.env` stays an untracked route for marker-carrying denied keys;
   the local layer must not widen it.
 
@@ -74,8 +75,10 @@ Reconciling a hub's config after a binary change goes only through `hubreconcile
 ### Keys the template lacks
 
 Only the operator removes a key the running template lacks, from a hub base or worktree file,
-save a key the module's move table names.
+save a key that a module's move table names, which may move it across modules.
 Every reconcile, the hub walk included, moves such a key, or drops it when it is null or its new path is set.
+A move across modules runs ahead of every module's own move and prune in the same reconcile.
+A retired module's hub base file then stays as a header-only stub until the operator's `lym config reconcile --layer default --apply`.
 Until then the load refuses it, naming that layer's reconcile command as the way forward,
 `lym config reconcile --apply` or `lym config reconcile --layer default --apply`,
 and `lym config <module> --unset <key>` removes it.
@@ -83,7 +86,7 @@ and `lym config <module> --unset <key>` removes it.
 A key a module retired is such a key like any other: the load warns of it and no loader reads it.
 The reconcile command alone sets `configsync`'s `PruneUnknown`.
 Every other reconcile keeps such a key and carries it in `configsync`'s `Result.Preserved`,
-save a key the module's move table names, which it moves or drops as above.
+save a key a move table names, which it moves or drops as above.
 That covers the binary-change walk, a clone and `lym fabric reconcile`.
 The walk logs it when it writes the file.
 A binary older than the one that wrote a key cannot tell a key it never knew from one the template dropped.
@@ -193,7 +196,8 @@ Rule: Writing a hub base file, from any package: only the units the hub tuned, n
 
 ## Config reinterpretation
 
-Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, moves a value the hub pinned only by holding a whole per-name entry forward to the new template default and reports each move, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
+Rule: Changing a hub config value's meaning: a binary carries a `configreg.Reinterpretation` on its module that rewrites the value to its old meaning, moves a value the hub pinned only by holding a whole per-name entry forward to the new template default and reports each move, or flags it with a way forward; only `hubreconcile`'s walk applies it, once per hub behind its board marker, and mails the prime orch. Moving a key ships a move table on the module's `ConfigSpec`, which `configsync` applies on every reconcile and `hubreconcile`'s walk carries to the board's `run_settings`.
+A table may move a key across modules: it runs ahead of every module's own move and prune in the same reconciles, and a retired module's hub base file stays as a header-only stub until the operator's `lym config reconcile --layer default --apply`. A value no layer admits any more is renamed in the board's `run_settings` by that walk too, on every walk, with no marker, and in each walked worktree's own tracked file, committed with that worktree's reconcile. The per-task beam settings that the hub's default `beam.yaml` still holds are handled by `hubreconcile`'s own walk step on every walk, with no marker, as the per-task section describes.
 
 A hub pins a value only by holding a whole per-name entry when it tuned another key of that entry, such as a gate key's tiers.
 The entry then carries the template's old value of every other key with it, and the template's new default never reaches it.

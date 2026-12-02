@@ -29,6 +29,7 @@ import (
 )
 
 // seedLoomConfig creates <baseDir>/_lym/config/loom.yaml with the given contents.
+// It also writes the shipped motif.yaml beside it when none is there yet, since LoadConfig reads both.
 func seedLoomConfig(t *testing.T, baseDir, contents string) {
 	t.Helper()
 	configDir := filepath.Join(baseDir, "_lym", "config")
@@ -39,6 +40,38 @@ func seedLoomConfig(t *testing.T, baseDir, contents string) {
 	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
 	}
+	if _, err := os.Stat(filepath.Join(configDir, "motif.yaml")); errors.Is(err, os.ErrNotExist) {
+		seedMotifConfig(t, baseDir, MotifConfigTemplate())
+	}
+}
+
+// seedMotifConfig creates <baseDir>/_lym/config/motif.yaml with the given contents.
+func seedMotifConfig(t *testing.T, baseDir, contents string) {
+	t.Helper()
+	configDir := filepath.Join(baseDir, "_lym", "config")
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
+	}
+	cfgPath := filepath.Join(configDir, "motif.yaml")
+	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
+	}
+}
+
+// seedConfigsWith seeds baseDir's loom.yaml and motif.yaml from their shipped templates.
+// Each dotted path under discussion replaces its value in motif.yaml, and every other path in loom.yaml.
+func seedConfigsWith(t *testing.T, baseDir string, values map[string]string) {
+	t.Helper()
+	loomValues, motifValues := map[string]string{}, map[string]string{}
+	for path, value := range values {
+		if strings.HasPrefix(path, "discussion.") {
+			motifValues[path] = value
+		} else {
+			loomValues[path] = value
+		}
+	}
+	seedLoomConfig(t, baseDir, loomTemplateWith(t, loomValues))
+	seedMotifConfig(t, baseDir, templateWith(t, MotifConfigTemplate(), motifValues))
 }
 
 // malformedLensesYAML is a lenses.yaml that fails to parse, for tests that show when LoadConfig reads the file.
@@ -53,12 +86,12 @@ func seedLensesConfig(t *testing.T, baseDir, contents string) {
 	}
 }
 
-// writeLoomConfigWithKey seeds a loom.yaml from the shipped template with one dotted path's value replaced.
+// writeLoomConfigWithKey seeds the shipped templates with one dotted path's value replaced.
 // It lets a test vary a single knob without restating the whole file.
 // The path must be one the template holds, since configengine.Load is strict about it.
 func writeLoomConfigWithKey(t *testing.T, baseDir, path, value string) {
 	t.Helper()
-	seedLoomConfig(t, baseDir, loomTemplateWith(t, map[string]string{path: value}))
+	seedConfigsWith(t, baseDir, map[string]string{path: value})
 }
 
 // loomTemplateWith returns the shipped template with each given dotted path's value replaced by its YAML text.
@@ -218,61 +251,42 @@ func TestLoadConfig_Loads(t *testing.T) {
 	t.Run("the move table holds every renamed key", func(t *testing.T) {
 		t.Parallel()
 		want := map[string]string{
-			"discussion":                           "discussion.model",
-			"discussion_timeout_min":               "discussion.timeout_min",
-			"discussion_interactive":               "discussion.interactive",
-			"discussion_advisors":                  "discussion.advisors",
-			"discussion_lenses":                    "discussion.lenses",
-			"discussion_gate_fixer":                "discussion.gate_fixer",
-			"discussion_reviewer_model":            "discussion.reviewer_model",
-			"discussion_fixer_model":               "discussion.fixer_model",
-			"discussion_reviewer_fan":              "discussion.reviewer_fan",
-			"discussion_fixer_fan":                 "discussion.fixer_fan",
-			"discussion_assist_reviewer_model":     "discussion.assist_reviewer_model",
-			"discussion_assist_reviewer_fan":       "discussion.assist_reviewer_fan",
-			"discussion_judge":                     "discussion.judge",
-			"discussion_seed":                      "discussion.seed",
-			"discussion_max_bounces":               "discussion.max_bounces",
-			"discussion_hard_max_bounces":          "discussion.hard_max_bounces",
-			"discussion_auto_accept":               "discussion.auto_accept",
-			"discussion_review_ask_parent":         "discussion.review_ask_parent",
-			"discussion_review_parent_timeout_min": "discussion.review_parent_timeout_min",
-			"code_reviewer_model":                  "code.reviewer_model",
-			"code_fixer_model":                     "code.fixer_model",
-			"code_reviewer_fan":                    "code.reviewer_fan",
-			"code_fixer_fan":                       "code.fixer_fan",
-			"code_assist_reviewer_model":           "code.assist_reviewer_model",
-			"code_assist_reviewer_fan":             "code.assist_reviewer_fan",
-			"code_judge":                           "code.judge",
-			"code_seed":                            "code.seed",
-			"code_max_bounces":                     "code.max_bounces",
-			"code_hard_max_bounces":                "code.hard_max_bounces",
-			"code_auto_accept":                     "code.auto_accept",
-			"code_review_ask_parent":               "code.review_ask_parent",
-			"code_review_parent_timeout_min":       "code.review_parent_timeout_min",
-			"split_reviewer_model":                 "split.reviewer_model",
-			"split_fixer_model":                    "split.fixer_model",
-			"split_reviewer_fan":                   "split.reviewer_fan",
-			"split_fixer_fan":                      "split.fixer_fan",
-			"split_judge":                          "split.judge",
-			"split_max_bounces":                    "split.max_bounces",
-			"split_hard_max_bounces":               "split.hard_max_bounces",
-			"split_auto_accept":                    "split.auto_accept",
-			"raddle":                               "raddle.model",
-			"raddle_auto_approve":                  "raddle.auto_approve",
-			"friction":                             "friction.model",
-			"friction_timeout_min":                 "friction.timeout_min",
-			"review_timeout_min":                   "review.timeout_min",
-			"review_circling_checkpoint":           "review.circling_checkpoint",
-			"review_stalemate_rounds":              "review.stalemate_rounds",
-			"review_max_bounces":                   "review.max_bounces",
-			"review_hard_max_bounces":              "review.hard_max_bounces",
-			"review_amend_max_bounces":             "review.amend_max_bounces",
-			"reviewer_model":                       "review.reviewer_model",
-			"fixer_model":                          "review.fixer_model",
-			"judge":                                "review.judge",
-			"seed":                                 "review.seed",
-			"assist_reviewer_timeout_min":          "review.assist_reviewer_timeout_min",
+			"code_reviewer_model":            "code.reviewer_model",
+			"code_fixer_model":               "code.fixer_model",
+			"code_reviewer_fan":              "code.reviewer_fan",
+			"code_fixer_fan":                 "code.fixer_fan",
+			"code_assist_reviewer_model":     "code.assist_reviewer_model",
+			"code_assist_reviewer_fan":       "code.assist_reviewer_fan",
+			"code_judge":                     "code.judge",
+			"code_seed":                      "code.seed",
+			"code_max_bounces":               "code.max_bounces",
+			"code_hard_max_bounces":          "code.hard_max_bounces",
+			"code_auto_accept":               "code.auto_accept",
+			"code_review_ask_parent":         "code.review_ask_parent",
+			"code_review_parent_timeout_min": "code.review_parent_timeout_min",
+			"split_reviewer_model":           "split.reviewer_model",
+			"split_fixer_model":              "split.fixer_model",
+			"split_reviewer_fan":             "split.reviewer_fan",
+			"split_fixer_fan":                "split.fixer_fan",
+			"split_judge":                    "split.judge",
+			"split_max_bounces":              "split.max_bounces",
+			"split_hard_max_bounces":         "split.hard_max_bounces",
+			"split_auto_accept":              "split.auto_accept",
+			"raddle":                         "raddle.model",
+			"raddle_auto_approve":            "raddle.auto_approve",
+			"friction":                       "friction.model",
+			"friction_timeout_min":           "friction.timeout_min",
+			"review_timeout_min":             "review.timeout_min",
+			"review_circling_checkpoint":     "review.circling_checkpoint",
+			"review_stalemate_rounds":        "review.stalemate_rounds",
+			"review_max_bounces":             "review.max_bounces",
+			"review_hard_max_bounces":        "review.hard_max_bounces",
+			"review_amend_max_bounces":       "review.amend_max_bounces",
+			"reviewer_model":                 "review.reviewer_model",
+			"fixer_model":                    "review.fixer_model",
+			"judge":                          "review.judge",
+			"seed":                           "review.seed",
+			"assist_reviewer_timeout_min":    "review.assist_reviewer_timeout_min",
 		}
 		if got := loomMovedKeys(); !maps.Equal(got, want) {
 			t.Errorf("loomMovedKeys() = %v; want %v", got, want)
@@ -299,28 +313,33 @@ func TestLoadConfig_Loads(t *testing.T) {
 	})
 
 	// legacyContents is a file seeded before the friction, driver, judge, parent-review and review-budget keys existed.
-	const legacyContents = `discussion:
+	const legacyContents = `review:
+  reviewer_model: opus[effort=high]
+  timeout_min: 240
+`
+	const legacyMotifContents = `discussion:
   model: opus[effort=high]
   timeout_min: 480
   interactive: false
-review:
-  reviewer_model: opus[effort=high]
-  timeout_min: 240
 `
 	tests := []struct {
 		name     string
 		contents string
 		values   map[string]string
 		// hubBase is written as the hub base loom.yaml under a board dir beside the worktree anchor.
-		hubBase    string
-		lensesYAML string
-		mutate     func(*Config)
-		wantSoft   map[Perch]int
+		hubBase string
+		// hubMotif is written as the hub base motif.yaml under that board dir.
+		hubMotif string
+		// motifContents is written as the worktree motif.yaml beside contents.
+		motifContents string
+		lensesYAML    string
+		mutate        func(*Config)
+		wantSoft      map[Perch]int
 	}{
 		{
-			name:    "a nested key of a hub base file",
-			hubBase: "discussion: {review_ask_parent: true}\n",
-			mutate:  func(c *Config) { c.Discussion.ReviewAskParent = true },
+			name:     "a nested key of a hub base file",
+			hubMotif: "discussion: {review_ask_parent: true}\n",
+			mutate:   func(c *Config) { c.Discussion.ReviewAskParent = true },
 		},
 		{
 			name:     "a perch's own budget wins",
@@ -329,8 +348,9 @@ review:
 			wantSoft: map[Perch]int{PerchDiscussion: 2, PerchCode: 2, PerchSplit: 2},
 		},
 		{
-			name:    "a perch with a null budget takes the run-wide one",
-			hubBase: "review: {max_bounces: 4}\ndiscussion: {max_bounces: ~}\ncode: {max_bounces: ~}\nsplit: {max_bounces: ~}\n",
+			name:     "a perch with a null budget takes the run-wide one",
+			hubBase:  "review: {max_bounces: 4}\ncode: {max_bounces: ~}\nsplit: {max_bounces: ~}\n",
+			hubMotif: "discussion: {max_bounces: ~}\n",
 			mutate: func(c *Config) {
 				c.Review.MaxBounces = 4
 				c.Discussion.MaxBounces, c.Code.MaxBounces, c.Split.MaxBounces = nil, nil, nil
@@ -594,8 +614,9 @@ review:
 			mutate: func(c *Config) { c.Review.StalemateRounds = 0 },
 		},
 		{
-			name:     "keys absent from a seeded file take template defaults",
-			contents: legacyContents,
+			name:          "keys absent from a seeded file take template defaults",
+			contents:      legacyContents,
+			motifContents: legacyMotifContents,
 			mutate: func(c *Config) {
 				c.Discussion.Model, c.Review.ReviewerModel = "opus[effort=high]", burlerengine.ModelSpecList{"opus[effort=high]"}
 			},
@@ -623,13 +644,23 @@ review:
 			baseDir := t.TempDir()
 			dirs := configengine.Dirs{Anchor: baseDir}
 			switch {
-			case tt.hubBase != "":
+			case tt.hubBase != "" || tt.hubMotif != "":
 				dirs.Board = t.TempDir()
-				seedLoomConfig(t, dirs.Board, tt.hubBase)
+				hubLoom := tt.hubBase
+				if hubLoom == "" {
+					hubLoom = ConfigTemplate()
+				}
+				seedLoomConfig(t, dirs.Board, hubLoom)
+				if tt.hubMotif != "" {
+					seedMotifConfig(t, dirs.Board, tt.hubMotif)
+				}
 			case tt.contents != "":
 				seedLoomConfig(t, baseDir, tt.contents)
+				if tt.motifContents != "" {
+					seedMotifConfig(t, baseDir, tt.motifContents)
+				}
 			default:
-				seedLoomConfig(t, baseDir, loomTemplateWith(t, tt.values))
+				seedConfigsWith(t, baseDir, tt.values)
 			}
 			if tt.lensesYAML != "" {
 				seedLensesConfig(t, baseDir, tt.lensesYAML)
@@ -750,22 +781,28 @@ review:
 }
 
 // writeLocalLoomConfig writes contents as anchor's local loom override and returns its path.
-// anchor gets an empty _lym/config/ so the layered load sees an initialised worktree.
 func writeLocalLoomConfig(t *testing.T, anchor, contents string) string {
+	t.Helper()
+	return writeLocalConfig(t, anchor, "loom", contents)
+}
+
+// writeLocalConfig writes contents as anchor's local override of module and returns its path.
+// anchor gets an empty _lym/config/ so the layered load sees an initialised worktree.
+func writeLocalConfig(t *testing.T, anchor, module, contents string) string {
 	t.Helper()
 	for _, dir := range []string{configengine.ConfigDir(anchor), configengine.ScratchDir(anchor)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", dir, err)
 		}
 	}
-	localPath := configengine.LocalFile(anchor, "loom")
+	localPath := configengine.LocalFile(anchor, module)
 	if err := os.WriteFile(localPath, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", localPath, err)
 	}
 	return localPath
 }
 
-// TestSetDiscussionAdvisors_LoadsBack verifies the loom.discussion.advisors round trip.
+// TestSetDiscussionAdvisors_LoadsBack verifies the motif.discussion.advisors round trip.
 // A list of name and model mappings written through configengine.Set must load back as the same advisors.
 func TestSetDiscussionAdvisors_LoadsBack(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -773,7 +810,7 @@ func TestSetDiscussionAdvisors_LoadsBack(t *testing.T) {
 	baseDir := t.TempDir()
 	seedLoomConfig(t, baseDir, ConfigTemplate())
 	dirs := configengine.Dirs{Anchor: baseDir}
-	spec := ConfigSpec()
+	spec := MotifConfigSpec()
 	pairs := []yamlengine.KV{{Key: "discussion.advisors", Value: `[{name: critic, model: "sonnet[high]"}]`}}
 	if _, err := configengine.Set(dirs, spec, configengine.BaseLayer(dirs, spec), pairs); err != nil {
 		t.Fatalf("Set() = _, %v; want nil error", err)
@@ -817,7 +854,7 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		{"malformed discussion.fixer_model spec", "discussion.fixer_model", `"opus[effort"`, []string{"entry 1", "a non-empty list of model-specs"}, ""},
 		{"malformed code.reviewer_model spec", "code.reviewer_model", `"opus[effort"`, []string{"entry 1", "a non-empty list of model-specs"}, ""},
 		{"malformed later code.fixer_model entry", "code.fixer_model", `["sonnet[low]", "opus[effort"]`, []string{"entry 2", "a non-empty list of model-specs"}, ""},
-		{"malformed discussion.assist_reviewer_model entry", "discussion.assist_reviewer_model", `"opus[effort"`, []string{`config key "loom.discussion.assist_reviewer_model" entry 1`, "no assistant that round"}, ""},
+		{"malformed discussion.assist_reviewer_model entry", "discussion.assist_reviewer_model", `"opus[effort"`, []string{`config key "motif.discussion.assist_reviewer_model" entry 1`, "no assistant that round"}, ""},
 		{"malformed later code.assist_reviewer_model entry", "code.assist_reviewer_model", `["luna[low]", "opus[effort"]`, []string{`config key "loom.code.assist_reviewer_model" entry 2`, "no assistant that round"}, ""},
 		{"malformed entry after an empty one", "discussion.assist_reviewer_model", `["", "opus[effort"]`, []string{"entry 2"}, ""},
 		{"unknown discussion.assist_reviewer_fan", "discussion.assist_reviewer_fan", "nosuchfan", []string{`"nosuchfan"`, "known fans: ", "entry 1"}, ""},
@@ -849,21 +886,21 @@ func TestLoadConfig_Refuses(t *testing.T) {
 		{"malformed code.judge spec", "code.judge", `"opus[effort"`, nil, ""},
 		{"malformed discussion.seed spec", "discussion.seed", `"opus[effort"`, nil, ""},
 		{"malformed code.seed spec", "code.seed", `"opus[effort"`, nil, ""},
-		{"malformed discussion.gate_fixer spec", "discussion.gate_fixer", `"opus[effort"`, []string{"lym config loom"}, ""},
+		{"malformed discussion.gate_fixer spec", "discussion.gate_fixer", `"opus[effort"`, []string{"lym config motif"}, ""},
 		{"malformed friction spec", "friction.model", `"opus[effort"`, nil, ""},
 		{"malformed driver spec", "driver", `"opus[effort"`, nil, ""},
 		{"zero review.circling_checkpoint", "review.circling_checkpoint", "0", []string{positiveIntegerForward}, ""},
 		{"negative review.circling_checkpoint", "review.circling_checkpoint", "-1", []string{positiveIntegerForward}, ""},
 		{"negative review.stalemate_rounds", "review.stalemate_rounds", "-1", []string{"must not be negative", "set it to 0 to turn the check off", "lym config loom --set review.stalemate_rounds=<n>", "in the task worktree"}, ""},
-		{"zero discussion.review_parent_timeout_min", "discussion.review_parent_timeout_min", "0", []string{"must be at least 1", positiveIntegerForward}, ""},
-		{"negative discussion.review_parent_timeout_min", "discussion.review_parent_timeout_min", "-1", []string{"must be at least 1", positiveIntegerForward}, ""},
+		{"zero discussion.review_parent_timeout_min", "discussion.review_parent_timeout_min", "0", []string{"must be at least 1", "set it to a positive integer in motif.yaml"}, ""},
+		{"negative discussion.review_parent_timeout_min", "discussion.review_parent_timeout_min", "-1", []string{"must be at least 1", "set it to a positive integer in motif.yaml"}, ""},
 		{"zero code.review_parent_timeout_min", "code.review_parent_timeout_min", "0", []string{"must be at least 1", positiveIntegerForward}, ""},
 		{"negative review.max_bounces", "review.max_bounces", "-1", []string{"must not be negative", "set it to 0 for no review round, or to a positive integer"}, ""},
 		{"negative discussion.max_bounces", "discussion.max_bounces", "-1", []string{"must not be negative", "set it to 0 for no review round, to a positive integer, or to null to take loom.review.max_bounces"}, ""},
 		{"negative code.max_bounces", "code.max_bounces", "-1", []string{"must not be negative", "or to null to take loom.review.max_bounces"}, ""},
 		{"negative review.amend_max_bounces", "review.amend_max_bounces", "-1", []string{"must not be negative", "set it to 0 to settle every amendment with no review round", "lym config loom --set review.amend_max_bounces=<n>", `lym loom resume`}, ""},
 		{"zero review.hard_max_bounces", "review.hard_max_bounces", "0", []string{"must be at least 1", "lym config loom --set review.hard_max_bounces=<n>", `lym loom resume`}, ""},
-		{"negative discussion.hard_max_bounces", "discussion.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config loom --set discussion.hard_max_bounces=<n>", `lym loom resume`}, ""},
+		{"negative discussion.hard_max_bounces", "discussion.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config motif --set discussion.hard_max_bounces=<n>", `lym loom resume`}, ""},
 		{"negative code.hard_max_bounces", "code.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config loom --set code.hard_max_bounces=<n>", `lym loom resume`}, ""},
 		{"negative split.max_bounces", "split.max_bounces", "-1", []string{"must not be negative", "or to null to take loom.review.max_bounces"}, ""},
 		{"negative split.hard_max_bounces", "split.hard_max_bounces", "-1", []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config loom --set split.hard_max_bounces=<n>", `lym loom resume`}, ""},
@@ -908,9 +945,10 @@ func TestLoadConfig_Refuses(t *testing.T) {
 			{"an old key in the hub base file", configengine.LayerDefault, "code_max_bounces: 2\n", append([]string{`lym config reconcile --layer default --apply`}, movedNames...)},
 			{"an old key in the worktree file", configengine.LayerWorktree, "code_max_bounces: 2\n", append([]string{`run "lym config reconcile --apply" in this worktree`}, movedNames...)},
 			{"an old key in the local file", configengine.LayerLocal, "code_max_bounces: 2\n", append([]string{`run "lym config reconcile --apply" in this worktree`}, movedNames...)},
-			{"a guard key under an old key's area is refused by its new path", configengine.LayerLocal, "discussion: {reviewer_fan: \"\"}\n", []string{"discussion.reviewer_fan", "guard"}},
-			{"an open key under an old key's area loads", configengine.LayerLocal, "discussion: {timeout_min: 60}\n", nil},
-			{"a plan key stays retired and names its tapestry path", configengine.LayerLocal, "plan_max_bounces: 1\n", []string{"tapestry.plan.max_bounces"}},
+			{"a discussion block in the local file is refused naming its motif path", configengine.LayerLocal, "discussion: {max_bounces: 1}\n", []string{"motif.discussion.max_bounces", "lym config reconcile --apply"}},
+			{"a guarded discussion key in the local file is refused naming its motif path", configengine.LayerLocal, "discussion: {reviewer_fan: \"\"}\n", []string{"motif.discussion.reviewer_fan"}},
+			{"a flat discussion key in the local file is refused naming its motif path", configengine.LayerLocal, "discussion_max_bounces: 1\n", []string{"motif.discussion.max_bounces"}},
+			{"a plan key stays retired and names its jacquard path", configengine.LayerLocal, "plan_max_bounces: 1\n", []string{"jacquard.plan.max_bounces"}},
 		}
 		for _, tt := range layers {
 			t.Run(tt.name, func(t *testing.T) {
@@ -958,17 +996,18 @@ func TestLoadConfig_Refuses(t *testing.T) {
 
 	t.Run("a local guarded key is refused naming the local file and the key", func(t *testing.T) {
 		t.Parallel()
-		for key, contents := range map[string]string{
-			"discussion.reviewer_fan": "discussion: {reviewer_fan: standard}\n",
-			"discussion.fixer_fan":    "discussion: {fixer_fan: standard}\n",
-			"code.fixer_fan":          "code: {fixer_fan: standard}\n",
-			"discussion.advisors":     "discussion: {advisors: []}\n",
+		for _, tt := range []struct{ module, key, contents string }{
+			{"motif", "discussion.reviewer_fan", "discussion: {reviewer_fan: standard}\n"},
+			{"motif", "discussion.fixer_fan", "discussion: {fixer_fan: standard}\n"},
+			{"loom", "code.fixer_fan", "code: {fixer_fan: standard}\n"},
+			{"motif", "discussion.advisors", "discussion: {advisors: []}\n"},
 		} {
+			key := tt.key
 			t.Run(key, func(t *testing.T) {
 				t.Parallel()
 				board, anchor := t.TempDir(), t.TempDir()
 				seedLoomConfig(t, board, ConfigTemplate())
-				localPath := writeLocalLoomConfig(t, anchor, contents)
+				localPath := writeLocalConfig(t, anchor, tt.module, tt.contents)
 
 				_, err := LoadConfig(configengine.Dirs{Anchor: anchor, Board: board}, "loom")
 				if !errors.Is(err, configengine.ErrInvalid) {
@@ -1292,31 +1331,35 @@ func TestApplyAutonomy(t *testing.T) {
 	}
 
 	settings := []struct {
+		module     string
 		key        string
 		wantValue  bool
 		wantForced bool
 	}{
-		{"discussion.interactive", false, true},
-		{"raddle.auto_approve", true, true},
-		{"code.review_ask_parent", false, false},
-		{"discussion.review_ask_parent", false, false},
-		{"raddle.model", false, false},
+		{"motif", "discussion.interactive", false, true},
+		{"loom", "raddle.auto_approve", true, true},
+		{"loom", "code.review_ask_parent", false, false},
+		{"motif", "discussion.review_ask_parent", false, false},
+		{"loom", "raddle.model", false, false},
+		{"loom", "discussion.interactive", false, false},
 	}
 	for _, setting := range settings {
-		if value, forced := AutonomyForcedSetting(setting.key); value != setting.wantValue || forced != setting.wantForced {
-			t.Errorf("AutonomyForcedSetting(%q) = %v, %v; want %v, %v", setting.key, value, forced, setting.wantValue, setting.wantForced)
+		if value, forced := AutonomyForcedSetting(setting.module, setting.key); value != setting.wantValue || forced != setting.wantForced {
+			t.Errorf("AutonomyForcedSetting(%q, %q) = %v, %v; want %v, %v", setting.module, setting.key, value, forced, setting.wantValue, setting.wantForced)
 		}
 	}
 }
 
-// TestConfigTemplate_ContainsEveryConfigYAMLTag reflects over Config and TapestryConfig, their areas included.
+// TestConfigTemplate_ContainsEveryConfigYAMLTag reflects over Config, TapestryConfig and MotifConfig.
+// Their areas are included.
 // It asserts every yaml tag appears in its module's template, so a field without a template line fails here.
 // A struct field with no matching template key is a silent hole, not a load error.
 // This check guards against that.
 //
-//testtiming:keep pins that every Config and TapestryConfig yaml tag has a template line, a reflection check no LoadConfig case makes
+//testtiming:keep pins that every Config, TapestryConfig and MotifConfig yaml tag has a template line, a reflection check no LoadConfig case makes
 //lym:seam internal/loomengine#Config
 //lym:seam internal/loomengine#TapestryConfig
+//lym:seam internal/loomengine#MotifConfig
 //lym:seam internal/loomengine#DiscussionConfig
 //lym:seam internal/loomengine#CodeConfig
 //lym:seam internal/loomengine#SplitConfig
@@ -1336,7 +1379,7 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 			if tag == "" {
 				t.Fatalf("%s field %q has no yaml tag", name, field.Name)
 			}
-			// A "-" tag marks a Config field that tapestry.yaml supplies, checked through TapestryConfig.
+			// A "-" tag marks a Config field that jacquard.yaml or motif.yaml supplies, checked through its own config.
 			if tag == "-" {
 				continue
 			}
@@ -1358,6 +1401,7 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	}{
 		{"Config", ConfigTemplate(), reflect.TypeOf(Config{})},
 		{"TapestryConfig", TapestryConfigTemplate(), reflect.TypeOf(TapestryConfig{})},
+		{"MotifConfig", MotifConfigTemplate(), reflect.TypeOf(MotifConfig{})},
 	} {
 		var template map[string]any
 		if err := yaml.Unmarshal([]byte(tt.template), &template); err != nil {
@@ -1367,9 +1411,9 @@ func TestConfigTemplate_ContainsEveryConfigYAMLTag(t *testing.T) {
 	}
 }
 
-// TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue pins the tapestry.implementer key.
+// TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue pins the jacquard.implementer key.
 // No config struct carries it, since the recipe reads it where it builds the Implementer row.
-// tapestry.yaml's template defaults it to webster.
+// jacquard.yaml's template defaults it to webster.
 // TapestryConfigSpec leaves it unguarded, so the local layer may set it.
 func TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue(t *testing.T) {
 	tiergate.Require(t, 0)

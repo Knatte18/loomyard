@@ -65,11 +65,7 @@ func seedLoomConfigWithFriction(t *testing.T, anchorPath, friction string) {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
 	}
 	cfgPath := filepath.Join(configDir, "loom.yaml")
-	contents := fmt.Sprintf(`discussion:
-  model: opus[effort=high]
-  timeout_min: 480
-  interactive: false
-review:
+	contents := fmt.Sprintf(`review:
   timeout_min: 240
 friction:
   model: %s
@@ -78,6 +74,15 @@ driver: ""
 `, friction)
 	if err := os.WriteFile(cfgPath, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
+	}
+	motifPath := filepath.Join(configDir, "motif.yaml")
+	const motifContents = `discussion:
+  model: opus[effort=high]
+  timeout_min: 480
+  interactive: false
+`
+	if err := os.WriteFile(motifPath, []byte(motifContents), 0o644); err != nil {
+		t.Fatalf("WriteFile(%q) = %v; want nil", motifPath, err)
 	}
 }
 

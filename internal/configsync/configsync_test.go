@@ -4,6 +4,7 @@ package configsync
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/configreg"
 	"github.com/Knatte18/loomyard/internal/lenses"
 	"github.com/Knatte18/loomyard/internal/loggerconfig"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/runprofile"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -128,7 +130,7 @@ type moduleWant struct {
 func TestReconcileAll(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
-	const loomStale = "discussion:\n  timeout_min: 480\nstale_key: old_value\n"
+	const loomStale = "friction:\n  timeout_min: 480\nstale_key: old_value\n"
 	const modelsAlias = "zephyr:\n  engine: claude\n  model: claude-zephyr-1\n"
 	const modelsTrimmed = "sonnet:\n  engine: claude\n  model: sonnet\n"
 	loggerTemplate := loggerconfig.ConfigTemplate()
@@ -527,7 +529,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "loom default absent with a prime copy is seeded with the prime's non-template units",
 			module:       "loom",
-			primeFile:    "discussion:\n  timeout_min: 500\n",
+			primeFile:    "friction:\n  timeout_min: 500\n",
 			seedDefaults: true,
 			wantSeed:     SeedPrime,
 			wantContains: []string{"timeout_min: 500"},
@@ -545,11 +547,11 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "loom default present moves its old keys and keeps a neighbour's comment",
 			module:       "loom",
-			hubFile:      "# keep me\nsubagent_model: haiku\ncode_max_bounces: 2\ndiscussion: opus[low]\n",
+			hubFile:      "# keep me\nsubagent_model: haiku\ncode_max_bounces: 2\n",
 			wantSeed:     SeedHub,
-			wantContains: []string{"# keep me\nsubagent_model: haiku\n", "discussion:\n    model: opus[low]\n", "code:\n    max_bounces: 2\n"},
+			wantContains: []string{"# keep me\nsubagent_model: haiku\n", "code:\n    max_bounces: 2\n"},
 			wantAbsent:   []string{"code_max_bounces"},
-			wantMoved:    2,
+			wantMoved:    1,
 		},
 		{
 			name:         "loom default absent seeded from a prime copy holding an old key carries its value",
@@ -564,8 +566,8 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "loom default present keeps a key the template lacks and gains no template key",
 			module:       "loom",
-			hubFile:      "discussion:\n  timeout_min: 7\npr_review: old\n",
-			primeFile:    "discussion:\n  timeout_min: 480\n",
+			hubFile:      "friction:\n  timeout_min: 7\npr_review: old\n",
+			primeFile:    "friction:\n  timeout_min: 480\n",
 			seedDefaults: true,
 			wantSeed:     SeedHub,
 			wantContains: []string{"timeout_min: 7", "pr_review: old"},
@@ -575,7 +577,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "loom default present keeps a key the template lacks without SeedDefaults",
 			module:       "loom",
-			hubFile:      "discussion:\n  timeout_min: 7\npr_review: old\n",
+			hubFile:      "friction:\n  timeout_min: 7\npr_review: old\n",
 			wantSeed:     SeedHub,
 			wantContains: []string{"timeout_min: 7", "pr_review: old"},
 			wantAbsent:   []string{"review:\n"},
@@ -583,7 +585,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:         "loom default is pruned of a key the template lacks under PruneUnknown",
 			module:       "loom",
-			hubFile:      "discussion:\n  timeout_min: 7\npr_review: old\n",
+			hubFile:      "friction:\n  timeout_min: 7\npr_review: old\n",
 			pruneUnknown: true,
 			wantSeed:     SeedHub,
 			wantContains: []string{"timeout_min: 7"},
@@ -619,7 +621,7 @@ func TestReconcileHubWideAt_SeedsFromHubPrimeOrTemplate(t *testing.T) {
 		{
 			name:       "loom default absent stays absent without SeedDefaults",
 			module:     "loom",
-			primeFile:  "discussion:\n  timeout_min: 480\n",
+			primeFile:  "friction:\n  timeout_min: 480\n",
 			wantNoFile: true,
 		},
 		{
@@ -1265,6 +1267,412 @@ func TestReconcileHubWideAt_ProfilesStillLoadAfterARecipesBlocksDrop(t *testing.
 	}
 }
 
+// snapshotFiles returns every file under dir by its slash path relative to dir, with its content.
+func snapshotFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		files[filepath.ToSlash(rel)] = string(content)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("snapshot %s: %v", dir, err)
+	}
+	return files
+}
+
+// parsedFile returns the mapping the YAML file at path holds, and false when the file is absent.
+func parsedFile(t *testing.T, path string) (doc map[string]any, present bool) {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, false
+	}
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if err := yaml.Unmarshal(content, &doc); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	return doc, true
+}
+
+// writeLocalFile writes content as module's local override file under anchor.
+func writeLocalFile(t *testing.T, anchor, module, content string) {
+	t.Helper()
+	path := configengine.LocalFile(anchor, module)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// movedLine reports whether some result's Moved holds a line containing fragment.
+func movedLine(results []Result, fragment string) bool {
+	for _, result := range results {
+		for _, line := range result.Moved {
+			if strings.Contains(line, fragment) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// assertNoCrossResult fails when results hold a result of the retired tapestry module or a line of a cross-module move.
+func assertNoCrossResult(t *testing.T, results []Result) {
+	t.Helper()
+	if findResult(results, "tapestry") != nil {
+		t.Errorf("a second reconcile reported the retired tapestry module: %+v", results)
+	}
+	if movedLine(results, " moved tapestry.") || movedLine(results, " loom.discussion") {
+		t.Errorf("a second reconcile moved a cross-module key: %+v", results)
+	}
+}
+
+// crossMoveRow is one row of the cross-module move tables.
+type crossMoveRow struct {
+	name string
+	// apply and pruneUnknown are the options of the reconcile.
+	apply, pruneUnknown bool
+	// wantDocs maps a module to the mapping its file holds afterwards.
+	wantDocs map[string]map[string]any
+	// wantAbsent lists the modules whose file is absent afterwards.
+	wantAbsent []string
+	// wantMoved lists fragments that some result's Moved line holds.
+	wantMoved []string
+	// wantUnchanged pins that no file changed.
+	wantUnchanged bool
+}
+
+// TestReconcileHubWideAt_MovesAcrossModules pins that a hub-wide reconcile moves the keys another module's table names.
+// The keys leave the old module's file for the owning module's, which a clone's reconcile without SeedDefaults creates.
+// A retired module's file becomes a stub that only RemoveRetiredStubs removes.
+func TestReconcileHubWideAt_MovesAcrossModules(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	header := configengine.SparseBaseHeader
+	const tapestryPlan = "plan:\n  max_bounces: 2\n"
+	const loomDiscussion = "discussion:\n  reviewer_fan: full\n  max_bounces: 1\n"
+	const motifStandard = "discussion:\n  reviewer_fan: standard\n"
+	planDoc := map[string]any{"plan": map[string]any{"max_bounces": 2}}
+	tests := []struct {
+		crossMoveRow
+		files              map[string]string
+		removeRetiredStubs bool
+		// wantStub pins that tapestry.yaml is the stub naming jacquard.yaml.
+		wantStub bool
+		// wantFiles maps a module to the exact content of its file afterwards.
+		wantFiles map[string]string
+		// wantRemoved lists the modules that have one applied result for a removal.
+		wantRemoved []string
+	}{
+		{
+			crossMoveRow: crossMoveRow{
+				name:      "ClonePathCreatesTheNewModuleFileAndStubsTheOldOne",
+				apply:     true,
+				wantDocs:  map[string]map[string]any{"jacquard": planDoc},
+				wantMoved: []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces"},
+			},
+			files:    map[string]string{"tapestry": tapestryPlan, "loom": header},
+			wantStub: true,
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:  "DiscussionBlockMovesAndTheNewValueWins",
+				apply: true,
+				wantDocs: map[string]map[string]any{
+					"motif": {"discussion": map[string]any{"reviewer_fan": "standard", "max_bounces": 1}},
+				},
+				wantMoved: []string{
+					"dropped loom.discussion.reviewer_fan, since motif.discussion.reviewer_fan is set",
+					"moved loom.discussion.max_bounces to motif.discussion.max_bounces",
+				},
+			},
+			files:     map[string]string{"loom": loomDiscussion, "motif": motifStandard},
+			wantFiles: map[string]string{"loom": header},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:          "DryRunWithPruneUnknownReportsTheMovesAndWritesNothing",
+				pruneUnknown:  true,
+				wantMoved:     []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces", "dropped loom.discussion.reviewer_fan"},
+				wantUnchanged: true,
+			},
+			files: map[string]string{"tapestry": tapestryPlan, "loom": loomDiscussion, "motif": motifStandard},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:       "RemoveRetiredStubsRemovesTheStub",
+				apply:      true,
+				wantDocs:   map[string]map[string]any{"jacquard": planDoc},
+				wantAbsent: []string{"tapestry"},
+			},
+			files:              map[string]string{"tapestry": string(retiredStub("tapestry", "jacquard")), "jacquard": header + tapestryPlan},
+			removeRetiredStubs: true,
+			wantRemoved:        []string{"tapestry"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:       "RemoveRetiredStubsRemovesTheEmptiedFileInsteadOfStubbingIt",
+				apply:      true,
+				wantDocs:   map[string]map[string]any{"jacquard": planDoc},
+				wantAbsent: []string{"tapestry"},
+				wantMoved:  []string{"moved tapestry.plan.max_bounces to jacquard.plan.max_bounces"},
+			},
+			files:              map[string]string{"tapestry": tapestryPlan, "loom": header},
+			removeRetiredStubs: true,
+			wantRemoved:        []string{"tapestry"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			boardDir := t.TempDir()
+			for module, content := range tt.files {
+				writeModuleFile(t, boardDir, module, content)
+			}
+			before := snapshotFiles(t, boardDir)
+			opts := HubWideOptions{Apply: tt.apply, PruneUnknown: tt.pruneUnknown, RemoveRetiredStubs: tt.removeRetiredStubs}
+			results, err := ReconcileHubWideAt(boardDir, "", opts)
+			if err != nil {
+				t.Fatalf("ReconcileHubWideAt() error = %v", err)
+			}
+
+			if tt.wantUnchanged {
+				if after := snapshotFiles(t, boardDir); !reflect.DeepEqual(after, before) {
+					t.Errorf("a dry run changed files: before %v, after %v", before, after)
+				}
+				if loomResult := findResult(results, "loom"); loomResult == nil || slices.ContainsFunc(loomResult.Removed, func(path string) bool { return strings.HasPrefix(path, "discussion") }) {
+					t.Errorf("loom's result = %+v; want one that reports no Removed path under discussion", loomResult)
+				}
+			}
+			for _, fragment := range tt.wantMoved {
+				if !movedLine(results, fragment) {
+					t.Errorf("no result holds a Moved line with %q: %+v", fragment, results)
+				}
+			}
+			for module, want := range tt.wantDocs {
+				got, present := parsedFile(t, configengine.ConfigFile(boardDir, module))
+				if !present || !reflect.DeepEqual(got, want) {
+					t.Errorf("%s.yaml = %v (present %v); want %v", module, got, present, want)
+				}
+			}
+			for _, module := range tt.wantAbsent {
+				if _, present := parsedFile(t, configengine.ConfigFile(boardDir, module)); present {
+					t.Errorf("%s.yaml is present; want it removed", module)
+				}
+			}
+			for module, want := range tt.wantFiles {
+				if got, _ := os.ReadFile(configengine.ConfigFile(boardDir, module)); string(got) != want {
+					t.Errorf("%s.yaml = %q; want %q", module, got, want)
+				}
+			}
+			for _, module := range tt.wantRemoved {
+				count := 0
+				for _, result := range results {
+					if result.Module == module && result.Applied {
+						count++
+					}
+				}
+				if count != 1 {
+					t.Errorf("%d applied results for %s; want one", count, module)
+				}
+			}
+			if tt.wantStub {
+				stub, err := os.ReadFile(configengine.ConfigFile(boardDir, "tapestry"))
+				if err != nil || string(stub) != string(retiredStub("tapestry", "jacquard")) {
+					t.Errorf("tapestry.yaml = %q (error %v); want the stub naming jacquard.yaml", stub, err)
+				}
+				jacquard, _ := os.ReadFile(configengine.ConfigFile(boardDir, "jacquard"))
+				if !strings.HasPrefix(string(jacquard), header) {
+					t.Errorf("jacquard.yaml = %q; want it to start with the sparse header", jacquard)
+				}
+				cfg, err := loomengine.LoadTapestryConfig(configengine.Dirs{Board: boardDir}, loomengine.JacquardModule)
+				if err != nil || cfg.Plan.MaxBounces == nil || *cfg.Plan.MaxBounces != 2 {
+					t.Errorf("LoadTapestryConfig() plan.max_bounces = %v (error %v); want 2", cfg.Plan.MaxBounces, err)
+				}
+			}
+
+			if !tt.apply {
+				return
+			}
+			afterFirst := snapshotFiles(t, boardDir)
+			second, err := ReconcileHubWideAt(boardDir, "", opts)
+			if err != nil {
+				t.Fatalf("second ReconcileHubWideAt() error = %v", err)
+			}
+			assertNoCrossResult(t, second)
+			if afterSecond := snapshotFiles(t, boardDir); !reflect.DeepEqual(afterSecond, afterFirst) {
+				t.Errorf("a second reconcile changed files: first %v, second %v", afterFirst, afterSecond)
+			}
+		})
+	}
+}
+
+// TestReconcileAll_MovesAcrossModules pins that a worktree reconcile moves the keys another module's table names.
+// It covers the worktree and local layers, a dry run and a standalone checkout whose worktree file is the base.
+func TestReconcileAll_MovesAcrossModules(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const localDiscussion = "discussion:\n  timeout_min: 30\n"
+	tests := []struct {
+		crossMoveRow
+		standalone bool
+		worktree   map[string]string
+		local      map[string]string
+		// wantWorktree and wantLocal map a module to the mapping its file holds afterwards.
+		wantWorktree map[string]map[string]any
+		wantLocal    map[string]map[string]any
+		// absentWorktree and absentLocal list the modules whose file is absent afterwards.
+		absentWorktree, absentLocal []string
+	}{
+		{
+			crossMoveRow: crossMoveRow{
+				name:         "TapestryFileMovesToJacquardAndGoesAway",
+				apply:        true,
+				pruneUnknown: true,
+				wantMoved:    []string{"moved tapestry.implementer to jacquard.implementer", "moved tapestry.plan_max_bounces to jacquard.plan_max_bounces"},
+			},
+			worktree:       map[string]string{"tapestry": "implementer: weaver\nplan_max_bounces: 3\n"},
+			wantWorktree:   map[string]map[string]any{"jacquard": {"implementer": "weaver", "plan": map[string]any{"max_bounces": 3}}},
+			absentWorktree: []string{"tapestry"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:         "LoomDiscussionKeysMoveToMotifAndLoomKeepsTheRest",
+				apply:        true,
+				pruneUnknown: true,
+			},
+			worktree: map[string]string{"loom": "discussion: opus\ndiscussion_max_bounces: 2\ncode:\n  max_bounces: 4\n"},
+			wantWorktree: map[string]map[string]any{
+				"motif": {"discussion": map[string]any{"model": "opus", "max_bounces": 2}},
+				"loom":  {"code": map[string]any{"max_bounces": 4}},
+			},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:         "LocalFileMovesAndGoesAway",
+				apply:        true,
+				pruneUnknown: true,
+			},
+			local:       map[string]string{"loom": localDiscussion},
+			wantLocal:   map[string]map[string]any{"motif": {"discussion": map[string]any{"timeout_min": 30}}},
+			absentLocal: []string{"loom"},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:          "DryRunReportsTheMoveAndWritesNothing",
+				pruneUnknown:  true,
+				wantMoved:     []string{"moved loom.discussion.timeout_min to motif.discussion.timeout_min"},
+				wantUnchanged: true,
+			},
+			local: map[string]string{"loom": localDiscussion},
+		},
+		{
+			crossMoveRow: crossMoveRow{
+				name:         "StandaloneWorktreeFilesAreTheBase",
+				apply:        true,
+				pruneUnknown: true,
+				wantMoved:    []string{"moved loom.discussion.max_bounces to motif.discussion.max_bounces"},
+			},
+			standalone:     true,
+			worktree:       map[string]string{"loom": "discussion:\n  max_bounces: 1\n", "tapestry": "implementer: weaver\n"},
+			absentWorktree: []string{"tapestry"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			baseDir, boardDir := t.TempDir(), t.TempDir()
+			if tt.standalone {
+				boardDir = ""
+			}
+			for module, content := range tt.worktree {
+				writeModuleFile(t, baseDir, module, content)
+			}
+			for module, content := range tt.local {
+				writeLocalFile(t, baseDir, module, content)
+			}
+			before := snapshotFiles(t, baseDir)
+			opts := Options{Apply: tt.apply, PruneUnknown: tt.pruneUnknown}
+			results, err := ReconcileAll(baseDir, boardDir, opts)
+			if err != nil {
+				t.Fatalf("ReconcileAll() error = %v", err)
+			}
+
+			if tt.wantUnchanged {
+				if after := snapshotFiles(t, baseDir); !reflect.DeepEqual(after, before) {
+					t.Errorf("a dry run changed files: before %v, after %v", before, after)
+				}
+				loomLocal := findLayerResult(results, "loom", configengine.LayerLocal)
+				if loomLocal == nil || slices.ContainsFunc(loomLocal.Removed, func(path string) bool { return strings.HasPrefix(path, "discussion") }) {
+					t.Errorf("loom's local result = %+v; want one that reports no Removed path under discussion", loomLocal)
+				}
+			}
+			for _, fragment := range tt.wantMoved {
+				if !movedLine(results, fragment) {
+					t.Errorf("no result holds a Moved line with %q: %+v", fragment, results)
+				}
+			}
+			for module, want := range tt.wantWorktree {
+				got, present := parsedFile(t, configengine.ConfigFile(baseDir, module))
+				if !present || !reflect.DeepEqual(got, want) {
+					t.Errorf("worktree %s.yaml = %v (present %v); want %v", module, got, present, want)
+				}
+			}
+			for module, want := range tt.wantLocal {
+				got, present := parsedFile(t, configengine.LocalFile(baseDir, module))
+				if !present || !reflect.DeepEqual(got, want) {
+					t.Errorf("local %s.yaml = %v (present %v); want %v", module, got, present, want)
+				}
+			}
+			for _, module := range tt.absentWorktree {
+				if _, present := parsedFile(t, configengine.ConfigFile(baseDir, module)); present {
+					t.Errorf("worktree %s.yaml is present; want it removed", module)
+				}
+			}
+			for _, module := range tt.absentLocal {
+				if _, present := parsedFile(t, configengine.LocalFile(baseDir, module)); present {
+					t.Errorf("local %s.yaml is present; want it removed", module)
+				}
+			}
+			if tt.standalone {
+				loom, _ := parsedFile(t, configengine.ConfigFile(baseDir, "loom"))
+				if _, held := loom["discussion"]; held {
+					t.Errorf("standalone loom.yaml = %v; want no discussion key", loom)
+				}
+			}
+
+			if !tt.apply {
+				return
+			}
+			afterFirst := snapshotFiles(t, baseDir)
+			second, err := ReconcileAll(baseDir, boardDir, opts)
+			if err != nil {
+				t.Fatalf("second ReconcileAll() error = %v", err)
+			}
+			assertNoCrossResult(t, second)
+			if afterSecond := snapshotFiles(t, baseDir); !reflect.DeepEqual(afterSecond, afterFirst) {
+				t.Errorf("a second reconcile changed files: first %v, second %v", afterFirst, afterSecond)
+			}
+		})
+	}
+}
+
 // findResult returns the Result for the named module, or nil if absent.
 func findResult(results []Result, module string) *Result {
 	for i := range results {
@@ -1313,10 +1721,10 @@ func TestReconcileAll_SparseLayers(t *testing.T) {
 	}{
 		{
 			name: "worktree file moves its old keys and keeps a neighbour's comment", module: "loom", layer: configengine.LayerWorktree,
-			content:     "# keep me\nsubagent_model: haiku\ncode_max_bounces: 2\ndiscussion: sonnet[medium]\n",
-			wantFile:    ptr("# keep me\nsubagent_model: haiku\ndiscussion:\n    model: sonnet[medium]\ncode:\n    max_bounces: 2\n"),
+			content:     "# keep me\nsubagent_model: haiku\ncode_max_bounces: 2\n",
+			wantFile:    ptr("# keep me\nsubagent_model: haiku\ncode:\n    max_bounces: 2\n"),
 			wantApplied: true, wantResult: true,
-			wantMoved: []string{"moved loom.code_max_bounces to loom.code.max_bounces", "moved loom.discussion to loom.discussion.model"},
+			wantMoved: []string{"moved loom.code_max_bounces to loom.code.max_bounces"},
 		},
 		{
 			name: "local file keeps the values of its old keys through the prune of unknown keys", module: "loom", layer: configengine.LayerLocal,
@@ -1338,17 +1746,17 @@ func TestReconcileAll_SparseLayers(t *testing.T) {
 		},
 		{
 			name: "worktree file loses a key the template lacks under PruneUnknown and gains no template key", module: "loom", layer: configengine.LayerWorktree,
-			content: "discussion:\n    timeout_min: 480\nstale_key: old\n", wantFile: ptr("discussion:\n    timeout_min: 480\n"),
+			content: "friction:\n    timeout_min: 480\nstale_key: old\n", wantFile: ptr("friction:\n    timeout_min: 480\n"),
 			wantApplied: true, wantRemoved: []string{"stale_key"}, wantResult: true, pruneUnknown: true,
 		},
 		{
 			name: "worktree file keeps a key the template lacks without PruneUnknown and reports it preserved", module: "loom", layer: configengine.LayerWorktree,
-			content: "discussion:\n    timeout_min: 480\nnewer_key: x\n", wantFile: ptr("discussion:\n    timeout_min: 480\nnewer_key: x\n"),
+			content: "friction:\n    timeout_min: 480\nnewer_key: x\n", wantFile: ptr("friction:\n    timeout_min: 480\nnewer_key: x\n"),
 			wantResult: true, wantPreserved: []string{"newer_key"},
 		},
 		{
 			name: "worktree file keeps a retired key without PruneUnknown like any other key the template lacks", module: "loom", layer: configengine.LayerWorktree,
-			content: "discussion:\n    timeout_min: 480\nnewer_key: x\npr_review: x\n", wantFile: ptr("discussion:\n    timeout_min: 480\nnewer_key: x\npr_review: x\n"),
+			content: "friction:\n    timeout_min: 480\nnewer_key: x\npr_review: x\n", wantFile: ptr("friction:\n    timeout_min: 480\nnewer_key: x\npr_review: x\n"),
 			wantResult: true, wantPreserved: []string{"newer_key", "pr_review"},
 		},
 		{

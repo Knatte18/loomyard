@@ -89,10 +89,10 @@ func TestWire_DarnRecipe(t *testing.T) {
 	t.Run("a darn seed fills the darn seams, the verify source and the attempts", func(t *testing.T) {
 		t.Parallel()
 		loc := hubLocation(t, "pair", ".")
-		// A darn seed has no Plan-Review row, so wire reads no tapestry.yaml and wires a hub that holds none.
+		// A darn seed has no Plan-Review row, so wire reads no jacquard.yaml and wires a hub that holds none.
 		for _, dir := range []string{loc.AnchorPath(), fabriclayout.BoardDir(loc.HubPath)} {
-			if err := os.Remove(configengine.ConfigFile(dir, "tapestry")); err != nil {
-				t.Fatalf("Remove(tapestry.yaml in %q) = %v; want nil", dir, err)
+			if err := os.Remove(configengine.ConfigFile(dir, "jacquard")); err != nil {
+				t.Fatalf("Remove(jacquard.yaml in %q) = %v; want nil", dir, err)
 			}
 		}
 		seedDarnHubConfig(t, loc.HubPath, "5", "verify_budget_min: 30", "verify_budget_min: 45")

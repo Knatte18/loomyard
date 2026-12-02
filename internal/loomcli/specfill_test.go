@@ -56,6 +56,11 @@ func TestSpecFor_FillsRunIdentityForSelf(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(loomengine.ConfigTemplate()), &template); err != nil {
 		t.Fatalf("unmarshal loom template: %v", err)
 	}
+	var motifTemplate loomengine.MotifConfig
+	if err := yaml.Unmarshal([]byte(loomengine.MotifConfigTemplate()), &motifTemplate); err != nil {
+		t.Fatalf("unmarshal motif template: %v", err)
+	}
+	template.Discussion = motifTemplate.Discussion
 	reviewRows := 0
 	for _, def := range spec.Routing.Producers {
 		perch, isReview := loomSegmentPerches[def.Segment]

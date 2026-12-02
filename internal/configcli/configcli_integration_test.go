@@ -18,6 +18,8 @@ import (
 	"sync"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Knatte18/loomyard/internal/agentname"
 	"github.com/Knatte18/loomyard/internal/clihelp"
 	"github.com/Knatte18/loomyard/internal/configengine"
@@ -71,7 +73,7 @@ func TestConfigOverRealHub(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "ly:"+slug+":webster")
 
 		// loom is per-worktree, so this exercises the fabric-sync path.
-		validYAML := "discussion:\n  timeout_min: 60\n"
+		validYAML := "friction:\n  timeout_min: 60\n"
 		fakeEdit := func(path string) error {
 			return os.WriteFile(path, []byte(validYAML), 0o644)
 		}
@@ -569,14 +571,14 @@ func TestConfigOverRealHub(t *testing.T) {
 	t.Run("reconcile --apply removes a key the template lacks from a hub worktree file", func(t *testing.T) {
 		t.Setenv(agentname.StrandNameEnv, "")
 		loomFile := configengine.ConfigFile(codeWorktreePath, "loom")
-		if err := os.WriteFile(loomFile, []byte("discussion:\n    timeout_min: 60\nnewer_key: 1\n"), 0o644); err != nil {
+		if err := os.WriteFile(loomFile, []byte("friction:\n    timeout_min: 60\nnewer_key: 1\n"), 0o644); err != nil {
 			t.Fatalf("plant a key the template lacks in the worktree loom.yaml: %v", err)
 		}
 
 		if code, result := runReconcileCLI(t, codeWorktreePath, "--apply"); code != 0 {
 			t.Fatalf("reconcile --apply = %d; want 0; result: %v", code, result)
 		}
-		if after, err := os.ReadFile(loomFile); err != nil || string(after) != "discussion:\n    timeout_min: 60\n" {
+		if after, err := os.ReadFile(loomFile); err != nil || string(after) != "friction:\n    timeout_min: 60\n" {
 			t.Errorf("worktree loom.yaml = %q, %v after the apply; want the unknown key removed and the tuned one kept", after, err)
 		}
 	})
@@ -647,6 +649,83 @@ func TestConfigOverRealHub(t *testing.T) {
 		}
 		if _, err := configreg.LayerRunSettings("retired-keys", profile, nil); err == nil || !strings.Contains(err.Error(), "merge_max_bounces") {
 			t.Errorf("LayerRunSettings(retired-keys) error = %v; want a refusal naming merge_max_bounces", err)
+		}
+	})
+
+	t.Run("reconcile --apply moves a pair's local discussion block to the motif local file", func(t *testing.T) {
+		t.Setenv(agentname.StrandNameEnv, "")
+		loomLocal := configengine.LocalFile(codeWorktreePath, "loom")
+		motifLocal := configengine.LocalFile(codeWorktreePath, "motif")
+		if err := os.MkdirAll(filepath.Dir(loomLocal), 0o755); err != nil {
+			t.Fatalf("create the pair's local config dir: %v", err)
+		}
+		if err := os.WriteFile(loomLocal, []byte("discussion:\n  max_bounces: 1\n  timeout_min: 30\n"), 0o644); err != nil {
+			t.Fatalf("plant the old discussion block in the pair's loom.local.yaml: %v", err)
+		}
+
+		if code, result := runReconcileCLI(t, codeWorktreePath, "--apply"); code != 0 {
+			t.Fatalf("reconcile --apply = %d; want 0; result: %v", code, result)
+		}
+
+		if _, err := os.Stat(loomLocal); !os.IsNotExist(err) {
+			t.Errorf("loom.local.yaml after the apply: stat err = %v; want it removed", err)
+		}
+		if _, err := os.Stat(motifLocal); err != nil {
+			t.Fatalf("motif.local.yaml after the apply: %v; want it written", err)
+		}
+		motif, ok := configreg.Lookup("motif")
+		if !ok {
+			t.Fatal("module motif is not registered")
+		}
+		resolved, err := configengine.Load(configengine.Dirs{Anchor: codeWorktreePath, Board: boardDir}, motif.Spec())
+		if err != nil {
+			t.Fatalf("load motif: %v", err)
+		}
+		var loaded struct {
+			Discussion struct {
+				MaxBounces int `yaml:"max_bounces"`
+				TimeoutMin int `yaml:"timeout_min"`
+			} `yaml:"discussion"`
+		}
+		if err := yaml.Unmarshal(resolved, &loaded); err != nil {
+			t.Fatalf("parse the resolved motif config: %v", err)
+		}
+		if loaded.Discussion.MaxBounces != 1 || loaded.Discussion.TimeoutMin != 30 {
+			t.Errorf("motif discussion = %+v; want max_bounces 1 and timeout_min 30", loaded.Discussion)
+		}
+	})
+
+	t.Run("reconcile --layer default --apply moves a hub tapestry file to jacquard and removes it", func(t *testing.T) {
+		t.Setenv(agentname.StrandNameEnv, "")
+		tapestryFile := configengine.ConfigFile(boardDir, "tapestry")
+		if err := os.WriteFile(tapestryFile, []byte("plan:\n  max_bounces: 2\n"), 0o644); err != nil {
+			t.Fatalf("plant the hub tapestry.yaml: %v", err)
+		}
+		tapestryRel := filepath.ToSlash(configengine.ConfigFileRel("tapestry"))
+		for _, args := range [][]string{
+			{"add", "--", tapestryRel},
+			{"-c", "user.name=fixture", "-c", "user.email=fixture@example.com", "commit", "-q", "-m", "fixture: a hub tapestry file", "--", tapestryRel},
+		} {
+			fixtureGit := exec.Command("git", args...)
+			fixtureGit.Dir = boardDir
+			if out, err := fixtureGit.CombinedOutput(); err != nil {
+				t.Fatalf("git %v in the Bolt checkout: %v\n%s", args, err, out)
+			}
+		}
+
+		if code, result := runReconcileCLI(t, primeWorktreePath, "--layer", "default", "--apply"); code != 0 {
+			t.Fatalf("reconcile --layer default --apply = %d; want 0; result: %v", code, result)
+		}
+
+		if _, err := os.Stat(tapestryFile); !os.IsNotExist(err) {
+			t.Errorf("hub tapestry.yaml after the apply: stat err = %v; want it removed", err)
+		}
+		jacquard, err := os.ReadFile(configengine.ConfigFile(boardDir, "jacquard"))
+		if err != nil {
+			t.Fatalf("read the hub jacquard.yaml: %v", err)
+		}
+		if !strings.Contains(string(jacquard), "max_bounces: 2") {
+			t.Errorf("hub jacquard.yaml = %q; want it to hold the moved plan.max_bounces", jacquard)
 		}
 	})
 }

@@ -20,10 +20,10 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// partsMaxSetting answers max for tapestry.parts_max and an error for any other setting.
+// partsMaxSetting answers max for jacquard.parts.max and an error for any other setting.
 func partsMaxSetting(max int) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
-		if module == "tapestry" && key == "parts.max" {
+		if module == "jacquard" && key == "parts.max" {
 			return max, nil
 		}
 		return nil, fmt.Errorf("unexpected setting %s.%s", module, key)

@@ -27,29 +27,31 @@ import (
 // The pair is built once per test binary, so a copy of it replaces a per-test hubforge.AddPair.
 var pairHubShape = hubforge.Shape{Anchor: ".", Pairs: []string{hubforge.TemplatePairSlug}}
 
-// seedLoomConfig creates <anchorPath>/_lym/config/loom.yaml with the embedded template's contents.
-// It seeds the one config file the loom config loader reads strictly.
+// seedLoomConfig creates <anchorPath>/_lym/config/loom.yaml and motif.yaml with the embedded templates' contents.
+// It seeds the two config files the loom config loader reads strictly.
 func seedLoomConfig(t *testing.T, anchorPath string) {
 	t.Helper()
 	configDir := filepath.Join(anchorPath, "_lym", "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
 	}
-	cfgPath := filepath.Join(configDir, "loom.yaml")
-	if err := os.WriteFile(cfgPath, []byte(loomengine.ConfigTemplate()), 0o644); err != nil {
-		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
+	for name, template := range map[string]string{"loom.yaml": loomengine.ConfigTemplate(), "motif.yaml": loomengine.MotifConfigTemplate()} {
+		cfgPath := filepath.Join(configDir, name)
+		if err := os.WriteFile(cfgPath, []byte(template), 0o644); err != nil {
+			t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
+		}
 	}
 }
 
-// seedTapestryConfig creates <anchorPath>/_lym/config/tapestry.yaml with the embedded template's contents.
-// It seeds the file the tapestry config loader reads strictly for a recipe with a Plan-Review row.
-func seedTapestryConfig(t *testing.T, anchorPath string) {
+// seedJacquardConfig creates <anchorPath>/_lym/config/jacquard.yaml with the embedded template's contents.
+// It seeds the file the jacquard config loader reads strictly for a recipe with a Plan-Review row.
+func seedJacquardConfig(t *testing.T, anchorPath string) {
 	t.Helper()
 	configDir := filepath.Join(anchorPath, "_lym", "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
 	}
-	cfgPath := filepath.Join(configDir, "tapestry.yaml")
+	cfgPath := filepath.Join(configDir, "jacquard.yaml")
 	if err := os.WriteFile(cfgPath, []byte(loomengine.TapestryConfigTemplate()), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", cfgPath, err)
 	}
@@ -76,8 +78,8 @@ func seedLandingConfig(t *testing.T, baseDir, deploy string) {
 }
 
 // hubLocation returns a *lymcwd.Location standing in for a real hub location.
-// Its anchor path is seeded on disk with loom.yaml, tapestry.yaml and a pair landing.yaml that blanks deploy.
-// Its hub is seeded with the loom and tapestry repo defaults and the hub-wide landing.yaml in the board directory.
+// Its anchor path is seeded on disk with loom.yaml, motif.yaml, jacquard.yaml and a pair landing.yaml that blanks deploy.
+// Its hub is seeded with the loom, motif and jacquard repo defaults and the hub-wide landing.yaml in the board directory.
 // The hub also holds both loom stencils.
 func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location {
 	t.Helper()
@@ -89,8 +91,8 @@ func hubLocation(t *testing.T, worktreeName, anchorRel string) *lymcwd.Location 
 	}
 	seedLoomConfig(t, loc.AnchorPath())
 	seedLoomConfig(t, fabriclayout.BoardDir(hub))
-	seedTapestryConfig(t, loc.AnchorPath())
-	seedTapestryConfig(t, fabriclayout.BoardDir(hub))
+	seedJacquardConfig(t, loc.AnchorPath())
+	seedJacquardConfig(t, fabriclayout.BoardDir(hub))
 	seedLandingConfig(t, fabriclayout.BoardDir(hub), hubDeploy)
 	seedLandingConfig(t, loc.AnchorPath(), "")
 	// stencilstore.Read hard-errors on a missing file,

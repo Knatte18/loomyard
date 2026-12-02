@@ -1,4 +1,4 @@
-// tapestry_test.go holds the tier0 tests for the tapestry config.
+// jacquard_test.go holds the tier0 tests for the jacquard config.
 // They cover LoadTapestryConfig over a worktree-only layer stack, and the plan values Config.WithTapestry applies.
 
 package loomengine
@@ -20,33 +20,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// seedTapestryConfig writes <baseDir>/_lym/config/tapestry.yaml with the given contents.
+// seedTapestryConfig writes <baseDir>/_lym/config/jacquard.yaml with the given contents.
 func seedTapestryConfig(t *testing.T, baseDir, contents string) {
 	t.Helper()
 	configDir := filepath.Join(baseDir, "_lym", "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		t.Fatalf("MkdirAll(%q) = %v; want nil", configDir, err)
 	}
-	path := filepath.Join(configDir, "tapestry.yaml")
+	path := filepath.Join(configDir, "jacquard.yaml")
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 	}
 }
 
-// seedLoomAndTapestry seeds baseDir's worktree layer with a loom.yaml and a tapestry.yaml.
+// seedLoomAndTapestry seeds baseDir's worktree layer with a loom.yaml and a jacquard.yaml.
 // The loom.yaml is built from the shipped template with loomValues applied,
-// and the tapestry.yaml is built from its template with tapestryValues applied.
+// and the jacquard.yaml is built from its template with tapestryValues applied.
 func seedLoomAndTapestry(t *testing.T, baseDir string, loomValues, tapestryValues map[string]string) {
 	t.Helper()
 	seedLoomConfig(t, baseDir, loomTemplateWith(t, loomValues))
 	seedTapestryConfig(t, baseDir, templateWith(t, TapestryConfigTemplate(), tapestryValues))
 }
 
-// TestLoadTapestryConfig verifies that the plan perch's values load from tapestry.yaml.
+// TestLoadTapestryConfig verifies that the plan perch's values load from jacquard.yaml.
 // They resolve against loom.yaml's run-wide keys, and Config.WithTapestry applies them.
-// A null tapestry.plan.max_bounces and a zero tapestry.plan.hard_max_bounces take loom.yaml's budget and hard cap.
+// A null jacquard.plan.max_bounces and a zero jacquard.plan.hard_max_bounces take loom.yaml's budget and hard cap.
 // An empty model list, judge and seed take the shared ones.
-// Every malformed or out-of-bound value is refused, and the error names the tapestry key.
+// Every malformed or out-of-bound value is refused, and the error names the jacquard key.
 func TestLoadTapestryConfig(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -91,7 +91,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		seedLoomAndTapestry(t, dir, nil, nil)
-		path := configengine.LocalFile(dir, "tapestry")
+		path := configengine.LocalFile(dir, "jacquard")
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatalf("MkdirAll(%q) = %v; want nil", filepath.Dir(path), err)
 		}
@@ -99,9 +99,9 @@ func TestLoadTapestryConfig(t *testing.T) {
 			t.Fatalf("WriteFile(%q) = %v; want nil", path, err)
 		}
 
-		_, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "tapestry")
-		if err == nil || !strings.Contains(err.Error(), "tapestry.parts.writer") {
-			t.Errorf("LoadTapestryConfig() error = %v; want a refusal naming tapestry.parts.writer", err)
+		_, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "jacquard")
+		if err == nil || !strings.Contains(err.Error(), "jacquard.parts.writer") {
+			t.Errorf("LoadTapestryConfig() error = %v; want a refusal naming jacquard.parts.writer", err)
 		}
 	})
 
@@ -117,7 +117,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		})
 		dirs := configengine.Dirs{Anchor: dir}
 
-		loaded, err := LoadTapestryConfig(dirs, "tapestry")
+		loaded, err := LoadTapestryConfig(dirs, "jacquard")
 		if err != nil {
 			t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
 		}
@@ -143,7 +143,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 			t.Fatalf("LoadConfig() = _, %v; want nil error", err)
 		}
 		if !reflect.DeepEqual(loom.Plan, PlanConfig{}) || !reflect.DeepEqual(loom.Parts, PartsConfig{}) {
-			t.Errorf("LoadConfig() plan and parts areas = %+v/%+v; want the zero values, since loom.yaml never reads tapestry.yaml", loom.Plan, loom.Parts)
+			t.Errorf("LoadConfig() plan and parts areas = %+v/%+v; want the zero values, since loom.yaml never reads jacquard.yaml", loom.Plan, loom.Parts)
 		}
 		applied := loom.WithTapestry(loaded)
 		if !reflect.DeepEqual(applied.Plan, want.Plan) || !reflect.DeepEqual(applied.Parts, want.Parts) {
@@ -169,7 +169,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 			dirs := configengine.Dirs{Anchor: anchor, Board: board}
 			seedTapestryConfig(t, board, "")
 
-			tapestry, err := LoadTapestryConfig(dirs, "tapestry")
+			tapestry, err := LoadTapestryConfig(dirs, "jacquard")
 			if err != nil {
 				t.Fatalf("LoadTapestryConfig(%q) = _, %v; want nil error", tt.tapestry, err)
 			}
@@ -188,7 +188,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		dir := t.TempDir()
 		seedLoomAndTapestry(t, dir, nil, map[string]string{"plan.gate_fixer": `""`})
 
-		loaded, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "tapestry")
+		loaded, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "jacquard")
 		if err != nil {
 			t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
 		}
@@ -205,7 +205,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		})
 		dirs := configengine.Dirs{Anchor: dir}
 
-		loaded, err := LoadTapestryConfig(dirs, "tapestry")
+		loaded, err := LoadTapestryConfig(dirs, "jacquard")
 		if err != nil {
 			t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
 		}
@@ -229,7 +229,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		seedLoomAndTapestry(t, dir, nil, nil)
 		dirs := configengine.Dirs{Anchor: dir}
 
-		tapestry, err := LoadTapestryConfig(dirs, "tapestry")
+		tapestry, err := LoadTapestryConfig(dirs, "jacquard")
 		if err != nil {
 			t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
 		}
@@ -262,7 +262,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 			map[string]string{"plan.reviewer_model": `""`})
 		dirs := configengine.Dirs{Anchor: dir}
 
-		tapestry, err := LoadTapestryConfig(dirs, "tapestry")
+		tapestry, err := LoadTapestryConfig(dirs, "jacquard")
 		if err != nil {
 			t.Fatalf("LoadTapestryConfig() = _, %v; want nil error", err)
 		}
@@ -323,26 +323,26 @@ func TestLoadTapestryConfig(t *testing.T) {
 		{name: "empty plan.reviewer_fan list", key: "plan.reviewer_fan", value: "[]", wantIn: []string{"the list is empty", `write ""`}},
 		{name: "empty plan.fixer_fan list", key: "plan.fixer_fan", value: "[]", wantIn: []string{"the list is empty", `write ""`}},
 		{name: "mapping inside a plan.reviewer_fan list", key: "plan.reviewer_fan", value: "[full, {model: opus}]", wantIn: []string{"line ", "neither a fan name nor a list of fan names", "a list of fan names"}},
-		{name: "malformed plan.gate_fixer spec", key: "plan.gate_fixer", value: `"opus[effort"`, wantIn: []string{"lym config tapestry"}},
+		{name: "malformed plan.gate_fixer spec", key: "plan.gate_fixer", value: `"opus[effort"`, wantIn: []string{"lym config jacquard"}},
 		{name: "malformed plan.judge spec", key: "plan.judge", value: `"opus[effort"`},
 		{name: "malformed plan.seed spec", key: "plan.seed", value: `"opus[effort"`},
 		{name: "negative plan.max_bounces", key: "plan.max_bounces", value: "-1", wantIn: []string{"must not be negative", "or to null to take loom.review.max_bounces"}},
-		{name: "negative plan.hard_max_bounces", key: "plan.hard_max_bounces", value: "-1", wantIn: []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config tapestry --set plan.hard_max_bounces=<n>", `lym loom resume`}},
+		{name: "negative plan.hard_max_bounces", key: "plan.hard_max_bounces", value: "-1", wantIn: []string{"set it to 0 to take loom.review.hard_max_bounces", "lym config jacquard --set plan.hard_max_bounces=<n>", `lym loom resume`}},
 		{name: "negative plan.timeout_min", key: "plan.timeout_min", value: "-1", wantIn: []string{"must not be negative"}},
 		{name: "malformed parts spec", key: "parts.model", value: `"opus[effort"`},
 		{name: "malformed parts.writer spec", key: "parts.writer", value: `"opus[effort"`},
 		{name: "malformed parts.chair spec", key: "parts.chair", value: `"opus[effort"`},
 		{name: "unknown parts.depth", key: "parts.depth", value: "deep", wantIn: []string{"light", "medium"}},
 		{name: "zero parts.max", key: "parts.max", value: "0", wantIn: []string{"set it to 1 or more"}},
-		{name: "malformed plan_ahead.check_model spec", key: "plan_ahead.check_model", value: `"opus[effort"`, wantIn: []string{"lym config tapestry", "tapestry.plan.reviewer_model"}},
-		{name: "zero plan_ahead.snapshot_wait_min", key: "plan_ahead.snapshot_wait_min", value: "0", wantIn: []string{"tapestry.plan_ahead.snapshot_wait_min", "set it to 1 or more"}},
-		{name: "zero plan_ahead.realign_cap", key: "plan_ahead.realign_cap", value: "0", wantIn: []string{"tapestry.plan_ahead.realign_cap", "set it to 1 or more"}},
-		{name: "parts.chair_timeout_min not above plan.timeout_min", key: "parts.chair_timeout_min", value: "120", wantIn: []string{"120", "not above tapestry.plan.timeout_min", "set it above that key", "null"}},
+		{name: "malformed plan_ahead.check_model spec", key: "plan_ahead.check_model", value: `"opus[effort"`, wantIn: []string{"lym config jacquard", "jacquard.plan.reviewer_model"}},
+		{name: "zero plan_ahead.snapshot_wait_min", key: "plan_ahead.snapshot_wait_min", value: "0", wantIn: []string{"jacquard.plan_ahead.snapshot_wait_min", "set it to 1 or more"}},
+		{name: "zero plan_ahead.realign_cap", key: "plan_ahead.realign_cap", value: "0", wantIn: []string{"jacquard.plan_ahead.realign_cap", "set it to 1 or more"}},
+		{name: "parts.chair_timeout_min not above plan.timeout_min", key: "parts.chair_timeout_min", value: "120", wantIn: []string{"120", "not above jacquard.plan.timeout_min", "set it above that key", "null"}},
 		{
 			name: "plan.hard_max_bounces below the budget inherited from loom.yaml",
 			loom: map[string]string{"review.max_bounces": "5", "review.hard_max_bounces": "6"},
 			key:  "plan.hard_max_bounces", value: "2",
-			wantIn: []string{"resolved hard cap 2", `"loom.review.max_bounces"'s resolved soft cap 5`, "lym config tapestry --set plan.hard_max_bounces=<n>", "lym config loom --set review.max_bounces=<n>"},
+			wantIn: []string{"resolved hard cap 2", `"loom.review.max_bounces"'s resolved soft cap 5`, "lym config jacquard --set plan.hard_max_bounces=<n>", "lym config loom --set review.max_bounces=<n>"},
 		},
 	}
 	for _, tt := range refusals {
@@ -351,11 +351,11 @@ func TestLoadTapestryConfig(t *testing.T) {
 			dir := t.TempDir()
 			seedLoomAndTapestry(t, dir, tt.loom, map[string]string{tt.key: tt.value})
 
-			_, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "tapestry")
+			_, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "jacquard")
 			if err == nil {
 				t.Fatalf("LoadTapestryConfig() error = nil; want a refusal for %s: %s", tt.key, tt.value)
 			}
-			for _, want := range append([]string{"tapestry", tt.key}, tt.wantIn...) {
+			for _, want := range append([]string{"jacquard", tt.key}, tt.wantIn...) {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("LoadTapestryConfig() error = %q; want it to contain %q", err.Error(), want)
 				}
@@ -371,7 +371,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		} {
 			dir := t.TempDir()
 			seedLoomAndTapestry(t, dir, nil, values)
-			loaded, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "tapestry")
+			loaded, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "jacquard")
 			if err != nil {
 				t.Fatalf("LoadTapestryConfig(%v) = _, %v; want nil error", values, err)
 			}
@@ -423,7 +423,7 @@ func TestLoadTapestryConfig(t *testing.T) {
 		dir := t.TempDir()
 		seedTapestryConfig(t, dir, TapestryConfigTemplate())
 
-		if _, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "tapestry"); err == nil {
+		if _, err := LoadTapestryConfig(configengine.Dirs{Anchor: dir}, "jacquard"); err == nil {
 			t.Error("LoadTapestryConfig() error = nil; want a refusal when loom.yaml is absent, since the run-wide review keys cannot be resolved")
 		}
 	})

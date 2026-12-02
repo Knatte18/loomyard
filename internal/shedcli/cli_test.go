@@ -388,7 +388,7 @@ func TestArmFromSeed_RefusalPrecedence(t *testing.T) {
 					t.Fatalf("MkdirAll(%q) = %v; want nil", cfgDir, err)
 				}
 				cfgPath := configengine.ConfigFile(loc.AnchorPath(), "loom")
-				if err := os.WriteFile(cfgPath, []byte("discussion: \"::not-a-valid-modelspec::\"\n"), 0o644); err != nil {
+				if err := os.WriteFile(cfgPath, []byte("driver: \"::not-a-valid-modelspec::\"\n"), 0o644); err != nil {
 					t.Fatalf("write broken loom.yaml: %v", err)
 				}
 			},

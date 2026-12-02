@@ -11,17 +11,17 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// newImplementerTestEnv returns newTestEnv with a setting lookup answering tapestry.implementer with webster.
+// newImplementerTestEnv returns newTestEnv with a setting lookup answering jacquard.implementer with webster.
 func newImplementerTestEnv(t *testing.T) Env {
 	t.Helper()
 	env := newTestEnv(t)
-	env.Setting = fakeSetting(map[string]any{"tapestry.implementer": "webster"})
+	env.Setting = fakeSetting(map[string]any{"jacquard.implementer": "webster"})
 	return env
 }
 
-// implementerTestConfig is the Config of an Implementer row naming tapestry.implementer.
+// implementerTestConfig is the Config of an Implementer row naming jacquard.implementer.
 func implementerTestConfig(*testing.T, Env) Config {
-	return Config{implementerSettingKey: "tapestry.implementer"}
+	return Config{implementerSettingKey: "jacquard.implementer"}
 }
 
 func TestImplementerEntry_WebsterBuildsTheWebsterProducer(t *testing.T) {
@@ -56,8 +56,8 @@ func TestImplementerEntry_ForwardsTheRestOfTheRowConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			env := reworkTestEnv(t)
-			env.Setting = fakeSetting(map[string]any{"tapestry.implementer": tt.implementer})
-			cfg := Config{implementerSettingKey: "tapestry.implementer"}
+			env.Setting = fakeSetting(map[string]any{"jacquard.implementer": tt.implementer})
+			cfg := Config{implementerSettingKey: "jacquard.implementer"}
 			for key, value := range tt.extra {
 				cfg[key] = value
 			}
@@ -85,15 +85,15 @@ func TestImplementerEntry_RefusesAnUnusableSetting(t *testing.T) {
 		setting func(module, key string) (any, error)
 		want    string
 	}{
-		{"AbsentKey", Config{}, fakeSetting(nil), `way forward: set implementer_setting to the module.key setting naming the implementer, such as "tapestry.implementer"`},
+		{"AbsentKey", Config{}, fakeSetting(nil), `way forward: set implementer_setting to the module.key setting naming the implementer, such as "jacquard.implementer"`},
 		{"EmptyKey", Config{implementerSettingKey: ""}, fakeSetting(nil), `config key "implementer_setting" is empty; way forward: set implementer_setting to the module.key setting`},
-		{"NonStringKey", Config{implementerSettingKey: 3}, fakeSetting(nil), `holds 3, want a module.key string; way forward: set implementer_setting to a module.key string such as "tapestry.implementer"`},
-		{"UnknownImplementer", Config{implementerSettingKey: "tapestry.implementer"}, fakeSetting(map[string]any{"tapestry.implementer": "other"}), `holds "other", want one of weaver, webster; way forward: run "lym config tapestry --set implementer=<implementer>" with one of weaver, webster`},
-		{"EmptyImplementer", Config{implementerSettingKey: "tapestry.implementer"}, fakeSetting(map[string]any{"tapestry.implementer": ""}), `holds "", want one of weaver, webster; way forward`},
-		{"NonStringImplementer", Config{implementerSettingKey: "tapestry.implementer"}, fakeSetting(map[string]any{"tapestry.implementer": 3}), `holds 3, want one of weaver, webster; way forward`},
-		{"NullImplementer", Config{implementerSettingKey: "tapestry.implementer"}, fakeSetting(map[string]any{"tapestry.implementer": nil}), `holds <nil>, want one of weaver, webster; way forward`},
-		{"LookupError", Config{implementerSettingKey: "tapestry.implementer"}, func(string, string) (any, error) { return nil, errors.New("loom.yaml unreadable") }, `setting "tapestry.implementer": loom.yaml unreadable`},
-		{"NilLookup", Config{implementerSettingKey: "tapestry.implementer"}, nil, "way forward: fill Env.Setting in the caller that builds this recipe"},
+		{"NonStringKey", Config{implementerSettingKey: 3}, fakeSetting(nil), `holds 3, want a module.key string; way forward: set implementer_setting to a module.key string such as "jacquard.implementer"`},
+		{"UnknownImplementer", Config{implementerSettingKey: "jacquard.implementer"}, fakeSetting(map[string]any{"jacquard.implementer": "other"}), `holds "other", want one of weaver, webster; way forward: run "lym config jacquard --set implementer=<implementer>" with one of weaver, webster`},
+		{"EmptyImplementer", Config{implementerSettingKey: "jacquard.implementer"}, fakeSetting(map[string]any{"jacquard.implementer": ""}), `holds "", want one of weaver, webster; way forward`},
+		{"NonStringImplementer", Config{implementerSettingKey: "jacquard.implementer"}, fakeSetting(map[string]any{"jacquard.implementer": 3}), `holds 3, want one of weaver, webster; way forward`},
+		{"NullImplementer", Config{implementerSettingKey: "jacquard.implementer"}, fakeSetting(map[string]any{"jacquard.implementer": nil}), `holds <nil>, want one of weaver, webster; way forward`},
+		{"LookupError", Config{implementerSettingKey: "jacquard.implementer"}, func(string, string) (any, error) { return nil, errors.New("loom.yaml unreadable") }, `setting "jacquard.implementer": loom.yaml unreadable`},
+		{"NilLookup", Config{implementerSettingKey: "jacquard.implementer"}, nil, "way forward: fill Env.Setting in the caller that builds this recipe"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

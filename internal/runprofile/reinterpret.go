@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Knatte18/loomyard/internal/configengine"
+	"github.com/Knatte18/loomyard/internal/loomengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 )
 
@@ -30,8 +31,9 @@ const JacquardBlocksReinterpretationID = "profiles-jacquard-blocks"
 // jacquardRecipe names the jacquard recipe, the run of tapestry's rows after Discussion, as a profile block key.
 const jacquardRecipe = "jacquard"
 
-// loomModule and discussionArea name the loom module and its Discussion perch's area in a recipe block.
-// A jacquard block holds no Discussion area, since a jacquard run has no Discussion row.
+// loomModule and discussionArea name the loom module and its Discussion perch's old area in a recipe block.
+// The motif module holds that area now.
+// A jacquard block holds neither, since a jacquard run has no Discussion row.
 const (
 	loomModule     = "loom"
 	discussionArea = "discussion"
@@ -103,7 +105,8 @@ func dropUncoveredDefault(existing []byte, recipe string) (rewritten []byte, rew
 }
 
 // ReinterpretJacquardBlocks gives the jacquard blocks of a hub profiles.yaml the values the hub set for tapestry runs.
-// Each profile holding a tapestry block gets a jacquard block holding that block's settings but loom.discussion.
+// Each profile holding a tapestry block gets a jacquard block.
+// The new block holds that block's settings but loom.discussion and module motif.
 // That block replaces any jacquard block that differs.
 // A profile whose tapestry block the operator tuned so keeps that tuning for jacquard runs.
 // defaults.jacquard is set to the profile defaults.tapestry names when that profile then holds a jacquard block.
@@ -165,9 +168,9 @@ func ReinterpretJacquardBlocks(existing []byte, _ []configengine.HubWorktree) (r
 		}
 		setMappingValue(profileNode, jacquardRecipe, &block)
 		holdsJacquard[name] = true
-		rewrote = append(rewrote, fmt.Sprintf("%s: set to the profile's %s block without loom.%s, so its %s runs take the values its %s runs took; "+
+		rewrote = append(rewrote, fmt.Sprintf("%s: set to the profile's %s block without loom.%s and module %s, so its %s runs take the values its %s runs took; "+
 			"way forward: none needed, or tune the block apart with `lym config profiles`",
-			blockKey, shedrun.RecipeTapestry, discussionArea, jacquardRecipe, shedrun.RecipeTapestry))
+			blockKey, shedrun.RecipeTapestry, discussionArea, loomengine.MotifModule, jacquardRecipe, shedrun.RecipeTapestry))
 	}
 
 	defaultLines, defaultFlags := reinterpretJacquardDefault(ownMapping(root, DefaultsEntry), entries[DefaultsEntry], holdsJacquard)
@@ -239,9 +242,12 @@ func reinterpretJacquardDefault(defaultsNode *yaml.Node, defaults any, holdsJacq
 }
 
 // jacquardSettings returns a jacquard block's settings for a profile whose tapestry block holds tapestry:
-// every module's keys but the loom module's Discussion area, and no loom module when that area was its only key.
+// every module's keys but module motif and the loom module's Discussion area,
+// and no loom module when that area was its only key.
+// Both are left out, so the derived block holds no Discussion setting whether the block move has reached the file or not.
 func jacquardSettings(tapestry map[string]any) map[string]any {
 	settings := maps.Clone(tapestry)
+	delete(settings, loomengine.MotifModule)
 	loom, ok := settings[loomModule].(map[string]any)
 	if !ok {
 		return settings

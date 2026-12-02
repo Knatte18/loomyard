@@ -4,7 +4,7 @@
 # It is embedded into the binary by the sibling recipes.go rather than read from disk.
 # The row names below are the durable on-disk identities pinned against internal/loomshed's Name* constants
 # by the coverage guard -- a rename here without a matching constant rename breaks resume for any in-flight task.
-# Its rows read the tapestry.* and loom.* config keys, as they do inside a tapestry run.
+# Its rows read the jacquard.* and loom.* config keys, as they do inside a tapestry run.
 #
 # The recipe declares contract: loom, so Shed checks the loom contract when it builds it.
 # Its Record-Seed row stands for the record row, since the recipe writes no record of its own.
@@ -16,7 +16,7 @@
 # and writes nothing over a record the run's Discussion approved.
 # The Drift rows carry entry_gate: drift.enabled, so a hub that leaves regression off records
 # each of them Skipped and spawns or runs nothing for them.
-# Parts-Write and Parts-Plan-Write carry entry_gate: tapestry.plan.split, and Plan-Write carries entry_gate: tapestry.plan.split != true.
+# Parts-Write and Parts-Plan-Write carry entry_gate: jacquard.plan.split, and Plan-Write carries entry_gate: jacquard.plan.split != true.
 # With the flag off, each of the two parts rows is recorded Skipped and Plan-Write runs as before.
 # With it on, Parts-Plan-Write's Done enters Plan-Write, whose gate skips it to Plan-Bouncer.
 # Bound: each row reads the flag when the run enters it, and a goto bypasses only its target's gate,
@@ -86,7 +86,7 @@
 # reviewer's findings carry their own fix, so the fixer orients on the review and its targets alone.
 #
 # The Bouncer, review and fix rows of those segments declare no max_bounces: their budget is the
-# perch's own key (loom.code.max_bounces or tapestry.plan.max_bounces),
+# perch's own key (loom.code.max_bounces or jacquard.plan.max_bounces),
 # an absent per-perch budget takes loom.review.max_bounces, and a perch at 0 keeps its route while its
 # Bouncer settles at once, applied by internal/loomrecipe.
 
@@ -116,16 +116,16 @@ producers:
   # Ahead-Check decides, before any plan is written, whether the run plans ahead of its unlanded dependencies or waits
   # for them. It writes no plan-ahead record when every dependency has landed, gives the verdict wait at once for a
   # dependency that no longer counts as planned, and otherwise snapshots each dependency's decision record and plan
-  # from its records branch. It yields on a snapshot plan not yet approved until tapestry.plan_ahead.snapshot_wait_min
-  # has passed, and otherwise one check session, on tapestry.plan_ahead.check_model, writes the verdict. Its Stuck
+  # from its records branch. It yields on a snapshot plan not yet approved until jacquard.plan_ahead.snapshot_wait_min
+  # has passed, and otherwise one check session, on jacquard.plan_ahead.check_model, writes the verdict. Its Stuck
   # halts the run, with the ways forward in its reason.
   - name: Ahead-Check
     engine: AheadCheck
     on_done: Ahead-Await
     config:
-      model_setting: tapestry.plan_ahead.check_model
-      fallback_model_setting: tapestry.plan.reviewer_model
-      snapshot_wait_setting: tapestry.plan_ahead.snapshot_wait_min
+      model_setting: jacquard.plan_ahead.check_model
+      fallback_model_setting: jacquard.plan.reviewer_model
+      snapshot_wait_setting: jacquard.plan_ahead.snapshot_wait_min
 
   # Ahead-Await parks a run whose verdict is wait, before any plan is written. With no plan-ahead record, the verdict
   # ahead or a settled record it is Done at once, which it decides in its own call. Otherwise it yields while a
@@ -147,14 +147,14 @@ producers:
     config:
       subject: decision-record
 
-  # Parts-Write and Parts-Plan-Write write the plan in two steps when tapestry.plan.split is true: Parts-Write splits
+  # Parts-Write and Parts-Plan-Write write the plan in two steps when jacquard.plan.split is true: Parts-Write splits
   # the task into parts with contracts, and Parts-Plan-Write runs one writer per part and a chair that joins their cards
   # into one ordinary plan. With the flag off both rows are recorded Skipped and Plan-Write runs as before; with it on,
   # Parts-Plan-Write's Done enters Plan-Write, whose gate skips it to Plan-Bouncer. Neither carries on_stuck: a Stuck
   # halts the run as Plan-Write's does, and the way back is a rerun of the halted row.
   - name: Parts-Write
     engine: PartsWrite
-    entry_gate: tapestry.plan.split
+    entry_gate: jacquard.plan.split
     on_done: Parts-Plan-Write
     config:
       gates:
@@ -163,7 +163,7 @@ producers:
 
   - name: Parts-Plan-Write
     engine: PartsPlanWrite
-    entry_gate: tapestry.plan.split
+    entry_gate: jacquard.plan.split
     on_done: Plan-Write
     config:
       # gates holds the chair's handoff until the joined plan passes the plan gate; part_gates gives each writer seat
@@ -177,7 +177,7 @@ producers:
 
   - name: Plan-Write
     engine: PlanWrite
-    entry_gate: tapestry.plan.split != true
+    entry_gate: jacquard.plan.split != true
     on_done: Plan-Bouncer
     config:
       # gates holds this row's handoff until the artifact is mechanically valid: each entry names a
@@ -188,7 +188,7 @@ producers:
       gates:
         - name: plan
           attempts: 3
-          fixer: tapestry.plan.gate_fixer
+          fixer: jacquard.plan.gate_fixer
 
   - name: Plan-Bouncer
     engine: Bouncer
@@ -199,8 +199,8 @@ producers:
       run_subdir: plan
       subject: document
       role_prefix: plan
-      reviewer_fan_setting: tapestry.plan.reviewer_fan
-      auto_accept_setting: tapestry.plan.auto_accept
+      reviewer_fan_setting: jacquard.plan.reviewer_fan
+      auto_accept_setting: jacquard.plan.auto_accept
       # A plan is 00-overview.md plus a variable number of card files, so no enumeration written
       # here stays correct across plans -- the single directory entry is what stays right. Both
       # consumers accept a directory: shedadapters.NewBouncer stats nothing, and burlerengine's own
@@ -229,7 +229,7 @@ producers:
       # carry_over names this row's own segment: the Bouncer files the round's still-open findings
       # under it in the decision record's Open risks section, and a test pins it equal to segment.
       carry_over: Plan-Review
-      # No model/effort/version key: the row refuses them as unknown keys, and loom.review.judge and loom.review.seed, with tapestry.plan.judge and tapestry.plan.seed,
+      # No model/effort/version key: the row refuses them as unknown keys, and loom.review.judge and loom.review.seed, with jacquard.plan.judge and jacquard.plan.seed,
       # are the only source of this row's passes' models.
 
   - name: Plan-Burler-Review
@@ -245,8 +245,8 @@ producers:
       # shared run directory.
       run_subdir: plan
       role_prefix: plan
-      reviewer_fan_setting: tapestry.plan.reviewer_fan
-      fixer_fan_setting: tapestry.plan.fixer_fan
+      reviewer_fan_setting: jacquard.plan.reviewer_fan
+      fixer_fan_setting: jacquard.plan.fixer_fan
       profile:
         target:
           paths:
@@ -293,7 +293,7 @@ producers:
         # variable and only the Card Index names it), resolves symbol-shaped target entries against
         # the repo, and reads the decision record.
         tool-use: true
-      # No model/effort key: model choice lives in tapestry.plan.reviewer_model, tapestry.plan.fixer_model
+      # No model/effort key: model choice lives in jacquard.plan.reviewer_model, jacquard.plan.fixer_model
       # and their loom.review fallbacks only.
       # No timeout_s key, for the same Env fallback reason as Plan-Bouncer.
 
@@ -308,7 +308,7 @@ producers:
     config:
       run_subdir: plan
       role_prefix: plan
-      fixer_fan_setting: tapestry.plan.fixer_fan
+      fixer_fan_setting: jacquard.plan.fixer_fan
       review_row: Plan-Burler-Review
       # gates holds this row's handoff until the artifact is mechanically valid: each entry names a
       # validator and re-prompts the live session up to its attempts times, so a failure never
@@ -327,7 +327,7 @@ producers:
   # merges the parent as Ahead-Await does. With no plan-ahead record, or a settled one and no plan amendment record, it
   # clears the board's plan-ahead mark and is Done at once, which it decides in its own call. After the merge it takes the
   # drift baseline capture again on the merged tree, runs the plan gate over it, and has the ahead-align fixer propose
-  # decision entries, which Go records as plan amendments while they change at most tapestry.plan_ahead.realign_cap
+  # decision entries, which Go records as plan amendments while they change at most jacquard.plan_ahead.realign_cap
   # cards. A plan amendment record then reroutes the run through on_reroute: Plan-Burler-Review, the recipe's
   # amendment_target, a clean gate settles the record and is Done, and its other Stucks halt the run with the ways
   # forward in their reasons. Shed's reroute cap bounds the reroute edge.
@@ -337,7 +337,7 @@ producers:
     on_reroute: Plan-Burler-Review
     config:
       phase: after-plan
-      realign_cap_setting: tapestry.plan_ahead.realign_cap
+      realign_cap_setting: jacquard.plan_ahead.realign_cap
 
   # Drift-Await is mechanical and spawns nothing: it holds the run until the baseline capture passed
   # on the branch point, or the parent deferred it.
@@ -360,14 +360,14 @@ producers:
           attempts: 3
 
   # Weave is the implementer row: its Implementer engine builds the row with the implementer
-  # tapestry.implementer names, and batching the plan is that implementer's own business. Every
+  # jacquard.implementer names, and batching the plan is that implementer's own business. Every
   # implementer builds this row with these edges, as contracts/specs/implementer-spec.md pins.
   - name: Weave
     engine: Implementer
     on_done: Parent-Align
     on_reroute: Plan-Burler-Review
     config:
-      implementer_setting: tapestry.implementer
+      implementer_setting: jacquard.implementer
       # gates holds Merriam's run-level gate entries beside the plan-level verify gate the implementer adds itself.
       # The drift entry runs the drift check at Merriam's turn ends and fails on a change nothing expects
       # or a current capture that did not pass; Drift-Verify repeats the check as the guarantee.

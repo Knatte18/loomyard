@@ -86,6 +86,11 @@
 // An old name that is also the area its new path lies under is refused only while it holds no mapping.
 // [Unset] removes an old name as any other key.
 //
+// A [Spec]'s `CrossMoves` is the table of keys that move into the module from another module, each a [CrossMove].
+// Its `MovedAway` maps each old key that such a table took out of the module to its full new name.
+// [MovedAwayName] answers that name.
+// [ValidateLocal] and [Set] refuse such a key, naming the new full name and the set that writes it there.
+//
 // # Open maps
 //
 // A [Spec] carries `OpenMaps`: the dotted paths of mappings whose keys the user owns.

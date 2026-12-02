@@ -129,6 +129,150 @@ func MoveKeys(existing []byte, prefix []string, moves map[string]string) ([]byte
 	return moved, done, nil
 }
 
+// AreaLeafMoves expands one area of a YAML document to a table of leaf moves.
+// prefix holds one key per level and leads to the mapping the paths are relative to; an empty prefix is the root.
+// area and newArea are dotted paths relative to that mapping, and an empty area names the mapping itself.
+// Each leaf the document holds under area maps to the same leaf path under newArea.
+// A leaf is any value that is not a mapping, a sequence included; a flow mapping is walked like a block one.
+// When the value at area is itself not a mapping, null included, area maps to newArea, a dot and scalarLeaf.
+// When scalarLeaf is empty, area maps to newArea alone.
+// An absent area, or no mapping at prefix, returns an empty table.
+// The table's keys are relative to prefix, so a caller moving keys inside one document passes it to MoveKeys unchanged.
+// A document that does not parse is an error.
+func AreaLeafMoves(document []byte, prefix []string, area, newArea, scalarLeaf string) (map[string]string, error) {
+	_, root, err := parseMappingRoot(document, "document")
+	if err != nil {
+		return nil, err
+	}
+	table := map[string]string{}
+	if root == nil {
+		return table, nil
+	}
+	under := root
+	for _, segment := range prefix {
+		at := mappingIndex(under, segment)
+		if at < 0 || under.Content[at+1].Kind != yaml.MappingNode {
+			return table, nil
+		}
+		under = under.Content[at+1]
+	}
+	node := under
+	if area != "" {
+		node = findValueNode(under, area)
+	}
+	switch {
+	case node == nil:
+	case node.Kind == yaml.MappingNode:
+		collectLeafMoves(node, area, newArea, table)
+	case scalarLeaf == "":
+		table[area] = newArea
+	default:
+		table[area] = joinKeyPath(newArea, scalarLeaf)
+	}
+	return table, nil
+}
+
+// collectLeafMoves records in table, for every leaf under mapping, its old path mapped to its path under newPath.
+// oldPath is the dotted path of mapping, empty at the root.
+func collectLeafMoves(mapping *yaml.Node, oldPath, newPath string, table map[string]string) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		name, value := mapping.Content[i].Value, mapping.Content[i+1]
+		if value.Kind == yaml.MappingNode {
+			collectLeafMoves(value, joinKeyPath(oldPath, name), joinKeyPath(newPath, name), table)
+			continue
+		}
+		table[joinKeyPath(oldPath, name)] = joinKeyPath(newPath, name)
+	}
+}
+
+// MoveBetween moves keys of the YAML document from into the YAML document to.
+// moves maps each old dotted key in from to its new dotted path in to, both from the root.
+// A moved key keeps its value and comments, and missing mappings on the new path are created in block style.
+// An old key holding null is dropped, and so is one whose new path to already holds.
+// A mapping that a move leaves empty in from is removed with its key.
+// An alias that a move leaves without its anchor in the document it lands in is written as a copy of the anchored value.
+// An absent or empty to starts as an empty mapping.
+// The changes are returned sorted by old key.
+// A from holding no old key is returned byte for byte with to unchanged and no change.
+// A from that a move leaves with no key is returned as zero bytes.
+// A document that does not parse, or a non-mapping value on a new path in to, is an error.
+func MoveBetween(from, to []byte, moves map[string]string) (movedFrom, movedTo []byte, changes []Move, err error) {
+	fromDoc, fromRoot, err := parseMappingRoot(from, "from")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	toDoc, toRoot, err := parseMappingRoot(to, "to")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if fromRoot == nil {
+		return from, to, nil, nil
+	}
+	if toRoot == nil {
+		toRoot = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		toDoc = &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{toRoot}}
+	}
+
+	landed := false
+	for _, old := range slices.Sorted(maps.Keys(moves)) {
+		parentPath, name := splitLastSegment(old)
+		parent := fromRoot
+		if parentPath != "" {
+			parent = findValueNode(fromRoot, parentPath)
+		}
+		if parent == nil || parent.Kind != yaml.MappingNode {
+			continue
+		}
+		at := mappingIndex(parent, name)
+		if at < 0 {
+			continue
+		}
+		key, value := parent.Content[at], parent.Content[at+1]
+
+		change := Move{Old: old, New: moves[old], Outcome: MoveDone}
+		switch {
+		case nodeShape(value) == "null":
+			change.Outcome = MoveDroppedNull
+		case findValueNode(toRoot, change.New) != nil:
+			change.Outcome = MoveDroppedNewSet
+		}
+		removeKey(fromRoot, strings.Split(old, "."))
+		changes = append(changes, change)
+		if change.Outcome != MoveDone {
+			continue
+		}
+
+		target, newName, err := parentMappingOf(toRoot, change.New)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("move %s to %s: %w", old, change.New, err)
+		}
+		// A flow mapping holding block entries and their comments marshals as invalid YAML, so it takes block style.
+		target.Style &^= yaml.FlowStyle
+		renamed := *key
+		renamed.Value = newName
+		target.Content = append(target.Content, &renamed, value)
+		landed = true
+	}
+
+	if len(changes) == 0 {
+		return from, to, nil, nil
+	}
+	movedFrom, movedTo = []byte{}, to
+	if len(fromRoot.Content) > 0 {
+		inlineStrandedAliases(fromDoc, map[string]*yaml.Node{})
+		if movedFrom, err = yaml.Marshal(fromDoc); err != nil {
+			return nil, nil, nil, fmt.Errorf("marshal YAML: %w", err)
+		}
+	}
+	if landed {
+		inlineStrandedAliases(toDoc, map[string]*yaml.Node{})
+		if movedTo, err = yaml.Marshal(toDoc); err != nil {
+			return nil, nil, nil, fmt.Errorf("marshal YAML: %w", err)
+		}
+	}
+	return movedFrom, movedTo, changes, nil
+}
+
 // inlineStrandedAliases replaces, in document order under node, every alias whose anchored node is not yet written.
 // anchors maps each anchor name written so far to the node it names.
 // A replaced alias keeps its own comments and holds a copy of the anchored value.

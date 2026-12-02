@@ -13,10 +13,14 @@ import (
 )
 
 // CheckSettingKey refuses an unregistered module and a dotted key path the module's embedded template lacks.
-// It refuses an old name of a moved key first, naming the new full name.
+// It refuses an old name of a moved key first, naming the new full name:
+// a key of a retired module, a key another module's move table took, or a key renamed within the module.
 // Each refusal names the way forward in its message.
 // CheckSettingKey reads no config file, so it answers without a worktree.
 func CheckSettingKey(module, key string) error {
+	if newName, moved := movedAcrossName(RetiredModules(), module, key); moved {
+		return fmt.Errorf("configreg: setting key %s was moved; way forward: name it %s", configengine.KeyName(module, key), newName)
+	}
 	m, ok := Lookup(module)
 	if !ok {
 		return fmt.Errorf("configreg: setting module %q is not a registered config module; way forward: name one of %s", module, strings.Join(Names(), ", "))

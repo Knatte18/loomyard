@@ -382,7 +382,7 @@ github.com/Knatte18/loomyard/
 ├── internal/hubgeom/             the hub-mode told-geometry teller that converts a resolved `lymcwd.Location` into each engine's geometry struct
 ├── internal/standalonegeom/      the told-mode geometry teller that builds each engine's geometry struct from told absolute path strings
 ├── internal/cliwire/             the shared standalone/hub wiring resolver for the standalone-capable CLIs, the layer that runs after `preflight.ResolveMode` has chosen a mode
-├── internal/hubreconcile/        the hub config walk run once after a binary change, by the first start verb or verb outside `lym config` that loads the loom or tapestry config: build stamp, hub lock, reconcile and commit of every worktree's config
+├── internal/hubreconcile/        the hub config walk run once after a binary change, by the first start verb or verb outside `lym config` that loads the loom, jacquard or motif config: build stamp, hub lock, reconcile and commit of every worktree's config
 ├── internal/preflightshed/       the general `Preflight` `ShedProducer` over `internal/preflight`'s tier-1/tier-2 checks, shared by reference across producer lists
 ├── internal/preflight/           orchestrator-agnostic tier-1/tier-2 precondition checks (geometry, worktree-pair cleanliness, Fabric readiness/sync) + the shared Report result type
 ├── internal/lymcwd/              cwd resolution entry gate (the sole owner of cwd resolution, nothing else)
@@ -551,13 +551,13 @@ User-facing modules each get one `lym <module>` namespace:
   A key under a module's declared open map adds or rewrites one entry.
   For example, `lym config board --set labels.quarry="glyphs and the quarry index"`.
   A key that takes one value or a per-round list is written as a list when its value starts with `[`.
-  `loom.review.reviewer_model` and `tapestry.plan.reviewer_model` are such keys.
-  For example, `lym config tapestry --set 'plan.reviewer_model=["opus[medium]", "sonnet[high]"]'`.
+  `loom.review.reviewer_model` and `jacquard.plan.reviewer_model` are such keys.
+  For example, `lym config jacquard --set 'plan.reviewer_model=["opus[medium]", "sonnet[high]"]'`.
   A bracketed value that is not a list of scalars is refused.
   `lym config <module> --unset key` (repeatable) removes a key, or one entry of a map, from the layer's file the same way.
   For example, `lym config gate --unset gates.harden-live-copies` removes a retired gate key.
   Every `--set` and `--unset` write is loaded through the module's own loader.
-  A value the loader refuses, such as a list given to the single-model `tapestry.plan.model`, is refused with the key named.
+  A value the loader refuses, such as a list given to the single-model `jacquard.plan.model`, is refused with the key named.
   The file is left as it was.
   A module resolves key by key through its layers.
   The embedded template comes first, then the repo default at `<BoltDir>/_lym/config/<module>.yaml`.
@@ -836,7 +836,7 @@ User-facing modules each get one `lym <module>` namespace:
   and only a conflict whose fix would change what a card does ends the run stuck.
   `recover-batch`, `fix-verify` and `fix-plan` boot the same private reed session `run` does, because each spawns a cold strand of its own;
   the read-only verbs still boot nothing.
-  Loom's `Weave` row runs webster when the `tapestry.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
+  Loom's `Weave` row runs webster when the `jacquard.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
   the row's `Implementer` engine reads the key,
   and webster partitions the plan itself at the row's start.
   The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
@@ -1146,7 +1146,7 @@ User-facing modules each get one `lym <module>` namespace:
   and the drift capture's branch point becomes the merged tip.
   `Dependency-Await` then takes the drift baseline capture again on the merged tree and runs the plan gate over it.
   Its ahead-align fixer proposes decision entries that re-align the plan onto what landed.
-  Go records them as plan amendments while they change at most `tapestry.plan_ahead.realign_cap` cards,
+  Go records them as plan amendments while they change at most `jacquard.plan_ahead.realign_cap` cards,
   and the run reroutes to the Plan-Review ring to carry them.
   The packages are `internal/loomcli` + `internal/loomengine` + `internal/loomshed`.
   Two more packages serve it: `internal/loomrecipe` and `internal/shedverbs`.
@@ -1564,39 +1564,41 @@ User-facing modules each get one `lym <module>` namespace:
   Every fallible step runs pre-flight, on the envelope, and only that tail is exempt from emitting JSON.
   ✅ Implemented.
   loom's config module is `loom.yaml`, which holds what every loom recipe shares.
-  It holds the `loom.discussion.model` and `loom.review.judge` role model-specs
+  It holds the `loom.review.judge` role model-spec
   and the shared `loom.review.reviewer_model` and `loom.review.fixer_model`.
   `loom.review.reviewer_model` and `loom.review.fixer_model` each take one model-spec or a per-round list.
   `loom.review.seed` names the Bouncer seed pass model.
-  `loom.discussion.judge`/`loom.code.judge` and `loom.discussion.seed`/`loom.code.seed`
+  `motif.discussion.judge`/`loom.code.judge` and `motif.discussion.seed`/`loom.code.seed`
   override the judge and seed per review segment.
   An empty one takes its fallback.
-  `loom.<segment>.reviewer_model`/`loom.<segment>.fixer_model` for Discussion and Code override them per review segment.
+  `loom.code.reviewer_model`/`loom.code.fixer_model` and `motif.discussion.reviewer_model`/`motif.discussion.fixer_model`
+  override them per review segment, Code and Discussion.
+  `motif.yaml` is the motif recipe's module and holds the Discussion keys, including the `motif.discussion.model` role model-spec.
   `loom.split.reviewer_model`/`loom.split.fixer_model` do the same for the arras recipe's split perch, Raddle-Review.
   An empty `loom.split.fixer_model` takes the `loom.raddle.model` key's model while that key is set.
   `loom.split.judge` overrides the judge for the split perch, which has no seed key of its own.
-  `loom.discussion.reviewer_fan`/`loom.code.reviewer_fan` cluster-review Discussion-Review or Code-Review.
+  `motif.discussion.reviewer_fan`/`loom.code.reviewer_fan` cluster-review Discussion-Review or Code-Review.
   Each names a `lenses.yaml` fan, or lists one per round.
-  `loom.discussion.fixer_fan`/`loom.code.fixer_fan` do the same for the fixer, an empty entry running the single fixer.
+  `motif.discussion.fixer_fan`/`loom.code.fixer_fan` do the same for the fixer, an empty entry running the single fixer.
   `loom.code.reviewer_fan` is open to the local layer, and the other three are closed to it.
   `loom.split.reviewer_fan`/`loom.split.fixer_fan` do the same for the split perch,
   and both are closed to the local layer.
   The assistant reviewer sits beside the Discussion-Review or Code-Review chair.
-  `loom.discussion.assist_reviewer_model`/`loom.code.assist_reviewer_model` name its model,
+  `motif.discussion.assist_reviewer_model`/`loom.code.assist_reviewer_model` name its model,
   as one model-spec or a per-round list.
   An empty entry runs no assistant that round.
-  `loom.discussion.assist_reviewer_fan`/`loom.code.assist_reviewer_fan` name the `lenses.yaml` fan the assistant runs.
+  `motif.discussion.assist_reviewer_fan`/`loom.code.assist_reviewer_fan` name the `lenses.yaml` fan the assistant runs.
   `loom.review.assist_reviewer_timeout_min` is the assistant's run bound,
   capped to end before the chair's own timeout.
-  `loom.discussion.timeout_min`/`loom.review.timeout_min` are timeouts,
-  and `loom.discussion.interactive` selects the Discussion mode.
-  `loom.discussion.advisors` lists the Discussion-Write advisors, one `{name, model}` entry each.
+  `motif.discussion.timeout_min`/`loom.review.timeout_min` are timeouts,
+  and `motif.discussion.interactive` selects the Discussion mode.
+  `motif.discussion.advisors` lists the Discussion-Write advisors, one `{name, model}` entry each.
   An empty list runs the lead alone, deciding each question itself.
   `loom.raddle.model` is the raddle agent's model-spec.
   `loom.raddle.auto_approve` files a raddle proposal once its gate passes, with no operator approval;
   a run whose recipe rows hold a split perch never reads it.
-  `loom.discussion.review_ask_parent` has each Discussion-Review round ask the parent orch to review the decision record.
-  `loom.discussion.review_parent_timeout_min` sets the minutes from that ask to its deadline,
+  `motif.discussion.review_ask_parent` has each Discussion-Review round ask the parent orch to review the decision record.
+  `motif.discussion.review_parent_timeout_min` sets the minutes from that ask to its deadline,
   capped so the reviewer keeps room to consolidate before `loom.review.timeout_min`; both are open to `run_settings`.
   The parent answers with `lym loom parent-review answer`, and the reviewer waits with `lym loom parent-review await`.
   A round asks when the record is new to the parent or rewritten since its last ask, or to confirm the fixes of its findings.
@@ -1611,7 +1613,7 @@ User-facing modules each get one `lym <module>` namespace:
   `loom.notify_parent_on` lists recipe rows whose start lym mails the parent orch as a `[row reached]` line,
   once each time the run reaches the row and again on a re-call after an escalation's answer or a resumed halt,
   so the parent can brief the row's agent; it is open to `run_settings`.
-  `loom.discussion.lenses` names the `lenses.yaml` fan whose lenses the Discussion-Write lead forks itself for.
+  `motif.discussion.lenses` names the `lenses.yaml` fan whose lenses the Discussion-Write lead forks itself for.
   Empty turns the forks off, and the key is closed to the local layer.
   `loom.subagent_model` names the model of the fresh subagents
   that Plan, Discussion-Write and darn writers hand lookups to.
@@ -1621,12 +1623,12 @@ User-facing modules each get one `lym <module>` namespace:
   a carried finding the fixer defers again still escalates as a stalemate.
   `loom.review.amend_max_bounces` is the amendment allowance
   a review segment re-entered over a changed subject runs under.
-  The per-perch `loom.discussion.max_bounces`/`loom.code.max_bounces` take `loom.review.max_bounces` when null.
+  The per-perch `motif.discussion.max_bounces`/`loom.code.max_bounces` take `loom.review.max_bounces` when null.
   A value of 0 runs no review round.
-  `loom.review.hard_max_bounces` and the per-perch `loom.discussion.hard_max_bounces`/`loom.code.hard_max_bounces`
+  `loom.review.hard_max_bounces` and the per-perch `motif.discussion.hard_max_bounces`/`loom.code.hard_max_bounces`
   are the hard caps.
   A per-perch 0 takes `loom.review.hard_max_bounces`, and a hard cap below its perch's budget is refused at load.
-  `loom.discussion.auto_accept`/`loom.code.auto_accept` make a perch accept a harvested round at a spent budget.
+  `motif.discussion.auto_accept`/`loom.code.auto_accept` make a perch accept a harvested round at a spent budget.
   The perch then skips the soft-cap rule.
   On a perch whose Bouncer sets `blocking_escalates`, a round with an open BLOCKING finding escalates instead of being accepted,
   and the arbiter settles it by its budget rules or hands it on to the run's parent.
@@ -1636,14 +1638,14 @@ User-facing modules each get one `lym <module>` namespace:
   are the split perch's budget, hard cap and auto-accept.
   `loom.split.auto_accept` defaults to false,
   and a null `loom.split.max_bounces` and a 0 `loom.split.hard_max_bounces` take the shared values.
-  `tapestry.yaml` is the tapestry recipe's module, per-worktree, and holds the plan perch's own keys.
-  Those are the `tapestry.plan.model` model-spec, `tapestry.plan.timeout_min`, `tapestry.implementer`
-  and `tapestry.plan.lenses`.
-  They also include `tapestry.plan.reviewer_model`/`tapestry.plan.fixer_model`
-  and `tapestry.plan.reviewer_fan`/`tapestry.plan.fixer_fan`.
-  `tapestry.plan.assist_reviewer_model`/`tapestry.plan.assist_reviewer_fan`
-  and `tapestry.plan.judge`/`tapestry.plan.seed` are plan keys too.
-  So are `tapestry.plan.max_bounces`, `tapestry.plan.hard_max_bounces` and `tapestry.plan.auto_accept`.
+  `jacquard.yaml` is the jacquard recipe's module, per-worktree, and holds the plan perch's own keys.
+  Those are the `jacquard.plan.model` model-spec, `jacquard.plan.timeout_min`, `jacquard.implementer`
+  and `jacquard.plan.lenses`.
+  They also include `jacquard.plan.reviewer_model`/`jacquard.plan.fixer_model`
+  and `jacquard.plan.reviewer_fan`/`jacquard.plan.fixer_fan`.
+  `jacquard.plan.assist_reviewer_model`/`jacquard.plan.assist_reviewer_fan`
+  and `jacquard.plan.judge`/`jacquard.plan.seed` are plan keys too.
+  So are `jacquard.plan.max_bounces`, `jacquard.plan.hard_max_bounces` and `jacquard.plan.auto_accept`.
   An unset model list, judge or seed, a null budget and a hard cap of 0 take `loom.yaml`'s value.
   Both modules exist and reconcile via `lym config reconcile --apply`.
   The bare verb is a dry run that only reports added and removed keys and writes nothing.
@@ -1662,25 +1664,25 @@ User-facing modules each get one `lym <module>` namespace:
   Its prompt is `contracts/stencils/loom/loom-template-discussion.md`.
   The prompt ships as an embedded default in the top-level `contracts/stencils` package.
   It is read at call time from the hub's stencils directory.
-  The producer runs in one of two modes, selected by `loom.discussion.interactive`.
+  The producer runs in one of two modes, selected by `motif.discussion.interactive`.
   Interactive mode, set by the key, lets an operator interview the agent from its pane.
   Autonomous mode, the default, has the agent self-judge every answer.
   Both prompt renderings ship in the same stencil, selected by the `{{.mode_rules}}` marker.
-  Two independent axes shape the table, both set in `loom.yaml`.
+  Two independent axes shape the table, both set in `motif.yaml`.
   The first is the advisors.
-  With `loom.discussion.advisors` empty, the default, the lead works alone:
+  With `motif.discussion.advisors` empty, the default, the lead works alone:
   it interviews and writes the same two files, deciding each question itself.
   With one `{name, model}` entry per advisor, the lead is a chair.
   The advisors study the task, the board, the code and PATTERN in parallel.
   Each advisor is a seat named by its entry, and it answers the chair over the session message channel.
   It writes a notes file `advisor-<name>.md` beside the discussion files.
   The second is the lens forks.
-  With `loom.discussion.lenses` naming a `lenses.yaml` fan, the lead settles its design and writes and self-checks the record.
+  With `motif.discussion.lenses` naming a `lenses.yaml` fan, the lead settles its design and writes and self-checks the record.
   It then forks itself once per lens of that fan, takes the forks' findings in and finalises.
   The forks review the record their inherited context holds, without reading it again.
   Only the lead forks, never an advisor.
   Both axes together are valid: advisors with the lead's lens forks.
-  The lead's session may spawn fork subagents when `loom.discussion.lenses` is set.
+  The lead's session may spawn fork subagents when `motif.discussion.lenses` is set.
   The lead opens with `contracts/stencils/loom/loom-template-discussion-chair.md`.
   That stencil includes the discussion stencil whole and adds the advisors section.
   The section also covers a lead with no advisors, so a table without advisors runs the lead alone.
@@ -1689,7 +1691,7 @@ User-facing modules each get one `lym <module>` namespace:
   The Planner producer is built the same way.
   Its prompt is `contracts/stencils/loom/loom-template-plan.md`.
   `internal/loomengine`'s `prompt.go` and `plan.go` compose it.
-  With `tapestry.plan.lenses` naming a `lenses.yaml` fan, the plan writer explores.
+  With `jacquard.plan.lenses` naming a `lenses.yaml` fan, the plan writer explores.
   It has one fork (fork0) write and self-check the plan.
   The writer then reads the plan in full and self-checks it.
   It forks itself once per lens of that fan and judges each finding as a critical fixer.
@@ -1701,12 +1703,12 @@ User-facing modules each get one `lym <module>` namespace:
   Its gate refuses Done until `lens-review.md` holds the lens review.
   The row keeps its name, `gates` key and routing;
   a fork-authorized run's plan gate also requires the lens review.
-  With `tapestry.plan.lenses` empty, the plan writer writes the plan alone with no forks.
+  With `jacquard.plan.lenses` empty, the plan writer writes the plan alone with no forks.
   The key is open to the local layer, so a run profile or a task's `run_settings` can name another fan or turn the forks off.
   Plan has no advisor key.
-  With `tapestry.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
+  With `jacquard.plan.split` true, the plan is written in two steps by the `Parts-Write` and `Parts-Plan-Write` rows.
   They sit between `Drift-Baseline` and `Plan-Write`.
-  Each carries the entry gate `tapestry.plan.split`, and `Plan-Write` carries `tapestry.plan.split != true`.
+  Each carries the entry gate `jacquard.plan.split`, and `Plan-Write` carries `jacquard.plan.split != true`.
   With the flag off, both new rows are recorded skipped and `Plan-Write` runs as before;
   with it on, `Parts-Plan-Write`'s Done enters `Plan-Write`, whose gate skips it to `Plan-Bouncer`.
   `Parts-Write` splits the task into parts with contracts in `_lym/parts/parts.md`, guarded by the `parts` gate.
@@ -1781,11 +1783,11 @@ User-facing modules each get one `lym <module>` namespace:
   Each is the unnamed lead of its own one-seat table on the seats engine, in strands `burler-review` and `burler-fix`.
   Each review perch's fan key turns the lens fan on for it, and its fix fan key turns on the twill fixer.
   Both are per round and off by default.
-  The keys are `loom.discussion.reviewer_fan` and `loom.code.reviewer_fan`.
-  The third is `tapestry.plan.reviewer_fan`.
-  Their partners are `loom.discussion.fixer_fan`, `loom.code.fixer_fan` and `tapestry.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
+  The keys are `motif.discussion.reviewer_fan` and `loom.code.reviewer_fan`.
+  The third is `jacquard.plan.reviewer_fan`.
+  Their partners are `motif.discussion.fixer_fan`, `loom.code.fixer_fan` and `jacquard.plan.fixer_fan`, and the last pair serves a darn run's Code-Review too.
   The arras recipe's split perch has its own pair, `loom.split.reviewer_fan` and `loom.split.fixer_fan`.
-  The `loom.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `tapestry.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
+  The `motif.discussion.assist_reviewer_fan`, `loom.code.assist_reviewer_fan` and `jacquard.plan.assist_reviewer_fan` keys name the fan that perch's assistant reviewer runs.
   The forks of a code perch reach the diff through read-only git.
   The `lenses.fans.review-code` and `lenses.fans.fix-code` fans carry lenses for a committed diff.
   The reviewer writes the review, Go accepts it and records its digest, and only then does a fixer start.

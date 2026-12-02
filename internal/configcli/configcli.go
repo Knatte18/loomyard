@@ -156,6 +156,10 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 		return editLocal(dirs, out, mod, path, edit)
 	}
 
+	snap, err := snapshotFile(path)
+	if err != nil {
+		return output.Err(out, err.Error())
+	}
 	err = configengine.Edit(dirs.engineDirs(), mod.Spec(), configengine.LayerWorktree, edit)
 	if err != nil {
 		// Check if this is an abort (user saved without fixing YAML).
@@ -164,6 +168,13 @@ func editOne(dirs configDirs, out io.Writer, module string, edit configengine.Ed
 		}
 		// Any other error (I/O, parse loop termination).
 		return output.Err(out, err.Error())
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		return output.Err(out, fmt.Sprintf("read config file: %v", err))
+	}
+	if err := refuseMovedAwayEdit(mod.Spec(), saved); err != nil {
+		return output.Err(out, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", err, path)).Error())
 	}
 
 	// A worktree with no board is no hub's, so there is nothing to sync.
@@ -295,15 +306,24 @@ func setChecked(dirs configengine.Dirs, module configreg.Module, layer configeng
 	if err != nil {
 		return nil, err
 	}
-	before := module.CheckLoad(dirs)
+	before := checkModuleWrite(module, dirs)
 	preserved, err := write(dirs, module.Spec(), layer)
 	if err != nil {
 		return nil, err
 	}
-	if failure := newLoadFailure(module, before, module.CheckLoad(dirs)); failure != nil {
+	if failure := newLoadFailure(module, before, checkModuleWrite(module, dirs)); failure != nil {
 		return nil, rollBack(path, snap, fmt.Errorf("%w; %s unchanged", failure, path))
 	}
 	return preserved, nil
+}
+
+// checkModuleWrite checks the stack under dirs as a write to module's file must pass it:
+// through the module's CheckWrite when it sets one, and through its CheckLoad otherwise.
+func checkModuleWrite(module configreg.Module, dirs configengine.Dirs) error {
+	if module.CheckWrite != nil {
+		return module.CheckWrite(dirs)
+	}
+	return module.CheckLoad(dirs)
 }
 
 // newLoadFailure returns a refusal when the module's check, run after a write, fails with a new error.
@@ -504,7 +524,7 @@ func buildConfigLong() string {
 		"name it edits that module; `lym config menu` is the interactive\n" +
 		"picker. The editor is $VISUAL, then $EDITOR, then `code --wait` when code is\n" +
 		"on PATH, then notepad on Windows or nano and vi elsewhere.\n\n" +
-		"--print prints the on-disk YAML, with no editor.\n\n" +
+		"--print prints the on-disk YAML.\n\n" +
 		"Use --set key=value (repeatable) to write config values with no editor, e.g.\n" +
 		"  lym config board --set design_prefix=foo- --set readme=Home.md\n" +
 		"A list key takes a YAML flow list, replaced whole, e.g.\n" +
@@ -514,7 +534,7 @@ func buildConfigLong() string {
 		"  lym config gate --set tiers.tier0.env.LYM_TEST_TIER=0\n" +
 		"Keys the template lacks are preserved (JSON \"preserved\" field);\n" +
 		"\"lym config reconcile --apply\" removes them, with --layer default from the prime.\n\n" +
-		"--unset key (repeatable) removes a key or a map entry with no editor, e.g.\n" +
+		"--unset key (repeatable) removes a key or a map entry, e.g.\n" +
 		"  lym config gate --unset gates.harden-live-copies\n\n" +
 		"--layer default|worktree|machine|local picks the file; default is committed from the prime,\n" +
 		"local is untracked.\n\n" +
@@ -699,6 +719,10 @@ func Command() *cobra.Command {
 			return cmd.Help()
 		}
 		if len(args) > 0 {
+			if err := configreg.CheckModuleName(args[0]); err != nil {
+				clihelp.SetExit(cmd.Context(), output.Err(cmd.OutOrStdout(), err.Error()))
+				return nil
+			}
 			if _, ok := configreg.Template(args[0]); !ok {
 				return fmt.Errorf("unknown subcommand %q for %q; run \"lym config\" to list modules and verbs", args[0], cmd.CommandPath())
 			}
@@ -737,7 +761,7 @@ Reconcile is refused in the board dir itself.
 Beside "lym config <module> --unset <key>", this verb is the one way to remove
 a key the template lacks, a retired key included: the reconcile that a clone,
 fabric reconcile, a start verb or a verb outside "lym config" loading the loom
-or tapestry config runs keeps such a key, since a newer binary may have written
+or jacquard config runs keeps such a key, since a newer binary may have written
 it.
 
 A renamed key a module's move table names is the exception: every reconcile,

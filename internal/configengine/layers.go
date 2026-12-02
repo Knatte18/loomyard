@@ -90,6 +90,9 @@ const (
 // the key still loads from the hub layers, and only the run-settings refusal reads the map.
 // MovedKeys maps each old dotted key the module has moved to its new dotted path;
 // the local rule, the loads and a set refuse an old name.
+// CrossMoves is the table of keys other modules hand to this one, each entry naming the old module, key and new path.
+// MovedAway maps each old dotted key that another module's table moved out of this module to its full new name;
+// the local rule and a set refuse such a key, naming the new full name.
 // SeedOnly marks the module whose file is the operator's registry: it is seeded whole and never pruned to the template,
 // so its base stays full in a hub too.
 // Overlay is the module's optional template overlay, picked by a selector key in the base layer;
@@ -108,8 +111,40 @@ type Spec struct {
 	RetiredWayForward map[string]string
 	HubOnlyWayForward map[string]string
 	MovedKeys         map[string]string
+	CrossMoves        []CrossMove
+	MovedAway         map[string]string
 	SeedOnly          bool
 	Overlay           Overlay
+}
+
+// CrossMove is one entry of the table of keys that move into a module from another module.
+// Module is the old module, and Key is the old dotted key in it; an empty Key names the whole old module.
+// Path is the dotted path in the owning module the key moves to; an empty Path names the owning module's root.
+// ScalarLeaf is the leaf a non-mapping value at Key lands at under Path, such as `model`;
+// when it is empty, that value lands at Path itself.
+type CrossMove struct {
+	Module     string
+	Key        string
+	Path       string
+	ScalarLeaf string
+}
+
+// MovedAwayName reports whether another module's move table took path out of the module.
+// The path is a dotted key of the module spec describes.
+// It also returns the full new name of path.
+// It answers when path equals a MovedAway key, or lies under one, the rest of path following the new name.
+// The longest MovedAway key covering path decides.
+func MovedAwayName(spec Spec, path string) (newName string, moved bool) {
+	best := ""
+	for oldKey, name := range spec.MovedAway {
+		if path != oldKey && !strings.HasPrefix(path, oldKey+".") {
+			continue
+		}
+		if !moved || len(oldKey) > len(best) {
+			best, newName, moved = oldKey, name+strings.TrimPrefix(path, oldKey), true
+		}
+	}
+	return newName, moved
 }
 
 // LocalFile returns the path of a module's local override file under anchor:
@@ -260,7 +295,18 @@ func MovedKeyIn(spec Spec, doc []byte) (oldKey, newPath string, found bool, err 
 
 // movedKeyError is the refusal of an old key name, naming both full names and the site's way forward.
 func movedKeyError(module, oldKey, newPath, wayForward string) error {
-	return fmt.Errorf("key %s was moved to %s; way forward: %s", KeyName(module, oldKey), KeyName(module, newPath), wayForward)
+	return movedAwayError(module, oldKey, KeyName(module, newPath), wayForward)
+}
+
+// movedAwayError is the refusal of an old key name that moved to newName, a full name, possibly in another module.
+func movedAwayError(module, oldKey, newName, wayForward string) error {
+	return fmt.Errorf("key %s was moved to %s; way forward: %s", KeyName(module, oldKey), newName, wayForward)
+}
+
+// splitFullName splits a full key name, `<module>.<dotted path>`, into its module and its dotted path.
+func splitFullName(name string) (module, path string) {
+	module, path, _ = strings.Cut(name, ".")
+	return module, path
 }
 
 // refuseMovedKey returns the refusal, marked [ErrInvalid], of the first old key name doc holds, or nil.
@@ -274,6 +320,8 @@ func refuseMovedKey(spec Spec, doc []byte, wayForward string) error {
 
 // ValidateLocal checks a local override document against the spec.
 // An old key name of the spec's MovedKeys is refused first, naming its new path.
+// A unit that another module's move table took out of the module, a MovedAway key, is refused next.
+// The refusal names its new full name.
 // A unit a retired key covers is judged by that key's category alone:
 // CategoryNone admits it with no shape check, and any other category refuses it.
 // Every other unit path must exist in the template, or be a top-level key when the spec holds whole entries.
@@ -295,6 +343,14 @@ func ValidateLocal(spec Spec, doc []byte) error {
 	}
 	if err := refuseMovedKey(spec, doc, `run "lym config reconcile --apply" in this worktree`); err != nil {
 		return err
+	}
+	for _, path := range paths {
+		if newName, moved := MovedAwayName(spec, path); moved {
+			newModule, newPath := splitFullName(newName)
+			return MarkInvalid(movedAwayError(spec.Name, path, newName, fmt.Sprintf(
+				`run "lym config reconcile --apply" in this worktree to move a value the file holds, or "lym config %s --layer local --set %s=<value>" to set a new one`,
+				newModule, newPath)))
+		}
 	}
 	var docNode, templateNode yaml.Node
 	if err := yaml.Unmarshal(doc, &docNode); err != nil {

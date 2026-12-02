@@ -3,12 +3,177 @@
 package yamlengine_test
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 	"github.com/Knatte18/loomyard/internal/yamlengine"
 )
+
+// TestMoveBetween table-drives the area expansion and the move of its leaves from one document into another.
+// A last subtest moves the leaves of a flow-style area inside one document.
+func TestMoveBetween(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const nested = "tapestry:\n    plan:\n        max_bounces: 2\n    parts: [a, b]\nother: 1\n"
+	areaTable := map[string]string{
+		"tapestry.parts":            "jacquard.parts",
+		"tapestry.plan.max_bounces": "jacquard.plan.max_bounces",
+	}
+	tests := []struct {
+		name       string
+		from       string
+		to         string
+		area       string
+		newArea    string
+		scalarLeaf string
+		wantTable  map[string]string
+		wantFrom   string
+		wantTo     string
+		changes    []yamlengine.Move
+		wantErr    bool
+	}{
+		{
+			name:      "an area with nested and list leaves moves into an empty document",
+			from:      nested,
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: areaTable,
+			wantFrom:  "other: 1\n",
+			wantTo:    "jacquard:\n    parts: [a, b]\n    plan:\n        max_bounces: 2\n",
+			changes: []yamlengine.Move{
+				{Old: "tapestry.parts", New: "jacquard.parts", Outcome: yamlengine.MoveDone},
+				{Old: "tapestry.plan.max_bounces", New: "jacquard.plan.max_bounces", Outcome: yamlengine.MoveDone},
+			},
+		},
+		{
+			name:      "a leaf whose new path is set is dropped and the others move beside it",
+			from:      nested,
+			to:        "jacquard:\n    plan:\n        max_bounces: 5\n",
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: areaTable,
+			wantFrom:  "other: 1\n",
+			wantTo:    "jacquard:\n    plan:\n        max_bounces: 5\n    parts: [a, b]\n",
+			changes: []yamlengine.Move{
+				{Old: "tapestry.parts", New: "jacquard.parts", Outcome: yamlengine.MoveDone},
+				{Old: "tapestry.plan.max_bounces", New: "jacquard.plan.max_bounces", Outcome: yamlengine.MoveDroppedNewSet},
+			},
+		},
+		{
+			name:       "a scalar area lands at the scalar leaf under the new area",
+			from:       "loom:\n    discussion: opus\n    keep: 1\n",
+			area:       "loom.discussion",
+			newArea:    "motif.discussion",
+			scalarLeaf: "model",
+			wantTable:  map[string]string{"loom.discussion": "motif.discussion.model"},
+			wantFrom:   "loom:\n    keep: 1\n",
+			wantTo:     "motif:\n    discussion:\n        model: opus\n",
+			changes:    []yamlengine.Move{{Old: "loom.discussion", New: "motif.discussion.model", Outcome: yamlengine.MoveDone}},
+		},
+		{
+			name:      "a null leaf is dropped and a document with no landed leaf stays byte for byte",
+			from:      "tapestry:\n    plan:\n",
+			to:        "jacquard:\n  x: 1\n",
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: map[string]string{"tapestry.plan": "jacquard.plan"},
+			wantFrom:  "",
+			wantTo:    "jacquard:\n  x: 1\n",
+			changes:   []yamlengine.Move{{Old: "tapestry.plan", New: "jacquard.plan", Outcome: yamlengine.MoveDroppedNull}},
+		},
+		{
+			name:      "an emptied from returns zero bytes",
+			from:      "tapestry:\n    plan: 1\n",
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: map[string]string{"tapestry.plan": "jacquard.plan"},
+			wantFrom:  "",
+			wantTo:    "jacquard:\n    plan: 1\n",
+			changes:   []yamlengine.Move{{Old: "tapestry.plan", New: "jacquard.plan", Outcome: yamlengine.MoveDone}},
+		},
+		{
+			name:      "a scalar old leaf whose new path is an area in the target is dropped as set",
+			from:      "tapestry:\n    plan: opus\n",
+			to:        "jacquard:\n    plan:\n        max_bounces: 5\n",
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: map[string]string{"tapestry.plan": "jacquard.plan"},
+			wantFrom:  "",
+			wantTo:    "jacquard:\n    plan:\n        max_bounces: 5\n",
+			changes:   []yamlengine.Move{{Old: "tapestry.plan", New: "jacquard.plan", Outcome: yamlengine.MoveDroppedNewSet}},
+		},
+		{
+			name:      "an absent area changes nothing",
+			from:      "other: 1\n",
+			area:      "tapestry",
+			newArea:   "jacquard",
+			wantTable: map[string]string{},
+			wantFrom:  "other: 1\n",
+		},
+		{name: "a non-mapping on the new path is refused", from: "tapestry:\n    plan: 1\n", to: "jacquard: 5\n", area: "tapestry", newArea: "jacquard", wantErr: true},
+		{name: "an unparseable from is refused", from: "tapestry: [unclosed\n", area: "tapestry", newArea: "jacquard", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			table, err := yamlengine.AreaLeafMoves([]byte(tt.from), nil, tt.area, tt.newArea, tt.scalarLeaf)
+			var gotFrom, gotTo []byte
+			var changes []yamlengine.Move
+			if err == nil {
+				gotFrom, gotTo, changes, err = yamlengine.MoveBetween([]byte(tt.from), []byte(tt.to), table)
+			}
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("AreaLeafMoves and MoveBetween over %q and %q = nil error; want an error", tt.from, tt.to)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("AreaLeafMoves and MoveBetween over %q and %q = %v; want nil", tt.from, tt.to, err)
+			}
+			if !maps.Equal(table, tt.wantTable) {
+				t.Errorf("AreaLeafMoves(%q) = %v; want %v", tt.from, table, tt.wantTable)
+			}
+			if string(gotFrom) != tt.wantFrom {
+				t.Errorf("MoveBetween(%q, %q) from = %q; want %q", tt.from, tt.to, gotFrom, tt.wantFrom)
+			}
+			if string(gotTo) != tt.wantTo {
+				t.Errorf("MoveBetween(%q, %q) to = %q; want %q", tt.from, tt.to, gotTo, tt.wantTo)
+			}
+			if !slices.Equal(changes, tt.changes) {
+				t.Errorf("MoveBetween(%q, %q) changes = %v; want %v", tt.from, tt.to, changes, tt.changes)
+			}
+
+			again, againTo, againChanges, err := yamlengine.MoveBetween(gotFrom, gotTo, table)
+			if err != nil || string(again) != string(gotFrom) || string(againTo) != string(gotTo) || len(againChanges) != 0 {
+				t.Errorf("second MoveBetween = %q, %q, %v, %v; want both unchanged", again, againTo, againChanges, err)
+			}
+		})
+	}
+
+	t.Run("a flow-style area under a prefix moves inside one document and leaves no empty parent", func(t *testing.T) {
+		t.Parallel()
+		const document = "block:\n    loom: {discussion: {max_bounces: 0}}\n"
+		table, err := yamlengine.AreaLeafMoves([]byte(document), []string{"block"}, "loom.discussion", "motif.discussion", "")
+		if err != nil {
+			t.Fatalf("AreaLeafMoves(%q) = %v; want nil", document, err)
+		}
+		wantTable := map[string]string{"loom.discussion.max_bounces": "motif.discussion.max_bounces"}
+		if !maps.Equal(table, wantTable) {
+			t.Fatalf("AreaLeafMoves(%q) = %v; want %v", document, table, wantTable)
+		}
+		got, _, err := yamlengine.MoveKeys([]byte(document), []string{"block"}, table)
+		if err != nil {
+			t.Fatalf("MoveKeys(%q) = %v; want nil", document, err)
+		}
+		const want = "block:\n    motif:\n        discussion:\n            max_bounces: 0\n"
+		if string(got) != want {
+			t.Errorf("MoveKeys(%q) = %q; want %q", document, got, want)
+		}
+	})
+}
 
 func TestMoveKeys(t *testing.T) {
 	tiergate.Require(t, 0)

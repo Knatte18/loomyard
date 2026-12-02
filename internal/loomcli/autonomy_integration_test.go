@@ -65,7 +65,8 @@ func TestRunAutonomy_ForcesTheRunsKeysOverARealHub(t *testing.T) {
 		t.Fatalf("lymcwd.Resolve(task pair): %v", err)
 	}
 	writeConfigFile(t, configengine.ConfigFile(h.BoardDir(), "drift"), "judge_ask_parent: false\njudge_interactive: true\n")
-	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "discussion: {interactive: true}\nraddle: {auto_approve: false}\n")
+	writeConfigFile(t, configengine.LocalFile(taskAnchor, "motif"), "discussion: {interactive: true}\n")
+	writeConfigFile(t, configengine.LocalFile(taskAnchor, "loom"), "raddle: {auto_approve: false}\n")
 
 	tests := []struct {
 		name     string

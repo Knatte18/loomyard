@@ -64,7 +64,7 @@ func TestConfigReconcileInGitRepo(t *testing.T) {
 	reedPath := configengine.ConfigFile(tmpDir, "reed")
 
 	if !t.Run("dry run writes nothing and reports every module's shape", func(t *testing.T) {
-		const originalContent = "discussion:\n  timeout_min: 480\nstale_key: old_value\n"
+		const originalContent = "friction:\n  timeout_min: 480\nstale_key: old_value\n"
 		seedModuleConfig(t, tmpDir, "loom", originalContent)
 		seedModuleConfig(t, tmpDir, "lenses", "lenses:\n  hub-lens: |\n    Hub emphasis.\nfans:\n  standard: [generic, generic, correctness, error-handling, test-gaps]\n")
 
@@ -111,10 +111,10 @@ func TestConfigReconcileInGitRepo(t *testing.T) {
 	}
 
 	if !t.Run("an orphan key planted by --set is reported by reconcile", func(t *testing.T) {
-		seedModuleConfig(t, tmpDir, "loom", "discussion:\n  timeout_min: 480\nlegacy_key: keepme\n")
+		seedModuleConfig(t, tmpDir, "loom", "friction:\n  timeout_min: 480\nlegacy_key: keepme\n")
 
 		var setOut bytes.Buffer
-		setCode := dispatch(makeLayoutAt(tmpDir), &setOut, []string{"loom"}, makeNeverCalledEditor(t), (&fakeSyncTracker{exitCode: 0}).syncFunc(), nil, false, []string{"discussion.timeout_min=60"}, nil, "", nil, true)
+		setCode := dispatch(makeLayoutAt(tmpDir), &setOut, []string{"loom"}, makeNeverCalledEditor(t), (&fakeSyncTracker{exitCode: 0}).syncFunc(), nil, false, []string{"friction.timeout_min=60"}, nil, "", nil, true)
 		if setCode != 0 {
 			t.Fatalf("dispatch(--set) = %d; want 0; output: %q", setCode, setOut.String())
 		}

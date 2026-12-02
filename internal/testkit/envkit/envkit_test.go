@@ -70,7 +70,7 @@ func TestFullEnv_FillsEverySeam(t *testing.T) {
 	}
 
 	t.Run("TemplateSetting_AnswersATemplateKey", func(t *testing.T) {
-		got, err := TemplateSetting("tapestry", "plan.auto_accept")
+		got, err := TemplateSetting("jacquard", "plan.auto_accept")
 		if err != nil {
 			t.Fatalf("TemplateSetting(tapestry, plan.auto_accept): %v", err)
 		}

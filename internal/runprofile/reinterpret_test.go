@@ -16,7 +16,7 @@ import (
 
 // TestReinterpretJacquardBlocks pins the one-time carry of a hub's tapestry values into its jacquard blocks and default.
 // The shipped template comes back unchanged.
-// A tuned or operator-added tapestry block yields a jacquard block without loom.discussion,
+// A tuned or operator-added tapestry block yields a jacquard block without loom.discussion or module motif,
 // and the jacquard default follows the tapestry one or is dropped.
 func TestReinterpretJacquardBlocks(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -42,6 +42,18 @@ func TestReinterpretJacquardBlocks(t *testing.T) {
 			wantJacquard: map[string]any{"solid": map[string]any{
 				"loom":     map[string]any{"code": map[string]any{"max_bounces": 4}},
 				"tapestry": map[string]any{"plan": map[string]any{"max_bounces": 5}},
+			}},
+			wantDefault: "solid",
+			wantRewrote: []string{"profiles.solid.jacquard: set to the profile's tapestry block"},
+		},
+		{
+			name: "a tapestry block already holding the motif module derives a jacquard block without it",
+			existing: "defaults: {tapestry: solid, jacquard: solid}\n" +
+				"solid:\n  tapestry:\n    loom: {code: {max_bounces: 4}}\n    motif: {discussion: {max_bounces: 2}}\n    jacquard: {plan: {max_bounces: 5}}\n" +
+				"  jacquard:\n    loom: {code: {max_bounces: 1}}\n    jacquard: {plan: {max_bounces: 2}}\n",
+			wantJacquard: map[string]any{"solid": map[string]any{
+				"loom":     map[string]any{"code": map[string]any{"max_bounces": 4}},
+				"jacquard": map[string]any{"plan": map[string]any{"max_bounces": 5}},
 			}},
 			wantDefault: "solid",
 			wantRewrote: []string{"profiles.solid.jacquard: set to the profile's tapestry block"},

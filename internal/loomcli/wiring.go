@@ -465,10 +465,10 @@ func (c *loomCLI) wireLightweight(location *lymcwd.Location, cwd string) error {
 	return nil
 }
 
-// implementerSetting returns the reader of the `tapestry.implementer` setting over lookup.
+// implementerSetting returns the reader of the `jacquard.implementer` setting over lookup.
 func implementerSetting(lookup func(module, key string) (any, error)) func() (string, error) {
 	return func() (string, error) {
-		value, err := lookup("tapestry", "implementer")
+		value, err := lookup(loomengine.JacquardModule, "implementer")
 		if err != nil {
 			return "", err
 		}
@@ -1214,7 +1214,7 @@ func (c *loomCLI) wire(location *lymcwd.Location, cwd string) error {
 		},
 		// PartsTable and PartsPlanTable are evaluated per Call, so the stencils and the parts file are read at call time.
 		// PartsPlanTable receives shuttle.run_timeout_min as a duration;
-		// a tapestry.plan.timeout_min of 0 resolves to that value.
+		// a jacquard.plan.timeout_min of 0 resolves to that value.
 		// Only the producer entry can build the per-part hooks.
 		PartsTable: func() (seatengine.Table, error) {
 			return loomengine.PartsTable(location, websterGeom.StencilsDir, websterGeom.SpecsDir, loomCfg, registry)
@@ -1496,15 +1496,15 @@ func startRunPusher(location *lymcwd.Location, slug string, start func(runpusher
 	}, location.WorktreePath())
 }
 
-// autonomySettingLookup wraps lookup so a loom or drift key the run's autonomy forces answers its forced value.
+// autonomySettingLookup wraps lookup so a loom, motif or drift key the run's autonomy forces answers its forced value.
 // It does so while autonomous reads true; autonomous is read on each forced key's call, never captured.
 // Every other call goes to lookup.
 func autonomySettingLookup(lookup func(module, key string) (any, error), autonomous func() bool) func(module, key string) (any, error) {
 	return func(module, key string) (any, error) {
 		var value, forced bool
 		switch module {
-		case "loom":
-			value, forced = loomengine.AutonomyForcedSetting(key)
+		case "loom", loomengine.MotifModule:
+			value, forced = loomengine.AutonomyForcedSetting(module, key)
 		case "drift":
 			value, forced = driftengine.AutonomyForcedSetting(key)
 		}
@@ -1515,7 +1515,7 @@ func autonomySettingLookup(lookup func(module, key string) (any, error), autonom
 	}
 }
 
-// planReviewSegment is the name of the recipe segment whose rows read the tapestry.plan perch keys.
+// planReviewSegment is the name of the recipe segment whose rows read the jacquard.plan perch keys.
 const planReviewSegment = "Plan-Review"
 
 // codeReviewSegment is the review segment of the Code-Review perch.
@@ -1539,15 +1539,15 @@ func recipeHoldsPlanReview(recipe string) (bool, error) {
 	return false, nil
 }
 
-// withTapestry returns cfg with the tapestry.plan values applied when the run's recipe holds a Plan-Review row.
+// withTapestry returns cfg with the jacquard.plan values applied when the run's recipe holds a Plan-Review row.
 // Otherwise it returns cfg unchanged.
-// A recipe without that segment never reads tapestry.yaml, so a fault in the file refuses none of its runs.
+// A recipe without that segment never reads jacquard.yaml, so a fault in the file refuses none of its runs.
 func (c *loomCLI) withTapestry(dirs configengine.Dirs, cfg loomengine.Config) (loomengine.Config, error) {
 	holds, err := recipeHoldsPlanReview(c.recipe)
 	if err != nil || !holds {
 		return cfg, err
 	}
-	tapestry, err := loomengine.LoadTapestryConfig(dirs, "tapestry")
+	tapestry, err := loomengine.LoadTapestryConfig(dirs, loomengine.JacquardModule)
 	if err != nil {
 		return loomengine.Config{}, err
 	}
@@ -1673,10 +1673,13 @@ func loomSegmentSettings(cfg loomengine.Config, review loomengine.ReviewSettings
 }
 
 // segmentConfigFile returns the config file that holds perch's keys:
-// tapestry.yaml for the plan perch and loom.yaml for the others.
+// jacquard.yaml for the plan perch, motif.yaml for the discussion perch and loom.yaml for the others.
 func segmentConfigFile(perch loomengine.Perch) string {
-	if perch == loomengine.PerchPlan {
-		return "tapestry.yaml"
+	switch perch {
+	case loomengine.PerchPlan:
+		return loomengine.JacquardModule + ".yaml"
+	case loomengine.PerchDiscussion:
+		return loomengine.MotifModule + ".yaml"
 	}
 	return "loom.yaml"
 }

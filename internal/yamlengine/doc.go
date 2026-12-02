@@ -4,6 +4,8 @@
 // The per-file operations are [Reconcile], [FillMissing], [MissingKeys], [SetValues], [SetEntries] and [FollowTemplate].
 // The layer operations below work on the layer stack.
 // [MoveKeys] moves renamed keys to their new paths in one document, keeping their comments.
+// [AreaLeafMoves] expands an area to a table of leaf moves, which [MoveKeys] takes within one document.
+// [MoveBetween] moves keys from one document into another by the same rules.
 //
 // # Layer operations
 //

@@ -64,7 +64,7 @@ func TestSettingLookup(t *testing.T) {
 		{
 			name:    "a key no layer sets answers its template default",
 			arrange: writeTapestryDefault,
-			act:     lookupOnce("tapestry", "plan.auto_accept"),
+			act:     lookupOnce("jacquard", "plan.auto_accept"),
 			want:    false,
 		},
 		{
@@ -93,9 +93,9 @@ func TestSettingLookup(t *testing.T) {
 			name:    "the known-key check refuses a moved key naming its new full name",
 			arrange: func(*testing.T, configengine.Dirs) {},
 			act: func(*testing.T, configengine.Dirs) (any, error) {
-				return nil, CheckSettingKey("loom", "discussion_reviewer_fan")
+				return nil, CheckSettingKey("loom", "code_reviewer_fan")
 			},
-			wantError: []string{"loom.discussion.reviewer_fan", "way forward"},
+			wantError: []string{"loom.code.reviewer_fan", "way forward"},
 		},
 		{
 			name:    "the known-key check refuses a path through a scalar",
@@ -118,10 +118,10 @@ func TestSettingLookup(t *testing.T) {
 			name: "a guard key in the local layer fails the call",
 			arrange: func(t *testing.T, dirs configengine.Dirs) {
 				writeTapestryDefault(t, dirs)
-				writeConfigFile(t, configengine.LocalFile(dirs.Anchor, "tapestry"), "plan: {auto_accept: true}\n")
+				writeConfigFile(t, configengine.LocalFile(dirs.Anchor, "jacquard"), "plan: {auto_accept: true}\n")
 			},
-			act:       lookupOnce("tapestry", "plan.auto_accept"),
-			wantError: []string{"tapestry", "plan.auto_accept"},
+			act:       lookupOnce("jacquard", "plan.auto_accept"),
+			wantError: []string{"jacquard", "plan.auto_accept"},
 		},
 		{
 			name:    "a second key answers from the snapshot while a fresh lookup sees the rewrite",
@@ -251,10 +251,10 @@ func writeLoomDefault(bounces string) func(t *testing.T, dirs configengine.Dirs)
 	}
 }
 
-// writeTapestryDefault writes tapestry's default file from the template.
+// writeTapestryDefault writes jacquard's default file from the template.
 func writeTapestryDefault(t *testing.T, dirs configengine.Dirs) {
 	t.Helper()
-	writeConfigFile(t, configengine.ConfigFile(dirs.Board, "tapestry"), loomengine.TapestryConfigTemplate())
+	writeConfigFile(t, configengine.ConfigFile(dirs.Board, "jacquard"), loomengine.TapestryConfigTemplate())
 }
 
 // lookupOnce returns an action reading one key of one module through a fresh lookup.

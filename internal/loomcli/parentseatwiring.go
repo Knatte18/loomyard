@@ -25,12 +25,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/state"
 )
 
-// askParentModule is the module of the settings that turn a review segment's parent seat on;
-// discussionAskParentKey and codeAskParentKey are those settings.
+// askParentModule and discussionAskParentModule are the modules of the settings turning a parent seat on.
+// The first serves the Code-Review segment and the second the Discussion-Review segment.
+// codeAskParentKey and discussionAskParentKey are those settings.
 const (
-	askParentModule        = "loom"
-	discussionAskParentKey = "discussion.review_ask_parent"
-	codeAskParentKey       = "code.review_ask_parent"
+	askParentModule           = "loom"
+	discussionAskParentModule = loomengine.MotifModule
+	discussionAskParentKey    = "discussion.review_ask_parent"
+	codeAskParentKey          = "code.review_ask_parent"
 )
 
 // parentSeatInputs holds what the review segments' parent seats are built from.
@@ -59,7 +61,7 @@ func parentSeats(in parentSeatInputs) map[loomengine.Perch]*shedadapters.ParentR
 // discussionParentSeat returns the Discussion-Review segment's parent seat over the run at in.location.
 // It asks the parent to review the decision record, again once a Discussion-Write call rewrote it.
 func discussionParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
-	seat := baseParentSeat(in, loomengine.PerchDiscussion, discussionAskParentKey)
+	seat := baseParentSeat(in, loomengine.PerchDiscussion, discussionAskParentModule, discussionAskParentKey)
 	seat.Tag = shedadapters.DiscussionParentAskLineTag
 	seat.Subject = "the decision record " + loomengine.DiscussionDecisionRecord(in.location)
 	seat.RecordWrittenAt = func() (time.Time, error) {
@@ -73,7 +75,7 @@ func discussionParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
 // It asks once the round's fixer report exists and before it judges the round.
 // The ask names that round's own review and fixer report, so the parent sees each ruling of the perch.
 func codeParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
-	seat := baseParentSeat(in, loomengine.PerchCode, codeAskParentKey)
+	seat := baseParentSeat(in, loomengine.PerchCode, askParentModule, codeAskParentKey)
 	seat.Tag = shedadapters.CodeParentAskLineTag
 	seat.Subject = "the task's code change in the task worktree " + in.location.WorktreePath()
 	seat.AskBeforeJudge = true
@@ -87,15 +89,15 @@ func codeParentSeat(in parentSeatInputs) *shedadapters.ParentReviewSeat {
 }
 
 // baseParentSeat returns perch's parent seat with what every seat shares:
-// the ask record, the slug, the setting key read on each call, the perch's capped wait and the routing.
+// the ask record, the slug, the setting of module and key read on each call, the perch's capped wait and the routing.
 // Its asks go to the orch NotifyParent's routing resolves, signed as lym's loom program and tagged with the pair's run.
-func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, key string) *shedadapters.ParentReviewSeat {
+func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, module, key string) *shedadapters.ParentReviewSeat {
 	location := in.location
 	awaitCap := in.awaitCap(perch)
 	return &shedadapters.ParentReviewSeat{
 		Files:      burlerengine.ParentReviewFilesOf(location.AnchorPath()),
 		Slug:       seedSlug(location.WorktreeName),
-		AskEnabled: func() bool { return askParentSetting(in.setting, key) },
+		AskEnabled: func() bool { return askParentSetting(in.setting, module, key) },
 		Wait: func() (time.Duration, string) {
 			return loomengine.CapParentReviewWait(in.cfg, perch, in.runTimeout, in.startAllowance, awaitCap)
 		},
@@ -106,17 +108,17 @@ func baseParentSeat(in parentSeatInputs, perch loomengine.Perch, key string) *sh
 	}
 }
 
-// askParentSetting reads loom's boolean setting key through setting.
-// An unreadable value, or one that is not a boolean, is logged and read as false.
-func askParentSetting(setting func(module, key string) (any, error), key string) bool {
-	value, err := setting(askParentModule, key)
+// askParentSetting reads the boolean setting key of module through setting.
+// An unreadable value, or one that is not a boolean, is logged with the key in its own module and read as false.
+func askParentSetting(setting func(module, key string) (any, error), module, key string) bool {
+	value, err := setting(module, key)
 	if err != nil {
-		logger.Warn("loomcli: the parent-review setting is unreadable; this round asks no parent", "key", configengine.KeyName(askParentModule, key), "error", err)
+		logger.Warn("loomcli: the parent-review setting is unreadable; this round asks no parent", "key", configengine.KeyName(module, key), "error", err)
 		return false
 	}
 	on, ok := value.(bool)
 	if !ok {
-		logger.Warn("loomcli: the parent-review setting is not a boolean; this round asks no parent", "key", configengine.KeyName(askParentModule, key), "value", value)
+		logger.Warn("loomcli: the parent-review setting is not a boolean; this round asks no parent", "key", configengine.KeyName(module, key), "value", value)
 		return false
 	}
 	return on

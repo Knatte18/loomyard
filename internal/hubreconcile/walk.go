@@ -274,7 +274,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 					continue
 				}
 				logResult(boardDir, result)
-				written = append(written, files...)
+				written = appendMissing(written, files...)
 			}
 			reinterpreted, lines, err := applyReinterpretations(reinterpretationModules(), boardDir, hubWorktrees(worktrees))
 			if err != nil {
@@ -288,11 +288,7 @@ func reconcileHubWide(boardDir string, prime fabriclayout.CodeWorktree, worktree
 			if beamChanged {
 				reinterpreted = append(reinterpreted, configengine.ConfigFileRel(dobbyengine.ConfigSpec().Name))
 			}
-			for _, rel := range reinterpreted {
-				if !slices.Contains(written, rel) {
-					written = append(written, rel)
-				}
-			}
+			written = appendMissing(written, reinterpreted...)
 			notices = append(lines, beamLines...)
 			if renderHeddleOverview(boardDir) {
 				written = append(written, heddleengine.OverviewFileName)
@@ -422,7 +418,7 @@ func reconcileWorktree(boardDir string, w fabriclayout.CodeWorktree, revision st
 		if result.Layer != configengine.LayerWorktree {
 			continue
 		}
-		files = append(files, filepath.Join(anchorRel, configengine.ConfigFileRel(result.Module)))
+		files = appendMissing(files, filepath.Join(anchorRel, configengine.ConfigFileRel(result.Module)))
 	}
 	beamModule := dobbyengine.ConfigSpec().Name
 	renamed, err := dobbyengine.RenameWorktreeValues(boardDir, w.Anchor)
@@ -596,8 +592,20 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
+// appendMissing appends each of paths that list does not hold yet, in order.
+func appendMissing(list []string, paths ...string) []string {
+	for _, path := range paths {
+		if !slices.Contains(list, path) {
+			list = append(list, path)
+		}
+	}
+	return list
+}
+
 // snapshotConfig reads every file that a reconcile under anchor may write, and maps an absent one to nil.
 // It covers every registry module's config and local override file and each seed-only module's template base.
+// It covers the config and local override file of every module named by a registered module's cross-module moves too.
+// Retired modules are included, so a restore puts back a file the move emptied and removes one it created.
 // It also covers the reinterpretation markers under anchor.
 // Every file in the config dir is covered too, so a file a reconcile removes is restored.
 // Any read or list failure other than absence is returned naming the path.
@@ -627,6 +635,9 @@ func snapshotConfig(anchor string) (map[string][]byte, error) {
 		paths = append(paths, configengine.ConfigFile(anchor, module.Name), configengine.LocalFile(anchor, module.Name))
 		if module.SeedOnly {
 			paths = append(paths, configengine.TemplateBaseFile(anchor, module.Name))
+		}
+		for _, move := range module.Spec().CrossMoves {
+			paths = append(paths, configengine.ConfigFile(anchor, move.Module), configengine.LocalFile(anchor, move.Module))
 		}
 	}
 	for _, module := range reinterpretationModules() {

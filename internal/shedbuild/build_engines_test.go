@@ -26,9 +26,9 @@ import (
 func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName string) map[string]map[string]any {
 	return map[string]map[string]any{
 		"AheadCheck": {
-			"model_setting":          "tapestry.plan_ahead.check_model",
-			"fallback_model_setting": "tapestry.plan.reviewer_model",
-			"snapshot_wait_setting":  "tapestry.plan_ahead.snapshot_wait_min",
+			"model_setting":          "jacquard.plan_ahead.check_model",
+			"fallback_model_setting": "jacquard.plan.reviewer_model",
+			"snapshot_wait_setting":  "jacquard.plan_ahead.snapshot_wait_min",
 		},
 		"DependencyAwait": {
 			"phase": "after-plan",
@@ -67,7 +67,7 @@ func engineMinimalConfig(advisorStencilName, leadStencilName, rubricStencilName 
 			"gates":   []any{map[string]any{"name": "judgement", "attempts": 3}},
 		},
 		"Implementer": {
-			"implementer_setting": "tapestry.implementer",
+			"implementer_setting": "jacquard.implementer",
 		},
 		"PRReview": {},
 		"MultiLLM": {

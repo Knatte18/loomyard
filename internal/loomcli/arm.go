@@ -400,10 +400,11 @@ func (c *loomCLI) verifySource() verifySource {
 }
 
 // reviewBudget returns the per-segment review bounce budgets the routing projection reports.
-// The full wiring has already loaded loom.yaml, and tapestry.yaml for a recipe with a Plan-Review row, into c.cfg.
+// The full wiring has already loaded loom.yaml, motif.yaml and jacquard.yaml into c.cfg.
+// That holds for a recipe with a Plan-Review row.
 // Once loaded, c.cfg holds a hard cap of at least 1, and the run-wide budget may be 0, so the check tests the cap.
-// The lightweight wiring loads no config, so this method reads both files itself.
-// An unreadable loom.yaml or tapestry.yaml degrades to the templates' defaults with a warning;
+// The lightweight wiring loads no config, so this method reads the files itself.
+// An unreadable loom.yaml, motif.yaml or jacquard.yaml degrades to the templates' defaults with a warning;
 // the lightweight verbs (status, pause) must not refuse over a config they otherwise never read.
 // A hardener run's map also holds the Harden-Review budget, hardener.max_bounces.
 func (c *loomCLI) reviewBudget() (map[string]int, error) {
@@ -428,12 +429,17 @@ func (c *loomCLI) loomReviewBudget() (map[string]int, error) {
 	if err == nil {
 		return loomSegmentBudgets(cfg), nil
 	}
-	logger.Warn("loom: could not read loom.yaml or tapestry.yaml for the review bounce budget; reporting the template default", "error", err)
+	logger.Warn("loom: could not read loom.yaml, motif.yaml or jacquard.yaml for the review bounce budget; reporting the template default", "error", err)
 
 	var template loomengine.Config
 	if err := yaml.Unmarshal([]byte(loomengine.ConfigTemplate()), &template); err != nil {
 		return nil, err
 	}
+	var motifTemplate loomengine.MotifConfig
+	if err := yaml.Unmarshal([]byte(loomengine.MotifConfigTemplate()), &motifTemplate); err != nil {
+		return nil, err
+	}
+	template.Discussion = motifTemplate.Discussion
 	var tapestryTemplate loomengine.TapestryConfig
 	if err := yaml.Unmarshal([]byte(loomengine.TapestryConfigTemplate()), &tapestryTemplate); err != nil {
 		return nil, err

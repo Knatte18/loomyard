@@ -21,7 +21,7 @@ func TestPrepareRunSettings(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 	const profiles = "defaults: {darn: light}\n" +
-		"light:\n  tapestry:\n    tapestry: {plan: {max_bounces: 1}}\n    loom: {code: {max_bounces: 1}}\n  darn:\n    loom: {code: {max_bounces: 2}}\n" +
+		"light:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n    loom: {code: {max_bounces: 1}}\n  darn:\n    loom: {code: {max_bounces: 2}}\n" +
 		"docs:\n  darn:\n    darn: {writer: opus}\n"
 	tests := []struct {
 		name        string
@@ -33,22 +33,32 @@ func TestPrepareRunSettings(t *testing.T) {
 		wantNoWayForward bool
 	}{
 		{
-			name:             "a moved task key is Stuck naming both full names and no way forward",
-			profilesYML:      profiles,
-			settings:         battenshed.RunSettings{Recipe: "tapestry", Settings: map[string]any{"loom": map[string]any{"code_max_bounces": float64(2)}}},
-			wantStuck:        []string{"key loom.code_max_bounces was moved to loom.code.max_bounces"},
-			wantNoWayForward: true,
+			name:        "a moved task key seeds its new name",
+			profilesYML: profiles,
+			settings:    battenshed.RunSettings{Recipe: "tapestry", Settings: map[string]any{"loom": map[string]any{"code_max_bounces": float64(2)}}},
+			wantDocs:    map[string]string{"loom": "code:\n    max_bounces: 2\n"},
+		},
+		{
+			name:     "an old cross-module task key with no profile seeds its new module",
+			settings: battenshed.RunSettings{Recipe: "no-such-recipe", Settings: map[string]any{"tapestry": map[string]any{"implementer": "weaver"}}},
+			wantDocs: map[string]string{"jacquard": "implementer: weaver\n"},
+		},
+		{
+			name:        "an old cross-module task key lies over the profile's block",
+			profilesYML: "light:\n  tapestry:\n    jacquard: {plan: {max_bounces: 1}}\n",
+			settings:    battenshed.RunSettings{Recipe: "tapestry", Profile: "light", Settings: map[string]any{"tapestry": map[string]any{"implementer": "weaver"}}},
+			wantDocs:    map[string]string{"jacquard": "plan:\n    max_bounces: 1\nimplementer: weaver\n"},
 		},
 		{
 			name:     "a motif task naming no profile takes the template's motif default profile's motif block",
 			settings: battenshed.RunSettings{Recipe: "motif"},
-			wantDocs: map[string]string{"loom": "discussion:\n    hard_max_bounces: 3\n    max_bounces: 2\n"},
+			wantDocs: map[string]string{"motif": "discussion:\n    hard_max_bounces: 3\n    max_bounces: 2\n"},
 		},
 		{
 			name:        "a motif task naming light takes light's motif block, never its tapestry block",
-			profilesYML: "light:\n  tapestry:\n    loom: {discussion: {max_bounces: 3}}\n  motif:\n    loom: {discussion: {max_bounces: 1}}\n",
+			profilesYML: "light:\n  tapestry:\n    motif: {discussion: {max_bounces: 3}}\n  motif:\n    motif: {discussion: {max_bounces: 1}}\n",
 			settings:    battenshed.RunSettings{Recipe: "motif", Profile: "light"},
-			wantDocs:    map[string]string{"loom": "discussion:\n    max_bounces: 1\n"},
+			wantDocs:    map[string]string{"motif": "discussion:\n    max_bounces: 1\n"},
 		},
 		{
 			name:        "a motif task naming a profile with a tapestry block and no motif block is refused",
@@ -85,10 +95,10 @@ func TestPrepareRunSettings(t *testing.T) {
 			wantDocs: map[string]string{"loom": "code:\n    hard_max_bounces: 2\n    max_bounces: 1\n", "sampler": "code_review: true\n"},
 		},
 		{
-			name:        "the task's settings lie over the tapestry block with its plan keys in the tapestry document",
+			name:        "the task's settings lie over the tapestry block with its plan keys in the jacquard document",
 			profilesYML: profiles,
-			settings:    battenshed.RunSettings{Recipe: "tapestry", Profile: "light", Settings: map[string]any{"tapestry": map[string]any{"plan": map[string]any{"max_bounces": float64(3)}}}},
-			wantDocs:    map[string]string{"loom": "code:\n    max_bounces: 1\n", "tapestry": "plan:\n    max_bounces: 3\n"},
+			settings:    battenshed.RunSettings{Recipe: "tapestry", Profile: "light", Settings: map[string]any{"jacquard": map[string]any{"plan": map[string]any{"max_bounces": float64(3)}}}},
+			wantDocs:    map[string]string{"loom": "code:\n    max_bounces: 1\n", "jacquard": "plan:\n    max_bounces: 3\n"},
 		},
 		{
 			name:        "the same profile writes its darn block for a darn task",

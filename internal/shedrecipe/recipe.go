@@ -62,7 +62,7 @@ type SegmentSettings struct {
 	HardMaxBounces int
 	// HardMaxBouncesKey is the config key HardMaxBounces resolved from.
 	HardMaxBouncesKey string
-	// ConfigFile is the file both keys live in, loom.yaml, tapestry.yaml or darn.yaml.
+	// ConfigFile is the file both keys live in, loom.yaml, jacquard.yaml, motif.yaml or darn.yaml.
 	ConfigFile string
 	// AmendMaxBounces is the resolved loom.review.amend_max_bounces; 0 settles an amendment without a review.
 	AmendMaxBounces int

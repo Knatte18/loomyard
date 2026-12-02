@@ -71,7 +71,7 @@
 // It admits the operator's unnamed shell and the strand the ask went to.
 // It also admits an orch on the run's beam chain, as the decision verbs read that chain.
 // `parent-review await` is the asking agent's capped wait on the same ask, and it writes nothing but a timeout.
-// The Discussion-Review parent seat reads `loom.discussion.review_ask_parent`.
+// The Discussion-Review parent seat reads `motif.discussion.review_ask_parent`.
 // The Code-Review parent seat reads `loom.code.review_ask_parent`.
 // They read them on each call, and an unreadable value reads as false.
 //

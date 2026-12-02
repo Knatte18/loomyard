@@ -150,8 +150,11 @@ func TestTemplateLadder(t *testing.T) {
 			want := map[string]map[string]int{"discussion": perch(tt.discussion), "plan": perch(tt.plan), "code": perch(tt.code), "darn code": perch(tt.darnCode)}
 			for _, segment := range []string{"discussion", "plan", "code"} {
 				module := "loom"
-				if segment == "plan" {
-					module = "tapestry"
+				switch segment {
+				case "plan":
+					module = "jacquard"
+				case "discussion":
+					module = "motif"
 				}
 				got[segment] = areaRounds(tapestry[module], segment)
 			}
@@ -170,11 +173,11 @@ func TestTemplateLadder(t *testing.T) {
 			}
 			jacquardLoom := jacquard["loom"].(map[string]any)
 			got["jacquard code"] = areaRounds(jacquardLoom, "code")
-			got["jacquard plan"] = areaRounds(jacquard["tapestry"], "plan")
+			got["jacquard plan"] = areaRounds(jacquard["jacquard"], "plan")
 			want["jacquard code"] = perch(tt.code)
 			want["jacquard plan"] = perch(tt.plan)
 			if _, held := jacquardLoom["discussion"]; held || len(jacquard) != 2 {
-				t.Errorf("Settings(%s, jacquard) = %v; want the loom and tapestry modules only, with no loom.discussion", tt.profile, jacquard)
+				t.Errorf("Settings(%s, jacquard) = %v; want the loom and jacquard modules only, with no motif module", tt.profile, jacquard)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("Settings(%s) rounds = %v; want %v", tt.profile, got, want)
@@ -186,7 +189,7 @@ func TestTemplateLadder(t *testing.T) {
 			caps := func() map[string]any {
 				return map[string]any{"max_bounces": tt.discussion, "hard_max_bounces": tt.discussion + 1}
 			}
-			wantMotif := map[string]any{"loom": map[string]any{"discussion": caps()}}
+			wantMotif := map[string]any{"motif": map[string]any{"discussion": caps()}}
 			if !reflect.DeepEqual(motif, wantMotif) {
 				t.Errorf("Settings(%s, motif) = %v; want %v", tt.profile, motif, wantMotif)
 			}

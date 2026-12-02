@@ -129,11 +129,11 @@ func TestShippedRecipes_FanSettingsAgreeWithinSegment(t *testing.T) {
 			autoAccept      string
 		}
 		perches := []perch{
-			{loom, "Discussion-Review", "loom.discussion.reviewer_fan", "loom.discussion.fixer_fan", "loom.discussion.auto_accept"},
-			{loom, "Plan-Review", "tapestry.plan.reviewer_fan", "tapestry.plan.fixer_fan", "tapestry.plan.auto_accept"},
+			{loom, "Discussion-Review", "motif.discussion.reviewer_fan", "motif.discussion.fixer_fan", "motif.discussion.auto_accept"},
+			{loom, "Plan-Review", "jacquard.plan.reviewer_fan", "jacquard.plan.fixer_fan", "jacquard.plan.auto_accept"},
 			{loom, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
 			{darn, "Code-Review", "loom.code.reviewer_fan", "loom.code.fixer_fan", "loom.code.auto_accept"},
-			{arras, "Discussion-Review", "loom.discussion.reviewer_fan", "loom.discussion.fixer_fan", "loom.discussion.auto_accept"},
+			{arras, "Discussion-Review", "motif.discussion.reviewer_fan", "motif.discussion.fixer_fan", "motif.discussion.auto_accept"},
 			{arras, "Raddle-Review", "loom.split.reviewer_fan", "loom.split.fixer_fan", "loom.split.auto_accept"},
 		}
 		for _, p := range perches {

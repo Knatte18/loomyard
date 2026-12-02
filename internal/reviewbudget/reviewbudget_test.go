@@ -43,7 +43,7 @@ func TestCheckResolved(t *testing.T) {
 		Categories: Categories(nil),
 	}
 	tapestry := configengine.Spec{
-		Name:       "tapestry",
+		Name:       "jacquard",
 		Template:   []byte("plan:\n  max_bounces: ~\n  hard_max_bounces: 0\n"),
 		Categories: Categories([]string{"plan"}),
 	}
@@ -54,7 +54,7 @@ func TestCheckResolved(t *testing.T) {
 		localRoute           = `run "lym config loom --layer local --set %s=<n>" in the task worktree, and correct the task's run_settings with "lym board upsert" too`
 		worktreeRoute        = `run "lym config loom --set %s=<n>" in the task worktree`
 		defaultRoute         = `run "lym config loom --layer default --set %s=<n>" from the hub's prime worktree`
-		tapestryDefaultRoute = `run "lym config tapestry --layer default --set %s=<n>" from the hub's prime worktree`
+		tapestryDefaultRoute = `run "lym config jacquard --layer default --set %s=<n>" from the hub's prime worktree`
 		hubRoute             = `run "lym config darn --set %s=<n>" from the prime`
 	)
 	route := func(format, key string) string { return strings.Replace(format, "%s", key, 1) }
@@ -194,7 +194,7 @@ func TestCheckResolved(t *testing.T) {
 			},
 			values: Values{RunSoft: 5, RunHard: 4, Perches: plan, PerchHard: map[string]int{"plan": 2}, RunWideSpec: perWorktree},
 			wantParts: []string{
-				`config key "tapestry.plan.hard_max_bounces": resolved hard cap 2 is below "loom.review.max_bounces"'s resolved soft cap 5`,
+				`config key "jacquard.plan.hard_max_bounces": resolved hard cap 2 is below "loom.review.max_bounces"'s resolved soft cap 5`,
 				"raise the hard cap: " + route(tapestryDefaultRoute, "plan.hard_max_bounces"),
 				"or lower the soft cap: " + route(localRoute, RunSoftKey),
 				resumeTail,
@@ -211,7 +211,7 @@ func TestCheckResolved(t *testing.T) {
 			},
 			values: Values{RunSoft: 3, RunHard: 4, Perches: plan, PerchSoft: map[string]*int{"plan": intPtr(5)}, RunWideSpec: perWorktree},
 			wantParts: []string{
-				`config key "loom.review.hard_max_bounces": resolved hard cap 4 is below "tapestry.plan.max_bounces"'s resolved soft cap 5`,
+				`config key "loom.review.hard_max_bounces": resolved hard cap 4 is below "jacquard.plan.max_bounces"'s resolved soft cap 5`,
 				"raise the hard cap: " + route(defaultRoute, RunHardKey),
 				"or lower the soft cap: " + route(tapestryDefaultRoute, "plan.max_bounces"),
 				resumeTail,

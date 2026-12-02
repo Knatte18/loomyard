@@ -41,7 +41,7 @@ const gateDrift = "drift"
 // "plan" requires env.AnchorPath, env.WorktreeRoot and a non-nil env.PlanIndex;
 // it returns loomshed.NewPlanGate over them;
 // "parts" requires env.AnchorPath, env.WorktreeRoot, env.DecisionRecordPath and a non-nil env.Setting;
-// it returns loomshed.NewPartsGate over them, capped by the tapestry.parts.max setting;
+// it returns loomshed.NewPartsGate over them, capped by the jacquard.parts.max setting;
 // "raddle" requires the absolute env.RaddleWrite.Check.ProposalPath and env.RaddleWrite.Check.RecordPath;
 // it also requires the non-nil env.RaddleWrite.Check.Board and env.RaddleWrite.Deps.StoreCold;
 // it returns loomshed.NewRaddleGate over them;
@@ -187,7 +187,7 @@ func planContextOf(env Env) loomshed.PlanContext {
 
 // resolvePlainGateClosure resolves the validator names of the gate vocabulary.
 // The "parts" gate requires the absolute env.AnchorPath and env.DecisionRecordPath and a non-nil env.Setting.
-// It reads its cap from the tapestry.parts.max setting.
+// It reads its cap from the jacquard.parts.max setting.
 // The "verify" gate is told env.VerifyHold, which holds its verify under a pause, and env.VerifyBudget.
 func resolvePlainGateClosure(entry, row, gateKey string, index int, name string, env Env) (shuttleengine.Gate, error) {
 	switch name {
@@ -251,13 +251,13 @@ func resolvePlainGateClosure(entry, row, gateKey string, index int, name string,
 		if err := requireSeam(entry, "Setting", env.Setting); err != nil {
 			return nil, err
 		}
-		value, err := env.Setting("tapestry", "parts.max")
+		value, err := env.Setting("jacquard", "parts.max")
 		if err != nil {
-			return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: setting tapestry.parts.max: %w", entry, "gates", index, err)
+			return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: setting jacquard.parts.max: %w", entry, "gates", index, err)
 		}
 		max, ok := value.(int)
 		if !ok || max < 1 {
-			return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: setting tapestry.parts.max holds %v, want an integer of 1 or more; way forward: set tapestry.parts.max in tapestry.yaml to the most parts a parts file may hold", entry, "gates", index, value)
+			return nil, fmt.Errorf("shedrecipe: %s: config key %q element %d: setting jacquard.parts.max holds %v, want an integer of 1 or more; way forward: set jacquard.parts.max in jacquard.yaml to the most parts a parts file may hold", entry, "gates", index, value)
 		}
 		return loomshed.NewPartsGate(env.AnchorPath, env.WorktreeRoot, env.DecisionRecordPath, max), nil
 	case "raddle":

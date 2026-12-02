@@ -163,7 +163,7 @@
 // It takes the drift baseline capture again on the merged tip.
 // It then runs the plan gate over the merged tree with the snapshot exemption set aside (PlanGateFindings).
 // The re-align fixer proposes decision entries over the gate's findings.
-// Go records them as plan amendments while the cards they change stay within tapestry.plan_ahead.realign_cap.
+// Go records them as plan amendments while the cards they change stay within jacquard.plan_ahead.realign_cap.
 // Over that cap Go records none, and each pass returns the Stuck until the run's status history holds it.
 // The row then sets the aligned tip, marks the record merged, and routes the run.
 // A plan amendment record reroutes the run to the plan review.

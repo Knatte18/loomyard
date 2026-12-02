@@ -167,10 +167,11 @@ func checkSegmentBudgets(segments map[string]string, budgets map[string]int, way
 			continue
 		}
 
-		return fmt.Errorf("loomrecipe: bounce budget of review segment %q = %d; want 0 or more; way forward: set the perch's %s or %s in loom.yaml, or %s in tapestry.yaml for the plan perch",
+		return fmt.Errorf("loomrecipe: bounce budget of review segment %q = %d; want 0 or more; way forward: set the perch's %s or %s in loom.yaml, %s in motif.yaml for the discussion perch, or %s in jacquard.yaml for the plan perch",
 			segment, budget,
 			loomengine.PerchBudgetKeyName("<perch>"),
 			loomengine.RunBudgetKeyName(),
+			loomengine.PerchBudgetKeyName(loomengine.PerchDiscussion),
 			loomengine.PerchBudgetKeyName(loomengine.PerchPlan))
 	}
 

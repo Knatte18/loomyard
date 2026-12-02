@@ -82,15 +82,16 @@ func TestResolveReview(t *testing.T) {
 	}
 
 	// Each segment records the key its models came from.
-	// That is its own key when set, in tapestry.yaml for the plan segment and loom.yaml for the others;
-	// otherwise it is loom.yaml's shared key.
+	// That is its own key when set:
+	// in jacquard.yaml for the plan segment, motif.yaml for the discussion segment and loom.yaml for the others.
+	// Otherwise it is loom.yaml's shared key.
 	loomKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "loom", Key: key} }
-	tapestryKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "tapestry", Key: key} }
+	tapestryKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "jacquard", Key: key} }
 	for _, tt := range []struct {
 		segment   string
 		got, want SegmentKeys
 	}{
-		{"Discussion", settings.DiscussionKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("discussion.fixer_model")}},
+		{"Discussion", settings.DiscussionKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: shuttleengine.ModelKey{Module: "motif", Key: "discussion.fixer_model"}}},
 		{"Plan", settings.PlanKeys, SegmentKeys{Review: tapestryKey("plan.reviewer_model"), Fix: loomKey("review.fixer_model")}},
 		{"Code", settings.CodeKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("review.fixer_model")}},
 		{"Split", settings.SplitKeys, SegmentKeys{Review: loomKey("review.reviewer_model"), Fix: loomKey("review.fixer_model")}},
@@ -147,7 +148,8 @@ func TestResolveReview(t *testing.T) {
 
 // TestResolveReview_Assist verifies the assistant lists resolve per round.
 // An empty entry, the default, is the zero choice; a model-spec resolves through the registry.
-// Each segment names the keys its lists came from, the plan segment's in tapestry.yaml.
+// Each segment names the keys its lists came from:
+// the plan segment's in jacquard.yaml and the discussion segment's in motif.yaml.
 func TestResolveReview_Assist(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -155,7 +157,8 @@ func TestResolveReview_Assist(t *testing.T) {
 	luna := shuttleengine.ModelChoice{Engine: "codex", Model: "luna-model"}
 	zero := shuttleengine.ModelChoice{}
 	loomKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "loom", Key: key} }
-	tapestryKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "tapestry", Key: key} }
+	motifKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "motif", Key: key} }
+	tapestryKey := func(key string) shuttleengine.ModelKey { return shuttleengine.ModelKey{Module: "jacquard", Key: key} }
 
 	t.Run("the default empty entry gives no assistant model in any segment", func(t *testing.T) {
 		t.Parallel()
@@ -198,8 +201,8 @@ func TestResolveReview_Assist(t *testing.T) {
 			t.Fatalf("ResolveReview(...) = _, %v; want nil error", err)
 		}
 		want := map[string]AssistModels{
-			"Discussion": {Models: []shuttleengine.ModelChoice{luna, zero}, Fans: lenses.FanList{"review-discussion", ""}, ModelKey: loomKey("discussion.assist_reviewer_model"), FanKey: "loom.discussion.assist_reviewer_fan"},
-			"Plan":       {Models: []shuttleengine.ModelChoice{zero, luna}, ModelKey: tapestryKey("plan.assist_reviewer_model"), FanKey: "tapestry.plan.assist_reviewer_fan"},
+			"Discussion": {Models: []shuttleengine.ModelChoice{luna, zero}, Fans: lenses.FanList{"review-discussion", ""}, ModelKey: motifKey("discussion.assist_reviewer_model"), FanKey: "motif.discussion.assist_reviewer_fan"},
+			"Plan":       {Models: []shuttleengine.ModelChoice{zero, luna}, ModelKey: tapestryKey("plan.assist_reviewer_model"), FanKey: "jacquard.plan.assist_reviewer_fan"},
 			"Code":       {Models: []shuttleengine.ModelChoice{luna}, ModelKey: loomKey("code.assist_reviewer_model"), FanKey: "loom.code.assist_reviewer_fan"},
 		}
 		got := map[string]AssistModels{"Discussion": settings.DiscussionAssist, "Plan": settings.PlanAssist, "Code": settings.CodeAssist}
@@ -215,8 +218,8 @@ func TestResolveReview_Assist(t *testing.T) {
 			cfg    Config
 			wantIn []string
 		}{
-			{"malformed second discussion entry", Config{Discussion: DiscussionConfig{AssistReviewerModel: burlerengine.ModelSpecList{"luna", "opus[effort"}}}, []string{"discussion.assist_reviewer_model entry 2", "in loom.yaml"}},
-			{"unknown plan alias", Config{Plan: PlanConfig{AssistReviewerModel: burlerengine.ModelSpecList{"ghost"}}}, []string{"plan.assist_reviewer_model entry 1", "in tapestry.yaml"}},
+			{"malformed second discussion entry", Config{Discussion: DiscussionConfig{AssistReviewerModel: burlerengine.ModelSpecList{"luna", "opus[effort"}}}, []string{"motif.discussion.assist_reviewer_model entry 2", "in motif.yaml"}},
+			{"unknown plan alias", Config{Plan: PlanConfig{AssistReviewerModel: burlerengine.ModelSpecList{"ghost"}}}, []string{"jacquard.plan.assist_reviewer_model entry 1", "in jacquard.yaml"}},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -316,7 +319,7 @@ func TestCapParentReviewWait(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			perch, key := PerchDiscussion, "loom.discussion.review_parent_timeout_min"
+			perch, key := PerchDiscussion, "motif.discussion.review_parent_timeout_min"
 			if tt.perch == PerchCode {
 				perch, key = PerchCode, "loom.code.review_parent_timeout_min"
 			}

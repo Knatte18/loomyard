@@ -34,7 +34,7 @@ const partsRole = "parts"
 // partsStencil is the stencil that opens the Parts-Write lead seat.
 const partsStencil = "loom-template-parts"
 
-// partsDepthFragments maps each tapestry.parts.depth value to the stencil holding that reading depth's text.
+// partsDepthFragments maps each jacquard.parts.depth value to the stencil holding that reading depth's text.
 var partsDepthFragments = map[string]string{
 	"light":  "loom-fragment-parts-light",
 	"medium": "loom-fragment-parts-medium",
@@ -87,7 +87,7 @@ func PartsTable(layout *lymcwd.Location, stencilsDir, specsDir string, cfg Confi
 	lead := seatengine.Seat{
 		Stencil:     partsStencil,
 		ModelChoice: choice,
-		ModelKey:    shuttleengine.ModelKey{Module: tapestryModule, Key: partsModelKey},
+		ModelKey:    shuttleengine.ModelKey{Module: JacquardModule, Key: partsModelKey},
 		Inputs:      []string{DiscussionDecisionRecord(layout), DiscussionRelevant(layout)},
 		Outputs:     []string{partsFile},
 		ConfigRole:  agentconfig.RolePlan,

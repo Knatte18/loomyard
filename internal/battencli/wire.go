@@ -818,7 +818,7 @@ func gateProcessLive(taskLocation *lymcwd.Location, now time.Time) (bool, error)
 // A verify fixer takes the active implementer's bound: weaver.fixer_timeout_min or webster.recovery_timeout_min.
 // Any other fixer takes gate.fixer_timeout_min.
 // The active implementer is read through the advisory form of the implementer seam,
-// so a seam refusal falls back to the `tapestry.implementer` setting and is logged.
+// so a seam refusal falls back to the `jacquard.implementer` setting and is logged.
 // It reports bounded == false when the gate config is absent, which leaves a gate fixer with no known bound.
 func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Duration, bounded bool, err error) {
 	dirs := fabricengine.ConfigDirs(taskLocation)
@@ -851,7 +851,7 @@ func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Dura
 }
 
 // pairImplementer returns the active implementer of the task worktree at taskLocation and its run-plan state.
-// It reads both through the advisory form of the implementer seam over the worktree's own `tapestry.implementer` setting.
+// It reads both through the advisory form of the implementer seam over the worktree's own `jacquard.implementer` setting.
 // The state is nil when the implementer's state file is missing or does not load.
 // The reason is the seam's refusal text when the setting's implementer stands in for the active one, and empty otherwise.
 func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *runplan.State, string) {
@@ -859,7 +859,7 @@ func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, *
 	implementer, runState, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
 		AnchorRoot: taskLocation.AnchorPath(),
 		Setting: func() (string, error) {
-			value, err := lookup("tapestry", "implementer")
+			value, err := lookup(loomengine.JacquardModule, "implementer")
 			if err != nil {
 				return "", err
 			}

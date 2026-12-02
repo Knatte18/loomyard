@@ -15,7 +15,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/websterengine"
 )
 
-// Implementer names one of tapestry's implementers, by the value of `tapestry.implementer`.
+// Implementer names one of tapestry's implementers, by the value of `jacquard.implementer`.
 type Implementer string
 
 const (
@@ -37,8 +37,8 @@ func (i Implementer) Title() string {
 // BatchStrandRole is the reed role of Weaver's batch strands.
 const BatchStrandRole = "weaver"
 
-// settingRefusal is the way forward of every refusal about the `tapestry.implementer` setting.
-const settingRefusal = "way forward: set the implementer with `lym config tapestry --set implementer=<webster|weaver>`"
+// settingRefusal is the way forward of every refusal about the `jacquard.implementer` setting.
+const settingRefusal = "way forward: set the implementer with `lym config jacquard --set implementer=<webster|weaver>`"
 
 var (
 	// ErrImplementerConflict is wrapped by the refusal for a run whose two implementers both hold begun batches.
@@ -59,7 +59,7 @@ type StateVersion struct {
 type ActiveDeps struct {
 	// AnchorRoot is the anchor both implementers' run directories hang off.
 	AnchorRoot string
-	// Setting reads `tapestry.implementer`.
+	// Setting reads `jacquard.implementer`.
 	// Nil answers webster, the setting's default.
 	Setting func() (string, error)
 	// StateHistory returns Weaver's state file's versions on the records branch's first-parent line, newest first.
@@ -160,13 +160,13 @@ func settingImplementer(deps ActiveDeps) (Implementer, error) {
 	}
 	value, err := deps.Setting()
 	if err != nil {
-		return "", fmt.Errorf("%w: read the tapestry.implementer setting: %w; %s", ErrActiveRefused, err, settingRefusal)
+		return "", fmt.Errorf("%w: read the jacquard.implementer setting: %w; %s", ErrActiveRefused, err, settingRefusal)
 	}
 	switch Implementer(value) {
 	case ImplementerWebster, ImplementerWeaver:
 		return Implementer(value), nil
 	}
-	return "", fmt.Errorf("%w: tapestry.implementer is %q, neither webster nor weaver; %s", ErrActiveRefused, value, settingRefusal)
+	return "", fmt.Errorf("%w: jacquard.implementer is %q, neither webster nor weaver; %s", ErrActiveRefused, value, settingRefusal)
 }
 
 // websterStateRel returns Webster's state file's anchor-relative path.

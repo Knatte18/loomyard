@@ -103,9 +103,9 @@ func TestBuild_Errors(t *testing.T) {
 		},
 		{
 			name:     "entry gate naming a moved key",
-			rows:     []Row{{Name: "Gated", Engine: "Stub", EntryGate: EntryChecks{"tapestry.plan_split"}}},
+			rows:     []Row{{Name: "Gated", Engine: "Stub", EntryGate: EntryChecks{"jacquard.plan_split"}}},
 			fullEnv:  true,
-			wantSubs: []string{"Gated", "tapestry.plan.split", "way forward"},
+			wantSubs: []string{"Gated", "jacquard.plan.split", "way forward"},
 		},
 		{
 			name:     "entry gate naming a segment with no Env.Segments entry",
@@ -115,7 +115,7 @@ func TestBuild_Errors(t *testing.T) {
 		},
 		{
 			name:     "entry gate naming a setting while Env.SettingKnown is nil",
-			rows:     []Row{{Name: "Gated", Engine: "Stub", EntryGate: EntryChecks{"tapestry.plan.auto_accept"}}},
+			rows:     []Row{{Name: "Gated", Engine: "Stub", EntryGate: EntryChecks{"jacquard.plan.auto_accept"}}},
 			wantSubs: []string{"Gated", "Env.SettingKnown is nil", "fill Env.SettingKnown in the caller"},
 		},
 		{

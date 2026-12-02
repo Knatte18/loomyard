@@ -24,6 +24,16 @@
 // MoveSettings moves the old keys of such an object, and MoveRunSettings those of one decoded from JSON.
 // The RunSettingsBlocks flag marks the run-profile module, whose file holds one object per profile and recipe.
 //
+// # Cross-module names
+//
+// A key can move into one module from another, such as a `tapestry` key into `jacquard`.
+// Such a key is read through its old name and refused on write.
+// The profiles check, the module's CheckLoad, moves each recipe block in memory and writes nothing back,
+// so a profile an older build wrote still loads.
+// Every write names the new full key as its way forward.
+// PrepareRunSettings, CheckSettingKey and the profiles module's CheckWrite refuse an old name.
+// CheckModuleName refuses a retired module name, which RetiredModules lists.
+//
 // # Reinterpretations
 //
 // A binary that changes what a value in a module's hub base file means declares a Reinterpretation on that module.
