@@ -71,6 +71,8 @@
 //
 // Codex reads one instruction file in each directory from the checkout root down to the engine's anchor.
 // The developer instructions also name the CLAUDE.md files of the worktree that Codex does not read itself.
+// The one beside a heddle-rendered AGENTS.override.md in the working directory is left out.
+// That render holds the instructions written for Codex, and a CLAUDE.md is written for Claude Code.
 //
 // Prepare also writes the launch manifest into the run directory through shuttleengine.WriteManifest.
 // The manifest is read back from the launch line, so a delivery dropped anywhere in Prepare drops its item.

@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/claudeimports"
 	"github.com/Knatte18/loomyard/internal/configengine"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
@@ -41,14 +40,12 @@ const (
 // Anchor is the worktree's anchor directory, where the file targets render.
 // The repository's own CLAUDE and AGENTS files are read there too.
 // It is the worktree's root when the worktree has no anchor.
-// Root is the worktree's root, which the files an import resolves to are placed in.
 // ScratchDir is the pair's never-tracked directory.
 // BoltDir is the Bolt checkout holding the store.
 // Excluded lists the anchor-relative paths that fabric's exclude list names.
 // Only names the file targets to render, all of them when empty.
 type RenderRequest struct {
 	Anchor     string
-	Root       string
 	ScratchDir string
 	BoltDir    string
 	Excluded   []string
@@ -122,14 +119,9 @@ func (r Renderer) Render(req RenderRequest) (Report, error) {
 			}
 			continue
 		}
-		text, imports, held, err := fileText(target, req.Anchor, entries)
+		text, held, err := fileText(target, req.Anchor, entries)
 		if err != nil {
 			return report, err
-		}
-		if target.Name == codexFileTarget {
-			if err := recordImports(req, imports); err != nil {
-				report.warn(fmt.Sprintf("%v; way forward: run `%s` once the cause is fixed", err, renderVerb))
-			}
 		}
 		path := filepath.Join(req.Anchor, target.File)
 		existing, err := os.ReadFile(path)
@@ -273,11 +265,9 @@ func removeTempDir(dir string) error {
 // The repository's texts follow them, under a heading of their own only when shipped texts precede them.
 // The claude-file target imports the AGENTS.md files the anchor holds when the anchor holds no CLAUDE.md.
 // The codex-file target opens with the anchor's AGENTS.md when it exists.
-// It then carries the anchor's CLAUDE.md with its imports expanded.
-// It opens with neither file when the anchor holds neither.
-// imports lists the absolute paths of the files the CLAUDE.md imports, and is empty for every other target.
+// It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
 // An entry reaches the target when it names it, or names a shared target that renders into it.
-func fileText(target Target, anchor string, entries []LayeredEntry) (text string, imports []string, held bool, err error) {
+func fileText(target Target, anchor string, entries []LayeredEntry) (text string, held bool, err error) {
 	var shipped, repository []string
 	for _, entry := range entries {
 		if !reachesFileTarget(target.Name, entry.Targets) {
@@ -299,7 +289,7 @@ func fileText(target Target, anchor string, entries []LayeredEntry) (text string
 	}
 	texts = append(texts, repository...)
 	if len(texts) == 0 {
-		return "", nil, false, nil
+		return "", false, nil
 	}
 	parts := []string{Marker}
 	switch target.Name {
@@ -321,18 +311,10 @@ func fileText(target Target, anchor string, entries []LayeredEntry) (text string
 		case err == nil:
 			parts = append(parts, strings.Trim(string(agents), "\n"))
 		case !errors.Is(err, os.ErrNotExist):
-			return "", nil, false, fmt.Errorf("read AGENTS.md: %w", err)
-		}
-		claude, err := claudeimports.Expand(filepath.Join(anchor, "CLAUDE.md"))
-		switch {
-		case err == nil:
-			parts = append(parts, strings.Trim(claude.Text, "\n"))
-			imports = claude.Files
-		case !errors.Is(err, os.ErrNotExist):
-			return "", nil, false, fmt.Errorf("read CLAUDE.md: %w", err)
+			return "", false, fmt.Errorf("read AGENTS.md: %w", err)
 		}
 	}
-	return strings.Join(append(parts, texts...), "\n\n") + "\n", imports, true, nil
+	return strings.Join(append(parts, texts...), "\n\n") + "\n", true, nil
 }
 
 // fileExists reports whether path names an existing file or directory.
@@ -374,7 +356,7 @@ func (r Renderer) Show(boltDir, target, anchor string) (string, error) {
 		}
 		return encodeObject(folded)
 	}
-	text, _, _, err := fileText(named, anchor, layers.Ordered())
+	text, _, err := fileText(named, anchor, layers.Ordered())
 	return text, err
 }
 

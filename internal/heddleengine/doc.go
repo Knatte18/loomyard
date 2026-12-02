@@ -11,9 +11,8 @@
 // The claude-file target renders into CLAUDE.local.md, which a Claude session reads.
 // The codex-file target renders into AGENTS.override.md, which a Codex session reads.
 // The agents-file target is shared: it has no file of its own, and its entries render into both files.
-// The codex-file target carries the anchor's AGENTS.md and its CLAUDE.md both, with CLAUDE.md's imports expanded.
-// Its render records the imported files that lie inside the worktree in the scratch directory's heddle directory,
-// so a take-in of one of them re-renders the file.
+// The codex-file target opens with the anchor's AGENTS.md when it exists.
+// It never carries the anchor's CLAUDE.md, which is written for Claude Code alone.
 //
 // The claude-settings target is a JSON-object target, rendered into the anchor's `.claude/settings.local.json`:
 // the settings every Claude session started in the worktree loads, one started by hand included.

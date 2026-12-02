@@ -43,7 +43,7 @@ func newRenderFixture(t *testing.T, store Store) renderFixture {
 }
 
 func (f renderFixture) request(only ...string) RenderRequest {
-	return RenderRequest{Anchor: f.anchor, Root: f.anchor, ScratchDir: f.scratch, BoltDir: f.bolt, Excluded: f.excluded, Only: only}
+	return RenderRequest{Anchor: f.anchor, ScratchDir: f.scratch, BoltDir: f.bolt, Excluded: f.excluded, Only: only}
 }
 
 func (f renderFixture) writeAnchor(t *testing.T, rel, content string) {
@@ -388,7 +388,7 @@ func TestRender(t *testing.T) {
 		}
 	})
 
-	t.Run("CodexFileOpensWithRootAgents", func(t *testing.T) {
+	t.Run("CodexFileOpensWithRootAgentsAndNeverCarriesClaudeMd", func(t *testing.T) {
 		t.Parallel()
 		tests := []struct {
 			name  string
@@ -396,9 +396,8 @@ func TestRender(t *testing.T) {
 			want  string
 		}{
 			{"RootAgents", map[string]string{"AGENTS.md": "repository rules\n"}, codexFileWant("repository rules", "codex text")},
-			{"ClaudeMdWhenNoAgents", map[string]string{"CLAUDE.md": "claude rules\n"}, codexFileWant("claude rules", "codex text")},
-			{"BothFiles", map[string]string{"AGENTS.md": "repository rules\n", "CLAUDE.md": "claude rules\n"}, codexFileWant("repository rules\n\nclaude rules", "codex text")},
-			{"ClaudeMdImport", map[string]string{"CLAUDE.md": "@docs/rules.md\n", "docs/rules.md": "imported rules\n"}, codexFileWant("imported rules", "codex text")},
+			{"ClaudeMdAlone", map[string]string{"CLAUDE.md": "claude rules\n"}, codexFileWant("", "codex text")},
+			{"BothFiles", map[string]string{"AGENTS.md": "repository rules\n", "CLAUDE.md": "claude rules\n"}, codexFileWant("repository rules", "codex text")},
 			{"NeitherFile", nil, codexFileWant("", "codex text")},
 		}
 		for _, tt := range tests {
@@ -414,71 +413,6 @@ func TestRender(t *testing.T) {
 				}
 			})
 		}
-	})
-
-	t.Run("CodexFileRecordsItsImports", func(t *testing.T) {
-		t.Parallel()
-		newCodexFixture := func(t *testing.T) renderFixture {
-			t.Helper()
-			f := newRenderFixture(t, Store{Entries: []Entry{entryFor("c", "codex text", 1, "codex-file")}})
-			f.writeAnchor(t, "docs/rules.md", "imported rules\n")
-			return f
-		}
-
-		t.Run("InsideTheWorktree", func(t *testing.T) {
-			t.Parallel()
-			f := newCodexFixture(t)
-			f.writeAnchor(t, "CLAUDE.md", "@docs/rules.md\n")
-			mustRender(t, f)
-			if got := recordedImports(f.scratch); !slices.Equal(got, []string{"docs/rules.md"}) {
-				t.Errorf("recordedImports() = %v; want [docs/rules.md]", got)
-			}
-		})
-
-		t.Run("OutsideTheWorktree", func(t *testing.T) {
-			t.Parallel()
-			f := newCodexFixture(t)
-			outside := filepath.Join(t.TempDir(), "outside.md")
-			if err := os.WriteFile(outside, []byte("outside rules\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			f.writeAnchor(t, "CLAUDE.md", "@"+outside+"\n")
-			mustRender(t, f)
-			if !strings.Contains(f.readAnchor(t, "AGENTS.override.md"), "outside rules") {
-				t.Error("AGENTS.override.md lacks the imported text of the file outside the worktree")
-			}
-			if got := recordedImports(f.scratch); len(got) != 0 {
-				t.Errorf("recordedImports() = %v; want none, since the import lies outside the worktree", got)
-			}
-		})
-
-		t.Run("DroppedImport", func(t *testing.T) {
-			t.Parallel()
-			f := newCodexFixture(t)
-			f.writeAnchor(t, "CLAUDE.md", "@docs/rules.md\n")
-			mustRender(t, f)
-			f.writeAnchor(t, "CLAUDE.md", "no imports\n")
-			mustRender(t, f)
-			if got := recordedImports(f.scratch); len(got) != 0 {
-				t.Errorf("recordedImports() after the import was dropped = %v; want none", got)
-			}
-		})
-
-		t.Run("RecordUnwritable", func(t *testing.T) {
-			t.Parallel()
-			f := newCodexFixture(t)
-			f.writeAnchor(t, "CLAUDE.md", "@docs/rules.md\n")
-			if err := os.MkdirAll(importRecordPath(f.scratch), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			report := mustRender(t, f)
-			if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], "lym heddle render") {
-				t.Errorf("warnings = %v; want one naming lym heddle render", report.Warnings)
-			}
-			if !strings.Contains(f.readAnchor(t, "AGENTS.override.md"), "imported rules") {
-				t.Error("AGENTS.override.md was not written although the record was not")
-			}
-		})
 	})
 
 	t.Run("BothFilesHoldTheShippedLayerWithNoEntry", func(t *testing.T) {

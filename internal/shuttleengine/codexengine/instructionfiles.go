@@ -71,13 +71,15 @@ func projectDocMaxBytes(found checkout, workDir string) (int, error) {
 	return max(total, defaultProjectDocMaxBytes), nil
 }
 
-// unreadClaudeFiles returns, sorted, the absolute path of each CLAUDE.md in the checkout that Codex does not read itself.
+// unreadClaudeFiles returns the sorted absolute paths of the CLAUDE.md files in the checkout.
+// It lists those that Codex does not read itself and that the session is pointed to.
 // The walk starts at the checkout root, follows no link and skips the directories in unreadScanSkippedDirectories.
 // It never skips the root or a directory that holds workDir, since a session working there reads its files.
 // A CLAUDE.md is unread when it lies in a directory below workDir.
 // It is also unread when it sits beside an AGENTS.md.
 // The exception is workDir when the AGENTS.override.md there opens with heddleengine.Marker.
-// Heddle's render carries the CLAUDE.md, imports expanded, in that case, whether or not an AGENTS.md is there.
+// Heddle's render then holds the instructions written for Codex.
+// The CLAUDE.md beside it is written for Claude Code and is never pointed to, whether or not an AGENTS.md is there.
 // An override without the marker is the repository's own, so the CLAUDE.md beside it stays unread.
 // A CLAUDE.md on the path from the root to workDir that Codex reads, whose imports resolve to files, is unread too:
 // Codex reads it without expanding them.
@@ -107,7 +109,8 @@ func (c *Codex) unreadClaudeFiles(found checkout, workDir string) []string {
 	return unread
 }
 
-// claudeFileIsUnread reports whether the CLAUDE.md at path is a file Codex does not read itself in a session in workDir.
+// claudeFileIsUnread reports whether the CLAUDE.md at path is one the session is pointed to.
+// It is, when Codex does not read the file itself in a session in workDir.
 func claudeFileIsUnread(path, workDir string) bool {
 	directory := filepath.Dir(path)
 	if directory != workDir && isWithin(workDir, directory) {

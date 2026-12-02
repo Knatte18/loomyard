@@ -18,6 +18,9 @@ The record is `manifest.json` in the run directory.
 - An item's delivery is delivered, native or omitted.
   A native item is one the provider loads itself, listed from the engine's resolution of it.
   An omitted item carries its reason, and the record's verdict lists every omitted item.
+- A repository `CLAUDE.md` beside a heddle-rendered `AGENTS.override.md` in a Codex session's working directory is written for Claude Code alone.
+  A Codex launch omits it: the render does not carry it and the instruction-file pointers do not name it.
+  The manifest lists it as an omitted instruction-source item with its reason.
 - An item is read back from the artifacts the launch wrote: each engine lists every candidate with the exact text or hook command its delivery writes,
   and keeps it only when the artifact as written holds it.
   Dropping a delivery anywhere in `Prepare` therefore drops its item.

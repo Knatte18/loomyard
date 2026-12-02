@@ -108,7 +108,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				delivered(shuttleengine.ChannelNotice, "subagent-passage"),
 				nudge,
 				delivered(shuttleengine.ChannelInstructionSource, globalFile),
-				item(shuttleengine.ChannelInstructionSource, "CLAUDE.md", shuttleengine.DeliveryNative),
+				item(shuttleengine.ChannelInstructionSource, "CLAUDE.md", shuttleengine.DeliveryOmitted),
 				delivered(shuttleengine.ChannelSkillListing, "scribe:prose"),
 				delivered(shuttleengine.ChannelSkillListing, "mine"),
 				delivered(shuttleengine.ChannelPluginContext, "p@m/emit"),
@@ -240,6 +240,9 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				t.Errorf("manifest items plugin-context/q@m/slow = %+v; want one omitted with reason %q", omitted, "exit status 3")
 			}
 			wantVerdict := []string{"q@m/slow"}
+			if !tt.unmarked {
+				wantVerdict = []string{"CLAUDE.md", "q@m/slow"}
+			}
 			for _, hook := range tt.extraOmitted {
 				wantVerdict = append(wantVerdict, hook.Name)
 			}
@@ -248,7 +251,7 @@ func TestPrepare_WritesTheManifest(t *testing.T) {
 				gotVerdict = append(gotVerdict, verdict.Key)
 			}
 			if !slices.Equal(gotVerdict, wantVerdict) {
-				t.Errorf("Verdict keys = %v; want %v, the omitted plugin hooks alone", gotVerdict, wantVerdict)
+				t.Errorf("Verdict keys = %v; want %v, the omitted CLAUDE.md and plugin hooks alone", gotVerdict, wantVerdict)
 			}
 			for _, key := range []string{sandboxModeKey, instructionsSizeKey} {
 				settings := manifestItemsOf(got, shuttleengine.ChannelSettings, key)

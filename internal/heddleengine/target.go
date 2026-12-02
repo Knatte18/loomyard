@@ -76,7 +76,7 @@ type Target struct {
 // targetTable holds one row per target; a further target is one new row.
 var targetTable = []Target{
 	{Name: claudeFileTarget, Delivery: DeliveryFile, File: ClaudeLocalInstructionsFile, ReRender: []string{ClaudeLocalInstructionsFile, "AGENTS.md", "CLAUDE.md", ".claude/AGENTS.md", ".claude/CLAUDE.md"}, Engine: claudeEngine},
-	{Name: codexFileTarget, Delivery: DeliveryFile, File: CodexOverrideInstructionsFile, ReRender: []string{"AGENTS.md", "CLAUDE.md", CodexOverrideInstructionsFile}, Engine: codexEngine},
+	{Name: codexFileTarget, Delivery: DeliveryFile, File: CodexOverrideInstructionsFile, ReRender: []string{"AGENTS.md", CodexOverrideInstructionsFile}, Engine: codexEngine},
 	{Name: agentsFileTarget, Delivery: DeliveryFile, RendersInto: []string{claudeFileTarget, codexFileTarget}},
 	{Name: claudeSettingsTarget, Delivery: DeliveryFile, File: ClaudeSettingsFile, JSONObject: true},
 	{Name: "claude-prompt", Delivery: DeliveryPrompt, Engine: claudeEngine},

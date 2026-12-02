@@ -308,13 +308,24 @@ func setupCandidates(launched launchFacts) []manifestCandidate {
 // A key is the file's slash-separated path relative to the root, outermost first.
 // A file the instruction-file pointers name is delivered when the developer instructions hold its line;
 // one Codex reads itself is native.
+// The working directory's file beside a heddle-rendered override is omitted:
+// Codex reads the override instead, and the render does not carry the file.
 func claudeFileCandidates(launched launchFacts) []manifestCandidate {
 	var candidates []manifestCandidate
 	for dir := launched.workDir; ; dir = filepath.Dir(dir) {
 		file := filepath.Join(dir, instructionFallbackFile)
 		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
 			if relative, err := filepath.Rel(launched.found.root, file); err == nil {
-				candidates = append(candidates, claudeFileCandidate(filepath.ToSlash(relative), file, slices.Contains(launched.unread, file)))
+				key := filepath.ToSlash(relative)
+				pointed := slices.Contains(launched.unread, file)
+				if dir == launched.workDir && !pointed && heddleRendered(filepath.Join(dir, agentsOverrideFile)) {
+					candidates = append(candidates, manifestCandidate{item: shuttleengine.ManifestItem{
+						Channel: shuttleengine.ChannelInstructionSource, Key: key, Delivery: shuttleengine.DeliveryOmitted,
+						Reason: "written for Claude Code; heddle's codex-file render holds the instructions written for Codex",
+					}})
+				} else {
+					candidates = append(candidates, claudeFileCandidate(key, file, pointed))
+				}
 			}
 		}
 		if dir == launched.found.root || dir == filepath.Dir(dir) {

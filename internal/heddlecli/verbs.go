@@ -351,7 +351,9 @@ func (c *heddleCLI) showCmd() *cobra.Command {
 		Short:       "print what a target renders to now for the current worktree",
 		Annotations: operatorAnnotation,
 		Long: `Prints the text the named target renders to now for the current worktree and
-writes nothing. agents-file and agents-prompt are refused, since their entries
+writes nothing. codex-file opens with the anchor's AGENTS.md when there is one
+and never carries its CLAUDE.md; claude-file imports the anchor's AGENTS.md
+when it holds no CLAUDE.md. agents-file and agents-prompt are refused, since their entries
 render into other targets: claude-file and codex-file, or claude-prompt and
 codex-prompt; show one of those instead.
 
@@ -555,7 +557,6 @@ func (c *heddleCLI) renderInto(location *lymcwd.Location) (heddleengine.Report, 
 	}
 	return c.renderer.Render(heddleengine.RenderRequest{
 		Anchor:     event.Anchor,
-		Root:       event.Root,
 		ScratchDir: event.ScratchDir,
 		BoltDir:    event.BoltDir,
 		Excluded:   event.Excluded,

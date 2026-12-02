@@ -775,7 +775,7 @@ User-facing modules each get one `lym <module>` namespace:
   the subagent passage and `agents.default_subagent_reasoning_effort` carry the effort `agents.efforts` gives the role when `codex.efforts` lists it, and `agents.max_concurrent_threads_per_session` carries `codex.max_subagent_threads`;
   the user's Claude setup comes through the claude engine's user-setup source: the global `CLAUDE.md` and each `CLAUDE.md` above the repository root with its `@` imports expanded, the skills the session scope turns on, and the context of each plugin `SessionStart` command hook of a plugin it turns on, each hook bounded by its own timeout, or by `codex.plugin_hook_timeout` when it sets none;
   `project_doc_max_bytes` is raised to the size of the files Codex reads from the checkout root down to its anchor, never below Codex's own default, and `CLAUDE.md` is a fallback instruction file;
-  heddle's `codex-file` render writes `AGENTS.override.md` carrying `AGENTS.md` and the import-expanded `CLAUDE.md`, and the pointers name each `CLAUDE.md` Codex does not read itself;
+  heddle's `codex-file` render writes `AGENTS.override.md` opening with `AGENTS.md` and never carrying `CLAUDE.md`, and the pointers name each `CLAUDE.md` Codex does not read itself, bar the one beside that render;
   it has no fork audit, and the model registry's `sol`, `astra` and `luna` aliases name it.
   `lym shuttle run --model` takes the model spec `lym shuttle open` takes,
   so an alias picks its engine from the model registry and the bracket the effort;
