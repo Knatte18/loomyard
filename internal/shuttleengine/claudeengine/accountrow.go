@@ -163,7 +163,7 @@ func (c *Claude) resolveSetting(accounts []numberedAccount, value string, held a
 	return accountRow{Value: value, Account: value}, nil
 }
 
-// pickRow returns the auto row of the registered account with the most quota left, the pick's fallback on.
+// pickRow returns the auto row of the registered account whose quota would go unused first, the pick's fallback on.
 // With no registered account whose directory holds a login it refuses, naming the key that registers one.
 func (c *Claude) pickRow(accounts []numberedAccount) (accountRow, error) {
 	usage, err := readUsage(c.worktree.AccountDir, accounts)

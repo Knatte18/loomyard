@@ -22,7 +22,7 @@ var _ shuttleengine.AccountKeeper = (*Claude)(nil)
 // The refused cases are an unregistered number, a number with no login, and auto with no logged-in registered account.
 // A refusal writes nothing.
 func (c *Claude) PickAccount(keepEntry bool) error {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ const numberedAccountLabelPrefix = "account"
 // It refuses the prime and a beam worktree, whose row follows beam.account in their beam.yaml at each launch.
 // It also refuses an engine told no worktree and a value of no other form; a refusal writes nothing.
 func (c *Claude) SetAccount(value string) error {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func (c *Claude) SetAccount(value string) error {
 // It refuses a number claude.registered_accounts does not register for the hub on this machine.
 // The refusal names the registered numbers, default, auto, and the set that registers the number.
 func (c *Claude) CheckAccountNumber(number int) error {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return err
 	}
@@ -75,14 +75,17 @@ func (c *Claude) CheckAccountNumber(number int) error {
 }
 
 // ShowAccounts implements shuttleengine.AccountKeeper.
-// It returns one line per fact, joined by newlines, and writes nothing.
+// It returns one line per fact, joined by newlines.
+// It writes nothing but the migration of a retired account list that loading the config may run.
 // The first fact is the told worktree's row: its value and the account it runs under.
 // The second is the worktree's account setting and the place that set it, or why it does not resolve.
-// For each registered account the facts are its directory, whether it has headroom and its quota use.
-// A further fact is when a limit blocks the account until.
+// For each registered account the facts are its directory and whether it has headroom.
+// Then comes the window whose headroom a reset would discard fastest, or that the account is passed over.
+// Then comes the time a limit blocks the account until.
 // Under each account come its stored windows, each with the used percentage, the account's threshold and the reset time.
+// The last fact is the account a new worktree that lets the engine pick would take now, and why.
 func (c *Claude) ShowAccounts() (string, error) {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return "", err
 	}
@@ -124,16 +127,16 @@ func (c *Claude) ShowAccounts() (string, error) {
 	}
 	for _, account := range accounts {
 		record := usage[account.id()]
-		headroom := "headroom"
+		headroom, expiry := "headroom", expiringQuota(account, record, now).text()
 		if !hasHeadroom(account, record, now) {
-			headroom = "no headroom"
+			headroom, expiry = "no headroom", "passed over"
 		}
 		blocked := "none"
 		if !record.BlockedUntil.IsZero() {
 			blocked = record.BlockedUntil.UTC().Format(time.RFC3339)
 		}
-		lines = append(lines, fmt.Sprintf("%s%s (%s): %s, %g%% used, blocked until %s",
-			numberedAccountLabelPrefix, account.id(), account.configDir, headroom, quotaUse(record, now), blocked))
+		lines = append(lines, fmt.Sprintf("%s%s (%s): %s, %s, blocked until %s",
+			numberedAccountLabelPrefix, account.id(), account.configDir, headroom, expiry, blocked))
 		for _, window := range accountWindows {
 			reading, stored := record.Windows[window]
 			if !stored {
@@ -146,7 +149,75 @@ func (c *Claude) ShowAccounts() (string, error) {
 			lines = append(lines, fmt.Sprintf("  %s: %g%% used, %s, resets %s", window, reading.UsedPercentage, threshold, time.Unix(reading.ResetsAt, 0).UTC().Format(time.RFC3339)))
 		}
 	}
+	if len(accounts) > 0 {
+		next, reason, ok := nextAutoPick(accounts, usage, now)
+		picked := "no account"
+		if ok {
+			picked = numberedAccountLabelPrefix + next.id()
+		}
+		lines = append(lines, fmt.Sprintf("a new %s worktree gets %s: %s", beamsetting.AccountAuto, picked, reason))
+	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// AccountOverview implements shuttleengine.AccountKeeper.
+// It reads the registered accounts and their usage records and writes nothing, so a retired account list stays as it is.
+// Each account is named `account<n>` and carries both usage windows, a window with no stored reading marked unread.
+// Next is the account a new `auto` worktree would take now, with the reason; with no account registered there is none.
+// It warns when no account is registered and when the machine file still holds a retired account key.
+func (c *Claude) AccountOverview() (shuttleengine.AccountOverview, error) {
+	claude, err := loadConfigOrRefuse(c.dirs)
+	if err != nil {
+		return shuttleengine.AccountOverview{}, err
+	}
+	home, err := c.homeDir()
+	if err != nil {
+		return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: resolve the home directory of the account directories: %w", err)
+	}
+	accounts := registeredAccounts(claude, home)
+	usage := map[string]usageRecord{}
+	if dir := c.worktree.AccountDir; dir != "" {
+		if usage, err = readUsage(dir, accounts); err != nil {
+			return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: %w", err)
+		}
+	}
+	var overview shuttleengine.AccountOverview
+	for _, account := range accounts {
+		record := usage[account.id()]
+		shown := shuttleengine.AccountUsage{Name: numberedAccountLabelPrefix + account.id()}
+		for _, window := range accountWindows {
+			reading, read := record.Windows[window]
+			shownWindow := shuttleengine.UsageWindow{Label: statusBarWindowLabels[window], Read: read}
+			if read {
+				shownWindow.UsedPercentage = reading.UsedPercentage
+				shownWindow.ResetsAt = time.Unix(reading.ResetsAt, 0).UTC()
+				if reading.ReadAt != 0 {
+					shownWindow.ReadAt = time.Unix(reading.ReadAt, 0).UTC()
+				}
+			}
+			shown.Windows = append(shown.Windows, shownWindow)
+		}
+		overview.Accounts = append(overview.Accounts, shown)
+	}
+	if len(accounts) == 0 {
+		overview.Warnings = append(overview.Warnings, fmt.Sprintf(
+			"%s registers no account for this hub on this machine, so a worktree on %s is refused; way forward: register one with `lym config claude --layer machine --set '%s.<n>={}'`",
+			keyName(registeredAccountsKey), beamsetting.AccountAuto, registeredAccountsKey))
+	} else {
+		next, reason, ok := nextAutoPick(accounts, usage, c.now())
+		if ok {
+			overview.Next = numberedAccountLabelPrefix + next.id()
+		}
+		overview.NextReason = reason
+	}
+	held, err := heldRetiredAccountKeys(c.dirs)
+	if err != nil {
+		return shuttleengine.AccountOverview{}, fmt.Errorf("claudeengine: %w", err)
+	}
+	if len(held) > 0 {
+		overview.Warnings = append(overview.Warnings, "the machine file holds "+retiredAccountKeysText(held))
+	}
+	return overview, nil
 }
 
 // RecordStatusLine implements shuttleengine.AccountKeeper.
@@ -158,7 +229,7 @@ func (c *Claude) ShowAccounts() (string, error) {
 // It refuses any other name, and writes nothing.
 // A payload with no readable window writes nothing and returns the account alone.
 func (c *Claude) RecordStatusLine(name string, input []byte) (string, error) {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return "", err
 	}
@@ -207,6 +278,7 @@ func statusBarLine(label string, reading usageRecord) string {
 // It drops a window that lacks either value.
 // It drops a window whose percentage lies outside 0 to 100.
 // It drops a window whose reset lies further ahead of now than the window's length.
+// Each window it keeps is stamped as read at now.
 // It reports false when no window is left, and for a payload that does not decode.
 func parseStatusLine(input []byte, now time.Time) (usageRecord, bool) {
 	var payload struct {
@@ -230,7 +302,7 @@ func parseStatusLine(input []byte, now time.Time) (usageRecord, bool) {
 		if time.Unix(*reading.ResetsAt, 0).After(now.Add(length)) {
 			continue
 		}
-		record.Windows[window] = usageWindow{UsedPercentage: *reading.UsedPercentage, ResetsAt: *reading.ResetsAt}
+		record.Windows[window] = usageWindow{UsedPercentage: *reading.UsedPercentage, ResetsAt: *reading.ResetsAt, ReadAt: now.Unix()}
 	}
 	return record, len(record.Windows) > 0
 }

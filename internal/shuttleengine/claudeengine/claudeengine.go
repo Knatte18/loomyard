@@ -172,7 +172,7 @@ func (c *Claude) Prepare(runDir string, spec shuttleengine.Spec, cfg shuttleengi
 	if err := shuttleengine.CheckPromptEngine(spec, engineName); err != nil {
 		return shuttleengine.Launch{}, err
 	}
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return shuttleengine.Launch{}, err
 	}

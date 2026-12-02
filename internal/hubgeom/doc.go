@@ -78,8 +78,10 @@
 // A window placement of "" reads as this machine's desktop.window_placement.
 // beam.max_runs is read through each worktree's own config stack.
 // It adds a beam's parent branch from its origin record and its pull request from its landing record.
-// It reads the hub's gate.slots, beam.hub_max_runs and default run profiles once, through the prime's stack,
+// It reads the hub's gate.slots, gate.farm, beam.hub_max_runs and default run profiles once, through the prime's stack,
 // and this machine's name.
+// It reads the accounts registered for the hub on this machine through the engine registry's account keeper.
+// The keeper is told the prime's worktree, and its overview maps into the board's own types.
 // A setting that does not read is marked unread, so it costs only its own cell.
 // The one wider cost is beam.max_runs, read by loading the worktree's whole beam.yaml as its runs do:
 // a value that load refuses marks it unread too.

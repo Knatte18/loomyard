@@ -168,7 +168,11 @@
 // With modes, the README's header carries a Settings section naming the machine the settings were read on.
 // Its table has a row for each open beam and for the root.
 // A row shows autonomy, the pull-request setting, the window mode in force, max runs, the account and the hub's max runs.
-// A line under it names the gate slots, the default recipe and each recipe's default run profile.
+// A hub settings table under it has a row each for the gate slots, the farm and the default recipe.
+// It has a row too for each recipe's default run profile.
+// It goes on with a row for each account registered on the rendering machine.
+// Each such row gives each usage window's use, reset and reading age.
+// A row names the account a new worktree gets with the reason, and a row follows per account warning.
 // The hub's max runs is the same in every row, as a code span with no source.
 // A value that did not read costs its own cell, and an unread hub's max runs costs that cell in every row.
 // The own settings of an open beam the reader leaves out read as not read on this machine,

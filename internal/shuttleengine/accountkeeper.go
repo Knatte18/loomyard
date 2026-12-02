@@ -2,6 +2,8 @@
 
 package shuttleengine
 
+import "time"
+
 // AccountKeeper is the optional capability of an engine that spreads its sessions over several accounts.
 // A caller reaches it through the engine registry and never names the engine.
 type AccountKeeper interface {
@@ -29,6 +31,42 @@ type AccountKeeper interface {
 	// It returns one short line for the status line to show.
 	// A non-nil error refuses a name the engine knows no account by, and nothing is recorded.
 	RecordStatusLine(name string, input []byte) (string, error)
+	// AccountOverview returns the accounts registered for the hub on this machine and their latest usage, without writing.
+	AccountOverview() (AccountOverview, error)
+}
+
+// AccountOverview is the accounts an engine keeps for a hub on one machine, as a view outside the engine shows them.
+type AccountOverview struct {
+	// Accounts holds each registered account, in the engine's order.
+	Accounts []AccountUsage
+	// Next names the account a new worktree that lets the engine pick would run under now, empty when none would.
+	Next string
+	// NextReason says why Next is the pick, or why no account would be; empty when no account is registered.
+	NextReason string
+	// Warnings each name a fault in the accounts' setup and its way forward.
+	Warnings []string
+}
+
+// AccountUsage is one account and the usage its sessions last reported.
+type AccountUsage struct {
+	// Name is the account as views name it.
+	Name string
+	// Windows holds each usage window the engine knows, in its order, whether or not the account reported it.
+	Windows []UsageWindow
+}
+
+// UsageWindow is one usage window of an account.
+type UsageWindow struct {
+	// Label names the window briefly.
+	Label string
+	// Read reports that a reading of the window is stored; without one the other fields are zero.
+	Read bool
+	// UsedPercentage is the share of the window's allowance used at the reading.
+	UsedPercentage float64
+	// ResetsAt is when the window resets.
+	ResetsAt time.Time
+	// ReadAt is when the reading was taken, the zero time when that is not known.
+	ReadAt time.Time
 }
 
 // HeldAccount is the account a worktree's sessions run under on one machine, and the setting it was resolved from.

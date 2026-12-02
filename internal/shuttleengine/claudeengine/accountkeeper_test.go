@@ -52,7 +52,7 @@ func TestClaude_PickAccount(t *testing.T) {
 		{name: "AFixedSettingResolvesToItsNumber", machine: rowTwoAccounts, worktree: withSetting(shuttleengine.Worktree{Name: "prime", Kind: shuttleengine.WorktreePrime}, "2"), wantRow: &accountRow{Value: "2", Account: "2"}},
 		{
 			name: "WithoutKeepEntryAFreshRowReplacesAUsableOne", machine: rowTwoAccounts, worktree: withSetting(task, "auto"),
-			held: &accountRow{Value: "auto", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(50)},
+			held: &accountRow{Value: "auto", Account: "1"}, usage: map[string]usageRecord{"1": sevenDay(95)},
 			wantRow: &accountRow{Value: "auto", Account: "2"},
 		},
 		{
@@ -61,7 +61,7 @@ func TestClaude_PickAccount(t *testing.T) {
 		},
 		{
 			name: "WithKeepEntryAWorktreeWithoutARowResolvesItsSetting", machine: rowTwoAccounts, worktree: withSetting(task, "auto"), keepEntry: true,
-			usage:   map[string]usageRecord{"1": sevenDay(20)},
+			usage:   map[string]usageRecord{"1": sevenDay(95)},
 			wantRow: &accountRow{Value: "auto", Account: "2"},
 		},
 		{

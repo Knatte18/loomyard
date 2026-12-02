@@ -33,6 +33,12 @@ func TestMergeUsage(t *testing.T) {
 		{"ALaterResetReplaces", record(map[string]usageWindow{"five_hour": window(90, 100)}), record(map[string]usageWindow{"five_hour": window(10, 200)}), record(map[string]usageWindow{"five_hour": window(10, 200)})},
 		{"TheSameResetKeepsTheHigherPercentage", record(map[string]usageWindow{"five_hour": window(40, 100)}), record(map[string]usageWindow{"five_hour": window(60, 100)}), record(map[string]usageWindow{"five_hour": window(60, 100)})},
 		{"TheSameResetWithALowerPercentageKeepsTheStoredWindow", record(map[string]usageWindow{"five_hour": window(60, 100)}), record(map[string]usageWindow{"five_hour": window(40, 100)}), record(map[string]usageWindow{"five_hour": window(60, 100)})},
+		{
+			"TheSameResetWithALowerPercentageStillMovesReadAtForward",
+			record(map[string]usageWindow{"five_hour": {UsedPercentage: 60, ResetsAt: 100, ReadAt: 10}}),
+			record(map[string]usageWindow{"five_hour": {UsedPercentage: 40, ResetsAt: 100, ReadAt: 20}}),
+			record(map[string]usageWindow{"five_hour": {UsedPercentage: 60, ResetsAt: 100, ReadAt: 20}}),
+		},
 		{"AnEarlierResetIsDropped", record(map[string]usageWindow{"five_hour": window(10, 200)}), record(map[string]usageWindow{"five_hour": window(90, 100)}), record(map[string]usageWindow{"five_hour": window(10, 200)})},
 		{"AWindowOnlyOneSideHoldsIsKept", record(map[string]usageWindow{"five_hour": window(10, 100)}), record(map[string]usageWindow{"seven_day": window(20, 900)}), record(map[string]usageWindow{"five_hour": window(10, 100), "seven_day": window(20, 900)})},
 		{"BlockedUntilSurvivesAMerge", usageRecord{BlockedUntil: blockedUntil}, record(map[string]usageWindow{"five_hour": window(10, 100)}), usageRecord{Windows: map[string]usageWindow{"five_hour": window(10, 100)}, BlockedUntil: blockedUntil}},

@@ -25,11 +25,12 @@ var _ shuttleengine.AccountSwitcher = (*Claude)(nil)
 // It decides under one hold of the account file's lock.
 // The row may already name another account with headroom, as after a sibling session's switch;
 // then it writes nothing and reports true.
-// Otherwise it picks the registered account with the most quota left but the launched one, with the pick's fallback off.
+// Otherwise it picks the registered account, but the launched one, whose quota would go unused first.
+// The pick's fallback is off.
 // It writes that account into the row, which keeps auto, and reports true.
 // With none eligible it changes nothing and reports false.
 func (c *Claude) SwitchAccount(runDir string, turnEnd shuttleengine.Event) (bool, error) {
-	claude, err := loadConfigOrRefuse(c.dirs)
+	claude, err := c.loadAccountConfig()
 	if err != nil {
 		return false, err
 	}

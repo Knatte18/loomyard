@@ -48,6 +48,12 @@
 // `default` is the login in `~/.claude`.
 // The retired `claude.accounts` and `claude.account_pins` stay admitted in the machine layer and read as absent.
 // LoadConfig warns of them once per process for each file and key set, naming one `--unset` per key the file holds.
+// A launch and every account verb told an account directory first migrate a machine file that holds the retired list.
+// That file registers no account.
+// Each listed `~/.claude-account<n>` of positive weight registers n with its windows.
+// The usage record kept under the entry's name seeds n's record.
+// The retired list is then removed, and the pins with it when the file held them.
+// A list naming no such directory stays, and so does its warning.
 // A local override may set every key but `claude.binary` and the tool denies.
 // The engine is told its directories and derives none.
 // Prepare, OpenLaunch, PromptCacheLifetime and KeepWarmCaps each load claude.yaml through them before anything else,
@@ -82,15 +88,23 @@
 // PickAccount implements shuttleengine.AccountKeeper and SwitchAccount implements shuttleengine.AccountSwitcher.
 // PickAccount resolves the row of a worktree being made or taken over.
 // HeldAccount reads a worktree's row, and DropAccount removes the row of a worktree that goes.
-// A pick takes, among the logged-in registered accounts with headroom, the one with the most quota left.
-// An account's use is its highest used percentage over its unexpired windows, every window weighed,
-// and an unread account counts as unused; a tie goes to the lower number.
+// A pick takes, among the logged-in registered accounts with headroom, the one whose quota would go unused first.
+// A window's headroom is its threshold, or 100, less its use, and its pace is that headroom over the hours to its reset;
+// an account's pace is its fastest window's, and the fastest account wins, a tie going to the lower number.
+// A window whose reading has reset counts as fresh: its whole headroom and length.
+// So does every window of an unread account.
+// A window an account with readings never reported is one its plan lacks, unlimited, with no pace.
+// ShowAccounts names each account's fastest window and the account a new `auto` worktree would take, with the reason.
 // SwitchAccount records a usage limit against the account the run launched under, whatever that account.
 // It reads that account from the run directory's `account.json`;
 // a recorded account that is neither `default` nor a number counts as none and blocks nothing.
 // It moves only an `auto` row, to the best other logged-in registered account with headroom, and keeps `auto`.
 // A fixed row, a missing one and an `auto` row with no candidate report false, so the run waits.
 // SetAccount, ShowAccounts and RecordStatusLine are the verbs of `lym claude`.
+// AccountOverview gives a view outside the engine each registered account's windows and when each was read.
+// It also gives the account a new `auto` worktree would take, with the reason.
+// It warns of no registration and of a retired key.
+// A status line reading stamps each window with the time it was read.
 // SetAccount writes a task worktree's row and refuses the prime and a beam.
 // RecordStatusLine never writes or clears the blocked-until time.
 // Every launch the engine builds resolves the told worktree's account first.

@@ -55,7 +55,7 @@ A beam takes no `account` on its entry, so a beam under an absent beam sets it i
 ## Rows
 
 Each worktree holds a row in the hub's machine-local account file: the resolved value and the account it runs under.
-For `auto` the account is the registered account with the most quota left, picked when the row is written.
+For `auto` the account is the registered account whose quota would go unused first, picked when the row is written.
 
 - A task worktree takes its account when it is made, and the row holds for the worktree's life.
 - A rebuild keeps the row.
@@ -75,10 +75,28 @@ No launch falls back to `default` or to another number.
 
 The candidates are the registered numbers whose directory holds a login: a `.credentials.json`, or on macOS the directory itself.
 An account blocked by a recorded usage limit, or with a window at or above its threshold before that window's reset, is passed over.
-Each remaining account's use is its highest used percentage over its unexpired windows, every window its plan reports weighed;
-an account with no reading counts as unused.
-The pick takes the lowest use, a tie going to the lower number.
+Of the rest, the pick takes the account whose headroom a reset would discard fastest if no session spent it.
+A window's headroom is its threshold, or 100 without one, less its used percentage,
+and its pace is that headroom over the hours left to its reset.
+A window with a longer window that has a reading ahead of now gets no more headroom than that longer window has left,
+since quota cannot be spent past it.
+An account's pace is that of its fastest window, both the five-hour and the seven-day window weighed.
+So an account with 40 % left that resets in thirty minutes goes before one with 60 % left that must last four more hours.
+A window whose reading has reset counts as fresh: its whole headroom over its whole length.
+So does every window of an account with no reading.
+A window an account with readings has never reported is one its plan lacks; it counts as unlimited, so it sets no pace.
+A tie goes to the lower number.
 When every candidate is passed over, the pick for an `auto` row takes the one whose block ends first.
+
+## Retired account keys
+
+The retired `claude.accounts` list and `claude.account_pins` read as absent, with a warning in the log.
+While the machine file holds the list and registers no account, the next launch or account verb that is told an account directory migrates it.
+Each entry of positive weight whose `config_dir` is `~/.claude-account<n>` registers n with its windows,
+and the usage lym recorded under the entry's name seeds n's usage, so the first pick is not blind.
+The retired list is then removed, and so are the pins when the file held them.
+The pins have no counterpart there: set `beam.account` in the prime's or a beam's `beam.yaml` instead.
+A list naming no numbered directory is left as it is, and so is its warning.
 
 ## At a usage limit
 
@@ -95,8 +113,14 @@ Neither falls back to `default` or to an unregistered number.
 - The board README's entry tables hold each entry's own `account` in their Account column.
   An open plain project has no row, so its facts line names its account.
   Its Settings table shows the root's and each beam's value in the Account column.
+  The hub settings table under it has a row for each account registered on the rendering machine:
+  each window's use, its reset and the age of the reading, or that the account has not reported the window.
+  A row names the account a new `auto` worktree gets now and why,
+  and a warning row says when no account is registered or a retired account key is still set.
 - `lym claude account show` prints the current worktree's row and the `beam.account` it follows with the place that set it,
-  and for each registered account its directory, headroom, quota use, the time a usage limit blocks it until, and each usage window.
+  and for each registered account its directory, headroom, fastest-expiring window or that it is passed over, the time a usage limit blocks it until,
+  and each usage window.
+  Its last line names the account a new `auto` worktree would take now, and why.
 - Every session lym launches runs lym's status line, which records the account's usage windows as the session works.
   It shows `<account>: [5h: <n>%] [7d: <n>%]`, such as `account2: [5h: 1%] [7d: 0%]`, or `default: ...` for the default login.
 

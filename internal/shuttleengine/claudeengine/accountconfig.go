@@ -125,17 +125,44 @@ func checkAccountLayers(dirs configengine.Dirs) error {
 					doc.Path, keyName(registeredAccountsKey), doc.Layer, accountMachineWayForward))
 			}
 		case configengine.LayerMachine:
-			var held []string
-			if keys.Accounts != nil {
-				held = append(held, retiredAccountsKey)
-			}
-			if keys.AccountPins != nil {
-				held = append(held, retiredAccountPinsKey)
-			}
-			warnRetiredAccountKeys(doc.Path, held)
+			warnRetiredAccountKeys(doc.Path, retiredKeysHeld(keys.Accounts, keys.AccountPins))
 		}
 	}
 	return nil
+}
+
+// retiredKeysHeld returns the retired account keys whose values accounts and pins hold; a nil value is an absent key.
+func retiredKeysHeld(accounts, pins any) []string {
+	var held []string
+	if accounts != nil {
+		held = append(held, retiredAccountsKey)
+	}
+	if pins != nil {
+		held = append(held, retiredAccountPinsKey)
+	}
+	return held
+}
+
+// heldRetiredAccountKeys returns the retired account keys the machine file under dirs holds.
+func heldRetiredAccountKeys(dirs configengine.Dirs) ([]string, error) {
+	docs, err := configengine.Layers(dirs, ConfigSpec())
+	if err != nil {
+		return nil, err
+	}
+	for _, doc := range docs {
+		if doc.Layer != configengine.LayerMachine {
+			continue
+		}
+		var keys struct {
+			Accounts    any `yaml:"accounts"`
+			AccountPins any `yaml:"account_pins"`
+		}
+		if err := yaml.Unmarshal(doc.Bytes, &keys); err != nil {
+			return nil, fmt.Errorf("unmarshal claude config file %s: %w", doc.Path, err)
+		}
+		return retiredKeysHeld(keys.Accounts, keys.AccountPins), nil
+	}
+	return nil, nil
 }
 
 // retiredAccountConfigDirs returns the config_dir of each entry of the retired `accounts` list in the machine file.
@@ -194,14 +221,18 @@ func warnRetiredAccountKeys(path string, held []string) {
 	if _, warned := retiredAccountKeyWarnings.LoadOrStore(path+"\x00"+strings.Join(held, ","), true); warned {
 		return
 	}
+	logger.Warn("claudeengine: the machine file holds "+retiredAccountKeysText(held), "file", path)
+}
+
+// retiredAccountKeysText says that the retired keys held read as absent, and names the command that removes exactly them.
+func retiredAccountKeysText(held []string) string {
 	names := make([]string, 0, len(held))
 	command := "lym config claude --layer machine"
 	for _, key := range held {
 		names = append(names, keyName(key))
 		command += " --unset " + key
 	}
-	logger.Warn(fmt.Sprintf("claudeengine: the machine file holds the retired keys %s, which read as absent; way forward: %s",
-		strings.Join(names, ", "), command), "file", path)
+	return fmt.Sprintf("the retired keys %s, which read as absent; way forward: %s", strings.Join(names, ", "), command)
 }
 
 // validateRegisteredAccounts checks claude's registered accounts.

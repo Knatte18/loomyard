@@ -37,7 +37,7 @@ func TaskKeys() []string {
 const (
 	// AccountDefault runs on the machine's own Claude login.
 	AccountDefault = "default"
-	// AccountAuto lets the owner machine pick the registered account with the most quota left.
+	// AccountAuto lets the owner machine pick the registered account whose quota would go unused first.
 	AccountAuto = "auto"
 )
 

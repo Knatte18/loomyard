@@ -1,4 +1,4 @@
-// accountpick_test.go tests the pick of a numbered account for a worktree: quota use, headroom and the candidates.
+// accountpick_test.go tests the pick of a numbered account for a worktree: expiring quota, headroom and the candidates.
 
 package claudeengine
 
@@ -33,7 +33,7 @@ func (f pickFixture) account(number int, loggedIn bool, windows map[string]int) 
 	return numberedAccount{number: number, configDir: dir, windows: windows}
 }
 
-// TestPickAccount pins the pick: the most quota left over every window, the accounts it passes over and its fallback.
+// TestPickAccount pins the pick: the headroom a reset would discard first, the accounts it passes over and its fallback.
 func TestPickAccount(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -52,6 +52,9 @@ func TestPickAccount(t *testing.T) {
 	blocked := func(until time.Time) usageRecord { return usageRecord{BlockedUntil: until} }
 	one, two := fixture.account(1, true, nil), fixture.account(2, true, nil)
 	thresholdedOne := fixture.account(1, true, map[string]int{"five_hour": 80})
+	// soonFortyLeft has 40% of its five-hour window left for thirty minutes; lateSixtyLeft has 60% left for four hours.
+	soonFortyLeft := reading(now.Add(30*time.Minute), map[string]float64{"five_hour": 60})
+	lateSixtyLeft := reading(now.Add(4*time.Hour), map[string]float64{"five_hour": 40})
 
 	tests := []struct {
 		name     string
@@ -63,25 +66,53 @@ func TestPickAccount(t *testing.T) {
 		want int
 	}{
 		{
-			name: "AHighFiveHourWindowLosesToAModerateSevenDayWindow", accounts: []numberedAccount{one, two},
-			usage: map[string]usageRecord{
-				"2": reading(future, map[string]float64{"five_hour": 85, "seven_day": 5}),
-				"1": reading(future, map[string]float64{"seven_day": 40}),
-			},
-			want: 1,
+			name: "LessHeadroomResettingSoonWinsOverMoreHeadroomResettingLate", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{"1": lateSixtyLeft, "2": soonFortyLeft}, want: 2,
 		},
 		{
-			name: "TheHighFiveHourWindowLosesWhicheverNumberItHas", accounts: []numberedAccount{one, two},
+			name: "TheSoonerResetWinsWhicheverNumberItHas", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{"1": soonFortyLeft, "2": lateSixtyLeft}, want: 1,
+		},
+		{
+			name: "MoreHeadroomWinsAtTheSameReset", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{"1": reading(future, map[string]float64{"seven_day": 60}), "2": reading(future, map[string]float64{"seven_day": 10})},
+			want:  2,
+		},
+		{
+			name: "AWindowTheAccountNeverReportedCountsAsUnlimited", accounts: []numberedAccount{one, two},
 			usage: map[string]usageRecord{
-				"1": reading(future, map[string]float64{"five_hour": 85, "seven_day": 5}),
-				"2": reading(future, map[string]float64{"seven_day": 40}),
+				"1": reading(now.Add(6*24*time.Hour), map[string]float64{"seven_day": 50}),
+				"2": reading(now.Add(4*time.Hour), map[string]float64{"five_hour": 90}),
 			},
 			want: 2,
 		},
-		{name: "AnUnreadAccountCountsAsUnused", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": reading(future, map[string]float64{"seven_day": 10})}, want: 2},
-		{name: "ATieGoesToTheLowerNumber", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": reading(future, map[string]float64{"five_hour": 30}), "2": reading(future, map[string]float64{"seven_day": 30})}, want: 1},
+		{
+			name: "AnUnreadAccountCountsAsFreshWindows", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{"1": reading(now.Add(4*time.Hour), map[string]float64{"five_hour": 50})}, want: 2,
+		},
+		{
+			name: "AThresholdCapsTheHeadroom", accounts: []numberedAccount{thresholdedOne, two},
+			usage: map[string]usageRecord{"1": reading(future, map[string]float64{"five_hour": 40}), "2": reading(future, map[string]float64{"five_hour": 50})},
+			want:  2,
+		},
+		{
+			name: "ALongerWindowNearlyUsedCapsAFreshShorterWindow", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{
+				"1": {Windows: map[string]usageWindow{
+					"seven_day": {UsedPercentage: 98, ResetsAt: now.Add(6 * 24 * time.Hour).Unix()},
+					"five_hour": {UsedPercentage: 50, ResetsAt: past.Unix()},
+				}},
+				"2": reading(now.Add(3*time.Hour), map[string]float64{"five_hour": 50}),
+			},
+			want: 2,
+		},
+		{name: "ATieGoesToTheLowerNumber", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": soonFortyLeft, "2": soonFortyLeft}, want: 1},
 		{name: "TwoUnreadAccountsTieToTheLowerNumber", accounts: []numberedAccount{one, two}, want: 1},
-		{name: "AReadingWhoseResetPassedCountsAsUnused", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": reading(past, map[string]float64{"five_hour": 95}), "2": reading(future, map[string]float64{"five_hour": 10})}, want: 1},
+		{
+			name: "AReadingWhoseResetPassedCountsAsAFreshWindow", accounts: []numberedAccount{one, two},
+			usage: map[string]usageRecord{"1": reading(past, map[string]float64{"five_hour": 95}), "2": reading(now.Add(5*time.Hour), map[string]float64{"five_hour": 10})},
+			want:  1,
+		},
 		{name: "ABlockedAccountIsPassedOver", accounts: []numberedAccount{one, two}, usage: map[string]usageRecord{"1": blocked(future), "2": reading(future, map[string]float64{"five_hour": 50})}, want: 2},
 		{
 			name: "AWindowAtItsThresholdBeforeItsResetIsPassedOver", accounts: []numberedAccount{thresholdedOne, two},
@@ -90,7 +121,7 @@ func TestPickAccount(t *testing.T) {
 		},
 		{
 			name: "AWindowAtItsThresholdWhoseResetPassedIsTaken", accounts: []numberedAccount{thresholdedOne, two},
-			usage: map[string]usageRecord{"1": reading(past, map[string]float64{"five_hour": 95}), "2": reading(future, map[string]float64{"seven_day": 10})},
+			usage: map[string]usageRecord{"1": reading(past, map[string]float64{"five_hour": 95}), "2": reading(now.Add(6*24*time.Hour), map[string]float64{"seven_day": 10})},
 			want:  1,
 		},
 		{name: "AnAccountWithoutALoginIsNeverTaken", accounts: []numberedAccount{fixture.account(3, false, nil), two}, want: 2},

@@ -508,7 +508,10 @@ User-facing modules each get one `lym <module>` namespace:
   The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
-  and under them the hub's gate slots, default recipe and default run profiles.
+  and under them a hub settings table with a row each for the gate slots, the farm and the default recipe and profiles.
+  It also has a row per Claude account registered on the rendering machine,
+  a row naming the account a new auto worktree gets and why,
+  and a warning row when no account is registered or a retired account key is still set.
   A released task's Queue cell holds its start number and nothing else,
   and is empty while a dependency, an adopt hold or an open front task holds it.
   A project file shows its project and the projects under it.

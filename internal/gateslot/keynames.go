@@ -13,6 +13,9 @@ const busyQuitSecKey = "busy_quit_sec"
 // tiersKey is the gate.yaml key that holds the tiers.
 const tiersKey = "tiers"
 
+// FarmKey is the gate.yaml mapping that holds the farm's keys.
+const FarmKey = "farm"
+
 // FarmEnabledKey is the gate.yaml key that lets the hub send tier runs to a farm.
 const FarmEnabledKey = "farm.enabled"
 

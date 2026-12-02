@@ -123,6 +123,11 @@ func TestBeamModes(t *testing.T) {
 			GateSlots:       boardengine.SettingValue{Value: "4"},
 			MaxRuns:         boardengine.SettingValue{Value: "6"},
 			DefaultProfiles: map[string]string{"darn": "lean"},
+			Farm:            boardengine.SettingValue{Value: "off"},
+			Accounts: boardengine.HubAccounts{Warnings: []string{
+				"claude.registered_accounts registers no account for this hub on this machine, so a worktree on auto is refused; " +
+					"way forward: register one with `lym config claude --layer machine --set 'registered_accounts.<n>={}'`",
+			}},
 		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -235,7 +240,16 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			Account:         boardengine.SettingValue{Value: "default"},
 			ParentBranch:    primeBranch,
 		}},
-		Hub: boardengine.HubSettings{GateSlots: unread, MaxRuns: boardengine.SettingValue{Value: "8"}, DefaultProfilesUnread: true},
+		Hub: boardengine.HubSettings{
+			GateSlots:             unread,
+			Farm:                  unread,
+			MaxRuns:               boardengine.SettingValue{Value: "8"},
+			DefaultProfilesUnread: true,
+			Accounts: boardengine.HubAccounts{Warnings: []string{
+				"claude.registered_accounts registers no account for this hub on this machine, so a worktree on auto is refused; " +
+					"way forward: register one with `lym config claude --layer machine --set 'registered_accounts.<n>={}'`",
+			}},
+		},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("BeamModes() mismatch (-want +got):\n%s", diff)

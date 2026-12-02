@@ -105,7 +105,7 @@ func accountSetCmd() *cobra.Command {
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `set writes the task worktree's account row: default, auto, or a number
 claude.registered_accounts registers whose directory holds a login. auto takes
-the registered account with the most quota left. The row takes effect at the
+the registered account whose quota would go unused first. The row takes effect at the
 worktree's next Claude launch, which carries the session's transcript over; a
 session already running keeps its account. It refuses a number the hub does not
 register, naming lym config claude --layer machine to register it. It refuses the
@@ -143,9 +143,12 @@ func accountShowCmd() *cobra.Command {
 		Short:       "show this worktree's Claude account and each registered account's usage",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `show prints the worktree's account row, the beam.account it follows and the file
-that set it, and for each registered account its directory, whether it has headroom, its quota use, the time a usage limit
+that set it, and for each registered account its directory, whether it has headroom,
+the window whose headroom a reset would discard fastest (or that it is passed over), the time a usage limit
 blocks it until, and each stored usage window with its percentage, threshold and
-reset time. It writes nothing.
+reset time. Its last line names the account a new auto worktree would take now, and why.
+It first migrates a machine file that still holds the retired claude.accounts list,
+and registers no account itself.
 
 Example:
   lym claude account show`,

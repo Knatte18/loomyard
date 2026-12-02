@@ -27,6 +27,8 @@ type usageWindow struct {
 	UsedPercentage float64 `json:"used_percentage"`
 	// ResetsAt is the Unix time in seconds at which the window resets.
 	ResetsAt int64 `json:"resets_at"`
+	// ReadAt is the Unix time in seconds at which the reading was taken, 0 when that is not known.
+	ReadAt int64 `json:"read_at,omitempty"`
 }
 
 // usageRecord is the usage record of one account.
@@ -116,6 +118,7 @@ func readUsage(dir string, accounts []numberedAccount) (map[string]usageRecord, 
 // mergeUsage merges the reading read into the stored record and returns the result.
 // Per window a later reset replaces the stored window, the same reset replaces it only with a higher percentage,
 // and an earlier reset is dropped.
+// A same-reset reading that does not replace the stored window still moves its ReadAt to the later of the two.
 // A window only one side holds is kept, and the stored BlockedUntil is always kept.
 func mergeUsage(stored, read usageRecord) usageRecord {
 	merged := usageRecord{Windows: make(map[string]usageWindow, len(stored.Windows)+len(read.Windows)), BlockedUntil: stored.BlockedUntil}
@@ -129,6 +132,9 @@ func mergeUsage(stored, read usageRecord) usageRecord {
 			merged.Windows[name] = window
 		case window.ResetsAt == held.ResetsAt && window.UsedPercentage > held.UsedPercentage:
 			merged.Windows[name] = window
+		case window.ResetsAt == held.ResetsAt && window.ReadAt > held.ReadAt:
+			held.ReadAt = window.ReadAt
+			merged.Windows[name] = held
 		}
 	}
 	return merged

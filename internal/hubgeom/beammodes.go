@@ -24,6 +24,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/pawlengine"
 	"github.com/Knatte18/loomyard/internal/runprofile"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // autonomyTexts are the autonomy values the board files show, by beam.autonomy level.
@@ -45,14 +46,14 @@ func BoardSettingKeys() map[string][]string {
 			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
-		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey},
+		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey, gateslot.FarmKey},
 		boardengine.ConfigSpec().Name: {boardengine.DefaultRecipeKey},
 		runprofile.ModuleName:         {runprofile.DefaultsEntry},
 	}
 }
 
 // BeamModes reads the settings of the root and of each beam named, for the hub whose board directory is boardDir.
-// It also reads the settings the hub holds once and the name of this machine.
+// It also reads the settings the hub holds once, the accounts registered on this machine and the name of this machine.
 // Each per-task setting is read as the runs read it, through TaskSettingChain and the per-task lookup.
 // beam.max_runs is read through the worktree's own config stack, and the hub's settings through the prime's.
 // A beam is left out only when its worktree is absent on this machine or, with a warning, cannot be looked up.
@@ -74,6 +75,7 @@ func BeamModes(boardDir string, beams []string) (boardengine.BeamModes, error) {
 		Beams:   make(map[string]boardengine.BeamMode, len(beams)),
 		Hub:     readHubSettings(primeDirs),
 	}
+	modes.Hub.Accounts = readAccounts(prime)
 	for _, slug := range beams {
 		mode, err := readBeamMode(prime, slug, desktop)
 		if errors.Is(err, errBeamWorktreeAbsent) {
@@ -245,15 +247,18 @@ func readDesktopPlacement(dirs configengine.Dirs) boardengine.SettingValue {
 	return boardengine.SettingValue{Value: cfg.WindowPlacement, SetBy: boardengine.MachineSubject}
 }
 
-// readHubSettings reads the gate slots, beam.hub_max_runs and the default run profiles through the prime's stack dirs.
+// readHubSettings reads the gate slots, the farm, beam.hub_max_runs and the default run profiles.
+// It reads them through the prime's stack dirs.
 // Each that does not read is marked unread with a warning.
 func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 	var hub boardengine.HubSettings
 	if cfg, err := gateslot.LoadConfig(dirs); err != nil {
-		logger.Warn("hubgeom: "+configengine.KeyName(gateslot.ConfigSpec().Name, gateslot.SlotsKey)+" did not read, the board files show it as not read", "error", err)
+		logger.Warn("hubgeom: the gate config did not read, the board files show its gate slots and farm as not read", "error", err)
 		hub.GateSlots.Unread = true
+		hub.Farm.Unread = true
 	} else {
 		hub.GateSlots.Value = strconv.Itoa(cfg.Slots)
+		hub.Farm.Value = farmText(cfg.Farm)
 	}
 	if cfg, err := dobbyengine.LoadConfig(dirs); err != nil {
 		logger.Warn("hubgeom: "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.HubMaxRunsKey)+" did not read, the board files show it as not read", "error", err)
@@ -268,6 +273,40 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 		hub.DefaultProfiles = profiles.Defaults
 	}
 	return hub
+}
+
+// farmText is the board files' text of the hub's farm setting: off, or on with this machine's listener.
+func farmText(farm gateslot.FarmConfig) string {
+	switch {
+	case !farm.Enabled:
+		return "off"
+	case farm.Listen == "":
+		return "on, no listener paired on this machine"
+	}
+	return "on, listening at " + farm.Listen
+}
+
+// readAccounts reads the accounts an engine keeps for the hub on this machine, through the prime's dirs.
+// It reads none when no engine keeps accounts, and accounts that do not read are marked unread with a warning.
+func readAccounts(prime *lymcwd.Location) boardengine.HubAccounts {
+	keeper, ok := shuttleengines.AccountKeeper(fabricengine.ConfigDirs(prime), EngineWorktree(prime))
+	if !ok {
+		return boardengine.HubAccounts{}
+	}
+	overview, err := keeper.AccountOverview()
+	if err != nil {
+		logger.Warn("hubgeom: the accounts did not read, the board files show them as not read", "error", err)
+		return boardengine.HubAccounts{Unread: true}
+	}
+	accounts := boardengine.HubAccounts{Next: overview.Next, NextReason: overview.NextReason, Warnings: overview.Warnings}
+	for _, account := range overview.Accounts {
+		shown := boardengine.HubAccount{Name: account.Name}
+		for _, window := range account.Windows {
+			shown.Windows = append(shown.Windows, boardengine.HubAccountWindow(window))
+		}
+		accounts.Accounts = append(accounts.Accounts, shown)
+	}
+	return accounts
 }
 
 // readMachineName returns this machine's name, or "" with a warning when it does not read.
