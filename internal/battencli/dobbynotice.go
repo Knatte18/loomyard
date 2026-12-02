@@ -1,8 +1,9 @@
 // dobbynotice.go implements dobbyengine's run notice seams over a real hub.
 // They read a run's child status, driver and agent activity, and pause coverage.
 // They also provide the API-error revive and the path of the run's notice marker.
-// The stall chase's readers here read a run's arbiter attempts and strands, its child's driver lock,
-// and the halt facts of a batten run's own stop.
+// The stall chase's readers here read a run's arbiter attempts and strands and its child's driver lock.
+// They also read the halt facts of a batten run's own stop and its running verify.
+// A further reader gives the wait its task worktree's records declare.
 
 package battencli
 
@@ -20,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/pauserecord"
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -30,6 +32,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/shuttleengines"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/tendercli"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 // DobbyRunNotices returns the seams of the run notices a dobby of prime's hub sends for the runs it drives.
@@ -130,6 +133,10 @@ func readNoticeChild(prime *lymcwd.Location, slug string, locateTask func() (*ly
 	if capped {
 		child.RespawnCap = battenshed.RespawnCap
 	}
+	// The recipe only picks the row-overrun bound, so an unreadable record reads as none and takes the fallback bound.
+	if child.Recipe, err = shedrun.ReadChildRecipe(prime, slug); err != nil {
+		logger.Debug("battencli: the run's child recipe is unreadable; the child reads with no recipe", "slug", slug, "error", err)
+	}
 	if n := len(status.History); n > 0 {
 		if at, err := time.Parse(time.RFC3339, status.History[n-1].At); err == nil {
 			child.NewestHistory = at
@@ -219,6 +226,63 @@ func ChildDriverLocked(prime *lymcwd.Location, slug string) (bool, error) {
 		return false, err
 	}
 	return childDriverLockHeld(slug, taskLocation), nil
+}
+
+// DeclaredWait reports whether the records of the task worktree of slug declare a wait of its child running at row.
+// The plan-ahead record's park mark declares one at any row.
+// At Raddle-Write in interactive mode, a passing proposal of the current session with no approval recorded declares one:
+// the run waits on the operator's approval in the agent's pane.
+// An absent task worktree declares none.
+func DeclaredWait(prime *lymcwd.Location, slug, row string) (bool, error) {
+	taskLocation, _, found, err := stopLocation(prime, slug, false)
+	if err != nil || !found {
+		return false, err
+	}
+	planAheadLock := loomengine.PlanAheadRecordLockPath(taskLocation)
+	if err := os.MkdirAll(filepath.Dir(planAheadLock), 0o755); err != nil {
+		return false, err
+	}
+	planAhead, found, err := loomshed.ReadPlanAhead(loomengine.PlanAheadRecordPath(taskLocation), planAheadLock)
+	if err != nil {
+		return false, err
+	}
+	if found && planAhead.Parked != "" {
+		return true, nil
+	}
+	if row != loomshed.NameRaddleWrite {
+		return false, nil
+	}
+	raddleLock := loomengine.RaddleStateLockPath(taskLocation)
+	if err := os.MkdirAll(filepath.Dir(raddleLock), 0o755); err != nil {
+		return false, err
+	}
+	raddle, err := loomshed.ReadRaddleState(loomengine.RaddleStatePath(taskLocation), raddleLock)
+	if err != nil {
+		return false, err
+	}
+	if raddle.Mode != loomengine.RaddleModeInteractive || raddle.Session == 0 || raddle.ProposedSession != raddle.Session || raddle.Approval != nil {
+		return false, nil
+	}
+	_, err = os.Stat(loomengine.RaddleApproval(taskLocation))
+	if os.IsNotExist(err) {
+		return true, nil
+	}
+	return false, err
+}
+
+// VerifyRunning reads the verify the task worktree of slug runs, from its verify marker, and whether its command runs.
+// A marker that waits for a gate slot or is held by a pause reads as none running.
+// So do a marker whose process is gone, no marker and an absent task worktree.
+func VerifyRunning(prime *lymcwd.Location, slug string) (dobbyengine.VerifyReading, bool, error) {
+	taskLocation, _, found, err := stopLocation(prime, slug, false)
+	if err != nil || !found {
+		return dobbyengine.VerifyReading{}, false, err
+	}
+	marker, live, err := verifytree.ReadMarker(verifytree.NewPaths(taskLocation.WorktreePath(), verifytree.Dir(taskLocation.AnchorPath())).Marker)
+	if err != nil || !live || marker.State != verifytree.MarkerStateRunning {
+		return dobbyengine.VerifyReading{}, false, err
+	}
+	return dobbyengine.VerifyReading{Started: marker.Started, PID: marker.PID}, true, nil
 }
 
 // stopLocation returns the location and run id whose records hold the run slug's stop:

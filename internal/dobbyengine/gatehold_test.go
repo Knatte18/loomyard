@@ -37,6 +37,15 @@ type gateHoldFake struct {
 func newGateHoldHarness(t *testing.T) (*passHarness, *gateHoldFake) {
 	t.Helper()
 	h := newPassHarness(t, runningRun("task"))
+	f := wireGateHolds(h)
+	h.d.deps.LoadConfig = func() (Config, error) { return f.cfg, f.cfgErr }
+	return h, f
+}
+
+// wireGateHolds gives the harness's dobby gate-hold seams over a fake holding one tier3 slot under /hub/task.
+// The slot is held since the harness clock's now.
+// It returns the fake; the config it loads is left to the caller.
+func wireGateHolds(h *passHarness) *gateHoldFake {
 	f := &gateHoldFake{
 		holders: []GateHolder{{
 			Slot: 1, Worktree: "/hub/task/sub", Site: "gate test tier3", Tier: "tier3", Marker: "LYM_GATE_TEST_PID=100",
@@ -53,7 +62,6 @@ func newGateHoldHarness(t *testing.T) (*passHarness, *gateHoldFake) {
 		marked: []int{101, 200},
 		cfg:    Config{GateHoldFactor: 1.5, GateHoldMin: 30},
 	}
-	h.d.deps.LoadConfig = func() (Config, error) { return f.cfg, f.cfgErr }
 	h.d.deps.GateHolds = GateHoldDeps{
 		Holders: func() ([]GateHolder, error) {
 			f.holderCalls++
@@ -70,7 +78,7 @@ func newGateHoldHarness(t *testing.T) (*passHarness, *gateHoldFake) {
 			return nil
 		},
 	}
-	return h, f
+	return f
 }
 
 // tickAt runs one probe tick at the wall time since past start.

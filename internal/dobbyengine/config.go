@@ -123,9 +123,10 @@ type Config struct {
 	// AdoptFixTries is the most fix tasks a failed adopt check files for the worktree's subject between two hand adopts; 0 files none.
 	AdoptFixTries int `yaml:"adopt_fix_tries"`
 	// GateHoldFactor times a tier's gate.tiers.<tier>.timeout_min is how long a run may hold a gate slot unnoticed.
-	// 0 sends no gate-hold notice.
+	// 0 sends no gate-hold notice and opens no gate stall.
 	GateHoldFactor float64 `yaml:"gate_hold_factor"`
 	// GateHoldMin is the minutes the gate-hold bound is for a holder with no tier or a tier with no timeout.
+	// It is also the minutes of awake time a running verify of a run's tree runs before its stall opens.
 	GateHoldMin int `yaml:"gate_hold_min"`
 	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
 	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as severe.

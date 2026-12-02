@@ -53,6 +53,8 @@ import (
 	"github.com/Knatte18/loomyard/internal/proc"
 	"github.com/Knatte18/loomyard/internal/pushledger"
 	"github.com/Knatte18/loomyard/internal/reedcli"
+	"github.com/Knatte18/loomyard/internal/reportcli"
+	"github.com/Knatte18/loomyard/internal/reportengine"
 	"github.com/Knatte18/loomyard/internal/runproc"
 	"github.com/Knatte18/loomyard/internal/runpusher"
 	"github.com/Knatte18/loomyard/internal/selfexec"
@@ -1158,7 +1160,41 @@ func severeDeps(prime, worktree *lymcwd.Location, slug string, autonomy *runAuto
 		},
 		ChildDriverLock: func(run string) (bool, error) { return battencli.ChildDriverLocked(prime, run) },
 		BattenHalt:      func(run string) (dobbyengine.HaltReading, error) { return battencli.BattenRunHalt(prime, run) },
+		// Beam-Await holds a pawl run running while it waits on the beam's members.
+		AwaitRows:    []string{pawlengine.NameBeamAwait},
+		DeclaredWait: func(run, row string) (bool, error) { return battencli.DeclaredWait(prime, run, row) },
+		VerifyMarker: func(run string) (dobbyengine.VerifyReading, bool, error) { return battencli.VerifyRunning(prime, run) },
+		TimingMedians: func(ctx context.Context, since time.Time) (map[string]map[string]dobbyengine.PhaseMedianReading, error) {
+			return timingMedians(ctx, prime, since)
+		},
+		RowPhase: reportengine.RowPhase,
 	}
+}
+
+// timingMedians returns the median per-run time of each phase of each recipe over the hub's landed runs since since.
+// The hub is the one of prime.
+// The medians are the timing report's; a phase no landed run holds reads with no runs.
+func timingMedians(ctx context.Context, prime *lymcwd.Location, since time.Time) (map[string]map[string]dobbyengine.PhaseMedianReading, error) {
+	report, err := reportcli.ComputeTiming(ctx, prime, reportengine.TimingOptions{Since: since, By: reportengine.BucketWeek})
+	if err != nil {
+		return nil, err
+	}
+	// A cancelled context makes the sleep read fall back to the pause record, so the report is not the full one.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	medians := map[string]map[string]dobbyengine.PhaseMedianReading{}
+	for recipe, phases := range report.Phases {
+		medians[recipe] = map[string]dobbyengine.PhaseMedianReading{}
+		for phase, median := range phases {
+			reading := dobbyengine.PhaseMedianReading{Runs: median.Runs}
+			if median.Seconds != nil {
+				reading.Seconds = *median.Seconds
+			}
+			medians[recipe][phase] = reading
+		}
+	}
+	return medians, nil
 }
 
 // agentQuestions returns the questions of open that an agent of the run slug asked.

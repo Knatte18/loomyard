@@ -59,6 +59,8 @@ type State struct {
 	PushPeriod *PushPeriod `json:"push_period,omitempty"`
 	// SlackReachWarned reports whether the current episode's warning that lym's Slack posts reach no operator went out.
 	SlackReachWarned bool `json:"slack_reach_warned,omitempty"`
+	// TimingMedians are the phase medians the row-overrun bound was last computed from, nil before the first computation.
+	TimingMedians *TimingMediansState `json:"timing_medians,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

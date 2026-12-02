@@ -495,6 +495,14 @@ type daemon struct {
 	lastPostReminders map[string]time.Time
 	// severeFailures guards the severe posts' reads and orch sends by slug and seam, or by a `|`-prefixed name.
 	severeFailures logger.EpisodeSet
+	// quietRuns holds, by slug, the newest agent activity of each run the run notices found quiet on this probe tick.
+	quietRuns map[string]time.Time
+	// unreadQuiet holds the slugs whose quiet finding could not be judged on this probe tick, since a read it needs failed.
+	unreadQuiet map[string]bool
+	// medians are the timing medians this process computed, nil before it computed any.
+	// mediansTried is when it last tried to compute them.
+	medians      *TimingMediansState
+	mediansTried time.Time
 	// waitFailures guards the wait reads by slug or `|`-prefixed name: Warn first, Debug while it repeats, Info on recovery.
 	waitFailures logger.EpisodeSet
 	// teardown is the teardown of leftover pairs in flight, nil when none is.

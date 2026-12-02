@@ -1,6 +1,7 @@
 // dobbynotice_test.go pins what the run notices read of a child over a task worktree on disk:
 // the mapping of its status file, stop record and respawn memory record into dobby's reading;
 // the held-lock reading of a child's driver; and the end time of its newest ended shuttle run.
+// It also pins the stall chase's reading of a declared wait and of a running verify.
 
 package battencli
 
@@ -20,12 +21,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/dobbyengine"
 	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/loomengine"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/shedengine"
 	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/state"
 	"github.com/Knatte18/loomyard/internal/testkit/locationkit"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
 func TestRunNotifyTags(t *testing.T) {
@@ -54,6 +57,150 @@ func noticeTaskWorktree(t *testing.T, slug string) *lymcwd.Location {
 		t.Fatal(err)
 	}
 	return locationkit.Location(hub, "prime", ".")
+}
+
+// writeRecord writes content to path, making its directory.
+func writeRecord(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDeclaredWait(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const slug = "run-a"
+	passing := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive, Session: 2, ProposedSession: 2}
+	approved := passing
+	approved.Approval = &loomshed.RaddleApprovalRecord{Hash: "h", Session: 2}
+	perch := passing
+	perch.Mode = loomengine.RaddleModePerch
+	earlierSession := passing
+	earlierSession.Session = 3
+	noSession := loomshed.RaddleState{Mode: loomengine.RaddleModeInteractive}
+
+	tests := []struct {
+		name string
+		row  string
+		// planAhead and raddle are the plan-ahead record and raddle state written, none when nil.
+		planAhead *loomshed.PlanAheadRecord
+		raddle    *loomshed.RaddleState
+		// approvalFile leaves the approval file the approval verb writes, whose presence alone ends the wait.
+		approvalFile bool
+		// otherSlug asks about a run whose task worktree is absent.
+		otherSlug bool
+		want      bool
+	}{
+		{name: "AParkMarkDeclaresAWaitAtAnyRow", row: "Darn-Write", planAhead: &loomshed.PlanAheadRecord{Parked: "Dependency-Await"}, want: true},
+		{name: "APlanAheadRecordWithNoParkMarkDeclaresNone", row: "Darn-Write", planAhead: &loomshed.PlanAheadRecord{Verdict: loomshed.AheadVerdictAhead}},
+		{name: "AnInteractiveProposalOfTheCurrentSessionWithNoApprovalDeclaresAWait", row: loomshed.NameRaddleWrite, raddle: &passing, want: true},
+		{name: "AnApprovalFileEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &passing, approvalFile: true},
+		{name: "ARecordedApprovalEndsTheWait", row: loomshed.NameRaddleWrite, raddle: &approved},
+		{name: "APerchProposalDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &perch},
+		{name: "AProposalOfAnEarlierSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &earlierSession},
+		{name: "ARaddleStateCountsOnlyAtRaddleWrite", row: "Darn-Write", raddle: &passing},
+		{name: "AnInteractiveStateWithNoSessionDeclaresNone", row: loomshed.NameRaddleWrite, raddle: &noSession},
+		{name: "NoRecordsDeclareNone", row: loomshed.NameRaddleWrite},
+		{name: "AnAbsentTaskWorktreeDeclaresNone", row: "Darn-Write", otherSlug: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := noticeTaskWorktree(t, slug)
+			taskLocation, err := taskWorktreeLocator(prime, slug)()
+			if err != nil {
+				t.Fatalf("locate the task worktree: %v", err)
+			}
+			if tt.planAhead != nil {
+				record := *tt.planAhead
+				err := loomshed.UpdatePlanAhead(loomengine.PlanAheadRecordPath(taskLocation), loomengine.PlanAheadRecordLockPath(taskLocation),
+					func(loomshed.PlanAheadRecord, bool) (loomshed.PlanAheadRecord, error) { return record, nil })
+				if err != nil {
+					t.Fatalf("write the plan-ahead record: %v", err)
+				}
+			}
+			if tt.raddle != nil {
+				written := *tt.raddle
+				_, err := loomshed.UpdateRaddleState(loomengine.RaddleStatePath(taskLocation), loomengine.RaddleStateLockPath(taskLocation),
+					func(current *loomshed.RaddleState) { *current = written })
+				if err != nil {
+					t.Fatalf("write the raddle state: %v", err)
+				}
+			}
+			if tt.approvalFile {
+				writeRecord(t, loomengine.RaddleApproval(taskLocation), "")
+			}
+			asked := slug
+			if tt.otherSlug {
+				asked = "run-gone"
+			}
+			got, err := DeclaredWait(prime, asked, tt.row)
+			if err != nil {
+				t.Fatalf("DeclaredWait(%s, %s) = %v; want nil error", asked, tt.row, err)
+			}
+			if got != tt.want {
+				t.Errorf("DeclaredWait(%s, %s) = %v; want %v", asked, tt.row, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestVerifyRunning(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const slug = "run-a"
+	started := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	marker := func(pid int, state string) string {
+		return fmt.Sprintf("site: verify\nattempt: 1\ncommand: lym gate test\nstarted: %s\npid: %d\nstate: %s\n", started.Format(time.RFC3339), pid, state)
+	}
+
+	tests := []struct {
+		name string
+		// marker is the verify marker written, none when empty.
+		marker string
+		// absent asks about a run whose task worktree is absent.
+		absent      bool
+		wantRunning bool
+	}{
+		{name: "AnAbsentTaskWorktreeIsNoneRunning", absent: true},
+		{name: "ARunningMarkerReadsItsStartAndPID", marker: marker(os.Getpid(), "running"), wantRunning: true},
+		{name: "AMarkerWaitingForASlotIsNoneRunning", marker: marker(os.Getpid(), "waiting")},
+		{name: "AMarkerHeldByAPauseIsNoneRunning", marker: marker(os.Getpid(), "paused")},
+		{name: "AMarkerWhoseProcessIsGoneIsNoneRunning", marker: marker(1<<30, "running")},
+		{name: "NoMarkerIsNoneRunning"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			prime := noticeTaskWorktree(t, slug)
+			taskLocation, err := taskWorktreeLocator(prime, slug)()
+			if err != nil {
+				t.Fatalf("locate the task worktree: %v", err)
+			}
+			if tt.marker != "" {
+				writeRecord(t, verifytree.NewPaths(taskLocation.WorktreePath(), verifytree.Dir(taskLocation.AnchorPath())).Marker, tt.marker)
+			}
+			asked := slug
+			if tt.absent {
+				asked = "run-gone"
+			}
+			got, running, err := VerifyRunning(prime, asked)
+			if err != nil {
+				t.Fatalf("VerifyRunning() = %v; want nil error", err)
+			}
+			var want dobbyengine.VerifyReading
+			if tt.wantRunning {
+				want = dobbyengine.VerifyReading{Started: started, PID: os.Getpid()}
+			}
+			if running != tt.wantRunning || !got.Started.Equal(want.Started) || got.PID != want.PID {
+				t.Errorf("VerifyRunning() = %+v, %v; want %+v, %v", got, running, want, tt.wantRunning)
+			}
+		})
+	}
 }
 
 // writeProgressRecord writes the plan-ahead record of the task worktree at taskLocation with the modification time at.
@@ -194,6 +341,9 @@ func TestReadNoticeChild(t *testing.T) {
 			if err := os.Chtimes(statusPath, statusWritten, statusWritten); err != nil {
 				t.Fatal(err)
 			}
+			if err := shedrun.WriteChildRecipe(prime, slug, "darn"); err != nil {
+				t.Fatal(err)
+			}
 			if tt.memory != nil {
 				scratchDir := shedrun.ScratchDir(prime, slug)
 				if err := os.MkdirAll(scratchDir, 0o755); err != nil {
@@ -211,6 +361,9 @@ func TestReadNoticeChild(t *testing.T) {
 			}
 			if child.State != "running" || child.CurrentProducer != "Plan-Write" || child.Error != "waits on the plan" || child.HistoryLen != 2 {
 				t.Errorf("readNoticeChild() = %+v; want the status file's state, producer, error and history length", child)
+			}
+			if child.Recipe != "darn" {
+				t.Errorf("readNoticeChild() Recipe = %q; want the recorded child recipe \"darn\"", child.Recipe)
 			}
 			if child.LastRepeats != tt.repeats {
 				t.Errorf("readNoticeChild() LastRepeats = %d; want %d", child.LastRepeats, tt.repeats)

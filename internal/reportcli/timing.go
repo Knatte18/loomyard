@@ -71,23 +71,7 @@ Example:
 			if err != nil {
 				return fail(err)
 			}
-			geometry, err := PrimeGeometry(location)
-			if err != nil {
-				return fail(err)
-			}
-			if options.Live, err = livePairs(location); err != nil {
-				return fail(err)
-			}
-			sources, err := reportengine.Open(geometry)
-			if err != nil {
-				return fail(err)
-			}
-			pause, err := hubgeom.PauseGeometry(location)
-			if err != nil {
-				return fail(err)
-			}
-			options.Sleeps, options.SleepNote = machineSleeps(ctx, pause.RecordPath, time.Now().UTC())
-			report, err := reportengine.ComputeTiming(sources, options)
+			report, err := ComputeTiming(ctx, location, options)
 			if err != nil {
 				return fail(err)
 			}
@@ -135,6 +119,29 @@ func parseTimingOptions(since, by, format string, now time.Time) (reportengine.T
 		return reportengine.TimingOptions{}, fmt.Errorf("report: --format %q is not a report form: expected %s or %s", format, formatJSON, formatMarkdown)
 	}
 	return options, nil
+}
+
+// ComputeTiming computes the timing report of the hub whose prime is location, over the window and buckets options name.
+// It fills options' live pairs and machine sleeps itself:
+// the sleeps come from the systemd journal, or from the hub's recorded pauses when the journal cannot be read.
+func ComputeTiming(ctx context.Context, location *lymcwd.Location, options reportengine.TimingOptions) (reportengine.TimingReport, error) {
+	geometry, err := PrimeGeometry(location)
+	if err != nil {
+		return reportengine.TimingReport{}, err
+	}
+	if options.Live, err = livePairs(location); err != nil {
+		return reportengine.TimingReport{}, err
+	}
+	sources, err := reportengine.Open(geometry)
+	if err != nil {
+		return reportengine.TimingReport{}, err
+	}
+	pause, err := hubgeom.PauseGeometry(location)
+	if err != nil {
+		return reportengine.TimingReport{}, err
+	}
+	options.Sleeps, options.SleepNote = machineSleeps(ctx, pause.RecordPath, time.Now().UTC())
+	return reportengine.ComputeTiming(sources, options)
 }
 
 // livePairs returns the slugs whose pair is live: the base names of the hub's code worktrees other than the main one.

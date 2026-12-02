@@ -1,8 +1,9 @@
 // severe.go implements what reaches the operator of a run the dobby drives under autonomy.
 // It posts each halt the settlement table makes severe to the hub's Slack program.
 // It chases the orch about a stall it leaves unsettled past beam.halt_chase_min.
-// It also chases an arbiter attempt left without a driver once the driver start grace has passed.
-// Under full autonomy it also posts such a stall as severe.
+// It also chases an arbiter attempt left without a driver once the driver start grace has passed,
+// and a gate hold or a verify past its budget on the tick it passes it.
+// Under full autonomy it also posts such a stall as severe; an idle or row-overrun stall is chased and never posted.
 // A batten run halted at one of its own rows gets its posts and chases as a running run's child does.
 // It also warns the orch once per episode when autonomy is on and nothing lym posts can reach the operator on Slack.
 
@@ -27,6 +28,13 @@ const chasePrefix = "[dobby chase]"
 // severeHaltPrefix opens every severe post; the Slack relay mentions the operator on a post that opens with it.
 const severeHaltPrefix = "[operator] severe halt"
 
+// The ways forward the chase lines of a running child's stalls name.
+const (
+	idleWayForward    = "ask the idle agent for its state through creel, and hold the run with `lym tender pause --hold` when it does not move"
+	gateWayForward    = "read the processes the gate holds, end the one that hangs, and hold the run with `lym tender pause --hold` when it does not move"
+	overrunWayForward = "read the run's agents, nudge the one at work through creel, and hold the run with `lym tender pause --hold` when it does not move"
+)
+
 // The kinds of stall the dobby chases.
 const (
 	// stallKindHalt is a halt handed back to the orch, `settle: orch`, that still stands.
@@ -39,6 +47,15 @@ const (
 	stallKindArbiter = "arbiter"
 	// stallKindUnsettled is a halt with no settle stamp, with no driver and no arbiter at work.
 	stallKindUnsettled = "unsettled"
+	// stallKindIdle is a running child whose agents all stand idle past the quiet window.
+	// Its driver is alive and no wait is live or declared.
+	stallKindIdle = "idle"
+	// stallKindGate is a gate hold of a running run past its bound.
+	stallKindGate = "gate"
+	// stallKindVerify is a verify of a running run's tree that runs past beam.gate_hold_min.
+	stallKindVerify = "verify"
+	// stallKindOverrun is a running child that stands at one row past the row's bound, in no declared wait.
+	stallKindOverrun = "overrun"
 )
 
 // ErrNoOrchStrand is what the Orch seam returns when no orch strand is recorded to receive a line.
@@ -108,6 +125,21 @@ type SevereDeps struct {
 	// BattenHalt reads the halt facts of the batten run slug's own stop at one of its rows, from its stop record.
 	// A nil BattenHalt reads no batten run's own stop, so none is posted or chased.
 	BattenHalt func(slug string) (HaltReading, error)
+	// AwaitRows are the rows at which a running child waits on something other than its agents.
+	// A child at one of them stands in a declared wait.
+	AwaitRows []string
+	// DeclaredWait reports whether the records of the run slug declare a wait of its child running at row.
+	// A nil DeclaredWait reads none.
+	DeclaredWait func(slug, row string) (bool, error)
+	// VerifyMarker reads the verify the task worktree of the run slug runs; running is false while none runs its command.
+	// A nil VerifyMarker reads no verify stall.
+	VerifyMarker func(slug string) (verify VerifyReading, running bool, err error)
+	// TimingMedians computes the median per-run time of each phase of each recipe over the landed runs since since.
+	// A nil TimingMedians or RowPhase bounds every row at the row-overrun fallback.
+	// The dobby's stop cancels ctx.
+	TimingMedians func(ctx context.Context, since time.Time) (map[string]map[string]PhaseMedianReading, error)
+	// RowPhase returns the phase holding row in a run of recipe, and whether any does.
+	RowPhase func(recipe, row string) (string, bool)
 }
 
 // SevereState is the dobby's memory of what it posted and chased about one run, and of the pauses over it.
@@ -116,8 +148,11 @@ type SevereDeps struct {
 type SevereState struct {
 	// Posts are the severe posts whose end event has not come, which the wait reminders remind of.
 	Posts []SeverePost `json:"posts,omitempty"`
-	// Stalls are the stalls the run stands in: at most one of its own, and each open question.
+	// Stalls are the stalls the run stands in: at most one of its stop or driver, each open question,
+	// and those of a running child's agents, gate holds, verify and row.
 	Stalls []StallState `json:"stalls,omitempty"`
+	// Row is the row the running child stood at when first seen there, zero while the child is not running.
+	Row RowSight `json:"row,omitzero"`
 	// HeldAt is when a pause first covered the run, zero while none is seen to cover it.
 	HeldAt time.Time `json:"held_at,omitzero"`
 	// LiftedAt is when the last pause over the run was lifted, zero before any was.
@@ -137,21 +172,31 @@ type SeverePost struct {
 // It is a halt handed to the orch or a dead driver past its cap.
 // It is an agent's open question or an arbiter attempt left without a driver.
 // It is also a halt with no settle stamp that nothing works to settle.
+// A running child's stall is its agents idle, a gate hold or a verify past its budget, or a row past its bound.
 type StallState struct {
 	// Key names the stall.
 	// A halt stall takes the halt's key.
 	// A dead driver's is `driver-<row>-<unix seconds>` and a question's is `question-<id>`.
 	// An arbiter stall's is `arbiter-<row>-<attempt number>`.
 	// An unsettled halt's is `unsettled-<row>-<history length>-<repeats>`.
+	// An idle stall's is `idle-<row>-<unix seconds of the newest activity>`.
+	// A gate stall's is `gate-<holder pid>|<start unix nanoseconds>`.
+	// A verify stall's is `verify-<pid>-<start unix seconds>`.
+	// A row-overrun stall's is `overrun-<row>-<history length>`.
 	Key string `json:"key"`
-	// Kind is the stall's kind: a halt, a driver, a question, an arbiter or an unsettled halt.
+	// Kind is the stall's kind.
+	// It is a halt, a driver, a question, an arbiter, an unsettled halt, an idle child, a gate, a verify or an overrun.
 	Kind string `json:"kind"`
 	// Row is the row the stop stood at when the stall opened.
 	Row string `json:"row"`
 	// Since is when the stall began.
 	// That is the halt's status write, the first reading of the driver dead past its cap or the question's send time.
-	// An arbiter or unsettled-halt stall begins at its first reading with nothing at work to settle its stop.
+	// An arbiter, unsettled-halt, idle or row-overrun stall begins at its first reading.
+	// A gate or verify stall begins at the start of its hold or verify.
 	Since time.Time `json:"since"`
+	// detail is what the chase line of an idle, gate, verify or row-overrun stall names.
+	// It is read anew on each tick and never kept.
+	detail string
 	// StatusModified is the child status's write time when a driver stall opened.
 	// A later write means a revived driver wrote it.
 	StatusModified time.Time `json:"status_modified,omitzero"`
@@ -197,7 +242,8 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 		return
 	}
 	d.severeFailures.Recover("|config", "dobbyengine: the beam config loads again for the severe posts")
-	chaseAfter := time.Duration(config.HaltChaseMin) * time.Minute
+	tick := stallTick{config: config, sleeps: current.Sleeps, medians: current.TimingMedians}
+	tick.holds, tick.holdsRead = d.readStallHolds(config)
 	var autonomous []string
 	// mayBeOn is true while any listed run, driven or not, has autonomy on or a level that does not read.
 	mayBeOn := false
@@ -222,7 +268,7 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 			next = SevereState{}
 			if level.On() {
 				autonomous = append(autonomous, run.Slug)
-				next = d.severeRun(ctx, now, run, level, recorded, chaseAfter, current.Sleeps)
+				next = d.severeRun(ctx, now, run, level, recorded, tick)
 			}
 		}
 		if !sameSevere(recorded, next) {
@@ -234,13 +280,16 @@ func (d *daemon) severeHalts(ctx context.Context, now time.Time) {
 
 // severeRun returns the memory of run after this tick's severe post, chases and stall posts, given recorded.
 // A halt whose verdict is operator is posted at once.
-// A stall is chased once it has stood chaseAfter, an arbiter stall once it has stood driverStartGrace.
-// Under full autonomy it is posted as severe once the chase has stood chaseAfter.
-// An arbiter or unsettled-halt stall counts awake time, net of sleeps, the machine sleeps the state record holds.
+// A stall is chased once it has stood beam.halt_chase_min, an arbiter stall once it has stood driverStartGrace,
+// and a gate or verify stall on the tick it opens.
+// Under full autonomy a stall that is not slowness alone is posted as severe.
+// The post comes once the chase has stood beam.halt_chase_min.
+// Every stall but a halt, driver or question stall counts awake time, net of the machine sleeps the state record holds.
 // A post stays in the memory until its end event: the run leaving the halt, or the stall ending or being held.
 // A stop, a pause record or a liveness that does not read keeps the recorded memory.
-func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded SevereState, chaseAfter time.Duration, sleeps []pauserecord.Interval) SevereState {
+func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, level AutonomyLevel, recorded SevereState, tick stallTick) SevereState {
 	slug := run.Slug
+	chaseAfter := time.Duration(tick.config.HaltChaseMin) * time.Minute
 	stop, ok := d.readSevereStop(slug, run)
 	if !ok {
 		return recorded
@@ -260,6 +309,8 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 	var next SevereState
 	// unasked is true while the open questions do not read, and no question is then chased.
 	unasked := false
+	// unreadKinds are the stall kinds whose read failed this tick, and none of their stalls is chased.
+	var unreadKinds []string
 	if pause.Covered {
 		next = holdSevere(recorded, now)
 	} else {
@@ -277,6 +328,11 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 		var questions []StallState
 		questions, unasked = d.readQuestionStalls(ctx, now, slug, child, recorded.Stalls, next.LiftedAt)
 		next.Stalls = append(next.Stalls, questions...)
+		if child.State == childStateRunning && !stop.battenRun {
+			var running []StallState
+			running, next.Row, unreadKinds = d.readRunningStalls(ctx, now, run, child, pause.Intervals, recorded, tick, next.LiftedAt)
+			next.Stalls = append(next.Stalls, running...)
+		}
 	}
 
 	next.Posts = openPosts(recorded.Posts, next.Stalls, haltKey)
@@ -291,15 +347,19 @@ func (d *daemon) severeRun(ctx context.Context, now time.Time, run RunView, leve
 		if unasked && next.Stalls[i].Kind == stallKindQuestion {
 			continue
 		}
-		d.chaseStall(ctx, now, slug, level, child, &next.Stalls[i], &next.Posts, chaseAfter, sleeps)
+		if slices.Contains(unreadKinds, next.Stalls[i].Kind) {
+			continue
+		}
+		d.chaseStall(ctx, now, slug, level, child, &next.Stalls[i], &next.Posts, chaseAfter, tick.sleeps)
 	}
 	return next
 }
 
 // holdSevere returns memory with the run and every stall held since now, unless held already.
 // The held stalls' posts are left out, so their reminders stop.
+// The row sight is kept, since the row clock leaves paused intervals out.
 func holdSevere(memory SevereState, now time.Time) SevereState {
-	held := SevereState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt}
+	held := SevereState{HeldAt: memory.HeldAt, LiftedAt: memory.LiftedAt, Row: memory.Row}
 	if held.HeldAt.IsZero() {
 		held.HeldAt = now
 	}
@@ -443,10 +503,11 @@ func (d *daemon) readQuestionStalls(ctx context.Context, now time.Time, slug str
 }
 
 // chaseStall sends stall its chase line once it has stood chaseAfter.
-// An arbiter stall is chased once it has stood driverStartGrace.
+// An arbiter stall is chased once it has stood driverStartGrace, and a gate or verify stall at once.
 // Under full autonomy a chase that finds no orch strand counts as sent, so the post still follows.
 // Under full autonomy it posts the stall as severe once the chase has stood chaseAfter more.
-// An arbiter or unsettled-halt stall counts awake time net of sleeps, and any other wall time.
+// An idle or row-overrun stall, being slowness alone, is never posted.
+// A halt, driver or question stall counts wall time, and any other awake time net of sleeps.
 // It appends that post to posts.
 // The line of a post made while the orch's slack button is off or unreadable goes to the orch too.
 // The relay drops the post while the button is off.
@@ -473,7 +534,7 @@ func (d *daemon) chaseStall(ctx context.Context, now time.Time, slug string, lev
 		return
 	}
 	if stall.PostedAt.IsZero() {
-		if level != AutonomyFull || stood(stall.ChasedAt) < chaseAfter {
+		if level != AutonomyFull || slowKind(stall.Kind) || stood(stall.ChasedAt) < chaseAfter {
 			return
 		}
 		if err := seams.Slack(ctx, stallPostLine(now, slug, child, *stall)); err != nil {
@@ -523,6 +584,15 @@ func (d *daemon) chaseLine(now time.Time, slug string, child ChildReading, stall
 	case stallKindArbiter:
 		return fmt.Sprintf("%s %s %s: %s at %s with its arbiter missing for %d minutes, no driver holding the run and no arbiter strand live; way forward: settle the stop yourself as a hand-back of the arbiter",
 			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
+	case stallKindIdle:
+		return fmt.Sprintf("%s %s %s: running at %s with every agent idle since %s, its driver alive and no wait recorded; way forward: %s",
+			chasePrefix, slug, stall.Key, stall.Row, stall.detail, idleWayForward)
+	case stallKindGate:
+		return fmt.Sprintf("%s %s %s: %s; way forward: %s", chasePrefix, slug, stall.Key, stall.detail, gateWayForward)
+	case stallKindVerify:
+		return fmt.Sprintf("%s %s %s: running at %s, %s; way forward: %s", chasePrefix, slug, stall.Key, stall.Row, stall.detail, gateWayForward)
+	case stallKindOverrun:
+		return fmt.Sprintf("%s %s %s: running at %s %s; way forward: %s", chasePrefix, slug, stall.Key, stall.Row, stall.detail, overrunWayForward)
 	case stallKindUnsettled:
 		line = fmt.Sprintf("%s %s %s: %s at %s for %d minutes with no settle stamp, no driver holding the run and no arbiter strand live; way forward: settle the halt",
 			chasePrefix, slug, stall.Key, child.State, stall.Row, minutes)
@@ -576,6 +646,10 @@ func stallPostLine(now time.Time, slug string, child ChildReading, stall StallSt
 		what = fmt.Sprintf("%s at %s with its arbiter missing", child.State, stall.Row)
 	case stallKindUnsettled:
 		what = fmt.Sprintf("%s at %s with no settle stamp", child.State, stall.Row)
+	case stallKindGate:
+		what = fmt.Sprintf("a gate slot held at %s past its bound", stall.Row)
+	case stallKindVerify:
+		what = fmt.Sprintf("the verify at %s running past %s", stall.Row, keyName(gateHoldMinKey))
 	}
 	return fmt.Sprintf("%s %s %s: %s for %d minutes; nothing settled it since its chase fell due at %s; way forward: reply here with how to settle it",
 		severeHaltPrefix, slug, stall.Key, what, int(now.Sub(stall.Since).Minutes()), stall.ChasedAt.UTC().Format(time.RFC3339))
@@ -665,11 +739,12 @@ func postedKey(posts []SeverePost, key string) bool {
 	return slices.ContainsFunc(posts, func(post SeverePost) bool { return post.Key == key })
 }
 
-// sameSevere reports whether two memories hold the same posts, stalls and pause times.
+// sameSevere reports whether two memories hold the same posts, stalls, row sight and pause times.
 func sameSevere(a, b SevereState) bool {
 	samePosts := slices.EqualFunc(a.Posts, b.Posts, func(x, y SeverePost) bool { return x.Key == y.Key && x.At.Equal(y.At) })
 	samePause := a.HeldAt.Equal(b.HeldAt) && a.LiftedAt.Equal(b.LiftedAt)
-	return samePosts && samePause && slices.EqualFunc(a.Stalls, b.Stalls, sameStall)
+	sameRow := a.Row.Row == b.Row.Row && a.Row.HistoryLen == b.Row.HistoryLen && a.Row.Since.Equal(b.Row.Since)
+	return samePosts && samePause && sameRow && slices.EqualFunc(a.Stalls, b.Stalls, sameStall)
 }
 
 // sameStall reports whether two stalls hold the same facts, comparing times as instants.

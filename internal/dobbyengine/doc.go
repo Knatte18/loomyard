@@ -254,6 +254,34 @@
 //   - An unsettled-halt stall is a halted stop with no settle stamp, no driver holding its lock and no live arbiter strand.
 //     It is chased once it has stood `beam.halt_chase_min` of awake time; no declared wait holds a halt off.
 //   - Under full autonomy either is posted as severe once its chase has stood `beam.halt_chase_min` of awake time.
+//   - A running run stands in a declared wait while it is parked, or while its child runs at a row of WaitReminders.Rows
+//     or Severe.AwaitRows, or at a row whose task worktree's records Severe.DeclaredWait reads as a wait:
+//     the plan-ahead record's park mark, or a raddle split proposal waiting on the operator's approval.
+//     A declared wait holds the idle and row-overrun stalls off, and no halt.
+//   - An idle stall opens on the probe tick the quiet run notice's condition holds for the run,
+//     every agent idle for the quiet window with its driver alive and no wait live, in no declared wait.
+//     It is chased `beam.halt_chase_min` of awake time after it opens; a zero quiet window opens none.
+//   - A gate stall is a hold of the run past the gate-hold notice's bound,
+//     and a verify stall a verify of the run's task worktree, read through Severe.VerifyMarker,
+//     running past `beam.gate_hold_min` of awake time since it started.
+//     Each is chased on the probe tick it opens.
+//     A `beam.gate_hold_factor` of 0 opens no gate stall and leaves the verify stall on.
+//   - A row-overrun stall is a running child standing at one row and history length past the row's bound,
+//     less machine sleeps and pauses, in no declared wait;
+//     it is chased `beam.halt_chase_min` of awake time after it opens.
+//     The bound is three times the median per-run time of the phase holding the row,
+//     over the landed runs of the run's recipe in the last 30 days, and never under 60 minutes.
+//     A phase with fewer than 5 such runs, a recipe with no phases and a row no phase holds take 180 minutes.
+//     The medians come through Severe.TimingMedians and Severe.RowPhase.
+//     State.TimingMedians keeps them with their time.
+//     They are computed again once 6 hours old, and only while a row has stood 60 minutes;
+//     a failed computation keeps the earlier ones.
+//   - A failed read of a declared wait, of the quiet notice's inputs, of the gate holders or a hold's task worktree,
+//     or of the verify marker keeps the recorded stalls of the kinds it decides.
+//     No stall of those kinds is chased on that tick.
+//   - Under full autonomy a gate or verify stall is posted as severe.
+//     The post follows its chase by `beam.halt_chase_min` of awake time.
+//     An idle or row-overrun stall is never posted.
 //   - A pause covering the run, the orch's hold among them, holds each stall: it is neither chased nor posted.
 //     One not yet chased, or first read after the lift and begun before it, counts its interval from the lift.
 //     One already chased stays held, so a stall gets one chase and at most one severe post.
@@ -360,6 +388,10 @@
 //     A tree or marker scan that fails still sends the notice, naming the tree as unreadable.
 //   - The noticed holds are kept in State.Watches, so a re-exec sends no second line, and a failed post is retried.
 //     A new hold, by another process or with another start, is noticed again.
+//   - The stall chase runs earlier in the tick.
+//     So under `beam.autonomy` true or full, a hold whose gate stall's chase was sent gets no notice.
+//     One hold sends one line.
+//     While a pause holds that chase or its send fails, the notice goes.
 //   - The step only reads: it ends no process and frees no slot.
 //
 // The board tidy:

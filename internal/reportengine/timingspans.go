@@ -142,8 +142,8 @@ func rowFamily(name string) string {
 	return family
 }
 
-// childRowPhase returns the phase of a row of a recipe's run by name and whether the recipe's phase table names it.
-func childRowPhase(recipe, producer string) (string, bool) {
+// RowPhase returns the phase of a row of a recipe's run by name and whether the recipe's phase table names it.
+func RowPhase(recipe, producer string) (string, bool) {
 	table := recipePhaseTables[recipe]
 	if phase, ok := table.exact[producer]; ok {
 		return phase, true
@@ -255,7 +255,7 @@ func mergeRows(row RunRow) ([]timedRow, []Finding) {
 func phaseOf(recipe string, rows []timedRow, index int) (string, bool) {
 	row := rows[index]
 	if !row.batten {
-		if phase, ok := childRowPhase(recipe, row.producer); ok {
+		if phase, ok := RowPhase(recipe, row.producer); ok {
 			return phase, true
 		}
 		return PhaseOther, false
@@ -267,7 +267,7 @@ func phaseOf(recipe string, rows []timedRow, index int) (string, bool) {
 			return PhasePaused, true
 		}
 		if ok && change.Producer != "" {
-			if phase, known := childRowPhase(recipe, change.Producer); known {
+			if phase, known := RowPhase(recipe, change.Producer); known {
 				return phase, true
 			}
 		}
@@ -275,7 +275,7 @@ func phaseOf(recipe string, rows []timedRow, index int) (string, bool) {
 			if rows[i].batten {
 				continue
 			}
-			if phase, known := childRowPhase(recipe, rows[i].producer); known {
+			if phase, known := RowPhase(recipe, rows[i].producer); known {
 				return phase, true
 			}
 		}
@@ -358,7 +358,7 @@ func timeRun(row RunRow, opts TimingOptions, snapshot time.Time) (TimingRun, []F
 	}
 
 	if row.inFlight && snapshot.After(latest) {
-		phase, known := childRowPhase(row.Recipe, row.currentProducer)
+		phase, known := RowPhase(row.Recipe, row.currentProducer)
 		if standsPaused(rows) {
 			phase, known = PhasePaused, true
 		}

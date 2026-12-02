@@ -155,21 +155,27 @@ func (d *daemon) settlingLive(ctx context.Context, slug string, stop severeStop)
 }
 
 // stallElapsed returns the time from from to now a stall of kind counts toward its chase and its severe post:
-// awake time net of the machine sleeps in sleeps for an arbiter or unsettled-halt stall, and wall time for any other.
+// wall time for a halt, driver or question stall, and awake time net of the machine sleeps in sleeps for any other.
 func stallElapsed(kind string, from, now time.Time, sleeps []pauserecord.Interval) time.Duration {
-	if kind == stallKindArbiter || kind == stallKindUnsettled {
-		return pauserecord.AwakeSince(from, now, sleeps)
+	switch kind {
+	case stallKindHalt, stallKindDriver, stallKindQuestion:
+		return now.Sub(from)
 	}
-	return now.Sub(from)
+	return pauserecord.AwakeSince(from, now, sleeps)
 }
 
 // chaseDue returns how long a stall of kind stands before its chase.
-// An arbiter stall waits driverStartGrace; any other waits chaseAfter.
+// An arbiter stall waits driverStartGrace.
+// A gate or verify stall waits nothing past the bound that opened it.
+// Any other stall waits chaseAfter.
 // The grace is the gap between an arbiter's spawn and its strand's record.
 // The strand may not yet read live in it.
 func chaseDue(kind string, chaseAfter time.Duration) time.Duration {
-	if kind == stallKindArbiter {
+	switch kind {
+	case stallKindArbiter:
 		return driverStartGrace
+	case stallKindGate, stallKindVerify:
+		return 0
 	}
 	return chaseAfter
 }

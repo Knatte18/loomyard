@@ -81,6 +81,8 @@ type ChildReading struct {
 	LastRepeats   int
 	// Modified is the modification time of the child's status file.
 	Modified time.Time
+	// Recipe is the recipe the child's run was seeded with, empty when its record does not read.
+	Recipe string
 	// PairDir is the task worktree's directory, which every path in a notice is rendered relative to.
 	PairDir string
 	// RespawnCap is the respawn count batten stopped at, zero while the child is not capped.
@@ -179,12 +181,14 @@ type activityStamp struct {
 // runNotices runs the run notices of every listed run in the running state with no cancel under way that is not parked.
 // A cancel under way is an unfinished cancel intent, or a cancel lock another process holds.
 // A parked run has no driver at work by design, so it is never noticed as a dead driver here.
-// It runs on a probe tick only.
+// It runs on a probe tick only, and keeps for the stall chase of the same tick each run found quiet.
 // A failure is logged once per episode and never fails the tick.
 func (d *daemon) runNotices(ctx context.Context, now time.Time) {
 	if d.deps.RunNotices.ReadChild == nil || !d.probeDue {
 		return
 	}
+	d.quietRuns = map[string]time.Time{}
+	d.unreadQuiet = map[string]bool{}
 	current, _, err := ReadState(d.geom.StatePath)
 	if err != nil {
 		d.noticeFailures.Fail("state", "dobbyengine: the state record is unreadable; no run notice this tick", "error", err)
@@ -214,6 +218,7 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	child, found, err := seams.ReadChild(slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|child", "dobbyengine: the child is unreadable; no run notice", "slug", slug, "error", err)
+		d.unreadQuiet[slug] = true
 		return
 	}
 	d.noticeFailures.Recover(slug+"|child", "dobbyengine: the child reads again for the run notices", "slug", slug)
@@ -232,6 +237,9 @@ func (d *daemon) runNotice(ctx context.Context, now time.Time, slug string, memo
 	markerPath := seams.MarkerPath(slug)
 	old := readNoticeKeys(markerPath)
 	finding, activity := d.noticeCondition(ctx, now, slug, child, memory, sleeps)
+	if finding.condition == conditionQuiet {
+		d.quietRuns[slug] = time.Unix(0, finding.stamp)
+	}
 	kept := keepEpisode(old, child.State, memory.Since.UnixNano(), activity)
 	defer func() {
 		saveNoticeKeys(markerPath, slug, kept, old)
@@ -269,6 +277,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 	pause, err := seams.Pause(slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|pause", "dobbyengine: the pause record is unreadable; no run notice", "slug", slug, "error", err)
+		d.unreadQuiet[slug] = true
 		return noticeFinding{}, activityStamp{}
 	}
 	d.noticeFailures.Recover(slug+"|pause", "dobbyengine: the pause record reads again for the run notices", "slug", slug)
@@ -279,6 +288,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 	alive, err := seams.DriverAlive(ctx, slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|driver", "dobbyengine: the child's driver liveness is unreadable; no run notice", "slug", slug, "error", err)
+		d.unreadQuiet[slug] = true
 		return noticeFinding{}, activityStamp{}
 	}
 	d.noticeFailures.Recover(slug+"|driver", "dobbyengine: the child's driver liveness reads again", "slug", slug)
@@ -295,6 +305,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 	runs, waitLive, err := seams.Agents(ctx, slug)
 	if err != nil {
 		d.noticeFailures.Fail(slug+"|agents", "dobbyengine: the child's agent activity is unreadable; no activity notice", "slug", slug, "error", err)
+		d.unreadQuiet[slug] = true
 		return noticeFinding{}, activityStamp{}
 	}
 	d.noticeFailures.Recover(slug+"|agents", "dobbyengine: the child's agent activity reads again", "slug", slug)
@@ -303,6 +314,7 @@ func (d *daemon) noticeCondition(ctx context.Context, now time.Time, slug string
 		newestEnd, err = seams.NewestAgentEnd(ctx, slug)
 		if err != nil {
 			d.noticeFailures.Fail(slug+"|agent-end", "dobbyengine: the child's ended agent runs are unreadable; no activity notice", "slug", slug, "error", err)
+			d.unreadQuiet[slug] = true
 			return noticeFinding{}, activityStamp{}
 		}
 		d.noticeFailures.Recover(slug+"|agent-end", "dobbyengine: the child's ended agent runs read again", "slug", slug)

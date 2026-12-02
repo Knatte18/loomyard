@@ -1,5 +1,7 @@
 // gatehold.go implements the gate-hold notice.
-// On a probe tick it reads the held gate slots and posts one line for each hold of a driven run that is past its bound.
+// On a probe tick it reads the held gate slots.
+// It posts one line for each hold of a driven run that is past its bound.
+// A hold whose chase line the stall chase already sent gets no line.
 // The line names the holder's process tree and the marked processes outside it.
 
 package dobbyengine
@@ -58,6 +60,8 @@ type GateHoldDeps struct {
 
 // gateHolds notices each hold of a listed run that is past its bound, once per hold, on a probe tick.
 // The bound runs on awake time, and the keys of the holds noticed are kept in the run's watch memory.
+// A hold whose gate stall the run's severe memory holds as chased gets no notice and counts as noticed.
+// So one hold sends one line, and the stall chase runs earlier in the tick.
 // A failed read or post is logged once per episode and tried again on the next probe tick.
 func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 	seams := d.deps.GateHolds
@@ -86,16 +90,7 @@ func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 	}
 	d.gateHoldReads.Recover("state", "dobbyengine: the state record reads again for the gate-hold check")
 
-	// One process may hold several slots, which are one hold.
-	holds := map[string][]GateHolder{}
-	byPID := map[int][]GateHolder{}
-	for _, holder := range holders {
-		byPID[holder.PID] = append(byPID[holder.PID], holder)
-	}
-	for _, hold := range byPID {
-		holds[gateHoldKey(hold)] = hold
-	}
-
+	holds := holdsByKey(holders)
 	for _, run := range d.listedRuns {
 		worktree, err := seams.TaskWorktree(run.Slug)
 		if err != nil {
@@ -112,6 +107,10 @@ func (d *daemon) gateHolds(ctx context.Context, now time.Time) {
 			}
 			bound := gateHoldBound(cfg, hold)
 			if pauserecord.AwakeSince(gateHoldStart(hold), now, record.Sleeps) < bound {
+				continue
+			}
+			if chasedHold(record.Runs[run.Slug].Severe, key) {
+				kept = append(kept, key)
 				continue
 			}
 			tree, marked := d.gateHoldProcesses(run.Slug, hold)
@@ -179,6 +178,26 @@ func (d *daemon) gateHoldProcesses(slug string, hold []GateHolder) (tree, marked
 	return tree, marked
 }
 
+// holdsByKey groups holders into holds by hold key: one process may hold several slots, which are one hold.
+func holdsByKey(holders []GateHolder) map[string][]GateHolder {
+	byPID := map[int][]GateHolder{}
+	for _, holder := range holders {
+		byPID[holder.PID] = append(byPID[holder.PID], holder)
+	}
+	holds := map[string][]GateHolder{}
+	for _, hold := range byPID {
+		holds[gateHoldKey(hold)] = hold
+	}
+	return holds
+}
+
+// chasedHold reports whether memory holds the gate stall of the hold whose key is holdKey with its chase sent.
+func chasedHold(memory SevereState, holdKey string) bool {
+	return slices.ContainsFunc(memory.Stalls, func(stall StallState) bool {
+		return stall.Kind == stallKindGate && stall.Key == gateStallKey(holdKey) && !stall.ChasedAt.IsZero()
+	})
+}
+
 // gateHoldStart returns the earliest acquire time among the slots of hold.
 func gateHoldStart(hold []GateHolder) time.Time {
 	start := hold[0].Started
@@ -223,11 +242,16 @@ func gateHoldMarker(hold []GateHolder) string {
 	return ""
 }
 
-// gateHoldLine renders the gate-hold notice of the run slug.
+// gateHoldLine renders the gate-hold notice of the run slug: the notice prefix, the slug and the hold's facts.
+func gateHoldLine(slug string, hold []GateHolder, bound time.Duration, tree []proc.ProcessSample, marked []proc.ProcessSample) string {
+	return fmt.Sprintf("%s %s: %s", runNoticePrefix, slug, gateHoldFacts(hold, bound, tree, marked))
+}
+
+// gateHoldFacts renders what a line about hold names: its slots, tier, site, start, bound and processes.
 // The tree argument is the holder's process tree, empty when it could not be read.
 // The marked argument is the processes outside that tree that carry the holder's marker.
 // Each process list is ordered by CPU time, most first, and cut at gateHoldProcessMax.
-func gateHoldLine(slug string, hold []GateHolder, bound time.Duration, tree []proc.ProcessSample, marked []proc.ProcessSample) string {
+func gateHoldFacts(hold []GateHolder, bound time.Duration, tree []proc.ProcessSample, marked []proc.ProcessSample) string {
 	slots := make([]int, len(hold))
 	for i, holder := range hold {
 		slots[i] = holder.Slot
@@ -239,8 +263,8 @@ func gateHoldLine(slug string, hold []GateHolder, bound time.Duration, tree []pr
 	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s: a gate slot is held past its bound: slots %s; tier %s; site %s; started %s; bound %s; holder pid %d",
-		runNoticePrefix, slug, strings.Join(slotNames, ","), cmp.Or(hold[0].Tier, "none"), hold[0].Site,
+	fmt.Fprintf(&b, "a gate slot is held past its bound: slots %s; tier %s; site %s; started %s; bound %s; holder pid %d",
+		strings.Join(slotNames, ","), cmp.Or(hold[0].Tier, "none"), hold[0].Site,
 		gateHoldStart(hold).UTC().Format(time.RFC3339), bound, hold[0].PID)
 	if len(tree) == 0 {
 		b.WriteString("; process tree unreadable")

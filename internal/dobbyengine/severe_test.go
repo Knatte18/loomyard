@@ -491,6 +491,9 @@ func TestSevereHalts_StallChase(t *testing.T) {
 			name: "AQuestionAskedUnderAPauseCountsTheIntervalFromTheLift",
 			setup: func(h *passHarness, f *noticeFake, s *severeFake) {
 				asked(h, f, s)
+				// The hour of pause leaves the idle agents past the quiet window.
+				// A zero quiet window keeps the idle stall out of the orch's lines.
+				h.d.deps.RunNotices.Quiet = 0
 				f.pause.Covered = true
 			},
 			act: func(h *passHarness, f *noticeFake, _ *severeFake) {
