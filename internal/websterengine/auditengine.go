@@ -36,7 +36,7 @@ func roleAuditEngine(engines AuditEngines, role Role, choice shuttleengine.Model
 	if name == "" {
 		name = engines.DefaultName()
 	}
-	const wayForward = "set %s in webster.yaml to an alias whose engine audits forks with lym config webster, then re-run the verb, or under the Webster row re-step the row"
+	const wayForward = "set %s in webster.yaml to an alias whose engine audits forks with lym config webster, then re-run the verb, or under the Weave row re-step the row"
 	engine, err := engines.Lookup(choice.Engine)
 	if err != nil {
 		return fmt.Errorf("webster: the %s role's engine %q is not held by this lym: %w; way forward: "+wayForward, role, name, err, keyName(string(role)))
@@ -83,14 +83,14 @@ func sessionAuditEngine(engines AuditEngines, session, recorded string) (AuditEn
 		if recorded == "" {
 			return nil, fmt.Errorf("webster: resolve the default engine for session %s, which records none: %w", session, err)
 		}
-		return nil, fmt.Errorf("webster: session %s ran under engine %q, which this lym does not hold: %w; way forward: re-run the verb, or under the Webster row re-step the row, with a lym whose engine set holds %q", session, recorded, err, recorded)
+		return nil, fmt.Errorf("webster: session %s ran under engine %q, which this lym does not hold: %w; way forward: re-run the verb, or under the Weave row re-step the row, with a lym whose engine set holds %q", session, recorded, err, recorded)
 	}
 	auditEngine, ok := engine.(AuditEngine)
 	if ok {
 		return auditEngine, nil
 	}
 	if recorded == "" {
-		return nil, fmt.Errorf("webster: session %s records no engine, and %s %q cannot audit forks, which webster needs; way forward: set %s in shuttle.yaml back to an engine with fork audit, then re-run the verb, or under the Webster row re-step the row", session, shuttleEngineKeyName(), engines.DefaultName(), shuttleEngineKeyName())
+		return nil, fmt.Errorf("webster: session %s records no engine, and %s %q cannot audit forks, which webster needs; way forward: set %s in shuttle.yaml back to an engine with fork audit, then re-run the verb, or under the Weave row re-step the row", session, shuttleEngineKeyName(), engines.DefaultName(), shuttleEngineKeyName())
 	}
 	return nil, fmt.Errorf("webster: internal error: session %s ran under engine %q, which cannot audit forks", session, recorded)
 }

@@ -108,7 +108,7 @@ func TestFinalizeDirtGuard(t *testing.T) {
 		c := &loomCLI{
 			location: loc,
 			routing: shedengine.Routing{Producers: []shedengine.ProducerDef{
-				{Name: "Plan-Bouncer", Segment: "Plan-Review", OnStuck: "Plan-Burler-Review", OnDone: "Webster"},
+				{Name: "Plan-Bouncer", Segment: "Plan-Review", OnStuck: "Plan-Burler-Review", OnDone: "Weave"},
 				{Name: "Plan-Burler-Review", Segment: "Plan-Review", OnStuck: "Plan-Bouncer", OnDone: "Plan-Bouncer"},
 			}},
 			parentCodeDirt: func() (string, []string, bool, error) { return dirtyCheckout, dirtyPaths, false, nil },

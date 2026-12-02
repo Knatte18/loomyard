@@ -30,7 +30,7 @@ const amendForms = "--entries <file>, --restore or --discard"
 
 // amendRows are the rows an amendment is admitted at while blocked:
 // Drift-Expect for Restore alone, the writer rows, Drift-Verify and Drift-Recheck.
-var amendRows = []string{expectRow, darnWriteRow, websterRow, verifyRow, recheckRow}
+var amendRows = []string{expectRow, darnWriteRow, weaveRow, verifyRow, recheckRow}
 
 // AmendRequest is one amendment the run's parent asks for.
 type AmendRequest struct {

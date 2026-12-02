@@ -109,7 +109,7 @@ var (
 	// darnRows, samplerRows and tapestryRows are the row orders a run of each recipe holds around the Drift rows.
 	darnRows     = []string{"Record-Write", "Drift-Baseline", "Drift-Await", expectRow, darnWriteRow, "Drift-Verify", "Drift-Recheck"}
 	samplerRows  = []string{"Record-Write", "Drift-Baseline", "Drift-Await", expectRow, samplerSessionRow, "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
-	tapestryRows = []string{"Drift-Baseline", "Drift-Await", expectRow, websterRow, "Parent-Align", "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
+	tapestryRows = []string{"Drift-Baseline", "Drift-Await", expectRow, weaveRow, "Parent-Align", "Drift-Verify", "Code-Bouncer", "Drift-Recheck"}
 
 	passingCompare = CompareResult{Passed: true}
 	failingCompare = CompareResult{ExitCode: 1, Log: "compare-1.log", Reason: "exit 1; log compare-1.log"}
@@ -665,7 +665,7 @@ func TestDriftVerify(t *testing.T) {
 				prepare: func(f *verifyFixture) {
 					f.seedChanged(expectsX)
 				},
-				fragments: []string{`key "y"`, "lym drift amend <slug>", "lym loom goto --to Webster then lym loom resume"},
+				fragments: []string{`key "y"`, "lym drift amend <slug>", "lym loom goto --to Weave then lym loom resume"},
 				absent:    []string{"Darn-Write"},
 			},
 			{
@@ -675,7 +675,7 @@ func TestDriftVerify(t *testing.T) {
 					f.seedChanged(expectsX)
 				},
 				fragments: []string{`key "y"`, "lym drift amend <slug>", "lym loom goto --to Sampler-Session then lym loom resume"},
-				absent:    []string{"Darn-Write", "Webster"},
+				absent:    []string{"Darn-Write", "Weave"},
 			},
 			{
 				name: "AStoredRulingOfDoesNotMatch",

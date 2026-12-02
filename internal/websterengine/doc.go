@@ -130,7 +130,7 @@
 // Only the Card Index of 00-overview.md may change, held to the card-set rule:
 // cards before the last begun batch keep their number and slug.
 // Every refusal is keyed on RebaselineDeps.Step, so no text on the loom path names a verb to run by hand.
-// Only the loom's Webster row sets RunOptions.AutoRebaseline.
+// Only the loom's Weave row sets RunOptions.AutoRebaseline.
 // It runs Rebaseline on entry for every changed card file; its errors wrap ErrAutoRebaseline.
 // Run renders every `Added after Discussion` decision entry into the master prompt's `parent_decisions` marker.
 // The entries are numbered `Decision 1:` onward in record order,

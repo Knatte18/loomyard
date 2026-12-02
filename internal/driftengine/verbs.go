@@ -32,7 +32,7 @@ var errNoScope = errors.New("drift: no scope is recorded yet; way forward: lym l
 
 // deferHaltRows are the rows past Drift-Await that a halt naming `lym drift defer`, or a failed baseline check, blocks:
 // Drift-Expect, the writer rows, Drift-Verify and Drift-Recheck.
-var deferHaltRows = []string{expectRow, darnWriteRow, websterRow, verifyRow, recheckRow}
+var deferHaltRows = []string{expectRow, darnWriteRow, weaveRow, verifyRow, recheckRow}
 
 // Defer settles the baseline wait with no baseline taken,
 // so the run goes on to code changes, and records `awaited_at` and `deferred` in the drift records.

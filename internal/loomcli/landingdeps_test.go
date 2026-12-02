@@ -217,7 +217,7 @@ func TestRowEntry(t *testing.T) {
 		want    int
 	}{
 		{"EmptyHistory", nil, 0},
-		{"OwnResumedEntries", []shedengine.HistoryEntry{entry("Webster"), entry("Parent-Align"), entry("Parent-Align")}, 1},
+		{"OwnResumedEntries", []shedengine.HistoryEntry{entry("Weave"), entry("Parent-Align"), entry("Parent-Align")}, 1},
 		{"ReachedAgainFromAnotherRow", []shedengine.HistoryEntry{entry("Parent-Align"), entry("Finalize"), entry("Parent-Align")}, 2},
 		{"OnlyOwnEntries", []shedengine.HistoryEntry{entry("Parent-Align"), entry("Parent-Align")}, 0},
 	}

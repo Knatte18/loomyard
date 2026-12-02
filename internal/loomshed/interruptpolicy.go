@@ -14,18 +14,18 @@ import (
 // The table is keyed by the row name constants rather than by repeated string literals.
 // The constants are each row's durable on-disk identity; renaming one would silently desynchronize this table.
 //
-// Every row maps to shedverbs.InterruptPolicyReinvoke except Webster, which maps to shedverbs.InterruptPolicyHandback.
-// On every row but Webster and Friction-Reflect, re-invoking an interrupted row does not double-spawn.
+// Every row maps to shedverbs.InterruptPolicyReinvoke except Weave, which maps to shedverbs.InterruptPolicyHandback.
+// On every row but Weave and Friction-Reflect, re-invoking an interrupted row does not double-spawn.
 // Each spawning adapter probes for a live agent with the step's own output files first.
 // So a re-invocation reattaches to the live agent rather than spawning a second one.
 //
 // Friction-Reflect probes for a live reflection agent and archives a finished reflection's notes instead of spawning.
 // So re-invoking an interrupted step never double-files.
 //
-// Webster is the exception: its entry-time reclaim stops a leftover Master rather than attaching to it;
-// so re-invoking an interrupted Webster step kills the in-flight Master and restarts the batch run from state.json.
+// Weave is the exception: its entry-time reclaim stops a leftover Master rather than attaching to it;
+// so re-invoking an interrupted Weave step kills the in-flight Master and restarts the batch run from state.json.
 // Correctness survives that restart, since recovery from state.json is the reason the reclaim exists.
-// The cost is a different matter: Webster is the most expensive row in the list.
+// The cost is a different matter: Weave is the most expensive row in the list.
 // Accepting that cost is the operator's call, not the supervisor's.
 var InterruptPolicies = map[string]string{
 	NamePreflight:         shedverbs.InterruptPolicyReinvoke,
@@ -33,7 +33,7 @@ var InterruptPolicies = map[string]string{
 	NameDiscussionBouncer: shedverbs.InterruptPolicyReinvoke,
 	NamePlanWrite:         shedverbs.InterruptPolicyReinvoke,
 	NamePlanBouncer:       shedverbs.InterruptPolicyReinvoke,
-	NameWebster:           shedverbs.InterruptPolicyHandback,
+	NameWeave:             shedverbs.InterruptPolicyHandback,
 	NameCodeBouncer:       shedverbs.InterruptPolicyReinvoke,
 	NameDescribe:          shedverbs.InterruptPolicyReinvoke,
 	NameParentAlign:       shedverbs.InterruptPolicyReinvoke, // spawns only the conflict session the resolver reattaches

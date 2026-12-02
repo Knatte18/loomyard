@@ -214,6 +214,8 @@
 //
 // A run holds a board entry while the entry's status has the run-status form "<state> · <producer>".
 // RunStatus composes that form and IsRunStatus recognizes it.
+// RunStatusShowing composes the same form with a display-only detail after the producer:
+// "<state> · <producer> · <detail>", which RunStatusProducer leaves out of the producer.
 // Before the save, the write critical section refuses any write whose net change on a held entry removes it.
 // The same refusal applies to a net change that touches a field other than status.
 // The net change runs from the entries as loaded under the board file lock to the entries after the whole mutation,

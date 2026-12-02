@@ -78,6 +78,7 @@ func TestNewCommitStatusSeam_OrdinaryPath(t *testing.T) {
 
 // TestNewCommitStatusSeam_BoardStatus asserts the seam's board status write.
 // The status reads "<FSM state> · <producer>" and is written only when it changed.
+// At the implementer row it also shows the run's active implementer.
 // A running transition at Finalize reads landing, a paused one paused and an awaiting one halted.
 // It writes nothing for a finished run.
 // It retries a failed write on the next transition and still commits when the board write fails.
@@ -106,6 +107,7 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 			written = append(written, status)
 			return nil
 		},
+		Implementer: func() string { return "Weaver" },
 	}
 
 	seam := newCommitStatusSeam(deps)
@@ -117,6 +119,7 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 		{"Plan-Write", "running", false},
 		{"Plan-Review", "running", true},
 		{"Plan-Review", "running", false},
+		{loomshed.NameWeave, "running", false},
 		{"PR-Gate", "awaiting", false},
 		{"Finalize", "running", false},
 		{"Finalize", "paused", false},
@@ -129,7 +132,7 @@ func TestNewCommitStatusSeam_BoardStatus(t *testing.T) {
 		}
 	}
 
-	want := []string{"running · Plan-Write", "running · Plan-Review", "halted · PR-Gate", "landing · Finalize", "paused · Finalize"}
+	want := []string{"running · Plan-Write", "running · Plan-Review", "running · Weave · Weaver", "halted · PR-Gate", "landing · Finalize", "paused · Finalize"}
 	if !reflect.DeepEqual(written, want) {
 		t.Errorf("board writes = %q; want %q", written, want)
 	}

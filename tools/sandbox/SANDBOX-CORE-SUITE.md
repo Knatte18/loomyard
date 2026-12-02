@@ -338,7 +338,7 @@ Then write both fixtures and continue.
 Does `lym loom status` round-trip the fixture's `slug`/`parent`/`current_producer`/`state`/`activity`/`history` values?
 They must come back unchanged through its JSON envelope, which also pins that envelope against the status contract.
 Does the same envelope carry an `interrupt_policy` matching the fixture's `current_producer`?
-The value is `handback` for `Webster` and `reinvoke` for every other row name.
+The value is `handback` for `Weave` and `reinvoke` for every other row name.
 It is absent for a name that is no row at all.
 Does a bare `lym loom pause` refuse and leave the status file unchanged?
 The refusal must name both ways forward:

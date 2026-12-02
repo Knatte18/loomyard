@@ -27,7 +27,7 @@ const tapestryModule = "tapestry"
 
 // TapestryConfig is the resolved plan-perch configuration from tapestry.yaml.
 // It holds the model-specs, timeout, lens fans and review settings.
-// The tapestry.implementer key is read where the recipe builds the Webster row, never here.
+// The tapestry.implementer key is read where the recipe builds the Weave row, never here.
 type TapestryConfig struct {
 	Plan      PlanConfig      `yaml:"plan"`
 	Parts     PartsConfig     `yaml:"parts"`

@@ -107,6 +107,15 @@ func TestOverviewRunCells(t *testing.T) {
 			want: RunCells{State: "running", Stage: "6.13 Plan-Burler-Review", InStage: "30m"},
 		},
 		{
+			name: "a child at the implementer row shows its implementer beside the row",
+			run: overviewRun{
+				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten, ChildRecipe: shedrun.RecipeTapestry, ChildImplementer: "Weaver",
+				Batten: foundStatus(shedengine.StateRunning, battenrecipe.NameRunShed, shedengine.HistoryEntry{At: stamp(minutesAgo(90))}),
+				Child:  foundStatus(shedengine.StateRunning, "Weave", shedengine.HistoryEntry{At: stamp(minutesAgo(30))}),
+			},
+			want: RunCells{State: "running", Stage: "6.17 Weave · Weaver", InStage: "30m"},
+		},
+		{
 			name: "a child row shows alone when the child recipe is unknown",
 			run: overviewRun{
 				StartedAt: minutesAgo(100), Recipe: shedrun.RecipeBatten,

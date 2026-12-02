@@ -9,7 +9,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestInImplementerSpan pins which rows of each recipe stand past the plan's approval and not past the last Webster row.
+// TestInImplementerSpan pins which rows of each recipe stand past the plan's approval and not past the last Weave row.
 func TestInImplementerSpan(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -23,10 +23,10 @@ func TestInImplementerSpan(t *testing.T) {
 		{"ThePlanWriteRow", shedrun.RecipeTapestry, "Plan-Write", false},
 		{"TheApprovalRow", shedrun.RecipeTapestry, "Plan-Bouncer", false},
 		{"InsideTheApprovalSegment", shedrun.RecipeTapestry, "Plan-Burler-Fix", false},
-		{"BetweenApprovalAndWebster_DriftAwait", shedrun.RecipeTapestry, "Drift-Await", true},
-		{"BetweenApprovalAndWebster_DriftExpect", shedrun.RecipeTapestry, "Drift-Expect", true},
-		{"TheWebsterRow", shedrun.RecipeTapestry, "Webster", true},
-		{"PastTheLastWebsterRow", shedrun.RecipeTapestry, "Parent-Align", false},
+		{"BetweenApprovalAndWeave_DriftAwait", shedrun.RecipeTapestry, "Drift-Await", true},
+		{"BetweenApprovalAndWeave_DriftExpect", shedrun.RecipeTapestry, "Drift-Expect", true},
+		{"TheWeaveRow", shedrun.RecipeTapestry, "Weave", true},
+		{"PastTheLastWeaveRow", shedrun.RecipeTapestry, "Parent-Align", false},
 		{"NoStatusFile", shedrun.RecipeTapestry, "", false},
 		{"RowTheRecipeLacks", shedrun.RecipeTapestry, "No-Such-Row", false},
 		{"DarnHasNoPlan", shedrun.RecipeDarn, "Darn-Write", false},
@@ -40,7 +40,7 @@ func TestInImplementerSpan(t *testing.T) {
 			}
 		})
 	}
-	if _, err := InImplementerSpan("no-such-recipe", "Webster"); err == nil {
+	if _, err := InImplementerSpan("no-such-recipe", "Weave"); err == nil {
 		t.Error("InImplementerSpan(unknown recipe) error = nil; want a refusal")
 	}
 }

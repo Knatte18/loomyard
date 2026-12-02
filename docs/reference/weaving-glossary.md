@@ -26,7 +26,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 - Package names under `internal/` and the module names `lym --help` lists.
 - The recipe names in `contracts/recipes` and the row names in those recipes.
-  Row names include Discussion, Plan, Webster, Describe, Finalize, Land and the Beam rows.
+  Row names include Discussion, Plan, Weave, Describe, Finalize, Land and the Beam rows.
 - The `lym` verbs of every module.
 - The role constants in Go code and the stencil families under the Bolt stencils directory.
   Their seats are chair, advisor, writer, implementer, reviewer and fixer.
@@ -40,7 +40,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| loom | vevstol, vev | sv vävstol; da væv; fr métier à tisser; de Webstuhl | the frame that holds the warp and weaves it | module | Taken: `loom`, the module (`lym loom`) that drives one task's phase machine over a per-worktree status file, on the generic shed engine. It walks the producer rows from Discussion through Plan and Webster to Finalize. |
+| loom | vevstol, vev | sv vävstol; da væv; fr métier à tisser; de Webstuhl | the frame that holds the warp and weaves it | module | Taken: `loom`, the module (`lym loom`) that drives one task's phase machine over a per-worktree status file, on the generic shed engine. It walks the producer rows from Discussion through Plan and Weave to Finalize. |
 | warp | renning, varp | sv varp; da kæde; fr chaîne; de Kette | the lengthwise threads held under tension | module, artifact | Taken: `warp`, the code-repository half of a fabric pair. Every warp worktree has a weft worktree beside it. |
 | weft | veft, innslag, islett † | sv inslag; da islæt; fr trame; de Schuss | the crosswise thread woven through the warp | module, artifact | Taken: `weft`, the records-repository half of a fabric pair, kept in the `-weft` sibling directory of each warp worktree. |
 | shed | skille, trådskille | sv fack; da fag; fr pas; de Fach | the opening between raised and lowered warp threads | module | Taken: `shed`, the phase-machine layer (`lym shed`) that drives an addressed run through the generic run, step, status, pause and goto verbs. Its recipes live in `contracts/recipes`. |
@@ -75,7 +75,7 @@ It also gives the kind of lym thing the term would fit and whether lym already h
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weaving | veving | sv vävning; da vævning; fr tissage; de Weben | making cloth by crossing warp and weft | recipe, module | – |
+| weaving | veving | sv vävning; da vævning; fr tissage; de Weben | making cloth by crossing warp and weft | recipe, module | Taken: `Weave`, the implementer row of the tapestry and jacquard recipes, named for the act both its implementers, Webster and Weaver, do. The board and the overview show the implementer beside it, as `Weave · Weaver`. |
 | warping | renning, å renne | sv varpning; fr ourdissage; de Schären | measuring and winding the warp onto the beam | recipe, verb | – |
 | threading, drafting in | tråing †, inndraging † | sv solvning †; fr rentrage; de Einziehen | passing each warp thread through its heddle and the reed | recipe, verb | – |
 | sleying | – † | fr passage au peigne; de Einlesen | passing the warp through the reed | verb | – |
@@ -100,7 +100,7 @@ Agent nouns name the one who does the work.
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weaver | vever, veverske | sv vävare; da væver; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, a board note (F13) for a cold-start implementer beside Webster, a fresh agent per batch that escalates its model when an agent fails. Webster itself is the fork-based implementer loop. |
+| weaver | vever, veverske | sv vävare; da væver; fr tisserand; de Weber | works the loom | agent role | Taken: `Weaver`, the cold-start implementer beside Webster, a fresh agent per batch that escalates its model when an agent fails. Webster itself is the fork-based implementer loop. Either runs the `Weave` row. |
 | warper | renner † | sv varpare †; fr ourdisseur; de Schärer | prepares the warp | agent role | – |
 | drafter | mønstertegner † | sv mönsterritare †; fr dessinateur; de Musterzeichner | draws the pattern draft | agent role | Close: `draft`, the board status of a task that is not released: every new task takes it, bar a task a write releases, such as the raddle promotion, and a draft entry holds no run lock. |
 | threader | – † | fr rentreur | draws the warp through heddles and reed | agent role | – |
@@ -121,15 +121,15 @@ Agent nouns name the one who does the work.
 
 | English | Norwegian | Other | Meaning | Fits | In lym |
 |---|---|---|---|---|---|
-| weave, binding | binding | sv bindning; fr armure; de Bindung | the crossing pattern of warp and weft | state, module | – |
+| weave, binding | binding | sv bindning; fr armure; de Bindung | the crossing pattern of warp and weft | state, module | Close: `Weave`, the implementer row described under weaving above. |
 | plain weave, tabby | lerretsbinding, toskaftbinding | sv tuskaft; fr toile; de Leinwandbindung | over one, under one | state | – |
 | twill | kypert, kypertbinding | sv kypert; da kipper; fr sergé; de Köper | diagonal ribs from a stepped binding | module, recipe | Taken: `twill`, the directive (rendered by `twilldirective`) that makes a writer which has settled its record review it through lenses, one fork per lens, before it ends. |
 | satin | sateng, satengbinding | sv satäng; fr satin; de Atlas | long floats, smooth surface | recipe, state | – |
 | damask | damask | sv damast; fr damas; de Damast | figured weave with a pattern in contrasting binding | artifact | – |
-| jacquard weave | jacquard | fr jacquard | pictorial weave controlled thread by thread | artifact, recipe | Taken: `jacquard`, the recipe that builds a task from its stored decision record: tapestry's rows after Discussion, Plan, Webster, Code review, Describe and Finalize, which tapestry runs as its Jacquard block. Raddle files each part it splits from a Sketch under `jacquard` or `darn`. |
+| jacquard weave | jacquard | fr jacquard | pictorial weave controlled thread by thread | artifact, recipe | Taken: `jacquard`, the recipe that builds a task from its stored decision record: tapestry's rows after Discussion, Plan, Weave, Code review, Describe and Finalize, which tapestry runs as its Jacquard block. Raddle files each part it splits from a Sketch under `jacquard` or `darn`. |
 | pile | flor †, polvarp (pile warp) | sv lugg; fr velours; de Flor | raised loops or cut ends on the surface | state | – |
 | terry | frotté | fr éponge; de Frottee | pile of uncut loops | state | – |
-| tapestry | billedvev, gobelenger (pl.) | sv gobelängvävnad; fr tapisserie; de Gobelin | weft-faced pictorial weave | recipe, artifact | Taken: `tapestry`, the full task recipe: motif followed by jacquard, its Motif block running Discussion and its Jacquard block Plan, Webster, Code review, Describe and Finalize, each review step followed by its own fix step. |
+| tapestry | billedvev, gobelenger (pl.) | sv gobelängvävnad; fr tapisserie; de Gobelin | weft-faced pictorial weave | recipe, artifact | Taken: `tapestry`, the full task recipe: motif followed by jacquard, its Motif block running Discussion and its Jacquard block Plan, Weave, Code review, Describe and Finalize, each review step followed by its own fix step. |
 | arras | – | fr arras | a tapestry hung as a wall covering | recipe | Taken: `arras`, a recipe kept in code but not offered: no board entry may be given it, and no starting run profile covers it; `motif` serves a tapestry-sized note. It discusses the task and splits its decision record into board entries under the split perch's review, and the entry becomes the family's project. |
 | overshot | – † | sv opphämta †; de Überschuss | pattern from long weft floats on a plain ground | state | – |
 | rep, ribbed weave | rips † | fr reps; de Rips | weave with fine crosswise ribs | state | – |

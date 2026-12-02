@@ -245,7 +245,7 @@ The sandbox Hub serves as a **testbed for lym's core agent-driven workflows**.
 Point lym's agent-driven orchestrator at the `lym-test` code repo and exercise the full pipeline:
 
 - Init, board, fabric, and config operations.
-- Phased runs (Setup → Discussion → Plan → Webster → Finalize).
+- Phased runs (Setup → Discussion → Plan → Weave → Finalize).
 - Review gates and agent dispatch.
 
 **If the orchestrator breaks on this known-good Hub, it is a LoomYard bug to be fixed.**

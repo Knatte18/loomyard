@@ -288,7 +288,7 @@ var loomRowPhases = []struct{ row, phase string }{
 	{loomshed.NamePlanWrite, PhasePlan},
 	{loomshed.NamePlanBouncer, PhasePlan},
 	{loomshed.NameDriftVerify, PhaseWebster},
-	{loomshed.NameWebster, PhaseWebster},
+	{loomshed.NameWeave, PhaseWebster},
 	{loomshed.NameDriftRecheck, PhaseWebster},
 	{loomshed.NameDescribe, PhaseWebster},
 	{loomshed.NameParentAlign, PhaseMerge},
@@ -386,7 +386,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 300)),
 					entryAt(loomshed.NameDiscussionWrite, secondsAfter(run, 600)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1200)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 1800)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 1800)),
 					entryAt(loomshed.NameParentAlign, secondsAfter(run, 2040)),
 					entryAt(loomshed.NameFrictionReflect, secondsAfter(run, 2160)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2280)),
@@ -412,7 +412,7 @@ func TestComputeTiming(t *testing.T) {
 					PhaseSetup: 300, PhaseDiscussion: 300, PhasePlan: 660, PhaseWebster: 300,
 					PhaseMerge: 240, PhasePublishFinalize: 360, PhaseLand: 360,
 				})
-				// The blocked change at 1500 waits until the Webster row at 1800.
+				// The blocked change at 1500 waits until the Weave row at 1800.
 				if got1.SpanSeconds != 2760 || got1.SleepSeconds != 240 || got1.ActiveSeconds != 2220 {
 					t.Errorf("span, sleep, active = %d, %d, %d; want 2760, 240, 2220", got1.SpanSeconds, got1.SleepSeconds, got1.ActiveSeconds)
 				}
@@ -493,13 +493,26 @@ func TestComputeTiming(t *testing.T) {
 				landedRun(w, "disorder", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1800)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 1200)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 2400)),
 				})
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantPhases(t, runOf(t, got, "disorder"), map[string]int64{PhaseSetup: 600, PhasePlan: 1200, PhaseWebster: 0, PhasePublishFinalize: 600})
-				wantFindings(t, got, [2]string{tagName("disorder", "t1"), "row Webster is stamped"})
+				wantFindings(t, got, [2]string{tagName("disorder", "t1"), "row Weave is stamped"})
+			},
+		},
+		{
+			name: "a history row named Webster, from before the row was named Weave, counts under the implementer phase",
+			setup: func(w *world) {
+				landedRun(w, "legacy", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
+					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
+					entryAt("Webster", secondsAfter(run, 1200)),
+					entryAt(loomshed.NameFinalize, secondsAfter(run, 1800)),
+				})
+			},
+			check: func(t *testing.T, got TimingReport) {
+				wantPhases(t, runOf(t, got, "legacy"), map[string]int64{PhaseSetup: 600, PhaseWebster: 600, PhasePublishFinalize: 600})
 			},
 		},
 		{
@@ -591,7 +604,7 @@ func TestComputeTiming(t *testing.T) {
 			setup: func(w *world) {
 				landedRun(w, "newtail", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 1200)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					entryAt(loomshed.NameParentAlign, secondsAfter(run, 1260)),
 					entryAt(loomshed.NameCodeBouncer, secondsAfter(run, 1320)),
 					entryAt(loomshed.NameCodeBurlerReview, secondsAfter(run, 1380)),
@@ -617,7 +630,7 @@ func TestComputeTiming(t *testing.T) {
 				skipped.Reason = "review budget is 0"
 				landedRun(w, "skipdesc", "t1", 3, seedStartedAt(run), []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 600)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 1200)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 1200)),
 					skipped,
 					entryAt(loomshed.NamePRReview, secondsAfter(run, 1320)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 1380)),
@@ -1196,7 +1209,7 @@ func TestComputeTiming(t *testing.T) {
 					changeAt("child awaiting → running", secondsAfter(run, 400)),
 					changeAt("child running → blocked at "+loomshed.NamePlanWrite, secondsAfter(run, 500)),
 					changeAt("child blocked → running", secondsAfter(run, 600)),
-					changeAt("child running → failed at "+loomshed.NameWebster, secondsAfter(run, 700)),
+					changeAt("child running → failed at "+loomshed.NameWeave, secondsAfter(run, 700)),
 					changeAt("child failed → running", secondsAfter(run, 800)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 900)),
 				)
@@ -1435,8 +1448,8 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 100)),
 					stuckAt(loomshed.NamePlanWrite, secondsAfter(run, 990)),
 					entryAt(loomshed.NamePlanWrite, secondsAfter(run, 1100)),
-					stuckAt(loomshed.NameWebster, secondsAfter(run, 1990)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 2100)),
+					stuckAt(loomshed.NameWeave, secondsAfter(run, 1990)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 2100)),
 					stuckAt(loomshed.NameParentAlign, secondsAfter(run, 2990)),
 					entryAt(loomshed.NameParentAlign, secondsAfter(run, 3200)),
 					stuckAt(loomshed.NamePartsWrite, secondsAfter(run, 3990)),
@@ -1451,7 +1464,7 @@ func TestComputeTiming(t *testing.T) {
 					entryAt(loomshed.NameDescribe, secondsAfter(run, 8100)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 8500)),
 				}
-				halted := []string{loomshed.NamePlanWrite, loomshed.NameWebster, loomshed.NameParentAlign, loomshed.NamePartsWrite, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite, loomshed.NameDescribe}
+				halted := []string{loomshed.NamePlanWrite, loomshed.NameWeave, loomshed.NameParentAlign, loomshed.NamePartsWrite, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite, loomshed.NameDescribe}
 				batten := []shedengine.HistoryEntry{entryAt(battenrecipe.NameWorktreeCreate, run)}
 				extra := arbiterAttemptFiles(w.t, "settlers", 1, loomengine.ArbiterAttempt{
 					StopKey:   shedrun.StopKey{CurrentProducer: loomshed.NameParentAlign, State: "blocked"},
@@ -1469,7 +1482,7 @@ func TestComputeTiming(t *testing.T) {
 				stopRun(w, "settlers", loom, batten, []shedrun.SettleRecord{
 					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleOpened),
 					settleRecord(loomshed.NamePlanWrite, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
-					settleRecord(loomshed.NameWebster, 4, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
+					settleRecord(loomshed.NameWeave, 4, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
 					settleRecord(loomshed.NamePartsPlanWrite, 10, "blocked", shedrun.SettlerGoRule, shedrun.SettleMoved),
 					settleRecord(loomshed.NameDescribe, 16, "blocked", shedrun.SettlerGoRule, shedrun.SettleVerifyRetry),
 				}, nil, extra)
@@ -1513,7 +1526,7 @@ func TestComputeTiming(t *testing.T) {
 		{
 			name: "a record that settles nothing by itself leaves the stop to the entry that moved it on, here a goto by operator",
 			setup: func(w *world) {
-				producers := []string{loomshed.NamePlanWrite, loomshed.NameWebster, loomshed.NameDescribe, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite}
+				producers := []string{loomshed.NamePlanWrite, loomshed.NameWeave, loomshed.NameDescribe, loomshed.NamePartsPlanWrite, loomshed.NamePreflight, loomshed.NameDiscussionWrite}
 				records := []shedrun.SettleRecord{
 					settleRecord(producers[0], 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleBusyExit),
 					settleRecord(producers[1], 4, "blocked", shedrun.SettlerGoRule, shedrun.SettleRunningExit),
@@ -1586,18 +1599,18 @@ func TestComputeTiming(t *testing.T) {
 			setup: func(w *world) {
 				stopRun(w, "restepped", []shedengine.HistoryEntry{
 					entryAt(loomshed.NamePreflight, secondsAfter(run, 100)),
-					stuckAt(loomshed.NameWebster, secondsAfter(run, 200)),
-					stuckAt(loomshed.NameWebster, secondsAfter(run, 300)),
-					entryAt(loomshed.NameWebster, secondsAfter(run, 400)),
+					stuckAt(loomshed.NameWeave, secondsAfter(run, 200)),
+					stuckAt(loomshed.NameWeave, secondsAfter(run, 300)),
+					entryAt(loomshed.NameWeave, secondsAfter(run, 400)),
 					entryAt(loomshed.NameFinalize, secondsAfter(run, 500)),
 				}, []shedengine.HistoryEntry{
 					entryAt(battenrecipe.NameWorktreeCreate, run),
-					changeAt("child running → blocked at "+loomshed.NameWebster, secondsAfter(run, 350)),
+					changeAt("child running → blocked at "+loomshed.NameWeave, secondsAfter(run, 350)),
 					entryAt(battenrecipe.NameLand, secondsAfter(run, 600)),
 				}, []shedrun.SettleRecord{
-					settleRecord(loomshed.NameWebster, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
-					settleRecord(loomshed.NameWebster, 3, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
-				}, nil, blockedNote("loom-halt.md", loomshed.NameWebster))
+					settleRecord(loomshed.NameWeave, 2, "blocked", shedrun.SettlerGoRule, shedrun.SettleRestep),
+					settleRecord(loomshed.NameWeave, 3, "blocked", shedrun.SettlerTackler, shedrun.SettleRestep),
+				}, nil, blockedNote("loom-halt.md", loomshed.NameWeave))
 			},
 			check: func(t *testing.T, got TimingReport) {
 				wantSettlers(t, runOf(t, got, "restepped"), StopKindStop, SettledByTackler)

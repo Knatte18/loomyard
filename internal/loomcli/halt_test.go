@@ -141,11 +141,11 @@ func TestWriteHaltNote_NamesAnomalyProducerReasonAndHistory(t *testing.T) {
 
 	history := []shedengine.HistoryEntry{
 		{Producer: "Preflight", Outcome: shedengine.Done, At: "2026-01-01T00:00:00Z"},
-		{Producer: loomshed.NameWebster, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:01Z", RoutedTo: "Plan-Write"},
+		{Producer: loomshed.NameWeave, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:01Z", RoutedTo: "Plan-Write"},
 	}
 	historyRows := []string{
 		"- Preflight / " + string(shedengine.Done) + " / 2026-01-01T00:00:00Z\n",
-		"- " + loomshed.NameWebster + " / " + string(shedengine.Stuck) + " / 2026-01-01T00:00:01Z / routed to Plan-Write\n",
+		"- " + loomshed.NameWeave + " / " + string(shedengine.Stuck) + " / 2026-01-01T00:00:01Z / routed to Plan-Write\n",
 	}
 	tests := []struct {
 		name     string
@@ -192,7 +192,7 @@ func TestWriteHaltNote_NamesAnomalyProducerReasonAndHistory(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			n := haltNote{Producer: loomshed.NameWebster, State: tt.state, Reason: tt.reason, History: tt.history, TraceFile: "/logs/trace.log"}
+			n := haltNote{Producer: loomshed.NameWeave, State: tt.state, Reason: tt.reason, History: tt.history, TraceFile: "/logs/trace.log"}
 			if err := writeHaltNote(dir, n); err != nil {
 				t.Fatalf("writeHaltNote() = %v; want nil", err)
 			}
@@ -204,7 +204,7 @@ func TestWriteHaltNote_NamesAnomalyProducerReasonAndHistory(t *testing.T) {
 			got := readNote(t, notes[0])
 			want := append([]string{
 				"anomaly: " + string(tt.wantKind),
-				"producer: " + loomshed.NameWebster,
+				"producer: " + loomshed.NameWeave,
 				"state: " + string(tt.state),
 				tt.reason,
 				"trace_file: /logs/trace.log",
@@ -252,7 +252,7 @@ func TestLoomAfterStep_WritesNothing(t *testing.T) {
 			t.Parallel()
 
 			f := newHaltFixture(t)
-			f.seedStatus(t, loomshed.NameWebster, shedengine.StateFailed, "an older failure")
+			f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "an older failure")
 
 			if got := f.c.loomAfterStep(context.Background(), tt.res, tt.err); got != frictionengine.StatusSkipped {
 				t.Errorf("loomAfterStep() = %q; want %q", got, frictionengine.StatusSkipped)
@@ -292,7 +292,7 @@ func TestLoomAfterStep_UnwritableFrictionDirectory_StillReturnsAStatus(t *testin
 	}
 	f.c.frictionDir = filepath.Join(blocker, "friction")
 
-	res := shedengine.StepResult{Producer: loomshed.NameWebster, State: shedengine.StateBlocked, Reason: shedengine.ReasonBounceBudgetExhausted}
+	res := shedengine.StepResult{Producer: loomshed.NameWeave, State: shedengine.StateBlocked, Reason: shedengine.ReasonBounceBudgetExhausted}
 	if got := f.c.loomAfterStep(context.Background(), res, nil); got == "" {
 		t.Error("loomAfterStep() = \"\"; want a status")
 	}
@@ -319,7 +319,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				t.Parallel()
 
 				f := newHaltFixture(t)
-				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWebster, Reason: tt.reason, History: make([]shedengine.HistoryEntry, 2)}
+				res := shedengine.Result{Outcome: shedengine.RunBlocked, HaltedProducer: loomshed.NameWeave, Reason: tt.reason, History: make([]shedengine.HistoryEntry, 2)}
 
 				if got := f.c.loomPostRun(context.Background(), res, nil)["friction"]; got != frictionengine.StatusSkipped {
 					t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
@@ -339,7 +339,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		t.Parallel()
 
 		f := newHaltFixture(t)
-		f.seedStatus(t, loomshed.NameWebster, shedengine.StateFailed, "producer exploded")
+		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "producer exploded")
 
 		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("producer exploded"))["friction"]; got != frictionengine.StatusSkipped {
 			t.Fatalf("friction = %v; want %q", got, frictionengine.StatusSkipped)
@@ -354,7 +354,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 		t.Parallel()
 
 		f := newHaltFixture(t)
-		f.seedStatus(t, loomshed.NameWebster, shedengine.StateFailed, "an older failure")
+		f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "an older failure")
 
 		if got := f.c.loomPostRun(context.Background(), shedengine.Result{}, errors.New("a newer failure"))["friction"]; got != frictionengine.StatusSkipped {
 			t.Errorf("friction = %v; want %q", got, frictionengine.StatusSkipped)
@@ -392,7 +392,7 @@ func TestLoomPostRun_HaltNotes(t *testing.T) {
 				t.Parallel()
 
 				f := newHaltFixture(t)
-				f.seedStatus(t, loomshed.NameWebster, shedengine.StateFailed, "fetch failed")
+				f.seedStatus(t, loomshed.NameWeave, shedengine.StateFailed, "fetch failed")
 				p := f.c.shedPaths
 				err := state.UpdateJSON[shedengine.Status](p.StatusPath, p.StatusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
 					cur.Transient = string(tt.class)
@@ -448,7 +448,7 @@ func TestLoomStatusExtras(t *testing.T) {
 		t.Errorf("waiting with no record = %v; want the key absent", got)
 	}
 
-	want := sheddriver.DriveWait{Producer: loomshed.NameWebster, Class: string(shedengine.TransientGitTransport), Since: time.Date(2026, 10, 25, 11, 0, 0, 0, time.UTC)}
+	want := sheddriver.DriveWait{Producer: loomshed.NameWeave, Class: string(shedengine.TransientGitTransport), Since: time.Date(2026, 10, 25, 11, 0, 0, 0, time.UTC)}
 	recordPath := shedrun.DriveWaitRecord(f.c.location, f.c.runID)
 	if err := state.WriteJSON(recordPath, recordPath+".lock", want); err != nil {
 		t.Fatalf("WriteJSON(%q) = %v; want nil", recordPath, err)
@@ -470,12 +470,12 @@ func (fn funcProducer) Call(ctx context.Context) (shedengine.Outcome, shedengine
 }
 
 // stepEnvelopeOver drives the generic step body over f.c.specFor("step") with PreStep cleared.
-// BuildShed is replaced by a one-row shed whose Webster producer is p.
+// BuildShed is replaced by a one-row shed whose Weave producer is p.
 func (f *haltFixture) stepEnvelopeOver(t *testing.T, p shedengine.ShedProducer) (map[string]any, int) {
 	t.Helper()
 
-	f.seedStatus(t, loomshed.NameWebster, shedengine.StateRunning, "")
-	return f.stepOver(t, nil, []shedengine.ProducerDef{{Name: loomshed.NameWebster, Producer: p}})
+	f.seedStatus(t, loomshed.NameWeave, shedengine.StateRunning, "")
+	return f.stepOver(t, nil, []shedengine.ProducerDef{{Name: loomshed.NameWeave, Producer: p}})
 }
 
 // stepOver drives the generic step body over f.c.specFor("step") against the status file as it stands.

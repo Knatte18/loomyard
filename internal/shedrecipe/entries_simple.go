@@ -136,7 +136,7 @@ func stubEntry(row RowIdentity, cfg Config, _ Env) (shedengine.ShedProducer, err
 // The gate is resolved here for the same reason the other gated rows resolve theirs here:
 // one key means one thing at every gated site,
 // and a reader of the recipe can see which validator guards each row without opening Go.
-// The shipped "Webster" row carries no "gates" key, so resolveGateSpec returns the zero GateSpec.
+// The shipped "Weave" row carries no "gates" key, so resolveGateSpec returns the zero GateSpec.
 // `websterengine.Run` adds the plan-level `verify` entry to the Webster spec itself;
 // it refuses a `deps.Gate` that already names `verify`, so a recipe row cannot add a second one beside it.
 //

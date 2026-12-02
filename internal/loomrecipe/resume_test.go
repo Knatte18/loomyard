@@ -50,14 +50,14 @@ func resetCurrentProducer(t *testing.T, statusPath, statusLockPath, currentProdu
 	}
 }
 
-// TestResume_DoesNotRestartAtRowOne drives a run to shedengine.RunBlocked at Webster.
+// TestResume_DoesNotRestartAtRowOne drives a run to shedengine.RunBlocked at Weave.
 // The real Webster producer genuinely fails on a malformed batcher config, so its OnStuck is empty.
 // No substituted fake row stands in for it.
 // The test fixes that on-disk cause.
-// It then asserts that a freshly constructed Shed over the same status file re-calls Webster directly.
+// It then asserts that a freshly constructed Shed over the same status file re-calls Weave directly.
 // It does not restart the whole list at Preflight.
 // The fixed second run blocks again at Merge-In, where the fixture's verdict is Stuck.
-// Resuming past Webster, not reaching Done, is this test's own point.
+// Resuming past Weave, not reaching Done, is this test's own point.
 func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
@@ -75,8 +75,8 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	if result1.Outcome != shedengine.RunBlocked {
 		t.Fatalf("first Run() outcome = %q; want %q (reason: %s)", result1.Outcome, shedengine.RunBlocked, result1.Reason)
 	}
-	if result1.HaltedProducer != loomshed.NameWebster {
-		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWebster)
+	if result1.HaltedProducer != loomshed.NameWeave {
+		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWeave)
 	}
 
 	writeBatcherConfig(t, env.AnchorPath, "profiles: {}\n")
@@ -98,7 +98,7 @@ func TestResume_DoesNotRestartAtRowOne(t *testing.T) {
 	}
 
 	// result2.History is the full persisted history: it includes the first run's own entries.
-	// So the proof is Preflight appearing exactly once across both runs, not History[0] naming Webster.
+	// So the proof is Preflight appearing exactly once across both runs, not History[0] naming Weave.
 	preflightCount := 0
 	for _, e := range result2.History {
 		if e.Producer == loomshed.NamePreflight {
@@ -170,7 +170,7 @@ func TestResume_CrashRecoveryRecallsUnconditionally(t *testing.T) {
 func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 	tiergate.Require(t, 0)
 	_, env, paths := buildSequenceFixture(t)
-	resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, loomshed.NameWebster, true)
+	resetCurrentProducer(t, paths.StatusPath, paths.StatusLockPath, loomshed.NameWeave, true)
 
 	shed1, err := New(shedrun.RecipeTapestry, env, paths)
 	if err != nil {
@@ -184,8 +184,8 @@ func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 	if result1.Outcome != shedengine.RunPaused {
 		t.Fatalf("first Run() outcome = %q; want %q", result1.Outcome, shedengine.RunPaused)
 	}
-	if result1.HaltedProducer != loomshed.NameWebster {
-		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWebster)
+	if result1.HaltedProducer != loomshed.NameWeave {
+		t.Fatalf("first Run() HaltedProducer = %q; want %q", result1.HaltedProducer, loomshed.NameWeave)
 	}
 	if len(result1.History) != 0 {
 		t.Errorf("first Run() History = %+v; want empty -- pause is checked before the halted producer is ever called", result1.History)
@@ -204,8 +204,8 @@ func TestResume_PauseStopsAtBoundaryAndClearsFlag(t *testing.T) {
 	if got.PauseRequested {
 		t.Errorf("persisted PauseRequested = true; want false -- the flag must clear in the same persist that records the paused state")
 	}
-	if got.CurrentProducer != loomshed.NameWebster {
-		t.Errorf("persisted CurrentProducer = %q; want %q", got.CurrentProducer, loomshed.NameWebster)
+	if got.CurrentProducer != loomshed.NameWeave {
+		t.Errorf("persisted CurrentProducer = %q; want %q", got.CurrentProducer, loomshed.NameWeave)
 	}
 
 	shed2, err := New(shedrun.RecipeTapestry, env, paths)
@@ -289,8 +289,8 @@ func TestBounceRouting_EmptyTargetBlocksInstead(t *testing.T) {
 	if result.Outcome != shedengine.RunBlocked {
 		t.Fatalf("Run() outcome = %q; want %q", result.Outcome, shedengine.RunBlocked)
 	}
-	if result.HaltedProducer != loomshed.NameWebster {
-		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NameWebster)
+	if result.HaltedProducer != loomshed.NameWeave {
+		t.Errorf("Run() HaltedProducer = %q; want %q", result.HaltedProducer, loomshed.NameWeave)
 	}
 	// The block reason carries the batcher fault's own cause, not a generic missing-OnStuck message.
 	const wantPrefix = "batchifier did not resolve: "

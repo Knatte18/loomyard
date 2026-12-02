@@ -382,7 +382,7 @@ var loomVerbTexts = shedverbs.VerbTexts{
 no detached driver. It is the escape hatch for debugging and CI.
 
 run is NOT tmux-free. Every LLM row underneath it -- among them
-Discussion-Write, Plan-Write, Webster, Describe and the review segments --
+Discussion-Write, Plan-Write, Weave, Describe and the review segments --
 spawns its agent through shuttle into a reed pane, so a live tmux session is
 required. run
 ensures that session itself, exactly as "lym loom start" does, rather than
@@ -546,7 +546,7 @@ run's seed records. The tapestry recipe's main steps are, in order:
   Discussion and its review (skipped for an already discussed entry)
   Preflight and Record-Seed
   Plan and its review
-  Webster, which implements the plan
+  Weave, which implements the plan
   Parent-Align, which merges in the parent branch, then the code review
   Describe, PR-Review, Finalize and Friction-Reflect
 

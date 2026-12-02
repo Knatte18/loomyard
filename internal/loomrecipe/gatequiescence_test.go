@@ -183,7 +183,7 @@ func TestNoGatedRowAuthorizesForkSubagents(t *testing.T) {
 		{
 			name: "gated Implementer row with no fan",
 			recipe: shedbuild.Recipe{Producers: []shedbuild.Row{{
-				Name: "Webster", Engine: "Implementer", Config: map[string]any{"gates": []any{map[string]any{"name": "drift"}}},
+				Name: "Weave", Engine: "Implementer", Config: map[string]any{"gates": []any{map[string]any{"name": "drift"}}},
 			}}},
 		},
 	}

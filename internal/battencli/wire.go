@@ -822,17 +822,7 @@ func gateProcessLive(taskLocation *lymcwd.Location, now time.Time) (bool, error)
 func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Duration, bounded bool, err error) {
 	dirs := fabricengine.ConfigDirs(taskLocation)
 	if agentname.MatchesRole(role, gatefixer.RoleVerifyFixer) {
-		lookup := configreg.SettingLookup(dirs)
-		implementer, _, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
-			AnchorRoot: taskLocation.AnchorPath(),
-			Setting: func() (string, error) {
-				value, err := lookup("tapestry", "implementer")
-				if err != nil {
-					return "", err
-				}
-				return fmt.Sprint(value), nil
-			},
-		})
+		implementer, fallbackReason := pairImplementer(taskLocation)
 		if fallbackReason != "" {
 			logger.Warn("battencli: active implementer unreadable, bounding the verify fixer by the setting's implementer", "reason", fallbackReason)
 		}
@@ -857,6 +847,24 @@ func fixerTimeout(taskLocation *lymcwd.Location, role string) (timeout time.Dura
 		return 0, false, err
 	}
 	return cfg.FixerTimeout(), true, nil
+}
+
+// pairImplementer returns the active implementer of the task worktree at taskLocation.
+// It reads it through the advisory form of the implementer seam over the worktree's own `tapestry.implementer` setting.
+// The reason is the seam's refusal text when the setting's implementer stands in for the active one, and empty otherwise.
+func pairImplementer(taskLocation *lymcwd.Location) (weaverengine.Implementer, string) {
+	lookup := configreg.SettingLookup(fabricengine.ConfigDirs(taskLocation))
+	implementer, _, fallbackReason := weaverengine.ActiveOrSetting(weaverengine.ActiveDeps{
+		AnchorRoot: taskLocation.AnchorPath(),
+		Setting: func() (string, error) {
+			value, err := lookup("tapestry", "implementer")
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprint(value), nil
+		},
+	})
+	return implementer, fallbackReason
 }
 
 // readNewestAgentEnd reads when the task worktree's newest ended shuttle run ended, or the zero time when none has.

@@ -145,7 +145,7 @@ func tacklerFor(dirs configengine.Dirs, recipe string, reg modelspec.Registry) (
 // webster reports a batch it cannot carry on only as a stuck outcome.
 // A landing merge fixer reports an escalate as a halt of its own.
 // So the arbiter, not the tackler, judges these stops first:
-// a blocked stop at the webster row and a landing escalate, before either reaches the parent.
+// a blocked stop at the weave row and a landing escalate, before either reaches the parent.
 // No other stop is marked.
 // An undecided review escalation its Bouncer recorded as the operator's alone is marked for the driver to relay at once.
 func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.ArbiterSeam {
@@ -153,7 +153,7 @@ func loomArbiterSeam(arbiterDeps shedarbiter.Deps, runID string) *sheddriver.Arb
 		return arbiterstop.EscalationEligible(producer, arbiterDeps.Stop)
 	})
 	seam.JudgesFirst = func(producer, reason string) bool {
-		return producer == loomshed.NameWebster || landingshed.EscalateHalt(producer, reason)
+		return producer == loomshed.NameWeave || landingshed.EscalateHalt(producer, reason)
 	}
 	seam.BudgetEscalation = func(producer string) (bool, error) {
 		if arbiterDeps.Stop.PendingEscalation == nil {

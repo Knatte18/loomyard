@@ -827,9 +827,11 @@ User-facing modules each get one `lym <module>` namespace:
   and only a conflict whose fix would change what a card does ends the run stuck.
   `recover-batch`, `fix-verify` and `fix-plan` boot the same private reed session `run` does, because each spawns a cold strand of its own;
   the read-only verbs still boot nothing.
-  Loom's `Webster` row runs webster when the `tapestry.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
+  Loom's `Weave` row runs webster when the `tapestry.implementer` key, settable per task through `run_settings`, names `webster`, its default, and runs weaver when it names `weaver`;
   the row's `Implementer` engine reads the key,
   and webster partitions the plan itself at the row's start.
+  The board status and the batten overview show the run's active implementer beside the row, as `Weave · Weaver` or `Weave · Webster`;
+  the shown implementer is display only, and every decision reads the row alone.
   See [webster-spec.md](../contracts/specs/webster-spec.md) and [implementer-spec.md](../contracts/specs/implementer-spec.md), the contract every implementer of that row keeps.
 - **planparser** — the sole parser of the on-disk flat card-list plan format (`_lym/plan/`, see [loom-plan-spec.md](../contracts/specs/loom-plan-spec.md));
   no other package reads that tree directly,
@@ -1320,7 +1322,7 @@ User-facing modules each get one `lym <module>` namespace:
   It writes the file as the record, changing or withdrawing earlier calls and folding added entries, and commits it with a `Lym-Record-Replaced` trailer.
   The dropped-entry check reads the record's history back to the newest replace only.
   It is refused unless the record at HEAD hashes to the base, and refuses a file that changes a carry-over block or inserts or rewrites an added entry.
-  Before the Discussion approval, and between the plan's approval and the last Webster row, it is refused and `add` records the call.
+  Before the Discussion approval, and between the plan's approval and the last Weave row, it is refused and `add` records the call.
   `add`, `replace`, `store` and the review carry-over writer hold one per-run decision lock.
   `add` and `replace` refresh the board copy of every stored record, a raddle run's included, and `store` makes that copy by hand;
   all three are refused on a raddle run whose filing is done.
@@ -1402,7 +1404,7 @@ User-facing modules each get one `lym <module>` namespace:
   The run is resumed the same way, with `lym loom resume` in the task worktree.
   `Plan-Bouncer` skips its judge only for an exempt generation:
   one whose live cards are all `Prosa` on non-source files.
-  The `Webster` row commits the plan directory alongside its run record.
+  The `Weave` row commits the plan directory alongside its run record.
   `commit-records` commits the run's records through fabric and starts the pair's pusher, which pushes them and the task branch.
   The records are the status file, the review round record, friction notes and drive reports.
   The loom driver's end-of-session command runs it after the driver writes its stop report.
@@ -1420,7 +1422,7 @@ User-facing modules each get one `lym <module>` namespace:
   `lym loom start` writes a handoff voucher before it spawns a driver,
   so a deliberate resume never reads as a crash.
   A tapestry run's tail is:
-  `Webster → Parent-Align → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
+  `Weave → Parent-Align → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`.
   `Code-Review` is the Code-Perch of `Code-Bouncer`, `Code-Burler-Review` and `Code-Burler-Fix`.
   A darn run's tail is:
   `Darn-Write → Drift-Verify → Code-Review → Drift-Recheck → Describe → PR-Review → Finalize`, with no `Parent-Align`.
@@ -1433,7 +1435,7 @@ User-facing modules each get one `lym <module>` namespace:
   A hub that fails either gate records each of them skipped and spawns or runs nothing for them.
   `Drift-Baseline` comes before `Parts-Write` in loom and before `Drift-Await` in darn.
   `Drift-Await` comes before `Drift-Expect`.
-  `Drift-Expect` comes before `Webster` in loom, before `Darn-Write` in darn and before `Sampler-Session` in sampler.
+  `Drift-Expect` comes before `Weave` in loom, before `Darn-Write` in darn and before `Sampler-Session` in sampler.
   `Drift-Baseline` records the scope that `drift.scope` sets, with no agent.
   It reads the setting from config, including a value in a task's `run_settings`.
   Each Drift producer also reads `drift.enabled` at every pass.
@@ -1496,7 +1498,7 @@ User-facing modules each get one `lym <module>` namespace:
   The status marks the halt `hand_back`.
   On a loom run, tapestry, jacquard, darn, pawl or sampler, a fixer's escalate halts with `EscalateStopPrefix` instead.
   It is not marked `hand_back`, and it goes to the arbiter first, reaching the orch only as the arbiter's hand-on.
-  `Webster` reroutes to `Plan-Burler-Review` after begin-batch leaves a new plan conflict.
+  `Weave` reroutes to `Plan-Burler-Review` after begin-batch leaves a new plan conflict.
   The plan fixer `lym webster fix-plan` could not clear that conflict.
   `Describe` writes the change description at `_lym/landing/summary.md`, the single source for the landing commit.
   Its `description` gate, `validate-description` and `lym beam describe` refuse each line that matches a `landing.describe_forbidden_terms` pattern.
@@ -1516,6 +1518,7 @@ User-facing modules each get one `lym <module>` namespace:
   `Finalize` tolerates an already-landed parent and marks the board task `done` after the parent merge.
   Every run transition before that writes the board task's status as `<state> · <producer>`.
   An example is `awaiting · Code-Bouncer`.
+  At the implementer row it also shows the run's active implementer, as `running · Weave · Weaver`.
   The run's start write is one of them and names its first row.
   The board README shows where each run stands from these writes; a failed board write only warns.
   Batten writes the same form for its own rows before `Run-Shed`, from its `Worktree-Create` claim on.

@@ -80,7 +80,7 @@ func TestLoomPark(t *testing.T) {
 
 // TestLoomArbiterSeam_JudgesFirst covers the arbiter seam loom hands the driver.
 // The seam's arbiter-first marking is set.
-// It marks the Webster row with any reason.
+// It marks the Weave row with any reason.
 // It marks a landing row only for an escalate reason and marks no other stop.
 func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -91,8 +91,8 @@ func TestLoomArbiterSeam_JudgesFirst(t *testing.T) {
 		reason   string
 		want     bool
 	}{
-		{loomshed.NameWebster, "", true},
-		{loomshed.NameWebster, "stuck: a batch failed", true},
+		{loomshed.NameWeave, "", true},
+		{loomshed.NameWeave, "stuck: a batch failed", true},
 		{loomshed.NameFinalize, landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
 		{loomshed.NameParentAlign, landingshed.EscalateStopPrefix + "the fixer needs a decision", true},
 		{loomshed.NameFinalize, landingshed.LandingStopPrefix + "a cap was reached", false},
@@ -136,7 +136,7 @@ func TestLoomArbiterSeam_BudgetEscalation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{PendingEscalation: tt.reading}}, "run-1")
-			if got, err := seam.BudgetEscalation(loomshed.NameWebster); got != tt.want || err != nil {
+			if got, err := seam.BudgetEscalation(loomshed.NameWeave); got != tt.want || err != nil {
 				t.Errorf("BudgetEscalation() = (%t, %v); want (%t, nil)", got, err, tt.want)
 			}
 		})
@@ -167,7 +167,7 @@ func TestLoomArbiterSeam_AwaitsOperator(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			seam := loomArbiterSeam(shedarbiter.Deps{Stop: arbiterstop.Readers{EscalationFacts: tt.reading}}, "run-1")
-			if got, err := seam.AwaitsOperator(loomshed.NameWebster); got != tt.want || err != nil {
+			if got, err := seam.AwaitsOperator(loomshed.NameWeave); got != tt.want || err != nil {
 				t.Errorf("AwaitsOperator() = (%t, %v); want (%t, nil)", got, err, tt.want)
 			}
 		})

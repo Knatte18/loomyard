@@ -171,14 +171,14 @@ func TestDecisionReplaceVerb_Refusals(t *testing.T) {
 			want: []string{"has not passed its Discussion approval", "way forward:", `"lym loom decision add"`},
 		},
 		{
-			name: "AtAWebsterRow",
+			name: "AtAWeaveRow",
 			setup: func(f *decisionFake, _ *replaceInput) {
-				f.atPastRow("Webster").implementerRows = map[string]bool{"Webster": true}
+				f.atPastRow("Weave").implementerRows = map[string]bool{"Weave": true}
 			},
-			want: []string{"stands at Webster", "past its plan's approval", "way forward:", `"lym loom decision add"`, "once the run has left its Webster rows"},
+			want: []string{"stands at Weave", "past its plan's approval", "way forward:", `"lym loom decision add"`, "once the run has left its Weave rows"},
 		},
 		{
-			name: "BetweenPlanApprovalAndWebster",
+			name: "BetweenPlanApprovalAndWeave",
 			setup: func(f *decisionFake, _ *replaceInput) {
 				f.atPastRow("Drift-Await").implementerRows = map[string]bool{"Drift-Await": true}
 			},

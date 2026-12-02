@@ -87,7 +87,7 @@ func deriveSequenceOrder() []wantSequenceEntry {
 	return order
 }
 
-// TestSequence_FullRunBlocksAtMergeIn runs the built row list of an undiscussed entry from Motif through Webster.
+// TestSequence_FullRunBlocksAtMergeIn runs the built row list of an undiscussed entry from Motif through Weave.
 // The run walks Motif, the Discussion rows, Jacquard and Preflight.
 // It then walks Record-Seed, Ahead-Check, Ahead-Await and Drift-Baseline.
 // Record-Seed writes nothing, Ahead-Check finds no dependency, and Ahead-Await finds no plan-ahead record.

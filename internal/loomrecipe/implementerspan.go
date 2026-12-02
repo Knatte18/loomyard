@@ -9,7 +9,7 @@ import "github.com/Knatte18/loomyard/internal/shedbuild"
 const (
 	// planWriteEngine is the engine of the row that writes a recipe's plan.
 	planWriteEngine = "PlanWrite"
-	// implementerEngine is the engine of a recipe's Webster rows.
+	// implementerEngine is the engine of a recipe's Weave rows.
 	implementerEngine = "Implementer"
 )
 

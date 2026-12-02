@@ -27,7 +27,7 @@ import (
 
 // TestStepEnvelope_NextInterruptPolicyMatchesTable asserts next_interrupt_policy equals the table:
 // loomshed.InterruptPolicyFor(res.Next).
-// The test drives it over a reinvoke row, the handback row (loomshed.NameWebster), and an empty res.Next.
+// The test drives it over a reinvoke row, the handback row (loomshed.NameWeave), and an empty res.Next.
 //
 //testtiming:keep pins next_interrupt_policy against the interrupt-policy table over a reinvoke row, the handback row and an empty next; the covering step tests assert other envelope keys
 func TestStepEnvelope_NextInterruptPolicyMatchesTable(t *testing.T) {
@@ -39,7 +39,7 @@ func TestStepEnvelope_NextInterruptPolicyMatchesTable(t *testing.T) {
 		want string
 	}{
 		{"ReinvokeRow", loomshed.NamePlanWrite, shedverbs.InterruptPolicyReinvoke},
-		{"HandbackRow", loomshed.NameWebster, shedverbs.InterruptPolicyHandback},
+		{"HandbackRow", loomshed.NameWeave, shedverbs.InterruptPolicyHandback},
 		{"EmptyNext", "", ""},
 	}
 
@@ -117,7 +117,7 @@ func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 	}
 	recordHandoffVoucher(handoffPath, loomengine.LoomHandoffVoucherLock(c.location), 1, shedengine.StateRunning)
 	writeStatusFixture(t, c.shedPaths.StatusPath, c.shedPaths.StatusLockPath, shedengine.Status{
-		CurrentProducer: loomshed.NameWebster,
+		CurrentProducer: loomshed.NameWeave,
 		State:           shedengine.StateRunning,
 		History:         make([]shedengine.HistoryEntry, 1),
 	})
@@ -137,7 +137,7 @@ func TestStepCmd_BusyRefusal_BeforeBootstrap(t *testing.T) {
 	if !strings.Contains(out.String(), `"transient":""`) {
 		t.Errorf("stepCmd() output missing transient:\"\"; got: %q", out.String())
 	}
-	if !strings.Contains(out.String(), "lym loom pause --after "+loomshed.NameWebster) {
+	if !strings.Contains(out.String(), "lym loom pause --after "+loomshed.NameWeave) {
 		t.Errorf("stepCmd() output missing the lym loom pause --after remedy; got: %q", out.String())
 	}
 

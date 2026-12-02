@@ -23,10 +23,10 @@ func TestSettledSegmentGuard(t *testing.T) {
 	producers := []shedengine.ProducerDef{
 		{Name: "Parts-Plan-Write", OnDone: "Plan-Write"},
 		{Name: "Plan-Write", OnDone: "Plan-Bouncer"},
-		{Name: "Plan-Bouncer", Segment: "Plan-Review", OnStuck: "Plan-Burler-Review", OnDone: "Webster"},
+		{Name: "Plan-Bouncer", Segment: "Plan-Review", OnStuck: "Plan-Burler-Review", OnDone: "Weave"},
 		{Name: "Plan-Burler-Review", Segment: "Plan-Review", OnStuck: "Plan-Burler-Fix", OnDone: "Plan-Burler-Fix"},
 		{Name: "Plan-Burler-Fix", Segment: "Plan-Review", OnStuck: "Plan-Bouncer", OnDone: "Plan-Bouncer"},
-		{Name: "Webster", OnDone: "Parent-Align"},
+		{Name: "Weave", OnDone: "Parent-Align"},
 		{Name: "Parent-Align", OnDone: "Code-Bouncer"},
 		{Name: "Code-Bouncer", Segment: "Code-Review", OnStuck: "Code-Burler-Review", OnDone: "Describe"},
 		{Name: "Code-Burler-Review", Segment: "Code-Review", OnStuck: "Code-Burler-Fix", OnDone: "Code-Burler-Fix"},

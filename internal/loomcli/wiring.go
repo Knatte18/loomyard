@@ -86,6 +86,9 @@ type commitStatusDeps struct {
 	// SetBoardStatus writes status onto the run's board entry, leaving an entry that is absent or already done untouched.
 	// Nil writes nothing.
 	SetBoardStatus func(status string) error
+	// Implementer returns the name of the run's active implementer, which the board status shows beside the implementer row.
+	// Nil shows the row alone.
+	Implementer func() string
 	// Finish writes the board change a finished run leaves on its entry; nil writes none.
 	Finish func() error
 }
@@ -241,6 +244,13 @@ func loomCommitStatusDeps(location *lymcwd.Location, runID string) commitStatusD
 			}
 			return board.SetRunStatus(shedrun.ResolveRunID(location, runID), status)
 		},
+		Implementer: func() string {
+			implementer, _, fallbackReason := weaverengine.ActiveOrSetting(anchorImplementerSeam(location))
+			if fallbackReason != "" {
+				logger.Warn("loomcli: active implementer unreadable, the board status shows the setting's implementer", "reason", fallbackReason)
+			}
+			return implementer.Title()
+		},
 	}
 }
 
@@ -329,6 +339,7 @@ func sketchRefusedNotice(slug string, refusal error) string {
 
 // newCommitStatusSeam builds the shedengine.Shed.CommitStatus closure from deps.
 // It first writes the run's board status, `<FSM state> · <producer>`, when that status changed.
+// At the implementer row the status also shows the run's active implementer: `running · Weave · Weaver`.
 // The FSM state is runfsm.TransitionState's word: running, landing at Finalize, paused or halted.
 // On the run's finish it calls Finish until it succeeds once;
 // a failed board write only warns, and the next transition retries it;
@@ -356,7 +367,11 @@ func newCommitStatusSeam(deps commitStatusDeps) func(producer, state string) err
 			}
 		case deps.SetBoardStatus != nil:
 			display := runfsm.TransitionState(shedengine.State(state), true, producer == loomshed.NameFinalize)
-			if status := boardengine.RunStatus(string(display), producer); status != lastBoardStatus {
+			implementer := ""
+			if producer == loomshed.NameWeave && deps.Implementer != nil {
+				implementer = deps.Implementer()
+			}
+			if status := boardengine.RunStatusShowing(string(display), producer, implementer); status != lastBoardStatus {
 				if err := deps.SetBoardStatus(status); err != nil {
 					logger.Warn("loomcli: board status write failed, next transition retries", "status", status, "error", err)
 				} else {

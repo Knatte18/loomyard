@@ -343,7 +343,7 @@ type decisionDeps struct {
 	// headCarries reports whether HEAD is a commit whose replace trailer carries value.
 	headCarries func(value string) (bool, error)
 	// implementerSpan reports whether the run at currentRow stands past its plan's approval.
-	// It answers false past the recipe's last Webster row.
+	// It answers false past the recipe's last Weave row.
 	implementerSpan func(currentRow string) (bool, error)
 	// boardRecordStored reports whether the run's board entry carries a stored decision record.
 	// It answers false for a run whose record is a beam's project record.
@@ -1526,8 +1526,8 @@ func replaceFileRefusal(current, file []byte) string {
 // It takes the caller guards of decisionVerb and is refused on every run decisionVerb refuses.
 // It holds the run's decision lock from its first precondition through its board copy.
 // It is also refused before a Discussion approval the recipe has.
-// It is refused between the plan's approval and the last Webster row too.
-// Each fresh Webster prompt there renders only added entries.
+// It is refused between the plan's approval and the last Weave row too.
+// Each fresh implementer prompt there renders only added entries.
 // It is refused once the run's task scope is closed, as decisionVerb is.
 // The record committed at HEAD must hash to --base-sha256 and equal the working copy, so no concurrent write is lost.
 // The file must pass replaceFileRefusal; a refused file leaves the record as it was.
@@ -1595,7 +1595,7 @@ func decisionReplaceVerb(out io.Writer, slug string, deps decisionDeps, input re
 		return refuse("read the run's recipe: %s; %s", err, replaceWayRetry)
 	}
 	if inSpan {
-		return refuse(`the run stands at %s, past its plan's approval and not past its last Webster row, where each fresh Webster prompt renders only the record's Added after Discussion entries, so a fold would hide a call from every Webster session spawned later; %s, whose notice reaches Webster inline, and fold it with "lym loom decision replace" once the run has left its Webster rows`, currentRow, replaceWayAdd)
+		return refuse(`the run stands at %s, past its plan's approval and not past its last Weave row, where each fresh implementer prompt renders only the record's Added after Discussion entries, so a fold would hide a call from every implementer session spawned later; %s, whose notice reaches the implementer inline, and fold it with "lym loom decision replace" once the run has left its Weave rows`, currentRow, replaceWayAdd)
 	}
 	recordRow, rowWritten, err := deps.recordRow()
 	if err != nil {
@@ -2337,7 +2337,7 @@ bullets, never insert or rewrite one. A new call is recorded with "add".
 
 The callers are "add"'s. It is refused while Discussion-Write runs, before a
 Discussion approval the recipe has, between the plan's approval and the last
-Webster row, once the task's scope is closed at its first Code-Review round,
+Weave row, once the task's scope is closed at its first Code-Review round,
 as for "add", and on a raddle run whose filing is done. It refreshes the board
 copy as "add" does and tells each live agent to re-read the record whole.
 

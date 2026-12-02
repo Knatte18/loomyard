@@ -10,7 +10,7 @@
 # Its Record-Seed row stands for the record row, since the recipe writes no record of its own.
 #
 # The main line is Preflight, Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write, Plan-Write,
-# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Webster, Parent-Align, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
+# the Plan-Review ring, Dependency-Await, Drift-Await, Drift-Expect, Weave, Parent-Align, the Drift-Verify, the Code-Review ring, Drift-Recheck, Describe,
 # PR-Review, Finalize and Friction-Reflect.
 # Record-Seed writes the board entry's stored decision record when the run has no record,
 # and writes nothing over a record the run's Discussion approved.
@@ -33,7 +33,7 @@
 # Those are not the whole escalate-to-a-human set, and the difference matters when auditing
 # routing from this header.
 # These PRODUCER rows also carry no on_stuck -- Record-Seed, Ahead-Check, Ahead-Await, Drift-Baseline, Parts-Write, Parts-Plan-Write,
-# Plan-Write, Dependency-Await, Drift-Await, Drift-Expect, Webster, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
+# Plan-Write, Dependency-Await, Drift-Await, Drift-Expect, Weave, Drift-Verify, Drift-Recheck, Describe and PR-Review -- and their Stuck halts the whole run just
 # as a gate's does.
 # PR-Review carries no entry_gate either: whether it opens a pull request reads the parent's anchor, a
 # board field and the origin, which the row decides in its own call.
@@ -42,7 +42,7 @@
 # a cold respawn that knows nothing about the complaint is strictly worse than stopping and telling
 # someone.
 #
-# Webster's Stuck halts the run for a human too, with one exception: Webster declares on_reroute:
+# Weave's Stuck halts the run for a human too, with one exception: Weave declares on_reroute:
 # Plan-Burler-Review, and its producer marks a Stuck Reroute only when begin-batch left a new
 # plan-conflict record.
 # Shed's reroute cap bounds that edge, and a reroute spends no bounce budget.
@@ -53,7 +53,7 @@
 # Friction-Reflect is outside the escalate-to-a-human set: it also carries no on_stuck, but it always
 # returns Done and never Stuck.
 #
-# Parent-Align follows Webster and brings the parent's upstream tip into the task branch with no parent
+# Parent-Align follows Weave and brings the parent's upstream tip into the task branch with no parent
 # lock, then hands to the Code-Review perch.
 # Finalize is the only row that lands on the parent, under the parent lock.
 #
@@ -64,7 +64,7 @@
 # Drift-Recheck follows the perch and runs the same engine over the code its fixes committed; it carries
 # no on_stuck, so its Stuck halts the run as Drift-Verify's does.
 # Drift-Await holds the run until the baseline capture passed or the parent deferred it.
-# Drift-Expect has an agent write the expectation of the task's changes against the counted capture's real cases, and seals it before Webster starts.
+# Drift-Expect has an agent write the expectation of the task's changes against the counted capture's real cases, and seals it before Weave starts.
 # A run parked before Drift-Expect reaches it, and one already past it has no seal and is checked against an empty expectation.
 # A run parked at a Drift-Verify halt from before this change goes on with lym loom resume, which checks it under the new Drift.
 #
@@ -348,27 +348,27 @@ producers:
 
   # Drift-Expect has an agent write expected.yaml: the changes the task is expected to make to the captured values,
   # written against the counted capture's real cases and identities. Go seals the file when the agent's gate passes,
-  # before Webster starts. Its Stuck halts the run, with the ways forward in its reason.
+  # before Weave starts. Its Stuck halts the run, with the ways forward in its reason.
   - name: Drift-Expect
     engine: DriftExpect
     entry_gate: drift.enabled
-    on_done: Webster
+    on_done: Weave
     config:
       subject: decision-record
       gates:
         - name: expectation
           attempts: 3
 
-  # Webster is the implementer row: its Implementer engine builds the row with the implementer
+  # Weave is the implementer row: its Implementer engine builds the row with the implementer
   # tapestry.implementer names, and batching the plan is that implementer's own business. Every
   # implementer builds this row with these edges, as contracts/specs/implementer-spec.md pins.
-  - name: Webster
+  - name: Weave
     engine: Implementer
     on_done: Parent-Align
     on_reroute: Plan-Burler-Review
     config:
       implementer_setting: tapestry.implementer
-      # gates holds Merriam's run-level gate entries beside the plan-level verify gate Webster adds itself.
+      # gates holds Merriam's run-level gate entries beside the plan-level verify gate the implementer adds itself.
       # The drift entry runs the drift check at Merriam's turn ends and fails on a change nothing expects
       # or a current capture that did not pass; Drift-Verify repeats the check as the guarantee.
       gates:
@@ -385,7 +385,7 @@ producers:
   # Drift-Verify checks the code after Parent-Align against the sealed expectation by code and spawns one
   # judge on the expected changes whose exact old and new value no stored ruling covers. The judge edits
   # no code, expectation or record; a change nothing expects is a Stuck whose way forward is the parent's
-  # amendment or a fix through Webster, whose run-level drift entry meets the cells.
+  # amendment or a fix through Weave, whose run-level drift entry meets the cells.
   - name: Drift-Verify
     engine: DriftVerify
     entry_gate: drift.enabled

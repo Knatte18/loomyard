@@ -307,12 +307,12 @@ func TestPastPlanApproval(t *testing.T) {
 		row    string
 		want   bool
 	}{
-		{shedrun.RecipeJacquard, loomshed.NameWebster, true},
+		{shedrun.RecipeJacquard, loomshed.NameWeave, true},
 		{shedrun.RecipeJacquard, loomshed.NameDriftAwait, true},
 		{shedrun.RecipeJacquard, loomshed.NameDependencyAwait, true},
 		{shedrun.RecipeJacquard, loomshed.NameAheadAwait, false},
 		{shedrun.RecipeJacquard, loomshed.NameFinalize, true},
-		{shedrun.RecipeTapestry, loomshed.NameWebster, true},
+		{shedrun.RecipeTapestry, loomshed.NameWeave, true},
 		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerReview, true},
 		{shedrun.RecipeJacquard, loomshed.NameCodeBurlerFix, true},
 		{shedrun.RecipeTapestry, loomshed.NameCodeBurlerFix, true},
@@ -330,7 +330,7 @@ func TestPastPlanApproval(t *testing.T) {
 		}
 	}
 
-	if _, err := PastPlanApproval("no-such-recipe", loomshed.NameWebster); err == nil || !strings.Contains(err.Error(), "no-such-recipe") {
+	if _, err := PastPlanApproval("no-such-recipe", loomshed.NameWeave); err == nil || !strings.Contains(err.Error(), "no-such-recipe") {
 		t.Errorf("PastPlanApproval(%q) error = %v; want a refusal naming the recipe", "no-such-recipe", err)
 	}
 }
@@ -392,7 +392,7 @@ func TestEntryNumbers(t *testing.T) {
 			"Plan-Bouncer": 13, "Plan-Burler-Review": 13, "Plan-Burler-Fix": 13,
 			"Dependency-Await": 14,
 			"Drift-Await":      15, "Drift-Expect": 16,
-			"Webster": 17, "Parent-Align": 18,
+			"Weave": 17, "Parent-Align": 18,
 			"Drift-Verify": 19,
 			"Code-Bouncer": 20, "Code-Burler-Review": 20, "Code-Burler-Fix": 20,
 			"Drift-Recheck": 21, "Describe": 22, "PR-Review": 23, "Finalize": 24, "Friction-Reflect": 25,
@@ -494,7 +494,7 @@ func TestRecipe_PRReviewDeclaresNoReroute(t *testing.T) {
 }
 
 // TestRecipe_WebsterReroutesToPlanReview pins the edge a Webster plan conflict travels.
-// The Webster row reroutes to Plan-Burler-Review.
+// The Weave row reroutes to Plan-Burler-Review.
 // Its fasit instructions name the conflict record by the path that websterengine declares.
 func TestRecipe_WebsterReroutesToPlanReview(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -504,8 +504,8 @@ func TestRecipe_WebsterReroutesToPlanReview(t *testing.T) {
 		t.Fatalf("New() error = %v; want nil", err)
 	}
 	for _, p := range shed.Producers {
-		if p.Name == loomshed.NameWebster && p.OnReroute != loomshed.NamePlanBurlerReview {
-			t.Errorf("Webster.OnReroute = %q; want %q", p.OnReroute, loomshed.NamePlanBurlerReview)
+		if p.Name == loomshed.NameWeave && p.OnReroute != loomshed.NamePlanBurlerReview {
+			t.Errorf("Weave.OnReroute = %q; want %q", p.OnReroute, loomshed.NamePlanBurlerReview)
 		}
 	}
 

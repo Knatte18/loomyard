@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// runStatusSeparator joins the FSM state and the producer in a run status.
+// runStatusSeparator joins the FSM state, the producer and the shown detail in a run status.
 const runStatusSeparator = " · "
 
 // RunStatus composes the status of a board entry held by a run: the run's FSM state and the producer it stands at.
@@ -19,19 +19,32 @@ func RunStatus(state, producer string) string {
 	return state + runStatusSeparator + producer
 }
 
-// IsRunStatus reports whether status is a run status: non-nil, with two non-empty halves around ` · `.
+// RunStatusShowing composes a run status that shows detail after the producer: `<state> · <producer> · <detail>`.
+// The implementer row shows its implementer this way.
+// The detail is display only, and an empty detail composes the status RunStatus does.
+func RunStatusShowing(state, producer, detail string) string {
+	if detail == "" {
+		return RunStatus(state, producer)
+	}
+	return RunStatus(state, producer) + runStatusSeparator + detail
+}
+
+// IsRunStatus reports whether status is a run status: non-nil, with non-empty state and producer fields around ` · `.
 // Any other status, including nil, empty, `done` and a hand-set word, is not a run status.
 func IsRunStatus(status *string) bool {
 	_, ok := RunStatusProducer(status)
 	return ok
 }
 
-// RunStatusProducer returns the producer half of a run status, and false for any other status.
+// RunStatusProducer returns the producer field of a run status.
+// The detail a status may show after the producer is not part of it.
+// It returns false for any other status.
 func RunStatusProducer(status *string) (string, bool) {
 	if status == nil {
 		return "", false
 	}
-	state, producer, found := strings.Cut(*status, runStatusSeparator)
+	state, rest, found := strings.Cut(*status, runStatusSeparator)
+	producer, _, _ := strings.Cut(rest, runStatusSeparator)
 	if !found || state == "" || producer == "" {
 		return "", false
 	}

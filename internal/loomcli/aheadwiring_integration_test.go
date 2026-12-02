@@ -151,7 +151,7 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 		depends              []string
 	}{
 		{landed, "running · Finalize", shedrun.RecipeTapestry, nil},
-		{dependency, "running · Webster", shedrun.RecipeTapestry, nil},
+		{dependency, "running · Weave", shedrun.RecipeTapestry, nil},
 		{bare, "running · Finalize", "", nil},
 		{caller, "running · Ahead-Check", shedrun.RecipeTapestry, []string{dependency, landed, bare}},
 	} {
@@ -220,7 +220,7 @@ func TestAheadCheckDeps_OverRealHub(t *testing.T) {
 			t.Fatalf("send the dependency back to Plan-Write: %v", err)
 		}
 		t.Cleanup(func() {
-			if err := board.SetRunStatus(dependency, "running · Webster"); err != nil {
+			if err := board.SetRunStatus(dependency, "running · Weave"); err != nil {
 				t.Errorf("restore the dependency's status: %v", err)
 			}
 		})

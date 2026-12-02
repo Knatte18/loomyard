@@ -209,7 +209,8 @@ lym board prune --apply
 
 ## Claimed entries
 
-An entry whose status reads `<state> · <producer>`, such as `running · Webster`, is claimed by a run.
+An entry whose status reads `<state> · <producer>`, such as `running · Plan-Write`, is claimed by a run.
+At the implementer row the status also shows the implementer, as `running · Weave · Weaver`.
 A claimed entry takes no scope edits: a write that changes anything but its status, or removes it, is refused.
 Record a new finding as a note of its own with `lym board upsert` and `"kind":"note"`.
 The refusal names the way to unlock an abandoned run's entry.

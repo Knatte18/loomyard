@@ -241,7 +241,7 @@ func newRunGUID() (string, error) {
 const runExitWayForward = "; way forward: re-run `lym webster run`; a fresh Master resumes from state.json and re-drives every batch without a done record"
 
 // masterRerunWayForward is the trailing way-forward clause of the Master-ended-early errors.
-const masterRerunWayForward = "; way forward: re-run `lym webster run` (re-step the Webster row); a fresh Master resumes from state.json"
+const masterRerunWayForward = "; way forward: re-run `lym webster run` (re-step the Weave row); a fresh Master resumes from state.json"
 
 // MasterDiedError marks a Master spawn whose shuttle outcome was OutcomeDied.
 // The Master pane died, or never became ready, before it reached its outcome-file final action.
@@ -441,7 +441,7 @@ func Run(deps RunDeps, opts RunOptions) (_ RunResult, err error) {
 	// Run adds the `verify` entry itself, so a caller's gate naming one would run beside it.
 	for _, e := range deps.Gate {
 		if e.Name == verifyGateName {
-			return RunResult{}, fmt.Errorf("webster: RunDeps.Gate already names an entry %q; Run adds the plan-level verify gate itself; way forward: drop the %q entry from the Webster row's gates", verifyGateName, verifyGateName)
+			return RunResult{}, fmt.Errorf("webster: RunDeps.Gate already names an entry %q; Run adds the plan-level verify gate itself; way forward: drop the %q entry from the Weave row's gates", verifyGateName, verifyGateName)
 		}
 	}
 	fingerprint, err := runplan.Fingerprint(deps.Geom.PlanDir)

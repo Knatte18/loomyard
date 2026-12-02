@@ -68,7 +68,7 @@ func TestAmendsPlanDuringWebster_KeepsDoneBatches(t *testing.T) {
 	f.implementerSeam = weaverengine.ActiveDeps{AnchorRoot: anchorPath}
 	f.amendmentPath = filepath.Join(anchorPath, "amendment.yaml")
 	f.found = true
-	f.status = shedengine.Status{CurrentProducer: loomshed.NameWebster, State: shedengine.StateBlocked}
+	f.status = shedengine.Status{CurrentProducer: loomshed.NameWeave, State: shedengine.StateBlocked}
 	deps := f.deps()
 	deps.approvedPlan = planApprovedReader(anchorPath)
 	input := goodDecisionInput()
@@ -82,13 +82,13 @@ func TestAmendsPlanDuringWebster_KeepsDoneBatches(t *testing.T) {
 	statusPath := filepath.Join(runDir, "status.json")
 	statusLockPath := filepath.Join(runDir, "status.json.lock")
 	writeStatusFixture(t, statusPath, statusLockPath, shedengine.Status{
-		CurrentProducer: loomshed.NameWebster,
+		CurrentProducer: loomshed.NameWeave,
 		State:           shedengine.StateBlocked,
 		History: []shedengine.HistoryEntry{
 			{Producer: loomshed.NamePlanBurlerReview, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:00Z"},
 			{Producer: loomshed.NamePlanBurlerFix, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:01Z"},
 			{Producer: loomshed.NamePlanBouncer, Outcome: shedengine.Done, At: "2026-01-01T00:00:02Z"},
-			{Producer: loomshed.NameWebster, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:03Z"},
+			{Producer: loomshed.NameWeave, Outcome: shedengine.Stuck, At: "2026-01-01T00:00:03Z"},
 		},
 		Product: productJSON(t, loomengine.Status{Slug: "task-a", Parent: "main"}),
 	})
@@ -97,10 +97,10 @@ func TestAmendsPlanDuringWebster_KeepsDoneBatches(t *testing.T) {
 		LockPath:       filepath.Join(runDir, "run.lock"),
 		StatusLockPath: statusLockPath,
 		Producers: []shedengine.ProducerDef{
-			{Name: loomshed.NamePlanBouncer, OnStuck: loomshed.NamePlanBurlerReview, OnDone: loomshed.NameWebster},
+			{Name: loomshed.NamePlanBouncer, OnStuck: loomshed.NamePlanBurlerReview, OnDone: loomshed.NameWeave},
 			{Name: loomshed.NamePlanBurlerReview, OnStuck: loomshed.NamePlanBurlerFix},
 			{Name: loomshed.NamePlanBurlerFix, OnStuck: loomshed.NamePlanBouncer},
-			{Name: loomshed.NameWebster},
+			{Name: loomshed.NameWeave},
 		},
 		Target: loomshed.NamePlanBurlerReview,
 	}); err != nil {

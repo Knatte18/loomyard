@@ -43,13 +43,17 @@ func tapestryPhaseTable() phaseTable {
 	return table
 }
 
+// legacyImplementerRow is the implementer row's name in the history of runs recorded before the row was named Weave.
+const legacyImplementerRow = "Webster"
+
 // jacquardPhaseTable returns the phase table of a jacquard run, which plans, builds and lands with no Discussion row.
 func jacquardPhaseTable() phaseTable {
 	return phaseTable{
 		exact: loomPhases(),
 		families: map[string]string{
 			rowFamily(loomshed.NamePlanWrite):   PhasePlan,
-			rowFamily(loomshed.NameWebster):     PhaseWebster,
+			rowFamily(loomshed.NameWeave):       PhaseWebster,
+			rowFamily(legacyImplementerRow):     PhaseWebster,
 			rowFamily(loomshed.NameCodeBouncer): PhaseWebster,
 			rowFamily(loomshed.NameParentAlign): PhaseMerge,
 		},

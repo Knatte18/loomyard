@@ -322,10 +322,10 @@ func TestAmend(t *testing.T) {
 		}{
 			{"ABlockedDriftExpectForDiscard", statusAt(expectRow, shedengine.StateBlocked, ""), []string{"Drift-Expect", "--restore"}},
 			{"ABlockedDarnWrite", statusAt(darnWriteRow, shedengine.StateBlocked, ""), nil},
-			{"ABlockedWebster", statusAt(websterRow, shedengine.StateBlocked, ""), nil},
+			{"ABlockedWeave", statusAt(weaveRow, shedengine.StateBlocked, ""), nil},
 			{"ABlockedDriftRecheck", statusAt(recheckRow, shedengine.StateBlocked, ""), nil},
 			{"ARunningDriftVerify", statusAt(verifyRow, shedengine.StateRunning, ""), []string{"running", "lym loom status", "halt"}},
-			{"ABlockedParentAlign", statusAt("Parent-Align", shedengine.StateBlocked, ""), []string{"Parent-Align", "Darn-Write", "Webster", "Drift-Verify", "Drift-Recheck"}},
+			{"ABlockedParentAlign", statusAt("Parent-Align", shedengine.StateBlocked, ""), []string{"Parent-Align", "Darn-Write", "Weave", "Drift-Verify", "Drift-Recheck"}},
 			{"ARowBeforeDriftExpect", statusAt("Drift-Await", shedengine.StateBlocked, ""), []string{"Drift-Await", "Darn-Write", "lym loom status"}},
 		}
 		for _, tt := range tests {

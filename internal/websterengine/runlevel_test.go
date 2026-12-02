@@ -1921,7 +1921,7 @@ func TestRun_MasterEndedEarly(t *testing.T) {
 
 			_, err := websterengine.Run(fx.Deps, websterengine.RunOptions{})
 			tt.check(t, err, session, runDir)
-			requireWayForward(t, err, "lym webster run", "re-step the Webster row", "resumes from state.json")
+			requireWayForward(t, err, "lym webster run", "re-step the Weave row", "resumes from state.json")
 
 			runToDone(t, fx, strand, session, forkReports(1), 1)
 		})

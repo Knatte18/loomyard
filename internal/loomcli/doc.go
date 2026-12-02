@@ -34,6 +34,7 @@
 // a recipe with a Beam-Await row keeps the beam's project record under the beam's slug,
 // and every other recipe keeps the discussion record.
 // Each status transition writes `<FSM state> · <producer>` on the run's board entry.
+// At the implementer row the status also shows the run's active implementer: `running · Weave · Weaver`.
 // A finished run writes nothing when its recipe has a Finalize row, whose landing marked the entry done;
 // it writes nothing with a RaddleFile row, whose filing ended the entry or turned it into its project.
 // A finished motif run makes its entry a Sketch, a note of the built-in type `sketch`, with its record stored.

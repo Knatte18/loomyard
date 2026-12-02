@@ -16,7 +16,7 @@ import (
 // Every row maps to a step; each review segment's three rows share one step.
 // A Burler row reports its segment's step name.
 // Friction-Reflect is the last main-line step.
-// The rows after Webster follow the recipe's tail order and reroute edges.
+// The rows after Weave follow the recipe's tail order and reroute edges.
 //
 //testtiming:keep pins the exact reroute table of the tapestry tail, which the covering tests do not assert
 func TestRouting_ProgressAt(t *testing.T) {
@@ -59,14 +59,14 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("the tail after Webster runs Parent-Align, Drift-Verify, the Code-Review perch, Drift-Recheck, Describe, PR-Review and Finalize", func(t *testing.T) {
+	t.Run("the tail after Weave runs Parent-Align, Drift-Verify, the Code-Review perch, Drift-Recheck, Describe, PR-Review and Finalize", func(t *testing.T) {
 		t.Parallel()
 		rows := map[string]struct{ done, stuck, reroute string }{}
 		for _, def := range routing.Producers {
 			rows[def.Name] = struct{ done, stuck, reroute string }{def.OnDone, def.OnStuck, def.OnReroute}
 		}
 		for _, want := range []struct{ row, done, stuck, reroute string }{
-			{loomshed.NameWebster, loomshed.NameParentAlign, "", loomshed.NamePlanBurlerReview},
+			{loomshed.NameWeave, loomshed.NameParentAlign, "", loomshed.NamePlanBurlerReview},
 			{loomshed.NameParentAlign, loomshed.NameDriftVerify, "", ""},
 			{loomshed.NameDriftVerify, loomshed.NameCodeBouncer, "", ""},
 			{loomshed.NameCodeBouncer, loomshed.NameDriftRecheck, loomshed.NameCodeBurlerReview, ""},
@@ -86,7 +86,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 	})
 
-	t.Run("Drift-Await hands to Drift-Expect, which hands to Webster", func(t *testing.T) {
+	t.Run("Drift-Await hands to Drift-Expect, which hands to Weave", func(t *testing.T) {
 		t.Parallel()
 		onDone := map[string]string{}
 		for _, def := range routing.Producers {
@@ -94,7 +94,7 @@ func TestRouting_ProgressAt(t *testing.T) {
 		}
 		for _, want := range []struct{ row, done string }{
 			{loomshed.NameDriftAwait, loomshed.NameDriftExpect},
-			{loomshed.NameDriftExpect, loomshed.NameWebster},
+			{loomshed.NameDriftExpect, loomshed.NameWeave},
 		} {
 			if got := onDone[want.row]; got != want.done {
 				t.Errorf("%s OnDone = %q; want %q", want.row, got, want.done)

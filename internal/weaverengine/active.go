@@ -25,6 +25,15 @@ const (
 	ImplementerWeaver Implementer = "weaver"
 )
 
+// Title returns the implementer's name as the board and the overview show it beside the implementer row:
+// Weaver for weaver, and Webster for webster.
+func (i Implementer) Title() string {
+	if i == ImplementerWeaver {
+		return "Weaver"
+	}
+	return "Webster"
+}
+
 // BatchStrandRole is the reed role of Weaver's batch strands.
 const BatchStrandRole = "weaver"
 

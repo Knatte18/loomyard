@@ -6,7 +6,9 @@
 
 ## The row
 
-Tapestry's implementer row, the recipe's Webster row, is built by the `Implementer` engine.
+Tapestry's implementer row, the recipe's Weave row, is built by the `Implementer` engine.
+Its name is the act every implementer does, so it does not change with the implementer that runs it;
+the board status and the batten overview show that implementer beside it, as `Weave · Weaver`.
 The engine builds the implementer that the `tapestry.implementer` key names.
 The row reads that key through its `implementer_setting: tapestry.implementer`.
 The key is settable per task through `run_settings`,

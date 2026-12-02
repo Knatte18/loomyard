@@ -340,6 +340,16 @@ func TestRunLock(t *testing.T) {
 		if producer, ok := boardengine.RunStatusProducer(strPtr("running · Seed-Child")); producer != "Seed-Child" || !ok {
 			t.Errorf("RunStatusProducer = %q, %v; want %q, true", producer, ok, "Seed-Child")
 		}
+		shown := boardengine.RunStatusShowing("running", "Weave", "Weaver")
+		if shown != "running · Weave · Weaver" {
+			t.Errorf("RunStatusShowing = %q; want %q", shown, "running · Weave · Weaver")
+		}
+		if producer, ok := boardengine.RunStatusProducer(&shown); producer != "Weave" || !ok {
+			t.Errorf("RunStatusProducer(%q) = %q, %v; want %q, true", shown, producer, ok, "Weave")
+		}
+		if got := boardengine.RunStatusShowing("running", "Plan-Write", ""); got != "running · Plan-Write" {
+			t.Errorf("RunStatusShowing with no detail = %q; want %q", got, "running · Plan-Write")
+		}
 	})
 }
 

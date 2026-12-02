@@ -21,6 +21,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubgeom"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/loomrecipe"
+	"github.com/Knatte18/loomyard/internal/loomshed"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/orchengine"
@@ -45,6 +46,8 @@ const (
 	overviewCodeTipFormat = "code tip %s missing on origin"
 	// overviewCodeTipLength is how many leading characters of the code tip the Owes text shows.
 	overviewCodeTipLength = 12
+	// overviewImplementerSeparator joins the implementer row and its implementer in a stage cell.
+	overviewImplementerSeparator = " · "
 )
 
 // overviewRun is what one poll learned about one batten run.
@@ -63,6 +66,9 @@ type overviewRun struct {
 	Recipe string
 	// ChildRecipe is the recipe the child's seed names; empty when unknown.
 	ChildRecipe string
+	// ChildImplementer is the name of the child's active implementer while the child stands at the implementer row;
+	// empty at every other row.
+	ChildImplementer string
 }
 
 // RunCells is what a dobby's lines draw of one run between its slug and its pass cell.
@@ -152,10 +158,14 @@ func overviewStage(recipe, row string) string {
 
 // overviewChildStage draws the child's current row of a run in Run-Shed as `<Run-Shed's number>.<child number> <row>`;
 // the row alone when either number cannot be read.
+// The child's implementer follows the row when it is known: `6.17 Weave · Weaver`.
 func overviewChildStage(run overviewRun) string {
 	row := run.Child.Status.CurrentProducer
+	if run.ChildImplementer != "" {
+		row += overviewImplementerSeparator + run.ChildImplementer
+	}
 	parent, parentOK := overviewEntryNumber(run.Recipe, battenrecipe.NameRunShed)
-	child, childOK := overviewEntryNumber(run.ChildRecipe, row)
+	child, childOK := overviewEntryNumber(run.ChildRecipe, run.Child.Status.CurrentProducer)
 	if !parentOK || !childOK {
 		return row
 	}
@@ -207,6 +217,8 @@ type DobbyRunCells struct {
 	childStatus func(slug string) (string, error)
 	// childPair returns the task worktree location of slug; a test replaces it.
 	childPair func(slug string) (*lymcwd.Location, error)
+	// childImplementer returns the name of the active implementer of the task worktree of slug; a test replaces it.
+	childImplementer func(slug string) string
 
 	battenCaches map[string]*statuspane.StatusCache
 	childCaches  map[string]*statuspane.StatusCache
@@ -234,6 +246,7 @@ func NewDobbyRunCells(prime *lymcwd.Location, pauseRecord string) *DobbyRunCells
 	}
 	r.childPair = r.resolveChildPair
 	r.childStatus = r.resolveChildStatus
+	r.childImplementer = r.resolveChildImplementer
 	return r
 }
 
@@ -311,6 +324,22 @@ func (r *DobbyRunCells) resolveChildStatus(slug string) (string, error) {
 	return shedrun.StatusFile(pair, shedrun.SelfRunID), nil
 }
 
+// resolveChildImplementer returns the name of the active implementer of the task worktree of slug.
+// It is empty when the worktree does not resolve.
+// A seam refusal shows the setting's implementer and is logged.
+func (r *DobbyRunCells) resolveChildImplementer(slug string) string {
+	pair, err := r.childPair(slug)
+	if err != nil {
+		logger.Debug("batten: resolving a task worktree for the overview's implementer failed", "slug", slug, "err", err)
+		return ""
+	}
+	implementer, fallbackReason := pairImplementer(pair)
+	if fallbackReason != "" {
+		logger.Debug("batten: the overview shows the setting's implementer, the active one is unreadable", "slug", slug, "reason", fallbackReason)
+	}
+	return implementer.Title()
+}
+
 // resolveChildRecipe returns the recipe the seed of the task worktree of slug names, empty when the seed is absent.
 // resolveChildRecipe returns the recipe in the seed of the child run of slug.
 // A recipe is cached by slug once read, and a child with no seed yields an empty recipe.
@@ -331,7 +360,8 @@ func (r *DobbyRunCells) resolveChildRecipe(slug string) (string, error) {
 }
 
 // poll builds the overviewRun of slug from its seed and from batten's status.
-// While batten's current producer is `battenrecipe.NameRunShed`, it adds the child's status and recipe.
+// While batten's current producer is `battenrecipe.NameRunShed`, it adds the child's status and recipe,
+// and the child's implementer while the child stands at the implementer row.
 // Otherwise it drops the cached child pair and recipe.
 func (r *DobbyRunCells) poll(slug string) overviewRun {
 	run := overviewRun{Slug: slug}
@@ -365,6 +395,9 @@ func (r *DobbyRunCells) poll(slug string) overviewRun {
 			logger.Debug("batten: resolving a task worktree for the overview failed", "slug", slug, "err", err)
 		} else {
 			run.Child = cacheFor(r.childCaches, slug).Poll(path)
+		}
+		if run.Child.Found && run.Child.Status.CurrentProducer == loomshed.NameWeave {
+			run.ChildImplementer = r.childImplementer(slug)
 		}
 		recipe, err := r.resolveChildRecipe(slug)
 		if err != nil {

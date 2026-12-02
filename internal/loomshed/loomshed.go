@@ -24,7 +24,7 @@ const (
 	NamePartsWrite        = "Parts-Write"
 	NamePartsPlanWrite    = "Parts-Plan-Write"
 	NamePlanBouncer       = "Plan-Bouncer"
-	NameWebster           = "Webster"
+	NameWeave             = "Weave"
 	NameDescribe          = "Describe"
 	NameParentAlign       = "Parent-Align"
 	NameDarnWrite         = "Darn-Write"

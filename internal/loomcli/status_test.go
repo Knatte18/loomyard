@@ -28,7 +28,7 @@ import (
 // It asserts that the emitted envelope's top-level key set equals exactly the payload keys plus "ok" in both directions.
 // A renamed, added or removed key therefore fails the test.
 // It also tables interrupt_policy's value across the three shapes InterruptPolicyFor returns.
-// The policy is "handback" for NameWebster, "reinvoke" for another row, or empty for a current_producer naming none.
+// The policy is "handback" for NameWeave, "reinvoke" for another row, or empty for a current_producer naming none.
 func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -38,10 +38,10 @@ func TestStatusCmd_EnvelopeKeySet(t *testing.T) {
 		wantPolicy      string
 		covered         bool
 	}{
-		{"HandbackForWebster", loomshed.NameWebster, shedverbs.InterruptPolicyHandback, false},
+		{"HandbackForWeave", loomshed.NameWeave, shedverbs.InterruptPolicyHandback, false},
 		{"ReinvokeForAnotherRow", loomshed.NameDiscussionWrite, shedverbs.InterruptPolicyReinvoke, false},
 		{"EmptyForUnknownRow", "not-a-real-row", "", false},
-		{"PausedSinceForACoveredRun", loomshed.NameWebster, shedverbs.InterruptPolicyHandback, true},
+		{"PausedSinceForACoveredRun", loomshed.NameWeave, shedverbs.InterruptPolicyHandback, true},
 	}
 
 	for _, tt := range tests {

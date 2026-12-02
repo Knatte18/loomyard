@@ -1491,7 +1491,7 @@ func TestLoomRerouteCapWayForward_IsRowNeutral(t *testing.T) {
 	}
 }
 
-// TestLoomRerouteCapWayForward proves that a loom shed rerouting Webster past the cap halts blocked at Webster.
+// TestLoomRerouteCapWayForward proves that a loom shed rerouting Weave past the cap halts blocked at Weave.
 // The told clause names the plan amendment route and the resume.
 func TestLoomRerouteCapWayForward(t *testing.T) {
 	tiergate.Require(t, 0)
@@ -1501,7 +1501,7 @@ func TestLoomRerouteCapWayForward(t *testing.T) {
 	statusPath := filepath.Join(dir, "status.json")
 	statusLockPath := filepath.Join(dir, "status.lock")
 	err := state.UpdateJSON(statusPath, statusLockPath, func(cur shedengine.Status, found bool) (shedengine.Status, error) {
-		cur.CurrentProducer = loomshed.NameWebster
+		cur.CurrentProducer = loomshed.NameWeave
 		cur.State = shedengine.StateRunning
 		return cur, nil
 	})
@@ -1513,8 +1513,8 @@ func TestLoomRerouteCapWayForward(t *testing.T) {
 	})
 	shed := &shedengine.Shed{
 		Producers: []shedengine.ProducerDef{
-			{Name: loomshed.NamePlanBurlerReview, Producer: doneProducer, OnDone: loomshed.NameWebster},
-			{Name: loomshed.NameWebster, Producer: reroute, OnReroute: loomshed.NamePlanBurlerReview},
+			{Name: loomshed.NamePlanBurlerReview, Producer: doneProducer, OnDone: loomshed.NameWeave},
+			{Name: loomshed.NameWeave, Producer: reroute, OnReroute: loomshed.NamePlanBurlerReview},
 		},
 		StatusPath:           statusPath,
 		LockPath:             filepath.Join(dir, "run.lock"),
@@ -1526,8 +1526,8 @@ func TestLoomRerouteCapWayForward(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run() error = %v; want nil", err)
 	}
-	if res.Outcome != shedengine.RunBlocked || res.HaltedProducer != loomshed.NameWebster {
-		t.Fatalf("Run() = %q at %q; want blocked at %q", res.Outcome, res.HaltedProducer, loomshed.NameWebster)
+	if res.Outcome != shedengine.RunBlocked || res.HaltedProducer != loomshed.NameWeave {
+		t.Fatalf("Run() = %q at %q; want blocked at %q", res.Outcome, res.HaltedProducer, loomshed.NameWeave)
 	}
 	if !strings.HasPrefix(res.Reason, shedengine.ReasonRerouteCapReached) {
 		t.Errorf("Run() reason = %q; want it to start with %q", res.Reason, shedengine.ReasonRerouteCapReached)

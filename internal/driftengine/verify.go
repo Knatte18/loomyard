@@ -28,7 +28,7 @@ import (
 const (
 	darnWriteRow      = "Darn-Write"
 	samplerSessionRow = "Sampler-Session"
-	websterRow        = "Webster"
+	weaveRow          = "Weave"
 )
 
 // Reasons of Stuck passes that name no changed value; each states the parent's way forward.
@@ -372,9 +372,9 @@ func (p *DriftVerify) cellsNoMatchReason(lead string, ruled []ruledCell) (string
 
 // fixRoute returns the parent's route to the row that edits code.
 // That row is Darn-Write or Sampler-Session when the run's rows hold it.
-// Otherwise it is Webster, whose Master meets the cells in its run-level drift entry.
+// Otherwise it is Weave, whose implementer meets the cells in its run-level drift entry.
 func (p *DriftVerify) fixRoute() string {
-	row := websterRow
+	row := weaveRow
 	for _, writer := range []string{darnWriteRow, samplerSessionRow} {
 		if slices.Contains(p.deps.Rows, writer) {
 			row = writer

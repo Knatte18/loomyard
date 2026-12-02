@@ -712,7 +712,7 @@ func TestVerifyGateStuckReason_TerminalRejectionEndsInResetToPreFix(t *testing.T
 	gate := &shuttleengine.GateOutcome{Reason: "Commit mergeabc is rejected.\nIt is not on the parent branch."}
 	for _, tc := range []struct{ reentry, want string }{
 		{"lym webster run", "way forward: 1) lym webster reset --to pre-fix; 2) lym webster run"},
-		{"re-step the Webster row", "way forward: 1) lym webster reset --to pre-fix; 2) re-step the Webster row"},
+		{"re-step the Weave row", "way forward: 1) lym webster reset --to pre-fix; 2) re-step the Weave row"},
 	} {
 		got := verifyGateStuckReason(t.TempDir(), gate, tc.reentry)
 		if !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\n") {

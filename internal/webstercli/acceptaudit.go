@@ -15,7 +15,7 @@ import (
 
 // absentContractNext is the envelope's next step when accept-audit accepted on an absent contract file:
 // the run is still in flight, and only a Master that writes both files again ends it.
-const absentContractNext = "re-run `lym webster run` (in a shed-driven run, re-step the Webster row); a fresh Master resumes from state.json and writes outcome.yaml and summary.md"
+const absentContractNext = "re-run `lym webster run` (in a shed-driven run, re-step the Weave row); a fresh Master resumes from state.json and writes outcome.yaml and summary.md"
 
 // acceptAuditCmd builds the `accept-audit` subcommand.
 func (c *websterCLI) acceptAuditCmd() *cobra.Command {

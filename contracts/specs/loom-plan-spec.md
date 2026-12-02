@@ -18,7 +18,7 @@ The contract is split by need; read the file that covers what you are doing.
 ## Producer and contract
 
 `Plan-Write` produces the plan, and the gates of `Plan-Write` and `Plan-Burler-Fix` validate it.
-`Plan-Review` reviews it, and `Webster` executes it.
+`Plan-Review` reviews it, and the `Weave` row's implementer executes it.
 
 ## What a card is
 

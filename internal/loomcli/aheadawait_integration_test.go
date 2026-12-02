@@ -85,7 +85,7 @@ func newAwaitHub(t *testing.T) *awaitHub {
 		slug, status string
 		depends      []string
 	}{
-		{awaitDependency, "running · Webster", nil},
+		{awaitDependency, "running · Weave", nil},
 		{hubforge.TemplatePairSlug, "running · Ahead-Await", []string{awaitDependency}},
 	} {
 		payload := map[string]any{"slug": entry.slug, "title": "Title of " + entry.slug, "kind": "task", "labels": []string{"bug"}, "recipe": shedrun.RecipeJacquard}

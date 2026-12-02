@@ -280,7 +280,7 @@
 //
 // The route that fixes code, which every Stuck over a regression names, is derived from Deps.Rows:
 // `lym loom goto --to Darn-Write` when the rows hold Darn-Write, `--to Sampler-Session` when they hold Sampler-Session;
-// otherwise `--to Webster`.
+// otherwise `--to Weave`.
 // Each is followed by `lym loom resume`.
 // Every Stuck for the parent opens with shedadapters.DecisionHaltPrefix.
 // One that names `lym drift defer` carries DeferHaltPrefix right after it.

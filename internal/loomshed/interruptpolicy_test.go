@@ -20,7 +20,7 @@ func TestInterruptPolicyFor(t *testing.T) {
 		row  string
 		want string
 	}{
-		{"webster handback", NameWebster, shedverbs.InterruptPolicyHandback},
+		{"weave handback", NameWeave, shedverbs.InterruptPolicyHandback},
 		{"gate reinvoke", NamePreflight, shedverbs.InterruptPolicyReinvoke},
 		{"writer reinvoke", NameDiscussionWrite, shedverbs.InterruptPolicyReinvoke},
 		{"parts write reinvoke", NamePartsWrite, shedverbs.InterruptPolicyReinvoke},

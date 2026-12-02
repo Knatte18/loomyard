@@ -45,7 +45,7 @@ func TestCancellation_RealProducersReturnErrorNotStuck(t *testing.T) {
 			Call(context.Context) (shedengine.Outcome, shedengine.OutputPointer, error)
 		}
 	}{
-		{NameWebster, NewWebsterProducer(NameWebster, configengine.Dirs{Anchor: fx.AnchorPath}, (&fakeWebsterRun{}).run, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: fx.AnchorPath})},
+		{NameWeave, NewWebsterProducer(NameWeave, configengine.Dirs{Anchor: fx.AnchorPath}, (&fakeWebsterRun{}).run, websterengine.RunDeps{}, func() error { return nil }, weaverengine.ActiveDeps{AnchorRoot: fx.AnchorPath})},
 	}
 
 	for _, tt := range producers {

@@ -280,7 +280,7 @@ textarea { min-height: 6rem; font-family: ui-monospace, SFMono-Regular, Menlo, m
 
   function isRunStatus(status) {
     var parts = status.split(' · ');
-    return parts.length === 2 && parts[0] !== '' && parts[1] !== '';
+    return parts.length >= 2 && parts[0] !== '' && parts[1] !== '';
   }
 
   function fileHref(name) {

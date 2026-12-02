@@ -1,4 +1,4 @@
-// autorebaseline.go implements the Webster row's rebaseline on run entry.
+// autorebaseline.go implements the Weave row's rebaseline on run entry.
 // Behind RunOptions.AutoRebaseline, Run rebaselines a changed plan itself:
 // it calls Rebaseline with every changed card named, as the operator's verb does, and reports it as a warning.
 

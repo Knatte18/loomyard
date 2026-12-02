@@ -77,7 +77,7 @@ It carries `state: "running"`, empty `history`, and a `product` with only `slug`
   "product": {                                 // loom-owned, opaque to Shed
     "slug": "loom-contracts",                  // board-task pointer (board owns title/description)
     "parent": "main",                          // parent branch
-    "start_sha": null                          // repo HEAD stamped when Webster begins (Raddle diff base)
+    "start_sha": null                          // repo HEAD stamped when Weave begins (Raddle diff base)
   }
 }
 ```
@@ -88,8 +88,8 @@ every other field is `Shed`'s, documented in `internal/shedengine`'s own package
 
 - **`product.slug` / `product.parent`** — the only handoff pointers into the wider task record;
   the board owns durable title/description, not this file.
-- **`product.start_sha`** — the repo `HEAD` stamped when Webster begins, so Raddle can diff `start_sha..HEAD`.
-  It is `null` until Webster starts.
+- **`product.start_sha`** — the repo `HEAD` stamped when Weave begins, so Raddle can diff `start_sha..HEAD`.
+  It is `null` until Weave starts.
 - **`pause_before` / `pause_after`** — stop conditions an outside actor records through `lym loom pause --before|--after` or `lym shed pause --before|--after`.
   Those are the loom pause verb's only forms, and both keys are absent when empty.
   `pause_before` fires when `current_producer` equals it, before that producer is called.
@@ -236,19 +236,19 @@ A **seed**, written by `lym loom start`'s own first invocation before it spawns 
 ```
 
 A **mid-run** instance of the same file:
-Preflight and Discussion-Write are done and Webster is blocked pending a human.
+Preflight and Discussion-Write are done and Weave is blocked pending a human.
 
 ```jsonc
 {
-  "current_producer": "Webster",
+  "current_producer": "Weave",
   "state": "blocked",
   "error": "batch 3 still fails its tests after two fix rounds",
   "pause_requested": false,
-  "activity": {"now": "Webster", "last": "Webster → stuck", "wait": "batch 3 still fails its tests after two fix rounds"},
+  "activity": {"now": "Weave", "last": "Weave → stuck", "wait": "batch 3 still fails its tests after two fix rounds"},
   "history": [
     {"producer": "Preflight", "outcome": "done", "output": "", "at": "2026-07-17T10:01:30Z"},
     {"producer": "Discussion-Write", "outcome": "done", "output": "_lym/discussion/decision-record.md", "at": "2026-07-17T10:22:14Z"},
-    {"producer": "Webster", "outcome": "stuck", "output": "", "at": "2026-07-17T11:14:02Z"}
+    {"producer": "Weave", "outcome": "stuck", "output": "", "at": "2026-07-17T11:14:02Z"}
   ],
   "product": {
     "slug": "loom-contracts",
