@@ -132,10 +132,12 @@ func TestBeamModes(t *testing.T) {
 			PullRequestURL:    pullRequestURL,
 		}},
 		Hub: boardengine.HubSettings{
-			GateSlots:       boardengine.SettingValue{Value: "4"},
-			MaxRuns:         boardengine.SettingValue{Value: "6"},
-			DefaultProfiles: map[string]string{"darn": "lean"},
-			Farm:            boardengine.SettingValue{Value: "off"},
+			GateSlots:         boardengine.SettingValue{Value: "4"},
+			MaxRuns:           boardengine.SettingValue{Value: "6"},
+			DefaultProfiles:   map[string]string{"darn": "lean"},
+			Farm:              boardengine.SettingValue{Value: "off"},
+			IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
+			TriageWaitH:       boardengine.SettingValue{Value: "24"},
 			Accounts: boardengine.HubAccounts{Warnings: []string{
 				"no account is registered on this machine, so a worktree on auto is refused; " +
 					"way forward: register one with `lym claude account register <n>`",
@@ -260,6 +262,8 @@ func TestBeamModes_AFailedReadCostsItsOwnValue(t *testing.T) {
 			GateSlots:             unread,
 			Farm:                  unread,
 			MaxRuns:               boardengine.SettingValue{Value: "8"},
+			IntakeIntervalMin:     boardengine.SettingValue{Value: "60"},
+			TriageWaitH:           boardengine.SettingValue{Value: "24"},
 			DefaultProfilesUnread: true,
 			Accounts: boardengine.HubAccounts{Warnings: []string{
 				"no account is registered on this machine, so a worktree on auto is refused; " +

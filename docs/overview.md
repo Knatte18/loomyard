@@ -303,7 +303,7 @@ github.com/Knatte18/loomyard/
 ├── internal/agentconfig/         the hub-wide `agents.yaml` config: the skills each role lym starts loads, and the effort of its Claude sessions and their subagents by role and model, a leaf
 ├── internal/agentname/           the sole former, parser and validator of agent names (`<shortname>:<slug>:<role>`), a stdlib-only leaf
 ├── internal/beamcli/             the beam CLI command (`lym beam`, the making and starting of beams from board project entries, and the wiring of their dobby, the prime's carrying the hibernate request and bringing back the Slack relay)
-├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent
+├── internal/dobbyengine/         dobby, the daemon of a beam worktree: it starts released tasks, drives their batten runs in passes and spawns the board-tidy agent and a beam's describer agent; the prime's also starts and concludes the intake agent and lists bug notes for triage
 ├── internal/boardcli/            the board CLI command
 ├── internal/boardengine/         the board domain kernel
 ├── internal/boardserve/          the board's loopback server: the viewer page, the board's view projection, its live changes and the page's writes
@@ -505,6 +505,8 @@ User-facing modules each get one `lym <module>` namespace:
   `lym board intake start` starts the intake agent, which triages every open issue in its own window.
   The board bounds that agent's strand to its listing's four outcomes,
   and marks `outsider_text` on an entry holding text from an issue an outsider wrote to.
+  While the prime's `beam.autonomy` is full, the prime's dobby lists the open issues every `beam.intake_interval_min`
+  and starts the agent over the issues written wholly by the hub's own token; at every level it concludes the agent.
   The README renders tasks in sections by Running, Ready (waiting on nothing open) and dependency layer.
   The entries of one dependency layer can run in parallel.
   It then renders one section per note type label, Sketches first, and leaves out every section with no entry.
@@ -517,7 +519,7 @@ User-facing modules each get one `lym <module>` namespace:
   The README's Settings section shows, as read on the machine it names, the settings an operator acts on:
   the root's and each open beam's autonomy, pull-request setting, window mode and max runs,
   beside each the hub's max runs across the prime and every beam on that machine,
-  and under them a hub settings table with a row each for the gate slots, the farm and the default recipe and profiles.
+  and under them a hub settings table with a row each for the gate slots, the farm, the intake and the default recipe and profiles.
   It also has a row per Claude account registered on the rendering machine,
   a row naming the account a new auto worktree gets and why,
   and a warning row when no account is registered or a retired account key is still set.
@@ -904,6 +906,7 @@ User-facing modules each get one `lym <module>` namespace:
   Status prints, once, the dobby section a beam's window draws, for the prime and for each local beam:
   alive or not, the runs it drives with their state, stage, time in stage and last pass, under a run at the implementer row its batches, and each released task it has not started with what the task waits on, and the beam's orch: strand live, watcher live and the recorded session, then one adopt check item per subject, shown only when the hub holds a record of it: the subject, its state, the tier in flight, the tiers done and the paths of its log and output.
   Dobby starts the beam's released tasks from an empty status, drives their batten runs in short passes, sends its beam's orch, or while that orch is not started or is stopped the nearest live orch above, its own notices, the `[dobby notice]` lines of a running child (a dead driver, an API-error stall, a usage limit, idle agents) and the `[run watch]` lines of every run it drives, one per stop or, under `beam.run_watch: rows`, one per change, a landing excepted, and a `[dobby notice]` for a gate slot a driven run holds past its bound, spawns the board-tidy agent every few landings, and, while a beam's pull request is recorded, spawns a describer agent after each member landing to rewrite the beam's change description.
+  The prime's dobby also concludes the intake agent with a `[dobby intake]` line and, under full autonomy, starts it on its timer and sends a `[dobby triage]` line listing the bug notes for the orch to bundle.
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.

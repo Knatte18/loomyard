@@ -1,13 +1,19 @@
-// dobbywire.go exports the two battencli wirings the beam daemon reuses.
-// One releases a run's parent lock record; the other builds a shuttle runner over a worktree's reed geometry.
+// dobbywire.go exports the battencli wirings the beam daemon and the intake verbs reuse.
+// One releases a run's parent lock record; the others build a shuttle runner over a worktree's reed geometry,
+// and the intake agent's shuttle over the prime's.
 
 package battencli
 
 import (
+	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
+	"github.com/Knatte18/loomyard/internal/hubgeom"
+	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/parentlock"
+	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
+	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // ReleaseRunParentLock releases the parent lock record that names the run of slug's task pair.
@@ -39,4 +45,21 @@ func ReleaseRunParentLock(prime *lymcwd.Location, slug string) error {
 // so a strand it starts opens a window in that worktree's session.
 func ShuttleRunner(location *lymcwd.Location) (*shuttleengine.Runner, error) {
 	return primeShuttleRunner(location)
+}
+
+// IntakeShuttle builds the shuttle the intake agent runs through over the prime, with reed over the prime's session.
+func IntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
+	runner, err := ShuttleRunner(prime)
+	if err != nil {
+		return nil, err
+	}
+	reedConfig, err := reedengine.LoadConfig(fabricengine.ConfigDirs(prime), "reed")
+	if err != nil {
+		return nil, err
+	}
+	reedGeometry, err := hubgeom.ReedGeometry(prime)
+	if err != nil {
+		return nil, err
+	}
+	return intakeagent.NewShuttle(runner, reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub())), nil
 }

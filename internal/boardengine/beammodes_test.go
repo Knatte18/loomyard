@@ -93,6 +93,48 @@ func TestRenderToDisk_ShowsTheAccounts(t *testing.T) {
 	}
 }
 
+// TestRenderToDisk_ShowsTheIntakeRow pins the hub settings table's intake row:
+// the interval and the triage wait as the prime resolves them, and whether intake runs on its own.
+// It runs on its own only while the root's autonomy is full.
+func TestRenderToDisk_ShowsTheIntakeRow(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	tests := []struct {
+		name     string
+		autonomy string
+		want     string
+	}{
+		{"UnderFull", "full", "| Intake | every `60` min, triage wait `24` h; automatic, since the root's autonomy is full |"},
+		{"UnderTrue", "on", "| Intake | every `60` min, triage wait `24` h; on the operator's word |"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			reader := func(string, []string) (boardengine.BeamModes, error) {
+				return boardengine.BeamModes{
+					Root: boardengine.BeamMode{Autonomy: boardengine.SettingValue{Value: tt.autonomy, SetBy: boardengine.RootSubject}},
+					Hub: boardengine.HubSettings{
+						IntakeIntervalMin: boardengine.SettingValue{Value: "60"},
+						TriageWaitH:       boardengine.SettingValue{Value: "24"},
+					},
+				}, nil
+			}
+			dir := t.TempDir()
+			out := boardengine.Outputs{Readme: "README.md", DesignPrefix: "proposal-", BeamModes: reader}
+			if err := boardengine.RenderToDisk(dir, nil, "", nil, out, renderTime); err != nil {
+				t.Fatalf("RenderToDisk() = %v; want nil", err)
+			}
+			readme, err := os.ReadFile(filepath.Join(dir, "README.md"))
+			if err != nil {
+				t.Fatalf("read README.md: %v", err)
+			}
+			if !strings.Contains(string(readme), tt.want) {
+				t.Errorf("README.md = %q; want it to hold %q", readme, tt.want)
+			}
+		})
+	}
+}
+
 // TestRenderToDisk_ReadsTheInstalledBeamModes pins that a render asks the installed reader for the open beams alone.
 // A done beam and a plain project are left out.
 // It pins that a reader's failure still renders the README.

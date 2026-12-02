@@ -2,6 +2,7 @@
 // It covers the runs and tasks it reads, the pass it spawns, and the notices it sends.
 // It also covers the board tidy it sends, a beam's description rewrite, and the teardown of the leftover pairs it starts.
 // It also covers the hibernate request the prime's dobby carries, and the registration of the dobby process itself.
+// The prime's dobby's issue intake and bug-note triage are wired in dobbyintake.go.
 
 package beamcli
 
@@ -637,6 +638,11 @@ func hubDobbyDepsStarting(prime *lymcwd.Location, geom dobbyengine.Geometry, sta
 		}
 		deps.CheckBinary = holdReexec(carrier.HoldsReexec, deps.CheckBinary)
 		deps.PushSummary = hubPushSummary(prime)
+		if intake, err := hubIntakeDeps(prime, boardDir); err != nil {
+			logger.Warn("beamcli: the intake agent's model or shuttle does not resolve; the dobby's intake and triage are off", "error", err)
+		} else {
+			deps.Intake = intake
+		}
 	}
 	if geom.Slug != "" {
 		// The removed worktree's config is gone by the time this stops a strand, so the runner is built over the prime.

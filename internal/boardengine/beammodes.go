@@ -77,6 +77,9 @@ type HubSettings struct {
 	DefaultProfilesUnread bool
 	// Farm is whether the hub sends gate tier runs to a farm, and this machine's farm listener when it does.
 	Farm SettingValue
+	// IntakeIntervalMin is beam.intake_interval_min and TriageWaitH is beam.triage_wait_h, as the prime resolves them.
+	IntakeIntervalMin SettingValue
+	TriageWaitH       SettingValue
 	// Accounts are the accounts registered for the hub on this machine and their latest usage.
 	Accounts HubAccounts
 }
@@ -189,9 +192,21 @@ const (
 	defaultRecipeLabel   = "Default recipe"
 	defaultProfilesLabel = "Default profiles"
 	farmLabel            = "Farm"
+	intakeLabel          = "Intake"
 	accountsLabel        = "Accounts"
 	nextAccountLabel     = "New worktree's account"
 	warningLabel         = "Warning"
+)
+
+// AutonomyFullText is the autonomy value the board files show for beam.autonomy full.
+const AutonomyFullText = "full"
+
+// The texts of the intake row saying whether intake runs on its own.
+const (
+	// intakeAutomaticText says the prime's dobby starts the intake agent on its timer.
+	intakeAutomaticText = "automatic, since the root's autonomy is full"
+	// intakeManualText says intake runs only when the operator asks.
+	intakeManualText = "on the operator's word"
 )
 
 // The columns of the hub settings table.
@@ -306,7 +321,7 @@ func (b boardView) settingCells(project Task) []string {
 }
 
 // hubSettingsTable is the hub settings table under the beams' table, and the blank line after it.
-// Its rows are the gate slots, the farm, the default recipe and each recipe's default run profile.
+// Its rows are the gate slots, the farm, the intake, the default recipe and each recipe's default run profile.
 // A row follows for each account registered on this machine.
 // One row names the account a new worktree gets, and one row follows for each warning about the accounts.
 func (b boardView) hubSettingsTable() []string {
@@ -322,6 +337,7 @@ func (b boardView) hubSettingsTable() []string {
 	rows := [][]string{
 		{gateSlotsLabel, slots},
 		{farmLabel, farm},
+		{intakeLabel, b.intakeText()},
 		{defaultRecipeLabel, codeSpan(b.out.DefaultRecipe)},
 		{defaultProfilesLabel, b.defaultProfilesText()},
 	}
@@ -331,6 +347,27 @@ func (b boardView) hubSettingsTable() []string {
 		lines = append(lines, tableRow(row))
 	}
 	return append(lines, "")
+}
+
+// intakeText is the intake row's value.
+// It shows the minutes between two issue listings and the hours a bug note waits for triage.
+// It also shows whether intake runs on its own, which it does while the root's autonomy is full.
+func (b boardView) intakeText() string {
+	hub := b.modes.Hub
+	interval, wait, mode := "interval "+unreadText, "triage wait "+unreadText, intakeManualText
+	if !hub.IntakeIntervalMin.Unread {
+		interval = "every " + codeSpan(hub.IntakeIntervalMin.Value) + " min"
+	}
+	if !hub.TriageWaitH.Unread {
+		wait = "triage wait " + codeSpan(hub.TriageWaitH.Value) + " h"
+	}
+	switch root := b.modes.Root.Autonomy; {
+	case root.Unread:
+		mode = "automatic intake " + unreadText
+	case root.Value == AutonomyFullText:
+		mode = intakeAutomaticText
+	}
+	return interval + ", " + wait + "; " + mode
 }
 
 // defaultProfilesText names each recipe's default run profile, by recipe name.

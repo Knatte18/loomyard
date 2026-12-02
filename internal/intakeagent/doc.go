@@ -7,6 +7,7 @@
 // a new note, a fold into a note, a close as noise or a close as already fixed.
 // It ends its report with the line `done` and sends no message.
 // Conclude ends the agent: it stops the strand, reads the report and clears the record.
+// ReadReport reads a report without ending the agent, so a caller can act on it before the record clears.
 //
 // The record stands from the start until the conclusion, written under its lock.
 // It names the strand by GUID and full agent name, the start time, the report path and the starter,

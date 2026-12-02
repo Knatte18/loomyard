@@ -63,6 +63,10 @@ type State struct {
 	TimingMedians *TimingMediansState `json:"timing_medians,omitempty"`
 	// DryLanes holds the fast-lane projects whose dry notice went out in their current dry episode.
 	DryLanes []string `json:"dry_lanes,omitempty"`
+	// Intake is the prime's dobby's memory of its listings of the hub's open issues.
+	Intake IntakeState `json:"intake,omitzero"`
+	// Triage is the prime's dobby's memory of the bug notes it listed for triage and of the ticks that read them.
+	Triage TriageState `json:"triage,omitzero"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

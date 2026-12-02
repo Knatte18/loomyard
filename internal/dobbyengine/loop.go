@@ -228,6 +228,9 @@ type Deps struct {
 	// Log writes one line to the dobby's log file at path; rotate is set for the dobby's own lines while it holds its lock.
 	// A nil Log logs nothing.
 	Log func(path, line string, rotate bool)
+	// Intake are the seams of the issue intake and the bug-note triage, which the hub wiring gives to the prime's dobby.
+	// A nil Intake.Level runs neither.
+	Intake IntakeDeps
 }
 
 // reexecLockWait is how long a re-exec waits for the dobby lock, which the process it replaced releases as it execs.
@@ -522,6 +525,13 @@ type daemon struct {
 	orphanFailures logger.Episode
 	// pushSummaryFailures is the failure episode of the push summary's reads and posts.
 	pushSummaryFailures logger.Episode
+	// intakeReads, concludeFailures, listFailures and triageFailures are the failure episodes of the intake step:
+	// intakeReads covers the step's reads of the level, beam.yaml and the bug notes, and its writes of the state record.
+	// The other three cover the agent's conclusion, the listing and the triage line.
+	intakeReads      logger.Episode
+	concludeFailures logger.Episode
+	listFailures     logger.Episode
+	triageFailures   logger.Episode
 }
 
 // releaseLock releases the dobby lock when it is held.
@@ -774,6 +784,8 @@ func (d *daemon) standingMove() string {
 // and the state record's upkeep and the landing count go on.
 // The adopt hold holds the scheduling the same way, and the beam's landing step too.
 // An error of the description step is logged once per episode and holds neither the tidy step nor the landing step.
+// The intake step runs on every tick but under the adopt hold, and its error is logged once per episode too.
+// The tick it read is recorded as the tick's last act, so the tick's end covers every step after the intake step.
 // A sleep the watch sees owes the catch-up from origin, which runs first, before any scheduling.
 // While it stands owed the tick holds the scheduling and the landing step as under an anchor change.
 // The push summary runs whatever else is held, bar an anchor change, since an unreachable origin holds the catch-up.
@@ -855,6 +867,15 @@ func (d *daemon) tick(ctx context.Context, now time.Time) error {
 		}
 		if err := d.tidyStep(ctx, now); err != nil {
 			return err
+		}
+	}
+	if d.deps.Intake.Level != nil && !d.adoptHolds {
+		recorded, err := d.intakeStep(ctx, now, scheduling)
+		stepFailed(&d.intakeReads, d.geom.WorktreeName, "run the intake and triage step", err)
+		if err == nil {
+			defer func() {
+				stepFailed(&d.intakeReads, d.geom.WorktreeName, "record the triage tick", d.recordTriageTick(recorded))
+			}()
 		}
 	}
 	if !d.adoptHolds && !catchingUp {

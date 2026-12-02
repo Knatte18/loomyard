@@ -31,7 +31,7 @@ import (
 var autonomyTexts = map[dobbyengine.AutonomyLevel]string{
 	dobbyengine.AutonomyOff:  "off",
 	dobbyengine.AutonomyOn:   "on",
-	dobbyengine.AutonomyFull: "full",
+	dobbyengine.AutonomyFull: boardengine.AutonomyFullText,
 }
 
 // errBeamWorktreeAbsent marks a beam whose worktree is not on this machine, which a hub that spans machines expects.
@@ -44,6 +44,7 @@ func BoardSettingKeys() map[string][]string {
 		dobbyengine.ConfigSpec().Name: {
 			dobbyengine.AutonomyKey, dobbyengine.PullRequestKey, dobbyengine.WindowPlacementKey, dobbyengine.MaxRunsKey,
 			dobbyengine.HubMaxRunsKey, dobbyengine.AccountKey, dobbyengine.TaskAccountKey,
+			dobbyengine.IntakeIntervalMinKey, dobbyengine.TriageWaitHKey,
 		},
 		desktophook.ConfigSpec().Name: {desktophook.WindowPlacementKey},
 		gateslot.ConfigSpec().Name:    {gateslot.SlotsKey, gateslot.FarmKey},
@@ -275,7 +276,7 @@ func readDesktopPlacement(dirs configengine.Dirs) boardengine.SettingValue {
 	return boardengine.SettingValue{Value: cfg.WindowPlacement, SetBy: boardengine.MachineSubject}
 }
 
-// readHubSettings reads the gate slots, the farm, beam.hub_max_runs and the default run profiles.
+// readHubSettings reads the gate slots, the farm, beam.hub_max_runs, the intake's two keys and the default run profiles.
 // It reads them through the prime's stack dirs.
 // Each that does not read is marked unread with a warning.
 func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
@@ -289,10 +290,13 @@ func readHubSettings(dirs configengine.Dirs) boardengine.HubSettings {
 		hub.Farm.Value = farmText(cfg.Farm)
 	}
 	if cfg, err := dobbyengine.LoadConfig(dirs); err != nil {
-		logger.Warn("hubgeom: "+configengine.KeyName(dobbyengine.ConfigSpec().Name, dobbyengine.HubMaxRunsKey)+" did not read, the board files show it as not read", "error", err)
-		hub.MaxRuns.Unread = true
+		logger.Warn("hubgeom: the prime's beam.yaml did not read, the board files show its hub max runs and intake as not read", "error", err)
+		unread := boardengine.SettingValue{Unread: true}
+		hub.MaxRuns, hub.IntakeIntervalMin, hub.TriageWaitH = unread, unread, unread
 	} else {
 		hub.MaxRuns.Value = strconv.Itoa(cfg.HubMaxRuns)
+		hub.IntakeIntervalMin.Value = strconv.Itoa(cfg.IntakeIntervalMin)
+		hub.TriageWaitH.Value = strconv.Itoa(cfg.TriageWaitH)
 	}
 	if profiles, err := runprofile.Load(dirs); err != nil {
 		logger.Warn("hubgeom: the default run profiles did not read, the board files show them as not read", "error", err)

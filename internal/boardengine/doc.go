@@ -185,7 +185,9 @@
 // A row shows autonomy, the pull-request setting, the window mode in force and max runs.
 // It also shows the account, the tasks' account and the hub's max runs.
 // The account is the orch's; the tasks' account is beam.task_account, else beam.account, with the place that set it.
-// A hub settings table under it has a row each for the gate slots, the farm and the default recipe.
+// A hub settings table under it has a row each for the gate slots, the farm, the intake and the default recipe.
+// The intake row shows beam.intake_interval_min and beam.triage_wait_h as the prime resolves them.
+// It also shows whether intake runs on its own, which it does while the root's autonomy is full.
 // It has a row too for each recipe's default run profile.
 // It goes on with a row for each account registered on the rendering machine.
 // Each such row gives each usage window's use, reset and reading age.

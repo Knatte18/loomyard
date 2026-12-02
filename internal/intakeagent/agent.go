@@ -213,18 +213,22 @@ func Conclude(shuttle *Shuttle, recordPath string) (Conclusion, bool, error) {
 		return Conclusion{}, found, err
 	}
 	stopStrand(shuttle, record.StrandGUID)
-	conclusion := Conclusion{Record: record}
-	report, err := os.ReadFile(record.ReportPath)
+	report, done, err := ReadReport(record.ReportPath)
+	return Conclusion{Record: record, Report: report, Done: done}, true, err
+}
+
+// ReadReport reads the intake report at path and reports whether its last line is the completion line.
+// An absent report reads as empty and not done.
+func ReadReport(path string) (report string, done bool, err error) {
+	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return conclusion, true, nil
+		return "", false, nil
 	case err != nil:
-		return conclusion, true, fmt.Errorf("read the intake report %s: %w", record.ReportPath, err)
+		return "", false, fmt.Errorf("read the intake report %s: %w", path, err)
 	}
-	conclusion.Report = string(report)
-	lines := strings.Split(strings.TrimSpace(conclusion.Report), "\n")
-	conclusion.Done = strings.TrimSpace(lines[len(lines)-1]) == DoneLine
-	return conclusion, true, nil
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	return string(data), strings.TrimSpace(lines[len(lines)-1]) == DoneLine, nil
 }
 
 // stopStrand ends the intake agent's strand; a failure is logged, since the agent ends on its own at its time limit.

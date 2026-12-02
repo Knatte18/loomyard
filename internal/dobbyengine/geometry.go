@@ -71,4 +71,8 @@ type Geometry struct {
 	// MoveRecords are the paths of the anchor-move records whose standing keeps this dobby from scheduling.
 	// The records sit on this worktree's records worktree and on the prime's; an empty list gates nothing.
 	MoveRecords []string
+	// IntakeRecord is the intake agent's record under the prime's `.lym/beam/` directory.
+	IntakeRecord string
+	// IntakeReports is the directory of the intake agent's reports under the prime's `.lym/beam/` directory.
+	IntakeReports string
 }

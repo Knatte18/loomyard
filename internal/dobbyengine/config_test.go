@@ -33,6 +33,7 @@ func defaultsWith(change func(*Config)) Config {
 		MaxRuns: 3, HubMaxRuns: 8, BoardTidyEvery: 5, BoardTidyTimeoutMin: 30,
 		TaskHeadroom: 500, AdoptFixTries: 3,
 		GateHoldFactor: 1.5, GateHoldMin: 90, HaltChaseMin: 10,
+		IntakeIntervalMin: 60, TriageWaitH: 24,
 	}
 	change(&cfg)
 	return cfg
@@ -100,6 +101,9 @@ func TestLoadConfig(t *testing.T) {
 		{name: "a gate_hold_min of 0 is refused naming the key", worktree: "gate_hold_min: 0\n", wantErr: []string{"gate_hold_min", "at least 1", "lym config beam --set"}},
 		{name: "a halt_chase_min of 25 resolves as set", worktree: "halt_chase_min: 25\n", want: defaultsWith(func(c *Config) { c.HaltChaseMin = 25 })},
 		{name: "a halt_chase_min of 0 is refused naming the key in full", worktree: "halt_chase_min: 0\n", wantErr: []string{`"beam.halt_chase_min"`, "at least 1", "lym config beam --set halt_chase_min=<value>"}},
+		{name: "an intake_interval_min of 5 and a triage_wait_h of 1 resolve as set", worktree: "intake_interval_min: 5\ntriage_wait_h: 1\n", want: defaultsWith(func(c *Config) { c.IntakeIntervalMin, c.TriageWaitH = 5, 1 })},
+		{name: "an intake_interval_min of 4 is refused naming the key in full", worktree: "intake_interval_min: 4\n", wantErr: []string{`"beam.intake_interval_min"`, "at least 5", "lym config beam --set intake_interval_min=<value>"}},
+		{name: "a triage_wait_h of 0 is refused naming the key in full", local: "triage_wait_h: 0\n", wantErr: []string{`"beam.triage_wait_h"`, "at least 1", "lym config beam --set triage_wait_h=<value>"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

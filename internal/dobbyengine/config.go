@@ -111,6 +111,20 @@ const MaxRunsKey = "max_runs"
 // Only the value the prime's config stack resolves applies.
 const HubMaxRunsKey = "hub_max_runs"
 
+// The keys of the prime's dobby's intake and triage; only the value the prime's config stack resolves applies.
+const (
+	// IntakeIntervalMinKey is the minutes between two listings of the hub's open issues under full autonomy.
+	IntakeIntervalMinKey = "intake_interval_min"
+	// TriageWaitHKey is the hours a bug note waits before the triage line lists it as due.
+	TriageWaitHKey = "triage_wait_h"
+)
+
+// The fewest each intake and triage key takes.
+const (
+	minIntakeIntervalMin = 5
+	minTriageWaitH       = 1
+)
+
 // Config is the resolved beam.yaml's worktree-wide keys.
 // The per-task keys, the ones TaskSettingKeys returns, are read only through their Lookup functions and LookupWithSource.
 type Config struct {
@@ -136,6 +150,10 @@ type Config struct {
 	// HaltChaseMin is the minutes a stall under autonomy stands before the orch is chased about it.
 	// Under full autonomy it is also the minutes the chase stands before the stall is posted to Slack as severe.
 	HaltChaseMin int `yaml:"halt_chase_min"`
+	// IntakeIntervalMin is the minutes between two listings of the hub's open issues by the prime's dobby under full.
+	IntakeIntervalMin int `yaml:"intake_interval_min"`
+	// TriageWaitH is the hours a bug note waits since its creation before the triage line lists it as due.
+	TriageWaitH int `yaml:"triage_wait_h"`
 }
 
 // ConfigSpec returns beam's layered-load spec: a per-worktree module.
@@ -168,6 +186,8 @@ func ConfigSpec() configengine.Spec {
 			gateHoldFactorKey:        configengine.CategoryNone,
 			gateHoldMinKey:           configengine.CategoryNone,
 			haltChaseMinKey:          configengine.CategoryNone,
+			IntakeIntervalMinKey:     configengine.CategoryNone,
+			TriageWaitHKey:           configengine.CategoryNone,
 		},
 		RetiredKeys: map[string]configengine.Category{
 			"test_map_upkeep": configengine.CategoryNone,
@@ -180,6 +200,7 @@ func ConfigSpec() configengine.Spec {
 // LoadConfig resolves beam.yaml strictly from the layer stack under dirs, since dobby only ever runs inside a hub.
 // A negative value is refused, naming its key.
 // So is a beam.gate_hold_factor that is negative or not finite, and a beam.gate_hold_min or beam.halt_chase_min below 1.
+// So is a beam.intake_interval_min below 5 and a beam.triage_wait_h below 1.
 // A resolved per-task key holding a value it does not take is refused too.
 // beam.pull_request takes review, off or trail, and beam.land_notice takes on or off.
 // beam.run_watch takes stops, rows or off, and beam.autonomy takes false, true or full.
@@ -220,14 +241,16 @@ func LoadConfig(dirs configengine.Dirs) (Config, error) {
 		return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %v: must be a finite number that is not negative; way forward: fix it with `lym config beam --set %s=<value>`", keyName(gateHoldFactorKey), factor, gateHoldFactorKey))
 	}
 	for _, key := range []struct {
-		name  string
-		value int
+		name         string
+		value, least int
 	}{
-		{gateHoldMinKey, cfg.GateHoldMin},
-		{haltChaseMinKey, cfg.HaltChaseMin},
+		{gateHoldMinKey, cfg.GateHoldMin, 1},
+		{haltChaseMinKey, cfg.HaltChaseMin, 1},
+		{IntakeIntervalMinKey, cfg.IntakeIntervalMin, minIntakeIntervalMin},
+		{TriageWaitHKey, cfg.TriageWaitH, minTriageWaitH},
 	} {
-		if key.value < 1 {
-			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least 1; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.name))
+		if key.value < key.least {
+			return Config{}, configengine.MarkInvalid(fmt.Errorf("config key %q is %d: must be at least %d; way forward: fix it with `lym config beam --set %s=<value>`", keyName(key.name), key.value, key.least, key.name))
 		}
 	}
 	var perTask map[string]any

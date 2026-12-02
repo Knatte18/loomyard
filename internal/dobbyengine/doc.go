@@ -516,6 +516,37 @@
 //   - Once nothing is owed after a summary, one notice says every branch is pushed, and the period ends.
 //   - A failed post is tried again on the next tick and logged once per episode.
 //
+// The intake and the triage:
+//
+//   - Only the prime's dobby, the one wired with Deps.Intake, runs them, and only while no adopt hold stands.
+//     A dobby runs only on its worktree's owner machine, so they run on the prime's owner machine.
+//   - At every level it concludes the intake agent its record names once the report ends with `done`,
+//     its strand has ended or its deadline has passed, whoever started it.
+//     It posts one `[dobby intake]` line to the nearest live orch naming the notes filed, the entries folded into,
+//     the issues closed and each failed line, records the failed issues and then clears the record and stops the strand,
+//     so a line that fails to post is posted again on the next tick.
+//     A report without `done` counts as none, and the line names the agent's start time and `lym board intake start`.
+//   - While the prime's `beam.autonomy` is full and the tick schedules, it lists the hub repository's open issues
+//     no entry records once per `beam.intake_interval_min`, keeping the listing's time in State.Intake.
+//     A listing that holds an issue written wholly by the hub's own token starts the intake agent over those alone.
+//     No listing goes while an agent's record stands, and a listing error is retried at the next interval.
+//     An issue an agent reported failed is left out until a listing no longer shows it open.
+//   - A bug note is an open note labelled bug, no Sketch and not marked `outsider_text`,
+//     whose `beam.autonomy` resolves to full over its board chain.
+//     State.Triage keeps the seen and held sets, the first triage's stamp, the full-since and full-left times,
+//     and every tick's start, end, bug notes and prime level.
+//     The held set takes, at every tick, each unseen bug note filed since the last tick ended when the tick starts
+//     more than the gap bound after it.
+//     The gap bound is twice the longer of idleCeiling and the probe interval.
+//     At the first triage it takes every bug note; at every triage, each one filed from the full-left time
+//     to the full-since time, and each one filed before the last tick that was no bug note at that tick.
+//     A held note is never listed and never comes due.
+//   - Under full, one `[dobby triage]` line stamped `autonomy: full` lists every bug note outside the held set
+//     with its handle, slug, module labels and age, marking each new or due.
+//     It goes after an intake conclusion or a listing that started no agent while a note is unseen,
+//     and on a probe tick once a note has waited `beam.triage_wait_h` since its creation and no line listed it due.
+//     A note enters the seen set, or is recorded as listed due, only once the post succeeds.
+//
 // The desktop launcher:
 //
 //   - Each start of the dobby adds the hub's desktop launcher when Deps.Owner reads the worktree owned by this machine.

@@ -1,6 +1,5 @@
 // intakestart.go holds `lym board intake start` and the intake wiring the verbs share.
 // The wiring says where the intake agent's files lie under the prime and which session an intake verb runs for.
-// It also says which shuttle the agent runs through.
 
 package boardcli
 
@@ -8,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/agentname"
@@ -21,14 +19,11 @@ import (
 	"github.com/Knatte18/loomyard/internal/hubissues"
 	"github.com/Knatte18/loomyard/internal/intakeagent"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
-	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/machinename"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/orchcli"
 	"github.com/Knatte18/loomyard/internal/output"
-	"github.com/Knatte18/loomyard/internal/reedengine"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
-	"github.com/Knatte18/loomyard/internal/shuttleengines"
 )
 
 // intakeGeometry is where the intake agent's files lie, in the prime's `.lym/beam/` directory.
@@ -51,7 +46,7 @@ func resolveIntakeGeometry(location *lymcwd.Location) (intakeGeometry, error) {
 	return intakeGeometry{
 		prime:      prime,
 		recordPath: recordPath,
-		reportDir:  filepath.Join(hubgeom.DobbyBeamDir(prime), lymdirs.IntakeReportDirName),
+		reportDir:  hubgeom.IntakeReportDir(prime),
 	}, nil
 }
 
@@ -151,7 +146,7 @@ func intakeStart(out io.Writer, b *boardengine.Board, repo *hubissues.Repo, plac
 	if starter == "" {
 		starter = agentname.CallerOperator
 	}
-	shuttle, err := newIntakeShuttle(places.prime)
+	shuttle, err := battencli.IntakeShuttle(places.prime)
 	if err != nil {
 		return outputError(out, fmt.Sprintf("open the shuttle the intake agent runs through: %v", err))
 	}
@@ -210,21 +205,4 @@ func resolveIntakeModel(dirs configengine.Dirs) (shuttleengine.ModelChoice, erro
 		return shuttleengine.ModelChoice{}, err
 	}
 	return shuttleengine.NewModelChoice(resolved), nil
-}
-
-// newIntakeShuttle builds the shuttle the intake agent runs through over the prime, with reed over the prime's session.
-func newIntakeShuttle(prime *lymcwd.Location) (*intakeagent.Shuttle, error) {
-	runner, err := battencli.ShuttleRunner(prime)
-	if err != nil {
-		return nil, err
-	}
-	reedConfig, err := reedengine.LoadConfig(fabricengine.ConfigDirs(prime), "reed")
-	if err != nil {
-		return nil, err
-	}
-	reedGeometry, err := hubgeom.ReedGeometry(prime)
-	if err != nil {
-		return nil, err
-	}
-	return intakeagent.NewShuttle(runner, reedengine.New(reedConfig, reedGeometry, shuttleengines.EnvScrub())), nil
 }
