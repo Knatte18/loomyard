@@ -18,34 +18,26 @@ type reconcileReader struct {
 	targets []fabriccore.OriginTarget
 }
 
-// read fills the named fields of snapshot.
+// reader returns the snapshot reader of the reconcile's fields.
 // Only a transport failure of the read of origin is a *fieldReadError, so that alone is retried;
 // every other failure ends the run with its own message.
-func (r *reconcileReader) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	facts := &snapshot.Reconcile
-	for _, field := range fields {
-		var err error
-		switch field {
-		case fabriccore.FieldSeams:
-			snapshot.Seams = suppliedSeams()
-		case fabriccore.FieldReconcileTargets:
-			err = r.readTargets(facts)
-		case fabriccore.FieldOriginRefs:
-			err = r.readOriginHeads(snapshot)
-		case fabriccore.FieldMovedHeads:
-			err = r.fetchMoved(facts)
-		case fabriccore.FieldBranchFacts:
-			err = r.readBranches(facts)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+func (r *reconcileReader) reader() *snapshotReader {
+	reader := newSnapshotReader(r.l.HubPath, nil)
+	reader.field(fabriccore.FieldReconcileTargets, func(snapshot *fabriccore.Snapshot) error {
+		return r.readTargets(reader, &snapshot.Reconcile)
+	})
+	reader.field(fabriccore.FieldOriginRefs, r.readOriginHeads)
+	reader.field(fabriccore.FieldMovedHeads, func(snapshot *fabriccore.Snapshot) error {
+		return r.fetchMoved(&snapshot.Reconcile)
+	})
+	reader.field(fabriccore.FieldBranchFacts, func(snapshot *fabriccore.Snapshot) error {
+		return r.readBranches(reader, &snapshot.Reconcile)
+	})
+	return reader
 }
 
-func (r *reconcileReader) readTargets(facts *fabriccore.ReconcileFacts) error {
-	targets, pairs, warpDir, recordsDir, pairAbsent, err := originTargets(r.l, r.scope)
+func (r *reconcileReader) readTargets(reader *snapshotReader, facts *fabriccore.ReconcileFacts) error {
+	targets, pairs, warpDir, recordsDir, pairAbsent, err := originTargets(reader, r.l, r.scope)
 	if err != nil {
 		return err
 	}
@@ -116,10 +108,10 @@ func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 	return nil
 }
 
-func (r *reconcileReader) readBranches(facts *fabriccore.ReconcileFacts) error {
+func (r *reconcileReader) readBranches(reader *snapshotReader, facts *fabriccore.ReconcileFacts) error {
 	for i, target := range r.targets {
 		r.opts.verdictHook()
-		if err := judgeBranch(target.RepoDir, &facts.Targets[i]); err != nil {
+		if err := judgeBranch(reader, target.RepoDir, &facts.Targets[i]); err != nil {
 			return err
 		}
 	}

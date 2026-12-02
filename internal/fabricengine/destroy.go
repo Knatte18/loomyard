@@ -2279,7 +2279,7 @@ func DropLocal(rec *Mutations, l *lymcwd.Location, slug string) (res DropLocalRe
 		rec.Extend(res.Mutations)
 	}()
 
-	targets, _, _, _, _, err := originTargets(l, fabriclayout.ReconcileScope{Run: slug})
+	targets, _, _, _, _, err := originTargets(newSnapshotReader(l.HubPath, nil), l, fabriclayout.ReconcileScope{Run: slug})
 	if err != nil {
 		return res, err
 	}

@@ -34,7 +34,7 @@ func (f *Fabric) runLifecycle(rec *Mutations, verb, msg string, paths []string) 
 	run := &mergeRun{f: f, rec: rec}
 	run.facts = fabriccore.MergeFacts{Verb: verb, Message: msg, Paths: paths, Separator: os.PathSeparator}
 
-	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{Merge: run.facts}), run.read, run.lock, keepingLastError(&run.last, run.runners()), nil)
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{Merge: run.facts}), snapshotRead(run.read), run.lock, keepingLastError(&run.last, run.runners()), nil)
 	// A flow that read nothing leaves the snapshot without the verb its verdict is picked by.
 	snapshot.Merge = run.facts
 	if err != nil {

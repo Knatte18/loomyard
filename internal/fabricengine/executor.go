@@ -15,10 +15,33 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 )
 
-// snapshotRead reads the named fields of phase into snapshot.
+// fieldReader reads the fields a rule asks for.
 // A read that fails for a field a rule may decide on returns a *fieldReadError, or several of them joined.
 // Any other error ends the rule as it stands.
+type fieldReader interface {
+	// begin starts a rule run.
+	begin()
+	// read reads the fields a phase request names.
+	read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
+	// reread reads again the fields an action list's answer names once the list ends.
+	reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
+}
+
+// snapshotRead reads the named fields of phase into snapshot, on every ask and every reread alike.
 type snapshotRead func(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error
+
+// begin implements fieldReader and does nothing.
+func (f snapshotRead) begin() {}
+
+// read implements fieldReader by calling f.
+func (f snapshotRead) read(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	return f(phase, fields, snapshot)
+}
+
+// reread implements fieldReader by calling f.
+func (f snapshotRead) reread(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	return f(phase, fields, snapshot)
+}
 
 // actionRunner runs one action of the kind it is registered for.
 type actionRunner func(action fabriccore.Action) error
@@ -67,7 +90,7 @@ func (e *fieldReadError) Unwrap() error {
 }
 
 // runRule drives rule from an empty snapshot, taking start as its first answer, until an answer holds nothing.
-// A refusal is returned as the error; a phase request locks and reads that phase;
+// A refusal is returned as the error; a phase request locks and reads that phase through reader;
 // an action list runs in order until its first action that is not done, and its reread fields are then read again.
 // A read that failed only as transport failures is recorded in the snapshot for the rule to decide on,
 // and any other read error is returned with the snapshot as it stands.
@@ -76,7 +99,7 @@ func (e *fieldReadError) Unwrap() error {
 func runRule(
 	rule fabriccore.Rule,
 	start fabriccore.Answer,
-	read snapshotRead,
+	reader fieldReader,
 	lock func(phase fabriccore.Phase) (release func(), err error),
 	runners map[fabriccore.ActionKind]actionRunner,
 	sleep func(time.Duration),
@@ -91,6 +114,7 @@ func runRule(
 	if sleep == nil {
 		sleep = time.Sleep
 	}
+	reader.begin()
 
 	// recordTransportFailures records err as read failures of phase and reports whether it did:
 	// it does so only when every error err holds is a field's transport failure.
@@ -150,7 +174,7 @@ func runRule(
 				releases = append(releases, release)
 				locked[latest] = true
 			}
-			if err := read(latest, answer.Read, &snapshot); err != nil {
+			if err := reader.read(latest, answer.Read, &snapshot); err != nil {
 				if !recordTransportFailures(latest, err) {
 					return snapshot, err
 				}
@@ -181,7 +205,7 @@ func runRule(
 					break
 				}
 			}
-			if err := read(latest, answer.Reread, &snapshot); err != nil && !recordTransportFailures(latest, err) {
+			if err := reader.reread(latest, answer.Reread, &snapshot); err != nil && !recordTransportFailures(latest, err) {
 				return snapshot, err
 			}
 

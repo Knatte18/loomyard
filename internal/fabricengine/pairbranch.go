@@ -78,6 +78,7 @@ func (t *Topology) pairTaskBranchLocal(l *lymcwd.Location, slug string) (branch 
 func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccore.PairBranchMode) (fabriccore.Snapshot, error) {
 	facts := fabriccore.PairBranchFacts{Mode: mode, Prefix: t.cfg.BranchPrefix, Slug: slug, Read: map[fabriccore.Field]bool{}}
 	names := pairBranchNames(t.cfg, slug)
+	reader := newSnapshotReader(l.HubPath, nil)
 
 	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
 		if snapshot.PairBranch.Read == nil {
@@ -88,11 +89,11 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 			var err error
 			switch field {
 			case fabriccore.FieldPairTaskWorktree:
-				err = readPairTaskWorktree(l, slug, names, got)
+				err = readPairTaskWorktree(reader, l, slug, names, got)
 			case fabriccore.FieldPairRecordsWorktree:
-				err = readPairRecordsWorktree(l, slug, got)
+				err = readPairRecordsWorktree(reader, l, slug, got)
 			case fabriccore.FieldPairLocalBranches:
-				got.LocalName, err = firstLocalPairName(l, names)
+				got.LocalName, err = firstLocalPairName(reader, l, names)
 			case fabriccore.FieldPairOriginTask:
 				got.OriginTaskName, err = firstOnOrigin(l.WorktreePath(), names, func(name string) string { return name })
 			case fabriccore.FieldPairOriginRecords:
@@ -115,7 +116,7 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 	}
 
 	start := fabriccore.PairBranchRule(fabriccore.Snapshot{PairBranch: facts})
-	snapshot, err := runRule(fabriccore.PairBranchRule, start, read, nil, nil, nil)
+	snapshot, err := runRule(fabriccore.PairBranchRule, start, snapshotRead(read), nil, nil, nil)
 	if err != nil {
 		return snapshot, err
 	}
@@ -125,9 +126,9 @@ func (t *Topology) runPairBranch(l *lymcwd.Location, slug string, mode fabriccor
 	return snapshot, nil
 }
 
-// readPairTaskWorktree reads the task worktree's branch into facts.
+// readPairTaskWorktree reads, through reader, the task worktree's branch into facts.
 // It asks whether a records branch exists only for a branch that is none of names.
-func readPairTaskWorktree(l *lymcwd.Location, slug string, names []string, facts *fabriccore.PairBranchFacts) error {
+func readPairTaskWorktree(reader *snapshotReader, l *lymcwd.Location, slug string, names []string, facts *fabriccore.PairBranchFacts) error {
 	target := WorktreePath(l, slug)
 	if !pathPresent(target) {
 		return nil
@@ -138,13 +139,13 @@ func readPairTaskWorktree(l *lymcwd.Location, slug string, names []string, facts
 	}
 	facts.TaskWorktreeBranch = branch
 	facts.TaskWorktreeHasRecords = branch != "" && !slices.Contains(names, branch) &&
-		weftBranchExists(l, fabriclayout.RecordsBranchName(branch))
+		weftBranchExists(reader, l, fabriclayout.RecordsBranchName(branch))
 	return nil
 }
 
-// readPairRecordsWorktree reads the code branch paired with the records worktree's branch into facts.
+// readPairRecordsWorktree reads, through reader, the code branch paired with the records worktree's branch into facts.
 // An unresolvable records repository reads as none, so a half-torn pair stays readable through its local branches.
-func readPairRecordsWorktree(l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
+func readPairRecordsWorktree(reader *snapshotReader, l *lymcwd.Location, slug string, facts *fabriccore.PairBranchFacts) error {
 	target := RecordsWorktreePath(l, slug)
 	if !pathPresent(target) {
 		return nil
@@ -161,7 +162,7 @@ func readPairRecordsWorktree(l *lymcwd.Location, slug string, facts *fabriccore.
 	if !ok {
 		return nil
 	}
-	exists, err := localBranchExists(l.WorktreePath(), warp)
+	exists, err := localBranchExists(reader, l.WorktreePath(), warp)
 	if err != nil {
 		return err
 	}
@@ -169,14 +170,15 @@ func readPairRecordsWorktree(l *lymcwd.Location, slug string, facts *fabriccore.
 	return nil
 }
 
-// firstLocalPairName returns the first of names that a local task or records branch carries, or "" when none does.
-func firstLocalPairName(l *lymcwd.Location, names []string) (string, error) {
+// firstLocalPairName returns, reading through reader, the first of names that a local task or records branch carries.
+// It returns "" when none does.
+func firstLocalPairName(reader *snapshotReader, l *lymcwd.Location, names []string) (string, error) {
 	for _, name := range names {
-		exists, err := localBranchExists(l.WorktreePath(), name)
+		exists, err := localBranchExists(reader, l.WorktreePath(), name)
 		if err != nil {
 			return "", err
 		}
-		if exists || weftBranchExists(l, fabriclayout.RecordsBranchName(name)) {
+		if exists || weftBranchExists(reader, l, fabriclayout.RecordsBranchName(name)) {
 			return name, nil
 		}
 	}

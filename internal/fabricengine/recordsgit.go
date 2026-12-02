@@ -247,7 +247,7 @@ func appendBranchPushed(rec *Mutations, repo *gitrepo.Repo, side, repoPath strin
 	}
 	// The configured remote is only trace evidence.
 	// When it cannot be read, the remote stays empty and the record is still written.
-	remote, set, err := repo.Config("branch." + branch + ".remote")
+	remote, set, err := repo.LocalConfig("branch." + branch + ".remote")
 	if err != nil || !set {
 		remote = ""
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -45,7 +44,7 @@ func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string
 		Read:   map[fabriccore.Field]bool{},
 	}}
 	start := fabriccore.CheckoutRule(fabriccore.Snapshot{Checkout: steps.facts})
-	snapshot, err := runRule(fabriccore.CheckoutRule, start, steps.read, nil, steps.runners(), nil)
+	snapshot, err := runRule(fabriccore.CheckoutRule, start, steps.reader(), nil, steps.runners(), nil)
 	if regenerate, _ := fabriccore.CheckoutVerdict(snapshot); regenerate {
 		regenerateAfterVerb(rec, l, "checkout")
 	}
@@ -60,14 +59,14 @@ func (t *Topology) runCheckout(rec *Mutations, l *lymcwd.Location, branch string
 // The refusal wraps ErrAnchorChange and names the commands that settle it, with the cost of each.
 // The anchor change commits the new marker on the branch being left, which every machine that checks it out shares.
 // An anchor directory the current warp checkout does not track is first brought in by a code commit on that same branch.
-func refuseTargetAnchorChange(l *lymcwd.Location, branch string) error {
+func refuseTargetAnchorChange(reader *snapshotReader, l *lymcwd.Location, branch string) error {
 	weftBranch := fabriclayout.RecordsBranchName(branch)
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return fmt.Errorf("resolve the weft repo to read %q: %w", weftBranch, err)
 	}
 
-	tip, err := targetWeftTip(weftRepoRoot, weftBranch)
+	tip, err := targetWeftTip(reader, weftRepoRoot, weftBranch)
 	if err != nil || tip == "" {
 		return err
 	}
@@ -85,7 +84,7 @@ func refuseTargetAnchorChange(l *lymcwd.Location, branch string) error {
 
 	tracked := targetAnchor == "."
 	if !tracked {
-		tracked, err = gitrepo.New(l.WorktreePath()).TreeHasDir("HEAD", filepath.ToSlash(targetAnchor))
+		tracked, err = reader.repo(l.WorktreePath()).TreeHasDir("HEAD", filepath.ToSlash(targetAnchor))
 		if err != nil {
 			return fmt.Errorf("check whether the warp checkout tracks %q: %w", targetAnchor, err)
 		}
@@ -105,15 +104,15 @@ func refuseTargetAnchorChange(l *lymcwd.Location, branch string) error {
 // Otherwise a branch on origin is fetched into its remote-tracking ref, which is returned,
 // and no local branch is created.
 // A repo with no origin remote has no such branch.
-func targetWeftTip(weftRepoRoot, weftBranch string) (string, error) {
-	local, err := gitrepo.New(weftRepoRoot).BranchExists(weftBranch)
+func targetWeftTip(reader *snapshotReader, weftRepoRoot, weftBranch string) (string, error) {
+	local, err := reader.branchExists(weftRepoRoot, weftBranch)
 	if err != nil {
 		return "", fmt.Errorf("check whether weft branch %q exists: %w", weftBranch, err)
 	}
 	if local {
 		return "refs/heads/" + weftBranch, nil
 	}
-	if _, urlErr := gitrepo.New(weftRepoRoot).RemoteURL(originRemoteName); urlErr != nil {
+	if _, urlErr := reader.repo(weftRepoRoot).RemoteURL(originRemoteName); urlErr != nil {
 		return "", nil
 	}
 	tip, err := remoteHeadTip(weftRepoRoot, weftBranch)
@@ -125,7 +124,7 @@ func targetWeftTip(weftRepoRoot, weftBranch string) (string, error) {
 		return "", err
 	}
 	tracking := "refs/remotes/" + originRemoteName + "/" + weftBranch
-	if _, err := gitrepo.New(weftRepoRoot).FetchWithArgs("--no-tags", originRemoteName, ns.Branch(weftBranch)+":"+tracking); err != nil {
+	if _, err := reader.repo(weftRepoRoot).FetchWithArgs("--no-tags", originRemoteName, ns.Branch(weftBranch)+":"+tracking); err != nil {
 		return "", fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
 	}
 	return tracking, nil
@@ -142,23 +141,24 @@ type checkoutSteps struct {
 	failure error
 }
 
-// read reads the named fields, keeping each read's error in the facts, and copies the facts into the snapshot.
-func (s *checkoutSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldCheckoutGuards:
-			s.readGuards()
-		case fabriccore.FieldCheckoutTarget:
-			s.readTarget()
-		case fabriccore.FieldCheckoutBranches:
-			s.readBranches()
-		default:
-			return fmt.Errorf("fabricengine: a checkout read has no field %q", field)
-		}
-		s.facts.Read[field] = true
+// reader returns the reader of the checkout's fields.
+// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+func (s *checkoutSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(s.l.HubPath, nil)
+	reads := map[fabriccore.Field]func(){
+		fabriccore.FieldCheckoutGuards:   s.readGuards,
+		fabriccore.FieldCheckoutTarget:   func() { s.readTarget(reader) },
+		fabriccore.FieldCheckoutBranches: func() { s.readBranches(reader) },
 	}
-	snapshot.Checkout = s.facts
-	return nil
+	for field, read := range reads {
+		reader.field(field, func(*fabriccore.Snapshot) error {
+			read()
+			s.facts.Read[field] = true
+			return nil
+		})
+	}
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Checkout = s.facts })
+	return reader
 }
 
 // readGuards reads what refuses a switch of the records worktree, each only once the one before it passed.
@@ -196,9 +196,9 @@ func (s *checkoutSteps) readGuards() {
 	}
 }
 
-// readTarget compares the anchor of the target weft branch with the worktree's.
-func (s *checkoutSteps) readTarget() {
-	err := refuseTargetAnchorChange(s.l, s.facts.Branch)
+// readTarget compares the anchor of the target weft branch with the worktree's, reading through reader.
+func (s *checkoutSteps) readTarget(reader *snapshotReader) {
+	err := refuseTargetAnchorChange(reader, s.l, s.facts.Branch)
 	if errors.Is(err, ErrAnchorChange) {
 		s.facts.AnchorRefusal = err
 		return
@@ -206,9 +206,9 @@ func (s *checkoutSteps) readTarget() {
 	s.facts.TargetErr = err
 }
 
-// readBranches reads the two branches a failed switch returns to.
-func (s *checkoutSteps) readBranches() {
-	branch, err := readBranch(s.l.WorktreePath())
+// readBranches reads, through reader, the two branches a failed switch returns to.
+func (s *checkoutSteps) readBranches(reader *snapshotReader) {
+	branch, err := readBranchFrom(reader, s.l.WorktreePath())
 	if err != nil {
 		s.facts.CodeBranchErr = fmt.Errorf("capture warp branch: %w", err)
 		return
@@ -217,7 +217,7 @@ func (s *checkoutSteps) readBranches() {
 
 	// The weft read is best-effort.
 	// A detached weft HEAD, which readBranch reports as "HEAD", has no branch to switch back to.
-	if weftBranch, err := readBranch(RecordsWorktree(s.l)); err == nil && weftBranch != "HEAD" {
+	if weftBranch, err := readBranchFrom(reader, RecordsWorktree(s.l)); err == nil && weftBranch != "HEAD" {
 		s.facts.RecordsBranch = weftBranch
 	}
 }

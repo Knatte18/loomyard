@@ -17,7 +17,6 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/fslink"
 	"github.com/Knatte18/loomyard/internal/gitexec"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
@@ -70,7 +69,7 @@ func (t *Topology) runReconcile(rec *Mutations, l *lymcwd.Location) (fabriccore.
 	maps.Copy(runners, t.repairPairWiring(run))
 
 	start := fabriccore.ReconcileSweepRule(fabriccore.Snapshot{Sweep: run.facts})
-	snapshot, err := runRule(fabriccore.ReconcileSweepRule, start, run.read, nil, runners, nil)
+	snapshot, err := runRule(fabriccore.ReconcileSweepRule, start, run.reader(), nil, runners, nil)
 	if err != nil {
 		return snapshot, fabriclayout.ReconcileResult{}, err
 	}
@@ -82,43 +81,53 @@ func (run *reconcileRun) pair() *fabriccore.ReconcilePairFacts {
 	return &run.facts.Pairs[run.facts.Index]
 }
 
-// read reads fields into the run's facts and hands them to the snapshot.
+// reader returns the reader of the sweep's fields, which copies the run's facts into the snapshot after every read.
 // Only the worktree list fails the sweep; every other failed read is a fact of its pair.
-func (run *reconcileRun) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldSweepWorktrees:
-			entries, err := List(run.l.WorktreePath())
-			if err != nil {
-				return fmt.Errorf("list worktrees: %w", err)
-			}
-			run.facts.WorktreesRead, run.facts.Worktrees = true, entries
-		case fabriccore.FieldSweepPair:
-			run.readNextPair(len(snapshot.Outcomes))
-		case fabriccore.FieldSweepVanished:
+// The fields of a pair are cursors: the sweep asks each of them once per pair, all before any lock.
+func (run *reconcileRun) reader() *snapshotReader {
+	reader := newSnapshotReader(run.l.HubPath, nil)
+	reader.field(fabriccore.FieldSweepWorktrees, func(*fabriccore.Snapshot) error {
+		entries, err := List(run.l.WorktreePath())
+		if err != nil {
+			return fmt.Errorf("list worktrees: %w", err)
+		}
+		run.facts.WorktreesRead, run.facts.Worktrees = true, entries
+		return nil
+	})
+	reader.cursorField(fabriccore.FieldSweepPair, func(snapshot *fabriccore.Snapshot) error {
+		run.readNextPair(reader, len(snapshot.Outcomes))
+		return nil
+	})
+	pairReads := map[fabriccore.Field]func(){
+		fabriccore.FieldSweepVanished: func() {
 			pair := run.pair()
 			pair.VanishedRead, pair.Vanished = true, markVanishedMidWalk(run.l.WorktreePath(), pair.CodeWorktree)
-		case fabriccore.FieldSweepRaw:
+		},
+		fabriccore.FieldSweepRaw: func() {
 			pair := run.pair()
 			pair.RawRead, pair.Raw = true, isRawWarpWorktree(run.layout)
-		case fabriccore.FieldSweepMarker:
-			run.readMarker()
-		case fabriccore.FieldSweepMigrated:
-			run.readMigrated()
-		case fabriccore.FieldSweepTreeAnchor:
-			run.readTreeAnchor()
-		case fabriccore.FieldSweepJunctions:
-			run.readJunctions()
-		case fabriccore.FieldWarpBinding:
-			run.facts.BindingRead, run.facts.Binding = true, reconcileWarpBinding(run.l)
-		}
+		},
+		fabriccore.FieldSweepMarker:     run.readMarker,
+		fabriccore.FieldSweepMigrated:   run.readMigrated,
+		fabriccore.FieldSweepTreeAnchor: run.readTreeAnchor,
+		fabriccore.FieldSweepJunctions:  run.readJunctions,
 	}
-	snapshot.Sweep = run.facts
-	return nil
+	for field, read := range pairReads {
+		reader.cursorField(field, func(*fabriccore.Snapshot) error {
+			read()
+			return nil
+		})
+	}
+	reader.field(fabriccore.FieldWarpBinding, func(*fabriccore.Snapshot) error {
+		run.facts.BindingRead, run.facts.Binding = true, reconcileWarpBinding(reader, run.l)
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Sweep = run.facts })
+	return reader
 }
 
-// readNextPair reads the next worktree of the list as a new pair, whose outcomes start at firstOutcome.
-func (run *reconcileRun) readNextPair(firstOutcome int) {
+// readNextPair reads, through reader, the next worktree of the list as a new pair, whose outcomes start at firstOutcome.
+func (run *reconcileRun) readNextPair(reader *snapshotReader, firstOutcome int) {
 	warpPath := filepath.Clean(filepath.FromSlash(run.facts.Worktrees[len(run.facts.Pairs)].Path))
 	slug := filepath.Base(warpPath)
 	run.facts.Pairs = append(run.facts.Pairs, fabriccore.ReconcilePairFacts{
@@ -148,7 +157,7 @@ func (run *reconcileRun) readNextPair(firstOutcome int) {
 	info, err := os.Stat(pair.RecordsWorktree)
 	pair.RecordsExists = err == nil && info.IsDir()
 
-	if pair.Branch, err = readBranch(warpPath); err != nil {
+	if pair.Branch, err = readBranchFrom(reader, warpPath); err != nil {
 		pair.BranchError = err.Error()
 		return
 	}
@@ -242,10 +251,10 @@ func (run *reconcileRun) readMigrated() {
 	run.wired = migrated
 }
 
-// reconcileWarpBinding reads the code origin's URL and the recorded warp binding, and writes nothing.
-func reconcileWarpBinding(l *lymcwd.Location) fabriccore.WarpBindingFacts {
+// reconcileWarpBinding reads, through reader, the code origin's URL and the recorded warp binding, and writes nothing.
+func reconcileWarpBinding(reader *snapshotReader, l *lymcwd.Location) fabriccore.WarpBindingFacts {
 	var facts fabriccore.WarpBindingFacts
-	origin, err := gitrepo.New(l.WorktreePath()).RemoteURL(originRemoteName)
+	origin, err := reader.repo(l.WorktreePath()).RemoteURL(originRemoteName)
 	if err != nil {
 		facts.OriginError = err.Error()
 	}
@@ -439,7 +448,14 @@ func markVanishedMidWalk(repoDir, warpPath string) bool {
 // Reporting it as an error would make a freshly cloned hub look out of sync.
 // Healthy would then fail at loom preflight until the first sync lands a commit.
 func readBranch(dir string) (string, error) {
-	branch, detached, err := gitrepo.New(dir).HeadRef()
+	return readBranchFrom(newSnapshotReader("", nil), dir)
+}
+
+// readBranchFrom returns, reading through reader, the current branch name of the worktree at dir.
+// It reports "HEAD" for a detached HEAD.
+// An unborn branch reports its name.
+func readBranchFrom(reader *snapshotReader, dir string) (string, error) {
+	branch, detached, err := reader.headRef(dir)
 	if err != nil {
 		return "", fmt.Errorf("read current branch: %w", err)
 	}

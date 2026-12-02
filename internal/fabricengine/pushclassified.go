@@ -196,7 +196,7 @@ func (j *pushJob) run(retryRecords func() (deferred bool, err error)) (fabriccor
 	if retry == nil {
 		retry = j.repushOverOriginContained
 	}
-	return runRule(fabriccore.PushSide, fabriccore.PushSide(fabriccore.Snapshot{}), j.read, nil, j.runners(retry), j.sleep)
+	return runRule(fabriccore.PushSide, fabriccore.PushSide(fabriccore.Snapshot{}), snapshotRead(j.read), nil, j.runners(retry), j.sleep)
 }
 
 // sleep waits one delay of the push backoff through the job's BackoffSleep.

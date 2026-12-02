@@ -115,11 +115,12 @@ func (t *Topology) readPrune(rec *Mutations, l *lymcwd.Location, entries []fabri
 
 // sweep runs the prune's rule with runners and returns the snapshot it ended on.
 func (r *pruneRun) sweep(runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
-	read := func(_ fabriccore.Phase, _ []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	reader := newSnapshotReader(r.location.HubPath, nil)
+	reader.field(fabriccore.FieldPrune, func(snapshot *fabriccore.Snapshot) error {
 		snapshot.Prune = r.facts
 		return nil
-	}
-	return runRule(fabriccore.Prune, fabriccore.Prune(fabriccore.Snapshot{}), read, nil, runners, nil)
+	})
+	return runRule(fabriccore.Prune, fabriccore.Prune(fabriccore.Snapshot{}), reader, nil, runners, nil)
 }
 
 // runners returns the runner of a removal.

@@ -131,7 +131,7 @@ func (f *Fabric) runMerge(verb, source, toldSHA string, opts fabriclayout.MergeO
 	if verb == fabriclayout.MergeVerbMergeIn {
 		rule = fabriccore.MergeInRule
 	}
-	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), run.read, run.lock, keepingLastError(&run.last, run.runners()), nil)
+	snapshot, err = runRule(rule, rule(fabriccore.Snapshot{}), snapshotRead(run.read), run.lock, keepingLastError(&run.last, run.runners()), nil)
 	if err == nil {
 		if lastFailed(snapshot) {
 			err = run.last

@@ -1,5 +1,6 @@
-// export_test.go exposes to the package's broad tests the few unexported names they read:
-// the lock-wait hook, lock paths, the merge record, the hook sentinel and the run-records seam's paths.
+// export_test.go exposes to the package's broad tests the few unexported names they read.
+// Those are the lock-wait hook, the takeover landing's push hook and lock paths.
+// They also include the merge record, the hook sentinel and the run-records seam's paths.
 
 package fabricengine
 
@@ -14,6 +15,29 @@ import (
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 	"github.com/Knatte18/loomyard/internal/lymdirs"
 )
+
+// SnapshotReaderForTest is a snapshot reader of no hub and no store, with its ref and HEAD reads exposed.
+type SnapshotReaderForTest struct{ reader *snapshotReader }
+
+// NewSnapshotReaderForTest returns a snapshot reader of no hub and no store.
+func NewSnapshotReaderForTest() *SnapshotReaderForTest {
+	return &SnapshotReaderForTest{reader: newSnapshotReader("", nil)}
+}
+
+// BranchTip returns the commit of the local branch in the repository at dir, empty when the branch does not exist.
+func (s *SnapshotReaderForTest) BranchTip(dir, branch string) (string, error) {
+	return s.reader.branchTip(dir, branch)
+}
+
+// HeadRef returns the branch the HEAD of the worktree at dir names and whether that HEAD is detached.
+func (s *SnapshotReaderForTest) HeadRef(dir string) (string, bool, error) {
+	return s.reader.headRef(dir)
+}
+
+// HeadCommit returns the commit the HEAD of the worktree at dir holds.
+func (s *SnapshotReaderForTest) HeadCommit(dir string) (string, error) {
+	return s.reader.headCommit(dir)
+}
 
 // HookSentinelForTest is the marker line of the post-checkout hook fabric installs.
 const HookSentinelForTest = hookSentinel
@@ -92,6 +116,17 @@ func CodeLymLink(l *lymcwd.Location, slug string) string {
 // WireJunctions wires the warp junctions for names in the worktree of slug and records no changes.
 func WireJunctions(l *lymcwd.Location, slug string, names []string) error {
 	return WireJunctionsWith(nil, l, slug, names)
+}
+
+// SetTakeoverBeforePushHookForTest installs hook to run before each push of a takeover landing.
+// The hook receives the attempt's number.
+// It removes the hook when the test ends.
+// The hook is process-global, so a test that installs it is not parallel.
+func SetTakeoverBeforePushHookForTest(t *testing.T, hook func(attempt int)) {
+	t.Helper()
+
+	takeoverBeforePushHook = hook
+	t.Cleanup(func() { takeoverBeforePushHook = nil })
 }
 
 // lockWaitWaiters maps a lock path to the channel its test waits on.

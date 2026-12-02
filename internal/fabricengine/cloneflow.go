@@ -32,7 +32,7 @@ func runClone(cwd string, opts fabriclayout.CloneOptions) (snapshot fabriccore.S
 	defer func() { res.Mutations = steps.rec.Snapshot() }()
 
 	start := fabriccore.CloneRule(fabriccore.Snapshot{Clone: steps.facts})
-	snapshot, ruleErr := runRule(fabriccore.CloneRule, start, steps.read, nil, steps.runners(), nil)
+	snapshot, ruleErr := runRule(fabriccore.CloneRule, start, steps.reader(), nil, steps.runners(), nil)
 	verdict := fabriccore.CloneVerdict(snapshot)
 	// The teardown's error holds what ended the clone, and names a hub it could not remove.
 	if failed := cmp.Or(steps.teardownErr, steps.failure, verdict.Err, ruleErr); failed != nil {
@@ -84,36 +84,32 @@ type cloneSteps struct {
 	teardownErr error
 }
 
-// read reads the named fields, keeping each read's error in the facts, and copies the facts into the snapshot.
-// It returns no error of a read, so that a failure once the hub stands still reaches its teardown.
-func (s *cloneSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldCloneArgs:
-			s.readArgs()
-		case fabriccore.FieldCloneLayout:
-			s.readLayout()
-		case fabriccore.FieldCloneHub:
-			s.readHub()
-		case fabriccore.FieldCloneProbe:
-			s.readProbe()
-		case fabriccore.FieldCloneSubpath:
-			s.readSubpath()
-		case fabriccore.FieldCloneCode:
-			s.readCode()
-		case fabriccore.FieldCloneBoardRecords:
-			s.readBoardRecords()
-		case fabriccore.FieldCloneAnchor:
-			s.readAnchor()
-		case fabriccore.FieldClonePrime:
-			s.readPrime()
-		default:
-			return fmt.Errorf("fabricengine: a clone read has no field %q", field)
-		}
-		s.facts.Read[field] = true
+// reader returns the reader of the clone's fields.
+// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+// No read returns an error, so that a failure once the hub stands still reaches its teardown.
+// The hub is not known before the clone makes it, so the reader reads no field of the hub itself.
+func (s *cloneSteps) reader() *snapshotReader {
+	reader := newSnapshotReader("", nil)
+	reads := map[fabriccore.Field]func(){
+		fabriccore.FieldCloneArgs:         s.readArgs,
+		fabriccore.FieldCloneLayout:       s.readLayout,
+		fabriccore.FieldCloneHub:          s.readHub,
+		fabriccore.FieldCloneProbe:        s.readProbe,
+		fabriccore.FieldCloneSubpath:      s.readSubpath,
+		fabriccore.FieldCloneCode:         s.readCode,
+		fabriccore.FieldCloneBoardRecords: s.readBoardRecords,
+		fabriccore.FieldCloneAnchor:       s.readAnchor,
+		fabriccore.FieldClonePrime:        s.readPrime,
 	}
-	snapshot.Clone = s.facts
-	return nil
+	for field, read := range reads {
+		reader.field(field, func(*fabriccore.Snapshot) error {
+			read()
+			s.facts.Read[field] = true
+			return nil
+		})
+	}
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Clone = s.facts })
+	return reader
 }
 
 // readArgs checks the directory the hub is created in and the requested subpath, before anything is fetched.

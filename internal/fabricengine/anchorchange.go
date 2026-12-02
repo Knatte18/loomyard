@@ -433,7 +433,7 @@ func (c *AnchorChange) settleLymDirAfterLanding(rec *Mutations) error {
 	}
 	var last error
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.read, nil, keepingLastError(&last, c.runners(rec)), nil)
+	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, snapshotRead(c.read), nil, keepingLastError(&last, c.runners(rec)), nil)
 	c.applySnapshot = snapshot
 	return cmp.Or(err, last)
 }
@@ -464,7 +464,7 @@ func (c *AnchorChange) moveWeft(rec *Mutations) (committed bool, err error) {
 	}
 
 	start := fabriccore.AnchorApplyRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, c.read, takeLock, runners, nil)
+	snapshot, err := runRule(fabriccore.AnchorApplyRule, start, snapshotRead(c.read), takeLock, runners, nil)
 	c.applySnapshot = snapshot
 	if lockFailed {
 		return false, c.rollback(rec, err)
@@ -603,7 +603,7 @@ func (c *AnchorChange) rollback(rec *Mutations, cause error) error {
 	c.recordLymDirs()
 	undo := fabriccore.AnchorRollback(fabriccore.Snapshot{AnchorChange: c.facts})
 	done := func(fabriccore.Snapshot) fabriccore.Answer { return fabriccore.Answer{} }
-	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, c.read, nil, c.runners(rec), nil)
+	snapshot, err := runRule(done, fabriccore.Answer{Actions: undo}, snapshotRead(c.read), nil, c.runners(rec), nil)
 	if err != nil {
 		return errors.Join(cause, err)
 	}
@@ -637,7 +637,7 @@ func (c *AnchorChange) undoError(cause error, undo []fabriccore.Outcome) error {
 func (c *AnchorChange) wireAtTarget(rec *Mutations) error {
 	var last error
 	start := fabriccore.AnchorWireRule(fabriccore.Snapshot{AnchorChange: c.facts})
-	_, err := runRule(fabriccore.AnchorWireRule, start, c.read, nil, keepingLastError(&last, c.runners(rec)), nil)
+	_, err := runRule(fabriccore.AnchorWireRule, start, snapshotRead(c.read), nil, keepingLastError(&last, c.runners(rec)), nil)
 	return cmp.Or(err, last)
 }
 

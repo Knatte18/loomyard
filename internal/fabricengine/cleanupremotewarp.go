@@ -155,14 +155,20 @@ func (r *remoteWarpRun) candidates() []string {
 // sweep runs the rule of the candidate branch with runners and returns the snapshot it ended on.
 func (r *remoteWarpRun) sweep(branch string, runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
 	r.facts.Current = branch
-	return runRule(fabriccore.RemoteWarpDelete, fabriccore.RemoteWarpDelete(fabriccore.Snapshot{}), r.read, nil, runners, nil)
+	reader := newSnapshotReader(r.location.HubPath, nil)
+	// Each ask reads the candidate as far as its actions have gone, so the field is a cursor.
+	reader.cursorField(fabriccore.FieldRemoteWarp, func(snapshot *fabriccore.Snapshot) error {
+		r.readCandidate(snapshot)
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.RemoteWarp = r.facts })
+	return runRule(fabriccore.RemoteWarpDelete, fabriccore.RemoteWarpDelete(fabriccore.Snapshot{}), reader, nil, runners, nil)
 }
 
-// read fills the snapshot of the current candidate; a failed read is a fact of the candidate.
+// readCandidate reads the current candidate; a failed read is a fact of the candidate.
 // The first read is of the checkouts, since the sweep's earlier read may predate an Add of the slug.
-// The read the rule asks for after the owed tag pushes is of the landed verdict with local branches left out.
-// A reread that names no field runs no check.
-func (r *remoteWarpRun) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+// The read after the owed tag pushes is of the landed verdict with local branches left out.
+func (r *remoteWarpRun) readCandidate(snapshot *fabriccore.Snapshot) {
 	branch := r.facts.Current
 	candidate := r.facts.Candidates[branch]
 	repoDir := r.location.WorktreePath()
@@ -174,13 +180,11 @@ func (r *remoteWarpRun) read(_ fabriccore.Phase, fields []fabriccore.Field, snap
 			candidate.CheckoutError = err.Error()
 		}
 		candidate.CheckedOut = checkedOut[branch]
-	case len(fields) > 0 && len(snapshot.Outcomes) == 1 && snapshot.Outcomes[0].Class == fabriccore.OutcomeDone:
+	case len(snapshot.Outcomes) == 1 && snapshot.Outcomes[0].Class == fabriccore.OutcomeDone:
 		candidate.LandedRead = true
 		candidate.Unlanded = unlandedReason(repoDir, branch, r.facts.Tips[branch], r.parent(), true)
 	}
 	r.facts.Candidates[branch] = candidate
-	snapshot.RemoteWarp = r.facts
-	return nil
 }
 
 // runners returns the runners of the current candidate's actions; what each did is kept on the candidate's facts.

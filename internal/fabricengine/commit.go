@@ -187,7 +187,7 @@ func (f *Fabric) runCommit(files []string, msg string, snapshotTags []string, tr
 		Read: map[fabriccore.Field]bool{},
 	}}
 	start := fabriccore.CommitRule(fabriccore.Snapshot{Commit: steps.facts})
-	snapshot, err := runRule(fabriccore.CommitRule, start, steps.read, steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
+	snapshot, err := runRule(fabriccore.CommitRule, start, snapshotRead(steps.read), steps.lock, keepingLastError(&steps.last, steps.runners()), nil)
 	return steps, snapshot, err
 }
 

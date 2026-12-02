@@ -1,0 +1,69 @@
+// snapshotread_reftable_test.go drives the snapshot reader's ref and HEAD reads.
+// The repository it reads keeps its refs in a backend other than files.
+// The reads there go through git, since go-git refuses the repository.
+
+package fabricengine_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/fabricengine"
+	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// reftableGit runs git with args in dir and returns its trimmed output.
+func reftableGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := gitexec.Run(args, dir)
+	if err != nil {
+		t.Fatalf("git %s: %v", strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(out)
+}
+
+// TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit walks one reftable repository.
+// It starts on an unborn branch, then reads a commit, then a detached HEAD.
+func TestSnapshotReader_ReadsARefsNotFilesRepositoryThroughGit(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	dir := t.TempDir()
+	if _, err := gitexec.Run([]string{"init", "--ref-format=reftable", "-b", "main"}, dir); err != nil {
+		t.Skipf("this git cannot create a reftable repository: %v", err)
+	}
+	reader := fabricengine.NewSnapshotReaderForTest()
+
+	if branch, detached, err := reader.HeadRef(dir); err != nil || branch != "main" || detached {
+		t.Errorf("HeadRef() on an unborn branch = (%q, %v, %v); want (main, false, nil)", branch, detached, err)
+	}
+	if _, err := reader.HeadCommit(dir); !errors.Is(err, gitrepo.ErrNoCommits) {
+		t.Errorf("HeadCommit() on an unborn branch error = %v; want ErrNoCommits", err)
+	}
+	if tip, err := reader.BranchTip(dir, "main"); err != nil || tip != "" {
+		t.Errorf("BranchTip(main) on an unborn branch = (%q, %v); want (\"\", nil)", tip, err)
+	}
+
+	reftableGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "first")
+	commit := reftableGit(t, dir, "rev-parse", "HEAD")
+	if tip, err := reader.BranchTip(dir, "main"); err != nil || tip != commit {
+		t.Errorf("BranchTip(main) = (%q, %v); want (%q, nil)", tip, err, commit)
+	}
+	if tip, err := reader.BranchTip(dir, "absent"); err != nil || tip != "" {
+		t.Errorf("BranchTip(absent) = (%q, %v); want (\"\", nil)", tip, err)
+	}
+	if head, err := reader.HeadCommit(dir); err != nil || head != commit {
+		t.Errorf("HeadCommit() = (%q, %v); want (%q, nil)", head, err, commit)
+	}
+
+	reftableGit(t, dir, "checkout", "--detach")
+	if branch, detached, err := reader.HeadRef(dir); err != nil || branch != "" || !detached {
+		t.Errorf("HeadRef() on a detached HEAD = (%q, %v, %v); want (\"\", true, nil)", branch, detached, err)
+	}
+	if head, err := reader.HeadCommit(dir); err != nil || head != commit {
+		t.Errorf("HeadCommit() on a detached HEAD = (%q, %v); want (%q, nil)", head, err, commit)
+	}
+}

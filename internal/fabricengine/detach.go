@@ -76,7 +76,10 @@ func markedWorktree(path string) (l *lymcwd.Location, branch string, marked bool
 // markedBranchTip returns the tip of the branch the standing detach marker of l names.
 // A marker naming no existing branch is an error naming the marker and the way forward.
 func markedBranchTip(l *lymcwd.Location, branch string) (string, error) {
-	tip, err := gitrepo.New(l.WorktreePath()).RefSHA("refs/heads/" + branch)
+	tip, err := newSnapshotReader(l.HubPath, nil).branchTip(l.WorktreePath(), branch)
+	if err == nil && tip == "" {
+		err = fmt.Errorf("%w: refs/heads/%s", gitrepo.ErrRefNotFound, branch)
+	}
 	if err != nil {
 		return "", fmt.Errorf("fabricengine: the detach marker %s names the branch %s, which cannot be read: %w; way forward: %s",
 			DetachMarkerPath(l), branch, err, detachWayForward(l))
@@ -141,14 +144,14 @@ type DetachState struct {
 // ReadDetachState reads the head, the detach marker and the uncommitted paths of the code worktree l.
 // It changes nothing and leaves Restored unset.
 func ReadDetachState(l *lymcwd.Location) (DetachState, error) {
-	repo := gitrepo.New(l.WorktreePath())
+	reader := newSnapshotReader(l.HubPath, nil)
 	var state DetachState
 	var err error
-	if _, state.Detached, err = repo.HeadRef(); err != nil {
+	if _, state.Detached, err = reader.headRef(l.WorktreePath()); err != nil {
 		return DetachState{}, fmt.Errorf("fabricengine: read the head of %s: %w", l.WorktreePath(), err)
 	}
 	if state.Detached {
-		if state.Commit, err = repo.CurrentSHA(); err != nil {
+		if state.Commit, err = reader.headCommit(l.WorktreePath()); err != nil {
 			return DetachState{}, fmt.Errorf("fabricengine: read the head of %s: %w", l.WorktreePath(), err)
 		}
 	}

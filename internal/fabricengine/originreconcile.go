@@ -5,7 +5,6 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -229,10 +228,11 @@ func fetchMovedHeads(dir string, heads map[string]string, judgeOnly bool, opts R
 	return nil
 }
 
-// judgeBranch reads into facts what the verdict on a branch of repoDir against origin's head needs.
+// judgeBranch reads into facts, through reader, what the verdict on a branch of repoDir against origin's head needs.
 // It stops at the first read that settles the verdict, and reads nothing of a branch origin does not hold.
 // A code branch is read through the reflog of its tracking ref.
-func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
+// A branch that is absent locally is an error.
+func judgeBranch(reader *snapshotReader, repoDir string, facts *fabriccore.BranchFacts) error {
 	if facts.OriginHead == "" {
 		return nil
 	}
@@ -240,10 +240,13 @@ func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
 		return fmt.Errorf("judge branch %s in %s: %w", facts.Branch, repoDir, err)
 	}
 
-	repo := gitrepo.New(repoDir)
-	localTip, err := repo.RefSHA("refs/heads/" + facts.Branch)
+	repo := reader.repo(repoDir)
+	localTip, err := reader.branchTip(repoDir, facts.Branch)
 	if err != nil {
 		return fail(err)
+	}
+	if localTip == "" {
+		return fail(fmt.Errorf("%w: refs/heads/%s", gitrepo.ErrRefNotFound, facts.Branch))
 	}
 	facts.LocalTip = localTip
 	if localTip == facts.OriginHead {
@@ -277,12 +280,12 @@ func judgeBranch(repoDir string, facts *fabriccore.BranchFacts) error {
 	return nil
 }
 
-// originTargets reads what the choice of the scope's judged branches takes.
+// originTargets reads, through reader, what the choice of the scope's judged branches takes.
 // It returns the targets fabriccore chooses that have an origin tracking ref.
 // It also returns the slug of every pair the scope covers and the repository directories the network calls run in.
 // The last result is whether the run scope's own pair is absent.
 // A detached code worktree's marker that cannot be read is logged and passed on as an unread marker.
-func originTargets(l *lymcwd.Location, scope fabriclayout.ReconcileScope) (targets []fabriccore.OriginTarget, pairs []string, warpDir, recordsDir string, absent bool, err error) {
+func originTargets(reader *snapshotReader, l *lymcwd.Location, scope fabriclayout.ReconcileScope) (targets []fabriccore.OriginTarget, pairs []string, warpDir, recordsDir string, absent bool, err error) {
 	facts := fabriccore.OriginTargetFacts{
 		Scope:            scope,
 		BoltDir:          fabriclayout.BoltDir(l.HubPath),
@@ -337,12 +340,12 @@ func originTargets(l *lymcwd.Location, scope fabriclayout.ReconcileScope) (targe
 	}
 	for i := range choice.Targets {
 		target := &choice.Targets[i]
-		sha, err := gitrepo.New(target.RepoDir).RefSHA(originRefPrefix + target.Branch)
-		if errors.Is(err, gitrepo.ErrRefNotFound) {
-			continue
-		}
+		sha, err := reader.refTip(target.RepoDir, originRefPrefix+target.Branch)
 		if err != nil {
 			return nil, nil, "", "", false, err
+		}
+		if sha == "" {
+			continue
 		}
 		target.Tracking, target.TrackingFound = sha, true
 	}
@@ -450,7 +453,8 @@ func ReconcileOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seam
 // The locks are held through the retries of an unreachable origin, bounded by opts' RetryBound,
 // so it blocks every fetch and every push's tracking-ref write of both repositories for that bound.
 func judgeAgainstOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, opts ReconcileOptions) (*reconcileReader, fabriccore.Snapshot, error) {
-	reader := &reconcileReader{l: l, scope: scope, opts: opts}
+	judge := &reconcileReader{l: l, scope: scope, opts: opts}
+	reader := judge.reader()
 	var releases []func() error
 	releaseAll := func() {
 		for _, release := range slices.Backward(releases) {
@@ -460,17 +464,15 @@ func judgeAgainstOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, o
 	}
 	// The directories to lock are the ones the pre-lock read found.
 	var codeDir, recordsDir string
-	read := func(phase fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-		err := reader.read(phase, fields, snapshot)
+	reader.publishing(func(snapshot *fabriccore.Snapshot) {
 		codeDir, recordsDir = snapshot.Reconcile.CodeDir, snapshot.Reconcile.RecordsDir
-		return err
-	}
+	})
 	lock := func(phase fabriccore.Phase) (func(), error) {
 		if phase != fabriccore.PhaseOrigin {
 			return func() {}, nil
 		}
 		for _, dir := range []string{codeDir, recordsDir} {
-			release, err := gitrepo.New(dir).HoldRemoteRefs()
+			release, err := reader.repo(dir).HoldRemoteRefs()
 			if err != nil {
 				releaseAll()
 				return nil, err
@@ -480,8 +482,8 @@ func judgeAgainstOrigin(l *lymcwd.Location, scope fabriclayout.ReconcileScope, o
 		return releaseAll, nil
 	}
 	start := fabriccore.Answer{Phase: fabriccore.PhasePreLock, Read: []fabriccore.Field{fabriccore.FieldSeams, fabriccore.FieldReconcileTargets}}
-	snapshot, err := runRule(fabriccore.OriginJudge, start, read, lock, nil, opts.sleepFor)
-	return reader, snapshot, err
+	snapshot, err := runRule(fabriccore.OriginJudge, start, reader, lock, nil, opts.sleepFor)
+	return judge, snapshot, err
 }
 
 // readOriginOwners asks seams.OwnerOf, once per slug, whether another machine owns the entry.

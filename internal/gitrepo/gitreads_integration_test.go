@@ -380,3 +380,32 @@ func TestGitReads(t *testing.T) {
 		}
 	})
 }
+
+// TestHeadBranchThroughGit checks that the git read of HEAD answers a branch, a detached HEAD and an unborn branch.
+func TestHeadBranchThroughGit(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	clone, _ := publishedClone(t)
+	repo := gitrepo.New(clone)
+
+	tests := []struct {
+		name         string
+		prepare      []string
+		wantBranch   string
+		wantDetached bool
+	}{
+		{"OnABranch", nil, "main", false},
+		{"Detached", []string{"checkout", "--detach"}, "", true},
+		{"UnbornBranch", []string{"checkout", "--orphan", "fresh"}, "fresh", false},
+	}
+	for _, tt := range tests {
+		if tt.prepare != nil {
+			gitkit.Git(t, clone, tt.prepare...)
+		}
+		branch, detached, err := repo.HeadBranchThroughGit()
+		if err != nil || branch != tt.wantBranch || detached != tt.wantDetached {
+			t.Errorf("%s: HeadBranchThroughGit() = (%q, %v, %v); want (%q, %v, nil)", tt.name, branch, detached, err, tt.wantBranch, tt.wantDetached)
+		}
+	}
+}

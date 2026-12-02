@@ -371,7 +371,7 @@ func PushPairAnchored(l *lymcwd.Location, opts SyncOptions, push fabriclayout.Pa
 			time.Sleep(delay)
 		}
 
-		snapshot, err := runRule(fabriccore.RecordsSideLanding, fabriccore.RecordsSideLanding(fabriccore.Snapshot{}), read, nil, runners, sleep)
+		snapshot, err := runRule(fabriccore.RecordsSideLanding, fabriccore.RecordsSideLanding(fabriccore.Snapshot{}), snapshotRead(read), nil, runners, sleep)
 		switch {
 		case err != nil:
 			return fmt.Errorf("fabricengine: push records side at %s: %w", weftPath, err)

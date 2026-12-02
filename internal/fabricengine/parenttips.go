@@ -77,7 +77,7 @@ func (f *Fabric) runParentTips(branch string, fetch bool) (fabriccore.Snapshot, 
 		return nil
 	}
 	start := fabriccore.ParentTipsRule(fabriccore.Snapshot{ParentTips: facts})
-	return runRule(fabriccore.ParentTipsRule, start, read, nil, nil, nil)
+	return runRule(fabriccore.ParentTipsRule, start, snapshotRead(read), nil, nil, nil)
 }
 
 // ChangedPaths returns the paths that differ between from and to in the pair's code repository.
@@ -420,7 +420,7 @@ func (f *Fabric) runFastForward(opts SyncOptions) (snapshot fabriccore.Snapshot,
 		},
 	})
 
-	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), read, nil, runners, nil)
+	snapshot, err = runRule(fabriccore.FastForwardRule, fabriccore.FastForwardRule(fabriccore.Snapshot{}), snapshotRead(read), nil, runners, nil)
 	if err != nil {
 		return snapshot, fabriclayout.FastForwardResult{}, err
 	}

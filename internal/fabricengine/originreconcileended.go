@@ -12,7 +12,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -105,11 +104,12 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 	if pathPresent(WorktreePath(l, slug)) || pathPresent(RecordsWorktreePath(l, slug)) {
 		return true, nil
 	}
-	taskBranch, err := localBranchExists(l.WorktreePath(), slug)
+	reader := newSnapshotReader(l.HubPath, nil)
+	taskBranch, err := localBranchExists(reader, l.WorktreePath(), slug)
 	if err != nil {
 		return false, err
 	}
-	return taskBranch || weftBranchExists(l, fabriclayout.RecordsBranchName(slug)), nil
+	return taskBranch || weftBranchExists(reader, l, fabriclayout.RecordsBranchName(slug)), nil
 }
 
 // reconcileEnded runs the teardown rule over the runs of ended and appends each one's entry to res.Entries.
@@ -118,26 +118,24 @@ func pairHasLocalPart(l *lymcwd.Location, slug string) (bool, error) {
 func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams OriginSeams, ended EndedSet, res *fabriclayout.OriginReport) error {
 	earlier := map[string]bool{}
 	reports := map[string]*fabriclayout.TeardownReport{}
-	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-		for _, field := range fields {
-			switch field {
-			case fabriccore.FieldEndedRuns:
-				facts, err := readEndedFacts(l, scope, seams, ended)
-				if err != nil {
-					return err
-				}
-				snapshot.Ended = facts
-				for _, run := range facts.Runs {
-					earlier[run.Slug] = run.EarlierSnapshot
-				}
-			case fabriccore.FieldTeardownReports:
-				for i := range snapshot.Ended.Runs {
-					snapshot.Ended.Runs[i].Report = reports[snapshot.Ended.Runs[i].Slug]
-				}
-			}
+	reader := newSnapshotReader(l.HubPath, nil)
+	reader.field(fabriccore.FieldEndedRuns, func(snapshot *fabriccore.Snapshot) error {
+		facts, err := readEndedFacts(l, scope, seams, ended)
+		if err != nil {
+			return err
+		}
+		snapshot.Ended = facts
+		for _, run := range facts.Runs {
+			earlier[run.Slug] = run.EarlierSnapshot
 		}
 		return nil
-	}
+	})
+	reader.field(fabriccore.FieldTeardownReports, func(snapshot *fabriccore.Snapshot) error {
+		for i := range snapshot.Ended.Runs {
+			snapshot.Ended.Runs[i].Report = reports[snapshot.Ended.Runs[i].Slug]
+		}
+		return nil
+	})
 	runners := map[fabriccore.ActionKind]actionRunner{
 		fabriccore.ActionSeamCall: func(action fabriccore.Action) error {
 			report, err := seams.Teardown(fabriclayout.EndedTeardown{Slug: action.Ref, EarlierSnapshot: earlier[action.Ref]})
@@ -151,7 +149,7 @@ func reconcileEnded(l *lymcwd.Location, scope fabriclayout.ReconcileScope, seams
 	}
 
 	start := fabriccore.Answer{Phase: fabriccore.PhasePreLock, Read: []fabriccore.Field{fabriccore.FieldEndedRuns}}
-	snapshot, err := runRule(fabriccore.EndedTeardowns, start, read, nil, runners, nil)
+	snapshot, err := runRule(fabriccore.EndedTeardowns, start, reader, nil, runners, nil)
 	if err != nil {
 		return err
 	}
@@ -198,11 +196,12 @@ func clearStalePushFailures(hubPath string) error {
 		return err
 	}
 	local := map[string]bool{}
+	reader := newSnapshotReader(hubPath, nil)
 	for _, failure := range failures {
 		if _, statErr := os.Stat(failure.RepoPath); statErr != nil {
 			continue
 		}
-		exists, err := gitrepo.New(failure.RepoPath).BranchExists(failure.Branch)
+		exists, err := reader.branchExists(failure.RepoPath, failure.Branch)
 		if err != nil {
 			return err
 		}

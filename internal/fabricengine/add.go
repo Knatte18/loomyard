@@ -296,7 +296,7 @@ func (t *Topology) runAdd(rec *Mutations, l *lymcwd.Location, slug string, opts 
 		return func() {}, nil
 	}
 	start := fabriccore.AddRule(fabriccore.Snapshot{Add: steps.facts})
-	snapshot, err := runRule(fabriccore.AddRule, start, steps.read, lockPhase, steps.runners(), nil)
+	snapshot, err := runRule(fabriccore.AddRule, start, steps.reader(), lockPhase, steps.runners(), nil)
 	if err != nil {
 		return snapshot, err
 	}
@@ -368,35 +368,34 @@ func (s *addSteps) verdictError(snapshot fabriccore.Snapshot) error {
 	return outcome.Err
 }
 
-// read reads the named fields, keeping each read's error in the facts, and copies the facts into the snapshot.
-func (s *addSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	for _, field := range fields {
-		switch field {
-		case fabriccore.FieldAddBranches:
-			s.facts.BranchesErr = s.readBranches()
-		case fabriccore.FieldAddSource:
-			s.facts.SourceErr = s.readSource()
-		case fabriccore.FieldAddTarget:
-			s.readTarget()
-		case fabriccore.FieldAddStores:
-			s.facts.StoresErr = s.readStores()
-		case fabriccore.FieldAddHead:
-			s.facts.HeadErr = s.readHead()
-		case fabriccore.FieldAddProbes:
-			s.readProbes()
-		case fabriccore.FieldAddOriginRecord:
+// reader returns the reader of the add's fields.
+// Each read keeps its error in the facts, and the facts are copied into the snapshot after every read.
+func (s *addSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(s.l.HubPath, nil)
+	reads := map[fabriccore.Field]func(){
+		fabriccore.FieldAddBranches: func() { s.facts.BranchesErr = s.readBranches(reader) },
+		fabriccore.FieldAddSource:   func() { s.facts.SourceErr = s.readSource() },
+		fabriccore.FieldAddTarget:   s.readTarget,
+		fabriccore.FieldAddStores:   func() { s.facts.StoresErr = s.readStores(reader) },
+		fabriccore.FieldAddHead:     func() { s.facts.HeadErr = s.readHead(reader) },
+		fabriccore.FieldAddProbes:   s.readProbes,
+		fabriccore.FieldAddOriginRecord: func() {
 			s.facts.OriginRecord, s.facts.OriginFound, s.facts.OriginRecordErr = ReadOriginFor(s.l, s.facts.Slug)
-		default:
-			return fmt.Errorf("fabricengine: an add read has no field %q", field)
-		}
-		s.facts.Read[field] = true
+		},
 	}
-	snapshot.Add = s.facts
-	return nil
+	for field, read := range reads {
+		reader.field(field, func(*fabriccore.Snapshot) error {
+			read()
+			s.facts.Read[field] = true
+			return nil
+		})
+	}
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Add = s.facts })
+	return reader
 }
 
-// readBranches names the pair's branches, reads whether they exist and starts the origin probes.
-func (s *addSteps) readBranches() error {
+// readBranches names the pair's branches, reads through reader whether they exist and starts the origin probes.
+func (s *addSteps) readBranches(reader *snapshotReader) error {
 	l, slug, opts := s.l, s.facts.Slug, s.opts
 	codeBranch := s.t.cfg.BranchPrefix + slug
 	if opts.OriginBranch != "" {
@@ -413,11 +412,11 @@ func (s *addSteps) readBranches() error {
 	weftBranch := fabriclayout.RecordsBranchName(codeBranch)
 
 	// A missing branch is not an error; a failed read is.
-	codeExists, err := gitrepo.New(l.WorktreePath()).BranchExists(codeBranch)
+	codeExists, err := reader.branchExists(l.WorktreePath(), codeBranch)
 	if err != nil {
 		return fmt.Errorf("check whether warp branch %q exists: %w", codeBranch, err)
 	}
-	weftExists := weftBranchExists(l, weftBranch)
+	weftExists := weftBranchExists(reader, l, weftBranch)
 	s.facts.CodeBranch, s.facts.RecordsBranch = codeBranch, weftBranch
 	s.facts.CodeBranchExists, s.facts.RecordsBranchExists = codeExists, weftExists
 
@@ -524,9 +523,9 @@ func (s *addSteps) readTarget() {
 
 // readStores reads the code remotes, the records repository, the records worktree path and a held branch.
 // It reads each only once the one before it raises no stop.
-func (s *addSteps) readStores() error {
+func (s *addSteps) readStores(reader *snapshotReader) error {
 	l, opts := s.l, s.opts
-	remotes, err := gitrepo.New(l.WorktreePath()).RemoteNames()
+	remotes, err := reader.repo(l.WorktreePath()).RemoteNames()
 	if err != nil {
 		return fmt.Errorf("list warp remotes: %w", err)
 	}
@@ -577,15 +576,14 @@ func (s *addSteps) readStores() error {
 // readHead reads the acting worktree's HEAD, unless a parent was named or nothing is forked,
 // and the default branch when a code branch is adopted.
 // A detached HEAD and an unborn branch are both refusals, and neither is a read error.
-func (s *addSteps) readHead() error {
+func (s *addSteps) readHead(reader *snapshotReader) error {
 	opts := s.opts
 	if opts.Parent == "" && !opts.AdoptOnly {
-		repo := gitrepo.New(s.l.WorktreePath())
-		branch, detached, err := repo.HeadRef()
+		branch, detached, err := reader.headRef(s.l.WorktreePath())
 		if err != nil {
 			return fmt.Errorf("read warp HEAD: %w", err)
 		}
-		_, shaErr := repo.CurrentSHA()
+		_, shaErr := reader.headCommit(s.l.WorktreePath())
 		s.facts.HeadBranch = branch
 		if s.facts.HeadDetachedUnborn = detached || errors.Is(shaErr, gitrepo.ErrNoCommits); s.facts.HeadDetachedUnborn {
 			return nil

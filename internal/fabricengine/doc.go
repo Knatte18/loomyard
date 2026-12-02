@@ -739,9 +739,14 @@
 // A runner is registered with the rule that emits its kind; a list naming an unregistered kind runs nothing.
 //
 // `snapshotReader` is the loop's read.
+// It holds one read function per `fabriccore.Field`: the hub-wide fields' own, and those the verb it reads for registers.
 // A rule's request names a phase (before any lock, under the lock, or origin) and the fields to read in it,
 // and the reader reads those alone.
-// The fields are the `fabriccore.Field` constants.
+// Within one run of a rule it reads a field once a phase, and again in that phase only when an answer's reread names it.
+// A field asked in a later phase is read again then, under that phase's lock.
+// A cursor field, whose every ask reads the item a walk or a retry loop stands on, is read on each ask.
+// The reader opens one repository handle per directory, which its reads and the verb's lock callbacks share.
+// A verb that keeps a read function of its own passes it to the loop as a `snapshotRead`, which reads on every ask.
 //
 // Each store's ref storage is probed in process before its local refs are read:
 // a `files` store is read in process, and any other through `git for-each-ref`.
@@ -750,8 +755,8 @@
 // **Test layout.** The package's tests are a few broad tier1 tests over real hubs.
 // Each covers one action kind family or flow shape.
 // The families are the pair verbs, the sync verbs, reconcile and clone, merge and takeover.
-// The other tests cover the destruction gate, the required seams, and each lock with an exported holder.
-// Each drives the exported API, with the lock-wait hook as its one test seam.
+// The other tests cover the destruction gate, the required seams, and each lock a verb waits on.
+// Each drives the exported API, with the lock-wait hook and the takeover landing's push hook as its test seams.
 // Each asserts through refs, files, engine-exported errors and `internal/fabriclayout` mutation kinds.
 // A new git effect extends the broad test of its family rather than adding a test.
 // A test builds its hub through `internal/hubforge` only, never a package-local fixture type.

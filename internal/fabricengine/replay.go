@@ -538,7 +538,7 @@ func runReplay(rec *Mutations, l *lymcwd.Location, dir, upstream string, ended E
 		},
 		narrowed: fabriccore.NarrowedSlugs(ended),
 	}
-	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.ReplayRule, fabriccore.ReplayRule(fabriccore.Snapshot{}), snapshotRead(run.read), nil, run.runners(), nil)
 	if err != nil {
 		return snapshot, ReplayOutcome{}, err
 	}

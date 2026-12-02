@@ -88,7 +88,7 @@ func SetStatusCodec(codec *StatusCodec) (restore func()) {
 // A verb that takes no snapshot of its own runs it before it reads or acts.
 func refuseUnsuppliedSeams(needed ...fabriccore.RequiredSeam) error {
 	var snapshot fabriccore.Snapshot
-	if err := (snapshotReader{}).read(fabriccore.PhasePreLock, []fabriccore.Field{fabriccore.FieldSeams}, &snapshot); err != nil {
+	if err := readSeams(&snapshot); err != nil {
 		return err
 	}
 	if refusal := fabriccore.RefuseUnsupplied(snapshot, needed...); refusal != nil {

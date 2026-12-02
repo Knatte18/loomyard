@@ -61,6 +61,7 @@ var gitrepoPinnedRunBoundMethods = []string{
 	"StageResolved",
 	"StageTrackedChanges",
 	"NewPathsIn",
+	"HeadBranchThroughGit",
 	"AddedFilesInCommits",
 	"FirstParentSHAs",
 	"FirstParentPathCommits",

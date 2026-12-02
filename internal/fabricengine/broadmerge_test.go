@@ -6,6 +6,7 @@ package fabricengine_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -540,4 +541,56 @@ func TestTakeOverRun_MovesARunToThisMachineOrRefusesWithNothingMoved(t *testing.
 		}
 		b.requireNoEntryOnOrigin(t)
 	})
+}
+
+// TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected drives TakeOverRun over a pair and the prime.
+// A commit lands on both records branches on origin before each of the first two pushes of the takeover's landings.
+// The first landing's pushes are both rejected, and the second landing's first push is rejected over the same commits.
+// Each retry reads origin's fresh tip, so each branch ends with the last pushed commit under the entry.
+func TestTakeOverRun_LandsTheEntryOnATipPushedWhileItsPushWasRejected(t *testing.T) {
+	tiergate.Require(t, 1)
+	// Not parallel: the hook before the landing's push is process-global.
+
+	const slug = "rejected-landing"
+	const pushedBefore = 2
+	b := newBroadTakeoverHub(t, slug)
+	h := b.hub
+	branches := []string{b.recordsBranch, b.primeRecordsBranch}
+	// The prime's records branch needs an upstream, which its landing retries over.
+	mustGit(h.PrimeRecords(), "branch", "--set-upstream-to=origin/"+b.primeRecordsBranch)
+	lastPushed := map[string]string{}
+	pushes := 0
+	fabricengine.SetTakeoverBeforePushHookForTest(t, func(int) {
+		if pushes == pushedBefore {
+			return
+		}
+		pushes++
+		for _, branch := range branches {
+			clone := t.TempDir()
+			mustGit(clone, "clone", "--quiet", h.RecordsBare, ".")
+			mustGit(clone, "checkout", "--quiet", branch)
+			lastPushed[branch] = commitFile(t, clone, fmt.Sprintf("pushed-%d.txt", pushes), "pushed\n")
+			mustGit(clone, "push", "--quiet", "origin", branch)
+		}
+	})
+	req := b.request()
+	req.Delays = []time.Duration{time.Millisecond, time.Millisecond}
+
+	res, err := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, req) })
+	if err != nil {
+		t.Fatalf("TakeOverRun() error = %v", err)
+	}
+
+	want := fabriclayout.TakeoverEntry{Machine: "oslo", Subject: "beam", At: "2026-11-17T10:00:00Z"}
+	for _, branch := range branches {
+		if parent := refAt(t, h.RecordsBare, "refs/heads/"+branch+"~1"); parent != lastPushed[branch] {
+			t.Errorf("origin's %s has the parent %s; want the last pushed commit %q under the entry", branch, parent, lastPushed[branch])
+		}
+		if record := b.originRecord(t, branch); record.Takeover == nil || *record.Takeover != want {
+			t.Errorf("origin's run record on %s = %+v; want the entry %+v", branch, record, want)
+		}
+	}
+	if wantRetries := pushedBefore + 1; res.Retries != wantRetries {
+		t.Errorf("TakeOverRun() Retries = %d; want %d, two for the first landing and one for the second", res.Retries, wantRetries)
+	}
 }

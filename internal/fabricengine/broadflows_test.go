@@ -167,6 +167,7 @@ func TestAdd_WiresAPairAndRollsBackAFailedOne(t *testing.T) {
 // The remote steps then delete origin's records branch.
 // With origin unreachable, the local teardown still runs and the tip stays under a local archive tag.
 // Remove then fails with ErrArchiveFailed.
+// A discard of a removed pair's unlanded task branch archives its tip on origin and deletes the branch on both sides.
 func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -234,6 +235,43 @@ func TestRemove_ArchivesTheRecordsTipAndTearsThePairDown(t *testing.T) {
 		tag := wantArchiveTag(slug, recordsTip)
 		if got := refAt(t, recordsRoot, "refs/tags/"+tag); got != recordsTip {
 			t.Errorf("local archive tag %s = %q; want the records tip %s kept", tag, got, recordsTip)
+		}
+	})
+
+	t.Run("DiscardsAnUnlandedTaskBranchUnderAnArchiveTag", func(t *testing.T) {
+		t.Parallel()
+		const slug = "discard-unlanded"
+		h := newBroadHub(t)
+		l := h.Location
+		_, branch := addBroadPair(t, h, slug)
+		localTip := commitFile(t, h.PairCodeWorktree(slug), "unlanded.txt", "work no parent holds\n")
+		if _, err := h.Topology.Remove(l, slug, true, false, ""); err != nil {
+			t.Fatalf("Remove(%s) error = %v", slug, err)
+		}
+		if got := refAt(t, l.WorktreePath(), "refs/heads/"+branch); got != localTip {
+			t.Fatalf("local task branch %s = %s after Remove; want it kept at %s for the discard", branch, got, localTip)
+		}
+
+		res, err := h.Topology.DiscardTaskBranch(l, slug, "")
+		if err != nil {
+			t.Fatalf("DiscardTaskBranch(%s) error = %v", slug, err)
+		}
+
+		tag := wantArchiveTag(slug, localTip)
+		if !slices.Contains(res.ArchiveTags, tag) {
+			t.Errorf("DiscardTaskBranch() ArchiveTags = %v; want %s among them", res.ArchiveTags, tag)
+		}
+		requireBroadTagOnOrigin(t, h.CodeBare, tag, localTip)
+		for _, gone := range []struct{ repo, ref string }{
+			{l.WorktreePath(), "refs/heads/" + branch},
+			{h.CodeBare, "refs/heads/" + branch},
+		} {
+			if got := refAt(t, gone.repo, gone.ref); got != "" {
+				t.Errorf("%s in %s = %s after the discard; want it deleted", gone.ref, gone.repo, got)
+			}
+		}
+		if !res.LocalDeleted || !res.OriginDeleted {
+			t.Errorf("DiscardTaskBranch() LocalDeleted = %v, OriginDeleted = %v; want both", res.LocalDeleted, res.OriginDeleted)
 		}
 	})
 }

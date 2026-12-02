@@ -50,7 +50,7 @@ func runPullHub(rec *Mutations, prime *lymcwd.Location, opts SyncOptions, lockPa
 		},
 	}
 	start := fabriccore.HubPullRule(fabriccore.Snapshot{HubPull: run.facts})
-	snapshot, err := runRule(fabriccore.HubPullRule, start, run.read, nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.HubPullRule, start, snapshotRead(run.read), nil, run.runners(), nil)
 	if err != nil {
 		return snapshot, nil, err
 	}

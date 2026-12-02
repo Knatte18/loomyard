@@ -70,7 +70,7 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 		teardownChildReadHook()
 	}
 	run := newTeardownRun(rec, l, job, sleep)
-	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.TeardownChild, fabriccore.TeardownChild(fabriccore.Snapshot{}), run.reads, nil, run.runners(), nil)
 	if err != nil {
 		out.err = archiveReadError(err)
 		return out
@@ -96,7 +96,7 @@ func runRemoteTeardown(rec *Mutations, l *lymcwd.Location, job fabriccore.Teardo
 // Every returned error wraps ErrArchiveFailed.
 func pushOwedTagsByRule(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) error {
 	run := newTeardownRun(rec, l, job, sleep)
-	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.OwedTagPushes, fabriccore.OwedTagPushes(fabriccore.Snapshot{}), run.reads, nil, run.runners(), nil)
 	if err != nil {
 		return archiveReadError(err)
 	}
@@ -122,6 +122,8 @@ type teardownRun struct {
 	location *lymcwd.Location
 	job      fabriccore.TeardownJob
 	sleep    func(time.Duration)
+	// reads is the job's snapshot reader.
+	reads *snapshotReader
 	// recordsRoot is the records repository's root, empty for a discard.
 	recordsRoot string
 	// weft, taskDeleted, taskKept and taskFailed keep what the deletes on origin reported.
@@ -139,7 +141,9 @@ type teardownRun struct {
 }
 
 func newTeardownRun(rec *Mutations, l *lymcwd.Location, job fabriccore.TeardownJob, sleep func(time.Duration)) *teardownRun {
-	return &teardownRun{rec: rec, location: l, job: job, sleep: sleep, weft: fabriclayout.CleanupBranchEntry{Branch: job.WeftBranch}}
+	run := &teardownRun{rec: rec, location: l, job: job, sleep: sleep, weft: fabriclayout.CleanupBranchEntry{Branch: job.WeftBranch}}
+	run.reads = run.reader()
+	return run
 }
 
 // dir returns the repository root of store.
@@ -150,41 +154,50 @@ func (r *teardownRun) dir(store fabriccore.Store) string {
 	return r.recordsRoot
 }
 
-// read fills the fields of a teardown job's snapshot.
+// reader returns the reader of a teardown job's fields.
 // A failed field returns a *fieldReadError, whose message is the one the job reports.
-func (r *teardownRun) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	facts := &snapshot.Teardown
-	for _, field := range fields {
-		var store fabriccore.Store
-		var err error
-		switch field {
-		case fabriccore.FieldLocalRefs:
-			store, err = r.readLocalSides(facts)
-		case fabriccore.FieldArchiveTags:
-			store, err = r.readOriginTags(facts)
-		case fabriccore.FieldTeardownOrigin:
-			if r.job.Kind != fabriccore.TeardownKindDiscard && facts.Records.HasOrigin && !facts.Records.TipRead {
-				store, err = fabriccore.StoreRecords, r.readRecordsTips(&facts.Records)
-			} else {
-				r.readTaskTip(&facts.Code)
-			}
-		case fabriccore.FieldTeardownAncestry:
-			store = fabriccore.StoreRecords
-			facts.Records.OriginBehind, err = isAncestorOrEqual(r.recordsRoot, facts.Records.OriginTip, facts.Records.Tip)
+// The archive tags and origin's tips are cursors: each ask reads the next store the rule needs them of.
+func (r *teardownRun) reader() *snapshotReader {
+	reader := newSnapshotReader(r.location.HubPath, nil)
+	field := func(field fabriccore.Field, cursor bool, read func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error)) {
+		readField := func(snapshot *fabriccore.Snapshot) error {
+			store, err := read(&snapshot.Teardown)
 			if err != nil {
-				err = fmt.Errorf("compare the origin and local tips of weft branch %q: %w", r.job.WeftBranch, err)
+				r.readErr = err
+				return &fieldReadError{Field: field, Store: store, Err: err}
 			}
-			facts.Records.BehindRead = err == nil
-		case fabriccore.FieldTeardownDeletes:
-			facts.Records.Deleted, facts.Records.KeptReason, facts.Records.DeleteError = r.weft.RemoteDeleted, r.weft.RemoteKeptReason, r.weft.RemoteError
-			facts.Code.Deleted, facts.Code.KeptReason, facts.Code.DeleteFailed = r.taskDeleted, r.taskKept, r.taskFailed
+			return nil
 		}
-		if err != nil {
-			r.readErr = err
-			return &fieldReadError{Field: field, Store: store, Err: err}
+		if cursor {
+			reader.cursorField(field, readField)
+		} else {
+			reader.field(field, readField)
 		}
 	}
-	return nil
+	field(fabriccore.FieldLocalRefs, false, r.readLocalSides)
+	field(fabriccore.FieldArchiveTags, true, r.readOriginTags)
+	field(fabriccore.FieldTeardownOrigin, true, func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
+		if r.job.Kind != fabriccore.TeardownKindDiscard && facts.Records.HasOrigin && !facts.Records.TipRead {
+			return fabriccore.StoreRecords, r.readRecordsTips(&facts.Records)
+		}
+		r.readTaskTip(&facts.Code)
+		return fabriccore.StoreCode, nil
+	})
+	field(fabriccore.FieldTeardownAncestry, false, func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
+		var err error
+		facts.Records.OriginBehind, err = isAncestorOrEqual(r.recordsRoot, facts.Records.OriginTip, facts.Records.Tip)
+		if err != nil {
+			err = fmt.Errorf("compare the origin and local tips of weft branch %q: %w", r.job.WeftBranch, err)
+		}
+		facts.Records.BehindRead = err == nil
+		return fabriccore.StoreRecords, err
+	})
+	field(fabriccore.FieldTeardownDeletes, false, func(facts *fabriccore.TeardownFacts) (fabriccore.Store, error) {
+		facts.Records.Deleted, facts.Records.KeptReason, facts.Records.DeleteError = r.weft.RemoteDeleted, r.weft.RemoteKeptReason, r.weft.RemoteError
+		facts.Code.Deleted, facts.Code.KeptReason, facts.Code.DeleteFailed = r.taskDeleted, r.taskKept, r.taskFailed
+		return "", nil
+	})
+	return reader
 }
 
 // readLocalSides reads the job and what its stores hold locally, and names the store a failure came from.
@@ -207,11 +220,11 @@ func (r *teardownRun) readLocalSides(facts *fabriccore.TeardownFacts) (fabriccor
 
 // readLocalSide reads whether the repository at dir has an origin, and then its archive tags of the job's slug.
 func (r *teardownRun) readLocalSide(dir string) (fabriccore.TeardownSide, error) {
-	if _, urlErr := gitrepo.New(dir).RemoteURL(originRemoteName); urlErr != nil {
+	if _, urlErr := r.reads.repo(dir).RemoteURL(originRemoteName); urlErr != nil {
 		return fabriccore.TeardownSide{OriginError: urlErr.Error()}, nil
 	}
 	side := fabriccore.TeardownSide{HasOrigin: true}
-	refs, err := readLocalRefs(dir)
+	refs, err := r.reads.localRefs(dir)
 	if err != nil {
 		return side, fmt.Errorf("push the archive tags of %q that only %s holds: list the local archive tags: %w", r.job.Slug, dir, err)
 	}
@@ -254,7 +267,7 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 	case r.job.RecordsHold != "":
 		tip, err = heldCeiling(root, r.job.RecordsHold)
 	case tip == "":
-		tip, err = localOrFetchedBranchTip(root, branch)
+		tip, err = localOrFetchedBranchTip(r.reads, root, branch)
 	}
 	if err != nil {
 		return err
@@ -269,7 +282,7 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 		return fmt.Errorf("push archive tag %q to %q: read the tip of weft branch %q there: %w", fabriclayout.ArchiveTagName(r.job.Slug, tip), originRemoteName, branch, err)
 	}
 	if originTip != "" && originTip != tip {
-		if _, err := gitrepo.New(root).FetchWithArgs(originRemoteName, originTip); err != nil {
+		if _, err := r.reads.repo(root).FetchWithArgs(originRemoteName, originTip); err != nil {
 			return fmt.Errorf("fetch the tip %s of weft branch %q from %q: %w", originTip, branch, originRemoteName, err)
 		}
 		if r.job.Kind == fabriccore.TeardownKindRemove {
@@ -283,9 +296,9 @@ func (r *teardownRun) readRecordsTips(side *fabriccore.TeardownSide) error {
 }
 
 // localOrFetchedBranchTip returns the tip of the local branch, or else of origin's copy, which it fetches by SHA.
-// It returns an empty SHA when the branch is in neither place.
-func localOrFetchedBranchTip(root, branch string) (string, error) {
-	if tip, err := localBranchTip(root, branch); err != nil || tip != "" {
+// It reads through reads, and returns an empty SHA when the branch is in neither place.
+func localOrFetchedBranchTip(reads *snapshotReader, root, branch string) (string, error) {
+	if tip, err := reads.branchTip(root, branch); err != nil || tip != "" {
 		return tip, err
 	}
 	tip, err := remoteHeadTip(root, branch)
@@ -301,7 +314,7 @@ func localOrFetchedBranchTip(root, branch string) (string, error) {
 	}
 	// The tip is fetched by SHA, so the answer never rests on FETCH_HEAD.
 	// Another fetch of the worktree can rewrite FETCH_HEAD once the lock is released.
-	if _, err := gitrepo.New(root).FetchWithArgs(originRemoteName, tip); err != nil {
+	if _, err := reads.repo(root).FetchWithArgs(originRemoteName, tip); err != nil {
 		return "", fmt.Errorf("fetch weft branch %q from %q: %w", branch, originRemoteName, err)
 	}
 	return tip, nil
@@ -320,7 +333,7 @@ func (r *teardownRun) readTaskTip(side *fabriccore.TeardownSide) {
 	if tip == "" {
 		return
 	}
-	if _, err := gitrepo.New(repoDir).FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
+	if _, err := r.reads.repo(repoDir).FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
 		side.TipError = fmt.Sprintf("fetch task branch %s from %s: %v", branch, originRemoteName, err)
 		return
 	}

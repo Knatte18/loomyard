@@ -13,7 +13,7 @@ import (
 
 // PairParts reports which parts of slug's pair are present, read locally.
 func (t *Topology) PairParts(l *lymcwd.Location, slug string) (fabriclayout.PairParts, error) {
-	state, err := t.inspectPair(l, slug)
+	state, err := t.inspectPair(newSnapshotReader(l.HubPath, nil), l, slug)
 	if err != nil {
 		return fabriclayout.PairParts{}, err
 	}

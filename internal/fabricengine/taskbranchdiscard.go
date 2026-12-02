@@ -11,7 +11,6 @@ import (
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
-	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
 
@@ -103,7 +102,7 @@ type discardSteps struct {
 
 // run drives rule and returns the snapshot it ended on, what it did and the error that ended it.
 func (s *discardSteps) run(rule fabriccore.Rule) (fabriccore.Snapshot, fabriccore.DiscardOutcome, error) {
-	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), s.read, nil, keepingLastError(&s.last, s.runners()), nil)
+	snapshot, err := runRule(rule, rule(fabriccore.Snapshot{}), s.reader(), nil, keepingLastError(&s.last, s.runners()), nil)
 	verdict := fabriccore.DiscardVerdict(snapshot)
 	if n := len(snapshot.Outcomes); err == nil && n > 0 && snapshot.Outcomes[n-1].Class != fabriccore.OutcomeDone {
 		err = s.last
@@ -114,37 +113,34 @@ func (s *discardSteps) run(rule fabriccore.Rule) (fabriccore.Snapshot, fabriccor
 	return snapshot, verdict, err
 }
 
-// read fills the snapshot of the discard.
-func (s *discardSteps) read(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	defer func() { snapshot.Discard = s.facts }()
+// reader returns the reader of the discard's fields, which copies the facts into the snapshot after every read.
+// The ancestry is a cursor, since its second ask answers the reverse direction of the first.
+func (s *discardSteps) reader() *snapshotReader {
+	reader := newSnapshotReader(s.location.HubPath, nil)
 	facts := &s.facts
-	repoDir := s.location.WorktreePath()
-	for _, field := range fields {
-		var err error
-		switch field {
-		case fabriccore.FieldDiscardBranch:
-			if facts.Branch, err = s.topology.PairTaskBranch(s.location, facts.Slug); err == nil {
-				facts.LocalTip, err = localBranchTip(repoDir, facts.Branch)
-			}
-		case fabriccore.FieldDiscardOriginBranch:
-			facts.OriginBranchRead = true
-			facts.OriginBranch, err = s.topology.originTaskBranch(s.location, facts.Slug)
-		case fabriccore.FieldDiscardOrigin:
-			err = s.readOrigin()
-		case fabriccore.FieldDiscardAncestry:
-			err = s.readAncestry()
-		}
-		if err != nil {
+	reader.field(fabriccore.FieldDiscardBranch, func(*fabriccore.Snapshot) (err error) {
+		if facts.Branch, err = s.topology.PairTaskBranch(s.location, facts.Slug); err != nil {
 			return err
 		}
-	}
-	return nil
+		facts.LocalTip, err = reader.branchTip(s.location.WorktreePath(), facts.Branch)
+		return err
+	})
+	reader.field(fabriccore.FieldDiscardOriginBranch, func(*fabriccore.Snapshot) (err error) {
+		facts.OriginBranchRead = true
+		facts.OriginBranch, err = s.topology.originTaskBranch(s.location, facts.Slug)
+		return err
+	})
+	reader.field(fabriccore.FieldDiscardOrigin, func(*fabriccore.Snapshot) error { return s.readOrigin(reader) })
+	reader.cursorField(fabriccore.FieldDiscardAncestry, func(*fabriccore.Snapshot) error { return s.readAncestry() })
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Discard = s.facts })
+	return reader
 }
 
-// readOrigin reads origin's tip of the branch and fetches it, in a store that has an origin.
-func (s *discardSteps) readOrigin() error {
+// readOrigin reads origin's tip of the branch through reader and fetches it, in a store that has an origin.
+func (s *discardSteps) readOrigin(reader *snapshotReader) error {
 	repoDir, branch := s.location.WorktreePath(), s.facts.Branch
-	if _, urlErr := gitrepo.New(repoDir).RemoteURL(originRemoteName); urlErr != nil {
+	repo := reader.repo(repoDir)
+	if _, urlErr := repo.RemoteURL(originRemoteName); urlErr != nil {
 		return nil
 	}
 	s.facts.HasOrigin = true
@@ -152,7 +148,7 @@ func (s *discardSteps) readOrigin() error {
 	if err != nil || tip == "" {
 		return err
 	}
-	if _, err := gitrepo.New(repoDir).FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
+	if _, err := repo.FetchWithArgs(originRemoteName, "refs/heads/"+branch); err != nil {
 		return fmt.Errorf("fetch task branch %q from %q: %w", branch, originRemoteName, err)
 	}
 	s.facts.OriginTip = tip

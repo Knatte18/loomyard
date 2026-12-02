@@ -82,29 +82,25 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 		}
 		return t.lockPairTeardown(rec, l, slug, false, "re-run `"+rerun+"`")
 	}
-	read := func(_ fabriccore.Phase, fields []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
+	reader := newSnapshotReader(l.HubPath, nil)
+	reader.field(fabriccore.FieldSettleRecord, func(snapshot *fabriccore.Snapshot) error {
 		facts := &snapshot.Settle
-		for _, field := range fields {
-			switch field {
-			case fabriccore.FieldSettleRecord:
-				facts.Slug, facts.TaskPath = slug, WorktreePath(l, slug)
-				facts.RecordPath = pendingTeardownPath(l.HubPath, slug)
-				facts.RecordPresent = pathPresent(facts.RecordPath)
-			case fabriccore.FieldSettle:
-				var err error
-				if facts.Pair, err = t.inspectPair(l, slug); err != nil {
-					return err
-				}
-				// A pair with a part left costs no network call.
-				if !facts.Pair.Remains() {
-					if facts.OnOrigin, err = t.originPairBranch(l, slug); err != nil {
-						return err
-					}
-				}
-			}
-		}
+		facts.Slug, facts.TaskPath = slug, WorktreePath(l, slug)
+		facts.RecordPath = pendingTeardownPath(l.HubPath, slug)
+		facts.RecordPresent = pathPresent(facts.RecordPath)
 		return nil
-	}
+	})
+	reader.field(fabriccore.FieldSettle, func(snapshot *fabriccore.Snapshot) (err error) {
+		facts := &snapshot.Settle
+		if facts.Pair, err = t.inspectPair(reader, l, slug); err != nil {
+			return err
+		}
+		// A pair with a part left costs no network call.
+		if !facts.Pair.Remains() {
+			facts.OnOrigin, err = t.originPairBranch(l, slug)
+		}
+		return err
+	})
 	var pushErr error
 	runners := map[fabriccore.ActionKind]actionRunner{
 		fabriccore.ActionSeamCall: func(fabriccore.Action) error {
@@ -119,7 +115,7 @@ func (t *Topology) SettleGonePairTeardown(l *lymcwd.Location, slug, rerun string
 		},
 	}
 
-	snapshot, err := runRule(fabriccore.SettleGonePair, fabriccore.SettleGonePair(fabriccore.Snapshot{}), read, lockPair, runners, nil)
+	snapshot, err := runRule(fabriccore.SettleGonePair, fabriccore.SettleGonePair(fabriccore.Snapshot{}), reader, lockPair, runners, nil)
 	if err != nil {
 		return res, false, err
 	}

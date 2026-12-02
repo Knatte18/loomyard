@@ -54,12 +54,12 @@ func resolveAddParent(l *lymcwd.Location, cfg Config, parent string) (addParent,
 	if err != nil {
 		return addParent{}, fmt.Errorf("resolve the worktree of --parent %q: %w", parent, err)
 	}
-	repo := gitrepo.New(parentPath)
-	branch, detached, err := repo.HeadRef()
+	reader := newSnapshotReader(l.HubPath, nil)
+	branch, detached, err := reader.headRef(parentPath)
 	if err != nil {
 		return addParent{}, fmt.Errorf("read HEAD of --parent %q: %w", parent, err)
 	}
-	headSHA, shaErr := repo.CurrentSHA()
+	headSHA, shaErr := reader.headCommit(parentPath)
 	facts.HeadRead = true
 	facts.DetachedOrUnborn = detached || errors.Is(shaErr, gitrepo.ErrNoCommits)
 	if !facts.DetachedOrUnborn && shaErr != nil {
@@ -67,7 +67,7 @@ func resolveAddParent(l *lymcwd.Location, cfg Config, parent string) (addParent,
 	}
 	facts.Branch, facts.PairNames = branch, pairBranchNames(cfg, parent)
 	facts.HasRecordsBranch = !facts.DetachedOrUnborn && !slices.Contains(facts.PairNames, branch) &&
-		weftBranchExists(l, fabriclayout.RecordsBranchName(branch))
+		weftBranchExists(reader, l, fabriclayout.RecordsBranchName(branch))
 	if refusal := fabriccore.RefuseAddParent(facts); refusal != nil {
 		return addParent{}, refusal
 	}

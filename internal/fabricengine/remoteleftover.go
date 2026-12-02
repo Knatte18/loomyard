@@ -86,7 +86,7 @@ type weftLeftover struct {
 // A failed origin read is returned as the error.
 func (t *Topology) RecordsBranchLive(l *lymcwd.Location, slug string, opts AddOptions) (bool, error) {
 	weftBranch := fabriclayout.RecordsBranchName(t.cfg.BranchPrefix + slug)
-	if weftBranchExists(l, weftBranch) {
+	if weftBranchExists(newSnapshotReader(l.HubPath, nil), l, weftBranch) {
 		return true, nil
 	}
 	answer, err := weftLiveness(l, slug, weftBranch, false, opts)
@@ -186,7 +186,10 @@ func probeLiveLocalWeft(weftRoot, slug, weftBranch, originTip string) (weftLefto
 			if _, err := gitexec.Run([]string{"fetch", "--no-tags", "--refmap=", originRemoteName, originRef}, weftRoot); err != nil {
 				return weftLeftover{}, fmt.Errorf("fetch weft branch %q from %q: %w", weftBranch, originRemoteName, err)
 			}
-			localTip, err := gitrepo.New(weftRoot).RefSHA("refs/heads/" + weftBranch)
+			localTip, err := newSnapshotReader("", nil).branchTip(weftRoot, weftBranch)
+			if err == nil && localTip == "" {
+				err = fmt.Errorf("%w: refs/heads/%s", gitrepo.ErrRefNotFound, weftBranch)
+			}
 			if err != nil {
 				return weftLeftover{}, fmt.Errorf("resolve local weft branch %q: %w", weftBranch, err)
 			}

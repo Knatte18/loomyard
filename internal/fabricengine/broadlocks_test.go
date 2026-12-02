@@ -1,10 +1,11 @@
-// broadlocks_test.go pins that each lock with an exported holder orders a verb after its holder:
-// the test holds the lock through the holder, the verb parks on it after its pre-lock phase,
+// broadlocks_test.go pins that each lock a verb waits on orders the verb after its holder:
+// the test holds the lock, through its exported holder where it has one, the verb parks on it after its pre-lock phase,
 // and the state the test writes before it releases is the state the verb decides on.
 
 package fabricengine_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,8 +15,46 @@ import (
 	"github.com/Knatte18/loomyard/internal/gitkit"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/hubforge"
+	"github.com/Knatte18/loomyard/internal/lock"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
+
+// TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited holds the moved run's teardown lock.
+// TakeOverRun waits on it meanwhile.
+// TakeOverRun reads the directories it covers before the lock and fetches them under it,
+// so the commit another clone pushed to the pair's code branch during the wait is the tip it moves the local branch onto.
+func TestTeardownLock_TakeOverMovesOntoTheTipPushedWhileItWaited(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	const slug = "taken-over-mid-wait"
+	b := newBroadTakeoverHub(t, slug)
+	h := b.hub
+	lockPath := fabriclayout.TeardownLockPath(h.Location.HubPath, slug)
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		t.Fatalf("make the directory of %s: %v", lockPath, err)
+	}
+	fileLock, err := lock.AcquireWriteLock(lockPath)
+	if err != nil {
+		t.Fatalf("hold %s: %v", lockPath, err)
+	}
+	req := b.request()
+	req.LockWait = time.Minute
+	finish := parkOnHeldLock(t, lockPath, fileLock.Release, func() error {
+		_, takeErr := traced(t, "TakeOverRun", func() (fabriclayout.TakeOverResult, error) { return fabricengine.TakeOverRun(h.Location, req) })
+		return takeErr
+	})
+
+	pushCommitToOrigin(t, h.CodeBare, b.codeBranch)
+
+	if err := finish(); err != nil {
+		t.Fatalf("TakeOverRun() error = %v", err)
+	}
+	originTip := refAt(t, h.CodeBare, "refs/heads/"+b.codeBranch)
+	if got := refAt(t, h.PairCodeWorktree(slug), "HEAD"); got != originTip {
+		t.Errorf("pair code HEAD after TakeOverRun = %s; want origin's commit pushed during the wait, %s", got, originTip)
+	}
+}
 
 // TestRecordsWriteLock_MergeInRecordsTheStartsLandedWhileItWaited holds the records write lock while MergeIn waits on it.
 // MergeIn reads both sides' starts before the lock and again under it.

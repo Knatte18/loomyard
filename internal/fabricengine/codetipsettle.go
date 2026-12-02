@@ -114,7 +114,7 @@ func ReturnToPreviousTransition(pair *lymcwd.Location, slug string) (returned bo
 		recordsDir: RecordsWorktree(pair),
 		facts:      fabriccore.CodeTipSettleFacts{Slug: slug},
 	}
-	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), run.read, nil,
+	snapshot, err := runRule(fabriccore.CodeTipSettleRule, fabriccore.CodeTipSettleRule(fabriccore.Snapshot{}), snapshotRead(run.read), nil,
 		keepingLastError(&run.last, run.runners()), nil)
 	if err != nil {
 		return false, err

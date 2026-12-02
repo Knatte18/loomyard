@@ -148,21 +148,22 @@ func (r *cleanupRun) result() CleanupResult {
 // sweep runs the rule of the orphan at index i with runners and returns the snapshot it ended on.
 func (r *cleanupRun) sweep(i int, runners map[fabriccore.ActionKind]actionRunner) (fabriccore.Snapshot, error) {
 	r.facts.Current = i
-	return runRule(fabriccore.CleanupOrphan, fabriccore.CleanupOrphan(fabriccore.Snapshot{}), r.read, nil, runners, nil)
+	reader := newSnapshotReader(r.location.HubPath, nil)
+	// The orphan is read under the lock before its first action; a later read only hands on what the actions kept.
+	reader.field(fabriccore.FieldCleanup, func(snapshot *fabriccore.Snapshot) error {
+		if len(snapshot.Outcomes) == 0 {
+			r.readUnderLock(reader)
+		}
+		return nil
+	})
+	reader.publishing(func(snapshot *fabriccore.Snapshot) { snapshot.Cleanup = r.facts })
+	return runRule(fabriccore.CleanupOrphan, fabriccore.CleanupOrphan(fabriccore.Snapshot{}), reader, nil, runners, nil)
 }
 
-// read fills the snapshot of the current orphan, reading under the lock before its first action.
-func (r *cleanupRun) read(_ fabriccore.Phase, _ []fabriccore.Field, snapshot *fabriccore.Snapshot) error {
-	if len(snapshot.Outcomes) == 0 {
-		r.readUnderLock()
-	}
-	snapshot.Cleanup = r.facts
-	return nil
-}
-
-// readUnderLock reads the current orphan while its teardown lock is held; a failed read is a fact of the orphan.
+// readUnderLock reads the current orphan through reader while its teardown lock is held;
+// a failed read is a fact of the orphan.
 // The live branches are read again, since the sweep listed them before an Add of the slug may have finished.
-func (r *cleanupRun) readUnderLock() {
+func (r *cleanupRun) readUnderLock(reader *snapshotReader) {
 	branch := &r.facts.Branches[r.facts.Current]
 	orphan := &branch.Orphan
 	if orphan.LockBusyReason != "" || orphan.LockError != "" {
@@ -183,11 +184,11 @@ func (r *cleanupRun) readUnderLock() {
 		orphan.ArchiveError = fmt.Errorf("%w: archive weft tip of %q: resolve weft repo: %w", ErrArchiveFailed, branch.Name, err).Error()
 		return
 	}
-	if _, urlErr := gitrepo.New(root).RemoteURL(originRemoteName); urlErr != nil {
+	if _, urlErr := reader.repo(root).RemoteURL(originRemoteName); urlErr != nil {
 		orphan.NoOrigin, orphan.OriginError = true, urlErr.Error()
 		return
 	}
-	if orphan.Tip, err = localBranchTip(root, branch.Name); err != nil {
+	if orphan.Tip, err = reader.branchTip(root, branch.Name); err != nil {
 		orphan.ArchiveError = fmt.Errorf("%w: %w", ErrArchiveFailed, err).Error()
 	}
 }

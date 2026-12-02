@@ -4,7 +4,7 @@
 // weft remote, and tearing down both the weft worktree and branch.
 // Every git operation here runs with an explicit cwd (RecordsRepoRoot or RecordsWorktreePath), never an inherited one.
 // Operations that spawn git go through gitexec.Run, the checked entry point.
-// The bool-returning predicates weftRepoExists and weftBranchExists read through gitrepo.
+// The bool-returning predicate weftRepoExists reads through gitrepo, and weftBranchExists through a snapshot reader.
 // Their signatures have no error channel, so every outcome collapses to a bool.
 // Every branch argument here is a concrete, already-suffixed weft branch name produced by RecordsBranchName.
 // This file never derives a branch name itself; branchname.go holds the single derivation point.
@@ -74,14 +74,14 @@ func weftRepoExists(l *lymcwd.Location) bool {
 	return err == nil
 }
 
-// weftBranchExists reports whether the weft branch exists in the weft repo.
-// An unresolvable weft repo root reports false, the same as a branch that is absent.
-func weftBranchExists(l *lymcwd.Location, branch string) bool {
+// weftBranchExists reports, reading through reader, whether the weft branch exists in the weft repo.
+// An unresolvable weft repo root or a failed read reports false, the same as a branch that is absent.
+func weftBranchExists(reader *snapshotReader, l *lymcwd.Location, branch string) bool {
 	weftRepoRoot, err := RecordsRepoRoot(l)
 	if err != nil {
 		return false
 	}
-	exists, err := gitrepo.New(weftRepoRoot).BranchExists(branch)
+	exists, err := reader.branchExists(weftRepoRoot, branch)
 	return err == nil && exists
 }
 

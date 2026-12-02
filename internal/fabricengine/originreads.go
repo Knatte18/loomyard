@@ -4,7 +4,6 @@
 package fabricengine
 
 import (
-	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -55,14 +54,14 @@ func originRecordsTip(prime *lymcwd.Location, slug string) (recordsRoot, branch,
 	if err != nil {
 		return "", "", "", false, fmt.Errorf("resolve the records repository: %w", err)
 	}
-	repo := gitrepo.New(recordsRoot)
+	reader := newSnapshotReader(prime.HubPath, nil)
 	for _, name := range pairBranchNames(cfg, slug) {
-		tip, err := repo.RefSHA(originRefPrefix + fabriclayout.RecordsBranchName(name))
-		if errors.Is(err, gitrepo.ErrRefNotFound) {
-			continue
-		}
+		tip, err := reader.refTip(recordsRoot, originRefPrefix+fabriclayout.RecordsBranchName(name))
 		if err != nil {
 			return "", "", "", false, err
+		}
+		if tip == "" {
+			continue
 		}
 		return recordsRoot, name, tip, true, nil
 	}
@@ -177,10 +176,7 @@ var keptCodeTips = struct {
 // so a caller that polls an unchanged run reads two refs and no history.
 func readCodeTipAt(prime *lymcwd.Location, recordsRoot, recordsTip, branch, slug string) (fabriclayout.CodeTipReading, error) {
 	codeDir := prime.WorktreePath()
-	originTip, err := gitrepo.New(codeDir).RefSHA(originRefPrefix + branch)
-	if errors.Is(err, gitrepo.ErrRefNotFound) {
-		originTip, err = "", nil
-	}
+	originTip, err := newSnapshotReader(prime.HubPath, nil).refTip(codeDir, originRefPrefix+branch)
 	if err != nil {
 		return fabriclayout.CodeTipReading{}, err
 	}

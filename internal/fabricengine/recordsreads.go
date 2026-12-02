@@ -252,7 +252,7 @@ func RecordsBranchHasUpstream(l *lymcwd.Location, branch string) (bool, error) {
 	}
 	repo := gitrepo.New(recordsRoot)
 	for _, key := range []string{"branch." + branch + ".remote", "branch." + branch + ".merge"} {
-		_, set, err := repo.Config(key)
+		_, set, err := repo.LocalConfig(key)
 		if err != nil {
 			return false, fmt.Errorf("read %s in %s: %w", key, recordsRoot, err)
 		}

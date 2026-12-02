@@ -259,7 +259,7 @@ func (f *Fabric) Pull(opts SyncOptions) (res fabriclayout.PullResult, err error)
 // It returns the snapshot the flow ended on beside the result, whose mutation record the caller fills.
 func (f *Fabric) runPull(rec *Mutations, opts SyncOptions) (fabriccore.Snapshot, fabriclayout.PullResult, error) {
 	run := &pullSteps{f: f, rec: rec, opts: opts, facts: fabriccore.PullFacts{SkipGit: opts.SkipGit, WeftPath: f.weftPath}}
-	snapshot, err := runRule(fabriccore.PullRule, fabriccore.PullRule(fabriccore.Snapshot{}), run.read, nil, run.runners(), nil)
+	snapshot, err := runRule(fabriccore.PullRule, fabriccore.PullRule(fabriccore.Snapshot{}), snapshotRead(run.read), nil, run.runners(), nil)
 	run.releaseReplayLocks()
 	if err != nil {
 		return snapshot, fabriclayout.PullResult{}, err

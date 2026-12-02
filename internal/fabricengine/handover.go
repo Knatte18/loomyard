@@ -98,7 +98,7 @@ func runHandOver(prime *lymcwd.Location, req HandOverRequest) (fabriccore.Snapsh
 		run.facts.PrimeRecordsDir = RecordsWorktree(req.PrimeRecords)
 	}
 
-	snapshot, err := runRule(fabriccore.HandOverRule, fabriccore.HandOverRule(fabriccore.Snapshot{}), run.read, run.lock,
+	snapshot, err := runRule(fabriccore.HandOverRule, fabriccore.HandOverRule(fabriccore.Snapshot{}), snapshotRead(run.read), run.lock,
 		keepingLastError(&run.last, run.runners()), nil)
 	verdict := fabriccore.HandOverVerdict(snapshot)
 	result := HandOverResult{Tags: verdict.Tags, TipPushed: verdict.TipPushed}

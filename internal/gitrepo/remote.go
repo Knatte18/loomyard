@@ -1,13 +1,54 @@
-// remote.go implements RemoteURL and RemoteFetchRefspecs, go-git-backed local config reads of a named remote.
+// remote.go implements RemoteURL, RemoteFetchRefspecs and LocalConfig.
+// They are go-git-backed reads of a named remote and of the repository's own remote and branch keys.
 
 package gitrepo
 
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/go-git/go-git/v5"
 )
+
+// LocalConfig returns the value of key in the repository's own config file, and false when the file does not set it.
+// It reads only a `remote.<name>.<key>` or `branch.<name>.<key>` key, which the repository's own file holds.
+// The read is in process with no git process, and global and system config are not read.
+// The section and the key's last part match without regard to case, and the name in between matches exactly, as git does.
+// Any other key is an error.
+// A repository whose ref storage go-git cannot open is read through git instead.
+// That read also covers global and system config.
+func (r *Repo) LocalConfig(key string) (string, bool, error) {
+	section, rest, _ := strings.Cut(key, ".")
+	dot := strings.LastIndex(rest, ".")
+	if dot <= 0 || dot == len(rest)-1 || (!strings.EqualFold(section, "remote") && !strings.EqualFold(section, "branch")) {
+		return "", false, fmt.Errorf("gitrepo: read %s in %s: only a remote.<name>.<key> or branch.<name>.<key> key is read in process", key, r.path)
+	}
+	subsection, name := rest[:dot], rest[dot+1:]
+
+	type configValue struct {
+		value string
+		set   bool
+	}
+	read, err := readGoGit(r, func(repo *git.Repository) (configValue, error) {
+		cfg, err := repo.Config()
+		if err != nil {
+			return configValue{}, fmt.Errorf("gitrepo: read config in %s: %w", r.path, err)
+		}
+		if !cfg.Raw.HasSection(section) || !cfg.Raw.Section(section).HasSubsection(subsection) {
+			return configValue{}, nil
+		}
+		options := cfg.Raw.Section(section).Subsection(subsection).Options
+		if !options.Has(name) {
+			return configValue{}, nil
+		}
+		return configValue{value: options.Get(name), set: true}, nil
+	})
+	if errors.Is(err, git.ErrUnknownExtension) {
+		return r.Config(key)
+	}
+	return read.value, read.set, err
+}
 
 // errRemoteHasNoURLs is wrapped into RemoteURL's error when the named remote exists but its
 // configured URL list is empty.

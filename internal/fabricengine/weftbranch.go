@@ -24,7 +24,7 @@ import (
 // It pushes, replaces and deletes nothing on origin.
 // readOrigin runs each of the probe and the fetch, so the caller decides whether a failed one runs again.
 func resolveWeftBranch(rec *Mutations, l *lymcwd.Location, weftBranch string, consultOrigin bool, readOrigin func(side string, read func() error) error) (exists bool, fromOrigin bool, err error) {
-	if weftBranchExists(l, weftBranch) {
+	if weftBranchExists(newSnapshotReader(l.HubPath, nil), l, weftBranch) {
 		return true, false, nil
 	}
 	if !consultOrigin {

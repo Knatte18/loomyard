@@ -171,6 +171,22 @@ func (r *Repo) SymbolicRef(name string) (string, error) {
 	return strings.TrimSpace(stdout), nil
 }
 
+// HeadBranchThroughGit reports the branch that HEAD names and whether HEAD is detached, reading through git.
+// It answers as HeadRef does, and also reads a repository whose ref storage is not the files backend.
+// A symbolic HEAD answers its short branch name with detached false, whether or not the branch has a commit yet.
+// A HEAD holding a hash answers ("", true, nil).
+func (r *Repo) HeadBranchThroughGit() (branch string, detached bool, err error) {
+	stdout, err := r.runChecked("symbolic-ref", "-q", "HEAD")
+	var gitErr *gitexec.GitError
+	switch {
+	case err == nil:
+		return strings.TrimPrefix(strings.TrimSpace(stdout), "refs/heads/"), false, nil
+	case errors.As(err, &gitErr) && gitErr.ExitCode == 1:
+		return "", true, nil
+	}
+	return "", false, fmt.Errorf("gitrepo: read the HEAD branch in %s: %w", r.path, err)
+}
+
 // ReflogEntry is one entry of a ref's reflog.
 type ReflogEntry struct {
 	// Value is the commit the ref held after the entry's update.
