@@ -388,6 +388,7 @@ func TestRunWithFixer(t *testing.T) {
 	}{
 		{name: "RunnerCrashLineSpawnsNone", code: 134, closing: gateslot.RunnerCrashLine("tier1 (exit 134, SIGABRT)")},
 		{name: "MemoryPressureLineSpawnsNone", code: 1, closing: gateslot.MemoryPressureLine("tier1 (exit 1)")},
+		{name: "BudgetOnlyLineSpawnsNone", code: 1, closing: "budget findings: example.com/m/slow; other failures: none; way forward: cut the tests"},
 	} {
 		t.Run(unjudged.name, func(t *testing.T) {
 			t.Parallel()
@@ -404,6 +405,19 @@ func TestRunWithFixer(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("BudgetLineBesideAFailureSpawnsAFixerWhoseReportLeavesItOut", func(t *testing.T) {
+		t.Parallel()
+		rig := newFixerRig(t, 1, 1)
+		rig.closing = "budget findings: example.com/m/slow; other failures: stand; way forward: cut the tests\n"
+		rig.runRequest(request)
+		if len(rig.fixer.specs) != 1 {
+			t.Fatalf("spawned %d fixers; want one for the failure beside the budget line", len(rig.fixer.specs))
+		}
+		if report, err := os.ReadFile(rig.run.path(fixerReportFile)); err != nil || string(report) != "failure report 1\n" {
+			t.Errorf("fixer report = %q, %v; want the first run's stderr without its budget line", report, err)
+		}
+	})
 
 	t.Run("DeadFixerCarriesTheDeadNote", func(t *testing.T) {
 		t.Parallel()

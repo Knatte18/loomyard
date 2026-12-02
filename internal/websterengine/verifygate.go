@@ -35,6 +35,10 @@ const verifyGateSite = "webster gate"
 // verifyGateStuckReason reads that prefix to end the stuck reason in reentry alone.
 const verifyGateUnjudgedFindingsPrefix = "The verify command judged no code"
 
+// verifyGateBudgetFindingsPrefix opens the findings of a verify whose only failures are test packages over budget.
+// verifyGateStuckReason reads that prefix to end the stuck reason in reentry alone.
+const verifyGateBudgetFindingsPrefix = "The verify gate halts on a budget finding"
+
 // VerifyGateNotes collects what a gate's evaluations observed that is not a failure:
 // the failures that passed on rerun, each with its first run's log, and the commits made above the pre-fix head.
 // It is applied after the gate's wait, so a flaky pass reaches the warnings, summary.md and a friction note,
@@ -183,6 +187,8 @@ type verifyGateSeams struct {
 	commitLog func(base string) ([]CommitLogEntry, error)
 	// verify runs the verify command through verifytree.
 	verify func(site verifytree.Site, command string) (verifytree.Result, error)
+	// dropPass removes command's entry from the verified-tree record.
+	dropPass func(command string) error
 	// readLog returns the content of the verify log at path.
 	readLog func(path string) (string, error)
 	// trail returns the card commit trail and its parallel NN-slug labels.
@@ -221,6 +227,10 @@ type verifyGateSeams struct {
 // A run whose result is a runner crash or a memory pressure stop judged no code:
 // it fails `Terminal` at once, on the first run or the rerun, naming those runs,
 // and no fixer gets it, no attempt is spent and no report is written.
+// A run whose only failures are test packages over their time budget fails `Terminal` the same way, naming them.
+// A failure whose budget findings stand beside other failures is rerun.
+// When the rerun passes, the gate fails `Terminal` on the first run's budget findings alone.
+// It first drops the command's verified-tree entry the pass wrote, so the reentry runs the gate again.
 // A failure that survives returns findings.
 // The first failure of any kind records HEAD as the pre-fix head, unless the gate took over an earlier run's.
 // Each failure goes to a fixer, which the report, the findings and the re-prompt line name.
@@ -269,6 +279,7 @@ func NewVerifyGate(geom Geometry, attempts int, batches []batcher.Batch, parentB
 			site.Hold = geom.VerifyHold
 			return verifytree.Verify(context.Background(), paths, site, command)
 		},
+		dropPass: func(command string) error { return verifytree.RemovePass(paths, command) },
 		readLog: func(path string) (string, error) {
 			data, err := os.ReadFile(path)
 			return string(data), err
@@ -469,13 +480,14 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		return shuttleengine.GateResult{Passed: true}, nil
 	}
 
-	// readOutput returns the verify log of res.
+	// readOutput returns the verify log of res without its budget lines,
+	// so a fixer handed any part of the log never sees a budget finding.
 	readOutput := func(res verifytree.Result) (string, error) {
 		output, err := s.readLog(res.Log)
 		if err != nil {
 			return "", fmt.Errorf("websterengine: read verify log %s: %w", res.Log, err)
 		}
-		return output, nil
+		return gateslot.WithoutBudgetLines(output), nil
 	}
 
 	// failTimedOut fails the gate for res, a verify that outlived its timeout.
@@ -506,6 +518,14 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 	failUnjudged := func(res verifytree.Result) shuttleengine.GateResult {
 		logger.Warn("websterengine: verify gate judged no code, so no fixer runs", "attempt", attempt, "detail", res.Detail, "log", res.Log)
 		findings := fmt.Sprintf("%s, as its %s: %s. No change to the code mends it, so no fixer runs and the run stops here; before it runs again, note that %s; output: %s.", verifyGateUnjudgedFindingsPrefix, res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log)
+		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
+	}
+
+	// failBudget fails the gate terminally for res, a verify whose only failures are test packages over their time budget.
+	// Cutting tests to meet a time is the writer's design call, so no fixer gets it and it is never rerun.
+	failBudget := func(res verifytree.Result) shuttleengine.GateResult {
+		logger.Warn("websterengine: verify gate's only failures are test packages over their time budget, so no fixer runs", "attempt", attempt, "packages", res.BudgetFindings, "log", res.Log)
+		findings := fmt.Sprintf("%s: the verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s; output: %s.", verifyGateBudgetFindingsPrefix, res.BudgetStop(), res.BudgetAdvice(), res.Log)
 		return shuttleengine.GateResult{Passed: false, Terminal: true, Findings: findings}
 	}
 
@@ -577,6 +597,9 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		if res.Unjudged() {
 			return failUnjudged(res), nil
 		}
+		if res.BudgetOnly() {
+			return failBudget(res), nil
+		}
 
 		firstOutput, err := readOutput(res)
 		if err != nil {
@@ -586,20 +609,26 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 			return failHung(res, firstOutput, hang)
 		}
 		first := runplan.ParseVerifyRun(firstOutput, false)
-		firstLog := res.Log
+		firstRes := res
 		res, err = s.verify(site, command)
 		if err != nil {
 			return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: %w", err)
 		}
 		switch res.Status {
 		case verifytree.StatusPassed, verifytree.StatusSkipped:
-			notes.addFlaky(first, firstLog)
+			notes.addFlaky(first, firstRes.Log)
 			ids, commandLogs := splitFlaky(notes.flakyFailures())
 			if len(ids) > 0 {
 				logger.Warn("websterengine: verify gate failures passed on rerun", "flaky", strings.Join(ids, ", "))
 			}
 			if len(commandLogs) > 0 {
 				logger.Warn("websterengine: verify command failure passed on rerun", "verify_command_failed", strings.Join(commandLogs, ", "))
+			}
+			if firstRes.BudgetFindings != "" {
+				if err := s.dropPass(command); err != nil {
+					return shuttleengine.GateResult{}, fmt.Errorf("websterengine: verify gate: drop the rerun's pass: %w", err)
+				}
+				return failBudget(firstRes.CarriedBudget()), nil
 			}
 			return pass()
 		case verifytree.StatusDirty:
@@ -610,6 +639,9 @@ func newVerifyGate(reportsDir string, attempts int, notes *VerifyGateNotes, fixP
 		}
 		if res.Unjudged() {
 			return failUnjudged(res), nil
+		}
+		if res.BudgetOnly() {
+			return failBudget(res), nil
 		}
 		rerunOutput, err := readOutput(res)
 		if err != nil {
@@ -645,12 +677,13 @@ func readVerifyGateReport(path string) (VerifyGateReport, error) {
 // A Terminal failure, the rejection of a fixer commit, names the gate's own reason.
 // It ends in the reset to the pre-fix head, then reentry.
 // A Terminal unjudged verify names the gate's own reason and ends in reentry alone.
-// It has no fixer commit to reset.
+// So does a Terminal verify whose only failures are over a time budget.
+// Neither has a fixer commit to reset.
 // Otherwise it opens with the re-prompts the failing entry sent against its limit.
 // When the run ended with re-prompts left, it says why.
 // It then names the verify command and what failed, and ends in a way forward.
 func verifyGateStuckReason(reportsDir string, gate *shuttleengine.GateOutcome, reentry string) string {
-	if strings.HasPrefix(gate.Reason, verifyGateUnjudgedFindingsPrefix) {
+	if strings.HasPrefix(gate.Reason, verifyGateUnjudgedFindingsPrefix) || strings.HasPrefix(gate.Reason, verifyGateBudgetFindingsPrefix) {
 		return "verify gate failed: " + oneLine(gate.Reason) + "; " + wayForwardSteps(reentry)
 	}
 	if gate.Reason != "" {

@@ -51,6 +51,7 @@ func fileExists(path string) bool {
 // A round command's pass leaves the plan-verify entry in place and skips on a repeat.
 // A write drops another command's entry naming a different tree, keeps the base command's entry, and replaces its own.
 // LatestPass returns the pass's commit, and PassesOnTree names the commands whose pass a tree holds.
+// RemovePass drops one command's entry, so that command runs again on the same tree.
 // An old-format record reads as none.
 // The steps share one repo and run in order, so the test is parallel as a whole and no step is.
 func TestVerify_PerCommandRecord(t *testing.T) {
@@ -128,6 +129,23 @@ func TestVerify_PerCommandRecord(t *testing.T) {
 		verifyWithBase(roundB)
 		if pass, ok := LatestPass(p, roundB); !ok || pass.Commit != head() {
 			t.Errorf("LatestPass(round b) = (%+v, %v); want commit %s", pass, ok, head())
+		}
+	}) {
+		return
+	}
+
+	if !t.Run("a removed pass makes the command run again on the same tree and keeps the other entries", func(t *testing.T) {
+		if err := RemovePass(p, roundB); err != nil {
+			t.Fatalf("RemovePass(round b): %v", err)
+		}
+		if _, ok := LatestPass(p, roundB); ok {
+			t.Error("the removed command's entry survived")
+		}
+		if pass, ok := LatestPass(p, plan); !ok || pass.Commit != planCommit {
+			t.Errorf("LatestPass(plan) = (%+v, %v); want the base entry at commit %s kept", pass, ok, planCommit)
+		}
+		if res := verifyWithBase(roundB); res.Status != StatusPassed {
+			t.Errorf("Verify(round b) after RemovePass = %q; want %q, a run rather than a skip", res.Status, StatusPassed)
 		}
 	}) {
 		return

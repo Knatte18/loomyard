@@ -73,6 +73,18 @@ func TestVerifyFailureFindings(t *testing.T) {
 			wantNot: []string{"failed with exit code", "crashed", "timed out"},
 		},
 		{
+			name:    "a budget-only result names the packages and the way forward of cutting their tests",
+			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow"},
+			want:    []string{"over their time budget: example.com/mod/slow", "the run stops here", "cut each named package's tests"},
+			wantNot: []string{"failed with exit code", "crashed", "timed out"},
+		},
+		{
+			name:    "budget findings beside another failure name its exit code as before",
+			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/slow", OtherFailuresStand: true},
+			want:    []string{"failed with exit code 1."},
+			wantNot: []string{"over their time budget", "the run stops here"},
+		},
+		{
 			name:    "a log with the watchdog line names the window and the way forward",
 			result:  verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1},
 			log:     "ok  \texample.com/mod/b\t0.1s\n" + gateslot.WatchdogLine("/tmp/x/a.test", 42, 2*time.Minute) + "\nSIGQUIT: quit\nlast line\n",

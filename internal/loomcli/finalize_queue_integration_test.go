@@ -2095,6 +2095,71 @@ func TestFinalizeQueue_BisectsAFailedBatch(t *testing.T) {
 		}
 	})
 
+	t.Run("ABudgetOnlyChainGateGivesUpTheBatchWithNoBisectionOrFixerAndTheLeaderLandsAlone", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "two", "three")
+		q.join("two", true)
+		q.join("three", true)
+		line := filepath.Join(t.TempDir(), "budget.log")
+		if err := os.WriteFile(line, []byte("budget findings: example.com/m/slow; other failures: none; way forward: cut the tests\n"), 0o644); err != nil {
+			t.Fatalf("write the budget line: %v", err)
+		}
+		// The gate fails over a chain commit alone, so the leader's own gate passes once the batch is given up.
+		gate, record := q.headGate("")
+		gate += fmt.Sprintf(`; if ! git symbolic-ref -q HEAD >/dev/null; then cat '%s'; exit 1; fi`, filepath.ToSlash(line))
+		deps := q.leader("one", 5, gate)
+		seats := &spentFixerSeats{}
+		deps.FixerSeats = seats
+
+		q.requireDone(deps)
+
+		lines := recordedLines(t, record)
+		if len(lines) != 2 || detachedRuns(lines) != 1 || strings.HasSuffix(lines[1], " detached") {
+			t.Errorf("gate runs = %q; want the chain alone, then the leader on its branch", lines)
+		}
+		if seats.runs != 0 {
+			t.Errorf("fixer runs = %d; want none", seats.runs)
+		}
+		if !q.parentHolds("one.txt") || q.parentHolds("two.txt") || q.parentHolds("three.txt") {
+			t.Errorf("parent holds one = %v, two = %v, three = %v; want the leader alone", q.parentHolds("one.txt"), q.parentHolds("two.txt"), q.parentHolds("three.txt"))
+		}
+		q.requireOutcome("two", "")
+		q.requireOutcome("three", "")
+	})
+
+	t.Run("ABudgetOnlyBisectionPrefixGivesUpTheBatchWithNoFailedOutcomeOrFixer", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "two", "three")
+		q.join("two", true)
+		q.join("three", true)
+		line := filepath.Join(t.TempDir(), "budget.log")
+		if err := os.WriteFile(line, []byte("budget findings: example.com/m/slow; other failures: none; way forward: cut the tests\n"), 0o644); err != nil {
+			t.Fatalf("write the budget line: %v", err)
+		}
+		// The whole chain fails plainly, and a shorter prefix fails over budget alone.
+		// So the bisection meets the budget-only result.
+		gate, record := q.headGate("")
+		gate += fmt.Sprintf(`; if ! git symbolic-ref -q HEAD >/dev/null; then if [ -e three.txt ]; then echo 'plain failure'; else cat '%s'; fi; exit 1; fi`, filepath.ToSlash(line))
+		deps := q.leader("one", 5, gate)
+		seats := &spentFixerSeats{}
+		deps.FixerSeats = seats
+
+		q.requireDone(deps)
+
+		lines := recordedLines(t, record)
+		if len(lines) != 3 || detachedRuns(lines) != 2 || strings.HasSuffix(lines[2], " detached") {
+			t.Errorf("gate runs = %q; want the chain, one prefix, then the leader on its branch", lines)
+		}
+		if seats.runs != 0 {
+			t.Errorf("fixer runs = %d; want none", seats.runs)
+		}
+		if !q.parentHolds("one.txt") || q.parentHolds("two.txt") || q.parentHolds("three.txt") {
+			t.Errorf("parent holds one = %v, two = %v, three = %v; want the leader alone", q.parentHolds("one.txt"), q.parentHolds("two.txt"), q.parentHolds("three.txt"))
+		}
+		q.requireOutcome("two", "")
+		q.requireOutcome("three", "")
+	})
+
 	for name, tt := range map[string]struct {
 		// failedFirst has the whole chain's run fail on its tests before a run meets the memory pressure stop.
 		failedFirst bool

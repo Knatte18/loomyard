@@ -1309,6 +1309,7 @@ func (fz *Finalize) mergeAndGate(ctx context.Context, parentHandle parentMerger)
 // The attempts are read from the attempt record under the row's entry.
 // A gate whose result is a runner crash or a memory pressure stop judged no code;
 // it halts with the gate's LandingStopPrefix reason, spawning no fixer and spending no attempt.
+// So does a gate whose only failures are test packages over their time budget.
 // A pass after the lock was taken again spends from the same attempts,
 // so a second failed verify never grants a fresh cap.
 // The fixer's whole change is judged against the size and kind caps from the entry's Baseline.
@@ -1359,11 +1360,11 @@ func (fz *Finalize) gateAndFix(ctx context.Context) *ending {
 		gate.tier0Base = fz.mergeInBase
 		logger.Info("landingshed: the merge-in brought parent commits, so the gate's call names the task's merge base with the parent before that merge for tier0 to diff from; a call with explicit targets keeps them", "producer", finalizeName, "base", fz.mergeInBase)
 	}
-	gateReason, unjudged, err := gate.check(ctx, finalizeName, fz.deps.ParentBranch)
+	gateReason, halting, err := gate.check(ctx, finalizeName, fz.deps.ParentBranch)
 	if err != nil {
 		return fail(ctx, finalizeName, err)
 	}
-	if unjudged {
+	if halting {
 		return halt(ctx, finalizeName, gateReason)
 	}
 	passed := gateReason == ""

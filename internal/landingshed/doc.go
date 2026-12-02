@@ -118,6 +118,12 @@
 // Each row gates the merged tree through internal/verifytree under its own told gate key.
 // A gate whose result is a runner crash or a memory pressure stop judged no code:
 // the row halts with LandingStopPrefix, spawns no fixer and writes no landing failure record.
+// A gate whose only failures are test packages over their time budget halts the same way, with no rerun:
+// cutting tests to a time is the writer's design call, which the run's parent settles by sending the run back.
+// A failure beside budget findings takes the flaky rerun, and a rerun that passes halts on the findings alone.
+// When that rerun was the whole call, the call's verified-tree entry is dropped first, so a resume gates again.
+// The queue batch gives up its batch on budget findings alone, in its chain gate or its bisection,
+// so each run lands alone and its own Finalize judges its own touched set.
 // A failing gate spawns the merge fixer, whose whole change is judged against the size and kind caps.
 // A change over the caps lands only behind the fix review's approval or the operator's acceptance.
 // A move of the task branch's remote ref during a fixer session can halt the row.

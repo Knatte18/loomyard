@@ -235,8 +235,8 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 		wantErrHas      string
 		// staleRecord, when set, leaves a landing failure record from an earlier failed call that the verdict must remove.
 		staleRecord bool
-		// wantCrashed is the crash flag the check returns beside its reason.
-		wantCrashed bool
+		// wantHalting is the halt flag the check returns beside its reason.
+		wantHalting bool
 	}{
 		{name: "pass", command: "go test ./...", site: "Publish", result: verifytree.Result{Status: verifytree.StatusPassed}},
 		{name: "site label follows the producer", command: "true", site: "Finalize", result: verifytree.Result{Status: verifytree.StatusPassed}},
@@ -285,7 +285,21 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 			name: "runner crash is a halt reason naming the crashed runs and no fixer", command: "true", site: "Finalize",
 			result:        verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)", Log: failedLog},
 			wantReasonHas: []string{LandingStopPrefix, "test runner crashed", "tier1 (exit 134, SIGABRT)", "no fixer runs", "`lym loom resume`"},
-			wantCrashed:   true,
+			wantHalting:   true,
+		},
+		{
+			name: "a budget-only result is a halt reason naming the packages and the way forward", command: "true", site: "Finalize",
+			result:        verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", Log: failedLog},
+			wantReasonHas: []string{LandingStopPrefix, "over their time budget: example.com/m/slow", "no rerun or fixer runs", "cut each named package's tests"},
+			wantHalting:   true,
+		},
+		{
+			name: "budget findings beside another failure fail the gate as before", command: "false", site: "Publish",
+			result: verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 3, BudgetFindings: "example.com/m/slow", OtherFailuresStand: true, Log: failedLog},
+			wantReasonExact: func(logPath string) string {
+				return `landing gate failed after merging parent branch "main" (exit code 3); output: ` + logPath +
+					`; fix forward on the task branch, then resume`
+			},
 		},
 		{
 			name: "dirty result names the paths", command: "true", site: "Publish",
@@ -318,9 +332,9 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			reason, crashed, err := f.gate.check(context.Background(), tc.site, "main")
-			if crashed != tc.wantCrashed {
-				t.Errorf("check() crashed = %v; want %v", crashed, tc.wantCrashed)
+			reason, halting, err := f.gate.check(context.Background(), tc.site, "main")
+			if halting != tc.wantHalting {
+				t.Errorf("check() halting = %v; want %v", halting, tc.wantHalting)
 			}
 			if tc.staleRecord {
 				if _, found, readErr := verifytree.ReadLandingFailure(f.paths); readErr != nil || found {
@@ -368,6 +382,8 @@ func TestVerifyGate_CheckMapsVerifyResult(t *testing.T) {
 // TestVerifyGate_RerunsATestFailureOnce pins the rerun of a gate told onFlakyPass before it judges a failure.
 // It pins which failures rerun, the command the rerun runs and the flaky failures reported.
 // It also pins the log each outcome of the rerun is judged on, and that an error of the rerun is the gate's error.
+// A first result carrying budget findings halts on its own log when the rerun passes,
+// and a rerun of the whole call drops the call's verified-tree entry first.
 func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
@@ -389,6 +405,8 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: "tier0 (exit 134, SIGABRT)"}
 	cannotStart := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: -1, Detail: "exec: sh not found"}
 	skipped := verifytree.Result{Status: verifytree.StatusSkipped}
+	budgetOnly := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow"}
+	mixed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow", OtherFailuresStand: true}
 
 	tests := []struct {
 		name string
@@ -406,7 +424,9 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		wantFlaky    []string
 		// wantReasonLog is the 1-based verify call whose log the reason names, 0 for a pass and -1 for a failure with no log.
 		wantReasonLog int
-		wantCrashed   bool
+		wantHalting   bool
+		// wantDropped lists the commands whose verified-tree entry the gate dropped.
+		wantDropped []string
 	}{
 		{name: "a passing verify runs no rerun", log: goFailure, results: []verifytree.Result{passed}, wantCommands: []string{gateLandingCall}},
 		{
@@ -424,7 +444,22 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		{name: "a build failure is not rerun", log: buildFailure, results: []verifytree.Result{failed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
 		{name: "a timed-out failure is not rerun", log: goFailure, results: []verifytree.Result{timedOut}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
 		{name: "a gate told no flaky sink runs no rerun", log: goFailure, results: []verifytree.Result{failed}, noSink: true, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
-		{name: "a runner crash is not rerun", log: goFailure, results: []verifytree.Result{crashed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantCrashed: true},
+		{name: "a runner crash is not rerun", log: goFailure, results: []verifytree.Result{crashed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantHalting: true},
+		{name: "a budget-only failure is not rerun and halts", log: goFailure, results: []verifytree.Result{budgetOnly}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1, wantHalting: true},
+		{
+			name: "budget findings beside a Go test failure whose tests pass alone halt on the first log and drop nothing", log: goFailure,
+			results: []verifytree.Result{mixed, passed}, wantCommands: []string{gateLandingCall, goRerun}, wantFlaky: []string{"tier0 example.com/m/a TestA"},
+			wantReasonLog: 1, wantHalting: true,
+		},
+		{
+			name: "budget findings beside a failure whose whole call passes again halt on the first log and drop the call's entry", log: dotnetFailure,
+			results: []verifytree.Result{mixed, passed}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantFlaky: []string{"tier0 Ns.Tests.EnumeratesTree"},
+			wantReasonLog: 1, wantHalting: true, wantDropped: []string{gateLandingCall},
+		},
+		{
+			name: "budget findings beside a failure the rerun repeats fail the gate on the rerun's log", log: dotnetFailure,
+			results: []verifytree.Result{mixed, failed}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2,
+		},
 		{name: "a shell that could not start is not rerun", log: goFailure, results: []verifytree.Result{cannotStart}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
 		{name: "a failure with no log is not rerun", results: []verifytree.Result{failed}, wantCommands: []string{gateLandingCall}, wantReasonLog: -1},
 		{name: "a failure whose log cannot be read is not rerun", unreadableLog: true, results: []verifytree.Result{failed}, wantCommands: []string{gateLandingCall}, wantReasonLog: 1},
@@ -439,7 +474,7 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 		},
 		{
 			name: "a rerun whose runner crashes halts on the rerun's log", log: dotnetFailure,
-			results: []verifytree.Result{failed, crashed}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2, wantCrashed: true,
+			results: []verifytree.Result{failed, crashed}, wantCommands: []string{gateLandingCall, gateLandingCall}, wantReasonLog: 2, wantHalting: true,
 		},
 		{
 			name: "a rerun whose shell could not start fails the gate on the rerun's log", log: dotnetFailure,
@@ -479,14 +514,28 @@ func TestVerifyGate_RerunsATestFailureOnce(t *testing.T) {
 			if !tt.noSink {
 				f.gate.onFlakyPass = func(pass flakyPass) { flaky = append(flaky, pass) }
 			}
+			var dropped []string
+			f.gate.dropPass = func(p verifytree.Paths, command string) error {
+				if p != f.paths {
+					t.Errorf("dropPass paths = %+v; want the gate's %+v", p, f.paths)
+				}
+				dropped = append(dropped, command)
+				return nil
+			}
 
-			reason, crashed, err := f.gate.check(context.Background(), "Finalize", "main")
+			reason, halting, err := f.gate.check(context.Background(), "Finalize", "main")
 
 			if !errors.Is(err, tt.rerunErr) {
 				t.Fatalf("check() error = %v; want %v", err, tt.rerunErr)
 			}
-			if crashed != tt.wantCrashed {
-				t.Errorf("check() crashed = %v; want %v", crashed, tt.wantCrashed)
+			if halting != tt.wantHalting {
+				t.Errorf("check() halting = %v; want %v", halting, tt.wantHalting)
+			}
+			if !slices.Equal(dropped, tt.wantDropped) {
+				t.Errorf("dropped entries = %q; want %q", dropped, tt.wantDropped)
+			}
+			if tt.wantHalting && !strings.HasPrefix(reason, LandingStopPrefix) {
+				t.Errorf("reason = %q; want a halt reason opening with %q", reason, LandingStopPrefix)
 			}
 			if !slices.Equal(f.fake.commands, tt.wantCommands) {
 				t.Errorf("verify commands = %q; want %q", f.fake.commands, tt.wantCommands)

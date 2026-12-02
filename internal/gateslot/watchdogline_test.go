@@ -1,4 +1,4 @@
-// watchdogline_test.go covers the CPU watchdog's quit line and the tier timeout line:
+// watchdogline_test.go covers the CPU watchdog's quit line, the tier timeout line and the closing and budget lines:
 // their rendering and the search a verify gate runs over a log.
 
 package gateslot
@@ -89,5 +89,33 @@ func TestWatchdogLine(t *testing.T) {
 				t.Errorf("finder(%q) = %q, %v; want %q, %v", tt.log, runs, ok, tt.wantRuns, tt.wantOK)
 			}
 		})
+	}
+
+	budgetTests := []struct {
+		name            string
+		log             string
+		wantPackages    string
+		wantOthersStand bool
+		wantOK          bool
+	}{
+		{"the line alone with no other failure", "budget findings: example.com/m/a, example.com/m/b; other failures: none; way forward: cut the tests\r\n", "example.com/m/a, example.com/m/b", false, true},
+		{"the line beside a failed test", FailedRunsPrefix + "tier0 (exit 1)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\n", "example.com/m/a", true, true},
+		{"a line naming neither word reads as standing", "budget findings: example.com/m/a; way forward: cut the tests\n", "example.com/m/a", true, true},
+		{"a log with no budget line", crashLine + "\n", "", false, false},
+	}
+	for _, tt := range budgetTests {
+		t.Run("Budget_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			packages, othersStand, ok := FindBudgetFindings(tt.log)
+			if packages != tt.wantPackages || othersStand != tt.wantOthersStand || ok != tt.wantOK {
+				t.Errorf("FindBudgetFindings(%q) = %q, %v, %v; want %q, %v, %v", tt.log, packages, othersStand, ok, tt.wantPackages, tt.wantOthersStand, tt.wantOK)
+			}
+		})
+	}
+
+	withBudget := "--- FAIL: TestA (0.00s)\nbudget findings: example.com/m/a; other failures: stand; way forward: cut the tests\r\n" + FailedRunsPrefix + "tier0 (exit 1)\n"
+	if got, want := WithoutBudgetLines(withBudget), "--- FAIL: TestA (0.00s)\n"+FailedRunsPrefix+"tier0 (exit 1)\n"; got != want {
+		t.Errorf("WithoutBudgetLines() = %q; want %q", got, want)
 	}
 }

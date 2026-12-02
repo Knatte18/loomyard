@@ -127,7 +127,8 @@ func batchGateSpec(geom Geometry, cards []planparser.Card, rowGates shuttleengin
 }
 
 // batchGateClosure returns the gate that runs call through verifytree.Verify at each arrival.
-// A dirty tree and a failed run fail with findings the agent reads, and a run that judged no code fails terminally.
+// A dirty tree and a failed run fail with findings the agent reads.
+// A run that judged no code, and one whose only failures are test packages over their time budget, fail terminally.
 func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 	paths := verifytree.NewPaths(geom.PaneCwd, geom.VerifyDir)
 	attempt := 0
@@ -147,6 +148,9 @@ func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 		if res.Unjudged() {
 			return shuttleengine.GateResult{Terminal: true, Findings: unjudgedFindings(res)}, nil
 		}
+		if res.BudgetOnly() {
+			return shuttleengine.GateResult{Terminal: true, Findings: budgetFindings(res)}, nil
+		}
 		output, err := readVerifyLog(res.Log)
 		if err != nil {
 			return shuttleengine.GateResult{}, err
@@ -159,6 +163,11 @@ func batchGateClosure(geom Geometry, name, call string) shuttleengine.Gate {
 // unjudgedFindings words a verify that judged no code, which no code change mends.
 func unjudgedFindings(res verifytree.Result) string {
 	return fmt.Sprintf("The verify command's %s, so no test judged the code: %s. No change to the code mends it; before it runs again, note that %s; output: %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log)
+}
+
+// budgetFindings words a verify whose only failures are test packages over their time budget, which no fixer gets.
+func budgetFindings(res verifytree.Result) string {
+	return fmt.Sprintf("The verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s; output: %s.", res.BudgetStop(), res.BudgetAdvice(), res.Log)
 }
 
 // readVerifyLog returns the content of the verify log at path.

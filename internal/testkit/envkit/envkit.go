@@ -124,6 +124,7 @@ var nilLegal = map[string]bool{
 	"WebsterDeps.Geom.GateConfig":  true,
 	"WeaverDeps.Batcher":           true,
 	"WeaverDeps.Verify":            true,
+	"WeaverDeps.DropPass":          true,
 	"WeaverDeps.Clock":             true,
 	"WeaverDeps.ParentBranch":      true,
 	"WeaverDeps.Geom.Git":          true,

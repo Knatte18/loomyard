@@ -101,6 +101,8 @@ func (fz *Finalize) takeBatch(ctx context.Context) ([]batchMember, error) {
 // A run whose work does not merge onto the chain gets the conflict outcome, and one whose work it holds is left out.
 // A run left out later, or a parent that moved, rebuilds and gates again, at most landing.batch_max times.
 // A failed gate is bisected to the run that fails it.
+// A gate failing only on test packages over their time budget gives up the batch, at the chain or in the bisection.
+// Each run then lands alone, and its own Finalize judges its own touched set.
 // It reports whether it settled the pass.
 // A false answer leaves the caller to land alone.
 // A true one with a nil ending is a pass that freed the lock.
@@ -160,8 +162,16 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 			if result.Unjudged() {
 				return true, halt(ctx, finalizeName, reason)
 			}
+			if result.BudgetOnly() {
+				logBatchGivenUp(result)
+				return false, nil
+			}
+			end, givenUp := fz.bisectBatch(ctx, parent, base, chain.Commits, members, result, notice)
+			if givenUp {
+				return false, nil
+			}
 			// A bisection that ends nothing and freed no lock moved nothing, so the chain is built again.
-			if end := fz.bisectBatch(ctx, parent, base, chain.Commits, members, result, notice); end != nil || fz.lockFreed {
+			if end != nil || fz.lockFreed {
 				return true, end
 			}
 			continue
@@ -181,7 +191,9 @@ func (fz *Finalize) leadBatch(ctx context.Context, parent parentMerger, members 
 // A failing run that is the caller's own lands nothing, and goes on to its fixer.
 // A nil ending with no lock freed is a prefix that was not landed, whose chain must be built again.
 // The runs from the failing one on are marked left out.
-func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, notice string) *ending {
+// A prefix failing only on test packages over their time budget gives up the batch with nothing landed.
+// givenUp reports that.
+func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base string, chain []fabricengine.ChainCommit, members []batchMember, failed verifytree.Result, notice string) (end *ending, givenUp bool) {
 	// The empty prefix counts as passing and the whole chain as failing.
 	passing, failing := 0, len(chain)
 	for failing-passing > 1 {
@@ -189,11 +201,14 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 		result, reason, end := fz.gateChainCommit(ctx, chain[middle-1].Commit)
 		switch {
 		case end != nil:
-			return end
+			return end, false
 		case reason == "":
 			passing = middle
 		case result.Unjudged():
-			return halt(ctx, finalizeName, reason)
+			return halt(ctx, finalizeName, reason), false
+		case result.BudgetOnly():
+			logBatchGivenUp(result)
+			return nil, true
 		default:
 			failing, failed = middle, result
 		}
@@ -201,7 +216,7 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 
 	culprit := chain[failing-1]
 	if err := fz.deps.Queue.SetOutcome(culprit.Slug, landingqueue.OutcomeFailed, culprit.Commit); err != nil {
-		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: set the failed outcome of %s: %w", finalizeName, culprit.Slug, err))
+		return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: set the failed outcome of %s: %w", finalizeName, culprit.Slug, err)), false
 	}
 	logger.Warn("landingshed: the batch gate fails on a run's work", "producer", finalizeName, "slug", culprit.Slug, "commit", culprit.Commit, "log", failed.Log)
 	for _, link := range chain[passing:] {
@@ -213,10 +228,16 @@ func (fz *Finalize) bisectBatch(ctx context.Context, parent parentMerger, base s
 	}
 	if passing == 0 {
 		fz.removeDetachMarker()
-		return fz.failAsCulprit(ctx, base, failed)
+		return fz.failAsCulprit(ctx, base, failed), false
 	}
-	_, end := fz.landPrefix(ctx, parent, base, chain[:passing], members, notice)
-	return end
+	_, end = fz.landPrefix(ctx, parent, base, chain[:passing], members, notice)
+	return end, false
+}
+
+// logBatchGivenUp logs that the batch gate gives up the batch on a result whose only failures are over a time budget.
+// A budget is judged over one run's own touched set, so the chain's result blames no run.
+func logBatchGivenUp(result verifytree.Result) {
+	logger.Info("landingshed: the batch gate's only failures are test packages over their time budget, so the batch is given up and each run lands alone", "producer", finalizeName, "packages", result.BudgetFindings, "log", result.Log)
 }
 
 // failAsCulprit takes a run whose own work fails the batch gate on base to its fixer, without gating again.

@@ -875,6 +875,8 @@
 // It appends the fixer's reply or the dead note to the re-run's stderr under `## Cold fixer reply`.
 // A pass, an abandoned exit, a `card-verify` request and a refusal end with the first run's result.
 // So do a red verdict holding `gateslot.RunnerCrashLine` or `gateslot.MemoryPressureLine` and a failed spawn.
+// So does a red verdict whose budget line states no other failure, since cutting tests to a time is the writer's call;
+// the report a fixer gets for other failures leaves the budget line out.
 // A passed lease or a terminating signal during the phase stops the fixer and the run ends abandoned.
 // A run in the phase `fixing` is joinable under changed dirty paths,
 // so a caller's repeated call joins whatever tree the fixer is changing.

@@ -90,6 +90,8 @@ const failedAloneNote = "The tests that failed the last verify run were run alon
 // or the memory guard stopped runs of it for a memory limit other load filled and no failed run judged the code.
 // That fails terminally and names those runs.
 // No change the writer makes mends it, so no fixer gets it.
+// A `StatusFailed` result whose only failures are test packages over their time budget fails terminally too.
+// It names the packages, since cutting tests to a time is a call for the run's parent to send back.
 // A headroom finding or a comment lint finding fails with its file and line or its bytes and the way forward.
 // A command, merge base or tree scope read error is a returned error.
 // So is a failure to read git, a lint run error or a cancelled verify.
@@ -199,7 +201,7 @@ func NewVerifyGate(worktreeRoot, verifyDir, siteLabel string, command, mergeBase
 			}
 			findings := verifyFailureFindings(res, res.Log)
 			logger.Warn("loomshed: verify gate failed", "gate", siteLabel, "attempt", attempt, "exitCode", res.ExitCode, "runnerCrash", res.RunnerCrash, "memoryPressure", res.MemoryPressure, "log", res.Log)
-			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged()}, nil
+			return shuttleengine.GateResult{Passed: false, Findings: findings, Terminal: res.Unjudged() || res.BudgetOnly()}, nil
 		}
 	}
 }
@@ -281,7 +283,7 @@ func commentLintFindings(findings []commentlint.Finding) string {
 	return b.String()
 }
 
-// verifyFailureFindings renders a StatusFailed result with its exit code, timeout or unjudged stop, and log path.
+// verifyFailureFindings renders a StatusFailed result with its exit code, timeout, unjudged or budget stop, and log path.
 // It quotes each failing test and package the log names, with its own output.
 // It also quotes the gate's closing line of failed runs.
 // A log that names no failing test or package is quoted as its tail instead.
@@ -296,6 +298,8 @@ func verifyFailureFindings(res verifytree.Result, logPath string) string {
 		fmt.Fprintf(&b, "The verify command timed out: %s.", res.Detail)
 	case res.Unjudged():
 		fmt.Fprintf(&b, "The verify command's %s, so no test judged the code: %s. No change to the code mends it, so the run stops here; resuming it runs the gate again, and %s.", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice())
+	case res.BudgetOnly():
+		fmt.Fprintf(&b, "The verify command's %s. No rerun or fixer mends it, so the run stops here; way forward: %s.", res.BudgetStop(), res.BudgetAdvice())
 	default:
 		fmt.Fprintf(&b, "The verify command failed with exit code %d.", res.ExitCode)
 		if res.Detail != "" {

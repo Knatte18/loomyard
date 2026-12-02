@@ -3,7 +3,7 @@
 //
 // Verify checks that the worktree is clean.
 // It skips a run when the verified-tree record holds an entry of the same command naming HEAD's tree.
-// Otherwise it runs the command and records the pass; only Verify writes the record, and only after a pass.
+// Otherwise it runs the command and records the pass; only Verify writes an entry, and only after a pass.
 // A record in an older format, or a malformed one, reads as no record.
 // A caller's own cancel is a returned error and no record.
 // Every site of one worktree shares one directory, Dir(anchorRoot), so a pass at one site lets the next site skip.
@@ -16,6 +16,13 @@
 // One whose log holds the memory pressure line is a failed result with MemoryPressure set.
 // Either judged no code, which Result.Unjudged reports.
 // A site stops on an unjudged result rather than hand it to a fixer.
+// A failed command whose log holds the budget line carries the over-budget packages in Result.BudgetFindings.
+// Result.BudgetOnly reports a result whose only failures they are.
+// A site halts on such a result with no rerun, bisection or fixer, since cutting tests to a time is the writer's call.
+// A site reruns a failed result whose budget findings stand beside other failures.
+// It judges a passing rerun as the first result's budget findings alone, Result.CarriedBudget.
+// When that rerun was the whole command, its pass recorded the tree;
+// RemovePass drops the command's entry before the site halts, so the next Verify runs the command again.
 // The command's environment drops the strand-name variable and gateslot.PrebuiltLymEnv.
 // Bound: a test is code the fork writes, which could clear the variable itself.
 //

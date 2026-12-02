@@ -6,6 +6,8 @@
 // the gate-parity test maps that shape onto a stuck verdict.
 // A command that judged no code, by a runner crash or a memory pressure stop, is an error envelope too;
 // it names those runs and says to run the verb again rather than fix the code.
+// A command whose only failures are test packages over their time budget is an error envelope too;
+// it names those packages under `findings.budget_findings`, and the way forward is to cut their tests.
 
 package webstercli
 
@@ -43,6 +45,10 @@ naming "lym config gate". A command whose test runner crashed in its run and
 its one rerun, or that was stopped so for a memory limit other load filled,
 judged no code: it is refused naming those runs under "findings", and the way
 forward is to run the verb again.
+
+A command whose only failures are test packages over their time budget is
+refused naming those packages under "findings.budget_findings", and the way
+forward is to cut those packages' tests.
 
 A pause covering the worktree holds the run until the resume: the verify waits
 before its command, and stops a running command at the pause's grace end.
@@ -91,6 +97,11 @@ func (c *websterCLI) runVerify(cmd *cobra.Command) int {
 		return output.ErrFields(out,
 			fmt.Sprintf("webster: verify: the verify command's %s, so no test judged the code (%s); no change to the code mends it; way forward: run `lym webster verify` again, and %s: %s", res.UnjudgedStop(), res.Detail, res.UnjudgedAdvice(), res.Log),
 			map[string]any{"findings": map[string]any{"exit_code": res.ExitCode, "log": res.Log, "detail": res.Detail}})
+	}
+	if res.BudgetOnly() {
+		return output.ErrFields(out,
+			fmt.Sprintf("webster: verify: the verify command's %s; no rerun or fixer mends it; way forward: %s: %s", res.BudgetStop(), res.BudgetAdvice(), res.Log),
+			map[string]any{"findings": map[string]any{"exit_code": res.ExitCode, "log": res.Log, "budget_findings": res.BudgetFindings}})
 	}
 
 	findings := map[string]any{"exit_code": res.ExitCode, "log": res.Log}

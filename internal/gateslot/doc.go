@@ -171,6 +171,8 @@
 // Each such line has one renderer.
 // It also has one finder.
 // A site therefore tells a runtime's crash, or a memory limit other load filled, from a failing test.
+// FindBudgetFindings finds the budget line, which names the test packages over their time budget.
+// It says whether another failure stands beside them, so a site tells a result whose only failures they are.
 //
 // # Red-first call
 //

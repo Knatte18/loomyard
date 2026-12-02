@@ -1,5 +1,5 @@
-// runlog.go writes the diagnostic record and log of each tier run under the gate directory;
-// it also renders and finds the timeout, runner crash, memory pressure and tier summary lines that a log carries.
+// runlog.go writes the diagnostic record and log of each tier run under the gate directory.
+// It also renders and finds the timeout, runner crash, memory pressure, budget and tier summary lines of a log.
 
 package gateslot
 
@@ -411,6 +411,44 @@ func MemoryPressureLine(runs string) string {
 // FindMemoryPressureStop returns the runs the first memory pressure line in log names, and false when log holds none.
 func FindMemoryPressureStop(log string) (runs string, ok bool) {
 	return findClosingRuns(log, memoryPressurePrefix)
+}
+
+// budgetFindingsPrefix opens the budget line, which FindBudgetFindings documents.
+const budgetFindingsPrefix = "budget findings: "
+
+// budgetOthersClause opens the budget line's second clause, which states whether another failure stands.
+const budgetOthersClause = " other failures: "
+
+// budgetOthersNone is the second clause's word when no other failure stands beside the findings.
+const budgetOthersNone = "none"
+
+// FindBudgetFindings reads the first budget line in log.
+// A gate call prints it for every result holding a test package over its time budget, with or without other failures.
+// The line opens with budgetFindingsPrefix and names the over-budget packages' import paths joined by ", ".
+// It goes on with `; other failures: none` or `; other failures: stand`, then `; way forward: ` and the way forward.
+// The package list holds no semicolon.
+// packages is that list, and othersStand reports whether another failure stands beside the findings;
+// a second clause naming neither word reads as standing, so a malformed line never hides a failure.
+// ok is false when log holds no budget line.
+func FindBudgetFindings(log string) (packages string, othersStand bool, ok bool) {
+	for _, line := range strings.Split(log, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimRight(line, "\r"), budgetFindingsPrefix)
+		if !found {
+			continue
+		}
+		packages, rest, _ = strings.Cut(rest, ";")
+		others, _, _ := strings.Cut(strings.TrimPrefix(rest, budgetOthersClause), ";")
+		return packages, others != budgetOthersNone, true
+	}
+	return "", false, false
+}
+
+// WithoutBudgetLines returns log with every budget line left out.
+// It serves a reader that must never act on one, such as a cold fixer handed the test failures beside it.
+func WithoutBudgetLines(log string) string {
+	lines := strings.SplitAfter(log, "\n")
+	lines = slices.DeleteFunc(lines, func(line string) bool { return strings.HasPrefix(line, budgetFindingsPrefix) })
+	return strings.Join(lines, "")
 }
 
 // findClosingRuns returns the runs the first line of log opening with prefix names, up to its first semicolon.

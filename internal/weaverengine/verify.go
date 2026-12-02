@@ -19,6 +19,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/discussionparser"
 	"github.com/Knatte18/loomyard/internal/friction"
 	"github.com/Knatte18/loomyard/internal/gatefixer"
+	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/runplan"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
@@ -65,6 +66,9 @@ type RunDeps struct {
 	Reed shuttleengine.ReedOps
 	// Verify runs the plan-level verify; nil takes verifytree.Verify over the geometry's paths.
 	Verify VerifyFunc
+	// DropPass removes a command's entry from the verified-tree record;
+	// nil takes verifytree.RemovePass over the geometry's paths.
+	DropPass func(command string) error
 	// CommitRecords commits Weaver's run directory and the plan directory.
 	CommitRecords func(msg string) error
 	// RecordsHead returns the records repository's head, recorded at the run's first begin.
@@ -97,6 +101,15 @@ func (d RunDeps) verify() VerifyFunc {
 	}
 }
 
+// dropPass returns the told entry-removal seam, or the production one.
+func (d RunDeps) dropPass() func(command string) error {
+	if d.DropPass != nil {
+		return d.DropPass
+	}
+	paths := verifytree.NewPaths(d.Geom.PaneCwd, d.Geom.VerifyDir)
+	return func(command string) error { return verifytree.RemovePass(paths, command) }
+}
+
 // attemptTimeout returns the bound of one batch attempt's strand, from `weaver.attempt_timeout_min`.
 func (d RunDeps) attemptTimeout() time.Duration {
 	return time.Duration(d.Config.AttemptTimeoutMin) * time.Minute
@@ -122,16 +135,21 @@ type verifyOutcome struct {
 	Passed bool
 	// Flaky lists the identities that failed on the first run of a verify whose rerun passed.
 	Flaky []string
-	// Findings is the failure rendered for a fixer; empty when the verify passed.
+	// Findings is the failure rendered for a fixer, or the halt's reason; empty when the verify passed.
 	Findings string
-	// Unjudged reports that the verify judged no code, by a runner crash or a memory pressure stop,
-	// so no fixer can mend it.
-	Unjudged bool
+	// Halts reports that no fixer can mend the verify, so the row stops on Findings:
+	// it judged no code, by a runner crash or a memory pressure stop,
+	// or its only failures are test packages over their time budget.
+	Halts bool
 }
 
 // runVerify runs the hub's verify gate call through the verify seam under the geometry's pause hold.
 // A failure is rerun once, and a pass on the rerun is a pass whose failing identities are flaky.
-// A timeout, a dirty tree and an unjudged run are not rerun, and an unjudged run starts no fixer.
+// A timeout, a dirty tree, an unjudged run and a budget-only run are not rerun,
+// and an unjudged or budget-only run halts with no fixer.
+// A failure whose budget findings stand beside other failures is rerun.
+// A rerun that passes halts on the first run's budget findings alone.
+// It first drops the call's verified-tree entry the pass wrote, so the verify runs again after the stop.
 // A failure writes the verify-failure record and returns its findings.
 // Each run of the verify appends one gate span to spans.
 func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.GateSpan) (verifyOutcome, error) {
@@ -158,7 +176,8 @@ func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.G
 	}
 
 	var flaky []string
-	if res.Status == verifytree.StatusFailed && !res.TimedOut && !res.Unjudged() {
+	if res.Status == verifytree.StatusFailed && !res.TimedOut && !res.Unjudged() && !res.BudgetOnly() {
+		first := res
 		firstOutput, err := readVerifyLog(res.Log)
 		if err != nil {
 			return verifyOutcome{}, err
@@ -171,12 +190,21 @@ func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.G
 			return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify rerun: %w", err)
 		}
 		if res.Status == verifytree.StatusPassed || res.Status == verifytree.StatusSkipped {
-			return verifyOutcome{Passed: true, Flaky: flaky}, nil
+			if first.BudgetFindings == "" {
+				return verifyOutcome{Passed: true, Flaky: flaky}, nil
+			}
+			if err := deps.dropPass()(call); err != nil {
+				return verifyOutcome{}, fmt.Errorf("weaver: plan-level verify: drop the rerun's pass: %w", err)
+			}
+			res = first.CarriedBudget()
 		}
 	}
 
 	if res.Unjudged() {
-		return verifyOutcome{Unjudged: true, Findings: unjudgedFindings(res)}, nil
+		return verifyOutcome{Halts: true, Findings: unjudgedFindings(res)}, nil
+	}
+	if res.BudgetOnly() {
+		return verifyOutcome{Halts: true, Findings: budgetFindings(res)}, nil
 	}
 	report := runplan.VerifyGateReport{Attempt: evaluation, Cap: len(deps.Ladder), Command: call, Fixer: "verify fixer"}
 	if res.Status == verifytree.StatusDirty {
@@ -186,7 +214,7 @@ func runVerify(deps RunDeps, st *State, evaluation int, spans *[]shuttleengine.G
 		if err != nil {
 			return verifyOutcome{}, err
 		}
-		report = failureReport(call, evaluation, len(deps.Ladder), res, output)
+		report = failureReport(call, evaluation, len(deps.Ladder), res, gateslot.WithoutBudgetLines(output))
 		report.Fixer = "verify fixer"
 		report.Hint, err = cardHint(deps, st, report.Failures)
 		if err != nil {

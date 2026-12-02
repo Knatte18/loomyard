@@ -312,11 +312,11 @@ func (p *PRReview) openPullRequest(ctx context.Context, origin Origin) *ending {
 // gateBeforeRestart runs the pr-review gate over head, a commit made past the gated head of the ended review rec records.
 // It returns nil when the gate passes, and otherwise how the call ends.
 func (p *PRReview) gateBeforeRestart(ctx context.Context, head string, rec pullrequest.Record) *ending {
-	reason, unjudged, err := p.gate.checkHead(ctx, p.name)
+	reason, halting, err := p.gate.checkHead(ctx, p.name)
 	switch {
 	case err != nil:
 		return &ending{err: err}
-	case unjudged:
+	case halting:
 		return halt(ctx, p.name, reason)
 	case reason != "":
 		return halt(ctx, p.name, gateRefusalReason(rec.Number, head, reason))
@@ -722,10 +722,11 @@ func gateRefusalReason(number int, head, reason string) string {
 // A failure that mailable rules out, and one whose post fails, halts the row instead and records no mailed head.
 // A runner crash or a memory pressure stop judges no code, so it halts the row naming it and mails nothing;
 // the resume gates the head again.
+// A result whose only failures are test packages over their time budget halts the same way, naming the packages.
 // A head moved or a tree dirtied during the gate discards the verdict.
 // It returns nil when the wait goes on.
 func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Record, label string, mailable bool) *ending {
-	reason, unjudged, err := p.gate.checkHead(ctx, p.name)
+	reason, halting, err := p.gate.checkHead(ctx, p.name)
 	p.gate.markWait(label)
 	if err != nil {
 		return &ending{err: err}
@@ -738,7 +739,7 @@ func (p *PRReview) gateHead(ctx context.Context, head string, rec pullrequest.Re
 		return nil
 	}
 
-	if unjudged {
+	if halting {
 		return halt(ctx, p.name, reason)
 	}
 	if reason == "" {

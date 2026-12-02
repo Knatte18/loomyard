@@ -811,6 +811,63 @@ func TestRun(t *testing.T) {
 		}
 	})
 
+	for _, tt := range []struct {
+		name   string
+		script verifyScript
+		// wantCalls is the verify calls the evaluation makes; a rerun's pass also drops the call's entry.
+		wantCalls int
+	}{
+		{name: "BudgetOnlyVerifyStopsTheRowWithNoRerunOrFixer", script: verifyScript{budget: "example.test/slow"}, wantCalls: 1},
+		{name: "BudgetFindingsBesideAFailureWhoseRerunPassesStopTheRowAndDropTheEntry", script: verifyScript{failing: "TestFlaky", budget: "example.test/slow", othersStand: true}, wantCalls: 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fx := newRunFixture(t, 1, "one")
+			fx.verify.scripts = []verifyScript{tt.script}
+
+			requireStuck(t, mustRun(t, fx), "over their time budget: example.test/slow")
+
+			if len(fx.verify.calls) != tt.wantCalls {
+				t.Errorf("verify calls = %d; want %d", len(fx.verify.calls), tt.wantCalls)
+			}
+			var wantDropped []string
+			if tt.wantCalls == 2 {
+				wantDropped = fx.verify.calls[:1]
+			}
+			if !slices.Equal(fx.verify.dropped, wantDropped) {
+				t.Errorf("dropped entries = %q; want %q", fx.verify.dropped, wantDropped)
+			}
+			if len(fx.fixer.specs) != 0 {
+				t.Errorf("fixers spawned = %d; want none for budget findings", len(fx.fixer.specs))
+			}
+			if st := fx.loadState(); st.Stop == nil || st.Stop.Kind != "verify" {
+				t.Errorf("Stop = %+v; want a verify stop", st.Stop)
+			}
+		})
+	}
+
+	t.Run("BudgetFindingsBesideAFailureNamingNoTestStayOutOfTheFixersReport", func(t *testing.T) {
+		t.Parallel()
+		fx := newRunFixture(t, 1, "one")
+		fx.verify.scripts = []verifyScript{
+			{failing: "TestFlaky", budget: "example.test/slow", othersStand: true},
+			{rawLog: "build failed: boom\nbudget findings: example.test/slow; other failures: stand; way forward: cut the tests\n"},
+		}
+		fx.fixer.scripts = []fixerScript{{commit: "fix: repair the build"}}
+
+		requireDone(t, mustRun(t, fx), 1)
+
+		if len(fx.fixer.specs) != 1 {
+			t.Fatalf("fixers spawned = %d; want 1", len(fx.fixer.specs))
+		}
+		report := readFile(t, runplan.VerifyGateReportPath(fx.deps.Geom.ReportsDir))
+		for name, text := range map[string]string{"report": report, "fixer prompt": string(fx.fixer.specs[0].Prompt)} {
+			if !strings.Contains(text, "build failed: boom") || strings.Contains(text, "budget findings: ") {
+				t.Errorf("%s = %q; want the build failure and no budget line", name, text)
+			}
+		}
+	})
+
 	t.Run("FixerLadderClimbsAndAFailureAfterTheLastRungStops", func(t *testing.T) {
 		t.Parallel()
 		fx := newRunFixture(t, 1, "one")

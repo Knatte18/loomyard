@@ -513,6 +513,11 @@ type verifyScript struct {
 	timedOut bool
 	crash    bool
 	dirty    []string
+	// budget names the packages the run finds over their time budget, and othersStand whether other failures stand beside.
+	budget      string
+	othersStand bool
+	// rawLog, when set, is the failed run's whole log in place of the one built from failing.
+	rawLog string
 }
 
 // scriptedVerify is a weaverengine.VerifyFunc over scripts; a call past the scripts passes.
@@ -523,6 +528,16 @@ type scriptedVerify struct {
 	mu      sync.Mutex
 	scripts []verifyScript
 	calls   []string
+	// dropped holds the commands whose verified-tree entry drop removed, in order.
+	dropped []string
+}
+
+// drop records command as dropped from the verified-tree record.
+func (v *scriptedVerify) drop(command string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.dropped = append(v.dropped, command)
+	return nil
 }
 
 func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Result, error) {
@@ -538,10 +553,13 @@ func (v *scriptedVerify) run(_ verifytree.Site, command string) (verifytree.Resu
 	if script.status == "" {
 		script.status = verifytree.StatusFailed
 	}
-	res := verifytree.Result{Status: script.status, ExitCode: 1, TimedOut: script.timedOut, RunnerCrash: script.crash, Dirty: script.dirty, Detail: "scripted"}
+	res := verifytree.Result{Status: script.status, ExitCode: 1, TimedOut: script.timedOut, RunnerCrash: script.crash, Dirty: script.dirty, Detail: "scripted", BudgetFindings: script.budget, OtherFailuresStand: script.othersStand}
 	if script.status == verifytree.StatusFailed {
 		res.Log = filepath.Join(v.dir, fmt.Sprintf("verify-%d.log", index))
 		body := fmt.Sprintf("--- FAIL: %s (0.00s)\n    broken\nFAIL\nFAIL\texample.test/pkg\t0.01s\n", script.failing)
+		if script.rawLog != "" {
+			body = script.rawLog
+		}
 		if err := os.WriteFile(res.Log, []byte(body), 0o644); err != nil {
 			return verifytree.Result{}, err
 		}
@@ -618,14 +636,15 @@ func newRunFixture(t *testing.T, chunk int, slugs ...string) *runFixture {
 		verify: &scriptedVerify{dir: t.TempDir(), clock: clock},
 	}
 	fx.deps = weaverengine.RunDeps{
-		Geom:    geom,
-		Config:  weaverengine.Config{Ladder: []string{"a", "b", "c"}, AttemptTimeoutMin: 45, FixerTimeoutMin: 7, VerifyGate: "webster"},
-		Ladder:  []shuttleengine.ModelChoice{{Model: "model-a"}, {Model: "model-b"}, {Model: "model-c"}},
-		Batcher: chunkBatcher{size: chunk},
-		Runner:  fx.runner,
-		Fixer:   fx.fixer,
-		Reed:    reed,
-		Verify:  fx.verify.run,
+		Geom:     geom,
+		Config:   weaverengine.Config{Ladder: []string{"a", "b", "c"}, AttemptTimeoutMin: 45, FixerTimeoutMin: 7, VerifyGate: "webster"},
+		Ladder:   []shuttleengine.ModelChoice{{Model: "model-a"}, {Model: "model-b"}, {Model: "model-c"}},
+		Batcher:  chunkBatcher{size: chunk},
+		Runner:   fx.runner,
+		Fixer:    fx.fixer,
+		Reed:     reed,
+		Verify:   fx.verify.run,
+		DropPass: fx.verify.drop,
 		CommitRecords: func(msg string) error {
 			fx.mu.Lock()
 			defer fx.mu.Unlock()

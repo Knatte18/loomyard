@@ -55,6 +55,8 @@ type gateFake struct {
 	earlier string
 	// recordErr is returned by recordPreFix.
 	recordErr error
+	// dropped holds the commands whose verified-tree entry dropPass removed, in order.
+	dropped []string
 }
 
 func (f *gateFake) seams() verifyGateSeams {
@@ -82,6 +84,10 @@ func (f *gateFake) seams() verifyGateSeams {
 			res.Log = fmt.Sprintf("/verify/verify-%d.log", f.verifyCalls)
 			f.issuedLogs = append(f.issuedLogs, res.Log)
 			return res, nil
+		},
+		dropPass: func(command string) error {
+			f.dropped = append(f.dropped, command)
+			return nil
 		},
 		readLog: func(path string) (string, error) {
 			run := slices.Index(f.issuedLogs, path)
@@ -366,22 +372,43 @@ func TestVerifyGate_HungVerifyFailsAtOnceWithoutRerun(t *testing.T) {
 	}
 }
 
-// TestVerifyGate_RunnerCrashFailsTerminalWithoutFixer pins the gate's terminal failure on a crashed test runner.
-// The gate fails at once, on the first run or the rerun, and names the crashed runs.
-// It leaves no pre-fix head and no failure report, and its stuck reason ends in reentry alone.
-func TestVerifyGate_RunnerCrashFailsTerminalWithoutFixer(t *testing.T) {
+// TestVerifyGate_CrashOrBudgetFailsTerminalWithoutFixer pins the gate's terminal failure on a result no fixer mends.
+// A crashed test runner fails at once, on the first run or the rerun, and names the crashed runs.
+// So does a result whose only failures are test packages over their time budget, which names the packages.
+// Budget findings beside another failure are rerun.
+// A rerun that passes fails on the first run's findings alone.
+// That failure drops the command's verified-tree entry the pass wrote.
+// Each leaves no pre-fix head and no failure report, and its stuck reason ends in reentry alone.
+func TestVerifyGate_CrashOrBudgetFailsTerminalWithoutFixer(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const crashDetail = "gate test runner crashed with no failing test: tier1 (exit 134, SIGABRT)"
+	const budgetDetail = "over their time budget: example.com/mod/internal/slow"
+	const budgetNoFixer = "No rerun or fixer mends it"
 	crashed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 134, RunnerCrash: true, Detail: crashDetail}
+	budgetOnly := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/internal/slow"}
+	mixed := budgetOnly
+	mixed.OtherFailuresStand = true
 	tests := []struct {
 		name          string
 		results       []verifytree.Result
 		wantVerifyRun int
+		wantDetail    string
+		// wantLog is the log the findings name.
+		wantLog     string
+		wantDropped []string
+		// wantNoFixer is the phrase the findings use to say no fixer runs.
+		wantNoFixer string
 	}{
-		{name: "first run crashes", results: []verifytree.Result{crashed}, wantVerifyRun: 1},
-		{name: "rerun crashes", results: []verifytree.Result{failedResult(), crashed}, wantVerifyRun: 2},
+		{name: "first run crashes", results: []verifytree.Result{crashed}, wantVerifyRun: 1, wantDetail: crashDetail, wantLog: "/verify/verify-1.log", wantNoFixer: "no fixer runs"},
+		{name: "rerun crashes", results: []verifytree.Result{failedResult(), crashed}, wantVerifyRun: 2, wantDetail: crashDetail, wantLog: "/verify/verify-2.log", wantNoFixer: "no fixer runs"},
+		{name: "first run is budget-only", results: []verifytree.Result{budgetOnly}, wantVerifyRun: 1, wantDetail: budgetDetail, wantLog: "/verify/verify-1.log", wantNoFixer: budgetNoFixer},
+		{name: "rerun is budget-only", results: []verifytree.Result{failedResult(), budgetOnly}, wantVerifyRun: 2, wantDetail: budgetDetail, wantLog: "/verify/verify-2.log", wantNoFixer: budgetNoFixer},
+		{
+			name: "budget findings beside a failure whose rerun passes", results: []verifytree.Result{mixed, passedResult()}, wantVerifyRun: 2,
+			wantDetail: budgetDetail, wantLog: "/verify/verify-1.log", wantDropped: []string{"go test ./..."}, wantNoFixer: budgetNoFixer,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -399,22 +426,59 @@ func TestVerifyGate_RunnerCrashFailsTerminalWithoutFixer(t *testing.T) {
 			if f.verifyCalls != tt.wantVerifyRun {
 				t.Errorf("verify ran %d time(s); want %d", f.verifyCalls, tt.wantVerifyRun)
 			}
-			for _, want := range []string{crashDetail, "no fixer runs", f.issuedLogs[len(f.issuedLogs)-1]} {
+			for _, want := range []string{tt.wantDetail, tt.wantNoFixer, tt.wantLog} {
 				if !strings.Contains(res.Findings, want) {
 					t.Errorf("findings = %q; want %q in it", res.Findings, want)
 				}
 			}
+			if !slices.Equal(f.dropped, tt.wantDropped) {
+				t.Errorf("dropped entries = %q; want %q", f.dropped, tt.wantDropped)
+			}
 			if len(f.recorded) != 0 {
-				t.Errorf("pre-fix heads recorded = %v; want none for a crash", f.recorded)
+				t.Errorf("pre-fix heads recorded = %v; want none", f.recorded)
 			}
 			if _, err := os.Stat(VerifyGateReportPath(reports)); err == nil {
 				t.Error("a verify-gate report was written; want none, since no fixer reads it")
 			}
 			reason := verifyGateStuckReason(reports, &shuttleengine.GateOutcome{Reason: res.Findings}, "lym webster run")
-			if !strings.HasSuffix(reason, "way forward: lym webster run") || strings.Contains(reason, "reset --to pre-fix") || strings.Contains(reason, "\n") || !strings.Contains(reason, crashDetail) {
-				t.Errorf("verifyGateStuckReason() = %q; want one line naming the crash and ending in reentry alone", reason)
+			if !strings.HasSuffix(reason, "way forward: lym webster run") || strings.Contains(reason, "reset --to pre-fix") || strings.Contains(reason, "\n") || !strings.Contains(reason, tt.wantDetail) {
+				t.Errorf("verifyGateStuckReason() = %q; want one line naming the stop and ending in reentry alone", reason)
 			}
 		})
+	}
+}
+
+// TestVerifyGate_BudgetLineStaysOutOfTheFixersLogTail pins the fixer's log tail after a mixed first result.
+// A rerun failure naming no test reaches the fixer as a log tail without the budget line.
+func TestVerifyGate_BudgetLineStaysOutOfTheFixersLogTail(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	mixed := verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/mod/internal/slow", OtherFailuresStand: true}
+	reports := t.TempDir()
+	f := &gateFake{
+		outcome: outcomeDone,
+		command: "go test ./...",
+		head:    "head0",
+		results: []verifytree.Result{mixed, failedResult()},
+		logs: []string{
+			failingPackageLog,
+			"build failed: boom\nbudget findings: example.com/mod/internal/slow; other failures: stand; way forward: cut the tests\n",
+		},
+	}
+	gate := newVerifyGate(reports, 3, &VerifyGateNotes{}, testFixPromptPath, f.seams())
+
+	res, err := gate()
+
+	if err != nil || res.Passed || res.Terminal {
+		t.Fatalf("gate() = %+v, %v; want a plain failure", res, err)
+	}
+	report, err := readVerifyGateReport(VerifyGateReportPath(reports))
+	if err != nil {
+		t.Fatalf("readVerifyGateReport() error = %v", err)
+	}
+	if !strings.Contains(report.LogTail, "build failed: boom") || strings.Contains(report.LogTail, "budget findings: ") {
+		t.Errorf("report log tail = %q; want the build failure and no budget line", report.LogTail)
 	}
 }
 

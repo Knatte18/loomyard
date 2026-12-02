@@ -395,8 +395,18 @@ func TestFixerRun_Outcomes(t *testing.T) {
 				report := func() { fx.writeReport(t, fixedReport) }
 				fx.seats.turns = []func(){report, report}
 			},
-			wantEnd: fixerEndUnjudged, wantSpent: 1, wantTurns: 1,
+			wantEnd: fixerEndGateHalt, wantSpent: 1, wantTurns: 1,
 			wantReason: []string{LandingStopPrefix, "test runner crashed", "tier1 (exit 134, SIGABRT)", "`lym loom resume`"},
+		},
+		{
+			name: "a gate whose only failures are over their time budget after a turn is the gate-halt end, never re-prompted",
+			setup: func(t *testing.T, fx *fixerRunFixture) {
+				fx.gate.fake.result = verifytree.Result{Status: verifytree.StatusFailed, ExitCode: 1, BudgetFindings: "example.com/m/slow"}
+				report := func() { fx.writeReport(t, fixedReport) }
+				fx.seats.turns = []func(){report, report}
+			},
+			wantEnd: fixerEndGateHalt, wantSpent: 1, wantTurns: 1,
+			wantReason: []string{LandingStopPrefix, "over their time budget: example.com/m/slow", "cut each named package's tests"},
 		},
 		{
 			name: "a remote tip that moved during the session to a commit the task head lacks is the pushed end",

@@ -51,6 +51,10 @@
 //
 // After the last batch, the plan-level verify runs the hub's verify gate call through `verifytree.Verify`.
 // A failure is rerun once, and a pass on the rerun is flaky.
+// A run that judged no code, or whose only failures are test packages over their time budget, is never rerun:
+// it stops the row with no fixer, and so does the batch gate.
+// A rerun that passes a failure beside budget findings stops the row on those findings alone.
+// It first drops the call's verified-tree entry, so the verify runs again after the stop.
 // A failure that survives goes to one cold verify fixer on the next ladder rung.
 // Weaver runs the verify again after it.
 // The fixer carries no gates, since the re-run of the verify judges it.

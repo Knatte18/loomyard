@@ -110,6 +110,11 @@ type Result struct {
 	// It means the memory guard stopped runs, their one rerun included, for a memory limit other load filled,
 	// and no failed run judged the code.
 	MemoryPressure bool
+	// BudgetFindings names, joined by ", ", the test packages the failed command's log finds over their time budget.
+	// It is empty when the log holds no budget line.
+	BudgetFindings string
+	// OtherFailuresStand is set when the budget line states that a test, build or other failure stands beside the findings.
+	OtherFailuresStand bool
 	// Detail names a shell start failure, the tier and timeout of a timed-out run, or the runs of an unjudged result.
 	Detail string
 	// Log is this run's own verify log, empty for a dirty or skipped result.
@@ -133,6 +138,28 @@ func (r Result) UnjudgedAdvice() string {
 		return "the other load has to end before that run"
 	}
 	return "when the runner crashes again, find the runtime's own fault in the output"
+}
+
+// BudgetOnly reports whether the failed command's only failures are test packages over their time budget.
+// No rerun mends such a result and no fixer gets it:
+// cutting a package's tests to meet a time is a design call for the writer, never a cold fix.
+func (r Result) BudgetOnly() bool { return r.BudgetFindings != "" && !r.OtherFailuresStand }
+
+// BudgetStop says what stopped a budget-only result, as words that follow a possessive such as "the verify command's".
+func (r Result) BudgetStop() string {
+	return "only failures are test packages over their time budget: " + r.BudgetFindings
+}
+
+// BudgetAdvice is the way forward of a budget-only result, which goes back to its writer.
+func (r Result) BudgetAdvice() string {
+	return "send the run back to cut each named package's tests to a few broad ones under PATTERN-test-speed, then resume it; the budget finding in the output names each package's measured times, budget and slowest tests"
+}
+
+// CarriedBudget returns the budget-only result a site judges in place of a rerun's pass.
+// The rerun passed every other failure of r, so r's budget findings stand alone on r's log.
+func (r Result) CarriedBudget() Result {
+	r.OtherFailuresStand = false
+	return r
 }
 
 // record is the verified-tree record Verify writes after a pass: one entry per command.
@@ -182,6 +209,19 @@ func LatestPass(p Paths, command string) (Pass, bool) {
 		return Pass{}, false
 	}
 	return Pass{Tree: e.Tree, Commit: e.Commit, VerifiedAt: e.VerifiedAt}, true
+}
+
+// RemovePass drops command's entry from the verified-tree record, so the next Verify of command on the same tree runs.
+// A site that halts on budget findings carried by a passing rerun of the whole command calls it.
+// That pass recorded the tree as verified.
+// A record with no entry of command is left as it is.
+func RemovePass(p Paths, command string) error {
+	rec := readRecord(p.Record)
+	kept := slices.DeleteFunc(slices.Clone(rec.Entries), func(e entry) bool { return e.Command == command })
+	if len(kept) == len(rec.Entries) {
+		return nil
+	}
+	return writeRecord(p.Record, record{Entries: kept})
 }
 
 // PassesOnTree returns the commands whose recorded pass names tree, in record order.
@@ -355,6 +395,9 @@ func parsePorcelainZ(out string) []string {
 // One whose log holds no timeout line but the gate's runner crash line is marked RunnerCrash instead.
 // Detail names the crashed runs.
 // One with neither line but the gate's memory pressure line is marked MemoryPressure, and Detail names the stopped runs.
+// A failed command whose log holds the gate's budget line carries its packages in BudgetFindings.
+// That holds whatever else marks it.
+// OtherFailuresStand says whether the line states another failure beside them.
 // A cancelled ctx is a returned error and writes no record.
 // With a site.Hold, a covering pause holds Verify before its command,
 // and it stops a running command at the pause's grace end.
@@ -479,6 +522,7 @@ func runAndRecord(ctx context.Context, p Paths, site Site, command, tree, commit
 		if !failed.TimedOut && !failed.RunnerCrash {
 			failed.MemoryPressure, failed.Detail = memoryPressureDetail(logPath)
 		}
+		failed.BudgetFindings, failed.OtherFailuresStand = budgetFindings(logPath)
 		return failed, false, nil
 	}
 
@@ -591,6 +635,18 @@ func memoryPressureDetail(logPath string) (bool, string) {
 		return false, ""
 	}
 	return true, "gate test stopped for a memory limit other load filled: " + runs
+}
+
+// budgetFindings returns the packages the gate's budget line in the log at logPath names.
+// It also reports whether the line states another failure beside them.
+// An unreadable log, or one with no budget line, names none.
+func budgetFindings(logPath string) (string, bool) {
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		return "", false
+	}
+	packages, othersStand, _ := gateslot.FindBudgetFindings(string(data))
+	return packages, othersStand
 }
 
 // HeadTree returns HEAD's tree SHA in worktree, so a caller can tell whether the tree a verify judged is still HEAD's.

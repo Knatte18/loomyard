@@ -104,6 +104,7 @@ func (d detachRun) watchPhase(ctx context.Context, leaseRead time.Duration) (con
 // The first run's result ends the call for a pass, an abandoned exit, or a non-zero exit with nothing on stderr.
 // A refusal leaves such an exit.
 // It also ends the call for a red verdict whose every failed run crashed its test runner.
+// It ends the call for one whose only failures are test packages over their time budget too.
 // It also ends the call for a request that is not `test`, and for a request the seam turns down or errors on.
 func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gateTree func() *cobra.Command, seams detachSeams) detachExit {
 	if request.Verb != verbTest {
@@ -119,7 +120,7 @@ func (d detachRun) runWithFixer(ctx context.Context, request detachRequest, gate
 		return exit
 	}
 	first := d.runRequest(ctx, request, gateTree, seams.leaseRead())
-	if !on || first.Abandoned || first.Code == 0 || !d.holdsFailureReport() || d.endedUnjudged() {
+	if !on || first.Abandoned || first.Code == 0 || !d.holdsFailureReport() || d.endedUnjudged() || d.endedBudgetOnly() {
 		return first
 	}
 	return d.fixAndRerun(ctx, request, gateTree, seams, kit, store, first)
@@ -142,6 +143,17 @@ func (d detachRun) endedUnjudged() bool {
 	_, crashed := gateslot.FindRunnerCrash(string(report))
 	_, pressured := gateslot.FindMemoryPressureStop(string(report))
 	return crashed || pressured
+}
+
+// endedBudgetOnly reports whether the run's stderr file holds a budget line stating no other failure stands beside it.
+// Cutting a package's tests to meet a time is a design call for the writer, so no cold fixer gets it.
+func (d detachRun) endedBudgetOnly() bool {
+	report, err := os.ReadFile(d.path(stderrFile))
+	if err != nil {
+		return false
+	}
+	_, othersStand, found := gateslot.FindBudgetFindings(string(report))
+	return found && !othersStand
 }
 
 // settleLiveFixer waits on the live fixer record of an earlier run before the gate runs, under `phaseFixing`.
@@ -193,7 +205,8 @@ func (d detachRun) settleLiveFixer(ctx context.Context, request detachRequest, s
 
 // fixAndRerun hands a red verdict to a cold fixer, then runs request again over the tree the fixer left.
 // The phase is `phaseFixing` from before the spawn until the re-run starts.
-// The report the fixer reads is the first run's stderr.
+// The report the fixer reads is the first run's stderr with its budget line left out,
+// so a fixer handed test failures beside budget findings never acts on the findings.
 // A launch that cannot be built or started ends with the first run's exit and a stderr line saying no fixer ran.
 // A passed lease or a terminating signal during the phase stops the fixer and ends the call abandoned.
 // It marks the fixer's record dead only once the stop succeeded.
@@ -202,7 +215,7 @@ func (d detachRun) fixAndRerun(ctx context.Context, request detachRequest, gateT
 	reportPath, replyPath := d.path(fixerReportFile), d.path(fixerReplyFile)
 	report, err := os.ReadFile(d.path(stderrFile))
 	if err == nil {
-		err = fsx.AtomicWriteBytes(reportPath, report)
+		err = fsx.AtomicWriteBytes(reportPath, []byte(gateslot.WithoutBudgetLines(string(report))))
 	}
 	if err != nil {
 		return d.endUnfixed(first, "the failure report could not be written", err)

@@ -754,7 +754,7 @@ func finishRun(deps RunDeps, st *State) (result RunResult, err error) {
 			flaky = append(flaky, out.Flaky...)
 			break
 		}
-		if out.Unjudged {
+		if out.Halts {
 			return verifyStop(len(st.Fixers), out.Findings), nil
 		}
 
