@@ -27,6 +27,15 @@ import (
 // distroPath holds the directories of the farm distribution's own programs, which a run's PATH holds after Go's.
 const distroPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+// runShell is the SHELL of a run's commands.
+// The farm's run user has no login shell.
+// Tmux starts a session's first pane with SHELL or else that login shell, so the pane would exit at once.
+const runShell = "/bin/sh"
+
+// runLocale is the LANG of a run's commands.
+// Without a UTF-8 locale tmux writes a tab in its -F output as `_`, which breaks tab-separated pane lists.
+const runLocale = "C.UTF-8"
+
 // sessionBusEnv names the variables that reach a user session bus, which no build or command of a run gets.
 var sessionBusEnv = []string{"XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"}
 
@@ -84,7 +93,8 @@ func RunRunner(ctx context.Context, opts RunnerOptions) error {
 }
 
 // runRequest runs request in the run directory of opts, holding the run's one slot.
-// Each command's environment starts from a PATH of Go's directory and the distribution's, then takes the sent entries.
+// Each command's environment starts from a PATH of Go's directory and the distribution's.
+// It starts with runShell and runLocale too, then takes the sent entries.
 // The attempt's final override set then gives it the run's settings, the run marker and the run's slot.
 // It also appends runGoFlags to its GOFLAGS, so neither a sent entry nor the tier's env undoes any of these.
 func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunRequest) (farmwire.RunResult, error) {
@@ -116,7 +126,11 @@ func runRequest(ctx context.Context, opts RunnerOptions, request farmwire.RunReq
 	}()
 
 	root := filepath.Dir(opts.RunDir)
-	baseEnv := []string{"PATH=" + filepath.Dir(goBinary) + string(filepath.ListSeparator) + distroPath}
+	baseEnv := []string{
+		"PATH=" + filepath.Dir(goBinary) + string(filepath.ListSeparator) + distroPath,
+		"SHELL=" + runShell,
+		"LANG=" + runLocale,
+	}
 	final := gaterun.FinalEnv{
 		Set: slices.Concat(runSettings(opts.Home, temp, root),
 			// This process's pid, as its PID namespace numbers it, marks the processes of this run alone for the process cap.
