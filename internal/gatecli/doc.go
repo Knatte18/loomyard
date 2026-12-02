@@ -461,6 +461,8 @@
 // The run must take slots of its own, run no `--copies` and hold no `-overlay` flag among its words.
 // Its tier must count with `go-json`.
 // The tier must set neither `gate.tiers.<tier>.shared_build` nor `gate.tiers.<tier>.memory_mb`.
+// A tier with `gate.tiers.<tier>.farm: false` stays on this machine whatever `beam.gate_host` says.
+// It goes only when the call's own `--host` names the farm.
 // A run on a temp checkout stays local too.
 // So red-first runs never go: the Go form's overlay file and the C# form's checkout are on this machine alone.
 // Such a run waits on the machine `gateslot.ChooseMachine` expects to finish it first:

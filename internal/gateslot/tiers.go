@@ -63,6 +63,10 @@ type Tier struct {
 	// MemoryMB caps, in megabytes, the memory the tier's command holds with every process it starts.
 	// 0 sets no cap of the tier's own, so the command keeps the cap of the session that runs it.
 	MemoryMB int
+	// NoFarm keeps the tier's runs on the calling machine unless the call itself names the farm as its host;
+	// the zero value lets them go to the farm.
+	// It fits a tier too small to gain from the farm, or one whose tests read state only the calling machine holds.
+	NoFarm bool
 }
 
 // MemoryLimit returns the tier's memory cap in bytes, 0 for a tier with no cap of its own.
@@ -91,6 +95,7 @@ type tierFile struct {
 	Carry          *bool             `yaml:"carry"`
 	TestCache      bool              `yaml:"test_cache"`
 	MemoryMB       *int              `yaml:"memory_mb"`
+	Farm           *bool             `yaml:"farm"`
 }
 
 // TestTimeoutPlaceholder is the tier command placeholder a run fills with the tier's TestTimeoutMin followed by `m`.
@@ -240,6 +245,7 @@ func decodeTier(key string, number int, file tierFile) (Tier, error) {
 		SharedBuild: file.SharedBuild,
 		NoCarry:     file.Carry != nil && !*file.Carry,
 		TestCache:   file.TestCache,
+		NoFarm:      file.Farm != nil && !*file.Farm,
 	}
 	if tier.Manual && number == 0 {
 		return Tier{}, refuse("manual", "true; want false, since tier0 is the tier a call with no tier flag runs")

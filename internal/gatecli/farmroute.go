@@ -105,6 +105,7 @@ func readListener(paths farmlisten.Paths) (farmlisten.State, bool, error) {
 // farmRoute reports whether run may go to the farm under cfg.
 // Both farm keys must be set, and the call must take slots of its own in a hub and run no copies.
 // The tier must count with `go-json` and have neither the shared build nor a memory cap.
+// A tier kept off the farm goes only when the call's own --host names the farm.
 // The call's own words must hold no `-overlay` flag, whose file and the files it names are on this machine alone.
 // Nor may it run on a temp checkout, whose paths its targets name and only this machine holds.
 // A call whose host is local never goes.
@@ -112,7 +113,8 @@ func farmRoute(cfg gateslot.Config, run tierRun, e *execution) bool {
 	overlaid := slices.ContainsFunc(e.request.args, func(arg string) bool { return testFlagName(arg) == "overlay" })
 	return cfg.Farm.Enabled && cfg.Farm.Listen != "" && e.placeOn != beamsetting.GateHostLocal && !overlaid && e.request.checkoutRoot == "" &&
 		e.pool != nil && !e.inherited && e.request.copies == 0 &&
-		run.tier.Counter == counterGoJSON && !run.tier.SharedBuild && run.tier.MemoryMB == 0
+		run.tier.Counter == counterGoJSON && !run.tier.SharedBuild && run.tier.MemoryMB == 0 &&
+		(!run.tier.NoFarm || e.request.host == beamsetting.GateHostFarm)
 }
 
 // gateHostKeyName returns the full name of beam.gate_host.
