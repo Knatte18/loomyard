@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/Knatte18/loomyard/internal/reedengine"
@@ -69,11 +68,6 @@ func AreaFile(hubKey string) (string, error) {
 // SupervisorScope answers the name of the scope the supervisor of the hub keyed hubKey runs in.
 func SupervisorScope(hubKey string) string {
 	return scopePrefix + hubKey + scopeSuffix
-}
-
-// Scope answers the name of the scope of kind the supervisor of the hub keyed hubKey makes for the process pid.
-func Scope(hubKey string, kind ScopeKind, pid int) string {
-	return scopePrefix + hubKey + "-" + string(kind) + "-" + strconv.Itoa(pid) + scopeSuffix
 }
 
 // IsScopeOf reports whether name is the whole name of a scope of the area of the hub keyed hubKey.

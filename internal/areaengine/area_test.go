@@ -9,29 +9,14 @@ import (
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
 )
 
-// TestScopeNames covers the names of the supervisor's scope and of each kind of scope.
-func TestScopeNames(t *testing.T) {
+// TestSupervisorScope covers the name of the scope a hub's supervisor runs in.
+func TestSupervisorScope(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
 	const key = "lym-hub-0123abcd"
-	tests := []struct {
-		name string
-		got  string
-		want string
-	}{
-		{"Supervisor", areaengine.SupervisorScope(key), "lym-area-lym-hub-0123abcd.scope"},
-		{"Pane", areaengine.Scope(key, areaengine.KindPane, 42), "lym-area-lym-hub-0123abcd-pane-42.scope"},
-		{"Run", areaengine.Scope(key, areaengine.KindRun, 7), "lym-area-lym-hub-0123abcd-run-7.scope"},
-		{"Attach", areaengine.Scope(key, areaengine.KindAttach, 1234), "lym-area-lym-hub-0123abcd-attach-1234.scope"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if tt.got != tt.want {
-				t.Errorf("scope name = %q; want %q", tt.got, tt.want)
-			}
-		})
+	if got, want := areaengine.SupervisorScope(key), "lym-area-lym-hub-0123abcd.scope"; got != want {
+		t.Errorf("SupervisorScope(%q) = %q; want %q", key, got, want)
 	}
 }
 
