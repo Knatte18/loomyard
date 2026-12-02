@@ -16,14 +16,10 @@ func TestReconcileVerdicts(t *testing.T) {
 	tiergate.Require(t, 0)
 	t.Parallel()
 
-	binding := func(origin, recorded, originTransport, recordedTransport string) fabriccore.WarpBindingFacts {
-		return fabriccore.WarpBindingFacts{
-			Origin: origin, Recorded: recorded, RecordedFound: true,
-			NormalizedOrigin: origin, NormalizedRecorded: recorded,
-			OriginTransport: originTransport, RecordedTransport: recordedTransport,
-		}
+	binding := func(origin, recorded string) fabriccore.WarpBindingFacts {
+		return fabriccore.WarpBindingFacts{Origin: origin, Recorded: recorded, RecordedFound: true}
 	}
-	const diverged = "recorded warp binding a does not match warp origin b"
+	const diverged = "recorded warp binding https://host/a does not match warp origin https://host/b"
 	pair := fabriclayout.ReconcilePairResult{CodeWorktree: "/hub/a", Action: fabriclayout.ReconcileActionWeftRecreated, Error: "boom"}
 
 	tests := []struct {
@@ -31,11 +27,13 @@ func TestReconcileVerdicts(t *testing.T) {
 		got, want any
 	}{
 		{"BindingNoOrigin", verdictOf(fabriccore.WarpBindingFacts{}), []string{"skipped", ""}},
+		{"BindingUnreadOrigin", verdictOf(fabriccore.WarpBindingFacts{Origin: "b", OriginError: "boom", Recorded: "a", RecordedFound: true}), []string{"skipped", ""}},
 		{"BindingNoRecord", verdictOf(fabriccore.WarpBindingFacts{Origin: "b"}), []string{"skipped", "no warp binding is recorded"}},
-		{"BindingPresent", verdictOf(binding("a", "a", "a", "a")), []string{"present", ""}},
-		{"BindingDiverged", verdictOf(binding("b", "a", "y", "x")), []string{"diverged", diverged}},
-		{"BindingDivergedByTransport", verdictOf(binding("b", "a", "x", "x")), []string{"diverged",
-			diverged + "; the two spellings differ only by transport, which is advisory: the record does not describe the transport in use"}},
+		{"BindingPresentAfterNormalizing", verdictOf(binding("https://Host/a.git", "https://host/a")), []string{"present", ""}},
+		{"BindingDiverged", verdictOf(binding("https://host/b", "https://host/a")), []string{"diverged", diverged}},
+		{"BindingDivergedByTransport", verdictOf(binding("https://host/a", "git@host:a")), []string{"diverged",
+			"recorded warp binding git@host:a does not match warp origin https://host/a" +
+				"; the two spellings differ only by transport, which is advisory: the record does not describe the transport in use"}},
 		{"StaleNamesInOnDiskOrder", fabriccore.StaleJunctions([]string{"_lym"}, []string{"_z", "_lym", "_a"}), []string{"_z", "_a"}},
 		{"StaleNone", fabriccore.StaleJunctions([]string{"_lym"}, []string{"_lym"}), []string(nil)},
 		{"NoneRemoved", afterRemoval(fabriclayout.ReconcileActionAlreadyHealthy), []string{"already_healthy", ""}},
@@ -149,7 +147,7 @@ func TestReconcileSweepFlow(t *testing.T) {
 		{"MarkerAsked", at(existing, done(restore)...), ask(fabriccore.FieldSweepMarker)},
 		{"NoMarkerAsksForTheTreeAnchor", at(unmarked, done(restore)...), ask(fabriccore.FieldSweepTreeAnchor)},
 		{"ImpliedAnchorIsCommitted", at(implied, done(restore)...), list(commit)},
-		{"CommittedAnchorIsReadAgain", at(implied, done(restore, commit)...), ask(fabriccore.FieldSweepMarker)},
+		{"CommittedAnchorIsReadAgain", at(implied, done(restore, commit)...), ask(fabriccore.FieldSweepMigrated)},
 		{"ThenPushed", at(migrated, done(restore, commit)...), list(push)},
 		{"FailedPushStillWires", at(migrated, slices.Concat(done(restore, commit), failed(push))...), ask(fabriccore.FieldSweepJunctions)},
 		{"HealthAsked", at(marked, done(restore)...), ask(fabriccore.FieldSweepJunctions)},
@@ -234,6 +232,11 @@ func TestReconcileSweepFlow(t *testing.T) {
 		{"UnreadAnchorLayout", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.MarkerLayoutError = "boom" }), done(restore)...),
 			result(unmanaged, "", "read the anchor: boom")},
 		{"RefusedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.MarkerError = "boom" }), done(restore)...),
+			result(unmanaged, "", "boom")},
+		{"BlankMarkerRefusalWinsOverAnUnreadCommittedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) {
+			f.MarkerError, f.CommittedMarkerError = "blank", "unread"
+		}), done(restore)...), result(unmanaged, "", "blank")},
+		{"UnreadCommittedMarker", at(with(unmarked, func(f *fabriccore.ReconcilePairFacts) { f.CommittedMarkerError = "boom" }), done(restore)...),
 			result(unmanaged, "", "boom")},
 		{"Rewired", at(broken, done(restore, wire, scratch)...),
 			result(fabriclayout.ReconcileActionJunctionRepointed, "missing; repointed", "")},

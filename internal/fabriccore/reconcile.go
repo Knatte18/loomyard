@@ -22,9 +22,11 @@ const (
 	FieldSweepVanished Field = "sweep_vanished"
 	// FieldSweepRaw is whether the code worktree was never wired.
 	FieldSweepRaw Field = "sweep_raw"
-	// FieldSweepMarker is the pair's layout from its own anchor marker, with the marker committed on its records.
-	// Read a second time, it is the layout after a recorded marker.
+	// FieldSweepMarker is the pair's layout from its own anchor marker.
+	// It carries the refusal of a blank marker and the marker committed on its records.
 	FieldSweepMarker Field = "sweep_marker"
+	// FieldSweepMigrated is the pair's layout again, once the sweep recorded its marker.
+	FieldSweepMigrated Field = "sweep_migrated"
 	// FieldSweepTreeAnchor is the anchor that the records tree implies.
 	FieldSweepTreeAnchor Field = "sweep_tree_anchor"
 	// FieldSweepJunctions is the junctions' health and the wired names.
@@ -58,30 +60,30 @@ const (
 
 // WarpBindingFacts holds what the comparison of the recorded warp binding with the code origin reads.
 type WarpBindingFacts struct {
-	// Origin is the code origin's URL, empty with no origin remote or a failed read.
+	// Origin is the code origin's URL, empty with no origin remote.
+	// OriginError is the failure to read it.
 	Origin        string
+	OriginError   string
 	Recorded      string
 	RecordedFound bool
-	// NormalizedOrigin and NormalizedRecorded are the spellings that are compared for equality.
-	NormalizedOrigin   string
-	NormalizedRecorded string
-	// OriginTransport and RecordedTransport are the identities that ignore the transport a URL names.
-	OriginTransport   string
-	RecordedTransport string
 }
 
 // WarpBindingVerdict compares the recorded warp binding with the code origin and returns the outcome and its detail.
+// A code worktree with no readable origin skips the comparison with no detail:
+// a hub made locally has none, and the comparison never fails or downgrades a reconcile.
+// The two URLs are compared by their normalized spellings.
+// A detail of two that name the same repository over different transports says the difference is advisory.
 func WarpBindingVerdict(facts WarpBindingFacts) (fabriclayout.WarpBindingOutcome, string) {
 	switch {
-	case facts.Origin == "":
+	case facts.Origin == "" || facts.OriginError != "":
 		return fabriclayout.WarpBindingOutcomeSkipped, ""
 	case !facts.RecordedFound:
 		return fabriclayout.WarpBindingOutcomeSkipped, "no warp binding is recorded"
-	case facts.NormalizedRecorded == facts.NormalizedOrigin:
+	case NormalizeWarpURL(facts.Recorded) == NormalizeWarpURL(facts.Origin):
 		return fabriclayout.WarpBindingOutcomePresent, ""
 	}
 	detail := fmt.Sprintf("recorded warp binding %s does not match warp origin %s", facts.Recorded, facts.Origin)
-	if facts.RecordedTransport == facts.OriginTransport {
+	if WarpURLTransportIdentity(facts.Recorded) == WarpURLTransportIdentity(facts.Origin) {
 		detail += "; the two spellings differ only by transport, which is advisory: the record does not describe the transport in use"
 	}
 	return fabriclayout.WarpBindingOutcomeDiverged, detail
@@ -167,10 +169,13 @@ type ReconcilePairFacts struct {
 
 	MarkerRead        bool
 	MarkerLayoutError string
-	MarkerError       string
-	MarkerFound       bool
-	MigratedRead      bool
-	MigratedError     string
+	// MarkerError is the refusal of a marker that is blank in the records worktree.
+	MarkerError string
+	// CommittedMarkerError is the failure to read the marker committed on the records branch.
+	CommittedMarkerError string
+	MarkerFound          bool
+	MigratedRead         bool
+	MigratedError        string
 
 	TreeAnchorRead  bool
 	NamesError      string
@@ -438,6 +443,8 @@ func recreateRecordsWorktree(sweep ReconcileSweepFacts, pair ReconcilePairFacts,
 
 // settleReconcileMarker judges the pair's anchor marker, recording one for a records branch that commits none.
 // It reports whether wiring may go on, or the next step.
+// A marker blank in the records worktree is refused, since the layout reads a blank marker as absent:
+// wiring against that fallback would lay a second junction set at the repository root beside the live one.
 func settleReconcileMarker(sweep ReconcileSweepFacts, pair ReconcilePairFacts, outcomes []Outcome, pr *fabriclayout.ReconcilePairResult) (bool, *Answer) {
 	switch {
 	case !pair.MarkerRead:
@@ -447,6 +454,9 @@ func settleReconcileMarker(sweep ReconcileSweepFacts, pair ReconcilePairFacts, o
 		return false, nil
 	case pair.MarkerError != "":
 		pr.Error = pair.MarkerError
+		return false, nil
+	case pair.CommittedMarkerError != "":
+		pr.Error = pair.CommittedMarkerError
 		return false, nil
 	case pair.MarkerFound:
 		return true, nil
@@ -470,7 +480,7 @@ func settleReconcileMarker(sweep ReconcileSweepFacts, pair ReconcilePairFacts, o
 	}
 	addDetail(pr, fmt.Sprintf("recorded anchor %s in %s", pair.Anchor, sweep.AnchorFile))
 	if !pair.MigratedRead {
-		return false, readSweep(FieldSweepMarker)
+		return false, readSweep(FieldSweepMigrated)
 	}
 	if pair.MigratedError != "" {
 		pr.Error = "read the recorded anchor: " + pair.MigratedError

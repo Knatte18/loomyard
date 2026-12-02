@@ -5,6 +5,7 @@
 package boardengine_test
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Knatte18/loomyard/internal/boardengine"
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitkit"
@@ -730,8 +732,9 @@ func TestReconcileOrigin_OwnedElsewhere(t *testing.T) {
 		}
 
 		_, err := fabricengine.ReconcileOrigin(absentHub(t, false).Location, fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{}, fabricengine.ReconcileOptions{})
-		if err == nil || !strings.Contains(err.Error(), "no pair worktree") {
-			t.Errorf("ReconcileOrigin() without the option error = %v; want one naming no pair worktree", err)
+		var refusal *fabriccore.Refusal
+		if !errors.As(err, &refusal) {
+			t.Errorf("ReconcileOrigin() without the option error = %v; want a *fabriccore.Refusal", err)
 		}
 		reconcile(t, absentHub(t, true), fabriclayout.ReconcileScope{Run: "task"}, fabricengine.OriginSeams{})
 	})

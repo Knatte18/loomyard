@@ -26,8 +26,10 @@
 // They also judge from a branch's local refs whether it is ahead of origin or held there.
 //
 // So are the rules of judging local branches against origin.
+// They choose the branches a reconcile judges, from the worktree lists, the detach markers and the run's parent.
 // They decide what is read, when origin is read again and which heads are fetched.
-// They also give the verdict on each branch and each entry, and the repair step of a stopped branch.
+// They also give the verdict on each branch and each entry.
+// They give the repair step of a stopped branch, with what that step needs read.
 //
 // So are the rules of moving the judged branches.
 // They order the moves, say whether each branch moves and judge a records branch once its locks were asked for.
@@ -47,6 +49,7 @@
 //
 // So are the rules of removing a pair.
 // They refuse it, order its local steps, build its remote job and report what it did.
+// They also scope the records worktree's dirt that refuses it.
 //
 // So are the rules of the two sweeps.
 // One names the primary records branch, classes each listed records branch and orders the steps of an orphan.
@@ -108,6 +111,7 @@
 // So is the flow of the reconcile sweep.
 // It walks each pair, recreates or adopts a missing records worktree and records a missing anchor marker.
 // It rewires a broken junction set and removes the stale junctions, then compares the warp binding.
+// It settles a pair's anchor marker from the marker's reads, refusing a blank one.
 //
 // So are the rules of the task patch's skip list and of a history that only merges from the parent made.
 //
@@ -144,6 +148,7 @@
 // They also say which generated beam files are stale.
 //
 // So are the rules of the exclude lines fabric writes and strips.
+// They take the census of a repository's other worktrees, which keeps a line one of them still needs.
 //
 // So are the rules of the wired and pathspec name sets.
 //
@@ -173,6 +178,10 @@
 // It refuses its arguments before anything is fetched, and reads origin only when a refusal or the hub's name needs it.
 // It makes the hub, and tears down a half-built hub on a failure.
 //
+// So are the rules of a one-repository clone's seed push that failed.
+// They say whether origin may have taken it all the same.
+// For a push origin never answered, they list origin's ref, withdraw a pushed tip and keep or roll back the hub.
+//
 // So are the rules of the commit trailers.
 // They validate and append them, and read the last value of a key.
 // They also parse the records of the trailer scan and list the commits that carry a key.
@@ -183,6 +192,7 @@
 // So is the flow of a commit.
 // It refuses a never-committed path or a secret file before any lock, then commits the warp side before the weft side.
 // It composes the weft message and records the correspondence of a weft commit made on a born warp.
+// A records commit stages only the pathspec entries that match a path of its worktree.
 //
 // So are the rules of the anchor.
 // They word the refusal of a blank marker and pick the directory a tree's anchor is read from.
@@ -246,10 +256,11 @@
 // So are the rules of a pair's health.
 // They say whether the records branch is the one paired with the code branch.
 // They say whether each wired junction is present, a link and pointing at its target.
+// They word the junction verdict a code worktree reports.
 // They also give the sync line a pair's status reports and the entry a failed pollution scan records.
 //
 // So are the rules of a hub's code store binding and of a clone's own checks.
-// They compare two code store URLs and settle a recorded binding against a supplied URL.
+// They compare two code store URLs and settle a recorded binding against a supplied URL or the code origin.
 // They also say where a hub's repository URL comes from and derive a hub's name from a URL.
 // They refuse a clone's unusable directory and a fresh code store with nothing checked out.
 //

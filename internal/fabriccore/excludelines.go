@@ -5,8 +5,57 @@ package fabriccore
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
+
+// SiblingCensus is what is read of a repository's other worktrees.
+// It serves keeping the exclude lines a worktree that unwires still shares with them.
+type SiblingCensus struct {
+	// ListFailed reports that the repository's worktrees could not be listed.
+	ListFailed bool
+	Siblings   []SiblingFacts
+}
+
+// SiblingFacts is what is read of one other worktree of a repository.
+type SiblingFacts struct {
+	// AnchorError is the failure to read the worktree's anchor, empty when AnchorRel was read.
+	AnchorError string
+	AnchorRel   string
+	// Linked holds the names that stand as links in the worktree's own anchored directory.
+	Linked map[string]bool
+	// ScratchPresent reports that an entry, a link or not, stands at the census's anchored `.scratch` path.
+	// ScratchError is the failure to inspect that path.
+	ScratchPresent bool
+	ScratchError   string
+}
+
+// NamesWiredInSiblings returns the names among names that another worktree still links at anchorRel.
+// A sibling at another anchor links at another path, so it holds no line of anchorRel.
+// A census that could not list the worktrees reports every name as wired.
+// So does a census that holds a sibling whose anchor could not be read.
+// Keeping a dead line costs a stale line in a file only lym writes.
+// Stripping a live one shows a sibling's junctions as untracked dirt.
+func NamesWiredInSiblings(census SiblingCensus, anchorRel string, names []string) map[string]bool {
+	unread := census.ListFailed || slices.ContainsFunc(census.Siblings, func(sibling SiblingFacts) bool { return sibling.AnchorError != "" })
+	wired := make(map[string]bool, len(names))
+	for _, name := range names {
+		wired[name] = unread || slices.ContainsFunc(census.Siblings, func(sibling SiblingFacts) bool {
+			return filepath.Clean(sibling.AnchorRel) == filepath.Clean(anchorRel) && sibling.Linked[name]
+		})
+	}
+	return wired
+}
+
+// ScratchHeldBySibling reports whether another worktree has an entry at the census's anchored `.scratch` path,
+// so that path's exclude line stays.
+// A census that could not list the worktrees, or a sibling entry that could not be inspected, holds the line:
+// keeping a dead line costs less than dirtying a live entry.
+func ScratchHeldBySibling(census SiblingCensus) bool {
+	return census.ListFailed || slices.ContainsFunc(census.Siblings, func(sibling SiblingFacts) bool {
+		return sibling.ScratchPresent || sibling.ScratchError != ""
+	})
+}
 
 // ExcludePattern returns the gitignore pattern that excludes the link named name at the anchor subpath anchorRel only.
 // A bare name would match at any depth, and so untrack every same-named directory elsewhere in the repository.

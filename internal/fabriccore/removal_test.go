@@ -108,6 +108,27 @@ func TestRefuseRemoval(t *testing.T) {
 	}
 }
 
+func TestSiblingDirtPathspec(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tests := []struct {
+		name, anchorRel string
+		want            []string
+	}{
+		{"RootAnchor", ".", []string{".", ":(exclude)_lym", ":(exclude)notes"}},
+		{"SubpathAnchor", "sub", []string{".", ":(exclude)sub/_lym", ":(exclude)sub/notes"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := fabriccore.SiblingDirtPathspec(tt.anchorRel, []string{"_lym", "notes"}); !slices.Equal(got, tt.want) {
+				t.Errorf("SiblingDirtPathspec(%q) = %q; want %q", tt.anchorRel, got, tt.want)
+			}
+		})
+	}
+}
+
 // walkRemoval drives Removal over what hub's reads find and returns one line per read and action, and the last snapshot.
 // The first read finds no records tip, and the read after the commit finds hub's.
 // An action whose line is in fails ends its list failed.

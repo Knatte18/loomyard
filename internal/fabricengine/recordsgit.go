@@ -102,26 +102,16 @@ func (f *Fabric) warpHeadSHA() (sha string, unborn bool, err error) {
 	return "", false, err
 }
 
-// weftPathspecFilter keeps the pathspec entries that git add can stage in the weft worktree.
-// Magic entries, which start with ":", pass through unchanged.
-// A plain entry is kept only when it matches a path in the weft index or worktree, with ignored files not counted.
-// Dropping the others matters because git add fails its whole invocation on one non-matching entry.
-// It returns the filtered entries and whether at least one plain entry survived.
+// weftPathspecFilter reads which plain pathspec entries match a path of the weft worktree.
+// It returns the entries fabriccore keeps for git add, with whether at least one plain entry survived.
 func weftPathspecFilter(weftPath string, pathspec []string) (filtered []string, positive bool, err error) {
-	for _, entry := range pathspec {
-		if strings.HasPrefix(entry, ":") {
-			filtered = append(filtered, entry)
-			continue
-		}
-		matches, err := entryMatchesWeft(weftPath, entry)
-		if err != nil {
+	matched := map[string]bool{}
+	for _, entry := range fabriccore.PlainPathspecEntries(pathspec) {
+		if matched[entry], err = entryMatchesWeft(weftPath, entry); err != nil {
 			return nil, false, err
 		}
-		if matches {
-			filtered = append(filtered, entry)
-			positive = true
-		}
 	}
+	filtered, positive = fabriccore.FilterWeftPathspec(pathspec, matched)
 	return filtered, positive, nil
 }
 

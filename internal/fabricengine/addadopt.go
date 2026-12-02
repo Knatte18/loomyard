@@ -39,7 +39,7 @@ func findAdoptLocalCheckedOut(l *lymcwd.Location, warpBranch, weftBranch string,
 		}
 		if reusedWeft != "" {
 			weftEntries = slices.DeleteFunc(weftEntries, func(entry fabriclayout.WorktreeEntry) bool {
-				return samePath(entry.Path, reusedWeft)
+				return fabriccore.SamePath(entry.Path, reusedWeft)
 			})
 		}
 		held = fabriccore.FindAdoptCheckedOut(nil, weftEntries, warpBranch, weftBranch)

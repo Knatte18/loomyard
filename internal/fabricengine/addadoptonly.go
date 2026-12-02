@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/gitexec"
 	"github.com/Knatte18/loomyard/internal/lymcwd"
 )
@@ -112,7 +113,7 @@ func reusableRecordsWorktree(recordsRoot, path, branch string) (bool, error) {
 		return false, err
 	}
 	for _, entry := range entries {
-		if !entry.Prunable && entry.Branch == branch && samePath(entry.Path, path) {
+		if !entry.Prunable && entry.Branch == branch && fabriccore.SamePath(entry.Path, path) {
 			return true, nil
 		}
 	}

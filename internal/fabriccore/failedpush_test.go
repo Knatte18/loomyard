@@ -187,6 +187,33 @@ func TestFailedPushWayForward(t *testing.T) {
 		})
 	}
 
+	reads := []struct {
+		name                string
+		outcome             fabriclayout.BranchOutcome
+		wantDirs, wantBlank bool
+		want                string
+	}{
+		{"LevelBranchReadsNothingAndHasNoStep", fabriclayout.BranchOutcome{State: fabriclayout.BranchLevel}, false, false, ""},
+		{"MoveWayForwardStandsWithNoRead", fabriclayout.BranchOutcome{State: fabriclayout.BranchDirty, MoveWayForward: "wait"}, false, false, "wait"},
+		{"AnchoredStopReadsTheDirectories", fabriclayout.BranchOutcome{State: fabriclayout.BranchAnchorStopped, Anchor: "sub"}, true, false, ""},
+		{"AnchorlessStopAlsoReadsTheBlankMarker", fabriclayout.BranchOutcome{Worktree: "/hub/a-weft", State: fabriclayout.BranchAnchorStopped}, true, true, "blank marker refused"},
+	}
+	for _, tt := range reads {
+		t.Run("StopReads_"+tt.name, func(t *testing.T) {
+			t.Parallel()
+			dirs, blank := fabriccore.BranchStopReads(tt.outcome)
+			if dirs != tt.wantDirs || blank != tt.wantBlank {
+				t.Errorf("BranchStopReads() = (%v, %v); want (%v, %v)", dirs, blank, tt.wantDirs, tt.wantBlank)
+			}
+			if tt.want == "" {
+				return
+			}
+			if got := fabriccore.BranchStopWayForward(tt.outcome, nil, "blank marker refused"); got != tt.want {
+				t.Errorf("BranchStopWayForward() = %q; want %q", got, tt.want)
+			}
+		})
+	}
+
 	heldBack := []struct {
 		name     string
 		prime    bool

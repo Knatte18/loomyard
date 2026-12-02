@@ -180,6 +180,33 @@ func TestJudgeJunctionsHealth(t *testing.T) {
 	if got.Cause != fabriclayout.CauseConfigLoadFailed {
 		t.Errorf("JudgeJunctionsHealth cause = %q; want %q", got.Cause, fabriclayout.CauseConfigLoadFailed)
 	}
+
+	t.Run("WarpVerdict", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name        string
+			configErr   error
+			junction    fabriccore.JunctionFacts
+			readErr     error
+			wantHealthy bool
+			wantReason  string
+		}{
+			{"HealthyJunctions", nil, healthyJunction("_lym"), nil, true, ""},
+			{"UnhealthyJunctionIsNamedAsWarp", nil, fabriccore.JunctionFacts{Name: "_lym"}, nil, false, "warp _lym junction missing"},
+			{"ConfigLoadFailureIsNamedAsWarp", errors.New("bad yaml"), healthyJunction("_lym"), nil, false, "warp junction check unavailable: cannot load fabric.yaml: bad yaml"},
+			{"UnreadJunctionIsUnhealthyWithTheFailure", nil, fabriccore.JunctionFacts{}, errors.New("check warp junction: denied"), false, "check warp junction: denied"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				read := func(string) (fabriccore.JunctionFacts, error) { return tt.junction, tt.readErr }
+				healthy, reason := fabriccore.JudgeWarpJunctions(tt.configErr, []string{"_lym"}, read)
+				if healthy != tt.wantHealthy || reason != tt.wantReason {
+					t.Errorf("JudgeWarpJunctions() = (%v, %q); want (%v, %q)", healthy, reason, tt.wantHealthy, tt.wantReason)
+				}
+			})
+		}
+	})
 }
 
 func TestJudgePairSync(t *testing.T) {

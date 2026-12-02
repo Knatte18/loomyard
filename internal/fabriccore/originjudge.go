@@ -227,12 +227,23 @@ func ClassifyEntries(scope fabriclayout.ReconcileScope, recorded []string, branc
 	return entries
 }
 
-// BranchStopWayForward returns the repair step for a stopped branch, and "" for a state that does not stop.
-// A way forward a move already set stands.
+// BranchStopReads says what the way forward of b needs read:
+// the directories the lym verbs of its worktrees run in, and the refusal of its worktree's blank anchor marker.
+// A branch that does not stop, or whose move already set a way forward, needs neither.
+// Only an anchor stop with no anchor needs the marker's refusal.
+func BranchStopReads(b fabriclayout.BranchOutcome) (dirs, marker bool) {
+	if b.MoveWayForward != "" || !b.State.Stops() {
+		return false, false
+	}
+	return true, b.State == fabriclayout.BranchAnchorStopped && b.Anchor == ""
+}
+
+// BranchStopWayForward returns the repair step for a stopped branch.
+// A way forward a move already set stands, and a state that does not stop has no other.
 // emptyMarkerRefusal is the refusal of a blank anchor marker, empty when the marker is not blank;
 // it is the step of an anchor stop that has no anchor.
 func BranchStopWayForward(b fabriclayout.BranchOutcome, dirs VerbDirs, emptyMarkerRefusal string) string {
-	if b.MoveWayForward != "" {
+	if b.MoveWayForward != "" || !b.State.Stops() {
 		return b.MoveWayForward
 	}
 	record := fabriclayout.FailedPush{Repo: b.Repo, RepoPath: b.Worktree, CodeWorktree: b.CodeWorktree, Branch: b.Branch, Prime: b.Prime}

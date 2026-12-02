@@ -1778,15 +1778,13 @@ func pushCloneSeed(rec *Mutations, seed *cloneSeed) error {
 		seedPushHook(ns.Branch(seed.recordsBranch))
 	}
 	if err := records.UpdateRemoteBranchLeased(originRemoteName, seed.recordsBranch, recordsTip, seed.observedTip, ns); err != nil {
-		if seedPushOutcomeUnknown(err) {
+		if fabriccore.SeedPushMayHaveLanded(seedPushFailureOf(err)) {
 			restoreRecords := func() error { return restoreSeededRecordsBranch(seed, recordsTip) }
-			withdrawn, keepErr := withdrawUnansweredSeedPush(seed, seed.recordsBranch, recordsTip, restoreRecords, err)
-			if keepErr != nil {
-				return keepErr
+			keep, cause := settleUnansweredSeedPush(seed, false, recordsTip, restoreRecords, err)
+			if keep != nil {
+				return keep
 			}
-			if withdrawn {
-				err = fmt.Errorf("origin took the records branch after its push ended without an answer, and the seed withdrew it: %w", err)
-			}
+			err = cause
 		}
 		return fail(seedPushCause("records branch", false, err), "")
 	}
@@ -1799,18 +1797,13 @@ func pushCloneSeed(rec *Mutations, seed *cloneSeed) error {
 		seedPushHook(ns.Branch(fabriclayout.OneRepositoryBoardBranch))
 	}
 	if err := records.UpdateRemoteBranchLeased(originRemoteName, fabriclayout.OneRepositoryBoardBranch, boardTip, "", ns); err != nil {
-		if seedPushOutcomeUnknown(err) {
+		if fabriccore.SeedPushMayHaveLanded(seedPushFailureOf(err)) {
 			deleteBoard := func() error { return deleteSeededBoard(seed, boardTip) }
-			withdrawn, keepErr := withdrawUnansweredSeedPush(seed, fabriclayout.OneRepositoryBoardBranch, boardTip, deleteBoard, err)
-			if keepErr != nil {
-				return keepErr
+			keep, cause := settleUnansweredSeedPush(seed, true, boardTip, deleteBoard, err)
+			if keep != nil {
+				return keep
 			}
-			if withdrawn {
-				err = fmt.Errorf("origin took the records branch and, after its push ended without an answer, the board; the seed deleted the board: %w", err)
-			} else {
-				// With the board leased on absence, an answerless push that left no pushed tip means another clone's board stands.
-				err = fmt.Errorf("%w: origin's board stands at another tip after the board's push ended without an answer (%v)", gitrepo.ErrLeaseRejected, err)
-			}
+			err = cause
 		}
 		return fail(seedPushCause("board", true, err), recordsTip)
 	}
@@ -1832,66 +1825,61 @@ func pushCloneSeed(rec *Mutations, seed *cloneSeed) error {
 	return nil
 }
 
-// seedPushOutcomeUnknown reports whether a failed seed push may have landed on origin all the same.
-// A git killed before it exited, or one that exited printing no rejection line, leaves that open:
-// origin's receive-pack can apply the update after its client is gone.
-// A lost lease, a rejection, a stall origin never answered and a git that never ran each leave origin as it was.
-// So does a refused credential, since origin refuses it before it takes any update.
-func seedPushOutcomeUnknown(cause error) bool {
-	if errors.Is(cause, gitrepo.ErrLeaseRejected) || errors.Is(cause, gitrepo.ErrPushAuthRefused) {
-		return false
+// seedPushFailureOf reads what the rules of a failed seed push take from its error.
+func seedPushFailureOf(cause error) fabriccore.SeedPushFailure {
+	failure := fabriccore.SeedPushFailure{
+		LeaseLost:   errors.Is(cause, gitrepo.ErrLeaseRejected),
+		AuthRefused: errors.Is(cause, gitrepo.ErrPushAuthRefused),
 	}
 	var gitErr *gitexec.GitError
-	if !errors.As(cause, &gitErr) || gitErr.Stalled {
-		return false
+	if errors.As(cause, &gitErr) {
+		failure.GitRan, failure.Stalled, failure.Killed, failure.Stderr = true, gitErr.Stalled, gitErr.ExitCode == -1, gitErr.Stderr
 	}
-	if gitErr.ExitCode == -1 {
-		return true
-	}
-	return !strings.Contains(gitErr.Stderr, "[remote rejected]") && !strings.Contains(gitErr.Stderr, "! [rejected]")
+	return failure
 }
 
-// withdrawUnansweredSeedPush takes one seed push off origin again after it ended without origin's answer.
-// branch is the pushed branch, the board's or the prime's records branch.
-// pushedTip is the tip the seed pushed to it, and withdraw is the act that removes that tip from origin.
-// It returns a nil error once origin holds no pushedTip on branch, and the caller may then roll back and remove the hub;
-// withdrawn reports whether origin had taken pushedTip and withdraw removed it.
-// A branch at a tip that is neither pushedTip nor the push's lease is another clone's, and is left alone.
-// It returns the error to stop on, with the hub kept, when origin's branch cannot be read or withdrawn.
-// It returns that error too while origin's branch still stands as the push was leased on it.
-// A push origin is still applying can land after the read.
-// Rolling back before it lands would leave origin a ref of this seed with no hub.
-// cause is the failed push's error.
-func withdrawUnansweredSeedPush(seed *cloneSeed, branch, pushedTip string, withdraw func() error, cause error) (withdrawn bool, err error) {
+// settleUnansweredSeedPush reads and runs what fabriccore asks about a seed push that ended without origin's answer:
+// a listing of origin's ref, and the withdrawal of the pushed tip.
+// board names the board's push; otherwise it is the push of the prime's records branch.
+// pushedTip is the tip the seed pushed, withdraw the act that takes it off origin, and cause the push's error.
+// keep is the error to stop on with the hub kept.
+// Otherwise rollBack is the error the seed rolls back and removes the hub with.
+// It matches gitrepo.ErrLeaseRejected when another clone's board stands.
+func settleUnansweredSeedPush(seed *cloneSeed, board bool, pushedTip string, withdraw func() error, cause error) (keep, rollBack error) {
 	ns := oneRepositoryNamespace()
-	ref := ns.Branch(branch)
-	what, leasedTip, mayHold := "records branch", seed.observedTip, []string{ref}
-	if branch == fabriclayout.OneRepositoryBoardBranch {
-		// The board is pushed on a lease of absence once the records branch landed, so origin may hold both refs.
-		what, leasedTip, mayHold = "board", "", []string{ref, ns.Branch(seed.recordsBranch)}
+	branch := seed.recordsBranch
+	if board {
+		branch = fabriclayout.OneRepositoryBoardBranch
 	}
-	keep := func(reason string) error {
-		return fmt.Errorf("the seed push of the %s ended without origin's answer: %w; %s, so the hub at %s is kept and origin may hold %s; "+
-			"way forward: list what origin holds with `git -C %s ls-remote origin %s`, delete each ref listed with `git -C %s push origin --delete <ref>`, "+
-			"then remove the hub at %s and run the same clone again",
-			what, cause, reason, seed.hubPath, strings.Join(mayHold, " and "), seed.recordsPath, strings.Join(mayHold, " "), seed.recordsPath, seed.hubPath)
+	facts := fabriccore.UnansweredSeedPush{
+		Board:       board,
+		Ref:         ns.Branch(branch),
+		RecordsRef:  ns.Branch(seed.recordsBranch),
+		HubPath:     seed.hubPath,
+		RecordsPath: seed.recordsPath,
+		PushedTip:   pushedTip,
+		ObservedTip: seed.observedTip,
+		Cause:       cause,
 	}
-
-	listing, err := gitrepo.New(seed.recordsPath).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{ref}})
-	if err != nil {
-		return false, keep(fmt.Sprintf("origin's %s could not be read afterwards (%v)", what, err))
-	}
-	listedTip, _ := listing.Tip(ref)
-	switch listedTip {
-	case pushedTip:
-		if err := withdraw(); err != nil {
-			return false, keep(fmt.Sprintf("origin took the %s, and withdrawing it failed (%v)", what, err))
+	for {
+		verdict := fabriccore.JudgeUnansweredSeedPush(facts)
+		switch verdict.Step {
+		case fabriccore.SeedPushListOrigin:
+			listing, err := gitrepo.New(seed.recordsPath).ListRemote(originRemoteName, gitrepo.RemoteQuery{Patterns: []string{facts.Ref}})
+			facts.ListRead, facts.ListError = true, err
+			if err == nil {
+				facts.ListedTip, _ = listing.Tip(facts.Ref)
+			}
+		case fabriccore.SeedPushWithdraw:
+			facts.WithdrawRan, facts.WithdrawError = true, withdraw()
+		case fabriccore.SeedPushKeep:
+			return verdict.Err, nil
+		default:
+			if verdict.LeaseLost {
+				return nil, fmt.Errorf("%w: %w", gitrepo.ErrLeaseRejected, verdict.Err)
+			}
+			return nil, verdict.Err
 		}
-		return true, nil
-	case leasedTip:
-		return false, keep(fmt.Sprintf("origin does not hold the pushed %s yet, and may still take it", what))
-	default:
-		return false, nil
 	}
 }
 
@@ -2297,15 +2285,15 @@ func DropLocal(rec *Mutations, l *lymcwd.Location, slug string) (res DropLocalRe
 	}
 	var plans []dropLocalPlan
 	for _, target := range targets {
-		repo := gitrepo.New(target.worktree)
+		repo := gitrepo.New(target.Worktree)
 		var tip string
 		var localOnly []string
-		acts, err := fabriccore.DropLocalActsOn(fabriccore.DropLocalPair{Prime: target.prime, Slug: target.slug, Detached: target.detached}, slug, func() (int, error) {
+		acts, err := fabriccore.DropLocalActsOn(fabriccore.DropLocalPair{Prime: target.Prime, Slug: target.Slug, Detached: target.Detached}, slug, func() (int, error) {
 			var err error
 			if tip, err = repo.CurrentSHA(); err != nil {
 				return 0, err
 			}
-			if localOnly, err = repo.CommitsNotIn(tip, target.tracking); err != nil {
+			if localOnly, err = repo.CommitsNotIn(tip, target.Tracking); err != nil {
 				return 0, err
 			}
 			return len(localOnly), nil
@@ -2316,29 +2304,29 @@ func DropLocal(rec *Mutations, l *lymcwd.Location, slug string) (res DropLocalRe
 		if !acts {
 			continue
 		}
-		if target.side == fabriclayout.RepoRecords {
-			if err := refuseDropLocalAnchorChange(l, slug, target.worktree, target.tracking); err != nil {
+		if target.Repo == fabriclayout.RepoRecords {
+			if err := refuseDropLocalAnchorChange(l, slug, target.Worktree, target.Tracking); err != nil {
 				return res, err
 			}
 		}
-		touched, err := pathsChangedBetween(target.worktree, "HEAD", target.tracking)
+		touched, err := pathsChangedBetween(target.Worktree, "HEAD", target.Tracking)
 		if err != nil {
 			return res, err
 		}
 		req := pathRequest{
 			what:      "drop local commits to origin's tip",
-			container: filepath.Dir(target.worktree),
-			target:    target.worktree,
-			ownership: ownedRegisteredLinkedWorktree(target.repoDir),
+			container: filepath.Dir(target.Worktree),
+			target:    target.Worktree,
+			ownership: ownedRegisteredLinkedWorktree(target.RepoDir),
 			dirtiness: dirtyTrackedOn(touched),
 			force:     false,
 		}
 		if err := checkPathRequest(req); err != nil {
 			return res, err
 		}
-		plan := dropLocalPlan{req: req, repo: repo, tip: tip, onto: target.tracking, localOnly: localOnly}
-		if target.side == fabriclayout.RepoRecords {
-			if plan.untracked, err = untrackedOnPaths(target.worktree, touched); err != nil {
+		plan := dropLocalPlan{req: req, repo: repo, tip: tip, onto: target.Tracking, localOnly: localOnly}
+		if target.Repo == fabriclayout.RepoRecords {
+			if plan.untracked, err = untrackedOnPaths(target.Worktree, touched); err != nil {
 				return res, err
 			}
 		}

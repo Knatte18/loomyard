@@ -271,7 +271,7 @@ type originMover struct {
 	seams    OriginSeams
 	opts     ReconcileOptions
 	ended    EndedSet
-	targets  []originTarget
+	targets  []fabriccore.OriginTarget
 	outcomes []fabriclayout.BranchOutcome
 	live     map[string]bool
 	// ownedByEnded holds the slugs of pairs the ended-entries step already judged, whose branches no move touches.
@@ -287,7 +287,7 @@ type originMover struct {
 func (m *originMover) moveAll(pairs []string) error {
 	targets := make([]fabriccore.MoveTarget, len(m.targets))
 	for i, target := range m.targets {
-		targets[i] = fabriccore.MoveTarget{Repo: target.side, Slug: target.slug, Prime: target.prime}
+		targets[i] = fabriccore.MoveTarget{Repo: target.Repo, Slug: target.Slug, Prime: target.Prime}
 	}
 	bolt, prime, pair := fabriccore.MoveOrder(targets, pairs)
 
@@ -310,13 +310,13 @@ func (m *originMover) moveAll(pairs []string) error {
 // moveFacts returns what is known of the judged branch at index i before any probe, with busy the held lock's name.
 func (m *originMover) moveFacts(i int, busy string) fabriccore.MoveFacts {
 	target := m.targets[i]
-	_, elsewhere := m.owners[target.slug]
+	_, elsewhere := m.owners[target.Slug]
 	return fabriccore.MoveFacts{
 		State:          m.outcomes[i].State,
 		Run:            m.scope.Run,
-		Repo:           target.side,
-		Slug:           target.slug,
-		OwnedByEnded:   m.ownedByEnded[target.slug],
+		Repo:           target.Repo,
+		Slug:           target.Slug,
+		OwnedByEnded:   m.ownedByEnded[target.Slug],
 		OwnedElsewhere: elsewhere,
 		BusyLock:       busy,
 	}
@@ -370,7 +370,7 @@ func (m *originMover) move(i int, busy string) error {
 	facts := m.moveFacts(i, busy)
 	step := fabriccore.MoveVerdict(facts)
 	if step == fabriccore.MoveProbeLive {
-		live, err := m.pairLive(target.slug)
+		live, err := m.pairLive(target.Slug)
 		if err != nil {
 			return err
 		}
@@ -378,9 +378,9 @@ func (m *originMover) move(i int, busy string) error {
 		step = fabriccore.MoveVerdict(facts)
 	}
 	var moveWayForward, anchor string
-	if step == fabriccore.MoveRecords && target.side == fabriclayout.RepoRecords {
+	if step == fabriccore.MoveRecords && target.Repo == fabriclayout.RepoRecords {
 		var err error
-		moveWayForward, facts.MoveStanding, err = MoveInProgress(filepath.Base(target.codeWorktree), target.worktree)
+		moveWayForward, facts.MoveStanding, err = MoveInProgress(filepath.Base(target.CodeWorktree), target.Worktree)
 		if err != nil {
 			return err
 		}
@@ -409,14 +409,14 @@ func (m *originMover) move(i int, busy string) error {
 		}
 	case fabriccore.MoveFastForward:
 		// A fast-forward acts on HEAD, which a detached code worktree holds off the judged branch.
-		if target.detached {
+		if target.Detached {
 			return nil
 		}
-		headBefore, err := gitrepo.New(target.worktree).CurrentSHA()
+		headBefore, err := gitrepo.New(target.Worktree).CurrentSHA()
 		if err != nil {
 			return err
 		}
-		state, dirty, err := ffWorktree(m.rec, target.worktree, outcome.OriginHead)
+		state, dirty, err := ffWorktree(m.rec, target.Worktree, outcome.OriginHead)
 		if err != nil {
 			return err
 		}
@@ -425,18 +425,18 @@ func (m *originMover) move(i int, busy string) error {
 		outcome.Moved = state == fabriclayout.BranchLevel
 		outcome.WayForward = branchStopWayForward(*outcome)
 		if outcome.Moved {
-			outcome.Warning = fireTookInAt(target.worktree, headBefore, outcome.OriginHead)
+			outcome.Warning = fireTookInAt(target.Worktree, headBefore, outcome.OriginHead)
 		}
 		return nil
 	case fabriccore.MoveRecords:
 		location := m.l
-		if target.slug != "" && target.slug != m.scope.Run {
+		if target.Slug != "" && target.Slug != m.scope.Run {
 			var err error
-			if location, err = lymcwd.ResolveWorktree(target.codeWorktree); err != nil {
+			if location, err = lymcwd.ResolveWorktree(target.CodeWorktree); err != nil {
 				return err
 			}
 		}
-		moved, err := reconcileRecordsBranch(m.rec, location, target.worktree, outcome.OriginHead, m.ended, target.side == fabriclayout.RepoBolt, m.opts)
+		moved, err := reconcileRecordsBranch(m.rec, location, target.Worktree, outcome.OriginHead, m.ended, target.Repo == fabriclayout.RepoBolt, m.opts)
 		if err != nil {
 			return err
 		}
@@ -456,11 +456,11 @@ func (m *originMover) move(i int, busy string) error {
 // Otherwise it stops when taking originHead in would cross a change of the anchor marker.
 // Anchor is the one the way forward sets.
 // The anchor of a markerless tip falls back to that of the pair's, or the prime's, own worktree.
-func (m *originMover) weftAnchorStopped(target originTarget, originHead string) (stopped bool, anchor string, err error) {
-	if emptyMarkerStop(target.worktree) != nil {
+func (m *originMover) weftAnchorStopped(target fabriccore.OriginTarget, originHead string) (stopped bool, anchor string, err error) {
+	if emptyMarkerStop(target.Worktree) != nil {
 		return true, "", nil
 	}
-	own, err := lymcwd.NamedWorktree(m.l.HubPath, filepath.Base(target.codeWorktree))
+	own, err := lymcwd.NamedWorktree(m.l.HubPath, filepath.Base(target.CodeWorktree))
 	if err != nil {
 		return false, "", err
 	}
@@ -468,7 +468,7 @@ func (m *originMover) weftAnchorStopped(target originTarget, originHead string) 
 	if err != nil {
 		return false, "", fmt.Errorf("fabricengine: load the wired names to compare anchor markers: %w", err)
 	}
-	anchor, stopped, err = weftAnchorStop(target.worktree, "HEAD", originHead, names, own.AnchorRel, false)
+	anchor, stopped, err = weftAnchorStop(target.Worktree, "HEAD", originHead, names, own.AnchorRel, false)
 	return stopped, anchor, err
 }
 
@@ -507,12 +507,12 @@ func recordedPairs(l *lymcwd.Location, pairs []string) ([]string, error) {
 // A run this machine's own landing has reached is dropped from the set,
 // so no replay sets aside what this machine is landing.
 // A hub with no Bolt branch to read, or one origin no longer has, has an empty set.
-func readOriginEnded(l *lymcwd.Location, targets []originTarget, outcomes []fabriclayout.BranchOutcome, runs []string) (EndedSet, error) {
-	boltIndex := slices.IndexFunc(targets, func(target originTarget) bool { return target.side == fabriclayout.RepoBolt })
+func readOriginEnded(l *lymcwd.Location, targets []fabriccore.OriginTarget, outcomes []fabriclayout.BranchOutcome, runs []string) (EndedSet, error) {
+	boltIndex := slices.IndexFunc(targets, func(target fabriccore.OriginTarget) bool { return target.Repo == fabriclayout.RepoBolt })
 	if boltIndex < 0 || outcomes[boltIndex].OriginHead == "" {
 		return nil, nil
 	}
-	boardDir := targets[boltIndex].worktree
+	boardDir := targets[boltIndex].Worktree
 	board := gitrepo.New(boardDir)
 
 	candidates := map[string]bool{}
@@ -524,7 +524,7 @@ func readOriginEnded(l *lymcwd.Location, targets []originTarget, outcomes []fabr
 		if outcomes[i].State != fabriclayout.BranchNeedsReplay {
 			continue
 		}
-		repo := gitrepo.New(target.worktree)
+		repo := gitrepo.New(target.Worktree)
 		head, err := repo.CurrentSHA()
 		if err != nil {
 			return nil, err
@@ -533,7 +533,7 @@ func readOriginEnded(l *lymcwd.Location, targets []originTarget, outcomes []fabr
 		if err != nil {
 			return nil, err
 		}
-		if target.side == fabriclayout.RepoBolt {
+		if target.Repo == fabriclayout.RepoBolt {
 			slugs, stamps, err := localLedgerRuns(repo, head, ahead)
 			if err != nil {
 				return nil, err

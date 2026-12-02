@@ -892,21 +892,17 @@ func localBranchExists(repoDir, branch string) (bool, error) {
 	return exists, nil
 }
 
-// siblingDirtOutsideRecords returns the weft worktree's uncommitted paths outside the record pathspec.
-// Changes inside the pathspec are not listed: removal commits them.
-//
-// An absent weft worktree has none: there is no uncommitted work to lose,
-// and a half-present pair is what removal tears down.
+// siblingDirtOutsideRecords returns the weft worktree's uncommitted paths that refuse a removal.
+// fabriccore scopes which paths refuse it.
+// An absent weft worktree has no status to read, and so none:
+// there is no uncommitted work to lose, and a half-present pair is what removal tears down.
 // An unreadable one is an error, so a git that fails to run cannot make the weft side look clean.
 func siblingDirtOutsideRecords(weftTarget, anchorRel string, recordNames []string) ([]string, error) {
 	if _, statErr := os.Stat(weftTarget); os.IsNotExist(statErr) {
 		return nil, nil
 	}
 
-	pathspec := []string{"."}
-	for _, p := range fabriclayout.ScopedPathspec(anchorRel, recordNames) {
-		pathspec = append(pathspec, ":(exclude)"+filepath.ToSlash(p))
-	}
+	pathspec := fabriccore.SiblingDirtPathspec(anchorRel, recordNames)
 	entries, err := gitrepo.New(weftTarget).Status(gitrepo.StatusQuery{Untracked: gitrepo.UntrackedAll, Pathspec: pathspec})
 	if err != nil {
 		return nil, fmt.Errorf("check weft worktree status in %s: %w", weftTarget, err)

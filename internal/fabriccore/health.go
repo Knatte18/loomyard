@@ -63,6 +63,21 @@ func JudgeJunctionsHealth(
 	return fabriclayout.HealthReason{}, nil
 }
 
+// JudgeWarpJunctions says whether every junction a code worktree wires exists and points at its weft target.
+// A pair's status and the reconcile sweep report its verdict.
+// The reason of an unhealthy verdict names the first unhealthy junction after "warp ".
+// A junction that cannot be read is unhealthy, with the read's failure as the reason.
+func JudgeWarpJunctions(configLoadErr error, names []string, readJunction func(name string) (JunctionFacts, error)) (healthy bool, reason string) {
+	verdict, err := JudgeJunctionsHealth(configLoadErr, names, readJunction)
+	switch {
+	case err != nil:
+		return false, err.Error()
+	case verdict != (fabriclayout.HealthReason{}):
+		return false, "warp " + verdict.Detail
+	}
+	return true, ""
+}
+
 // judgeJunctionHealth classifies one junction as missing, not a link, pointing elsewhere, or healthy (the zero reason).
 func judgeJunctionHealth(facts JunctionFacts) fabriclayout.HealthReason {
 	switch {

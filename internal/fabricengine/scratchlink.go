@@ -132,21 +132,23 @@ func unseedScratchExclude(rec *Mutations, l *lymcwd.Location, slug, anchorRel st
 	return nil
 }
 
-// scratchLinkedInSibling reports whether a warp worktree other than slug's has an entry at `<anchorRel>/.scratch`.
-// The entry may be a link, a directory or a file.
-// A worktree list that cannot be read, or a sibling entry that cannot be inspected, answers true.
-// Keeping a dead line costs less than dirtying a live entry.
+// scratchLinkedInSibling inspects `<anchorRel>/.scratch` in every warp worktree other than slug's.
+// It reports whether fabriccore says a sibling holds that path's exclude line.
 func scratchLinkedInSibling(l *lymcwd.Location, slug, anchorRel string) bool {
 	siblings, err := siblingWorktreePaths(l, slug)
-	if err != nil {
-		return true
-	}
+	census := fabriccore.SiblingCensus{ListFailed: err != nil}
 	for _, entryPath := range siblings {
-		if _, err := os.Lstat(filepath.Join(entryPath, anchorRel, scratchDirName)); !errors.Is(err, fs.ErrNotExist) {
-			return true
+		var sibling fabriccore.SiblingFacts
+		_, err := os.Lstat(filepath.Join(entryPath, anchorRel, scratchDirName))
+		switch {
+		case err == nil:
+			sibling.ScratchPresent = true
+		case !errors.Is(err, fs.ErrNotExist):
+			sibling.ScratchError = err.Error()
 		}
+		census.Siblings = append(census.Siblings, sibling)
 	}
-	return false
+	return fabriccore.ScratchHeldBySibling(census)
 }
 
 // wireScratchLink makes the `.scratch` at the anchor of slug's warp worktree a directory link.

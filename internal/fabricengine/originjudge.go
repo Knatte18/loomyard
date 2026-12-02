@@ -15,7 +15,7 @@ type reconcileReader struct {
 	scope fabriclayout.ReconcileScope
 	opts  ReconcileOptions
 	// targets holds, index for index, the targets of the snapshot's reconcile facts.
-	targets []originTarget
+	targets []fabriccore.OriginTarget
 }
 
 // read fills the named fields of snapshot.
@@ -61,13 +61,13 @@ func (r *reconcileReader) readTargets(facts *fabriccore.ReconcileFacts) error {
 	}
 	for _, target := range targets {
 		facts.Targets = append(facts.Targets, fabriccore.BranchFacts{
-			Repo:         target.side,
-			Branch:       target.branch,
-			Worktree:     target.worktree,
-			CodeWorktree: target.codeWorktree,
-			Slug:         target.slug,
-			Prime:        target.prime,
-			Tracking:     target.tracking,
+			Repo:         target.Repo,
+			Branch:       target.Branch,
+			Worktree:     target.Worktree,
+			CodeWorktree: target.CodeWorktree,
+			Slug:         target.Slug,
+			Prime:        target.Prime,
+			Tracking:     target.Tracking,
 		})
 	}
 	return nil
@@ -91,10 +91,10 @@ func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
 	}
 	for i, target := range r.targets {
 		heads := recordsHeads
-		if target.side == fabriclayout.RepoCode {
+		if target.Repo == fabriclayout.RepoCode {
 			heads = warpHeads
 		}
-		snapshot.Reconcile.Targets[i].OriginHead = heads[target.branch]
+		snapshot.Reconcile.Targets[i].OriginHead = heads[target.Branch]
 	}
 	return nil
 }
@@ -103,8 +103,8 @@ func (r *reconcileReader) readOriginHeads(snapshot *fabriccore.Snapshot) error {
 func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 	moved := map[string]map[string]string{facts.CodeDir: {}, facts.RecordsDir: {}}
 	for i, target := range r.targets {
-		if head := facts.Targets[i].OriginHead; head != "" && head != target.tracking {
-			moved[target.repoDir][target.branch] = head
+		if head := facts.Targets[i].OriginHead; head != "" && head != target.Tracking {
+			moved[target.RepoDir][target.Branch] = head
 		}
 	}
 	for _, dir := range []string{facts.CodeDir, facts.RecordsDir} {
@@ -119,7 +119,7 @@ func (r *reconcileReader) fetchMoved(facts *fabriccore.ReconcileFacts) error {
 func (r *reconcileReader) readBranches(facts *fabriccore.ReconcileFacts) error {
 	for i, target := range r.targets {
 		r.opts.verdictHook()
-		if err := judgeBranch(target.repoDir, &facts.Targets[i]); err != nil {
+		if err := judgeBranch(target.RepoDir, &facts.Targets[i]); err != nil {
 			return err
 		}
 	}

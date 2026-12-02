@@ -4,6 +4,7 @@ package fabriccore
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -171,6 +172,16 @@ func RefuseRemoval(snapshot Snapshot) (Answer, *RemoveRefusal) {
 		return refuse(RemoveRefusalSiblingDirty, fmt.Sprintf("weft worktree has uncommitted changes outside the record pathspec (%s); commit or remove them, or use --force", strings.Join(facts.SiblingDirtyPaths, ", ")))
 	}
 	return Answer{}, nil
+}
+
+// SiblingDirtPathspec returns the pathspec of a records worktree's uncommitted paths that refuse a removal:
+// the whole worktree but the record pathspec at anchorRel, whose changes the removal commits.
+func SiblingDirtPathspec(anchorRel string, recordNames []string) []string {
+	pathspec := []string{"."}
+	for _, path := range fabriclayout.ScopedPathspec(anchorRel, recordNames) {
+		pathspec = append(pathspec, ":(exclude)"+filepath.ToSlash(path))
+	}
+	return pathspec
 }
 
 // warpBranch returns the task branch the removal acts on.

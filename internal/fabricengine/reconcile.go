@@ -102,7 +102,9 @@ func (run *reconcileRun) read(_ fabriccore.Phase, fields []fabriccore.Field, sna
 			pair := run.pair()
 			pair.RawRead, pair.Raw = true, isRawWarpWorktree(run.layout)
 		case fabriccore.FieldSweepMarker:
-			run.wired = settleWeftMarker(run.l.HubPath, run.pair(), run.wired)
+			run.readMarker()
+		case fabriccore.FieldSweepMigrated:
+			run.readMigrated()
 		case fabriccore.FieldSweepTreeAnchor:
 			run.readTreeAnchor()
 		case fabriccore.FieldSweepJunctions:
@@ -209,63 +211,47 @@ func (run *reconcileRun) readJunctions() {
 	pair.Desired, pair.OnDisk = desired, withoutScratchLink(onDisk)
 }
 
-// settleWeftMarker reads what judging pair's anchor marker needs, and returns the layout the wiring uses.
-// Its first call reads the layout from the pair's own marker, the empty marker's refusal and the committed marker.
-// Its second call, made once a marker was recorded, reads the layout again and keeps wired when that fails.
-//
-// A marker that is blank in the working tree is refused, since lymcwd reads a blank marker as absent.
-// Wiring against that fallback would lay a second junction set at the repo root beside the live one.
-func settleWeftMarker(hubPath string, pair *fabriccore.ReconcilePairFacts, wired *lymcwd.Location) *lymcwd.Location {
-	if pair.MarkerRead {
-		pair.MigratedRead = true
-		migrated, err := lymcwd.NamedWorktree(hubPath, pair.Slug)
-		if err != nil {
-			pair.MigratedError = err.Error()
-			return wired
-		}
-		return migrated
-	}
-
+// readMarker reads the pair's layout from its own anchor marker, which the wiring uses.
+// It also reads the refusal of a marker blank in its records worktree.
+// It reads whether its records branch commits a marker.
+func (run *reconcileRun) readMarker() {
+	pair := run.pair()
 	pair.MarkerRead = true
-	current, err := lymcwd.NamedWorktree(hubPath, pair.Slug)
+	wired, err := lymcwd.NamedWorktree(run.l.HubPath, pair.Slug)
 	if err != nil {
 		pair.MarkerLayoutError = err.Error()
-		return nil
 	}
+	run.wired = wired
 	if err := refuseEmptyOwnMarker(pair.RecordsWorktree); err != nil {
 		pair.MarkerError = err.Error()
-		return current
 	}
-	_, found, err := committedMarker(pair.RecordsWorktree, "HEAD")
-	if err != nil {
-		pair.MarkerError = err.Error()
-		return current
+	if _, pair.MarkerFound, err = committedMarker(pair.RecordsWorktree, "HEAD"); err != nil {
+		pair.CommittedMarkerError = err.Error()
 	}
-	pair.MarkerFound = found
-	return current
 }
 
-// reconcileWarpBinding reads the .lym-warp record and the warp origin remote.
-// It writes nothing and never fails:
-// the comparison is a convenience that must not fail or downgrade a reconcile verdict.
-func reconcileWarpBinding(l *lymcwd.Location) fabriccore.WarpBindingFacts {
-	origin, err := gitrepo.New(l.WorktreePath()).RemoteURL(originRemoteName)
-	if err != nil || origin == "" {
-		// An absent origin remote is a legitimate state, not an error condition.
-		// It is normal for a synthetic test hub or a locally initialised warp.
-		return fabriccore.WarpBindingFacts{}
+// readMigrated reads the pair's layout again once its marker was recorded, for the wiring to use.
+func (run *reconcileRun) readMigrated() {
+	pair := run.pair()
+	pair.MigratedRead = true
+	migrated, err := lymcwd.NamedWorktree(run.l.HubPath, pair.Slug)
+	if err != nil {
+		pair.MigratedError = err.Error()
+		return
 	}
+	run.wired = migrated
+}
 
-	recorded, found := readWarpBinding(fabriclayout.BoltDir(l.HubPath))
-	return fabriccore.WarpBindingFacts{
-		Origin:             origin,
-		Recorded:           recorded,
-		RecordedFound:      found,
-		NormalizedOrigin:   fabriccore.NormalizeWarpURL(origin),
-		NormalizedRecorded: fabriccore.NormalizeWarpURL(recorded),
-		OriginTransport:    fabriccore.WarpURLTransportIdentity(origin),
-		RecordedTransport:  fabriccore.WarpURLTransportIdentity(recorded),
+// reconcileWarpBinding reads the code origin's URL and the recorded warp binding, and writes nothing.
+func reconcileWarpBinding(l *lymcwd.Location) fabriccore.WarpBindingFacts {
+	var facts fabriccore.WarpBindingFacts
+	origin, err := gitrepo.New(l.WorktreePath()).RemoteURL(originRemoteName)
+	if err != nil {
+		facts.OriginError = err.Error()
 	}
+	facts.Origin = origin
+	facts.Recorded, facts.RecordedFound = readWarpBinding(fabriclayout.BoltDir(l.HubPath))
+	return facts
 }
 
 // restoreWeftLockDir recreates an existing weft worktree's missing .weft lock directory.
@@ -463,18 +449,11 @@ func readBranch(dir string) (string, error) {
 	return branch, nil
 }
 
-// checkJunctionHealth reports whether every junction the warp worktree wires is a link resolving to its target.
-// When it is not, reason names the first unhealthy junction found.
+// checkJunctionHealth reads the junctions the warp worktree wires and returns fabriccore's verdict on them.
+// The reason names the first unhealthy one.
 func checkJunctionHealth(warpLayout *lymcwd.Location) (bool, string) {
 	names, configErr := RepoWiredNames(warpLayout)
-	reason, err := fabriccore.JudgeJunctionsHealth(configErr, names, readWarpJunctionFacts(WarpJunctionsHere(warpLayout, names)))
-	if err != nil {
-		return false, err.Error()
-	}
-	if reason == (fabriclayout.HealthReason{}) {
-		return true, ""
-	}
-	return false, "warp " + reason.Detail
+	return fabriccore.JudgeWarpJunctions(configErr, names, readWarpJunctionFacts(WarpJunctionsHere(warpLayout, names)))
 }
 
 // junctionRepointedDetail formats the Detail string of `ReconcileActionJunctionRepointed`.

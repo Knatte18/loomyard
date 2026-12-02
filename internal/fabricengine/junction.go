@@ -502,7 +502,7 @@ func unseedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []s
 		// The sibling census runs inside the lock.
 		// A concurrent wire in another worktree cannot invalidate its answer before the write it feeds.
 		wired := namesWiredInSiblingWorktrees(l, slug, names)
-		stripped := fabriccore.WithoutExcludeLines(content, fabriccore.ExcludeLinesToStrip(l.AnchorRel, names, wired.sameAnchor))
+		stripped := fabriccore.WithoutExcludeLines(content, fabriccore.ExcludeLinesToStrip(l.AnchorRel, names, wired))
 		if dryRun {
 			wouldChange = stripped != content
 			return content, nil
@@ -521,52 +521,28 @@ func unseedGitExclude(rec *Mutations, l *lymcwd.Location, slug string, names []s
 	return changed, nil
 }
 
-// siblingWiring is the census of the names the other warp worktrees of a repo still have linked.
-type siblingWiring struct {
-	// sameAnchor holds the names that another worktree has linked at the same anchored path as this one.
-	sameAnchor map[string]bool
-}
-
 // namesWiredInSiblingWorktrees takes the census of names over the other warp worktrees registered in this repo.
-// Each sibling is checked at its own anchored directory.
-// It is what keeps one worktree's unwire from dirtying every sibling:
-// the exclude file it would edit is repo-wide.
-// An anchored entry is only genuinely dead once no worktree links the same anchored path.
-//
-// A failure to enumerate worktrees, or a sibling whose anchor cannot be read, reports every name as still wired.
-// Keeping a dead exclude line costs a stale line in a file only lym writes.
-// Removing a live one costs untracked-junction noise in a working tree the caller never asked to touch.
-func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []string) siblingWiring {
-	wired := siblingWiring{sameAnchor: make(map[string]bool, len(names))}
-	markAllWired := func() {
-		for _, name := range names {
-			wired.sameAnchor[name] = true
-		}
-	}
-
+// Each is read at its own anchored directory.
+// It returns the names fabriccore says another worktree still links.
+// It is what keeps one worktree's unwire from dirtying every sibling: the exclude file it would edit is repo-wide.
+func namesWiredInSiblingWorktrees(l *lymcwd.Location, slug string, names []string) map[string]bool {
 	siblings, err := siblingWorktreePaths(l, slug)
-	if err != nil {
-		markAllWired()
-		return wired
-	}
-
+	census := fabriccore.SiblingCensus{ListFailed: err != nil}
 	for _, entryPath := range siblings {
-		sibling, err := lymcwd.NamedWorktree(l.HubPath, filepath.Base(entryPath))
+		sibling := fabriccore.SiblingFacts{Linked: map[string]bool{}}
+		named, err := lymcwd.NamedWorktree(l.HubPath, filepath.Base(entryPath))
 		if err != nil {
-			markAllWired()
-			return wired
-		}
-		if filepath.Clean(sibling.AnchorRel) != filepath.Clean(l.AnchorRel) {
-			continue
-		}
-		for _, name := range names {
-			isLink, linkErr := fslink.IsLink(filepath.Join(entryPath, sibling.AnchorRel, name))
-			if linkErr == nil && isLink {
-				wired.sameAnchor[name] = true
+			sibling.AnchorError = err.Error()
+		} else {
+			sibling.AnchorRel = named.AnchorRel
+			for _, name := range names {
+				isLink, linkErr := fslink.IsLink(filepath.Join(entryPath, named.AnchorRel, name))
+				sibling.Linked[name] = linkErr == nil && isLink
 			}
 		}
+		census.Siblings = append(census.Siblings, sibling)
 	}
-	return wired
+	return fabriccore.NamesWiredInSiblings(census, l.AnchorRel, names)
 }
 
 // siblingWorktreePaths returns the cleaned path of every worktree of the repo other than slug's own.

@@ -3,6 +3,7 @@
 package fabriccore_test
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -67,6 +68,54 @@ func TestExcludeLines(t *testing.T) {
 			strip := fabriccore.ExcludeLinesToStrip(tt.anchorRel, []string{"_lym"}, tt.sameAnchor)
 			if got := fabriccore.WithoutExcludeLines(tt.content, strip); got != tt.want {
 				t.Errorf("%s: WithoutExcludeLines(%q, %v) = %q; want %q", tt.name, tt.content, strip, got, tt.want)
+			}
+		}
+	})
+
+	t.Run("SiblingCensus", func(t *testing.T) {
+		t.Parallel()
+		linked := func(anchorRel string, names ...string) fabriccore.SiblingFacts {
+			sibling := fabriccore.SiblingFacts{AnchorRel: anchorRel, Linked: map[string]bool{}}
+			for _, name := range names {
+				sibling.Linked[name] = true
+			}
+			return sibling
+		}
+		all := map[string]bool{"_lym": true, ".lym": true}
+		tests := []struct {
+			name   string
+			census fabriccore.SiblingCensus
+			want   map[string]bool
+		}{
+			{"SiblingAtTheSameAnchorKeepsItsNames", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{linked("sub", "_lym")}},
+				map[string]bool{"_lym": true, ".lym": false}},
+			{"SiblingAtAnotherAnchorKeepsNothing", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{linked(".", "_lym", ".lym")}},
+				map[string]bool{"_lym": false, ".lym": false}},
+			{"UnlistedWorktreesKeepEveryName", fabriccore.SiblingCensus{ListFailed: true}, all},
+			{"UnreadSiblingAnchorKeepsEveryName", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{
+				linked("sub"), {AnchorError: "unreadable"},
+			}}, all},
+		}
+		for _, tt := range tests {
+			got := fabriccore.NamesWiredInSiblings(tt.census, "sub", []string{"_lym", ".lym"})
+			if !maps.Equal(got, tt.want) {
+				t.Errorf("%s: NamesWiredInSiblings() = %v; want %v", tt.name, got, tt.want)
+			}
+		}
+
+		scratch := []struct {
+			name   string
+			census fabriccore.SiblingCensus
+			want   bool
+		}{
+			{"NoSiblingEntryDropsTheLine", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{{}}}, false},
+			{"SiblingEntryHoldsTheLine", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{{}, {ScratchPresent: true}}}, true},
+			{"UninspectedSiblingEntryHoldsTheLine", fabriccore.SiblingCensus{Siblings: []fabriccore.SiblingFacts{{ScratchError: "denied"}}}, true},
+			{"UnlistedWorktreesHoldTheLine", fabriccore.SiblingCensus{ListFailed: true}, true},
+		}
+		for _, tt := range scratch {
+			if got := fabriccore.ScratchHeldBySibling(tt.census); got != tt.want {
+				t.Errorf("%s: ScratchHeldBySibling() = %v; want %v", tt.name, got, tt.want)
 			}
 		}
 	})
