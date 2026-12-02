@@ -87,6 +87,8 @@ alias's default effort. Without --model the run gets the engine of
 A model the provider reports it does not know ends the run at once with
 outcome api-error and the error in apiError, on an engine that reads that
 report.
+A run that died after its session stalled on an API error ends with outcome
+died, and apiError holds that error beside deathCause api-error.
 
 --advisor names the model this run alone consults through Claude Code's
 advisor tool; codex refuses it.`,
@@ -192,6 +194,9 @@ advisor tool; codex refuses it.`,
 			}
 			if result.APIError != "" {
 				fields["apiError"] = result.APIError
+			}
+			if result.DeathCause != "" {
+				fields["deathCause"] = result.DeathCause
 			}
 			clihelp.SetExit(cmd.Context(), output.Ok(out, fields))
 			return nil

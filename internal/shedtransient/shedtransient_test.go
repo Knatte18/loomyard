@@ -43,6 +43,7 @@ func TestClassAndMark(t *testing.T) {
 	plain := errors.New("boom")
 	refused := fmt.Errorf("read task patch: %w", &os.PathError{Op: "fork/exec", Path: "/usr/bin/git", Err: syscall.EAGAIN})
 	died := fmt.Errorf("seats: shuttle run outcome died: %w", shuttleengine.ErrAgentDied)
+	diedOnAPIError := fmt.Errorf("seats: shuttle run outcome died: %w", fmt.Errorf("%w (%w: overloaded)", shuttleengine.ErrAgentDied, shuttleengine.ErrAgentDiedOnAPIError))
 	strandLost := fmt.Errorf("gate re-prompt: %w", shuttleengine.ErrStrandGone)
 	fixerFork := fmt.Errorf("webster: fix-verify: %w", websterengine.ErrFixerFork)
 	claimRefused := fmt.Errorf("battencli: claim the board entry: %w", boardengine.ErrClaimPushRefused)
@@ -70,6 +71,7 @@ func TestClassAndMark(t *testing.T) {
 		{name: "plain", err: plain},
 		{name: "nil", err: nil},
 		{name: "spawn refused for EAGAIN", err: refused, want: shedengine.TransientHostResources},
+		{name: "agent died in an API-error stall", err: diedOnAPIError, want: shedengine.TransientAgentAPIError},
 		{name: "agent died with no spawn refusal noted", err: died},
 		{name: "agent died after a spawn refusal", err: died, want: shedengine.TransientHostResources, before: func() { proc.NoteSpawnAgain(syscall.EAGAIN) }},
 	}

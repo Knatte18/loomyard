@@ -1,6 +1,7 @@
 // waitshadow.go logs the session state beside the wait loop's own classification, in shadow mode:
 // the loop never branches on it, and a failure to read it changes nothing.
-// The fold's states also reach the caller on Result.SessionStates.
+// The fold's states also reach the caller on Result.SessionStates,
+// and a died run's Result names the API-error stall they show its session died in.
 
 package shuttleengine
 
@@ -59,6 +60,24 @@ type sessionShadow struct {
 	hasDisagreement bool
 	// unavailableLogged is true once a missing capability or an unreadable events file was logged.
 	unavailableLogged bool
+}
+
+// apiErrorStallBeforeDeath returns the API-error stall a died session stood in when it died, and whether it stood in one.
+// states is the session's states in order.
+// The newest state that is neither dead nor unknown decides,
+// so a session that left the stall for a new turn before it died stood in none.
+func apiErrorStallBeforeDeath(states []SessionState) (SessionState, bool) {
+	for i := len(states) - 1; i >= 0; i-- {
+		state := states[i]
+		if state.Name == SessionDead || state.Name == SessionUnknown {
+			continue
+		}
+		if state.Name == SessionIdleStalled && state.Cause == SessionCauseAPIError {
+			return state, true
+		}
+		return SessionState{}, false
+	}
+	return SessionState{}, false
 }
 
 // loopClassification returns the wait loop's classification of the run.

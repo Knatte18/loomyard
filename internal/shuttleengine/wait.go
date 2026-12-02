@@ -252,6 +252,12 @@ var ErrNotStarted = errors.New("shuttle: the provider never became ready")
 // so a classifier can tell the death from other failures.
 var ErrAgentDied = errors.New("shuttle: the agent died before it wrote its outputs")
 
+// ErrAgentDiedOnAPIError reports that a run's agent died while its session stood stalled on an API error.
+// shuttle never returns it.
+// A caller that turns such a died result into an error wraps it,
+// so a classifier can tell a death that followed a failure of the provider's API from any other.
+var ErrAgentDiedOnAPIError = errors.New("shuttle: the agent's session stood stalled on an API error")
+
 // Wait blocks until run reaches a terminal outcome.
 // It returns an error only for a mechanism failure that leaves no classifiable outcome.
 // A turn end without every output file is held, never terminal: Wait logs the hold and keeps polling.
@@ -2074,7 +2080,8 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 
 	run.recordMu.Lock()
 	recorded := string(outcome)
-	if run.stopMarked {
+	stopped := run.stopMarked
+	if stopped {
 		recorded = stopOutcome(recorded, run.spec.OutputFiles)
 	}
 	run.state.Outcome = recorded
@@ -2082,6 +2089,12 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	run.recordMu.Unlock()
 	if saveErr != nil {
 		logger.Warn("shuttle: persist run outcome failed (non-fatal)", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "outcome", recorded, "error", saveErr)
+	}
+	// A run its own Stop ended died of the stop, whatever stall its session stood in.
+	if outcome == OutcomeDied && !stopped {
+		if stall, ok := apiErrorStallBeforeDeath(run.shadow.states); ok {
+			result.DeathCause, result.APIError = stall.Cause, stall.Detail
+		}
 	}
 	// Stamped before the cleanup below removes the run directory;
 	// a reader that finds no running run still sees this one has just ended.
@@ -2143,7 +2156,7 @@ func (run *Run) finalize(outcome Outcome) (Result, error) {
 	}
 
 	run.logEndedShells(result.EndedShells, strandRemoved)
-	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "outcome", string(outcome), "cleanedUp", cleaned)
+	logger.Info("shuttle: run finished", "runDir", run.runDir, "strandGUID", run.state.StrandGUID, "sessionID", run.state.SessionID, "outcome", string(outcome), "deathCause", result.DeathCause, "cleanedUp", cleaned)
 	return result, nil
 }
 

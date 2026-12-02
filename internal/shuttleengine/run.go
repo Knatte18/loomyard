@@ -292,8 +292,13 @@ type Result struct {
 	// StartError is the text of the error that start returned on the not-started branch.
 	// It names the cause and ends with the pane's last lines; it is empty on every other return.
 	StartError string
-	// APIError is the provider's error text from the turn end that ended an OutcomeAPIError run; empty otherwise.
+	// APIError is the provider's error text from the turn end that ended an OutcomeAPIError run.
+	// On an OutcomeDied run it is the text of the API-error stall the session stood in when it died.
+	// It is empty on every other run.
 	APIError string
+	// DeathCause is SessionCauseAPIError on an OutcomeDied run whose session stood stalled on an API error when it died.
+	// It is empty on every other run, a run its own Stop ended included.
+	DeathCause string
 	// EndedShells holds each background shell outstanding at the run's end, whatever ended it, in turn-end order.
 	EndedShells []EndedShell
 	// StartedAt is the run's creation time from its state, zero when the record's time does not parse.

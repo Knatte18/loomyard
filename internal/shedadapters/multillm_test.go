@@ -287,9 +287,10 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 		// wantCause is the cause the Stuck pointer names.
 		wantCause shedengine.StuckCause
 		// wantErr is a substring of the error, and "" means no error.
-		wantErr        string
-		wantNotStarted bool
-		wantDied       bool
+		wantErr            string
+		wantNotStarted     bool
+		wantDied           bool
+		wantDiedOnAPIError bool
 	}{
 		{name: "done", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDone}, wantOutcome: shedengine.Done},
 		{
@@ -372,6 +373,13 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 			wantFindings: "an earlier call's findings",
 		},
 		{name: "died", result: shuttleengine.Result{Outcome: shuttleengine.OutcomeDied}, wantErr: "shuttle run outcome died", wantDied: true},
+		{
+			name:               "a death in an API-error stall names the error",
+			result:             shuttleengine.Result{Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded"},
+			wantErr:            "shuttle run outcome died: shuttle: the agent died before it wrote its outputs (shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantDied:           true,
+			wantDiedOnAPIError: true,
+		},
 		{
 			name: "a timeout reads the elapsed time, the table's limit and the last session state",
 			result: shuttleengine.Result{
@@ -465,6 +473,9 @@ func TestMultiLLMProducer_MapsTheLeadResult(t *testing.T) {
 				if errors.Is(err, shuttleengine.ErrAgentDied) != tt.wantDied {
 					t.Errorf("Call() error = %v, want wrapping ErrAgentDied = %v", err, tt.wantDied)
 				}
+				if errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) != tt.wantDiedOnAPIError {
+					t.Errorf("Call() error = %v, want wrapping ErrAgentDiedOnAPIError = %v", err, tt.wantDiedOnAPIError)
+				}
 				if outcome != "" || !reflect.DeepEqual(pointer, shedengine.OutputPointer{}) {
 					t.Errorf("Call() = %q, %+v on error, want the zero outcome and pointer", outcome, pointer)
 				}
@@ -511,12 +522,22 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 		// wantCause is the cause the Stuck pointer names.
 		wantCause shedengine.StuckCause
 		// wantErr is a substring of the error, and "" means a Stuck outcome.
-		wantErr        string
-		wantNotStarted bool
-		wantDied       bool
+		wantErr            string
+		wantNotStarted     bool
+		wantDied           bool
+		wantDiedOnAPIError bool
 	}{
 		{name: "a start failure", seat: seatengine.SeatResult{StartError: "no pane"}, wantErr: label + " did not start", wantNotStarted: true},
 		{name: "a died run", seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied}, wantErr: label + " ended without finishing", wantDied: true},
+		{
+			name: "a died run in an API-error stall names the error",
+			seat: seatengine.SeatResult{StrandGUID: "guid", Outcome: shuttleengine.OutcomeDied, Result: shuttleengine.Result{
+				Outcome: shuttleengine.OutcomeDied, DeathCause: shuttleengine.SessionCauseAPIError, APIError: "overloaded",
+			}},
+			wantErr:            "(shuttle: the agent's session stood stalled on an API error: overloaded)",
+			wantDied:           true,
+			wantDiedOnAPIError: true,
+		},
 		{name: "a wait error", seat: seatengine.SeatResult{StrandGUID: "guid", WaitErr: errors.New("wait failed")}, wantErr: "wait error wait failed", wantDied: true},
 		{
 			name: "a timeout reads the elapsed time, the table's limit and the last session state",
@@ -594,6 +615,9 @@ func TestMultiLLMProducer_MapsAWriterThatEndedTheStep(t *testing.T) {
 				}
 				if errors.Is(err, shuttleengine.ErrNotStarted) != tt.wantNotStarted || errors.Is(err, shuttleengine.ErrAgentDied) != tt.wantDied {
 					t.Errorf("Call() error = %v, want wrapping ErrNotStarted = %v and ErrAgentDied = %v", err, tt.wantNotStarted, tt.wantDied)
+				}
+				if errors.Is(err, shuttleengine.ErrAgentDiedOnAPIError) != tt.wantDiedOnAPIError {
+					t.Errorf("Call() error = %v, want wrapping ErrAgentDiedOnAPIError = %v", err, tt.wantDiedOnAPIError)
 				}
 				if tt.wantErr != "context cancelled" && !strings.Contains(err.Error(), wayForward) {
 					t.Errorf("Call() error = %v, want it to end with the way forward", err)

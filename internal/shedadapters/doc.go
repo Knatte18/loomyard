@@ -36,6 +36,8 @@
 //     it also names the elapsed time, the limit and the last session state.
 //     A chair that never started, or that started and died, is an engine-level error
 //     wrapping shuttleengine.ErrNotStarted or ErrAgentDied.
+//     A death in an API-error stall also wraps shuttleengine.ErrAgentDiedOnAPIError and names the error,
+//     so the step's failure classes as transient and the step loop re-steps it.
 //     A writer seat that ended the step decides it instead of the chair.
 //     Every such Stuck reason ends with the way forward of running `lym loom resume`.
 //   - Bouncer: the judge's verdict is CONVERGED, CONTINUE or CIRCLING.

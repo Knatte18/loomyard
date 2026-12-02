@@ -33,6 +33,9 @@ const (
 	TransientStrandLost TransientClass = "strand-lost"
 	// TransientFixerFork is a fixer the run's agent asked for whose spawn failed.
 	TransientFixerFork TransientClass = "fixer-fork"
+	// TransientAgentAPIError is an agent session that started, stalled on an error from its provider's API, and then died.
+	// A death after any other stall, or after none, never qualifies.
+	TransientAgentAPIError TransientClass = "agent-api-error"
 )
 
 // DriverBounded reports whether the Go driver's rule table settles a failure of class c itself, within its bound.

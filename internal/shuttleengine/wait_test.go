@@ -215,8 +215,20 @@ func TestRun_Wait_Classification(t *testing.T) {
 		wantLogged   []string
 		// death, when set, runs the wait over a session-signal engine.
 		// Its registry reading starts at death.liveness and changes as the wait sleeps between ticks.
-		death *deathScript
+		// apiErrorLine is the turn-end line that engine reads as an API error.
+		death        *deathScript
+		apiErrorLine string
+		// wantDeathCause and wantAPIError are the Result's stall report; empty means the run reports none.
+		wantDeathCause string
+		wantAPIError   string
 	}{
+		{
+			name: "a session that stalled on an API error and then died reports the stall", status: liveStrands, startup: ready,
+			events: "START\nSTOP:what now?\n", apiErrorLine: "STOP:what now?",
+			death:       &deathScript{liveness: LivenessAlive, steps: []deathStep{{liveness: LivenessDead}}},
+			wantOutcome: OutcomeDied, wantCleanup: cleanupSkipped,
+			wantDeathCause: "api-error", wantAPIError: "overloaded",
+		},
 		{
 			name: "a process-ending session end past the first tick with the registry unproven ends the run died", status: liveStrands, startup: ready,
 			death:       &deathScript{steps: []deathStep{{appendLine: "SESSIONEND:other"}}},
@@ -395,7 +407,7 @@ func TestRun_Wait_Classification(t *testing.T) {
 			fc := newFakeClock(time.Now())
 			var runClock Clock = fc
 			if tt.death != nil {
-				sessionEngine := &sessionFakeEngine{liveness: tt.death.liveness}
+				sessionEngine := &sessionFakeEngine{liveness: tt.death.liveness, apiErrorLine: tt.apiErrorLine}
 				sessionEngine.StartupScript = tt.startup
 				engine = sessionEngine
 				runClock = &multiStepClock{fakeClock: fc, steps: tt.death.stepsOn(t, sessionEngine, eventsPath)}
@@ -426,6 +438,9 @@ func TestRun_Wait_Classification(t *testing.T) {
 			}
 			if result.Outcome != tt.wantOutcome {
 				t.Errorf("Outcome = %q; want %q", result.Outcome, tt.wantOutcome)
+			}
+			if result.DeathCause != tt.wantDeathCause || result.APIError != tt.wantAPIError {
+				t.Errorf("DeathCause, APIError = %q, %q; want %q, %q", result.DeathCause, result.APIError, tt.wantDeathCause, tt.wantAPIError)
 			}
 
 			// A row that wants an error fails before finalize, so only a finalized run is stamped.

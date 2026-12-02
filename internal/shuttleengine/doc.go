@@ -61,6 +61,8 @@
 // so the reply starts a turn in a live session; the hold sends no notice.
 // The hold ends once no reply is awaited on two probes in a row and the agent's pane reads idle.
 // A run ends only as done, died, timeout, api-error or a mechanism failure.
+// A died run whose session stood stalled on an API error when it died says so on Result.DeathCause.
+// Result.APIError carries that error's text.
 // A hold never extends the run's deadline, and each Attach starts a fresh deadline.
 // RunState.Outcome records whether a run ever ended, so "has this run already ended?" is a fact on disk.
 // The run deadline counts awake, unpaused time, no time a skill-load turn is held on an API error,
