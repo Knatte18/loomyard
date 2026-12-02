@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/logger"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
@@ -229,6 +230,36 @@ func archiveStaleReport(reportPath string, now time.Time, row, what string) erro
 	return nil
 }
 
+// keepLandingReport copies the report at reportPath into the kept directory.
+// The copy is the next one of row's entry and kind.
+// It returns the report's file info as copied.
+// last is the file info an earlier call returned, nil for none.
+// A report whose modification time and size equal last's is not copied again.
+// An absent report, an empty KeptDir and a failed copy keep nothing and return last.
+// A report is a record and never changes the run's verdict; a failed copy is logged.
+func keepLandingReport(deps Deps, row string, entry int, kind, reportPath string, last fs.FileInfo) fs.FileInfo {
+	if deps.KeptDir == "" {
+		return last
+	}
+	info, err := os.Stat(reportPath)
+	if err != nil {
+		return last
+	}
+	if last != nil && info.ModTime().Equal(last.ModTime()) && info.Size() == last.Size() {
+		return last
+	}
+	content, err := os.ReadFile(reportPath)
+	if err != nil {
+		logger.Warn("landingshed: a report to keep could not be read", "row", row, "kind", kind, "path", reportPath, "cause", err)
+		return last
+	}
+	if _, err := shedrun.KeepLandingReport(deps.KeptDir, row, entry, kind, content); err != nil {
+		logger.Warn("landingshed: a report could not be kept", "row", row, "kind", kind, "path", reportPath, "cause", err)
+		return last
+	}
+	return info
+}
+
 // sessionRef names a finished session for a halt reason by its engine and session id.
 // Those outlive the run directory, which the session runner removes after a done outcome;
 // the run directory is named too while it still exists, as after a timeout.
@@ -269,6 +300,8 @@ type fixerSession struct {
 	turnLimit    time.Duration
 	turnStart    time.Time
 	outcome      fixerOutcome
+	// lastReport is the report's file info at its last copy, nil before any copy.
+	lastReport fs.FileInfo
 
 	// end is the halting end the closure decided, "" while the run is fixed or undecided.
 	end fixerEnd
@@ -315,6 +348,7 @@ func (s *fixerSession) judge() (shuttleengine.GateResult, error) {
 	if s.decided != nil {
 		return *s.decided, nil
 	}
+	s.lastReport = keepLandingReport(s.run.deps, s.run.row, s.rec.Entry, shedrun.LandingReportFixer, s.outcome.reportPath, s.lastReport)
 	gate := s.run.gate
 	if gate.now().Sub(s.turnStart) > s.turnLimit {
 		return s.halt(fixerEndTimeout, "the fixer's turn ran past "+keyName(fixerTimeoutMinKey))

@@ -499,9 +499,11 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 	squash := fz.deps.Config.Squash || landing.atOnce
 	deadline := pr.Now().Add(prMergeRetryWindow)
 	wait := prWaitFloor
+	mergedSHA := ""
 	for {
-		err := landing.api.Merge(ctx, landing.record.Number, head, squash, pullRequestCommitTitle(title, landing.record.Number), message)
+		sha, err := landing.api.Merge(ctx, landing.record.Number, head, squash, pullRequestCommitTitle(title, landing.record.Number), message)
 		if err == nil {
+			mergedSHA = sha
 			break
 		}
 		var refusal *pullrequest.MergeRefusal
@@ -530,6 +532,12 @@ func (fz *Finalize) mergeOnGitHub(ctx context.Context, parentHandle parentMerger
 		return halt(ctx, finalizeName, LandingStopPrefix+fz.mergeRefusalReason(landing, refusal, state))
 	}
 
+	// The merge commit GitHub reports is the landing commit, and the parent-side merge that follows finds nothing to add.
+	if mergedSHA != "" {
+		if err := fz.settleLanding(mergedSHA); err != nil {
+			return fz.keptRecordFailure(ctx, "keep the pull request's merge commit as the landing commit", err)
+		}
+	}
 	if _, err := fz.deps.ReadParentTips(true); err != nil {
 		if terr := transientFailure(ctx, finalizeName, "fetch the parent's upstream after the merge", err); terr != nil {
 			return &ending{err: terr}

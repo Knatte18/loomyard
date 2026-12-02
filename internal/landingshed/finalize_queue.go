@@ -148,6 +148,13 @@ func (fz *Finalize) landHeld(ctx context.Context, notice string) *ending {
 	if own {
 		base = commit + "^1"
 	}
+	made, err := fz.ownCommitToSettle(commit, own)
+	if err == nil {
+		err = fz.settleLanding(made)
+	}
+	if err != nil {
+		return fz.keptRecordFailure(ctx, "keep the landing commit", err)
+	}
 	fz.recordLanding(commit, base, nil)
 	return fz.pushParent(ctx, commit, nil, notice)
 }

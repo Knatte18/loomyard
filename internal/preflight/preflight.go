@@ -22,6 +22,7 @@ import (
 // A reflection moves the notes it covered into a timestamped archive sibling.
 // The usage directory holds the usage record lym writes when each agent session ends,
 // and a session can end between the run's records commit and the check.
+// The kept directory holds the copies of reports, asks and landing records lym writes at the same points.
 // Those writes, deletions and moves stay uncommitted until a later records commit or the run's removal.
 // The check ignores them because they are lym's own bookkeeping in flight, never work a run could lose.
 // Counting them would let one halt's note cause the next halt.
@@ -30,6 +31,7 @@ func runStateExemptRels() []string {
 	return []string{
 		shedrun.RunsRootRel(),
 		shedrun.UsageDirRel(),
+		shedrun.KeptDirRel(),
 		loomengine.LoomFrictionDirRel(),
 		loomengine.LoomFrictionArchivesRelPattern(),
 	}

@@ -719,13 +719,21 @@ func (fz *Finalize) landUnderLock(ctx context.Context, front bool, summary summa
 		// A true merge never squashes, since a squash would drop the merged commit from the parent's history.
 		// A merge that does not squash never fast-forwards, so it leaves a commit that carries the landing message.
 		mergeOpts := fabriclayout.MergeOptions{Squash: (fz.deps.Config.Squash || landing.atOnce) && !landing.trueMerge, NoFastForward: true, Message: landingMessage}
-		_, mergeErr := parentHandle.Merge(fz.deps.TaskBranch, mergeOpts)
+		mergeResult, mergeErr := parentHandle.Merge(fz.deps.TaskBranch, mergeOpts)
 		if mergeErr == nil {
 			// The landing has happened on the local parent, and its push is handed to the parent's pusher.
 			// A beam's spent pull request record is dropped once that hand-off answers Done.
 			// The parent's head right after the merge goes to both landing records.
 			// On a pass whose merge commits, it is the run's own landing commit.
 			landed, headErr := parentHandle.HeadSHA()
+			// A merge that reports it was up to date made no commit, so its landing commit is found in the parent's history.
+			made := ""
+			if !mergeResult.AlreadyUpToDate && headErr == nil {
+				made = landed
+			}
+			if err := fz.settleLanding(made); err != nil {
+				return fz.keptRecordFailure(ctx, "keep the landing commit", err)
+			}
 			fz.recordLanding(landed, fz.parentHeadMerged, headErr)
 			end := fz.pushParent(ctx, landed, headErr, notice)
 			if end.err == nil && end.outcome == shedengine.Done && landing.dropBeamRecord {
@@ -1211,6 +1219,10 @@ func (fz *Finalize) pushParent(ctx context.Context, landed string, headErr error
 	if end := fz.handedOverStop(ctx); end != nil {
 		return end
 	}
+	// The row is written before the records commit that carries it to the run's records and its archive tag.
+	if err := fz.writeIndexRow(); err != nil {
+		return fz.keptRecordFailure(ctx, "write the index row", err)
+	}
 	if fz.deps.PushSkipped || fz.deps.LandLocally == nil {
 		if end := fz.pushRecords(); end != nil {
 			return end
@@ -1512,7 +1524,7 @@ func (fz *Finalize) judgeFixerChange(ctx context.Context, rec FixerAttempts) *en
 	}
 	fz.freeLock()
 	for {
-		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Baseline, head, capReason)
+		review, err := runFixReview(fz.deps, fz.gate, finalizeName, rec.Entry, rec.Baseline, head, capReason)
 		if err != nil {
 			return fail(ctx, finalizeName, err)
 		}
@@ -1610,6 +1622,9 @@ func (fz *Finalize) mergeParent(ctx context.Context, tip string) *ending {
 	}
 	if err := fz.keepMergeInBase(before.taskHead); err != nil {
 		return &ending{err: err}
+	}
+	if err := fz.keepTaskTip(before.earlier); err != nil {
+		return fz.keptRecordFailure(ctx, "keep the task tip", err)
 	}
 	merge, err := fz.resolver.Resolve(ctx, fz.deps.ParentBranch, tip)
 	if err != nil {

@@ -1577,7 +1577,7 @@ func (a *closeRecordingAPI) Close(_ context.Context, number int, comment string)
 	return a.closeErr
 }
 
-func (a *closeRecordingAPI) Merge(context.Context, int, string, bool, string, string) error {
+func (a *closeRecordingAPI) Merge(context.Context, int, string, bool, string, string) (string, error) {
 	panic("closeOpenPullRequest called Merge")
 }
 

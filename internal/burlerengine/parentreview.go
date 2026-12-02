@@ -1,12 +1,16 @@
-// parentreview.go keeps a run's parent-review asks: the never-tracked record of each ask to the parent orch,
+// parentreview.go keeps a run's parent-review asks: the record of each ask to the parent orch,
 // and the parent's report for each answered one.
+// The live record and reports are never tracked; every write also mirrors them under the kept directory,
+// and a missing live record is seeded from that mirror.
 // Every state move is forward-only and runs under the record's one lock, so an answer and a timeout never both land.
 
 package burlerengine
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,24 +135,41 @@ func (r ParentAskRecord) LatestOfSeed(seed string) (ParentAsk, bool) {
 }
 
 // ParentReviewFiles locates a run's parent-review files: the ask record, its lock and the directory holding the reports.
-// None is tracked.
+// None of those live files is tracked.
+// Kept is the directory of their tracked copies, `asks.json` and `ask-<n>.report.yaml`, the live files' own names;
+// an empty Kept keeps no copy and seeds nothing.
 type ParentReviewFiles struct {
 	Dir    string
 	Record string
 	Lock   string
+	Kept   string
 }
 
 // parentReviewLockName is the name of the ask record's lock in the checkout's lock directory.
 const parentReviewLockName = "parent-review.lock"
+
+// parentAskRecordName is the file name of the ask record, live and copied.
+const parentAskRecordName = "asks.json"
 
 // ParentReviewFilesOf returns the parent-review files of the run whose worktree is anchored at anchorPath.
 func ParentReviewFilesOf(anchorPath string) ParentReviewFiles {
 	dir := filepath.Join(anchorPath, lymdirs.DotLymDirName, lymdirs.ParentReviewDirName)
 	return ParentReviewFiles{
 		Dir:    dir,
-		Record: filepath.Join(dir, "asks.json"),
+		Record: filepath.Join(dir, parentAskRecordName),
 		Lock:   lock.TrackedLockPath(anchorPath, parentReviewLockName),
+		Kept:   filepath.Join(anchorPath, lymdirs.LymDirName, lymdirs.KeptDirName, lymdirs.KeptAsksDirName),
 	}
+}
+
+// keptRecordPath returns the path of the tracked copy of the ask record.
+func (f ParentReviewFiles) keptRecordPath() string {
+	return filepath.Join(f.Kept, parentAskRecordName)
+}
+
+// keptReportPath returns the path of the tracked copy of the report for the ask numbered number.
+func (f ParentReviewFiles) keptReportPath(number int) string {
+	return filepath.Join(f.Kept, filepath.Base(f.ReportPath(number)))
 }
 
 // ReportPath returns the path of the parent's report for the ask numbered number, beside the ask record.
@@ -194,15 +215,148 @@ func ReadParentReport(path string) (ParentReport, error) {
 }
 
 // ReadParentAsks reads the run's ask record; found is false when the run never recorded an ask.
+// A run with no live record but a tracked copy reads the copy, which it first restores as the live record.
 func ReadParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
-	return state.ReadJSON[ParentAskRecord](files.Record, files.Lock)
+	record, found, err := state.ReadJSON[ParentAskRecord](files.Record, files.Lock)
+	if err != nil || found {
+		return record, found, err
+	}
+	return seedParentAsks(files)
+}
+
+// updateParentAsks runs mutate as one locked read-modify-write of the live ask record and mirrors the result.
+// A missing live record with a tracked copy is seeded from the copy before mutate sees it:
+// each tracked report is written back to its live path and every report path of the record names the live one.
+// An errParentAskUnchanged from mutate writes nothing, except that a seeded record is still written.
+// Before the live record is written, every report copy and then the record copy are written.
+// Both come from the value about to be written.
+// So a copy of the record never names a done ask whose report copy is missing.
+// Any failure leaves the live record as it stood.
+func updateParentAsks(files ParentReviewFiles, mutate func(record ParentAskRecord, found bool) (ParentAskRecord, error)) error {
+	return state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, found bool) (ParentAskRecord, error) {
+		seeded := false
+		if !found && files.Kept != "" {
+			copied, copyFound, err := readKeptParentAsks(files)
+			if err != nil {
+				return record, err
+			}
+			if copyFound {
+				if err := restoreParentReports(files, &copied); err != nil {
+					return record, err
+				}
+				record, found, seeded = copied, true, true
+			}
+		}
+		next, err := mutate(record, found)
+		if seeded && errors.Is(err, errParentAskUnchanged) {
+			next, err = record, nil
+		}
+		if err != nil {
+			return next, err
+		}
+		if err := keepParentAsks(files, next); err != nil {
+			return next, err
+		}
+		return next, nil
+	})
+}
+
+// readKeptParentAsks reads the tracked copy of the ask record; found is false when no copy stands.
+// A copy that does not decode is an error naming it and the way forward.
+func readKeptParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
+	path := files.keptRecordPath()
+	record, found, err := state.ReadJSON[ParentAskRecord](path, lock.TrackedFileLockPath(path, ".lock"))
+	if err != nil {
+		return ParentAskRecord{}, false, fmt.Errorf("read the parent-review ask copy %s: %w; way forward: restore it from the records branch with git, or remove it to start the asks afresh", path, err)
+	}
+	return record, found, nil
+}
+
+// restoreParentReports writes each tracked report copy of record back to its live path.
+// It points every report of record at its live path.
+// A report with no copy still points at its live path.
+func restoreParentReports(files ParentReviewFiles, record *ParentAskRecord) error {
+	for i := range record.Asks {
+		ask := &record.Asks[i]
+		if ask.Report == "" {
+			continue
+		}
+		live := files.ReportPath(ask.Number)
+		content, err := os.ReadFile(files.keptReportPath(ask.Number))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return fmt.Errorf("read the parent report copy %s: %w", files.keptReportPath(ask.Number), err)
+		default:
+			if err := fsx.AtomicWriteBytes(live, content); err != nil {
+				return fmt.Errorf("restore the parent report %s from its copy: %w", live, err)
+			}
+		}
+		ask.Report = live
+	}
+	return nil
+}
+
+// seedParentAsks restores the live ask record from its tracked copy and returns it; found is false when no copy stands.
+// It serves a read that found no live record.
+func seedParentAsks(files ParentReviewFiles) (ParentAskRecord, bool, error) {
+	if files.Kept == "" {
+		return ParentAskRecord{}, false, nil
+	}
+	if _, err := os.Stat(files.keptRecordPath()); errors.Is(err, fs.ErrNotExist) {
+		return ParentAskRecord{}, false, nil
+	}
+	var seeded ParentAskRecord
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+		seeded = record
+		return record, errParentAskUnchanged
+	})
+	if err != nil && !errors.Is(err, errParentAskUnchanged) {
+		return ParentAskRecord{}, false, fmt.Errorf("burler: seed the parent-review asks from their copy: %w", err)
+	}
+	return seeded, true, nil
+}
+
+// keepParentAsks writes the tracked copies of record: the report of every ask whose live report stands, then the record.
+// A done ask whose live report is gone keeps the report copy that stands.
+// A report copy whose bytes already stand is not rewritten.
+// A live report that cannot be read and a failed copy write are errors naming the path and the way forward.
+// The copies are written under their own locks, never under the record's lock, which the caller holds.
+func keepParentAsks(files ParentReviewFiles, record ParentAskRecord) error {
+	if files.Kept == "" {
+		return nil
+	}
+	for _, ask := range record.Asks {
+		if ask.Report == "" {
+			continue
+		}
+		live, err := os.ReadFile(ask.Report)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read the parent report %s to copy it: %w; way forward: clear what blocks that path, then run the step again", ask.Report, err)
+		}
+		target := files.keptReportPath(ask.Number)
+		if kept, err := os.ReadFile(target); err == nil && bytes.Equal(kept, live) {
+			continue
+		}
+		if err := state.WriteFile(target, lock.TrackedFileLockPath(target, ".lock"), live); err != nil {
+			return fmt.Errorf("copy the parent report to %s: %w; way forward: clear what blocks that path, then run the step again", target, err)
+		}
+	}
+	target := files.keptRecordPath()
+	if err := state.WriteJSON(target, lock.TrackedFileLockPath(target, ".lock"), record); err != nil {
+		return fmt.Errorf("copy the parent-review ask record to %s: %w; way forward: clear what blocks that path, then run the step again", target, err)
+	}
+	return nil
 }
 
 // RecordParentAsk appends ask as the run's next ask, numbered one past the latest, and returns it as recorded.
 // Its state is the caller's.
 // It is pending-post for an ask about to be posted, and no-parent or not-sent for one that never goes out.
 func RecordParentAsk(files ParentReviewFiles, ask ParentAsk) (ParentAsk, error) {
-	err := state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		ask.Number = 1
 		if latest, ok := record.Latest(); ok {
 			ask.Number = latest.Number + 1
@@ -222,7 +376,7 @@ var errParentAskUnchanged = errors.New("burler: the parent-review ask is unchang
 // MarkParentAskPosted moves the ask numbered number from pending-post to open once its mail went out.
 // An ask past pending-post is left as it stands, and so is a number the run holds no ask for.
 func MarkParentAskPosted(files ParentReviewFiles, number int) error {
-	err := state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		for i := range record.Asks {
 			if record.Asks[i].Number == number && record.Asks[i].State == ParentAskPendingPost {
 				record.Asks[i].State = ParentAskOpen
@@ -241,7 +395,7 @@ func MarkParentAskPosted(files ParentReviewFiles, number int) error {
 // An ask already ended is left as it stands.
 // It returns the ask as it then stands; found is false when the run holds no such ask, and nothing is written then.
 func EndParentAsk(files ParentReviewFiles, number int, end ParentAskState, reason string) (ask ParentAsk, found bool, err error) {
-	err = state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err = updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		for i := range record.Asks {
 			if record.Asks[i].Number != number {
 				continue
@@ -268,7 +422,7 @@ func EndParentAsk(files ParentReviewFiles, number int, end ParentAskState, reaso
 // An ask already cleared is no error.
 // The caller passes an ask it found present and ended; a record that lacks the number is an error naming it.
 func ClearParentAsk(files ParentReviewFiles, number int) error {
-	err := state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		for i := range record.Asks {
 			if record.Asks[i].Number != number {
 				continue
@@ -294,7 +448,7 @@ func ClearParentAsk(files ParentReviewFiles, number int) error {
 // It returns the copy's path, empty when this call copied nothing.
 func SettleParentAsk(files ParentReviewFiles, number int, reviewPath string) (string, error) {
 	var copied string
-	err := state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		for i := range record.Asks {
 			ask := &record.Asks[i]
 			if ask.Number != number {
@@ -364,7 +518,7 @@ func (r *ParentAnswerRefusal) Error() string {
 func AnswerParentAsk(files ParentReviewFiles, number int, now time.Time, findings []ParentFinding) (ParentAsk, error) {
 	var refusal *ParentAnswerRefusal
 	var answered ParentAsk
-	err := state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err := updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		latest, ok := record.Latest()
 		switch {
 		case !ok:
@@ -419,7 +573,7 @@ func writeParentReport(path string, number int, findings []ParentFinding) error 
 // It returns the latest ask as it then stands.
 // found is false when the run holds no ask, and nothing is written then.
 func ExpireParentAsk(files ParentReviewFiles, now time.Time) (ask ParentAsk, found bool, err error) {
-	err = state.UpdateJSON(files.Record, files.Lock, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
+	err = updateParentAsks(files, func(record ParentAskRecord, _ bool) (ParentAskRecord, error) {
 		latest, ok := record.Latest()
 		if !ok {
 			return record, errParentAskUnchanged

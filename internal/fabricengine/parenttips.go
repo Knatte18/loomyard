@@ -1,5 +1,6 @@
 // parenttips.go holds the code-side reads a parent-merge needs.
-// They are a branch's tips and their relation, the paths between two commits, and the holds-work test.
+// They are a branch's tips and their relation, the paths between two commits, the holds-work test,
+// and the search for the commit that landed a task on a branch.
 // It also holds FastForwardPair, the fast-forward-only move of a pair to its upstream.
 
 package fabricengine
@@ -9,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gitexec"
+	"github.com/Knatte18/loomyard/internal/gitrepo"
 	"github.com/Knatte18/loomyard/internal/logger"
 )
 
@@ -229,6 +232,115 @@ func (f *Fabric) HoldsWork(base, source string) (bool, error) {
 		return false, fmt.Errorf("fabricengine: holds-work test: %w", err)
 	}
 	return merged == baseTree, nil
+}
+
+// LandingSearch is the answer of FindLanding.
+// Commit is the landing commit.
+// None says why no commit was found, one of LandingNoNetChange and LandingNotFound, and is empty when Commit is set.
+type LandingSearch struct {
+	Commit string
+	None   string
+}
+
+// The reasons FindLanding finds no landing commit.
+const (
+	// LandingNoNetChange is the reason when the task's commits add nothing to their merge base with the parent.
+	LandingNoNetChange = "the task's commits add no net code change against their merge base with the parent"
+	// LandingNotFound is the reason when no commit on the parent's first-parent history holds the task's work.
+	LandingNotFound = "no commit on the parent branch's first-parent history holds the task's work"
+)
+
+// FindLanding finds the commit that landed the task whose last commit is keptTip on the local parent branch.
+// It reads the pair's code repository and writes nothing.
+// It answers the oldest commit on the branch's first-parent history that has keptTip as an ancestor.
+// When none has, as after a squash landing, it answers another commit.
+// That commit is the oldest first-parent commit that holds the task's work while its first parent does not.
+// A task that adds no net change against its merge base with the branch answers LandingNoNetChange.
+// A task no commit holds answers LandingNotFound.
+// Each of those two answers carries no commit.
+// Only the commits the branch gained since the task forked are tested, never the branch's whole age.
+// A ref or commit that does not resolve is an error naming it.
+func (f *Fabric) FindLanding(parentBranch, keptTip string) (LandingSearch, error) {
+	failed := func(step string, err error) (LandingSearch, error) {
+		return LandingSearch{}, fmt.Errorf("fabricengine: find the landing of %s on %s: %s: %w", keptTip, parentBranch, step, err)
+	}
+	parentTip, err := f.code.RefSHA("refs/heads/" + parentBranch)
+	if err != nil {
+		return failed("parent branch", err)
+	}
+	keptSHA, err := f.code.ResolveSHA(keptTip)
+	if err != nil {
+		return failed("kept tip", err)
+	}
+	base, err := f.code.MergeBase(keptSHA, parentTip)
+	if err != nil {
+		return failed("merge base", err)
+	}
+	history, err := f.code.Log(parentTip, gitrepo.LogQuery{FirstParent: true})
+	if err != nil {
+		return failed("history", err)
+	}
+	// The list ends at the first commit the merge base reaches, which need not be the merge base itself:
+	// every commit below it is an ancestor of the merge base and cannot qualify.
+	end := len(history) - 1
+	for i, commit := range history {
+		reached, err := f.code.IsAncestor(commit.SHA, base)
+		if err != nil {
+			return failed("ancestry", err)
+		}
+		if reached {
+			end = i
+			break
+		}
+	}
+	oldestFirst := slices.Clone(history[:end+1])
+	slices.Reverse(oldestFirst)
+
+	for _, commit := range oldestFirst {
+		holds, err := f.code.IsAncestor(keptSHA, commit.SHA)
+		if err != nil {
+			return failed("ancestry", err)
+		}
+		if holds {
+			return LandingSearch{Commit: commit.SHA}, nil
+		}
+	}
+
+	noNetChange, err := f.HoldsWork(base, keptSHA)
+	if err != nil {
+		return failed("holds-work", err)
+	}
+	if noNetChange {
+		return LandingSearch{None: LandingNoNetChange}, nil
+	}
+	previousHolds, err := f.HoldsWork(oldestFirst[0].SHA, keptSHA)
+	if err != nil {
+		return failed("holds-work", err)
+	}
+	for _, commit := range oldestFirst[1:] {
+		holds, err := f.HoldsWork(commit.SHA, keptSHA)
+		if err != nil {
+			return failed("holds-work", err)
+		}
+		if holds && !previousHolds {
+			return LandingSearch{Commit: commit.SHA}, nil
+		}
+		previousHolds = holds
+	}
+	return LandingSearch{None: LandingNotFound}, nil
+}
+
+// CommitTime returns the committer time of the commit sha in the pair's code repository, in UTC.
+// A sha that is no commit is an error.
+func (f *Fabric) CommitTime(sha string) (time.Time, error) {
+	commits, err := f.code.Log(sha, gitrepo.LogQuery{Limit: 1})
+	if err != nil {
+		return time.Time{}, fmt.Errorf("fabricengine: commit time of %s: %w", sha, err)
+	}
+	if len(commits) == 0 {
+		return time.Time{}, fmt.Errorf("fabricengine: commit time of %s: no commit read", sha)
+	}
+	return commits[0].Committed.UTC(), nil
 }
 
 // ConflictsWith reports whether merging ref into the pair's code HEAD stops on a conflict.

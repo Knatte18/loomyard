@@ -127,6 +127,7 @@ func landingDeps(
 		StencilsDir:         geom.StencilsDir,
 		ScratchDir:          loomengine.LoomScratchDir(l),
 		RecordsDir:          loomengine.LoomDurableDir(l),
+		KeptDir:             shedrun.KeptDir(l),
 		PushSkipped:         pushSkipped,
 		EscalateJudgedFirst: recipeIsLoom(recipe),
 		OpenFabric: func() (*fabricengine.Fabric, error) {
@@ -143,6 +144,7 @@ func landingDeps(
 		// The commit discards the (sha, committed) pair and returns the error alone.
 		// A second call over an already-committed, clean path is therefore a no-op, not a failure.
 		// The pathspec is shedrun.StatusRel(l, shedrun.SelfRunID).
+		// It gains shedrun.KeptDirRel() when the kept directory holds a file.
 		// It is never a hand-built join naming the _lym literal, which the Lymdirs Single-Declarer Invariant forbids.
 		CommitStatus: func() error {
 			_, _, err := commitRunStatus(l, seedSlug(l.WorktreeName))
@@ -299,6 +301,22 @@ func landingDeps(
 			}
 			return shedrun.WriteLandedSize(shedrun.UsageDir(l), shedrun.LandedSizeRecord{LinesAdded: size.LinesAdded, LinesDeleted: size.LinesDeleted, FilesChanged: size.FilesChanged})
 		},
+		// FindLanding and CommitTime read over the task pair, whose code repository holds the parent branch.
+		FindLanding: func(keptTip string) (fabricengine.LandingSearch, error) {
+			f, err := fabricengine.Open(l)
+			if err != nil {
+				return fabricengine.LandingSearch{}, err
+			}
+			return f.FindLanding(parentBranch, keptTip)
+		},
+		CommitTime: func(sha string) (time.Time, error) {
+			f, err := fabricengine.Open(l)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return f.CommitTime(sha)
+		},
+		IndexRowBase: indexRowBase(l, recipe),
 		// ConfigChanges reads the task's changes to its per-worktree config files since its fork point.
 		// A hub-wide module's file is never read: its worktree copy is not the one in force.
 		ConfigChanges: func() (fabriclayout.ConfigChanges, error) {
@@ -1066,8 +1084,14 @@ func runHandOver(l *lymcwd.Location, slug string) func(owner, subject string) er
 }
 
 // commitRunStatus commits loom's status file of the run slug in the records of l, with no push.
+// It stages the kept directory beside the status file when that directory holds a file,
+// so the commit a landing holds back carries the landing record and the index row.
 func commitRunStatus(l *lymcwd.Location, slug string) (sha string, committed bool, err error) {
-	return fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, []string{shedrun.StatusRel(l, shedrun.SelfRunID)}, fmt.Sprintf("loom: status checkpoint for %s", slug), fabricengine.EnvSyncOptions())
+	paths := []string{shedrun.StatusRel(l, shedrun.SelfRunID)}
+	if shedrun.HoldsFile(shedrun.KeptDir(l)) {
+		paths = append(paths, shedrun.KeptDirRel())
+	}
+	return fabricengine.CommitAnchoredPaths(fabricengine.NewMutations(""), l, paths, fmt.Sprintf("loom: status checkpoint for %s", slug), fabricengine.EnvSyncOptions())
 }
 
 // errNoParentPair is the failure of a landing step for a run whose hub records no parent pair.

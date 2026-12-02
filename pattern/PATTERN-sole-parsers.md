@@ -20,6 +20,7 @@ Each on-disk format has one parser; consumers read only its model.
 - The farm server's stored pairing: `internal/farmwire`, through `DecodePairing`.
 - The farm listener's state record: `internal/farmlisten`, through `ReadState`.
 - A run's landing wait record: `internal/landingwait`, through `Parse`, with `Append` its one writer.
+- A run's index row: `internal/shedrun`, through `ParseIndexRow`, with `WriteIndexRow` its one writer; the landing record through `ReadLandingRecord` and `WriteLandingRecord`.
 
 A format another task adds joins this list with its sole parser.
 

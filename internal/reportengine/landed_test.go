@@ -1,0 +1,229 @@
+// landed_test.go tests the landed listing over a fake records repository, and the extract over a fake tree reader.
+
+package reportengine
+
+import (
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/Knatte18/loomyard/internal/gitrepo"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
+)
+
+// keptFiles returns kept copies as an archived run holds them: an ask record, a landing fixer report and an index row.
+func keptFiles() map[string]string {
+	kept := filepath.ToSlash(shedrun.KeptDirRel())
+	return map[string]string{
+		path.Join(kept, "asks", "asks.json"):          "{}",
+		path.Join(kept, "landing-fixer", "report.md"): "fixed",
+		filepath.ToSlash(shedrun.IndexRowRel()):       `{"slug":"kept"}`,
+	}
+}
+
+// wantListed is what a row expects of one listed run.
+type wantListed struct {
+	tag          string
+	hasRow       bool
+	derived      bool
+	notLanded    bool
+	reasonPrefix string
+	commit       string
+	kept         []string
+}
+
+func TestListLanded(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	indexRow := map[string]string{shedrun.IndexRowRel(): `{"slug":"indexed","landing_commit":"abc"}`}
+	tests := []struct {
+		name  string
+		setup func(w *world)
+		want  []wantListed
+	}{
+		{
+			name: "a run with an index row and a derived landed run are both listed, the row first",
+			setup: func(w *world) {
+				w.parentCommit("L1", 10, "land")
+				w.boardCommit("bd", 1, boardTask("derived", "", "feature"))
+				w.exactRun("derived", "td", 120, "L1", finalizeDone)
+				w.tagWith("indexed", "ti", at(100), seedText("tapestry"), statusText(w.t, "Finalize"), mergeFiles(indexRow, keptFiles()))
+			},
+			want: []wantListed{
+				{tag: tagName("indexed", "ti"), hasRow: true, kept: []string{"_lym/kept/asks/asks.json", "_lym/kept/index-row.json", "_lym/kept/landing-fixer/report.md"}},
+				{tag: tagName("derived", "td"), derived: true, commit: "L1"},
+			},
+		},
+		{
+			name: "a cancelled run whose Finalize is Stuck is listed not landed with its reason",
+			setup: func(w *world) {
+				w.exactRun("cancelled", "tc", 120, "", finalizeStuck)
+			},
+			want: []wantListed{{tag: tagName("cancelled", "tc"), notLanded: true, reasonPrefix: noFinalizeDoneReason}},
+		},
+		{
+			name: "two tags of one slug list the one with an index row first, though it is older",
+			setup: func(w *world) {
+				w.tagWith("twice", "newer", at(100), seedText("tapestry"), statusText(w.t, "Plan-Write"), nil)
+				w.tagWith("twice", "older", at(90), seedText("tapestry"), statusText(w.t, "Finalize"), indexRow)
+			},
+			want: []wantListed{
+				{tag: tagName("twice", "older"), hasRow: true, kept: []string{"_lym/kept/index-row.json"}},
+				{tag: tagName("twice", "newer"), notLanded: true, reasonPrefix: noFinalizeReason()},
+			},
+		},
+		{
+			name: "a partial run keeps the reason it has as a partial run",
+			setup: func(w *world) {
+				w.tag("partial", "tp", at(100), "", statusText(w.t, "Finalize"))
+			},
+			want: []wantListed{{tag: tagName("partial", "tp"), notLanded: true, reasonPrefix: "the tag holds no seed"}},
+		},
+		{
+			name: "a tag whose index row does not decode is listed with that reason and the other tags are still listed",
+			setup: func(w *world) {
+				w.tagWith("bad", "tb", at(100), seedText("tapestry"), statusText(w.t, "Finalize"), map[string]string{shedrun.IndexRowRel(): "{"})
+				w.tagWith("good", "tg", at(90), seedText("tapestry"), statusText(w.t, "Finalize"), indexRow)
+			},
+			want: []wantListed{
+				{tag: tagName("good", "tg"), hasRow: true, kept: []string{"_lym/kept/index-row.json"}},
+				{tag: tagName("bad", "tb"), reasonPrefix: "shedrun: index row does not decode", kept: []string{"_lym/kept/index-row.json"}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t)
+			tt.setup(w)
+
+			runs, err := ListLanded(w.sources())
+
+			if err != nil {
+				t.Fatalf("ListLanded error = %v", err)
+			}
+			if len(runs) != len(tt.want) {
+				t.Fatalf("ListLanded() = %+v; want %d runs", runs, len(tt.want))
+			}
+			var got, want []wantListed
+			for i, run := range runs {
+				if !strings.HasPrefix(run.Reason, tt.want[i].reasonPrefix) || (tt.want[i].reasonPrefix == "" && run.Reason != "") {
+					t.Errorf("run %s reason = %q; want prefix %q", run.Tag, run.Reason, tt.want[i].reasonPrefix)
+				}
+				got = append(got, wantListed{tag: run.Tag, hasRow: run.Row != nil, derived: run.Derived, notLanded: run.NotLanded, commit: run.Commit, kept: run.KeptRecords})
+				expected := tt.want[i]
+				expected.reasonPrefix = ""
+				want = append(want, expected)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("ListLanded() =\n%+v\nwant\n%+v", got, want)
+			}
+		})
+	}
+}
+
+// fakeTree is a TreeReader over literal entries keyed by directory and contents keyed by tree-relative path.
+// A read of a path in failing returns an error.
+type fakeTree struct {
+	entries  map[string][]gitrepo.TreeEntry
+	contents map[string]string
+	failing  map[string]bool
+}
+
+func (f fakeTree) TreeEntriesUnderDirAtRevision(rev, dir string) ([]gitrepo.TreeEntry, error) {
+	return f.entries[dir], nil
+}
+
+func (f fakeTree) FileAtRevision(rev, relPath string) ([]byte, error) {
+	if f.failing[relPath] {
+		return nil, errors.New("unreadable blob")
+	}
+	return []byte(f.contents[relPath]), nil
+}
+
+func TestExtractLanded(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	tree := fakeTree{
+		entries: map[string][]gitrepo.TreeEntry{
+			"_lym/discussion": {{Path: "a.md", Kind: gitrepo.TreeEntryFile}, {Path: "b.md", Kind: gitrepo.TreeEntryFile}},
+			"_lym/kept": {
+				{Path: "index-row.json", Kind: gitrepo.TreeEntryFile},
+				{Path: "link", Kind: gitrepo.TreeEntrySymlink},
+				{Path: "run.sh", Kind: gitrepo.TreeEntryExecutable},
+				{Path: "sub", Kind: gitrepo.TreeEntrySubmodule},
+			},
+		},
+		contents: map[string]string{"_lym/discussion/a.md": "a", "_lym/discussion/b.md": "b", "_lym/kept/index-row.json": "{}", "_lym/kept/run.sh": "#!/bin/sh\n"},
+	}
+	failingSecond := tree
+	failingSecond.failing = map[string]bool{"_lym/discussion/b.md": true}
+
+	tests := []struct {
+		name         string
+		tree         fakeTree
+		existingDir  bool
+		wantErr      bool
+		wantWritten  []string
+		wantSkipped  []string
+		wantDirState string
+	}{
+		{
+			name:         "a run with a symlink and a submodule skips them and writes the rest",
+			tree:         tree,
+			wantWritten:  []string{"_lym/discussion/a.md", "_lym/discussion/b.md", "_lym/kept/index-row.json", "_lym/kept/run.sh"},
+			wantSkipped:  []string{"_lym/kept/link", "_lym/kept/sub"},
+			wantDirState: "extracted",
+		},
+		{name: "a read failing on the second file leaves no sibling and no directory", tree: failingSecond, wantErr: true, wantDirState: "absent"},
+		{name: "a read failing on the second file leaves an existing empty directory as it was", tree: failingSecond, existingDir: true, wantErr: true, wantDirState: "empty"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := filepath.Join(t.TempDir(), "out")
+			if tt.existingDir {
+				if err := os.Mkdir(dir, 0o755); err != nil {
+					t.Fatalf("Mkdir: %v", err)
+				}
+			}
+
+			result, err := ExtractLanded(tt.tree, LandedRun{Tag: "archive/x/abc", TagCommit: "abc"}, dir, t.TempDir())
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("ExtractLanded error = %v; want error %v", err, tt.wantErr)
+			}
+			if _, statErr := os.Lstat(dir + extractSiblingSuffix); !errors.Is(statErr, os.ErrNotExist) {
+				t.Errorf("the sibling %s%s still exists after the call: %v", dir, extractSiblingSuffix, statErr)
+			}
+			switch tt.wantDirState {
+			case "absent":
+				if _, statErr := os.Lstat(dir); !errors.Is(statErr, os.ErrNotExist) {
+					t.Errorf("dir exists after a failed extract: %v", statErr)
+				}
+			case "empty":
+				if entries, readErr := os.ReadDir(dir); readErr != nil || len(entries) != 0 {
+					t.Errorf("dir = %v, %v; want an existing empty directory", entries, readErr)
+				}
+			case "extracted":
+				if !reflect.DeepEqual(result.Written, tt.wantWritten) || !reflect.DeepEqual(result.Skipped, tt.wantSkipped) {
+					t.Errorf("ExtractLanded() written %v skipped %v; want written %v skipped %v", result.Written, result.Skipped, tt.wantWritten, tt.wantSkipped)
+				}
+				script, statErr := os.Stat(filepath.Join(dir, "_lym", "kept", "run.sh"))
+				if statErr != nil || script.Mode().Perm()&0o100 == 0 {
+					t.Errorf("run.sh = %v, %v; want an executable file", script, statErr)
+				}
+				if _, statErr := os.Lstat(filepath.Join(dir, "_lym", "kept", "link")); !errors.Is(statErr, os.ErrNotExist) {
+					t.Errorf("the skipped symlink was created: %v", statErr)
+				}
+			}
+		})
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/shedengine"
@@ -135,6 +137,8 @@ type fixerRunFixture struct {
 	ancestors   map[string]bool
 	ancestorErr error
 	headErr     error
+	// reportWrites counts the calls of writeReport.
+	reportWrites int
 }
 
 const (
@@ -169,6 +173,7 @@ func newFixerRunFixture(t *testing.T) *fixerRunFixture {
 		GateKey:            "parent-align",
 		ScratchDir:         scratch,
 		RecordsDir:         t.TempDir(),
+		KeptDir:            filepath.Join(t.TempDir(), lymdirs.LymDirName, lymdirs.KeptDirName),
 		StencilsDir:        stencilsDir,
 		DecisionRecordPath: filepath.Join(scratch, "decision-record.md"),
 		MergeRecordPath:    MergeRecordPath(scratch),
@@ -190,11 +195,35 @@ func (fx *fixerRunFixture) reportPath() string {
 	return filepath.Join(fx.deps.ScratchDir, fixerTestRow+"-fixer-report.md")
 }
 
+// writeReport writes the fixer's report and gives it a modification time later than any earlier write's.
+// A real turn's rewrite has one, so the copy step never mistakes a rewrite for an untouched report.
 func (fx *fixerRunFixture) writeReport(t *testing.T, content string) {
 	t.Helper()
 	if err := os.WriteFile(fx.reportPath(), []byte(content), 0o644); err != nil {
 		t.Fatalf("write fixer report: %v", err)
 	}
+	fx.reportWrites++
+	stamp := gateMarkStart.Add(time.Duration(fx.reportWrites) * time.Second)
+	if err := os.Chtimes(fx.reportPath(), stamp, stamp); err != nil {
+		t.Fatalf("stamp fixer report: %v", err)
+	}
+}
+
+// keptNames returns the names of the files in the landing fixer subdirectory of the fixture's kept directory, sorted.
+func (fx *fixerRunFixture) keptNames(t *testing.T) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(fx.deps.KeptDir, lymdirs.KeptLandingFixerDirName))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatalf("read the landing fixer directory: %v", err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
 }
 
 func (fx *fixerRunFixture) execute(t *testing.T, rec FixerAttempts) (fixerOutcome, FixerAttempts, error) {
@@ -222,6 +251,8 @@ func TestFixerRun_Outcomes(t *testing.T) {
 		wantFindings []string
 		wantReason   []string
 		avoidReason  []string
+		// wantKept is the names the landing fixer subdirectory of the kept directory holds after the run.
+		wantKept []string
 		// keepRunDir has the session report a run directory that exists, which the reason must then name;
 		// otherwise the reported run directory is absent and the reason must not name one.
 		keepRunDir bool
@@ -251,6 +282,7 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			},
 			wantEnd: fixerEndSpent, wantSpent: fixerTestCap, wantTurns: 2,
 			wantReason: []string{LandingStopPrefix, "verify-", "`lym loom resume`"},
+			wantKept:   []string{"Parent-Align-e1-fixer-1.md", "Parent-Align-e1-fixer-2.md"},
 		},
 		{
 			name:  "a resumed record with one turn left runs exactly one turn",
@@ -466,6 +498,11 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			if outcome.reportPath != fx.reportPath() {
 				t.Errorf("run() report path = %q; want %q", outcome.reportPath, fx.reportPath())
 			}
+			if tt.wantKept != nil {
+				if got := fx.keptNames(t); !reflect.DeepEqual(got, tt.wantKept) {
+					t.Errorf("kept landing reports = %v; want %v", got, tt.wantKept)
+				}
+			}
 			for _, want := range tt.wantFindings {
 				if found := strings.Join(fx.seats.findings, "\n"); !strings.Contains(found, want) {
 					t.Errorf("re-prompt findings = %q; want them to contain %q", found, want)
@@ -514,6 +551,39 @@ func TestFixerRun_Outcomes(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a given-back turn and a removed attempt record never renumber or overwrite a kept report", func(t *testing.T) {
+		t.Parallel()
+		fx := newFixerRunFixture(t)
+		second := fixedReport + "- c2 second run\n"
+		third := fixedReport + "- c3 third run\n"
+		for _, content := range []string{escalateReport, second, third} {
+			fx.seats.turns = []func(){func() { fx.writeReport(t, content) }}
+			if content == second {
+				if err := RemoveFixerAttempts(FixerAttemptsPath(fx.deps.RecordsDir, fixerTestRow)); err != nil {
+					t.Fatalf("RemoveFixerAttempts() error = %v; want nil", err)
+				}
+			}
+			if _, _, err := fx.execute(t, FixerAttempts{Entry: 1}); err != nil {
+				t.Fatalf("run() error = %v; want nil", err)
+			}
+		}
+
+		want := map[string]string{
+			"Parent-Align-e1-fixer-1.md": escalateReport,
+			"Parent-Align-e1-fixer-2.md": second,
+			"Parent-Align-e1-fixer-3.md": third,
+		}
+		if got := fx.keptNames(t); len(got) != len(want) {
+			t.Errorf("kept landing reports = %v; want the names %v", got, want)
+		}
+		for name, content := range want {
+			got, err := os.ReadFile(filepath.Join(fx.deps.KeptDir, lymdirs.KeptLandingFixerDirName, name))
+			if err != nil || string(got) != content {
+				t.Errorf("kept report %s = %q, %v; want %q", name, got, err, content)
+			}
+		}
+	})
 
 	t.Run("the table's gate holds the turns left and its timeout bounds all of them", func(t *testing.T) {
 		t.Parallel()

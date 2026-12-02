@@ -14,10 +14,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/Knatte18/loomyard/internal/beamsetting"
 	"github.com/Knatte18/loomyard/internal/boardengine"
@@ -938,6 +941,219 @@ func beforeSync(deps *landingshed.Deps, act func()) {
 		}
 		return read(fetch)
 	}
+}
+
+// keptRowBytes returns the bytes of the index row in the kept directory of slug.
+func (q *queueHub) keptRowBytes(slug string) []byte {
+	q.t.Helper()
+	data, err := os.ReadFile(filepath.Join(q.location(slug).AnchorPath(), filepath.FromSlash(shedrun.IndexRowRel())))
+	if err != nil {
+		q.t.Fatalf("read the index row of %s: %v", slug, err)
+	}
+	return data
+}
+
+// commitTime returns the committer time of commit in the RFC 3339 form the index row holds.
+func (q *queueHub) commitTime(commit string) string {
+	q.t.Helper()
+	seconds, err := strconv.ParseInt(gitkit.Git(q.t, q.h.PrimeWorktree(), "log", "-1", "--format=%ct", commit), 10, 64)
+	if err != nil {
+		q.t.Fatalf("parse the committer time of %s: %v", commit, err)
+	}
+	return time.Unix(seconds, 0).UTC().Format(time.RFC3339)
+}
+
+// wantRow returns the index row of the run slug whose landing commit is commit, with every other landing field empty.
+func (q *queueHub) wantRow(slug, commit string) shedrun.IndexRow {
+	q.t.Helper()
+	task, found, err := q.board().GetTask(slug)
+	if err != nil || !found {
+		q.t.Fatalf("GetTask(%s) = %+v, %v, %v; want the seeded entry", slug, task, found, err)
+	}
+	return shedrun.IndexRow{
+		Slug: slug, Handle: task.Handle, Title: task.Title, Recipe: shedrun.RecipeTapestry, ParentBranch: q.branch,
+		LandingCommit: commit, LandingTime: q.commitTime(commit),
+		KeptRecords: []string{"_lym/landing", "_lym/kept/landing.json", "_lym/kept/index-row.json"},
+	}
+}
+
+// requireRow fails unless the index row of slug is want in its kept directory and in the head of its records branch.
+// A batch member's landing holds back the records commit it was marked at,
+// and the row's commit follows it on that branch.
+func (q *queueHub) requireRow(slug string, want shedrun.IndexRow) {
+	q.t.Helper()
+	kept, err := shedrun.ParseIndexRow(q.keptRowBytes(slug))
+	if err != nil {
+		q.t.Fatalf("ParseIndexRow(kept) error = %v", err)
+	}
+	if diff := cmp.Diff(want, kept); diff != "" {
+		q.t.Errorf("kept index row of %s mismatch (-want +got):\n%s", slug, diff)
+	}
+	records := gitkit.RevParse(q.t, q.h.PairRecordsSibling(slug), "HEAD")
+	held, err := shedrun.ParseIndexRow([]byte(gitkit.Git(q.t, q.h.PairRecordsSibling(slug), "show", records+":"+shedrun.IndexRowRel())))
+	if err != nil {
+		q.t.Fatalf("ParseIndexRow(records commit %s) error = %v", records, err)
+	}
+	if diff := cmp.Diff(want, held); diff != "" {
+		q.t.Errorf("index row of %s in its records commit mismatch (-want +got):\n%s", slug, diff)
+	}
+}
+
+// squashOntoParent squash-merges the task branch of slug into the parent's checkout, as an operator does by hand.
+// It returns the squash commit.
+func (q *queueHub) squashOntoParent(slug string) string {
+	q.t.Helper()
+	gitkit.Git(q.t, q.h.PrimeWorktree(), "merge", "--squash", q.branches[slug])
+	gitkit.Git(q.t, q.h.PrimeWorktree(), "commit", "-q", "-m", "squash "+slug)
+	return q.primeHead()
+}
+
+// TestFinalize_IndexRowOverRealParents lands runs over real parents and reads the index row each landing keeps.
+func TestFinalize_IndexRowOverRealParents(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	t.Run("APlainLandingNamesItsCommitAndCarriesTheRowInItsRecordsCommit", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		head := q.taskHead("one")
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		q.requireRow("one", q.wantRow("one", q.primeHead()))
+		kept, found, err := shedrun.ReadLandingRecord(shedrun.KeptDir(q.location("one")))
+		if err != nil || !found || kept.KeptTip != head {
+			t.Errorf("landing record = %+v, %v, %v; want the kept tip %s", kept, found, err, head)
+		}
+	})
+
+	t.Run("AResumeAfterAnotherRunLandedLeavesAByteIdenticalRow", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "two")
+		q.requireDone(q.deps("one", true, "true"))
+		landed := q.primeHead()
+		first := q.keptRowBytes("one")
+		q.requireDone(q.deps("two", true, "true"))
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		if got := q.keptRowBytes("one"); string(got) != string(first) {
+			t.Errorf("index row after the resume = %s; want %s byte for byte", got, first)
+		}
+		q.requireRow("one", q.wantRow("one", landed))
+	})
+
+	t.Run("AResumeWhoseMergeMakesANewCommitRecordsThatCommit", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		stale := strings.Repeat("1", 40)
+		record := shedrun.LandingRecord{KeptTip: q.taskHead("one"), LandingCommit: stale}
+		if err := shedrun.WriteLandingRecord(shedrun.KeptDir(q.location("one")), record); err != nil {
+			t.Fatalf("WriteLandingRecord() error = %v", err)
+		}
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		q.requireRow("one", q.wantRow("one", q.primeHead()))
+	})
+
+	t.Run("AHandMergeWithAnotherRunsCommitOnTopThatFinalizeMergesIntoTheTaskNamesTheHandMerge", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		deps := q.deps("one", true, "true")
+		var handMerge string
+		// The operator lands the task by hand, and another run lands on top, between the unlocked merge-in and the locked one.
+		beforeSync(&deps, func() {
+			handMerge = q.merge("one", q.h.PrimeWorktree())
+			q.commitOnParent("other.txt", "other\n")
+			q.pushParent()
+		})
+
+		q.requireDone(deps)
+
+		if handMerge == "" {
+			t.Fatal("the hand merge was never made")
+		}
+		q.requireRow("one", q.wantRow("one", handMerge))
+	})
+
+	t.Run("AHandSquashAfterAMergeInHaltedOnItsGateIsNamedByTheResumeThatLandsThroughTheHeldParent", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		q.commitOnParent("parent.txt", "parent\n")
+		q.pushParent()
+		if outcome, pointer, err := q.call(q.deps("one", true, "false")); err != nil || outcome != shedengine.Stuck {
+			t.Fatalf("Call() = %q, %+v, %v; want Stuck at the gate", outcome, pointer, err)
+		}
+		squash := q.squashOntoParent("one")
+		q.pushParent()
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		q.requireRow("one", q.wantRow("one", squash))
+	})
+
+	t.Run("ABatchOfTwoRunsNamesEachRunsOwnChainCommit", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one", "two")
+		q.join("two", true)
+
+		q.requireDone(q.leader("one", 5, "true"))
+		q.requireDone(q.deps("two", true, "true"))
+
+		q.requireRow("one", q.wantRow("one", q.rev("HEAD~1")))
+		q.requireRow("two", q.wantRow("two", q.rev("HEAD")))
+	})
+
+	t.Run("AnAdopterFirstSquashWithAnotherCommitOnTopNamesTheSquash", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		squash := q.squashOntoParent("one")
+		q.commitOnParent("other.txt", "other\n")
+		q.pushParent()
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		q.requireRow("one", q.wantRow("one", squash))
+	})
+
+	t.Run("ATrailLandingThroughItsPullRequestNamesTheSquashOnOriginAndHoldsTheURL", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t, "one")
+		q.setPullRequestMode("one", beamsetting.PullRequestTrail)
+		// GitHub's squash lands on origin alone, so the local parent lacks it until the landing fast-forwards.
+		squash := q.squashOntoParent("one")
+		q.pushParent()
+		gitkit.Git(t, q.h.PrimeWorktree(), "reset", "-q", "--hard", "HEAD~1")
+		const url = "https://github.com/acme/widgets/pull/7"
+		api := &prkit.API{}
+		api.Script(prkit.MethodCreate, prkit.Answer{Ref: pullrequest.Ref{Number: 7, URL: url}})
+		api.Script(prkit.MethodMerge, prkit.Answer{MergeSHA: squash})
+		deps := q.deps("one", true, "true")
+		githubOrigin(&deps, api)
+
+		q.requireDone(deps)
+
+		want := q.wantRow("one", squash)
+		want.PullRequestURL = url
+		q.requireRow("one", want)
+	})
+
+	t.Run("ATaskWhoseCommitsLeaveNoNetChangeGivesARowWithNoCommitAndNoTimeThatSaysSo", func(t *testing.T) {
+		t.Parallel()
+		q := newQueueHub(t)
+		q.addRun("one", "", false)
+		pair := q.h.PairCodeWorktree("one")
+		gitkit.CommitFile(t, pair, "scratch.txt", "scratch\n", "add scratch")
+		gitkit.Git(t, pair, "rm", "-q", "scratch.txt")
+		gitkit.Git(t, pair, "commit", "-q", "-m", "remove scratch")
+
+		q.requireDone(q.deps("one", true, "true"))
+
+		want := q.wantRow("one", q.primeHead())
+		want.LandingCommit, want.LandingTime, want.NoLanding = "", "", fabricengine.LandingNoNetChange
+		q.requireRow("one", want)
+	})
 }
 
 // TestFinalizeQueue_LandsABatch covers which runs a leader's batch takes and how it gates and lands them.

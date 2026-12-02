@@ -71,7 +71,8 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 }
 
 // seedWeftArtifactExcludes adds the weft repo's never-tracked operational artifacts to its .git/info/exclude.
-// They are the .weft/ lock directory and the lymdirs.DotLymDirName directory.
+// They are the .weft/ lock directory, the lymdirs.DotLymDirName directory and the kept directory's .tmp-* temp files.
+// The temp-file line opens with **/ so it matches under every anchor, since _lym can sit below an anchor subdirectory.
 // Each missing entry is appended line-exact and idempotently.
 // Exclude is used instead of a committed .gitignore: it needs no commit and no new file in the weft root.
 // Without these excludes, a weft worktree reports the artifacts as untracked dirt, which makes it look dirty.
@@ -80,7 +81,8 @@ func HoldRecordsWriteLock(recordsWorktreePath string, wait time.Duration) (relea
 // It cannot untrack files that a prior sync already committed.
 func seedWeftArtifactExcludes(weftPath string) error {
 	_, _, err := mutateGitExclude(weftPath, func(content string) (string, error) {
-		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/"}), nil
+		keptTempLine := "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/.tmp-*"
+		return fabriccore.WithExcludeLines(content, []string{fabriclayout.RecordsLockDirName + "/", lymdirs.DotLymDirName + "/", keptTempLine}), nil
 	})
 	if err != nil {
 		return fmt.Errorf("fabricengine: seed weft artifact excludes in %s: %w", weftPath, err)

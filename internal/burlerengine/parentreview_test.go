@@ -6,6 +6,7 @@
 package burlerengine_test
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -589,6 +590,91 @@ func TestParentCopyPath(t *testing.T) {
 	if got, want := burlerengine.ParentCopyPath(filepath.Join(dir, "round-1-review.md")), filepath.Join(dir, "round-1-review.parent.yaml"); got != want {
 		t.Errorf("ParentCopyPath() = %q; want %q", got, want)
 	}
+}
+
+// TestParentAsks_KeptCopies verifies the tracked copies of the ask record and its reports.
+// A deleted live record is seeded from the copy, a round settle reads the seeded report path,
+// and a blocked report copy fails the update before the record copy names the ask done.
+func TestParentAsks_KeptCopies(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+
+	t.Run("a deleted live record is seeded from the copy and asks number on", func(t *testing.T) {
+		t.Parallel()
+		files, answered := answeredParentAsk(t, twoParentFindings)
+		reportCopy := filepath.Join(files.Kept, "ask-1.report.yaml")
+		want, err := os.ReadFile(answered.Report)
+		if err != nil {
+			t.Fatalf("read the report: %v", err)
+		}
+		if err := os.Remove(files.Record); err != nil {
+			t.Fatalf("remove the live record: %v", err)
+		}
+
+		record, found, err := burlerengine.ReadParentAsks(files)
+		if err != nil || !found || len(record.Asks) != 1 || record.Asks[0].State != burlerengine.ParentAskDone || record.Asks[0].Report != files.ReportPath(1) {
+			t.Fatalf("ReadParentAsks() = %+v, %v, %v; want the done ask 1 with report %s", record, found, err, files.ReportPath(1))
+		}
+		next, err := burlerengine.RecordParentAsk(files, liveParentAsk)
+		if err != nil || next.Number != 2 {
+			t.Errorf("RecordParentAsk() = number %d, %v; want number 2", next.Number, err)
+		}
+		if got, err := os.ReadFile(reportCopy); err != nil || string(got) != string(want) {
+			t.Errorf("report copy = %q, %v; want it unchanged %q", got, err, want)
+		}
+	})
+
+	t.Run("a settle after the live record and report are deleted copies the report from the copy", func(t *testing.T) {
+		t.Parallel()
+		files, answered := answeredParentAsk(t, twoParentFindings)
+		want, err := os.ReadFile(answered.Report)
+		if err != nil {
+			t.Fatalf("read the report: %v", err)
+		}
+		for _, path := range []string{files.Record, answered.Report} {
+			if err := os.Remove(path); err != nil {
+				t.Fatalf("remove %s: %v", path, err)
+			}
+		}
+		reviewPath := filepath.Join(t.TempDir(), "round-1-review.md")
+
+		copied, err := burlerengine.SettleParentAsk(files, 1, reviewPath)
+		if err != nil {
+			t.Fatalf("SettleParentAsk() error = %v", err)
+		}
+		if copied != burlerengine.ParentCopyPath(reviewPath) {
+			t.Errorf("SettleParentAsk() = %q; want %q", copied, burlerengine.ParentCopyPath(reviewPath))
+		}
+		if got, err := os.ReadFile(copied); err != nil || string(got) != string(want) {
+			t.Errorf("copy beside the review = %q, %v; want the report %q", got, err, want)
+		}
+	})
+
+	t.Run("a blocked report copy fails the answer and leaves the record copy as it stood", func(t *testing.T) {
+		t.Parallel()
+		files := recordParentAsks(t, liveParentAsk)
+		blocked := filepath.Join(files.Kept, "ask-1.report.yaml")
+		if err := os.MkdirAll(blocked, 0o755); err != nil {
+			t.Fatalf("block the report copy: %v", err)
+		}
+
+		_, err := burlerengine.AnswerParentAsk(files, 1, parentAskBase, twoParentFindings)
+
+		if err == nil || !strings.Contains(err.Error(), blocked) {
+			t.Fatalf("AnswerParentAsk() error = %v; want an error naming %s", err, blocked)
+		}
+		data, readErr := os.ReadFile(filepath.Join(files.Kept, "asks.json"))
+		if readErr != nil {
+			t.Fatalf("read the record copy: %v", readErr)
+		}
+		var kept burlerengine.ParentAskRecord
+		if err := json.Unmarshal(data, &kept); err != nil {
+			t.Fatalf("decode the record copy: %v", err)
+		}
+		if len(kept.Asks) != 1 || kept.Asks[0].State != burlerengine.ParentAskOpen {
+			t.Errorf("record copy = %+v; want ask 1 still open", kept)
+		}
+	})
 }
 
 // parentReviewFinding returns the review-file frontmatter entry of one finding tagged origin with parentIDs.

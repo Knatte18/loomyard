@@ -128,8 +128,9 @@ type API interface {
 	// Comment posts one comment on a pull request.
 	Comment(ctx context.Context, number int, body string) error
 	// Merge merges a pull request whose head is expectedHead, squashing when squash is set.
+	// It returns the SHA of the merge commit GitHub made, and "" with every error.
 	// A merge GitHub refuses returns a *MergeRefusal.
-	Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) error
+	Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) (string, error)
 	// RequiresPullRequest reports whether a repository rule active on branch requires a pull request.
 	// Such a rule makes GitHub refuse a direct push to branch.
 	RequiresPullRequest(ctx context.Context, branch string) (bool, error)
@@ -433,27 +434,28 @@ func (c *Client) RequiredChecks(ctx context.Context, base, head string) ([]Check
 
 // Merge merges a pull request whose head must equal expectedHead, squashing when squash is set.
 // It uses title as the commit title and message as the commit message.
+// It returns the SHA of the merge commit GitHub reports, and "" with every error.
 // Only HTTP 405 and 409 are read as a refusal.
 // Any other failure is returned wrapped, so a caller can still judge whether it is transient.
-func (c *Client) Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) error {
+func (c *Client) Merge(ctx context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
 	method := "merge"
 	if squash {
 		method = "squash"
 	}
-	_, _, err := c.gh.PullRequests.Merge(ctx, c.owner, c.repo, number, message, &github.PullRequestOptions{
+	result, _, err := c.gh.PullRequests.Merge(ctx, c.owner, c.repo, number, message, &github.PullRequestOptions{
 		CommitTitle: title,
 		SHA:         expectedHead,
 		MergeMethod: method,
 	})
 	if err == nil {
-		return nil
+		return result.GetSHA(), nil
 	}
 	var ghErr *github.ErrorResponse
 	if errors.As(err, &ghErr) && ghErr.Response != nil &&
 		(ghErr.Response.StatusCode == http.StatusMethodNotAllowed || ghErr.Response.StatusCode == http.StatusConflict) {
-		return &MergeRefusal{Kind: classifyRefusal(ghErr.Message), Message: strings.TrimSpace(ghErr.Message)}
+		return "", &MergeRefusal{Kind: classifyRefusal(ghErr.Message), Message: strings.TrimSpace(ghErr.Message)}
 	}
-	return fmt.Errorf("pullrequest: merge pull request #%d: %w", number, err)
+	return "", fmt.Errorf("pullrequest: merge pull request #%d: %w", number, err)
 }
 
 // classifyRefusal reads GitHub's refusal message as one RefusalKind.

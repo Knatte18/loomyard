@@ -323,12 +323,12 @@ func LoomAmendmentRecord(l *lymcwd.Location) string {
 }
 
 // PathsOutsideRunRecords returns the absolute paths outside the run's own records directories, in input order.
-// The records directories are the run's directory, the loom durable directory and the reviews directory:
-// the ones the status commit stages.
+// The records directories are the ones the status commit stages.
+// They are the run's directory, the loom durable directory, the reviews directory and the kept directory.
 // A path under one of them is run state a hand-over leaves to the next driver;
 // a path that only shares a directory's name as a prefix is outside it.
 func PathsOutsideRunRecords(l *lymcwd.Location, runID string, paths []string) []string {
-	records := []string{shedrun.RunDir(l, runID), LoomDurableDir(l), LoomReviewsDir(l)}
+	records := []string{shedrun.RunDir(l, runID), LoomDurableDir(l), LoomReviewsDir(l), shedrun.KeptDir(l)}
 	var outside []string
 	for _, path := range paths {
 		inside := false

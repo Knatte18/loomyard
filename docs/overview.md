@@ -174,6 +174,7 @@ This separation keeps code commits focused on project code and delegates lym inf
 | `.env` | Records worktree | Records | Git-ignored per-machine environment variable overrides (KEY=value format) |
 | `_lym/raddle/` | Records worktree | Records | A raddle run's directory: its proposal, cold proposal, approval record, state, staged store files and part records, reached through the `_lym` junction like every other `_lym` subtree |
 | `_lym/usage/` | Records worktree | Records | A run's usage records: one file per agent session, the run's `run.json` and its `landed.json`, reached through the `_lym` junction like every other `_lym` subtree |
+| `_lym/kept/` | Records worktree | Records | A run's kept records: the asks copies, the landing fixer reports, the landing record and the index row |
 | `_bolt/` | Hub | Board | The Bolt checkout, a second records worktree, checked out on the code repo's own unsuffixed default branch (the records main branch in the common case) — never a separate clone, never a per-task records branch |
 | Source | Code worktree | Code | Project source code |
 
@@ -252,6 +253,8 @@ A slash-free gitignore pattern matches at any depth.
 On a subpath-anchored monorepo it would silently untrack same-named directories lym never wired.
 `.lym` additionally seeds `.lym/` into the **records** repo's own `.git/info/exclude` at wiring time.
 Records-side scratch then never shows as untracked dirt.
+It seeds the kept directory's `.tmp-*` temp names there too, as `**/_lym/kept/**/.tmp-*`,
+so a status commit never stages an atomic write's temp file.
 Reads and writes through a junction are transparent to the CLI.
 Code that writes to `_lym/config/loom.yaml` writes into the records repo without awareness of the indirection.
 
@@ -324,7 +327,7 @@ github.com/Knatte18/loomyard/
 ├── internal/reedcli/             the reed CLI command
 ├── internal/reedengine/          the reed domain kernel (overlay + strand bookkeeping)
 ├── internal/reedengine/render/   pure display-vocabulary leaf (Anchor, Display, ValidateDisplay)
-├── internal/reportcli/           the report CLI command (`lym report convergence`, the read-only convergence report, `lym report timing`, the read-only timing report, `lym report cost`, the read-only cost report, `lym report raddle`, the read-only predicted-against-actual cost of each filed Sketch, and `lym report replies`, the read-only count of creel's expected replies, prime only)
+├── internal/reportcli/           the report CLI command (`lym report convergence`, the read-only convergence report, `lym report timing`, the read-only timing report, `lym report cost`, the read-only cost report, `lym report raddle`, the read-only predicted-against-actual cost of each filed Sketch, `lym report replies`, the read-only count of creel's expected replies, and `lym report landed`, which lists archived runs and extracts one run's kept records, prime only)
 ├── internal/reportengine/        the report domain kernel (finished runs, wakes, stops, repairs, review rounds and landings for convergence, per-run time, waits, attempts and stop settlers for timing, per-cell dollars, hours and cost fits from the runs' usage records for cost, each filed Sketch's predicted cost against its parts' actual cost from the raddle store for raddle, read from git objects, and the per-role count of creel's expected replies, read from the creel log)
 ├── internal/retrocli/            the retro CLI command (`lym retro`, filing and releasing the darn task that audits landed runs from their transcripts, prime only)
 ├── internal/retroengine/         the retro domain kernel (the last retro's stamp, the landed runs a retro covers under its cap, and the retro task's body and board fields)
@@ -895,7 +898,7 @@ User-facing modules each get one `lym <module>` namespace:
   Its `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`, from a closed action table and on the subject's owner machine only.
   The verbs call each owning module's function in-process, and `internal/dobbyengine` holds the daemon.
   ✅ Implemented. See the `internal/beamcli` package documentation.
-- **report** — the read-only convergence, timing, cost, raddle and replies reports (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`; `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, `lym report cost [--since <date>] [--format json|markdown]`, `lym report raddle [--format json|markdown]` and `lym report replies`, prime only).
+- **report** — the read-only convergence, timing, cost, raddle and replies reports (`internal/reportcli` + `internal/reportengine` + `internal/reportconfig`; `lym report convergence [--since <date>] [--fresh-days <n>] [--format json|markdown]`, `lym report timing [--since <date>] [--by day|week] [--format json|markdown]`, `lym report cost [--since <date>] [--format json|markdown]`, `lym report raddle [--format json|markdown]`, `lym report replies` and `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, prime only).
   The convergence report says, per finished run and per ISO week, what woke the orch, what stopped and repaired runs, how many review rounds each segment took and how landings fared.
   The timing report says where run time went, per run, per phase and per day or week, with machine sleep, waits and the time a run stood paused apart, and who settled each stop.
   The cost report says, per recipe, profile and stored-record flag, what landed runs cost in dollars and hours, read from the usage records each run keeps, with a fixed cost and a cost per 100 changed lines fitted over the runs that landed code;

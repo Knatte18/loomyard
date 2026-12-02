@@ -114,7 +114,7 @@ func TestCommitWeft_SeedsFabricArtifactsOnlyAndIsIdempotent(t *testing.T) {
 		t.Fatalf("read info/exclude: %v", err)
 	}
 
-	wantLines := []string{".weft/", lymdirs.DotLymDirName + "/"}
+	wantLines := []string{".weft/", lymdirs.DotLymDirName + "/", "**/" + lymdirs.LymDirName + "/" + lymdirs.KeptDirName + "/**/.tmp-*"}
 	gotLines := nonEmptyExcludeLines(string(first))
 	if len(gotLines) != len(wantLines) {
 		t.Fatalf("info/exclude entries = %v; want exactly the entries of %v", gotLines, wantLines)
@@ -179,6 +179,8 @@ func TestCommitWeft_MachineLocalArtifactsNeverEnterWeftTreeAtNestedAnchor(t *tes
 
 	lymDir := filepath.Join(weftPath, anchorRel, lymdirs.LymDirName)
 	mustWriteFile(t, filepath.Join(lymDir, "webster", "state.json"), "{}")
+	mustWriteFile(t, filepath.Join(lymDir, lymdirs.KeptDirName, lymdirs.KeptAsksDirName, ".tmp-123"), "tmp")
+	mustWriteFile(t, filepath.Join(lymDir, lymdirs.KeptDirName, lymdirs.KeptAsksDirName, "asks.json"), "{}")
 
 	pathspec := fabriclayout.ScopedPathspec(anchor, []string{lymdirs.LymDirName})
 	if _, err := f.Commit(pathspec, fabriclayout.DefaultCommitMessage, nil, fabricengine.SyncOptions{}); err != nil {
@@ -192,7 +194,12 @@ func TestCommitWeft_MachineLocalArtifactsNeverEnterWeftTreeAtNestedAnchor(t *tes
 		t.Errorf("git ls-files at anchor=%q does not track durable %q; want it committed\nfull ls-files:\n%s", anchor, durable, tracked)
 	}
 
-	for _, forbidden := range []string{".lock", "pause", "prompts"} {
+	keptAsks := lymRel + "/" + lymdirs.KeptDirName + "/" + lymdirs.KeptAsksDirName + "/asks.json"
+	if !strings.Contains(tracked, keptAsks) {
+		t.Errorf("git ls-files at anchor=%q does not track kept %q; want it committed\nfull ls-files:\n%s", anchor, keptAsks, tracked)
+	}
+
+	for _, forbidden := range []string{".lock", "pause", "prompts", ".tmp-"} {
 		if strings.Contains(tracked, forbidden) {
 			t.Errorf("git ls-files tracks a %q-named entry; want none\nfull ls-files:\n%s", forbidden, tracked)
 		}

@@ -34,6 +34,7 @@ type scriptedCall struct {
 	ref    pullrequest.Ref
 	found  bool
 	status pullrequest.Status
+	sha    string
 	err    error
 }
 
@@ -126,8 +127,9 @@ func (f *fakePullRequestAPI) Close(_ context.Context, number int, comment string
 	return f.next("Close", fmt.Sprintf("%d %s", number, comment)).err
 }
 
-func (f *fakePullRequestAPI) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) error {
-	return f.next("Merge", fmt.Sprintf("%d|%s|%v|%s|%s", number, expectedHead, squash, title, message)).err
+func (f *fakePullRequestAPI) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
+	s := f.next("Merge", fmt.Sprintf("%d|%s|%v|%s|%s", number, expectedHead, squash, title, message))
+	return s.sha, s.err
 }
 
 func (f *fakePullRequestAPI) Reopen(_ context.Context, number int) error {

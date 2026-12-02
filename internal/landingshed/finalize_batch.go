@@ -527,6 +527,9 @@ func (fz *Finalize) landPrefix(ctx context.Context, parent parentMerger, base st
 	removeMark()
 
 	own := prefix[0].Commit
+	if err := fz.settleLanding(own); err != nil {
+		return true, fz.keptRecordFailure(ctx, "keep the run's own chain commit as the landing commit", err)
+	}
 	diffBase, err := fz.deps.FirstParent(own)
 	if err != nil {
 		logger.Warn("landingshed: read the first parent of the landing commit failed", "producer", finalizeName, "cause", err)

@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/seatengine"
 	"github.com/Knatte18/loomyard/internal/segmentcolor"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/shuttleengine"
 )
 
@@ -190,7 +191,7 @@ type fixReviewOutcome struct {
 // runFixReview runs the fix review over the fixer's commits, baseline..head, inside row, and returns how it ended.
 // capReason is why the change is over the caps.
 // A session that fails to start is an error marked transient.
-func runFixReview(deps Deps, gate verifyGate, row, baseline, head, capReason string) (fixReviewOutcome, error) {
+func runFixReview(deps Deps, gate verifyGate, row string, entry int, baseline, head, capReason string) (fixReviewOutcome, error) {
 	reportPath := filepath.Join(deps.ScratchDir, row+"-fix-review.md")
 	fixerReport := filepath.Join(deps.ScratchDir, row+"-fixer-report.md")
 	if _, err := os.Stat(fixerReport); err != nil {
@@ -230,6 +231,7 @@ func runFixReview(deps Deps, gate verifyGate, row, baseline, head, capReason str
 		return fixReviewOutcome{}, fmt.Errorf("landingshed: %s: run the fix review session: %w", row, runErr)
 	}
 
+	keepLandingReport(deps, row, entry, shedrun.LandingReportFixReview, reportPath, nil)
 	outcome := fixReviewOutcome{reportPath: reportPath, session: sessionRef(result.Chair)}
 	defer func() {
 		logger.Info("landingshed: fix review ended", "row", row, "end", string(outcome.end), "range", baseline+".."+head)

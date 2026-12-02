@@ -209,6 +209,50 @@ func TestHistoryReads(t *testing.T) {
 				t.Errorf("FilesUnderDirAtRevision(invalid SHA, pkg) error = %v; want ErrInvalidSHA", err)
 			}
 		}},
+		// TreeEntriesUnderDirAtRevision lists every non-directory entry of the subtree with its kind, sorted.
+		// It includes the symlink and submodule entries the file lists leave out.
+		// An absent directory is empty and a malformed revision is ErrInvalidSHA.
+		{"TreeEntriesUnderDirAtRevision lists every entry with its kind", func(t *testing.T) {
+			kindDir, kindRepo := newRepo(t)
+			if err := os.MkdirAll(filepath.Join(kindDir, "pkg", "sub"), 0o755); err != nil {
+				t.Fatalf("mkdir pkg/sub: %v", err)
+			}
+			writeFile(t, kindDir, "pkg/plain.txt", "plain")
+			writeFile(t, kindDir, "pkg/sub/run.sh", "#!/bin/sh")
+			gitkit.Git(t, kindDir, "add", ".")
+			gitkit.Git(t, kindDir, "update-index", "--chmod=+x", "pkg/sub/run.sh")
+			blob := gitkit.Git(t, kindDir, "hash-object", "-w", "pkg/plain.txt")
+			gitkit.Git(t, kindDir, "update-index", "--add", "--cacheinfo", "120000,"+blob+",pkg/link")
+			gitkit.Git(t, kindDir, "update-index", "--add", "--cacheinfo", "160000,"+shaC+",pkg/module")
+			gitkit.Git(t, kindDir, "commit", "-m", "entries of every kind")
+			shaKinds := requireCurrentSHA(t, kindRepo)
+
+			got, err := kindRepo.TreeEntriesUnderDirAtRevision(shaKinds, "pkg")
+			if err != nil {
+				t.Fatalf("TreeEntriesUnderDirAtRevision(kinds, pkg) error = %v; want nil", err)
+			}
+			want := []gitrepo.TreeEntry{
+				{Path: "link", Kind: gitrepo.TreeEntrySymlink},
+				{Path: "module", Kind: gitrepo.TreeEntrySubmodule},
+				{Path: "plain.txt", Kind: gitrepo.TreeEntryFile},
+				{Path: "sub/run.sh", Kind: gitrepo.TreeEntryExecutable},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("TreeEntriesUnderDirAtRevision(kinds, pkg) = %v; want %v", got, want)
+			}
+
+			got, err = repo.TreeEntriesUnderDirAtRevision(shaB, "pkg")
+			if err != nil {
+				t.Fatalf("TreeEntriesUnderDirAtRevision(B, pkg) error = %v; want nil (absent directory)", err)
+			}
+			if len(got) != 0 {
+				t.Errorf("TreeEntriesUnderDirAtRevision(B, pkg) = %v; want empty (pkg is absent at B)", got)
+			}
+
+			if _, err := repo.TreeEntriesUnderDirAtRevision("not-a-sha!!", "pkg"); !errors.Is(err, gitrepo.ErrInvalidSHA) {
+				t.Errorf("TreeEntriesUnderDirAtRevision(invalid SHA, pkg) error = %v; want ErrInvalidSHA", err)
+			}
+		}},
 		// A commit reached by two branches and a tag is found once;
 		// an absent subject finds nothing.
 		{"CommitsWithSubject finds a commit once however many refs reach it", func(t *testing.T) {

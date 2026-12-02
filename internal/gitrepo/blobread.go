@@ -225,6 +225,79 @@ func (r *Repo) FilesUnderDirAtRevision(rev, dir string) ([]string, error) {
 	})
 }
 
+// TreeEntryKind names what a tree entry stores.
+type TreeEntryKind string
+
+// The kinds of a tree entry.
+const (
+	// TreeEntryFile is a regular file.
+	TreeEntryFile TreeEntryKind = "file"
+	// TreeEntryExecutable is a regular file with the executable bit set.
+	TreeEntryExecutable TreeEntryKind = "executable"
+	// TreeEntrySymlink is a symbolic link.
+	TreeEntrySymlink TreeEntryKind = "symlink"
+	// TreeEntrySubmodule is a submodule (gitlink) entry.
+	TreeEntrySubmodule TreeEntryKind = "submodule"
+)
+
+// TreeEntry is one non-directory entry of a tree: its slash path relative to the directory read, and what it stores.
+type TreeEntry struct {
+	Path string
+	Kind TreeEntryKind
+}
+
+// TreeEntriesUnderDirAtRevision returns every non-directory entry in dir's whole subtree in rev's tree, sorted by path.
+// Symbolic links and submodules are listed with their kind, which FilesUnderDirAtRevision leaves out.
+// dir is slash-separated and repo-relative;
+// "" or "." names the root.
+// An absent directory gives an empty result, not an error.
+// An invalid rev returns ErrInvalidSHA.
+func (r *Repo) TreeEntriesUnderDirAtRevision(rev, dir string) ([]TreeEntry, error) {
+	if !validSHA(rev) {
+		return nil, ErrInvalidSHA
+	}
+
+	return readGoGit(r, func(repo *git.Repository) ([]TreeEntry, error) {
+		tree, err := dirTreeAtRevision(repo, rev, dir)
+		if err != nil || tree == nil {
+			return nil, err
+		}
+
+		var entries []TreeEntry
+		walker := object.NewTreeWalker(tree, true, nil)
+		defer walker.Close()
+		for {
+			name, entry, err := walker.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("gitrepo: walk %s at %s: %w", dir, rev, err)
+			}
+			if kind, ok := treeEntryKindOf(entry.Mode); ok {
+				entries = append(entries, TreeEntry{Path: name, Kind: kind})
+			}
+		}
+		sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
+		return entries, nil
+	})
+}
+
+// treeEntryKindOf maps a tree entry's mode to its kind; a directory has none.
+func treeEntryKindOf(mode filemode.FileMode) (TreeEntryKind, bool) {
+	switch mode {
+	case filemode.Regular, filemode.Deprecated:
+		return TreeEntryFile, true
+	case filemode.Executable:
+		return TreeEntryExecutable, true
+	case filemode.Symlink:
+		return TreeEntrySymlink, true
+	case filemode.Submodule:
+		return TreeEntrySubmodule, true
+	}
+	return "", false
+}
+
 // WriteTreeAtRevision writes every regular and executable file of rev's tree under dest.
 // Each lands at its path below the tree's root.
 // It reads the stored blobs, so the working tree's copies never reach dest.

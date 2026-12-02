@@ -248,6 +248,7 @@ func TestStatusCommitPathspec(t *testing.T) {
 		// wantStop is whether the driver's stop record joins the pathspec.
 		wantStop  bool
 		wantUsage bool
+		wantKept  bool
 		// wantPullRequest is whether the pull request record joins the pathspec.
 		wantPullRequest bool
 	}{
@@ -272,6 +273,13 @@ func TestStatusCommitPathspec(t *testing.T) {
 					t.Fatal(err)
 				}
 			},
+		},
+		{
+			name: "kept file",
+			setup: func(t *testing.T, loc *lymcwd.Location) {
+				writeFile(t, filepath.Join(shedrun.KeptDir(loc), "asks", "asks.json"), "{}\n")
+			},
+			wantKept: true,
 		},
 		{
 			name: "settle records",
@@ -428,6 +436,9 @@ func TestStatusCommitPathspec(t *testing.T) {
 			}
 			if tt.wantUsage {
 				want = append(want, shedrun.UsageDirRel())
+			}
+			if tt.wantKept {
+				want = append(want, shedrun.KeptDirRel())
 			}
 			if tt.wantPullRequest {
 				want = append(want, shedrun.PullRequestRecordRel(location, shedrun.SelfRunID))

@@ -350,30 +350,40 @@ func TestClient_Calls(t *testing.T) {
 			{13, pullrequest.RefusalOther},
 		}
 		for _, tt := range tests {
-			err := client.Merge(ctx, tt.number, "h", true, "t", "m")
+			sha, err := client.Merge(ctx, tt.number, "h", true, "t", "m")
 			var refusal *pullrequest.MergeRefusal
 			if !errors.As(err, &refusal) || refusal.Kind != tt.wantKind || refusal.Message == "" {
 				t.Errorf("Merge(%d) error = %v; want a %q refusal carrying GitHub's message", tt.number, err, tt.wantKind)
 			}
+			if sha != "" {
+				t.Errorf("Merge(%d) sha = %q; want \"\" with a refusal", tt.number, sha)
+			}
 		}
-		if err := client.Merge(ctx, 14, "headsha", false, "the title", "the message"); err != nil {
+		sha, err := client.Merge(ctx, 14, "headsha", false, "the title", "the message")
+		if err != nil {
 			t.Fatalf("Merge(14) error: %v", err)
+		}
+		if sha != "m" {
+			t.Errorf("Merge(14) sha = %q; want %q", sha, "m")
 		}
 		sent := server.last(t)
 		want := map[string]any{"sha": "headsha", "merge_method": "merge", "commit_title": "the title", "commit_message": "the message"}
 		if sent.method != "PUT" || sent.path != pullsPath+"/14/merge" || !reflect.DeepEqual(sent.body, want) {
 			t.Errorf("Merge sent %s %s %v; want PUT %s/14/merge %v", sent.method, sent.path, sent.body, pullsPath, want)
 		}
-		if err := client.Merge(ctx, 14, "headsha", true, "", ""); err != nil {
+		if _, err := client.Merge(ctx, 14, "headsha", true, "", ""); err != nil {
 			t.Fatalf("Merge(14, squash) error: %v", err)
 		}
 		if got := server.last(t).body["merge_method"]; got != "squash" {
 			t.Errorf("squash Merge sent merge_method %v; want squash", got)
 		}
-		err := client.Merge(ctx, 99, "h", false, "t", "m")
+		sha, err = client.Merge(ctx, 99, "h", false, "t", "m")
 		var refusal *pullrequest.MergeRefusal
 		if err == nil || errors.As(err, &refusal) {
 			t.Errorf("Merge(99) error = %v; want a plain wrapped failure, not a refusal", err)
+		}
+		if sha != "" {
+			t.Errorf("Merge(99) sha = %q; want \"\" with a failure", sha)
 		}
 	})
 

@@ -214,7 +214,8 @@ func TestReadSegments_CodeSubdirAndItsArchivedGeneration(t *testing.T) {
 	w := newWorld(t)
 	w.fullRun("new", "tn", 100, nil, nil, mergeFiles(
 		reviewFiles("code", "round-1-review.md", "round-2-review.md"),
-		reviewFiles("code-20261012T101500Z", "round-1-review.md")))
+		reviewFiles("code-20261012T101500Z", "round-1-review.md"),
+		keptFiles()))
 
 	report, err := Compute(w.sources(), Options{})
 	if err != nil {

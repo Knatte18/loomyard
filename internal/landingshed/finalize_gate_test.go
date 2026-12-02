@@ -17,6 +17,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/fabriclayout"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/landingqueue"
+	"github.com/Knatte18/loomyard/internal/lymdirs"
 	"github.com/Knatte18/loomyard/internal/mergeresolve"
 	"github.com/Knatte18/loomyard/internal/modelspec"
 	"github.com/Knatte18/loomyard/internal/parentlock"
@@ -57,6 +58,7 @@ func newFinalizeGateFixture(t *testing.T) *finalizeGateFixture {
 		entry:  1,
 	}
 	deps.Slug = "me"
+	deps.KeptDir = filepath.Join(t.TempDir(), lymdirs.LymDirName, lymdirs.KeptDirName)
 	deps.Config.Fixer = "claude:opus"
 	deps.Config.FixerTimeoutMin = 5
 	deps.Config.FinalizeFixAttempts = 2
@@ -889,6 +891,15 @@ func TestFinalize_GateAndFixer(t *testing.T) {
 		}
 		if ptr.Reroute {
 			t.Error("OutputPointer.Reroute = true; want Finalize never to reroute")
+		}
+		for name, want := range map[string]string{
+			finalizeName + "-e1-fix-review-1.md": rejectedReview,
+			finalizeName + "-e1-fix-review-2.md": approvedReview,
+		} {
+			got, err := os.ReadFile(filepath.Join(fx.deps.KeptDir, lymdirs.KeptLandingFixerDirName, name))
+			if err != nil || string(got) != want {
+				t.Errorf("kept fix review report %s = %q, %v; want %q", name, got, err, want)
+			}
 		}
 	})
 

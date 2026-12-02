@@ -1,4 +1,5 @@
-// Package reportengine computes the read-only reports behind `lym report`: convergence, timing, cost, raddle and replies.
+// Package reportengine computes the read-only reports behind `lym report`.
+// They are convergence, timing, cost, raddle, replies and landed.
 // Compute reports, per finished run and per ISO week:
 // what woke the orch, what stopped and repaired runs, and how the parent branch's landings fared.
 // Every figure comes from records lym already writes, read from git objects.
@@ -187,6 +188,14 @@
 // It counts what this hub's receivers were asked, so an `outbound` post and an `inbound` reply count nothing.
 // A reply whose reply-to names no marked message, and a name that is neither a strand nor a program, count nowhere.
 // Roles come out in name order.
+//
+// # Landed runs
+//
+// ListLanded lists every archive tag that names a run, a run with an index row first, then newest tag first.
+// A tag with no index row whose Finalize ended Done is derived from the landings join; any other is not landed.
+// ExtractLanded writes one run's records into a new or empty directory.
+// They are its decision record, plan, reviews, landing, drift and kept records.
+// It writes through a sibling directory renamed onto the target, creates no symlink or submodule, and writes no ref.
 //
 // # Outputs
 //

@@ -94,6 +94,7 @@ type commitStatusDeps struct {
 // The status file is always included.
 // The settle records and the driver's stop record each join when their file exists.
 // The reviews directory, the durable directory and the usage directory each join when they hold a file.
+// The kept directory joins the same way.
 // The driver records join per directory (drive reports, arbiter, tackler) when each holds a file.
 // The pull request record joins when its file exists.
 // The durable directory is staged whole rather than its friction directory alone:
@@ -127,6 +128,9 @@ func statusCommitPathspec(location *lymcwd.Location, runID string) []string {
 	}
 	if shedrun.HoldsFile(shedrun.UsageDir(location)) {
 		paths = append(paths, shedrun.UsageDirRel())
+	}
+	if shedrun.HoldsFile(shedrun.KeptDir(location)) {
+		paths = append(paths, shedrun.KeptDirRel())
 	}
 	if _, err := os.Stat(shedrun.PullRequestRecord(location, runID)); err == nil {
 		paths = append(paths, shedrun.PullRequestRecordRel(location, runID))

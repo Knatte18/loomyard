@@ -37,6 +37,8 @@ type Answer struct {
 	Status pullrequest.Status
 	// Checks is what RequiredChecks returns.
 	Checks []pullrequest.Check
+	// MergeSHA is the merge commit SHA Merge returns.
+	MergeSHA string
 	// Err is the error every method returns.
 	Err error
 }
@@ -137,9 +139,10 @@ func (a *API) Comment(_ context.Context, number int, body string) error {
 	return a.answer(MethodComment, number, body).Err
 }
 
-// Merge records the call and returns the next scripted error.
-func (a *API) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) error {
-	return a.answer(MethodMerge, number, expectedHead, squash, title, message).Err
+// Merge records the call and answers with the next scripted MergeSHA and error.
+func (a *API) Merge(_ context.Context, number int, expectedHead string, squash bool, title, message string) (string, error) {
+	answer := a.answer(MethodMerge, number, expectedHead, squash, title, message)
+	return answer.MergeSHA, answer.Err
 }
 
 // RequiresPullRequest records the call and answers with the next scripted Found as its verdict.

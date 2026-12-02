@@ -148,3 +148,12 @@ the rule constrains which directory a running process is driven from, which has 
 - `internal/battencli`'s path-derivation tests pin the status and lock paths to prime's anchor,
   so a relocation under the managed worktree fails there.
 - Neither proves the driver's own working directory, which stays a review obligation.
+
+## Archive tags are kept
+
+Rule: No code deletes an `archive/<slug>/*` tag, locally or on origin.
+`CleanupRemoteWarp` pushes the tags origin lacks and deletes none;
+`lym report landed` reads them.
+
+Held by review alone; no test enforces it.
+The code review reads each diff for a deletion of an `archive/` tag.

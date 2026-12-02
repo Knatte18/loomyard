@@ -1389,7 +1389,8 @@ func TestConfigTemplate_ImplementerDefaultsToWebsterAndAcceptsALocalValue(t *tes
 }
 
 // TestPathsOutsideRunRecords pins what PathsOutsideRunRecords drops:
-// every path under the run directory, the loom durable directory or the reviews directory.
+// every path under the run directory, the loom durable directory, the reviews directory or the kept directory.
+// A kept file's temp name is dropped too.
 // It keeps a code path and a path that only shares a records directory's name as a prefix.
 // Every file of a raddle run is kept too, since none of those directories holds it.
 func TestPathsOutsideRunRecords(t *testing.T) {
@@ -1410,6 +1411,8 @@ func TestPathsOutsideRunRecords(t *testing.T) {
 		filepath.Join(runDir, "status.json"),
 		filepath.Join(LoomDurableDir(l), "friction", "note.md"),
 		filepath.Join(LoomReviewsDir(l), "round.yaml"),
+		filepath.Join(shedrun.KeptDir(l), lymdirs.KeptAsksDirName, "asks.json"),
+		filepath.Join(shedrun.KeptDir(l), lymdirs.KeptAsksDirName, ".tmp-1"),
 		codePath,
 		prefixOnly,
 	}, raddlePaths...))

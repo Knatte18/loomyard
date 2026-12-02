@@ -1,5 +1,5 @@
 // parenttips_integration_test.go proves the code-side reads a parent merge needs:
-// ReadParentTips, ChangedPaths and HoldsWork.
+// ReadParentTips, ChangedPaths, HoldsWork and FindLanding.
 // It also covers FastForwardPair's fast-forward-only move.
 // It reuses buildReconcileFixture from pull_integration_test.go.
 
@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Knatte18/loomyard/internal/fabriccore"
 	"github.com/Knatte18/loomyard/internal/fabricengine"
@@ -517,6 +518,96 @@ func TestHoldsWork(t *testing.T) {
 	clashTip := gitkit.CommitFile(t, warpPath, "feature.txt", "clash", "clash work")
 	gitkit.Git(t, warpPath, "checkout", "main")
 	check("conflicting source", "main", clashTip, false)
+}
+
+// TestFindLanding covers the landing commit of a task merged with a merge commit and of one squashed.
+// Each has a commit on top.
+// It also covers a task that adds no net change and a task never merged.
+// It also reads the merge commit's time.
+func TestFindLanding(t *testing.T) {
+	tiergate.Require(t, 1)
+	t.Parallel()
+
+	// step is one git command, or the commit of one file when file is set.
+	type step struct {
+		args []string
+		file string
+	}
+	branch := step{args: []string{"checkout", "-b", "feature"}}
+	onMain := step{args: []string{"checkout", "main"}}
+	featureWork := step{file: "feature.txt"}
+	otherWork := step{file: "other.txt"}
+	tests := []struct {
+		name  string
+		steps []step
+		// wantRev names the commit the landing search should answer once the steps ran, empty when it finds none.
+		wantRev  string
+		wantNone string
+	}{
+		{
+			name:    "MergeCommitWithACommitOnTop",
+			steps:   []step{branch, featureWork, onMain, {args: []string{"merge", "--no-ff", "-m", "merge feature", "feature"}}, otherWork},
+			wantRev: "HEAD~1",
+		},
+		{
+			name: "SquashCommitWithACommitOnTop",
+			steps: []step{branch, featureWork, onMain, {args: []string{"merge", "--squash", "feature"}},
+				{args: []string{"commit", "-m", "squash feature"}}, otherWork},
+			wantRev: "HEAD~1",
+		},
+		{
+			name:     "TaskWhoseCommitsRevertThemselves",
+			steps:    []step{branch, featureWork, {args: []string{"revert", "--no-edit", "HEAD"}}, onMain},
+			wantNone: fabricengine.LandingNoNetChange,
+		},
+		{
+			name:     "TaskNeverMerged",
+			steps:    []step{branch, featureWork, onMain, otherWork},
+			wantNone: fabricengine.LandingNotFound,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, warpPath, _, _, _, _ := buildReconcileFixture(t, t.TempDir(), 1)
+			for _, s := range tt.steps {
+				if s.file != "" {
+					gitkit.CommitFile(t, warpPath, s.file, s.file, "add "+s.file)
+				} else {
+					gitkit.Git(t, warpPath, s.args...)
+				}
+			}
+			rev := func(name string) string {
+				if name == "" {
+					return ""
+				}
+				return gitkit.RevParse(t, warpPath, name)
+			}
+			keptTip, wantCommit := rev("feature"), rev(tt.wantRev)
+
+			got, err := f.FindLanding("main", keptTip)
+			if err != nil {
+				t.Fatalf("FindLanding() error = %v", err)
+			}
+			if got.Commit != wantCommit || got.None != tt.wantNone {
+				t.Errorf("FindLanding() = %+v; want commit %q and reason %q", got, wantCommit, tt.wantNone)
+			}
+			if wantCommit == "" {
+				return
+			}
+			wantTime, err := time.Parse(time.RFC3339, gitkit.Git(t, warpPath, "show", "-s", "--format=%cI", wantCommit))
+			if err != nil {
+				t.Fatalf("parse the committer time git prints: %v", err)
+			}
+			gotTime, err := f.CommitTime(wantCommit)
+			if err != nil {
+				t.Fatalf("CommitTime() error = %v", err)
+			}
+			if !gotTime.Equal(wantTime) || gotTime.Location() != time.UTC {
+				t.Errorf("CommitTime(%s) = %v; want %v in UTC", wantCommit, gotTime, wantTime.UTC())
+			}
+		})
+	}
 }
 
 // TestFastForwardPair_MovesBehindPairToUpstream asserts that the code side lands on the upstream tip.

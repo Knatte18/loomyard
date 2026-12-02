@@ -5,6 +5,7 @@
 //   - `lym report cost [--since <date>] [--format json|markdown]`, the cost report.
 //   - `lym report raddle [--format json|markdown]`, the predicted-against-actual cost of each filed Sketch.
 //   - `lym report replies`, the count of creel's expected replies.
+//   - `lym report landed [--slug <slug>] [--tag <tag>] [--extract <dir>]`, the archived runs and one run's kept records.
 //
 // Each verb validates its flags, resolves the prime's geometry and hands it to internal/reportengine.
 // The engine does the computing, and its package documentation describes every figure.

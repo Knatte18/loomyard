@@ -32,6 +32,8 @@ var allowedImports = []string{
 	"github.com/Knatte18/loomyard/internal/agentname",
 	"github.com/Knatte18/loomyard/internal/raddleparser",
 	"github.com/Knatte18/loomyard/internal/landingwait",
+	"github.com/Knatte18/loomyard/internal/planparser",
+	"github.com/Knatte18/loomyard/internal/driftengine",
 	"gopkg.in/yaml.v3",
 }
 

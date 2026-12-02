@@ -16,6 +16,7 @@ import (
 	"github.com/Knatte18/loomyard/internal/parentlock"
 	"github.com/Knatte18/loomyard/internal/pullrequest"
 	"github.com/Knatte18/loomyard/internal/shedengine"
+	"github.com/Knatte18/loomyard/internal/shedrun"
 	"github.com/Knatte18/loomyard/internal/verifytree"
 )
 
@@ -84,6 +85,11 @@ type Deps struct {
 	// RecordsDir is the told absolute tracked directory that holds the fixer attempt records and the landing wait record.
 	// The run's transition commit stages it, so a spent count and a landing wait reach the pair's records.
 	RecordsDir string
+	// KeptDir is the told absolute kept directory, which the run's status commit stages.
+	// The landing fixer's and the fix review's reports are copied into it.
+	//
+	// Empty means no copy is kept.
+	KeptDir string
 
 	// PushSkipped is the told decision to push nothing, so a landing records no pending push.
 	PushSkipped bool
@@ -316,6 +322,19 @@ type Deps struct {
 	// It only logs a failure; nil records nothing.
 	// A finalize step that read no such parent head in its process, as one resumed past the merge, does not call it.
 	RecordLandedSize func(from, to string) error
+
+	// FindLanding finds the commit that landed the run on the parent branch from keptTip, the last commit of the task.
+	// It reads the task pair's code repository and writes nothing.
+	// Nil keeps no landing commit for a landing the finalize step did not make itself.
+	FindLanding func(keptTip string) (fabricengine.LandingSearch, error)
+	// CommitTime returns the committer time of the commit sha, which the index row holds as the landing time.
+	// Nil writes no index row.
+	CommitTime func(sha string) (time.Time, error)
+	// IndexRowBase returns the index row with the fields the finalize step does not know:
+	// the board handle and title, the recipe, the drift verdict and the kept records.
+	// Every source is durable, so a resumed landing answers the same.
+	// Nil writes no index row.
+	IndexRowBase func() (shedrun.IndexRow, error)
 
 	// ConfigChanges returns the task's changes to its own per-worktree config files since its fork point.
 	// The finalize step calls it before its own first merge of the parent into the task, for the changes and their base.

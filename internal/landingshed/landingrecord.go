@@ -1,0 +1,196 @@
+// landingrecord.go keeps Finalize's landing record and index row in the run's kept directory.
+// The record holds the task tip kept before each merge-in and the commit that landed the run;
+// the row summarises a landed run and is written once the landing commit is final.
+
+package landingshed
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/Knatte18/loomyard/internal/pullrequest"
+	"github.com/Knatte18/loomyard/internal/shedrun"
+)
+
+// keptRecordFailure ends the call as a failed stop for a landing record or index row that could not be kept.
+// Every field of both comes from durable records, so the resumed landing writes the same.
+func (fz *Finalize) keptRecordFailure(ctx context.Context, what string, err error) *ending {
+	return fail(ctx, finalizeName, fmt.Errorf("landingshed: %s: %s: %w; way forward: run `lym loom resume`, which writes it again from the run's durable records", finalizeName, what, err))
+}
+
+// parentHoldsCommit reports whether commit is the parent branch's head or one of its ancestors.
+// An empty commit and a nil Deps.IsAncestor are held by nothing.
+func (fz *Finalize) parentHoldsCommit(commit string) (bool, error) {
+	if commit == "" || fz.deps.IsAncestor == nil {
+		return false, nil
+	}
+	return fz.deps.IsAncestor(commit, "refs/heads/"+fz.deps.ParentBranch)
+}
+
+// keepTaskTip writes the task branch's tip into the landing record as its kept tip, before a merge-in.
+// earlier is the merge record the last merge-in wrote.
+// A record with no kept tip always takes the tip.
+// A record that holds one keeps it when the task's tip is the commit the last merge-in left.
+// It also keeps it when the tip is an ancestor of the parent branch.
+// That is the case after a merge-in that fast-forwarded onto a hand merge.
+// So a commit made after a merge-in moves the kept tip, and a repeated merge-in never does.
+// With no kept directory told it keeps nothing.
+func (fz *Finalize) keepTaskTip(earlier MergeRecord) error {
+	if fz.deps.KeptDir == "" {
+		return nil
+	}
+	head, err := fz.deps.TaskHead()
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+	}
+	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	if rec.KeptTip != "" {
+		stands := (earlier.MergeCommit != "" && head == earlier.MergeCommit) || (earlier.UpToDate && head == earlier.TaskHead)
+		if !stands {
+			if stands, err = fz.parentHoldsCommit(head); err != nil {
+				return fmt.Errorf("landingshed: %s: test whether the parent holds the task tip: %w", finalizeName, err)
+			}
+		}
+		if stands {
+			return nil
+		}
+	}
+	rec.KeptTip = head
+	if err := shedrun.WriteLandingRecord(fz.deps.KeptDir, rec); err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	return nil
+}
+
+// settleLanding settles the landing record's landing commit.
+// made is a commit Finalize knows landed the run, empty when it knows none.
+// A non-empty made becomes the landing commit.
+// With none, a landing commit the parent holds is kept, and otherwise the commit is found from the kept tip,
+// or the task's tip when the record holds no kept tip.
+// A commit that search finds none of records why it has none.
+// With no kept directory or no search told it settles nothing for an empty made.
+func (fz *Finalize) settleLanding(made string) error {
+	if fz.deps.KeptDir == "" {
+		return nil
+	}
+	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	if made != "" {
+		rec.LandingCommit, rec.NoLanding = made, ""
+		return fz.writeLandingRecord(rec)
+	}
+	held, err := fz.parentHoldsCommit(rec.LandingCommit)
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: test whether the parent holds the recorded landing commit: %w", finalizeName, err)
+	}
+	if held || fz.deps.FindLanding == nil {
+		return nil
+	}
+	tip := rec.KeptTip
+	if tip == "" {
+		if tip, err = fz.deps.TaskHead(); err != nil {
+			return fmt.Errorf("landingshed: %s: read the task head: %w", finalizeName, err)
+		}
+	}
+	search, err := fz.deps.FindLanding(tip)
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: find the landing commit: %w", finalizeName, err)
+	}
+	rec.LandingCommit, rec.NoLanding = search.Commit, search.None
+	return fz.writeLandingRecord(rec)
+}
+
+// writeLandingRecord writes rec as the run's landing record.
+func (fz *Finalize) writeLandingRecord(rec shedrun.LandingRecord) error {
+	if err := shedrun.WriteLandingRecord(fz.deps.KeptDir, rec); err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	return nil
+}
+
+// ownCommitToSettle returns the commit a landing of a run the parent already holds settles as its landing commit.
+// It is commit when commit is the run's own and the landing record names no landing commit the parent holds.
+// It is empty otherwise.
+func (fz *Finalize) ownCommitToSettle(commit string, own bool) (string, error) {
+	if !own || fz.deps.KeptDir == "" {
+		return "", nil
+	}
+	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	held, err := fz.parentHoldsCommit(rec.LandingCommit)
+	if err != nil {
+		return "", fmt.Errorf("landingshed: %s: test whether the parent holds the recorded landing commit: %w", finalizeName, err)
+	}
+	if held {
+		return "", nil
+	}
+	return commit, nil
+}
+
+// writeIndexRow writes the run's index row into the kept directory.
+// The row takes the facts Finalize does not know from Deps.IndexRowBase.
+// It takes the slug and parent branch from Deps.
+// It takes the landing commit and its committer time, or why there is none, from the landing record.
+// It takes the pull request's URL from the run's pull request record, or the beam's record when it holds none.
+// It writes nothing with no kept directory, no base or no commit time told.
+func (fz *Finalize) writeIndexRow() error {
+	if fz.deps.KeptDir == "" || fz.deps.IndexRowBase == nil || fz.deps.CommitTime == nil {
+		return nil
+	}
+	row, err := fz.deps.IndexRowBase()
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: read the index row's base: %w", finalizeName, err)
+	}
+	row.Slug, row.ParentBranch = fz.deps.Slug, fz.deps.ParentBranch
+	rec, _, err := shedrun.ReadLandingRecord(fz.deps.KeptDir)
+	if err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	if rec.LandingCommit != "" {
+		committed, err := fz.deps.CommitTime(rec.LandingCommit)
+		if err != nil {
+			return fmt.Errorf("landingshed: %s: read the time of landing commit %s: %w", finalizeName, rec.LandingCommit, err)
+		}
+		row.LandingCommit, row.LandingTime = rec.LandingCommit, committed.UTC().Format(time.RFC3339)
+	} else {
+		row.NoLanding = rec.NoLanding
+	}
+	if row.PullRequestURL, err = fz.pullRequestURL(); err != nil {
+		return fmt.Errorf("landingshed: %s: read the pull request's URL: %w", finalizeName, err)
+	}
+	if err := shedrun.WriteIndexRow(fz.deps.KeptDir, row); err != nil {
+		return fmt.Errorf("landingshed: %s: %w", finalizeName, err)
+	}
+	return nil
+}
+
+// pullRequestURL returns the URL of the run's pull request, empty when it has none.
+// The run's own pull request record is read first, and the beam's landing record after it.
+func (fz *Finalize) pullRequestURL() (string, error) {
+	pr := fz.deps.PullRequest
+	if pr.RecordPath != "" {
+		rec, found, err := pullrequest.ReadRecord(pr.RecordPath, pr.RecordLockPath)
+		if err != nil {
+			return "", err
+		}
+		if found && rec.URL != "" {
+			return rec.URL, nil
+		}
+	}
+	if pr.BeamRecord == nil {
+		return "", nil
+	}
+	beam, recorded, err := pr.BeamRecord()
+	if err != nil || !recorded {
+		return "", err
+	}
+	return beam.URL, nil
+}

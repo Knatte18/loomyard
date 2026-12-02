@@ -49,7 +49,9 @@
 // # Parent-review asks
 //
 // RunOpts.ParentAsk names the round's ask to its parent orch.
-// Asks live in a never-tracked record that ParentReviewFilesOf locates.
+// Asks live in a machine-local record that ParentReviewFilesOf locates.
+// Every write also mirrors the record and each report under the kept directory (ParentReviewFiles.Kept),
+// and a read or write that finds no live record seeds it from that mirror.
 // An ask moves only from pending-post to open and from either to an end state:
 // done, timeout, no-parent, undelivered or not-sent.
 // An ended ask may be cleared (ClearParentAsk): a cleared ask answers nothing, and the seat that made it asks again.

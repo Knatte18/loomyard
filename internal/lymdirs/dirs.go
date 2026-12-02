@@ -134,6 +134,17 @@ const ReviewSnapshotDirName = "review-snapshot"
 // It holds one file per agent session, plus the run's identity and its landed diff size.
 const UsageDirName = "usage"
 
+// KeptDirName is the directory under a worktree's `_lym` that holds the run's kept records:
+// the asks copies, the landing fixer reports, the landing record and the index row.
+// It sits outside the reviews root, so no review walk reads it as a segment.
+const KeptDirName = "kept"
+
+// KeptAsksDirName is the directory under the kept directory that holds the copies of the parent asks.
+const KeptAsksDirName = "asks"
+
+// KeptLandingFixerDirName is the directory under the kept directory that holds the landing fixer and fix review reports.
+const KeptLandingFixerDirName = "landing-fixer"
+
 // RaddleDirName is the directory under a worktree's `_lym` that holds a raddle run's files:
 // the proposals, the approval, the run's state, the staged store and the part records.
 // internal/lymdirs is the only place `raddle` is named under `_lym`.
