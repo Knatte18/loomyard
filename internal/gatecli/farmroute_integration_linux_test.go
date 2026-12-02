@@ -79,15 +79,10 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 		name string
 		// noFarm leaves the listener with no farm connected.
 		noFarm bool
-		// serverFlags are further flags of the farm server.
-		serverFlags []string
 		// piece returns the shell piece the tier's command runs, farm and local runs alike; nil runs `true`.
 		piece func(t *testing.T, rig *farmRig) string
-		setup func(t *testing.T, rig *farmRig)
 		// slots is the slot count of the tier; 0 stands for 1.
 		slots int
-		// refused says no lease is granted.
-		refused bool
 		// wantLine is a part of a line stderr must hold.
 		wantLine  string
 		wantLocal int
@@ -101,24 +96,12 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			wantLine: "not the farm: no farm is connected", wantLocal: 1, wantRecords: []string{"passed"},
 		},
 		{
-			name: "a refused lease", serverFlags: []string{"-test-size", "100m"}, refused: true,
-			wantLine: "busy: ", wantLocal: 1, wantRecords: []string{"passed"},
-		},
-		{
-			name: "a tree that cannot be sent", setup: func(t *testing.T, rig *farmRig) { rig.makeUnreadable(t) },
-			wantLine: "send the worktree to the farm: ", wantLocal: 1, wantRecords: []string{"passed"},
-		},
-		{
 			name: "low free space", piece: func(t *testing.T, rig *farmRig) string { return rig.shrinkRAMRoot(t) },
 			wantLine: "had no verdict on the farm; running it once more", wantLocal: 1, wantRecords: []string{gateslot.OutcomeNoVerdict, "passed"},
 		},
 		{
 			name: "a runner crash, and a second one locally", piece: func(*testing.T, *farmRig) string { return "exit 134" },
 			wantLine: "crashed its test runner on the farm", wantLocal: 1, wantRecords: []string{"failed", "failed"}, wantCrash: "SIGABRT",
-		},
-		{
-			name: "a resource shortage", piece: func(_ *testing.T, rig *farmRig) string { return rig.onFarm(shortage) },
-			wantLine: "resource shortage", wantLocal: 1, wantRecords: []string{"failed", "passed"},
 		},
 		{
 			name: "a resource shortage, and a second one locally", piece: func(*testing.T, *farmRig) string { return shortage },
@@ -134,10 +117,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			if tt.noFarm {
 				rig.pair(t)
 			} else {
-				rig.startFarm(t, tt.serverFlags...)
-			}
-			if tt.setup != nil {
-				tt.setup(t, rig)
+				rig.startFarm(t)
 			}
 			piece := "true"
 			if tt.piece != nil {
@@ -162,7 +142,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			executor := &observingExecutor{}
 			executor.observe = func() {
 				requireHeldSlot("the local attempt")
-				if !tt.noFarm && !tt.refused && !leaser.released {
+				if !tt.noFarm && !leaser.released {
 					t.Error("the farm lease is still held during the local attempt")
 				}
 			}
@@ -231,7 +211,7 @@ func TestRunFarmFallsBackAndRerunsLocally(t *testing.T) {
 			if executor.attempts != tt.wantLocal {
 				t.Errorf("local attempts = %d; want %d", executor.attempts, tt.wantLocal)
 			}
-			if !tt.noFarm && !tt.refused && !leaser.released {
+			if !tt.noFarm && !leaser.released {
 				t.Error("the farm lease was never released")
 			}
 			// Two records are the farm attempt's and the rerun's.

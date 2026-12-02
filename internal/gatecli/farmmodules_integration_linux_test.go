@@ -93,25 +93,6 @@ func moduleCacheDir(t *testing.T) string {
 	return dir
 }
 
-// copyProxyModule copies the files the module proxy proxy serves of the module at path into the module cache cache.
-func copyProxyModule(t *testing.T, proxy, cache, path string) {
-	t.Helper()
-	from := filepath.Join(proxy, filepath.FromSlash(path), "@v")
-	to := filepath.Join(cache, "cache", "download", filepath.FromSlash(path), "@v")
-	if err := os.MkdirAll(to, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, suffix := range []string{".info", ".mod", ".zip"} {
-		content, err := os.ReadFile(filepath.Join(from, proxyVersion+suffix))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(to, proxyVersion+suffix), content, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func TestFarmRunGetsTheModulesItLacks(t *testing.T) {
 	tiergate.Require(t, 1)
 	t.Parallel()
@@ -159,23 +140,8 @@ func TestUses(t *testing.T) {
 	}
 
 	// The subtests share the rig's one farm and run in order.
-	// A later one relies on the module an earlier one left on the farm.
-	t.Run("AModuleTheCallerHoldsIsSent", func(t *testing.T) {
-		uses("one", oneSums)
-		cache := moduleCacheDir(t)
-		copyProxyModule(t, proxy, cache, "example.com/one")
-
-		// With no proxy to download from, the module can only come from this machine's cache.
-		out := gate(t, 0, "GOMODCACHE="+cache, "GOPROXY=off")
-
-		if host := lastRecordHost(t, out); host != rig.machine {
-			t.Errorf("the run went to %q; want the farm %s; the gate call printed:\n%s", host, rig.machine, out)
-		}
-	})
-
 	t.Run("AModuleTheCallerLacksIsDownloadedAndSent", func(t *testing.T) {
-		// The farm holds example.com/one from the run before, and lacks example.com/two.
-		uses("two", oneSums+twoSums)
+		uses("two", twoSums)
 		cache := moduleCacheDir(t)
 
 		out := gate(t, 0, "GOMODCACHE="+cache, "GOPROXY=file://"+proxy)

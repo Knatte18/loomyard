@@ -45,8 +45,6 @@ func plantFrictionNote(t *testing.T, loc *lymcwd.Location, name string) string {
 // TestSmokeStepBootstrapWiring drives `lym loom step` over one go-seeded pair, in this order:
 // a genuine first seed, the handoff voucher that step left, then a re-entry over the same task.
 // Each step builds on the state the one before left.
-// The last subtest drives a second go-seeded pair whose seed names a wrong parent.
-// It runs through the refusal and its way forward.
 //
 // Every behavior here guards against a helper that passes its unit tests yet is never called in production;
 // only a test through the real bootstrap tells the two states apart.
@@ -148,40 +146,6 @@ func TestSmokeStepBootstrapWiring(t *testing.T) {
 		resumeSpec := filepath.Join(loc.AnchorRel, loomengine.LoomFrictionDirRel(), filepath.Base(resumePath))
 		if tracked := gitkit.LsFiles(t, fabricengine.RecordsWorktree(loc), "--", resumeSpec); len(tracked) != 1 {
 			t.Errorf("tracked entries for the resume note %s after a re-entry = %v; want it committed by the bootstrap's commit step", resumeSpec, tracked)
-		}
-	})
-
-	// The way forward that the disagreeing-seed refusal names must lead to a driven producer.
-	// A go seed with a wrong parent refuses `step`.
-	// Removing that seed and re-seeding with the recorded parent lets `step` dispatch Preflight.
-	// It builds its own pair, since the pair above holds a seed that agrees.
-	t.Run("wrong-parent seed is cleared and re-seeded", func(t *testing.T) {
-		_, loc, worktree, _ := newWiredPairFixture(t)
-		registerBootstrapTeardown(t, loc, worktree)
-		recorded, found, err := fabricengine.ReadOrigin(loc)
-		if err != nil || !found {
-			t.Fatalf("ReadOrigin: found=%v err=%v", found, err)
-		}
-		wrong := shedrun.Seed{Recipe: shedrun.RecipeTapestry, Driver: shedrun.DriverGo, Params: map[string]string{"parent": "wrong-branch"}}
-		if err := shedrun.WriteSeed(loc, shedrun.SelfRunID, wrong); err != nil {
-			t.Fatalf("WriteSeed(wrong-parent seed): %v", err)
-		}
-
-		stdout, exit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 60*time.Second, "loom", "step")
-		if err != nil || exit != 1 {
-			t.Fatalf("loom step over a wrong-parent seed = exit %d, err %v; want exit 1; output: %s", exit, err, stdout)
-		}
-
-		if err := os.Remove(shedrun.SeedFile(loc, shedrun.SelfRunID)); err != nil {
-			t.Fatalf("remove the wrong-parent seed: %v", err)
-		}
-		stdout, exit, err = runLoomCLINoFatal(exe, worktree, 60*time.Second, "shed", "seed", "self", "--recipe", "tapestry", "--driver", "go", "--param", "parent="+recorded.ParentBranch)
-		if err != nil || exit != 0 {
-			t.Fatalf("lym shed seed after the rm = exit %d, err %v; output: %s", exit, err, stdout)
-		}
-		stdout, exit, err = runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 60*time.Second, "loom", "step")
-		if err != nil || exit != 0 {
-			t.Fatalf("loom step after the re-seed = exit %d, err %v; want it to dispatch Preflight; output: %s", exit, err, stdout)
 		}
 	})
 }

@@ -6,7 +6,7 @@
 // The call sits after c.reed.Up() and the strand branch that follows it, and both must succeed first.
 // Those calls run on a concrete *reedengine.Engine, which cannot work without a live tmux server,
 // so no offline test in this package can reach the call site through the real RunE.
-// The smoke tier (internal/loomcli/smoke_starttail_test.go) asserts it against a real session instead.
+// The smoke tier's bootstrap lifecycle test asserts it against a real session instead.
 
 package loomcli
 

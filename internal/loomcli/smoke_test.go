@@ -27,7 +27,6 @@
 package loomcli
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -349,137 +348,6 @@ func countStrands(t *testing.T, eng *reedengine.Engine, accept func(strandName s
 	return count
 }
 
-// TestSmokeRunStandalone drives the standalone run verb over one bootstrapped pair, in this order:
-// the verb advancing the machine from an existing seed, then the same verb failing on a poisoned status file.
-// The second step builds on the status file the first leaves behind.
-func TestSmokeRunStandalone(t *testing.T) {
-	tiergate.Require(t, 2)
-	tmuxBinaryPath(t)
-	t.Parallel()
-	exe := lymbin.Build(t)
-	_, loc, worktree, _ := newWiredPairFixture(t)
-	// "tapestry run" calls reed.Up() before the phase machine runs, so the second step brings a real tmux
-	// server up even though it never reaches a producer.
-	registerBootstrapTeardown(t, loc, worktree)
-	seedGoDriverRun(t, loc)
-
-	// The run verb, standalone with no tmux at all, advances the machine.
-	// It runs on a pair that the fixture seeded by running the bootstrap once and then killing the driver;
-	// the advance is recorded in the status file.
-	t.Run("advances the machine from an existing seed", func(t *testing.T) {
-		stdout, _, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
-		if err != nil {
-			t.Fatalf("bootstrap: %v; output: %s", err, stdout)
-		}
-
-		// Establish which row the driver is killed on before killing it.
-		// Every assertion below is about the follow-up drive re-entering that same row.
-		// A driver killed at an arbitrary moment lands on whichever row it reached.
-		// waitForCurrentProducer waits for that row first.
-		waitForCurrentProducer(t, loc, "Discussion-Write", 30*time.Second)
-
-		killGoDriver(worktree)
-		waitRunLockFree(t, loc, 20*time.Second)
-
-		before, foundBefore, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
-		if err != nil || !foundBefore {
-			t.Fatalf("read status file before standalone drive: found=%v err=%v", foundBefore, err)
-		}
-		if before.State != shedengine.StateRunning {
-			t.Fatalf("status state before standalone drive = %q; want %q -- the killed driver must have left its row in flight", before.State, shedengine.StateRunning)
-		}
-		if before.CurrentProducer != "Discussion-Write" {
-			t.Fatalf("current_producer before standalone drive = %q; want %q -- the kill landed on a different row than the one waited for, so the attribution assertions below would be racing rather than testing", before.CurrentProducer, "Discussion-Write")
-		}
-
-		// The timeout is generous and the exit code is not asserted.
-		// This case is about the verb advancing the machine standalone.
-		// In a fixture with no provider, the row it advances into ends in a launch failure.
-		// That non-zero exit says the driver did its job and the absent agent did not.
-		// Asserting exit 0 would make the test depend on a real provider session completing.
-		//
-		// The durable assertion is the status file's own state/error transition, not history length.
-		// A producer call that returns an error reaches no verdict.
-		// shedengine's appendHistory records no history entry for it.
-		// The failure is carried by current_producer, state, and error instead.
-		// TestRun_ProducerError in internal/shedengine/run_routing_test.go covers this case.
-		driveOut, driveCode, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 3*time.Minute, "loom", "run")
-		if err != nil {
-			t.Fatalf("tapestry run: %v; output: %s", err, driveOut)
-		}
-		t.Logf("tapestry run exited %d: %s", driveCode, strings.TrimSpace(driveOut))
-
-		after, foundAfter, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
-		if err != nil || !foundAfter {
-			t.Fatalf("read status file after standalone drive: found=%v err=%v", foundAfter, err)
-		}
-		if after.State != shedengine.StateFailed {
-			t.Errorf("status state after standalone drive = %q; want %q -- the machine must advance from running to a durably recorded failure", after.State, shedengine.StateFailed)
-		}
-		if after.Error == "" {
-			t.Errorf("status error after standalone drive is empty; want the shuttle failure's own text recorded")
-		}
-		if after.CurrentProducer != before.CurrentProducer {
-			t.Errorf("current_producer changed from %q to %q; want it unchanged -- the failure is attributed to the same row, not routed onward", before.CurrentProducer, after.CurrentProducer)
-		}
-		if len(after.History) != len(before.History) {
-			t.Errorf("history length changed from %d to %d; want unchanged -- a producer call that reached no verdict records no history entry", len(before.History), len(after.History))
-		}
-	})
-
-	// A driver rigged to fail before its first persist leaves a non-empty driver log naming the failure.
-	// See poisonStatusFile's doc comment for the rig:
-	// an unrecognised state that decodes, but that Shed.Run's own read gate refuses.
-	// The run fails before the loop calls a producer, so before any persist can happen.
-	t.Run("failure before the first persist leaves a non-empty driver log", func(t *testing.T) {
-		poisonStatusFile(t, loc)
-		poisonedBytes, err := os.ReadFile(shedrun.StatusFile(loc, shedrun.SelfRunID))
-		if err != nil {
-			t.Fatalf("read poisoned status file: %v", err)
-		}
-
-		logPath := filepath.Join(t.TempDir(), "driver.log")
-		logFile, err := os.Create(logPath)
-		if err != nil {
-			t.Fatalf("create driver log: %v", err)
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, exe, "loom", "run")
-		cmd.Dir = worktree
-		cmd.Stdout = logFile
-		cmd.Stderr = logFile
-		runErr := cmd.Run()
-		_ = logFile.Close()
-		if ctx.Err() == context.DeadlineExceeded {
-			t.Fatalf("tapestry run against a poisoned status file timed out")
-		}
-		if runErr == nil {
-			t.Fatalf("tapestry run against a poisoned status file succeeded; want a failure before any persist")
-		}
-
-		content, err := os.ReadFile(logPath)
-		if err != nil {
-			t.Fatalf("read driver log: %v", err)
-		}
-		if strings.TrimSpace(string(content)) == "" {
-			t.Fatalf("driver log is empty; want it to name the failure")
-		}
-		if !strings.Contains(strings.ToLower(string(content)), "invalid state") {
-			t.Errorf("driver log = %q; want it to name the invalid state", content)
-		}
-
-		after, err := os.ReadFile(shedrun.StatusFile(loc, shedrun.SelfRunID))
-		if err != nil {
-			t.Fatalf("read status file after the failed drive: %v", err)
-		}
-		if string(after) != string(poisonedBytes) {
-			t.Errorf("status file changed after the failed drive; want it untouched -- a persist must never have happened")
-		}
-	})
-}
-
 // recordsPathspecStatus returns dir's `git status --porcelain` output scoped to relPath, empty when
 // relPath is fully committed and unchanged.
 func recordsPathspecStatus(t *testing.T, dir, relPath string) string {
@@ -599,13 +467,17 @@ func TestSmokeBootstrapLifecycle(t *testing.T) {
 	})
 
 	// The bootstrap in a real wired hub brings the tmux session up.
-	// It leaves exactly one status strand under its fixed name, a live detached driver process, and the status file seeded.
+	// It leaves exactly one status strand under its fixed name and a live detached driver process.
+	// It also leaves the status file seeded and the hub's watchdog daemon running, which every start spawns.
 	// This step asserts on what the concurrent bootstraps above left, not on an overall envelope.
 	// A fast-finishing driver can make the handshake itself report a refusal even though every assertion here succeeds.
-	t.Run("bootstrap leaves one status strand, a driver and a seeded status file", func(t *testing.T) {
+	t.Run("bootstrap leaves one status strand, a driver, a watchdog and a seeded status file", func(t *testing.T) {
 		eng := probeReedEngine(t, loc)
 		if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
 			t.Errorf("status strands named %q = %d; want exactly 1", statusStrandDisplayName, count)
+		}
+		if pids := findWatchdogPIDs(loc.HubPath); len(pids) == 0 {
+			t.Errorf("no watchdog daemon found for hub %s after start; want the watchdog spawn to fire on every start", loc.HubPath)
 		}
 
 		if pids := findDriverPIDs(worktree); len(pids) == 0 {
@@ -750,6 +622,15 @@ func TestSmokeBootstrapLifecycle(t *testing.T) {
 		driverLog := readDriverLogContaining(loc, "invalid state")
 		if !strings.Contains(strings.ToLower(string(driverLog)), "invalid state") {
 			t.Errorf("driver log = %q; want it to name the poisoned status file's invalid state -- the reason the run halted must survive in the log even though the bootstrap proceeded", driverLog)
+		}
+
+		// A refused read gate must never persist over the run's status record.
+		poisoned, found, err := state.ReadJSON[shedengine.Status](shedrun.StatusFile(loc, shedrun.SelfRunID), shedrun.StatusLock(loc, shedrun.SelfRunID))
+		if err != nil {
+			t.Fatalf("read status file after the refused run: %v", err)
+		}
+		if !found || poisoned.State != "poisoned" {
+			t.Errorf("status file after the refused run = %+v (found %v); want it left in the poisoned state", poisoned, found)
 		}
 
 		fl, free, err := lock.TryAcquireWriteLock(loomengine.LoomBootstrapLock(loc))

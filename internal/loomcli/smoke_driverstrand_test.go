@@ -6,8 +6,10 @@
 // a do-not-spawn verdict leaves reed holding one strand rather than two,
 // and a dead pane's corpse is removed before a relaunch rather than left beside a second, live one.
 // Reed's own add has no upsert semantics to reconcile either case for us.
-// The same session also pins that an llm-seeded start leaves exactly one status strand beside its driver strand.
+// The same session also pins that an llm-seeded start leaves exactly one status strand beside its driver strand,
+// and no strand named "loom-operator".
 // A start re-arms the session's follow state and selects the live driver strand's window; a resume does not.
+// A start attaches no tmux client, even with $TMUX naming reed's own server.
 //
 // The file drives the real built cmd/lym binary as a subprocess, never clihelp.Execute in-process.
 // "lym loom start" spawns its llm driver through a real shuttle run against a real tmux pane.
@@ -142,6 +144,16 @@ func waitDriverStrandDead(t *testing.T, eng *reedengine.Engine, timeout time.Dur
 	}
 }
 
+// reedAttachedClients returns the tmux clients attached to the reed session on reed's own server.
+func reedAttachedClients(t *testing.T, tmuxPath string, eng *reedengine.Engine) []string {
+	t.Helper()
+	out, err := exec.Command(tmuxPath, "-L", eng.Socket(), "list-clients", "-t", "="+eng.SessionName(), "-F", "#{client_name}").Output()
+	if err != nil {
+		t.Fatalf("list-clients on reed's server: %v", err)
+	}
+	return strings.Fields(string(out))
+}
+
 // TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps drives three successive bootstraps.
 // Each one runs "loom start" against one llm-seeded worktree.
 // It asserts the driver strand count after each bootstrap, in order.
@@ -156,6 +168,10 @@ func waitDriverStrandDead(t *testing.T, eng *reedengine.Engine, timeout time.Dur
 //
 // After each bootstrap it also asserts exactly one status strand exists.
 // An llm-seeded start ensures that status strand beside its driver strand.
+// The second bootstrap runs with $TMUX naming reed's own server.
+// That is the case that would switch the caller's client.
+// It must leave the session's attached clients unchanged.
+// The smoke run has no TTY, so a start that still attached would exit non-zero.
 func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	tiergate.Require(t, 2)
 	tmuxPath := tmuxBinaryPath(t)
@@ -203,18 +219,31 @@ func TestSmokeDriverStrand_ReentrantAcrossThreeBootstraps(t *testing.T) {
 	if count := statusStrandCount(t, eng, statusStrandDisplayName); count != 1 {
 		t.Fatalf("status strands after the first bootstrap = %d; want exactly 1 -- an llm-seeded start ensures the status strand", count)
 	}
+	if count := statusStrandCount(t, eng, "loom-operator"); count != 0 {
+		t.Errorf("loom-operator strands after start = %d; want 0 -- Selvage is the operator's terminal, not a strand", count)
+	}
 
 	// (2) a second bootstrap while the first driver's pane is still alive must leave exactly one
 	// strand and must not touch the live pane the first bootstrap already spawned.
 	// Follow goes off first: a start that enters a run with a live driver is the path a parked run's resume takes,
 	// and that path re-arms follow.
 	setFollow(t, eng, "off")
-	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, skipWalkPush, 30*time.Second, "loom", "start")
+	tmuxEnv, err := exec.Command(tmuxPath, "-L", eng.Socket(), "display-message", "-p", "-t", "="+eng.SessionName(), "#{socket_path},#{pid},0").Output()
+	if err != nil {
+		t.Fatalf("read reed's server identity: %v", err)
+	}
+	clientsBefore := reedAttachedClients(t, tmuxPath, eng)
+	// The subprocess alone gets the variable, so the test stays parallel.
+	secondEnv := append(append([]string{}, skipWalkPush...), "TMUX="+strings.TrimSpace(string(tmuxEnv)))
+	secondOut, secondExit, err := runLoomCLIWithEnvNoFatal(exe, worktree, secondEnv, 30*time.Second, "loom", "start")
 	if err != nil {
 		t.Fatalf("second loom start: %v; output: %s", err, secondOut)
 	}
-	if secondExit != 0 {
-		t.Fatalf("second loom start exited %d; want 0 -- output: %s", secondExit, secondOut)
+	if secondExit != 0 || !strings.Contains(secondOut, `"ok":true`) {
+		t.Fatalf("second loom start exited %d; want 0 with an ok envelope -- output: %s", secondExit, secondOut)
+	}
+	if clientsAfter := reedAttachedClients(t, tmuxPath, eng); strings.Join(clientsAfter, ",") != strings.Join(clientsBefore, ",") {
+		t.Errorf("reed session's attached clients = %v after start inside its server; want %v unchanged", clientsAfter, clientsBefore)
 	}
 	if count := driverStrandCount(t, eng); count != 1 {
 		t.Fatalf("driver strands after the second bootstrap = %d; want exactly 1 -- a do-not-spawn verdict must leave reed holding one strand, not two", count)

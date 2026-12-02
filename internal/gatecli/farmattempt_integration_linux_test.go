@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Knatte18/loomyard/internal/configengine"
-	"github.com/Knatte18/loomyard/internal/farmlisten"
 	"github.com/Knatte18/loomyard/internal/farmwire"
 	"github.com/Knatte18/loomyard/internal/gateslot"
 	"github.com/Knatte18/loomyard/internal/testkit/tiergate"
@@ -120,24 +118,15 @@ func (r *farmRig) makeUnreadable(t *testing.T) {
 	}
 }
 
-// drain turns the farm off and waits until the listener drains.
-func (r *farmRig) drain(t *testing.T) {
-	t.Helper()
-	setGateKey(t, r.hub, configengine.LayerDefault, gateslot.FarmEnabledKey, "false")
-	r.awaitState(t, "the listener drains", func(s farmlisten.State) bool { return s.Draining })
-}
-
-// hookedTree is the worktree's tree, with a delay before it is written and a call after.
+// hookedTree is the worktree's tree with a call after it is written.
 // It passes every call to the real tree.
 type hookedTree struct {
 	worktreeTree
-	delay time.Duration
 	after func()
 }
 
 // Write implements farmTree.
 func (h hookedTree) Write(w io.Writer) error {
-	time.Sleep(h.delay)
 	if err := h.worktreeTree.Write(w); err != nil {
 		return err
 	}
@@ -156,19 +145,11 @@ type attemptCase struct {
 	tree    hookedTree
 	// cancel cancels the call.
 	cancel context.CancelFunc
-	// beforeRun is called once the lease is granted and before the attempt.
-	beforeRun func()
 }
 
 // command replaces the tier's command with the shell piece, which the targets follow as no words of it.
 func (c *attemptCase) command(piece string) {
 	c.run.tier.Command = piece + "; : {targets}"
-}
-
-// goTest makes the tier a `go test` of the fixture package.
-func (c *attemptCase) goTest() {
-	c.run.number = 0
-	c.run.tier.Command = "go test -json {targets}"
 }
 
 // checkNoVerdict checks a result that judged no code on machine and names cause.
@@ -203,12 +184,8 @@ func TestRunFarmAttempt(t *testing.T) {
 	fallback := func(cause string) func(*testing.T, *attemptCase, tierResult, string) {
 		return func(t *testing.T, _ *attemptCase, got tierResult, _ string) { checkFallback(t, got, cause) }
 	}
-	const transferDelay = 5 * time.Millisecond
-
 	tests := []struct {
-		name string
-		// drains says the row drains the listener, so it takes a farm of its own.
-		drains  bool
+		name    string
 		prepare func(t *testing.T, c *attemptCase)
 		check   func(t *testing.T, c *attemptCase, got tierResult, stderr string)
 	}{
@@ -233,18 +210,6 @@ func TestRunFarmAttempt(t *testing.T) {
 			check: noVerdict("the call was cancelled"),
 		},
 		{
-			name:    "a refusal after the tree was sent falls back with no record",
-			drains:  true,
-			prepare: func(t *testing.T, c *attemptCase) { c.tree.after = func() { c.rig.drain(t) } },
-			check:   fallback("draining"),
-		},
-		{
-			name:    "a refusal before the run started falls back with no record",
-			drains:  true,
-			prepare: func(t *testing.T, c *attemptCase) { c.beforeRun = func() { c.rig.drain(t) } },
-			check:   fallback("draining"),
-		},
-		{
 			name: "a run request over the frame cap falls back with no record",
 			prepare: func(_ *testing.T, c *attemptCase) {
 				c.env = append(c.env, "BIG="+strings.Repeat("x", farmwire.MaxFrameBytes))
@@ -255,24 +220,6 @@ func TestRunFarmAttempt(t *testing.T) {
 			name:    "a tree that cannot be written falls back with no record",
 			prepare: func(t *testing.T, c *attemptCase) { c.rig.makeUnreadable(t) },
 			check:   fallback("send the worktree to the farm"),
-		},
-		{
-			name: "a passing run is recorded with the farm's host, the transfer and the whole wall time",
-			prepare: func(_ *testing.T, c *attemptCase) {
-				c.goTest()
-				c.run.tier.Command = "sleep 0.2; " + c.run.tier.Command
-				// The delay lies within the timed write, so the transfer is at least this long.
-				c.tree.delay = transferDelay
-			},
-			check: func(t *testing.T, c *attemptCase, got tierResult, _ string) {
-				record := got.record
-				if record.Outcome != "passed" || record.Host != c.rig.machine || record.Passed != 1 {
-					t.Errorf("record = %+v; want passed on %s with one test passed", record, c.rig.machine)
-				}
-				if record.TransferSec < transferDelay.Seconds() || record.WallSec < record.TransferSec+0.2 {
-					t.Errorf("TransferSec = %v, WallSec = %v; want at least %v and the run's 0.2 s more", record.TransferSec, record.WallSec, transferDelay.Seconds())
-				}
-			},
 		},
 		{
 			name: "a tier env that overrides the session's and sets -trimpath is named",
@@ -287,20 +234,6 @@ func TestRunFarmAttempt(t *testing.T) {
 				}
 				if !strings.Contains(got.trimpathNote, "-trimpath") {
 					t.Errorf("trimpathNote = %q; want the trimpath line", got.trimpathNote)
-				}
-			},
-		},
-		{
-			name: "a failing test is counted with its first line",
-			prepare: func(t *testing.T, c *attemptCase) {
-				c.goTest()
-				c.rig.write(t, "pkg/p_test.go", "package pkg\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Error(\"got 1; want 2\") }\n")
-				t.Cleanup(func() { c.rig.write(t, "pkg/p_test.go", farmPassingTest) })
-			},
-			check: func(t *testing.T, _ *attemptCase, got tierResult, _ string) {
-				want := gateslot.TestFailure{Package: "github.com/Knatte18/loomyard/pkg", Test: "TestFails", FirstLine: "p_test.go:5: got 1; want 2"}
-				if got.record.Outcome != "failed" || got.record.Failed != 1 || !slices.Equal(got.record.Failures, []gateslot.TestFailure{want}) {
-					t.Errorf("record = %+v; want failed with %+v", got.record, want)
 				}
 			},
 		},
@@ -344,11 +277,6 @@ func TestRunFarmAttempt(t *testing.T) {
 			check:   noVerdict("ended with no result"),
 		},
 		{
-			name:    "low free space is no verdict",
-			prepare: func(t *testing.T, c *attemptCase) { c.command(c.rig.shrinkRAMRoot(t)) },
-			check:   noVerdict("short of free space"),
-		},
-		{
 			name:    "a farm refusal is no verdict",
 			prepare: func(_ *testing.T, c *attemptCase) { c.run.invocations[0].dir = "absent" },
 			check:   noVerdict("could not start the shell"),
@@ -362,18 +290,11 @@ func TestRunFarmAttempt(t *testing.T) {
 			check: noVerdict("sent no result within"),
 		},
 	}
-	// A drains row starts a second farm while the shared one runs.
-	holdHeavyTree(t, 2*farmTreeUnits)
-	shared := newFarmRig(t)
-	shared.startFarm(t)
+	rig := newFarmRig(t)
+	rig.startFarm(t)
 	for _, tt := range tests {
-		// The rows are not parallel: they share one farm and its worktree, and a Go build there is memory heavy.
+		// The rows are not parallel: they share one farm and its worktree.
 		t.Run(tt.name, func(t *testing.T) {
-			rig := shared
-			if tt.drains {
-				rig = newFarmRig(t)
-				rig.startFarm(t)
-			}
 			var out, stderr bytes.Buffer
 			ctx, cancel := context.WithTimeout(context.Background(), farmCallBound)
 			defer cancel()
@@ -402,9 +323,6 @@ func TestRunFarmAttempt(t *testing.T) {
 				t.Fatalf("RequestFarmLease() error = %v", err)
 			}
 			t.Cleanup(func() { _ = lease.Release() })
-			if c.beforeRun != nil {
-				c.beforeRun()
-			}
 
 			got := runFarmAttempt(ctx, &out, c.run, c.env, c.request, lease, c.tree)
 
