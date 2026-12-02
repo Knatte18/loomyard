@@ -140,6 +140,8 @@ type passFake struct {
 	maxRuns  int
 	statuses map[string]bool
 	covers   map[string]bool
+	// failSpawn holds the slugs whose pass spawn fails.
+	failSpawn map[string]bool
 
 	// settleErr is the front settle seam's error; settles counts calls, and spawnedAtSettle holds the spawn count at each.
 	settleErr       error
@@ -171,6 +173,9 @@ type spawnedPass struct {
 
 func (f *passFake) spawn(slug string, continuePass, noReopen bool) (<-chan PassExit, error) {
 	f.spawned = append(f.spawned, spawnedPass{slug, continuePass, noReopen})
+	if f.failSpawn[slug] {
+		return nil, errors.New("spawn failed")
+	}
 	exit := make(chan PassExit, 1)
 	if f.hold {
 		f.open[slug] = exit

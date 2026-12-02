@@ -61,6 +61,8 @@ type State struct {
 	SlackReachWarned bool `json:"slack_reach_warned,omitempty"`
 	// TimingMedians are the phase medians the row-overrun bound was last computed from, nil before the first computation.
 	TimingMedians *TimingMediansState `json:"timing_medians,omitempty"`
+	// DryLanes holds the fast-lane projects whose dry notice went out in their current dry episode.
+	DryLanes []string `json:"dry_lanes,omitempty"`
 }
 
 // PushPeriod is one stretch of time in which a push or a network wait stood owed.

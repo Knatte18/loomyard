@@ -24,6 +24,7 @@ Every entry carries a `kind`:
   and a project lists the order of its members in `order`.
   A project's `beam` field marks it a beam, a long-lived pair that spawns its members from its own worktree;
   it is set only by `lym beam create`, never by a board write.
+  A project's `lane` field set to `"fast"` with a board write puts it in the fast lane, and `""` clears it.
   `lym board list` and `lym board get` carry an entry's `parent_beam`:
   the slug of the nearest beam above it, `root` when the prime is its parent.
   `lym board list --text` shows the prime as the root project's `P0` row.
@@ -196,6 +197,7 @@ lym board get '{"slug":"my-task"}' --record
 It also refuses `--body` beside it.
 
 A parent's dobby starts its released tasks in queue order: its front task first, then the oldest release first.
+A fast-lane project with no run going has its ready tasks start ahead of the rest of the queue, after an open front task and never past `beam.max_runs`.
 Move a released task before or after another of the same queue, or to `first` or `last`:
 
 ```

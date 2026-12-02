@@ -54,6 +54,11 @@ type TaskView struct {
 	Front bool
 	// Project is the slug of the beam project the entry belongs to, empty for the prime's own; read for every entry.
 	Project string
+	// Lane is a project entry's lane, empty for a project in no lane and for every other entry.
+	Lane string
+	// LaneBeam is the slug of the beam whose dobby starts a project entry's member tasks, empty for the prime;
+	// read for a project entry in a lane.
+	LaneBeam string
 	// Fingerprint changes whenever the entry does.
 	Fingerprint string
 }
@@ -103,6 +108,10 @@ func readyToStart(task TaskView, here string, covered bool) bool {
 // startReady starts each ready task of the local board while fewer than beam.max_runs runs it drives are in flight.
 // It starts them in the order Deps.Tasks gives, the board's release queue,
 // so a held task keeps its place and starts ahead of later releases once nothing holds it.
+// The ready tasks of this dobby's fast-lane projects with no run going go ahead of that queue, in queue order.
+// Once one of a project's tasks starts, the project's other tasks keep their places in the queue.
+// Every cap and hold below applies to them alike.
+// After the starts it posts the notice of each fast-lane project that runs dry.
 // Starting runs the task's first pass, a full pass that claims it as batten does.
 // A slug with a pass in flight is never started twice.
 // The count covers the runs listed for this tick, halted and done ones included.
@@ -152,16 +161,26 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 	running := d.runsInFlight(current)
 	aheadRuns := d.planAheadRuns(current)
 
-	candidates, pastMaxRuns := tasks, false
+	candidates, pastMaxRuns, laneFirst := tasks, false, 0
 	if front, open := openFront(tasks, d.geom.Slug); open {
 		candidates, pastMaxRuns = []TaskView{front}, true
+	} else {
+		candidates, laneFirst = d.fastLaneFirst(tasks)
 	}
+	projectOf := memberProjects(tasks)
 	var hub *HubSlots
-	for _, task := range candidates {
+	// A task put ahead of the queue appears twice in candidates, so one whose start was refused is not tried again.
+	tried := map[string]bool{}
+	for i, task := range candidates {
 		if running >= cfg.MaxRuns && !pastMaxRuns {
 			break
 		}
-		if _, flying := d.flights[task.Slug]; flying {
+		if _, flying := d.flights[task.Slug]; flying || tried[task.Slug] {
+			continue
+		}
+		// A task put ahead of the queue goes only while its project has no run going,
+		// so a project one of whose tasks started this tick takes no second slot ahead of the queue.
+		if i < laneFirst && d.projectRunGoing(task.Project, projectOf) {
 			continue
 		}
 		covered, err := d.deps.PauseCovers(task.Slug)
@@ -209,12 +228,116 @@ func (d *daemon) startReady(ctx context.Context, now time.Time) error {
 		if startsAhead(task) {
 			aheadRuns++
 		}
+		tried[task.Slug] = true
 		d.startFirstPass(task, now)
 	}
 	if len(d.flights) > 0 {
 		d.busy = true
 	}
+	d.noticeDryLanes(ctx, tasks, current.DryLanes)
 	return nil
+}
+
+// fastLanes returns the slugs of the open fast-lane projects whose member tasks this dobby starts, in the order of tasks.
+func (d *daemon) fastLanes(tasks []TaskView) []string {
+	var lanes []string
+	for _, task := range tasks {
+		if task.Kind == boardengine.KindProject && task.Lane == boardengine.LaneFast &&
+			!boardengine.IsDoneStatus(task.Status) && task.LaneBeam == d.geom.Slug {
+			lanes = append(lanes, task.Slug)
+		}
+	}
+	return lanes
+}
+
+// fastLaneFirst returns tasks with the ready tasks of this dobby's fast-lane projects put first, in queue order.
+// It also returns the count put first.
+// A task put first also keeps its own place further on, where the start step skips it once it started.
+// A pause covering a task put first is weighed in the start step, as for any task.
+func (d *daemon) fastLaneFirst(tasks []TaskView) ([]TaskView, int) {
+	lanes := d.fastLanes(tasks)
+	if len(lanes) == 0 {
+		return tasks, 0
+	}
+	var first []TaskView
+	for _, task := range tasks {
+		if slices.Contains(lanes, task.Project) && readyToStart(task, d.geom.WorktreeName, false) {
+			first = append(first, task)
+		}
+	}
+	return append(first, tasks...), len(first)
+}
+
+// memberProjects maps the slug of each entry among tasks that belongs to a project to that project's slug.
+func memberProjects(tasks []TaskView) map[string]string {
+	projectOf := make(map[string]string, len(tasks))
+	for _, task := range tasks {
+		if task.Project != "" {
+			projectOf[task.Slug] = task.Project
+		}
+	}
+	return projectOf
+}
+
+// projectRunGoing reports whether a member task of project has a run going under this dobby:
+// a listed run that is not done and whose board entry has not ended, or a pass in flight.
+// projectOf maps an entry's slug to its project's, and project is never empty.
+func (d *daemon) projectRunGoing(project string, projectOf map[string]string) bool {
+	for _, run := range d.runs {
+		if projectOf[run.Slug] == project && run.State != runStateDone && !run.EntryEnded {
+			return true
+		}
+	}
+	for slug := range d.flights {
+		if projectOf[slug] == project {
+			return true
+		}
+	}
+	return false
+}
+
+// startableIn reports whether a member task of project released to this dobby is not held by its dependencies.
+func (d *daemon) startableIn(tasks []TaskView, project string) bool {
+	return slices.ContainsFunc(tasks, func(task TaskView) bool {
+		return task.Project == project && released(task, d.geom.WorktreeName) && !dependenciesHold(task)
+	})
+}
+
+// noticeDryLanes posts one notice for each fast-lane project of this dobby that runs dry:
+// each of its released tasks waits on a dependency, or it has none, whether or not a run of it is going.
+// noticed holds the projects whose notice went out in their current dry episode, as State.DryLanes records them.
+// A project that is no longer dry leaves the record, so its next dry episode is noticed again.
+// A failed post is retried on the next tick and logged once per episode.
+func (d *daemon) noticeDryLanes(ctx context.Context, tasks []TaskView, noticed []string) {
+	var dry []string
+	for _, project := range d.fastLanes(tasks) {
+		if !d.startableIn(tasks, project) {
+			dry = append(dry, project)
+		}
+	}
+	kept := slices.DeleteFunc(slices.Clone(noticed), func(project string) bool { return !slices.Contains(dry, project) })
+	for _, project := range dry {
+		if slices.Contains(kept, project) {
+			continue
+		}
+		line := fmt.Sprintf("%s: the fast-lane project has no released task that can start before another entry is done; way forward: propose its next task to the operator", project)
+		if err := d.deps.Notice(ctx, line); err != nil {
+			d.lanePost.Fail("dobbyengine: a dry fast-lane project's notice did not go out; the next tick tries again", "worktree", d.geom.WorktreeName, "project", project, "error", err)
+			continue
+		}
+		d.lanePost.Recover("dobbyengine: the dry fast-lane projects' notices go out again", "worktree", d.geom.WorktreeName)
+		kept = append(kept, project)
+	}
+	if slices.Equal(kept, noticed) {
+		return
+	}
+	err := UpdateState(d.geom.StatePath, func(s *State) error {
+		s.DryLanes = kept
+		return nil
+	})
+	if err != nil {
+		logger.Warn("dobbyengine: the noticed dry fast-lane projects could not be recorded; the next tick notices them again", "worktree", d.geom.WorktreeName, "error", err)
+	}
 }
 
 // holdReadyBeam reports whether the beam of this dobby is flagged ready, so the tick starts no task under it.

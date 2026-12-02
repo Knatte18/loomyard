@@ -104,6 +104,16 @@
 //     The first start or resume held in an episode logs the count, and the first let through after it logs the resume.
 //   - Ready tasks start in the order Deps.Tasks gives, the board's release queue: oldest release first.
 //     A held task keeps its place, so once nothing holds it, it starts ahead of every task released after it.
+//   - A fast-lane project is an open project entry whose lane is `fast`.
+//     Its dobby is the one whose beam starts its member tasks, the tasks whose project is that project itself.
+//     While such a project has no run going, its ready tasks go ahead of the release queue, in queue order;
+//     once one of them starts, the project's other tasks keep their places in the queue.
+//     A run going is a listed run of a member task that is not done and whose entry has not ended, or a pass in flight.
+//     The lane changes only the order: every cap and hold still applies, and an open front task still goes first.
+//   - A fast-lane project runs dry when each of its released tasks waits on a dependency, or it has none.
+//     A run of it going does not hold the notice back, so the orch can propose the next task while the last one runs.
+//     It gets one notice per dry episode naming it, whose way forward is to propose its next task to the operator.
+//     State.DryLanes keeps the noticed projects, so a restart notices none twice, and a failed post is retried each tick.
 //   - While fewer than `beam.task_headroom` cgroup tasks are free, the tick starts no task.
 //     The hold only delays starts, never a pass of a run already started.
 //     `beam.task_headroom: 0`, a nil seam and a limit that does not read hold nothing.

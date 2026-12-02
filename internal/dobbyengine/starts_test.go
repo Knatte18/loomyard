@@ -935,6 +935,144 @@ func TestStartReady_PlanAhead(t *testing.T) {
 	})
 }
 
+// laneProject is an open fast-lane project whose member tasks the prime's dobby starts.
+func laneProject(slug string) TaskView {
+	return TaskView{Slug: slug, Kind: "project", Lane: "fast", Fingerprint: slug + "-v1"}
+}
+
+// memberTask is a ready task of project under the prime's dobby.
+func memberTask(slug, project string) TaskView {
+	task := readyTask(slug)
+	task.Project = project
+	return task
+}
+
+func TestStartReady_FastLane(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	running := "running · Run-Shed"
+	busy := memberTask("busy", "p1")
+	busy.Status = &running
+	plain := laneProject("plain")
+	plain.Lane = ""
+	elsewhere := laneProject("p1")
+	elsewhere.LaneBeam = "beam"
+
+	tests := []struct {
+		name    string
+		runs    []RunView
+		maxRuns int
+		tasks   []TaskView
+		want    []string
+	}{
+		{
+			name: "AFastLaneTaskTakesTheFirstFreeSlot", maxRuns: 1,
+			tasks: []TaskView{readyTask("a"), memberTask("l1", "p1"), laneProject("p1")}, want: []string{"l1"},
+		},
+		{
+			name: "FastLaneProjectsTakeSlotsInQueueOrderOneTaskEach", maxRuns: 3,
+			tasks: []TaskView{readyTask("a"), memberTask("l2", "p2"), memberTask("l1", "p1"), memberTask("l1b", "p1"), laneProject("p1"), laneProject("p2")},
+			want:  []string{"l2", "l1", "a"},
+		},
+		{
+			name: "AFastLaneProjectWithARunGoingKeepsQueueOrder", runs: []RunView{haltedRun("busy", producerRunShed)}, maxRuns: 2,
+			tasks: []TaskView{readyTask("a"), memberTask("l1", "p1"), busy, laneProject("p1")}, want: []string{"a"},
+		},
+		{
+			name: "AFastLaneTaskNeverStartsPastMaxRuns", runs: []RunView{haltedRun("r", producerRunShed)}, maxRuns: 1,
+			tasks: []TaskView{memberTask("l1", "p1"), laneProject("p1")},
+		},
+		{
+			name: "AProjectInNoLaneKeepsQueueOrder", maxRuns: 1,
+			tasks: []TaskView{readyTask("a"), memberTask("t", "plain"), plain}, want: []string{"a"},
+		},
+		{
+			name: "AnotherBeamsFastLaneProjectKeepsQueueOrder", maxRuns: 1,
+			tasks: []TaskView{readyTask("a"), memberTask("l1", "p1"), elsewhere}, want: []string{"a"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPassHarness(t, tt.runs...)
+			h.fake.maxRuns = tt.maxRuns
+			h.fake.tasks = tt.tasks
+			h.tick(true)
+			var got []string
+			for _, spawned := range h.fake.spawned {
+				got = append(got, spawned.slug)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("first passes = %v; want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestStartReady_FastLaneSpawnRefused pins that a lane task whose spawn fails is tried once in the tick.
+func TestStartReady_FastLaneSpawnRefused(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	h := newPassHarness(t)
+	h.fake.maxRuns = 3
+	h.fake.failSpawn = map[string]bool{"l1": true}
+	h.fake.tasks = []TaskView{readyTask("a"), memberTask("l1", "p1"), laneProject("p1")}
+	h.tick(true)
+	var got []string
+	for _, spawned := range h.fake.spawned {
+		got = append(got, spawned.slug)
+	}
+	if want := []string{"l1", "a"}; !slices.Equal(got, want) {
+		t.Errorf("first passes = %v; want %v", got, want)
+	}
+}
+
+// TestStartReady_DryFastLane pins the dry notice.
+// It is posted once per dry episode and kept across a restart.
+// A fast-lane project whose released task waits on no dependency gets none.
+// A project whose last task runs is dry too, and a new notice follows once a task of it could start again.
+func TestStartReady_DryFastLane(t *testing.T) {
+	tiergate.Require(t, 0)
+	t.Parallel()
+	const want = "p1: the fast-lane project has no released task that can start before another entry is done; way forward: propose its next task to the operator"
+	held := memberTask("held", "p1")
+	held.PendingDependencies = []string{"dep"}
+	owned := memberTask("owned", "p2")
+	owned.OwnedElsewhere = true
+	running := "running · Run-Shed"
+	started := held
+	started.Status = &running
+
+	h := newPassHarness(t)
+	h.fake.tasks = []TaskView{held, owned, laneProject("p1"), laneProject("p2")}
+	h.tick(true)
+	h.restartDobby()
+	h.tick(true)
+	if !slices.Equal(h.fake.notices, []string{want}) {
+		t.Fatalf("notices after two ticks across a restart = %q; want the one %q", h.fake.notices, want)
+	}
+
+	// A paused startable task of p1 is no start and ends the dry episode.
+	paused := memberTask("paused", "p1")
+	h.fake.covers = map[string]bool{"paused": true}
+	h.fake.tasks = []TaskView{held, paused, owned, laneProject("p1"), laneProject("p2")}
+	h.tick(true)
+	h.fake.tasks = []TaskView{held, owned, laneProject("p1"), laneProject("p2")}
+	h.tick(true)
+	if !slices.Equal(h.fake.notices, []string{want, want}) {
+		t.Fatalf("notices after a startable task came and went = %q; want a second %q", h.fake.notices, want)
+	}
+
+	h.fake.tasks = []TaskView{held, paused, owned, laneProject("p1"), laneProject("p2")}
+	h.tick(true)
+	h.fake.runs = []RunView{haltedRun("held", producerRunShed)}
+	h.fake.tasks = []TaskView{started, owned, laneProject("p1"), laneProject("p2")}
+	h.tick(true)
+	if !slices.Equal(h.fake.notices, []string{want, want, want}) {
+		t.Errorf("notices with the project's only task running = %q; want a third %q", h.fake.notices, want)
+	}
+}
+
 // frontTask is a released front task of the prime's dobby.
 func frontTask(slug string) TaskView {
 	task := readyTask(slug)

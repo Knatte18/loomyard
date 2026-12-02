@@ -900,6 +900,8 @@ User-facing modules each get one `lym <module>` namespace:
   It logs to its `dobby.log` the changes it sees, such as a task start, a run changing state and a failing pass episode, plus a heartbeat line every ten minutes.
   A front task, filed through `internal/fronttask`, is the one open task of its worktree that dobby starts first, past `beam.max_runs`, while no other task of that worktree starts.
   A front task that would start ahead of its dependencies still waits while the plan-ahead runs number `beam.max_runs`.
+  A project whose board entry carries `lane: fast` is a fast-lane project: while it has no run going, its ready tasks take the first free slot ahead of the rest of the release queue, never past `beam.max_runs`.
+  A fast-lane project left with no released task that can start, even while a run of it goes, gets one dry notice to the orch, which proposes its next task to the operator.
   Its `on_land` action runs once it lands or its entry is removed by hand with `lym board remove`, from a closed action table and on the subject's owner machine only.
   The verbs call each owning module's function in-process, and `internal/dobbyengine` holds the daemon.
   ✅ Implemented. See the `internal/beamcli` package documentation.

@@ -57,6 +57,8 @@ type BriefTask struct {
 	HasProposal bool      `json:"has_proposal"`
 	// Project is the slug of the project the entry belongs to, empty for an entry under no project.
 	Project string `json:"project,omitempty"`
+	// Lane is a project's lane, empty for every other entry and for a project in no lane.
+	Lane string `json:"lane,omitempty"`
 	// Queue is a released task's 1-based place in its parent's release queue, the order its parent starts tasks in;
 	// zero, stored as no key, for every other entry.
 	Queue int `json:"queue,omitempty"`
@@ -628,7 +630,7 @@ type MergeStatusUpdate struct {
 // "released" is output only too: a write that releases a task stamps it, and `lym board queue` moves it.
 // "ahead_of" is output only as well: only SetAheadOf writes it, and an upsert naming it is refused as an unknown field.
 func UpsertPayloadKeys() (required, optional []string) {
-	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "beam", "front", onLandKey, "discussed"}
+	return []string{"slug"}, []string{"title", "brief", "body", "depends_on", "isolated", "status", "kind", "labels", "recipe", "priority", "short_name", "issues", "created", "revised", "run_settings", "profile", "account", "owner_machine", "project", "order", "lane", "beam", "front", onLandKey, "discussed"}
 }
 
 // upsertAllowedKeys is the set of field names every upsert path accepts, enforced at the store boundary.
@@ -965,6 +967,7 @@ func (s *Store) ListTasksBrief(labels []string) []BriefTask {
 			Layer:        layerMap[t.Slug],
 			HasProposal:  t.Body != "",
 			Project:      t.Project,
+			Lane:         t.Lane,
 			Queue:        queue[t.Slug],
 			OwnerMachine: owner,
 			ParentBeam:   parentBeam,

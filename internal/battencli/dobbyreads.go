@@ -640,6 +640,15 @@ func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, owners boa
 	return parent, boardengine.OwnedElsewhere(owner, owners.Registry, here), nil
 }
 
+// laneBeam returns the slug of the beam whose dobby starts project's member tasks, empty for the prime:
+// project itself while it is an open beam, and otherwise the beam above it.
+func laneBeam(tasks []boardengine.Task, project boardengine.Task) string {
+	if project.Beam && !boardengine.IsDoneStatus(project.Status) {
+		return project.Slug
+	}
+	return boardengine.ParentBeam(tasks, project.Slug)
+}
+
 // DobbyTasks reads the local board under boardDir as TaskViews.
 // A released task is a task with an empty status.
 // Released tasks get their parent worktree and owner read.
@@ -655,6 +664,7 @@ func readTaskPlacement(prime *lymcwd.Location, parents *DobbyParents, owners boa
 // A plain project is also pending until every landing member of it is done.
 // A dependency no longer on the board was pruned as done.
 // A released task with a dependency pending also carries whether it may start ahead of them, as planAheadReader judges.
+// A project in a lane carries its lane and the beam whose dobby starts its member tasks.
 // The views come in the board's release-queue order, which the dobby starts tasks in:
 // the released tasks first, oldest release first, then every other entry.
 func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) ([]dobbyengine.TaskView, error) {
@@ -678,6 +688,9 @@ func DobbyTasks(prime *lymcwd.Location, boardDir string, parents *DobbyParents) 
 	views := make([]dobbyengine.TaskView, 0, len(tasks))
 	for _, task := range boardengine.QueueOrder(tasks) {
 		view := dobbyengine.TaskView{Slug: task.Slug, Kind: task.Kind, Status: task.Status, Front: task.Front, Project: task.Project}
+		if task.Kind == boardengine.KindProject && task.Lane != "" {
+			view.Lane, view.LaneBeam = task.Lane, laneBeam(tasks, task)
+		}
 		view.PendingDependencies = dependencies.Pending(task)
 		released := task.Kind == boardengine.KindTask && boardengine.IsEmptyStatus(task.Status)
 		if released {

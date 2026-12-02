@@ -228,6 +228,9 @@ const (
 	columnLabels     = "Labels"
 )
 
+// laneLabel opens the lane part of a project's facts line.
+const laneLabel = "Lane"
+
 // beamMarker ends a beam project's heading and its Done row, so a reader tells a beam from a plain project.
 const beamMarker = " · BEAM"
 
@@ -598,6 +601,7 @@ func atxHeading(line string) (level int, rest string) {
 // The slug links to its design doc when the project has a body.
 // The age is left out when the created date is unknown.
 // A plain project's own account follows the age when it sets one; a beam keeps its account in its beam.yaml.
+// The project's lane follows when it has one.
 // The root's line names only the prime owner, since the root has no board entry to give it a slug or an age.
 func (b boardView) projectFacts(project Task) string {
 	if project.Slug == "" {
@@ -609,6 +613,9 @@ func (b boardView) projectFacts(project Task) string {
 	}
 	if project.Account != "" {
 		parts = append(parts, accountLabel+" "+codeSpan(project.Account))
+	}
+	if project.Lane != "" {
+		parts = append(parts, laneLabel+" "+codeSpan(project.Lane))
 	}
 	return strings.Join(append(parts, "Owner "+primeOwnerText(b.ownerOf(project.Slug))), " · ")
 }

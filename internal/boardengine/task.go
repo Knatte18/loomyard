@@ -70,6 +70,9 @@ type Task struct {
 	// BeamColor is the #rrggbb colour a beam project's VS Code windows show, recorded once by the owner setter;
 	// only a beam project carries it.
 	BeamColor string `json:"beam_color,omitempty"`
+	// Lane names the lane a project's tasks start in, LaneFast or empty for the plain release queue;
+	// only a project carries it.
+	Lane string `json:"lane,omitempty"`
 	// Front marks a task lym filed ahead of its worktree's other starts; only FileFrontTask sets it.
 	Front bool `json:"front,omitempty"`
 	// OnLand is the key of the action the front-task package runs when the front task lands; empty for any other entry.
@@ -301,6 +304,10 @@ const (
 	PriorityLow    = "low"
 )
 
+// LaneFast is the lane of a project its dobby keeps one run going for:
+// a task of the project starts ahead of the rest of the release queue while the project has no run going.
+const LaneFast = "fast"
+
 // CheckAccount refuses an entry account value that is none of its three forms:
 // beamsetting.AccountDefault, beamsetting.AccountAuto, or a positive account number in plain decimal.
 // The empty value, unset, passes.
@@ -320,7 +327,7 @@ func CheckAccount(value string) error {
 // and the dates are stored in whole UTC seconds.
 // The owner and beam color are cleared unless t is a beam project.
 // An entry with no run status holds no ahead_of.
-// Only a project carries order or beam, and a task's recipe is never the project recipe.
+// Only a project carries order, beam or lane, and a task's recipe is never the project recipe.
 // A project carries none of depends_on, profile or priority, and a beam project carries no run_settings.
 // A plain project's run_settings hold only the per-task beam keys other than account.
 // An account takes one of its forms, and a beam project carries none.
@@ -361,6 +368,9 @@ func normalizeTask(t *Task) error {
 	if t.Beam {
 		return fmt.Errorf("%s %q has beam, and only a project can be a beam: drop the beam field", t.Kind, t.Slug)
 	}
+	if t.Lane != "" {
+		return fmt.Errorf("%s %q has lane %q, and only a project carries a lane: drop the lane field, or set it on the entry's project", t.Kind, t.Slug, t.Lane)
+	}
 	if t.Kind == KindTask && t.Recipe == ProjectRecipe {
 		return fmt.Errorf("task %q has recipe %q, and a task's recipe is tapestry, motif, darn, hardener or sampler: %q belongs to a beam project, so set the recipe to tapestry, motif, darn, hardener or sampler", t.Slug, t.Recipe, ProjectRecipe)
 	}
@@ -377,6 +387,7 @@ func clearEndedRunFacts(t *Task) {
 
 // checkProjectFields refuses a project that carries a field only a task carries, naming the field to drop.
 // A project's recipe is accepted only when it is empty or the project recipe.
+// Its lane is accepted only when it is empty or LaneFast.
 // A beam project carries no account or run_settings, since a beam keeps its settings in its beam.yaml.
 // A plain project's run_settings hold only per-task beam keys, which its member tasks inherit.
 func checkProjectFields(t Task) error {
@@ -391,6 +402,9 @@ func checkProjectFields(t Task) error {
 	}
 	if t.Recipe != "" && t.Recipe != ProjectRecipe {
 		return fmt.Errorf("project %q has recipe %q, and a project's recipe is %s: set the recipe to %q, or drop the recipe field", t.Slug, t.Recipe, ProjectRecipe, ProjectRecipe)
+	}
+	if t.Lane != "" && t.Lane != LaneFast {
+		return fmt.Errorf("project %q has lane %q, and a project's lane is %q: set the lane to %q, or to \"\" to clear it", t.Slug, t.Lane, LaneFast, LaneFast)
 	}
 	carried := []struct {
 		field   string

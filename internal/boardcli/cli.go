@@ -720,7 +720,7 @@ func storeVerbs(board func() *boardengine.Board, checks entrySettingsChecks, rec
 	// upsert subcommand: create or update a single task.
 	var bodyFile, recordFile string
 	upsertCmd := &cobra.Command{
-		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, beam?, front?, on_land?, discussed?}",
+		Use:         "upsert {slug, title?, brief?, body?, depends_on?, isolated?, status?, kind?, labels?, recipe?, priority?, short_name?, issues?, created?, revised?, run_settings?, profile?, account?, owner_machine?, project?, order?, lane?, beam?, front?, on_land?, discussed?}",
 		Short:       "create or update a single task",
 		Annotations: map[string]string{clihelp.AudienceAnnotation: clihelp.AudienceOperator},
 		Long: `Create or update a task identified by its slug.
@@ -752,11 +752,12 @@ Optional fields:
   "owner_machine" string — the effective owner only; "lym adopt" moves it
   "project"    string — slug of its open project; "" leaves none
   "order"      array  — a project's member slugs, in order
+  "lane"       string — a project's lane, "fast" to start its tasks first; "" clears it
   "beam"       bool   — a project's beam flag; only the "lym beam" verbs set it
-  "front", "on_land", "discussed" — lym-only marks: a front task, its land action, an approved Discussion
+  "front", "on_land", "discussed" — lym-only marks
 
 Flag:
-  --body-file <path>  read "body" from the file, or "-" for stdin; not with "body"; not for an error-envelope file.
+  --body-file <path>  read "body" from the file, or "-" for stdin.
 
 Example:
   lym board upsert '{"slug":"my-task","title":"My Task","kind":"task","labels":["enhancement"]}'` + slugLimitNote(),

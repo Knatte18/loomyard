@@ -140,7 +140,7 @@ func newMembershipBoard(t *testing.T) *boardengine.Board {
 	return b
 }
 
-// TestProjectRules_Membership pins each refusal of a write that sets or changes project or order.
+// TestProjectRules_Membership pins each refusal of a write that sets or changes project, order or lane.
 // Each refusal names the entry, the field and the slug at fault.
 // It also pins the writes that pass:
 // a valid membership, a valid order and a done-mark of a project its members still name.
@@ -162,6 +162,8 @@ func TestProjectRules_Membership(t *testing.T) {
 		{"OrderNamingAnotherProjectsEntry", map[string]any{"slug": "p1", "order": []string{"m", "a"}}, []string{`"p1"`, "order", `"a"`, "no entry of this project"}},
 		{"OrderNamingAnEntryTwice", map[string]any{"slug": "p1", "order": []string{"m", "m"}}, []string{`"p1"`, "order", `"m"`, "named twice"}},
 		{"ProjectChangeOfAnEntryWithAPair", map[string]any{"slug": "paired", "project": "p2"}, []string{`"paired"`, "lym batten cancel paired --remove"}},
+		{"LaneOnATask", map[string]any{"slug": "a", "lane": "fast"}, []string{`"a"`, "lane", "only a project carries a lane"}},
+		{"LaneNamingNoLane", map[string]any{"slug": "p1", "lane": "slow"}, []string{`"p1"`, `"slow"`, `"fast"`}},
 	}
 	for _, tt := range refused {
 		t.Run("Refused_"+tt.name, func(t *testing.T) {
@@ -194,6 +196,19 @@ func TestProjectRules_Membership(t *testing.T) {
 			{"slug": "p1", "order": []string{"b", "m", "a"}},
 		}); err != nil {
 			t.Errorf("UpsertTasksBatch(b into p1, then p1 order) error = %v; want nil, since the batch is judged as one write", err)
+		}
+	})
+
+	t.Run("ALaneOnARunHeldProjectIsSetAndCleared", func(t *testing.T) {
+		t.Parallel()
+		b := newMembershipBoard(t)
+		set, err := b.UpsertTask(map[string]any{"slug": "ph", "lane": "fast"})
+		if err != nil || set.Lane != boardengine.LaneFast {
+			t.Fatalf("UpsertTask(ph lane fast) = %+v, %v; want lane fast, since a lane is no scope change", set, err)
+		}
+		cleared, err := b.UpsertTask(map[string]any{"slug": "ph", "lane": ""})
+		if err != nil || cleared.Lane != "" {
+			t.Errorf("UpsertTask(ph lane \"\") = %+v, %v; want the lane cleared", cleared, err)
 		}
 	})
 

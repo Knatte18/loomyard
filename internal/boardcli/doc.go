@@ -21,6 +21,7 @@
 // The addressing verbs take exactly one key of `entrySelector`: a `slug`, a numeric `id` or a `handle` such as `B4`.
 // A payload argument that is a bare handle reads as `{"handle":…}`, and any other bare slug as `{"slug":…}`.
 // `upsert` takes `front`, `on_land` and `discussed` only as the entry's stored values, since only lym writes them.
+// They mark a front task, its land action and an approved Discussion.
 // `get` and `list` carry an entry's `parent_beam`, `root` when the prime is the parent.
 // `list` names the machine that owns the hub's prime as `prime_owner`.
 // `list` carries each released task's place in its parent's release queue as `queue`, and `queue` moves a task in it.
@@ -56,7 +57,7 @@
 // `promote` takes `--recipe <name>`, `--account <value>` and an optional `depends_on`, all set in the promotion's write.
 // The promoted task keeps the note's own `depends_on` unless the payload gives one.
 // `list --text` ends the row of an entry, task or note, that waits on an unmet dependency with `after` and those slugs.
-// It shows an entry's project after the labels, as `project <slug>`,
+// It shows an entry's project after the labels, as `project <slug>`, then a project's lane, as `lane <lane>`,
 // and each entry's resolved account after that, as `account <value>`.
 // The cell is marked `(inherited)` when a place above the entry sets the value.
 // A task's cell may end in `, runs on <n>`, for a task whose worktree is on this machine.

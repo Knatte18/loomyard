@@ -432,6 +432,8 @@ type daemon struct {
 	// readyRead and readyPost are the failure episodes of the ready record's read and of the member notices a beam owes.
 	readyRead logger.Episode
 	readyPost logger.Episode
+	// lanePost is the failure episode of the notices of dry fast-lane projects.
+	lanePost logger.Episode
 	// describePullRequest is the failure episode of the description rewrite's read of the beam's landing record.
 	describePullRequest logger.Episode
 	// describeFailures is the failure episode of the description step, whose error never holds the steps after it.

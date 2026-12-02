@@ -222,8 +222,8 @@ func removedDoneSlugs(loaded, after []Task) map[string]bool {
 // Project, Order and Beam are compared, so a held entry takes no membership or beam change.
 // Front and OnLand are compared as Kind is: they never change after the filing,
 // and a run-held entry takes no change to them.
-// RunSettings, Profile, Account, OwnerMachine, Discussed, RecordBodySHA256 and AheadOf are never compared:
-// a run settings, profile, account, owner, discussed-flag, record-stamp or plan-ahead change is not a scope change,
+// RunSettings, Profile, Account, Lane, OwnerMachine, Discussed, RecordBodySHA256 and AheadOf are never compared:
+// a run settings, profile, account, lane, owner, discussed-flag, record-stamp or plan-ahead change is not a scope change,
 // so a run-held entry takes it.
 // Unknown is never compared either, since this binary cannot change a kept key.
 func scopeChanged(before, now Task, removedDone map[string]bool) bool {

@@ -52,6 +52,10 @@
 // A task, a note and a plain project carry it, a note keeps it on promotion, and a beam project carries none.
 // It is no scope change, so a run-held entry takes it, and the replay merges it as a field.
 //
+// The lane field puts a project in a lane, and `fast` (LaneFast) is the one lane; empty means none.
+// Only a project carries it, a beam among them, and a write giving it to another kind or another value is refused.
+// A lane is no scope change, so a run-held project takes it, and the replay merges it as a field.
+//
 // # Labels
 //
 // Each entry carries labels, validated against the types and labels maps in board.yaml.
@@ -166,6 +170,7 @@
 // A render rewrites each board file in place, so an open VS Code markdown preview shows the new content.
 // The Account column of each entry table holds the entry's own account, empty when it names none.
 // An open plain project has no row, so its facts line names its own account.
+// A project's facts line also names its lane when it has one.
 //
 // RenderToDisk reads the beam modes through the BeamModeReader its Outputs carry.
 // Config.Outputs takes that reader from InstallBeamModeReader;
